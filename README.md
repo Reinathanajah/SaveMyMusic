@@ -22,120 +22,59 @@ SaveMyMusic pairs **MuseScore 4 CLI** as a closed-loop audio oracle with a C++20
 
 ## Pipeline Overview
 
-```mermaid
-flowchart LR
-  OV_IN["MP4 / WAV + Preset"] --> OV_PRE1["Pre-1: Structure"]
-  OV_PRE1 --> OV_L1["Layer 1: Spectral"]
-  OV_L0["Layer 0: De-Tail DB"] --> OV_L1
-  OV_L1 --> OV_L2["Layer 2: Rope-Tree"]
-  OV_L2 --> OV_L3["Layer 3: MS4 Loop"]
-  OV_L3 -- "High Residual" --> OV_L2
-  OV_L3 -- "Converged" --> OV_L4["Layer 4: Conductor"]
-  OV_L4 --> OV_L5["Layer 5: Edge BYOK"]
-  OV_L5 --> OV_L6["Layer 6: .mscz + Heatmap"]
-```
+![SaveMyMusic end-to-end CPU pipeline schematic](assets/diagrams/fig_pipeline_overview.png)
+
+*End-to-end architecture: `core_cpp/` and `engine/` execute phase-invariant transcription, adaptive Rope-Tree tutti refinement, closed-loop MuseScore 4 verification, 2D R-Tree conducting, stateless BYOK symbolic patching, and native `.mscz` export with per-bar residual diagnostics.*
 
 ## Architecture by Layer
 
 ### Layer Pre-1: Ingress, Structure, Tempo, Meter & Key
 
-```mermaid
-flowchart LR
-  P1_IN["Input: .mp4 / .wav + data/instrumentation_presets/*.json"] --> P1_FF["ingress/ffmpeg_loader.py: 44.1/48 kHz PCM WAV"]
-  P1_FF --> P1_SIL["pre1_structure/silence_segmenter.py: Pause ≥ 1.5s, ≤ -50 dBFS Split"]
-  P1_SIL --> P1_MT["pre1_structure/meter_tempo.py: ONNX Beat/Downbeat, Sweetspot Tempo"]
-  P1_MT --> P1_WIN["pre1_structure/meter_tempo.py: 1-Beat-Hop Overlap Windows (1/4-4/4, 2/4-5/4, 3/4-6/4)"]
-  P1_SIL --> P1_KEY["pre1_structure/key_detector.py: Chromagram + Krumhansl-Schmuckler"]
-  P1_WIN --> P1_OUT["schema.py: StructureMap (segments, bpm_curve, meters, keys, beat_windows)"]
-  P1_KEY --> P1_OUT
-```
+![Layer Pre-1 structure, tempo, meter, and key schematic](assets/diagrams/fig_layer_pre1.png)
+
+*`ffmpeg_loader.py` decodes `.mp4`/`.wav` to 44.1/48 kHz PCM; `silence_segmenter.py` splits movements at pauses `>= 1.5s` and `<= -50 dBFS`; `meter_tempo.py` tracks sweetspot BPM and generates 1-beat-hop overlapping windows (e.g., `1/4-4/4`, `2/4-5/4`, `3/4-6/4` in `3/4`); `key_detector.py` estimates per-segment key signatures into `StructureMap`.*
 
 ### Layer 0: MuseScore 4 De-Tail Instrument Calibration
 
-```mermaid
-flowchart LR
-  L0_PRE["data/instrumentation_presets/*.json"] --> L0_ORC["layer0_calibration/musescore_oracle.py: Headless MS4 Render (Instrument x Pitch x pp..ff x Articulation)"]
-  L0_ORC --> L0_FEAT["layer0_calibration/detail_store.py: Attack Transient, H1..H10 Ratios, Release De-Tail, Centroid"]
-  L0_FEAT --> L0_DB[("data/calibration.sqlite")]
-  L0_DB --> L0_VC["Identical Simultaneous De-Tail Rule: Assign Voice 1 / Voice 2 on Same Staff"]
-```
+![Layer 0 MuseScore 4 de-tail calibration schematic](assets/diagrams/fig_layer_0.png)
+
+*`musescore_oracle.py` renders headless MuseScore 4 calibration probes across instrument, pitch, dynamic (`pp..ff`), and articulation; `detail_store.py` caches attack transients, harmonic ratios `H1..H10`, release "de-tail" decays, and spectral centroids in `data/calibration.sqlite`. Simultaneous identical de-tail matches map to Voice 1 / Voice 2 on the same staff.*
 
 ### Layer 1: Phase-Invariant Multi-Resolution Spectral Proposal
 
-```mermaid
-flowchart LR
-  L1_WAV["PCM WAV + StructureMap"] --> L1_CQT["core_cpp/cqt_engine.hpp: Multi-Resolution CQT / STFT Magnitude (Phase-Invariant)"]
-  L1_DB[("data/calibration.sqlite (Basis W)")] --> L1_NMF["core_cpp/nmf_solver.hpp: Supervised NMF (V ≈ W H), Bottom-Up Anchor, Top-Down Peel"]
-  L1_CQT --> L1_NMF
-  L1_OPT["Optional 1-Shot YourMT3+ MIDI/JSON"] --> L1_AMT["layer1_spectral/amt_proposal.py: Merge NMF Activations + Neural Proposal"]
-  L1_NMF --> L1_AMT
-  L1_AMT --> L1_DRV["layer1_spectral/spectral_driver.py: CandidateNoteGraph"]
-```
+![Layer 1 phase-invariant spectral proposal schematic](assets/diagrams/fig_layer_1.png)
+
+*`cqt_engine.hpp` computes phase-invariant CQT/STFT magnitude spectra `V`; `nmf_solver.hpp` solves supervised NMF (`V ≈ W H`) against fixed Layer 0 basis `W` using bottom-up low-register anchoring and top-down peeling; `amt_proposal.py` and `spectral_driver.py` optionally fuse 1-shot `YourMT3+` MIDI/JSON proposals into `CandidateNoteGraph`.*
 
 ### Layer 2: Adaptive Rope-Tree & CPU Orchestration Prior
 
-```mermaid
-flowchart LR
-  L2_CRP["Open MusicXML / MIDI Orchestral Corpora"] --> L2_TRN["layer2_ropetree/prior_trainer.py: Offline CPU HMM / LightGBM Trainer"]
-  L2_TRN --> L2_BIN[("data/models/orchestration_prior.bin")]
-  L2_CND["CandidateNoteGraph"] --> L2_CRD["layer2_ropetree/rope_coordinator.py: Local Tutti Density Scorer"]
-  L2_BIN --> L2_PR["layer2_ropetree/orchestration_prior.py: P(orchestration | audio, harmony, context)"]
-  L2_PR --> L2_CRD
-  L2_CRD -- "Low Density (Solo)" --> L2_CNT["core_cpp/rope_tree.hpp: Contract Depth, Narrow Beam"]
-  L2_CRD -- "High Density (Tutti)" --> L2_EXP["core_cpp/rope_tree.hpp: Expand Family Depth, High-Res CQT, Beam Search"]
-  L2_CNT --> L2_OUT["O(log N) 2-4 Bar Dirty RopeSlice Queue"]
-  L2_EXP --> L2_OUT
-```
+![Layer 2 adaptive Rope-Tree and CPU orchestration prior schematic](assets/diagrams/fig_layer_2.png)
+
+*`prior_trainer.py` trains a lightweight CPU HMM/LightGBM prior (`orchestration_prior.bin`) on open MusicXML/MIDI orchestral corpora; `rope_coordinator.py` scores local tutti density to contract depth on solo passages or expand family depth, high-resolution CQT, and beam search on dense tutti inside `rope_tree.hpp`, emitting an `O(log N)` queue of 2-4 bar dirty slices.*
 
 ### Layer 3: Closed-Loop Synthesis, Dynamics, Articulation & Mixer
 
-```mermaid
-flowchart LR
-  L3_IN["Dirty RopeSlice (2-4 Bars)"] --> L3_DYN["layer3_synthesis_loop/dynamic_mixer_solver.py: Top-Down ff..pp Centroid + Least-Squares Mixer (Bypass if 100% Match)"]
-  L3_DYN --> L3_ART["layer3_synthesis_loop/articulation_fsm.py: Look-Ahead (D_i/IOI ≤ 0.5 staccato, ~1.0 legato, ≤ 80 ms appoggiatura) + Voice 1/2"]
-  L3_ART --> L3_REN["layer3_synthesis_loop/residual_evaluator.py: MS4 CLI Render (-o slice.wav) vs Target CQT Diff"]
-  L3_REN -- "Residual ≥ tol, iter ≤ max" --> L3_LP["Feedback to Layer 2 rope_coordinator.py (Expand Depth)"]
-  L3_REN -- "Converged or max iter" --> L3_OUT["Verified Slice + ResidualBar to Layer 4"]
-```
+![Layer 3 closed-loop MuseScore 4 synthesis, dynamics, and articulation schematic](assets/diagrams/fig_layer_3.png)
+
+*`dynamic_mixer_solver.py` resolves musical dynamics (`ff..pp`) via spectral centroid timbre before solving global regularized least-squares mixer gains (bypassing mixer overrides when dynamic groups already match target loudness); `articulation_fsm.py` uses 1-step look-ahead (`D_i/IOI <= 0.5` staccato, `~1.0` legato slur, `<= 80 ms` appoggiatura) and Voice 1/2 assignment; `residual_evaluator.py` renders only dirty slices in MuseScore 4 CLI and loops back to Layer 2 until convergence.*
 
 ### Layer 4: Conductor 2D R-Tree & Rhythmic Engraving Quantizer
 
-```mermaid
-flowchart LR
-  L4_IN["Verified Slices + Overlap Beat Windows"] --> L4_RT["core_cpp/conductor_rtree.hpp + layer4_conductor/conductor_pass.py: Dual-Circle 2D (time, instrument) R-Tree"]
-  L4_RT --> L4_HP["HairPin Cresc / Dim Spans + Global rit./accel. Curves"]
-  L4_RT --> L4_PR["Same-Family Baseline Match: Family Dynamic Promotion"]
-  L4_HP --> L4_QNT["layer4_conductor/rhythm_quantizer.py: Deterministic DP Grid (1/16, 1/12, 1/32) + Barline Tie Split"]
-  L4_PR --> L4_QNT
-  L4_QNT --> L4_BM["layer4_conductor/beaming_rules.py: Standard Meter Beat Grouping + Beaming"]
-  L4_BM --> L4_OUT["ConductedScore IR to Layer 5"]
-```
+![Layer 4 conductor 2D R-Tree and rhythmic engraving quantizer schematic](assets/diagrams/fig_layer_4.png)
+
+*`conductor_rtree.hpp` and `conductor_pass.py` run a dual-circle 2D `(time, instrument)` R-Tree to consolidate `<HairPin>` crescendo/diminuendo spans, `rit.`/`accel.` tempo curves, and same-family dynamic promotion; `rhythm_quantizer.py` and `beaming_rules.py` apply deterministic DP grid quantization (`1/16`, `1/12`, `1/32`), barline tie splitting, and standard meter beaming.*
 
 ### Layer 5: Local FastAPI Bridge & Stateless Edge BYOK Musicologist
 
-```mermaid
-flowchart LR
-  L5_IN["ConductedScore + High-Residual Bars"] --> L5_BR["bridge_api/main.py + byok_client.py: Strip Audio, Compact Symbolic JSON Only"]
-  L5_BR -- "HTTPS + X-Provider-Key" --> L5_CF["edge_byok/src/index.ts: Schema Check, Token Guard, In-Memory Key Only"]
-  L5_CF --> L5_PR["edge_byok/src/prompts.ts: Playability, Masked-Tutti Inpainting, Expression"]
-  L5_PR --> L5_OAI["providers/openai.ts"]
-  L5_PR --> L5_GEM["providers/gemini.ts"]
-  L5_PR --> L5_ANT["providers/anthropic.ts"]
-  L5_OAI --> L5_OUT["Validated Symbolic Patch JSON to Layer 6"]
-  L5_GEM --> L5_OUT
-  L5_ANT --> L5_OUT
-```
+![Layer 5 local FastAPI bridge and stateless Cloudflare Workers BYOK schematic](assets/diagrams/fig_layer_5.png)
+
+*`bridge_api/` strips all audio and forwards only compact symbolic JSON plus flagged high-residual bars over HTTPS with `X-Provider-Key`; `edge_byok/src/index.ts` enforces schema validation, token limits, and in-memory-only key forwarding through `prompts.ts` to OpenAI, Gemini, or Anthropic adapters for playability checks, masked-tutti inpainting, and expression markings.*
 
 ### Layer 6: Native MuseScore 4 Export & Residual Heatmap
 
-```mermaid
-flowchart LR
-  L6_IN["Final ConductedScore + Symbolic Patches"] --> L6_XML["layer6_export/mscx_writer.py: Serialize MS4 .mscx XML + META-INF/container.xml to .mscz"]
-  L6_XML --> L6_CHK["layer6_export/mscx_writer.py: Headless MS4 CLI Open + Render Integrity Check"]
-  L6_IN --> L6_MAP["layer6_export/residual_heatmap.py: Per-Measure CQT Residual + Confidence JSON/HTML"]
-  L6_CHK --> L6_OUT["Output: recovered_score.mscz + residual_heatmap.html"]
-  L6_MAP --> L6_OUT
-```
+![Layer 6 native MuseScore 4 export and residual heatmap schematic](assets/diagrams/fig_layer_6.png)
+
+*`mscx_writer.py` serializes the final multi-staff score into MuseScore 4 `.mscx` XML + `META-INF/container.xml`, builds `recovered_score.mscz`, and runs a headless MuseScore 4 CLI open/render check; `residual_heatmap.py` exports per-measure CQT residual and confidence diagnostics to `residual_heatmap.html`.*
 
 > **Accuracy note:** YouTube lossy compression (`~128-160 kbps` Opus/AAC) masks quiet inner voices under `ff` tutti. Automated recovery targets ~85-95% on solo/chamber lines and ~75-85% on dense tutti; `residual_heatmap.html` pinpoints remaining ambiguous bars so the composer finishes 100% fidelity in MuseScore 4.
 
@@ -180,7 +119,17 @@ SaveMyMusic/
 ├── CMakeLists.txt
 ├── assets/
 │   ├── logo_savemymusic.png
-│   └── savemymusic_banner.png
+│   ├── savemymusic_banner.png
+│   └── diagrams/
+│       ├── fig_pipeline_overview.png   # End-to-end CPU pipeline schematic
+│       ├── fig_layer_pre1.png          # Layer Pre-1: Ingress, structure, meter & key
+│       ├── fig_layer_0.png             # Layer 0: MuseScore 4 de-tail calibration
+│       ├── fig_layer_1.png             # Layer 1: Phase-invariant CQT + NMF + AMT
+│       ├── fig_layer_2.png             # Layer 2: Adaptive Rope-Tree & CPU prior
+│       ├── fig_layer_3.png             # Layer 3: Closed-loop MS4 synthesis & residual
+│       ├── fig_layer_4.png             # Layer 4: 2D R-Tree conductor & quantizer
+│       ├── fig_layer_5.png             # Layer 5: Local FastAPI bridge & Edge BYOK
+│       └── fig_layer_6.png             # Layer 6: Native .mscz export & heatmap
 ├── core_cpp/
 │   ├── include/
 │   │   ├── cqt_engine.hpp              # Multi-resolution CQT & STFT magnitude spectra
@@ -201,7 +150,7 @@ SaveMyMusic/
 │   ├── ingress/
 │   │   └── ffmpeg_loader.py            # MP4/WAV probe, PCM decode, and time-slice extraction
 │   ├── pre1_structure/
-│   │   ├── silence_segmenter.py        # Long-pause (> 1.5s, < -50 dBFS) movement/theme split
+│   │   ├── silence_segmenter.py        # Long-pause (>= 1.5s, <= -50 dBFS) movement/theme split
 │   │   ├── meter_tempo.py              # ONNX beat/downbeat tracker & 1-beat-hop overlap windows
 │   │   └── key_detector.py             # Chromagram + Krumhansl-Schmuckler key estimation
 │   ├── layer0_calibration/
