@@ -1,4 +1,4 @@
-# Python & C++ build artifacts
+# Python artifacts
 __pycache__/
 *.py[cod]
 build/
@@ -6,6 +6,7 @@ dist/
 *.egg-info/
 .venv/
 venv/
+.pytest_cache/
 
 # Audio, calibration caches, and generated score outputs
 *.mp4
@@ -13,18 +14,12 @@ venv/
 *.flac
 *.mp3
 *.mscz
+*.musicxml
 data/*.sqlite
 data/*.sqlite-wal
 data/*.sqlite-shm
-data/models/*.onnx
-data/models/*.bin
 .cache/
 
-# Node / Cloudflare Workers
-edge_byok/node_modules/
-edge_byok/.wrangler/
-
-# Secrets (BYOK keys must never be committed)
+# Secrets (BYOK API keys must never be committed)
 .env
 .env.local
-.dev.vars
