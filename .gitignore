@@ -1,0 +1,30 @@
+# Python & C++ build artifacts
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.egg-info/
+.venv/
+venv/
+
+# Audio, calibration caches, and generated score outputs
+*.mp4
+*.wav
+*.flac
+*.mp3
+*.mscz
+data/*.sqlite
+data/*.sqlite-wal
+data/*.sqlite-shm
+data/models/*.onnx
+data/models/*.bin
+.cache/
+
+# Node / Cloudflare Workers
+edge_byok/node_modules/
+edge_byok/.wrangler/
+
+# Secrets (BYOK keys must never be committed)
+.env
+.env.local
+.dev.vars
