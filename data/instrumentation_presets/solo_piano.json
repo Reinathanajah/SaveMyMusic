@@ -1,0 +1,32 @@
+{
+  "name": "solo_piano",
+  "description": "Two-staff Concert Grand Piano preset (Right Hand treble + Left Hand bass) with full 88-key MIDI 21..108 range for virtuoso solo piano repertoire.",
+  "instruments": [
+    {
+      "id": "piano_rh",
+      "name": "Piano (Right Hand)",
+      "abbreviation": "Pno. R.H.",
+      "family": "keyboard",
+      "musicxml_sound": "keyboard.piano",
+      "midi_program": 1,
+      "clef_sign": "G",
+      "clef_line": 2,
+      "midi_min": 21,
+      "midi_max": 108,
+      "transpose_semitones": 0
+    },
+    {
+      "id": "piano_lh",
+      "name": "Piano (Left Hand)",
+      "abbreviation": "Pno. L.H.",
+      "family": "keyboard",
+      "musicxml_sound": "keyboard.piano",
+      "midi_program": 1,
+      "clef_sign": "F",
+      "clef_line": 4,
+      "midi_min": 21,
+      "midi_max": 108,
+      "transpose_semitones": 0
+    }
+  ]
+}

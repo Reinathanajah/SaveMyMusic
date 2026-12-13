@@ -8,17 +8,37 @@ dist/
 venv/
 .pytest_cache/
 
-# Audio, calibration caches, and generated score outputs
+# Audio, video, checkpoints, calibration DBs, and generated score outputs
 *.mp4
 *.wav
 *.flac
 *.mp3
+*.mp3.part
+*.ogg
+*.m4a
+*.webm
 *.mscz
 *.musicxml
-data/*.sqlite
-data/*.sqlite-wal
-data/*.sqlite-shm
+*.ckpt
+*.pt
+*.pth
+*.onnx
+*.smmdna
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
 .cache/
+
+# Heavy local datasets, neural model weights, and experiment scratch folders
+data/models/
+data/external_corpus/
+data/external_corpus_scaled/
+data/blind_benchmarks/
+data/training_audio/
+data/training_shards/
+out/
+raw_amt_comparison/
+MP4Test/
 
 # Secrets (BYOK API keys must never be committed)
 .env

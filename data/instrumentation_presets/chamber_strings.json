@@ -1,0 +1,58 @@
+{
+  "name": "chamber_strings",
+  "description": "4-part chamber string ensemble (Violin, Viola, Cello, Contrabass) for fast CPU calibration and recovery.",
+  "instruments": [
+    {
+      "id": "violin",
+      "name": "Violin",
+      "abbreviation": "Vln.",
+      "family": "strings",
+      "musicxml_sound": "strings.violin",
+      "midi_program": 41,
+      "clef_sign": "G",
+      "clef_line": 2,
+      "midi_min": 55,
+      "midi_max": 93,
+      "transpose_semitones": 0
+    },
+    {
+      "id": "viola",
+      "name": "Viola",
+      "abbreviation": "Vla.",
+      "family": "strings",
+      "musicxml_sound": "strings.viola",
+      "midi_program": 42,
+      "clef_sign": "C",
+      "clef_line": 3,
+      "midi_min": 48,
+      "midi_max": 81,
+      "transpose_semitones": 0
+    },
+    {
+      "id": "cello",
+      "name": "Violoncello",
+      "abbreviation": "Vc.",
+      "family": "strings",
+      "musicxml_sound": "strings.cello",
+      "midi_program": 43,
+      "clef_sign": "F",
+      "clef_line": 4,
+      "midi_min": 36,
+      "midi_max": 72,
+      "transpose_semitones": 0
+    },
+    {
+      "id": "contrabass",
+      "name": "Contrabass",
+      "abbreviation": "Cb.",
+      "family": "strings",
+      "musicxml_sound": "strings.contrabass",
+      "midi_program": 44,
+      "clef_sign": "F",
+      "clef_line": 4,
+      "midi_min": 28,
+      "midi_max": 58,
+      "transpose_semitones": 0
+    }
+  ]
+}
