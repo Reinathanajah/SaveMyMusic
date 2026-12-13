@@ -1,2 +1,1 @@
----
-SaveMyMusic Technical Wiki (59 pages) | [Home](Home.md) | [Architecture](01-Architecture-Overview.md) | [Naming & AST Gate](54-Codebase-Conventions-And-AST-Complexity-Gate.md) | [Verification Suite](55-Testing-Suite-And-Real-Oracle-Verification.md) | [3-Way Transkun Bus Roadmap](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md)
+**SaveMyMusic Technical Wiki** | Purified & Graphify-Synchronized (`100` modules, `McCabe CC <= 15`, `LOC <= 550`, `0` circular imports) | [Home](Home.md) | [Roadmap](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md)

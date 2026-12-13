@@ -33,4 +33,39 @@ flowchart TB
 2. **Head-to-Head Subsystem Mapping**: Pair individual SaveMyMusic features with their corresponding neural internal layers (e.g., `HallReverb` & tuning alignment before framewise Mel/CQT extraction; `DualClockBus` residual gradients guiding Semi-CRF span pruning; `PianoHandSplitter` & `VoiceAllocator` coupling with interval offsets).
 3. **Orchestral Generalization**: Apply the exact same bidirectional bus coupling pattern to multi-instrument `YourMT3+` MoE decoding for full-orchestra concert recordings.
 
----**Navigation:** [Wiki Home](Home.md) | Prev: [55. Testing Suite & Real-Oracle Verification](55-Testing-Suite-And-Real-Oracle-Verification.md)
+## Mathematical Formulations & 3-Way Fused SaveMyMusic <-> Transkun Semi-CRF Bus
+
+Instead of a one-way black-box pipeline (`Audio -> Transkun -> Post-Hoc Patch`), the next architectural phase **fuses SaveMyMusic directly into Transkun's internal Semi-CRF decoding** as a **3-Way Von Neumann Bus** (excluding optional BYOK, which stays purely symbolic):
+
+$$
+\Phi_{\text{fused}}(y \mid x) = \Phi_{\text{Transkun}}(y \mid x) + \alpha_{\text{bus}} \Psi_{\text{BusPhysics}}(y, V_{\text{obs}}) + \alpha_{\text{hall}} \Psi_{\text{HallDecay}}(y, \texttt{rt60Sec}) + \alpha_{\text{ovt}} \Psi_{\text{Overtone}}(y, W_{\text{fixed}}) + \alpha_{\text{dna}} \Psi_{\text{DNA}}(y)
+$$
+
+- **Head-to-Head Feature Mapping (No Global Bottleneck)**:
+  - `HallReverb.py` (`rt60Sec`, `carryInByBar`) modulates Transkun's **offset & frame sustain potentials** directly (curing Winter Wind Bar 5 persist tails at the source!).
+  - `CQTNMF.py` (`_peelHarmonicOvertones`, `estimateAudioTuningBins`) modulates Transkun's **onset & octave/twelfth emission logits** (curing Bar 5 spurious right-hand doubling!).
+  - `BeatDPTracker.py` & `PianoHandSplitter.py` constrain Transkun's **Semi-CRF segment transition grammar** in real time.
+  - `MuseScoreOracle.py` (`BusOuterLoop.py`) serves as **Branch 2 Ground-Truth Calibration**, closing the loop across all three branches!
+
+## Graphify Tree Observability
+
+This engineering reference page governs the **global SaveMyMusic codebase tree** tracked by **Graphify** (`2135` AST nodes, `9584` directed edges, `73` Leiden communities, **`0` circular imports**).
+
+### Top-10 Architectural God Nodes (Live Graphify Centrality)
+
+| Rank | Symbol | Owning Module | Community | Edges | Owning Wiki Page |
+|---:|---|---|---|---:|---|
+| `1` | `NoteEvent` | `engine/Schema.py` (`L146`) | `Community 42` | `359` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `2` | `CandidateNoteGraph` | `engine/Schema.py` (`L273`) | `Community 40` | `251` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `3` | `InstrumentationPreset` | `engine/Schema.py` (`L66`) | `Community 30` | `197` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `4` | `CQTConfig` | `engine/Config.py` (`L115`) | `Community 14` | `175` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `5` | `engine/Schema.py` | `engine/Schema.py` (`L1`) | `Community 6` | `148` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `6` | `DeTailStore` | `engine/calibration/DeTailStore.py` (`L205`) | `Community 15` | `127` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `7` | `Config.py` | `engine/Config.py` (`L1`) | `Community 9` | `112` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `8` | `loadPreset()` | `engine/Config.py` (`L99`) | `Community 13` | `104` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `9` | `decodeAudio()` | `engine/ingress/FFmpegLoader.py` (`L192`) | `Community 9` | `97` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
+| `10` | `CamelModel` | `engine/Schema.py` (`L25`) | `Community 31` | `97` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+
+---
+
+**Navigation:** [Wiki Home](Home.md) | Prev: [55. Testing Suite & Real-Oracle Verification](55-Testing-Suite-And-Real-Oracle-Verification.md)

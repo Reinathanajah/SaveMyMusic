@@ -26,4 +26,35 @@ SaveMyMusic tests avoid mocked synthesis or synthetic audio fakes wherever the r
 .venv/Scripts/python.exe -m pytest tests/test_wp1_stateless_dual_sphere.py tests/test_sprint5_structural_bass_and_phaselock.py tests/test_sprint6_zero_loss_quantizer.py tests/test_sprint7_hand_articulation_populis_key.py -q
 ```
 
----**Navigation:** [Wiki Home](Home.md) | Prev: [54. Naming Conventions & AST Complexity Gate](54-Codebase-Conventions-And-AST-Complexity-Gate.md) | Next: [56. Next-Phase Roadmap: 3-Way Transkun Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md)
+## Mathematical Formulations & Real-Oracle Evaluation Metrics
+
+All transcription and roundtrip suites evaluate **precision** `P`, **recall** `R`, and **harmonic `F_1` score** against ground-truth notes from real `MuseScore4.exe` renders and blind concert recordings:
+
+$$
+P = \frac{\text{TP}}{\text{TP} + \text{FP}}, \qquad R = \frac{\text{TP}}{\text{TP} + \text{FN}}, \qquad F_1 = \frac{2 P R}{P + R}
+$$
+
+- **Verified Post-Migration Baseline**: `62/62` (`100%`) fresh real-oracle + unit tests passing across `18` suites, `test_export_roundtrip` `pitch_F1 = 0.960` (`R = 1.000`), and `test_stage3b` TikTok AAC 96k + Repost MP3 128k `pitch_F1 = 0.923` (`R = 1.000`).
+
+## Graphify Tree Observability
+
+This engineering reference page governs the **global SaveMyMusic codebase tree** tracked by **Graphify** (`2135` AST nodes, `9584` directed edges, `73` Leiden communities, **`0` circular imports**).
+
+### Top-10 Architectural God Nodes (Live Graphify Centrality)
+
+| Rank | Symbol | Owning Module | Community | Edges | Owning Wiki Page |
+|---:|---|---|---|---:|---|
+| `1` | `NoteEvent` | `engine/Schema.py` (`L146`) | `Community 42` | `359` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `2` | `CandidateNoteGraph` | `engine/Schema.py` (`L273`) | `Community 40` | `251` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `3` | `InstrumentationPreset` | `engine/Schema.py` (`L66`) | `Community 30` | `197` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `4` | `CQTConfig` | `engine/Config.py` (`L115`) | `Community 14` | `175` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `5` | `engine/Schema.py` | `engine/Schema.py` (`L1`) | `Community 6` | `148` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `6` | `DeTailStore` | `engine/calibration/DeTailStore.py` (`L205`) | `Community 15` | `127` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `7` | `Config.py` | `engine/Config.py` (`L1`) | `Community 9` | `112` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `8` | `loadPreset()` | `engine/Config.py` (`L99`) | `Community 13` | `104` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `9` | `decodeAudio()` | `engine/ingress/FFmpegLoader.py` (`L192`) | `Community 9` | `97` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
+| `10` | `CamelModel` | `engine/Schema.py` (`L25`) | `Community 31` | `97` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+
+---
+
+**Navigation:** [Wiki Home](Home.md) | Prev: [54. Naming Conventions & AST Complexity Gate](54-Codebase-Conventions-And-AST-Complexity-Gate.md) | Next: [56. Next-Phase Roadmap: 3-Way Transkun Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md)

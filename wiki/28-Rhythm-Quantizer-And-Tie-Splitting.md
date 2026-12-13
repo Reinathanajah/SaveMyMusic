@@ -10,23 +10,125 @@
 2. **Zero-Loss Re-Articulation Invariant**: Rapid same-pitch re-articulations (`35 ms` apart) and dense cross-hand repeated notes (`piano_lh` -> `piano_rh`) are guaranteed **never to be dropped** during grid snapping (`tests/test_sprint6_zero_loss_quantizer.py` strictly verifies `len(quantizedSlots) == len(notes)`).
 3. **Barline Tie Splitting**: Notes crossing barlines are split cleanly during MusicXML emission with paired `<tie type="start"/>` / `<tie type="stop"/>` elements so every measure in every voice sums strictly to `measureDivs` (`0` duration errors).
 
-## Exact Module Inventory & Public API (Post-Migration AST)
+## Mathematical Formulations & Zero-Loss Barline Tie Splitting
 
-| Module Path | Python Import | LOC | Max McCabe CC | Classes | Functions |
-|---|---|---:|---:|---:|---:|
-| `engine/conductor/RhythmQuantizer.py` | `engine.conductor.RhythmQuantizer` | 252 | 11 | 1 | 6 |
+`RhythmQuantizer.py` maps every quantized note span `[s_i, e_i]` in **integer MusicXML divisions** (`divisions = 24` or `48` per quarter note) across measure boundaries `M_k = [k D_{\text{bar}}, (k+1) D_{\text{bar}})` via **exact interval partitioning**:
+
+$$
+[s_i, e_i] = \bigsqcup_{k=k_0}^{k_1} \Big( [s_i, e_i] \cap [k D_{\text{bar}}, (k+1) D_{\text{bar}}) \Big), \qquad \sum_{j} d_j = e_i - s_i
+$$
+
+- **Zero-Loss Duration Conservation**: Every split segment preserves **exact cumulative duration** (`sum(d_j) == e_i - s_i`) and links adjacent segments with paired `<tie type="start"/>` and `<tie type="stop"/>` elements.
+
+## Graphify Tree Observability
+
+- **Architectural Layer**: **Layer 3: Conductor & Engraving**
+- **Owned Tree Nodes**: `1` module(s) (`RhythmQuantizer.py`)
+- **Graphify Community Membership**: `Community 0`, `Community 6`
+- **Live AST Footprint**: `8` Graphify symbol nodes, `114` incident edges, **`0` circular imports**
+
+### Directed Graphify Dependency Lineage
+
+```mermaid
+flowchart LR
+  subgraph Upstream["Upstream Callers"]
+    UP_engine_conductor___init___py["__init__.py (4)"]
+    UP_engine_Pipeline_py["Pipeline.py (3)"]
+    UP_engine_export_ScoreXMLAssembler_py["ScoreXMLAssembler.py (3)"]
+    UP_engine_export_MusicXMLWriter_py["MusicXMLWriter.py (1)"]
+  end
+  subgraph Owned["This Wiki Page Scope"]
+    OW_engine_conductor_RhythmQuantizer_py["RhythmQuantizer.py"]
+  end
+  subgraph Downstream["Downstream Dependencies"]
+    DN_engine_Schema_py["Schema.py (14)"]
+    DN_engine_conductor_GridViterbiDP_py["GridViterbiDP.py (9)"]
+    DN_engine_Config_py["Config.py (4)"]
+    DN_engine_conductor_VoiceSlotCleaner_py["VoiceSlotCleaner.py (4)"]
+    DN_engine_structure_BeatTracker_py["BeatTracker.py (3)"]
+  end
+  UP_engine_conductor___init___py --> OW_engine_conductor_RhythmQuantizer_py
+  UP_engine_export_ScoreXMLAssembler_py --> OW_engine_conductor_RhythmQuantizer_py
+  UP_engine_Pipeline_py --> OW_engine_conductor_RhythmQuantizer_py
+  UP_engine_export_MusicXMLWriter_py --> OW_engine_conductor_RhythmQuantizer_py
+  OW_engine_conductor_RhythmQuantizer_py --> DN_engine_Schema_py
+  OW_engine_conductor_RhythmQuantizer_py --> DN_engine_conductor_GridViterbiDP_py
+  OW_engine_conductor_RhythmQuantizer_py --> DN_engine_Config_py
+  OW_engine_conductor_RhythmQuantizer_py --> DN_engine_conductor_VoiceSlotCleaner_py
+  OW_engine_conductor_RhythmQuantizer_py --> DN_engine_structure_BeatTracker_py
+```
+
+### Upstream Callers & Importers (`engine/`)
+
+| Caller Module | Graphify Edges | Owning Wiki Page |
+|---|---:|---|
+| `engine/conductor/__init__.py` | `4` | [27-Grid-Viterbi-DP-Quantizer](27-Grid-Viterbi-DP-Quantizer.md) |
+| `engine/Pipeline.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/export/ScoreXMLAssembler.py` | `3` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `engine/export/MusicXMLWriter.py` | `1` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+
+### Downstream Dependencies & Callees (`engine/`)
+
+| Dependency Module | Graphify Edges | Owning Wiki Page |
+|---|---:|---|
+| `engine/Schema.py` | `14` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/conductor/GridViterbiDP.py` | `9` | [27-Grid-Viterbi-DP-Quantizer](27-Grid-Viterbi-DP-Quantizer.md) |
+| `engine/Config.py` | `4` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/conductor/VoiceSlotCleaner.py` | `4` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
+| `engine/structure/BeatTracker.py` | `3` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
+
+### Verifying Test Suites (`tests/`)
+
+| Test Suite | Graphify Reference Edges |
+|---|---:|
+| `tests/test_rhythm_quantizer.py` | `6` |
+| `tests/test_sprint6_zero_loss_quantizer.py` | `4` |
+| `tests/test_all_features_and_byok_isolated.py` | `3` |
+| `tests/test_gate3_quantizer_engraving.py` | `3` |
+| `tests/test_gate4_piano_e2e.py` | `3` |
+| `tests/test_gate5_neural_orchestra.py` | `3` |
+| `tests/test_sprint1_routing_and_raw_anchors.py` | `3` |
+| `tests/test_transition_step2_forensic_fixes.py` | `3` |
+| `tests/test_transition_step3_sphere_and_musescore_adapter.py` | `3` |
+| `tests/test_unit1e_hybrid_ropetree_dna_loop.py` | `3` |
+| `tests/test_unit1f_form_and_concert_engraving.py` | `3` |
+
+## Complete Module & Symbol Tree (Zero-Truncation AST)
+
+| Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
+|---|---|---:|---:|---|---:|---:|---:|---|
+| `engine/conductor/RhythmQuantizer.py` | `engine.conductor.RhythmQuantizer` | `252` | `12` | `C0` | `114` | `0` | `1` | `2` / `4` |
 
 ### `engine/conductor/RhythmQuantizer.py`
-#### Classes & Data Contracts
 
-- **`BarlineSegment`**
-  - Fields: `measureIndex`, `startDiv`, `endDiv`, `midiPitch`, `tiedFromPrev`, `tiedToNext`, `dynamic`, `articulation`, `gridName`, `velocity`
+#### Classes & Complete Data Contracts
 
-#### Public Functions
+##### `BarlineSegment` (`L54`)
 
-| Function | Signature | CC | Summary |
-|---|---|---:|---|
-| `quantizeGraphDp` | `(graph, cfg)` -> `tuple[CandidateNoteGraph, list[GridName]]` | 11 | Sprint 6 Zero-Loss Beat-Relative Per-Staff DP Rhythm Quantizer: |
-| `splitSlotAcrossBarlines` | `(slot, measureDivs, totalMeasures)` -> `list[BarlineSegment]` | 4 | Deterministically split any quantized note slot crossing barlines with exact tie flags. |
+| Field | Type | Default |
+|---|---|---|
+| `measureIndex` | `int` | `-` |
+| `startDiv` | `int` | `-` |
+| `endDiv` | `int` | `-` |
+| `midiPitch` | `int` | `-` |
+| `tiedFromPrev` | `bool` | `-` |
+| `tiedToNext` | `bool` | `-` |
+| `dynamic` | `str` | `-` |
+| `articulation` | `str` | `-` |
+| `gridName` | `GridName` | `-` |
+| `velocity` | `int` | `80` |
 
----**Navigation:** [Wiki Home](Home.md) | Prev: [27. Grid Viterbi DP Quantizer](27-Grid-Viterbi-DP-Quantizer.md) | Next: [29. Voice Slot Cleaner & Chord Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md)
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_computeTotalBeats` | internal | `L67` | `3` | `(graph, useDynamic, secPerBeat) -> int` | - |
+| `_quantizeInstrumentStaff` | internal | `L82` | `9` | `(instNotes, graph, totalBeats, measureDivs, beatsPerMeasure, secPerBeat, useDynamic, sustain...` | - |
+| `_pianoHandPriority` | internal | `L138` | `2` | `(sl) -> int` | - |
+| `_dedupPianoCrossHandSlots` | internal | `L143` | `5` | `(allSlotPairs) -> list[QuantizedSlot]` | Drop ONLY true simultaneous cross-hand duplicate triggers (<= 25 ms apart). |
+| `quantizeGraphDp` | **public** | `L163` | `12` | `(graph, cfg) -> tuple[CandidateNoteGraph, list[GridName]]` | Sprint 6 Zero-Loss Beat-Relative Per-Staff DP Rhythm Quantizer: |
+| `splitSlotAcrossBarlines` | **public** | `L216` | `4` | `(slot, measureDivs, totalMeasures) -> list[BarlineSegment]` | Deterministically split any quantized note slot crossing barlines with exact tie flags. |
+
+---
+
+**Navigation:** [Wiki Home](Home.md) | Prev: [27. Grid Viterbi DP Quantizer](27-Grid-Viterbi-DP-Quantizer.md) | Next: [29. Voice Slot Cleaner & Chord Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md)

@@ -43,3 +43,11 @@ MP4Test/
 # Secrets (BYOK API keys must never be committed)
 .env
 .env.local
+
+# Local agent protocol, Graphify knowledge graph, and Obsidian persistent node vault
+AGENTS.md
+graphify-out/
+.graphify/
+.graphify*
+obsidian/
+.obsidian/

@@ -17,28 +17,140 @@ Acoustic chromagrams often misclassify minor keys as their dominant or relative 
 - **Fermatas**: Detected on sustained held cadence notes preceding tempo cliffs or piece endings.
 - **Auto `8va` / `8vb` Octave Shifts (`detectOctaveShifts`)**: Identifies sustained extreme-register runs (`>= 5` consecutive notes above `C6` for treble `8va` or below `E2` for bass `8vb`) to keep ledger lines readable without altering sounding MIDI pitch.
 
-## Exact Module Inventory & Public API (Post-Migration AST)
+## Mathematical Formulations & Viterbi Key HMM + Formal Self-Similarity
 
-| Module Path | Python Import | LOC | Max McCabe CC | Classes | Functions |
-|---|---|---:|---:|---:|---:|
-| `engine/structure/KeyDetector.py` | `engine.structure.KeyDetector` | 325 | 12 | 0 | 8 |
-| `engine/structure/FormAnalyzer.py` | `engine.structure.FormAnalyzer` | 390 | 10 | 0 | 15 |
+`KeyDetector.py` extracts **12-bin pitch-class profiles** `x_m` per measure and computes **Krumhansl-Schmuckler Pearson correlations** against all `24` major/minor key templates `mu_k`, decoded through a **Viterbi Hidden Markov Model** penalizing modulations by **circle-of-fifths distance** `d_5(k_{m-1}, k_m)`:
 
-### `engine/structure/KeyDetector.py`
-#### Public Functions
+$$
+\rho(x_m, \mu_k) = \frac{(x_m - \bar{x}_m)^\top (\mu_k - \bar{\mu}_k)}{\|x_m - \bar{x}_m\|_2 \, \|\mu_k - \bar{\mu}_k\|_2}, \qquad \log A(k_{m-1} \to k_m) = -\lambda_{\text{mod}} \cdot d_5(k_{m-1}, k_m)
+$$
 
-| Function | Signature | CC | Summary |
-|---|---|---:|---|
-| `detectKeyFromNotes` | `(notes)` | 10 | Gate 4 Symbolic Key Detector (100% immune to acoustic 3rd-harmonic overtone fifth-shift!). |
-| `detectKey` | `(audio, sampleRate, hopLength)` | 7 | Estimate musical key via overtone-debiased CQT chromagram + low-register bass anchor. |
-| `detectLocalBarKeysViterbi` | `(notes, beatTimesSec, tempoBpm, beatsPerMeasure, globalFifths, globalMode, ...)` | 12 | Sprint 7 (`F11`) Conservative 24-State Local Key / Modulation Viterbi HMM: |
+- **Self-Similarity Form Matrix (`FormAnalyzer.py`)**: Cosine similarity `S_{i,j}` across bar-level chroma/rhythm descriptors reveals **binary/ternary/sonata phrase boundaries** (`A`, `B`, `A'`, `Coda`):
+
+$$
+S_{i,j} = \frac{f_i^\top f_j}{\|f_i\|_2 \, \|f_j\|_2 + \epsilon}
+$$
+
+## Graphify Tree Observability
+
+- **Architectural Layer**: **Layer 1.5: Structure & Meter**
+- **Owned Tree Nodes**: `2` module(s) (`FormAnalyzer.py, KeyDetector.py`)
+- **Graphify Community Membership**: `Community 6`, `Community 17`, `Community 40`, `Community 49`
+- **Live AST Footprint**: `25` Graphify symbol nodes, `215` incident edges, **`0` circular imports**
+
+### Directed Graphify Dependency Lineage
+
+```mermaid
+flowchart LR
+  subgraph Upstream["Upstream Callers"]
+    UP_engine_structure___init___py["__init__.py (8)"]
+    UP_engine_PipelineFrontend_py["PipelineFrontend.py (4)"]
+    UP_engine_Pipeline_py["Pipeline.py (2)"]
+  end
+  subgraph Owned["This Wiki Page Scope"]
+    OW_engine_structure_FormAnalyzer_py["FormAnalyzer.py"]
+    OW_engine_structure_KeyDetector_py["KeyDetector.py"]
+  end
+  subgraph Downstream["Downstream Dependencies"]
+    DN_engine_Schema_py["Schema.py (33)"]
+    DN_engine_structure_BeatTracker_py["BeatTracker.py (6)"]
+  end
+  UP_engine_structure___init___py --> OW_engine_structure_FormAnalyzer_py
+  UP_engine_Pipeline_py --> OW_engine_structure_FormAnalyzer_py
+  OW_engine_structure_FormAnalyzer_py --> DN_engine_Schema_py
+  OW_engine_structure_FormAnalyzer_py --> DN_engine_structure_BeatTracker_py
+  UP_engine_structure___init___py --> OW_engine_structure_KeyDetector_py
+  UP_engine_PipelineFrontend_py --> OW_engine_structure_KeyDetector_py
+  OW_engine_structure_KeyDetector_py --> DN_engine_Schema_py
+  OW_engine_structure_KeyDetector_py --> DN_engine_structure_BeatTracker_py
+```
+
+### Upstream Callers & Importers (`engine/`)
+
+| Caller Module | Graphify Edges | Owning Wiki Page |
+|---|---:|---|
+| `engine/structure/__init__.py` | `8` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
+| `engine/PipelineFrontend.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/Pipeline.py` | `2` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+
+### Downstream Dependencies & Callees (`engine/`)
+
+| Dependency Module | Graphify Edges | Owning Wiki Page |
+|---|---:|---|
+| `engine/Schema.py` | `33` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/structure/BeatTracker.py` | `6` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
+
+### Verifying Test Suites (`tests/`)
+
+| Test Suite | Graphify Reference Edges |
+|---|---:|
+| `tests/test_unit1f_form_and_concert_engraving.py` | `6` |
+| `tests/test_all_features_and_byok_isolated.py` | `4` |
+| `tests/test_transition_step3_sphere_and_musescore_adapter.py` | `4` |
+| `tests/test_gate4_piano_e2e.py` | `3` |
+| `tests/test_sprint7_hand_articulation_populis_key.py` | `3` |
+| `tests/test_structure.py` | `3` |
+| `tests/test_unit1e_hybrid_ropetree_dna_loop.py` | `3` |
+| `tests/test_gate5_neural_orchestra.py` | `2` |
+| `tests/test_transition_step2_forensic_fixes.py` | `2` |
+| `tests/test_transition_step4_eigen_newton_byok.py` | `2` |
+
+## Complete Module & Symbol Tree (Zero-Truncation AST)
+
+| Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
+|---|---|---:|---:|---|---:|---:|---:|---|
+| `engine/structure/FormAnalyzer.py` | `engine.structure.FormAnalyzer` | `390` | `10` | `C40` | `123` | `0` | `0` | `2` / `13` |
+| `engine/structure/KeyDetector.py` | `engine.structure.KeyDetector` | `325` | `13` | `C17` | `92` | `7` | `0` | `3` / `5` |
 
 ### `engine/structure/FormAnalyzer.py`
-#### Public Functions
 
-| Function | Signature | CC | Summary |
-|---|---|---:|---|
-| `detectOctaveShifts` | `(graph, preset, highTriggerMidi, highSustainMidi, lowTriggerMidi, lowSustainMidi, ...)` -> `list[OctaveShiftEvent]` | 8 | Detect clean, publication-grade `8va` (treble) and `8vb` (bass) octave-shift spans |
-| `analyzeMusicalForm` | `(graph, preset)` | 5 | Unit 1F Musical Form & Structural Notation Analyzer: |
+#### All Functions (Public API + Internal Helpers)
 
----**Navigation:** [Wiki Home](Home.md) | Prev: [17. Meter, Downbeat & Cadence Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) | Next: [19. Phase-Invariant CQT & Supervised NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md)
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_estimateTotalMeasures` | internal | `L15` | `4` | `(graph) -> int` | - |
+| `_measureIndexForSec` | internal | `L27` | `2` | `(timeSec, graph, totalMeasures) -> int` | - |
+| `_buildBarChromaRhythmFeatures` | internal | `L37` | `10` | `(graph, totalMeasures) -> np.ndarray` | Build L2-normalized 16D feature vector per measure: 12D pitch-class chroma + 4D density/register. |
+| `_beatSpan` | internal | `L73` | `2` | `(t0, t1, graph, spb) -> float` | - |
+| `_clusterInstrumentNotes` | internal | `L81` | `7` | `(notes) -> list[tuple[float, float, int, int]]` | - |
+| `_flushOctaveRun` | internal | `L103` | `5` | `(shifts, clusters, runStart, endIdx, runHasPeak, runCount, instId, shiftType, minNotes, minB...` | - |
+| `_scanOctaveShiftRuns` | internal | `L132` | `8` | `(clusters, instId, shiftType, triggerMidi, sustainMidi, isHigh, minNotes, minBeats, graph, s...` | - |
+| `_mergeOctaveShifts` | internal | `L175` | `6` | `(shifts, graph, spb) -> list[OctaveShiftEvent]` | - |
+| `detectOctaveShifts` | **public** | `L195` | `10` | `(graph, preset, highTriggerMidi, highSustainMidi, lowTriggerMidi, lowSustainMidi, minNotes,...` | Detect clean, publication-grade `8va` (treble) and `8vb` (bass) octave-shift spans so extreme virtuoso passages (e.g., Chopin Winter Wind... |
+| `_addFormMarker` | internal | `L241` | `2` | `(markers, seenKeys, totalMeasures, mNum, mType, label, placement) -> None` | - |
+| `_hasPreTransitionFermata` | internal | `L265` | `6` | `(graph, prevM, beatsPerBar) -> bool` | - |
+| `_detectTempoBoundaryMarkers` | internal | `L283` | `6` | `(graph, markers, seenKeys, totalMeasures) -> None` | - |
+| `_detectSsmRepeatMarkers` | internal | `L308` | `8` | `(ssm, totalMeasures, markers, seenKeys) -> None` | - |
+| `_detectOrchestralRehearsalMarkers` | internal | `L332` | `8` | `(ssm, totalMeasures, markers, seenKeys) -> None` | - |
+| `analyzeMusicalForm` | **public** | `L359` | `5` | `(graph, preset) -> tuple[list[FormMarkerEvent], list[OctaveShiftEvent]]` | Unit 1F Musical Form & Structural Notation Analyzer: |
+
+### `engine/structure/KeyDetector.py`
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_KS_MAJOR` | `L12` | `np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], dtype=np.float64)` |
+| `_KS_MINOR` | `L16` | `np.array([6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.45], dtype=np.float64)` |
+| `_MAJOR_NAMES` | `L21` | `['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']` |
+| `_MINOR_NAMES` | `L22` | `['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'G#', 'A', 'Bb', 'B']` |
+| `_MAJOR_FIFTHS` | `L25` | `[0, -5, 2, -3, 4, -1, 6, 1, -4, 3, -2, 5]` |
+| `_MINOR_FIFTHS` | `L26` | `[-3, 4, -1, -6, 1, -4, 3, -2, 5, 0, -5, 2]` |
+| `_BASS_INSTRUMENT_IDS` | `L169` | `{'piano_lh', 'cello', 'contrabass', 'bassoon', 'tuba'}` |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_pearson` | internal | `L29` | `2` | `(a, b) -> float` | - |
+| `_scorePitchClassProfile` | internal | `L38` | `10` | `(profile, bassProfile, cadencePcs) -> tuple[str, Literal['major', 'minor'], int, float]` | - |
+| `detectKeyFromNotes` | **public** | `L86` | `11` | `(notes) -> tuple[str, Literal['major', 'minor'], int, float]` | Gate 4 Symbolic Key Detector (100% immune to acoustic 3rd-harmonic overtone fifth-shift!). |
+| `detectKey` | **public** | `L120` | `7` | `(audio, sampleRate, hopLength) -> tuple[str, Literal['major', 'minor'], int, float]` | Estimate musical key via overtone-debiased CQT chromagram + low-register bass anchor. |
+| `_buildBarChromaAndBass` | internal | `L172` | `8` | `(notes, bts, useDyn, tempoBpm, spb, bpb, nBars) -> tuple[np.ndarray, np.ndarray]` | - |
+| `_computeBarKeyEmissions` | internal | `L203` | `11` | `(barChroma, barBass, mI, nBars, states, templates, globalIdx, globalKeyPrior) -> np.ndarray` | - |
+| `_viterbiDecodeBarKeys` | internal | `L241` | `5` | `(barChroma, barBass, nBars, states, templates, globalIdx, switchPenalty, globalKeyPrior) ->...` | - |
+| `detectLocalBarKeysViterbi` | **public** | `L276` | `13` | `(notes, beatTimesSec, tempoBpm, beatsPerMeasure, globalFifths, globalMode, switchPenalty, gl...` | Sprint 7 (`F11`) Conservative 24-State Local Key / Modulation Viterbi HMM: |
+
+---
+
+**Navigation:** [Wiki Home](Home.md) | Prev: [17. Meter, Downbeat & Cadence Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) | Next: [19. Phase-Invariant CQT & Supervised NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md)

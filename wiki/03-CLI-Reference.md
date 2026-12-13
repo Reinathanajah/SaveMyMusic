@@ -40,17 +40,85 @@ savemymusic recover performance.webm -o out/ --preset chamber_strings --byok --b
 - `--byok`, `--byok-provider`, `--byok-model`, `--byok-base-url`: Enable Stage 3C symbolic patching over HTTPS using local `.env` credentials.
 - `--dna-db` / `--no-dna`: Configure or disable Stage 3++ vEB Song DNA reinforcement.
 
-## Exact Module Inventory & Public API (Post-Migration AST)
+## Mathematical Formulations & CLI Determinism Guarantees
 
-| Module Path | Python Import | LOC | Max McCabe CC | Classes | Functions |
-|---|---|---:|---:|---:|---:|
-| `engine/CLI.py` | `engine.CLI` | 298 | 12 | 0 | 2 |
+The packaged entrypoint `savemymusic` (`engine.CLI:main`) enforces **stateless deterministic execution** across subcommands (`verify`, `calibrate`, `train-prior`, `recover`, `build-dna-universe`). Given fixed audio bytes `X`, preset `P`, and configuration `C`, the **output hash** `H(G)` is strictly invariant across repeated runs:
+
+$$
+H\big(\text{recover}(X, P, C)_{t_1}\big) = H\big(\text{recover}(X, P, C)_{t_2}\big)
+$$
+
+- **Zero-Audio-Egress Guarantee**: When `--byok-provider` is enabled, **raw waveform bytes transmitted** `B_audio` are strictly `0`:
+
+$$
+B_{\text{audio}}^{\text{egress}} = 0 \quad (\text{symbolic JSON only})
+$$
+
+## Graphify Tree Observability
+
+- **Architectural Layer**: **Core & Contracts**
+- **Owned Tree Nodes**: `1` module(s) (`CLI.py`)
+- **Graphify Community Membership**: `Community 13`
+- **Live AST Footprint**: `3` Graphify symbol nodes, `47` incident edges, **`0` circular imports**
+
+### Directed Graphify Dependency Lineage
+
+```mermaid
+flowchart LR
+  subgraph Owned["This Wiki Page Scope"]
+    OW_engine_CLI_py["CLI.py"]
+  end
+  subgraph Downstream["Downstream Dependencies"]
+    DN_engine_Pipeline_py["Pipeline.py (11)"]
+    DN_engine_Config_py["Config.py (9)"]
+    DN_engine_ingress_FFmpegLoader_py["FFmpegLoader.py (3)"]
+    DN_engine_refiner_LLMClient_py["LLMClient.py (3)"]
+    DN_engine_dna___init___py["__init__.py (1)"]
+  end
+  OW_engine_CLI_py --> DN_engine_Pipeline_py
+  OW_engine_CLI_py --> DN_engine_Config_py
+  OW_engine_CLI_py --> DN_engine_refiner_LLMClient_py
+  OW_engine_CLI_py --> DN_engine_ingress_FFmpegLoader_py
+  OW_engine_CLI_py --> DN_engine_dna___init___py
+```
+
+### Upstream Callers & Importers (`engine/`)
+
+- **Root entrypoint or top-level facade**: no upstream `engine/` callers outside this page.
+
+### Downstream Dependencies & Callees (`engine/`)
+
+| Dependency Module | Graphify Edges | Owning Wiki Page |
+|---|---:|---|
+| `engine/Pipeline.py` | `11` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/Config.py` | `9` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/ingress/FFmpegLoader.py` | `3` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
+| `engine/refiner/LLMClient.py` | `3` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
+| `engine/dna/__init__.py` | `1` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
+
+### Verifying Test Suites (`tests/`)
+
+| Test Suite | Graphify Reference Edges |
+|---|---:|
+| `tests/test_conductor_rtree.py` | `3` |
+| `tests/test_export_roundtrip.py` | `2` |
+| `tests/test_rope_tree.py` | `2` |
+
+## Complete Module & Symbol Tree (Zero-Truncation AST)
+
+| Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
+|---|---|---:|---:|---|---:|---:|---:|---|
+| `engine/CLI.py` | `engine.CLI` | `298` | `12` | `C13` | `47` | `0` | `0` | `1` / `1` |
 
 ### `engine/CLI.py`
-#### Public Functions
 
-| Function | Signature | CC | Summary |
-|---|---|---:|---|
-| `main` | `(argv)` -> `int` | 12 | Internal pipeline helper. |
+#### All Functions (Public API + Internal Helpers)
 
----**Navigation:** [Wiki Home](Home.md) | Prev: [02. Pipeline Orchestration](02-Pipeline-Orchestration.md) | Next: [04. Configuration & Presets](04-Configuration-And-Presets.md)
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_buildParser` | internal | `L34` | `1` | `() -> argparse.ArgumentParser` | - |
+| `main` | **public** | `L163` | `12` | `(argv) -> int` | - |
+
+---
+
+**Navigation:** [Wiki Home](Home.md) | Prev: [02. Pipeline Orchestration](02-Pipeline-Orchestration.md) | Next: [04. Configuration & Presets](04-Configuration-And-Presets.md)

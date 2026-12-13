@@ -1,34 +1,64 @@
-# SaveMyMusic Technical Wiki
+# SaveMyMusic Technical Wiki (Purified & Graphify-Observable)
 
-> Comprehensive 59-page engineering reference for the local CPU-only orchestral and solo piano audio-to-MuseScore 4 (`.mscz`) recovery engine.
+> **Complete, zero-truncation architectural encyclopedia** for SaveMyMusic, synchronized directly against **Graphify AST + Leiden Communities** (`graphify-out/graph.json`) so every module, class, field, public API, internal helper, formula, and dependency edge in the codebase tree is 100% observable.
 
-SaveMyMusic recovers lost or audio-only MuseScore 4 scores (`.mp4`, `.wav`, `.flac`, `.m4a`, `.ogg`, `.webm`) back into clean, studio-editable **MusicXML 4.0** and native **MuseScore 4 `.mscz`** archives using real local **MuseScore 4 CLI** (`-j` batch rendering + MuseSounds Core) as a closed-loop physical audio oracle.
+## Purification & Notation Standard
 
-## Verified Codebase Metrics
+Every page in this Wiki follows four strict readability and completeness laws:
 
-| Metric | Value | Standard / Gate |
-|---|---|---|
-| Engine Python Modules | 100 files across 10 subpackages + root | 100% standalone circular-import-free |
-| Total Engine Production LOC | 29,778 LOC | Max 549 LOC/file (strict gate `<= 550`) |
-| Max McCabe Cyclomatic Complexity | 15 | Zero violations (strict gate `<= 15`) |
-| Naming Convention | Transkun-aligned `PascalCase` modules/classes, `camelCase` APIs | Zero snake_case API drift + `CamelModel` JSON wire compatibility |
-| External Network Audio Upload | 0 bytes | Hard `assertZeroAudioEgress` contract on BYOK refiner |
+1. **Complete Graphify Tree Observability**: Every `engine/` module (`100/100`), class, field (zero truncation), public function, internal helper, Graphify community ID, upstream caller, downstream callee, and verifying test suite is explicitly mapped without overlapping page ownership.
+2. **Rendered LaTeX Formulas (`$$ ... $$`)**: Every mathematical objective, acoustic transfer model, DP recurrence, threshold rule, and complexity bound is rendered in display `$$ ... $$` LaTeX.
+3. **Consolas / Monospace Variables**: Every identifier, variable, parameter, field, constant, CLI flag, and module path uses inline code formatting (`variableName`).
+4. **Bolded Meaningful Concepts**: Core architectural mechanisms, invariants, physical properties, and known failure modes are **bolded** for immediate visual scanning.
 
-## End-to-End Architecture Flow
+## Live Codebase & Graphify Telemetry
+
+- **Verified Commit**: `ba463cf` (`0` circular imports, `62/62` fresh post-migration real-oracle + unit tests passing)
+- **Engine Footprint**: `100` modules, `29,778` total LOC (`max LOC = 549 <= 550`), `110` classes, `817` top-level functions (`max McCabe CC = 15 <= 15`)
+- **Graphify Knowledge Graph**: `2,135` AST nodes, `9,584` directed edges, `73` Leiden communities
+- **Naming Standard**: Transkun-aligned `PascalCase` modules & classes, `camelCase` functions/methods/fields, `UPPER_SNAKE_CASE` constants, backward-compatible `snake_case` JSON/SQLite via `CamelModel`
+
+## Global Codebase Architecture & Dataflow
 
 ```mermaid
-flowchart LR
-  A["Layer 0: FFmpeg Ingress + Hall RT60 + Codec Profile"] --> B["Layer 1.5: Structure, Beats, Meter & Key"]
-  B --> C["Layer 2: CQT-NMF / Transkun V2 / YourMT3+ Frontends"]
-  D["Layer 1: MuseScore 4 Oracle + DeTailStore SQLite"] --> C
-  C --> E["Layer 3: GlobalController + 2D R-Tree + DP Quantizer"]
-  E --> F["Layer 4: Articulation FSM + Sphere Manifold + Dual-Clock Bus"]
-  F --> G["Layer 5: Adaptive RopeTree + Stage 3++ vEB Song DNA"]
-  G --> H["Layer 6: Optional BYOK Zero-Audio-Egress Symbolic Refiner"]
-  H --> I["Layer 7: MusicXML 4.0 Writer + MuseScore 4 .mscz + Heatmap"]
+flowchart TD
+  A["Layer 0: Ingress & Acoustics (FFmpeg, HallReverb, CodecProfile)"] --> B["Layer 1: MuseScore 4 Batch Oracle & DeTailStore"]
+  A --> C["Layer 1.5: Structure, Onsets, Tempogram, Beat DP & Key HMM"]
+  B --> D["Layer 2: CQT-NMF, Transkun V2, YourMT3+ & Eigen-Newton"]
+  C --> D
+  D --> E["Layer 4: Dual-Clock Von Neumann Bus (I/2 Inner + MS4 Outer)"]
+  E --> F["Layer 5: Adaptive RopeTree & Stage 3++ Sparse vEB DNA"]
+  F --> G["Layer 3: 2D R-Tree Conductor, GlobalController & DP Quantizer"]
+  G --> H["Layer 6: Optional Zero-Audio BYOK Symbolic Refiner"]
+  H --> I["Layer 7: MusicXML 4.0 -> MuseScore 4 .mscz + Residual Heatmap"]
 ```
 
-## Complete Wiki Index
+## Top-20 Architectural God Nodes (Live Graphify Centrality)
+
+| Rank | Symbol | Module & Line | Community | Incident Edges | Owning Wiki Page |
+|---:|---|---|---|---:|---|
+| `1` | `NoteEvent` | `engine/Schema.py` (`L146`) | `Community 42` | `359` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `2` | `CandidateNoteGraph` | `engine/Schema.py` (`L273`) | `Community 40` | `251` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `3` | `InstrumentationPreset` | `engine/Schema.py` (`L66`) | `Community 30` | `197` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `4` | `CQTConfig` | `engine/Config.py` (`L115`) | `Community 14` | `175` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `5` | `engine/Schema.py` | `engine/Schema.py` (`L1`) | `Community 6` | `148` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `6` | `DeTailStore` | `engine/calibration/DeTailStore.py` (`L205`) | `Community 15` | `127` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `7` | `Config.py` | `engine/Config.py` (`L1`) | `Community 9` | `112` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `8` | `loadPreset()` | `engine/Config.py` (`L99`) | `Community 13` | `104` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `9` | `decodeAudio()` | `engine/ingress/FFmpegLoader.py` (`L192`) | `Community 9` | `97` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
+| `10` | `CamelModel` | `engine/Schema.py` (`L25`) | `Community 31` | `97` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `11` | `Pipeline.py` | `engine/Pipeline.py` (`L1`) | `Community 13` | `84` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `12` | `OrchestrationPrior` | `engine/ropetree/OrchestrationPrior.py` (`L70`) | `Community 28` | `76` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
+| `13` | `MuseScoreOracle.py` | `engine/calibration/MuseScoreOracle.py` (`L1`) | `Community 26` | `72` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
+| `14` | `MusicXMLWriter.py` | `engine/export/MusicXMLWriter.py` (`L1`) | `Community 34` | `70` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `15` | `EngineConfig` | `engine/Config.py` (`L235`) | `Community 13` | `69` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `16` | `CorpusBuilder.py` | `engine/dna/CorpusBuilder.py` (`L1`) | `Community 32` | `64` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
+| `17` | `writeMusicxmlScore()` | `engine/export/MusicXMLWriter.py` (`L42`) | `Community 7` | `63` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `18` | `GlobalController.py` | `engine/conductor/GlobalController.py` (`L1`) | `Community 55` | `63` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
+| `19` | `EigenNewton.py` | `engine/spectral/EigenNewton.py` (`L1`) | `Community 5` | `63` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
+| `20` | `runMusescoreBatch()` | `engine/calibration/MuseScoreOracle.py` (`L190`) | `Community 7` | `62` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
+
+## Complete 56-Page Wiki Directory
 
 ### Core & Contracts
 
@@ -115,3 +145,164 @@ flowchart LR
 - [54. Naming Conventions & AST Complexity Gate](54-Codebase-Conventions-And-AST-Complexity-Gate.md)
 - [55. Testing Suite & Real-Oracle Verification](55-Testing-Suite-And-Real-Oracle-Verification.md)
 - [56. Next-Phase Roadmap: 3-Way Transkun Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md)
+
+## Complete Observable Codebase Tree (`100` Modules Across `11` Layers)
+
+### Core & Contracts (`8` modules)
+
+| Module | LOC | Max CC | Community | Edges | Classes | Functions | Owning Wiki Page |
+|---|---:|---:|---|---:|---:|---:|---|
+| `engine/CLI.py` | `298` | `12` | `C13` | `47` | `0` | `2` | [03-CLI-Reference](03-CLI-Reference.md) |
+| `engine/Config.py` | `250` | `8` | `C9` | `746` | `11` | `5` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/Pipeline.py` | `468` | `13` | `C13` | `201` | `0` | `6` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/PipelineFrontend.py` | `411` | `7` | `C30` | `174` | `2` | `8` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/PipelineRMSExport.py` | `384` | `13` | `C54` | `124` | `0` | `8` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/PipelineRefinement.py` | `441` | `11` | `C53` | `150` | `2` | `7` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/Schema.py` | `388` | `4` | `C6` | `1459` | `23` | `1` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/__init__.py` | `3` | `0` | `C71` | `1` | `0` | `0` | [01-Architecture-Overview](01-Architecture-Overview.md) |
+
+### Layer 0: Ingress & Acoustics (`4` modules)
+
+| Module | LOC | Max CC | Community | Edges | Classes | Functions | Owning Wiki Page |
+|---|---:|---:|---|---:|---:|---:|---|
+| `engine/ingress/CodecProfile.py` | `274` | `12` | `C16` | `177` | `0` | `8` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
+| `engine/ingress/FFmpegLoader.py` | `283` | `12` | `C17` | `214` | `0` | `9` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
+| `engine/ingress/HallReverb.py` | `404` | `11` | `C29` | `215` | `1` | `10` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
+| `engine/ingress/__init__.py` | `37` | `0` | `C16` | `17` | `0` | `0` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
+
+### Layer 1: Calibration & Oracle (`5` modules)
+
+| Module | LOC | Max CC | Community | Edges | Classes | Functions | Owning Wiki Page |
+|---|---:|---:|---|---:|---:|---:|---|
+| `engine/calibration/DeTailStore.py` | `532` | `14` | `C15` | `345` | `2` | `1` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `engine/calibration/MuseScoreOracle.py` | `377` | `11` | `C26` | `246` | `0` | `11` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
+| `engine/calibration/OracleTemplates.py` | `300` | `12` | `C26` | `97` | `0` | `10` | [10-Oracle-Templates-And-Shifted-CQT](10-Oracle-Templates-And-Shifted-CQT.md) |
+| `engine/calibration/VoiceAllocator.py` | `155` | `15` | `C42` | `37` | `0` | `5` | [12-Voice-Allocator-And-Counterpoint-Splitting](12-Voice-Allocator-And-Counterpoint-Splitting.md) |
+| `engine/calibration/__init__.py` | `18` | `0` | `C26` | `8` | `0` | `0` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
+
+### Layer 1.5: Structure & Meter (`10` modules)
+
+| Module | LOC | Max CC | Community | Edges | Classes | Functions | Owning Wiki Page |
+|---|---:|---:|---|---:|---:|---:|---|
+| `engine/structure/BeatDPTracker.py` | `215` | `15` | `C41` | `52` | `0` | `7` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
+| `engine/structure/BeatTracker.py` | `232` | `15` | `C3` | `156` | `1` | `7` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
+| `engine/structure/FormAnalyzer.py` | `390` | `10` | `C40` | `123` | `0` | `15` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
+| `engine/structure/KeyDetector.py` | `325` | `13` | `C17` | `92` | `0` | `8` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
+| `engine/structure/MeterTempo.py` | `130` | `15` | `C49` | `29` | `0` | `3` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
+| `engine/structure/MeterTempoMap.py` | `310` | `13` | `C3` | `93` | `0` | `14` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
+| `engine/structure/OnsetEnvelopes.py` | `336` | `15` | `C3` | `108` | `0` | `15` | [14-Hybrid-Onset-Envelopes-And-Macro-Regimes](14-Hybrid-Onset-Envelopes-And-Macro-Regimes.md) |
+| `engine/structure/SilenceSegmenter.py` | `122` | `7` | `C41` | `33` | `0` | `5` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
+| `engine/structure/TempogramViterbi.py` | `395` | `15` | `C3` | `91` | `0` | `12` | [15-Unbiased-Tempogram-And-Subdivision-Clock](15-Unbiased-Tempogram-And-Subdivision-Clock.md) |
+| `engine/structure/__init__.py` | `111` | `12` | `C49` | `52` | `0` | `1` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
+
+### Layer 2: Spectral & Neural (`11` modules)
+
+| Module | LOC | Max CC | Community | Edges | Classes | Functions | Owning Wiki Page |
+|---|---:|---:|---|---:|---:|---:|---|
+| `engine/spectral/CQTNMF.py` | `515` | `13` | `C18` | `242` | `0` | `18` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
+| `engine/spectral/DualBandInterpolator.py` | `427` | `12` | `C25` | `142` | `1` | `17` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
+| `engine/spectral/EigenModels.py` | `126` | `4` | `C5` | `49` | `4` | `0` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
+| `engine/spectral/EigenNewton.py` | `500` | `10` | `C5` | `218` | `1` | `15` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
+| `engine/spectral/GaussNewtonSolver.py` | `288` | `7` | `C5` | `88` | `1` | `7` | [25-Continuous-Gauss-Newton-Optimizer](25-Continuous-Gauss-Newton-Optimizer.md) |
+| `engine/spectral/HotSpectralDB.py` | `166` | `6` | `C8` | `66` | `1` | `1` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
+| `engine/spectral/MIDISeed.py` | `136` | `12` | `C30` | `48` | `0` | `4` | [23-MIDI-Seed-Fusion](23-MIDI-Seed-Fusion.md) |
+| `engine/spectral/NeuralOrchestra.py` | `493` | `14` | `C11` | `150` | `1` | `17` | [22-Neural-Orchestra-YourMT3-Frontend](22-Neural-Orchestra-YourMT3-Frontend.md) |
+| `engine/spectral/NeuralPiano.py` | `291` | `14` | `C6` | `127` | `2` | `5` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
+| `engine/spectral/PianoHandSplitter.py` | `428` | `11` | `C21` | `111` | `0` | `19` | [21-Piano-Hand-Splitter-Viterbi-DP](21-Piano-Hand-Splitter-Viterbi-DP.md) |
+| `engine/spectral/__init__.py` | `16` | `0` | `C30` | `8` | `0` | `0` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
+
+### Layer 3: Conductor & Engraving (`14` modules)
+
+| Module | LOC | Max CC | Community | Edges | Classes | Functions | Owning Wiki Page |
+|---|---:|---:|---|---:|---:|---:|---|
+| `engine/conductor/BeamingRules.py` | `152` | `11` | `C2` | `60` | `1` | `6` | [30-Standard-Meter-Beaming-Rules](30-Standard-Meter-Beaming-Rules.md) |
+| `engine/conductor/ChordSlotHelpers.py` | `388` | `13` | `C0` | `120` | `0` | `17` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
+| `engine/conductor/ConductorPass.py` | `424` | `15` | `C1` | `144` | `1` | `12` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
+| `engine/conductor/GlobalController.py` | `353` | `9` | `C55` | `151` | `1` | `10` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
+| `engine/conductor/GridViterbiDP.py` | `400` | `12` | `C0` | `115` | `0` | `18` | [27-Grid-Viterbi-DP-Quantizer](27-Grid-Viterbi-DP-Quantizer.md) |
+| `engine/conductor/PopulisConsensus.py` | `380` | `15` | `C43` | `94` | `1` | `13` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
+| `engine/conductor/RMSGainCalibrator.py` | `321` | `13` | `C50` | `100` | `1` | `11` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
+| `engine/conductor/RTree2D.py` | `238` | `9` | `C1` | `109` | `4` | `1` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
+| `engine/conductor/RhythmQuantizer.py` | `252` | `12` | `C0` | `114` | `1` | `6` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
+| `engine/conductor/RoutingPolicy.py` | `322` | `14` | `C52` | `77` | `1` | `8` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
+| `engine/conductor/SphereHairpinBuilder.py` | `314` | `14` | `C48` | `86` | `0` | `12` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
+| `engine/conductor/TempoWaveSmoother.py` | `373` | `13` | `C44` | `114` | `0` | `14` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
+| `engine/conductor/VoiceSlotCleaner.py` | `314` | `14` | `C0` | `81` | `0` | `11` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
+| `engine/conductor/__init__.py` | `49` | `0` | `C1` | `19` | `0` | `0` | [27-Grid-Viterbi-DP-Quantizer](27-Grid-Viterbi-DP-Quantizer.md) |
+
+### Layer 4: Synthesis & Dual-Clock Bus (`15` modules)
+
+| Module | LOC | Max CC | Community | Edges | Classes | Functions | Owning Wiki Page |
+|---|---:|---:|---|---:|---:|---:|---|
+| `engine/synthesis/ArticulationFSM.py` | `214` | `13` | `C22` | `96` | `0` | `10` | [35-Articulation-FSM-Lookahead](35-Articulation-FSM-Lookahead.md) |
+| `engine/synthesis/BusDiscreteRefiner.py` | `377` | `15` | `C39` | `143` | `1` | `7` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
+| `engine/synthesis/BusFeatureExtract.py` | `149` | `7` | `C8` | `78` | `0` | `4` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
+| `engine/synthesis/BusInnerSolver.py` | `379` | `14` | `C10` | `135` | `0` | `7` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
+| `engine/synthesis/BusMissingNoteRecovery.py` | `323` | `14` | `C58` | `77` | `0` | `10` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
+| `engine/synthesis/BusModels.py` | `164` | `0` | `C8` | `101` | `5` | `0` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/synthesis/BusOuterLoop.py` | `498` | `14` | `C8` | `205` | `0` | `14` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/synthesis/BusPhysics.py` | `484` | `15` | `C10` | `175` | `0` | `14` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/synthesis/DualClockBus.py` | `58` | `0` | `C10` | `37` | `0` | `0` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/synthesis/DynamicMixerSolver.py` | `394` | `15` | `C12` | `164` | `0` | `13` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
+| `engine/synthesis/PhraseDynamics.py` | `180` | `15` | `C12` | `58` | `0` | `7` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
+| `engine/synthesis/ResidualEvaluator.py` | `289` | `12` | `C59` | `135` | `0` | `8` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/synthesis/SphereManifold.py` | `423` | `14` | `C47` | `128` | `3` | `8` | [37-Sphere-Emotional-Manifold](37-Sphere-Emotional-Manifold.md) |
+| `engine/synthesis/SphereVelocityShaper.py` | `151` | `11` | `C63` | `44` | `0` | `5` | [37-Sphere-Emotional-Manifold](37-Sphere-Emotional-Manifold.md) |
+| `engine/synthesis/__init__.py` | `20` | `0` | `C22` | `9` | `0` | `0` | [35-Articulation-FSM-Lookahead](35-Articulation-FSM-Lookahead.md) |
+
+### Layer 5A: Adaptive RopeTree (`6` modules)
+
+| Module | LOC | Max CC | Community | Edges | Classes | Functions | Owning Wiki Page |
+|---|---:|---:|---|---:|---:|---:|---|
+| `engine/ropetree/HybridRefiner.py` | `447` | `15` | `C16` | `208` | `1` | `11` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
+| `engine/ropetree/OrchestrationPrior.py` | `495` | `13` | `C28` | `214` | `1` | `1` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
+| `engine/ropetree/RopeCoordinator.py` | `298` | `14` | `C18` | `157` | `0` | `10` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
+| `engine/ropetree/RopeTree.py` | `324` | `12` | `C24` | `162` | `2` | `1` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
+| `engine/ropetree/SliceCandidateProposer.py` | `151` | `15` | `C42` | `62` | `0` | `5` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
+| `engine/ropetree/__init__.py` | `21` | `0` | `C57` | `12` | `0` | `0` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
+
+### Layer 5B: Stage 3++ vEB DNA (`14` modules)
+
+| Module | LOC | Max CC | Community | Edges | Classes | Functions | Owning Wiki Page |
+|---|---:|---:|---|---:|---:|---:|---|
+| `engine/dna/BarPacker.py` | `549` | `13` | `C19` | `175` | `0` | `20` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
+| `engine/dna/Benchmark.py` | `456` | `9` | `C31` | `149` | `2` | `12` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
+| `engine/dna/BitstringCodec.py` | `223` | `7` | `C19` | `78` | `0` | `9` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
+| `engine/dna/CorpusBuilder.py` | `376` | `15` | `C32` | `201` | `0` | `13` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
+| `engine/dna/CorpusCatalog.py` | `181` | `10` | `C4` | `56` | `2` | `5` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
+| `engine/dna/DNABridge.py` | `542` | `15` | `C33` | `203` | `2` | `22` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
+| `engine/dna/DNASolver.py` | `450` | `11` | `C38` | `219` | `4` | `13` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
+| `engine/dna/ExternalFetcher.py` | `452` | `12` | `C4` | `201` | `0` | `19` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
+| `engine/dna/LaplaceShard.py` | `331` | `8` | `C36` | `123` | `0` | `14` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
+| `engine/dna/Schema.py` | `174` | `1` | `C19` | `112` | `5` | `0` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
+| `engine/dna/ScoreParsers.py` | `433` | `15` | `C1` | `165` | `0` | `21` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
+| `engine/dna/VEBTree.py` | `204` | `12` | `C60` | `71` | `1` | `2` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
+| `engine/dna/VEBUniverse.py` | `314` | `9` | `C35` | `189` | `4` | `2` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
+| `engine/dna/__init__.py` | `125` | `0` | `C31` | `53` | `0` | `0` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
+
+### Layer 6: BYOK Symbolic Refiner (`4` modules)
+
+| Module | LOC | Max CC | Community | Edges | Classes | Functions | Owning Wiki Page |
+|---|---:|---:|---|---:|---:|---:|---|
+| `engine/refiner/LLMClient.py` | `543` | `10` | `C20` | `219` | `1` | `16` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
+| `engine/refiner/PatchApplier.py` | `372` | `10` | `C23` | `143` | `0` | `16` | [49-BYOK-Symbolic-Patch-Applier-And-Guardrails](49-BYOK-Symbolic-Patch-Applier-And-Guardrails.md) |
+| `engine/refiner/Prompts.py` | `338` | `10` | `C27` | `192` | `7` | `7` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
+| `engine/refiner/__init__.py` | `33` | `0` | `C20` | `13` | `0` | `0` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
+
+### Layer 7: MusicXML & MS4 Export (`9` modules)
+
+| Module | LOC | Max CC | Community | Edges | Classes | Functions | Owning Wiki Page |
+|---|---:|---:|---|---:|---:|---:|---|
+| `engine/export/AcousticLayer.py` | `204` | `11` | `C46` | `61` | `2` | `3` | [53-Virtual-Acoustic-Layer-And-MuseScore-Adapter](53-Virtual-Acoustic-Layer-And-MuseScore-Adapter.md) |
+| `engine/export/DurationDecomposer.py` | `246` | `14` | `C2` | `70` | `0` | `12` | [50-Duration-Decomposer-And-Tuplet-Rules](50-Duration-Decomposer-And-Tuplet-Rules.md) |
+| `engine/export/MeasureXMLEmitter.py` | `432` | `14` | `C2` | `129` | `1` | `13` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `engine/export/MuseScoreAdapter.py` | `322` | `13` | `C46` | `68` | `1` | `5` | [53-Virtual-Acoustic-Layer-And-MuseScore-Adapter](53-Virtual-Acoustic-Layer-And-MuseScore-Adapter.md) |
+| `engine/export/MusicXMLWriter.py` | `106` | `8` | `C34` | `169` | `0` | `2` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `engine/export/NoteXMLBuilder.py` | `338` | `12` | `C2` | `99` | `0` | `14` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `engine/export/ResidualHeatmap.py` | `417` | `15` | `C61` | `52` | `0` | `5` | [52-Residual-Heatmap-Diagnostics](52-Residual-Heatmap-Diagnostics.md) |
+| `engine/export/ScoreXMLAssembler.py` | `499` | `12` | `C37` | `162` | `1` | `17` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `engine/export/__init__.py` | `24` | `0` | `C61` | `11` | `0` | `0` | [50-Duration-Decomposer-And-Tuplet-Rules](50-Duration-Decomposer-And-Tuplet-Rules.md) |
+
+---
+
+**Navigation:** [01. Architecture Overview](01-Architecture-Overview.md) | [54. Naming & AST Gate](54-Codebase-Conventions-And-AST-Complexity-Gate.md) | [56. Next-Phase Roadmap: 3-Way Transkun Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md)

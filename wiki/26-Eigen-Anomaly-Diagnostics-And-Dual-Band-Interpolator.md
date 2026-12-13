@@ -16,50 +16,196 @@ Heavy concert-hall reverberation and sustain pedal (`CC64`) wash together sustai
 - **Transient / Attack Band**: Drives sharp articulation and onset energy measurements.
 - **Sustain / Decay Band**: Compensates for `hallRt60Sec` tail overlap and active sustain pedal de-mudding (`enablePedalDemudder`), refining per-note effective duration and dynamic energy without erasing genuine legato phrasing.
 
-## Exact Module Inventory & Public API (Post-Migration AST)
+## Mathematical Formulations & Spectral Hessian Eigen-Anomalies
 
-| Module Path | Python Import | LOC | Max McCabe CC | Classes | Functions |
-|---|---|---:|---:|---:|---:|
-| `engine/spectral/EigenNewton.py` | `engine.spectral.EigenNewton` | 500 | 10 | 1 | 15 |
-| `engine/spectral/EigenModels.py` | `engine.spectral.EigenModels` | 126 | 4 | 4 | 0 |
-| `engine/spectral/DualBandInterpolator.py` | `engine.spectral.DualBandInterpolator` | 427 | 12 | 1 | 17 |
+`EigenNewton.py` and `DualBandInterpolator.py` inspect the **local Gauss-Newton Hessian** `H_GN = J^T W J` to flag **ill-conditioned pitch collisions** (e.g., octave/fifth masking or hall smear) via its **condition number** `kappa(H_GN)` and **minimum eigenvalue** `lambda_min`:
 
-### `engine/spectral/EigenNewton.py`
-#### Classes & Data Contracts
+$$
+\kappa(H_{\text{GN}}) = \frac{\lambda_{\max}(H_{\text{GN}})}{\lambda_{\min}(H_{\text{GN}}) + \epsilon}
+$$
 
-- **`_EigenContext`**: Shared read-only spectral state for one eigen-anomaly audit.
-  - Fields: `hotDb`, `Vo`, `vPred`, `rSigned`, `nBins`, `T`, `wPitch`, `pitchHasCol`, `fsec`, `fluxMed`, `noiseFloor`, `bpo`, `fminHz`
-  - Methods: `midiBin(p)`, `hzBin(fHz)`
+- **Dual-Band Envelope Interpolation**: Separates **low-frequency harmonic fundamental energy** (`f <= fSplit`) from **high-frequency attack transient brilliance** (`f > fSplit`) to interpolate clean velocity envelopes across masked collisions.
 
-#### Public Functions
+## Graphify Tree Observability
 
-| Function | Signature | CC | Summary |
-|---|---|---:|---|
-| `analyzeEigenAnomaliesAndGaussNewton` | `(graph, hotDb, preset, store, cqtCfg, codecProfile, ...)` -> `EigenAnomalyReport` | 8 | Unified Hot `float64` Reassigned-DFT Eigenmode + Inner Gauss-Newton Acoustic Analyzer: |
+- **Architectural Layer**: **Layer 2: Spectral & Neural**
+- **Owned Tree Nodes**: `2` module(s) (`DualBandInterpolator.py, EigenNewton.py`)
+- **Graphify Community Membership**: `Community 5`, `Community 14`, `Community 25`
+- **Live AST Footprint**: `38` Graphify symbol nodes, `360` incident edges, **`0` circular imports**
 
-### `engine/spectral/EigenModels.py`
-#### Classes & Data Contracts
+### Directed Graphify Dependency Lineage
 
-- **`MissingNoteEigenCandidate(CamelModel)`**: Physical surplus eigenmode anomaly indicating a likely missed note.
-  - Fields: `measureNumber`, `onsetSec`, `offsetSec`, `midiPitch`, `suggestedInstrumentId`, `surplusDb`, `harmonicCombScore`, `phaseCoherence`, `transientFluxRatio`, `confidence`
-- **`SpuriousNoteEigenCandidate(CamelModel)`**: Physical deficit eigenmode anomaly indicating a likely false-positive ghost note.
-  - Fields: `noteIndex`, `measureNumber`, `instrumentId`, `midiPitch`, `onsetSec`, `offsetSec`, `velocity`, `deficitDb`, `h1SupportRatio`, `phaseCoherence`, `confidence`
-- **`PairedSwapEigenCandidate(CamelModel)`**: F28 Paired +-1 semitone or +-12 octave swap diagnostic (Zero-Audio-Egress safe).
-  - Fields: `noteIndex`, `measureNumber`, `instrumentId`, `fromPitch`, `toPitch`, `swapKind`, `onsetSec`, `offsetSec`, `surplusDb`, `deficitDb`, `coherenceDelta`, `confidence`
-- **`EigenAnomalyReport(CamelModel)`**: Compact symbolic eigen-anomaly summary (Zero-Audio-Egress safe for BYOK).
-  - Fields: `gaussNewton`, `missingNoteCandidates`, `spuriousNoteCandidates`, `pairedSwapCandidates`, `barsAudited`
-  - Methods: `toByokContext(maxMissing, maxSpurious, maxSwaps)`
+```mermaid
+flowchart LR
+  subgraph Upstream["Upstream Callers"]
+    UP_engine_PipelineRefinement_py["PipelineRefinement.py (5)"]
+    UP_engine_Pipeline_py["Pipeline.py (4)"]
+    UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (1)"]
+    UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (1)"]
+    UP_engine_ropetree_SliceCandidateProposer_py["SliceCandidateProposer.py (1)"]
+    UP_engine_synthesis_BusDiscreteRefiner_py["BusDiscreteRefiner.py (1)"]
+  end
+  subgraph Owned["This Wiki Page Scope"]
+    OW_engine_spectral_DualBandInterpolator_py["DualBandInterpolator.py"]
+    OW_engine_spectral_EigenNewton_py["EigenNewton.py"]
+  end
+  subgraph Downstream["Downstream Dependencies"]
+    DN_engine_Schema_py["Schema.py (45)"]
+    DN_engine_spectral_EigenModels_py["EigenModels.py (16)"]
+    DN_engine_Config_py["Config.py (11)"]
+    DN_engine_spectral_GaussNewtonSolver_py["GaussNewtonSolver.py (10)"]
+    DN_engine_spectral_HotSpectralDB_py["HotSpectralDB.py (8)"]
+    DN_engine_calibration_DeTailStore_py["DeTailStore.py (5)"]
+  end
+  UP_engine_Pipeline_py --> OW_engine_spectral_DualBandInterpolator_py
+  OW_engine_spectral_DualBandInterpolator_py --> DN_engine_Schema_py
+  OW_engine_spectral_DualBandInterpolator_py --> DN_engine_Config_py
+  OW_engine_spectral_DualBandInterpolator_py --> DN_engine_spectral_HotSpectralDB_py
+  UP_engine_PipelineRefinement_py --> OW_engine_spectral_EigenNewton_py
+  UP_engine_Pipeline_py --> OW_engine_spectral_EigenNewton_py
+  UP_engine_PipelineRMSExport_py --> OW_engine_spectral_EigenNewton_py
+  UP_engine_ropetree_HybridRefiner_py --> OW_engine_spectral_EigenNewton_py
+  UP_engine_ropetree_SliceCandidateProposer_py --> OW_engine_spectral_EigenNewton_py
+  OW_engine_spectral_DualBandInterpolator_py --> OW_engine_spectral_EigenNewton_py
+  UP_engine_synthesis_BusDiscreteRefiner_py --> OW_engine_spectral_EigenNewton_py
+  OW_engine_spectral_EigenNewton_py --> DN_engine_Schema_py
+  OW_engine_spectral_EigenNewton_py --> DN_engine_spectral_EigenModels_py
+  OW_engine_spectral_EigenNewton_py --> DN_engine_spectral_GaussNewtonSolver_py
+  OW_engine_spectral_EigenNewton_py --> DN_engine_spectral_HotSpectralDB_py
+  OW_engine_spectral_EigenNewton_py --> DN_engine_calibration_DeTailStore_py
+  OW_engine_spectral_EigenNewton_py --> DN_engine_Config_py
+```
+
+### Upstream Callers & Importers (`engine/`)
+
+| Caller Module | Graphify Edges | Owning Wiki Page |
+|---|---:|---|
+| `engine/PipelineRefinement.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/Pipeline.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/PipelineRMSExport.py` | `1` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/ropetree/HybridRefiner.py` | `1` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
+| `engine/ropetree/SliceCandidateProposer.py` | `1` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
+| `engine/synthesis/BusDiscreteRefiner.py` | `1` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
+| `engine/synthesis/BusFeatureExtract.py` | `1` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
+| `engine/synthesis/BusInnerSolver.py` | `1` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
+| `engine/synthesis/BusOuterLoop.py` | `1` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+
+### Downstream Dependencies & Callees (`engine/`)
+
+| Dependency Module | Graphify Edges | Owning Wiki Page |
+|---|---:|---|
+| `engine/Schema.py` | `45` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/spectral/EigenModels.py` | `16` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
+| `engine/Config.py` | `11` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/spectral/GaussNewtonSolver.py` | `10` | [25-Continuous-Gauss-Newton-Optimizer](25-Continuous-Gauss-Newton-Optimizer.md) |
+| `engine/spectral/HotSpectralDB.py` | `8` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
+| `engine/calibration/DeTailStore.py` | `5` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `engine/ingress/CodecProfile.py` | `3` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
+| `engine/ropetree/OrchestrationPrior.py` | `3` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
+
+### Verifying Test Suites (`tests/`)
+
+| Test Suite | Graphify Reference Edges |
+|---|---:|
+| `tests/test_all_features_and_byok_isolated.py` | `6` |
+| `tests/test_sprint3_pedal_deinflation.py` | `3` |
+| `tests/test_transition_step4_eigen_newton_byok.py` | `3` |
+| `tests/test_sprint8_tuning_detail_codec.py` | `1` |
+| `tests/test_wp3_dual_clock_bus.py` | `1` |
+
+## Complete Module & Symbol Tree (Zero-Truncation AST)
+
+| Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
+|---|---|---:|---:|---|---:|---:|---:|---|
+| `engine/spectral/DualBandInterpolator.py` | `engine.spectral.DualBandInterpolator` | `427` | `12` | `C25` | `142` | `0` | `1` | `1` / `16` |
+| `engine/spectral/EigenNewton.py` | `engine.spectral.EigenNewton` | `500` | `10` | `C5` | `218` | `0` | `1` | `1` / `14` |
 
 ### `engine/spectral/DualBandInterpolator.py`
-#### Classes & Data Contracts
 
-- **`DualBandInterpolationReport`**
-  - Fields: `notesInterpolated`, `fakeStaccatosCleared`, `legatoSlursRestored`, `softStemsClarified`, `pedalsBefore`, `pedalsAfter`, `pedalCoverageBeforePct`, `pedalCoverageAfterPct`
+#### Classes & Complete Data Contracts
 
-#### Public Functions
+##### `DualBandInterpolationReport` (`L15`)
 
-| Function | Signature | CC | Summary |
-|---|---|---:|---|
-| `applyDualBandPerNoteInterpolation` | `(graph, hotDb, audio, sampleRate, cqtCfg, hallRt60Sec, ...)` | 9 | Dual-Band Per-Note Interpolator (Fast-Time 1024-pt Transient Band + High-Freq 4096-pt |
+| Field | Type | Default |
+|---|---|---|
+| `notesInterpolated` | `int` | `-` |
+| `fakeStaccatosCleared` | `int` | `-` |
+| `legatoSlursRestored` | `int` | `-` |
+| `softStemsClarified` | `int` | `-` |
+| `pedalsBefore` | `int` | `-` |
+| `pedalsAfter` | `int` | `-` |
+| `pedalCoverageBeforePct` | `float` | `-` |
+| `pedalCoverageAfterPct` | `float` | `-` |
 
----**Navigation:** [Wiki Home](Home.md) | Prev: [25. Continuous Gauss-Newton Optimizer](25-Continuous-Gauss-Newton-Optimizer.md) | Next: [27. Grid Viterbi DP Quantizer](27-Grid-Viterbi-DP-Quantizer.md)
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_midiToCqtBin` | internal | `L26` | `1` | `(midiPitch, cqtCfg, nBins) -> int` | - |
+| `_harmonicEnergyProfile` | internal | `L33` | `3` | `(vCqt, midiPitch, f0, f1, cqtCfg) -> np.ndarray` | Extract 1D frame-by-frame harmonic energy (`0.65*H1 + 0.35*H2`) for one note in `[f0, f1)`. |
+| `_mergeTinySustainFragments` | internal | `L58` | `4` | `(rawSustain) -> list[list[float]]` | Keep real pianist foot lifts intact; only coalesce ultra-tiny (< 0.04s) duplicate fragments. |
+| `_harmonicBassCuts` | internal | `L71` | `8` | `(notes) -> list[float]` | Harmonic bass change flutter cuts (`midi <= 54`, >= 0.35s) flush old harmony every half-bar/beat. |
+| `_isRapidStepwiseRun` | internal | `L89` | `3` | `(allPitches, idxLo, idxHi, localRate) -> bool` | Rapid stepwise scale detector (e.g. concert octave/monophonic scale run): lift pedal! |
+| `_applyHalfPedalDuty` | internal | `L99` | `5` | `(a, segEnd, localRate) -> float` | Concert half-pedal clarity duty-cycle on dense chromatic washes (62% duty, max 0.68s). |
+| `_splitSustainSpan` | internal | `L108` | `8` | `(s0, e0, conf, harmCuts, allOnsets, allPitches, durationSec) -> list[PedalEvent]` | - |
+| `_demudPedalsHarmonicHalfpedal` | internal | `L145` | `10` | `(pedals, notes, audio, sampleRate, durationSec, hallRt60Sec) -> list[PedalEvent]` | Sprint 3 RT60-Aware 1:1 Sustain Pedal Consolidator & Sub-Bass Clarity Cleaner: |
+| `_clusterChordNotes` | internal | `L192` | `3` | `(seq) -> list[list[NoteEvent]]` | Group simultaneous chord notes (<= 16 ms) so inter-note interpolation acts on sequential events. |
+| `_transientOnsetShift` | internal | `L206` | `5` | `(flux, fOn, nFrames, fluxP50, fsec) -> float` | Band 1 (Fast 1024-pt Transient): gentle sub-frame onset snap (+-1 frame) onto a crisp isolated hammer peak. |
+| `_gapBridgeRatio` | internal | `L217` | `4` | `(vCqt, lead, fOn, tOn, ioi, fsec, nFrames, cqtCfg) -> float` | Band 2 (High-Freq 4096-pt / CQT Harmonic Sustain): dual-band bridge ratio across [n_i .. n_{i+1}]. |
+| `_refineStaccato` | internal | `L239` | `12` | `(lead, instId, ioi, dpNext, gapBridgeRatio, attackSharpness) -> tuple[str, bool, bool]` | Returns `(new_articulation, slur_restored, fake_staccato_cleared)`. |
+| `_refineSoftConnection` | internal | `L261` | `7` | `(lead, ioi, dpNext, gapBridgeRatio, leadRawDur) -> bool` | Restore cantabile/melodic legato slurs where Band 2 harmonic energy bridges across the boundary. |
+| `_refineClusterArticulation` | internal | `L276` | `7` | `(lead, instId, nxtGrp, ioi, gapBridgeRatio, attackSharpness) -> tuple[str, int, int]` | Dual-Band Articulation Refinement. Returns `(new_art, slurs_restored, fake_staccatos_cleared)`. |
+| `_emitClusterNotes` | internal | `L296` | `5` | `(grp, onsetShift, newArt, attackSharpness) -> tuple[list[NoteEvent], int]` | Soft-Stem Clarity & Attack Preservation (no muffled < 38 velocity wash on melodic notes!). |
+| `_interpolateStream` | internal | `L326` | `5` | `(instId, seq, hotDb, fluxP50, cqtCfg, counts) -> list[NoteEvent]` | - |
+| `applyDualBandPerNoteInterpolation` | **public** | `L359` | `11` | `(graph, hotDb, audio, sampleRate, cqtCfg, hallRt60Sec, enablePedalDemudder) -> tuple[Candida...` | Dual-Band Per-Note Interpolator (Fast-Time 1024-pt Transient Band + High-Freq 4096-pt Harmonic Sustain Band) operating directly between n... |
+
+### `engine/spectral/EigenNewton.py`
+
+#### Classes & Complete Data Contracts
+
+##### `_EigenContext` (`L33`) — Shared read-only spectral state for one eigen-anomaly audit.
+
+| Field | Type | Default |
+|---|---|---|
+| `hotDb` | `HotSpectralDB` | `-` |
+| `Vo` | `np.ndarray` | `-` |
+| `vPred` | `np.ndarray` | `-` |
+| `rSigned` | `np.ndarray` | `-` |
+| `nBins` | `int` | `-` |
+| `T` | `int` | `-` |
+| `wPitch` | `np.ndarray` | `-` |
+| `pitchHasCol` | `np.ndarray` | `-` |
+| `fsec` | `float` | `-` |
+| `fluxMed` | `float` | `-` |
+| `noiseFloor` | `float` | `-` |
+| `bpo` | `float` | `-` |
+| `fminHz` | `float` | `-` |
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `midiBin` | **public** | `L50` | `1` | `(p) -> int` | - |
+| `hzBin` | **public** | `L54` | `1` | `(fHz) -> int` | - |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_buildPitchEigenmodes` | internal | `L58` | `5` | `(keys, wSustain, weights, nBins) -> tuple[np.ndarray, np.ndarray]` | Normalized pitch eigenmode matrix W_pitch (nBins x 88) for MIDI 21..108. |
+| `_selectAuditBars` | internal | `L77` | `4` | `(graph, flaggedBars, maxBarsToAudit) -> list[ResidualBar]` | Select top dirty bars (or synthetic 4-beat bars across the duration if none supplied). |
+| `_missingAlreadyProposed` | internal | `L103` | `7` | `(candPitch, tOn, rb, barNotesIndexed, missingCands) -> bool` | Skip if this pitch already exists within +-0.22s OR was already proposed in this bar. |
+| `_isSympatheticOvertone` | internal | `L120` | `4` | `(barNotesIndexed, candPitch, tOn) -> bool` | Candidate sits +12/+19/+24/+28/+31 above a loud, still-sounding active note. |
+| `_harmonicCombHits` | internal | `L134` | `4` | `(ctx, candPitch, absF0, absF1, barPeak) -> float` | Weighted H1 + H2 + H3 harmonic comb support. |
+| `_onsetSurplusDb` | internal | `L148` | `4` | `(ctx, candPitch, absF0, absF1, barPeak) -> float \| None` | Fresh-attack surplus in dB over the prediction, or None when rejected by the onset/surplus guards. |
+| `_suggestInstrument` | internal | `L163` | `8` | `(preset, candPitch) -> str` | Assign best playable preset instrument by pitch range (RH vs LH for piano). |
+| `_evaluateMissingWindow` | internal | `L172` | `10` | `(ctx, rb, eProj, relF, winF, bf0, barPeak, barNotesIndexed, preset, missingCands) -> Missing...` | - |
+| `_detectMissingInBar` | internal | `L226` | `4` | `(ctx, rb, bf0, bf1, barNotesIndexed, preset, missingCands) -> None` | A. Positive eigenmode surplus (likely missing notes) via beat-scale sub-windows (~0.35s). |
+| `_observedNoteEnergy` | internal | `L253` | `3` | `(ctx, n, nf0, nf1) -> tuple[float, float, int, int]` | Fundamental H1 (and H2 for low bass notes <= 45 whose energy peaks at H2) observed energy. |
+| `_evaluateSpuriousNote` | internal | `L267` | `10` | `(ctx, rb, nIdx, n, barPeakObs, codecProfile) -> SpuriousNoteEigenCandidate \| None` | - |
+| `_detectSpuriousInBar` | internal | `L320` | `3` | `(ctx, rb, bf0, bf1, barNotesIndexed, codecProfile, spuriousCands) -> None` | B. Negative eigenmode deficit (likely false-positive ghost notes). |
+| `_pairSwapCandidates` | internal | `L337` | `9` | `(spuriousCands, missingCands) -> list[PairedSwapEigenCandidate]` | C. Pair simultaneous (spurious, missing) candidates at +-1 semitone or +-12 octave into swap diagnostics. |
+| `_buildEigenContext` | internal | `L381` | `2` | `(graph, hotDb, cqtCfg, gn, vObs, vDry, vWet, weights, keys, wSustain) -> _EigenContext` | Build EQ- and gain-aligned predicted spectrogram for clean physical residual extraction. |
+| `analyzeEigenAnomaliesAndGaussNewton` | **public** | `L423` | `9` | `(graph, hotDb, preset, store, cqtCfg, codecProfile, prior, flaggedBars, maxBarsToAudit, vSyn...` | Unified Hot `float64` Reassigned-DFT Eigenmode + Inner Gauss-Newton Acoustic Analyzer: |
+
+---
+
+**Navigation:** [Wiki Home](Home.md) | Prev: [25. Continuous Gauss-Newton Optimizer](25-Continuous-Gauss-Newton-Optimizer.md) | Next: [27. Grid Viterbi DP Quantizer](27-Grid-Viterbi-DP-Quantizer.md)

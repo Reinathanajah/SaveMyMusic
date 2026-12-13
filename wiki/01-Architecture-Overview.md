@@ -45,14 +45,53 @@ flowchart TD
 | `engine/refiner/` | 4 | 1,286 | 543 | 10 | Zero-audio-egress BYOK client, symbolic patch applier & guards |
 | `engine/export/` | 9 | 2,588 | 499 | 15 | MusicXML 4.0 writer, `.mscz` export, heatmap HTML, acoustic layer |
 
-## Exact Module Inventory & Public API (Post-Migration AST)
+## Mathematical Formulations & System Invariants
 
-| Module Path | Python Import | LOC | Max McCabe CC | Classes | Functions |
-|---|---|---:|---:|---:|---:|
-| `engine/__init__.py` | `engine` | 3 | 0 | 0 | 0 |
+SaveMyMusic formulates **closed-loop score recovery** as minimizing the **multi-resolution perceptual spectrogram discrepancy** between observed concert audio `yObs` and the **MuseScore 4 oracle rendering** `S(G)` of candidate symbolic score `G`, subject to **symbolic playability** and **harmonic prior constraints**:
+
+$$
+G^* = \arg\min_{G \in \mathcal{G}_{\text{playable}}} \Big\{ \mathcal{L}_{\text{CQT}}\big(V(y_{\text{obs}}),\, \mathcal{H}_{\text{hall}}(V(S(G)))\big) + \lambda_{\text{prior}} \mathcal{R}_{\text{prior}}(G) + \lambda_{\text{DNA}} \mathcal{R}_{\text{DNA}}(G) \Big\}
+$$
+
+- **Observable Input Tensor**: `V(yObs)` is the **phase-invariant Constant-Q magnitude spectrogram** with `nBins = 252` (`binsPerOctave = 36`, 7 octaves from `C1` to `C8`).
+- **Causal Acoustic Operator**: `H_hall` models **concert-hall reverberation** (`rt60Sec`, `wetDryRatio`) and **social lossy codec attenuation** (`wEmp`).
+- **Structural Complexity Bound**: Every module `m` across all `100` files in `engine/` satisfies **strict McCabe and size invariants**:
+
+$$
+\forall m \in \text{engine/}, \quad \text{LOC}(m) \le 550 \quad \land \quad \max_{f \in m} \text{CC}(f) \le 15
+$$
+
+## Graphify Tree Observability
+
+- **Architectural Layer**: **Core & Contracts**
+- **Owned Tree Nodes**: `1` module(s) (`__init__.py`)
+- **Graphify Community Membership**: `Community 71`
+- **Live AST Footprint**: `1` Graphify symbol nodes, `1` incident edges, **`0` circular imports**
+
+### Upstream Callers & Importers (`engine/`)
+
+- **Root entrypoint or top-level facade**: no upstream `engine/` callers outside this page.
+
+### Downstream Dependencies & Callees (`engine/`)
+
+- **Leaf foundation module**: depends only on Python stdlib / scientific libraries (`numpy`, `scipy`, `librosa`, `pydantic`).
+
+### Verifying Test Suites (`tests/`)
+
+- **Indirectly verified**: exercised via end-to-end pipeline suites (`test_export_roundtrip.py`, `test_stage3b_heatmap_and_ensemble.py`, `test_wp1_stateless_dual_sphere.py`).
+
+## Complete Module & Symbol Tree (Zero-Truncation AST)
+
+| Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
+|---|---|---:|---:|---|---:|---:|---:|---|
+| `engine/__init__.py` | `engine` | `3` | `0` | `C71` | `1` | `0` | `0` | `0` / `0` |
 
 ### `engine/__init__.py`
 
-SaveMyMusic CPU-only orchestral audio-to-MuseScore 4 recovery engine.
+> SaveMyMusic CPU-only orchestral audio-to-MuseScore 4 recovery engine.
 
----**Navigation:** [Wiki Home](Home.md) | Next: [02. Pipeline Orchestration](02-Pipeline-Orchestration.md)
+**Package Initializer**: Marks `engine` as a clean Python subpackage with `0` side-effect imports.
+
+---
+
+**Navigation:** [Wiki Home](Home.md) | Next: [02. Pipeline Orchestration](02-Pipeline-Orchestration.md)

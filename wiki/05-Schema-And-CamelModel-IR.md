@@ -10,7 +10,7 @@ Following the codebase migration to Transkun-style `PascalCase`/`camelCase`, eve
 
 `CamelModel` configures Pydantic v2 with:
 - `alias_generator = _camelToSnakeAlias` (with explicit exact mapping for 6 digit-boundary keys such as `raw20msEnvCorr -> raw_20ms_env_corr`, `topKMatches -> top_k_matches`, `familyOnehot5 -> family_onehot_5`).
-- `populate_by_name = True` so constructors and `model_validate(...)` accept **both** `camelCase` (`NoteEvent(midiPitch=72, ...)`) and legacy `snake_case` (`NoteEvent.model_validate({"midi_pitch": 72, ...})`).
+- `populate_by_name = True` so constructors and `model_validate(...)` accept **both** `camelCase` (`NoteEvent(midiPitch=72, ...)`) and legacy `snake_case` (`NoteEvent.model_validate({"midiPitch": 72, ...})`).
 - `model_dump()` and `model_dump_json()` default to `by_alias=True`, guaranteeing 100% backwards compatibility with existing JSON instrumentation presets, CLI JSON contracts, cached disk fixtures, and BYOK LLM JSON schemas.
 
 ## Core IR Entity Graph
@@ -59,63 +59,495 @@ classDiagram
 
 `NoteEvent._validateTimes` automatically captures `rawVelocity` and `rawDurationSec` at creation time if omitted. Downstream quantization, articulation, and velocity-shaping passes read these immutable raw anchors so repeated refinement passes never suffer cumulative drift or quantization erosion.
 
-## Exact Module Inventory & Public API (Post-Migration AST)
+## Mathematical Formulations & Bijective Wire-Schema Mapping
 
-| Module Path | Python Import | LOC | Max McCabe CC | Classes | Functions |
-|---|---|---:|---:|---:|---:|
-| `engine/Schema.py` | `engine.Schema` | 388 | 4 | 23 | 1 |
+`CamelModel` and `FrozenCamelModel` enforce a **bijective naming isomorphism** `phi` between **internal Transkun-aligned Python fields** (`camelCase`) and **external JSON/SQLite wire keys** (`snake_case`), with `populate_by_name = True` and default `by_alias = True`:
+
+$$
+\phi : \mathcal{K}_{\text{camel}} \xrightarrow{\sim} \mathcal{K}_{\text{snake}}, \qquad \text{dump}(\text{validate}(\phi(x))) = \phi(x)
+$$
+
+- **Explicit Exception Table**: `_EXPLICIT_SNAKE_ALIASES` protects the **6 digit-adjacent fields** (`familyOnehot5`, `harmonicProfile8`, `intervalHist6`, `raw20msEnvCorr`, `topKDirtyBars`, `topKMatches`) so **zero wire-contract breakage** occurs across cached SQLite/JSON artifacts.
+- **Note Geometry Invariant**: Every `NoteEvent` enforces `onsetSec < offsetSec`, `21 <= midiPitch <= 108`, and `1 <= velocity <= 127`.
+
+## Graphify Tree Observability
+
+- **Architectural Layer**: **Core & Contracts**
+- **Owned Tree Nodes**: `1` module(s) (`Schema.py`)
+- **Graphify Community Membership**: `Community 0`, `Community 1`, `Community 3`, `Community 4`, `Community 6`, `Community 9`, `Community 11`, `Community 22`, `Community 23`, `Community 24`, `Community 26`, `Community 30`, `Community 31`, `Community 37`, `Community 40`, `Community 42`, `Community 49`, `Community 53`, `Community 54`, `Community 70`
+- **Live AST Footprint**: `35` Graphify symbol nodes, `1459` incident edges, **`0` circular imports**
+
+### Directed Graphify Dependency Lineage
+
+```mermaid
+flowchart LR
+  subgraph Upstream["Upstream Callers"]
+    UP_engine_PipelineFrontend_py["PipelineFrontend.py (34)"]
+    UP_engine_refiner_PatchApplier_py["PatchApplier.py (33)"]
+    UP_engine_dna_BarPacker_py["BarPacker.py (32)"]
+    UP_engine_conductor_ConductorPass_py["ConductorPass.py (31)"]
+    UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (31)"]
+    UP_engine_export_ScoreXMLAssembler_py["ScoreXMLAssembler.py (29)"]
+  end
+  subgraph Owned["This Wiki Page Scope"]
+    OW_engine_Schema_py["Schema.py"]
+  end
+  UP_engine_PipelineFrontend_py --> OW_engine_Schema_py
+  UP_engine_refiner_PatchApplier_py --> OW_engine_Schema_py
+  UP_engine_dna_BarPacker_py --> OW_engine_Schema_py
+  UP_engine_conductor_ConductorPass_py --> OW_engine_Schema_py
+  UP_engine_ropetree_HybridRefiner_py --> OW_engine_Schema_py
+  UP_engine_export_ScoreXMLAssembler_py --> OW_engine_Schema_py
+```
+
+### Upstream Callers & Importers (`engine/`)
+
+| Caller Module | Graphify Edges | Owning Wiki Page |
+|---|---:|---|
+| `engine/PipelineFrontend.py` | `34` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/refiner/PatchApplier.py` | `33` | [49-BYOK-Symbolic-Patch-Applier-And-Guardrails](49-BYOK-Symbolic-Patch-Applier-And-Guardrails.md) |
+| `engine/dna/BarPacker.py` | `32` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
+| `engine/conductor/ConductorPass.py` | `31` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
+| `engine/ropetree/HybridRefiner.py` | `31` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
+| `engine/export/ScoreXMLAssembler.py` | `29` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `engine/structure/FormAnalyzer.py` | `28` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
+| `engine/dna/ScoreParsers.py` | `26` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
+| `engine/ropetree/RopeCoordinator.py` | `26` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
+| `engine/spectral/EigenNewton.py` | `26` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
+| `engine/PipelineRMSExport.py` | `25` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/spectral/NeuralOrchestra.py` | `25` | [22-Neural-Orchestra-YourMT3-Frontend](22-Neural-Orchestra-YourMT3-Frontend.md) |
+| `engine/PipelineRefinement.py` | `24` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/synthesis/ResidualEvaluator.py` | `24` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/refiner/Prompts.py` | `23` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
+| `engine/synthesis/DynamicMixerSolver.py` | `23` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
+| `engine/conductor/GlobalController.py` | `21` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
+| `engine/ropetree/RopeTree.py` | `21` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
+| `engine/dna/Benchmark.py` | `19` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
+| `engine/dna/DNABridge.py` | `19` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
+| `engine/spectral/DualBandInterpolator.py` | `19` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
+| `engine/dna/CorpusBuilder.py` | `17` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
+| `engine/synthesis/BusOuterLoop.py` | `17` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/conductor/PopulisConsensus.py` | `15` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
+| `engine/ropetree/OrchestrationPrior.py` | `15` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
+
+### Downstream Dependencies & Callees (`engine/`)
+
+- **Leaf foundation module**: depends only on Python stdlib / scientific libraries (`numpy`, `scipy`, `librosa`, `pydantic`).
+
+### Verifying Test Suites (`tests/`)
+
+| Test Suite | Graphify Reference Edges |
+|---|---:|
+| `tests/test_dna_part_a.py` | `17` |
+| `tests/test_rope_tree.py` | `15` |
+| `tests/test_refiner.py` | `13` |
+| `tests/test_conductor_rtree.py` | `12` |
+| `tests/test_dynamic_mixer_solver.py` | `12` |
+| `tests/test_dna_part_d.py` | `11` |
+| `tests/test_export_roundtrip.py` | `11` |
+| `tests/test_sprint4_leadin_and_fermata.py` | `11` |
+| `tests/test_sprint6_zero_loss_quantizer.py` | `11` |
+| `tests/test_sprint10_dna_byok_closedloop_rms.py` | `10` |
+| `tests/test_all_features_and_byok_isolated.py` | `9` |
+| `tests/test_spectral.py` | `9` |
+| `tests/test_sprint1_routing_and_raw_anchors.py` | `9` |
+| `tests/test_unit1e_hybrid_ropetree_dna_loop.py` | `9` |
+| `tests/test_unit1f_form_and_concert_engraving.py` | `9` |
+| `tests/test_wp3_dual_clock_bus.py` | `9` |
+| `tests/test_wp1_stateless_dual_sphere.py` | `8` |
+| `tests/conftest.py` | `7` |
+| `tests/test_dna_part_c.py` | `7` |
+| `tests/test_gate1_neural_piano.py` | `7` |
+| `tests/test_real_world_blind_benchmarks.py` | `7` |
+| `tests/test_rhythm_quantizer.py` | `7` |
+| `tests/test_sprint3_pedal_deinflation.py` | `7` |
+| `tests/test_transition_step4_eigen_newton_byok.py` | `7` |
+| `tests/test_calibration.py` | `6` |
+
+## Complete Module & Symbol Tree (Zero-Truncation AST)
+
+| Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
+|---|---|---:|---:|---|---:|---:|---:|---|
+| `engine/Schema.py` | `engine.Schema` | `388` | `4` | `C6` | `1459` | `1` | `23` | `0` / `1` |
 
 ### `engine/Schema.py`
-#### Classes & Data Contracts
 
-- **`CamelModel(BaseModel)`**: Transkun-style camelCase Pydantic base preserving snake_case JSON wire compatibility.
-  - Methods: `model_dump()`, `model_dump_json()`
-- **`FrozenCamelModel(CamelModel)`**: Immutable hashable CamelModel accepting both camelCase and legacy snake_case JSON kwargs.
-- **`InstrumentSpec(CamelModel)`**
-  - Fields: `id`, `name`, `abbreviation`, `family`, `musicxmlSound`, `midiProgram`, `clefSign`, `clefLine`, `midiMin`, `midiMax`, `transposeSemitones`
-- **`InstrumentationPreset(CamelModel)`**
-  - Fields: `name`, `description`, `instruments`
-  - Methods: `byId(instrumentId)`
-- **`AudioMetadata(CamelModel)`**
-  - Fields: `sourcePath`, `durationSec`, `sampleRate`, `channels`, `codec`, `bitRate`
-- **`BeatWindow(CamelModel)`**
-  - Fields: `windowIndex`, `startBeat`, `endBeat`, `startSec`, `endSec`, `label`
-- **`SegmentStructure(CamelModel)`**
-  - Fields: `segmentIndex`, `startSec`, `endSec`, `tempoBpm`, `timeSigNum`, `timeSigDen`, `keyTonic`, `keyMode`, `keyFifths`, `keyConfidence`, `beatTimesSec`, `windows`
-  - Methods: `durationSec()`
-- **`StructureMap(CamelModel)`**
-  - Fields: `sourcePath`, `durationSec`, `sampleRate`, `globalTempoBpm`, `globalTimeSigNum`, `globalTimeSigDen`, `globalKeyTonic`, `globalKeyMode`, `globalKeyFifths`, `beatTimesSec`, `downbeatBeatIndices`, `tempoChanges`, `leadInSec`, `segments`
-- **`DeTailRecord(CamelModel)`**
-  - Fields: `instrumentId`, `midiPitch`, `dynamic`, `sampleRate`, `nCqtBins`, `spectralCentroidHz`, `attackRms`, `sustainRms`, `sustainCqtNorm`, `tailDecaySec`, `harmonicRatios`
-- **`NoteEvent(CamelModel)`**
-  - Fields: `instrumentId`, `midiPitch`, `onsetSec`, `offsetSec`, `velocity`, `rawVelocity`, `rawDurationSec`, `confidence`, `voice`, `dynamic`, `articulation`, `source`
-  - Methods: `durationSec()`
-- **`HairpinEvent(CamelModel)`**
-  - Fields: `instrumentId`, `wedgeType`, `startSec`, `endSec`, `startDynamic`, `endDynamic`, `hidden`, `source`
-- **`TempoCurveEvent(CamelModel)`**
-  - Fields: `label`, `startSec`, `endSec`, `startBpm`, `endBpm`
-- **`TempoChangeEvent(CamelModel)`**
-  - Fields: `measureNumber`, `timeSec`, `tempoBpm`, `label`
-- **`ExpressionEvent(CamelModel)`**
-  - Fields: `instrumentId`, `measureNumber`, `text`
-- **`PedalEvent(CamelModel)`**
-  - Fields: `ccNumber`, `pedalType`, `startSec`, `endSec`, `confidence`, `source`
-- **`FormMarkerEvent(CamelModel)`**
-  - Fields: `measureNumber`, `markerType`, `label`, `placement`
-- **`OctaveShiftEvent(CamelModel)`**
-  - Fields: `instrumentId`, `shiftType`, `startSec`, `endSec`
-- **`QuantizedSlot(CamelModel)`**
-  - Fields: `instrumentId`, `voice`, `midiPitch`, `startDiv`, `endDiv`, `gridName`, `dynamic`, `articulation`, `velocity`
-- **`CandidateNoteGraph(CamelModel)`**
-  - Fields: `presetName`, `durationSec`, `tempoBpm`, `timeSigNum`, `timeSigDen`, `keyFifths`, `keyMode`, `notes`, `nmfReconstructionError`, `notesPerInstrument`, `instrumentGains`, `mixerBypassed`, `residualBars`, `hairpins`, `tempoCurves`, `tempoChanges`, `beatTimesSec`, `downbeatBeatIndices` *(+15 more)*
-- **`ResidualBar(CamelModel)`**
-  - Fields: `measureNumber`, `startSec`, `endSec`, `cqtResidual`, `confidence`, `flagged`
-- **`RopeSlice(CamelModel)`**
-  - Fields: `sliceIndex`, `startMeasure`, `endMeasure`, `startSec`, `endSec`, `tuttiDensity`, `depthLevel`, `activeFamilies`, `cqtResidual`, `dirty`, `iterations`, `notes`
-  - Methods: `durationSec()`
-- **`MixerSolution(CamelModel)`**
-  - Fields: `instrumentGains`, `instrumentDynamics`, `predictedErrorBefore`, `predictedErrorAfter`, `mixerBypassed`, `reason`
-- **`RecoveryResult(CamelModel)`**
-  - Fields: `inputAudio`, `musicxmlPath`, `msczPath`, `heatmapJsonPath`, `heatmapHtmlPath`, `structure`, `noteCount`, `notesPerInstrument`, `nmfReconstructionError`, `meanSliceResidual`, `stage2Iterations`, `youtubeCodec`, `frontendMode`, `hairpinCount`, `tempoCurveCount`, `familyPromotions`, `byokProvider`, `refinerPatchesApplied` *(+24 more)*
+#### Module Constants
 
----**Navigation:** [Wiki Home](Home.md) | Prev: [04. Configuration & Presets](04-Configuration-And-Presets.md) | Next: [06. FFmpeg Audio Ingress & Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md)
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_SNAKE_ALIAS_EXCEPTIONS` | `L9` | `{'familyOnehot5': 'family_onehot_5', 'harmonicProfile8': 'harmonic_profile_8', 'intervalHist6': 'interval_hist_6', 'raw20msEnvCorr': 'raw_20ms_env_corr', 'topKDirtyBars': 'top_k_dirty_bars', 'topKMatches': 'top_k_matc...` |
+
+#### Classes & Complete Data Contracts
+
+##### `CamelModel(BaseModel)` (`L25`) — Transkun-style camelCase Pydantic base preserving snake_case JSON wire compatibility.
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `model_dump` | **public** | `L30` | `1` | `(*args, **kwargs) -> dict[str, Any]` | - |
+| `model_dump_json` | **public** | `L34` | `1` | `(*args, **kwargs) -> str` | - |
+
+##### `FrozenCamelModel(CamelModel)` (`L39`) — Immutable hashable CamelModel accepting both camelCase and legacy snake_case JSON kwargs.
+
+- *Marker / exception class with no additional fields or methods.*
+
+##### `InstrumentSpec(CamelModel)` (`L46`)
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | `-` |
+| `name` | `str` | `-` |
+| `abbreviation` | `str` | `-` |
+| `family` | `Literal['strings', 'woodwinds', 'brass', 'percussion', 'keyboard']` | `-` |
+| `musicxmlSound` | `str` | `-` |
+| `midiProgram` | `int` | `Field(ge=1, le=128)` |
+| `clefSign` | `Literal['G', 'F', 'C']` | `'G'` |
+| `clefLine` | `int` | `Field(default=2, ge=1, le=5)` |
+| `midiMin` | `int` | `Field(ge=21, le=108)` |
+| `midiMax` | `int` | `Field(ge=21, le=108)` |
+| `transposeSemitones` | `int` | `0` |
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_validateRange` | internal | `L60` | `2` | `() -> 'InstrumentSpec'` | - |
+
+##### `InstrumentationPreset(CamelModel)` (`L66`)
+
+| Field | Type | Default |
+|---|---|---|
+| `name` | `str` | `-` |
+| `description` | `str` | `''` |
+| `instruments` | `list[InstrumentSpec]` | `-` |
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `byId` | **public** | `L71` | `3` | `(instrumentId) -> InstrumentSpec` | - |
+
+##### `AudioMetadata(CamelModel)` (`L78`)
+
+| Field | Type | Default |
+|---|---|---|
+| `sourcePath` | `Path` | `-` |
+| `durationSec` | `float` | `-` |
+| `sampleRate` | `int` | `-` |
+| `channels` | `int` | `-` |
+| `codec` | `str` | `'unknown'` |
+| `bitRate` | `int \| None` | `None` |
+
+##### `BeatWindow(CamelModel)` (`L87`)
+
+| Field | Type | Default |
+|---|---|---|
+| `windowIndex` | `int` | `-` |
+| `startBeat` | `float` | `-` |
+| `endBeat` | `float` | `-` |
+| `startSec` | `float` | `-` |
+| `endSec` | `float` | `-` |
+| `label` | `str` | `-` |
+
+##### `SegmentStructure(CamelModel)` (`L96`)
+
+| Field | Type | Default |
+|---|---|---|
+| `segmentIndex` | `int` | `-` |
+| `startSec` | `float` | `-` |
+| `endSec` | `float` | `-` |
+| `tempoBpm` | `float` | `-` |
+| `timeSigNum` | `int` | `4` |
+| `timeSigDen` | `int` | `4` |
+| `keyTonic` | `str` | `'C'` |
+| `keyMode` | `Literal['major', 'minor']` | `'major'` |
+| `keyFifths` | `int` | `0` |
+| `keyConfidence` | `float` | `0.0` |
+| `beatTimesSec` | `list[float]` | `Field(default_factory=list)` |
+| `windows` | `list[BeatWindow]` | `Field(default_factory=list)` |
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `durationSec` | **public** | `L111` | `1` | `() -> float` | - |
+
+##### `StructureMap(CamelModel)` (`L115`)
+
+| Field | Type | Default |
+|---|---|---|
+| `sourcePath` | `Path` | `-` |
+| `durationSec` | `float` | `-` |
+| `sampleRate` | `int` | `-` |
+| `globalTempoBpm` | `float` | `-` |
+| `globalTimeSigNum` | `int` | `4` |
+| `globalTimeSigDen` | `int` | `4` |
+| `globalKeyTonic` | `str` | `'C'` |
+| `globalKeyMode` | `Literal['major', 'minor']` | `'major'` |
+| `globalKeyFifths` | `int` | `0` |
+| `beatTimesSec` | `list[float]` | `Field(default_factory=list)` |
+| `downbeatBeatIndices` | `list[int]` | `Field(default_factory=list)` |
+| `tempoChanges` | `list[TempoChangeEvent]` | `Field(default_factory=list)` |
+| `leadInSec` | `float` | `Field(default=0.0, ge=0.0)` |
+| `segments` | `list[SegmentStructure]` | `-` |
+
+##### `DeTailRecord(CamelModel)` (`L132`)
+
+| Field | Type | Default |
+|---|---|---|
+| `instrumentId` | `str` | `-` |
+| `midiPitch` | `int` | `Field(ge=21, le=108)` |
+| `dynamic` | `str` | `'mf'` |
+| `sampleRate` | `int` | `44100` |
+| `nCqtBins` | `int` | `252` |
+| `spectralCentroidHz` | `float` | `-` |
+| `attackRms` | `float` | `-` |
+| `sustainRms` | `float` | `-` |
+| `sustainCqtNorm` | `float` | `0.0` |
+| `tailDecaySec` | `float` | `-` |
+| `harmonicRatios` | `list[float]` | `Field(default_factory=list)` |
+
+##### `NoteEvent(CamelModel)` (`L146`)
+
+| Field | Type | Default |
+|---|---|---|
+| `instrumentId` | `str` | `-` |
+| `midiPitch` | `int` | `Field(ge=21, le=108)` |
+| `onsetSec` | `float` | `Field(ge=0.0)` |
+| `offsetSec` | `float` | `Field(gt=0.0)` |
+| `velocity` | `int` | `Field(default=80, ge=1, le=127)` |
+| `rawVelocity` | `int \| None` | `Field(default=None, ge=1, le=127)` |
+| `rawDurationSec` | `float \| None` | `Field(default=None, gt=0.0)` |
+| `confidence` | `float` | `Field(default=0.5, ge=0.0, le=1.0)` |
+| `voice` | `int` | `Field(default=1, ge=1, le=4)` |
+| `dynamic` | `str` | `'mf'` |
+| `articulation` | `Literal['none', 'staccato', 'legato', 'accent', 'tenuto', 'appoggiatura']` | `'none'` |
+| `source` | `Literal['nmf', 'midi_seed', 'fused', 'refiner', 'neural_piano', 'neural_orche...` | `'nmf'` |
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_validateTimes` | internal | `L169` | `4` | `() -> 'NoteEvent'` | - |
+| `durationSec` | **public** | `L179` | `1` | `() -> float` | - |
+
+##### `HairpinEvent(CamelModel)` (`L183`)
+
+| Field | Type | Default |
+|---|---|---|
+| `instrumentId` | `str` | `-` |
+| `wedgeType` | `Literal['crescendo', 'diminuendo']` | `-` |
+| `startSec` | `float` | `Field(ge=0.0)` |
+| `endSec` | `float` | `Field(gt=0.0)` |
+| `startDynamic` | `str` | `'p'` |
+| `endDynamic` | `str` | `'f'` |
+| `hidden` | `bool` | `False` |
+| `source` | `Literal['conductor', 'sphere_print', 'sphere_perform']` | `'conductor'` |
+
+##### `TempoCurveEvent(CamelModel)` (`L194`)
+
+| Field | Type | Default |
+|---|---|---|
+| `label` | `Literal['rit.', 'accel.']` | `-` |
+| `startSec` | `float` | `Field(ge=0.0)` |
+| `endSec` | `float` | `Field(gt=0.0)` |
+| `startBpm` | `float` | `Field(gt=0.0)` |
+| `endBpm` | `float` | `Field(gt=0.0)` |
+
+##### `TempoChangeEvent(CamelModel)` (`L202`)
+
+| Field | Type | Default |
+|---|---|---|
+| `measureNumber` | `int` | `Field(ge=1)` |
+| `timeSec` | `float` | `Field(ge=0.0)` |
+| `tempoBpm` | `float` | `Field(gt=0.0)` |
+| `label` | `str` | `''` |
+
+##### `ExpressionEvent(CamelModel)` (`L209`)
+
+| Field | Type | Default |
+|---|---|---|
+| `instrumentId` | `str` | `-` |
+| `measureNumber` | `int` | `Field(ge=1)` |
+| `text` | `str` | `Field(min_length=1, max_length=48)` |
+
+##### `PedalEvent(CamelModel)` (`L215`)
+
+| Field | Type | Default |
+|---|---|---|
+| `ccNumber` | `Literal[64, 67]` | `64` |
+| `pedalType` | `Literal['sustain', 'una_corda']` | `'sustain'` |
+| `startSec` | `float` | `Field(ge=0.0)` |
+| `endSec` | `float` | `Field(gt=0.0)` |
+| `confidence` | `float` | `Field(default=0.85, ge=0.0, le=1.0)` |
+| `source` | `Literal['neural_piano', 'hybrid_acoustic', 'refiner']` | `'neural_piano'` |
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_validatePedalTimes` | internal | `L224` | `2` | `() -> 'PedalEvent'` | - |
+
+##### `FormMarkerEvent(CamelModel)` (`L230`)
+
+| Field | Type | Default |
+|---|---|---|
+| `measureNumber` | `int` | `Field(ge=1)` |
+| `markerType` | `Literal['double_barline', 'final_barline', 'fermata', 'repeat_start', 'repeat...` | `-` |
+| `label` | `str` | `''` |
+| `placement` | `Literal['left', 'right']` | `'left'` |
+
+##### `OctaveShiftEvent(CamelModel)` (`L248`)
+
+| Field | Type | Default |
+|---|---|---|
+| `instrumentId` | `str` | `-` |
+| `shiftType` | `Literal['8va', '8vb']` | `'8va'` |
+| `startSec` | `float` | `Field(ge=0.0)` |
+| `endSec` | `float` | `Field(gt=0.0)` |
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_validateOctaveTimes` | internal | `L255` | `2` | `() -> 'OctaveShiftEvent'` | - |
+
+##### `QuantizedSlot(CamelModel)` (`L261`)
+
+| Field | Type | Default |
+|---|---|---|
+| `instrumentId` | `str` | `-` |
+| `voice` | `int` | `Field(default=1, ge=1, le=4)` |
+| `midiPitch` | `int` | `Field(ge=21, le=108)` |
+| `startDiv` | `int` | `Field(ge=0)` |
+| `endDiv` | `int` | `Field(gt=0)` |
+| `gridName` | `Literal['1/16', '1/12', '1/24', '1/32']` | `'1/16'` |
+| `dynamic` | `str` | `'mf'` |
+| `articulation` | `Literal['none', 'staccato', 'legato', 'accent', 'tenuto', 'appoggiatura']` | `'none'` |
+| `velocity` | `int` | `Field(default=80, ge=1, le=127)` |
+
+##### `CandidateNoteGraph(CamelModel)` (`L273`)
+
+| Field | Type | Default |
+|---|---|---|
+| `presetName` | `str` | `-` |
+| `durationSec` | `float` | `-` |
+| `tempoBpm` | `float` | `-` |
+| `timeSigNum` | `int` | `4` |
+| `timeSigDen` | `int` | `4` |
+| `keyFifths` | `int` | `0` |
+| `keyMode` | `Literal['major', 'minor']` | `'major'` |
+| `notes` | `list[NoteEvent]` | `Field(default_factory=list)` |
+| `nmfReconstructionError` | `float` | `0.0` |
+| `notesPerInstrument` | `dict[str, int]` | `Field(default_factory=dict)` |
+| `instrumentGains` | `dict[str, float]` | `Field(default_factory=dict)` |
+| `mixerBypassed` | `bool` | `True` |
+| `residualBars` | `list['ResidualBar']` | `Field(default_factory=list)` |
+| `hairpins` | `list[HairpinEvent]` | `Field(default_factory=list)` |
+| `tempoCurves` | `list[TempoCurveEvent]` | `Field(default_factory=list)` |
+| `tempoChanges` | `list[TempoChangeEvent]` | `Field(default_factory=list)` |
+| `beatTimesSec` | `list[float]` | `Field(default_factory=list)` |
+| `downbeatBeatIndices` | `list[int]` | `Field(default_factory=list)` |
+| `leadInSec` | `float` | `Field(default=0.0, ge=0.0)` |
+| `expressions` | `list[ExpressionEvent]` | `Field(default_factory=list)` |
+| `quantizedSlots` | `list[QuantizedSlot]` | `Field(default_factory=list)` |
+| `pedals` | `list[PedalEvent]` | `Field(default_factory=list)` |
+| `formMarkers` | `list[FormMarkerEvent]` | `Field(default_factory=list)` |
+| `octaveShifts` | `list[OctaveShiftEvent]` | `Field(default_factory=list)` |
+| `hallProfile` | `dict[str, float \| str \| int] \| None` | `None` |
+| `beatTemposBpm` | `list[float]` | `Field(default_factory=list)` |
+| `beatPlaybackDynamics` | `list[str]` | `Field(default_factory=list)` |
+| `sphereProfile` | `dict[str, Any] \| None` | `None` |
+| `populisPreferredGrids` | `dict[int, str]` | `Field(default_factory=dict)` |
+| `populisMotifAnchors` | `dict[int, int]` | `Field(default_factory=dict)` |
+| `barLocalKeys` | `dict[int, tuple[int, str]]` | `Field(default_factory=dict)` |
+| `globalControllerReport` | `dict[str, Any] \| None` | `None` |
+| `featureRoutingPlan` | `dict[str, Any] \| None` | `None` |
+
+##### `ResidualBar(CamelModel)` (`L309`)
+
+| Field | Type | Default |
+|---|---|---|
+| `measureNumber` | `int` | `-` |
+| `startSec` | `float` | `-` |
+| `endSec` | `float` | `-` |
+| `cqtResidual` | `float` | `-` |
+| `confidence` | `float` | `-` |
+| `flagged` | `bool` | `False` |
+
+##### `RopeSlice(CamelModel)` (`L318`)
+
+| Field | Type | Default |
+|---|---|---|
+| `sliceIndex` | `int` | `-` |
+| `startMeasure` | `int` | `Field(ge=1)` |
+| `endMeasure` | `int` | `Field(ge=1)` |
+| `startSec` | `float` | `Field(ge=0.0)` |
+| `endSec` | `float` | `Field(gt=0.0)` |
+| `tuttiDensity` | `float` | `Field(default=0.0, ge=0.0, le=1.0)` |
+| `depthLevel` | `Literal[1, 2, 3]` | `1` |
+| `activeFamilies` | `list[str]` | `Field(default_factory=list)` |
+| `cqtResidual` | `float` | `Field(default=1.0, ge=0.0)` |
+| `dirty` | `bool` | `True` |
+| `iterations` | `int` | `0` |
+| `notes` | `list[NoteEvent]` | `Field(default_factory=list)` |
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `durationSec` | **public** | `L333` | `1` | `() -> float` | - |
+
+##### `MixerSolution(CamelModel)` (`L337`)
+
+| Field | Type | Default |
+|---|---|---|
+| `instrumentGains` | `dict[str, float]` | `Field(default_factory=dict)` |
+| `instrumentDynamics` | `dict[str, str]` | `Field(default_factory=dict)` |
+| `predictedErrorBefore` | `float` | `0.0` |
+| `predictedErrorAfter` | `float` | `0.0` |
+| `mixerBypassed` | `bool` | `True` |
+| `reason` | `str` | `''` |
+
+##### `RecoveryResult(CamelModel)` (`L346`)
+
+| Field | Type | Default |
+|---|---|---|
+| `inputAudio` | `Path` | `-` |
+| `musicxmlPath` | `Path` | `-` |
+| `msczPath` | `Path \| None` | `None` |
+| `heatmapJsonPath` | `Path \| None` | `None` |
+| `heatmapHtmlPath` | `Path \| None` | `None` |
+| `structure` | `StructureMap` | `-` |
+| `noteCount` | `int` | `-` |
+| `notesPerInstrument` | `dict[str, int]` | `Field(default_factory=dict)` |
+| `nmfReconstructionError` | `float` | `0.0` |
+| `meanSliceResidual` | `float \| None` | `None` |
+| `stage2Iterations` | `int` | `0` |
+| `youtubeCodec` | `str` | `'youtube_opus128'` |
+| `frontendMode` | `str` | `''` |
+| `hairpinCount` | `int` | `0` |
+| `tempoCurveCount` | `int` | `0` |
+| `familyPromotions` | `int` | `0` |
+| `byokProvider` | `str \| None` | `None` |
+| `refinerPatchesApplied` | `int` | `0` |
+| `dnaDominantStyle` | `str \| None` | `None` |
+| `dnaIsHybrid` | `bool` | `False` |
+| `dnaHex` | `str \| None` | `None` |
+| `dnaComposerAffinity` | `dict[str, float]` | `Field(default_factory=dict)` |
+| `dnaChromaticTolerance` | `float \| None` | `None` |
+| `dnaProtectedBars` | `list[int]` | `Field(default_factory=list)` |
+| `dnaOvercorrectionsBlocked` | `int` | `0` |
+| `dnaNormBefore` | `float \| None` | `None` |
+| `dnaNormAfter` | `float \| None` | `None` |
+| `mixerBypassed` | `bool` | `True` |
+| `instrumentGains` | `dict[str, float]` | `Field(default_factory=dict)` |
+| `residualBars` | `list[ResidualBar]` | `Field(default_factory=list)` |
+| `pedalCount` | `int` | `0` |
+| `formMarkerCount` | `int` | `0` |
+| `hallRt60Sec` | `float \| None` | `None` |
+| `hallTuningA4Hz` | `float \| None` | `None` |
+| `sphereHiddenBeats` | `int` | `0` |
+| `gaussNewtonObjBefore` | `float \| None` | `None` |
+| `gaussNewtonObjAfter` | `float \| None` | `None` |
+| `eigenMissingCandidates` | `int` | `0` |
+| `eigenSpuriousCandidates` | `int` | `0` |
+| `reverbAuxSend` | `float \| None` | `None` |
+| `trebleShelfDb` | `float \| None` | `None` |
+| `elapsedSec` | `float` | `0.0` |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_camelToSnakeAlias` | internal | `L19` | `2` | `(fieldName) -> str` | - |
+
+---
+
+**Navigation:** [Wiki Home](Home.md) | Prev: [04. Configuration & Presets](04-Configuration-And-Presets.md) | Next: [06. FFmpeg Audio Ingress & Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md)

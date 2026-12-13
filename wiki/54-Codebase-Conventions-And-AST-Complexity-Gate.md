@@ -24,110 +24,39 @@ Every commit to `main` must pass four automated static checks across all **100 m
 3. **Standalone Import Gate**: Every single one of the `100` modules in `engine/` imports cleanly standalone in a fresh Python subprocess (`checked=100, failed=0`, zero circular imports).
 4. **Naming Compliance Gate**: AST verification confirming `0` bad module names, `0` non-PascalCase classes, `0` snake_case functions/methods, and `0` snake_case model fields.
 
-## Exact Module Inventory & Public API (Post-Migration AST)
+## Mathematical Formulations & Cyclomatic Complexity Gate
 
-| Module Path | Python Import | LOC | Max McCabe CC | Classes | Functions |
-|---|---|---:|---:|---:|---:|
-| `engine/CLI.py` | `engine.CLI` | 298 | 12 | 0 | 2 |
-| `engine/Config.py` | `engine.Config` | 250 | 8 | 11 | 5 |
-| `engine/Schema.py` | `engine.Schema` | 388 | 4 | 23 | 1 |
+Every function and method `f` in `engine/` is audited by **McCabe's Cyclomatic Complexity** `M(f)` over its control-flow graph `(V, E, P)`:
 
-### `engine/CLI.py`
-#### Public Functions
+$$
+M(f) = E - N + 2P = 1 + |\text{branches}(f)| \le 15, \qquad \text{LOC}(\text{file}) \le 550
+$$
 
-| Function | Signature | CC | Summary |
-|---|---|---:|---|
-| `main` | `(argv)` -> `int` | 12 | Internal pipeline helper. |
+- **Graphify Cycle Invariant**: File-level directed import graph `G_imp` must remain a **strict Directed Acyclic Graph (DAG)**:
 
-### `engine/Config.py`
-**Constants:** `PROJECT_ROOT`, `DATA_DIR`, `PRESETS_DIR`, `REFERENCE_SCORES_DIR`, `DEFAULT_CALIBRATION_DB`, `DEFAULT_DNA_UNIVERSE_DB`
+$$
+|\text{cycles}(G_{\text{imp}})| = 0
+$$
 
-#### Classes & Data Contracts
+## Graphify Tree Observability
 
-- **`CQTConfig(CamelModel)`**
-  - Fields: `sampleRate`, `hopLength`, `fminMidi`, `binsPerOctave`, `nOctaves`
-  - Methods: `nBins()`, `frameDurationSec()`
-- **`StructureConfig(CamelModel)`**
-  - Fields: `silenceMinDurationSec`, `silenceThresholdDbfs`, `minSegmentDurationSec`, `defaultBpm`, `bpmMin`, `bpmMax`, `windowOverlapHopBeats`
-- **`CalibrationConfig(CamelModel)`**
-  - Fields: `probeBpm`, `noteDurationBeats`, `tailRestBeats`, `pitchStepSemitones`, `probeDynamic`, `youtubeCodec`, `calibrationDbPath`
-- **`NMFConfig(CamelModel)`**
-  - Fields: `nIter`, `sparsityL1`, `noiseBasisCols`, `activationRelThreshold`, `activationAbsFloor`, `instrumentActivityRatio`, `minNoteDurationSec`, `mergeGapSec`, `maxPolyphonyPerInstrument`, `enableLowRegisterAnchor`, `enableTopDownPeeling`, `seedMidiBoost`
-- **`RopeTreeConfig(CamelModel)`**
-  - Fields: `barsPerSlice`, `soloDensityThreshold`, `tuttiDensityThreshold`, `residualDirtyThreshold`, `maxLoopIterations`, `minResidualImprovement`, `beamWidth`, `priorWeight`
-- **`SynthesisConfig(CamelModel)`**
-  - Fields: `dynamicLevels`, `mixerRidgeLambda`, `mixerGainMin`, `mixerGainMax`, `mixerBypassTolerance`, `staccatoRatioMax`, `legatoRatioMin`, `legatoRatioMax`, `tenutoRatioMin`, `appoggiaturaMaxSec`, `accentVelocityMin`, `renderDirtySlices`
-- **`ConductorConfig(CamelModel)`**
-  - Fields: `timeCircleBeats`, `familyPromotionMinRatio`, `hairpinMinNotes`, `hairpinMinStepDelta`, `tempoCurveMinSlope`, `dpGridSwitchPenalty`, `dpComplexityPenalty`, `enableConductorPass`, `enableDpQuantizer`
-- **`RefinerConfig(CamelModel)`**
-  - Fields: `enabled`, `provider`, `model`, `baseUrl`, `timeoutSec`, `maxFlaggedBars`, `temperature`
-- **`DNAUniverseConfig(CamelModel)`**
-  - Fields: `universeDbPath`, `codecProfile`, `piecesPerStyle`, `barsPerPiece`, `autoFetchExternal`, `downloadLiveAudio`, `enableDnaBridge`, `vebCandidateRadius`, `topKMatches`
-- **`ExportConfig(CamelModel)`**
-  - Fields: `divisionsPerQuarter`, `gridSubdivision`, `minQuantizedBeats`, `applyMusescoreMixerAdapter`, `acousticStageBaseline`, `externalVst3PluginPath`
-- **`EngineConfig(CamelModel)`**
-  - Fields: `preset`, `cqt`, `structure`, `calibration`, `nmf`, `ropetree`, `synthesis`, `conductor`, `refiner`, `dna`, `export`, `musescorePath`, `ffmpegPath`
+This engineering reference page governs the **global SaveMyMusic codebase tree** tracked by **Graphify** (`2135` AST nodes, `9584` directed edges, `73` Leiden communities, **`0` circular imports**).
 
-#### Public Functions
+### Top-10 Architectural God Nodes (Live Graphify Centrality)
 
-| Function | Signature | CC | Summary |
-|---|---|---:|---|
-| `resolveMusescorePath` | `(explicit)` -> `Path` | 6 | Internal pipeline helper. |
-| `resolveFfmpegPath` | `(explicit)` -> `Path` | 8 | Internal pipeline helper. |
-| `resolveFfprobePath` | `(ffmpegPath)` -> `Path | None` | 6 | Internal pipeline helper. |
-| `loadPreset` | `(presetNameOrPath)` -> `InstrumentationPreset` | 4 | Internal pipeline helper. |
+| Rank | Symbol | Owning Module | Community | Edges | Owning Wiki Page |
+|---:|---|---|---|---:|---|
+| `1` | `NoteEvent` | `engine/Schema.py` (`L146`) | `Community 42` | `359` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `2` | `CandidateNoteGraph` | `engine/Schema.py` (`L273`) | `Community 40` | `251` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `3` | `InstrumentationPreset` | `engine/Schema.py` (`L66`) | `Community 30` | `197` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `4` | `CQTConfig` | `engine/Config.py` (`L115`) | `Community 14` | `175` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `5` | `engine/Schema.py` | `engine/Schema.py` (`L1`) | `Community 6` | `148` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `6` | `DeTailStore` | `engine/calibration/DeTailStore.py` (`L205`) | `Community 15` | `127` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `7` | `Config.py` | `engine/Config.py` (`L1`) | `Community 9` | `112` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `8` | `loadPreset()` | `engine/Config.py` (`L99`) | `Community 13` | `104` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `9` | `decodeAudio()` | `engine/ingress/FFmpegLoader.py` (`L192`) | `Community 9` | `97` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
+| `10` | `CamelModel` | `engine/Schema.py` (`L25`) | `Community 31` | `97` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 
-### `engine/Schema.py`
-#### Classes & Data Contracts
+---
 
-- **`CamelModel(BaseModel)`**: Transkun-style camelCase Pydantic base preserving snake_case JSON wire compatibility.
-  - Methods: `model_dump()`, `model_dump_json()`
-- **`FrozenCamelModel(CamelModel)`**: Immutable hashable CamelModel accepting both camelCase and legacy snake_case JSON kwargs.
-- **`InstrumentSpec(CamelModel)`**
-  - Fields: `id`, `name`, `abbreviation`, `family`, `musicxmlSound`, `midiProgram`, `clefSign`, `clefLine`, `midiMin`, `midiMax`, `transposeSemitones`
-- **`InstrumentationPreset(CamelModel)`**
-  - Fields: `name`, `description`, `instruments`
-  - Methods: `byId(instrumentId)`
-- **`AudioMetadata(CamelModel)`**
-  - Fields: `sourcePath`, `durationSec`, `sampleRate`, `channels`, `codec`, `bitRate`
-- **`BeatWindow(CamelModel)`**
-  - Fields: `windowIndex`, `startBeat`, `endBeat`, `startSec`, `endSec`, `label`
-- **`SegmentStructure(CamelModel)`**
-  - Fields: `segmentIndex`, `startSec`, `endSec`, `tempoBpm`, `timeSigNum`, `timeSigDen`, `keyTonic`, `keyMode`, `keyFifths`, `keyConfidence`, `beatTimesSec`, `windows`
-  - Methods: `durationSec()`
-- **`StructureMap(CamelModel)`**
-  - Fields: `sourcePath`, `durationSec`, `sampleRate`, `globalTempoBpm`, `globalTimeSigNum`, `globalTimeSigDen`, `globalKeyTonic`, `globalKeyMode`, `globalKeyFifths`, `beatTimesSec`, `downbeatBeatIndices`, `tempoChanges`, `leadInSec`, `segments`
-- **`DeTailRecord(CamelModel)`**
-  - Fields: `instrumentId`, `midiPitch`, `dynamic`, `sampleRate`, `nCqtBins`, `spectralCentroidHz`, `attackRms`, `sustainRms`, `sustainCqtNorm`, `tailDecaySec`, `harmonicRatios`
-- **`NoteEvent(CamelModel)`**
-  - Fields: `instrumentId`, `midiPitch`, `onsetSec`, `offsetSec`, `velocity`, `rawVelocity`, `rawDurationSec`, `confidence`, `voice`, `dynamic`, `articulation`, `source`
-  - Methods: `durationSec()`
-- **`HairpinEvent(CamelModel)`**
-  - Fields: `instrumentId`, `wedgeType`, `startSec`, `endSec`, `startDynamic`, `endDynamic`, `hidden`, `source`
-- **`TempoCurveEvent(CamelModel)`**
-  - Fields: `label`, `startSec`, `endSec`, `startBpm`, `endBpm`
-- **`TempoChangeEvent(CamelModel)`**
-  - Fields: `measureNumber`, `timeSec`, `tempoBpm`, `label`
-- **`ExpressionEvent(CamelModel)`**
-  - Fields: `instrumentId`, `measureNumber`, `text`
-- **`PedalEvent(CamelModel)`**
-  - Fields: `ccNumber`, `pedalType`, `startSec`, `endSec`, `confidence`, `source`
-- **`FormMarkerEvent(CamelModel)`**
-  - Fields: `measureNumber`, `markerType`, `label`, `placement`
-- **`OctaveShiftEvent(CamelModel)`**
-  - Fields: `instrumentId`, `shiftType`, `startSec`, `endSec`
-- **`QuantizedSlot(CamelModel)`**
-  - Fields: `instrumentId`, `voice`, `midiPitch`, `startDiv`, `endDiv`, `gridName`, `dynamic`, `articulation`, `velocity`
-- **`CandidateNoteGraph(CamelModel)`**
-  - Fields: `presetName`, `durationSec`, `tempoBpm`, `timeSigNum`, `timeSigDen`, `keyFifths`, `keyMode`, `notes`, `nmfReconstructionError`, `notesPerInstrument`, `instrumentGains`, `mixerBypassed`, `residualBars`, `hairpins`, `tempoCurves`, `tempoChanges`, `beatTimesSec`, `downbeatBeatIndices` *(+15 more)*
-- **`ResidualBar(CamelModel)`**
-  - Fields: `measureNumber`, `startSec`, `endSec`, `cqtResidual`, `confidence`, `flagged`
-- **`RopeSlice(CamelModel)`**
-  - Fields: `sliceIndex`, `startMeasure`, `endMeasure`, `startSec`, `endSec`, `tuttiDensity`, `depthLevel`, `activeFamilies`, `cqtResidual`, `dirty`, `iterations`, `notes`
-  - Methods: `durationSec()`
-- **`MixerSolution(CamelModel)`**
-  - Fields: `instrumentGains`, `instrumentDynamics`, `predictedErrorBefore`, `predictedErrorAfter`, `mixerBypassed`, `reason`
-- **`RecoveryResult(CamelModel)`**
-  - Fields: `inputAudio`, `musicxmlPath`, `msczPath`, `heatmapJsonPath`, `heatmapHtmlPath`, `structure`, `noteCount`, `notesPerInstrument`, `nmfReconstructionError`, `meanSliceResidual`, `stage2Iterations`, `youtubeCodec`, `frontendMode`, `hairpinCount`, `tempoCurveCount`, `familyPromotions`, `byokProvider`, `refinerPatchesApplied` *(+24 more)*
-
----**Navigation:** [Wiki Home](Home.md) | Prev: [53. Virtual Acoustic Layer & MS4 Adapter](53-Virtual-Acoustic-Layer-And-MuseScore-Adapter.md) | Next: [55. Testing Suite & Real-Oracle Verification](55-Testing-Suite-And-Real-Oracle-Verification.md)
+**Navigation:** [Wiki Home](Home.md) | Prev: [53. Virtual Acoustic Layer & MS4 Adapter](53-Virtual-Acoustic-Layer-And-MuseScore-Adapter.md) | Next: [55. Testing Suite & Real-Oracle Verification](55-Testing-Suite-And-Real-Oracle-Verification.md)

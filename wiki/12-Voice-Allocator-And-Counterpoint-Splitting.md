@@ -19,17 +19,84 @@ Naive overlap-based voice splitters push every simultaneous chord tone or legato
 
 Legato overlaps and normal chord stacks stay cleanly in Voice 1 with zero rest clutter.
 
-## Exact Module Inventory & Public API (Post-Migration AST)
+## Mathematical Formulations & Counterpoint vs Chord Criterion
 
-| Module Path | Python Import | LOC | Max McCabe CC | Classes | Functions |
-|---|---|---:|---:|---:|---:|
-| `engine/calibration/VoiceAllocator.py` | `engine.calibration.VoiceAllocator` | 155 | 15 | 0 | 5 |
+`VoiceAllocator.py` separates **true polyphonic counterpoint** into `voice = 2` while preserving **equal-duration homophonic chords** inside `voice = 1`. Two simultaneous notes `i` and `j` on the same staff share Voice 1 if and only if both their **onset** and **offset** match within quantization tolerance `tau`:
+
+$$
+\text{sameChord}(i, j) \iff |t_{\text{on}}^{(i)} - t_{\text{on}}^{(j)}| \le \tau \;\land\; |t_{\text{off}}^{(i)} - t_{\text{off}}^{(j)}| \le \tau
+$$
+
+- **Mid-Sustain Contrapuntal Entry**: Whenever note `j` begins strictly during the active sustain of note `i` (or terminates asynchronously), it is promoted to **Voice 2**:
+
+$$
+\text{voice}(j) = 2 \iff \exists i \in \text{Voice}_1 : t_{\text{on}}^{(i)} < t_{\text{on}}^{(j)} < t_{\text{off}}^{(i)} - \tau
+$$
+
+## Graphify Tree Observability
+
+- **Architectural Layer**: **Layer 1: Calibration & Oracle**
+- **Owned Tree Nodes**: `1` module(s) (`VoiceAllocator.py`)
+- **Graphify Community Membership**: `Community 15`, `Community 42`
+- **Live AST Footprint**: `6` Graphify symbol nodes, `37` incident edges, **`0` circular imports**
+
+### Directed Graphify Dependency Lineage
+
+```mermaid
+flowchart LR
+  subgraph Upstream["Upstream Callers"]
+    UP_engine_calibration_DeTailStore_py["DeTailStore.py (2)"]
+    UP_engine_spectral_CQTNMF_py["CQTNMF.py (1)"]
+  end
+  subgraph Owned["This Wiki Page Scope"]
+    OW_engine_calibration_VoiceAllocator_py["VoiceAllocator.py"]
+  end
+  subgraph Downstream["Downstream Dependencies"]
+    DN_engine_Schema_py["Schema.py (6)"]
+    DN_engine_calibration_DeTailStore_py["DeTailStore.py (2)"]
+  end
+  UP_engine_calibration_DeTailStore_py --> OW_engine_calibration_VoiceAllocator_py
+  UP_engine_spectral_CQTNMF_py --> OW_engine_calibration_VoiceAllocator_py
+  OW_engine_calibration_VoiceAllocator_py --> DN_engine_Schema_py
+  OW_engine_calibration_VoiceAllocator_py --> DN_engine_calibration_DeTailStore_py
+```
+
+### Upstream Callers & Importers (`engine/`)
+
+| Caller Module | Graphify Edges | Owning Wiki Page |
+|---|---:|---|
+| `engine/calibration/DeTailStore.py` | `2` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `engine/spectral/CQTNMF.py` | `1` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
+
+### Downstream Dependencies & Callees (`engine/`)
+
+| Dependency Module | Graphify Edges | Owning Wiki Page |
+|---|---:|---|
+| `engine/Schema.py` | `6` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/calibration/DeTailStore.py` | `2` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+
+### Verifying Test Suites (`tests/`)
+
+- **Indirectly verified**: exercised via end-to-end pipeline suites (`test_export_roundtrip.py`, `test_stage3b_heatmap_and_ensemble.py`, `test_wp1_stateless_dual_sphere.py`).
+
+## Complete Module & Symbol Tree (Zero-Truncation AST)
+
+| Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
+|---|---|---:|---:|---|---:|---:|---:|---|
+| `engine/calibration/VoiceAllocator.py` | `engine.calibration.VoiceAllocator` | `155` | `15` | `C42` | `37` | `0` | `0` | `1` / `4` |
 
 ### `engine/calibration/VoiceAllocator.py`
-#### Public Functions
 
-| Function | Signature | CC | Summary |
-|---|---|---:|---|
-| `assignDuplicateTailVoices` | `(notes, store, presetName, overlapToleranceSec, chordWindowSec)` -> `list[NoteEvent]` | 4 | Chord-preserving Voice 1 / Voice 2 splitter: |
+#### All Functions (Public API + Internal Helpers)
 
----**Navigation:** [Wiki Home](Home.md) | Prev: [11. DeTailStore & Multi-Dynamic Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) | Next: [13. Silence Segmentation & Meter Tempo](13-Silence-Segmentation-And-Meter-Tempo.md)
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_clusterChordOnsets` | internal | `L13` | `3` | `(instNotes, chordWindowSec) -> list[list[NoteEvent]]` | Group simultaneous or near-simultaneous onsets into chord clusters. |
+| `_splitClusterPedalNotes` | internal | `L32` | `9` | `(cluster) -> tuple[list[NoteEvent], list[NoteEvent]] \| None` | Detect a simultaneous cluster mixing a sustained lower pedal (>= 0.50s longer AND >= 2.5x duration) with a short upper melody note. |
+| `_isTrueCounterpointEntry` | internal | `L54` | `5` | `(cOnset, cOffset, cMaxPitch, v1Onset, v1Offset, v1MinPitch) -> bool` | Return True when Voice 1 holds a genuinely long sustained note (>= 0.65s total with >= 0.38s remaining after this entry) while an indepen... |
+| `_assignInstrumentVoices` | internal | `L78` | `15` | `(instNotes, chordWindowSec) -> list[NoteEvent]` | Assign Voice 1 / Voice 2 across sorted clusters of a single instrument. |
+| `assignDuplicateTailVoices` | **public** | `L127` | `4` | `(notes, store, presetName, overlapToleranceSec, chordWindowSec) -> list[NoteEvent]` | Chord-preserving Voice 1 / Voice 2 splitter: |
+
+---
+
+**Navigation:** [Wiki Home](Home.md) | Prev: [11. DeTailStore & Multi-Dynamic Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) | Next: [13. Silence Segmentation & Meter Tempo](13-Silence-Segmentation-And-Meter-Tempo.md)

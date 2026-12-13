@@ -17,39 +17,150 @@ While the fast inner bus uses linearized template superposition + hall transfer,
 
 `computeGainInvariantCqtResidual` measures scale-invariant spectral fidelity between observed audio $V_{\text{obs}}$ and synthesized audio $V_{\text{syn}}$ under codec weights $w(f)$ and concert tuning shift `obsTuningBins`:
 
-$$\alpha^* = \frac{\langle W \odot V_{\text{obs}},\; W \odot V_{\text{syn}} \rangle}{\|W \odot V_{\text{syn}}\|_F^2 + \epsilon}, \qquad r = \frac{\|W \odot (V_{\text{obs}} - \alpha^* V_{\text{syn}})\|_F}{\|W \odot V_{\text{obs}}\|_F + \epsilon}$$
+$$
+\alpha^* = \frac{\langle W \odot V_{\text{obs}},\; W \odot V_{\text{syn}} \rangle}{\|W \odot V_{\text{syn}}\|_F^2 + \epsilon}, \qquad r = \frac{\|W \odot (V_{\text{obs}} - \alpha^* V_{\text{syn}})\|_F}{\|W \odot V_{\text{obs}}\|_F + \epsilon}
+$$
 
 Projection onto optimal gain $\alpha^*$ guarantees that global playback volume differences never masquerade as wrong pitches.
 
-## Exact Module Inventory & Public API (Post-Migration AST)
+## Mathematical Formulations & Gain-Invariant CQT Residual & Rollback Guard
 
-| Module Path | Python Import | LOC | Max McCabe CC | Classes | Functions |
-|---|---|---:|---:|---:|---:|
-| `engine/synthesis/BusOuterLoop.py` | `engine.synthesis.BusOuterLoop` | 498 | 14 | 0 | 14 |
-| `engine/synthesis/BusFeatureExtract.py` | `engine.synthesis.BusFeatureExtract` | 149 | 7 | 0 | 4 |
-| `engine/synthesis/ResidualEvaluator.py` | `engine.synthesis.ResidualEvaluator` | 289 | 12 | 0 | 8 |
+`BusOuterLoop.py` and `ResidualEvaluator.py` render **only dirty slices** via batched `MuseScore4.exe -j` and evaluate the **gain-invariant cosine-weighted CQT residual** `r_CQT` between observed spectrogram `V_obs` and rendered oracle `V_syn`:
+
+$$
+r_{\text{CQT}}(V_{\text{obs}}, V_{\text{syn}}) = 1 - \frac{\langle \tilde{W} \odot V_{\text{obs}},\; \tilde{W} \odot V_{\text{syn}} \rangle_F}{\|\tilde{W} \odot V_{\text{obs}}\|_F \, \|\tilde{W} \odot V_{\text{syn}}\|_F + \epsilon} \in [0, 1]
+$$
+
+- **Strict Monotonic Rollback**: Every outer checkpoint compares `r_CQT_after` against `r_CQT_before`; any bar whose real MuseScore 4 render worsens is **immediately rolled back** to its last verified checkpoint.
+
+## Graphify Tree Observability
+
+- **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
+- **Owned Tree Nodes**: `2` module(s) (`BusOuterLoop.py, ResidualEvaluator.py`)
+- **Graphify Community Membership**: `Community 8`, `Community 59`, `Community 70`
+- **Live AST Footprint**: `24` Graphify symbol nodes, `340` incident edges, **`0` circular imports**
+
+### Directed Graphify Dependency Lineage
+
+```mermaid
+flowchart LR
+  subgraph Upstream["Upstream Callers"]
+    UP_engine_synthesis_DualClockBus_py["DualClockBus.py (5)"]
+    UP_engine_PipelineFrontend_py["PipelineFrontend.py (4)"]
+    UP_engine_dna_Benchmark_py["Benchmark.py (3)"]
+    UP_engine_synthesis_BusFeatureExtract_py["BusFeatureExtract.py (3)"]
+    UP_engine_synthesis___init___py["__init__.py (3)"]
+  end
+  subgraph Owned["This Wiki Page Scope"]
+    OW_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py"]
+    OW_engine_synthesis_ResidualEvaluator_py["ResidualEvaluator.py"]
+  end
+  subgraph Downstream["Downstream Dependencies"]
+    DN_engine_Schema_py["Schema.py (41)"]
+    DN_engine_Config_py["Config.py (28)"]
+    DN_engine_synthesis_BusModels_py["BusModels.py (20)"]
+    DN_engine_calibration_DeTailStore_py["DeTailStore.py (15)"]
+    DN_engine_ingress_CodecProfile_py["CodecProfile.py (10)"]
+    DN_engine_synthesis_BusPhysics_py["BusPhysics.py (9)"]
+  end
+  UP_engine_synthesis_DualClockBus_py --> OW_engine_synthesis_BusOuterLoop_py
+  UP_engine_synthesis_BusFeatureExtract_py --> OW_engine_synthesis_BusOuterLoop_py
+  OW_engine_synthesis_BusOuterLoop_py --> DN_engine_synthesis_BusModels_py
+  OW_engine_synthesis_BusOuterLoop_py --> DN_engine_Config_py
+  OW_engine_synthesis_BusOuterLoop_py --> DN_engine_Schema_py
+  OW_engine_synthesis_BusOuterLoop_py --> DN_engine_synthesis_BusPhysics_py
+  OW_engine_synthesis_BusOuterLoop_py --> DN_engine_calibration_DeTailStore_py
+  OW_engine_synthesis_BusOuterLoop_py --> DN_engine_ingress_CodecProfile_py
+  UP_engine_PipelineFrontend_py --> OW_engine_synthesis_ResidualEvaluator_py
+  UP_engine_dna_Benchmark_py --> OW_engine_synthesis_ResidualEvaluator_py
+  UP_engine_synthesis___init___py --> OW_engine_synthesis_ResidualEvaluator_py
+  OW_engine_synthesis_ResidualEvaluator_py --> DN_engine_Schema_py
+  OW_engine_synthesis_ResidualEvaluator_py --> DN_engine_calibration_DeTailStore_py
+  OW_engine_synthesis_ResidualEvaluator_py --> DN_engine_Config_py
+  OW_engine_synthesis_ResidualEvaluator_py --> DN_engine_ingress_CodecProfile_py
+```
+
+### Upstream Callers & Importers (`engine/`)
+
+| Caller Module | Graphify Edges | Owning Wiki Page |
+|---|---:|---|
+| `engine/synthesis/DualClockBus.py` | `5` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/PipelineFrontend.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/dna/Benchmark.py` | `3` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
+| `engine/synthesis/BusFeatureExtract.py` | `3` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
+| `engine/synthesis/__init__.py` | `3` | [35-Articulation-FSM-Lookahead](35-Articulation-FSM-Lookahead.md) |
+
+### Downstream Dependencies & Callees (`engine/`)
+
+| Dependency Module | Graphify Edges | Owning Wiki Page |
+|---|---:|---|
+| `engine/Schema.py` | `41` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Config.py` | `28` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/synthesis/BusModels.py` | `20` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/calibration/DeTailStore.py` | `15` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `engine/ingress/CodecProfile.py` | `10` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
+| `engine/synthesis/BusPhysics.py` | `9` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/ingress/HallReverb.py` | `8` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
+| `engine/calibration/MuseScoreOracle.py` | `6` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
+| `engine/export/MusicXMLWriter.py` | `6` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `engine/spectral/CQTNMF.py` | `6` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
+| `engine/synthesis/BusInnerSolver.py` | `6` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
+| `engine/spectral/HotSpectralDB.py` | `5` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
+| `engine/ingress/FFmpegLoader.py` | `3` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
+| `engine/spectral/EigenNewton.py` | `1` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
+
+### Verifying Test Suites (`tests/`)
+
+| Test Suite | Graphify Reference Edges |
+|---|---:|
+| `tests/test_real_world_blind_benchmarks.py` | `4` |
+| `tests/test_sprint8_tuning_detail_codec.py` | `4` |
+| `tests/test_full_e2e_live_cli.py` | `3` |
+| `tests/test_unit1a_ingress_hall_tuning_codec.py` | `3` |
+
+## Complete Module & Symbol Tree (Zero-Truncation AST)
+
+| Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
+|---|---|---:|---:|---|---:|---:|---:|---|
+| `engine/synthesis/BusOuterLoop.py` | `engine.synthesis.BusOuterLoop` | `498` | `14` | `C8` | `205` | `0` | `0` | `1` / `13` |
+| `engine/synthesis/ResidualEvaluator.py` | `engine.synthesis.ResidualEvaluator` | `289` | `12` | `C59` | `135` | `0` | `0` | `2` / `6` |
 
 ### `engine/synthesis/BusOuterLoop.py`
-#### Public Functions
 
-| Function | Signature | CC | Summary |
-|---|---|---:|---|
-| `runDualClockBus` | `(graph, hotDb, multiBasis, barBounds, hallProfile, cqtCfg, ...)` | 7 | Full stateless Dual-Clock Von Neumann Single-Bus (`I/2` Inner Fast Bus + Optional Outer MS4 Checkpoint Bus). |
+#### All Functions (Public API + Internal Helpers)
 
-### `engine/synthesis/BusFeatureExtract.py`
-#### Public Functions
-
-| Function | Signature | CC | Summary |
-|---|---|---:|---|
-| `extractBusNoteFeatures` | `(notes, hotDb, multiBasis, barBounds, hallProfile, cqtCfg, ...)` -> `tuple[np.ndarray, DualClockBusReport]` | 4 | Stateless Bus feature extractor returning `(bus_feats [N, 6] float32, report)`: |
-| `computeBusSelfSupervisedTargets` | `(notes, hotDb, multiBasis, barBounds, hallProfile, cqtCfg, ...)` -> `dict[str, np.ndarray]` | 2 | Pure physics-derived self-supervised acoustic consistency targets with zero fake labels. |
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_renderBarsMusescoreCqt` | internal | `L32` | `6` | `(barSpecs, baseGraph, preset, cqtCfg, codecProfile, synTuningBins, exportCfg, musescorePath,...` | Render selected dirty bars in ONE batched `MuseScore4.exe -j` call -> `{measure: V_ms4_cqt}`. |
+| `_localizeBarNotes` | internal | `L90` | `3` | `(bNotes, bStart, bDur) -> list[NoteEvent]` | - |
+| `_decodeRenderedBarCqt` | internal | `L100` | `4` | `(wavP, nFramesTarget, cqtCfg, codecProfile, synTuningBins, ffmpegPath) -> np.ndarray` | - |
+| `_evaluateMs4CqtWithHallOperator` | internal | `L120` | `2` | `(vObsBar, vMs4Dry, carryVecIn, weights, cqtCfg, hallProfile) -> float` | Evaluate real MuseSounds Core CQT through the exact H_{hall,EQ,codec} transfer operator. |
+| `_fitSurrogateCalibrationCurve` | internal | `L142` | `9` | `(ms4Cqts, surrCqts, weights) -> tuple[np.ndarray, float, float]` | Fit smooth frequency transfer calibration curve `g_cal(f)` aligning DeTailStore to real MS4 WAVs. |
+| `_partitionNotesByBar` | internal | `L188` | `8` | `(notes, barBounds) -> tuple[dict[int, list[NoteEvent]], list[NoteEvent]]` | - |
+| `_runClock1InnerChain` | internal | `L207` | `3` | `(barBounds, barNotesInit, hotDb, multiBasis, cqtCfg, hallProfile, weights, cfg) -> Any` | - |
+| `_runOuterRound2Repass` | internal | `L244` | `3` | `(selected, barNotesInit, barNotesRefined, barTraces, barSolves, carryInByBar, prevNotesInByB...` | - |
+| `_verifyAndCommitOuterBars` | internal | `L273` | `8` | `(selected, ms4ResBefore, ms4AfterCqts, barNotesInit, barNotesRefined, barTraces, carryInByBa...` | - |
+| `_runClock2OuterCheckpoint` | internal | `L323` | `11` | `(graph, barBounds, barNotesInit, barNotesRefined, barTraces, barSolves, carryInByBar, prevNo...` | - |
+| `_meanOrZero` | internal | `L406` | `2` | `(vals, ndigits) -> float` | - |
+| `_isMonotonicHistory` | internal | `L410` | `2` | `(hist) -> bool` | - |
+| `_buildBusReport` | internal | `L414` | `14` | `(orderedTraces, outerRounds, outerChecked, outerRolledBack, surrGapBefore, surrGapAfter) ->...` | - |
+| `runDualClockBus` | **public** | `L451` | `7` | `(graph, hotDb, multiBasis, barBounds, hallProfile, cqtCfg, codecProfile, empiricalWeights, p...` | Full stateless Dual-Clock Von Neumann Single-Bus (`I/2` Inner Fast Bus + Optional Outer MS4 Checkpoint Bus). |
 
 ### `engine/synthesis/ResidualEvaluator.py`
-#### Public Functions
 
-| Function | Signature | CC | Summary |
-|---|---|---:|---|
-| `computeGainInvariantCqtResidual` | `(obsAudio, synAudio, cqtCfg, codecProfile, empiricalWeights, obsTuningBins, ...)` -> `float` | 12 | Compute phase-invariant, master-gain-invariant, tuning-compensated CQT magnitude residual: |
-| `evaluateDirtySlicesMusescore` | `(dirtySlices, fullAudio, sampleRate, baseGraph, preset, cqtCfg, ...)` -> `tuple[dict[int, float], list[ResidualBar]]` | 7 | Render ONLY `dirty_slices` in a single batched `MuseScore4.exe -j batch.json` invocation, |
+#### All Functions (Public API + Internal Helpers)
 
----**Navigation:** [Wiki Home](Home.md) | Prev: [40. Bus Discrete Refiner & Note Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) | Next: [42. RopeTree Structure & Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md)
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `computeGainInvariantCqtResidual` | **public** | `L27` | `12` | `(obsAudio, synAudio, cqtCfg, codecProfile, empiricalWeights, obsTuningBins, synTuningBins) -...` | Compute phase-invariant, master-gain-invariant, tuning-compensated CQT magnitude residual: |
+| `evaluateDirtySlicesMusescore` | **public** | `L89` | `6` | `(dirtySlices, fullAudio, sampleRate, baseGraph, preset, cqtCfg, exportCfg, store, runId, mus...` | Render ONLY `dirty_slices` in a single batched `MuseScore4.exe -j batch.json` invocation, compute phase-invariant, tuning-compensated CQT... |
+| `_loadEmpiricalWeights` | internal | `L176` | `4` | `(store, preset, codecProfile) -> np.ndarray \| None` | - |
+| `_effectiveSynTuning` | internal | `L187` | `3` | `(store, preset, synTuningBins) -> float` | - |
+| `_sliceLocalNotes` | internal | `L197` | `3` | `(s) -> list[NoteEvent]` | Shift notes into slice-local coordinates [0, s.duration_sec]. |
+| `_emptySliceResidual` | internal | `L208` | `1` | `(s, fullAudio, sampleRate, cqtCfg) -> float` | Empty slice hypothesis: compute directly against observed slice without MS4 overhead. |
+| `_buildSliceGraph` | internal | `L216` | `1` | `(s, baseGraph, preset, localNotes) -> CandidateNoteGraph` | - |
+| `_perMeasureResidualBars` | internal | `L236` | `4` | `(s, obsSlice, synSlice, cqtCfg, codecProfile, empW, obsTuningBins, effSynTuning, dirtyThresh...` | Break a rendered slice down into per-measure `ResidualBar` diagnostics. |
+
+---
+
+**Navigation:** [Wiki Home](Home.md) | Prev: [40. Bus Discrete Refiner & Note Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) | Next: [42. RopeTree Structure & Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md)

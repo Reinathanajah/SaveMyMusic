@@ -17,25 +17,137 @@ A single fixed 16th-note grid destroys triplets and Chopin/Liszt sextuplets (`1/
 
 For bar $m$ and candidate grid $g \in \{\text{1/16}, \text{1/12}, \text{1/24}, \text{1/32}\}$:
 
-$$J(m, g) = \text{SnapRMSE}(m, g) + \lambda_{\text{complex}}(g) + \min_{g'} \left[ J(m-1, g') + \lambda_{\text{switch}} \cdot \mathbb{I}[g \neq g'] \right]$$
+$$
+J(m, g) = \text{SnapRMSE}(m, g) + \lambda_{\text{complex}}(g) + \min_{g'} \left[ J(m-1, g') + \lambda_{\text{switch}} \cdot \mathbb{I}[g \neq g'] \right]
+$$
 
 where `dpSwitchPenalty = 0.025` prevents jittery bar-by-bar oscillation between duple and tuple grids, and Populis thematic motif anchors (`populisPreferredGrids`) reinforce consistent rhythmic notation across recapitulated phrases.
 
-## Exact Module Inventory & Public API (Post-Migration AST)
+## Mathematical Formulations & Subdivision Grid Viterbi DP
 
-| Module Path | Python Import | LOC | Max McCabe CC | Classes | Functions |
-|---|---|---:|---:|---:|---:|
-| `engine/conductor/GridViterbiDP.py` | `engine.conductor.GridViterbiDP` | 400 | 12 | 0 | 18 |
-| `engine/conductor/__init__.py` | `engine.conductor` | 49 | 0 | 0 | 0 |
+`GridViterbiDP.py` selects the **optimal per-beat rhythmic grid** `g_b in {1/4, 1/8, 1/12, 1/16, 1/24, 1/32}` (binary vs triplet/sextuplet) by minimizing **timing snap error** plus **subdivision complexity** and **grid-switching penalty**:
+
+$$
+E(g_{1:B}) = \sum_{b=1}^{B} \left[ \sum_{n \in b} \left(\frac{t_n - Q_{g_b}(t_n)}{\Delta_b}\right)^2 + \lambda_{\text{comp}} C(g_b) + \lambda_{\text{sw}} \mathbb{1}[g_b \neq g_{b-1}] \right]
+$$
+
+- **Tuplet Preservation**: Explicit `1/12` (triplet) and `1/24` (sextuplet) states prevent virtuoso Chopin/Liszt sextuplets from collapsing onto ragged `1/16` grids.
+
+## Graphify Tree Observability
+
+- **Architectural Layer**: **Layer 3: Conductor & Engraving**
+- **Owned Tree Nodes**: `2` module(s) (`GridViterbiDP.py, __init__.py`)
+- **Graphify Community Membership**: `Community 0`, `Community 1`
+- **Live AST Footprint**: `20` Graphify symbol nodes, `134` incident edges, **`0` circular imports**
+
+### Directed Graphify Dependency Lineage
+
+```mermaid
+flowchart LR
+  subgraph Upstream["Upstream Callers"]
+    UP_engine_conductor_RhythmQuantizer_py["RhythmQuantizer.py (9)"]
+    UP_engine_conductor_ChordSlotHelpers_py["ChordSlotHelpers.py (6)"]
+    UP_engine_conductor_VoiceSlotCleaner_py["VoiceSlotCleaner.py (4)"]
+  end
+  subgraph Owned["This Wiki Page Scope"]
+    OW_engine_conductor_GridViterbiDP_py["GridViterbiDP.py"]
+    OW_engine_conductor___init___py["__init__.py"]
+  end
+  subgraph Downstream["Downstream Dependencies"]
+    DN_engine_conductor_RTree2D_py["RTree2D.py (5)"]
+    DN_engine_Schema_py["Schema.py (4)"]
+    DN_engine_conductor_BeamingRules_py["BeamingRules.py (4)"]
+    DN_engine_conductor_RhythmQuantizer_py["RhythmQuantizer.py (4)"]
+    DN_engine_Config_py["Config.py (3)"]
+    DN_engine_conductor_ConductorPass_py["ConductorPass.py (3)"]
+  end
+  UP_engine_conductor_RhythmQuantizer_py --> OW_engine_conductor_GridViterbiDP_py
+  UP_engine_conductor_ChordSlotHelpers_py --> OW_engine_conductor_GridViterbiDP_py
+  UP_engine_conductor_VoiceSlotCleaner_py --> OW_engine_conductor_GridViterbiDP_py
+  OW_engine_conductor_GridViterbiDP_py --> DN_engine_Schema_py
+  OW_engine_conductor_GridViterbiDP_py --> DN_engine_Config_py
+  OW_engine_conductor___init___py --> DN_engine_conductor_RTree2D_py
+  OW_engine_conductor___init___py --> DN_engine_conductor_BeamingRules_py
+  OW_engine_conductor___init___py --> DN_engine_conductor_RhythmQuantizer_py
+  OW_engine_conductor___init___py --> DN_engine_conductor_ConductorPass_py
+```
+
+### Upstream Callers & Importers (`engine/`)
+
+| Caller Module | Graphify Edges | Owning Wiki Page |
+|---|---:|---|
+| `engine/conductor/RhythmQuantizer.py` | `9` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
+| `engine/conductor/ChordSlotHelpers.py` | `6` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
+| `engine/conductor/VoiceSlotCleaner.py` | `4` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
+
+### Downstream Dependencies & Callees (`engine/`)
+
+| Dependency Module | Graphify Edges | Owning Wiki Page |
+|---|---:|---|
+| `engine/conductor/RTree2D.py` | `5` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
+| `engine/Schema.py` | `4` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/conductor/BeamingRules.py` | `4` | [30-Standard-Meter-Beaming-Rules](30-Standard-Meter-Beaming-Rules.md) |
+| `engine/conductor/RhythmQuantizer.py` | `4` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
+| `engine/Config.py` | `3` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/conductor/ConductorPass.py` | `3` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
+| `engine/conductor/GlobalController.py` | `3` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
+| `engine/structure/BeatTracker.py` | `3` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
+
+### Verifying Test Suites (`tests/`)
+
+- **Indirectly verified**: exercised via end-to-end pipeline suites (`test_export_roundtrip.py`, `test_stage3b_heatmap_and_ensemble.py`, `test_wp1_stateless_dual_sphere.py`).
+
+## Complete Module & Symbol Tree (Zero-Truncation AST)
+
+| Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
+|---|---|---:|---:|---|---:|---:|---:|---|
+| `engine/conductor/GridViterbiDP.py` | `engine.conductor.GridViterbiDP` | `400` | `12` | `C0` | `115` | `4` | `0` | `1` / `17` |
+| `engine/conductor/__init__.py` | `engine.conductor` | `49` | `0` | `C1` | `19` | `0` | `0` | `0` / `0` |
 
 ### `engine/conductor/GridViterbiDP.py`
-**Constants:** `DIVISIONS_PER_QUARTER`
 
-#### Public Functions
+#### Module Constants
 
-| Function | Signature | CC | Summary |
-|---|---|---:|---|
-| `selectOptimalBeatGridsDp` | `(notes, tempoBpm, totalBeats, cfg, beatTimesSec, populisPreferredGrids, ...)` -> `list[GridName]` | 5 | Sprint 6 Per-Staff Deterministic Viterbi DP Beat-Grid Selector over {'1/16', '1/12', '1/24', '1/32'}. |
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `DIVISIONS_PER_QUARTER` | `L10` | `24` |
+| `_GRID_STEPS` | `L13` | `{'1/16': 6, '1/12': 8, '1/24': 4, '1/32': 3}` |
+| `_GRID_BASE_PENALTY` | `L21` | `{'1/16': 0.0, '1/12': 0.022, '1/24': 0.055, '1/32': 0.14}` |
+| `_GRIDS` | `L27` | `('1/16', '1/12', '1/24', '1/32')` |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_snapBeatFractionError` | internal | `L30` | `1` | `(fracBeats, stepDivs) -> float` | Mean quantization error (in quarter-note beat units) for a fractional beat position. |
+| `_clusterBeatOnsets` | internal | `L37` | `4` | `(fracs, tolBeats) -> list[float]` | Collapse simultaneous chord notes into unique rhythmic attack positions inside one beat. |
+| `_shouldSplitAttackGroup` | internal | `L54` | `10` | `(grp, it, tolBeats, stepwiseTolBeats) -> bool` | - |
+| `_clusterBeatNoteAttacks` | internal | `L73` | `6` | `(items, tolBeats, stepwiseTolBeats) -> list[float]` | Pitch-motion-aware attack clustering inside one beat: |
+| `_bucketRawBeatOnsets` | internal | `L102` | `5` | `(notes, tempoBpm, nBeats, bts) -> list[list[tuple[float, int, float]]]` | - |
+| `_computeBeatMedianDts` | internal | `L126` | `5` | `(beatAttacks) -> list[float]` | - |
+| `_detectClearTripletBeats` | internal | `L138` | `11` | `(beatAttacks) -> list[bool]` | Identify unmistakable triple-subdivision (`1/12`) beats (e.g., isolated 3:2 march/melodic triplets). |
+| `_neighborDensityFlags` | internal | `L155` | `7` | `(bIdx, nAttacks) -> tuple[bool, bool]` | - |
+| `_isGenuine32ndBeat` | internal | `L166` | `4` | `(cnt, mdt) -> bool` | - |
+| `_gateSextupletPenalty` | internal | `L170` | `10` | `(cnt, isGenuine32nd, nbrDense, bothNbrDense, basePen) -> tuple[float \| None, float]` | - |
+| `_gateGridBasePenalty` | internal | `L188` | `10` | `(gName, cnt, isGenuine32nd, nbrDense, bothNbrDense, isTriplet) -> tuple[float \| None, float]` | Strict density + cadence gating separating 1/32, 1/24 sextuplets, 1/12 triplets, and 1/16. |
+| `_computePopulisGridBonus` | internal | `L213` | `12` | `(bIdx, gName, cnt, isGenuine32nd, isTriplet, populisPreferredGrids, beatsPerMeasure) -> float` | Per-staff compatibility guard: never let RH sextuplets force 1/24 onto a sparse LH beat! |
+| `_beatGridEmissionCost` | internal | `L239` | `8` | `(bIdx, gName, beatAttacks, nAttacks, medDts, isClearTriplet, populisPreferredGrids, beatsPer...` | - |
+| `_viterbiTransitionCost` | internal | `L278` | `6` | `(ps, s, g, b, isClearTriplet, switchPen) -> float` | - |
+| `_runViterbiGridDp` | internal | `L294` | `10` | `(nBeats, beatAttacks, nAttacks, medDts, isClearTriplet, switchPen, populisPreferredGrids, be...` | - |
+| `selectOptimalBeatGridsDp` | **public** | `L337` | `5` | `(notes, tempoBpm, totalBeats, cfg, beatTimesSec, populisPreferredGrids, beatsPerMeasure) ->...` | Sprint 6 Per-Staff Deterministic Viterbi DP Beat-Grid Selector over {'1/16', '1/12', '1/24', '1/32'}. |
+| `_snapBeatPosToGrid` | internal | `L378` | `1` | `(beatPos, beatGrids) -> tuple[int, GridName]` | - |
+| `_snapDivToOwnBeatGrid` | internal | `L392` | `1` | `(absDiv, beatGrids) -> tuple[int, GridName]` | Guarantee `abs_div` lies strictly on the grid step of the beat it inhabits (divides 24). |
 
 ### `engine/conductor/__init__.py`
----**Navigation:** [Wiki Home](Home.md) | Prev: [26. Eigen Anomalies & Dual-Band Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) | Next: [28. Rhythm Quantizer & Tie Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md)
+
+**Package Re-Exports**:
+
+- From `engine.conductor.BeamingRules`: `BeamableToken`, `computeMeasureBeams`, `meterBeatGroupsDivs`
+- From `engine.conductor.ConductorPass`: `ConductorReport`, `runConductorPass`
+- From `engine.conductor.GlobalController`: `EnsembleTier`, `FeatureRoutingPlan`, `GlobalControllerReport`, `InstrumentArchetype`, `classifyInstrumentArchetype`, `planFeatureRouting`, `runGlobalController`
+- From `engine.conductor.RhythmQuantizer`: `DIVISIONS_PER_QUARTER`, `BarlineSegment`, `GridName`, `quantizeGraphDp`, `selectOptimalBeatGridsDp`, `splitSlotAcrossBarlines`
+- From `engine.conductor.RTree2D`: `Rect2D`, `RTree2D`, `SpatialNoteItem`, `buildInstrumentRankMap`
+
+---
+
+**Navigation:** [Wiki Home](Home.md) | Prev: [26. Eigen Anomalies & Dual-Band Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) | Next: [28. Rhythm Quantizer & Tie Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md)
