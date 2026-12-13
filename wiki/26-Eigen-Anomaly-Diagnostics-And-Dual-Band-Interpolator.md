@@ -30,8 +30,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`DualBandInterpolator.py, EigenNewton.py`)
-- **Graphify Community Membership**: `Community 5`, `Community 14`, `Community 25`
-- **Live AST Footprint**: `38` Graphify symbol nodes, `360` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 5`, `Community 25`, `Community 26`
+- **Live AST Footprint**: `38` Graphify symbol nodes, `359` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -50,7 +50,7 @@ flowchart LR
     OW_engine_spectral_EigenNewton_py["EigenNewton.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (45)"]
+    DN_engine_Schema_py["Schema.py (44)"]
     DN_engine_spectral_EigenModels_py["EigenModels.py (16)"]
     DN_engine_Config_py["Config.py (11)"]
     DN_engine_spectral_GaussNewtonSolver_py["GaussNewtonSolver.py (10)"]
@@ -94,7 +94,7 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `45` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `44` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/spectral/EigenModels.py` | `16` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/Config.py` | `11` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/spectral/GaussNewtonSolver.py` | `10` | [25-Continuous-Gauss-Newton-Optimizer](25-Continuous-Gauss-Newton-Optimizer.md) |
@@ -117,7 +117,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/DualBandInterpolator.py` | `engine.spectral.DualBandInterpolator` | `427` | `12` | `C25` | `142` | `0` | `1` | `1` / `16` |
+| `engine/spectral/DualBandInterpolator.py` | `engine.spectral.DualBandInterpolator` | `427` | `12` | `C25` | `141` | `0` | `1` | `1` / `16` |
 | `engine/spectral/EigenNewton.py` | `engine.spectral.EigenNewton` | `500` | `10` | `C5` | `218` | `0` | `1` | `1` / `14` |
 
 ### `engine/spectral/DualBandInterpolator.py`

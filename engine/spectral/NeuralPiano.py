@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from engine.Config import DATA_DIR
 from engine.Schema import CandidateNoteGraph, FrozenCamelModel, InstrumentationPreset, NoteEvent, StructureMap
 from engine.spectral.PianoHandSplitter import (  # noqa: F401  (re-exported hand-splitting DP)
     _handPartitionCost,
@@ -32,23 +33,42 @@ class PedalSpan(FrozenCamelModel):
     endSec: float
 
 
+def _resolveTranskunWeightPath(pkgDir: Path) -> Path:
+    """Locate gitignored Transkun 2.0 weights in `data/models/transkun/` with venv fallback."""
+    candidates = [
+        DATA_DIR / "models" / "transkun" / "2.0.pt",
+        pkgDir / "pretrained" / "2.0.pt",
+    ]
+    for cand in candidates:
+        if cand.exists():
+            return cand
+    try:
+        import transkun as _extTranskun
+
+        extWeight = Path(_extTranskun.__file__).resolve().parent / "pretrained" / "2.0.pt"
+        if extWeight.exists():
+            return extWeight
+    except ImportError:
+        pass
+    raise FileNotFoundError(
+        f"Transkun 2.0 weight missing; place `2.0.pt` at {candidates[0]}"
+    )
+
+
 def _loadTranskunModel(device: str = "cpu") -> tuple[Any, int]:
-    """Load and cache pretrained Transkun 2.0 (MAESTRO v3) Transformer + Semi-CRF model."""
+    """Load and cache in-repo Transkun 2.0 (`engine.neural.transkun`) Transformer + Semi-CRF model."""
     global _CACHED_TRANSKUN
     if _CACHED_TRANSKUN is not None:
         return _CACHED_TRANSKUN
 
     import moduleconf
     import torch
-    import transkun
 
-    pkgDir = Path(transkun.__file__).resolve().parent
+    pkgDir = Path(__file__).resolve().parents[1] / "neural" / "transkun"
     confPath = pkgDir / "pretrained" / "2.0.conf"
-    weightPath = pkgDir / "pretrained" / "2.0.pt"
-    if not confPath.exists() or not weightPath.exists():
-        raise FileNotFoundError(
-            f"Transkun 2.0 pretrained files missing under {pkgDir / 'pretrained'}"
-        )
+    if not confPath.exists():
+        raise FileNotFoundError(f"Transkun 2.0 config missing at {confPath}")
+    weightPath = _resolveTranskunWeightPath(pkgDir)
 
     confMgr = moduleconf.parseFromFile(str(confPath))
     modelCls = confMgr["Model"].module.TransKun

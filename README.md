@@ -10,9 +10,9 @@ SaveMyMusic uses **MuseScore 4 CLI** (`-j` batch rendering and native MusicXML 4
 
 ---
 
-## Technical Wiki (56 Deep-Dive Pages)
+## Technical Wiki (58 Deep-Dive Pages)
 
-Complete architectural documentation, mathematical derivations, module API references, data schemas, testing protocols, and next-phase roadmap are maintained in the **[SaveMyMusic Technical Wiki](wiki/Home.md)** (59 files: `Home`, `_Sidebar`, `_Footer`, and 56 focused pages):
+Complete architectural documentation, mathematical derivations, module API references, data schemas, testing protocols, vendored neural architectures, and next-phase roadmap are maintained in the **[SaveMyMusic Technical Wiki](wiki/Home.md)** (61 files: `Home`, `_Sidebar`, `_Footer`, and 58 focused pages):
 
 | Section | Wiki Entry Points |
 |---|---|
@@ -26,6 +26,7 @@ Complete architectural documentation, mathematical derivations, module API refer
 | **Layer 5: RopeTree & Stage 3++ DNA** | [42. RopeTree & Coordinator](wiki/42-RopeTree-Data-Structure-And-Coordinator.md) · [43. Orchestration Prior](wiki/43-Orchestration-Prior-And-Hybrid-Refiner.md) · [44. Sparse vEB & Morton Codec](wiki/44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) · [45. DNA Universe & Laplace Shards](wiki/45-DNA-Universe-Store-And-Laplace-Shards.md) · [46. Song DNA Solver & Bridge](wiki/46-Song-DNA-Solver-And-DNA-Bridge.md) · [47. External Corpus & Parsers](wiki/47-External-Corpus-Builder-And-Score-Parsers.md) |
 | **Layers 6-7: BYOK & Export** | [48. BYOK Zero-Audio Contract](wiki/48-BYOK-Zero-Audio-Egress-Contract.md) · [49. BYOK Patch Applier](wiki/49-BYOK-Symbolic-Patch-Applier-And-Guardrails.md) · [50. Duration Decomposer & Tuplets](wiki/50-Duration-Decomposer-And-Tuplet-Rules.md) · [51. MusicXML Emitters](wiki/51-Note-Measure-And-Score-XML-Emitters.md) · [52. Residual Heatmap](wiki/52-Residual-Heatmap-Diagnostics.md) · [53. Virtual Acoustic Layer](wiki/53-Virtual-Acoustic-Layer-And-MuseScore-Adapter.md) |
 | **Engineering & Roadmap** | [54. Naming & AST Complexity Gate](wiki/54-Codebase-Conventions-And-AST-Complexity-Gate.md) · [55. Testing & Real-Oracle Suites](wiki/55-Testing-Suite-And-Real-Oracle-Verification.md) · [56. Roadmap: 3-Way Transkun Bus](wiki/56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| **Vendored Neural Architectures** | [57. Vendored Transkun V2 & Semi-CRF](wiki/57-Vendored-Transkun-V2-Architecture-And-SemiCRF.md) · [58. Vendored YourMT3+ MoE](wiki/58-Vendored-YourMT3-MoE-Architecture.md) |
 
 ---
 
@@ -127,12 +128,12 @@ SaveMyMusic/
 │   ├── logo_savemymusic.png
 │   ├── savemymusic_banner.png
 │   └── diagrams/                       # 9 architecture schematics (fig_*.png)
-├── wiki/                               # 59-file Technical Wiki (Home, _Sidebar, _Footer, 01..56)
+├── wiki/                               # 61-file Technical Wiki (Home, _Sidebar, _Footer, 01..58)
 │   ├── Home.md
 │   ├── _Sidebar.md
 │   ├── _Footer.md
-│   └── 01-Architecture-Overview.md ... 56-Next-Phase-Roadmap-3Way-Transkun-Bus.md
-├── engine/                             # 100 modules (McCabe CC <= 15, LOC <= 550, 0 cycles)
+│   └── 01-Architecture-Overview.md ... 58-Vendored-YourMT3-MoE-Architecture.md
+├── engine/                             # 100 SaveMyMusic core modules (CC <= 15, LOC <= 550) + in-repo neural/
 │   ├── __init__.py
 │   ├── CLI.py                          # CLI entrypoint (verify, calibrate, train-prior, recover, ...)
 │   ├── Config.py                       # MuseScore 4 / FFmpeg paths, thresholds & preset loader
@@ -224,15 +225,18 @@ SaveMyMusic/
 │   │   ├── LLMClient.py                # Direct BYOK httpx client (OpenAI / Gemini / Anthropic)
 │   │   ├── Prompts.py                  # Symbolic-only playability, inpainting & expression schemas
 │   │   └── PatchApplier.py             # Guarded symbolic patch applier
-│   └── export/
-│       ├── MusicXMLWriter.py           # MusicXML 4.0 export facade -> MuseScore 4 .mscz build
-│       ├── DurationDecomposer.py       # Tie & tuplet-safe rhythmic duration decomposer
-│       ├── NoteXMLBuilder.py           # Note, chord, articulation & notation XML builder
-│       ├── MeasureXMLEmitter.py        # Measure-level backup/forward, dynamics & hairpins emitter
-│       ├── ScoreXMLAssembler.py        # Part-list, instrument & score-partwise XML assembler
-│       ├── AcousticLayer.py            # Virtual acoustic playback layer & hidden dynamics
-│       ├── MuseScoreAdapter.py         # MuseScore 4 CLI MusicXML -> .mscz conversion adapter
-│       └── ResidualHeatmap.py          # Per-measure residual & confidence JSON/HTML report
+│   ├── export/
+│   │   ├── MusicXMLWriter.py           # MusicXML 4.0 export facade -> MuseScore 4 .mscz build
+│   │   ├── DurationDecomposer.py       # Tie & tuplet-safe rhythmic duration decomposer
+│   │   ├── NoteXMLBuilder.py           # Note, chord, articulation & notation XML builder
+│   │   ├── MeasureXMLEmitter.py        # Measure-level backup/forward, dynamics & hairpins emitter
+│   │   ├── ScoreXMLAssembler.py        # Part-list, instrument & score-partwise XML assembler
+│   │   ├── AcousticLayer.py            # Virtual acoustic playback layer & hidden dynamics
+│   │   ├── MuseScoreAdapter.py         # MuseScore 4 CLI MusicXML -> .mscz conversion adapter
+│   │   └── ResidualHeatmap.py          # Per-measure residual & confidence JSON/HTML report
+│   └── neural/                         # In-repo vendored neural architectures (weights gitignored in data/models/)
+│       ├── transkun/                   # Transkun V2 Transformer + CRF/NeuralSemiCRFInterval.py (MIT)
+│       └── yourmt3/                    # YourMT3+ YPTF.MoE+Multi + native YourMT3Runner.py (GPL-3.0 / Apache-2.0)
 ├── data/
 │   └── instrumentation_presets/
 │       ├── full_orchestra.json         # Orchestra instruments, ranges, MIDI programs & families

@@ -100,7 +100,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/DynamicMixerSolver.py` | `engine.synthesis.DynamicMixerSolver` | `394` | `15` | `C12` | `164` | `2` | `0` | `2` / `11` |
+| `engine/synthesis/DynamicMixerSolver.py` | `engine.synthesis.DynamicMixerSolver` | `394` | `15` | `C22` | `164` | `2` | `0` | `2` / `11` |
 | `engine/synthesis/PhraseDynamics.py` | `engine.synthesis.PhraseDynamics` | `180` | `15` | `C12` | `58` | `2` | `0` | `1` / `6` |
 
 ### `engine/synthesis/DynamicMixerSolver.py`

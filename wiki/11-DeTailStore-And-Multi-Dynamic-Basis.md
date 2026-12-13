@@ -68,7 +68,7 @@ $$
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
 - **Owned Tree Nodes**: `1` module(s) (`DeTailStore.py`)
-- **Graphify Community Membership**: `Community 5`, `Community 8`, `Community 15`, `Community 26`
+- **Graphify Community Membership**: `Community 7`, `Community 15`, `Community 79`
 - **Live AST Footprint**: `21` Graphify symbol nodes, `345` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -168,7 +168,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/calibration/DeTailStore.py` | `engine.calibration.DeTailStore` | `532` | `14` | `C15` | `345` | `2` | `2` | `0` / `1` |
+| `engine/calibration/DeTailStore.py` | `engine.calibration.DeTailStore` | `532` | `14` | `C7` | `345` | `2` | `2` | `0` / `1` |
 
 ### `engine/calibration/DeTailStore.py`
 

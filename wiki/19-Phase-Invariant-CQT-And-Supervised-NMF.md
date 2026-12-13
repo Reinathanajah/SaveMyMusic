@@ -51,7 +51,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`CQTNMF.py, __init__.py`)
-- **Graphify Community Membership**: `Community 14`, `Community 18`, `Community 30`
+- **Graphify Community Membership**: `Community 14`, `Community 18`, `Community 26`
 - **Live AST Footprint**: `20` Graphify symbol nodes, `250` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -136,7 +136,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/spectral/CQTNMF.py` | `engine.spectral.CQTNMF` | `515` | `13` | `C18` | `242` | `1` | `0` | `7` / `11` |
-| `engine/spectral/__init__.py` | `engine.spectral` | `16` | `0` | `C30` | `8` | `0` | `0` | `0` / `0` |
+| `engine/spectral/__init__.py` | `engine.spectral` | `16` | `0` | `C18` | `8` | `0` | `0` | `0` / `0` |
 
 ### `engine/spectral/CQTNMF.py`
 

@@ -1,1 +1,1 @@
-**SaveMyMusic Technical Wiki** | Purified & Graphify-Synchronized (`100` modules, `McCabe CC <= 15`, `LOC <= 550`, `0` circular imports) | [Home](Home.md) | [Roadmap](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md)
+**SaveMyMusic Technical Wiki** | Purified & Graphify-Synchronized (`150` modules incl. vendored Transkun V2 & YourMT3+, `0` circular imports) | [Home](Home.md) | [Roadmap](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md)

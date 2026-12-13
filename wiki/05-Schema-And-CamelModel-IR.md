@@ -74,8 +74,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Schema.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 1`, `Community 3`, `Community 4`, `Community 6`, `Community 9`, `Community 11`, `Community 22`, `Community 23`, `Community 24`, `Community 26`, `Community 30`, `Community 31`, `Community 37`, `Community 40`, `Community 42`, `Community 49`, `Community 53`, `Community 54`, `Community 70`
-- **Live AST Footprint**: `35` Graphify symbol nodes, `1459` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 2`, `Community 3`, `Community 5`, `Community 6`, `Community 7`, `Community 9`, `Community 11`, `Community 20`, `Community 22`, `Community 23`, `Community 28`, `Community 34`, `Community 40`, `Community 49`, `Community 56`, `Community 99`
+- **Live AST Footprint**: `35` Graphify symbol nodes, `1457` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -124,7 +124,7 @@ flowchart LR
 | `engine/ropetree/RopeTree.py` | `21` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/dna/Benchmark.py` | `19` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/dna/DNABridge.py` | `19` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
-| `engine/spectral/DualBandInterpolator.py` | `19` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
+| `engine/spectral/DualBandInterpolator.py` | `18` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
 | `engine/dna/CorpusBuilder.py` | `17` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/synthesis/BusOuterLoop.py` | `17` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/conductor/PopulisConsensus.py` | `15` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
@@ -168,7 +168,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Schema.py` | `engine.Schema` | `388` | `4` | `C6` | `1459` | `1` | `23` | `0` / `1` |
+| `engine/Schema.py` | `engine.Schema` | `388` | `4` | `C6` | `1457` | `1` | `23` | `0` / `1` |
 
 ### `engine/Schema.py`
 

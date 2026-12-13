@@ -24,7 +24,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `1` module(s) (`RhythmQuantizer.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 6`
+- **Graphify Community Membership**: `Community 34`
 - **Live AST Footprint**: `8` Graphify symbol nodes, `114` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -97,7 +97,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/RhythmQuantizer.py` | `engine.conductor.RhythmQuantizer` | `252` | `12` | `C0` | `114` | `0` | `1` | `2` / `4` |
+| `engine/conductor/RhythmQuantizer.py` | `engine.conductor.RhythmQuantizer` | `252` | `12` | `C34` | `114` | `0` | `1` | `2` / `4` |
 
 ### `engine/conductor/RhythmQuantizer.py`
 

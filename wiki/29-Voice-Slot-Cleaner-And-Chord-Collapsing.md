@@ -32,7 +32,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`ChordSlotHelpers.py, VoiceSlotCleaner.py`)
-- **Graphify Community Membership**: `Community 0`
+- **Graphify Community Membership**: `Community 0`, `Community 84`
 - **Live AST Footprint**: `30` Graphify symbol nodes, `201` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -83,7 +83,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/conductor/ChordSlotHelpers.py` | `engine.conductor.ChordSlotHelpers` | `388` | `13` | `C0` | `120` | `0` | `0` | `0` / `17` |
-| `engine/conductor/VoiceSlotCleaner.py` | `engine.conductor.VoiceSlotCleaner` | `314` | `14` | `C0` | `81` | `1` | `0` | `0` / `11` |
+| `engine/conductor/VoiceSlotCleaner.py` | `engine.conductor.VoiceSlotCleaner` | `314` | `14` | `C84` | `81` | `1` | `0` | `0` / `11` |
 
 ### `engine/conductor/ChordSlotHelpers.py`
 

@@ -32,7 +32,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`ConductorPass.py, RTree2D.py`)
-- **Graphify Community Membership**: `Community 1`, `Community 22`
+- **Graphify Community Membership**: `Community 1`
 - **Live AST Footprint**: `33` Graphify symbol nodes, `253` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

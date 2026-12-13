@@ -29,7 +29,7 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`SphereManifold.py, SphereVelocityShaper.py`)
-- **Graphify Community Membership**: `Community 46`, `Community 47`, `Community 53`, `Community 63`
+- **Graphify Community Membership**: `Community 6`, `Community 22`, `Community 40`, `Community 46`, `Community 53`, `Community 55`
 - **Live AST Footprint**: `18` Graphify symbol nodes, `172` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -94,8 +94,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/SphereManifold.py` | `engine.synthesis.SphereManifold` | `423` | `14` | `C47` | `128` | `0` | `3` | `1` / `7` |
-| `engine/synthesis/SphereVelocityShaper.py` | `engine.synthesis.SphereVelocityShaper` | `151` | `11` | `C63` | `44` | `1` | `0` | `1` / `4` |
+| `engine/synthesis/SphereManifold.py` | `engine.synthesis.SphereManifold` | `423` | `14` | `C46` | `128` | `0` | `3` | `1` / `7` |
+| `engine/synthesis/SphereVelocityShaper.py` | `engine.synthesis.SphereVelocityShaper` | `151` | `11` | `C46` | `44` | `1` | `0` | `1` / `4` |
 
 ### `engine/synthesis/SphereManifold.py`
 

@@ -54,19 +54,15 @@ def ensureYourmt3Checkpoint(ckptPath: Path = DEFAULT_YOURMT3_CKPT) -> Path:
 
 
 def _loadYourmt3Model(device: str = "cpu", ckptPath: Path = DEFAULT_YOURMT3_CKPT) -> Any:
+    """Load and cache in-repo YourMT3+ MoE (`engine.neural.yourmt3`) from local `.ckpt`."""
     global _CACHED_YOURMT3
     if _CACHED_YOURMT3 is not None:
         return _CACHED_YOURMT3
 
-    from mt3_infer import load_model
+    from engine.neural.yourmt3.YourMT3Runner import loadYourmt3Native
 
     path = ensureYourmt3Checkpoint(ckptPath)
-    _CACHED_YOURMT3 = load_model(
-        "yourmt3",
-        checkpoint_path=str(path),
-        device=device,
-        auto_download=False,
-    )
+    _CACHED_YOURMT3 = loadYourmt3Native(checkpointPath=path, device=device)
     return _CACHED_YOURMT3
 
 
@@ -119,7 +115,7 @@ def transcribeOrchestraRawYourmt3(
 
     rawNotes: list[RawMT3Note] = []
     for inst in pm.instruments:
-        if inst.isDrum:
+        if inst.is_drum:
             continue
         prog = int(inst.program)
         for n in inst.notes:

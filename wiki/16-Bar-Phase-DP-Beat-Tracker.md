@@ -32,7 +32,7 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `2` module(s) (`BeatDPTracker.py, BeatTracker.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 3`, `Community 6`, `Community 41`
+- **Graphify Community Membership**: `Community 41`, `Community 66`, `Community 78`, `Community 83`
 - **Live AST Footprint**: `18` Graphify symbol nodes, `208` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -121,7 +121,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/structure/BeatDPTracker.py` | `engine.structure.BeatDPTracker` | `215` | `15` | `C41` | `52` | `0` | `0` | `0` / `7` |
-| `engine/structure/BeatTracker.py` | `engine.structure.BeatTracker` | `232` | `15` | `C3` | `156` | `0` | `1` | `2` / `5` |
+| `engine/structure/BeatTracker.py` | `engine.structure.BeatTracker` | `232` | `15` | `C83` | `156` | `0` | `1` | `2` / `5` |
 
 ### `engine/structure/BeatDPTracker.py`
 
