@@ -31,8 +31,8 @@ $$
 
 - **Architectural Layer**: **Layer 5A: Adaptive RopeTree**
 - **Owned Tree Nodes**: `2` module(s) (`HybridRefiner.py, OrchestrationPrior.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 24`, `Community 28`, `Community 69`, `Community 83`
-- **Live AST Footprint**: `38` Graphify symbol nodes, `426` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 11`, `Community 24`, `Community 28`, `Community 69`, `Community 83`
+- **Live AST Footprint**: `38` Graphify symbol nodes, `428` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -53,7 +53,7 @@ flowchart LR
   subgraph Downstream["Downstream Dependencies"]
     DN_engine_Schema_py["Schema.py (46)"]
     DN_engine_Config_py["Config.py (15)"]
-    DN_engine_calibration_DeTailStore_py["DeTailStore.py (12)"]
+    DN_engine_calibration_DeTailStore_py["DeTailStore.py (14)"]
     DN_engine_ingress_HallReverb_py["HallReverb.py (12)"]
     DN_engine_ropetree_RopeTree_py["RopeTree.py (12)"]
     DN_engine_ingress_CodecProfile_py["CodecProfile.py (9)"]
@@ -61,8 +61,8 @@ flowchart LR
   UP_engine_Pipeline_py --> OW_engine_ropetree_HybridRefiner_py
   OW_engine_ropetree_HybridRefiner_py --> DN_engine_Schema_py
   OW_engine_ropetree_HybridRefiner_py --> DN_engine_Config_py
-  OW_engine_ropetree_HybridRefiner_py --> DN_engine_ingress_HallReverb_py
   OW_engine_ropetree_HybridRefiner_py --> DN_engine_calibration_DeTailStore_py
+  OW_engine_ropetree_HybridRefiner_py --> DN_engine_ingress_HallReverb_py
   OW_engine_ropetree_HybridRefiner_py --> DN_engine_ropetree_RopeTree_py
   OW_engine_ropetree_HybridRefiner_py --> DN_engine_ingress_CodecProfile_py
   UP_engine_Pipeline_py --> OW_engine_ropetree_OrchestrationPrior_py
@@ -96,7 +96,7 @@ flowchart LR
 |---|---:|---|
 | `engine/Schema.py` | `46` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/Config.py` | `15` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `engine/calibration/DeTailStore.py` | `12` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `engine/calibration/DeTailStore.py` | `14` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/ingress/HallReverb.py` | `12` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
 | `engine/ropetree/RopeTree.py` | `12` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/ingress/CodecProfile.py` | `9` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
@@ -128,7 +128,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ropetree/HybridRefiner.py` | `engine.ropetree.HybridRefiner` | `447` | `15` | `C83` | `208` | `0` | `1` | `2` / `9` |
+| `engine/ropetree/HybridRefiner.py` | `engine.ropetree.HybridRefiner` | `450` | `15` | `C83` | `210` | `0` | `1` | `2` / `9` |
 | `engine/ropetree/OrchestrationPrior.py` | `engine.ropetree.OrchestrationPrior` | `495` | `13` | `C28` | `218` | `4` | `1` | `0` / `1` |
 
 ### `engine/ropetree/HybridRefiner.py`
@@ -161,12 +161,12 @@ flowchart LR
 | `_cqtToChromaDs` | internal | `L125` | `2` | `(V, binsPerOctave, stride) -> np.ndarray` | - |
 | `_computeDtwFrameMapping` | internal | `L136` | `4` | `(vObsEval, vDry, binsPerOctave, stride) -> tuple[np.ndarray, np.ndarray]` | - |
 | `evaluateFullGraphMusesoundsResiduals` | **public** | `L155` | `14` | `(graph, fullAudio, sampleRate, preset, hall, cqtCfg, exportCfg, store, runId, musescorePath,...` | Render full graph via MuseScore 4.7.8 + Hall RIR once and score every measure via DTW NNLS. |
-| `_selectDirtySliceProposals` | internal | `L221` | `8` | `(tree, preset, store, adaptedPrior, vObsFull, ccfg, codecProfile, maxDirtySlicesToRefine, ho...` | - |
-| `_writeSliceXmlPair` | internal | `L262` | `3` | `(s, cnotes, graph, preset, exportCfg, tmp) -> tuple[Path, Path, Path, Path]` | - |
-| `_verifyProposalsMonotonic` | internal | `L295` | `12` | `(tree, modifiedProposals, graph, fullAudio, sampleRate, preset, hallProf, ccfg, exportCfg, m...` | - |
-| `_propagateBarResidualsToTree` | internal | `L352` | `7` | `(tree, allSlices, barResMap) -> tuple[float, int]` | - |
-| `_buildHybridUpdatedGraph` | internal | `L366` | `3` | `(graph, preset, finalNotes, residualBars, hallProf) -> CandidateNoteGraph` | - |
-| `runHybridRopetreeDnaLoop` | **public** | `L386` | `15` | `(graph, fullAudio, sampleRate, preset, store, adaptedPrior, hall, cqtCfg, ropeCfg, exportCfg...` | Closed-Loop Adaptive Rope-Tree + DNA-Adapted Prior + MuseSounds Core + Hall RT60. |
+| `_selectDirtySliceProposals` | internal | `L221` | `9` | `(tree, preset, store, adaptedPrior, vObsFull, ccfg, codecProfile, maxDirtySlicesToRefine, ho...` | - |
+| `_writeSliceXmlPair` | internal | `L265` | `3` | `(s, cnotes, graph, preset, exportCfg, tmp) -> tuple[Path, Path, Path, Path]` | - |
+| `_verifyProposalsMonotonic` | internal | `L298` | `12` | `(tree, modifiedProposals, graph, fullAudio, sampleRate, preset, hallProf, ccfg, exportCfg, m...` | - |
+| `_propagateBarResidualsToTree` | internal | `L355` | `7` | `(tree, allSlices, barResMap) -> tuple[float, int]` | - |
+| `_buildHybridUpdatedGraph` | internal | `L369` | `3` | `(graph, preset, finalNotes, residualBars, hallProf) -> CandidateNoteGraph` | - |
+| `runHybridRopetreeDnaLoop` | **public** | `L389` | `15` | `(graph, fullAudio, sampleRate, preset, store, adaptedPrior, hall, cqtCfg, ropeCfg, exportCfg...` | Closed-Loop Adaptive Rope-Tree + DNA-Adapted Prior + MuseSounds Core + Hall RT60. |
 
 ### `engine/ropetree/OrchestrationPrior.py`
 

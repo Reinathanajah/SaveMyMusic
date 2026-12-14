@@ -68,15 +68,15 @@ $$
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
 - **Owned Tree Nodes**: `1` module(s) (`DeTailStore.py`)
-- **Graphify Community Membership**: `Community 10`, `Community 26`, `Community 53`, `Community 74`, `Community 100`
-- **Live AST Footprint**: `23` Graphify symbol nodes, `379` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 7`, `Community 26`, `Community 83`, `Community 100`, `Community 115`
+- **Live AST Footprint**: `23` Graphify symbol nodes, `381` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (12)"]
+    UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (14)"]
     UP_engine_Pipeline_py["Pipeline.py (11)"]
     UP_engine_calibration_MuseScoreOracle_py["MuseScoreOracle.py (10)"]
     UP_engine_PipelineRefinement_py["PipelineRefinement.py (9)"]
@@ -108,7 +108,7 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/ropetree/HybridRefiner.py` | `12` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
+| `engine/ropetree/HybridRefiner.py` | `14` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 | `engine/Pipeline.py` | `11` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/calibration/MuseScoreOracle.py` | `10` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
 | `engine/PipelineRefinement.py` | `9` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
@@ -174,7 +174,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/calibration/DeTailStore.py` | `engine.calibration.DeTailStore` | `505` | `14` | `C26` | `379` | `2` | `2` | `0` / `3` |
+| `engine/calibration/DeTailStore.py` | `engine.calibration.DeTailStore` | `505` | `14` | `C100` | `381` | `2` | `2` | `0` / `3` |
 
 ### `engine/calibration/DeTailStore.py`
 

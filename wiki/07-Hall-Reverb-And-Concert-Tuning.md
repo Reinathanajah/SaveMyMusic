@@ -42,7 +42,7 @@ $$
 
 - **Architectural Layer**: **Layer 0: Ingress & Acoustics**
 - **Owned Tree Nodes**: `1` module(s) (`HallReverb.py`)
-- **Graphify Community Membership**: `Community 22`, `Community 26`, `Community 83`
+- **Graphify Community Membership**: `Community 13`, `Community 22`, `Community 69`, `Community 101`, `Community 110`
 - **Live AST Footprint**: `12` Graphify symbol nodes, `223` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -128,7 +128,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ingress/HallReverb.py` | `engine.ingress.HallReverb` | `404` | `11` | `C83` | `223` | `0` | `1` | `5` / `5` |
+| `engine/ingress/HallReverb.py` | `engine.ingress.HallReverb` | `404` | `11` | `C101` | `223` | `0` | `1` | `5` / `5` |
 
 ### `engine/ingress/HallReverb.py`
 

@@ -16,20 +16,22 @@ Identifying a piece's musical idiom bar-by-bar in isolation suffers from single-
 3. **Conductor Expression Reinforcement (`applyDnaConductorReinforcement`)**: Injects idiomatic section expression markings (`espressivo`, `con fuoco`, `grazioso`, `molto colorato`).
 4. **Deterministic Eigen-DNA Judge**: Cross-validates `EigenNewton` anomalies against Populis anchor bars and harmonic DNA context before handing compact summaries to optional BYOK refinement.
 
-## Mathematical Formulations & Song DNA Retrieval & Confidence Scoring
+## Mathematical Formulations & Vectorized Viterbi Song DNA Solver & Guardrail Bridge
 
-`DNASolver.py`, `DNABridge.py`, and `Benchmark.py` aggregate **per-bar nearest-neighbor votes** across the vEB Universe to compute **style/idiom posterior confidence** `P(style | G)` and inject **idiomatic cadence & density priors** back into pipeline refinement:
+`DNASolver.py`, `DNABridge.py`, and `Benchmark.py` aggregate **single-GEMM batch kernel votes** (`wComplex = 0.0`, audio-free `MASK_ALL` + `MASK_BASIS1`) with **exact vectorized NumPy forward-backward min-sum Viterbi DP** (`viterbiStyleTrajectory`, `0.0e+00` diff vs layered Dijkstra):
 
 $$
-S_{\text{DNA}}(c) = \sum_{m=1}^{M} \sum_{r \in \text{topK}(m)} \mathbb{1}[\text{class}(r) = c] \cdot \exp\!\left(-\frac{d_{\text{norm}}(q_m, r)^2}{2 \sigma^2}\right)
+S_{\text{DNA}}(b, c) = \sum_{r \in \operatorname{topK}(b)} \mathbb{1}[\text{class}(r) = c] \cdot \exp\!\left(-\frac{d_{M}(q_b, r)^2}{2 \tau^2}\right), \qquad \delta_t(j) = o_t(j) + \min_{i} \big(\delta_{t-1}(i) + T_{i,j}\big)
 $$
+
+- **Information Weighting & Virtuoso Guard**: Bars are weighted by note count and harmonic richness `w_info = (0.25 + log1p(max(0, N_b - 1))) * (1 + 0.55*(chrom + tens + sync))`, and fast passages (`nps > 10` or `bpm > 135`) emit `"con fuoco"` instead of slow lyrical markings.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `3` module(s) (`Benchmark.py, DNABridge.py, DNASolver.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 23`, `Community 33`, `Community 38`, `Community 69`, `Community 121`
-- **Live AST Footprint**: `58` Graphify symbol nodes, `571` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 6`, `Community 11`, `Community 16`, `Community 23`, `Community 33`, `Community 38`, `Community 65`
+- **Live AST Footprint**: `57` Graphify symbol nodes, `563` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -50,9 +52,9 @@ flowchart LR
   end
   subgraph Downstream["Downstream Dependencies"]
     DN_engine_Schema_py["Schema.py (48)"]
-    DN_engine_dna_VEBUniverse_py["VEBUniverse.py (19)"]
+    DN_engine_dna_VEBUniverse_py["VEBUniverse.py (18)"]
     DN_engine_Config_py["Config.py (11)"]
-    DN_engine_dna_Schema_py["Schema.py (6)"]
+    DN_engine_dna_Schema_py["Schema.py (7)"]
     DN_engine_refiner_Prompts_py["Prompts.py (5)"]
     DN_engine_calibration_MuseScoreOracle_py["MuseScoreOracle.py (4)"]
   end
@@ -100,13 +102,14 @@ flowchart LR
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/Schema.py` | `48` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/dna/VEBUniverse.py` | `19` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
+| `engine/dna/VEBUniverse.py` | `18` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/Config.py` | `11` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `engine/dna/Schema.py` | `6` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
+| `engine/dna/Schema.py` | `7` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
 | `engine/refiner/Prompts.py` | `5` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
 | `engine/calibration/MuseScoreOracle.py` | `4` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
 | `engine/calibration/DeTailStore.py` | `3` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/dna/BarPacker.py` | `3` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
+| `engine/dna/CSRIndex.py` | `3` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/export/MusicXMLWriter.py` | `3` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/ingress/CodecProfile.py` | `3` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
 | `engine/ingress/FFmpegLoader.py` | `3` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
@@ -130,15 +133,16 @@ flowchart LR
 | `tests/test_unit1f_form_and_concert_engraving.py` | `6` |
 | `tests/test_dna_part_e_benchmark.py` | `4` |
 | `tests/test_gate6_dna_scale.py` | `3` |
+| `tests/test_s06_dna_csr_parsers_packer.py` | `3` |
 | `tests/test_real_world_blind_benchmarks.py` | `2` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/dna/Benchmark.py` | `engine.dna.Benchmark` | `456` | `9` | `C121` | `149` | `0` | `2` | `2` / `10` |
+| `engine/dna/Benchmark.py` | `engine.dna.Benchmark` | `456` | `9` | `C65` | `149` | `0` | `2` | `2` / `10` |
 | `engine/dna/DNABridge.py` | `engine.dna.DNABridge` | `542` | `15` | `C33` | `203` | `0` | `2` | `6` / `16` |
-| `engine/dna/DNASolver.py` | `engine.dna.DNASolver` | `450` | `11` | `C38` | `219` | `2` | `4` | `1` / `12` |
+| `engine/dna/DNASolver.py` | `engine.dna.DNASolver` | `416` | `11` | `C38` | `211` | `2` | `4` | `1` / `11` |
 
 ### `engine/dna/Benchmark.py`
 
@@ -274,12 +278,12 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_STYLE_EXPRESSION_WORD` | `L20` | `{'bach': 'semplice', 'mozart': 'grazioso', 'chopin': 'cantabile', 'liszt': 'con fuoco', 'mahler': 'espressivo', 'extended_modern': 'molto colorato'}` |
-| `_STYLE_CHROMATIC_BASE_TOLERANCE` | `L29` | `{'bach': 0.18, 'mozart': 0.2, 'chopin': 0.52, 'liszt': 0.72, 'mahler': 0.68, 'extended_modern': 0.95}` |
+| `_STYLE_EXPRESSION_WORD` | `L19` | `{'bach': 'semplice', 'mozart': 'grazioso', 'chopin': 'cantabile', 'liszt': 'con fuoco', 'mahler': 'espressivo', 'extended_modern': 'molto colorato'}` |
+| `_STYLE_CHROMATIC_BASE_TOLERANCE` | `L28` | `{'bach': 0.18, 'mozart': 0.2, 'chopin': 0.52, 'liszt': 0.72, 'mahler': 0.68, 'extended_modern': 0.95}` |
 
 #### Classes & Complete Data Contracts
 
-##### `BarPairMatch(CamelModel)` (`L39`) — Single (bar, instrument) pairing against the invariant vEB blackbox universe.
+##### `BarPairMatch(CamelModel)` (`L38`) — Single (bar, instrument) pairing against the invariant vEB blackbox universe.
 
 | Field | Type | Default |
 |---|---|---|
@@ -295,7 +299,7 @@ flowchart LR
 | `pairConfidence` | `float` | `Field(ge=0.0, le=1.0)` |
 | `exemplarHint` | `str` | `-` |
 
-##### `StyleTransition(CamelModel)` (`L55`)
+##### `StyleTransition(CamelModel)` (`L54`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -304,7 +308,7 @@ flowchart LR
 | `toStyle` | `str` | `-` |
 | `confidence` | `float` | `Field(ge=0.0, le=1.0)` |
 
-##### `BarDNAResult(CamelModel)` (`L62`) — Dijkstra-smoothed stylistic DNA assignment for one measure of the target song.
+##### `BarDNAResult(CamelModel)` (`L61`) — Dijkstra-smoothed stylistic DNA assignment for one measure of the target song.
 
 | Field | Type | Default |
 |---|---|---|
@@ -320,7 +324,7 @@ flowchart LR
 | `barDnaU64` | `int` | `Field(ge=0)` |
 | `pairMatches` | `list[BarPairMatch]` | `Field(default_factory=list)` |
 
-##### `SongDNAProfile(CamelModel)` (`L78`) — Dynamic, song-specific Music DNA synthesized by summing all piecewise complex data tree pairings across the invariant Van Emde Boas universe via Dijkstra trajectory optimization.
+##### `SongDNAProfile(CamelModel)` (`L77`) — Dynamic, song-specific Music DNA synthesized by summing all piecewise complex data tree pairings across the invariant Van Emde Boas universe via Dijkstra trajectory optimization.
 
 | Field | Type | Default |
 |---|---|---|
@@ -347,19 +351,18 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_styleEra` | internal | `L104` | `2` | `(styleLabel) -> str` | - |
-| `_similarityKernel` | internal | `L110` | `1` | `(internalNorm, tau) -> float` | - |
-| `_accumulatePiecewiseBitstring` | internal | `L114` | `8` | `(weightedPairs) -> tuple[int, float]` | Sum piecewise bipolar bit-votes across all paired (target_u64, matched_u64, weight) nodes to produce a single measurable 64-bit DNA bitst... |
-| `_runForwardDijkstra` | internal | `L141` | `9` | `(obsCost, trans) -> tuple[np.ndarray, list[int], float]` | - |
-| `_runBackwardDijkstra` | internal | `L170` | `7` | `(obsCost, trans) -> np.ndarray` | - |
-| `_dijkstraStyleTrajectory` | internal | `L191` | `11` | `(barPosteriors, styles, switchPenalty, crossEraBonus) -> tuple[list[str], list[float], float]` | Exact min-cost style trajectory across bars using non-negative forward+backward Dijkstra. |
-| `_accumulateUniverseVotes` | internal | `L227` | `8` | `(orderedNodes, universeStore, availableStyles, stylePriorWeight, effTopKAll, effTopKB1, effV...` | - |
-| `_buildBarPosteriors` | internal | `L279` | `3` | `(measureNumbers, votesByBar, availableStyles) -> list[dict[str, float]]` | - |
-| `_barProtectsChromaticHarmony` | internal | `L294` | `6` | `(st, barNodes) -> bool` | - |
-| `_assemblePiecewiseDnaBars` | internal | `L301` | `11` | `(measureNumbers, chosenStyles, recursiveConfs, barPosteriors, matchesByBar, nodesByBar, avai...` | - |
-| `_universeSearchParams` | internal | `L351` | `6` | `(manifest, availableStyles, topK, vebKeyRadius) -> tuple[dict[str, float], int, int, int]` | - |
-| `_summarizeSongProfile` | internal | `L369` | `9` | `(pieceId, digest, chosenStyles, recursiveConfs, totalDijkstraCost, assembled) -> SongDNAProfile` | - |
-| `solveSongDna` | **public** | `L398` | `9` | `(graph, preset, universeStore, audio, sampleRate, calibrationStore, dynamicKey, cqtCfg, piec...` | Stage 3++ Part C: Dynamic Per-Song Queue + Masked Joint Universe Lookup + Dijkstra. |
+| `_styleEra` | internal | `L103` | `2` | `(styleLabel) -> str` | - |
+| `_similarityKernel` | internal | `L109` | `1` | `(internalNorm, tau) -> float` | - |
+| `_accumulatePiecewiseBitstring` | internal | `L113` | `8` | `(weightedPairs) -> tuple[int, float]` | Sum piecewise bipolar bit-votes across all paired (target_u64, matched_u64, weight) nodes to produce a single measurable 64-bit DNA bitst... |
+| `_dijkstraStyleTrajectory` | internal | `L140` | `10` | `(barPosteriors, styles, switchPenalty, crossEraBonus) -> tuple[list[str], list[float], float]` | Exact min-cost style trajectory across bars using vectorized forward+backward NumPy Viterbi. |
+| `_accumulateUniverseVotes` | internal | `L177` | `6` | `(orderedNodes, universeStore, availableStyles, stylePriorWeight, effTopKAll, effTopKB1, effV...` | - |
+| `_buildBarPosteriors` | internal | `L232` | `3` | `(measureNumbers, votesByBar, availableStyles) -> list[dict[str, float]]` | - |
+| `_barProtectsChromaticHarmony` | internal | `L247` | `6` | `(st, barNodes) -> bool` | - |
+| `_resolveBarExpression` | internal | `L254` | `6` | `(st, barNodes, tempoBpm) -> str` | - |
+| `_assemblePiecewiseDnaBars` | internal | `L264` | `11` | `(measureNumbers, chosenStyles, recursiveConfs, barPosteriors, matchesByBar, nodesByBar, avai...` | - |
+| `_universeSearchParams` | internal | `L315` | `6` | `(manifest, availableStyles, topK, vebKeyRadius) -> tuple[dict[str, float], int, int, int]` | - |
+| `_summarizeSongProfile` | internal | `L333` | `9` | `(pieceId, digest, chosenStyles, recursiveConfs, totalDijkstraCost, assembled) -> SongDNAProfile` | - |
+| `solveSongDna` | **public** | `L362` | `9` | `(graph, preset, universeStore, audio, sampleRate, calibrationStore, dynamicKey, cqtCfg, piec...` | Stage 3++ Part C: Dynamic Per-Song Queue + Masked Joint Universe Lookup + Dijkstra. |
 
 ---
 

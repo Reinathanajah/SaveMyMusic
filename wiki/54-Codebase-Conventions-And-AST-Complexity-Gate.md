@@ -40,21 +40,21 @@ $$
 
 ## Graphify Tree Observability
 
-This engineering reference page governs the **global SaveMyMusic codebase tree** tracked by **Graphify** (`3225` AST nodes, `12264` directed edges, `118` Leiden communities, **`0` circular imports**).
+This engineering reference page governs the **global SaveMyMusic codebase tree** tracked by **Graphify** (`3288` AST nodes, `12503` directed edges, `122` Leiden communities, **`0` circular imports**).
 
 ### Top-10 Architectural God Nodes (Live Graphify Centrality)
 
 | Rank | Symbol | Owning Module | Community | Edges | Owning Wiki Page |
 |---:|---|---|---|---:|---|
-| `1` | `NoteEvent` | `engine/Schema.py` (`L146`) | `Community 30` | `384` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `2` | `CandidateNoteGraph` | `engine/Schema.py` (`L273`) | `Community 6` | `248` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `3` | `InstrumentationPreset` | `engine/Schema.py` (`L66`) | `Community 28` | `215` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `4` | `CQTConfig` | `engine/Config.py` (`L115`) | `Community 74` | `192` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `5` | `engine/Schema.py` | `engine/Schema.py` (`L1`) | `Community 7` | `155` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `6` | `DeTailStore` | `engine/calibration/DeTailStore.py` (`L229`) | `Community 26` | `133` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
-| `7` | `Config.py` | `engine/Config.py` (`L1`) | `Community 7` | `119` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `8` | `loadPreset()` | `engine/Config.py` (`L99`) | `Community 7` | `110` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `9` | `decodeAudio()` | `engine/ingress/FFmpegLoader.py` (`L192`) | `Community 95` | `101` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
+| `1` | `NoteEvent` | `engine/Schema.py` (`L146`) | `Community 73` | `388` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `2` | `CandidateNoteGraph` | `engine/Schema.py` (`L273`) | `Community 11` | `252` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `3` | `InstrumentationPreset` | `engine/Schema.py` (`L66`) | `Community 28` | `217` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `4` | `CQTConfig` | `engine/Config.py` (`L115`) | `Community 74` | `193` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `5` | `engine/Schema.py` | `engine/Schema.py` (`L1`) | `Community 7` | `157` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `6` | `DeTailStore` | `engine/calibration/DeTailStore.py` (`L229`) | `Community 100` | `133` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `7` | `Config.py` | `engine/Config.py` (`L1`) | `Community 7` | `120` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `8` | `loadPreset()` | `engine/Config.py` (`L99`) | `Community 69` | `114` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `9` | `decodeAudio()` | `engine/ingress/FFmpegLoader.py` (`L192`) | `Community 36` | `101` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
 | `10` | `CamelModel` | `engine/Schema.py` (`L25`) | `Community 38` | `101` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 
 ---

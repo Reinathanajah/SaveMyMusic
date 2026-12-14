@@ -65,22 +65,25 @@ def _applyRangeFixes(
     instMap: dict[str, InstrumentSpec],
     rangeFixes: list[RangeFixPatch],
     songDna: SongDNAProfile | None,
+    eigenAnomalies: dict[str, Any] | None,
     report: RefinerApplyReport,
 ) -> None:
-    """Apply playable range fixes while blocking alterations to already-playable notes."""
+    """Apply playable range fixes while enforcing DNA + Viterbi-spine pitch locks."""
     for fix in rangeFixes:
         if not _isValidRangeFix(fix, instMap, notes):
             report.rejectedPatches += 1
             continue
         spec = instMap[fix.instrumentId]
         curNote = notes[fix.noteIndex]
-        # Hard non-destructive Viterbi spine lock: if a note is ALREADY strictly playable on its
-        # instrument, NEVER let an external LLM transpose or alter its pitch!
-        if spec.midiMin <= curNote.midiPitch <= spec.midiMax:
+        if _isDnaProtectedRangeFix(curNote, spec, graph, songDna):
             report.rejectedPatches += 1
             report.dnaOvercorrectionsBlocked += 1
             continue
-        if _isDnaProtectedRangeFix(curNote, spec, graph, songDna):
+        # Non-destructive Viterbi spine lock when DNA or EigenNewton pitch-swap allowlists are active:
+        # already-playable notes must not be silently transposed via RangeFixPatch.
+        if (songDna is not None or eigenAnomalies is not None) and (
+            spec.midiMin <= curNote.midiPitch <= spec.midiMax
+        ):
             report.rejectedPatches += 1
             report.dnaOvercorrectionsBlocked += 1
             continue
@@ -347,7 +350,7 @@ def applySymbolicPatches(
     bars = flaggedBars if flaggedBars is not None else [b for b in graph.residualBars if b.flagged]
     flaggedByMeasure = {b.measureNumber: b for b in bars}
 
-    _applyRangeFixes(graph, notes, instMap, patchSet.rangeFixes, songDna, report)
+    _applyRangeFixes(graph, notes, instMap, patchSet.rangeFixes, songDna, eigenAnomalies, report)
     _applyPairedSwapFixes(notes, instMap, patchSet.pairedSwapFixes, eigenAnomalies, report)
     _applyInpaintedNotes(
         graph, notes, instMap, flaggedByMeasure, patchSet.inpaintedNotes, eigenAnomalies, report

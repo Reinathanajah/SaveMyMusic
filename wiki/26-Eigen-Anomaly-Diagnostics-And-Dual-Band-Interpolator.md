@@ -30,7 +30,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`DualBandInterpolator.py, EigenNewton.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 25`, `Community 53`, `Community 74`
+- **Graphify Community Membership**: `Community 6`, `Community 16`, `Community 25`, `Community 53`, `Community 97`
 - **Live AST Footprint**: `38` Graphify symbol nodes, `359` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

@@ -33,7 +33,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`NeuralOrchestra.py, NeuralOrchestraRouting.py`)
-- **Graphify Community Membership**: `Community 1`, `Community 11`
+- **Graphify Community Membership**: `Community 1`, `Community 11`, `Community 32`
 - **Live AST Footprint**: `27` Graphify symbol nodes, `228` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -96,7 +96,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/NeuralOrchestra.py` | `engine.spectral.NeuralOrchestra` | `233` | `8` | `C11` | `104` | `6` | `1` | `4` / `3` |
+| `engine/spectral/NeuralOrchestra.py` | `engine.spectral.NeuralOrchestra` | `233` | `8` | `C1` | `104` | `6` | `1` | `4` / `3` |
 | `engine/spectral/NeuralOrchestraRouting.py` | `engine.spectral.NeuralOrchestraRouting` | `347` | `13` | `C1` | `124` | `1` | `0` | `2` / `14` |
 
 ### `engine/spectral/NeuralOrchestra.py`

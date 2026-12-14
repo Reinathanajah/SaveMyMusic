@@ -35,8 +35,8 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `2` module(s) (`FormAnalyzer.py, KeyDetector.py`)
-- **Graphify Community Membership**: `Community 9`, `Community 40`, `Community 69`, `Community 97`
-- **Live AST Footprint**: `25` Graphify symbol nodes, `215` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 40`, `Community 68`, `Community 69`
+- **Live AST Footprint**: `25` Graphify symbol nodes, `218` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -45,6 +45,7 @@ flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_structure___init___py["__init__.py (8)"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (4)"]
+    UP_engine_dna_ScoreParsers_py["ScoreParsers.py (3)"]
     UP_engine_Pipeline_py["Pipeline.py (2)"]
   end
   subgraph Owned["This Wiki Page Scope"]
@@ -61,6 +62,7 @@ flowchart LR
   OW_engine_structure_FormAnalyzer_py --> DN_engine_structure_BeatTracker_py
   UP_engine_structure___init___py --> OW_engine_structure_KeyDetector_py
   UP_engine_PipelineFrontend_py --> OW_engine_structure_KeyDetector_py
+  UP_engine_dna_ScoreParsers_py --> OW_engine_structure_KeyDetector_py
   OW_engine_structure_KeyDetector_py --> DN_engine_Schema_py
   OW_engine_structure_KeyDetector_py --> DN_engine_structure_BeatTracker_py
 ```
@@ -71,6 +73,7 @@ flowchart LR
 |---|---:|---|
 | `engine/structure/__init__.py` | `8` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
 | `engine/PipelineFrontend.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/dna/ScoreParsers.py` | `3` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/Pipeline.py` | `2` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
@@ -100,7 +103,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/structure/FormAnalyzer.py` | `engine.structure.FormAnalyzer` | `390` | `10` | `C40` | `123` | `0` | `0` | `2` / `13` |
-| `engine/structure/KeyDetector.py` | `engine.structure.KeyDetector` | `325` | `13` | `C97` | `92` | `7` | `0` | `3` / `5` |
+| `engine/structure/KeyDetector.py` | `engine.structure.KeyDetector` | `325` | `13` | `C68` | `95` | `7` | `0` | `3` / `5` |
 
 ### `engine/structure/FormAnalyzer.py`
 

@@ -9,7 +9,7 @@ import librosa
 import numpy as np
 from scipy.optimize import nnls
 
-from engine.calibration.DeTailStore import DeTailStore
+from engine.calibration.DeTailStore import DeTailStore, _codecFallbackOrder
 from engine.calibration.MuseScoreOracle import runMusescoreBatch
 from engine.Config import CQTConfig, ExportConfig, RopeTreeConfig
 from engine.export.MusicXMLWriter import writeMusicxmlScore
@@ -229,9 +229,12 @@ def _selectDirtySliceProposals(
     maxDirtySlicesToRefine: int,
     hotDb: HotSpectralDB | None,
 ) -> tuple[list[RopeSlice], list[tuple[RopeSlice, str, list[NoteEvent]]]]:
-    dynKey = dynamicStorageKey("mf", codecProfile)
-    if store.countTemplates(preset.name, dynKey) == 0:
-        dynKey = "mf"
+    dynKey = "mf"
+    for cProf in _codecFallbackOrder(codecProfile):
+        candKey = dynamicStorageKey("mf", cProf)  # type: ignore[arg-type]
+        if store.countTemplates(preset.name, candKey) > 0:
+            dynKey = candKey
+            break
     wSustain, keys, _, _ = store.loadBasisMatrix(preset.name, [i.id for i in preset.instruments], dynamic=dynKey)
     dirtyTargets = tree.getDirtySlicesPrioritized(limit=maxDirtySlicesToRefine)
     modifiedProposals: list[tuple[RopeSlice, str, list[NoteEvent]]] = []

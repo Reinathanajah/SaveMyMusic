@@ -167,6 +167,7 @@ class BarFootprintNode(CamelModel):
     laplaceShard: LaplaceComplexShard
     bitstringU64: int = Field(ge=0, le=(1 << 64) - 1)
     mortonU24: int = Field(ge=0, le=(1 << 24) - 1)
+    relRegisterNorm: float = Field(default=0.5, ge=0.0, le=1.0)
 
     def planarVector48(self) -> np.ndarray:
         return np.concatenate(

@@ -1,4 +1,14 @@
 from engine.dna.BarPacker import packGraphToBarFootprints
+from engine.dna.BarPackerFeatures import (
+    computeLogNoteDensity,
+    computeOnsetClusterPolyphony,
+    computeRelRegisterNorm,
+)
+from engine.dna.CSRIndex import (
+    CSRHotIndex,
+    buildCsrIndex,
+    viterbiStyleTrajectory,
+)
 from engine.dna.Benchmark import (
     Stage3ppBenchmarkReport,
     StyleBenchmarkRow,
@@ -72,6 +82,7 @@ from engine.dna.VEBUniverse import (
 __all__ = [
     "BLACKBOX_SCHEMA_VERSION",
     "BLIND_BENCHMARK_SPECS",
+    "CSRHotIndex",
     "BarDNAResult",
     "BarFootprintNode",
     "BarPairMatch",
@@ -101,11 +112,15 @@ __all__ = [
     "adaptPriorToDna",
     "alignLiveAudioToScoreBars",
     "applyDnaConductorReinforcement",
+    "buildCsrIndex",
     "buildDnaPromptContext",
     "buildUnseenBenchmarkPieces",
     "compileDnaUniverse",
     "complexShardDistance",
     "computeInternalNorm",
+    "computeLogNoteDensity",
+    "computeOnsetClusterPolyphony",
+    "computeRelRegisterNorm",
     "decodeMortonU24",
     "encodeBitstringU64",
     "encodeMortonU24",
@@ -122,4 +137,5 @@ __all__ = [
     "runStage3ppLiveBenchmark",
     "solveSongDna",
     "unpackNodeBlob",
+    "viterbiStyleTrajectory",
 ]

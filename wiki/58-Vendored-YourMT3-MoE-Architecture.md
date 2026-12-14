@@ -40,7 +40,7 @@ $$
 
 - **Architectural Layer**: **Vendored Neural: YourMT3+ MoE**
 - **Owned Tree Nodes**: `38` module(s) (`__init__.py, YourMT3Runner.py, __init__.py, __init__.py, config.py, data_presets.py, task.py, vocabulary.py, inference_loader.py, RoPE.py, __init__.py, __init__.py, conformer_helper.py, conformer_mod.py, conv_block.py, ff_layer.py, lightning_shim.py, lm_head.py, ops.py, perceiver_helper.py, perceiver_mod.py, pitchshift_layer.py, positional_encoding.py, projection_layer.py, spectrogram.py, t5mod.py, t5mod_helper.py, ymt3.py, __init__.py, audio.py, event2note.py, event_codec.py, midi.py, note2event.py, note_event_dataclasses.py, task_manager.py, tokenizer.py, utils.py`)
-- **Graphify Community Membership**: `Community 8`, `Community 17`, `Community 27`, `Community 29`, `Community 31`, `Community 37`, `Community 47`, `Community 49`, `Community 50`, `Community 57`, `Community 61`, `Community 62`, `Community 63`, `Community 64`, `Community 68`, `Community 70`, `Community 77`, `Community 80`, `Community 82`, `Community 85`, `Community 87`, `Community 89`, `Community 93`, `Community 94`, `Community 99`, `Community 103`, `Community 105`, `Community 106`, `Community 107`, `Community 108`, `Community 109`, `Community 123`
+- **Graphify Community Membership**: `Community 8`, `Community 17`, `Community 29`, `Community 31`, `Community 37`, `Community 47`, `Community 57`, `Community 61`, `Community 62`, `Community 63`, `Community 64`, `Community 67`, `Community 68`, `Community 70`, `Community 77`, `Community 80`, `Community 82`, `Community 85`, `Community 87`, `Community 89`, `Community 93`, `Community 94`, `Community 99`, `Community 103`, `Community 105`, `Community 106`, `Community 107`, `Community 108`, `Community 109`
 - **Live AST Footprint**: `380` Graphify symbol nodes, `2232` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -193,11 +193,11 @@ flowchart LR
 | `engine/neural/yourmt3/YourMT3Runner.py` | `engine.neural.yourmt3.YourMT3Runner` | `257` | `14` | `C80` | `120` | `0` | `2` | `2` / `2` |
 | `engine/neural/yourmt3/__init__.py` | `engine.neural.yourmt3` | `0` | `0` | `C106` | `0` | `0` | `0` | `0` / `0` |
 | `engine/neural/yourmt3/config/__init__.py` | `engine.neural.yourmt3.config` | `0` | `0` | `C105` | `0` | `0` | `0` | `0` / `0` |
-| `engine/neural/yourmt3/config/config.py` | `engine.neural.yourmt3.config.config` | `196` | `0` | `C62` | `6` | `1` | `0` | `0` / `0` |
+| `engine/neural/yourmt3/config/config.py` | `engine.neural.yourmt3.config.config` | `196` | `0` | `C82` | `6` | `1` | `0` | `0` / `0` |
 | `engine/neural/yourmt3/config/data_presets.py` | `engine.neural.yourmt3.config.data_presets` | `811` | `0` | `C62` | `6` | `0` | `0` | `0` / `0` |
-| `engine/neural/yourmt3/config/task.py` | `engine.neural.yourmt3.config.task` | `119` | `0` | `C29` | `4` | `0` | `0` | `0` / `0` |
+| `engine/neural/yourmt3/config/task.py` | `engine.neural.yourmt3.config.task` | `119` | `0` | `C62` | `4` | `0` | `0` | `0` / `0` |
 | `engine/neural/yourmt3/config/vocabulary.py` | `engine.neural.yourmt3.config.vocabulary` | `384` | `0` | `C62` | `7` | `17` | `0` | `0` / `0` |
-| `engine/neural/yourmt3/inference_loader.py` | `engine.neural.yourmt3.inference_loader` | `146` | `9` | `C49` | `25` | `0` | `0` | `1` / `1` |
+| `engine/neural/yourmt3/inference_loader.py` | `engine.neural.yourmt3.inference_loader` | `146` | `9` | `C80` | `25` | `0` | `0` | `1` / `1` |
 | `engine/neural/yourmt3/model/RoPE/RoPE.py` | `engine.neural.yourmt3.model.RoPE.RoPE` | `306` | `8` | `C70` | `129` | `0` | `1` | `8` / `0` |
 | `engine/neural/yourmt3/model/RoPE/__init__.py` | `engine.neural.yourmt3.model.RoPE` | `0` | `0` | `C108` | `0` | `0` | `0` | `0` / `0` |
 | `engine/neural/yourmt3/model/__init__.py` | `engine.neural.yourmt3.model` | `0` | `0` | `C107` | `0` | `0` | `0` | `0` / `0` |
@@ -212,11 +212,11 @@ flowchart LR
 | `engine/neural/yourmt3/model/perceiver_mod.py` | `engine.neural.yourmt3.model.perceiver_mod` | `859` | `24` | `C57` | `142` | `0` | `7` | `0` / `0` |
 | `engine/neural/yourmt3/model/pitchshift_layer.py` | `engine.neural.yourmt3.model.pitchshift_layer` | `550` | `6` | `C87` | `34` | `0` | `1` | `1` / `0` |
 | `engine/neural/yourmt3/model/positional_encoding.py` | `engine.neural.yourmt3.model.positional_encoding` | `288` | `8` | `C63` | `99` | `0` | `4` | `2` / `0` |
-| `engine/neural/yourmt3/model/projection_layer.py` | `engine.neural.yourmt3.model.projection_layer` | `331` | `15` | `C8` | `84` | `0` | `5` | `4` / `0` |
+| `engine/neural/yourmt3/model/projection_layer.py` | `engine.neural.yourmt3.model.projection_layer` | `331` | `15` | `C99` | `84` | `0` | `5` | `4` / `0` |
 | `engine/neural/yourmt3/model/spectrogram.py` | `engine.neural.yourmt3.model.spectrogram` | `225` | `4` | `C82` | `48` | `0` | `2` | `2` / `0` |
 | `engine/neural/yourmt3/model/t5mod.py` | `engine.neural.yourmt3.model.t5mod` | `678` | `42` | `C64` | `139` | `0` | `5` | `0` / `0` |
 | `engine/neural/yourmt3/model/t5mod_helper.py` | `engine.neural.yourmt3.model.t5mod_helper` | `177` | `28` | `C37` | `38` | `0` | `0` | `1` / `2` |
-| `engine/neural/yourmt3/model/ymt3.py` | `engine.neural.yourmt3.model.ymt3` | `559` | `37` | `C17` | `144` | `0` | `1` | `0` / `0` |
+| `engine/neural/yourmt3/model/ymt3.py` | `engine.neural.yourmt3.model.ymt3` | `559` | `37` | `C61` | `144` | `0` | `1` | `0` / `0` |
 | `engine/neural/yourmt3/utils/__init__.py` | `engine.neural.yourmt3.utils` | `0` | `0` | `C109` | `0` | `0` | `0` | `0` / `0` |
 | `engine/neural/yourmt3/utils/audio.py` | `engine.neural.yourmt3.utils.audio` | `309` | `7` | `C77` | `56` | `0` | `0` | `8` / `0` |
 | `engine/neural/yourmt3/utils/event2note.py` | `engine.neural.yourmt3.utils.event2note` | `315` | `30` | `C31` | `48` | `2` | `0` | `3` / `0` |

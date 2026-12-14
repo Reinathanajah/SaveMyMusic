@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from collections import deque
-import heapq
 import math
 
 import numpy as np
@@ -12,8 +10,9 @@ from engine.Config import CQTConfig
 from engine.dna.BarPacker import packGraphToBarFootprints
 from engine.dna.BitstringCodec import MASK_ALL, MASK_BASIS1
 from engine.dna.CorpusBuilder import STYLE_CATALOG
+from engine.dna.CSRIndex import viterbiStyleTrajectory
 from engine.dna.Schema import BarFootprintNode
-from engine.dna.VEBUniverse import DNAUniverseStore, UniverseManifest, UniverseQueryHit
+from engine.dna.VEBUniverse import DNAUniverseStore, UniverseManifest
 from engine.Schema import CamelModel, CandidateNoteGraph, InstrumentationPreset
 
 # Style-level expressive & harmonic guardrails (used downstream by Stage 3++ Part D)
@@ -138,63 +137,13 @@ def _accumulatePiecewiseBitstring(
     return outU64, round(float(np.clip(certainty, 0.0, 1.0)), 4)
 
 
-def _runForwardDijkstra(obsCost: np.ndarray, trans: np.ndarray) -> tuple[np.ndarray, list[int], float]:
-    nBars, nStyles = obsCost.shape
-    dist = np.full((nBars, nStyles), float("inf"), dtype=np.float64)
-    parent = np.full((nBars, nStyles), -1, dtype=np.int32)
-    pq: list[tuple[float, int, int]] = []
-    for sIdx in range(nStyles):
-        c0 = float(obsCost[0, sIdx])
-        dist[0, sIdx] = c0
-        heapq.heappush(pq, (c0, 0, sIdx))
-    while pq:
-        curD, b, sIdx = heapq.heappop(pq)
-        if curD > dist[b, sIdx] + 1e-12 or b + 1 >= nBars:
-            continue
-        nb = b + 1
-        for ns in range(nStyles):
-            nd = curD + float(trans[sIdx, ns]) + float(obsCost[nb, ns])
-            if nd < dist[nb, ns] - 1e-12:
-                dist[nb, ns] = nd
-                parent[nb, ns] = sIdx
-                heapq.heappush(pq, (nd, nb, ns))
-    bestLast = int(np.argmin(dist[nBars - 1]))
-    pathIdx = [0] * nBars
-    cur = bestLast
-    for b in range(nBars - 1, -1, -1):
-        pathIdx[b] = cur
-        cur = int(parent[b, cur]) if b > 0 else -1
-    return dist, pathIdx, float(dist[nBars - 1, bestLast])
-
-
-def _runBackwardDijkstra(obsCost: np.ndarray, trans: np.ndarray) -> np.ndarray:
-    nBars, nStyles = obsCost.shape
-    distBwd = np.full((nBars, nStyles), float("inf"), dtype=np.float64)
-    pq: list[tuple[float, int, int]] = []
-    for sIdx in range(nStyles):
-        cEnd = float(obsCost[nBars - 1, sIdx])
-        distBwd[nBars - 1, sIdx] = cEnd
-        heapq.heappush(pq, (cEnd, nBars - 1, sIdx))
-    while pq:
-        curD, b, sIdx = heapq.heappop(pq)
-        if curD > distBwd[b, sIdx] + 1e-12 or b - 1 < 0:
-            continue
-        pb = b - 1
-        for ps in range(nStyles):
-            nd = curD + float(trans[ps, sIdx]) + float(obsCost[pb, ps])
-            if nd < distBwd[pb, ps] - 1e-12:
-                distBwd[pb, ps] = nd
-                heapq.heappush(pq, (nd, pb, ps))
-    return distBwd
-
-
 def _dijkstraStyleTrajectory(
     barPosteriors: list[dict[str, float]],
     styles: list[str],
     switchPenalty: float = 0.75,
     crossEraBonus: float = 0.35,
 ) -> tuple[list[str], list[float], float]:
-    """Exact min-cost style trajectory across bars using non-negative forward+backward Dijkstra."""
+    """Exact min-cost style trajectory across bars using vectorized forward+backward NumPy Viterbi."""
     nBars, nStyles = len(barPosteriors), len(styles)
     if nBars == 0 or nStyles == 0:
         return [], [], 0.0
@@ -204,23 +153,24 @@ def _dijkstraStyleTrajectory(
         dtype=np.float64,
     )
     eras = [_styleEra(s) for s in styles]
-    trans = np.zeros((nStyles, nStyles), dtype=np.float64)
-    for i in range(nStyles):
-        for j in range(nStyles):
-            if i != j:
-                trans[i, j] = max(0.0, switchPenalty * ((1.0 + crossEraBonus) if eras[i] != eras[j] else 1.0))
+    sameEraMat = np.array([[eras[i] == eras[j] for j in range(nStyles)] for i in range(nStyles)], dtype=bool)
+    trans = np.where(
+        sameEraMat,
+        max(0.0, switchPenalty),
+        max(0.0, switchPenalty * (1.0 + crossEraBonus)),
+    )
+    np.fill_diagonal(trans, 0.0)
 
-    distFwd, pathIdx, totalCost = _runForwardDijkstra(obsCost, trans)
-    distBwd = _runBackwardDijkstra(obsCost, trans)
-
-    chosenStyles: list[str] = []
-    recursiveConfs: list[float] = []
-    for b in range(nBars):
-        sBest = pathIdx[b]
-        chosenStyles.append(styles[sBest])
-        through = distFwd[b] + distBwd[b] - obsCost[b]
-        weights = np.exp(-np.clip(through - float(np.min(through)), 0.0, 40.0))
-        recursiveConfs.append(round(float(np.clip(weights[sBest] / (float(np.sum(weights)) + 1e-12), 0.0, 1.0)), 4))
+    distFwd, pathIdx, totalCost, distBwd = viterbiStyleTrajectory(obsCost, trans)
+    through = distFwd + distBwd - obsCost
+    shifted = through - np.min(through, axis=1, keepdims=True)
+    weights = np.exp(-np.clip(shifted, 0.0, 40.0))
+    rowSums = np.sum(weights, axis=1) + 1e-12
+    chosenStyles = [styles[sBest] for sBest in pathIdx]
+    recursiveConfs = [
+        round(float(np.clip(weights[b, sBest] / rowSums[b], 0.0, 1.0)), 4)
+        for b, sBest in enumerate(pathIdx)
+    ]
     return chosenStyles, recursiveConfs, round(totalCost, 4)
 
 
@@ -234,43 +184,46 @@ def _accumulateUniverseVotes(
     effVebRadius: int,
     similarityTau: float,
 ) -> tuple[dict[int, list[BarPairMatch]], dict[int, list[BarFootprintNode]], dict[int, dict[str, float]]]:
-    barQueue: deque[BarFootprintNode] = deque(orderedNodes)
+    nprobe = max(16, effVebRadius // 2)
+    # Match strictly on symbolic Basis1+Basis2+audio-free Basis3 (wComplex=0.0, zero Laplace/audio leak)
+    perAll, styleNames, top1All = universeStore.queryBatchForSolver(
+        orderedNodes, basisMask=MASK_ALL, similarityTau=similarityTau, nprobe=nprobe, topK=effTopKAll,
+    )
+    perB1, _, _ = universeStore.queryBatchForSolver(
+        orderedNodes, basisMask=MASK_BASIS1, similarityTau=similarityTau, nprobe=nprobe, topK=effTopKB1,
+    )
+    perAll = perAll / max(1.0, float(effTopKAll))
+    perB1 = perB1 / max(1.0, float(effTopKB1))
     matchesByBar: dict[int, list[BarPairMatch]] = {}
     nodesByBar: dict[int, list[BarFootprintNode]] = {}
     votesByBar: dict[int, dict[str, float]] = {}
 
-    while barQueue:
-        node = barQueue.popleft()
+    for rowI, node in enumerate(orderedNodes):
         mNum = node.measureNumber
         nodesByBar.setdefault(mNum, []).append(node)
-        hitsAll = universeStore.queryMaskedUniverse(node, MASK_ALL, effTopKAll, effVebRadius)
-        hitsB1 = universeStore.queryMaskedUniverse(node, MASK_BASIS1, effTopKB1, effVebRadius)
-        if not hitsAll:
+        top1 = top1All[rowI]
+        if top1 is None:
             continue
-        topHit = hitsAll[0]
-        infoW = (1.0 + 0.65 * math.log1p(node.noteCount)) * (
+        matchedNodeId, matchedStyle, matchedU64, topNorm, topHam, topHint = top1
+        # Transition-aware information weight (no topNorm double-counting; Gaussian kernel weights by distance)
+        infoW = (0.25 + math.log1p(max(0, node.noteCount - 1))) * (
             1.0 + 0.55 * (node.basis1.chromaticRatio + node.basis1.harmonicTension + node.basis1.syncopationRatio)
         )
-        nodeWeight = infoW / (0.15 + topHit.internalNorm)
         barVotes = votesByBar.setdefault(mNum, {st: 0.0 for st in availableStyles})
-        for hitsList, maskW in ((hitsAll, 0.70), (hitsB1, 0.30)):
-            perStyleSims: dict[str, list[float]] = {}
-            for h in hitsList:
-                bucket = perStyleSims.setdefault(h.styleLabel, [])
-                if len(bucket) < 2:
-                    bucket.append(_similarityKernel(h.internalNorm, tau=similarityTau))
-            for stLbl, sims in perStyleSims.items():
-                barVotes[stLbl] = barVotes.get(stLbl, 0.0) + maskW * nodeWeight * stylePriorWeight.get(stLbl, 1.0) * float(np.mean(sims))
+        for sIdx, stLbl in enumerate(styleNames):
+            simCombined = 0.65 * float(perAll[rowI, sIdx]) + 0.35 * float(perB1[rowI, sIdx])
+            if simCombined > 0.0:
+                barVotes[stLbl] = barVotes.get(stLbl, 0.0) + infoW * stylePriorWeight.get(stLbl, 1.0) * simCombined
 
         matchesByBar.setdefault(mNum, []).append(
             BarPairMatch(
                 measureNumber=mNum, instrumentId=node.instrumentId,
                 targetBitstringU64=node.bitstringU64, targetMortonU24=node.mortonU24,
-                matchedNodeId=topHit.nodeId, matchedStyle=topHit.styleLabel,
-                matchedBitstringU64=topHit.bitstringU64, internalNorm=topHit.internalNorm,
-                maskedHamming=topHit.maskedHamming,
-                pairConfidence=round(float(np.clip(1.0 - topHit.internalNorm, 0.0, 1.0)), 4),
-                exemplarHint=topHit.exemplarHint,
+                matchedNodeId=matchedNodeId, matchedStyle=matchedStyle,
+                matchedBitstringU64=matchedU64, internalNorm=round(topNorm, 5),
+                maskedHamming=round(topHam, 5),
+                pairConfidence=round(float(np.clip(1.0 - topNorm, 0.0, 1.0)), 4),
+                exemplarHint=topHint,
             )
         )
     return matchesByBar, nodesByBar, votesByBar
@@ -298,6 +251,16 @@ def _barProtectsChromaticHarmony(st: str, barNodes: list[BarFootprintNode]) -> b
     return bool(extended or (_STYLE_CHROMATIC_BASE_TOLERANCE.get(st, 0.35) >= 0.75))
 
 
+def _resolveBarExpression(st: str, barNodes: list[BarFootprintNode], tempoBpm: float) -> str:
+    expr = _STYLE_EXPRESSION_WORD.get(st, "espressivo")
+    if expr in ("cantabile", "espressivo"):
+        totalNotes = sum(n.noteCount for n in barNodes)
+        barDur = max(0.1, max((n.endSec - n.startSec for n in barNodes), default=1.0))
+        if (totalNotes / barDur) > 10.0 or tempoBpm > 135.0:
+            return "con fuoco"
+    return expr
+
+
 def _assemblePiecewiseDnaBars(
     measureNumbers: list[int],
     chosenStyles: list[str],
@@ -306,6 +269,7 @@ def _assemblePiecewiseDnaBars(
     matchesByBar: dict[int, list[BarPairMatch]],
     nodesByBar: dict[int, list[BarFootprintNode]],
     availableStyles: list[str],
+    tempoBpm: float = 96.0,
 ) -> tuple[list[BarDNAResult], list[tuple[int, int, float]], dict[str, float], list[StyleTransition], list[tuple[int, str]], list[int], list[float]]:
     barResults: list[BarDNAResult] = []
     allPairs: list[tuple[int, int, float]] = []
@@ -330,7 +294,7 @@ def _assemblePiecewiseDnaBars(
         protect = _barProtectsChromaticHarmony(st, barNodes)
         if protect:
             protectionBars.append(mNum)
-        expr = _STYLE_EXPRESSION_WORD.get(st, "espressivo")
+        expr = _resolveBarExpression(st, barNodes, tempoBpm)
         if prevStyle is None or st != prevStyle:
             recommendedExprs.append((mNum, expr))
             if prevStyle is not None:
@@ -425,8 +389,9 @@ def solveSongDna(
 
     stylePriorWeight, effTopKAll, effTopKB1, effVebRadius = _universeSearchParams(manifest, availableStyles, topK, vebKeyRadius)
 
+    _ = audio  # Style matching is strictly symbolic (wComplex=0.0, audio-invariant Basis3)
     footprints = list(prepackedNodes) if prepackedNodes is not None else packGraphToBarFootprints(
-        graph=graph, preset=preset, audio=audio, sampleRate=sampleRate,
+        graph=graph, preset=preset, audio=None, sampleRate=sampleRate,
         store=calibrationStore, dynamicKey=dynamicKey, cqtCfg=cqtCfg,
         pieceId=pieceId, styleLabel="target", includeEmptyBars=False,
     )
@@ -445,6 +410,7 @@ def solveSongDna(
     barPosteriors = _buildBarPosteriors(measureNumbers, votesByBar, availableStyles)
     chosenStyles, recursiveConfs, totalDijkstraCost = _dijkstraStyleTrajectory(barPosteriors, availableStyles, switchPenalty)
     assembled = _assemblePiecewiseDnaBars(
-        measureNumbers, chosenStyles, recursiveConfs, barPosteriors, matchesByBar, nodesByBar, availableStyles
+        measureNumbers, chosenStyles, recursiveConfs, barPosteriors, matchesByBar, nodesByBar, availableStyles,
+        tempoBpm=float(graph.tempoBpm),
     )
     return _summarizeSongProfile(pieceId, manifest.sha256Digest, chosenStyles, recursiveConfs, totalDijkstraCost, assembled)

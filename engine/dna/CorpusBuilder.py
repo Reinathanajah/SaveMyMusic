@@ -13,6 +13,7 @@ from engine.dna.BarPacker import packGraphToBarFootprints
 from engine.dna.ExternalFetcher import (
     DEFAULT_EXTERNAL_CORPUS_DIR,
     DEFAULT_SCALED_CORPUS_DIR,
+    alignLiveAudioToScoreBarSpans,
     alignLiveAudioToScoreBars,
     fetchRealExternalCorpus,
     fetchScaledExternalCorpus,
@@ -73,12 +74,18 @@ def _scanRealScores(directory: Path) -> list[Path]:
     ]
 
 
-def _parseScoreForCorpus(fp: Path, preset: InstrumentationPreset, maxBars: int) -> CandidateNoteGraph | None:
+def _parseScoreForCorpus(
+    fp: Path,
+    preset: InstrumentationPreset,
+    maxBars: int,
+    *,
+    allowStringsTranscription: bool = False,
+) -> CandidateNoteGraph | None:
     suf = fp.suffix.lower()
     if suf in (".musicxml", ".mxl", ".xml"):
-        return parseExternalMusicxmlToGraph(fp, preset, maxBars=maxBars)
+        return parseExternalMusicxmlToGraph(fp, preset, maxBars=maxBars, allowStringsTranscription=allowStringsTranscription)
     if suf in (".mid", ".midi"):
-        return parseExternalMidiToGraph(fp, preset, maxBars=maxBars)
+        return parseExternalMidiToGraph(fp, preset, maxBars=maxBars, allowStringsTranscription=allowStringsTranscription)
     return None
 
 
@@ -139,13 +146,15 @@ def _collectPieceSpecs(
     piecesPerStyle: int,
     barsPerPiece: int,
 ) -> list[tuple[str, str, CandidateNoteGraph, Path | None]]:
+    # shortcut: v1 chamber_strings test compat on piano external_corpus, remove when chamber_strings tests use native StringQuartets
+    allowStringsTx = preset.name == "chamber_strings" and all(i.family == "strings" for i in preset.instruments)
     perStyleSeen: dict[str, int] = {}
     pieceSpecs: list[tuple[str, str, CandidateNoteGraph, Path | None]] = []
     for fp in scoreFiles:
         lbl = _inferStyleFromPath(fp, targetDir)
         if piecesPerStyle > 0 and perStyleSeen.get(lbl, 0) >= piecesPerStyle:
             continue
-        graph = _parseScoreForCorpus(fp, preset, max(4, int(barsPerPiece)))
+        graph = _parseScoreForCorpus(fp, preset, max(4, int(barsPerPiece)), allowStringsTranscription=allowStringsTx)
         if graph is None or not graph.notes:
             continue
         pieceId = f"{lbl}_{perStyleSeen.get(lbl, 0):03d}_{fp.stem}"
@@ -196,6 +205,7 @@ def _collectScaledSpecs(
     maxPerStyle: int,
     maxBars: int,
 ) -> tuple[list[tuple[str, str, CandidateNoteGraph, Path]], list[tuple[str, str, CandidateNoteGraph]]]:
+    allowStringsTx = preset.name == "chamber_strings" and all(i.family == "strings" for i in preset.instruments)
     scoreFiles.sort(key=lambda fp: (0 if _findPairedLiveAudio(fp) is not None else 1, str(fp)))
     perStyleSeen: dict[str, int] = {}
     liveSpecs: list[tuple[str, str, CandidateNoteGraph, Path]] = []
@@ -204,7 +214,7 @@ def _collectScaledSpecs(
         lbl = _inferStyleFromPath(fp, targetDir)
         if maxPerStyle > 0 and perStyleSeen.get(lbl, 0) >= maxPerStyle:
             continue
-        graph = _parseScoreForCorpus(fp, preset, maxBars)
+        graph = _parseScoreForCorpus(fp, preset, maxBars, allowStringsTranscription=allowStringsTx)
         if graph is None or len(graph.notes) < 8:
             continue
         liveAudio = _findPairedLiveAudio(fp)
@@ -248,20 +258,15 @@ def _packLiveDtwRenders(
                 continue
             try:
                 refPcm, sr = decodeAudio(wp, sampleRate=ccfg.sampleRate, ffmpegPath=ffmpegPath)
-                aligned = alignLiveAudioToScoreBars(subGraph, refPcm, liveAudio, sr, ffmpegPath, ccfg)
+                aligned, trueSpansSec, srL = alignLiveAudioToScoreBarSpans(subGraph, refPcm, liveAudio, sr, ffmpegPath, ccfg)
                 if not aligned:
                     continue
-                _, srL = decodeAudio(liveAudio, sampleRate=ccfg.sampleRate, ffmpegPath=ffmpegPath)
-                cursor, spansJson = 0.0, {}
-                for mK in sorted(aligned):
-                    durM = len(aligned[mK]) / float(srL)
-                    spansJson[str(mK)] = [round(cursor, 4), round(cursor + durM, 4)]
-                    cursor += durM
+                spansJson = {str(mK): [t0S, t1S] for mK, (t0S, t1S) in sorted(trueSpansSec.items())}
                 cacheJson.write_text(json.dumps({"sr": srL, "spans": spansJson}), encoding="utf-8")
                 for node in packGraphToBarFootprints(subGraph, preset, refPcm, sr, calibrationStore, dynKey, ccfg, pid, lbl, False, aligned):
                     pairs.append((node, _makeExemplarHint(node, audioSource="live_human_dtw")))
                 packedIdxs.add(idxL)
-            except Exception:
+            except (OSError, RuntimeError, ValueError):
                 continue
     return pairs, packedIdxs
 

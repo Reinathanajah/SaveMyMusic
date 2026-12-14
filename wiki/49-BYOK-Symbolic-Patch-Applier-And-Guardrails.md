@@ -27,7 +27,7 @@ $$
 - **Architectural Layer**: **Layer 6: BYOK Symbolic Refiner**
 - **Owned Tree Nodes**: `1` module(s) (`PatchApplier.py`)
 - **Graphify Community Membership**: `Community 23`
-- **Live AST Footprint**: `17` Graphify symbol nodes, `143` incident edges, **`0` circular imports**
+- **Live AST Footprint**: `17` Graphify symbol nodes, `144` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -75,7 +75,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/refiner/PatchApplier.py` | `engine.refiner.PatchApplier` | `372` | `10` | `C23` | `143` | `0` | `0` | `1` / `15` |
+| `engine/refiner/PatchApplier.py` | `engine.refiner.PatchApplier` | `375` | `10` | `C23` | `144` | `0` | `0` | `1` / `15` |
 
 ### `engine/refiner/PatchApplier.py`
 
@@ -85,20 +85,20 @@ flowchart LR
 |---|---|---:|---:|---|---|
 | `_isValidRangeFix` | internal | `L27` | `4` | `(fix, instMap, notes) -> bool` | - |
 | `_isDnaProtectedRangeFix` | internal | `L40` | `2` | `(curNote, spec, graph, songDna) -> bool` | - |
-| `_applyRangeFixes` | internal | `L62` | `5` | `(graph, notes, instMap, rangeFixes, songDna, report) -> None` | Apply playable range fixes while blocking alterations to already-playable notes. |
-| `_extractAllowedSwaps` | internal | `L92` | `6` | `(eigenAnomalies) -> set[tuple[int, int, int]]` | - |
-| `_isValidPairedSwap` | internal | `L103` | `6` | `(sp, instMap, allowedSwaps, notes) -> bool` | - |
-| `_applyPairedSwapFixes` | internal | `L120` | `4` | `(notes, instMap, pairedSwapFixes, eigenAnomalies, report) -> None` | Apply surgical eigen-verified +-1 semitone / +-12 octave swaps from strict allowlist. |
-| `_extractAllowedMissing` | internal | `L140` | `10` | `(eigenAnomalies) -> list[tuple[int, int, float]]` | - |
-| `_isValidInpaintBounds` | internal | `L154` | `5` | `(inp, spec, bar) -> bool` | - |
-| `_isInpaintEigenBacked` | internal | `L168` | `4` | `(inp, allowedMissing) -> bool` | - |
-| `_isDuplicateSimultaneousNote` | internal | `L180` | `5` | `(inp, notes) -> bool` | - |
-| `_applyInpaintedNotes` | internal | `L191` | `6` | `(graph, notes, instMap, flaggedByMeasure, inpaintedNotes, eigenAnomalies, report) -> None` | Apply masked-tutti inpainting strictly inside flagged high-residual bars. |
-| `_extractAllowedSpurious` | internal | `L235` | `7` | `(eigenAnomalies) -> set[tuple[int, int]]` | - |
-| `_isDeletableSpurious` | internal | `L245` | `7` | `(dp, allowedSpurious, notes, origNoteCount) -> bool` | - |
-| `_applySpuriousDeletions` | internal | `L261` | `7` | `(notes, origNoteCount, deleteSpuriousNotes, eigenAnomalies, report) -> list[NoteEvent]` | Apply surgical eigen-verified spurious ghost deletions strictly from deficit allowlist. |
-| `_applyExpressions` | internal | `L284` | `10` | `(expressions, instMap, expPatches, report) -> None` | Attach musical expression markings with strict anti-spam dedup guard. |
-| `applySymbolicPatches` | **public** | `L323` | `10` | `(graph, preset, patchSet, flaggedBars, songDna, eigenAnomalies) -> tuple[CandidateNoteGraph,...` | Deterministically validate and apply BYOK symbolic patches to `graph`: |
+| `_applyRangeFixes` | internal | `L62` | `7` | `(graph, notes, instMap, rangeFixes, songDna, eigenAnomalies, report) -> None` | Apply playable range fixes while enforcing DNA + Viterbi-spine pitch locks. |
+| `_extractAllowedSwaps` | internal | `L95` | `6` | `(eigenAnomalies) -> set[tuple[int, int, int]]` | - |
+| `_isValidPairedSwap` | internal | `L106` | `6` | `(sp, instMap, allowedSwaps, notes) -> bool` | - |
+| `_applyPairedSwapFixes` | internal | `L123` | `4` | `(notes, instMap, pairedSwapFixes, eigenAnomalies, report) -> None` | Apply surgical eigen-verified +-1 semitone / +-12 octave swaps from strict allowlist. |
+| `_extractAllowedMissing` | internal | `L143` | `10` | `(eigenAnomalies) -> list[tuple[int, int, float]]` | - |
+| `_isValidInpaintBounds` | internal | `L157` | `5` | `(inp, spec, bar) -> bool` | - |
+| `_isInpaintEigenBacked` | internal | `L171` | `4` | `(inp, allowedMissing) -> bool` | - |
+| `_isDuplicateSimultaneousNote` | internal | `L183` | `5` | `(inp, notes) -> bool` | - |
+| `_applyInpaintedNotes` | internal | `L194` | `6` | `(graph, notes, instMap, flaggedByMeasure, inpaintedNotes, eigenAnomalies, report) -> None` | Apply masked-tutti inpainting strictly inside flagged high-residual bars. |
+| `_extractAllowedSpurious` | internal | `L238` | `7` | `(eigenAnomalies) -> set[tuple[int, int]]` | - |
+| `_isDeletableSpurious` | internal | `L248` | `7` | `(dp, allowedSpurious, notes, origNoteCount) -> bool` | - |
+| `_applySpuriousDeletions` | internal | `L264` | `7` | `(notes, origNoteCount, deleteSpuriousNotes, eigenAnomalies, report) -> list[NoteEvent]` | Apply surgical eigen-verified spurious ghost deletions strictly from deficit allowlist. |
+| `_applyExpressions` | internal | `L287` | `10` | `(expressions, instMap, expPatches, report) -> None` | Attach musical expression markings with strict anti-spam dedup guard. |
+| `applySymbolicPatches` | **public** | `L326` | `10` | `(graph, preset, patchSet, flaggedBars, songDna, eigenAnomalies) -> tuple[CandidateNoteGraph,...` | Deterministically validate and apply BYOK symbolic patches to `graph`: |
 
 ---
 

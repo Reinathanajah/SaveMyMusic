@@ -40,7 +40,7 @@ $$
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
 - **Owned Tree Nodes**: `2` module(s) (`MuseScoreOracle.py, __init__.py`)
-- **Graphify Community Membership**: `Community 26`
+- **Graphify Community Membership**: `Community 1`, `Community 7`, `Community 78`, `Community 98`
 - **Live AST Footprint**: `13` Graphify symbol nodes, `254` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -138,8 +138,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/calibration/MuseScoreOracle.py` | `engine.calibration.MuseScoreOracle` | `377` | `11` | `C26` | `246` | `0` | `0` | `5` / `6` |
-| `engine/calibration/__init__.py` | `engine.calibration` | `18` | `0` | `C26` | `8` | `0` | `0` | `0` / `0` |
+| `engine/calibration/MuseScoreOracle.py` | `engine.calibration.MuseScoreOracle` | `377` | `11` | `C78` | `246` | `0` | `0` | `5` / `6` |
+| `engine/calibration/__init__.py` | `engine.calibration` | `18` | `0` | `C78` | `8` | `0` | `0` | `0` / `0` |
 
 ### `engine/calibration/MuseScoreOracle.py`
 

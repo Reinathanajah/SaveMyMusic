@@ -397,19 +397,19 @@ def fetchBlindBenchmarkAssets(
         raise RuntimeError(f"Failed to download real live concert recording for {benchmarkKey}")
 
 
-def alignLiveAudioToScoreBars(
+def alignLiveAudioToScoreBarSpans(
     graph: CandidateNoteGraph,
     scoreRefPcm: np.ndarray,
     liveAudioPath: str | Path,
     sampleRate: int = 44100,
     ffmpegPath: Path | None = None,
     cqtCfg: CQTConfig | None = None,
-) -> dict[int, np.ndarray]:
-    """Align a real live recording to a maestro score's bar grid using Chroma-CQT DTW."""
+) -> tuple[dict[int, np.ndarray], dict[int, tuple[float, float]], int]:
+    """Align a real live recording to a maestro score's bar grid using Chroma-CQT DTW, returning true timestamps."""
     _ = cqtCfg
     livePcm, sr = decodeAudio(liveAudioPath, sampleRate=sampleRate, ffmpegPath=ffmpegPath)
     if len(livePcm) < sr or len(scoreRefPcm) < sr:
-        return {}
+        return {}, {}, sr
     liveSub = livePcm[: int(round(min(len(livePcm) / float(sr), max(25.0, graph.durationSec * 1.85 + 10.0)) * sr))]
     hop = 2048
     chRef = librosa.feature.chroma_cqt(y=scoreRefPcm.astype(np.float32), sr=sr, hop_length=hop)
@@ -422,6 +422,7 @@ def alignLiveAudioToScoreBars(
     barSec = graph.timeSigNum * (4.0 / graph.timeSigDen) * (60.0 / max(20.0, float(graph.tempoBpm)))
     frameSec = hop / float(sr)
     barSlices: dict[int, np.ndarray] = {}
+    barSpansSec: dict[int, tuple[float, float]] = {}
     for bIdx in range(max(1, int(math.ceil(graph.durationSec / max(1e-4, barSec))))):
         lf0 = int(round(float(np.interp(int(round((bIdx * barSec) / frameSec)), refF, liveF))))
         lf1 = int(round(float(np.interp(int(round(((bIdx + 1) * barSec) / frameSec)), refF, liveF))))
@@ -429,6 +430,23 @@ def alignLiveAudioToScoreBars(
         s1 = max(s0 + 1024, min(len(liveSub), lf1 * hop))
         if s1 - s0 >= 1024:
             barSlices[bIdx + 1] = liveSub[s0:s1]
+            barSpansSec[bIdx + 1] = (round(s0 / float(sr), 4), round(s1 / float(sr), 4))
+    return barSlices, barSpansSec, sr
+
+
+def alignLiveAudioToScoreBars(
+    graph: CandidateNoteGraph,
+    scoreRefPcm: np.ndarray,
+    liveAudioPath: str | Path,
+    sampleRate: int = 44100,
+    ffmpegPath: Path | None = None,
+    cqtCfg: CQTConfig | None = None,
+) -> dict[int, np.ndarray]:
+    """Align a real live recording to a maestro score's bar grid using Chroma-CQT DTW."""
+    barSlices, _, _ = alignLiveAudioToScoreBarSpans(
+        graph=graph, scoreRefPcm=scoreRefPcm, liveAudioPath=liveAudioPath,
+        sampleRate=sampleRate, ffmpegPath=ffmpegPath, cqtCfg=cqtCfg,
+    )
     return barSlices
 
 
@@ -443,6 +461,7 @@ __all__ = [
     "DownloadedExternalItem",
     "ExternalScoreSpec",
     "_resolveWikimediaBatch",
+    "alignLiveAudioToScoreBarSpans",
     "alignLiveAudioToScoreBars",
     "fetchBlindBenchmarkAssets",
     "fetchRealExternalCorpus",

@@ -165,7 +165,7 @@ flowchart LR
 | `engine/coupled/TranskunCacheBridge.py` | `engine.coupled.TranskunCacheBridge` | `407` | `11` | `C39` | `120` | `0` | `1` | `4` / `5` |
 | `engine/coupled/YourMT3CacheBridge.py` | `engine.coupled.YourMT3CacheBridge` | `426` | `14` | `C47` | `156` | `2` | `1` | `6` / `6` |
 | `engine/coupled/YourMT3LogitController.py` | `engine.coupled.YourMT3LogitController` | `338` | `13` | `C4` | `144` | `4` | `4` | `2` / `8` |
-| `engine/coupled/__init__.py` | `engine.coupled` | `35` | `0` | `C47` | `27` | `0` | `0` | `0` / `0` |
+| `engine/coupled/__init__.py` | `engine.coupled` | `35` | `0` | `C39` | `27` | `0` | `0` | `0` / `0` |
 
 ### `engine/coupled/StateTensor.py`
 
