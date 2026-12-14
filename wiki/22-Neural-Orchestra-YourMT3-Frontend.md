@@ -22,6 +22,8 @@ $$
 $$
 
 - **Hybrid Fusion**: When paired with `CQTNMF.py`, YourMT3+ acts as a **high-recall polyphonic proposal prior** while calibrated NMF enforces exact **MuseSounds timbre and range grounding**.
+- **Gate 0-B Locked Checkpoint (`S03`) & Keyed Cache (`_CACHED_YOURMT3_KEY`)**: Objective `PolarEvaluator` A/B (`ZERO pc_cosine`, native `264`-bin `HotSpectralDB`) locked **`b80_ps2`** (`epoch = 284`, `step = 320,000`) over `b36_nops` (`ms4_bach_prelude`: `mirOnF1 0.9458 vs 0.9319`, `ms4_bach_sarabande`: `dtw88F1 0.7206 vs 0.6992`, live Bach Sarabande: `dtw88F1 0.3964 vs 0.3654`, Kodály Scordatura: `dtw88F1 0.7601 vs 0.7264`, Kodály Ext. Tech: `mirOnF1 0.6316 vs 0.6176`, `+5.6..+20 pp` cleaner `GM 42` Cello identity). `_loadYourmt3Model` keys its single-slot cache by `(resolvedPath, device)` so switching checkpoints never collides or doubles RAM. Under extreme synthetic `±45c @ 6Hz` vibrato, `b80_ps2` routes `37.5%` of notes to `ch 11` (`Singing Voice`), making the `{5, 4, 11, 7, 8, 0} + ch 12` harvest mask mandatory in `WP-N4`/`WP-C1`.
+- **O3A Real `PHENICX-Anechoic` Stereo ILD Gate (`G-O3.3` = `FAIL -> CUT`)**: Across all 4 real PHENICX pieces (`N = 7,309` multi-section notes, official `Roomsim` stereo IRs), unsupervised `80 ms` attack-frame ILD yielded only `+0.0053` (`< +0.02` threshold, `mozart -0.0177`, mirrored seating `-0.0094`, `mono = 0.0000`). Stereo ILD is cut from `WP-O3` (`keepStereo = False` stays canonical).
 
 ## Graphify Tree Observability
 

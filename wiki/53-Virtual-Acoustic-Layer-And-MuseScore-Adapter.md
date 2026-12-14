@@ -21,6 +21,11 @@ $$
 v_{\text{play}} = \text{clip}\!\Big(\text{round}\big(g_{\text{MS4}}(\texttt{instrumentId},\, v_{\text{eng}})\big),\; 1,\; 127\Big)
 $$
 
+- **WP-S0 Live MuseScore 4.7.8 Empirical Invariants (`S03`)**:
+  1. **`audiosettings.json` Track Key**: `ProjectAudioSettings::read` binds `tracks[].instrumentId` strictly to the **`.mscx` `<Instrument id="...">` XML attribute** (`"violin"`, `"violoncello"`), NOT the `<instrumentId>` child element text (`"strings.violin"`, proven `100.000%` bit-identical no-op).
+  2. **Direct `.flac` Export & 5-Bus vs 25-Stem Envelope**: `MuseScore4.exe -j` natively supports direct `.musicxml -> .flac` (`FLAC PCM_16`, `0`-sample delta vs WAV, `5.26×` smaller disk). On a 25-stave orchestra (`8` bars), isolated `-j` batches measured `737.73 MB` peak RSS / `39.10 s` / `37.98 MB` WAV (5-Bus) vs `447.04 MB` peak RSS / `76.67 s` / `189.91 MB` WAV (25-Stem).
+  3. **`P1` Rest-Cloned Tempo-Carrier Sync**: Prepending a silenced rest-cloned `P1` carrier to sliced buses enforces **`0`-sample (`0.000 ms`) lock** across rubato, fermata, and tacet bars (`corr = 0.9830`, `xcorrLag = 0`), eliminating the `-106,722`-sample (`-2.420 s`) drift observed without a carrier.
+
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**

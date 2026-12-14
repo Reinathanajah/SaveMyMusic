@@ -34,6 +34,7 @@ P(z_{c, 1:L} \mid \mathbf{H}_{\text{enc}}) = \prod_{t=1}^{L} \operatorname{softm
 $$
 
 - **Direct Orchestral Control Surface**: Owning `ymt3.py`, `t5mod.py`, and `YourMT3Runner.py` in-repo lets future SaveMyMusic stages inject **preset range masks** and **calibrated MuseSounds spectral priors** directly into `W_LM` logits before autoregressive token collapse.
+- **Checkpoint Loading & CLI Purity (`S02`/`S03`)**: `inference_loader.py` strips training-only `pitchshift.*` augmentation buffers (`8` keys in Gate 0-B winner `b80_ps2`) prior to `model.load_state_dict(..., strict=True)` (`655/655` exact inference parameters) and routes all loader status logs strictly to `sys.stderr` to preserve clean `savemymusic recover` JSON stdout.
 
 ## Graphify Tree Observability
 

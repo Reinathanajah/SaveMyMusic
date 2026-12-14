@@ -13,7 +13,7 @@ Every page in this Wiki follows four strict readability and completeness laws:
 
 ## Live Codebase & Graphify Telemetry
 
-- **Verified Commit**: `f990895` (`0` circular imports, `62/62` fresh post-migration real-oracle + unit tests passing)
+- **Verified Commit**: `37ad454` (`0` circular imports, `62/62` fresh post-migration real-oracle + unit tests passing)
 - **Engine Footprint**: `151` modules, `45,197` total LOC (`max LOC = 1114 <= 550`), `200` classes, `958` top-level functions (`max McCabe CC = 45 <= 15`)
 - **Graphify Knowledge Graph**: `3,009` AST nodes, `11,445` directed edges, `114` Leiden communities
 - **Naming Standard**: Transkun-aligned `PascalCase` modules & classes, `camelCase` functions/methods/fields, `UPPER_SNAKE_CASE` constants, backward-compatible `snake_case` JSON/SQLite via `CamelModel`
