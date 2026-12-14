@@ -8,7 +8,8 @@ For large multi-family ensembles (`full_orchestra`, `chamber_strings`) where den
 
 ### Key Pipeline Steps
 
-1. **Lazy Checkpoint Provisioning (`ensureYourmt3Checkpoint`)**: Loads cached local `.ckpt` without bloating Git or startup imports.
+1. **Lazy Checkpoint Provisioning (`ensureYourmt3Checkpoint`) & Keyed Cache (`_CACHED_YOURMT3_KEY`)**: Loads cached local `.ckpt` keyed strictly by `(resolvedPath, device)` without bloating Git, startup imports, or double-allocating weights in RAM when switching checkpoints (`b36_nops` vs `b80_ps2`).
+   - **Gate 0-B Locked Winner (`S03`)**: **`b80_ps2`** (`mc13_256_g4_all_v7_mt3f_sqr_rms_moe_wf4_n8k2_silu_rope_rp_b80_ps2/model.ckpt`, `epoch = 284`, `step = 320,000`) outperformed `b36_nops` across real live Bach BWV 1007 (`+0.0310` `dtw_88key_F1` on double-stop Sarabande, `+5.6..+5.8 pp` `GM 42` Cello purity) and aligned Kodály probes (`+0.0194` Scordatura `F1@100ms`, `+0.0140` Extended Techniques `F1@50ms`, `0` Piano bleed). Note: under extreme synthetic `±45c @ 6Hz` vibrato, `b80_ps2` routes `37.5%` of notes to `ch 11` (`Singing Voice`), requiring the multi-channel `{5, 4, 11, 7, 8, 0} + ch 12` harvest mask in `WP-N4` / `WP-C1`.
 2. **Chunked Multi-Track Decoding (`RawMT3Note`)**: Produces frozen `RawMT3Note(gmProgram, isDrum, midiPitch, onsetSec, offsetSec, velocity)` events across General MIDI instrument programs.
 3. **Preset-Constrained Family Mapping**: Projects GM programs and MIDI pitches strictly onto the active `InstrumentationPreset` instruments (respecting each instrument's `[midiMin, midiMax]` playable range, family affinity, and orchestral doubling priorities), handing the resulting `CandidateNoteGraph` directly into Stage 2 dynamic/conductor/RopeTree refinement.
 
@@ -69,12 +70,13 @@ flowchart LR
 | Test Suite | Graphify Reference Edges |
 |---|---:|
 | `tests/test_gate5_neural_orchestra.py` | `7` |
+| `tests/test_yourmt3_loader_and_cache.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/NeuralOrchestra.py` | `engine.spectral.NeuralOrchestra` | `489` | `14` | `C11` | `153` | `4` | `1` | `4` / `13` |
+| `engine/spectral/NeuralOrchestra.py` | `engine.spectral.NeuralOrchestra` | `493` | `14` | `C11` | `153` | `5` | `1` | `4` / `13` |
 
 ### `engine/spectral/NeuralOrchestra.py`
 
@@ -85,7 +87,8 @@ flowchart LR
 | `DEFAULT_YOURMT3_CKPT` | `L15` | `DATA_DIR / 'models' / 'yourmt3' / 'mc13_256_g4_all_v7_mt3f_sqr_rms_moe_wf4_n8k2_silu_rope_rp_b36_nops' / 'last.ckpt'` |
 | `_YOURMT3_HF_URL` | `L22` | `'https://huggingface.co/spaces/mimbres/YourMT3/resolve/main/amt/logs/2024/mc13_256_g4_all_v7_mt3f_sqr_rms_moe_wf4_n8k2_silu_rope_rp_b36_nops/checkpoints/last.ckpt'` |
 | `_CACHED_YOURMT3` | `L27` | `None` |
-| `_TESSITURA_CENTERS` | `L203` | `{'contrabass': 37.0, 'cello': 49.0, 'viola': 60.0, 'violin': 74.0, 'tuba': 38.0, 'trombone': 50.0, 'horn': 60.0, 'trumpet': 71.0, 'bassoon': 46.0, 'clarinet': 62.0, 'oboe': 69.0, 'flute': 79.0, 'timpani': 47.0}` |
+| `_CACHED_YOURMT3_KEY` | `L28` | `None` |
+| `_TESSITURA_CENTERS` | `L207` | `{'contrabass': 37.0, 'cello': 49.0, 'viola': 60.0, 'violin': 74.0, 'tuba': 38.0, 'trombone': 50.0, 'horn': 60.0, 'trumpet': 71.0, 'bassoon': 46.0, 'clarinet': 62.0, 'oboe': 69.0, 'flute': 79.0, 'timpani': 47.0}` |
 
 #### Classes & Complete Data Contracts
 

@@ -114,9 +114,13 @@ def load_model_for_inference(
         # Inference-only, so we don't need optimizer/scheduler params
     )
 
-    # Load state dict
+    # Load state dict (drop training-only `pitchshift.*` augmentation buffers from ps2 checkpoints)
     if 'state_dict' in checkpoint:
-        model.load_state_dict(checkpoint['state_dict'])
+        state_dict = {
+            k: v for k, v in checkpoint['state_dict'].items()
+            if not k.startswith('pitchshift.')
+        }
+        model.load_state_dict(state_dict, strict=True)
         print(f"Loaded model state dict")
     else:
         raise ValueError("Checkpoint does not contain 'state_dict' field")

@@ -25,6 +25,7 @@ _YOURMT3_HF_URL = (
 )
 
 _CACHED_YOURMT3: Any | None = None
+_CACHED_YOURMT3_KEY: tuple[str, str] | None = None
 
 
 class RawMT3Note(FrozenCamelModel):
@@ -55,14 +56,17 @@ def ensureYourmt3Checkpoint(ckptPath: Path = DEFAULT_YOURMT3_CKPT) -> Path:
 
 def _loadYourmt3Model(device: str = "cpu", ckptPath: Path = DEFAULT_YOURMT3_CKPT) -> Any:
     """Load and cache in-repo YourMT3+ MoE (`engine.neural.yourmt3`) from local `.ckpt`."""
-    global _CACHED_YOURMT3
-    if _CACHED_YOURMT3 is not None:
+    global _CACHED_YOURMT3, _CACHED_YOURMT3_KEY
+    path = ensureYourmt3Checkpoint(ckptPath)
+    cacheKey = (str(path.resolve()), str(device))
+    if _CACHED_YOURMT3 is not None and _CACHED_YOURMT3_KEY == cacheKey:
         return _CACHED_YOURMT3
 
     from engine.neural.yourmt3.YourMT3Runner import loadYourmt3Native
 
-    path = ensureYourmt3Checkpoint(ckptPath)
+    _CACHED_YOURMT3 = None
     _CACHED_YOURMT3 = loadYourmt3Native(checkpointPath=path, device=device)
+    _CACHED_YOURMT3_KEY = cacheKey
     return _CACHED_YOURMT3
 
 

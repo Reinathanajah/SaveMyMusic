@@ -7,7 +7,7 @@
 SaveMyMusic vendors the clean PyTorch-Lightning-free core of **YourMT3+** (Taegyun Kwon et al., `https://github.com/mimbres/yourmt3` & `https://huggingface.co/spaces/mimbres/YourMT3`, `LICENSE` & `PROVENANCE.md` preserved inside `engine/neural/yourmt3/`) paired with our native bridge `engine/neural/yourmt3/YourMT3Runner.py`:
 
 - **Zero `mt3_infer` / `pytorch_lightning` Runtime Dependency**: `engine/spectral/NeuralOrchestra.py` loads `engine.neural.yourmt3.model.ymt3.YourMT3` directly through `loadYourmt3Native` (`YourMT3Runner.py`) and `lightning_shim.py`.
-- **Gitignored Checkpoint**: The `561.5 MB` pretrained MoE checkpoint `last.ckpt` stays strictly gitignored under `data/models/yourmt3/mc13_256_g4_all_v7_mt3f_sqr_rms_moe_wf4_n8k2_silu_rope_rp_b36_nops/last.ckpt`.
+- **Gitignored Checkpoints (`b36_nops` & Gate 0-B Winner `b80_ps2`)**: Pretrained MoE checkpoints (`561.5 MB` `b36_nops/last.ckpt` and `759.0 MB` Gate 0-B winner `b80_ps2/model.ckpt`, `epoch = 284`, `step = 320,000`) stay strictly gitignored (stored on `D:\` for `b80_ps2`). `inference_loader.py` strips training-only `pitchshift.*` augmentation buffers (`8` keys in `b80_ps2`) prior to `model.load_state_dict(..., strict=True)`, guaranteeing **100% strict `655/655` inference weight parity**.
 - **Exact `state_dict` Preservation**: PyTorch `nn.Module` submodules (`PerceiverTF`, `RoPE`, `MoE` 8-expert Top-2 feed-forward layers, `Multi-T5` 13-channel decoder) preserve verbatim checkpoint parameter names while unlocking direct orchestral logit & cross-attention intervention in future phases.
 
 ```mermaid
@@ -186,7 +186,7 @@ flowchart LR
 | `engine/neural/yourmt3/config/data_presets.py` | `engine.neural.yourmt3.config.data_presets` | `811` | `0` | `C62` | `6` | `0` | `0` | `0` / `0` |
 | `engine/neural/yourmt3/config/task.py` | `engine.neural.yourmt3.config.task` | `119` | `0` | `C29` | `4` | `0` | `0` | `0` / `0` |
 | `engine/neural/yourmt3/config/vocabulary.py` | `engine.neural.yourmt3.config.vocabulary` | `384` | `0` | `C62` | `5` | `17` | `0` | `0` / `0` |
-| `engine/neural/yourmt3/inference_loader.py` | `engine.neural.yourmt3.inference_loader` | `142` | `7` | `C67` | `25` | `0` | `0` | `1` / `1` |
+| `engine/neural/yourmt3/inference_loader.py` | `engine.neural.yourmt3.inference_loader` | `146` | `8` | `C67` | `25` | `0` | `0` | `1` / `1` |
 | `engine/neural/yourmt3/model/RoPE/RoPE.py` | `engine.neural.yourmt3.model.RoPE.RoPE` | `306` | `8` | `C70` | `129` | `0` | `1` | `8` / `0` |
 | `engine/neural/yourmt3/model/RoPE/__init__.py` | `engine.neural.yourmt3.model.RoPE` | `0` | `0` | `C108` | `0` | `0` | `0` | `0` / `0` |
 | `engine/neural/yourmt3/model/__init__.py` | `engine.neural.yourmt3.model` | `0` | `0` | `C107` | `0` | `0` | `0` | `0` / `0` |
@@ -318,7 +318,7 @@ flowchart LR
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
 | `_checkpoint_unpickling_module_alias` | internal | `L26` | `2` | `() -> Iterator[None]` | Temporarily alias 'utils' -> engine.neural.yourmt3.utils for unpickling. |
-| `load_model_for_inference` | **public** | `L61` | `7` | `(checkpoint_path, device, task_name) -> YourMT3` | Load YourMT3 model from checkpoint for inference only. |
+| `load_model_for_inference` | **public** | `L61` | `8` | `(checkpoint_path, device, task_name) -> YourMT3` | Load YourMT3 model from checkpoint for inference only (strips training-only `pitchshift.*` buffers while preserving `strict=True`). |
 
 ### `engine/neural/yourmt3/model/RoPE/RoPE.py`
 
