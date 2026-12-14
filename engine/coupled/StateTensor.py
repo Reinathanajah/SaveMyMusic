@@ -203,6 +203,9 @@ class StateTensor:
         self.yourmt3Segments[int(segIdx)] = key
         return key
 
+    def loadYourmt3EncRaw(self, segIdx: int) -> np.ndarray:
+        return np.array(self._memmaps[self.yourmt3Segments[int(segIdx)]], dtype=np.float16, copy=True)
+
     def close(self) -> None:
         if self._closed:
             return

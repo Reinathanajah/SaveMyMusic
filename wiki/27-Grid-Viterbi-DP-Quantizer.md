@@ -37,7 +37,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`GridViterbiDP.py, __init__.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 12`, `Community 51`, `Community 65`, `Community 75`
+- **Graphify Community Membership**: `Community 0`, `Community 3`, `Community 65`, `Community 75`
 - **Live AST Footprint**: `20` Graphify symbol nodes, `134` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -102,7 +102,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/conductor/GridViterbiDP.py` | `engine.conductor.GridViterbiDP` | `400` | `12` | `C75` | `115` | `4` | `0` | `1` / `17` |
-| `engine/conductor/__init__.py` | `engine.conductor` | `49` | `0` | `C51` | `19` | `0` | `0` | `0` / `0` |
+| `engine/conductor/__init__.py` | `engine.conductor` | `49` | `0` | `C3` | `19` | `0` | `0` | `0` / `0` |
 
 ### `engine/conductor/GridViterbiDP.py`
 

@@ -32,7 +32,7 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `2` module(s) (`BeatDPTracker.py, BeatTracker.py`)
-- **Graphify Community Membership**: `Community 9`, `Community 12`, `Community 16`, `Community 22`, `Community 59`, `Community 122`
+- **Graphify Community Membership**: `Community 12`, `Community 16`, `Community 59`, `Community 69`
 - **Live AST Footprint**: `18` Graphify symbol nodes, `208` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

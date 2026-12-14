@@ -160,6 +160,8 @@ def note_event2note(
     sort: bool = True,
     fix_offset: bool = True,
     trim_overlap: bool = True,
+    end_time: Optional[float] = None,
+    max_note_duration_sec: float = 16.0,
 ) -> Tuple[List[Note], Counter[str]]:
     """Convert note events to notes.
 
@@ -222,11 +224,16 @@ def note_event2note(
                 elif ne.time == None:
                     continue
                 else:
+                    eof_offset = (
+                        min(float(end_time), ne.time + max_note_duration_sec)
+                        if (end_time is not None and float(end_time) > ne.time + MINIMUM_OFFSET_SEC)
+                        else ne.time + MINIMUM_OFFSET_SEC
+                    )
                     notes.append(
                         Note(is_drum=False,
                              program=ne.program,
                              onset=ne.time,
-                             offset=ne.time + MINIMUM_OFFSET_SEC,
+                             offset=eof_offset,
                              pitch=ne.pitch,
                              velocity=1))
         except ValueError as ve:
@@ -236,8 +243,8 @@ def note_event2note(
     if fix_offset:
         for n in list(notes):
             try:
-                if n.offset - n.onset > 10:
-                    n.offset = n.onset + MINIMUM_OFFSET_SEC
+                if n.offset - n.onset > max_note_duration_sec:
+                    n.offset = n.onset + max_note_duration_sec
                     raise ValueError('Err/long note > 10s')
             except ValueError as ve:
                 error_type = str(ve)
@@ -257,7 +264,9 @@ def note_event2note(
 
 def merge_zipped_note_events_and_ties_to_notes(zipped_note_events_and_ties,
                                                force_note_off_missing_tie=True,
-                                               fix_offset=True) -> Tuple[List[Note], Counter[str]]:
+                                               fix_offset=True,
+                                               end_time: Optional[float] = None,
+                                               max_note_duration_sec: float = 16.0) -> Tuple[List[Note], Counter[str]]:
     """Merge zipped note events and ties.
     
     Args:
@@ -293,7 +302,13 @@ def merge_zipped_note_events_and_ties_to_notes(zipped_note_events_and_ties,
         prev_last_activity = last_activity
 
     # merged_note_events to notes
-    notes, err_cnt = note_event2note(merged_note_events, tie_note_events=None, fix_offset=fix_offset)
+    notes, err_cnt = note_event2note(
+        merged_note_events,
+        tie_note_events=None,
+        fix_offset=fix_offset,
+        end_time=end_time,
+        max_note_duration_sec=max_note_duration_sec,
+    )
 
     # gather error counts
     err_cnt.update(seg_merge_err_cnt)

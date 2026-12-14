@@ -366,6 +366,79 @@ class YourMT3(LightningModuleShim):
         loss = loss_fct(logits.view(-1, logits.size(-1)), labels.view(-1))
         return {"logits": logits, "loss": loss}
 
+    def encode_audio(
+        self,
+        x: torch.FloatTensor,
+        task_tokens: Optional[torch.LongTensor] = None,
+    ) -> torch.FloatTensor:
+        """Run spectrogram -> pre_encoder -> encoder and return pre-`pre_decoder` `enc_raw`."""
+        x = self.spectrogram(x)
+        x = self.pre_encoder(x)
+        if task_tokens is not None and task_tokens.numel() > 0 and self.use_task_cond_encoder is True:
+            task_embed = self.embed_tokens(task_tokens)
+            x = torch.cat([task_embed, x], dim=1)
+        return self.encoder(inputs_embeds=x)["last_hidden_state"]
+
+    def project_enc_raw(
+        self,
+        enc_raw: torch.FloatTensor,
+        active_channels: Optional[List[int]] = None,
+    ) -> torch.FloatTensor:
+        """Project pre-`pre_decoder` `enc_raw` (`[B, T, K, D]` or active-channel slice) into decoder `enc_hs`."""
+        if self.decoder_type == "multi-t5" and len(self.pre_decoder) == 1 and hasattr(self.pre_decoder[0], "in_ch_per_group"):
+            proj = self.pre_decoder[0]
+            group_sz = int(proj.in_ch_per_group)
+            if active_channels is not None:
+                latent_idx: List[int] = []
+                for ch in active_channels:
+                    latent_idx.extend(range(int(ch) * group_sz, (int(ch) + 1) * group_sz))
+                enc_raw = enc_raw.index_select(dim=2, index=torch.tensor(latent_idx, dtype=torch.long, device=enc_raw.device))
+            c1 = int(enc_raw.shape[2]) // group_sz
+            grouped = rearrange(enc_raw, "b t (c1 c2) d -> b c1 t (c2 d)", c1=c1, c2=group_sz)
+            return proj.linear(grouped)
+        enc_hs = self.pre_decoder(enc_raw)
+        if active_channels is not None and enc_hs.dim() == 4:
+            idx = torch.tensor(active_channels, dtype=torch.long, device=enc_hs.device)
+            enc_hs = enc_hs.index_select(dim=1, index=idx)
+        return enc_hs
+
+    def decode_from_enc_hs(
+        self,
+        enc_hs: torch.FloatTensor,
+        task_tokens: Optional[torch.LongTensor] = None,
+        max_token_length: Optional[int] = None,
+        logit_processor: Optional[Any] = None,
+        on_step_selected: Optional[Any] = None,
+        return_token_log_probs: bool = False,
+        apply_tied_scaling: bool = True,
+    ) -> Any:
+        """Run cached autoregressive decoding directly from projected `enc_hs` (`[B, C_act, T, D]`)."""
+        if max_token_length is None:
+            max_token_length = self.max_total_token_length
+        res = task_cond_dec_generate(
+            decoder=self.decoder,
+            decoder_type=self.decoder_type,
+            embed_tokens=self.embed_tokens,
+            lm_head=self.lm_head,
+            encoder_hidden_states=enc_hs,
+            shift_right_fn=self.shift_right_fn,
+            prefix_ids=task_tokens,
+            max_length=max_token_length,
+            logit_processor=logit_processor,
+            on_step_selected=on_step_selected,
+            apply_tied_scaling=apply_tied_scaling,
+            return_token_log_probs=return_token_log_probs,
+        )
+        if return_token_log_probs:
+            pred_ids, pred_lps = res
+            if pred_ids.dim() == 2:
+                pred_ids = pred_ids.unsqueeze(1)
+                pred_lps = pred_lps.unsqueeze(1)
+            return pred_ids, pred_lps
+        if res.dim() == 2:
+            res = res.unsqueeze(1)
+        return res
+
     def inference(self,
                   x: torch.FloatTensor,
                   task_tokens: Optional[torch.LongTensor] = None,
@@ -385,30 +458,13 @@ class YourMT3(LightningModuleShim):
             x_ps = self.pitchshift(x, self.test_pitch_shift_semitone)
             x = x_ps
 
-        # From spectrogram to pre-decoder is the same pipeline as in forward()
-        x = self.spectrogram(x)  # mel-/spectrogram: (b, 256, 512) or (B, T, F)
-        x = self.pre_encoder(x)  # projection to d_model: (B, 256, 512)
-        if task_tokens is not None and task_tokens.numel() > 0 and self.use_task_cond_encoder is True:
-            # append task embedding to encoder input
-            task_embed = self.embed_tokens(task_tokens)  # (B, task_len, 512)
-            x = torch.cat([task_embed, x], dim=1)  # (B, task_len + 256, 512)
-        enc_hs = self.encoder(inputs_embeds=x)["last_hidden_state"]  # (B, task_len + 256, 512)
-        enc_hs = self.pre_decoder(enc_hs)  # (B, task_len + 256, 512)
-
-        # Cached-autoregressive decoding with task token (can be None) as prefix
-        if max_token_length is None:
-            max_token_length = self.max_total_token_length
-
-        pred_ids = task_cond_dec_generate(decoder=self.decoder,
-                                          decoder_type=self.decoder_type,
-                                          embed_tokens=self.embed_tokens,
-                                          lm_head=self.lm_head,
-                                          encoder_hidden_states=enc_hs,
-                                          shift_right_fn=self.shift_right_fn,
-                                          prefix_ids=task_tokens,
-                                          max_length=max_token_length)  # (B, task_len + N) or (B, C, task_len + N)
-        if pred_ids.dim() == 2:
-            pred_ids = pred_ids.unsqueeze(1)  # (B, 1, task_len + N)
+        enc_raw = self.encode_audio(x, task_tokens=task_tokens)
+        enc_hs = self.project_enc_raw(enc_raw)
+        pred_ids = self.decode_from_enc_hs(
+            enc_hs=enc_hs,
+            task_tokens=task_tokens,
+            max_token_length=max_token_length,
+        )
 
         if self.test_pitch_shift_layer is None:
             return pred_ids

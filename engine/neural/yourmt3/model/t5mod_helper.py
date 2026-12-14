@@ -9,9 +9,31 @@
 # Please see the details in the LICENSE file.
 """t5mod_helper.py"""
 import torch
+import torch.nn.functional as F
 from torch import nn
 from engine.neural.yourmt3.model.t5mod import T5DecoderYMT3, MultiChannelT5Decoder
-from typing import Optional, Callable, Union, Literal
+from typing import Optional, Callable, Union, Literal, Tuple
+
+
+def _compute_scaled_logits(
+    lm_head: nn.Module,
+    dec_hs: torch.FloatTensor,
+    apply_tied_scaling: bool,
+) -> torch.FloatTensor:
+    """Apply `d_model**-0.5` pre-LMHead scaling when `tie_word_embeddings=True` to match `YourMT3.forward()`."""
+    if apply_tied_scaling and getattr(lm_head, "tie_word_embeddings", False):
+        d_model = float(getattr(lm_head, "d_model", dec_hs.shape[-1]))
+        dec_hs = dec_hs * (d_model ** -0.5)
+    return lm_head(dec_hs)
+
+
+def _gather_selected_log_probs(
+    logits: torch.FloatTensor,
+    selected_ids: torch.LongTensor,
+) -> torch.FloatTensor:
+    """Compute exact per-token log-probabilities from calibrated logits."""
+    log_probs = F.log_softmax(logits.float(), dim=-1)
+    return log_probs.gather(-1, selected_ids.unsqueeze(-1)).squeeze(-1)
 
 
 @torch.no_grad()
@@ -27,7 +49,11 @@ def task_cond_dec_generate(decoder: Union[T5DecoderYMT3, MultiChannelT5Decoder],
                            eos_id: Optional[int] = 1,
                            pad_id: Optional[int] = 0,
                            decoder_start_token_id: Optional[int] = 0,
-                           debug: bool = False) -> torch.LongTensor:
+                           debug: bool = False,
+                           logit_processor: Optional[Callable[[torch.FloatTensor, int], torch.FloatTensor]] = None,
+                           on_step_selected: Optional[Callable[[torch.LongTensor, torch.FloatTensor, int], None]] = None,
+                           apply_tied_scaling: bool = True,
+                           return_token_log_probs: bool = False) -> Union[torch.LongTensor, Tuple[torch.LongTensor, torch.FloatTensor]]:
     """
     Generate sequence by task conditioning on the decoder side
     :An extension of transofrmers.generate() function for the model with 
@@ -58,7 +84,7 @@ def task_cond_dec_generate(decoder: Union[T5DecoderYMT3, MultiChannelT5Decoder],
     if decoder_type == "t5":
         dec_input_shape = (bsz, 1)
     elif decoder_type == "multi-t5":
-        dec_input_shape = (bsz, decoder.num_channels, 1)
+        dec_input_shape = (bsz, encoder_hidden_states.shape[1], 1)
     else:
         raise ValueError(f"decoder_type {decoder_type} is not supported.")
 
@@ -82,52 +108,70 @@ def task_cond_dec_generate(decoder: Union[T5DecoderYMT3, MultiChannelT5Decoder],
     dec_hs, past_key_values = decoder(inputs_embeds=dec_inputs_embeds,
                                       encoder_hidden_states=encoder_hidden_states,
                                       return_dict=False)
-    logits = lm_head(dec_hs)  # (b, T=1, vocab_size) or (b, C, T=1, vocab_size)
+    logits = _compute_scaled_logits(lm_head, dec_hs, apply_tied_scaling)  # (b, T=1, vocab_size) or (b, C, T=1, vocab_size)
+    if logit_processor is not None:
+        logits = logit_processor(logits, 0)
     pred_ids = logits.argmax(-1)  # (B, prefix_len + 1) or (B, C, prefix_len + 1)
+    if on_step_selected is not None:
+        on_step_selected(pred_ids[..., -1:], logits[..., -1:, :], 0)
+    pred_log_probs = _gather_selected_log_probs(logits, pred_ids) if return_token_log_probs else None
 
     # keep track of which sequences are already finished
     unfinished_sequences = torch.ones(dec_input_shape, dtype=torch.long, device=device)
+    if eos_id is not None:
+        unfinished_sequences = unfinished_sequences * pred_ids[..., -1:].ne(eos_id).long()
 
     # Fast generation with past_key_values for the rest of the sequence
     if decoder_type == "t5":
         dec_input_ids = pred_ids[:, -1].unsqueeze(-1)  # (B, 1)
     elif decoder_type == "multi-t5":
         dec_input_ids = pred_ids[:, :, -1].unsqueeze(-1)  # (B, C, 1)
-    for i in range(max_length - prefix_length - 1):  # -1 for <eos> token
-        if debug:
-            past_key_values_length = past_key_values[0][0].shape[
-                2]  # past_key_values_length determines the positional embedding
-            print(f'i = {i}, past_key_values_length = {past_key_values_length}, pred_ids.shape = {pred_ids.shape}')
+    if not (stop_at_eos is True and eos_id is not None and unfinished_sequences.max() == 0):
+        for i in range(max_length - prefix_length - 1):  # -1 for <eos> token
+            if debug:
+                past_key_values_length = past_key_values[0][0].shape[
+                    2]  # past_key_values_length determines the positional embedding
+                print(f'i = {i}, past_key_values_length = {past_key_values_length}, pred_ids.shape = {pred_ids.shape}')
 
-        # when past_key_values is provided, we use only the last token as input_ids
-        dec_inputs_embeds = embed_tokens(dec_input_ids)  # (B, 1, D) or (B, C, 1, D)
-        dec_hs, _past_key_values = decoder(inputs_embeds=dec_inputs_embeds,
-                                           encoder_hidden_states=encoder_hidden_states,
-                                           past_key_values=past_key_values,
-                                           return_dict=False)
-        logits = lm_head(dec_hs)  # (b, 1, vocab_size) or (b, K, 1, vocab_size)
-        _pred_ids = logits.argmax(-1)  # (B, 1) or (B, K, 1)
+            # when past_key_values is provided, we use only the last token as input_ids
+            dec_inputs_embeds = embed_tokens(dec_input_ids)  # (B, 1, D) or (B, C, 1, D)
+            dec_hs, _past_key_values = decoder(inputs_embeds=dec_inputs_embeds,
+                                               encoder_hidden_states=encoder_hidden_states,
+                                               past_key_values=past_key_values,
+                                               return_dict=False)
+            logits = _compute_scaled_logits(lm_head, dec_hs, apply_tied_scaling)  # (b, 1, vocab_size) or (b, K, 1, vocab_size)
+            if logit_processor is not None:
+                logits = logit_processor(logits, i + 1)
+            _pred_ids = logits.argmax(-1)  # (B, 1) or (B, K, 1)
+            if on_step_selected is not None:
+                on_step_selected(_pred_ids, logits, i + 1)
+            step_log_probs = _gather_selected_log_probs(logits, _pred_ids) if return_token_log_probs else None
 
-        # update input_ids and past_key_values for next iteration
-        dec_input_ids = _pred_ids.clone(
-        )  # (B, 1) or (B, C, 1), deepcopy of _pred_ids because _pred_ids will be modified for finished sentences
-        past_key_values = _past_key_values
+            # finished sentences should have their next token be a padding token
+            if eos_id is not None:
+                if pad_id is None:
+                    raise ValueError("If `eos_token_id` is defined, make sure that `pad_token_id` is defined.")
+                _pred_ids = _pred_ids * unfinished_sequences + pad_id * (1 - unfinished_sequences)
+                if step_log_probs is not None:
+                    step_log_probs = step_log_probs * unfinished_sequences.to(step_log_probs.dtype)
 
-        # finished sentences should have their next token be a padding token
-        if eos_id is not None:
-            if pad_id is None:
-                raise ValueError("If `eos_token_id` is defined, make sure that `pad_token_id` is defined.")
-            _pred_ids = _pred_ids * unfinished_sequences + pad_id * (1 - unfinished_sequences)
+            # update input_ids and past_key_values for next iteration (keeps post-EOS pad parity with forward())
+            dec_input_ids = _pred_ids.clone()  # (B, 1) or (B, C, 1)
+            past_key_values = _past_key_values
 
-        # update pred_ids
-        pred_ids = torch.cat((pred_ids, _pred_ids), dim=-1)  # (B, T') or (B, C, T') with increasing T'
+            # update pred_ids
+            pred_ids = torch.cat((pred_ids, _pred_ids), dim=-1)  # (B, T') or (B, C, T') with increasing T'
+            if pred_log_probs is not None and step_log_probs is not None:
+                pred_log_probs = torch.cat((pred_log_probs, step_log_probs), dim=-1)
 
-        # update state of unfinished_sequences
-        if eos_id is not None:
-            unfinished_sequences = unfinished_sequences * _pred_ids.ne(eos_id).long()
+            # update state of unfinished_sequences
+            if eos_id is not None:
+                unfinished_sequences = unfinished_sequences * _pred_ids.ne(eos_id).long()
 
-            # early-stop when each sentence is finished
-            if stop_at_eos is True and unfinished_sequences.max() == 0:
-                break
+                # early-stop when each sentence is finished
+                if stop_at_eos is True and unfinished_sequences.max() == 0:
+                    break
 
+    if return_token_log_probs:
+        return pred_ids, pred_log_probs
     return pred_ids  # (B, L) or (B, C, L)

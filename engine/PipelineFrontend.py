@@ -217,7 +217,11 @@ def _runNeuralFrontend(
         frontendMode = "neural_piano_transkun"
     else:
         graph = transcribeOrchestraNeural(
-            audio=audio, structure=structure, preset=preset, sampleRate=sr
+            audio=audio,
+            structure=structure,
+            preset=preset,
+            sampleRate=sr,
+            stateTensor=stateTensor,
         )
         graph = graph.model_copy(update={"hallProfile": hallProf.model_dump()})
         frontendMode = "neural_orchestra_yourmt3_moe"

@@ -32,7 +32,7 @@ $$
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `1` module(s) (`PianoHandSplitter.py`)
 - **Graphify Community Membership**: `Community 21`
-- **Live AST Footprint**: `20` Graphify symbol nodes, `112` incident edges, **`0` circular imports**
+- **Live AST Footprint**: `20` Graphify symbol nodes, `116` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -40,6 +40,7 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_spectral_NeuralPiano_py["NeuralPiano.py (6)"]
+    UP_engine_spectral_NeuralOrchestraRouting_py["NeuralOrchestraRouting.py (4)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_spectral_PianoHandSplitter_py["PianoHandSplitter.py"]
@@ -50,6 +51,7 @@ flowchart LR
     DN_engine_spectral_NeuralPiano_py["NeuralPiano.py (2)"]
   end
   UP_engine_spectral_NeuralPiano_py --> OW_engine_spectral_PianoHandSplitter_py
+  UP_engine_spectral_NeuralOrchestraRouting_py --> OW_engine_spectral_PianoHandSplitter_py
   OW_engine_spectral_PianoHandSplitter_py --> DN_engine_Schema_py
   OW_engine_spectral_PianoHandSplitter_py --> DN_engine_ropetree_OrchestrationPrior_py
   OW_engine_spectral_PianoHandSplitter_py --> DN_engine_spectral_NeuralPiano_py
@@ -60,6 +62,7 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/spectral/NeuralPiano.py` | `6` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
+| `engine/spectral/NeuralOrchestraRouting.py` | `4` | [22-Neural-Orchestra-YourMT3-Frontend](22-Neural-Orchestra-YourMT3-Frontend.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -77,7 +80,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/PianoHandSplitter.py` | `engine.spectral.PianoHandSplitter` | `429` | `11` | `C21` | `112` | `0` | `0` | `1` / `18` |
+| `engine/spectral/PianoHandSplitter.py` | `engine.spectral.PianoHandSplitter` | `429` | `11` | `C21` | `116` | `0` | `0` | `1` / `18` |
 
 ### `engine/spectral/PianoHandSplitter.py`
 

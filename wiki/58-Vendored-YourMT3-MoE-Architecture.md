@@ -33,22 +33,24 @@ $$
 P(z_{c, 1:L} \mid \mathbf{H}_{\text{enc}}) = \prod_{t=1}^{L} \operatorname{softmax}\!\Big( W_{\text{LM}} \, \text{Dec}_c\big(z_{c, <t},\, \mathbf{H}_{\text{enc}}\big) \Big)_{z_{c,t}}
 $$
 
-- **Direct Orchestral Control Surface**: Owning `ymt3.py`, `t5mod.py`, and `YourMT3Runner.py` in-repo lets future SaveMyMusic stages inject **preset range masks** and **calibrated MuseSounds spectral priors** directly into `W_LM` logits before autoregressive token collapse.
+- **Direct Orchestral Control Surface (`S05 / WP-N4`)**: `t5mod_helper.py` dynamically sizes channels from `encoder_hidden_states.shape[1]` (`L61`), applies calibrated `d_model**-0.5` (`512**-0.5`) scaling at `L85` & `L108` (`maxAbsDiff = 2.00e-05 < 1e-4` vs `YourMT3.forward()`), hooks `logit_processor` & `on_step_selected` at BOTH Step 0 and Step `t > 0`, and returns exact `tokenLogProb`. `ymt3.py` splits `encode_audio`, bit-exact channel-sliced `project_enc_raw`, and `decode_from_enc_hs` while keeping all `nn.Module` attributes 100% verbatim. `event2note.py` preserves EOF active notes and `> 10s` drones, and `YourMT3Runner.py` adds `preprocessWithStride` (`50%` solo stride) and `decodeDirect` (35-trained `MT3_FULL_PLUS` bypassing `gm_ext_plus` collapse).
 - **Checkpoint Loading & CLI Purity (`S02`/`S03`)**: `inference_loader.py` strips training-only `pitchshift.*` augmentation buffers (`8` keys in Gate 0-B winner `b80_ps2`) prior to `model.load_state_dict(..., strict=True)` (`655/655` exact inference parameters) and routes all loader status logs strictly to `sys.stderr` to preserve clean `savemymusic recover` JSON stdout.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Vendored Neural: YourMT3+ MoE**
 - **Owned Tree Nodes**: `38` module(s) (`__init__.py, YourMT3Runner.py, __init__.py, __init__.py, config.py, data_presets.py, task.py, vocabulary.py, inference_loader.py, RoPE.py, __init__.py, __init__.py, conformer_helper.py, conformer_mod.py, conv_block.py, ff_layer.py, lightning_shim.py, lm_head.py, ops.py, perceiver_helper.py, perceiver_mod.py, pitchshift_layer.py, positional_encoding.py, projection_layer.py, spectrogram.py, t5mod.py, t5mod_helper.py, ymt3.py, __init__.py, audio.py, event2note.py, event_codec.py, midi.py, note2event.py, note_event_dataclasses.py, task_manager.py, tokenizer.py, utils.py`)
-- **Graphify Community Membership**: `Community 4`, `Community 8`, `Community 17`, `Community 29`, `Community 31`, `Community 37`, `Community 47`, `Community 50`, `Community 57`, `Community 62`, `Community 63`, `Community 64`, `Community 66`, `Community 67`, `Community 70`, `Community 77`, `Community 80`, `Community 82`, `Community 85`, `Community 87`, `Community 89`, `Community 93`, `Community 94`, `Community 102`, `Community 103`, `Community 105`, `Community 106`, `Community 107`, `Community 108`, `Community 109`, `Community 118`, `Community 123`
-- **Live AST Footprint**: `370` Graphify symbol nodes, `2126` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 8`, `Community 17`, `Community 27`, `Community 29`, `Community 31`, `Community 37`, `Community 47`, `Community 49`, `Community 50`, `Community 57`, `Community 61`, `Community 62`, `Community 63`, `Community 64`, `Community 68`, `Community 70`, `Community 77`, `Community 80`, `Community 82`, `Community 85`, `Community 87`, `Community 89`, `Community 93`, `Community 94`, `Community 99`, `Community 103`, `Community 105`, `Community 106`, `Community 107`, `Community 108`, `Community 109`, `Community 123`
+- **Live AST Footprint**: `380` Graphify symbol nodes, `2232` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
+    UP_engine_coupled_YourMT3CacheBridge_py["YourMT3CacheBridge.py (16)"]
     UP_engine_spectral_NeuralOrchestra_py["NeuralOrchestra.py (2)"]
+    UP_engine_coupled_YourMT3LogitController_py["YourMT3LogitController.py (1)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_neural___init___py["__init__.py"]
@@ -90,6 +92,7 @@ flowchart LR
     OW_engine_neural_yourmt3_utils_tokenizer_py["tokenizer.py"]
     OW_engine_neural_yourmt3_utils_utils_py["utils.py"]
   end
+  UP_engine_coupled_YourMT3CacheBridge_py --> OW_engine_neural_yourmt3_YourMT3Runner_py
   UP_engine_spectral_NeuralOrchestra_py --> OW_engine_neural_yourmt3_YourMT3Runner_py
   OW_engine_neural_yourmt3_model_ymt3_py --> OW_engine_neural_yourmt3_config_config_py
   OW_engine_neural_yourmt3_model_spectrogram_py --> OW_engine_neural_yourmt3_config_config_py
@@ -97,8 +100,10 @@ flowchart LR
   OW_engine_neural_yourmt3_utils_utils_py --> OW_engine_neural_yourmt3_config_config_py
   OW_engine_neural_yourmt3_utils_task_manager_py --> OW_engine_neural_yourmt3_config_task_py
   OW_engine_neural_yourmt3_config_data_presets_py --> OW_engine_neural_yourmt3_config_vocabulary_py
+  UP_engine_coupled_YourMT3LogitController_py --> OW_engine_neural_yourmt3_config_vocabulary_py
   OW_engine_neural_yourmt3_config_task_py --> OW_engine_neural_yourmt3_config_vocabulary_py
   OW_engine_neural_yourmt3_utils_utils_py --> OW_engine_neural_yourmt3_config_vocabulary_py
+  OW_engine_neural_yourmt3_YourMT3Runner_py --> OW_engine_neural_yourmt3_config_vocabulary_py
   OW_engine_neural_yourmt3_YourMT3Runner_py --> OW_engine_neural_yourmt3_inference_loader_py
   OW_engine_neural_yourmt3_model_positional_encoding_py --> OW_engine_neural_yourmt3_model_RoPE_RoPE_py
   OW_engine_neural_yourmt3_model_ymt3_py --> OW_engine_neural_yourmt3_model_conformer_helper_py
@@ -107,6 +112,7 @@ flowchart LR
   OW_engine_neural_yourmt3_model_ymt3_py --> OW_engine_neural_yourmt3_model_conv_block_py
   OW_engine_neural_yourmt3_model_perceiver_mod_py --> OW_engine_neural_yourmt3_model_ff_layer_py
   OW_engine_neural_yourmt3_model_t5mod_py --> OW_engine_neural_yourmt3_model_ff_layer_py
+  UP_engine_coupled_YourMT3CacheBridge_py --> OW_engine_neural_yourmt3_model_ff_layer_py
   OW_engine_neural_yourmt3_model_ymt3_py --> OW_engine_neural_yourmt3_model_lightning_shim_py
   OW_engine_neural_yourmt3_model_ymt3_py --> OW_engine_neural_yourmt3_model_lm_head_py
   OW_engine_neural_yourmt3_model_ff_layer_py --> OW_engine_neural_yourmt3_model_ops_py
@@ -155,9 +161,9 @@ flowchart LR
   OW_engine_neural_yourmt3_utils_task_manager_py --> OW_engine_neural_yourmt3_utils_tokenizer_py
   OW_engine_neural_yourmt3_utils_utils_py --> OW_engine_neural_yourmt3_utils_tokenizer_py
   OW_engine_neural_yourmt3_model_ymt3_py --> OW_engine_neural_yourmt3_utils_utils_py
+  OW_engine_neural_yourmt3_YourMT3Runner_py --> OW_engine_neural_yourmt3_utils_utils_py
   OW_engine_neural_yourmt3_config_data_presets_py --> OW_engine_neural_yourmt3_utils_utils_py
   OW_engine_neural_yourmt3_utils_task_manager_py --> OW_engine_neural_yourmt3_utils_utils_py
-  OW_engine_neural_yourmt3_YourMT3Runner_py --> OW_engine_neural_yourmt3_utils_utils_py
   OW_engine_neural_yourmt3_inference_loader_py --> OW_engine_neural_yourmt3_utils_utils_py
 ```
 
@@ -165,7 +171,9 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
+| `engine/coupled/YourMT3CacheBridge.py` | `16` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/spectral/NeuralOrchestra.py` | `2` | [22-Neural-Orchestra-YourMT3-Frontend](22-Neural-Orchestra-YourMT3-Frontend.md) |
+| `engine/coupled/YourMT3LogitController.py` | `1` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -173,50 +181,52 @@ flowchart LR
 
 ### Verifying Test Suites (`tests/`)
 
-- **Indirectly verified**: exercised via end-to-end pipeline suites (`test_export_roundtrip.py`, `test_stage3b_heatmap_and_ensemble.py`, `test_wp1_stateless_dual_sphere.py`).
+| Test Suite | Graphify Reference Edges |
+|---|---:|
+| `tests/test_s05_yourmt3_wpn4.py` | `12` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/neural/__init__.py` | `engine.neural` | `1` | `0` | `C103` | `1` | `0` | `0` | `0` / `0` |
-| `engine/neural/yourmt3/YourMT3Runner.py` | `engine.neural.yourmt3.YourMT3Runner` | `119` | `6` | `C80` | `71` | `0` | `1` | `2` / `0` |
+| `engine/neural/yourmt3/YourMT3Runner.py` | `engine.neural.yourmt3.YourMT3Runner` | `257` | `14` | `C80` | `120` | `0` | `2` | `2` / `2` |
 | `engine/neural/yourmt3/__init__.py` | `engine.neural.yourmt3` | `0` | `0` | `C106` | `0` | `0` | `0` | `0` / `0` |
 | `engine/neural/yourmt3/config/__init__.py` | `engine.neural.yourmt3.config` | `0` | `0` | `C105` | `0` | `0` | `0` | `0` / `0` |
-| `engine/neural/yourmt3/config/config.py` | `engine.neural.yourmt3.config.config` | `196` | `0` | `C17` | `6` | `1` | `0` | `0` / `0` |
+| `engine/neural/yourmt3/config/config.py` | `engine.neural.yourmt3.config.config` | `196` | `0` | `C62` | `6` | `1` | `0` | `0` / `0` |
 | `engine/neural/yourmt3/config/data_presets.py` | `engine.neural.yourmt3.config.data_presets` | `811` | `0` | `C62` | `6` | `0` | `0` | `0` / `0` |
-| `engine/neural/yourmt3/config/task.py` | `engine.neural.yourmt3.config.task` | `119` | `0` | `C62` | `4` | `0` | `0` | `0` / `0` |
-| `engine/neural/yourmt3/config/vocabulary.py` | `engine.neural.yourmt3.config.vocabulary` | `384` | `0` | `C62` | `5` | `17` | `0` | `0` / `0` |
-| `engine/neural/yourmt3/inference_loader.py` | `engine.neural.yourmt3.inference_loader` | `146` | `9` | `C17` | `25` | `0` | `0` | `1` / `1` |
+| `engine/neural/yourmt3/config/task.py` | `engine.neural.yourmt3.config.task` | `119` | `0` | `C29` | `4` | `0` | `0` | `0` / `0` |
+| `engine/neural/yourmt3/config/vocabulary.py` | `engine.neural.yourmt3.config.vocabulary` | `384` | `0` | `C62` | `7` | `17` | `0` | `0` / `0` |
+| `engine/neural/yourmt3/inference_loader.py` | `engine.neural.yourmt3.inference_loader` | `146` | `9` | `C49` | `25` | `0` | `0` | `1` / `1` |
 | `engine/neural/yourmt3/model/RoPE/RoPE.py` | `engine.neural.yourmt3.model.RoPE.RoPE` | `306` | `8` | `C70` | `129` | `0` | `1` | `8` / `0` |
 | `engine/neural/yourmt3/model/RoPE/__init__.py` | `engine.neural.yourmt3.model.RoPE` | `0` | `0` | `C108` | `0` | `0` | `0` | `0` / `0` |
 | `engine/neural/yourmt3/model/__init__.py` | `engine.neural.yourmt3.model` | `0` | `0` | `C107` | `0` | `0` | `0` | `0` / `0` |
 | `engine/neural/yourmt3/model/conformer_helper.py` | `engine.neural.yourmt3.model.conformer_helper` | `169` | `9` | `C63` | `27` | `0` | `2` | `0` / `0` |
 | `engine/neural/yourmt3/model/conformer_mod.py` | `engine.neural.yourmt3.model.conformer_mod` | `434` | `21` | `C63` | `76` | `0` | `5` | `0` / `0` |
 | `engine/neural/yourmt3/model/conv_block.py` | `engine.neural.yourmt3.model.conv_block` | `217` | `4` | `C17` | `87` | `0` | `4` | `6` / `0` |
-| `engine/neural/yourmt3/model/ff_layer.py` | `engine.neural.yourmt3.model.ff_layer` | `206` | `6` | `C47` | `65` | `0` | `4` | `1` / `0` |
-| `engine/neural/yourmt3/model/lightning_shim.py` | `engine.neural.yourmt3.model.lightning_shim` | `60` | `3` | `C17` | `25` | `0` | `1` | `0` / `0` |
-| `engine/neural/yourmt3/model/lm_head.py` | `engine.neural.yourmt3.model.lm_head` | `40` | `2` | `C17` | `18` | `0` | `1` | `0` / `0` |
-| `engine/neural/yourmt3/model/ops.py` | `engine.neural.yourmt3.model.ops` | `111` | `6` | `C66` | `47` | `0` | `0` | `7` / `0` |
+| `engine/neural/yourmt3/model/ff_layer.py` | `engine.neural.yourmt3.model.ff_layer` | `206` | `6` | `C8` | `71` | `0` | `4` | `1` / `0` |
+| `engine/neural/yourmt3/model/lightning_shim.py` | `engine.neural.yourmt3.model.lightning_shim` | `60` | `3` | `C61` | `25` | `0` | `1` | `0` / `0` |
+| `engine/neural/yourmt3/model/lm_head.py` | `engine.neural.yourmt3.model.lm_head` | `40` | `2` | `C99` | `18` | `0` | `1` | `0` / `0` |
+| `engine/neural/yourmt3/model/ops.py` | `engine.neural.yourmt3.model.ops` | `111` | `6` | `C8` | `47` | `0` | `0` | `7` / `0` |
 | `engine/neural/yourmt3/model/perceiver_helper.py` | `engine.neural.yourmt3.model.perceiver_helper` | `290` | `14` | `C57` | `40` | `0` | `3` | `0` / `0` |
 | `engine/neural/yourmt3/model/perceiver_mod.py` | `engine.neural.yourmt3.model.perceiver_mod` | `859` | `24` | `C57` | `142` | `0` | `7` | `0` / `0` |
 | `engine/neural/yourmt3/model/pitchshift_layer.py` | `engine.neural.yourmt3.model.pitchshift_layer` | `550` | `6` | `C87` | `34` | `0` | `1` | `1` / `0` |
-| `engine/neural/yourmt3/model/positional_encoding.py` | `engine.neural.yourmt3.model.positional_encoding` | `288` | `8` | `C93` | `99` | `0` | `4` | `2` / `0` |
+| `engine/neural/yourmt3/model/positional_encoding.py` | `engine.neural.yourmt3.model.positional_encoding` | `288` | `8` | `C63` | `99` | `0` | `4` | `2` / `0` |
 | `engine/neural/yourmt3/model/projection_layer.py` | `engine.neural.yourmt3.model.projection_layer` | `331` | `15` | `C8` | `84` | `0` | `5` | `4` / `0` |
 | `engine/neural/yourmt3/model/spectrogram.py` | `engine.neural.yourmt3.model.spectrogram` | `225` | `4` | `C82` | `48` | `0` | `2` | `2` / `0` |
 | `engine/neural/yourmt3/model/t5mod.py` | `engine.neural.yourmt3.model.t5mod` | `678` | `42` | `C64` | `139` | `0` | `5` | `0` / `0` |
-| `engine/neural/yourmt3/model/t5mod_helper.py` | `engine.neural.yourmt3.model.t5mod_helper` | `133` | `14` | `C37` | `19` | `0` | `0` | `1` / `0` |
-| `engine/neural/yourmt3/model/ymt3.py` | `engine.neural.yourmt3.model.ymt3` | `503` | `37` | `C17` | `123` | `0` | `1` | `0` / `0` |
+| `engine/neural/yourmt3/model/t5mod_helper.py` | `engine.neural.yourmt3.model.t5mod_helper` | `177` | `28` | `C37` | `38` | `0` | `0` | `1` / `2` |
+| `engine/neural/yourmt3/model/ymt3.py` | `engine.neural.yourmt3.model.ymt3` | `559` | `37` | `C17` | `144` | `0` | `1` | `0` / `0` |
 | `engine/neural/yourmt3/utils/__init__.py` | `engine.neural.yourmt3.utils` | `0` | `0` | `C109` | `0` | `0` | `0` | `0` / `0` |
 | `engine/neural/yourmt3/utils/audio.py` | `engine.neural.yourmt3.utils.audio` | `309` | `7` | `C77` | `56` | `0` | `0` | `8` / `0` |
-| `engine/neural/yourmt3/utils/event2note.py` | `engine.neural.yourmt3.utils.event2note` | `300` | `30` | `C31` | `44` | `2` | `0` | `3` / `0` |
+| `engine/neural/yourmt3/utils/event2note.py` | `engine.neural.yourmt3.utils.event2note` | `315` | `30` | `C31` | `48` | `2` | `0` | `3` / `0` |
 | `engine/neural/yourmt3/utils/event_codec.py` | `engine.neural.yourmt3.utils.event_codec` | `297` | `8` | `C29` | `46` | `0` | `1` | `0` / `0` |
 | `engine/neural/yourmt3/utils/midi.py` | `engine.neural.yourmt3.utils.midi` | `423` | `45` | `C31` | `51` | `1` | `0` | `5` / `0` |
 | `engine/neural/yourmt3/utils/note2event.py` | `engine.neural.yourmt3.utils.note2event` | `761` | `26` | `C31` | `114` | `3` | `0` | `16` / `0` |
-| `engine/neural/yourmt3/utils/note_event_dataclasses.py` | `engine.neural.yourmt3.utils.note_event_dataclasses` | `85` | `5` | `C31` | `114` | `0` | `5` | `0` / `0` |
-| `engine/neural/yourmt3/utils/task_manager.py` | `engine.neural.yourmt3.utils.task_manager` | `398` | `6` | `C17` | `89` | `3` | `1` | `0` / `0` |
+| `engine/neural/yourmt3/utils/note_event_dataclasses.py` | `engine.neural.yourmt3.utils.note_event_dataclasses` | `85` | `5` | `C31` | `117` | `0` | `5` | `0` / `0` |
+| `engine/neural/yourmt3/utils/task_manager.py` | `engine.neural.yourmt3.utils.task_manager` | `398` | `6` | `C85` | `89` | `3` | `1` | `0` / `0` |
 | `engine/neural/yourmt3/utils/tokenizer.py` | `engine.neural.yourmt3.utils.tokenizer` | `410` | `11` | `C29` | `139` | `0` | `3` | `0` / `0` |
-| `engine/neural/yourmt3/utils/utils.py` | `engine.neural.yourmt3.utils.utils` | `499` | `12` | `C62` | `153` | `0` | `1` | `18` / `0` |
+| `engine/neural/yourmt3/utils/utils.py` | `engine.neural.yourmt3.utils.utils` | `499` | `12` | `C62` | `155` | `0` | `1` | `18` / `0` |
 
 ### `engine/neural/__init__.py`
 
@@ -230,22 +240,38 @@ flowchart LR
 
 #### Classes & Complete Data Contracts
 
-##### `YourMT3NativeRunner` (`L32`) — In-repo PyTorch inference wrapper around `engine.neural.yourmt3.model.ymt3.YourMT3`.
+##### `DecodedMT3Note` (`L28`) — Direct 35-trained `MT3_FULL_PLUS` note preserving channel identity and onset `tokenLogProb`.
+
+| Field | Type | Default |
+|---|---|---|
+| `gmProgram` | `int` | `-` |
+| `isDrum` | `bool` | `-` |
+| `midiPitch` | `int` | `-` |
+| `onsetSec` | `float` | `-` |
+| `offsetSec` | `float` | `-` |
+| `channelId` | `int` | `-` |
+| `tokenLogProb` | `float \| None` | `None` |
+
+##### `YourMT3NativeRunner` (`L104`) — In-repo PyTorch inference wrapper around `engine.neural.yourmt3.model.ymt3.YourMT3`.
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__init__` | **public** | `L35` | `1` | `(model, device, batchSize) -> None` | - |
-| `preprocess` | **public** | `L41` | `2` | `(audio, sr) -> torch.Tensor` | Resample mono audio to model `sampleRate` and slice into fixed `input_frames` segments. |
-| `forward` | **public** | `L54` | `2` | `(features) -> list[np.ndarray]` | Run batched autoregressive YourMT3+ MoE decoding over segmented audio tensors. |
-| `decode` | **public** | `L62` | `6` | `(predTokenArr) -> mido.MidiFile` | Detokenize multi-channel YourMT3+ predictions into a multi-track `mido.MidiFile`. |
-| `transcribe` | **public** | `L98` | `1` | `(audio, sr) -> mido.MidiFile` | End-to-end audio -> segmented tensor -> YourMT3+ forward -> decoded `mido.MidiFile`. |
+| `__init__` | **public** | `L107` | `1` | `(model, device, batchSize) -> None` | - |
+| `preprocessWithStride` | **public** | `L113` | `4` | `(audio, sr, hopFraction) -> tuple[torch.Tensor, list[float]]` | Resample mono audio to model `sampleRate` and slice at `hopFraction * input_frames`. |
+| `preprocess` | **public** | `L137` | `1` | `(audio, sr) -> torch.Tensor` | Resample mono audio to model `sampleRate` and slice into fixed `input_frames` segments. |
+| `forward` | **public** | `L143` | `2` | `(features) -> list[np.ndarray]` | Run batched autoregressive YourMT3+ MoE decoding over segmented audio tensors. |
+| `decodeDirect` | **public** | `L151` | `12` | `(predTokenArr, startSecs, channelIds, tokenLogProbs, audioEndSec) -> tuple[list[Decoded...` | Directly detokenize multi-channel YourMT3+ predictions into 35-trained `MT3_FULL_PLUS` notes (bypassing `gm_ext_plus` MIDI collapse) with... |
+| `decode` | **public** | `L207` | `7` | `(predTokenArr) -> mido.MidiFile` | Detokenize multi-channel YourMT3+ predictions into a multi-track `mido.MidiFile` (`MT3_FULL_PLUS`). |
+| `transcribe` | **public** | `L236` | `1` | `(audio, sr) -> mido.MidiFile` | End-to-end audio -> segmented tensor -> YourMT3+ forward -> decoded `mido.MidiFile`. |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `resolveYourmt3TaskName` | **public** | `L24` | `3` | `(checkpointPath) -> str` | Infer YourMT3+ task configuration name directly from checkpoint path. |
-| `loadYourmt3Native` | **public** | `L105` | `4` | `(checkpointPath, device, taskName, batchSize) -> YourMT3NativeRunner` | Load an in-repo `YourMT3` model from local `.ckpt` using `engine.neural.yourmt3`. |
+| `resolveYourmt3TaskName` | **public** | `L40` | `3` | `(checkpointPath) -> str` | Infer YourMT3+ task configuration name directly from checkpoint path. |
+| `_extractOnsetLogProbs` | internal | `L48` | `14` | `(tokens, logProbs, codec, startSec, tps) -> dict[tuple[bool, int, int, int], float]` | Map `(isDrum, program, pitch, onsetTick)` -> onset pitch/drum token log-probability. |
+| `_collectChannelLogProbs` | internal | `L86` | `4` | `(chTokens, chLogProbs, startSecs, codec, tps) -> dict[tuple[bool, int, int, int], float]` | - |
+| `loadYourmt3Native` | **public** | `L243` | `4` | `(checkpointPath, device, taskName, batchSize) -> YourMT3NativeRunner` | Load an in-repo `YourMT3` model from local `.ckpt` using `engine.neural.yourmt3`. |
 
 ### `engine/neural/yourmt3/__init__.py`
 
@@ -848,7 +874,9 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `task_cond_dec_generate` | **public** | `L18` | `14` | `(decoder, decoder_type, embed_tokens, lm_head, encoder_hidden_states, shift_right_fn, prefix...` | Generate sequence by task conditioning on the decoder side :An extension of transofrmers.generate() function for the model with |
+| `_compute_scaled_logits` | internal | `L18` | `3` | `(lm_head, dec_hs, apply_tied_scaling) -> torch.FloatTensor` | Apply `d_model**-0.5` pre-LMHead scaling when `tie_word_embeddings=True` to match `YourMT3.forward()`. |
+| `_gather_selected_log_probs` | internal | `L30` | `1` | `(logits, selected_ids) -> torch.FloatTensor` | Compute exact per-token log-probabilities from calibrated logits. |
+| `task_cond_dec_generate` | **public** | `L40` | `28` | `(decoder, decoder_type, embed_tokens, lm_head, encoder_hidden_states, shift_right_fn, prefix...` | Generate sequence by task conditioning on the decoder side :An extension of transofrmers.generate() function for the model with |
 
 ### `engine/neural/yourmt3/model/ymt3.py`
 
@@ -863,8 +891,11 @@ flowchart LR
 | `__init__` | **public** | `L75` | `37` | `(audio_cfg, model_cfg, shared_cfg, pretrained, task_manager, eval_subtask_key, eval_voc...` | - |
 | `set_encoder_decoder` | **public** | `L279` | `7` | `() -> None` | Set encoder, decoder, lm_head and emb_tokens from self.model_cfg |
 | `forward` | **public** | `L314` | `3` | `(x, target_tokens, **kwargs) -> Dict` | Forward pass with teacher-forcing for training and validation. |
-| `inference` | **public** | `L369` | `8` | `(x, task_tokens, max_token_length, **kwargs) -> torch.Tensor` | Inference from audio batch by cached autoregressive decoding. |
-| `inference_file` | **public** | `L418` | `12` | `(bsz, audio_segments, note_token_array, task_token_array) -> Tuple[List[np.ndarray], Op...` | Inference from audio batch by autoregressive decoding: |
+| `encode_audio` | **public** | `L369` | `4` | `(x, task_tokens) -> torch.FloatTensor` | Run spectrogram -> pre_encoder -> encoder and return pre-`pre_decoder` `enc_raw`. |
+| `project_enc_raw` | **public** | `L382` | `8` | `(enc_raw, active_channels) -> torch.FloatTensor` | Project pre-`pre_decoder` `enc_raw` (`[B, T, K, D]` or active-channel slice) into decoder `enc_hs`. |
+| `decode_from_enc_hs` | **public** | `L405` | `5` | `(enc_hs, task_tokens, max_token_length, logit_processor, on_step_selected, return_token...` | Run cached autoregressive decoding directly from projected `enc_hs` (`[B, C_act, T, D]`). |
+| `inference` | **public** | `L442` | `3` | `(x, task_tokens, max_token_length, **kwargs) -> torch.Tensor` | Inference from audio batch by cached autoregressive decoding. |
+| `inference_file` | **public** | `L474` | `12` | `(bsz, audio_segments, note_token_array, task_token_array) -> Tuple[List[np.ndarray], Op...` | Inference from audio batch by autoregressive decoding: |
 
 ### `engine/neural/yourmt3/utils/__init__.py`
 
@@ -903,8 +934,8 @@ flowchart LR
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
 | `event2note_event` | **public** | `L37` | `30` | `(events, start_time, sort, tps) -> Tuple[List[NoteEvent], List[NoteEvent], List[Tuple[int]],...` | Convert events to note events. |
-| `note_event2note` | **public** | `L157` | `26` | `(note_events, tie_note_events, sort, fix_offset, trim_overlap) -> Tuple[List[Note], Counter[...` | Convert note events to notes. |
-| `merge_zipped_note_events_and_ties_to_notes` | **public** | `L258` | `7` | `(zipped_note_events_and_ties, force_note_off_missing_tie, fix_offset) -> Tuple[List[Note], C...` | Merge zipped note events and ties. |
+| `note_event2note` | **public** | `L157` | `28` | `(note_events, tie_note_events, sort, fix_offset, trim_overlap, end_time, max_note_duration_s...` | Convert note events to notes. |
+| `merge_zipped_note_events_and_ties_to_notes` | **public** | `L265` | `7` | `(zipped_note_events_and_ties, force_note_off_missing_tie, fix_offset, end_time, max_note_dur...` | Merge zipped note events and ties. |
 
 ### `engine/neural/yourmt3/utils/event_codec.py`
 

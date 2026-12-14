@@ -30,7 +30,7 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `3` module(s) (`BarPacker.py, LaplaceShard.py, VEBUniverse.py`)
-- **Graphify Community Membership**: `Community 5`, `Community 26`, `Community 32`, `Community 35`, `Community 45`, `Community 76`, `Community 95`
+- **Graphify Community Membership**: `Community 5`, `Community 35`, `Community 38`, `Community 74`, `Community 102`
 - **Live AST Footprint**: `53` Graphify symbol nodes, `487` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -130,7 +130,7 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `549` | `13` | `C35` | `175` | `6` | `0` | `1` / `19` |
 | `engine/dna/LaplaceShard.py` | `engine.dna.LaplaceShard` | `331` | `8` | `C5` | `123` | `0` | `0` | `2` / `12` |
-| `engine/dna/VEBUniverse.py` | `engine.dna.VEBUniverse` | `314` | `9` | `C76` | `189` | `3` | `4` | `0` / `2` |
+| `engine/dna/VEBUniverse.py` | `engine.dna.VEBUniverse` | `314` | `9` | `C38` | `189` | `3` | `4` | `0` / `2` |
 
 ### `engine/dna/BarPacker.py`
 

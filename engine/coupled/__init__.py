@@ -17,3 +17,19 @@ from engine.coupled.TranskunCacheBridge import (  # noqa: F401
     reconstructScoresFromPreUp,
     transcribeWithCacheAndPosteriors,
 )
+from engine.coupled.YourMT3CacheBridge import (  # noqa: F401
+    YourMT3DecodeResult,
+    buildYourmt3CacheKey,
+    captureTemporalMoeEntropy,
+    decodeFromCachedEncRaw,
+    encodeBatchWithMoeEntropy,
+    transcribeYourmt3WithCache,
+)
+from engine.coupled.YourMT3LogitController import (  # noqa: F401
+    TRAINED_MT3_FULL_PLUS_PROGRAMS,
+    CodecTokenLayout,
+    SlotConstraint,
+    YourMT3GrammarFsmController,
+    buildPresetSlotConstraints,
+    selectActiveChannelsForPreset,
+)

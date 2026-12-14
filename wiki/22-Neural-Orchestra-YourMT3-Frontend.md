@@ -22,15 +22,19 @@ $$
 $$
 
 - **Hybrid Fusion**: When paired with `CQTNMF.py`, YourMT3+ acts as a **high-recall polyphonic proposal prior** while calibrated NMF enforces exact **MuseSounds timbre and range grounding**.
-- **Gate 0-B Locked Checkpoint (`S03`) & Keyed Cache (`_CACHED_YOURMT3_KEY`)**: Objective `PolarEvaluator` A/B (`ZERO pc_cosine`, native `264`-bin `HotSpectralDB`) locked **`b80_ps2`** (`epoch = 284`, `step = 320,000`) over `b36_nops` (`ms4_bach_prelude`: `mirOnF1 0.9458 vs 0.9319`, `ms4_bach_sarabande`: `dtw88F1 0.7206 vs 0.6992`, live Bach Sarabande: `dtw88F1 0.3964 vs 0.3654`, Kodály Scordatura: `dtw88F1 0.7601 vs 0.7264`, Kodály Ext. Tech: `mirOnF1 0.6316 vs 0.6176`, `+5.6..+20 pp` cleaner `GM 42` Cello identity). `_loadYourmt3Model` keys its single-slot cache by `(resolvedPath, device)` so switching checkpoints never collides or doubles RAM. Under extreme synthetic `±45c @ 6Hz` vibrato, `b80_ps2` routes `37.5%` of notes to `ch 11` (`Singing Voice`), making the `{5, 4, 11, 7, 8, 0} + ch 12` harvest mask mandatory in `WP-N4`/`WP-C1`.
+- **Gate 0-B Locked Checkpoint (`S03`/`S05`) & Immutable Cache (`_CACHED_YOURMT3_KEY`)**: Objective `PolarEvaluator` A/B (`ZERO pc_cosine`, native `264`-bin `HotSpectralDB`) locked **`b80_ps2`** (`epoch = 284`, `step = 320,000`, stored on `D:\SaveMyMusicModels\yourmt3\`) over `b36_nops` (`ms4_bach_prelude`: `mirOnF1 0.9458 vs 0.9319`, `ms4_bach_sarabande`: `dtw88F1 0.7206 vs 0.6992`, live Bach Sarabande: `dtw88F1 0.3964 vs 0.3654`, Kodály Scordatura: `dtw88F1 0.7601 vs 0.7264`, Kodály Ext. Tech: `mirOnF1 0.6316 vs 0.6176`, `+5.6..+20 pp` cleaner `GM 42` Cello identity). `_loadYourmt3Model` keys its single-slot cache by immutable **`(ckpt_sha256, adapter_sha256, device)`** so checkpoint/adapter swaps never collide or double RAM.
+- **S05 (`WP-N4`) Direct `MT3_FULL_PLUS` (`R2`) & Routing Fixes (`NeuralOrchestraRouting.py`, `B3`, `B15`)**:
+  - **R2 Direct Decode**: `NeuralOrchestra.py` delegates to `YourMT3CacheBridge.transcribeYourmt3WithCache` (`35`-trained `MT3_FULL_PLUS` canonical GM programs bypassing `gm_ext_plus` MIDI collapse, calibrated `512**-0.5` logits, per-`(b, c)` Token Grammar FSM, `fp16` `enc_raw` cache, `50%` solo stride, and temporal MoE entropy `H[B, 110]`).
+  - **B3 Piano Concerto Routing**: When `hasPiano = True`, `GM 0..7` routes strictly to `pianoFamily` (`"keyboard"`), never falling through to `"strings"`.
+  - **B15 Range, Dynamics & Duration Integrity**: Eliminated silent octave-folding (`_fitPitchToSpec` deleted; out-of-preset pitches are dropped cleanly -> `0` out-of-preset ghosts), replaced hardcoded `dynamic = "mf"` and `confidence = 0.88` with `_velocityToInitialDynamic(velocity)` and calibrated `exp(tokenLogProb)`, and synced `rawDurationSec = round(offsetSec - onsetSec, 4)` inside `_dedupeOverlappingNotes`.
 - **O3A Real `PHENICX-Anechoic` Stereo ILD Gate (`G-O3.3` = `FAIL -> CUT`)**: Across all 4 real PHENICX pieces (`N = 7,309` multi-section notes, official `Roomsim` stereo IRs), unsupervised `80 ms` attack-frame ILD yielded only `+0.0053` (`< +0.02` threshold, `mozart -0.0177`, mirrored seating `-0.0094`, `mono = 0.0000`). Stereo ILD is cut from `WP-O3` (`keepStereo = False` stays canonical).
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
-- **Owned Tree Nodes**: `1` module(s) (`NeuralOrchestra.py`)
-- **Graphify Community Membership**: `Community 11`, `Community 69`, `Community 124`
-- **Live AST Footprint**: `21` Graphify symbol nodes, `155` incident edges, **`0` circular imports**
+- **Owned Tree Nodes**: `2` module(s) (`NeuralOrchestra.py, NeuralOrchestraRouting.py`)
+- **Graphify Community Membership**: `Community 1`, `Community 11`
+- **Live AST Footprint**: `27` Graphify symbol nodes, `228` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -41,16 +45,26 @@ flowchart LR
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_spectral_NeuralOrchestra_py["NeuralOrchestra.py"]
+    OW_engine_spectral_NeuralOrchestraRouting_py["NeuralOrchestraRouting.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (25)"]
+    DN_engine_Schema_py["Schema.py (29)"]
+    DN_engine_coupled_YourMT3CacheBridge_py["YourMT3CacheBridge.py (5)"]
+    DN_engine_spectral_PianoHandSplitter_py["PianoHandSplitter.py (4)"]
+    DN_engine_coupled_StateTensor_py["StateTensor.py (2)"]
     DN_engine_neural_yourmt3_YourMT3Runner_py["YourMT3Runner.py (2)"]
     DN_engine_Config_py["Config.py (1)"]
   end
+  OW_engine_spectral_NeuralOrchestraRouting_py --> OW_engine_spectral_NeuralOrchestra_py
   UP_engine_PipelineFrontend_py --> OW_engine_spectral_NeuralOrchestra_py
   OW_engine_spectral_NeuralOrchestra_py --> DN_engine_Schema_py
+  OW_engine_spectral_NeuralOrchestra_py --> DN_engine_coupled_YourMT3CacheBridge_py
   OW_engine_spectral_NeuralOrchestra_py --> DN_engine_neural_yourmt3_YourMT3Runner_py
+  OW_engine_spectral_NeuralOrchestra_py --> DN_engine_coupled_StateTensor_py
   OW_engine_spectral_NeuralOrchestra_py --> DN_engine_Config_py
+  OW_engine_spectral_NeuralOrchestra_py --> OW_engine_spectral_NeuralOrchestraRouting_py
+  OW_engine_spectral_NeuralOrchestraRouting_py --> DN_engine_Schema_py
+  OW_engine_spectral_NeuralOrchestraRouting_py --> DN_engine_spectral_PianoHandSplitter_py
 ```
 
 ### Upstream Callers & Importers (`engine/`)
@@ -63,7 +77,10 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `25` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `29` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/coupled/YourMT3CacheBridge.py` | `5` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| `engine/spectral/PianoHandSplitter.py` | `4` | [21-Piano-Hand-Splitter-Viterbi-DP](21-Piano-Hand-Splitter-Viterbi-DP.md) |
+| `engine/coupled/StateTensor.py` | `2` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/neural/yourmt3/YourMT3Runner.py` | `2` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/Config.py` | `1` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 
@@ -71,14 +88,16 @@ flowchart LR
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
-| `tests/test_gate5_neural_orchestra.py` | `7` |
+| `tests/test_s05_yourmt3_wpn4.py` | `6` |
+| `tests/test_gate5_neural_orchestra.py` | `5` |
 | `tests/test_yourmt3_loader_and_cache.py` | `2` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/NeuralOrchestra.py` | `engine.spectral.NeuralOrchestra` | `493` | `14` | `C11` | `155` | `5` | `1` | `4` / `13` |
+| `engine/spectral/NeuralOrchestra.py` | `engine.spectral.NeuralOrchestra` | `233` | `8` | `C11` | `104` | `6` | `1` | `4` / `3` |
+| `engine/spectral/NeuralOrchestraRouting.py` | `engine.spectral.NeuralOrchestraRouting` | `347` | `13` | `C1` | `124` | `1` | `0` | `2` / `14` |
 
 ### `engine/spectral/NeuralOrchestra.py`
 
@@ -86,15 +105,16 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `DEFAULT_YOURMT3_CKPT` | `L15` | `DATA_DIR / 'models' / 'yourmt3' / 'mc13_256_g4_all_v7_mt3f_sqr_rms_moe_wf4_n8k2_silu_rope_rp_b36_nops' / 'last.ckpt'` |
-| `_YOURMT3_HF_URL` | `L22` | `'https://huggingface.co/spaces/mimbres/YourMT3/resolve/main/amt/logs/2024/mc13_256_g4_all_v7_mt3f_sqr_rms_moe_wf4_n8k2_silu_rope_rp_b36_nops/checkpoints/last.ckpt'` |
-| `_CACHED_YOURMT3` | `L27` | `None` |
-| `_CACHED_YOURMT3_KEY` | `L28` | `None` |
-| `_TESSITURA_CENTERS` | `L207` | `{'contrabass': 37.0, 'cello': 49.0, 'viola': 60.0, 'violin': 74.0, 'tuba': 38.0, 'trombone': 50.0, 'horn': 60.0, 'trumpet': 71.0, 'bassoon': 46.0, 'clarinet': 62.0, 'oboe': 69.0, 'flute': 79.0, 'timpani': 47.0}` |
+| `_B80_PS2_REL` | `L33` | `Path('mc13_256_g4_all_v7_mt3f_sqr_rms_moe_wf4_n8k2_silu_rope_rp_b80_ps2') / 'model.ckpt'` |
+| `_D_DRIVE_MODELS_DIR` | `L34` | `Path('D:/SaveMyMusicModels/yourmt3')` |
+| `DEFAULT_YOURMT3_CKPT` | `L37` | `_D_DRIVE_MODELS_DIR / _B80_PS2_REL if (_D_DRIVE_MODELS_DIR / _B80_PS2_REL).exists() or Path('D:/').exists() else DATA_DIR / 'models' / 'yourmt3' / _B80_PS2_REL` |
+| `_YOURMT3_HF_URL` | `L42` | `'https://huggingface.co/spaces/mimbres/YourMT3/resolve/main/amt/logs/2024/mc13_256_g4_all_v7_mt3f_sqr_rms_moe_wf4_n8k2_silu_rope_rp_b80_ps2/checkpoints/model.ckpt'` |
+| `_CACHED_YOURMT3` | `L47` | `None` |
+| `_CACHED_YOURMT3_KEY` | `L48` | `None` |
 
 #### Classes & Complete Data Contracts
 
-##### `RawMT3Note(FrozenCamelModel)` (`L31`)
+##### `RawMT3Note(FrozenCamelModel)` (`L51`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -104,28 +124,52 @@ flowchart LR
 | `onsetSec` | `float` | `-` |
 | `offsetSec` | `float` | `-` |
 | `velocity` | `int` | `-` |
+| `channelId` | `int` | `-1` |
+| `tokenLogProb` | `float \| None` | `None` |
+| `confidence` | `float \| None` | `None` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `ensureYourmt3Checkpoint` | **public** | `L40` | `5` | `(ckptPath) -> Path` | Ensure the pretrained YourMT3+ MoE checkpoint exists locally (downloads once if missing). |
-| `_loadYourmt3Model` | internal | `L57` | `3` | `(device, ckptPath) -> Any` | Load and cache in-repo YourMT3+ MoE (`engine.neural.yourmt3`) from local `.ckpt`. |
-| `transcribeOrchestraRawYourmt3` | **public** | `L73` | `14` | `(audio, sampleRate, minDurationSec, device, ckptPath) -> list[RawMT3Note]` | Transcribe multi-instrument orchestral audio using pretrained YourMT3+ MoE (YPTF.MoE+Multi). |
-| `_gmFixedFamily` | internal | `L152` | `5` | `(gmProg) -> str \| None` | - |
-| `_gmLoudClimaxFamily` | internal | `L164` | `13` | `(gmProg, midiPitch, velocity, hasPercussion) -> str \| None` | - |
-| `_gmToTargetFamily` | internal | `L183` | `4` | `(gmProg, midiPitch, velocity, hasPiano, hasPercussion) -> str` | Map YourMT3+ `mc13` / General MIDI program (0..127) cleanly onto SaveMyMusic orchestral families. |
-| `_fitPitchToSpec` | internal | `L224` | `3` | `(p, spec) -> int` | Clamp gently into the instrument's physical playable bounds by octave if needed. |
-| `_specialGmChoice` | internal | `L234` | `13` | `(rn, quietSection, specById, gmExactMap) -> InstrumentSpec \| None` | Special orchestral realism rules for YourMT3+ GM classes: |
-| `_registerStratifiedChoice` | internal | `L258` | `7` | `(p, specsLowToHigh, usedPitchInst) -> InstrumentSpec` | Register-stratified assignment within family (handles String Ensemble GM 48/49, Brass Section GM 61, etc.). |
-| `_assignFamilyClusterToSpecs` | internal | `L286` | `6` | `(cluster, familySpecs, gmExactMap, quietSection) -> list[tuple[RawMT3Note, InstrumentSpec]]` | Assign a simultaneous cluster of notes belonging to one orchestral family onto playable preset `InstrumentSpec`s with zero pitch duplicat... |
-| `_bucketNotesByFamily` | internal | `L318` | `6` | `(rawNotes, preset, byFamily) -> dict[str, list[RawMT3Note]]` | - |
-| `_clusterSimultaneousOnsets` | internal | `L340` | `3` | `(fNotes) -> list[list[RawMT3Note]]` | Cluster simultaneous onsets within 40 ms (anchored to the first onset of each cluster). |
-| `_routeFamilyNotes` | internal | `L357` | `4` | `(fNotes, fSpecs, gmExactMap) -> list[NoteEvent]` | - |
-| `_pruneMicroBleed` | internal | `L383` | `9` | `(routed, preset) -> list[NoteEvent]` | Prune isolated micro-bleed tracks: if a heavy brass/timpani instrument has < 3 notes total across an entire > 30s piece (and is NOT an op... |
-| `_dedupeOverlappingNotes` | internal | `L408` | `8` | `(routed) -> list[NoteEvent]` | Deduplicate overlapping identical (instrumentId, midiPitch) notes within 40 ms. |
-| `mapYourmt3ToOrchestraPreset` | **public** | `L428` | `5` | `(rawNotes, preset) -> list[NoteEvent]` | Route raw multi-track YourMT3+ notes into `preset` instruments with: |
-| `transcribeOrchestraNeural` | **public** | `L457` | `3` | `(audio, structure, preset, sampleRate, device, ckptPath) -> CandidateNoteGraph` | Gate 5 Multi-Instrument Orchestral Neural AMT Frontend: |
+| `getCachedYourmt3Key` | **public** | `L63` | `1` | `() -> tuple[str, str, str] \| None` | Return active immutable `(ckpt_sha256, adapter_sha256, device)` cache key, or None if cold. |
+| `ensureYourmt3Checkpoint` | **public** | `L68` | `5` | `(ckptPath) -> Path` | Ensure the pretrained YourMT3+ MoE checkpoint exists locally (downloads once if missing). |
+| `_loadYourmt3Model` | internal | `L85` | `3` | `(device, ckptPath, adapterPath) -> Any` | Load and cache in-repo YourMT3+ MoE keyed by immutable `(ckpt_sha256, adapter_sha256, device)`. |
+| `_prepareYourmt3AudioAndRms` | internal | `L105` | `7` | `(audio, sampleRate) -> tuple[np.ndarray, np.ndarray, float]` | Resample mono audio to 16 kHz for YourMT3+ while keeping 44.1 kHz RMS dB for velocity calibration. |
+| `_calibratedVelocityFromRms` | internal | `L128` | `1` | `(t0, t1, rmsDb, refPeakDb, sampleRate) -> int` | - |
+| `transcribeOrchestraRawYourmt3` | **public** | `L135` | `8` | `(audio, sampleRate, minDurationSec, device, ckptPath, preset, stateTensor, useFsm, soloOverl...` | Transcribe multi-instrument audio using Gate 0-B `b80_ps2` YourMT3+ MoE (`35`-trained `MT3_FULL_PLUS` direct decode, `512**-0.5` logit sc... |
+| `transcribeOrchestraNeural` | **public** | `L193` | `3` | `(audio, structure, preset, sampleRate, device, ckptPath, stateTensor, useFsm) -> CandidateNo...` | WP-N4 Multi-Instrument Orchestral Neural AMT Frontend (`b80_ps2` + `MT3_FULL_PLUS` direct decode + `512**-0.5` logit scale + Token Gramma... |
+
+### `engine/spectral/NeuralOrchestraRouting.py`
+
+> Family/tessitura preset routing for YourMT3+ notes (fixes B3 Piano routing & B15 range/dynamic/duration).
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_TESSITURA_CENTERS` | `L15` | `{'contrabass': 37.0, 'cello': 49.0, 'viola': 60.0, 'violin': 74.0, 'tuba': 38.0, 'trombone': 50.0, 'horn': 60.0, 'trumpet': 71.0, 'bassoon': 46.0, 'clarinet': 62.0, 'oboe': 69.0, 'flute': 79.0, 'timpani': 47.0}` |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `confidenceFromLogProb` | **public** | `L32` | `2` | `(tokenLogProb) -> float` | Convert calibrated onset `tokenLogProb` (`512**-0.5` scaled) to bounded `[0.05, 0.999]` confidence. |
+| `_gmFixedFamily` | internal | `L40` | `5` | `(gmProg) -> str \| None` | - |
+| `_gmLoudClimaxFamily` | internal | `L52` | `13` | `(gmProg, midiPitch, velocity, hasPercussion) -> str \| None` | - |
+| `_gmToTargetFamily` | internal | `L67` | `6` | `(gmProg, midiPitch, velocity, hasPiano, hasPercussion, pianoFamily) -> str` | Map YourMT3+ `MT3_FULL_PLUS` / GM program (0..127) cleanly onto SaveMyMusic orchestral families. |
+| `_ifPlayable` | internal | `L92` | `3` | `(specById, instId, pitch) -> InstrumentSpec \| None` | - |
+| `_specialGmChoice` | internal | `L99` | `13` | `(rn, quietSection, specById, gmExactMap) -> InstrumentSpec \| None` | Special orchestral realism rules strictly respecting playable `[midiMin, midiMax]` bounds. |
+| `_registerStratifiedChoice` | internal | `L125` | `7` | `(p, specsLowToHigh, usedPitchInst) -> InstrumentSpec \| None` | Register-stratified assignment within playable `[midiMin, midiMax]` bounds ONLY. |
+| `_assignFamilyClusterToSpecs` | internal | `L149` | `8` | `(cluster, familySpecs, gmExactMap, quietSection) -> list[tuple['RawMT3Note', InstrumentSpec]]` | Assign simultaneous notes onto playable `InstrumentSpec`s without octave-folding or pitch duplication. |
+| `_findPlayableFamily` | internal | `L174` | `7` | `(fam, pitch, byFamily, fallbackFam) -> str \| None` | - |
+| `_bucketNotesByFamily` | internal | `L189` | `8` | `(rawNotes, preset, byFamily) -> dict[str, list['RawMT3Note']]` | - |
+| `_clusterSimultaneousOnsets` | internal | `L217` | `3` | `(fNotes) -> list[list['RawMT3Note']]` | Cluster simultaneous onsets within 40 ms (anchored to the first onset of each cluster). |
+| `_resolveRawConfidence` | internal | `L234` | `3` | `(rn) -> float` | - |
+| `_routeFamilyNotes` | internal | `L242` | `4` | `(fNotes, fSpecs, gmExactMap) -> list[NoteEvent]` | - |
+| `_pruneMicroBleed` | internal | `L270` | `9` | `(routed, preset) -> list[NoteEvent]` | Drop isolated stray <=2-note brass/percussion micro-bleed on pieces > 30s. |
+| `_dedupeOverlappingNotes` | internal | `L292` | `9` | `(routed) -> list[NoteEvent]` | Deduplicate identical `(instrumentId, midiPitch)` within 40 ms while syncing `rawDurationSec` (B15). |
+| `mapYourmt3ToOrchestraPreset` | **public** | `L323` | `5` | `(rawNotes, preset) -> list[NoteEvent]` | Route raw multi-track YourMT3+ notes into `preset` instruments with: |
 
 ---
 

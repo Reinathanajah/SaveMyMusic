@@ -63,13 +63,21 @@ P_{\text{onset}}(\pm 1) = \operatorname{clip}\!\left(\sum_{|b' - b| \le 1,\; e' 
 $$
 
   - **Bug `B2` Fixed & Channel `R3` Resurrected**: Static `0.92/0.88` confidences removed from `NeuralPiano.py` and `PianoHandSplitter.py` in favor of calibrated `P_onset(±1)`; `OrchestrationPrior` (`R3`) is wired from `PipelineFrontend.py` -> `NeuralPiano.transcribeSoloPianoNeural` -> `splitPianoHandsDp`.
+- **S05 (`WP-N4`) YourMT3+ Core (`YourMT3LogitController.py` + `YourMT3CacheBridge.py`)**:
+  - **Calibrated `512**-0.5` Logit Scale (`t5mod_helper.py:85,108`)**: Inference multiplies `dec_hs` by `d_model**-0.5` prior to `lm_head` when `tie_word_embeddings = True`, matching `YourMT3.forward()` within **`maxAbsDiff = 2.00e-05 < 1e-4`** (eliminating the `22.63x` inference overheating bug) and yielding finite calibrated onset `tokenLogProb`.
+  - **Per-`(b, c)` Token Grammar FSM (`YourMT3LogitController.py`)**: Hooked at BOTH Step 0 (`L86`) and Step `t > 0` (`L109`) preserving YourMT3+'s `program -> velocity -> pitch` ordering, guaranteeing `0` `Err/Note off without note on`, `0` `Err/Missing tie`, `0` `Err/Shift out of range`, and `0` out-of-preset ghosts while restricting `gm_plus` active channels safely (`{0,4,5,7,8,11,12}` solo strings preserving `ch 11` vibrato + `ch 12` snap; `{0,4,5,11}` chamber strings; `{0,2,4,5,6,7,8,9}` full orchestra).
+  - **Pre-`pre_decoder` `fp16` Cache, `50%` Solo Stride & MoE Entropy Hook (`YourMT3CacheBridge.py`)**: Caches active-channel latent pairs `[1, 110, 2*C_active, 128]` in `float16` inside `StateTensor.storeYourmt3EncRaw`, decodes `50%` overlapping solo stride (`1.024s` hop) via tie-preserving Even/Odd grids, and taps all `6` temporal `MixtralSparseMoeBlock` layers strictly inside `try...finally: hook.remove()` to compute per-frame routing entropy:
+
+$$
+H_{b, t} = -rac{1}{K} \sum_{k=1}^{K} \sum_{e=1}^{8} p_{b, k, t, e} \log\!ig(p_{b, k, t, e} + \epsilonig) \in \mathbb{R}^{B 	imes 110}
+$$
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 2.5: Coupled 3-Way Bus**
-- **Owned Tree Nodes**: `3` module(s) (`StateTensor.py, TranskunCacheBridge.py, __init__.py`)
-- **Graphify Community Membership**: `Community 39`, `Community 86`
-- **Live AST Footprint**: `29` Graphify symbol nodes, `231` incident edges, **`0` circular imports**
+- **Owned Tree Nodes**: `5` module(s) (`StateTensor.py, TranskunCacheBridge.py, YourMT3CacheBridge.py, YourMT3LogitController.py, __init__.py`)
+- **Graphify Community Membership**: `Community 4`, `Community 32`, `Community 39`, `Community 47`, `Community 86`
+- **Live AST Footprint**: `65` Graphify symbol nodes, `561` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -77,6 +85,7 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_Pipeline_py["Pipeline.py (7)"]
+    UP_engine_spectral_NeuralOrchestra_py["NeuralOrchestra.py (7)"]
     UP_engine_spectral_NeuralPiano_py["NeuralPiano.py (5)"]
     UP_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py (3)"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (2)"]
@@ -84,24 +93,39 @@ flowchart LR
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_coupled_StateTensor_py["StateTensor.py"]
     OW_engine_coupled_TranskunCacheBridge_py["TranskunCacheBridge.py"]
+    OW_engine_coupled_YourMT3CacheBridge_py["YourMT3CacheBridge.py"]
+    OW_engine_coupled_YourMT3LogitController_py["YourMT3LogitController.py"]
     OW_engine_coupled___init___py["__init__.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
+    DN_engine_neural_yourmt3_YourMT3Runner_py["YourMT3Runner.py (13)"]
+    DN_engine_Schema_py["Schema.py (9)"]
     DN_engine_neural_transkun_Data_py["Data.py (9)"]
     DN_engine_neural_transkun_CRF_NeuralSemiCRFInterval_py["NeuralSemiCRFInterval.py (6)"]
     DN_engine_neural_transkun_Util_py["Util.py (3)"]
+    DN_engine_neural_yourmt3_model_ff_layer_py["ff_layer.py (3)"]
   end
+  OW_engine_coupled_YourMT3CacheBridge_py --> OW_engine_coupled_StateTensor_py
   OW_engine_coupled_TranskunCacheBridge_py --> OW_engine_coupled_StateTensor_py
   UP_engine_Pipeline_py --> OW_engine_coupled_StateTensor_py
   OW_engine_coupled___init___py --> OW_engine_coupled_StateTensor_py
   UP_engine_synthesis_BusOuterLoop_py --> OW_engine_coupled_StateTensor_py
   UP_engine_PipelineFrontend_py --> OW_engine_coupled_StateTensor_py
+  UP_engine_spectral_NeuralOrchestra_py --> OW_engine_coupled_StateTensor_py
   UP_engine_spectral_NeuralPiano_py --> OW_engine_coupled_StateTensor_py
   OW_engine_coupled___init___py --> OW_engine_coupled_TranskunCacheBridge_py
   UP_engine_spectral_NeuralPiano_py --> OW_engine_coupled_TranskunCacheBridge_py
   OW_engine_coupled_TranskunCacheBridge_py --> DN_engine_neural_transkun_Data_py
   OW_engine_coupled_TranskunCacheBridge_py --> DN_engine_neural_transkun_CRF_NeuralSemiCRFInterval_py
   OW_engine_coupled_TranskunCacheBridge_py --> DN_engine_neural_transkun_Util_py
+  OW_engine_coupled___init___py --> OW_engine_coupled_YourMT3CacheBridge_py
+  UP_engine_spectral_NeuralOrchestra_py --> OW_engine_coupled_YourMT3CacheBridge_py
+  OW_engine_coupled_YourMT3CacheBridge_py --> DN_engine_neural_yourmt3_YourMT3Runner_py
+  OW_engine_coupled_YourMT3CacheBridge_py --> DN_engine_neural_yourmt3_model_ff_layer_py
+  OW_engine_coupled_YourMT3CacheBridge_py --> DN_engine_Schema_py
+  OW_engine_coupled_YourMT3CacheBridge_py --> OW_engine_coupled_YourMT3LogitController_py
+  OW_engine_coupled___init___py --> OW_engine_coupled_YourMT3LogitController_py
+  OW_engine_coupled_YourMT3LogitController_py --> DN_engine_Schema_py
 ```
 
 ### Upstream Callers & Importers (`engine/`)
@@ -109,6 +133,7 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/Pipeline.py` | `7` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/spectral/NeuralOrchestra.py` | `7` | [22-Neural-Orchestra-YourMT3-Frontend](22-Neural-Orchestra-YourMT3-Frontend.md) |
 | `engine/spectral/NeuralPiano.py` | `5` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
 | `engine/synthesis/BusOuterLoop.py` | `3` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/PipelineFrontend.py` | `2` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
@@ -117,23 +142,30 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
+| `engine/neural/yourmt3/YourMT3Runner.py` | `13` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
+| `engine/Schema.py` | `9` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/neural/transkun/Data.py` | `9` | [57-Vendored-Transkun-V2-Architecture-And-SemiCRF](57-Vendored-Transkun-V2-Architecture-And-SemiCRF.md) |
 | `engine/neural/transkun/CRF/NeuralSemiCRFInterval.py` | `6` | [57-Vendored-Transkun-V2-Architecture-And-SemiCRF](57-Vendored-Transkun-V2-Architecture-And-SemiCRF.md) |
 | `engine/neural/transkun/Util.py` | `3` | [57-Vendored-Transkun-V2-Architecture-And-SemiCRF](57-Vendored-Transkun-V2-Architecture-And-SemiCRF.md) |
+| `engine/neural/yourmt3/model/ff_layer.py` | `3` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
+| `engine/neural/yourmt3/config/vocabulary.py` | `1` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 
 ### Verifying Test Suites (`tests/`)
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
+| `tests/test_s05_yourmt3_wpn4.py` | `16` |
 | `tests/test_s04_statetensor_transkun_rob.py` | `13` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/coupled/StateTensor.py` | `engine.coupled.StateTensor` | `217` | `6` | `C86` | `97` | `2` | `6` | `0` / `2` |
+| `engine/coupled/StateTensor.py` | `engine.coupled.StateTensor` | `220` | `6` | `C86` | `114` | `2` | `6` | `0` / `2` |
 | `engine/coupled/TranskunCacheBridge.py` | `engine.coupled.TranskunCacheBridge` | `407` | `11` | `C39` | `120` | `0` | `1` | `4` / `5` |
-| `engine/coupled/__init__.py` | `engine.coupled` | `19` | `0` | `C39` | `14` | `0` | `0` | `0` / `0` |
+| `engine/coupled/YourMT3CacheBridge.py` | `engine.coupled.YourMT3CacheBridge` | `426` | `14` | `C47` | `156` | `2` | `1` | `6` / `6` |
+| `engine/coupled/YourMT3LogitController.py` | `engine.coupled.YourMT3LogitController` | `338` | `13` | `C4` | `144` | `4` | `4` | `2` / `8` |
+| `engine/coupled/__init__.py` | `engine.coupled` | `35` | `0` | `C47` | `27` | `0` | `0` | `0` / `0` |
 
 ### `engine/coupled/StateTensor.py`
 
@@ -236,7 +268,8 @@ flowchart LR
 | `storeTranskunPreUp` | **public** | `L172` | `5` | `(segIdx, hPreUp, nFrames, beginTimeSec, forcedStartPos) -> TranskunSegmentCacheEntry` | Store `hTarget_pre_up` strictly in `float32` (`[1, 90, 256, T_down]`, ~8.11 MB/seg). |
 | `loadTranskunPreUp` | **public** | `L191` | `1` | `(segIdx) -> np.ndarray` | - |
 | `storeYourmt3EncRaw` | **public** | `L194` | `3` | `(segIdx, encRaw) -> str` | Store pre-`pre_decoder` YourMT3+ active latent pairs strictly in `float16`. |
-| `close` | **public** | `L206` | `6` | `() -> None` | - |
+| `loadYourmt3EncRaw` | **public** | `L206` | `1` | `(segIdx) -> np.ndarray` | - |
+| `close` | **public** | `L209` | `6` | `() -> None` | - |
 
 #### All Functions (Public API + Internal Helpers)
 
@@ -273,6 +306,132 @@ flowchart LR
 | `_eventsToPosteriorRecords` | internal | `L322` | `3` | `(eventsAll) -> list[NotePosteriorRecord]` | - |
 | `transcribeWithCacheAndPosteriors` | **public** | `L341` | `11` | `(model, x, stateTensor, computeMarginals, deltaScoreBySeg, velocityCriterion) -> tuple[list[...` | First-End-Read Transkun V2 transcription with exact `TransKun.transcribe()` parity (`< 1e-5` when `deltaScoreBySeg` is None/zeros), `hTar... |
 
+### `engine/coupled/YourMT3CacheBridge.py`
+
+> YourMT3+ fp16 `enc_raw` cache bridge, MoE entropy hook `H[B, 110]`, 50% solo stride & FSM decode.
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_SHA256_STAT_CACHE` | `L28` | `{}` |
+| `_LOG_EPS` | `L29` | `1e-12` |
+
+#### Classes & Complete Data Contracts
+
+##### `YourMT3DecodeResult` (`L33`) — Full WP-N4 YourMT3+ decode output: 35-trained direct notes, FSM errors, MoE entropy `H[N, 110]`.
+
+| Field | Type | Default |
+|---|---|---|
+| `notes` | `list[DecodedMT3Note]` | `-` |
+| `errCounter` | `Counter[str]` | `-` |
+| `activeChannels` | `list[int]` | `-` |
+| `startSecs` | `list[float]` | `-` |
+| `hopFraction` | `float` | `-` |
+| `moeEntropy` | `np.ndarray` | `-` |
+| `encRawBySeg` | `list[np.ndarray]` | `-` |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `computeFileSha256` | **public** | `L45` | `5` | `(path) -> str` | Compute streamed SHA-256 digest cached by `(resolvedPath, size, mtime_ns)`. |
+| `buildYourmt3CacheKey` | **public** | `L67` | `2` | `(ckptPath, device, adapterPath) -> tuple[str, str, str]` | Immutable `(ckpt_sha256, adapter_sha256, device)` cache key preventing stale checkpoint collisions. |
+| `_findTemporalMoeBlocks` | internal | `L80` | `5` | `(model) -> list[MixtralSparseMoeBlock]` | - |
+| `captureTemporalMoeEntropy` | **public** | `L92` | `8` | `(model) -> Iterator[list[np.ndarray]]` | Attach read-only `register_forward_hook` on the temporal `MixtralSparseMoeBlock` layers, reducing `[B*K*T, E]` router logits immediately... |
+| `_sliceActiveEncRawLatents` | internal | `L127` | `2` | `(encRaw, activeChannels, groupSize) -> torch.FloatTensor` | Slice pre-`pre_decoder` `[B, T=110, K=26, D=128]` to `[B, 110, 2*C_active, 128]`. |
+| `_groupSizeForModel` | internal | `L140` | `3` | `(model) -> int` | - |
+| `encodeBatchWithMoeEntropy` | **public** | `L146` | `2` | `(model, batchAudio, activeChannels) -> tuple[np.ndarray, np.ndarray]` | Encode one batch `[B, 1, input_frames]` -> `(encRawActiveFp16 [B, 110, 2*C_act, 128], H [B, 110])`. |
+| `decodeFromCachedEncRaw` | **public** | `L170` | `7` | `(runner, encRawActiveFp16, activeChannels, slotConstraints, useFsm, applyTiedScaling, acoust...` | Reconstruct `enc_hs` from cached `fp16` active `enc_raw` (`[B, 110, 2*C_act, 128]`), apply calibrated `512**-0.5` scaling + optional per-... |
+| `_mergeOverlappingStrideNotes` | internal | `L223` | `13` | `(notes, mergeWindowSec) -> list[DecodedMT3Note]` | Merge duplicate cross-window / cross-channel pitch hits produced by 50% overlapping solo stride. |
+| `_recordYourmt3Posteriors` | internal | `L258` | `6` | `(stateTensor, notes) -> None` | - |
+| `_decodeEvenOddOverlapGrids` | internal | `L279` | `6` | `(runner, predTokenBatches, predLpBatches, startSecs, slotChannelIds, audioEndSec) -> tuple[l...` | Decode 50% overlapping stride (`hopFraction=0.5`) as two continuous non-overlapping 2.048s grids (Even `[0, 2, 4, ...]` and Odd `[1, 3, 5... |
+| `transcribeYourmt3WithCache` | **public** | `L315` | `14` | `(runner, audio16k, sr, preset, stateTensor, useFsm, soloOverlapStride, activeChannelsOverrid...` | Full WP-N4 YourMT3+ transcription: |
+
+### `engine/coupled/YourMT3LogitController.py`
+
+> Per-(b, c) YourMT3+ Token Grammar FSM, preset constraints, and safe `gm_plus` channel selection.
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `TRAINED_MT3_FULL_PLUS_PROGRAMS` | `L13` | `frozenset((int(progs[0]) for name, progs in MT3_FULL_PLUS.items() if name != 'Singing Voice (chorus)'))` |
+| `_NEG_INF` | `L19` | `-1000000000.0` |
+| `_SOLO_CHANNELS_BY_FAMILY` | `L21` | `{'strings': (0, 4, 5, 7, 8, 11, 12), 'woodwinds': (0, 5, 7, 8, 11, 12), 'brass': (0, 2, 5, 6, 9, 11, 12), 'keyboard': (0, 1, 2, 5)}` |
+| `_ENSEMBLE_CHANNELS_BY_FAMILY` | `L28` | `{'keyboard': (0,), 'strings': (5,), 'brass': (6,), 'woodwinds': (7, 8), 'percussion': (5,)}` |
+
+#### Classes & Complete Data Contracts
+
+##### `CodecTokenLayout` (`L38`) — Resolved `FastCodec` token ID spans read dynamically from `TaskManager`.
+
+| Field | Type | Default |
+|---|---|---|
+| `vocabSize` | `int` | `-` |
+| `padId` | `int` | `-` |
+| `eosId` | `int` | `-` |
+| `unkId` | `int` | `-` |
+| `shiftStart` | `int` | `-` |
+| `shiftEnd` | `int` | `-` |
+| `pitchStart` | `int` | `-` |
+| `pitchEnd` | `int` | `-` |
+| `velOffId` | `int` | `-` |
+| `velOnId` | `int` | `-` |
+| `tieId` | `int` | `-` |
+| `progStart` | `int` | `-` |
+| `progEnd` | `int` | `-` |
+| `drumStart` | `int` | `-` |
+| `drumEnd` | `int` | `-` |
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `fromTaskManager` | **public** | `L58` | `2` | `(taskManager) -> CodecTokenLayout` | - |
+
+##### `SlotConstraint` (`L91`) — Hard decoding constraints for one active Multi-T5 channel slot (supports `ch 5` fan-out).
+
+| Field | Type | Default |
+|---|---|---|
+| `channelId` | `int` | `-` |
+| `allowedPrograms` | `frozenset[int]` | `-` |
+| `pitchMin` | `int` | `-` |
+| `pitchMax` | `int` | `-` |
+| `allowDrum` | `bool` | `False` |
+
+##### `_SeqFsmState` (`L102`)
+
+| Field | Type | Default |
+|---|---|---|
+| `inTie` | `bool` | `True` |
+| `shiftTick` | `int` | `0` |
+| `prog` | `int \| None` | `None` |
+| `vel` | `int \| None` | `None` |
+| `activePairs` | `set[tuple[int, int]]` | `field(default_factory=set)` |
+| `finished` | `bool` | `False` |
+
+##### `YourMT3GrammarFsmController` (`L274`) — Stateful per-`(b, slot)` Token Grammar & Preset Constraint Controller hooked at BOTH Step 0 (`t5mod_helper:L86`) and Step `t > 0` (`t5mod_helper:L109`).
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `__init__` | **public** | `L280` | `4` | `(layout, slotConstraints, batchSize, maxLength, acousticBias) -> None` | - |
+| `_allowedTokenIdsForState` | internal | `L298` | `4` | `(st, slot, stepIdx) -> list[int]` | - |
+| `processLogits` | **public** | `L307` | `11` | `(logits, stepIdx) -> torch.FloatTensor` | Apply strict per-`(b, slot)` grammar + preset range mask (and optional ON-only acoustic bias). |
+| `updateState` | **public** | `L332` | `4` | `(selectedIds, _logits, _stepIdx) -> None` | Advance per-`(b, slot)` FSM state after token selection at Step 0 or Step `t > 0`. |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_ensembleChannelsForPreset` | internal | `L111` | `11` | `(preset) -> set[int]` | - |
+| `selectActiveChannelsForPreset` | **public** | `L127` | `7` | `(preset, numChannels) -> list[int]` | Select safe `gm_plus` 13-channel indices for `preset`: |
+| `_programsInChannel` | internal | `L149` | `4` | `(channelId, program2channelVocab) -> frozenset[int]` | - |
+| `_presetRangeAndDrumFlag` | internal | `L157` | `9` | `(preset) -> tuple[int, int, bool]` | - |
+| `buildPresetSlotConstraints` | **public** | `L167` | `5` | `(preset, taskManager, activeChannels, customSlots) -> list[SlotConstraint]` | Build per-slot `(channelId, allowedPrograms, [pitchMin, pitchMax], allowDrum)` constraints. |
+| `_allowedTieTokenIds` | internal | `L194` | `5` | `(st, slot, lay) -> list[int]` | - |
+| `_allowedMelodicBodyIds` | internal | `L206` | `10` | `(st, slot, lay) -> list[int]` | - |
+| `_allowedBodyTokenIds` | internal | `L222` | `3` | `(st, slot, lay) -> list[int]` | - |
+| `_advanceSingleState` | internal | `L234` | `13` | `(st, tok, lay) -> None` | - |
+| `_applyAcousticBiasRow` | internal | `L257` | `6` | `(biasTensor, b, s, st, slot, lay, acousticBias) -> None` | - |
+
 ### `engine/coupled/__init__.py`
 
 > Coupled 3-Way Bus shared state, neural cache bridges, and verification utilities.
@@ -281,6 +440,8 @@ flowchart LR
 
 - From `engine.coupled.StateTensor`: `SINGLE_WRITER_OWNERS`, `BeatClockLedger`, `FrozenBarNuisance`, `MotifLedger`, `NotePosteriorRecord`, `StateTensor`, `TranskunSegmentCacheEntry`
 - From `engine.coupled.TranskunCacheBridge`: `SegmentDecodeBundle`, `computeCalibratedIntervalPosteriors`, `extractSegmentWithPreUpCache`, `reconstructScoresFromPreUp`, `transcribeWithCacheAndPosteriors`
+- From `engine.coupled.YourMT3CacheBridge`: `YourMT3DecodeResult`, `buildYourmt3CacheKey`, `captureTemporalMoeEntropy`, `decodeFromCachedEncRaw`, `encodeBatchWithMoeEntropy`, `transcribeYourmt3WithCache`
+- From `engine.coupled.YourMT3LogitController`: `TRAINED_MT3_FULL_PLUS_PROGRAMS`, `CodecTokenLayout`, `SlotConstraint`, `YourMT3GrammarFsmController`, `buildPresetSlotConstraints`, `selectActiveChannelsForPreset`
 
 ---
 

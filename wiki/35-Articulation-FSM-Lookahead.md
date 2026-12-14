@@ -37,7 +37,7 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`ArticulationFSM.py, __init__.py`)
-- **Graphify Community Membership**: `Community 90`
+- **Graphify Community Membership**: `Community 74`, `Community 90`
 - **Live AST Footprint**: `12` Graphify symbol nodes, `104` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -101,7 +101,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/synthesis/ArticulationFSM.py` | `engine.synthesis.ArticulationFSM` | `214` | `13` | `C90` | `95` | `0` | `0` | `2` / `8` |
-| `engine/synthesis/__init__.py` | `engine.synthesis` | `20` | `0` | `C90` | `9` | `0` | `0` | `0` / `0` |
+| `engine/synthesis/__init__.py` | `engine.synthesis` | `20` | `0` | `C74` | `9` | `0` | `0` | `0` / `0` |
 
 ### `engine/synthesis/ArticulationFSM.py`
 
