@@ -86,14 +86,14 @@ def load_model_for_inference(
     # full pytorch_lightning checkpoints (hyper_parameters, callback/loop
     # state, etc.), not a bare state_dict. The module alias is scoped to just
     # this call -- see _checkpoint_unpickling_module_alias's docstring.
-    print(f"Loading checkpoint from {checkpoint_path}")
+    print(f"Loading checkpoint from {checkpoint_path}", file=sys.stderr)
     with _checkpoint_unpickling_module_alias():
         checkpoint = torch.load(checkpoint_path, map_location='cpu', weights_only=False)
 
     # Extract hyperparameters from checkpoint
     if 'hyper_parameters' in checkpoint:
         hparams = checkpoint['hyper_parameters']
-        print(f"Loaded hyperparameters from checkpoint")
+        print("Loaded hyperparameters from checkpoint", file=sys.stderr)
     else:
         raise ValueError("Checkpoint does not contain 'hyper_parameters' field")
 
@@ -121,7 +121,7 @@ def load_model_for_inference(
             if not k.startswith('pitchshift.')
         }
         model.load_state_dict(state_dict, strict=True)
-        print(f"Loaded model state dict")
+        print("Loaded model state dict", file=sys.stderr)
     else:
         raise ValueError("Checkpoint does not contain 'state_dict' field")
 
@@ -133,7 +133,7 @@ def load_model_for_inference(
         # Use default GM extended plus vocabulary
         model.midi_output_vocab = program_vocab_presets["gm_ext_plus"]
         model.midi_output_inverse_vocab = create_inverse_vocab(model.midi_output_vocab)
-        print(f"Initialized MIDI output vocabulary")
+        print("Initialized MIDI output vocabulary", file=sys.stderr)
 
     # Move to device
     if device == 'auto':
@@ -142,5 +142,5 @@ def load_model_for_inference(
     model = model.to(device)
     model.eval()
 
-    print(f"Model loaded successfully on {device}")
+    print(f"Model loaded successfully on {device}", file=sys.stderr)
     return model

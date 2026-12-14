@@ -33,7 +33,7 @@ $$
 \log Z(x) = \log \sum_{y \in \mathcal{Y}(T)} \exp\!\left( \sum_{(s, e, c) \in y} \big[ S(s, e, c) + A(c_{\text{prev}} \to c) \big] \right), \qquad y^* = \arg\max_{y \in \mathcal{Y}(T)} \Phi_{\text{SemiCRF}}(y \mid x)
 $$
 
-- **State-Dict Parity Invariant**: All PyTorch `nn.Module` attribute names in `engine/neural/transkun/` stay verbatim so gitignored `data/models/transkun/2.0.pt` loads with **100% parameter alignment** while exposing `S(i, j, k)` directly to SaveMyMusic's **3-Way Bus**.
+- **State-Dict Parity & Gate-0 `NO-GO` Invariants (`S02`)**: All PyTorch `nn.Module` attribute names in `engine/neural/transkun/` stay verbatim so gitignored `data/models/transkun/2.0.pt` loads with **100% parameter alignment** (`targetMIDIPitch = [-64, -67, 21..108]`, `90` tracks). Verified by `tests/test_gate0_transkun_semicrf_parity.py` (`Delta S = 0` bit-exact `0.00e+00` diff vs `TransKun.transcribe()`, bit-exact dirty-symbol `viterbiBackward` slicing, zero-NaN `forward_backwardOld` with `0.0` upper triangle). Following Gate-0 `NO-GO` (see [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md)), Transkun V2 runs as **1× `First End Read`** (`backbone.useGradientCheckpoint = False`, `P_onset(±1)` + `T5` fusion + `8s` stitching).
 
 ## Graphify Tree Observability
 
