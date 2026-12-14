@@ -40,7 +40,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`GlobalController.py, RoutingPolicy.py`)
-- **Graphify Community Membership**: `Community 52`, `Community 54`, `Community 55`
+- **Graphify Community Membership**: `Community 28`, `Community 36`, `Community 52`, `Community 55`
 - **Live AST Footprint**: `22` Graphify symbol nodes, `228` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

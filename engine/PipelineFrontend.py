@@ -81,8 +81,15 @@ def ensureCalibrationTemplates(
             musescorePath=cfg.musescorePath,
             ffmpegPath=cfg.ffmpegPath,
         )
-    if store.countTemplates(preset.name, dynKey) > 0:
-        return dynKey
+    fallbackCodecs = (
+        ("none", "social_lossy_mix", "youtube_opus128")
+        if codecProfile == "none"
+        else (codecProfile, "social_lossy_mix", "youtube_opus128", "none")
+    )
+    for cProf in dict.fromkeys(fallbackCodecs):
+        candKey = dynamicStorageKey(cfg.calibration.probeDynamic, cProf)  # type: ignore[arg-type]
+        if store.countTemplates(preset.name, candKey) > 0:
+            return candKey
     return cfg.calibration.probeDynamic
 
 
@@ -184,10 +191,10 @@ def _runNeuralFrontend(
         )
         pedalEvents = [
             PedalEvent(
-                ccNumber=p.ccNumber,
+                ccNumber=67 if int(p.ccNumber) == 67 else 64,
+                pedalType="una_corda" if int(p.ccNumber) == 67 else "sustain",
                 startSec=round(float(p.startSec), 4),
                 endSec=round(max(float(p.startSec) + 0.04, float(p.endSec)), 4),
-                instrumentId="piano_lh",
             )
             for p in rawPedals
             if (p.endSec - p.startSec) >= 0.04

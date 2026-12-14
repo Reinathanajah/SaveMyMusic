@@ -74,8 +74,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Schema.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 3`, `Community 5`, `Community 6`, `Community 7`, `Community 9`, `Community 11`, `Community 20`, `Community 22`, `Community 23`, `Community 28`, `Community 34`, `Community 40`, `Community 49`, `Community 56`, `Community 99`
-- **Live AST Footprint**: `35` Graphify symbol nodes, `1457` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 2`, `Community 9`, `Community 11`, `Community 15`, `Community 23`, `Community 24`, `Community 28`, `Community 34`, `Community 35`, `Community 36`, `Community 40`, `Community 48`, `Community 49`, `Community 53`, `Community 78`, `Community 83`, `Community 84`, `Community 90`, `Community 111`
+- **Live AST Footprint**: `35` Graphify symbol nodes, `1472` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -149,6 +149,7 @@ flowchart LR
 | `tests/test_sprint6_zero_loss_quantizer.py` | `11` |
 | `tests/test_sprint10_dna_byok_closedloop_rms.py` | `10` |
 | `tests/test_all_features_and_byok_isolated.py` | `9` |
+| `tests/test_s01_hygiene_bugs_polar.py` | `9` |
 | `tests/test_spectral.py` | `9` |
 | `tests/test_sprint1_routing_and_raw_anchors.py` | `9` |
 | `tests/test_unit1e_hybrid_ropetree_dna_loop.py` | `9` |
@@ -162,13 +163,12 @@ flowchart LR
 | `tests/test_rhythm_quantizer.py` | `7` |
 | `tests/test_sprint3_pedal_deinflation.py` | `7` |
 | `tests/test_transition_step4_eigen_newton_byok.py` | `7` |
-| `tests/test_calibration.py` | `6` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Schema.py` | `engine.Schema` | `388` | `4` | `C6` | `1457` | `1` | `23` | `0` / `1` |
+| `engine/Schema.py` | `engine.Schema` | `388` | `4` | `C40` | `1472` | `1` | `23` | `0` / `1` |
 
 ### `engine/Schema.py`
 
@@ -293,7 +293,7 @@ flowchart LR
 | `midiPitch` | `int` | `Field(ge=21, le=108)` |
 | `dynamic` | `str` | `'mf'` |
 | `sampleRate` | `int` | `44100` |
-| `nCqtBins` | `int` | `252` |
+| `nCqtBins` | `int` | `264` |
 | `spectralCentroidHz` | `float` | `-` |
 | `attackRms` | `float` | `-` |
 | `sustainRms` | `float` | `-` |

@@ -30,8 +30,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `1` module(s) (`NeuralPiano.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 42`, `Community 98`
-- **Live AST Footprint**: `9` Graphify symbol nodes, `134` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 28`, `Community 34`, `Community 67`
+- **Live AST Footprint**: `9` Graphify symbol nodes, `137` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -88,6 +88,7 @@ flowchart LR
 | `tests/test_gate1_neural_piano.py` | `5` |
 | `tests/test_unit1e_hybrid_ropetree_dna_loop.py` | `5` |
 | `tests/test_unit1f_form_and_concert_engraving.py` | `5` |
+| `tests/test_gate0_transkun_semicrf_parity.py` | `3` |
 | `tests/test_gate3_quantizer_engraving.py` | `3` |
 | `tests/test_gate4_piano_e2e.py` | `3` |
 | `tests/test_sprint5_structural_bass_and_phaselock.py` | `3` |
@@ -102,7 +103,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/NeuralPiano.py` | `engine.spectral.NeuralPiano` | `311` | `14` | `C6` | `134` | `1` | `2` | `4` / `2` |
+| `engine/spectral/NeuralPiano.py` | `engine.spectral.NeuralPiano` | `311` | `14` | `C34` | `137` | `1` | `2` | `4` / `2` |
 
 ### `engine/spectral/NeuralPiano.py`
 

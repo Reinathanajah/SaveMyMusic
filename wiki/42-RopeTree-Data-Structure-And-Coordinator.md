@@ -32,7 +32,7 @@ $$
 
 - **Architectural Layer**: **Layer 5A: Adaptive RopeTree**
 - **Owned Tree Nodes**: `4` module(s) (`RopeCoordinator.py, RopeTree.py, SliceCandidateProposer.py, __init__.py`)
-- **Graphify Community Membership**: `Community 24`, `Community 42`, `Community 56`
+- **Graphify Community Membership**: `Community 10`, `Community 18`, `Community 24`, `Community 28`
 - **Live AST Footprint**: `44` Graphify symbol nodes, `393` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -108,10 +108,10 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ropetree/RopeCoordinator.py` | `engine.ropetree.RopeCoordinator` | `298` | `14` | `C56` | `157` | `0` | `0` | `5` / `5` |
+| `engine/ropetree/RopeCoordinator.py` | `engine.ropetree.RopeCoordinator` | `299` | `14` | `C18` | `157` | `0` | `0` | `5` / `5` |
 | `engine/ropetree/RopeTree.py` | `engine.ropetree.RopeTree` | `324` | `12` | `C24` | `162` | `0` | `2` | `1` / `0` |
-| `engine/ropetree/SliceCandidateProposer.py` | `engine.ropetree.SliceCandidateProposer` | `151` | `15` | `C42` | `62` | `0` | `0` | `0` / `5` |
-| `engine/ropetree/__init__.py` | `engine.ropetree` | `21` | `0` | `C56` | `12` | `0` | `0` | `0` / `0` |
+| `engine/ropetree/SliceCandidateProposer.py` | `engine.ropetree.SliceCandidateProposer` | `151` | `15` | `C28` | `62` | `0` | `0` | `0` / `5` |
+| `engine/ropetree/__init__.py` | `engine.ropetree` | `21` | `0` | `C18` | `12` | `0` | `0` | `0` / `0` |
 
 ### `engine/ropetree/RopeCoordinator.py`
 
@@ -123,12 +123,12 @@ flowchart LR
 | `chooseAdaptiveDepth` | **public** | `L57` | `3` | `(tuttiDensity, cfg) -> Literal[1, 2, 3]` | Contract depth on solo passages; expand depth on dense tutti passages. |
 | `_computeBarBounds` | internal | `L66` | `12` | `(graph) -> list[tuple[int, float, float]]` | - |
 | `partitionGraphIntoRopeTree` | **public** | `L91` | `8` | `(graph, audio, sampleRate, preset, ropeCfg) -> RopeTree` | Partition a CandidateNoteGraph into 2-4 bar RopeSlices aligned to dynamic beats. |
-| `_beamSearchTuttiSlice` | internal | `L130` | `10` | `(sliceObj, V, wSustain, hClean, keys, preset, store, prior, cqtCfg, nmfCfg, localNmfCfg, rop...` | - |
-| `_selectSliceInstIds` | internal | `L175` | `7` | `(sliceObj, preset) -> list[str]` | - |
-| `refineDirtySlice` | **public** | `L183` | `12` | `(sliceObj, fullAudio, sampleRate, preset, store, prior, cqtCfg, nmfCfg, ropeCfg, dynamic) ->...` | Adaptive slice refiner governed by `slice_obj.depth_level` (1=solo, 2=family, 3=tutti beam). |
-| `_shiftNotesToSlice` | internal | `L222` | `3` | `(localNotes, sliceStartSec, sliceEndSec) -> list[NoteEvent]` | - |
-| `_commitSliceResiduals` | internal | `L235` | `6` | `(tree, dirtySlices, residuals, bestBySlice, dirtyThreshold) -> None` | - |
-| `runAdaptiveRefinementLoop` | **public** | `L252` | `14` | `(tree, fullAudio, sampleRate, preset, store, prior, cqtCfg, nmfCfg, ropeCfg, residualEvalFn,...` | Bounded closed-loop refinement over dirty slices in `RopeTree`. |
+| `_beamSearchTuttiSlice` | internal | `L130` | `14` | `(sliceObj, V, wSustain, hClean, keys, preset, store, prior, cqtCfg, nmfCfg, localNmfCfg, rop...` | - |
+| `_selectSliceInstIds` | internal | `L176` | `7` | `(sliceObj, preset) -> list[str]` | - |
+| `refineDirtySlice` | **public** | `L184` | `12` | `(sliceObj, fullAudio, sampleRate, preset, store, prior, cqtCfg, nmfCfg, ropeCfg, dynamic) ->...` | Adaptive slice refiner governed by `slice_obj.depth_level` (1=solo, 2=family, 3=tutti beam). |
+| `_shiftNotesToSlice` | internal | `L223` | `3` | `(localNotes, sliceStartSec, sliceEndSec) -> list[NoteEvent]` | - |
+| `_commitSliceResiduals` | internal | `L236` | `6` | `(tree, dirtySlices, residuals, bestBySlice, dirtyThreshold) -> None` | - |
+| `runAdaptiveRefinementLoop` | **public** | `L253` | `14` | `(tree, fullAudio, sampleRate, preset, store, prior, cqtCfg, nmfCfg, ropeCfg, residualEvalFn,...` | Bounded closed-loop refinement over dirty slices in `RopeTree`. |
 
 ### `engine/ropetree/RopeTree.py`
 

@@ -23,8 +23,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `4` module(s) (`CorpusBuilder.py, CorpusCatalog.py, ExternalFetcher.py, ScoreParsers.py`)
-- **Graphify Community Membership**: `Community 3`, `Community 4`, `Community 32`
-- **Live AST Footprint**: `65` Graphify symbol nodes, `623` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 3`, `Community 32`, `Community 111`
+- **Live AST Footprint**: `65` Graphify symbol nodes, `626` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -103,6 +103,7 @@ flowchart LR
 |---|---:|
 | `tests/test_gate6_dna_scale.py` | `6` |
 | `tests/test_real_world_blind_benchmarks.py` | `4` |
+| `tests/test_s01_hygiene_bugs_polar.py` | `3` |
 | `tests/test_dna_part_b.py` | `2` |
 | `tests/test_dna_part_c.py` | `2` |
 | `tests/test_dna_part_d.py` | `2` |
@@ -120,8 +121,8 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/dna/CorpusBuilder.py` | `engine.dna.CorpusBuilder` | `376` | `15` | `C32` | `201` | `0` | `0` | `2` / `11` |
-| `engine/dna/CorpusCatalog.py` | `engine.dna.CorpusCatalog` | `181` | `10` | `C4` | `56` | `10` | `2` | `1` / `4` |
-| `engine/dna/ExternalFetcher.py` | `engine.dna.ExternalFetcher` | `452` | `12` | `C4` | `201` | `0` | `0` | `5` / `14` |
+| `engine/dna/CorpusCatalog.py` | `engine.dna.CorpusCatalog` | `200` | `10` | `C111` | `59` | `10` | `2` | `1` / `4` |
+| `engine/dna/ExternalFetcher.py` | `engine.dna.ExternalFetcher` | `452` | `12` | `C111` | `201` | `0` | `0` | `5` / `14` |
 | `engine/dna/ScoreParsers.py` | `engine.dna.ScoreParsers` | `433` | `15` | `C3` | `165` | `5` | `0` | `2` / `19` |
 
 ### `engine/dna/CorpusBuilder.py`
@@ -153,17 +154,17 @@ flowchart LR
 | `DEFAULT_EXTERNAL_CORPUS_DIR` | `L9` | `DATA_DIR / 'external_corpus'` |
 | `DEFAULT_SCALED_CORPUS_DIR` | `L10` | `DATA_DIR / 'external_corpus_scaled'` |
 | `DEFAULT_BLIND_BENCHMARK_DIR` | `L11` | `DATA_DIR / 'blind_benchmarks'` |
-| `HOLD_OUT_PATTERNS` | `L13` | `('etudes_op_25/11', 'etudes_op_25_11', 'winter_wind', 'winterwind', 'op25_11', 'op_25_11', 'mountain_king', 'peer_gynt')` |
-| `_HTTP_HEADERS` | `L18` | `{'User-Agent': 'SaveMyMusic-RealCorpusFetcher/1.0 (https://github.com/SaveMyMusic; academic-research)'}` |
-| `_ASAP_RAW` | `L19` | `'https://raw.githubusercontent.com/fosfrancesco/asap-dataset/master'` |
-| `_OPENSCORE_LIEDER_RAW` | `L20` | `'https://raw.githubusercontent.com/OpenScore/Lieder/main/scores'` |
-| `REAL_EXTERNAL_CORPUS_SPECS` | `L42` | `[ExternalScoreSpec(pieceId='bach_bwv_846_prelude', styleLabel='bach', composer='Bach', title='WTC Book 1 Prelude No. 1 in C major BWV 846', scoreUrl=f'{_ASAP_RAW}/Bach/Prelude/bwv_846/xml_score.musicxml', scoreExt='.m...` |
-| `BLIND_BENCHMARK_SPECS` | `L79` | `{'chopin_winter_wind': {'title': 'Chopin Etude Op. 25 No. 11 in A minor (Winter Wind)', 'preset': 'solo_piano', 'expected_style': 'chopin', 'score_url': f'{_ASAP_RAW}/Chopin/Etudes_op_25/11/xml_score.musicxml', 'score...` |
-| `SCALED_LIVE_AUDIO_MAP` | `L100` | `{'bach/prelude/bwv_846': 'File:JS Bach - Well Tempered Clavier - Prelude in Fugue No.1 in C major.ogg', 'bach/prelude/bwv_847': 'File:Kimiko Ishizaka - Bach - Well-Tempered Clavier, Book 1 - 03 Prelude No. 2 in C mino...` |
+| `HOLD_OUT_PATTERNS` | `L13` | `('etudes_op_25/11', 'etudes_op_25_11', 'winter_wind', 'winterwind', 'op25_11', 'op_25_11', 'mountain_king', 'peer_gynt', 'don_juan', 'donjuan', 'bwv_1007', 'bwv1007', 'bwv_1011', 'bwv1011', 'bwv_1004', 'bwv1004', 'kod...` |
+| `_HTTP_HEADERS` | `L37` | `{'User-Agent': 'SaveMyMusic-RealCorpusFetcher/1.0 (https://github.com/SaveMyMusic; academic-research)'}` |
+| `_ASAP_RAW` | `L38` | `'https://raw.githubusercontent.com/fosfrancesco/asap-dataset/master'` |
+| `_OPENSCORE_LIEDER_RAW` | `L39` | `'https://raw.githubusercontent.com/OpenScore/Lieder/main/scores'` |
+| `REAL_EXTERNAL_CORPUS_SPECS` | `L61` | `[ExternalScoreSpec(pieceId='bach_bwv_846_prelude', styleLabel='bach', composer='Bach', title='WTC Book 1 Prelude No. 1 in C major BWV 846', scoreUrl=f'{_ASAP_RAW}/Bach/Prelude/bwv_846/xml_score.musicxml', scoreExt='.m...` |
+| `BLIND_BENCHMARK_SPECS` | `L98` | `{'chopin_winter_wind': {'title': 'Chopin Etude Op. 25 No. 11 in A minor (Winter Wind)', 'preset': 'solo_piano', 'expected_style': 'chopin', 'score_url': f'{_ASAP_RAW}/Chopin/Etudes_op_25/11/xml_score.musicxml', 'score...` |
+| `SCALED_LIVE_AUDIO_MAP` | `L119` | `{'bach/prelude/bwv_846': 'File:JS Bach - Well Tempered Clavier - Prelude in Fugue No.1 in C major.ogg', 'bach/prelude/bwv_847': 'File:Kimiko Ishizaka - Bach - Well-Tempered Clavier, Book 1 - 03 Prelude No. 2 in C mino...` |
 
 #### Classes & Complete Data Contracts
 
-##### `ExternalScoreSpec(CamelModel)` (`L23`)
+##### `ExternalScoreSpec(CamelModel)` (`L42`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -176,7 +177,7 @@ flowchart LR
 | `liveAudioWikiTitle` | `str \| None` | `None` |
 | `asapPerfMidiUrl` | `str \| None` | `None` |
 
-##### `DownloadedExternalItem(CamelModel)` (`L34`)
+##### `DownloadedExternalItem(CamelModel)` (`L53`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -190,11 +191,11 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `isHeldOutPath` | **public** | `L139` | `2` | `(pathOrUrl) -> bool` | - |
-| `_slugifyPieceId` | internal | `L144` | `2` | `(raw) -> str` | - |
-| `_mapAsapComposerToStyle` | internal | `L149` | `5` | `(composer, scoreRel) -> str` | - |
-| `_mapOpenscoreComposerToStyle` | internal | `L164` | `10` | `(folder) -> str \| None` | - |
-| `_matchScaledLiveAudio` | internal | `L179` | `3` | `(scoreRel) -> str \| None` | - |
+| `isHeldOutPath` | **public** | `L158` | `2` | `(pathOrUrl) -> bool` | - |
+| `_slugifyPieceId` | internal | `L163` | `2` | `(raw) -> str` | - |
+| `_mapAsapComposerToStyle` | internal | `L168` | `5` | `(composer, scoreRel) -> str` | - |
+| `_mapOpenscoreComposerToStyle` | internal | `L183` | `10` | `(folder) -> str \| None` | - |
+| `_matchScaledLiveAudio` | internal | `L198` | `3` | `(scoreRel) -> str \| None` | - |
 
 ### `engine/dna/ExternalFetcher.py`
 

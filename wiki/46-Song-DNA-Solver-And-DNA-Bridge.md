@@ -28,7 +28,7 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `3` module(s) (`Benchmark.py, DNABridge.py, DNASolver.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 33`, `Community 38`, `Community 40`, `Community 51`, `Community 53`
+- **Graphify Community Membership**: `Community 6`, `Community 23`, `Community 33`, `Community 34`, `Community 35`, `Community 38`, `Community 54`, `Community 73`, `Community 83`, `Community 100`
 - **Live AST Footprint**: `58` Graphify symbol nodes, `571` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -136,7 +136,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/dna/Benchmark.py` | `engine.dna.Benchmark` | `456` | `9` | `C51` | `149` | `0` | `2` | `2` / `10` |
+| `engine/dna/Benchmark.py` | `engine.dna.Benchmark` | `456` | `9` | `C100` | `149` | `0` | `2` | `2` / `10` |
 | `engine/dna/DNABridge.py` | `engine.dna.DNABridge` | `542` | `15` | `C33` | `203` | `0` | `2` | `6` / `16` |
 | `engine/dna/DNASolver.py` | `engine.dna.DNASolver` | `450` | `11` | `C38` | `219` | `2` | `4` | `1` / `12` |
 

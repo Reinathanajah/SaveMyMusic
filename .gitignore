@@ -46,6 +46,7 @@ MP4Test/
 
 # Local agent protocol, Graphify knowledge graph, and Obsidian persistent node vault
 AGENTS.md
+Response.txt
 graphify-out/
 .graphify/
 .graphify*

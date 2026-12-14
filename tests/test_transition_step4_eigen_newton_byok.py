@@ -98,14 +98,14 @@ def runStep4Verification() -> None:
         )
     graph = graph.model_copy(update={"residualBars": auditBars})
 
-    # 1. Build Hot float64 Multi-Res Reassigned DFT DB
+    # 1. Build Hot float32 Pitch-Compressed Multi-Res DB (hop=256)
     hotDb = buildHotSpectralDb(yClip, ccfg, hallProfile=hall)
     print(
         f"HotSpectralDB built: V_cqt={hotDb.vCqt.shape} ({hotDb.vCqt.dtype}), "
-        f"STFT_4096={hotDb.stftHiMag.shape} ({hotDb.stftHiMag.dtype})"
+        f"pitchMagH1={hotDb.pitchMagH1.shape} ({hotDb.pitchMagH1.dtype})"
     )
-    if hotDb.vCqt.dtype != np.float64 or hotDb.stftHiMag.dtype != np.float64:
-        raise RuntimeError("HotSpectralDB must store highest-precision float64 tensors!")
+    if hotDb.vCqt.dtype != np.float32 or hotDb.pitchMagH1.dtype != np.float32:
+        raise RuntimeError("HotSpectralDB must store pitch-compressed float32 tensors!")
 
     # 2. Run Inner Continuous Gauss-Newton + Eigenmode Anomaly Projection
     eigenRep = analyzeEigenAnomaliesAndGaussNewton(

@@ -115,13 +115,15 @@ def loadPreset(presetNameOrPath: str | Path) -> InstrumentationPreset:
 class CQTConfig(CamelModel):
     sampleRate: int = 44100
     hopLength: int = 512
-    fminMidi: int = 24  # C1 (32.70 Hz)
+    fminMidi: int = 21  # A0 (27.50 Hz, full 88-key piano A0..C8)
+    fmaxMidi: int = 108  # C8 (4186.01 Hz)
     binsPerOctave: int = 36  # 3 bins per semitone (33.3 cent resolution)
-    nOctaves: int = 7  # C1..C8 (252 bins)
+    nOctaves: int = 7  # Legacy octave field retained for wire compatibility
 
     @property
     def nBins(self) -> int:
-        return self.binsPerOctave * self.nOctaves
+        spanSemitones = max(12, self.fmaxMidi - self.fminMidi + 1)
+        return int(round(spanSemitones * (self.binsPerOctave / 12.0)))
 
     @property
     def frameDurationSec(self) -> float:
@@ -175,7 +177,6 @@ class RopeTreeConfig(CamelModel):
 
 
 class SynthesisConfig(CamelModel):
-    dynamicLevels: tuple[str, ...] = ("pp", "p", "mp", "mf", "f", "ff")
     mixerRidgeLambda: float = 0.08
     mixerGainMin: float = 0.25
     mixerGainMax: float = 2.50
@@ -196,7 +197,6 @@ class ConductorConfig(CamelModel):
     hairpinMinStepDelta: int = 2  # Min dynamic rank delta (e.g. p -> mf or mp -> f)
     tempoCurveMinSlope: float = 0.14  # Relative beat-duration slope threshold for rit./accel.
     dpGridSwitchPenalty: float = 0.025  # Penalize rapid switching between 1/16, 1/12, 1/32 grids
-    dpComplexityPenalty: float = 0.012  # Mildly prefer cleaner 1/16 over 1/32 unless timing warrants
     enableConductorPass: bool = True
     enableDpQuantizer: bool = True
 

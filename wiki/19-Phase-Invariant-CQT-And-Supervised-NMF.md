@@ -51,8 +51,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`CQTNMF.py, __init__.py`)
-- **Graphify Community Membership**: `Community 14`, `Community 18`, `Community 26`
-- **Live AST Footprint**: `20` Graphify symbol nodes, `250` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 18`, `Community 74`
+- **Live AST Footprint**: `20` Graphify symbol nodes, `251` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -130,13 +130,14 @@ flowchart LR
 | `tests/test_transition_step3_sphere_and_musescore_adapter.py` | `3` |
 | `tests/test_transition_step5_dual_winter_wind_full.py` | `3` |
 | `tests/test_unit1a_ingress_hall_tuning_codec.py` | `3` |
+| `tests/test_yourmt3_loader_and_cache.py` | `1` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/spectral/CQTNMF.py` | `engine.spectral.CQTNMF` | `515` | `13` | `C18` | `242` | `1` | `0` | `7` / `11` |
-| `engine/spectral/__init__.py` | `engine.spectral` | `16` | `0` | `C18` | `8` | `0` | `0` | `0` / `0` |
+| `engine/spectral/__init__.py` | `engine.spectral` | `16` | `0` | `C18` | `9` | `0` | `0` | `0` / `0` |
 
 ### `engine/spectral/CQTNMF.py`
 

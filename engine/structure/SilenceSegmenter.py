@@ -100,9 +100,7 @@ def segmentBySilence(
     hopLen = max(32, int(round(hopSec * sampleRate)))
 
     if n < frameLen:
-        rms = float(np.sqrt(np.mean(audio.astype(np.float64) ** 2)))
-        db = 20.0 * np.log10(rms + 1e-12)
-        return [(0.0, duration)] if db > thresholdDbfs else [(0.0, duration)]
+        return [(0.0, duration)]
 
     isSilent = _computeSilenceMask(audio, frameLen, hopLen, thresholdDbfs)
     minSilentFrames = max(1, int(np.ceil(minSilenceSec / hopSec)))

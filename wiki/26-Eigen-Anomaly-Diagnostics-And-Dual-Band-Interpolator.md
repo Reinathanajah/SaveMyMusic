@@ -30,7 +30,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`DualBandInterpolator.py, EigenNewton.py`)
-- **Graphify Community Membership**: `Community 5`, `Community 25`, `Community 26`
+- **Graphify Community Membership**: `Community 5`, `Community 25`, `Community 53`
 - **Live AST Footprint**: `38` Graphify symbol nodes, `359` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -118,7 +118,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/spectral/DualBandInterpolator.py` | `engine.spectral.DualBandInterpolator` | `427` | `12` | `C25` | `141` | `0` | `1` | `1` / `16` |
-| `engine/spectral/EigenNewton.py` | `engine.spectral.EigenNewton` | `500` | `10` | `C5` | `218` | `0` | `1` | `1` / `14` |
+| `engine/spectral/EigenNewton.py` | `engine.spectral.EigenNewton` | `500` | `10` | `C53` | `218` | `0` | `1` | `1` / `14` |
 
 ### `engine/spectral/DualBandInterpolator.py`
 

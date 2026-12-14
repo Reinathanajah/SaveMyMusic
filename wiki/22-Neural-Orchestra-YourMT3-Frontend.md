@@ -27,8 +27,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `1` module(s) (`NeuralOrchestra.py`)
-- **Graphify Community Membership**: `Community 11`
-- **Live AST Footprint**: `21` Graphify symbol nodes, `153` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 11`, `Community 56`, `Community 116`
+- **Live AST Footprint**: `21` Graphify symbol nodes, `155` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -70,13 +70,13 @@ flowchart LR
 | Test Suite | Graphify Reference Edges |
 |---|---:|
 | `tests/test_gate5_neural_orchestra.py` | `7` |
-| `tests/test_yourmt3_loader_and_cache.py` | `3` |
+| `tests/test_yourmt3_loader_and_cache.py` | `2` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/NeuralOrchestra.py` | `engine.spectral.NeuralOrchestra` | `493` | `14` | `C11` | `153` | `5` | `1` | `4` / `13` |
+| `engine/spectral/NeuralOrchestra.py` | `engine.spectral.NeuralOrchestra` | `493` | `14` | `C11` | `155` | `5` | `1` | `4` / `13` |
 
 ### `engine/spectral/NeuralOrchestra.py`
 
@@ -92,7 +92,7 @@ flowchart LR
 
 #### Classes & Complete Data Contracts
 
-##### `RawMT3Note(FrozenCamelModel)` (`L30`)
+##### `RawMT3Note(FrozenCamelModel)` (`L31`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -107,23 +107,23 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `ensureYourmt3Checkpoint` | **public** | `L39` | `5` | `(ckptPath) -> Path` | Ensure the pretrained YourMT3+ MoE checkpoint exists locally (downloads once if missing). |
-| `_loadYourmt3Model` | internal | `L56` | `2` | `(device, ckptPath) -> Any` | Load and cache in-repo YourMT3+ MoE (`engine.neural.yourmt3`) from local `.ckpt`. |
-| `transcribeOrchestraRawYourmt3` | **public** | `L69` | `14` | `(audio, sampleRate, minDurationSec, device, ckptPath) -> list[RawMT3Note]` | Transcribe multi-instrument orchestral audio using pretrained YourMT3+ MoE (YPTF.MoE+Multi). |
-| `_gmFixedFamily` | internal | `L148` | `5` | `(gmProg) -> str \| None` | - |
-| `_gmLoudClimaxFamily` | internal | `L160` | `13` | `(gmProg, midiPitch, velocity, hasPercussion) -> str \| None` | - |
-| `_gmToTargetFamily` | internal | `L179` | `4` | `(gmProg, midiPitch, velocity, hasPiano, hasPercussion) -> str` | Map YourMT3+ `mc13` / General MIDI program (0..127) cleanly onto SaveMyMusic orchestral families. |
-| `_fitPitchToSpec` | internal | `L220` | `3` | `(p, spec) -> int` | Clamp gently into the instrument's physical playable bounds by octave if needed. |
-| `_specialGmChoice` | internal | `L230` | `13` | `(rn, quietSection, specById, gmExactMap) -> InstrumentSpec \| None` | Special orchestral realism rules for YourMT3+ GM classes: |
-| `_registerStratifiedChoice` | internal | `L254` | `7` | `(p, specsLowToHigh, usedPitchInst) -> InstrumentSpec` | Register-stratified assignment within family (handles String Ensemble GM 48/49, Brass Section GM 61, etc.). |
-| `_assignFamilyClusterToSpecs` | internal | `L282` | `6` | `(cluster, familySpecs, gmExactMap, quietSection) -> list[tuple[RawMT3Note, InstrumentSpec]]` | Assign a simultaneous cluster of notes belonging to one orchestral family onto playable preset `InstrumentSpec`s with zero pitch duplicat... |
-| `_bucketNotesByFamily` | internal | `L314` | `6` | `(rawNotes, preset, byFamily) -> dict[str, list[RawMT3Note]]` | - |
-| `_clusterSimultaneousOnsets` | internal | `L336` | `3` | `(fNotes) -> list[list[RawMT3Note]]` | Cluster simultaneous onsets within 40 ms (anchored to the first onset of each cluster). |
-| `_routeFamilyNotes` | internal | `L353` | `4` | `(fNotes, fSpecs, gmExactMap) -> list[NoteEvent]` | - |
-| `_pruneMicroBleed` | internal | `L379` | `9` | `(routed, preset) -> list[NoteEvent]` | Prune isolated micro-bleed tracks: if a heavy brass/timpani instrument has < 3 notes total across an entire > 30s piece (and is NOT an op... |
-| `_dedupeOverlappingNotes` | internal | `L404` | `8` | `(routed) -> list[NoteEvent]` | Deduplicate overlapping identical (instrumentId, midiPitch) notes within 40 ms. |
-| `mapYourmt3ToOrchestraPreset` | **public** | `L424` | `5` | `(rawNotes, preset) -> list[NoteEvent]` | Route raw multi-track YourMT3+ notes into `preset` instruments with: |
-| `transcribeOrchestraNeural` | **public** | `L453` | `3` | `(audio, structure, preset, sampleRate, device, ckptPath) -> CandidateNoteGraph` | Gate 5 Multi-Instrument Orchestral Neural AMT Frontend: |
+| `ensureYourmt3Checkpoint` | **public** | `L40` | `5` | `(ckptPath) -> Path` | Ensure the pretrained YourMT3+ MoE checkpoint exists locally (downloads once if missing). |
+| `_loadYourmt3Model` | internal | `L57` | `3` | `(device, ckptPath) -> Any` | Load and cache in-repo YourMT3+ MoE (`engine.neural.yourmt3`) from local `.ckpt`. |
+| `transcribeOrchestraRawYourmt3` | **public** | `L73` | `14` | `(audio, sampleRate, minDurationSec, device, ckptPath) -> list[RawMT3Note]` | Transcribe multi-instrument orchestral audio using pretrained YourMT3+ MoE (YPTF.MoE+Multi). |
+| `_gmFixedFamily` | internal | `L152` | `5` | `(gmProg) -> str \| None` | - |
+| `_gmLoudClimaxFamily` | internal | `L164` | `13` | `(gmProg, midiPitch, velocity, hasPercussion) -> str \| None` | - |
+| `_gmToTargetFamily` | internal | `L183` | `4` | `(gmProg, midiPitch, velocity, hasPiano, hasPercussion) -> str` | Map YourMT3+ `mc13` / General MIDI program (0..127) cleanly onto SaveMyMusic orchestral families. |
+| `_fitPitchToSpec` | internal | `L224` | `3` | `(p, spec) -> int` | Clamp gently into the instrument's physical playable bounds by octave if needed. |
+| `_specialGmChoice` | internal | `L234` | `13` | `(rn, quietSection, specById, gmExactMap) -> InstrumentSpec \| None` | Special orchestral realism rules for YourMT3+ GM classes: |
+| `_registerStratifiedChoice` | internal | `L258` | `7` | `(p, specsLowToHigh, usedPitchInst) -> InstrumentSpec` | Register-stratified assignment within family (handles String Ensemble GM 48/49, Brass Section GM 61, etc.). |
+| `_assignFamilyClusterToSpecs` | internal | `L286` | `6` | `(cluster, familySpecs, gmExactMap, quietSection) -> list[tuple[RawMT3Note, InstrumentSpec]]` | Assign a simultaneous cluster of notes belonging to one orchestral family onto playable preset `InstrumentSpec`s with zero pitch duplicat... |
+| `_bucketNotesByFamily` | internal | `L318` | `6` | `(rawNotes, preset, byFamily) -> dict[str, list[RawMT3Note]]` | - |
+| `_clusterSimultaneousOnsets` | internal | `L340` | `3` | `(fNotes) -> list[list[RawMT3Note]]` | Cluster simultaneous onsets within 40 ms (anchored to the first onset of each cluster). |
+| `_routeFamilyNotes` | internal | `L357` | `4` | `(fNotes, fSpecs, gmExactMap) -> list[NoteEvent]` | - |
+| `_pruneMicroBleed` | internal | `L383` | `9` | `(routed, preset) -> list[NoteEvent]` | Prune isolated micro-bleed tracks: if a heavy brass/timpani instrument has < 3 notes total across an entire > 30s piece (and is NOT an op... |
+| `_dedupeOverlappingNotes` | internal | `L408` | `8` | `(routed) -> list[NoteEvent]` | Deduplicate overlapping identical (instrumentId, midiPitch) notes within 40 ms. |
+| `mapYourmt3ToOrchestraPreset` | **public** | `L428` | `5` | `(rawNotes, preset) -> list[NoteEvent]` | Route raw multi-track YourMT3+ notes into `preset` instruments with: |
+| `transcribeOrchestraNeural` | **public** | `L457` | `3` | `(audio, structure, preset, sampleRate, device, ckptPath) -> CandidateNoteGraph` | Gate 5 Multi-Instrument Orchestral Neural AMT Frontend: |
 
 ---
 

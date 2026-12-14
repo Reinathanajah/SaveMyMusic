@@ -176,6 +176,41 @@ DO UPDATE SET
 """
 
 
+_LEGACY_CQT_BINS = 252
+_LEGACY_LOW_PAD = 9  # (24 - 21) * 3 bins for A0, A#0, B0
+_LEGACY_HIGH_PAD = 3  # 3 bins for C8 (MIDI 108)
+
+
+def _alignLegacyCqtVec(vec: np.ndarray, padMode: str = "constant") -> np.ndarray:
+    # shortcut: pad legacy 252-bin (C1..B7) SQLite blobs by (9, 3) onto 264-bin (A0..C8), drop after WP-O2 recalib
+    if len(vec) == _LEGACY_CQT_BINS:
+        return np.pad(vec, (_LEGACY_LOW_PAD, _LEGACY_HIGH_PAD), mode=padMode)
+    return vec
+
+
+def _codecFallbackOrder(codecProfile: str) -> tuple[str, ...]:
+    raw = (
+        ("none", "social_lossy_mix", "youtube_opus128")
+        if codecProfile == "none"
+        else (codecProfile, "social_lossy_mix", "youtube_opus128", "none")
+    )
+    return tuple(dict.fromkeys(raw))
+
+
+def _buildBasisIndexMaps(
+    layers: dict[str, tuple[np.ndarray, list[tuple[str, int]], list[DeTailRecord], np.ndarray]],
+) -> tuple[dict[str, dict[tuple[str, int], int]], dict[str, dict[int, int]]]:
+    keyMaps: dict[str, dict[tuple[str, int], int]] = {}
+    pitchMaps: dict[str, dict[int, int]] = {}
+    for dName, (_, keys, _, _) in layers.items():
+        keyMaps[dName] = {k: i for i, k in enumerate(keys)}
+        pmap: dict[int, int] = {}
+        for i, (_, p) in enumerate(keys):
+            pmap.setdefault(p, i)
+        pitchMaps[dName] = pmap
+    return keyMaps, pitchMaps
+
+
 def _serializeTemplateRow(
     presetName: str,
     record: DeTailRecord,
@@ -306,39 +341,18 @@ class DeTailStore:
         records: list[DeTailRecord] = []
 
         for row in rows:
-            (
-                instId,
-                midiPitch,
-                dyn,
-                sr,
-                nBins,
-                centroid,
-                atkRms,
-                susRms,
-                susCqtNorm,
-                decayS,
-                hJson,
-                sBlob,
-                tBlob,
-            ) = row
-            sVec = np.frombuffer(sBlob, dtype=np.float32).copy()
-            tVec = np.frombuffer(tBlob, dtype=np.float32).copy()
+            instId, midiPitch, dyn, sr, _nBins, centroid, atkRms, susRms, susCqtNorm, decayS, hJson, sBlob, tBlob = row
+            sVec = _alignLegacyCqtVec(np.frombuffer(sBlob, dtype=np.float32).copy())
+            tVec = _alignLegacyCqtVec(np.frombuffer(tBlob, dtype=np.float32).copy())
             sustainCols.append(sVec)
             tailCols.append(tVec)
             keys.append((str(instId), int(midiPitch)))
             records.append(
                 DeTailRecord(
-                    instrumentId=str(instId),
-                    midiPitch=int(midiPitch),
-                    dynamic=str(dyn),
-                    sampleRate=int(sr),
-                    nCqtBins=int(nBins),
-                    spectralCentroidHz=float(centroid),
-                    attackRms=float(atkRms),
-                    sustainRms=float(susRms),
-                    sustainCqtNorm=float(susCqtNorm),
-                    tailDecaySec=float(decayS),
-                    harmonicRatios=json.loads(hJson),
+                    instrumentId=str(instId), midiPitch=int(midiPitch), dynamic=str(dyn),
+                    sampleRate=int(sr), nCqtBins=int(len(sVec)), spectralCentroidHz=float(centroid),
+                    attackRms=float(atkRms), sustainRms=float(susRms), sustainCqtNorm=float(susCqtNorm),
+                    tailDecaySec=float(decayS), harmonicRatios=json.loads(hJson),
                 )
             )
 
@@ -347,54 +361,27 @@ class DeTailStore:
         return wSustain, keys, records, wTail
 
     def saveResidualBar(
-        self,
-        runId: str,
-        measureNumber: int,
-        startSec: float,
-        endSec: float,
-        cqtResidual: float,
-        confidence: float,
+        self, runId: str, measureNumber: int, startSec: float, endSec: float, cqtResidual: float, confidence: float
     ) -> None:
         with self._connect() as conn:
             conn.execute(
-                """
-                INSERT INTO slice_residuals (run_id, measure_number, start_sec, end_sec, cqt_residual, confidence)
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(run_id, measure_number) DO UPDATE SET
-                    start_sec=excluded.start_sec,
-                    end_sec=excluded.end_sec,
-                    cqt_residual=excluded.cqt_residual,
-                    confidence=excluded.confidence
-                """,
+                "INSERT INTO slice_residuals (run_id, measure_number, start_sec, end_sec, cqt_residual, confidence) "
+                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(run_id, measure_number) DO UPDATE SET "
+                "start_sec=excluded.start_sec, end_sec=excluded.end_sec, "
+                "cqt_residual=excluded.cqt_residual, confidence=excluded.confidence",
                 (runId, measureNumber, startSec, endSec, cqtResidual, confidence),
             )
 
     def saveCodecWeights(
-        self,
-        presetName: str,
-        codecProfile: str,
-        weights: np.ndarray,
-        channels: list[str],
+        self, presetName: str, codecProfile: str, weights: np.ndarray, channels: list[str]
     ) -> None:
         wVec = np.ascontiguousarray(weights, dtype=np.float32)
         with self._connect() as conn:
             conn.execute(
-                """
-                INSERT INTO codec_weights (
-                    preset_name, codec_profile, n_cqt_bins, channels_json, weights_blob
-                ) VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(preset_name, codec_profile) DO UPDATE SET
-                    n_cqt_bins=excluded.n_cqt_bins,
-                    channels_json=excluded.channels_json,
-                    weights_blob=excluded.weights_blob
-                """,
-                (
-                    presetName,
-                    codecProfile,
-                    int(len(wVec)),
-                    json.dumps(list(channels)),
-                    sqlite3.Binary(wVec.tobytes()),
-                ),
+                "INSERT INTO codec_weights (preset_name, codec_profile, n_cqt_bins, channels_json, weights_blob) "
+                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(preset_name, codec_profile) DO UPDATE SET "
+                "n_cqt_bins=excluded.n_cqt_bins, channels_json=excluded.channels_json, weights_blob=excluded.weights_blob",
+                (presetName, codecProfile, int(len(wVec)), json.dumps(list(channels)), sqlite3.Binary(wVec.tobytes())),
             )
 
     def loadCodecWeights(
@@ -402,26 +389,24 @@ class DeTailStore:
         presetName: str,
         codecProfile: str,
     ) -> tuple[np.ndarray, list[str]] | None:
+        candidates = (codecProfile,) if codecProfile == "none" else tuple(
+            dict.fromkeys((codecProfile, "social_lossy_mix", "youtube_opus128"))
+        )
+        row = None
         with self._connect() as conn:
-            row = conn.execute(
-                """
-                SELECT channels_json, weights_blob FROM codec_weights
-                WHERE preset_name=? AND codec_profile=?
-                """,
-                (presetName, codecProfile),
-            ).fetchone()
-            if not row and codecProfile != "none" and codecProfile != "social_lossy_mix":
+            for cProf in candidates:
                 row = conn.execute(
-                    """
-                    SELECT channels_json, weights_blob FROM codec_weights
-                    WHERE preset_name=? AND codec_profile='social_lossy_mix'
-                    """,
-                    (presetName,),
+                    "SELECT channels_json, weights_blob FROM codec_weights WHERE preset_name=? AND codec_profile=?",
+                    (presetName, cProf),
                 ).fetchone()
+                if row:
+                    break
         if not row:
             return None
         channels = json.loads(row[0])
-        weights = np.frombuffer(row[1], dtype=np.float32).astype(np.float64).copy()
+        weights = _alignLegacyCqtVec(
+            np.frombuffer(row[1], dtype=np.float32).astype(np.float64).copy(), padMode="edge"
+        )
         return weights, channels
 
     def saveMeta(self, presetName: str, metaKey: str, metaValue: str) -> None:
@@ -459,46 +444,42 @@ class DeTailStore:
         codecProfile: str = "none",
     ) -> MultiDynamicBasis:
         """
-        Load all available calibrated dynamic layers for `preset_name` under `codec_profile`
-        (preferring 3-dynamic `p/mf/f`, falling back to `pp/mf/ff`, then lossless `p/mf/f`,
-        then single `mf`), returning a `MultiDynamicBasis` ready for velocity-matched projection.
+        Load available calibrated dynamic layers for `presetName` under `codecProfile`
+        (preferring `p/mf/f`, `pp/mf/ff`, then single `mf`, falling back across
+        `social_lossy_mix`, `youtube_opus128`, and lossless `none`).
         """
         from engine.ingress.CodecProfile import dynamicStorageKey
 
-        candidateSets: list[tuple[str, tuple[tuple[str, float], ...]]] = [
-            (codecProfile, (("p", 54.0), ("mf", 86.0), ("f", 112.0))),
-            (codecProfile, (("pp", 40.0), ("mf", 86.0), ("ff", 118.0))),
-            ("none", (("p", 54.0), ("mf", 86.0), ("f", 112.0))),
-            ("none", (("pp", 40.0), ("mf", 86.0), ("ff", 118.0))),
-        ]
-
+        codecOrder = _codecFallbackOrder(codecProfile)
+        dynTriples = (
+            (("p", 54.0), ("mf", 86.0), ("f", 112.0)),
+            (("pp", 40.0), ("mf", 86.0), ("ff", 118.0)),
+        )
         layers: dict[str, tuple[np.ndarray, list[tuple[str, int]], list[DeTailRecord], np.ndarray]] = {}
-        keyMaps: dict[str, dict[tuple[str, int], int]] = {}
-        pitchMaps: dict[str, dict[int, int]] = {}
         anchors: list[tuple[str, float]] = []
         usedCodec = codecProfile
 
-        for cProf, dynSpecs in candidateSets:
-            foundAny = {}
-            foundAnchors = []
-            for dName, vCenter in dynSpecs:
-                dKey = dynamicStorageKey(dName, cProf)  # type: ignore[arg-type]
-                if self.countTemplates(presetName, dKey) > 0:
-                    foundAny[dName] = self.loadBasisMatrix(presetName, instrumentIds, dynamic=dKey)
-                    foundAnchors.append((dName, vCenter))
-            if len(foundAny) >= 2:
-                layers = foundAny
-                anchors = foundAnchors
-                usedCodec = cProf
+        for cProf in codecOrder:
+            for dynSpecs in dynTriples:
+                foundAny = {}
+                foundAnchors = []
+                for dName, vCenter in dynSpecs:
+                    dKey = dynamicStorageKey(dName, cProf)  # type: ignore[arg-type]
+                    if self.countTemplates(presetName, dKey) > 0:
+                        foundAny[dName] = self.loadBasisMatrix(presetName, instrumentIds, dynamic=dKey)
+                        foundAnchors.append((dName, vCenter))
+                if len(foundAny) >= 2:
+                    layers, anchors, usedCodec = foundAny, foundAnchors, cProf
+                    break
+            if layers:
                 break
 
         if not layers:
-            # Single-dynamic fallback (backwards compatible with legacy single-mf presets)
-            for dKey in (dynamicStorageKey("mf", codecProfile), "mf"):  # type: ignore[arg-type]
+            for cProf in codecOrder:
+                dKey = dynamicStorageKey("mf", cProf)  # type: ignore[arg-type]
                 if self.countTemplates(presetName, dKey) > 0:
                     layers["mf"] = self.loadBasisMatrix(presetName, instrumentIds, dynamic=dKey)
-                    anchors = [("mf", 86.0)]
-                    usedCodec = codecProfile if "@" in dKey else "none"
+                    anchors, usedCodec = [("mf", 86.0)], cProf
                     break
 
         if not layers:
@@ -506,14 +487,7 @@ class DeTailStore:
                 f"No calibration templates found for preset='{presetName}' (codec='{codecProfile}') in '{self.dbPath}'."
             )
 
-        for dName, (_, keys, _, _) in layers.items():
-            kmap: dict[tuple[str, int], int] = {k: i for i, k in enumerate(keys)}
-            pmap: dict[int, int] = {}
-            for i, (_, p) in enumerate(keys):
-                pmap.setdefault(p, i)
-            keyMaps[dName] = kmap
-            pitchMaps[dName] = pmap
-
+        keyMaps, pitchMaps = _buildBasisIndexMaps(layers)
         return MultiDynamicBasis(
             presetName=presetName,
             codecProfile=usedCodec,

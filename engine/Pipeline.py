@@ -287,13 +287,6 @@ def runRecoveryStage2(
         dynamicRef=effectiveDynKey,
         enableLsqMixer=routingPlan.enableLsqMultitrackMixer,
     )
-    graph, conductorReport = runConductorPass(
-        graph=graph,
-        preset=preset,
-        structure=structure,
-        cfg=cfg.conductor,
-        enableCircle2FamilyPromotion=routingPlan.enableRtreeCircle2FamilyPromotion,
-    )
     formMarkers, octaveShifts = analyzeMusicalForm(graph=graph, preset=preset)
     graph = graph.model_copy(update={"formMarkers": formMarkers, "octaveShifts": octaveShifts})
 

@@ -32,8 +32,8 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `3` module(s) (`MeterTempo.py, SilenceSegmenter.py, __init__.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 49`
-- **Live AST Footprint**: `12` Graphify symbol nodes, `114` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 49`
+- **Live AST Footprint**: `12` Graphify symbol nodes, `117` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -92,6 +92,7 @@ flowchart LR
 | Test Suite | Graphify Reference Edges |
 |---|---:|
 | `tests/test_structure.py` | `11` |
+| `tests/test_s01_hygiene_bugs_polar.py` | `3` |
 | `tests/test_all_features_and_byok_isolated.py` | `1` |
 | `tests/test_gate4_piano_e2e.py` | `1` |
 | `tests/test_gate5_neural_orchestra.py` | `1` |
@@ -104,7 +105,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/structure/MeterTempo.py` | `engine.structure.MeterTempo` | `130` | `15` | `C49` | `29` | `0` | `0` | `2` / `1` |
-| `engine/structure/SilenceSegmenter.py` | `engine.structure.SilenceSegmenter` | `122` | `7` | `C49` | `33` | `0` | `0` | `1` / `4` |
+| `engine/structure/SilenceSegmenter.py` | `engine.structure.SilenceSegmenter` | `120` | `6` | `C49` | `36` | `0` | `0` | `1` / `4` |
 | `engine/structure/__init__.py` | `engine.structure` | `111` | `12` | `C49` | `52` | `0` | `0` | `1` / `0` |
 
 ### `engine/structure/MeterTempo.py`
@@ -127,7 +128,7 @@ flowchart LR
 | `_findSplitSilences` | internal | `L22` | `6` | `(isSilent, minSilentFrames, hopSec, frameSec, duration) -> list[tuple[float, float]]` | - |
 | `_buildIntervalsFromSilences` | internal | `L47` | `4` | `(splitSilences, duration, minSegmentSec) -> list[tuple[float, float]]` | - |
 | `_refineIntervalBoundaries` | internal | `L63` | `5` | `(intervals, isSilent, hopSec, frameSec, minSegmentSec) -> list[tuple[float, float]]` | - |
-| `segmentBySilence` | **public** | `L84` | `7` | `(audio, sampleRate, minSilenceSec, thresholdDbfs, minSegmentSec, frameSec, hopSec) -> list[t...` | Split movements/themes at long pauses (>= min_silence_sec and <= threshold_dbfs). |
+| `segmentBySilence` | **public** | `L84` | `6` | `(audio, sampleRate, minSilenceSec, thresholdDbfs, minSegmentSec, frameSec, hopSec) -> list[t...` | Split movements/themes at long pauses (>= min_silence_sec and <= threshold_dbfs). |
 
 ### `engine/structure/__init__.py`
 

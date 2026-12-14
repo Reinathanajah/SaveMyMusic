@@ -134,7 +134,7 @@ class DeTailRecord(CamelModel):
     midiPitch: int = Field(ge=21, le=108)
     dynamic: str = "mf"
     sampleRate: int = 44100
-    nCqtBins: int = 252
+    nCqtBins: int = 264
     spectralCentroidHz: float
     attackRms: float
     sustainRms: float

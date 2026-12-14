@@ -38,7 +38,7 @@ $$
 
 - **Architectural Layer**: **Layer 0: Ingress & Acoustics**
 - **Owned Tree Nodes**: `1` module(s) (`CodecProfile.py`)
-- **Graphify Community Membership**: `Community 7`, `Community 9`, `Community 26`
+- **Graphify Community Membership**: `Community 9`, `Community 16`
 - **Live AST Footprint**: `9` Graphify symbol nodes, `177` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

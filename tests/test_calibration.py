@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 
 from engine.calibration.DeTailStore import DeTailStore, assignDuplicateTailVoices
+from engine.Config import CQTConfig
 from engine.Schema import InstrumentationPreset, NoteEvent
 
 
@@ -17,7 +18,7 @@ def test_real_musescore4_batched_calibration_templates(
     assert store.listInstruments(duet_preset.name) == ["cello", "violin"]
 
     wSus, keys, records, wTail = store.loadBasisMatrix(duet_preset.name)
-    assert wSus.shape[0] == 252  # 7 octaves * 36 bins/octave
+    assert wSus.shape[0] == CQTConfig().nBins  # full 88-key A0..C8 (264 bins)
     assert wSus.shape == wTail.shape
     assert len(keys) == len(records) == wSus.shape[1]
 

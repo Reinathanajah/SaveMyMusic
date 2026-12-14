@@ -160,13 +160,14 @@ def _beamSearchTuttiSlice(
         return -candErr + ropeCfg.priorWeight * prior.scoreNotes(candNotes)
 
     baseline = [n.model_copy() for n in sliceObj.notes]
+    baseInsts = {n.instrumentId for n in baseline}
     beam: list[tuple[float, list[NoteEvent]]] = [(_score(baseline) + 0.01, baseline)] if baseline else []
     threshGrid = [max(0.10, nmfCfg.activationRelThreshold * f) for f in (0.78, 0.90, 1.0, 1.15)][: max(1, ropeCfg.beamWidth)]
     for th in threshGrid:
         candCfg = localNmfCfg.model_copy(update={"activationRelThreshold": th, "maxPolyphonyPerInstrument": min(3, nmfCfg.maxPolyphonyPerInstrument + 1)})
         decoded = decodeActivationsToNotes(hClean, keys, cqtCfg=cqtCfg, nmfCfg=candCfg, durationSec=sliceObj.durationSec)
         shifted = assignDuplicateTailVoices(_shiftNotesToSlice(decoded, sliceObj.startSec, sliceObj.endSec), store=store, presetName=preset.name)
-        if shifted:
+        if shifted and (not baseInsts or baseInsts.issubset({n.instrumentId for n in shifted})):
             beam.append((_score(shifted), shifted))
     beam.sort(key=lambda item: item[0], reverse=True)
     return beam[0][1]

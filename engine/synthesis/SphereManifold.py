@@ -7,7 +7,6 @@ from pydantic import Field
 
 from engine.ingress.HallReverb import HallAcousticProfile
 from engine.Schema import CamelModel, CandidateNoteGraph, NoteEvent
-from engine.synthesis.SphereVelocityShaper import shapeNoteVelocities
 
 
 class SphereBarNode(CamelModel):
@@ -400,22 +399,8 @@ def buildSphereEmotionalManifold(
         bars=barNodes,
         acousticMix=mixTarget,
     )
-    calibratedNotes = shapeNoteVelocities(
-        graph=graph,
-        audio=audio,
-        sampleRate=sampleRate,
-        barPhiByIdx=[bn.phiRad for bn in barNodes],
-        rmsDbArr=rmsDbArr,
-        rmsP10=rmsP10,
-        dynRangeDb=dynRangeDb,
-        nBars=nBars,
-        nBeats=nBeats,
-        beatsPerBar=beatsPerBar,
-        tailDt=tailDt,
-    )
     updatedGraph = graph.model_copy(
         update={
-            "notes": calibratedNotes,
             "beatTemposBpm": beatBpms,
             "sphereProfile": profile.model_dump(),
         }

@@ -11,8 +11,27 @@ DEFAULT_SCALED_CORPUS_DIR = DATA_DIR / "external_corpus_scaled"
 DEFAULT_BLIND_BENCHMARK_DIR = DATA_DIR / "blind_benchmarks"
 
 HOLD_OUT_PATTERNS: tuple[str, ...] = (
-    "etudes_op_25/11", "etudes_op_25_11", "winter_wind", "winterwind",
-    "op25_11", "op_25_11", "mountain_king", "peer_gynt",
+    "etudes_op_25/11",
+    "etudes_op_25_11",
+    "winter_wind",
+    "winterwind",
+    "op25_11",
+    "op_25_11",
+    "mountain_king",
+    "peer_gynt",
+    "don_juan",
+    "donjuan",
+    "bwv_1007",
+    "bwv1007",
+    "bwv_1011",
+    "bwv1011",
+    "bwv_1004",
+    "bwv1004",
+    "kodaly",
+    "phenicx",
+    "bach10",
+    "urmp_test",
+    "urmp-test",
 )
 
 _HTTP_HEADERS = {"User-Agent": "SaveMyMusic-RealCorpusFetcher/1.0 (https://github.com/SaveMyMusic; academic-research)"}

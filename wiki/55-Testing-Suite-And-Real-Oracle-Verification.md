@@ -38,22 +38,98 @@ $$
 
 ## Graphify Tree Observability
 
-This engineering reference page governs the **global SaveMyMusic codebase tree** tracked by **Graphify** (`2964` AST nodes, `11281` directed edges, `110` Leiden communities, **`0` circular imports**).
+- **Architectural Layer**: **Layer 8: Polar Evaluation & Audits**
+- **Owned Tree Nodes**: `2` module(s) (`PolarEvaluator.py, __init__.py`)
+- **Graphify Community Membership**: `Community 41`
+- **Live AST Footprint**: `10` Graphify symbol nodes, `89` incident edges, **`0` circular imports**
 
-### Top-10 Architectural God Nodes (Live Graphify Centrality)
+### Directed Graphify Dependency Lineage
 
-| Rank | Symbol | Owning Module | Community | Edges | Owning Wiki Page |
-|---:|---|---|---|---:|---|
-| `1` | `NoteEvent` | `engine/Schema.py` (`L146`) | `Community 22` | `359` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `2` | `CandidateNoteGraph` | `engine/Schema.py` (`L273`) | `Community 40` | `251` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `3` | `InstrumentationPreset` | `engine/Schema.py` (`L66`) | `Community 28` | `197` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `4` | `CQTConfig` | `engine/Config.py` (`L115`) | `Community 26` | `175` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `5` | `engine/Schema.py` | `engine/Schema.py` (`L1`) | `Community 6` | `148` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `6` | `DeTailStore` | `engine/calibration/DeTailStore.py` (`L205`) | `Community 7` | `127` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
-| `7` | `Config.py` | `engine/Config.py` (`L1`) | `Community 65` | `113` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `8` | `loadPreset()` | `engine/Config.py` (`L99`) | `Community 45` | `104` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `9` | `decodeAudio()` | `engine/ingress/FFmpegLoader.py` (`L192`) | `Community 9` | `97` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
-| `10` | `CamelModel` | `engine/Schema.py` (`L25`) | `Community 5` | `97` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+```mermaid
+flowchart LR
+  subgraph Owned["This Wiki Page Scope"]
+    OW_engine_evaluation_PolarEvaluator_py["PolarEvaluator.py"]
+    OW_engine_evaluation___init___py["__init__.py"]
+  end
+  subgraph Downstream["Downstream Dependencies"]
+    DN_engine_Schema_py["Schema.py (13)"]
+    DN_engine_spectral_HotSpectralDB_py["HotSpectralDB.py (6)"]
+  end
+  OW_engine_evaluation___init___py --> OW_engine_evaluation_PolarEvaluator_py
+  OW_engine_evaluation_PolarEvaluator_py --> DN_engine_Schema_py
+  OW_engine_evaluation_PolarEvaluator_py --> DN_engine_spectral_HotSpectralDB_py
+```
+
+### Upstream Callers & Importers (`engine/`)
+
+- **Root entrypoint or top-level facade**: no upstream `engine/` callers outside this page.
+
+### Downstream Dependencies & Callees (`engine/`)
+
+| Dependency Module | Graphify Edges | Owning Wiki Page |
+|---|---:|---|
+| `engine/Schema.py` | `13` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/spectral/HotSpectralDB.py` | `6` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
+
+### Verifying Test Suites (`tests/`)
+
+| Test Suite | Graphify Reference Edges |
+|---|---:|
+| `tests/test_s01_hygiene_bugs_polar.py` | `5` |
+
+## Complete Module & Symbol Tree (Zero-Truncation AST)
+
+| Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
+|---|---|---:|---:|---|---:|---:|---:|---|
+| `engine/evaluation/PolarEvaluator.py` | `engine.evaluation.PolarEvaluator` | `183` | `11` | `C41` | `82` | `0` | `1` | `5` / `2` |
+| `engine/evaluation/__init__.py` | `engine.evaluation` | `17` | `0` | `C41` | `7` | `0` | `0` | `0` / `0` |
+
+### `engine/evaluation/PolarEvaluator.py`
+
+#### Classes & Complete Data Contracts
+
+##### `PolarEvaluationReport(CamelModel)` (`L11`) — Zero-illusion polar report (`dtw_88key_F1`, `mir_eval`, polar acoustic & MS4 residuals; NO `pc_cosine`).
+
+| Field | Type | Default |
+|---|---|---|
+| `predNoteCount` | `int` | `0` |
+| `gtNoteCount` | `int` | `0` |
+| `noteDensityRatio` | `float` | `0.0` |
+| `dtw88KeyPrecision` | `float` | `0.0` |
+| `dtw88KeyRecall` | `float` | `0.0` |
+| `dtw88KeyF1` | `float` | `0.0` |
+| `mirEvalOnsetPrecision` | `float` | `0.0` |
+| `mirEvalOnsetRecall` | `float` | `0.0` |
+| `mirEvalOnsetF1` | `float` | `0.0` |
+| `mirEvalOffsetPrecision` | `float` | `0.0` |
+| `mirEvalOffsetRecall` | `float` | `0.0` |
+| `mirEvalOffsetF1` | `float` | `0.0` |
+| `matchedOnsetMaeMs` | `float` | `0.0` |
+| `dtwTimeAligned` | `bool` | `False` |
+| `meanTonalSnrDb` | `float \| None` | `None` |
+| `meanPhaseCoherence` | `float \| None` | `None` |
+| `lowSnrNoteFraction` | `float \| None` | `None` |
+| `meanAttackJumpDb` | `float \| None` | `None` |
+| `polarResidualScore` | `float \| None` | `None` |
+| `meanBarOuterResidual` | `float \| None` | `None` |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `buildPianoRoll88` | **public** | `L36` | `7` | `(notes, frameSec, totalDurationSec) -> np.ndarray` | Rasterize `notes` onto an 88-key binary matrix `[88, T]` (`float32`, `MIDI 21..108`). |
+| `computeDtw88KeyMetrics` | **public** | `L53` | `6` | `(predNotes, gtNotes, frameSec, bandRad) -> tuple[float, float, float, np.ndarray \| None]` | Compute DTW-aligned 88-key piano-roll `(precision, recall, f1, warpingPath)`. |
+| `_warpNotesByDtwPath` | internal | `L73` | `2` | `(notes, wp, frameSec) -> list[NoteEvent]` | - |
+| `_notesToMirEvalArrays` | internal | `L84` | `4` | `(notes) -> tuple[np.ndarray, np.ndarray]` | - |
+| `computeMirEvalMetrics` | **public** | `L92` | `5` | `(predNotes, gtNotes, onsetToleranceSec, pitchToleranceCents, offsetRatio, offsetMinTolerance...` | Run exact `mir_eval.transcription` onset+pitch and onset+pitch+offset evaluation. |
+| `computePolarAcousticResidual` | **public** | `L123` | `6` | `(predNotes, hotDb, archetype) -> dict[str, float]` | Compute per-note polar acoustic grounding residual directly from `HotSpectralDB` (`hop=256`). |
+| `evaluatePolarTranscription` | **public** | `L147` | `11` | `(predNotes, gtNotes, hotDb, residualBars, archetype, dtwAlignForMirEval, frameSec) -> PolarE...` | Unified zero-illusion polar evaluator (`dtw_88key_F1`, `mir_eval`, polar acoustic & MS4 residuals). |
+
+### `engine/evaluation/__init__.py`
+
+**Package Re-Exports**:
+
+- From `engine.evaluation.PolarEvaluator`: `PolarEvaluationReport`, `buildPianoRoll88`, `computeDtw88KeyMetrics`, `computeMirEvalMetrics`, `computePolarAcousticResidual`, `evaluatePolarTranscription`
 
 ---
 
