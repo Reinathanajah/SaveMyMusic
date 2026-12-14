@@ -42,8 +42,8 @@ $$
 
 - **Architectural Layer**: **Layer 0: Ingress & Acoustics**
 - **Owned Tree Nodes**: `1` module(s) (`HallReverb.py`)
-- **Graphify Community Membership**: `Community 9`, `Community 16`
-- **Live AST Footprint**: `12` Graphify symbol nodes, `215` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 10`, `Community 16`, `Community 18`, `Community 90`
+- **Live AST Footprint**: `12` Graphify symbol nodes, `223` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -93,10 +93,11 @@ flowchart LR
 | `engine/spectral/NeuralPiano.py` | `4` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
 | `engine/synthesis/BusDiscreteRefiner.py` | `4` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
 | `engine/synthesis/BusFeatureExtract.py` | `4` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
+| `engine/synthesis/BusPhysics.py` | `4` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/synthesis/BusRobGate.py` | `4` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/Pipeline.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/conductor/GlobalController.py` | `3` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/spectral/HotSpectralDB.py` | `3` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
-| `engine/synthesis/BusPhysics.py` | `3` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -114,6 +115,7 @@ flowchart LR
 | `tests/test_unit1a_ingress_hall_tuning_codec.py` | `5` |
 | `tests/test_all_features_and_byok_isolated.py` | `3` |
 | `tests/test_internal_dry_grid_subtraction_dual.py` | `3` |
+| `tests/test_s04_statetensor_transkun_rob.py` | `3` |
 | `tests/test_sprint1_routing_and_raw_anchors.py` | `3` |
 | `tests/test_sprint8_tuning_detail_codec.py` | `3` |
 | `tests/test_transition_step3_sphere_and_musescore_adapter.py` | `3` |
@@ -126,7 +128,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ingress/HallReverb.py` | `engine.ingress.HallReverb` | `404` | `11` | `C16` | `215` | `0` | `1` | `5` / `5` |
+| `engine/ingress/HallReverb.py` | `engine.ingress.HallReverb` | `404` | `11` | `C16` | `223` | `0` | `1` | `5` / `5` |
 
 ### `engine/ingress/HallReverb.py`
 

@@ -154,7 +154,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/export/MeasureXMLEmitter.py` | `engine.export.MeasureXMLEmitter` | `432` | `14` | `C2` | `129` | `0` | `1` | `0` / `13` |
-| `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `106` | `8` | `C34` | `169` | `0` | `0` | `2` / `0` |
+| `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `106` | `8` | `C7` | `169` | `0` | `0` | `2` / `0` |
 | `engine/export/NoteXMLBuilder.py` | `engine.export.NoteXMLBuilder` | `338` | `12` | `C79` | `99` | `2` | `0` | `0` / `14` |
 | `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `499` | `12` | `C54` | `162` | `0` | `1` | `0` / `17` |
 

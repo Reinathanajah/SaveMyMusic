@@ -23,6 +23,7 @@ from engine.synthesis.BusFeatureExtract import (  # noqa: F401
 from engine.synthesis.BusInnerSolver import (  # noqa: F401
     _solveFromFactors,
     _solveInnerKrasnoselskiiMann,
+    captureFrozenBarNuisance,
     runInnerFastBusBar,
 )
 from engine.synthesis.BusModels import (  # noqa: F401
@@ -31,6 +32,10 @@ from engine.synthesis.BusModels import (  # noqa: F401
     BusBarTrace,
     DualClockBusConfig,
     DualClockBusReport,
+    FrozenBarNuisanceState,
+    RobConfig,
+    RobGateVerdict,
+    RobLoopResult,
     _BarAcousticFactors,
     _InnerSolveResult,
 )
@@ -55,4 +60,12 @@ from engine.synthesis.BusPhysics import (  # noqa: F401
     _sliceBarFactors,
     _solveGramNnls3x3,
     _solveSmallNnls,
+    evaluateFrozenNuisanceResidual,
+)
+from engine.synthesis.BusRobGate import (  # noqa: F401
+    computeJRob,
+    computeMicroFluxResidual,
+    evaluateRob4Gate,
+    hashBarNotes,
+    runCycleSafeRobBar,
 )

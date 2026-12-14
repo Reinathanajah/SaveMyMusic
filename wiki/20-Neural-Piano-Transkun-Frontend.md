@@ -30,8 +30,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `1` module(s) (`NeuralPiano.py`)
-- **Graphify Community Membership**: `Community 21`, `Community 34`, `Community 98`
-- **Live AST Footprint**: `9` Graphify symbol nodes, `137` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 22`, `Community 69`, `Community 115`
+- **Live AST Footprint**: `12` Graphify symbol nodes, `174` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -49,8 +49,9 @@ flowchart LR
     DN_engine_Schema_py["Schema.py (13)"]
     DN_engine_spectral_PianoHandSplitter_py["PianoHandSplitter.py (6)"]
     DN_engine_ingress_HallReverb_py["HallReverb.py (4)"]
+    DN_engine_coupled_TranskunCacheBridge_py["TranskunCacheBridge.py (3)"]
+    DN_engine_coupled_StateTensor_py["StateTensor.py (2)"]
     DN_engine_ropetree_OrchestrationPrior_py["OrchestrationPrior.py (2)"]
-    DN_engine_Config_py["Config.py (1)"]
   end
   UP_engine_PipelineFrontend_py --> OW_engine_spectral_NeuralPiano_py
   UP_engine_ropetree_SliceCandidateProposer_py --> OW_engine_spectral_NeuralPiano_py
@@ -58,8 +59,9 @@ flowchart LR
   OW_engine_spectral_NeuralPiano_py --> DN_engine_Schema_py
   OW_engine_spectral_NeuralPiano_py --> DN_engine_spectral_PianoHandSplitter_py
   OW_engine_spectral_NeuralPiano_py --> DN_engine_ingress_HallReverb_py
+  OW_engine_spectral_NeuralPiano_py --> DN_engine_coupled_TranskunCacheBridge_py
+  OW_engine_spectral_NeuralPiano_py --> DN_engine_coupled_StateTensor_py
   OW_engine_spectral_NeuralPiano_py --> DN_engine_ropetree_OrchestrationPrior_py
-  OW_engine_spectral_NeuralPiano_py --> DN_engine_Config_py
 ```
 
 ### Upstream Callers & Importers (`engine/`)
@@ -77,6 +79,8 @@ flowchart LR
 | `engine/Schema.py` | `13` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/spectral/PianoHandSplitter.py` | `6` | [21-Piano-Hand-Splitter-Viterbi-DP](21-Piano-Hand-Splitter-Viterbi-DP.md) |
 | `engine/ingress/HallReverb.py` | `4` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
+| `engine/coupled/TranskunCacheBridge.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| `engine/coupled/StateTensor.py` | `2` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/ropetree/OrchestrationPrior.py` | `2` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 | `engine/Config.py` | `1` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 
@@ -84,6 +88,7 @@ flowchart LR
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
+| `tests/test_s04_statetensor_transkun_rob.py` | `11` |
 | `tests/test_gate2_dynamic_tempo.py` | `6` |
 | `tests/test_gate1_neural_piano.py` | `5` |
 | `tests/test_unit1e_hybrid_ropetree_dna_loop.py` | `5` |
@@ -103,7 +108,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/NeuralPiano.py` | `engine.spectral.NeuralPiano` | `311` | `14` | `C21` | `137` | `1` | `2` | `4` / `2` |
+| `engine/spectral/NeuralPiano.py` | `engine.spectral.NeuralPiano` | `395` | `11` | `C22` | `174` | `3` | `2` | `5` / `4` |
 
 ### `engine/spectral/NeuralPiano.py`
 
@@ -111,11 +116,13 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_CACHED_TRANSKUN` | `L20` | `None` |
+| `_CACHED_TRANSKUN` | `L23` | `None` |
+| `_CACHED_TRANSKUN_KEY` | `L24` | `None` |
+| `_FILE_SHA256_CACHE` | `L25` | `{}` |
 
 #### Classes & Complete Data Contracts
 
-##### `RawPianoNote(FrozenCamelModel)` (`L23`)
+##### `RawPianoNote(FrozenCamelModel)` (`L28`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -123,8 +130,12 @@ flowchart LR
 | `onsetSec` | `float` | `-` |
 | `offsetSec` | `float` | `-` |
 | `velocity` | `int` | `-` |
+| `confidence` | `float \| None` | `None` |
+| `pActive` | `float \| None` | `None` |
+| `boundaryEntropy` | `float \| None` | `None` |
+| `s0Nat` | `float \| None` | `None` |
 
-##### `PedalSpan(FrozenCamelModel)` (`L30`)
+##### `PedalSpan(FrozenCamelModel)` (`L39`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -136,12 +147,15 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_resolveTranskunWeightPath` | internal | `L36` | `5` | `(pkgDir) -> Path` | Locate gitignored Transkun 2.0 weights in `data/models/transkun/` with venv fallback. |
-| `_loadTranskunModel` | internal | `L58` | `4` | `(device) -> tuple[Any, int]` | Load and cache in-repo Transkun 2.0 (`engine.neural.transkun`) Transformer + Semi-CRF model. |
-| `transcribePianoRawTranskun` | **public** | `L87` | `14` | `(audio, sampleRate, minDurationSec, minVelocity, device) -> tuple[list[RawPianoNote], list[P...` | Transcribe unified 88-key piano performance using pretrained Transkun 2.0 (MAESTRO v3). |
-| `transcribePianoPhysicsMultiview` | **public** | `L156` | `11` | `(audio, sampleRate, tuningCents, hallRt60Sec, device, enableMultiview, precomputedViews) ->...` | Sprint 9 Physics-Guided Multi-View Neural Frontend (ZERO extra external models!): |
-| `isSoloPianoPreset` | **public** | `L243` | `3` | `(preset) -> bool` | Return True when the active preset represents a solo keyboard/piano score. |
-| `transcribeSoloPianoNeural` | **public** | `L250` | `8` | `(audio, structure, preset, sampleRate, device) -> tuple[CandidateNoteGraph, list[PedalSpan]]` | Gate 1 Solo Piano Neural AMT Frontend: |
+| `_computeFileSha256` | internal | `L45` | `5` | `(path) -> str` | Compute streamed SHA-256 digest cached by `(resolved_path, size, mtime_ns)`. |
+| `getCachedTranskunKey` | **public** | `L67` | `1` | `() -> tuple[str, str, str] \| None` | Return active `(ckpt_sha256, adapter_sha256, device)` cache key, or None if cold. |
+| `_resolveTranskunWeightPath` | internal | `L72` | `5` | `(pkgDir) -> Path` | Locate gitignored Transkun 2.0 weights in `data/models/transkun/` with venv fallback. |
+| `_loadTranskunModel` | internal | `L94` | `11` | `(device, weightPath, adapterPath) -> tuple[Any, int]` | Load and cache in-repo Transkun 2.0 keyed by `(ckpt_sha256, adapter_sha256, device)`. |
+| `_rawEventToNoteOrPedal` | internal | `L144` | `10` | `(ev, minDurationSec, minVelocity) -> tuple[RawPianoNote \| None, PedalSpan \| None]` | - |
+| `transcribePianoRawTranskun` | **public** | `L178` | `11` | `(audio, sampleRate, minDurationSec, minVelocity, device, stateTensor, adapterPath, computeMa...` | Transcribe unified 88-key piano performance using pretrained Transkun 2.0 (MAESTRO v3). |
+| `transcribePianoPhysicsMultiview` | **public** | `L235` | `11` | `(audio, sampleRate, tuningCents, hallRt60Sec, device, enableMultiview, precomputedViews) ->...` | Sprint 9 Physics-Guided Multi-View Neural Frontend (ZERO extra external models!): |
+| `isSoloPianoPreset` | **public** | `L322` | `3` | `(preset) -> bool` | Return True when the active preset represents a solo keyboard/piano score. |
+| `transcribeSoloPianoNeural` | **public** | `L329` | `9` | `(audio, structure, preset, sampleRate, device, prior, stateTensor) -> tuple[CandidateNoteGra...` | Gate 1 Solo Piano Neural AMT Frontend: |
 
 ---
 

@@ -32,7 +32,7 @@ $$
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `1` module(s) (`PianoHandSplitter.py`)
 - **Graphify Community Membership**: `Community 21`
-- **Live AST Footprint**: `20` Graphify symbol nodes, `111` incident edges, **`0` circular imports**
+- **Live AST Footprint**: `20` Graphify symbol nodes, `112` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -77,7 +77,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/PianoHandSplitter.py` | `engine.spectral.PianoHandSplitter` | `428` | `11` | `C21` | `111` | `0` | `0` | `1` / `18` |
+| `engine/spectral/PianoHandSplitter.py` | `engine.spectral.PianoHandSplitter` | `429` | `11` | `C21` | `112` | `0` | `0` | `1` / `18` |
 
 ### `engine/spectral/PianoHandSplitter.py`
 
@@ -102,8 +102,8 @@ flowchart LR
 | `_expandBeam` | internal | `L304` | `3` | `(prevBeam, pitches, tNow, fDual, prior) -> list[BeamState]` | - |
 | `_pruneBeam` | internal | `L336` | `4` | `(candidates, beamWidth) -> list[BeamState]` | Deduplicate states by (lh_center, rh_center, stream_regime) before pruning beam. |
 | `_backtrackSplits` | internal | `L352` | `2` | `(trellis, nCl) -> list[int]` | - |
-| `_emitSplitEvents` | internal | `L362` | `4` | `(clusters, splits, lhId, rhId) -> list[NoteEvent]` | Emit NoteEvents cleanly (1-to-1 bijection with raw_notes, zero duplication!). |
-| `splitPianoHandsDp` | **public** | `L394` | `6` | `(rawNotes, rhId, lhId, clusterWindowSec, beamWidth, prior) -> list[NoteEvent]` | Sprint 7 (`F15`) Voice-Stream Continuity Beam-Viterbi Ergonomic Piano Hand Splitter: |
+| `_emitSplitEvents` | internal | `L362` | `5` | `(clusters, splits, lhId, rhId) -> list[NoteEvent]` | Emit NoteEvents cleanly (1-to-1 bijection with raw_notes, zero duplication!). |
+| `splitPianoHandsDp` | **public** | `L395` | `6` | `(rawNotes, rhId, lhId, clusterWindowSec, beamWidth, prior) -> list[NoteEvent]` | Sprint 7 (`F15`) Voice-Stream Continuity Beam-Viterbi Ergonomic Piano Hand Splitter: |
 
 ---
 

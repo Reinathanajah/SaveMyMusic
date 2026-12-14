@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from engine.Config import DATA_DIR
+from engine.coupled.TranskunCacheBridge import transcribeWithCacheAndPosteriors
 from engine.Schema import CandidateNoteGraph, FrozenCamelModel, InstrumentationPreset, NoteEvent, StructureMap
 from engine.spectral.PianoHandSplitter import (  # noqa: F401  (re-exported hand-splitting DP)
     _handPartitionCost,
@@ -14,10 +16,13 @@ from engine.spectral.PianoHandSplitter import (  # noqa: F401  (re-exported hand
 )
 
 if TYPE_CHECKING:
+    from engine.coupled.StateTensor import StateTensor
     from engine.ropetree.OrchestrationPrior import OrchestrationPrior
 
-# Module-level cached Transkun 2.0 model instance (CPU inference)
+# Module-level single-slot cached Transkun 2.0 model keyed by (ckpt_sha256, adapter_sha256, device)
 _CACHED_TRANSKUN: tuple[Any, int] | None = None
+_CACHED_TRANSKUN_KEY: tuple[str, str, str] | None = None
+_FILE_SHA256_CACHE: dict[tuple[str, int, int], str] = {}
 
 
 class RawPianoNote(FrozenCamelModel):
@@ -25,12 +30,43 @@ class RawPianoNote(FrozenCamelModel):
     onsetSec: float
     offsetSec: float
     velocity: int
+    confidence: float | None = None
+    pActive: float | None = None
+    boundaryEntropy: float | None = None
+    s0Nat: float | None = None
 
 
 class PedalSpan(FrozenCamelModel):
     ccNumber: int  # 64 = sustain, 67 = una corda
     startSec: float
     endSec: float
+
+
+def _computeFileSha256(path: Path | None) -> str:
+    """Compute streamed SHA-256 digest cached by `(resolved_path, size, mtime_ns)`."""
+    if path is None:
+        return ""
+    resolved = path.resolve()
+    st = resolved.stat()
+    statKey = (str(resolved), int(st.st_size), int(st.st_mtime_ns))
+    cached = _FILE_SHA256_CACHE.get(statKey)
+    if cached is not None:
+        return cached
+    h = hashlib.sha256()
+    with resolved.open("rb") as fh:
+        while True:
+            chunk = fh.read(1 << 20)
+            if not chunk:
+                break
+            h.update(chunk)
+    digest = h.hexdigest()
+    _FILE_SHA256_CACHE[statKey] = digest
+    return digest
+
+
+def getCachedTranskunKey() -> tuple[str, str, str] | None:
+    """Return active `(ckpt_sha256, adapter_sha256, device)` cache key, or None if cold."""
+    return _CACHED_TRANSKUN_KEY
 
 
 def _resolveTranskunWeightPath(pkgDir: Path) -> Path:
@@ -55,33 +91,88 @@ def _resolveTranskunWeightPath(pkgDir: Path) -> Path:
     )
 
 
-def _loadTranskunModel(device: str = "cpu") -> tuple[Any, int]:
-    """Load and cache in-repo Transkun 2.0 (`engine.neural.transkun`) Transformer + Semi-CRF model."""
-    global _CACHED_TRANSKUN
-    if _CACHED_TRANSKUN is not None:
-        return _CACHED_TRANSKUN
-
-    import moduleconf
-    import torch
+def _loadTranskunModel(
+    device: str = "cpu",
+    weightPath: Path | None = None,
+    adapterPath: Path | None = None,
+) -> tuple[Any, int]:
+    """Load and cache in-repo Transkun 2.0 keyed by `(ckpt_sha256, adapter_sha256, device)`."""
+    global _CACHED_TRANSKUN, _CACHED_TRANSKUN_KEY
 
     pkgDir = Path(__file__).resolve().parents[1] / "neural" / "transkun"
     confPath = pkgDir / "pretrained" / "2.0.conf"
     if not confPath.exists():
         raise FileNotFoundError(f"Transkun 2.0 config missing at {confPath}")
-    weightPath = _resolveTranskunWeightPath(pkgDir)
+    resolvedWeight = weightPath.resolve() if weightPath is not None else _resolveTranskunWeightPath(pkgDir)
+    if not resolvedWeight.exists():
+        raise FileNotFoundError(f"Transkun 2.0 weight missing at {resolvedWeight}")
+    if adapterPath is not None and not adapterPath.exists():
+        raise FileNotFoundError(f"Transkun adapter weight missing at {adapterPath}")
+
+    cacheKey = (
+        _computeFileSha256(resolvedWeight),
+        _computeFileSha256(adapterPath),
+        str(device),
+    )
+    if _CACHED_TRANSKUN is not None and _CACHED_TRANSKUN_KEY == cacheKey:
+        return _CACHED_TRANSKUN
+
+    # Single-slot eviction prevents RAM doubling across device/checkpoint switches.
+    _CACHED_TRANSKUN = None
+    _CACHED_TRANSKUN_KEY = None
+
+    import moduleconf
+    import torch
 
     confMgr = moduleconf.parseFromFile(str(confPath))
     modelCls = confMgr["Model"].module.TransKun
     modelConf = confMgr["Model"].config
 
-    checkpoint = torch.load(str(weightPath), map_location=device, weights_only=False)
+    checkpoint = torch.load(str(resolvedWeight), map_location=device, weights_only=False)
     model = modelCls(conf=modelConf).to(device)
     state = checkpoint["best_state_dict"] if "best_state_dict" in checkpoint else checkpoint["state_dict"]
     model.load_state_dict(state, strict=False)
     model.eval()
+    if hasattr(model, "backbone") and hasattr(model.backbone, "useGradientCheckpoint"):
+        model.backbone.useGradientCheckpoint = False
 
     _CACHED_TRANSKUN = (model, int(model.fs))
+    _CACHED_TRANSKUN_KEY = cacheKey
     return _CACHED_TRANSKUN
+
+
+def _rawEventToNoteOrPedal(
+    ev: Any,
+    minDurationSec: float,
+    minVelocity: int,
+) -> tuple[RawPianoNote | None, PedalSpan | None]:
+    p = int(ev.pitch)
+    t0 = max(0.0, float(ev.start))
+    t1 = float(ev.end)
+    if t1 <= t0:
+        return None, None
+    if p in (-64, -67):
+        return None, PedalSpan(ccNumber=-p, startSec=t0, endSec=t1)
+    vel = int(round(max(1.0, min(127.0, float(ev.velocity)))))
+    if not (21 <= p <= 108) or (t1 - t0) < minDurationSec or vel < minVelocity:
+        return None, None
+    pOn = getattr(ev, "pOnset", None)
+    pAct = getattr(ev, "pActive", None)
+    hBnd = getattr(ev, "hBound", None)
+    s0 = getattr(ev, "s0Nat", None)
+    return (
+        RawPianoNote(
+            midiPitch=p,
+            onsetSec=t0,
+            offsetSec=t1,
+            velocity=vel,
+            confidence=round(float(np.clip(pOn, 0.0, 1.0)), 4) if pOn is not None else None,
+            pActive=round(float(np.clip(pAct, 0.0, 1.0)), 4) if pAct is not None else None,
+            boundaryEntropy=round(max(0.0, float(hBnd)), 4) if hBnd is not None else None,
+            s0Nat=round(float(s0), 4) if s0 is not None else None,
+        ),
+        None,
+    )
 
 
 def transcribePianoRawTranskun(
@@ -90,17 +181,20 @@ def transcribePianoRawTranskun(
     minDurationSec: float = 0.025,
     minVelocity: int = 8,
     device: str = "cpu",
+    stateTensor: "StateTensor | None" = None,
+    adapterPath: Path | None = None,
+    computeMarginals: bool = True,
 ) -> tuple[list[RawPianoNote], list[PedalSpan]]:
     """
     Transcribe unified 88-key piano performance using pretrained Transkun 2.0 (MAESTRO v3).
-    Returns exact `(notes, pedal_spans)` with sub-frame onset/offset and MIDI velocity.
+    Captures `hTarget_pre_up` (fp32) into optional `StateTensor` and calibrated `P_onset(+-1)`.
     """
     if len(audio) < 1024 or float(np.max(np.abs(audio))) < 1e-6:
         return [], []
 
     import torch
 
-    model, targetFs = _loadTranskunModel(device=device)
+    model, targetFs = _loadTranskunModel(device=device, adapterPath=adapterPath)
 
     y = np.asarray(audio, dtype=np.float32)
     if y.ndim == 2:
@@ -111,42 +205,27 @@ def transcribePianoRawTranskun(
 
         y = soxr.resample(y, sampleRate, targetFs).astype(np.float32)
 
-    # Peak normalize safely into Transkun's expected ~[-0.95, 0.95] dynamic scale
     peak = float(np.max(np.abs(y)))
     if peak > 1e-6 and (peak > 1.0 or peak < 0.25):
         y = (y / peak * 0.90).astype(np.float32)
 
     x = torch.from_numpy(y[:, None]).to(device)  # [N_samples, 1]
-
     with torch.no_grad():
-        rawEvents = model.transcribe(x, discardSecondHalf=False)
+        rawEvents, _ = transcribeWithCacheAndPosteriors(
+            model=model,
+            x=x,
+            stateTensor=stateTensor,
+            computeMarginals=computeMarginals,
+        )
 
     notes: list[RawPianoNote] = []
     pedals: list[PedalSpan] = []
-
     for ev in rawEvents:
-        p = int(ev.pitch)
-        t0 = max(0.0, float(ev.start))
-        t1 = float(ev.end)
-        if t1 <= t0:
-            continue
-        if p in (-64, -67):
-            pedals.append(PedalSpan(ccNumber=-p, startSec=t0, endSec=t1))
-            continue
-        if not (21 <= p <= 108):
-            continue
-        dur = t1 - t0
-        vel = int(round(max(1.0, min(127.0, float(ev.velocity)))))
-        if dur < minDurationSec or vel < minVelocity:
-            continue
-        notes.append(
-            RawPianoNote(
-                midiPitch=p,
-                onsetSec=t0,
-                offsetSec=t1,
-                velocity=vel,
-            )
-        )
+        noteItem, pedalItem = _rawEventToNoteOrPedal(ev, minDurationSec, minVelocity)
+        if noteItem is not None:
+            notes.append(noteItem)
+        elif pedalItem is not None:
+            pedals.append(pedalItem)
 
     notes.sort(key=lambda n: (n.onsetSec, n.midiPitch))
     pedals.sort(key=lambda s: s.startSec)
@@ -253,26 +332,29 @@ def transcribeSoloPianoNeural(
     preset: InstrumentationPreset,
     sampleRate: int = 44100,
     device: str = "cpu",
+    prior: "OrchestrationPrior | None" = None,
+    stateTensor: "StateTensor | None" = None,
 ) -> tuple[CandidateNoteGraph, list[PedalSpan]]:
     """
     Gate 1 Solo Piano Neural AMT Frontend:
     Runs pretrained Transkun 2.0 (MAESTRO v3) for unified 88-key polyphonic transcription
-    followed by ergonomic Beam-Viterbi RH/LH hand separation.
+    with calibrated `P_onset(+-1)` and ergonomic Beam-Viterbi RH/LH hand separation (`R3` prior).
     """
     rawNotes, pedals = transcribePianoRawTranskun(
         audio=audio,
         sampleRate=sampleRate,
         device=device,
+        stateTensor=stateTensor,
     )
 
     instIds = [i.id for i in preset.instruments]
     if "piano_rh" in instIds and "piano_lh" in instIds:
-        notes = splitPianoHandsDp(rawNotes, rhId="piano_rh", lhId="piano_lh")
+        notes = splitPianoHandsDp(rawNotes, rhId="piano_rh", lhId="piano_lh", prior=prior)
     elif len(instIds) == 2:
         # Infer upper/lower staff by max MIDI pitch
         sortedInsts = sorted(preset.instruments, key=lambda i: i.midiMax)
         notes = splitPianoHandsDp(
-            rawNotes, rhId=sortedInsts[1].id, lhId=sortedInsts[0].id
+            rawNotes, rhId=sortedInsts[1].id, lhId=sortedInsts[0].id, prior=prior
         )
     else:
         singleId = instIds[0]
@@ -283,7 +365,9 @@ def transcribeSoloPianoNeural(
                 onsetSec=round(rn.onsetSec, 4),
                 offsetSec=round(max(rn.onsetSec + 0.025, rn.offsetSec), 4),
                 velocity=rn.velocity,
-                confidence=0.92,
+                confidence=round(float(np.clip(rn.confidence, 0.0, 1.0)), 4)
+                if rn.confidence is not None
+                else 0.5,
                 voice=1,
                 dynamic=_velocityToInitialDynamic(rn.velocity),
                 articulation="none",

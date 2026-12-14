@@ -54,8 +54,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Config.py`)
-- **Graphify Community Membership**: `Community 9`, `Community 10`, `Community 13`, `Community 15`, `Community 18`, `Community 19`, `Community 20`, `Community 26`, `Community 30`, `Community 34`, `Community 49`
-- **Live AST Footprint**: `19` Graphify symbol nodes, `767` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 7`, `Community 9`, `Community 10`, `Community 18`, `Community 20`, `Community 24`, `Community 26`, `Community 34`, `Community 36`, `Community 90`
+- **Live AST Footprint**: `19` Graphify symbol nodes, `783` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -63,8 +63,8 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py (20)"]
+    UP_engine_Pipeline_py["Pipeline.py (16)"]
     UP_engine_ropetree_RopeCoordinator_py["RopeCoordinator.py (16)"]
-    UP_engine_Pipeline_py["Pipeline.py (15)"]
     UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (15)"]
     UP_engine_spectral_CQTNMF_py["CQTNMF.py (15)"]
     UP_engine_calibration_OracleTemplates_py["OracleTemplates.py (14)"]
@@ -76,8 +76,8 @@ flowchart LR
     DN_engine_Schema_py["Schema.py (15)"]
   end
   UP_engine_synthesis_BusOuterLoop_py --> OW_engine_Config_py
-  UP_engine_ropetree_RopeCoordinator_py --> OW_engine_Config_py
   UP_engine_Pipeline_py --> OW_engine_Config_py
+  UP_engine_ropetree_RopeCoordinator_py --> OW_engine_Config_py
   UP_engine_ropetree_HybridRefiner_py --> OW_engine_Config_py
   UP_engine_spectral_CQTNMF_py --> OW_engine_Config_py
   UP_engine_calibration_OracleTemplates_py --> OW_engine_Config_py
@@ -89,8 +89,8 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/synthesis/BusOuterLoop.py` | `20` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/Pipeline.py` | `16` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/ropetree/RopeCoordinator.py` | `16` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
-| `engine/Pipeline.py` | `15` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/ropetree/HybridRefiner.py` | `15` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 | `engine/spectral/CQTNMF.py` | `15` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
 | `engine/calibration/OracleTemplates.py` | `14` | [10-Oracle-Templates-And-Shifted-CQT](10-Oracle-Templates-And-Shifted-CQT.md) |
@@ -102,6 +102,7 @@ flowchart LR
 | `engine/dna/Benchmark.py` | `8` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/ingress/CodecProfile.py` | `8` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
 | `engine/synthesis/BusInnerSolver.py` | `8` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
+| `engine/synthesis/BusPhysics.py` | `8` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/synthesis/ResidualEvaluator.py` | `8` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/conductor/ConductorPass.py` | `7` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
 | `engine/dna/CorpusBuilder.py` | `7` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
@@ -110,9 +111,8 @@ flowchart LR
 | `engine/spectral/GaussNewtonSolver.py` | `7` | [25-Continuous-Gauss-Newton-Optimizer](25-Continuous-Gauss-Newton-Optimizer.md) |
 | `engine/synthesis/ArticulationFSM.py` | `7` | [35-Articulation-FSM-Lookahead](35-Articulation-FSM-Lookahead.md) |
 | `engine/synthesis/BusFeatureExtract.py` | `7` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
-| `engine/PipelineRMSExport.py` | `6` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/synthesis/BusRobGate.py` | `7` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/ingress/FFmpegLoader.py` | `6` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
-| `engine/refiner/LLMClient.py` | `6` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -154,7 +154,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Config.py` | `engine.Config` | `249` | `8` | `C34` | `767` | `6` | `11` | `4` / `1` |
+| `engine/Config.py` | `engine.Config` | `249` | `8` | `C7` | `783` | `6` | `11` | `4` / `1` |
 
 ### `engine/Config.py`
 

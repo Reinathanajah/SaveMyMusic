@@ -51,7 +51,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`CQTNMF.py, __init__.py`)
-- **Graphify Community Membership**: `Community 9`, `Community 18`, `Community 25`
+- **Graphify Community Membership**: `Community 18`, `Community 74`
 - **Live AST Footprint**: `20` Graphify symbol nodes, `251` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

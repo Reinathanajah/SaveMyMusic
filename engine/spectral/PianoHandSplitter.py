@@ -371,6 +371,7 @@ def _emitSplitEvents(
         for idxInC, rn in enumerate(cluster):
             onsetR = round(rn.onsetSec, 4)
             offsetR = round(max(rn.onsetSec + 0.025, rn.offsetSec), 4)
+            conf = round(float(np.clip(rn.confidence, 0.0, 1.0)), 4) if rn.confidence is not None else 0.5
             events.append(
                 NoteEvent(
                     instrumentId=lhId if idxInC < k else rhId,
@@ -380,7 +381,7 @@ def _emitSplitEvents(
                     velocity=rn.velocity,
                     rawVelocity=rn.velocity,
                     rawDurationSec=round(offsetR - onsetR, 4),
-                    confidence=0.92,
+                    confidence=conf,
                     voice=1,
                     dynamic=_velocityToInitialDynamic(rn.velocity),
                     articulation="none",

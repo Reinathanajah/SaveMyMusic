@@ -38,7 +38,7 @@ $$
 
 - **Architectural Layer**: **Layer 0: Ingress & Acoustics**
 - **Owned Tree Nodes**: `1` module(s) (`CodecProfile.py`)
-- **Graphify Community Membership**: `Community 9`, `Community 32`, `Community 45`
+- **Graphify Community Membership**: `Community 7`, `Community 18`, `Community 36`
 - **Live AST Footprint**: `9` Graphify symbol nodes, `177` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -114,7 +114,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ingress/CodecProfile.py` | `engine.ingress.CodecProfile` | `274` | `12` | `C9` | `177` | `3` | `0` | `7` / `1` |
+| `engine/ingress/CodecProfile.py` | `engine.ingress.CodecProfile` | `274` | `12` | `C7` | `177` | `3` | `0` | `7` / `1` |
 
 ### `engine/ingress/CodecProfile.py`
 

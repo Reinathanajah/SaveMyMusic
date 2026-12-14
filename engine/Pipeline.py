@@ -12,6 +12,7 @@ from engine.conductor.ConductorPass import runConductorPass
 from engine.conductor.GlobalController import runGlobalController
 from engine.conductor.RhythmQuantizer import quantizeGraphDp
 from engine.Config import REFERENCE_SCORES_DIR, EngineConfig, loadPreset
+from engine.coupled.StateTensor import BeatClockLedger, StateTensor
 from engine.dna.CorpusBuilder import compileDnaUniverse
 from engine.dna.DNASolver import SongDNAProfile, solveSongDna
 from engine.dna.ExternalFetcher import DEFAULT_EXTERNAL_CORPUS_DIR
@@ -45,7 +46,75 @@ from engine.spectral.EigenNewton import HotSpectralDB, buildHotSpectralDb
 from engine.spectral.MIDISeed import fuseSeedMidi, loadSeedMidi
 from engine.structure import analyzeMusicalForm, analyzeStructure
 from engine.synthesis.ArticulationFSM import applyArticulationFsm
+from engine.synthesis.DualClockBus import DualClockBusConfig, runDualClockBus
 from engine.synthesis.DynamicMixerSolver import solveDynamicsAndMixer
+
+
+def _buildBarBoundsForBus(structure, durationSec: float) -> list[tuple[int, float, float]]:
+    """Derive measure `(measureNumber, startSec, endSec)` spans from StructureMap beats."""
+    bpb = max(1, int(round(float(structure.globalTimeSigNum) * (4.0 / float(structure.globalTimeSigDen)))))
+    beats = list(structure.beatTimesSec or [])
+    if len(beats) < bpb + 1:
+        barSec = max(0.5, bpb * (60.0 / max(30.0, float(structure.globalTempoBpm))))
+        nBars = max(1, int(round(durationSec / barSec)))
+        return [(m + 1, round(m * barSec, 4), round(min(durationSec, (m + 1) * barSec), 4)) for m in range(nBars)]
+    bounds: list[tuple[int, float, float]] = []
+    idx, m = 0, 1
+    while idx < len(beats):
+        t0 = float(beats[idx])
+        nxt = idx + bpb
+        t1 = float(beats[nxt]) if nxt < len(beats) else min(durationSec, t0 + 2.0)
+        if t1 > t0 + 0.20 and t0 < durationSec - 0.10:
+            bounds.append((m, round(t0, 4), round(min(durationSec, t1), 4)))
+            m += 1
+        idx = nxt
+    return bounds
+
+
+def _capturePipelineBusBaseline(
+    stateTensor: StateTensor,
+    graph,
+    structure,
+    hotDb: HotSpectralDB | None,
+    preset,
+    store: DeTailStore,
+    hallProf,
+    cfg: EngineConfig,
+    codecProfile,
+) -> None:
+    """Resurrected `R1` Pass-1 DualClockBus baseline: snapshots frozen `(alpha0, beta0, gamma0, eq0, diag_0)`."""
+    if hotDb is None or not graph.notes:
+        return
+    barBounds = _buildBarBoundsForBus(structure, graph.durationSec)
+    stateTensor.beatClock = BeatClockLedger(
+        barBounds=barBounds,
+        beatTimesSec=list(structure.beatTimesSec or []),
+        downbeatBeatIndices=list(structure.downbeatBeatIndices or []),
+    )
+    if not barBounds:
+        return
+    instIds = [i.id for i in preset.instruments]
+    multiBasis = store.loadMultiDynamicBasis(
+        presetName=preset.name, instrumentIds=instIds, codecProfile=codecProfile
+    )
+    if not multiBasis.layers:
+        return
+    empLoaded = store.loadCodecWeights(preset.name, codecProfile)
+    empW = empLoaded[0] if empLoaded is not None else None
+    runDualClockBus(
+        graph=graph,
+        hotDb=hotDb,
+        multiBasis=multiBasis,
+        barBounds=barBounds,
+        hallProfile=hallProf,
+        cqtCfg=cfg.cqt,
+        codecProfile=codecProfile,
+        empiricalWeights=empW,
+        config=DualClockBusConfig(
+            enableDiscreteRefinement=False, enableOuterMs4=False, enableEqTilt=False
+        ),
+        stateTensor=stateTensor,
+    )
 
 
 def runCalibration(
@@ -238,23 +307,35 @@ def runRecoveryStage2(
     prior = OrchestrationPrior.loadFromSqlite(cfg.calibration.calibrationDbPath, preset.name)
     seedNotes = loadSeedMidi(seedMidi, preset) if seedMidi else None
 
-    fe = runFrontendStage(
-        audio=audio,
-        sr=sr,
-        structure=structure,
-        preset=preset,
-        store=store,
-        prior=prior,
-        hallProf=hallProf,
-        routingPlan=routingPlan,
-        cfg=cfg,
-        codecProfile=codecProfile,
-        effectiveDynKey=effectiveDynKey,
-        effectiveRunId=effectiveRunId,
-        seedNotes=seedNotes,
-    )
-    graph, structure = fe.graph, fe.structure
-    itersDone, meanSliceRes = fe.itersDone, fe.meanSliceRes
+    with StateTensor.openRun(
+        runId=effectiveRunId,
+        sampleRate=sr,
+        durationSec=structure.durationSec,
+        leadInSec=structure.leadInSec,
+        tuningCents=float(hallProf.tuningCents),
+        primaryArchetype=routingPlan.primaryArchetype,
+    ) as stateTensor:
+        fe = runFrontendStage(
+            audio=audio,
+            sr=sr,
+            structure=structure,
+            preset=preset,
+            store=store,
+            prior=prior,
+            hallProf=hallProf,
+            routingPlan=routingPlan,
+            cfg=cfg,
+            codecProfile=codecProfile,
+            effectiveDynKey=effectiveDynKey,
+            effectiveRunId=effectiveRunId,
+            seedNotes=seedNotes,
+            stateTensor=stateTensor,
+        )
+        graph, structure = fe.graph, fe.structure
+        itersDone, meanSliceRes = fe.itersDone, fe.meanSliceRes
+        _capturePipelineBusBaseline(
+            stateTensor, graph, structure, hotDb, preset, store, hallProf, cfg, codecProfile
+        )
 
     articulated = applyArticulationFsm(
         notes=fe.refinedNotes,

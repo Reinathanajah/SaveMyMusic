@@ -10,7 +10,13 @@ from engine.ingress.HallReverb import HallAcousticProfile
 from engine.Schema import NoteEvent
 from engine.spectral.EigenNewton import HotSpectralDB
 from engine.synthesis.BusDiscreteRefiner import _refineDirtyBarDiscrete
-from engine.synthesis.BusModels import BusBarTrace, DualClockBusConfig, _BarAcousticFactors, _InnerSolveResult
+from engine.synthesis.BusModels import (
+    BusBarTrace,
+    DualClockBusConfig,
+    FrozenBarNuisanceState,
+    _BarAcousticFactors,
+    _InnerSolveResult,
+)
 from engine.synthesis.BusPhysics import (
     _buildBarFactors,
     _buildCarryoverMatrix,
@@ -21,6 +27,7 @@ from engine.synthesis.BusPhysics import (
     _materializeSpecOutputs,
     _solveGramNnls3x3,
 )
+from engine.synthesis.BusRobGate import evaluateRob4Gate
 
 
 def _emptyBarResult(
@@ -297,6 +304,39 @@ def _maybeApplyEqTilt(
     return solveEq
 
 
+def captureFrozenBarNuisance(
+    measureNumber: int,
+    barStartSec: float,
+    barEndSec: float,
+    solve: _InnerSolveResult,
+    carryIn: np.ndarray,
+    calGainCurve: np.ndarray,
+) -> FrozenBarNuisanceState:
+    """Snapshot Pass-1 frozen nuisance scalars `(alpha0, beta0, gamma0, eq0, diag_0)` for ROB."""
+    F = len(calGainCurve)
+    gainCurve = calGainCurve * _makeEqGainCurve(F, solve.eqTiltDb)
+    # Frozen per-bin diagonal energy scale `diag_0` (unit-normalized RMS across bins from Pass-1)
+    if solve.vHatUnweighted.size > 0 and solve.vHatUnweighted.shape[0] == F:
+        binRms = np.sqrt(np.mean(solve.vHatUnweighted * solve.vHatUnweighted, axis=1) + 1e-8)
+        diag0 = np.clip(binRms / (float(np.median(binRms)) + 1e-8), 0.5, 2.0).astype(np.float64)
+    else:
+        diag0 = np.ones(F, dtype=np.float64)
+    return FrozenBarNuisanceState(
+        measureNumber=int(measureNumber),
+        startSec=float(barStartSec),
+        endSec=float(barEndSec),
+        alphaDry=float(solve.alphaDry),
+        betaHall=float(solve.betaHall),
+        betaCarry=float(solve.betaCarry),
+        eqTiltDb=float(solve.eqTiltDb),
+        gainCurve=gainCurve.astype(np.float64, copy=True),
+        carryIn=np.asarray(carryIn, dtype=np.float64).copy(),
+        carryOut=np.asarray(solve.carryOut, dtype=np.float64).copy(),
+        diag0=diag0,
+        baselineResidual=float(solve.nominalResidual),
+    )
+
+
 def runInnerFastBusBar(
     barNotes: list[NoteEvent],
     measureNumber: int,
@@ -350,20 +390,35 @@ def runInnerFastBusBar(
 
     if isDirty and cfg.enableDiscreteRefinement:
         frozen = False
-        outNotes, solveRef, nPruned, nSwapped, nAdded = _refineDirtyBarDiscrete(
+        candNotes, solveRef, nPruned, nSwapped, nAdded = _refineDirtyBarDiscrete(
             barNotes=outNotes, solveCur=solve, barStartSec=barStartSec, barEndSec=barEndSec,
             barF0Global=f0G, vObsBar=vObsBar, hotDb=hotDb, carryVecIn=carryIn, weights=weights,
             calGainCurve=calCurve, multiBasis=multiBasis, cqtCfg=cqtCfg, hallProfile=hallProfile,
             config=cfg, prevBarNotes=prevBarNotes, tplCache=tplCache,
         )
-        solve = _InnerSolveResult(
-            sFinal=solveRef.sFinal, sNominal=solveRef.sNominal, residualHistory=solve.residualHistory,
-            nominalResidual=solveRef.nominalResidual, finalResidual=solveRef.finalResidual,
-            alphaDry=solveRef.alphaDry, betaHall=solveRef.betaHall, betaCarry=solveRef.betaCarry,
-            eqTiltDb=solveRef.eqTiltDb, itersExecuted=solve.itersExecuted, stopReason=solve.stopReason,
-            stateSignFlips=solve.stateSignFlips, vHatUnweighted=solveRef.vHatUnweighted,
-            vSurrDryTail=solveRef.vSurrDryTail, carryOut=solveRef.carryOut,
-        )
+        robCommitted = True
+        if cfg.enableFrozenRob and (nPruned + nSwapped + nAdded) > 0:
+            frozenPass1 = captureFrozenBarNuisance(
+                measureNumber, barStartSec, barEndSec, solve, carryIn, calCurve
+            )
+            verdict, _ = evaluateRob4Gate(
+                baseNotes=barNotes, specNotes=candNotes, barStartSec=barStartSec, barEndSec=barEndSec,
+                vObsBar=vObsBar, weights=weights, hotDb=hotDb, multiBasis=multiBasis, cqtCfg=cqtCfg,
+                hallProfile=hallProfile, frozenState=frozenPass1, robCfg=cfg.robConfig, tplCache=tplCache,
+            )
+            robCommitted = verdict.committed
+        if robCommitted:
+            outNotes = candNotes
+            solve = _InnerSolveResult(
+                sFinal=solveRef.sFinal, sNominal=solveRef.sNominal, residualHistory=solve.residualHistory,
+                nominalResidual=solveRef.nominalResidual, finalResidual=solveRef.finalResidual,
+                alphaDry=solveRef.alphaDry, betaHall=solveRef.betaHall, betaCarry=solveRef.betaCarry,
+                eqTiltDb=solveRef.eqTiltDb, itersExecuted=solve.itersExecuted, stopReason=solve.stopReason,
+                stateSignFlips=solve.stateSignFlips, vHatUnweighted=solveRef.vHatUnweighted,
+                vSurrDryTail=solveRef.vSurrDryTail, carryOut=solveRef.carryOut,
+            )
+        else:
+            nPruned = nSwapped = nAdded = 0
 
     trace = BusBarTrace(
         measureNumber=measureNumber, startSec=round(barStartSec, 4), endSec=round(barEndSec, 4),

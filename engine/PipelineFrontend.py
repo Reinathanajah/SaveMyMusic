@@ -4,6 +4,8 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 from engine.calibration.DeTailStore import DeTailStore
@@ -39,6 +41,9 @@ from engine.structure import (
     trackDynamicBeatsAndTempo,
 )
 from engine.synthesis.ResidualEvaluator import evaluateDirtySlicesMusescore
+
+if TYPE_CHECKING:
+    from engine.coupled.StateTensor import StateTensor
 
 
 @dataclass
@@ -184,10 +189,17 @@ def _runNeuralFrontend(
     hallProf: HallAcousticProfile,
     soloPianoMode: bool,
     seedNotes: list[NoteEvent] | None,
+    prior: OrchestrationPrior | None = None,
+    stateTensor: "StateTensor | None" = None,
 ) -> tuple[CandidateNoteGraph, StructureMap, str]:
     if soloPianoMode:
         graph, rawPedals = transcribeSoloPianoNeural(
-            audio=audio, structure=structure, preset=preset, sampleRate=sr
+            audio=audio,
+            structure=structure,
+            preset=preset,
+            sampleRate=sr,
+            prior=prior,
+            stateTensor=stateTensor,
         )
         pedalEvents = [
             PedalEvent(
@@ -309,6 +321,7 @@ def runFrontendStage(
     effectiveDynKey: str,
     effectiveRunId: str,
     seedNotes: list[NoteEvent] | None,
+    stateTensor: "StateTensor | None" = None,
 ) -> FrontendStageOutput:
     soloPianoMode = isSoloPianoPreset(preset)
     neuralOrchMode = (
@@ -327,6 +340,8 @@ def runFrontendStage(
             hallProf=hallProf,
             soloPianoMode=soloPianoMode,
             seedNotes=seedNotes,
+            prior=prior,
+            stateTensor=stateTensor,
         )
         return FrontendStageOutput(
             graph=graph,

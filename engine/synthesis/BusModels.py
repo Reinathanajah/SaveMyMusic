@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 from pydantic import Field
@@ -15,6 +16,40 @@ BUS_NOTE_FEAT_NAMES: tuple[str, ...] = (
     "d_res_i2",
     "bus_state_ratio",
 )
+
+
+class RobConfig(CamelModel):
+    """Configuration for the 4-Gate Frozen-Nuisance ROB (anchored to un-gated `S_0`, `diag_0`, `R_max <= 3`)."""
+
+    lambdaFlux: float = Field(default=0.18, ge=0.0, le=2.0)
+    lambdaMdl: float = Field(default=0.015, ge=0.0, le=0.5)
+    lambdaCrf: float = Field(default=0.025, ge=0.0, le=0.5)
+    epsRob: float = Field(default=0.002, ge=0.0, le=0.1)
+    tauFluxDb: float = Field(default=3.0, ge=0.0, le=30.0)
+    tauS0Floor: float = Field(default=4.0, ge=0.0, le=20.0)
+    maxRounds: int = Field(default=3, ge=1, le=3)
+    minFragmentGapSec: float = Field(default=0.035, ge=0.005, le=0.2)
+    carryRt60Min: float = Field(default=0.8, ge=0.1, le=4.0)
+    codecBandwidthHz: float = Field(default=22050.0, ge=2000.0, le=24000.0)
+    maxHandSpanSemitones: int = Field(default=16, ge=12, le=24)
+    extrapolatedPitches: tuple[int, ...] = ()
+
+
+class RobGateVerdict(CamelModel):
+    """Deterministic per-bar 4-Gate Frozen-Nuisance ROB commit/reject verdict."""
+
+    committed: bool
+    g1GlobalPass: bool
+    g2NarrowbandPass: bool
+    g3PlayabilityPass: bool
+    g4CarryInPass: bool
+    jRobBase: float
+    jRobSpec: float
+    deltaJRob: float
+    rCqtFrozenBase: float
+    rCqtFrozenSpec: float
+    nextBarRegression: float = 0.0
+    rejectReason: str = ""
 
 
 class DualClockBusConfig(CamelModel):
@@ -56,6 +91,10 @@ class DualClockBusConfig(CamelModel):
     maxOuterRounds: int = Field(default=2, ge=1, le=2)
     topKDirtyBars: int = Field(default=4, ge=1, le=12)
     outerRollbackTol: float = Field(default=0.002, ge=0.0, le=0.05)
+
+    # 4-Gate Frozen-Nuisance ROB guard on speculative discrete bar mutations
+    enableFrozenRob: bool = False
+    robConfig: RobConfig = Field(default_factory=RobConfig)
 
 
 class BusBarTrace(CamelModel):
@@ -162,3 +201,35 @@ class _InnerSolveResult:
     vSurrDryTail: np.ndarray
     carryOut: np.ndarray
     fac: _BarAcousticFactors | None = None
+
+
+@dataclass
+class FrozenBarNuisanceState:
+    """Pass-1 frozen acoustic nuisance scalars & `diag_0` per bar (never re-fit by speculative ROB trials)."""
+
+    measureNumber: int
+    startSec: float
+    endSec: float
+    alphaDry: float
+    betaHall: float
+    betaCarry: float
+    eqTiltDb: float
+    gainCurve: np.ndarray  # [F] float64
+    carryIn: np.ndarray  # [F] float64
+    carryOut: np.ndarray  # [F] float64
+    diag0: np.ndarray  # [F] or [N_0] frozen Pass-1 energy scale / Jacobi diagonal
+    baselineResidual: float
+    baselineJRob: float = 0.0
+
+
+@dataclass
+class RobLoopResult:
+    """Output of cycle-safe discrete ROB refinement (`seenHashes` + `bestCandidate` + `R_max <= 3`)."""
+
+    committedNotes: list[Any]
+    bestCandidateNotes: list[Any]
+    verdict: RobGateVerdict
+    roundsExecuted: int
+    cycleDetected: bool
+    seenHashes: tuple[str, ...]
+    carryOut: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=np.float64))

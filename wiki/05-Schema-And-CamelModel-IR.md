@@ -74,8 +74,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Schema.py`)
-- **Graphify Community Membership**: `Community 3`, `Community 11`, `Community 19`, `Community 20`, `Community 22`, `Community 23`, `Community 24`, `Community 25`, `Community 28`, `Community 30`, `Community 34`, `Community 36`, `Community 40`, `Community 49`, `Community 53`, `Community 54`, `Community 65`, `Community 69`, `Community 74`, `Community 90`, `Community 99`, `Community 111`
-- **Live AST Footprint**: `35` Graphify symbol nodes, `1472` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 2`, `Community 6`, `Community 7`, `Community 9`, `Community 15`, `Community 20`, `Community 22`, `Community 23`, `Community 24`, `Community 26`, `Community 34`, `Community 36`, `Community 40`, `Community 42`, `Community 49`, `Community 54`, `Community 55`, `Community 65`, `Community 69`, `Community 90`, `Community 99`, `Community 117`
+- **Live AST Footprint**: `35` Graphify symbol nodes, `1502` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -124,10 +124,10 @@ flowchart LR
 | `engine/ropetree/RopeTree.py` | `21` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/dna/Benchmark.py` | `19` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/dna/DNABridge.py` | `19` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
+| `engine/synthesis/BusRobGate.py` | `19` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/spectral/DualBandInterpolator.py` | `18` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
 | `engine/dna/CorpusBuilder.py` | `17` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/synthesis/BusOuterLoop.py` | `17` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
-| `engine/conductor/PopulisConsensus.py` | `15` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 | `engine/ropetree/OrchestrationPrior.py` | `15` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
@@ -155,10 +155,10 @@ flowchart LR
 | `tests/test_unit1e_hybrid_ropetree_dna_loop.py` | `9` |
 | `tests/test_unit1f_form_and_concert_engraving.py` | `9` |
 | `tests/test_wp3_dual_clock_bus.py` | `9` |
+| `tests/test_s04_statetensor_transkun_rob.py` | `8` |
 | `tests/test_wp1_stateless_dual_sphere.py` | `8` |
 | `tests/conftest.py` | `7` |
 | `tests/test_dna_part_c.py` | `7` |
-| `tests/test_gate1_neural_piano.py` | `7` |
 | `tests/test_real_world_blind_benchmarks.py` | `7` |
 | `tests/test_rhythm_quantizer.py` | `7` |
 | `tests/test_sprint3_pedal_deinflation.py` | `7` |
@@ -168,7 +168,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Schema.py` | `engine.Schema` | `388` | `4` | `C53` | `1472` | `1` | `23` | `0` / `1` |
+| `engine/Schema.py` | `engine.Schema` | `388` | `4` | `C90` | `1502` | `1` | `23` | `0` / `1` |
 
 ### `engine/Schema.py`
 

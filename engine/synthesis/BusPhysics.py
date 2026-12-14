@@ -10,7 +10,7 @@ from engine.calibration.DeTailStore import MultiDynamicBasis
 from engine.Config import CQTConfig
 from engine.ingress.HallReverb import HallAcousticProfile
 from engine.Schema import NoteEvent
-from engine.synthesis.BusModels import _BarAcousticFactors
+from engine.synthesis.BusModels import FrozenBarNuisanceState, _BarAcousticFactors
 
 
 def _midiToCqtBin(midiPitch: int, cqtCfg: CQTConfig) -> int:
@@ -238,30 +238,14 @@ def _buildBarFactors(
     noteF1 = np.zeros(nB, dtype=np.int32)
 
     if nB == 0:
-        emptyG = np.zeros((0, 0), dtype=np.float64)
-        emptyC = np.zeros(0, dtype=np.float64)
+        emptyG, emptyC = np.zeros((0, 0), dtype=np.float64), np.zeros(0, dtype=np.float64)
         return _BarAcousticFactors(
-            uDry=uDryRaw,
-            uTail=uTailRaw,
-            uHall=uHallRaw,
-            uDryRaw=uDryRaw,
-            uTailRaw=uTailRaw,
-            uHallRaw=uHallRaw,
-            eDry=eDry,
-            eTail=eTail,
-            eHall=eHall,
-            sNominal=sNominal,
-            noteF0=noteF0,
-            noteF1=noteF1,
-            gDd=emptyG,
-            gDt=emptyG,
-            gDh=emptyG,
-            gTt=emptyG,
-            gTh=emptyG,
-            gHh=emptyG,
-            cD=emptyC,
-            cT=emptyC,
-            cH=emptyC,
+            uDry=uDryRaw, uTail=uTailRaw, uHall=uHallRaw,
+            uDryRaw=uDryRaw, uTailRaw=uTailRaw, uHallRaw=uHallRaw,
+            eDry=eDry, eTail=eTail, eHall=eHall, sNominal=sNominal,
+            noteF0=noteF0, noteF1=noteF1,
+            gDd=emptyG, gDt=emptyG, gDh=emptyG, gTt=emptyG, gTh=emptyG, gHh=emptyG,
+            cD=emptyC, cT=emptyC, cH=emptyC,
         )
 
     for i, n in enumerate(barNotes):
@@ -482,3 +466,68 @@ def _materializeSpecOutputs(
     else:
         carryOut = np.zeros(F, dtype=np.float64)
     return vHatUnw, vSurrDt, carryOut
+
+
+def evaluateFrozenNuisanceResidual(
+    barNotes: list[NoteEvent],
+    barStartSec: float,
+    vObsBar: np.ndarray,
+    weights: np.ndarray,
+    multiBasis: MultiDynamicBasis,
+    cqtCfg: CQTConfig,
+    hallProfile: HallAcousticProfile,
+    frozenState: FrozenBarNuisanceState,
+    carryVecOverride: np.ndarray | None = None,
+    tplCache: dict[tuple[str, int, int], tuple[np.ndarray, np.ndarray, float]] | None = None,
+) -> tuple[float, np.ndarray, np.ndarray]:
+    """
+    Evaluate un-gameable `r_CQT_frozen(Y_m)` using FROZEN Pass-1 nuisance scalars
+    `(alpha0, beta0, gamma0, eq0, gainCurve0, diag_0)` and nominal amplitudes `s == 1.0`.
+    Never re-fits `(alpha, beta, gamma, eq)`; returns `(rCqtFrozen, vHatFrozen, carryOut)`.
+    """
+    F, tBar = vObsBar.shape
+    gammaF, hfCurve = _hallDecayPerBin(F, cqtCfg.frameDurationSec, hallProfile.rt60Sec, hallProfile.hfDampingRatio)
+    gainCurve = np.asarray(frozenState.gainCurve, dtype=np.float64)
+    carryIn = (
+        np.asarray(carryVecOverride, dtype=np.float64)
+        if carryVecOverride is not None
+        else np.asarray(frozenState.carryIn, dtype=np.float64)
+    )
+    vCarryRaw = _buildCarryoverMatrix(carryIn, gammaF, tBar)
+    yW = weights[:, None] * vObsBar
+    fac = _buildBarFactors(
+        barNotes=barNotes,
+        barStartSec=barStartSec,
+        tBar=tBar,
+        yW=yW,
+        weights=weights,
+        gainCurve=gainCurve,
+        multiBasis=multiBasis,
+        cqtCfg=cqtCfg,
+        hallProfile=hallProfile,
+        gammaF=gammaF,
+        hfCurve=hfCurve,
+        tplCache=tplCache,
+    )
+    sNom = fac.sNominal  # Strictly nominal s == 1.0 (zero free amplitude scaling!)
+    vHatFrozen, _, carryOut = _materializeSpecOutputs(
+        fac=fac,
+        sK=sNom,
+        alpha=float(frozenState.alphaDry),
+        beta=float(frozenState.betaHall),
+        gamma=float(frozenState.betaCarry),
+        gainCurve=gainCurve,
+        vCarryRaw=vCarryRaw,
+        gammaF=gammaF,
+    )
+    # Apply frozen Pass-1 per-bin energy scale `diag_0` (when [F]-shaped) so no candidate rescales bins.
+    wEff = weights
+    if frozenState.diag0 is not None and len(frozenState.diag0) == F:
+        wEff = weights * np.asarray(frozenState.diag0, dtype=np.float64)
+    diffW = wEff[:, None] * (vObsBar - vHatFrozen)
+    obsW = wEff[:, None] * vObsBar
+    obsNorm = float(np.linalg.norm(obsW))
+    if obsNorm < 1e-8:
+        return 0.0, vHatFrozen, carryOut
+    rFrozen = float(np.clip(np.linalg.norm(diffW) / (obsNorm + 1e-9), 0.0, 2.0))
+    return rFrozen, vHatFrozen, carryOut

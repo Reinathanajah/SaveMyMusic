@@ -68,8 +68,8 @@ $$
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
 - **Owned Tree Nodes**: `1` module(s) (`DeTailStore.py`)
-- **Graphify Community Membership**: `Community 10`, `Community 15`, `Community 18`, `Community 19`, `Community 26`, `Community 101`
-- **Live AST Footprint**: `23` Graphify symbol nodes, `367` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 7`, `Community 10`, `Community 18`, `Community 26`, `Community 36`, `Community 101`
+- **Live AST Footprint**: `23` Graphify symbol nodes, `379` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -77,11 +77,11 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (12)"]
+    UP_engine_Pipeline_py["Pipeline.py (11)"]
     UP_engine_calibration_MuseScoreOracle_py["MuseScoreOracle.py (10)"]
     UP_engine_PipelineRefinement_py["PipelineRefinement.py (9)"]
     UP_engine_synthesis_DynamicMixerSolver_py["DynamicMixerSolver.py (9)"]
     UP_engine_synthesis_ResidualEvaluator_py["ResidualEvaluator.py (9)"]
-    UP_engine_Pipeline_py["Pipeline.py (8)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_calibration_DeTailStore_py["DeTailStore.py"]
@@ -93,11 +93,11 @@ flowchart LR
     DN_engine_ingress_CodecProfile_py["CodecProfile.py (2)"]
   end
   UP_engine_ropetree_HybridRefiner_py --> OW_engine_calibration_DeTailStore_py
+  UP_engine_Pipeline_py --> OW_engine_calibration_DeTailStore_py
   UP_engine_calibration_MuseScoreOracle_py --> OW_engine_calibration_DeTailStore_py
   UP_engine_PipelineRefinement_py --> OW_engine_calibration_DeTailStore_py
   UP_engine_synthesis_DynamicMixerSolver_py --> OW_engine_calibration_DeTailStore_py
   UP_engine_synthesis_ResidualEvaluator_py --> OW_engine_calibration_DeTailStore_py
-  UP_engine_Pipeline_py --> OW_engine_calibration_DeTailStore_py
   OW_engine_calibration_DeTailStore_py --> DN_engine_Schema_py
   OW_engine_calibration_DeTailStore_py --> DN_engine_Config_py
   OW_engine_calibration_DeTailStore_py --> DN_engine_ingress_CodecProfile_py
@@ -109,23 +109,24 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/ropetree/HybridRefiner.py` | `12` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
+| `engine/Pipeline.py` | `11` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/calibration/MuseScoreOracle.py` | `10` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
 | `engine/PipelineRefinement.py` | `9` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/synthesis/DynamicMixerSolver.py` | `9` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
 | `engine/synthesis/ResidualEvaluator.py` | `9` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
-| `engine/Pipeline.py` | `8` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineFrontend.py` | `7` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/dna/CorpusBuilder.py` | `6` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/ropetree/RopeCoordinator.py` | `6` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/spectral/GaussNewtonSolver.py` | `6` | [25-Continuous-Gauss-Newton-Optimizer](25-Continuous-Gauss-Newton-Optimizer.md) |
 | `engine/synthesis/BusOuterLoop.py` | `6` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/synthesis/BusPhysics.py` | `6` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/dna/BarPacker.py` | `5` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/spectral/EigenNewton.py` | `5` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
 | `engine/synthesis/BusInnerSolver.py` | `5` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
-| `engine/synthesis/BusPhysics.py` | `5` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/spectral/CQTNMF.py` | `4` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
 | `engine/synthesis/BusDiscreteRefiner.py` | `4` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
 | `engine/synthesis/BusFeatureExtract.py` | `4` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
+| `engine/synthesis/BusRobGate.py` | `4` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/dna/DNASolver.py` | `3` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/synthesis/ArticulationFSM.py` | `3` | [35-Articulation-FSM-Lookahead](35-Articulation-FSM-Lookahead.md) |
 | `engine/calibration/VoiceAllocator.py` | `2` | [12-Voice-Allocator-And-Counterpoint-Splitting](12-Voice-Allocator-And-Counterpoint-Splitting.md) |
@@ -156,6 +157,7 @@ flowchart LR
 | `tests/test_dynamic_mixer_solver.py` | `4` |
 | `tests/test_export_roundtrip.py` | `4` |
 | `tests/test_real_world_blind_benchmarks.py` | `4` |
+| `tests/test_s04_statetensor_transkun_rob.py` | `4` |
 | `tests/conftest.py` | `3` |
 | `tests/test_all_features_and_byok_isolated.py` | `3` |
 | `tests/test_dna_part_a.py` | `3` |
@@ -172,7 +174,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/calibration/DeTailStore.py` | `engine.calibration.DeTailStore` | `505` | `14` | `C15` | `367` | `2` | `2` | `0` / `3` |
+| `engine/calibration/DeTailStore.py` | `engine.calibration.DeTailStore` | `505` | `14` | `C26` | `379` | `2` | `2` | `0` / `3` |
 
 ### `engine/calibration/DeTailStore.py`
 

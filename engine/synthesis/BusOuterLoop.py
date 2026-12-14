@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
 from engine.calibration.DeTailStore import MultiDynamicBasis
 from engine.calibration.MuseScoreOracle import runMusescoreBatch
 from engine.Config import CQTConfig, ExportConfig
+from engine.coupled.StateTensor import FrozenBarNuisance
 from engine.export.MusicXMLWriter import writeMusicxmlScore
 from engine.ingress.CodecProfile import (
     CodecProfile,
@@ -19,7 +21,11 @@ from engine.ingress.HallReverb import HallAcousticProfile
 from engine.Schema import CandidateNoteGraph, InstrumentationPreset, NoteEvent
 from engine.spectral.CQTNMF import computePhaseInvariantCqt
 from engine.spectral.EigenNewton import HotSpectralDB
-from engine.synthesis.BusInnerSolver import _solveInnerKrasnoselskiiMann, runInnerFastBusBar
+from engine.synthesis.BusInnerSolver import (
+    _solveInnerKrasnoselskiiMann,
+    captureFrozenBarNuisance,
+    runInnerFastBusBar,
+)
 from engine.synthesis.BusModels import BusBarTrace, DualClockBusConfig, DualClockBusReport, _InnerSolveResult
 from engine.synthesis.BusPhysics import (
     _buildCarryoverMatrix,
@@ -448,6 +454,37 @@ def _buildBusReport(
     )
 
 
+def _recordFrozenBaselineToStateTensor(
+    stateTensor: Any,
+    barBounds: list[tuple[int, float, float]],
+    barSolves: dict[int, _InnerSolveResult],
+    carryInByBar: dict[int, np.ndarray],
+    nBins: int,
+) -> None:
+    """Populate `StateTensor.busBaseline` with Pass-1 frozen `(alpha0, beta0, gamma0, eq0, diag_0)`."""
+    calOnes = np.ones(nBins, dtype=np.float64)
+    baselineMap: dict[int, FrozenBarNuisance] = {}
+    for mNum, bS, bE in barBounds:
+        solve = barSolves[mNum]
+        snap = captureFrozenBarNuisance(mNum, bS, bE, solve, carryInByBar[mNum], calOnes)
+        baselineMap[mNum] = FrozenBarNuisance(
+            measureNumber=snap.measureNumber,
+            startSec=snap.startSec,
+            endSec=snap.endSec,
+            alphaDry=snap.alphaDry,
+            betaHall=snap.betaHall,
+            betaCarry=snap.betaCarry,
+            eqTiltDb=snap.eqTiltDb,
+            baselineResidual=snap.baselineResidual,
+            carryIn=snap.carryIn,
+            carryOut=snap.carryOut,
+            diag0=snap.diag0,
+        )
+    stateTensor.busBaseline = baselineMap
+    if "busBaseline" not in getattr(stateTensor, "_writtenSlots", {}):
+        stateTensor.commitSlot("busBaseline", "DualClockBus", baselineMap)
+
+
 def runDualClockBus(
     graph: CandidateNoteGraph,
     hotDb: HotSpectralDB,
@@ -462,6 +499,7 @@ def runDualClockBus(
     musescorePath: Path | None = None,
     ffmpegPath: Path | None = None,
     config: DualClockBusConfig | None = None,
+    stateTensor: Any | None = None,
 ) -> tuple[CandidateNoteGraph, DualClockBusReport]:
     """Full stateless Dual-Clock Von Neumann Single-Bus (`I/2` Inner Fast Bus + Optional Outer MS4 Checkpoint Bus)."""
     cfg = config or DualClockBusConfig()
@@ -471,6 +509,10 @@ def runDualClockBus(
     carryInByBar, prevNotesInByBar, barNotesRefined, barTraces, barSolves = _runClock1InnerChain(
         barBounds, barNotesInit, hotDb, multiBasis, cqtCfg, hallProfile, weights, cfg
     )
+    if stateTensor is not None and barBounds:
+        _recordFrozenBaselineToStateTensor(
+            stateTensor, barBounds, barSolves, carryInByBar, hotDb.vCqt.shape[0]
+        )
     outerRounds = outerChecked = outerRolledBack = 0
     surrGapBefore: float | None = None
     surrGapAfter: float | None = None
