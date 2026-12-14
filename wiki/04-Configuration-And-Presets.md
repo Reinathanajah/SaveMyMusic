@@ -54,8 +54,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Config.py`)
-- **Graphify Community Membership**: `Community 7`, `Community 9`, `Community 10`, `Community 13`, `Community 18`, `Community 20`, `Community 26`, `Community 34`, `Community 45`, `Community 49`, `Community 74`, `Community 83`, `Community 90`
-- **Live AST Footprint**: `19` Graphify symbol nodes, `762` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 9`, `Community 10`, `Community 13`, `Community 15`, `Community 18`, `Community 19`, `Community 20`, `Community 26`, `Community 30`, `Community 34`, `Community 49`
+- **Live AST Footprint**: `19` Graphify symbol nodes, `767` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -154,7 +154,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Config.py` | `engine.Config` | `250` | `8` | `C18` | `762` | `6` | `11` | `4` / `1` |
+| `engine/Config.py` | `engine.Config` | `249` | `8` | `C34` | `767` | `6` | `11` | `4` / `1` |
 
 ### `engine/Config.py`
 
@@ -180,14 +180,13 @@ flowchart LR
 | `fminMidi` | `int` | `21` |
 | `fmaxMidi` | `int` | `108` |
 | `binsPerOctave` | `int` | `36` |
-| `nOctaves` | `int` | `7` |
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `nBins` | **public** | `L124` | `1` | `() -> int` | - |
-| `frameDurationSec` | **public** | `L129` | `1` | `() -> float` | - |
+| `nBins` | **public** | `L123` | `1` | `() -> int` | - |
+| `frameDurationSec` | **public** | `L128` | `1` | `() -> float` | - |
 
-##### `StructureConfig(CamelModel)` (`L133`)
+##### `StructureConfig(CamelModel)` (`L132`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -199,7 +198,7 @@ flowchart LR
 | `bpmMax` | `float` | `180.0` |
 | `windowOverlapHopBeats` | `int` | `1` |
 
-##### `CalibrationConfig(CamelModel)` (`L143`)
+##### `CalibrationConfig(CamelModel)` (`L142`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -211,7 +210,7 @@ flowchart LR
 | `youtubeCodec` | `Literal['none', 'youtube_opus128', 'youtube_aac128', 'social_lossy_mix']` | `'youtube_opus128'` |
 | `calibrationDbPath` | `Path` | `DEFAULT_CALIBRATION_DB` |
 
-##### `NMFConfig(CamelModel)` (`L153`)
+##### `NMFConfig(CamelModel)` (`L152`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -228,7 +227,7 @@ flowchart LR
 | `enableTopDownPeeling` | `bool` | `True` |
 | `seedMidiBoost` | `float` | `2.0` |
 
-##### `RopeTreeConfig(CamelModel)` (`L168`)
+##### `RopeTreeConfig(CamelModel)` (`L167`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -241,7 +240,7 @@ flowchart LR
 | `beamWidth` | `int` | `4` |
 | `priorWeight` | `float` | `0.15` |
 
-##### `SynthesisConfig(CamelModel)` (`L179`)
+##### `SynthesisConfig(CamelModel)` (`L178`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -257,7 +256,7 @@ flowchart LR
 | `accentVelocityMin` | `int` | `105` |
 | `renderDirtySlices` | `bool` | `True` |
 
-##### `ConductorConfig(CamelModel)` (`L193`)
+##### `ConductorConfig(CamelModel)` (`L192`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -270,7 +269,7 @@ flowchart LR
 | `enableConductorPass` | `bool` | `True` |
 | `enableDpQuantizer` | `bool` | `True` |
 
-##### `RefinerConfig(CamelModel)` (`L204`)
+##### `RefinerConfig(CamelModel)` (`L203`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -282,7 +281,7 @@ flowchart LR
 | `maxFlaggedBars` | `int` | `8` |
 | `temperature` | `float` | `0.15` |
 
-##### `DNAUniverseConfig(CamelModel)` (`L214`)
+##### `DNAUniverseConfig(CamelModel)` (`L213`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -296,7 +295,7 @@ flowchart LR
 | `vebCandidateRadius` | `int` | `24` |
 | `topKMatches` | `int` | `8` |
 
-##### `ExportConfig(CamelModel)` (`L226`)
+##### `ExportConfig(CamelModel)` (`L225`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -307,7 +306,7 @@ flowchart LR
 | `acousticStageBaseline` | `Literal['berlin_philharmonie', 'live_matched']` | `'berlin_philharmonie'` |
 | `externalVst3PluginPath` | `Path \| None` | `None` |
 
-##### `EngineConfig(CamelModel)` (`L235`)
+##### `EngineConfig(CamelModel)` (`L234`)
 
 | Field | Type | Default |
 |---|---|---|

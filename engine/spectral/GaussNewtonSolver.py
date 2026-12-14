@@ -33,7 +33,7 @@ def _cqt3bandEqCurve(
     midDb: float,
     trebleDb: float,
 ) -> np.ndarray:
-    """Smooth differentiable 3-band EQ magnitude response across 252 CQT frequency bins."""
+    """Smooth differentiable 3-band EQ magnitude response across CQT frequency bins (264 bins, A0..C8)."""
     # Smooth logistic crossover weights at 250 Hz and 2000 Hz
     logF = np.log2(np.maximum(cqtFreqsHz, 20.0))
     wLow = 1.0 / (1.0 + np.exp(4.5 * (logF - math.log2(250.0))))

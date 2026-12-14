@@ -13,9 +13,9 @@ Every page in this Wiki follows four strict readability and completeness laws:
 
 ## Live Codebase & Graphify Telemetry
 
-- **Verified Commit**: `956e561` (`0` circular imports, `62/62` fresh post-migration real-oracle + unit tests passing)
-- **Engine Footprint**: `151` modules, `45,199` total LOC (`max LOC = 1114 <= 550`), `200` classes, `959` top-level functions (`max McCabe CC = 45 <= 15`)
-- **Graphify Knowledge Graph**: `3,010` AST nodes, `11,442` directed edges, `105` Leiden communities
+- **Verified Commit**: `f990895` (`0` circular imports, `62/62` fresh post-migration real-oracle + unit tests passing)
+- **Engine Footprint**: `151` modules, `45,197` total LOC (`max LOC = 1114 <= 550`), `200` classes, `958` top-level functions (`max McCabe CC = 45 <= 15`)
+- **Graphify Knowledge Graph**: `3,009` AST nodes, `11,445` directed edges, `114` Leiden communities
 - **Naming Standard**: Transkun-aligned `PascalCase` modules & classes, `camelCase` functions/methods/fields, `UPPER_SNAKE_CASE` constants, backward-compatible `snake_case` JSON/SQLite via `CamelModel`
 
 ## Global Codebase Architecture & Dataflow
@@ -38,24 +38,24 @@ flowchart TD
 | Rank | Symbol | Module & Line | Community | Incident Edges | Owning Wiki Page |
 |---:|---|---|---|---:|---|
 | `1` | `NoteEvent` | `engine/Schema.py` (`L146`) | `Community 90` | `365` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `2` | `CandidateNoteGraph` | `engine/Schema.py` (`L273`) | `Community 83` | `248` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `2` | `CandidateNoteGraph` | `engine/Schema.py` (`L273`) | `Community 34` | `248` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `3` | `InstrumentationPreset` | `engine/Schema.py` (`L66`) | `Community 28` | `197` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `4` | `CQTConfig` | `engine/Config.py` (`L115`) | `Community 74` | `182` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `5` | `engine/Schema.py` | `engine/Schema.py` (`L1`) | `Community 34` | `149` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `6` | `DeTailStore` | `engine/calibration/DeTailStore.py` (`L240`) | `Community 15` | `129` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
-| `7` | `Config.py` | `engine/Config.py` (`L1`) | `Community 34` | `115` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `8` | `loadPreset()` | `engine/Config.py` (`L99`) | `Community 45` | `104` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `9` | `CamelModel` | `engine/Schema.py` (`L25`) | `Community 35` | `99` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `10` | `decodeAudio()` | `engine/ingress/FFmpegLoader.py` (`L192`) | `Community 34` | `97` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
+| `4` | `CQTConfig` | `engine/Config.py` (`L115`) | `Community 9` | `186` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `5` | `engine/Schema.py` | `engine/Schema.py` (`L1`) | `Community 53` | `149` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `6` | `DeTailStore` | `engine/calibration/DeTailStore.py` (`L229`) | `Community 15` | `130` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `7` | `Config.py` | `engine/Config.py` (`L1`) | `Community 34` | `116` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `8` | `loadPreset()` | `engine/Config.py` (`L99`) | `Community 34` | `104` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `9` | `CamelModel` | `engine/Schema.py` (`L25`) | `Community 53` | `99` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `10` | `decodeAudio()` | `engine/ingress/FFmpegLoader.py` (`L192`) | `Community 9` | `97` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
 | `11` | `Pipeline.py` | `engine/Pipeline.py` (`L1`) | `Community 36` | `84` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `12` | `OrchestrationPrior` | `engine/ropetree/OrchestrationPrior.py` (`L70`) | `Community 28` | `76` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 | `13` | `MuseScoreOracle.py` | `engine/calibration/MuseScoreOracle.py` (`L1`) | `Community 26` | `72` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
-| `14` | `MusicXMLWriter.py` | `engine/export/MusicXMLWriter.py` (`L1`) | `Community 2` | `70` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
-| `15` | `EngineConfig` | `engine/Config.py` (`L235`) | `Community 7` | `69` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `16` | `ResidualBar` | `engine/Schema.py` (`L309`) | `Community 53` | `65` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `17` | `CorpusBuilder.py` | `engine/dna/CorpusBuilder.py` (`L1`) | `Community 32` | `64` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
-| `18` | `writeMusicxmlScore()` | `engine/export/MusicXMLWriter.py` (`L42`) | `Community 45` | `63` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
-| `19` | `DeTailStore.py` | `engine/calibration/DeTailStore.py` (`L1`) | `Community 15` | `63` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `14` | `MusicXMLWriter.py` | `engine/export/MusicXMLWriter.py` (`L1`) | `Community 34` | `70` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `15` | `EngineConfig` | `engine/Config.py` (`L234`) | `Community 15` | `69` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `16` | `ResidualBar` | `engine/Schema.py` (`L309`) | `Community 20` | `65` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `17` | `DeTailStore.py` | `engine/calibration/DeTailStore.py` (`L1`) | `Community 26` | `64` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `18` | `CorpusBuilder.py` | `engine/dna/CorpusBuilder.py` (`L1`) | `Community 32` | `64` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
+| `19` | `writeMusicxmlScore()` | `engine/export/MusicXMLWriter.py` (`L42`) | `Community 7` | `63` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `20` | `GlobalController.py` | `engine/conductor/GlobalController.py` (`L1`) | `Community 55` | `63` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 
 ## Complete 58-Page Wiki Directory
@@ -157,13 +157,13 @@ flowchart TD
 
 | Module | LOC | Max CC | Community | Edges | Classes | Functions | Owning Wiki Page |
 |---|---:|---:|---|---:|---:|---:|---|
-| `engine/CLI.py` | `298` | `12` | `C7` | `47` | `0` | `2` | [03-CLI-Reference](03-CLI-Reference.md) |
-| `engine/Config.py` | `250` | `8` | `C18` | `762` | `11` | `5` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `engine/Pipeline.py` | `461` | `13` | `C7` | `201` | `0` | `6` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/CLI.py` | `298` | `12` | `C13` | `47` | `0` | `2` | [03-CLI-Reference](03-CLI-Reference.md) |
+| `engine/Config.py` | `249` | `8` | `C34` | `767` | `11` | `5` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/Pipeline.py` | `461` | `13` | `C13` | `201` | `0` | `6` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineFrontend.py` | `418` | `7` | `C69` | `174` | `2` | `8` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineRMSExport.py` | `384` | `13` | `C36` | `124` | `0` | `8` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineRefinement.py` | `441` | `11` | `C6` | `150` | `2` | `7` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/Schema.py` | `388` | `4` | `C40` | `1472` | `23` | `1` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `388` | `4` | `C53` | `1472` | `23` | `1` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/__init__.py` | `3` | `0` | `C71` | `1` | `0` | `0` | [01-Architecture-Overview](01-Architecture-Overview.md) |
 
 ### Layer 0: Ingress & Acoustics (`4` modules)
@@ -171,7 +171,7 @@ flowchart TD
 | Module | LOC | Max CC | Community | Edges | Classes | Functions | Owning Wiki Page |
 |---|---:|---:|---|---:|---:|---:|---|
 | `engine/ingress/CodecProfile.py` | `274` | `12` | `C9` | `177` | `0` | `8` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
-| `engine/ingress/FFmpegLoader.py` | `283` | `12` | `C49` | `214` | `0` | `9` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
+| `engine/ingress/FFmpegLoader.py` | `283` | `12` | `C86` | `214` | `0` | `9` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
 | `engine/ingress/HallReverb.py` | `404` | `11` | `C16` | `215` | `1` | `10` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
 | `engine/ingress/__init__.py` | `37` | `0` | `C9` | `17` | `0` | `0` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
 
@@ -179,23 +179,23 @@ flowchart TD
 
 | Module | LOC | Max CC | Community | Edges | Classes | Functions | Owning Wiki Page |
 |---|---:|---:|---|---:|---:|---:|---|
-| `engine/calibration/DeTailStore.py` | `506` | `14` | `C15` | `369` | `2` | `4` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `engine/calibration/DeTailStore.py` | `505` | `14` | `C15` | `367` | `2` | `3` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/calibration/MuseScoreOracle.py` | `377` | `11` | `C26` | `246` | `0` | `11` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
-| `engine/calibration/OracleTemplates.py` | `300` | `12` | `C26` | `97` | `0` | `10` | [10-Oracle-Templates-And-Shifted-CQT](10-Oracle-Templates-And-Shifted-CQT.md) |
-| `engine/calibration/VoiceAllocator.py` | `155` | `15` | `C22` | `37` | `0` | `5` | [12-Voice-Allocator-And-Counterpoint-Splitting](12-Voice-Allocator-And-Counterpoint-Splitting.md) |
+| `engine/calibration/OracleTemplates.py` | `300` | `12` | `C19` | `97` | `0` | `10` | [10-Oracle-Templates-And-Shifted-CQT](10-Oracle-Templates-And-Shifted-CQT.md) |
+| `engine/calibration/VoiceAllocator.py` | `155` | `15` | `C90` | `37` | `0` | `5` | [12-Voice-Allocator-And-Counterpoint-Splitting](12-Voice-Allocator-And-Counterpoint-Splitting.md) |
 | `engine/calibration/__init__.py` | `18` | `0` | `C26` | `8` | `0` | `0` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
 
 ### Layer 1.5: Structure & Meter (`10` modules)
 
 | Module | LOC | Max CC | Community | Edges | Classes | Functions | Owning Wiki Page |
 |---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/BeatDPTracker.py` | `215` | `15` | `C78` | `52` | `0` | `7` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
-| `engine/structure/BeatTracker.py` | `232` | `15` | `C78` | `156` | `1` | `7` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
+| `engine/structure/BeatDPTracker.py` | `215` | `15` | `C92` | `52` | `0` | `7` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
+| `engine/structure/BeatTracker.py` | `232` | `15` | `C22` | `156` | `1` | `7` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
 | `engine/structure/FormAnalyzer.py` | `390` | `10` | `C40` | `123` | `0` | `15` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
-| `engine/structure/KeyDetector.py` | `325` | `13` | `C49` | `92` | `0` | `8` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
+| `engine/structure/KeyDetector.py` | `325` | `13` | `C97` | `92` | `0` | `8` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
 | `engine/structure/MeterTempo.py` | `130` | `15` | `C49` | `29` | `0` | `3` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
-| `engine/structure/MeterTempoMap.py` | `310` | `13` | `C78` | `93` | `0` | `14` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
-| `engine/structure/OnsetEnvelopes.py` | `336` | `15` | `C78` | `108` | `0` | `15` | [14-Hybrid-Onset-Envelopes-And-Macro-Regimes](14-Hybrid-Onset-Envelopes-And-Macro-Regimes.md) |
+| `engine/structure/MeterTempoMap.py` | `310` | `13` | `C58` | `93` | `0` | `14` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
+| `engine/structure/OnsetEnvelopes.py` | `336` | `15` | `C59` | `108` | `0` | `15` | [14-Hybrid-Onset-Envelopes-And-Macro-Regimes](14-Hybrid-Onset-Envelopes-And-Macro-Regimes.md) |
 | `engine/structure/SilenceSegmenter.py` | `120` | `6` | `C49` | `36` | `0` | `5` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
 | `engine/structure/TempogramViterbi.py` | `395` | `15` | `C78` | `91` | `0` | `12` | [15-Unbiased-Tempogram-And-Subdivision-Clock](15-Unbiased-Tempogram-And-Subdivision-Clock.md) |
 | `engine/structure/__init__.py` | `111` | `12` | `C49` | `52` | `0` | `1` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
@@ -208,11 +208,11 @@ flowchart TD
 | `engine/spectral/DualBandInterpolator.py` | `427` | `12` | `C25` | `141` | `1` | `17` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
 | `engine/spectral/EigenModels.py` | `126` | `4` | `C53` | `49` | `4` | `0` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/spectral/EigenNewton.py` | `500` | `10` | `C53` | `218` | `1` | `15` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
-| `engine/spectral/GaussNewtonSolver.py` | `288` | `7` | `C5` | `88` | `1` | `7` | [25-Continuous-Gauss-Newton-Optimizer](25-Continuous-Gauss-Newton-Optimizer.md) |
-| `engine/spectral/HotSpectralDB.py` | `342` | `9` | `C74` | `120` | `1` | `5` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
+| `engine/spectral/GaussNewtonSolver.py` | `288` | `7` | `C53` | `88` | `1` | `7` | [25-Continuous-Gauss-Newton-Optimizer](25-Continuous-Gauss-Newton-Optimizer.md) |
+| `engine/spectral/HotSpectralDB.py` | `342` | `9` | `C25` | `120` | `1` | `5` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/spectral/MIDISeed.py` | `136` | `12` | `C39` | `48` | `0` | `4` | [23-MIDI-Seed-Fusion](23-MIDI-Seed-Fusion.md) |
 | `engine/spectral/NeuralOrchestra.py` | `493` | `14` | `C11` | `155` | `1` | `17` | [22-Neural-Orchestra-YourMT3-Frontend](22-Neural-Orchestra-YourMT3-Frontend.md) |
-| `engine/spectral/NeuralPiano.py` | `311` | `14` | `C34` | `137` | `2` | `6` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
+| `engine/spectral/NeuralPiano.py` | `311` | `14` | `C21` | `137` | `2` | `6` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
 | `engine/spectral/PianoHandSplitter.py` | `428` | `11` | `C21` | `111` | `0` | `19` | [21-Piano-Hand-Splitter-Viterbi-DP](21-Piano-Hand-Splitter-Viterbi-DP.md) |
 | `engine/spectral/__init__.py` | `16` | `0` | `C18` | `9` | `0` | `0` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
 
@@ -220,56 +220,56 @@ flowchart TD
 
 | Module | LOC | Max CC | Community | Edges | Classes | Functions | Owning Wiki Page |
 |---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/BeamingRules.py` | `152` | `11` | `C2` | `60` | `1` | `6` | [30-Standard-Meter-Beaming-Rules](30-Standard-Meter-Beaming-Rules.md) |
+| `engine/conductor/BeamingRules.py` | `152` | `11` | `C51` | `60` | `1` | `6` | [30-Standard-Meter-Beaming-Rules](30-Standard-Meter-Beaming-Rules.md) |
 | `engine/conductor/ChordSlotHelpers.py` | `388` | `13` | `C0` | `120` | `0` | `17` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
-| `engine/conductor/ConductorPass.py` | `424` | `15` | `C90` | `144` | `1` | `12` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
+| `engine/conductor/ConductorPass.py` | `424` | `15` | `C3` | `144` | `1` | `12` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
 | `engine/conductor/GlobalController.py` | `353` | `9` | `C55` | `151` | `1` | `10` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/conductor/GridViterbiDP.py` | `400` | `12` | `C75` | `115` | `0` | `18` | [27-Grid-Viterbi-DP-Quantizer](27-Grid-Viterbi-DP-Quantizer.md) |
 | `engine/conductor/PopulisConsensus.py` | `380` | `15` | `C43` | `94` | `1` | `13` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 | `engine/conductor/RMSGainCalibrator.py` | `321` | `13` | `C50` | `100` | `1` | `11` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
-| `engine/conductor/RTree2D.py` | `238` | `9` | `C1` | `109` | `4` | `1` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
-| `engine/conductor/RhythmQuantizer.py` | `252` | `12` | `C90` | `114` | `1` | `6` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
+| `engine/conductor/RTree2D.py` | `238` | `9` | `C3` | `109` | `4` | `1` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
+| `engine/conductor/RhythmQuantizer.py` | `252` | `12` | `C65` | `114` | `1` | `6` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
 | `engine/conductor/RoutingPolicy.py` | `322` | `14` | `C52` | `77` | `1` | `8` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/conductor/SphereHairpinBuilder.py` | `314` | `14` | `C48` | `86` | `0` | `12` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/conductor/TempoWaveSmoother.py` | `373` | `13` | `C44` | `114` | `0` | `14` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/conductor/VoiceSlotCleaner.py` | `314` | `14` | `C84` | `81` | `0` | `11` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
-| `engine/conductor/__init__.py` | `49` | `0` | `C90` | `19` | `0` | `0` | [27-Grid-Viterbi-DP-Quantizer](27-Grid-Viterbi-DP-Quantizer.md) |
+| `engine/conductor/__init__.py` | `49` | `0` | `C3` | `19` | `0` | `0` | [27-Grid-Viterbi-DP-Quantizer](27-Grid-Viterbi-DP-Quantizer.md) |
 
 ### Layer 4: Synthesis & Dual-Clock Bus (`14` modules)
 
 | Module | LOC | Max CC | Community | Edges | Classes | Functions | Owning Wiki Page |
 |---|---:|---:|---|---:|---:|---:|---|
 | `engine/synthesis/ArticulationFSM.py` | `214` | `13` | `C90` | `95` | `0` | `10` | [35-Articulation-FSM-Lookahead](35-Articulation-FSM-Lookahead.md) |
-| `engine/synthesis/BusDiscreteRefiner.py` | `377` | `15` | `C10` | `143` | `1` | `7` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
+| `engine/synthesis/BusDiscreteRefiner.py` | `377` | `15` | `C56` | `143` | `1` | `7` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
 | `engine/synthesis/BusFeatureExtract.py` | `149` | `7` | `C10` | `78` | `0` | `4` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
-| `engine/synthesis/BusInnerSolver.py` | `379` | `14` | `C10` | `135` | `0` | `7` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
-| `engine/synthesis/BusMissingNoteRecovery.py` | `323` | `14` | `C10` | `77` | `0` | `10` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
+| `engine/synthesis/BusInnerSolver.py` | `379` | `14` | `C1` | `135` | `0` | `7` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
+| `engine/synthesis/BusMissingNoteRecovery.py` | `323` | `14` | `C76` | `77` | `0` | `10` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
 | `engine/synthesis/BusModels.py` | `164` | `0` | `C10` | `101` | `5` | `0` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/synthesis/BusOuterLoop.py` | `498` | `14` | `C10` | `205` | `0` | `14` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
-| `engine/synthesis/BusPhysics.py` | `484` | `15` | `C10` | `175` | `0` | `14` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
-| `engine/synthesis/DualClockBus.py` | `58` | `0` | `C10` | `37` | `0` | `0` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/synthesis/BusPhysics.py` | `484` | `15` | `C1` | `175` | `0` | `14` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/synthesis/DualClockBus.py` | `58` | `0` | `C1` | `37` | `0` | `0` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/synthesis/DynamicMixerSolver.py` | `394` | `15` | `C74` | `164` | `0` | `13` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
 | `engine/synthesis/PhraseDynamics.py` | `180` | `15` | `C12` | `58` | `0` | `7` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
-| `engine/synthesis/ResidualEvaluator.py` | `289` | `12` | `C9` | `135` | `0` | `8` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/synthesis/ResidualEvaluator.py` | `289` | `12` | `C15` | `135` | `0` | `8` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/synthesis/SphereManifold.py` | `408` | `14` | `C46` | `125` | `3` | `8` | [37-Sphere-Emotional-Manifold](37-Sphere-Emotional-Manifold.md) |
-| `engine/synthesis/__init__.py` | `20` | `0` | `C9` | `9` | `0` | `0` | [35-Articulation-FSM-Lookahead](35-Articulation-FSM-Lookahead.md) |
+| `engine/synthesis/__init__.py` | `20` | `0` | `C74` | `9` | `0` | `0` | [35-Articulation-FSM-Lookahead](35-Articulation-FSM-Lookahead.md) |
 
 ### Layer 5A: Adaptive RopeTree (`6` modules)
 
 | Module | LOC | Max CC | Community | Edges | Classes | Functions | Owning Wiki Page |
 |---|---:|---:|---|---:|---:|---:|---|
-| `engine/ropetree/HybridRefiner.py` | `447` | `15` | `C16` | `208` | `1` | `11` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
+| `engine/ropetree/HybridRefiner.py` | `447` | `15` | `C83` | `208` | `1` | `11` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 | `engine/ropetree/OrchestrationPrior.py` | `495` | `13` | `C28` | `214` | `1` | `1` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
-| `engine/ropetree/RopeCoordinator.py` | `299` | `14` | `C18` | `157` | `0` | `10` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
+| `engine/ropetree/RopeCoordinator.py` | `299` | `14` | `C30` | `157` | `0` | `10` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/ropetree/RopeTree.py` | `324` | `12` | `C24` | `162` | `2` | `1` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
-| `engine/ropetree/SliceCandidateProposer.py` | `151` | `15` | `C28` | `62` | `0` | `5` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
-| `engine/ropetree/__init__.py` | `21` | `0` | `C18` | `12` | `0` | `0` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
+| `engine/ropetree/SliceCandidateProposer.py` | `151` | `15` | `C98` | `62` | `0` | `5` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
+| `engine/ropetree/__init__.py` | `21` | `0` | `C30` | `12` | `0` | `0` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 
 ### Layer 5B: Stage 3++ vEB DNA (`14` modules)
 
 | Module | LOC | Max CC | Community | Edges | Classes | Functions | Owning Wiki Page |
 |---|---:|---:|---|---:|---:|---:|---|
-| `engine/dna/BarPacker.py` | `549` | `13` | `C76` | `175` | `0` | `20` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
+| `engine/dna/BarPacker.py` | `549` | `13` | `C35` | `175` | `0` | `20` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/dna/Benchmark.py` | `456` | `9` | `C100` | `149` | `2` | `12` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/dna/BitstringCodec.py` | `223` | `7` | `C35` | `78` | `0` | `9` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
 | `engine/dna/CorpusBuilder.py` | `376` | `15` | `C32` | `201` | `0` | `13` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
@@ -281,7 +281,7 @@ flowchart TD
 | `engine/dna/Schema.py` | `174` | `1` | `C35` | `112` | `5` | `0` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
 | `engine/dna/ScoreParsers.py` | `433` | `15` | `C3` | `165` | `0` | `21` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/dna/VEBTree.py` | `204` | `12` | `C60` | `71` | `1` | `2` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
-| `engine/dna/VEBUniverse.py` | `314` | `9` | `C51` | `189` | `4` | `2` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
+| `engine/dna/VEBUniverse.py` | `314` | `9` | `C38` | `189` | `4` | `2` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/dna/__init__.py` | `125` | `0` | `C35` | `53` | `0` | `0` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
 
 ### Layer 6: BYOK Symbolic Refiner (`4` modules)
@@ -290,21 +290,21 @@ flowchart TD
 |---|---:|---:|---|---:|---:|---:|---|
 | `engine/refiner/LLMClient.py` | `543` | `10` | `C20` | `219` | `1` | `16` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
 | `engine/refiner/PatchApplier.py` | `372` | `10` | `C23` | `143` | `0` | `16` | [49-BYOK-Symbolic-Patch-Applier-And-Guardrails](49-BYOK-Symbolic-Patch-Applier-And-Guardrails.md) |
-| `engine/refiner/Prompts.py` | `338` | `10` | `C54` | `192` | `7` | `7` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
-| `engine/refiner/__init__.py` | `33` | `0` | `C54` | `13` | `0` | `0` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
+| `engine/refiner/Prompts.py` | `338` | `10` | `C20` | `192` | `7` | `7` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
+| `engine/refiner/__init__.py` | `33` | `0` | `C20` | `13` | `0` | `0` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
 
 ### Layer 7: MusicXML & MS4 Export (`9` modules)
 
 | Module | LOC | Max CC | Community | Edges | Classes | Functions | Owning Wiki Page |
 |---|---:|---:|---|---:|---:|---:|---|
 | `engine/export/AcousticLayer.py` | `204` | `11` | `C46` | `61` | `2` | `3` | [53-Virtual-Acoustic-Layer-And-MuseScore-Adapter](53-Virtual-Acoustic-Layer-And-MuseScore-Adapter.md) |
-| `engine/export/DurationDecomposer.py` | `246` | `14` | `C2` | `70` | `0` | `12` | [50-Duration-Decomposer-And-Tuplet-Rules](50-Duration-Decomposer-And-Tuplet-Rules.md) |
+| `engine/export/DurationDecomposer.py` | `246` | `14` | `C61` | `70` | `0` | `12` | [50-Duration-Decomposer-And-Tuplet-Rules](50-Duration-Decomposer-And-Tuplet-Rules.md) |
 | `engine/export/MeasureXMLEmitter.py` | `432` | `14` | `C2` | `129` | `1` | `13` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/export/MuseScoreAdapter.py` | `322` | `13` | `C46` | `68` | `1` | `5` | [53-Virtual-Acoustic-Layer-And-MuseScore-Adapter](53-Virtual-Acoustic-Layer-And-MuseScore-Adapter.md) |
-| `engine/export/MusicXMLWriter.py` | `106` | `8` | `C45` | `169` | `0` | `2` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
-| `engine/export/NoteXMLBuilder.py` | `338` | `12` | `C2` | `99` | `0` | `14` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `engine/export/MusicXMLWriter.py` | `106` | `8` | `C34` | `169` | `0` | `2` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `engine/export/NoteXMLBuilder.py` | `338` | `12` | `C79` | `99` | `0` | `14` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/export/ResidualHeatmap.py` | `417` | `15` | `C46` | `52` | `0` | `5` | [52-Residual-Heatmap-Diagnostics](52-Residual-Heatmap-Diagnostics.md) |
-| `engine/export/ScoreXMLAssembler.py` | `499` | `12` | `C2` | `162` | `1` | `17` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `engine/export/ScoreXMLAssembler.py` | `499` | `12` | `C54` | `162` | `1` | `17` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/export/__init__.py` | `24` | `0` | `C46` | `11` | `0` | `0` | [50-Duration-Decomposer-And-Tuplet-Rules](50-Duration-Decomposer-And-Tuplet-Rules.md) |
 
 ### Vendored Neural: Transkun V2 Semi-CRF (`12` modules)
@@ -332,38 +332,38 @@ flowchart TD
 | `engine/neural/yourmt3/YourMT3Runner.py` | `119` | `6` | `C80` | `71` | `1` | `2` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/__init__.py` | `0` | `0` | `C106` | `0` | `0` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/config/__init__.py` | `0` | `0` | `C105` | `0` | `0` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
-| `engine/neural/yourmt3/config/config.py` | `196` | `0` | `C85` | `6` | `0` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
+| `engine/neural/yourmt3/config/config.py` | `196` | `0` | `C17` | `6` | `0` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/config/data_presets.py` | `811` | `0` | `C62` | `6` | `0` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
-| `engine/neural/yourmt3/config/task.py` | `119` | `0` | `C62` | `4` | `0` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
+| `engine/neural/yourmt3/config/task.py` | `119` | `0` | `C29` | `4` | `0` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/config/vocabulary.py` | `384` | `0` | `C62` | `5` | `0` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/inference_loader.py` | `146` | `9` | `C17` | `25` | `0` | `2` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/model/RoPE/RoPE.py` | `306` | `8` | `C70` | `129` | `1` | `8` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/model/RoPE/__init__.py` | `0` | `0` | `C108` | `0` | `0` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/model/__init__.py` | `0` | `0` | `C107` | `0` | `0` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
-| `engine/neural/yourmt3/model/conformer_helper.py` | `169` | `9` | `C63` | `27` | `2` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
+| `engine/neural/yourmt3/model/conformer_helper.py` | `169` | `9` | `C66` | `27` | `2` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/model/conformer_mod.py` | `434` | `21` | `C63` | `76` | `5` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
-| `engine/neural/yourmt3/model/conv_block.py` | `217` | `4` | `C4` | `87` | `4` | `6` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
+| `engine/neural/yourmt3/model/conv_block.py` | `217` | `4` | `C17` | `87` | `4` | `6` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/model/ff_layer.py` | `206` | `6` | `C47` | `65` | `4` | `1` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/model/lightning_shim.py` | `60` | `3` | `C37` | `25` | `1` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
-| `engine/neural/yourmt3/model/lm_head.py` | `40` | `2` | `C37` | `18` | `1` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
+| `engine/neural/yourmt3/model/lm_head.py` | `40` | `2` | `C17` | `18` | `1` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/model/ops.py` | `111` | `6` | `C47` | `47` | `0` | `7` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/model/perceiver_helper.py` | `290` | `14` | `C57` | `40` | `3` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/model/perceiver_mod.py` | `859` | `24` | `C57` | `142` | `7` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/model/pitchshift_layer.py` | `550` | `6` | `C87` | `34` | `1` | `1` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
-| `engine/neural/yourmt3/model/positional_encoding.py` | `288` | `8` | `C93` | `99` | `4` | `2` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
+| `engine/neural/yourmt3/model/positional_encoding.py` | `288` | `8` | `C63` | `99` | `4` | `2` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/model/projection_layer.py` | `331` | `15` | `C8` | `84` | `5` | `4` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/model/spectrogram.py` | `225` | `4` | `C82` | `48` | `2` | `2` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/model/t5mod.py` | `678` | `42` | `C64` | `139` | `5` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
-| `engine/neural/yourmt3/model/t5mod_helper.py` | `133` | `14` | `C64` | `19` | `0` | `1` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
-| `engine/neural/yourmt3/model/ymt3.py` | `503` | `37` | `C37` | `123` | `1` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
+| `engine/neural/yourmt3/model/t5mod_helper.py` | `133` | `14` | `C37` | `19` | `0` | `1` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
+| `engine/neural/yourmt3/model/ymt3.py` | `503` | `37` | `C17` | `123` | `1` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/utils/__init__.py` | `0` | `0` | `C109` | `0` | `0` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/utils/audio.py` | `309` | `7` | `C77` | `56` | `0` | `8` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
-| `engine/neural/yourmt3/utils/event2note.py` | `300` | `30` | `C31` | `44` | `0` | `3` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
+| `engine/neural/yourmt3/utils/event2note.py` | `300` | `30` | `C62` | `44` | `0` | `3` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/utils/event_codec.py` | `297` | `8` | `C29` | `46` | `1` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/utils/midi.py` | `423` | `45` | `C31` | `51` | `0` | `5` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/utils/note2event.py` | `761` | `26` | `C31` | `114` | `0` | `16` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/utils/note_event_dataclasses.py` | `85` | `5` | `C31` | `114` | `5` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
-| `engine/neural/yourmt3/utils/task_manager.py` | `398` | `6` | `C85` | `89` | `1` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
+| `engine/neural/yourmt3/utils/task_manager.py` | `398` | `6` | `C29` | `89` | `1` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/utils/tokenizer.py` | `410` | `11` | `C29` | `139` | `3` | `0` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/yourmt3/utils/utils.py` | `499` | `12` | `C62` | `153` | `1` | `18` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 
@@ -371,8 +371,8 @@ flowchart TD
 
 | Module | LOC | Max CC | Community | Edges | Classes | Functions | Owning Wiki Page |
 |---|---:|---:|---|---:|---:|---:|---|
-| `engine/evaluation/PolarEvaluator.py` | `183` | `11` | `C41` | `82` | `1` | `7` | [55-Testing-Suite-And-Real-Oracle-Verification](55-Testing-Suite-And-Real-Oracle-Verification.md) |
-| `engine/evaluation/__init__.py` | `17` | `0` | `C41` | `7` | `0` | `0` | [55-Testing-Suite-And-Real-Oracle-Verification](55-Testing-Suite-And-Real-Oracle-Verification.md) |
+| `engine/evaluation/PolarEvaluator.py` | `183` | `11` | `C25` | `82` | `1` | `7` | [55-Testing-Suite-And-Real-Oracle-Verification](55-Testing-Suite-And-Real-Oracle-Verification.md) |
+| `engine/evaluation/__init__.py` | `17` | `0` | `C25` | `7` | `0` | `0` | [55-Testing-Suite-And-Real-Oracle-Verification](55-Testing-Suite-And-Real-Oracle-Verification.md) |
 
 ---
 

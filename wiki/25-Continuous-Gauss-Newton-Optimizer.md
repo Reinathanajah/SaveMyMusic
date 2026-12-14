@@ -33,7 +33,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `1` module(s) (`GaussNewtonSolver.py`)
-- **Graphify Community Membership**: `Community 5`
+- **Graphify Community Membership**: `Community 53`
 - **Live AST Footprint**: `10` Graphify symbol nodes, `88` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -85,7 +85,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/GaussNewtonSolver.py` | `engine.spectral.GaussNewtonSolver` | `288` | `7` | `C5` | `88` | `0` | `1` | `2` / `5` |
+| `engine/spectral/GaussNewtonSolver.py` | `engine.spectral.GaussNewtonSolver` | `288` | `7` | `C53` | `88` | `0` | `1` | `2` / `5` |
 
 ### `engine/spectral/GaussNewtonSolver.py`
 
@@ -111,7 +111,7 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_cqt3bandEqCurve` | internal | `L30` | `1` | `(cqtFreqsHz, lowDb, midDb, trebleDb) -> np.ndarray` | Smooth differentiable 3-band EQ magnitude response across 252 CQT frequency bins. |
+| `_cqt3bandEqCurve` | internal | `L30` | `1` | `(cqtFreqsHz, lowDb, midDb, trebleDb) -> np.ndarray` | Smooth differentiable 3-band EQ magnitude response across CQT frequency bins (264 bins, A0..C8). |
 | `optimizeContinuousAcousticsGaussNewton` | **public** | `L46` | `5` | `(vObs, vSynDry, vSynWet, cqtFreqsHz, codecWeights, maxTimeSamples) -> GaussNewtonAcousticSol...` | Inner Continuous Gauss-Newton (Trust-Region Reflective Nonlinear Least Squares) Optimizer: |
 | `applyGaussNewtonToMixTarget` | **public** | `L156` | `1` | `(mix, gn) -> VirtualAcousticMixTarget` | Fuse continuous Gauss-Newton optimal EQ & wet/dry balance into the MuseScore Mix Target. |
 | `_paintNoteIntoMultiBasis` | internal | `L176` | `7` | `(n, multiBasis, hDryByD, hTailByD, nFrames, fsec) -> None` | - |

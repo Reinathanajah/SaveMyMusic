@@ -68,8 +68,8 @@ $$
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
 - **Owned Tree Nodes**: `1` module(s) (`DeTailStore.py`)
-- **Graphify Community Membership**: `Community 10`, `Community 15`
-- **Live AST Footprint**: `24` Graphify symbol nodes, `369` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 10`, `Community 15`, `Community 18`, `Community 19`, `Community 26`, `Community 101`
+- **Live AST Footprint**: `23` Graphify symbol nodes, `367` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -88,6 +88,7 @@ flowchart LR
   end
   subgraph Downstream["Downstream Dependencies"]
     DN_engine_Schema_py["Schema.py (11)"]
+    DN_engine_Config_py["Config.py (5)"]
     DN_engine_calibration_VoiceAllocator_py["VoiceAllocator.py (2)"]
     DN_engine_ingress_CodecProfile_py["CodecProfile.py (2)"]
   end
@@ -98,6 +99,7 @@ flowchart LR
   UP_engine_synthesis_ResidualEvaluator_py --> OW_engine_calibration_DeTailStore_py
   UP_engine_Pipeline_py --> OW_engine_calibration_DeTailStore_py
   OW_engine_calibration_DeTailStore_py --> DN_engine_Schema_py
+  OW_engine_calibration_DeTailStore_py --> DN_engine_Config_py
   OW_engine_calibration_DeTailStore_py --> DN_engine_ingress_CodecProfile_py
   OW_engine_calibration_DeTailStore_py --> DN_engine_calibration_VoiceAllocator_py
 ```
@@ -135,6 +137,7 @@ flowchart LR
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/Schema.py` | `11` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Config.py` | `5` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/calibration/VoiceAllocator.py` | `2` | [12-Voice-Allocator-And-Counterpoint-Splitting](12-Voice-Allocator-And-Counterpoint-Splitting.md) |
 | `engine/ingress/CodecProfile.py` | `2` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
 
@@ -145,8 +148,8 @@ flowchart LR
 | `tests/test_wp3_dual_clock_bus.py` | `16` |
 | `tests/test_sprint8_tuning_detail_codec.py` | `9` |
 | `tests/test_stage3b_heatmap_and_ensemble.py` | `8` |
+| `tests/test_s01_hygiene_bugs_polar.py` | `7` |
 | `tests/test_calibration.py` | `6` |
-| `tests/test_s01_hygiene_bugs_polar.py` | `6` |
 | `tests/test_unit1b_musesounds_cal_and_prior.py` | `6` |
 | `tests/test_unit1a_ingress_hall_tuning_codec.py` | `5` |
 | `tests/test_dna_part_e_benchmark.py` | `4` |
@@ -169,7 +172,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/calibration/DeTailStore.py` | `engine.calibration.DeTailStore` | `506` | `14` | `C15` | `369` | `5` | `2` | `0` / `4` |
+| `engine/calibration/DeTailStore.py` | `engine.calibration.DeTailStore` | `505` | `14` | `C15` | `367` | `2` | `2` | `0` / `3` |
 
 ### `engine/calibration/DeTailStore.py`
 
@@ -177,15 +180,12 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_SCHEMA_SQL` | `L110` | `"\nCREATE TABLE IF NOT EXISTS calibration_templates (\n    preset_name TEXT NOT NULL,\n    instrumentId TEXT NOT NULL,\n    midiPitch INTEGER NOT NULL,\n    dynamic TEXT NOT NULL DEFAULT 'mf',\n    sampleRate INTEG...` |
-| `_UPSERT_TEMPLATE_SQL` | `L157` | `'\nINSERT INTO calibration_templates (\n    preset_name, instrumentId, midiPitch, dynamic,\n    sampleRate, n_cqt_bins, spectral_centroid_hz,\n    attack_rms, sustain_rms, sustain_cqt_norm, tail_decay_sec,\n    har...` |
-| `_LEGACY_CQT_BINS` | `L179` | `252` |
-| `_LEGACY_LOW_PAD` | `L180` | `9` |
-| `_LEGACY_HIGH_PAD` | `L181` | `3` |
+| `_SCHEMA_SQL` | `L111` | `"\nCREATE TABLE IF NOT EXISTS calibration_templates (\n    preset_name TEXT NOT NULL,\n    instrumentId TEXT NOT NULL,\n    midiPitch INTEGER NOT NULL,\n    dynamic TEXT NOT NULL DEFAULT 'mf',\n    sampleRate INTEG...` |
+| `_UPSERT_TEMPLATE_SQL` | `L158` | `'\nINSERT INTO calibration_templates (\n    preset_name, instrumentId, midiPitch, dynamic,\n    sampleRate, n_cqt_bins, spectral_centroid_hz,\n    attack_rms, sustain_rms, sustain_cqt_norm, tail_decay_sec,\n    har...` |
 
 #### Classes & Complete Data Contracts
 
-##### `MultiDynamicBasis` (`L17`) — F06/F07 3-Dynamic MuseSounds Core Basis (`p`, `mf`, `f`, with clean fallback to `pp/mf/ff` or single `mf` when a preset only has 1 dynamic layer calibrated).
+##### `MultiDynamicBasis` (`L18`) — F06/F07 3-Dynamic MuseSounds Core Basis (`p`, `mf`, `f`, with clean fallback to `pp/mf/ff` or single `mf` when a preset only has 1 dynamic layer calibrated).
 
 | Field | Type | Default |
 |---|---|---|
@@ -199,37 +199,36 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `primaryLayer` | **public** | `L34` | `2` | `() -> tuple[np.ndarray, list[tuple[str, int]], list[DeTailRecord], np.ndarray]` | - |
-| `velocityWeights` | **public** | `L39` | `8` | `(velocity) -> list[tuple[str, float]]` | Compute continuous linear blend weights over available calibrated dynamic layers. |
-| `interpolateNoteTemplate` | **public** | `L61` | `14` | `(instrumentId, midiPitch, velocity) -> tuple[np.ndarray, np.ndarray, float, list[float]...` | Return velocity-interpolated `(sustain_cqt_unit, tail_cqt_unit, tail_decay_sec, harmonic_ratios)` for a single `(instrumentId, midiPitch,... |
+| `primaryLayer` | **public** | `L35` | `2` | `() -> tuple[np.ndarray, list[tuple[str, int]], list[DeTailRecord], np.ndarray]` | - |
+| `velocityWeights` | **public** | `L40` | `8` | `(velocity) -> list[tuple[str, float]]` | Compute continuous linear blend weights over available calibrated dynamic layers. |
+| `interpolateNoteTemplate` | **public** | `L62` | `14` | `(instrumentId, midiPitch, velocity) -> tuple[np.ndarray, np.ndarray, float, list[float]...` | Return velocity-interpolated `(sustain_cqt_unit, tail_cqt_unit, tail_decay_sec, harmonic_ratios)` for a single `(instrumentId, midiPitch,... |
 
-##### `DeTailStore` (`L240`) — SQLite storage for MuseScore 4 timbre/de-tail spectral templates and slice residuals.
+##### `DeTailStore` (`L229`) — SQLite storage for MuseScore 4 timbre/de-tail spectral templates and slice residuals.
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__init__` | **public** | `L243` | `3` | `(dbPath) -> None` | - |
-| `_connect` | internal | `L256` | `2` | `() -> Iterator[sqlite3.Connection]` | - |
-| `upsertTemplate` | **public** | `L269` | `1` | `(presetName, record, sustainCqt, tailCqt) -> None` | - |
-| `upsertMany` | **public** | `L280` | `2` | `(presetName, items) -> int` | - |
-| `countTemplates` | **public** | `L293` | `2` | `(presetName, dynamic) -> int` | - |
-| `listInstruments` | **public** | `L301` | `2` | `(presetName, dynamic) -> list[str]` | - |
-| `loadBasisMatrix` | **public** | `L309` | `5` | `(presetName, instrumentIds, dynamic) -> tuple[np.ndarray, list[tuple[str, int]], list[D...` | Return (W_sustain [nBins, K], keys [(inst, midi)], records, W_tail [nBins, K]). |
-| `saveResidualBar` | **public** | `L363` | `1` | `(runId, measureNumber, startSec, endSec, cqtResidual, confidence) -> None` | - |
-| `saveCodecWeights` | **public** | `L375` | `1` | `(presetName, codecProfile, weights, channels) -> None` | - |
-| `loadCodecWeights` | **public** | `L387` | `5` | `(presetName, codecProfile) -> tuple[np.ndarray, list[str]] \| None` | - |
-| `saveMeta` | **public** | `L412` | `1` | `(presetName, metaKey, metaValue) -> None` | - |
-| `loadMeta` | **public** | `L423` | `2` | `(presetName, metaKey, default) -> str \| None` | - |
-| `loadSynTuningBins` | **public** | `L431` | `3` | `(presetName) -> float` | - |
-| `loadMultiDynamicBasis` | **public** | `L440` | `11` | `(presetName, instrumentIds, codecProfile) -> MultiDynamicBasis` | Load available calibrated dynamic layers for `presetName` under `codecProfile` (preferring `p/mf/f`, `pp/mf/ff`, then single `mf`, fallin... |
+| `__init__` | **public** | `L232` | `3` | `(dbPath) -> None` | - |
+| `_connect` | internal | `L245` | `2` | `() -> Iterator[sqlite3.Connection]` | - |
+| `upsertTemplate` | **public** | `L258` | `1` | `(presetName, record, sustainCqt, tailCqt) -> None` | - |
+| `upsertMany` | **public** | `L269` | `2` | `(presetName, items) -> int` | - |
+| `countTemplates` | **public** | `L282` | `2` | `(presetName, dynamic) -> int` | - |
+| `listInstruments` | **public** | `L290` | `2` | `(presetName, dynamic) -> list[str]` | - |
+| `loadBasisMatrix` | **public** | `L298` | `7` | `(presetName, instrumentIds, dynamic) -> tuple[np.ndarray, list[tuple[str, int]], list[D...` | Return (W_sustain [nBins, K], keys [(inst, midi)], records, W_tail [nBins, K]). |
+| `saveResidualBar` | **public** | `L358` | `1` | `(runId, measureNumber, startSec, endSec, cqtResidual, confidence) -> None` | - |
+| `saveCodecWeights` | **public** | `L370` | `1` | `(presetName, codecProfile, weights, channels) -> None` | - |
+| `loadCodecWeights` | **public** | `L382` | `6` | `(presetName, codecProfile) -> tuple[np.ndarray, list[str]] \| None` | - |
+| `saveMeta` | **public** | `L411` | `1` | `(presetName, metaKey, metaValue) -> None` | - |
+| `loadMeta` | **public** | `L422` | `2` | `(presetName, metaKey, default) -> str \| None` | - |
+| `loadSynTuningBins` | **public** | `L430` | `3` | `(presetName) -> float` | - |
+| `loadMultiDynamicBasis` | **public** | `L439` | `11` | `(presetName, instrumentIds, codecProfile) -> MultiDynamicBasis` | Load available calibrated dynamic layers for `presetName` under `codecProfile` (preferring `p/mf/f`, `pp/mf/ff`, then single `mf`, fallin... |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_alignLegacyCqtVec` | internal | `L184` | `2` | `(vec, padMode) -> np.ndarray` | - |
-| `_codecFallbackOrder` | internal | `L191` | `2` | `(codecProfile) -> tuple[str, ...]` | - |
-| `_buildBasisIndexMaps` | internal | `L200` | `4` | `(layers) -> tuple[dict[str, dict[tuple[str, int], int]], dict[str, dict[int, int]]]` | - |
-| `_serializeTemplateRow` | internal | `L214` | `2` | `(presetName, record, sustainCqt, tailCqt) -> tuple[object, ...]` | - |
+| `_codecFallbackOrder` | internal | `L180` | `2` | `(codecProfile) -> tuple[str, ...]` | - |
+| `_buildBasisIndexMaps` | internal | `L189` | `4` | `(layers) -> tuple[dict[str, dict[tuple[str, int], int]], dict[str, dict[int, int]]]` | - |
+| `_serializeTemplateRow` | internal | `L203` | `2` | `(presetName, record, sustainCqt, tailCqt) -> tuple[object, ...]` | - |
 
 ---
 

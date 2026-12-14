@@ -32,7 +32,7 @@ $$
 
 - **Architectural Layer**: **Layer 5A: Adaptive RopeTree**
 - **Owned Tree Nodes**: `4` module(s) (`RopeCoordinator.py, RopeTree.py, SliceCandidateProposer.py, __init__.py`)
-- **Graphify Community Membership**: `Community 10`, `Community 18`, `Community 24`, `Community 28`
+- **Graphify Community Membership**: `Community 24`, `Community 30`, `Community 98`
 - **Live AST Footprint**: `44` Graphify symbol nodes, `393` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -108,10 +108,10 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ropetree/RopeCoordinator.py` | `engine.ropetree.RopeCoordinator` | `299` | `14` | `C18` | `157` | `0` | `0` | `5` / `5` |
+| `engine/ropetree/RopeCoordinator.py` | `engine.ropetree.RopeCoordinator` | `299` | `14` | `C30` | `157` | `0` | `0` | `5` / `5` |
 | `engine/ropetree/RopeTree.py` | `engine.ropetree.RopeTree` | `324` | `12` | `C24` | `162` | `0` | `2` | `1` / `0` |
-| `engine/ropetree/SliceCandidateProposer.py` | `engine.ropetree.SliceCandidateProposer` | `151` | `15` | `C28` | `62` | `0` | `0` | `0` / `5` |
-| `engine/ropetree/__init__.py` | `engine.ropetree` | `21` | `0` | `C18` | `12` | `0` | `0` | `0` / `0` |
+| `engine/ropetree/SliceCandidateProposer.py` | `engine.ropetree.SliceCandidateProposer` | `151` | `15` | `C98` | `62` | `0` | `0` | `0` / `5` |
+| `engine/ropetree/__init__.py` | `engine.ropetree` | `21` | `0` | `C30` | `12` | `0` | `0` | `0` / `0` |
 
 ### `engine/ropetree/RopeCoordinator.py`
 

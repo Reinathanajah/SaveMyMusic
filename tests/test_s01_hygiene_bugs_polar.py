@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from engine.calibration.DeTailStore import DeTailStore
 from engine.Config import CQTConfig, ConductorConfig, PROJECT_ROOT, SynthesisConfig
@@ -62,14 +63,15 @@ def test_s01_b1_pedal_una_corda_mapping() -> None:
 
 def test_s01_b4_detail_store_youtube_opus128_fallback(tmp_path: Path) -> None:
     store = DeTailStore(tmp_path / "b4_test.sqlite")
-    vec252 = np.zeros(252, dtype=np.float32)
-    vec252[108] = 1.0  # legacy C4 bin on fminMidi=24 grid -> maps to bin 117 on fminMidi=21 grid
+    nBins = CQTConfig().nBins
+    vec264 = np.zeros(nBins, dtype=np.float32)
+    vec264[117] = 1.0  # C4 bin on native fminMidi=21 (A0..C8, 264-bin) grid
     rec = DeTailRecord(
         instrumentId="violin_1",
         midiPitch=60,
         dynamic="mf@youtube_opus128",
         sampleRate=44100,
-        nCqtBins=252,
+        nCqtBins=nBins,
         spectralCentroidHz=520.0,
         attackRms=0.1,
         sustainRms=0.08,
@@ -77,32 +79,40 @@ def test_s01_b4_detail_store_youtube_opus128_fallback(tmp_path: Path) -> None:
         tailDecaySec=0.4,
         harmonicRatios=[1.0, 0.5],
     )
-    store.upsertTemplate("full_orchestra", rec, vec252, vec252)
+    store.upsertTemplate("full_orchestra", rec, vec264, vec264)
 
     # Lossy codecProfile="social_lossy_mix" must fall back cleanly to mf@youtube_opus128 (no RuntimeError!)
     mbLossy = store.loadMultiDynamicBasis("full_orchestra", ["violin_1"], codecProfile="social_lossy_mix")
     assert mbLossy.codecProfile == "youtube_opus128"
     wSus, keys, _, _ = mbLossy.primaryLayer
-    assert wSus.shape == (264, 1) and keys == [("violin_1", 60)]
-    assert float(wSus[117, 0]) == 1.0 and float(wSus[108, 0]) == 0.0
+    assert wSus.shape == (nBins, 1) and keys == [("violin_1", 60)]
+    assert float(wSus[117, 0]) == 1.0
 
     # Lossless request also falls back cleanly if only youtube_opus128 exists
     mbNone = store.loadMultiDynamicBasis("full_orchestra", ["violin_1"], codecProfile="none")
     assert mbNone.codecProfile == "youtube_opus128"
 
-    # Verify against real calibration.sqlite if present
+    # Fail-loud invariant: stale legacy 252-bin rows must be rejected, never silently padded
+    staleStore = DeTailStore(tmp_path / "stale_252.sqlite")
+    vec252 = np.ones(252, dtype=np.float32)
+    staleStore.upsertTemplate("legacy_preset", rec.model_copy(update={"nCqtBins": 252}), vec252, vec252)
+    with pytest.raises(ValueError, match="expected 264"):
+        staleStore.loadBasisMatrix("legacy_preset", ["violin_1"], dynamic="mf@youtube_opus128")
+
+    # Verify against real calibration.sqlite if present (strict native 264-bin)
     realDb = PROJECT_ROOT / "data" / "calibration.sqlite"
     if realDb.exists():
         realStore = DeTailStore(realDb)
         if realStore.countTemplates("full_orchestra", "mf@youtube_opus128") > 0:
             mbReal = realStore.loadMultiDynamicBasis("full_orchestra", codecProfile="social_lossy_mix")
-            assert mbReal.primaryLayer[0].shape[0] == CQTConfig().nBins
+            assert mbReal.primaryLayer[0].shape[0] == nBins
 
 
 def test_s01_b6_cqt_config_full_88key_and_dead_code_deleted() -> None:
     ccfg = CQTConfig()
     assert ccfg.fminMidi == 21
     assert ccfg.fmaxMidi == 108
+    assert not hasattr(ccfg, "nOctaves")
     assert ccfg.nBins == 264
 
     # Dead code / dead knobs verified removed

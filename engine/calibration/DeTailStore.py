@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from engine.calibration.VoiceAllocator import assignDuplicateTailVoices
+from engine.Config import CQTConfig
 from engine.Schema import DeTailRecord, NoteEvent
 
 
@@ -176,18 +177,6 @@ DO UPDATE SET
 """
 
 
-_LEGACY_CQT_BINS = 252
-_LEGACY_LOW_PAD = 9  # (24 - 21) * 3 bins for A0, A#0, B0
-_LEGACY_HIGH_PAD = 3  # 3 bins for C8 (MIDI 108)
-
-
-def _alignLegacyCqtVec(vec: np.ndarray, padMode: str = "constant") -> np.ndarray:
-    # shortcut: pad legacy 252-bin (C1..B7) SQLite blobs by (9, 3) onto 264-bin (A0..C8), drop after WP-O2 recalib
-    if len(vec) == _LEGACY_CQT_BINS:
-        return np.pad(vec, (_LEGACY_LOW_PAD, _LEGACY_HIGH_PAD), mode=padMode)
-    return vec
-
-
 def _codecFallbackOrder(codecProfile: str) -> tuple[str, ...]:
     raw = (
         ("none", "social_lossy_mix", "youtube_opus128")
@@ -340,17 +329,23 @@ class DeTailStore:
         keys: list[tuple[str, int]] = []
         records: list[DeTailRecord] = []
 
+        expectedBins = CQTConfig().nBins
         for row in rows:
-            instId, midiPitch, dyn, sr, _nBins, centroid, atkRms, susRms, susCqtNorm, decayS, hJson, sBlob, tBlob = row
-            sVec = _alignLegacyCqtVec(np.frombuffer(sBlob, dtype=np.float32).copy())
-            tVec = _alignLegacyCqtVec(np.frombuffer(tBlob, dtype=np.float32).copy())
+            instId, midiPitch, dyn, sr, nBins, centroid, atkRms, susRms, susCqtNorm, decayS, hJson, sBlob, tBlob = row
+            sVec = np.frombuffer(sBlob, dtype=np.float32).copy()
+            tVec = np.frombuffer(tBlob, dtype=np.float32).copy()
+            if len(sVec) != expectedBins or len(tVec) != expectedBins:
+                raise ValueError(
+                    f"Calibration template ({presetName}, {instId}, midi={midiPitch}, dyn={dyn}) has "
+                    f"{len(sVec)}/{len(tVec)} CQT bins (stored={nBins}), expected {expectedBins}. Recalibrate preset."
+                )
             sustainCols.append(sVec)
             tailCols.append(tVec)
             keys.append((str(instId), int(midiPitch)))
             records.append(
                 DeTailRecord(
                     instrumentId=str(instId), midiPitch=int(midiPitch), dynamic=str(dyn),
-                    sampleRate=int(sr), nCqtBins=int(len(sVec)), spectralCentroidHz=float(centroid),
+                    sampleRate=int(sr), nCqtBins=expectedBins, spectralCentroidHz=float(centroid),
                     attackRms=float(atkRms), sustainRms=float(susRms), sustainCqtNorm=float(susCqtNorm),
                     tailDecaySec=float(decayS), harmonicRatios=json.loads(hJson),
                 )
@@ -404,9 +399,13 @@ class DeTailStore:
         if not row:
             return None
         channels = json.loads(row[0])
-        weights = _alignLegacyCqtVec(
-            np.frombuffer(row[1], dtype=np.float32).astype(np.float64).copy(), padMode="edge"
-        )
+        weights = np.frombuffer(row[1], dtype=np.float32).astype(np.float64).copy()
+        expectedBins = CQTConfig().nBins
+        if len(weights) != expectedBins:
+            raise ValueError(
+                f"Codec weights ({presetName}, {codecProfile}) have {len(weights)} CQT bins, "
+                f"expected {expectedBins}. Recalibrate preset."
+            )
         return weights, channels
 
     def saveMeta(self, presetName: str, metaKey: str, metaValue: str) -> None:

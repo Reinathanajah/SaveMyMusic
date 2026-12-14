@@ -118,7 +118,6 @@ class CQTConfig(CamelModel):
     fminMidi: int = 21  # A0 (27.50 Hz, full 88-key piano A0..C8)
     fmaxMidi: int = 108  # C8 (4186.01 Hz)
     binsPerOctave: int = 36  # 3 bins per semitone (33.3 cent resolution)
-    nOctaves: int = 7  # Legacy octave field retained for wire compatibility
 
     @property
     def nBins(self) -> int:

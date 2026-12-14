@@ -39,7 +39,7 @@ $$
 
 - **Architectural Layer**: **Vendored Neural: Transkun V2 Semi-CRF**
 - **Owned Tree Nodes**: `12` module(s) (`NeuralSemiCRFInterval.py, __init__.py, Data.py, Evaluation.py, LayersTransformer.py, Layers_ablation.py, ModelTransformer.py, SyncBN.py, Util.py, __init__.py, __init__.py, transcribe.py`)
-- **Graphify Community Membership**: `Community 14`, `Community 27`, `Community 67`, `Community 68`, `Community 81`, `Community 88`, `Community 91`, `Community 95`, `Community 96`, `Community 101`, `Community 104`, `Community 122`
+- **Graphify Community Membership**: `Community 14`, `Community 27`, `Community 67`, `Community 68`, `Community 81`, `Community 88`, `Community 91`, `Community 95`, `Community 96`, `Community 104`, `Community 122`
 - **Live AST Footprint**: `170` Graphify symbol nodes, `642` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

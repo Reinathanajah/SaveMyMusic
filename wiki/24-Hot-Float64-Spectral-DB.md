@@ -23,9 +23,9 @@ $$
 
 4. **Exact Transkun Frame-Center Clock (`transkunFrameToWallSec`)**: Maps Transkun `(segIdx, frameIdx)` to exact wall-clock seconds (`0` drift for `|tuningCents| <= 25c`).
 
-## Mathematical Formulations & Pitch-Compressed Hot Spectral Cache
+## Mathematical Formulations & Float64 Hot Spectral Cache
 
-`HotSpectralDB.py` and `EigenModels.py` precompute **float32 Constant-Q (`264` bins, `A0..C8`)**, **3-band Gabor `[88, T_micro]` magnitude/SNR/phase-coherence tensors**, and **harmonic-comb projections** once per recording so inner-bus and Gauss-Newton queries run in `$O(1)$` slice lookups:
+`HotSpectralDB.py` and `EigenModels.py` precompute **float64 Constant-Q energy tensors**, **log-magnitude gradients**, and **harmonic-comb projections** once per recording so inner-bus and Gauss-Newton queries run in `$O(1)$` slice lookups:
 
 $$
 E_{\text{harm}}(p, t) = \sum_{h=1}^{H} w_h \, V\big(k(p) + \lfloor 36 \log_2 h \rceil,\; t\big), \qquad \nabla_t V_{k,t} = \frac{V_{k, t+1} - V_{k, t-1}}{2 \Delta t_{\text{frame}}}
@@ -37,7 +37,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`EigenModels.py, HotSpectralDB.py`)
-- **Graphify Community Membership**: `Community 10`, `Community 41`, `Community 53`, `Community 74`
+- **Graphify Community Membership**: `Community 10`, `Community 25`, `Community 41`, `Community 53`
 - **Live AST Footprint**: `19` Graphify symbol nodes, `169` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -116,7 +116,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/spectral/EigenModels.py` | `engine.spectral.EigenModels` | `126` | `4` | `C53` | `49` | `0` | `4` | `0` / `0` |
-| `engine/spectral/HotSpectralDB.py` | `engine.spectral.HotSpectralDB` | `342` | `9` | `C74` | `120` | `8` | `1` | `2` / `3` |
+| `engine/spectral/HotSpectralDB.py` | `engine.spectral.HotSpectralDB` | `342` | `9` | `C25` | `120` | `8` | `1` | `2` / `3` |
 
 ### `engine/spectral/EigenModels.py`
 

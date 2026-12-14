@@ -56,7 +56,7 @@ def test_social_lossy_ensemble_4_platforms_and_sqlite_weights(
         v = np.mean(V[:, 10:-10], axis=1)
         v = v / (np.linalg.norm(v) + 1e-12)
         vecs.append(v)
-    stack = np.stack(vecs, axis=0)[:, :, None]  # [4, 252, 1]
+    stack = np.stack(vecs, axis=0)[:, :, None]  # [4, 264, 1]
 
     wEmp = computeEmpiricalCodecWeights(stack, cqtCfg)
     assert wEmp.shape == (cqtCfg.nBins,)

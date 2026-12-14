@@ -31,7 +31,7 @@ $$
 
 - **Architectural Layer**: **Layer 5A: Adaptive RopeTree**
 - **Owned Tree Nodes**: `2` module(s) (`HybridRefiner.py, OrchestrationPrior.py`)
-- **Graphify Community Membership**: `Community 16`, `Community 24`, `Community 28`, `Community 34`, `Community 83`
+- **Graphify Community Membership**: `Community 24`, `Community 28`, `Community 30`, `Community 83`
 - **Live AST Footprint**: `38` Graphify symbol nodes, `422` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -127,7 +127,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ropetree/HybridRefiner.py` | `engine.ropetree.HybridRefiner` | `447` | `15` | `C16` | `208` | `0` | `1` | `2` / `9` |
+| `engine/ropetree/HybridRefiner.py` | `engine.ropetree.HybridRefiner` | `447` | `15` | `C83` | `208` | `0` | `1` | `2` / `9` |
 | `engine/ropetree/OrchestrationPrior.py` | `engine.ropetree.OrchestrationPrior` | `495` | `13` | `C28` | `214` | `4` | `1` | `0` / `1` |
 
 ### `engine/ropetree/HybridRefiner.py`

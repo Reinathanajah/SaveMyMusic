@@ -35,7 +35,7 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `4` module(s) (`MeasureXMLEmitter.py, MusicXMLWriter.py, NoteXMLBuilder.py, ScoreXMLAssembler.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 45`, `Community 83`
+- **Graphify Community Membership**: `Community 2`, `Community 7`, `Community 34`, `Community 54`, `Community 79`
 - **Live AST Footprint**: `57` Graphify symbol nodes, `559` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -154,9 +154,9 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/export/MeasureXMLEmitter.py` | `engine.export.MeasureXMLEmitter` | `432` | `14` | `C2` | `129` | `0` | `1` | `0` / `13` |
-| `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `106` | `8` | `C45` | `169` | `0` | `0` | `2` / `0` |
-| `engine/export/NoteXMLBuilder.py` | `engine.export.NoteXMLBuilder` | `338` | `12` | `C2` | `99` | `2` | `0` | `0` / `14` |
-| `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `499` | `12` | `C2` | `162` | `0` | `1` | `0` / `17` |
+| `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `106` | `8` | `C34` | `169` | `0` | `0` | `2` / `0` |
+| `engine/export/NoteXMLBuilder.py` | `engine.export.NoteXMLBuilder` | `338` | `12` | `C79` | `99` | `2` | `0` | `0` / `14` |
+| `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `499` | `12` | `C54` | `162` | `0` | `1` | `0` / `17` |
 
 ### `engine/export/MeasureXMLEmitter.py`
 

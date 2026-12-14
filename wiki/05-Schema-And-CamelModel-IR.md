@@ -74,7 +74,7 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Schema.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 9`, `Community 11`, `Community 15`, `Community 23`, `Community 24`, `Community 28`, `Community 34`, `Community 35`, `Community 36`, `Community 40`, `Community 48`, `Community 49`, `Community 53`, `Community 78`, `Community 83`, `Community 84`, `Community 90`, `Community 111`
+- **Graphify Community Membership**: `Community 3`, `Community 11`, `Community 19`, `Community 20`, `Community 22`, `Community 23`, `Community 24`, `Community 25`, `Community 28`, `Community 30`, `Community 34`, `Community 36`, `Community 40`, `Community 49`, `Community 53`, `Community 54`, `Community 65`, `Community 69`, `Community 74`, `Community 90`, `Community 99`, `Community 111`
 - **Live AST Footprint**: `35` Graphify symbol nodes, `1472` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -168,7 +168,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Schema.py` | `engine.Schema` | `388` | `4` | `C40` | `1472` | `1` | `23` | `0` / `1` |
+| `engine/Schema.py` | `engine.Schema` | `388` | `4` | `C53` | `1472` | `1` | `23` | `0` / `1` |
 
 ### `engine/Schema.py`
 

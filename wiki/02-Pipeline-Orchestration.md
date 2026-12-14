@@ -61,7 +61,7 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `4` module(s) (`Pipeline.py, PipelineFrontend.py, PipelineRMSExport.py, PipelineRefinement.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 7`, `Community 9`, `Community 36`, `Community 53`, `Community 69`
+- **Graphify Community Membership**: `Community 6`, `Community 13`, `Community 15`, `Community 36`, `Community 69`
 - **Live AST Footprint**: `38` Graphify symbol nodes, `649` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -180,7 +180,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Pipeline.py` | `engine.Pipeline` | `461` | `13` | `C7` | `201` | `0` | `0` | `6` / `0` |
+| `engine/Pipeline.py` | `engine.Pipeline` | `461` | `13` | `C13` | `201` | `0` | `0` | `6` / `0` |
 | `engine/PipelineFrontend.py` | `engine.PipelineFrontend` | `418` | `7` | `C69` | `174` | `0` | `2` | `4` / `4` |
 | `engine/PipelineRMSExport.py` | `engine.PipelineRMSExport` | `384` | `13` | `C36` | `124` | `0` | `0` | `5` / `3` |
 | `engine/PipelineRefinement.py` | `engine.PipelineRefinement` | `441` | `11` | `C6` | `150` | `0` | `2` | `2` / `5` |

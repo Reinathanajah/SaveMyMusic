@@ -17,19 +17,19 @@ Musical phrasing evolves continuously across interrelated perceptual dimensions 
 
 ## Mathematical Formulations & Continuous Emotional Sphere Manifold
 
-`SphereManifold.py` embeds each phrase's **loudness**, **spectral brightness**, **rhythmic density**, and **harmonic tension** onto a **unit emotional manifold** `S^2` parameterized by **arousal** `a`, **valence/tension** `v`, and **energy radius** `r`:
+`SphereManifold.py` and `SphereVelocityShaper.py` embed each phrase's **loudness**, **spectral brightness**, **rhythmic density**, and **harmonic tension** onto a **unit emotional manifold** `S^2` parameterized by **arousal** `a`, **valence/tension** `v`, and **energy radius** `r`:
 
 $$
 \mathbf{u}(t) = \big(r(t)\cos\theta(t)\cos\phi(t),\; r(t)\sin\theta(t)\cos\phi(t),\; r(t)\sin\phi(t)\big) \in \mathbb{R}^3
 $$
 
-- **Virtual Acoustic Stage Coupling**: Couples smooth geodesic trajectories on `S^2` with calibrated **HallReverb** wet/dry scalars so downstream engraving and playback preserve expressive macro-dynamics.
+- **Expressive Velocity Shaping**: Maps smooth geodesic trajectories on `S^2` into **calibrated MIDI velocities** `v_i in [1, 127]` aligned with **MuseSounds Core gain curves**, eliminating flat robotic playback.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `1` module(s) (`SphereManifold.py`)
-- **Graphify Community Membership**: `Community 5`, `Community 6`, `Community 46`, `Community 83`
+- **Graphify Community Membership**: `Community 6`, `Community 46`
 - **Live AST Footprint**: `12` Graphify symbol nodes, `125` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
