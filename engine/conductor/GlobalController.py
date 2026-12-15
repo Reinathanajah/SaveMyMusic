@@ -43,6 +43,8 @@ from engine.conductor.TempoWaveSmoother import (  # noqa: F401
     _solveGlobalPrintedDynamics,
     solveMusesoundsInverseBeatDynamics,
 )
+from engine.coupled.ScoreMotifGraph import buildScoreMotifGraph
+from engine.coupled.StateTensor import StateTensor
 from engine.ingress.HallReverb import HallAcousticProfile
 from engine.Schema import CamelModel, CandidateNoteGraph, HairpinEvent, InstrumentationPreset, NoteEvent
 from engine.synthesis.SphereManifold import (
@@ -290,6 +292,7 @@ def runGlobalController(
     sampleRate: int = 44100,
     hallProfile: HallAcousticProfile | None = None,
     referenceDryAudio: np.ndarray | None = None,
+    stateTensor: StateTensor | None = None,
 ) -> tuple[CandidateNoteGraph, SphereManifoldProfile, GlobalControllerReport]:
     """Central Captain (`GlobalController`) coordinating expressive & structural internal features."""
     baseGraph, baseProfile = buildSphereEmotionalManifold(
@@ -339,8 +342,13 @@ def runGlobalController(
         ergNotes, beatSpans, smoothBeatRmsDb, phisArr, printedBarDyns,
         suddenBeats, suddenBars, nBars, beatsPerBar, isTwoHandPiano,
     )
+    motifGraph = buildScoreMotifGraph(
+        notes=finalNotes, nBars=nBars, beatTimesSec=bts, tempoBpm=baseGraph.tempoBpm, beatsPerBar=beatsPerBar,
+    )
+    if stateTensor is not None and stateTensor.motifLedger is not None:
+        stateTensor.motifLedger.motifGraph = motifGraph
     finalNotes, preferredGrids, populisDescs, artCleared = _runPopulisNodeConsensus(
-        finalNotes, nBars, bts, baseGraph.tempoBpm, beatsPerBar, suddenBars
+        finalNotes, nBars, bts, baseGraph.tempoBpm, beatsPerBar, suddenBars, motifGraph=motifGraph,
     )
     return _assembleGcOutput(
         baseGraph, baseProfile, preset, finalNotes, sphereHairpins, smoothBeatBpms,

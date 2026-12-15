@@ -79,6 +79,7 @@ class BeatClockLedger:
 class MotifLedger:
     barFeats16: np.ndarray | None = None
     ssm: np.ndarray | None = None
+    motifGraph: Any | None = None
 
 
 def _resolveScratchBase(scratchRoot: Path | None) -> Path | None:

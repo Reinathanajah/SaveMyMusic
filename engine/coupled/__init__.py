@@ -1,6 +1,17 @@
 """Coupled 3-Way Bus shared state, neural cache bridges, and verification utilities."""
 from __future__ import annotations
 
+from engine.coupled.ScoreMotifGraph import (  # noqa: F401
+    FO_MIN_CHROMA_COS,
+    FO_MIN_LRS,
+    HUB_MAX_DF,
+    HUB_MIN_DF,
+    ScoreMotifGraph,
+    buildScoreMotifGraph,
+    buildScoreMotifGraphFromArrays,
+    encodeContourQ5Key,
+    encodeExactQ4Key,
+)
 from engine.coupled.StateTensor import (  # noqa: F401
     SINGLE_WRITER_OWNERS,
     BeatClockLedger,

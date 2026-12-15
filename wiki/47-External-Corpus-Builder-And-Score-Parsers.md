@@ -26,8 +26,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `4` module(s) (`CorpusBuilder.py, CorpusCatalog.py, ExternalFetcher.py, ScoreParsers.py`)
-- **Graphify Community Membership**: `Community 7`, `Community 36`, `Community 42`, `Community 98`, `Community 111`
-- **Live AST Footprint**: `71` Graphify symbol nodes, `679` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 42`, `Community 111`
+- **Live AST Footprint**: `71` Graphify symbol nodes, `682` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -36,6 +36,7 @@ flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_dna___init___py["__init__.py (8)"]
     UP_engine_Pipeline_py["Pipeline.py (4)"]
+    UP_engine_dna_InstrumentTaxonomy_py["InstrumentTaxonomy.py (3)"]
     UP_engine_dna_DNASolver_py["DNASolver.py (1)"]
     UP_engine_ropetree_OrchestrationPrior_py["OrchestrationPrior.py (1)"]
   end
@@ -63,6 +64,7 @@ flowchart LR
   OW_engine_dna_CorpusBuilder_py --> DN_engine_calibration_DeTailStore_py
   OW_engine_dna_CorpusBuilder_py --> DN_engine_ingress_FFmpegLoader_py
   OW_engine_dna_ExternalFetcher_py --> OW_engine_dna_CorpusCatalog_py
+  UP_engine_dna_InstrumentTaxonomy_py --> OW_engine_dna_CorpusCatalog_py
   UP_engine_ropetree_OrchestrationPrior_py --> OW_engine_dna_CorpusCatalog_py
   OW_engine_dna_CorpusCatalog_py --> DN_engine_Schema_py
   OW_engine_dna_CorpusCatalog_py --> DN_engine_Config_py
@@ -82,6 +84,7 @@ flowchart LR
 |---|---:|---|
 | `engine/dna/__init__.py` | `8` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
 | `engine/Pipeline.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/dna/InstrumentTaxonomy.py` | `3` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/dna/DNASolver.py` | `1` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/ropetree/OrchestrationPrior.py` | `1` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 
@@ -126,7 +129,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/dna/CorpusBuilder.py` | `engine.dna.CorpusBuilder` | `381` | `15` | `C42` | `202` | `0` | `0` | `2` / `11` |
-| `engine/dna/CorpusCatalog.py` | `engine.dna.CorpusCatalog` | `200` | `10` | `C111` | `59` | `10` | `2` | `1` / `4` |
+| `engine/dna/CorpusCatalog.py` | `engine.dna.CorpusCatalog` | `200` | `10` | `C111` | `62` | `10` | `2` | `1` / `4` |
 | `engine/dna/ExternalFetcher.py` | `engine.dna.ExternalFetcher` | `471` | `12` | `C111` | `211` | `0` | `0` | `6` / `14` |
 | `engine/dna/ScoreParsers.py` | `engine.dna.ScoreParsers` | `541` | `15` | `C42` | `207` | `5` | `0` | `2` / `24` |
 

@@ -6,6 +6,7 @@ import numpy as np
 from pydantic import Field
 
 from engine.conductor.TempoWaveSmoother import _noteBarIndex
+from engine.coupled.ScoreMotifGraph import ScoreMotifGraph, buildScoreMotifGraph
 from engine.Schema import CamelModel, NoteEvent
 
 
@@ -203,8 +204,6 @@ def _computeBarThematicFeatures(
     medIoi = float(np.median(instIois)) if instIois else 0.40
 
     onsetsS = sorted(n.onsetSec for n in bNotes)
-    nCl = 1 + sum(1 for a, b in zip(onsetsS, onsetsS[1:]) if b - a > 0.032)
-    # Use sequential anchor clustering to match exact original onset cluster count
     nCl, t0 = 1, onsetsS[0]
     for t in onsetsS[1:]:
         if t - t0 > 0.032:
@@ -236,13 +235,19 @@ def _findMotifAnchor(
     barVecs: dict[int, np.ndarray],
     barChromas: dict[int, np.ndarray],
     barTexVecs: dict[int, np.ndarray],
+    motifGraph: ScoreMotifGraph | None = None,
 ) -> int | None:
     if mNum < 8 or float(np.linalg.norm(barVecs[mNum])) <= 0.1:
         return None
     bestS = 0.85
     anchor: int | None = None
     cCur, tCur = barChromas[mNum], barTexVecs[mNum]
-    for prevM in range(1, mNum - 3):
+    candBars = (
+        motifGraph.candidateBarsForMeasure(mNum, minSeparation=4, earlierOnly=True)
+        if motifGraph is not None
+        else list(range(1, mNum - 3))
+    )
+    for prevM in candBars:
         sEff = float(np.dot(barVecs[mNum], barVecs[prevM]))
         tSimP = float(np.dot(tCur, barTexVecs[prevM]))
         if tSimP >= 0.94 and float(np.linalg.norm(barChromas[prevM])) > 0.1:
@@ -253,6 +258,24 @@ def _findMotifAnchor(
             bestS = sEff
             anchor = prevM
     return anchor
+
+
+def _clearBarStaccatoGlitches(bIdxs: list[int], workNotes: list[NoteEvent]) -> int:
+    """Clear isolated rapid staccato glitches per instrument stream (B20: never cross-instrument nxtDt)."""
+    byInst: dict[str, list[int]] = {}
+    for idxN in bIdxs:
+        byInst.setdefault(workNotes[idxN].instrumentId, []).append(idxN)
+    cleared = 0
+    for grp in byInst.values():
+        grp.sort(key=lambda i: workNotes[i].onsetSec)
+        for pos, idxN in enumerate(grp):
+            if workNotes[idxN].articulation != "staccato":
+                continue
+            nxtDt = workNotes[grp[pos + 1]].onsetSec - workNotes[idxN].onsetSec if pos + 1 < len(grp) else 0.5
+            if 0.02 < nxtDt <= 0.13 and workNotes[idxN].velocity < 112:
+                workNotes[idxN] = workNotes[idxN].model_copy(update={"articulation": "none"})
+                cleared += 1
+    return cleared
 
 
 def _clearChainStaccatoGlitches(
@@ -266,17 +289,7 @@ def _clearChainStaccatoGlitches(
     nonStacc = sum(1 for i in chainIdxs if workNotes[i].articulation != "staccato")
     if nonStacc / float(len(chainIdxs)) < 0.85:
         return 0
-    cleared = 0
-    for mNum in ch:
-        bIdxs = sorted(barNotesIdx.get(mNum, []), key=lambda i: workNotes[i].onsetSec)
-        for pos, idxN in enumerate(bIdxs):
-            if workNotes[idxN].articulation != "staccato":
-                continue
-            nxtDt = workNotes[bIdxs[pos + 1]].onsetSec - workNotes[idxN].onsetSec if pos + 1 < len(bIdxs) else 0.5
-            if 0.02 < nxtDt <= 0.13 and workNotes[idxN].velocity < 112:
-                workNotes[idxN] = workNotes[idxN].model_copy(update={"articulation": "none"})
-                cleared += 1
-    return cleared
+    return sum(_clearBarStaccatoGlitches(barNotesIdx.get(mNum, []), workNotes) for mNum in ch)
 
 
 def _propagateChainConsensus(
@@ -314,20 +327,24 @@ def _propagateChainConsensus(
     return preferredGrids, artGlitchesCleared
 
 
-def _runPopulisNodeConsensus(
+def _indexNotesByBarAndFeatures(
     notes: list[NoteEvent],
     nBars: int,
     beatTimesSec: list[float],
     tempoBpm: float,
     beatsPerBar: int,
-    suddenBars: set[int],
-) -> tuple[list[NoteEvent], dict[int, str], list[PopulisBarDescriptor], int]:
-    """Populis Node: 16D thematic descriptors, chains, motif reprises, and consensus rhythmic grids."""
+) -> tuple[
+    dict[int, list[int]],
+    dict[int, np.ndarray],
+    dict[int, np.ndarray],
+    dict[int, np.ndarray],
+    dict[int, str],
+    dict[int, tuple[int, float, float]],
+]:
     barNotesIdx: dict[int, list[int]] = {m: [] for m in range(1, nBars + 1)}
     for idxN, n in enumerate(notes):
         mNum = min(nBars, _noteBarIndex(n.onsetSec, beatTimesSec, tempoBpm, beatsPerBar))
         barNotesIdx.setdefault(mNum, []).append(idxN)
-
     barVecs: dict[int, np.ndarray] = {}
     barChromas: dict[int, np.ndarray] = {}
     barTexVecs: dict[int, np.ndarray] = {}
@@ -338,6 +355,25 @@ def _runPopulisNodeConsensus(
         fv, ch, tv, g, st = _computeBarThematicFeatures(bNotes, beatsPerBar)
         barVecs[mNum], barChromas[mNum], barTexVecs[mNum] = fv, ch, tv
         barInferredGrid[mNum], barStats[mNum] = g, st
+    return barNotesIdx, barVecs, barChromas, barTexVecs, barInferredGrid, barStats
+
+
+def _runPopulisNodeConsensus(
+    notes: list[NoteEvent],
+    nBars: int,
+    beatTimesSec: list[float],
+    tempoBpm: float,
+    beatsPerBar: int,
+    suddenBars: set[int],
+    motifGraph: ScoreMotifGraph | None = None,
+) -> tuple[list[NoteEvent], dict[int, str], list[PopulisBarDescriptor], int]:
+    """Populis Node: 16D thematic descriptors, chains, O(1) ScoreMotifGraph reprises, and consensus grids."""
+    graph = motifGraph if motifGraph is not None else buildScoreMotifGraph(
+        notes=notes, nBars=nBars, beatTimesSec=beatTimesSec, tempoBpm=tempoBpm, beatsPerBar=beatsPerBar,
+    )
+    barNotesIdx, barVecs, barChromas, barTexVecs, barInferredGrid, barStats = _indexNotesByBarAndFeatures(
+        notes, nBars, beatTimesSec, tempoBpm, beatsPerBar,
+    )
 
     descriptors: list[PopulisBarDescriptor] = []
     chains: list[list[int]] = []
@@ -367,7 +403,7 @@ def _runPopulisNodeConsensus(
                 medianIoiSec=round(mioi, 4),
                 polyphonyRatio=round(pr, 2),
                 similarityToPrev=round(simPrev, 3),
-                motifAnchorBar=_findMotifAnchor(mNum, barVecs, barChromas, barTexVecs),
+                motifAnchorBar=_findMotifAnchor(mNum, barVecs, barChromas, barTexVecs, motifGraph=graph),
             )
         )
     if curChain:

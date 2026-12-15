@@ -39,7 +39,7 @@ $$
 
 - **Architectural Layer**: **Vendored Neural: Transkun V2 Semi-CRF**
 - **Owned Tree Nodes**: `12` module(s) (`NeuralSemiCRFInterval.py, __init__.py, Data.py, Evaluation.py, LayersTransformer.py, Layers_ablation.py, ModelTransformer.py, SyncBN.py, Util.py, __init__.py, __init__.py, transcribe.py`)
-- **Graphify Community Membership**: `Community 27`, `Community 37`, `Community 39`, `Community 68`, `Community 81`, `Community 88`, `Community 104`
+- **Graphify Community Membership**: `Community 27`, `Community 28`, `Community 37`, `Community 39`, `Community 68`, `Community 81`, `Community 88`, `Community 104`
 - **Live AST Footprint**: `170` Graphify symbol nodes, `663` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -115,7 +115,7 @@ flowchart LR
 | `engine/neural/transkun/Util.py` | `engine.neural.transkun.Util` | `178` | `4` | `C27` | `64` | `0` | `3` | `5` / `0` |
 | `engine/neural/transkun/__init__.py` | `engine.neural.transkun` | `0` | `0` | `C88` | `2` | `0` | `0` | `0` / `0` |
 | `engine/neural/transkun/pretrained/__init__.py` | `engine.neural.transkun.pretrained` | `0` | `0` | `C104` | `0` | `0` | `0` | `0` / `0` |
-| `engine/neural/transkun/transcribe.py` | `engine.neural.transkun.transcribe` | `95` | `3` | `C27` | `15` | `0` | `0` | `2` / `0` |
+| `engine/neural/transkun/transcribe.py` | `engine.neural.transkun.transcribe` | `95` | `3` | `C68` | `15` | `0` | `0` | `2` / `0` |
 
 ### `engine/neural/transkun/CRF/NeuralSemiCRFInterval.py`
 

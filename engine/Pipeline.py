@@ -337,54 +337,54 @@ def runRecoveryStage2(
             stateTensor, graph, structure, hotDb, preset, store, hallProf, cfg, codecProfile
         )
 
-    articulated = applyArticulationFsm(
-        notes=fe.refinedNotes,
-        tempoBpm=graph.tempoBpm,
-        synthCfg=cfg.synthesis,
-        store=store,
-        presetName=preset.name,
-    )
-    counts: dict[str, int] = {inst.id: 0 for inst in preset.instruments}
-    for n in articulated:
-        counts[n.instrumentId] = counts.get(n.instrumentId, 0) + 1
-    residualBars = [fe.latestBarsByMeasure[m] for m in sorted(fe.latestBarsByMeasure)]
-    graph = graph.model_copy(
-        update={
-            "notes": articulated,
-            "notesPerInstrument": counts,
-            "residualBars": residualBars,
-            "leadInSec": structure.leadInSec,
-            "featureRoutingPlan": routingPlan.model_dump(),
-        }
-    )
-
-    graph, mixerSol = solveDynamicsAndMixer(
-        graph=graph,
-        audio=audio,
-        preset=preset,
-        store=store,
-        cqtCfg=cfg.cqt,
-        synthCfg=cfg.synthesis,
-        dynamicRef=effectiveDynKey,
-        enableLsqMixer=routingPlan.enableLsqMultitrackMixer,
-    )
-    formMarkers, octaveShifts = analyzeMusicalForm(graph=graph, preset=preset)
-    graph = graph.model_copy(update={"formMarkers": formMarkers, "octaveShifts": octaveShifts})
-
-    if hotDb is not None:
-        graph, _ = applyDualBandPerNoteInterpolation(
-            graph=graph,
-            hotDb=hotDb,
-            audio=audio,
-            sampleRate=sr,
-            cqtCfg=cfg.cqt,
-            hallRt60Sec=float(hallProf.rt60Sec),
-            enablePedalDemudder=routingPlan.enablePedalDemudder,
+        articulated = applyArticulationFsm(
+            notes=fe.refinedNotes,
+            tempoBpm=graph.tempoBpm,
+            synthCfg=cfg.synthesis,
+            store=store,
+            presetName=preset.name,
+        )
+        counts: dict[str, int] = {inst.id: 0 for inst in preset.instruments}
+        for n in articulated:
+            counts[n.instrumentId] = counts.get(n.instrumentId, 0) + 1
+        residualBars = [fe.latestBarsByMeasure[m] for m in sorted(fe.latestBarsByMeasure)]
+        graph = graph.model_copy(
+            update={
+                "notes": articulated,
+                "notesPerInstrument": counts,
+                "residualBars": residualBars,
+                "leadInSec": structure.leadInSec,
+                "featureRoutingPlan": routingPlan.model_dump(),
+            }
         )
 
-    graph, sphereProf, _ = runGlobalController(
-        graph=graph, audio=audio, preset=preset, sampleRate=sr, hallProfile=hallProf
-    )
+        graph, mixerSol = solveDynamicsAndMixer(
+            graph=graph,
+            audio=audio,
+            preset=preset,
+            store=store,
+            cqtCfg=cfg.cqt,
+            synthCfg=cfg.synthesis,
+            dynamicRef=effectiveDynKey,
+            enableLsqMixer=routingPlan.enableLsqMultitrackMixer,
+        )
+        formMarkers, octaveShifts = analyzeMusicalForm(graph=graph, preset=preset, stateTensor=stateTensor)
+        graph = graph.model_copy(update={"formMarkers": formMarkers, "octaveShifts": octaveShifts})
+
+        if hotDb is not None:
+            graph, _ = applyDualBandPerNoteInterpolation(
+                graph=graph,
+                hotDb=hotDb,
+                audio=audio,
+                sampleRate=sr,
+                cqtCfg=cfg.cqt,
+                hallRt60Sec=float(hallProf.rt60Sec),
+                enablePedalDemudder=routingPlan.enablePedalDemudder,
+            )
+
+        graph, sphereProf, _ = runGlobalController(
+            graph=graph, audio=audio, preset=preset, sampleRate=sr, hallProfile=hallProf, stateTensor=stateTensor
+        )
     graph, conductorReport = runConductorPass(
         graph=graph,
         preset=preset,

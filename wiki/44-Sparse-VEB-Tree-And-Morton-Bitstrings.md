@@ -38,8 +38,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `4` module(s) (`BitstringCodec.py, Schema.py, VEBTree.py, __init__.py`)
-- **Graphify Community Membership**: `Community 35`, `Community 38`, `Community 60`, `Community 98`
-- **Live AST Footprint**: `36` Graphify symbol nodes, `320` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 38`, `Community 60`, `Community 65`
+- **Live AST Footprint**: `36` Graphify symbol nodes, `332` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -60,12 +60,12 @@ flowchart LR
     OW_engine_dna___init___py["__init__.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
+    DN_engine_dna_InstrumentTaxonomy_py["InstrumentTaxonomy.py (11)"]
     DN_engine_Schema_py["Schema.py (7)"]
     DN_engine_dna_DNABridge_py["DNABridge.py (6)"]
     DN_engine_dna_DNASolver_py["DNASolver.py (6)"]
     DN_engine_dna_LaplaceShard_py["LaplaceShard.py (6)"]
     DN_engine_dna_Benchmark_py["Benchmark.py (5)"]
-    DN_engine_dna_ExternalFetcher_py["ExternalFetcher.py (5)"]
   end
   OW_engine_dna___init___py --> OW_engine_dna_BitstringCodec_py
   UP_engine_dna_BarPacker_py --> OW_engine_dna_BitstringCodec_py
@@ -83,10 +83,10 @@ flowchart LR
   UP_engine_dna_BarPacker_py --> OW_engine_dna_Schema_py
   OW_engine_dna_Schema_py --> DN_engine_Schema_py
   UP_engine_dna_VEBUniverse_py --> OW_engine_dna_VEBTree_py
+  OW_engine_dna___init___py --> DN_engine_dna_InstrumentTaxonomy_py
   OW_engine_dna___init___py --> DN_engine_dna_DNABridge_py
   OW_engine_dna___init___py --> DN_engine_dna_DNASolver_py
   OW_engine_dna___init___py --> DN_engine_dna_Benchmark_py
-  OW_engine_dna___init___py --> DN_engine_dna_ExternalFetcher_py
   OW_engine_dna___init___py --> DN_engine_dna_LaplaceShard_py
 ```
 
@@ -102,11 +102,13 @@ flowchart LR
 | `engine/dna/LaplaceShard.py` | `6` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/CLI.py` | `1` | [03-CLI-Reference](03-CLI-Reference.md) |
 | `engine/dna/CSRIndex.py` | `1` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
+| `engine/dna/InstrumentTaxonomy.py` | `1` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
+| `engine/dna/InstrumentTaxonomy.py` | `11` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/Schema.py` | `7` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/dna/DNABridge.py` | `6` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/dna/DNASolver.py` | `6` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
@@ -134,10 +136,10 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/dna/BitstringCodec.py` | `engine.dna.BitstringCodec` | `223` | `7` | `C38` | `79` | `15` | `0` | `5` / `4` |
+| `engine/dna/BitstringCodec.py` | `engine.dna.BitstringCodec` | `223` | `7` | `C38` | `80` | `15` | `0` | `5` / `4` |
 | `engine/dna/Schema.py` | `engine.dna.Schema` | `175` | `1` | `C38` | `112` | `0` | `5` | `0` / `0` |
 | `engine/dna/VEBTree.py` | `engine.dna.VEBTree` | `204` | `12` | `C60` | `68` | `2` | `1` | `2` / `0` |
-| `engine/dna/__init__.py` | `engine.dna` | `141` | `0` | `C38` | `61` | `0` | `0` | `0` / `0` |
+| `engine/dna/__init__.py` | `engine.dna` | `173` | `0` | `C65` | `72` | `0` | `0` | `0` / `0` |
 
 ### `engine/dna/BitstringCodec.py`
 
@@ -326,6 +328,7 @@ flowchart LR
 - From `engine.dna.DNABridge`: `DNABridgeReport`, `adaptPriorToDna`, `applyDnaConductorReinforcement`, `buildDnaPromptContext`, `isProtectedNoteOvercorrection`
 - From `engine.dna.DNASolver`: `BarDNAResult`, `BarPairMatch`, `SongDNAProfile`, `StyleTransition`, `solveSongDna`
 - From `engine.dna.ExternalFetcher`: `BLIND_BENCHMARK_SPECS`, `DEFAULT_BLIND_BENCHMARK_DIR`, `DEFAULT_EXTERNAL_CORPUS_DIR`, `DEFAULT_SCALED_CORPUS_DIR`, `HOLD_OUT_PATTERNS`, `REAL_EXTERNAL_CORPUS_SPECS`, `alignLiveAudioToScoreBars`, `fetchBlindBenchmarkAssets`, `fetchRealExternalCorpus`, `fetchScaledExternalCorpus`, `isHeldOutPath`
+- From `engine.dna.InstrumentTaxonomy`: `CANONICAL_INSTRUMENTS`, `INSTRUMENT_BY_ID`, `INSTRUMENT_ID_BY_NAME`, `TOTAL_PROTOTYPE_BUDGET`, `UNPITCHED_RHYTHMIC_MASK_48`, `CanonicalInstrumentSpec`, `CompiledUniverseV2`, `ProvenanceRecord`, `applyInstrumentFeatureMask`, `auditCoverageFloor`, `compileUniverseV2`, `empiricalBayesAlpha`, `isTierAGlobalPd`, `resolveCanonicalInstrumentId`, `shrinkToFamilySimilarity`
 - From `engine.dna.LaplaceShard`: `complexShardDistance`, `extractLaplaceShard`
 - From `engine.dna.Schema`: `BarFootprintNode`, `Basis1MelodicVector`, `Basis2OrnamentVector`, `Basis3SoundVector`, `LaplaceComplexShard`
 - From `engine.dna.VEBUniverse`: `BLACKBOX_SCHEMA_VERSION`, `DNAUniverseStore`, `SparseVEBTree`, `UniverseManifest`, `UniverseQueryHit`, `packNodeBlob`, `unpackNodeBlob`

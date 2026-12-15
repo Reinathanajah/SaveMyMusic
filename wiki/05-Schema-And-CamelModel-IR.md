@@ -74,8 +74,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Schema.py`)
-- **Graphify Community Membership**: `Community 1`, `Community 7`, `Community 9`, `Community 11`, `Community 16`, `Community 19`, `Community 23`, `Community 24`, `Community 25`, `Community 28`, `Community 35`, `Community 38`, `Community 40`, `Community 48`, `Community 49`, `Community 59`, `Community 69`, `Community 73`, `Community 74`, `Community 84`, `Community 111`, `Community 118`, `Community 121`
-- **Live AST Footprint**: `35` Graphify symbol nodes, `1542` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 2`, `Community 7`, `Community 9`, `Community 11`, `Community 15`, `Community 20`, `Community 23`, `Community 24`, `Community 35`, `Community 38`, `Community 40`, `Community 49`, `Community 69`, `Community 73`, `Community 90`, `Community 100`, `Community 111`, `Community 114`, `Community 118`
+- **Live AST Footprint**: `35` Graphify symbol nodes, `1553` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -127,7 +127,7 @@ flowchart LR
 | `engine/synthesis/BusRobGate.py` | `19` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/dna/BarPacker.py` | `18` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/spectral/DualBandInterpolator.py` | `18` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
-| `engine/dna/CorpusBuilder.py` | `17` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
+| `engine/conductor/PopulisConsensus.py` | `17` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 | `engine/synthesis/BusOuterLoop.py` | `17` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
@@ -168,7 +168,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Schema.py` | `engine.Schema` | `388` | `4` | `C118` | `1542` | `1` | `23` | `0` / `1` |
+| `engine/Schema.py` | `engine.Schema` | `388` | `4` | `C90` | `1553` | `1` | `23` | `0` / `1` |
 
 ### `engine/Schema.py`
 

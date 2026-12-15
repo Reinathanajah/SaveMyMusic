@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import numpy as np
 
+from engine.coupled.StateTensor import MotifLedger, StateTensor
 from engine.Schema import (
     CandidateNoteGraph,
     FormMarkerEvent,
@@ -359,13 +360,14 @@ def _detectOrchestralRehearsalMarkers(
 def analyzeMusicalForm(
     graph: CandidateNoteGraph,
     preset: InstrumentationPreset,
+    stateTensor: StateTensor | None = None,
 ) -> tuple[list[FormMarkerEvent], list[OctaveShiftEvent]]:
     """
     Unit 1F Musical Form & Structural Notation Analyzer:
       1. Structural Double Barlines (`light-light`) at major tempo/section shifts (e.g., Lento -> Allegro).
       2. Final Barline (`light-heavy`) at the closing measure.
       3. Fermata detection on dramatic pre-transition sustained breath holds (e.g., Bar 4 hold before Allegro).
-      4. Self-Similarity Matrix (SSM) structural form detection:
+      4. Self-Similarity Matrix (SSM) structural form detection (persisted to `StateTensor.motifLedger` per R13):
            - Exact contiguous repeats (`repeat_start` / `repeat_end` + optional `ending_1` / `ending_2`)
            - Recapitulation / Coda / Rehearsal Letters (`A, B, C...`) on large multi-section scores
       5. Automatic `8va` / `8vb` octave-shift detection (`detect_octave_shifts`).
@@ -376,12 +378,17 @@ def analyzeMusicalForm(
 
     _detectTempoBoundaryMarkers(graph, markers, seenKeys, totalMeasures)
 
-    if totalMeasures >= 16:
+    if totalMeasures >= 16 or stateTensor is not None:
         feats = _buildBarChromaRhythmFeatures(graph, totalMeasures)
         ssm = feats @ feats.T  # [M, M] cosine similarity in [0, 1]
-        _detectSsmRepeatMarkers(ssm, totalMeasures, markers, seenKeys)
-        if len(preset.instruments) >= 4 and totalMeasures >= 24:
-            _detectOrchestralRehearsalMarkers(ssm, totalMeasures, markers, seenKeys)
+        if stateTensor is not None:
+            ledger = MotifLedger(barFeats16=feats.astype(np.float32), ssm=ssm.astype(np.float32))
+            stateTensor.motifLedger = ledger
+            stateTensor.commitSlot("motifLedger", "FormAnalyzer", ledger)
+        if totalMeasures >= 16:
+            _detectSsmRepeatMarkers(ssm, totalMeasures, markers, seenKeys)
+            if len(preset.instruments) >= 4 and totalMeasures >= 24:
+                _detectOrchestralRehearsalMarkers(ssm, totalMeasures, markers, seenKeys)
 
     _addFormMarker(markers, seenKeys, totalMeasures, totalMeasures, "final_barline", placement="right")
     octaveShifts = detectOctaveShifts(graph, preset)

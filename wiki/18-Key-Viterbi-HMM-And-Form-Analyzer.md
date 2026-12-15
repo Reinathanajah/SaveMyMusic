@@ -25,7 +25,7 @@ $$
 \rho(x_m, \mu_k) = \frac{(x_m - \bar{x}_m)^\top (\mu_k - \bar{\mu}_k)}{\|x_m - \bar{x}_m\|_2 \, \|\mu_k - \bar{\mu}_k\|_2}, \qquad \log A(k_{m-1} \to k_m) = -\lambda_{\text{mod}} \cdot d_5(k_{m-1}, k_m)
 $$
 
-- **Self-Similarity Form Matrix (`FormAnalyzer.py`)**: Cosine similarity `S_{i,j}` across bar-level chroma/rhythm descriptors reveals **binary/ternary/sonata phrase boundaries** (`A`, `B`, `A'`, `Coda`):
+- **Self-Similarity Form Matrix (`FormAnalyzer.py`, `R13`)**: Cosine similarity `S_{i,j}` across bar-level 16D chroma/rhythm descriptors reveals **binary/ternary/sonata phrase boundaries** (`A`, `B`, `A'`, `Coda`) and is persisted (`float32` `barFeats16` + `ssm`) into `StateTensor.motifLedger` under single-writer `"FormAnalyzer"` (`commitSlot("motifLedger", "FormAnalyzer", ledger)`) for downstream motif/Urtext consumers:
 
 $$
 S_{i,j} = \frac{f_i^\top f_j}{\|f_i\|_2 \, \|f_j\|_2 + \epsilon}
@@ -35,8 +35,8 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `2` module(s) (`FormAnalyzer.py, KeyDetector.py`)
-- **Graphify Community Membership**: `Community 40`, `Community 68`, `Community 69`
-- **Live AST Footprint**: `25` Graphify symbol nodes, `218` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 9`, `Community 40`, `Community 69`
+- **Live AST Footprint**: `25` Graphify symbol nodes, `227` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -54,11 +54,13 @@ flowchart LR
   end
   subgraph Downstream["Downstream Dependencies"]
     DN_engine_Schema_py["Schema.py (33)"]
+    DN_engine_coupled_StateTensor_py["StateTensor.py (6)"]
     DN_engine_structure_BeatTracker_py["BeatTracker.py (6)"]
   end
   UP_engine_structure___init___py --> OW_engine_structure_FormAnalyzer_py
   UP_engine_Pipeline_py --> OW_engine_structure_FormAnalyzer_py
   OW_engine_structure_FormAnalyzer_py --> DN_engine_Schema_py
+  OW_engine_structure_FormAnalyzer_py --> DN_engine_coupled_StateTensor_py
   OW_engine_structure_FormAnalyzer_py --> DN_engine_structure_BeatTracker_py
   UP_engine_structure___init___py --> OW_engine_structure_KeyDetector_py
   UP_engine_PipelineFrontend_py --> OW_engine_structure_KeyDetector_py
@@ -81,6 +83,7 @@ flowchart LR
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/Schema.py` | `33` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/coupled/StateTensor.py` | `6` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/structure/BeatTracker.py` | `6` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
 
 ### Verifying Test Suites (`tests/`)
@@ -91,6 +94,7 @@ flowchart LR
 | `tests/test_all_features_and_byok_isolated.py` | `4` |
 | `tests/test_transition_step3_sphere_and_musescore_adapter.py` | `4` |
 | `tests/test_gate4_piano_e2e.py` | `3` |
+| `tests/test_s07_taxonomy_motif_graph_populis.py` | `3` |
 | `tests/test_sprint7_hand_articulation_populis_key.py` | `3` |
 | `tests/test_structure.py` | `3` |
 | `tests/test_unit1e_hybrid_ropetree_dna_loop.py` | `3` |
@@ -102,8 +106,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/FormAnalyzer.py` | `engine.structure.FormAnalyzer` | `390` | `10` | `C40` | `123` | `0` | `0` | `2` / `13` |
-| `engine/structure/KeyDetector.py` | `engine.structure.KeyDetector` | `325` | `13` | `C68` | `95` | `7` | `0` | `3` / `5` |
+| `engine/structure/FormAnalyzer.py` | `engine.structure.FormAnalyzer` | `397` | `10` | `C40` | `132` | `0` | `0` | `2` / `13` |
+| `engine/structure/KeyDetector.py` | `engine.structure.KeyDetector` | `325` | `13` | `C9` | `95` | `7` | `0` | `3` / `5` |
 
 ### `engine/structure/FormAnalyzer.py`
 
@@ -111,21 +115,21 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_estimateTotalMeasures` | internal | `L15` | `4` | `(graph) -> int` | - |
-| `_measureIndexForSec` | internal | `L27` | `2` | `(timeSec, graph, totalMeasures) -> int` | - |
-| `_buildBarChromaRhythmFeatures` | internal | `L37` | `10` | `(graph, totalMeasures) -> np.ndarray` | Build L2-normalized 16D feature vector per measure: 12D pitch-class chroma + 4D density/register. |
-| `_beatSpan` | internal | `L73` | `2` | `(t0, t1, graph, spb) -> float` | - |
-| `_clusterInstrumentNotes` | internal | `L81` | `7` | `(notes) -> list[tuple[float, float, int, int]]` | - |
-| `_flushOctaveRun` | internal | `L103` | `5` | `(shifts, clusters, runStart, endIdx, runHasPeak, runCount, instId, shiftType, minNotes, minB...` | - |
-| `_scanOctaveShiftRuns` | internal | `L132` | `8` | `(clusters, instId, shiftType, triggerMidi, sustainMidi, isHigh, minNotes, minBeats, graph, s...` | - |
-| `_mergeOctaveShifts` | internal | `L175` | `6` | `(shifts, graph, spb) -> list[OctaveShiftEvent]` | - |
-| `detectOctaveShifts` | **public** | `L195` | `10` | `(graph, preset, highTriggerMidi, highSustainMidi, lowTriggerMidi, lowSustainMidi, minNotes,...` | Detect clean, publication-grade `8va` (treble) and `8vb` (bass) octave-shift spans so extreme virtuoso passages (e.g., Chopin Winter Wind... |
-| `_addFormMarker` | internal | `L241` | `2` | `(markers, seenKeys, totalMeasures, mNum, mType, label, placement) -> None` | - |
-| `_hasPreTransitionFermata` | internal | `L265` | `6` | `(graph, prevM, beatsPerBar) -> bool` | - |
-| `_detectTempoBoundaryMarkers` | internal | `L283` | `6` | `(graph, markers, seenKeys, totalMeasures) -> None` | - |
-| `_detectSsmRepeatMarkers` | internal | `L308` | `8` | `(ssm, totalMeasures, markers, seenKeys) -> None` | - |
-| `_detectOrchestralRehearsalMarkers` | internal | `L332` | `8` | `(ssm, totalMeasures, markers, seenKeys) -> None` | - |
-| `analyzeMusicalForm` | **public** | `L359` | `5` | `(graph, preset) -> tuple[list[FormMarkerEvent], list[OctaveShiftEvent]]` | Unit 1F Musical Form & Structural Notation Analyzer: |
+| `_estimateTotalMeasures` | internal | `L16` | `4` | `(graph) -> int` | - |
+| `_measureIndexForSec` | internal | `L28` | `2` | `(timeSec, graph, totalMeasures) -> int` | - |
+| `_buildBarChromaRhythmFeatures` | internal | `L38` | `10` | `(graph, totalMeasures) -> np.ndarray` | Build L2-normalized 16D feature vector per measure: 12D pitch-class chroma + 4D density/register. |
+| `_beatSpan` | internal | `L74` | `2` | `(t0, t1, graph, spb) -> float` | - |
+| `_clusterInstrumentNotes` | internal | `L82` | `7` | `(notes) -> list[tuple[float, float, int, int]]` | - |
+| `_flushOctaveRun` | internal | `L104` | `5` | `(shifts, clusters, runStart, endIdx, runHasPeak, runCount, instId, shiftType, minNotes, minB...` | - |
+| `_scanOctaveShiftRuns` | internal | `L133` | `8` | `(clusters, instId, shiftType, triggerMidi, sustainMidi, isHigh, minNotes, minBeats, graph, s...` | - |
+| `_mergeOctaveShifts` | internal | `L176` | `6` | `(shifts, graph, spb) -> list[OctaveShiftEvent]` | - |
+| `detectOctaveShifts` | **public** | `L196` | `10` | `(graph, preset, highTriggerMidi, highSustainMidi, lowTriggerMidi, lowSustainMidi, minNotes,...` | Detect clean, publication-grade `8va` (treble) and `8vb` (bass) octave-shift spans so extreme virtuoso passages (e.g., Chopin Winter Wind... |
+| `_addFormMarker` | internal | `L242` | `2` | `(markers, seenKeys, totalMeasures, mNum, mType, label, placement) -> None` | - |
+| `_hasPreTransitionFermata` | internal | `L266` | `6` | `(graph, prevM, beatsPerBar) -> bool` | - |
+| `_detectTempoBoundaryMarkers` | internal | `L284` | `6` | `(graph, markers, seenKeys, totalMeasures) -> None` | - |
+| `_detectSsmRepeatMarkers` | internal | `L309` | `8` | `(ssm, totalMeasures, markers, seenKeys) -> None` | - |
+| `_detectOrchestralRehearsalMarkers` | internal | `L333` | `8` | `(ssm, totalMeasures, markers, seenKeys) -> None` | - |
+| `analyzeMusicalForm` | **public** | `L360` | `8` | `(graph, preset, stateTensor) -> tuple[list[FormMarkerEvent], list[OctaveShiftEvent]]` | Unit 1F Musical Form & Structural Notation Analyzer: |
 
 ### `engine/structure/KeyDetector.py`
 

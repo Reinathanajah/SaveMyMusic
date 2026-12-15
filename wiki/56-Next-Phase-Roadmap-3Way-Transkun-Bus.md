@@ -72,12 +72,20 @@ $$
 H_{b, t} = -rac{1}{K} \sum_{k=1}^{K} \sum_{e=1}^{8} p_{b, k, t, e} \log\!ig(p_{b, k, t, e} + \epsilonig) \in \mathbb{R}^{B 	imes 110}
 $$
 
+- **S07 (`WP-E1`) `O(1)` `ScoreMotifGraph` (`engine/coupled/ScoreMotifGraph.py`)**: Flat SoA lattice (`u = (m - 1)I + i`, `O(1)` temporal `u +- I`, vertical `barActiveInstMask: uint32[M]`, and `prevActive`/`nextActive` multi-bar rest skipping) paired with bijective `uint32` `q=4` exact chromatic + `log2-IOI` and `q=5` 9-class contour + coarse-rhythm hashes, IDF-capped CSR motif hubs (`2 <= B <= 32`), and verified per-stream **Factor Oracle** (`lrs >= 5` + exact `Delta-p` + transposition-aligned `chroma >= 0.85` -> `0%` FO FP):
+
+$$
+u = (m - 1) I + i, \qquad K_{\text{exact}}^{(4)} = \big|_{j=0}^{3} \big((\Delta p_j + 15) \ll 3 \mid r_j\big) \in \mathbb{Z}_{2^{32}}, \qquad K_{\text{contour}}^{(5)} = \sum_{j=0}^{4} (3 c_j + t_j)\, 27^{4-j} < 27^5 < 2^{24}
+$$
+
+  - **Verified 40-Min 25-Stave Symphony Benchmark (`M=1,200, I=25, N=149,985`)**: `build = 0.329 s (< 0.5 s)`, `RAM = 4.23 MB (<= 12 MB)`, `lookup = 0.058 us/query (< 1 us)`, `CSR hop = 153.8 ns/hop (< 1 us)`, `32,441` hubs, `116` verified FO matches.
+
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 2.5: Coupled 3-Way Bus**
-- **Owned Tree Nodes**: `5` module(s) (`StateTensor.py, TranskunCacheBridge.py, YourMT3CacheBridge.py, YourMT3LogitController.py, __init__.py`)
-- **Graphify Community Membership**: `Community 4`, `Community 32`, `Community 39`, `Community 47`, `Community 86`
-- **Live AST Footprint**: `65` Graphify symbol nodes, `561` incident edges, **`0` circular imports**
+- **Owned Tree Nodes**: `6` module(s) (`ScoreMotifGraph.py, StateTensor.py, TranskunCacheBridge.py, YourMT3CacheBridge.py, YourMT3LogitController.py, __init__.py`)
+- **Graphify Community Membership**: `Community 4`, `Community 34`, `Community 39`, `Community 40`, `Community 47`, `Community 55`, `Community 58`
+- **Live AST Footprint**: `99` Graphify symbol nodes, `752` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -85,12 +93,14 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_Pipeline_py["Pipeline.py (7)"]
+    UP_engine_conductor_PopulisConsensus_py["PopulisConsensus.py (7)"]
     UP_engine_spectral_NeuralOrchestra_py["NeuralOrchestra.py (7)"]
+    UP_engine_conductor_GlobalController_py["GlobalController.py (6)"]
+    UP_engine_structure_FormAnalyzer_py["FormAnalyzer.py (6)"]
     UP_engine_spectral_NeuralPiano_py["NeuralPiano.py (5)"]
-    UP_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py (3)"]
-    UP_engine_PipelineFrontend_py["PipelineFrontend.py (2)"]
   end
   subgraph Owned["This Wiki Page Scope"]
+    OW_engine_coupled_ScoreMotifGraph_py["ScoreMotifGraph.py"]
     OW_engine_coupled_StateTensor_py["StateTensor.py"]
     OW_engine_coupled_TranskunCacheBridge_py["TranskunCacheBridge.py"]
     OW_engine_coupled_YourMT3CacheBridge_py["YourMT3CacheBridge.py"]
@@ -98,19 +108,23 @@ flowchart LR
     OW_engine_coupled___init___py["__init__.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
+    DN_engine_Schema_py["Schema.py (13)"]
     DN_engine_neural_yourmt3_YourMT3Runner_py["YourMT3Runner.py (13)"]
-    DN_engine_Schema_py["Schema.py (9)"]
     DN_engine_neural_transkun_Data_py["Data.py (9)"]
     DN_engine_neural_transkun_CRF_NeuralSemiCRFInterval_py["NeuralSemiCRFInterval.py (6)"]
     DN_engine_neural_transkun_Util_py["Util.py (3)"]
     DN_engine_neural_yourmt3_model_ff_layer_py["ff_layer.py (3)"]
   end
+  UP_engine_conductor_PopulisConsensus_py --> OW_engine_coupled_ScoreMotifGraph_py
+  OW_engine_coupled___init___py --> OW_engine_coupled_ScoreMotifGraph_py
+  UP_engine_conductor_GlobalController_py --> OW_engine_coupled_ScoreMotifGraph_py
+  OW_engine_coupled_ScoreMotifGraph_py --> DN_engine_Schema_py
   OW_engine_coupled_YourMT3CacheBridge_py --> OW_engine_coupled_StateTensor_py
   OW_engine_coupled_TranskunCacheBridge_py --> OW_engine_coupled_StateTensor_py
   UP_engine_Pipeline_py --> OW_engine_coupled_StateTensor_py
   OW_engine_coupled___init___py --> OW_engine_coupled_StateTensor_py
-  UP_engine_synthesis_BusOuterLoop_py --> OW_engine_coupled_StateTensor_py
-  UP_engine_PipelineFrontend_py --> OW_engine_coupled_StateTensor_py
+  UP_engine_structure_FormAnalyzer_py --> OW_engine_coupled_StateTensor_py
+  UP_engine_conductor_GlobalController_py --> OW_engine_coupled_StateTensor_py
   UP_engine_spectral_NeuralOrchestra_py --> OW_engine_coupled_StateTensor_py
   UP_engine_spectral_NeuralPiano_py --> OW_engine_coupled_StateTensor_py
   OW_engine_coupled___init___py --> OW_engine_coupled_TranskunCacheBridge_py
@@ -133,7 +147,10 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/Pipeline.py` | `7` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/conductor/PopulisConsensus.py` | `7` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 | `engine/spectral/NeuralOrchestra.py` | `7` | [22-Neural-Orchestra-YourMT3-Frontend](22-Neural-Orchestra-YourMT3-Frontend.md) |
+| `engine/conductor/GlobalController.py` | `6` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
+| `engine/structure/FormAnalyzer.py` | `6` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
 | `engine/spectral/NeuralPiano.py` | `5` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
 | `engine/synthesis/BusOuterLoop.py` | `3` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/PipelineFrontend.py` | `2` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
@@ -142,8 +159,8 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
+| `engine/Schema.py` | `13` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/neural/yourmt3/YourMT3Runner.py` | `13` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
-| `engine/Schema.py` | `9` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/neural/transkun/Data.py` | `9` | [57-Vendored-Transkun-V2-Architecture-And-SemiCRF](57-Vendored-Transkun-V2-Architecture-And-SemiCRF.md) |
 | `engine/neural/transkun/CRF/NeuralSemiCRFInterval.py` | `6` | [57-Vendored-Transkun-V2-Architecture-And-SemiCRF](57-Vendored-Transkun-V2-Architecture-And-SemiCRF.md) |
 | `engine/neural/transkun/Util.py` | `3` | [57-Vendored-Transkun-V2-Architecture-And-SemiCRF](57-Vendored-Transkun-V2-Architecture-And-SemiCRF.md) |
@@ -156,16 +173,102 @@ flowchart LR
 |---|---:|
 | `tests/test_s05_yourmt3_wpn4.py` | `16` |
 | `tests/test_s04_statetensor_transkun_rob.py` | `13` |
+| `tests/test_s07_taxonomy_motif_graph_populis.py` | `12` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/coupled/StateTensor.py` | `engine.coupled.StateTensor` | `220` | `6` | `C86` | `114` | `2` | `6` | `0` / `2` |
+| `engine/coupled/ScoreMotifGraph.py` | `engine.coupled.ScoreMotifGraph` | `474` | `8` | `C55` | `172` | `6` | `1` | `4` / `13` |
+| `engine/coupled/StateTensor.py` | `engine.coupled.StateTensor` | `221` | `6` | `C47` | `127` | `2` | `6` | `0` / `2` |
 | `engine/coupled/TranskunCacheBridge.py` | `engine.coupled.TranskunCacheBridge` | `407` | `11` | `C39` | `120` | `0` | `1` | `4` / `5` |
 | `engine/coupled/YourMT3CacheBridge.py` | `engine.coupled.YourMT3CacheBridge` | `426` | `14` | `C47` | `156` | `2` | `1` | `6` / `6` |
 | `engine/coupled/YourMT3LogitController.py` | `engine.coupled.YourMT3LogitController` | `338` | `13` | `C4` | `144` | `4` | `4` | `2` / `8` |
-| `engine/coupled/__init__.py` | `engine.coupled` | `35` | `0` | `C39` | `27` | `0` | `0` | `0` / `0` |
+| `engine/coupled/__init__.py` | `engine.coupled` | `46` | `0` | `C47` | `33` | `0` | `0` | `0` / `0` |
+
+### `engine/coupled/ScoreMotifGraph.py`
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `HUB_MIN_DF` | `L10` | `2` |
+| `HUB_MAX_DF` | `L11` | `32` |
+| `FO_MIN_LRS` | `L12` | `5` |
+| `FO_MIN_CHROMA_COS` | `L13` | `0.85` |
+| `_ONSET_CLUSTER_SEC` | `L14` | `0.032` |
+| `_CONTOUR9_LUT` | `L17` | `np.array([0] * 8 + [1] * 3 + [2] * 2 + [3] * 2 + [4] + [5] * 2 + [6] * 2 + [7] * 3 + [8] * 9, dtype=np.uint32)` |
+
+#### Classes & Complete Data Contracts
+
+##### `ScoreMotifGraph` (`L53`) — Flat SoA motif lattice u=(m-1)*I+i with O(1) dual hashes, CSR hubs, and verified Factor Oracle.
+
+| Field | Type | Default |
+|---|---|---|
+| `nMeasures` | `int` | `-` |
+| `nInsts` | `int` | `-` |
+| `instNames` | `tuple[str, ...]` | `-` |
+| `instToIdx` | `dict[str, int]` | `-` |
+| `barActiveInstMask` | `np.ndarray` | `-` |
+| `prevActive` | `np.ndarray` | `-` |
+| `nextActive` | `np.ndarray` | `-` |
+| `nodeNoteCount` | `np.ndarray` | `-` |
+| `nodeChroma` | `np.ndarray` | `-` |
+| `barChroma` | `np.ndarray` | `-` |
+| `exactKeyToHub` | `dict[int, int]` | `-` |
+| `contourKeyToHub` | `dict[int, int]` | `-` |
+| `nExactHubs` | `int` | `-` |
+| `hubIndptr` | `np.ndarray` | `-` |
+| `hubNodes` | `np.ndarray` | `-` |
+| `nodeHubIndptr` | `np.ndarray` | `-` |
+| `nodeHubs` | `np.ndarray` | `-` |
+| `foSrcNode` | `np.ndarray` | `-` |
+| `foDstNode` | `np.ndarray` | `-` |
+| `foLen` | `np.ndarray` | `-` |
+| `foDeltaPitch` | `np.ndarray` | `-` |
+| `foChromaCos` | `np.ndarray` | `-` |
+| `barFoIndptr` | `np.ndarray` | `-` |
+| `barFoPeers` | `np.ndarray` | `-` |
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `nNodes` | **public** | `L82` | `1` | `() -> int` | - |
+| `nHubs` | **public** | `L86` | `1` | `() -> int` | - |
+| `nodeId` | **public** | `L89` | `1` | `(measureNumber, instIdx) -> int` | - |
+| `measureOf` | **public** | `L92` | `1` | `(u) -> int` | - |
+| `instOf` | **public** | `L95` | `1` | `(u) -> int` | - |
+| `temporalPrev` | **public** | `L98` | `2` | `(u) -> int` | - |
+| `temporalNext` | **public** | `L101` | `2` | `(u) -> int` | - |
+| `verticalSlice` | **public** | `L105` | `1` | `(measureNumber) -> slice` | - |
+| `lookupExactHub` | **public** | `L109` | `1` | `(key) -> int` | - |
+| `lookupContourHub` | **public** | `L112` | `1` | `(key) -> int` | - |
+| `hubMembers` | **public** | `L115` | `1` | `(hubIdx) -> np.ndarray` | - |
+| `nodeHubSlice` | **public** | `L118` | `1` | `(u) -> np.ndarray` | - |
+| `ramBytes` | **public** | `L121` | `2` | `() -> int` | - |
+| `_accumulateHubVotes` | internal | `L131` | `6` | `(measureNumber, minSeparation, earlierOnly, votes) -> None` | - |
+| `candidateBarsForMeasure` | **public** | `L144` | `8` | `(measureNumber, minSeparation, earlierOnly, maxCandidates) -> list[int]` | O(1) bounded motif witness bars via CSR hubs + verified Factor Oracle links. |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `encodeExactQ4Key` | **public** | `L23` | `5` | `(pitches5, iois4) -> int` | Bijective uint32 q=4 exact chromatic (5b) + coarse log2-IOI (3b) key (0 collisions). |
+| `encodeContourQ5Key` | **public** | `L37` | `7` | `(pitches6, iois5) -> int` | Bijective uint32 q=5 9-class contour x 3-class coarse rhythm base-27 key (< 27^5 < 2^24). |
+| `_passesSeparation` | internal | `L161` | `2` | `(candM, curM, minSep, earlierOnly) -> bool` | - |
+| `_computeActiveLinks` | internal | `L165` | `4` | `(activeMask, nMeasures, nInsts) -> tuple[np.ndarray, np.ndarray]` | Vectorized O(V) prevActive/nextActive computation for O(1) multi-bar rest skipping. |
+| `_buildLatticeFeatures` | internal | `L190` | `4` | `(instIdx, measureIdx, pitches, weights, nMeasures, nInsts) -> tuple[np.ndarray, np.ndarray,...` | - |
+| `_extractAttackStreams` | internal | `L215` | `4` | `(instIdx, onsetSec, pitches, measureIdx, nInsts) -> tuple[np.ndarray, np.ndarray, np.ndarray...` | Vectorized top-voice onset-cluster deduplication and transition encoding per stream. |
+| `_collectWindowHashes` | internal | `L243` | `8` | `(aNode, exactSym, contourSym, streamIndptr) -> tuple[np.ndarray, np.ndarray, np.ndarray, np....` | - |
+| `_packCappedHubs` | internal | `L274` | `3` | `(keys, nodes) -> tuple[np.ndarray, np.ndarray, np.ndarray]` | Deduplicate (key, node) and retain IDF-capped hubs 2 <= B <= 32 in contiguous CSR. |
+| `_buildUnifiedHubCsr` | internal | `L298` | `7` | `(eKeys, eNodes, cKeys, cNodes, nNodes) -> tuple[dict[int, int], dict[int, int], int, np.ndar...` | - |
+| `_buildFactorOracleArrays` | internal | `L326` | `8` | `(symList) -> tuple[list[int], list[int]]` | Online Factor Oracle construction returning (sfx, lrs); discards transient transition dicts. |
+| `_isVerifiedOraclePeak` | internal | `L354` | `6` | `(i, nT, lrs, sfx, dpArr) -> tuple[int, int] \| None` | - |
+| `_runStreamFactorOracle` | internal | `L361` | `7` | `(symList, dpArr, pitArr, nodeArr, nodeChroma32, outSrc, outDst, outLen, outDp, outCos) -> None` | Verify every Factor Oracle lrs>=5 peak by exact Delta-p + chroma>=0.85 (0% FO FP). |
+| `_extractVerifiedFactorOracles` | internal | `L390` | `5` | `(aPit, aNode, dpRaw, exactSym, streamIndptr, nodeChroma, nMeasures, nInsts) -> tuple[np.ndar...` | - |
+| `buildScoreMotifGraphFromArrays` | **public** | `L415` | `2` | `(instIdx, measureIdx, onsetSec, pitches, weights, nMeasures, instNames) -> ScoreMotifGraph` | Build flat SoA ScoreMotifGraph directly from contiguous NumPy arrays (<0.5s on 150k-note symphony). |
+| `_noteWeight` | internal | `L439` | `3` | `(nt) -> float` | - |
+| `_mapOnsetsToMeasures` | internal | `L445` | `2` | `(onsetSec, nMeasures, beatTimesSec, tempoBpm, beatsPerBar) -> np.ndarray` | - |
+| `buildScoreMotifGraph` | **public** | `L457` | `8` | `(notes, nBars, beatTimesSec, tempoBpm, beatsPerBar) -> ScoreMotifGraph` | Build ScoreMotifGraph from NoteEvent list using O(log B) vectorized bar mapping. |
 
 ### `engine/coupled/StateTensor.py`
 
@@ -235,8 +338,9 @@ flowchart LR
 |---|---|---|
 | `barFeats16` | `np.ndarray \| None` | `None` |
 | `ssm` | `np.ndarray \| None` | `None` |
+| `motifGraph` | `Any \| None` | `None` |
 
-##### `StateTensor` (`L99`) — Lean run-local channel carrier (`StateTensor Z`) with auto-cleaned `np.memmap` scratch.
+##### `StateTensor` (`L100`) — Lean run-local channel carrier (`StateTensor Z`) with auto-cleaned `np.memmap` scratch.
 
 | Field | Type | Default |
 |---|---|---|
@@ -262,21 +366,21 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `openRun` | **public** | `L124` | `3` | `(runId, sampleRate, durationSec, leadInSec, tuningCents, codecBandwidthHz, primaryArche...` | Open run-local StateTensor backed by an auto-cleaned memmap directory on `D:\`. |
-| `commitSlot` | **public** | `L152` | `4` | `(slot, writer, value) -> None` | Enforce single-writer SSA ownership on canonical StateTensor slots (fail-loud on WAW). |
-| `allocateMemmap` | **public** | `L164` | `3` | `(name, shape, dtype) -> np.memmap` | - |
-| `storeTranskunPreUp` | **public** | `L172` | `5` | `(segIdx, hPreUp, nFrames, beginTimeSec, forcedStartPos) -> TranskunSegmentCacheEntry` | Store `hTarget_pre_up` strictly in `float32` (`[1, 90, 256, T_down]`, ~8.11 MB/seg). |
-| `loadTranskunPreUp` | **public** | `L191` | `1` | `(segIdx) -> np.ndarray` | - |
-| `storeYourmt3EncRaw` | **public** | `L194` | `3` | `(segIdx, encRaw) -> str` | Store pre-`pre_decoder` YourMT3+ active latent pairs strictly in `float16`. |
-| `loadYourmt3EncRaw` | **public** | `L206` | `1` | `(segIdx) -> np.ndarray` | - |
-| `close` | **public** | `L209` | `6` | `() -> None` | - |
+| `openRun` | **public** | `L125` | `3` | `(runId, sampleRate, durationSec, leadInSec, tuningCents, codecBandwidthHz, primaryArche...` | Open run-local StateTensor backed by an auto-cleaned memmap directory on `D:\`. |
+| `commitSlot` | **public** | `L153` | `4` | `(slot, writer, value) -> None` | Enforce single-writer SSA ownership on canonical StateTensor slots (fail-loud on WAW). |
+| `allocateMemmap` | **public** | `L165` | `3` | `(name, shape, dtype) -> np.memmap` | - |
+| `storeTranskunPreUp` | **public** | `L173` | `5` | `(segIdx, hPreUp, nFrames, beginTimeSec, forcedStartPos) -> TranskunSegmentCacheEntry` | Store `hTarget_pre_up` strictly in `float32` (`[1, 90, 256, T_down]`, ~8.11 MB/seg). |
+| `loadTranskunPreUp` | **public** | `L192` | `1` | `(segIdx) -> np.ndarray` | - |
+| `storeYourmt3EncRaw` | **public** | `L195` | `3` | `(segIdx, encRaw) -> str` | Store pre-`pre_decoder` YourMT3+ active latent pairs strictly in `float16`. |
+| `loadYourmt3EncRaw` | **public** | `L207` | `1` | `(segIdx) -> np.ndarray` | - |
+| `close` | **public** | `L210` | `6` | `() -> None` | - |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_resolveScratchBase` | internal | `L84` | `4` | `(scratchRoot) -> Path \| None` | - |
-| `_closeMemmapHandle` | internal | `L91` | `2` | `(mm) -> None` | - |
+| `_resolveScratchBase` | internal | `L85` | `4` | `(scratchRoot) -> Path \| None` | - |
+| `_closeMemmapHandle` | internal | `L92` | `2` | `(mm) -> None` | - |
 
 ### `engine/coupled/TranskunCacheBridge.py`
 
@@ -438,6 +542,7 @@ flowchart LR
 
 **Package Re-Exports**:
 
+- From `engine.coupled.ScoreMotifGraph`: `FO_MIN_CHROMA_COS`, `FO_MIN_LRS`, `HUB_MAX_DF`, `HUB_MIN_DF`, `ScoreMotifGraph`, `buildScoreMotifGraph`, `buildScoreMotifGraphFromArrays`, `encodeContourQ5Key`, `encodeExactQ4Key`
 - From `engine.coupled.StateTensor`: `SINGLE_WRITER_OWNERS`, `BeatClockLedger`, `FrozenBarNuisance`, `MotifLedger`, `NotePosteriorRecord`, `StateTensor`, `TranskunSegmentCacheEntry`
 - From `engine.coupled.TranskunCacheBridge`: `SegmentDecodeBundle`, `computeCalibratedIntervalPosteriors`, `extractSegmentWithPreUpCache`, `reconstructScoresFromPreUp`, `transcribeWithCacheAndPosteriors`
 - From `engine.coupled.YourMT3CacheBridge`: `YourMT3DecodeResult`, `buildYourmt3CacheKey`, `captureTemporalMoeEntropy`, `decodeFromCachedEncRaw`, `encodeBatchWithMoeEntropy`, `transcribeYourmt3WithCache`
