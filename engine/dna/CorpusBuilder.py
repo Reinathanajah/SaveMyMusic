@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -37,6 +39,8 @@ from engine.export.MusicXMLWriter import writeMusicxmlScore
 from engine.ingress.CodecProfile import CodecProfile, applyForwardCodecFile, dynamicStorageKey
 from engine.ingress.FFmpegLoader import decodeAudio
 from engine.Schema import CandidateNoteGraph, InstrumentationPreset
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _findPairedLiveAudio(scorePath: Path) -> Path | None:
@@ -251,8 +255,8 @@ def _packLiveDtwRenders(
             meta.append((idxL, pid, lbl, subGraph, wp, liveAudio, cacheJson))
         try:
             runMusescoreBatch(ms4Jobs, musescorePath=musescorePath, timeoutSec=600)
-        except Exception:
-            pass
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            _LOGGER.warning("MuseScore batch render for live DTW DNA corpus failed: %s", exc)
         for idxL, pid, lbl, subGraph, wp, liveAudio, cacheJson in meta:
             if not (wp.exists() and wp.stat().st_size > 2048):
                 continue
@@ -286,7 +290,8 @@ def _loadCachedLiveBarSlices(liveAudio: Path, cacheJson: Path, ccfg: CQTConfig, 
             if s1 - s0 >= 1024:
                 barSlices[int(mStr)] = livePcm[s0:s1]
         return barSlices or None
-    except Exception:
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError, RuntimeError) as exc:
+        _LOGGER.warning("Failed loading cached live DTW bar slices %s: %s", cacheJson, exc)
         return None
 
 

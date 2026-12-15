@@ -101,8 +101,6 @@ def test_fix06_p_onset_pruning_thresholds_safe() -> None:
         preset=preset,
         adaptedPrior=OrchestrationPrior(presetName=preset.name),
         vObsSlice=np.zeros((264, 10), dtype=np.float32),
-        wSustain=np.zeros((264, 1), dtype=np.float32),
-        keys=[("piano_rh", 76)],
         cqtCfg=None,  # type: ignore[arg-type]
         hotDb=None,
     )

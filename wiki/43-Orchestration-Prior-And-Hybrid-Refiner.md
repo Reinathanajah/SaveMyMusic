@@ -32,7 +32,7 @@ $$
 - **Architectural Layer**: **Layer 5A: Adaptive RopeTree**
 - **Owned Tree Nodes**: `2` module(s) (`HybridRefiner.py, OrchestrationPrior.py`)
 - **Graphify Community Membership**: `Community 19`, `Community 28`, `Community 69`, `Community 86`
-- **Live AST Footprint**: `41` Graphify symbol nodes, `458` incident edges, **`0` circular imports**
+- **Live AST Footprint**: `41` Graphify symbol nodes, `454` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -53,17 +53,17 @@ flowchart LR
   subgraph Downstream["Downstream Dependencies"]
     DN_engine_Schema_py["Schema.py (48)"]
     DN_engine_Config_py["Config.py (15)"]
-    DN_engine_calibration_DeTailStore_py["DeTailStore.py (15)"]
     DN_engine_ingress_HallReverb_py["HallReverb.py (12)"]
     DN_engine_ropetree_RopeTree_py["RopeTree.py (12)"]
-    DN_engine_ingress_CodecProfile_py["CodecProfile.py (9)"]
+    DN_engine_calibration_DeTailStore_py["DeTailStore.py (10)"]
+    DN_engine_ingress_CodecProfile_py["CodecProfile.py (7)"]
   end
   UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_ropetree_HybridRefiner_py
   OW_engine_ropetree_HybridRefiner_py --> DN_engine_Schema_py
   OW_engine_ropetree_HybridRefiner_py --> DN_engine_Config_py
-  OW_engine_ropetree_HybridRefiner_py --> DN_engine_calibration_DeTailStore_py
   OW_engine_ropetree_HybridRefiner_py --> DN_engine_ingress_HallReverb_py
   OW_engine_ropetree_HybridRefiner_py --> DN_engine_ropetree_RopeTree_py
+  OW_engine_ropetree_HybridRefiner_py --> DN_engine_calibration_DeTailStore_py
   OW_engine_ropetree_HybridRefiner_py --> DN_engine_ingress_CodecProfile_py
   UP_engine_PipelineFrontend_py --> OW_engine_ropetree_OrchestrationPrior_py
   UP_engine_PipelineRefinement_py --> OW_engine_ropetree_OrchestrationPrior_py
@@ -99,10 +99,10 @@ flowchart LR
 |---|---:|---|
 | `engine/Schema.py` | `48` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/Config.py` | `15` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `engine/calibration/DeTailStore.py` | `15` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/ingress/HallReverb.py` | `12` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
 | `engine/ropetree/RopeTree.py` | `12` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
-| `engine/ingress/CodecProfile.py` | `9` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
+| `engine/calibration/DeTailStore.py` | `10` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `engine/ingress/CodecProfile.py` | `7` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
 | `engine/export/MusicXMLWriter.py` | `5` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/calibration/MuseScoreOracle.py` | `4` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
 | `engine/spectral/CQTNMF.py` | `4` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
@@ -127,19 +127,20 @@ flowchart LR
 | `tests/test_dna_part_d.py` | `3` |
 | `tests/test_s04_statetensor_transkun_rob.py` | `3` |
 | `tests/test_s09_5a_forensic_repairs.py` | `3` |
+| `tests/test_s13_wp_n5b_fixes_and_hygiene.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ropetree/HybridRefiner.py` | `engine.ropetree.HybridRefiner` | `499` | `12` | `C69` | `230` | `0` | `1` | `2` / `12` |
-| `engine/ropetree/OrchestrationPrior.py` | `engine.ropetree.OrchestrationPrior` | `495` | `13` | `C28` | `228` | `4` | `1` | `0` / `1` |
+| `engine/ropetree/HybridRefiner.py` | `engine.ropetree.HybridRefiner` | `496` | `12` | `C69` | `225` | `0` | `1` | `2` / `12` |
+| `engine/ropetree/OrchestrationPrior.py` | `engine.ropetree.OrchestrationPrior` | `499` | `13` | `C28` | `229` | `5` | `1` | `0` / `1` |
 
 ### `engine/ropetree/HybridRefiner.py`
 
 #### Classes & Complete Data Contracts
 
-##### `HybridRopeLoopReport` (`L38`)
+##### `HybridRopeLoopReport` (`L37`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -160,20 +161,20 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_lagAlignedHallResidual` | internal | `L53` | `12` | `(vObs, vDry, vWet, weights, maxLagFrames) -> float` | Compute lag-tolerant Hall-matched NNLS CQT residual per measure. |
-| `_barTimeBoundsFromGraph` | internal | `L100` | `11` | `(graph) -> list[tuple[int, float, float]]` | - |
-| `_cqtToChromaDs` | internal | `L125` | `2` | `(V, binsPerOctave, stride) -> np.ndarray` | - |
-| `_computeDtwFrameMapping` | internal | `L136` | `4` | `(vObsEval, vDry, binsPerOctave, stride) -> tuple[np.ndarray, np.ndarray]` | - |
-| `_warpMs4SpectrogramToObs` | internal | `L155` | `1` | `(vSrc, obsPts, synPts, totalObsFrames, leadInFrames) -> np.ndarray` | R4: DTW-warp real MS4 CQT spectrogram onto observed HotSpectralDB frame axis. |
-| `_scoreAlignedBarResiduals` | internal | `L174` | `6` | `(barBounds, vObsEval, vDry, vWet, obsPts, synPts, weights, leadInSec, fsec, dirtyThreshold,...` | - |
-| `evaluateFullGraphMusesoundsResiduals` | **public** | `L210` | `11` | `(graph, fullAudio, sampleRate, preset, hall, cqtCfg, exportCfg, store, runId, musescorePath,...` | Render full graph via MuseScore 4.7.8 + Hall RIR once and score every measure via DTW NNLS. |
-| `_selectDirtySliceProposals` | internal | `L264` | `9` | `(tree, preset, store, adaptedPrior, vObsFull, ccfg, codecProfile, maxDirtySlicesToRefine, ho...` | - |
-| `_writeSliceXmlPair` | internal | `L308` | `3` | `(s, cnotes, graph, preset, exportCfg, tmp) -> tuple[Path, Path, Path, Path]` | - |
-| `_verifyProposalsMonotonic` | internal | `L341` | `12` | `(tree, modifiedProposals, graph, fullAudio, sampleRate, preset, hallProf, ccfg, exportCfg, m...` | - |
-| `_propagateBarResidualsToTree` | internal | `L398` | `7` | `(tree, allSlices, barResMap) -> tuple[float, int]` | - |
-| `_buildHybridUpdatedGraph` | internal | `L412` | `3` | `(graph, preset, finalNotes, residualBars, hallProf) -> CandidateNoteGraph` | - |
-| `_meanBarResidual` | internal | `L432` | `3` | `(residualBars) -> float` | - |
-| `runHybridRopetreeDnaLoop` | **public** | `L436` | `12` | `(graph, fullAudio, sampleRate, preset, store, adaptedPrior, hall, cqtCfg, ropeCfg, exportCfg...` | Closed-Loop Adaptive Rope-Tree + DNA-Adapted Prior + MuseSounds Core + Hall RT60. |
+| `_lagAlignedHallResidual` | internal | `L52` | `12` | `(vObs, vDry, vWet, weights, maxLagFrames) -> float` | Compute lag-tolerant Hall-matched NNLS CQT residual per measure. |
+| `_barTimeBoundsFromGraph` | internal | `L99` | `11` | `(graph) -> list[tuple[int, float, float]]` | - |
+| `_cqtToChromaDs` | internal | `L124` | `2` | `(V, binsPerOctave, stride) -> np.ndarray` | - |
+| `_computeDtwFrameMapping` | internal | `L135` | `4` | `(vObsEval, vDry, binsPerOctave, stride) -> tuple[np.ndarray, np.ndarray]` | - |
+| `_warpMs4SpectrogramToObs` | internal | `L154` | `1` | `(vSrc, obsPts, synPts, totalObsFrames, leadInFrames) -> np.ndarray` | R4: DTW-warp real MS4 CQT spectrogram onto observed HotSpectralDB frame axis. |
+| `_scoreAlignedBarResiduals` | internal | `L173` | `6` | `(barBounds, vObsEval, vDry, vWet, obsPts, synPts, weights, leadInSec, fsec, dirtyThreshold,...` | - |
+| `evaluateFullGraphMusesoundsResiduals` | **public** | `L209` | `11` | `(graph, fullAudio, sampleRate, preset, hall, cqtCfg, exportCfg, store, runId, musescorePath,...` | Render full graph via MuseScore 4.7.8 + Hall RIR once and score every measure via DTW NNLS. |
+| `_selectDirtySliceProposals` | internal | `L263` | `6` | `(tree, preset, adaptedPrior, vObsFull, ccfg, maxDirtySlicesToRefine, hotDb) -> tuple[list[Ro...` | - |
+| `_writeSliceXmlPair` | internal | `L298` | `5` | `(s, cnotes, graph, preset, exportCfg, tmp) -> tuple[Path, Path, Path, Path]` | - |
+| `_verifyProposalsMonotonic` | internal | `L338` | `12` | `(tree, modifiedProposals, graph, fullAudio, sampleRate, preset, hallProf, ccfg, exportCfg, m...` | - |
+| `_propagateBarResidualsToTree` | internal | `L395` | `7` | `(tree, allSlices, barResMap) -> tuple[float, int]` | - |
+| `_buildHybridUpdatedGraph` | internal | `L409` | `3` | `(graph, preset, finalNotes, residualBars, hallProf) -> CandidateNoteGraph` | - |
+| `_meanBarResidual` | internal | `L429` | `3` | `(residualBars) -> float` | - |
+| `runHybridRopetreeDnaLoop` | **public** | `L433` | `12` | `(graph, fullAudio, sampleRate, preset, store, adaptedPrior, hall, cqtCfg, ropeCfg, exportCfg...` | Closed-Loop Adaptive Rope-Tree + DNA-Adapted Prior + MuseSounds Core + Hall RT60. |
 
 ### `engine/ropetree/OrchestrationPrior.py`
 
@@ -181,44 +182,45 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_PRIOR_SCHEMA_SQL` | `L24` | `'\nCREATE TABLE IF NOT EXISTS orchestration_priors (\n    preset_name TEXT PRIMARY KEY,\n    scores_parsed INTEGER NOT NULL,\n    cooccurrence_json TEXT NOT NULL,\n    voice_leading_json TEXT NOT NULL,\n    family_coo...` |
-| `_DEFAULT_INTERVAL_WEIGHTS` | `L35` | `{0: 4.5, 1: 0.6, 2: 1.4, 3: 3.4, 4: 3.6, 5: 3.0, 6: 0.9, 7: 4.2, 8: 3.0, 9: 3.2, 10: 1.5, 11: 0.8}` |
-| `_DEFAULT_VL_WEIGHTS` | `L51` | `{0: 3.5, 1: 4.5, 2: 5.0, 3: 3.2, 4: 2.8, 5: 2.5, 6: 0.8, 7: 2.6, 8: 1.4, 9: 1.2, 10: 0.9, 11: 0.6, 12: 2.0}` |
-| `_STEP_TO_PC` | `L67` | `{'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}` |
+| `_LOGGER` | `L18` | `logging.getLogger(__name__)` |
+| `_PRIOR_SCHEMA_SQL` | `L27` | `'\nCREATE TABLE IF NOT EXISTS orchestration_priors (\n    preset_name TEXT PRIMARY KEY,\n    scores_parsed INTEGER NOT NULL,\n    cooccurrence_json TEXT NOT NULL,\n    voice_leading_json TEXT NOT NULL,\n    family_coo...` |
+| `_DEFAULT_INTERVAL_WEIGHTS` | `L38` | `{0: 4.5, 1: 0.6, 2: 1.4, 3: 3.4, 4: 3.6, 5: 3.0, 6: 0.9, 7: 4.2, 8: 3.0, 9: 3.2, 10: 1.5, 11: 0.8}` |
+| `_DEFAULT_VL_WEIGHTS` | `L54` | `{0: 3.5, 1: 4.5, 2: 5.0, 3: 3.2, 4: 2.8, 5: 2.5, 6: 0.8, 7: 2.6, 8: 1.4, 9: 1.2, 10: 0.9, 11: 0.6, 12: 2.0}` |
+| `_STEP_TO_PC` | `L70` | `{'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}` |
 
 #### Classes & Complete Data Contracts
 
-##### `OrchestrationPrior` (`L70`) — Lightweight empirical Bayesian co-occurrence & voice-leading prior over orchestral scores.
+##### `OrchestrationPrior` (`L73`) — Lightweight empirical Bayesian co-occurrence & voice-leading prior over orchestral scores.
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__init__` | **public** | `L77` | `4` | `(presetName, cooccurrence, voiceLeading, familyCooccurrence, scoresParsed, smoothingAlp...` | - |
-| `_pairKey` | internal | `L99` | `2` | `(a, b) -> str` | - |
-| `_loadMusicxmlRoot` | internal | `L103` | `11` | `(path) -> ET.Element` | - |
-| `_mapProgram` | internal | `L126` | `13` | `(prog1based, pitch, preset) -> str` | - |
-| `_extractEventsFromMidi` | internal | `L139` | `6` | `(midiPath, preset) -> list[tuple[str, int, float]]` | - |
-| `_safeFloatInt` | internal | `L156` | `3` | `(text, default) -> int` | - |
-| `_matchScorePart` | internal | `L163` | `13` | `(sp, preset) -> tuple[bool, str \| None]` | - |
-| `_resolveXmlNoteInst` | internal | `L182` | `8` | `(child, midi, pid, hasPianoPair, isPianoPart, partToInst, preset) -> str` | - |
-| `_extractPartNoteEvent` | internal | `L194` | `7` | `(child, vCur, mStart, divisions, pid, hasPianoPair, isPianoPart, partToInst, preset) ->...` | - |
-| `_extractSinglePartEvents` | internal | `L214` | `9` | `(part, preset, hasPianoPair, isPnoPart, partToInst) -> list[tuple[str, int, float]]` | - |
-| `_extractEventsFromMusicxml` | internal | `L242` | `8` | `(xmlPath, preset) -> list[tuple[str, int, float]]` | - |
-| `fitFromEvents` | **public** | `L265` | `9` | `(events, preset, cooccurWindow) -> None` | Accumulate empirical co-occurrence & voice-leading counts from (inst, midi, time) events. |
-| `fitFromDirectory` | **public** | `L304` | `11` | `(scoresDir, preset, enforceHoldout) -> int` | Parse all .mid/.midi/.musicxml/.xml/.mxl files in `scores_dir` and update empirical counts. |
-| `_effectiveVlWeight` | internal | `L341` | `3` | `(d) -> float` | - |
-| `_effectiveIntervalWeight` | internal | `L350` | `4` | `(ic) -> float` | - |
-| `logProbVoiceLeading` | **public** | `L361` | `5` | `(instrumentId, deltaSemitones) -> float` | - |
-| `logProbCooccurrence` | **public** | `L383` | `2` | `(instA, instB, intervalSemitones) -> float` | - |
-| `scoreNotes` | **public** | `L395` | `10` | `(notes, overlapTolSec) -> float` | Compute normalized mean Bayesian log-probability (voice-leading + harmonic co-occurrence) for a candidate set of NoteEvents. Higher (less... |
-| `_connect` | internal | `L435` | `2` | `(dbPath) -> Iterator[sqlite3.Connection]` | - |
-| `saveToSqlite` | **public** | `L450` | `1` | `(dbPath) -> None` | - |
-| `loadFromSqlite` | **public** | `L475` | `3` | `(dbPath, presetName) -> 'OrchestrationPrior'` | - |
+| `__init__` | **public** | `L80` | `4` | `(presetName, cooccurrence, voiceLeading, familyCooccurrence, scoresParsed, smoothingAlp...` | - |
+| `_pairKey` | internal | `L102` | `2` | `(a, b) -> str` | - |
+| `_loadMusicxmlRoot` | internal | `L106` | `11` | `(path) -> ET.Element` | - |
+| `_mapProgram` | internal | `L129` | `13` | `(prog1based, pitch, preset) -> str` | - |
+| `_extractEventsFromMidi` | internal | `L142` | `6` | `(midiPath, preset) -> list[tuple[str, int, float]]` | - |
+| `_safeFloatInt` | internal | `L159` | `3` | `(text, default) -> int` | - |
+| `_matchScorePart` | internal | `L166` | `13` | `(sp, preset) -> tuple[bool, str \| None]` | - |
+| `_resolveXmlNoteInst` | internal | `L185` | `8` | `(child, midi, pid, hasPianoPair, isPianoPart, partToInst, preset) -> str` | - |
+| `_extractPartNoteEvent` | internal | `L197` | `7` | `(child, vCur, mStart, divisions, pid, hasPianoPair, isPianoPart, partToInst, preset) ->...` | - |
+| `_extractSinglePartEvents` | internal | `L217` | `9` | `(part, preset, hasPianoPair, isPnoPart, partToInst) -> list[tuple[str, int, float]]` | - |
+| `_extractEventsFromMusicxml` | internal | `L245` | `8` | `(xmlPath, preset) -> list[tuple[str, int, float]]` | - |
+| `fitFromEvents` | **public** | `L268` | `9` | `(events, preset, cooccurWindow) -> None` | Accumulate empirical co-occurrence & voice-leading counts from (inst, midi, time) events. |
+| `fitFromDirectory` | **public** | `L307` | `11` | `(scoresDir, preset, enforceHoldout) -> int` | Parse all .mid/.midi/.musicxml/.xml/.mxl files in `scores_dir` and update empirical counts. |
+| `_effectiveVlWeight` | internal | `L345` | `3` | `(d) -> float` | - |
+| `_effectiveIntervalWeight` | internal | `L354` | `4` | `(ic) -> float` | - |
+| `logProbVoiceLeading` | **public** | `L365` | `5` | `(instrumentId, deltaSemitones) -> float` | - |
+| `logProbCooccurrence` | **public** | `L387` | `2` | `(instA, instB, intervalSemitones) -> float` | - |
+| `scoreNotes` | **public** | `L399` | `10` | `(notes, overlapTolSec) -> float` | Compute normalized mean Bayesian log-probability (voice-leading + harmonic co-occurrence) for a candidate set of NoteEvents. Higher (less... |
+| `_connect` | internal | `L439` | `2` | `(dbPath) -> Iterator[sqlite3.Connection]` | - |
+| `saveToSqlite` | **public** | `L454` | `1` | `(dbPath) -> None` | - |
+| `loadFromSqlite` | **public** | `L479` | `3` | `(dbPath, presetName) -> 'OrchestrationPrior'` | - |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_isPianoDescriptor` | internal | `L18` | `4` | `(combined, sound, prog) -> bool` | - |
+| `_isPianoDescriptor` | internal | `L21` | `4` | `(combined, sound, prog) -> bool` | - |
 
 ---
 

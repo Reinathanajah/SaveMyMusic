@@ -61,16 +61,19 @@ def _buildPitchEigenmodes(
     weights: np.ndarray,
     nBins: int,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Normalized pitch eigenmode matrix W_pitch (n_bins x 88) for MIDI 21..108."""
+    """Composite unit-L2 pitch eigenmode matrix W_pitch (n_bins x 88) across all preset instruments."""
     wPitch = np.zeros((nBins, 88), dtype=np.float64)
     pitchHasCol = np.zeros(88, dtype=bool)
     for colI, (_, p) in enumerate(keys):
-        if 21 <= p <= 108 and not pitchHasCol[p - 21]:
+        if 21 <= p <= 108:
             vec = wSustain[:nBins, colI].astype(np.float64) * weights[:nBins]
             nrm = float(np.linalg.norm(vec))
             if nrm > 1e-8:
-                wPitch[:, p - 21] = vec / nrm
+                wPitch[:, p - 21] += vec / nrm
                 pitchHasCol[p - 21] = True
+    colNorms = np.linalg.norm(wPitch, axis=0)
+    valid = colNorms > 1e-8
+    wPitch[:, valid] /= colNorms[valid]
     return wPitch, pitchHasCol
 
 
@@ -278,8 +281,6 @@ def _evaluateSpuriousNote(
     if codecProfile != "none" and n.midiPitch >= 90:
         return None
     rawV = int(n.rawVelocity) if n.rawVelocity is not None else int(n.velocity)
-    if rawV >= 65:
-        return None
     nf0 = max(0, min(ctx.T - 1, int(round(n.onsetSec / ctx.fsec))))
     nf1 = max(nf0 + 2, min(ctx.T, int(round(min(n.offsetSec, n.onsetSec + 0.18) / ctx.fsec))))
     obsE, _, loB, hiB = _observedNoteEnergy(ctx, n, nf0, nf1)
@@ -290,10 +291,12 @@ def _evaluateSpuriousNote(
     deficitDb = float(np.clip(20.0 * math.log10(obsE / max(1e-8, expectedFloor)), -30.0, 12.0))
     coh = ctx.hotDb.pitchPhaseCoherence(n.midiPitch, nf0, nf1)
 
-    # Strict physical ghost proof: massive acoustic vacuum OR verified negative residual with weak H1 / low coherence
-    isVacuumGhost = deficitDb <= -10.0 and h1Rel < 0.03
-    isSpectralGhost = deficitDb <= -6.0 and h1Rel < 0.08 and coh < 0.58
-    if not (isVacuumGhost or isSpectralGhost):
+    # Strict physical ghost proof (B7 fix: do NOT skip loud rawV>=65 acoustic-vacuum ghosts!)
+    if rawV >= 65:
+        isGhost = deficitDb <= -12.0 and h1Rel < 0.02 and coh < 0.48
+    else:
+        isGhost = (deficitDb <= -10.0 and h1Rel < 0.03) or (deficitDb <= -6.0 and h1Rel < 0.08 and coh < 0.58)
+    if not isGhost:
         return None
     conf = float(
         np.clip(

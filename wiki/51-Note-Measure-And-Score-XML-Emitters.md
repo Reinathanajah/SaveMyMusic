@@ -35,8 +35,8 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `5` module(s) (`ExportDirectionMaps.py, MeasureXMLEmitter.py, MusicXMLWriter.py, NoteXMLBuilder.py, ScoreXMLAssembler.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 24`, `Community 36`, `Community 49`, `Community 78`, `Community 86`, `Community 102`
-- **Live AST Footprint**: `72` Graphify symbol nodes, `693` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 2`, `Community 24`, `Community 36`, `Community 46`, `Community 49`, `Community 66`, `Community 69`, `Community 86`
+- **Live AST Footprint**: `72` Graphify symbol nodes, `696` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -144,6 +144,7 @@ flowchart LR
 | `tests/test_refiner.py` | `3` |
 | `tests/test_rhythm_quantizer.py` | `3` |
 | `tests/test_rope_tree.py` | `3` |
+| `tests/test_s13_wp_n5b_fixes_and_hygiene.py` | `3` |
 | `tests/test_sprint2_musesounds_gain_curve.py` | `3` |
 | `tests/test_sprint3_pedal_deinflation.py` | `3` |
 | `tests/test_sprint4_leadin_and_fermata.py` | `3` |
@@ -158,9 +159,9 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/export/ExportDirectionMaps.py` | `engine.export.ExportDirectionMaps` | `256` | `14` | `C78` | `66` | `0` | `0` | `0` / `9` |
+| `engine/export/ExportDirectionMaps.py` | `engine.export.ExportDirectionMaps` | `256` | `14` | `C49` | `69` | `0` | `0` | `0` / `9` |
 | `engine/export/MeasureXMLEmitter.py` | `engine.export.MeasureXMLEmitter` | `493` | `14` | `C2` | `150` | `1` | `1` | `0` / `16` |
-| `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `186` | `7` | `C102` | `204` | `0` | `1` | `3` / `1` |
+| `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `186` | `7` | `C46` | `204` | `0` | `1` | `3` / `1` |
 | `engine/export/NoteXMLBuilder.py` | `engine.export.NoteXMLBuilder` | `338` | `12` | `C2` | `99` | `2` | `0` | `0` / `14` |
 | `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `476` | `13` | `C49` | `174` | `0` | `1` | `0` / `16` |
 

@@ -9,20 +9,6 @@ from engine.ropetree.OrchestrationPrior import OrchestrationPrior
 from engine.Schema import CamelModel, CandidateNoteGraph, ExpressionEvent, InstrumentationPreset
 
 
-class DNABridgeReport(CamelModel):
-    """Telemetry from applying Dynamic Song DNA across Conductor, Prior, and Refiner."""
-
-    dominantStyle: str = "unknown"
-    isHybridStyle: bool = False
-    songDnaHex: str = "0000000000000000"
-    expressionsReinforced: int = 0
-    overcorrectionsBlocked: int = 0
-    chromaticTolerance: float = 0.35
-    protectedBars: list[int] = Field(default_factory=list)
-    dnaNormBefore: float | None = None
-    dnaNormAfter: float | None = None
-
-
 def buildDnaPromptContext(
     dna: SongDNAProfile,
     flaggedMeasures: list[int] | None = None,
@@ -377,6 +363,25 @@ def _judgeMissingNote(
     )
 
 
+def _spuriousVerdictAndReason(
+    sc: dict[str, Any],
+    mNum: int,
+    p: int,
+    inSc: bool,
+    anc: int | None,
+    ancAbsent: bool,
+    isProt: bool,
+) -> tuple[str, str]:
+    deficit, h1Sup = float(sc.get("deficit_db", 0.0)), float(sc.get("h1_support", 1.0))
+    if isProt:
+        return "protect_chromatic", f"DNA chromatic bar {mNum} protects soft tension pitch {p}"
+    if ancAbsent:
+        return "confirm_delete", f"Absent in Populis anchor Bar {anc} + {sc.get('deficit_db')}dB acoustic deficit"
+    if (not inSc and deficit <= -7.0 and h1Sup < 0.05) or (deficit <= -11.0 and h1Sup < 0.025):
+        return "confirm_delete", f"Acoustic vacuum ({sc.get('deficit_db')}dB, H1={sc.get('h1_support')}) & non-scale"
+    return "neutral", "In-scale soft note; preserve unless motif contradicts"
+
+
 def _judgeSpuriousNote(
     sc: dict[str, Any],
     graph: CandidateNoteGraph,
@@ -392,15 +397,7 @@ def _judgeSpuriousNote(
     anc, sh, ancPcs, ancMidis = _resolveAnchorInfo(mNum, anchors, barPcs, barMidis)
     ancAbsent = (anc is not None) and (p not in ancMidis) and ((p % 12) not in ancPcs)
     isProt = (mNum in protectedBars and chromTol >= 0.55) and not ancAbsent and float(sc.get("h1_support", 0.0)) >= 0.02
-    deficit, h1Sup = float(sc.get("deficit_db", 0.0)), float(sc.get("h1_support", 1.0))
-
-    if isProt:
-        verdict, reason = "protect_chromatic", f"DNA chromatic bar {mNum} protects soft tension pitch {p}"
-    elif ancAbsent or (not inSc and deficit <= -7.0 and h1Sup < 0.05) or (deficit <= -11.0 and h1Sup < 0.025):
-        verdict = "confirm_delete"
-        reason = f"Absent in Populis anchor Bar {anc} + {sc.get('deficit_db')}dB acoustic deficit" if ancAbsent else f"Acoustic vacuum ({sc.get('deficit_db')}dB, H1={sc.get('h1_support')}) & non-scale"
-    else:
-        verdict, reason = "neutral", "In-scale soft note; preserve unless motif contradicts"
+    verdict, reason = _spuriousVerdictAndReason(sc, mNum, p, inSc, anc, ancAbsent, isProt)
     return DNAHarmonicJudgment(
         anomalyType="spurious_note", measureNumber=mNum, noteIndex=int(sc["note_index"]),
         midiPitch=p, verdict=verdict, motifAnchorBar=anc,

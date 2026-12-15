@@ -4,6 +4,7 @@ from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 import json
+import logging
 import math
 import sqlite3
 import xml.etree.ElementTree as ET
@@ -13,6 +14,8 @@ from pathlib import Path
 import mido
 
 from engine.Schema import InstrumentationPreset, NoteEvent
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _isPianoDescriptor(combined: str, sound: str, prog: int | None) -> bool:
@@ -333,7 +336,8 @@ class OrchestrationPrior:
                 if evts:
                     self.fitFromEvents(evts, preset)
                     parsed += 1
-            except Exception:
+            except (OSError, ValueError, KeyError, RuntimeError, ET.ParseError, zipfile.BadZipFile) as exc:
+                _LOGGER.warning("Skipping unparseable score %s during prior fit: %s", path, exc)
                 continue
         self.scoresParsed += parsed
         return parsed

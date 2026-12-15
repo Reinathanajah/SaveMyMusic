@@ -39,8 +39,8 @@ $$
 
 - **Architectural Layer**: **Layer 6: BYOK Symbolic Refiner**
 - **Owned Tree Nodes**: `3` module(s) (`LLMClient.py, Prompts.py, __init__.py`)
-- **Graphify Community Membership**: `Community 8`, `Community 20`, `Community 23`, `Community 122`
-- **Live AST Footprint**: `35` Graphify symbol nodes, `424` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 6`, `Community 20`, `Community 23`
+- **Live AST Footprint**: `35` Graphify symbol nodes, `431` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -113,6 +113,7 @@ flowchart LR
 | `tests/test_transition_step4_eigen_newton_byok.py` | `12` |
 | `tests/test_sprint10_dna_byok_closedloop_rms.py` | `11` |
 | `tests/test_real_world_blind_benchmarks.py` | `7` |
+| `tests/test_s13_wp_n5b_fixes_and_hygiene.py` | `7` |
 | `tests/test_dna_part_e_benchmark.py` | `3` |
 | `tests/test_full_e2e_live_cli.py` | `3` |
 | `tests/test_unit1g_full_fase1_winter_wind.py` | `3` |
@@ -122,8 +123,8 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/refiner/LLMClient.py` | `engine.refiner.LLMClient` | `543` | `10` | `C20` | `219` | `3` | `1` | `4` / `12` |
-| `engine/refiner/Prompts.py` | `engine.refiner.Prompts` | `338` | `10` | `C8` | `192` | `2` | `7` | `2` / `5` |
-| `engine/refiner/__init__.py` | `engine.refiner` | `33` | `0` | `C8` | `13` | `0` | `0` | `0` / `0` |
+| `engine/refiner/Prompts.py` | `engine.refiner.Prompts` | `338` | `10` | `C20` | `199` | `2` | `7` | `2` / `5` |
+| `engine/refiner/__init__.py` | `engine.refiner` | `33` | `0` | `C20` | `13` | `0` | `0` | `0` / `0` |
 
 ### `engine/refiner/LLMClient.py`
 

@@ -54,8 +54,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Config.py`)
-- **Graphify Community Membership**: `Community 4`, `Community 7`, `Community 8`, `Community 9`, `Community 11`, `Community 13`, `Community 75`, `Community 86`, `Community 102`, `Community 113`
-- **Live AST Footprint**: `19` Graphify symbol nodes, `842` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 4`, `Community 7`, `Community 9`, `Community 13`, `Community 15`, `Community 18`, `Community 69`, `Community 86`, `Community 102`
+- **Live AST Footprint**: `19` Graphify symbol nodes, `851` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -146,15 +146,15 @@ flowchart LR
 | `tests/conftest.py` | `9` |
 | `tests/test_all_features_and_byok_isolated.py` | `9` |
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `9` |
+| `tests/test_s13_wp_n5b_fixes_and_hygiene.py` | `9` |
 | `tests/test_stage3b_heatmap_and_ensemble.py` | `9` |
 | `tests/test_dynamic_mixer_solver.py` | `8` |
-| `tests/test_refiner.py` | `8` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Config.py` | `engine.Config` | `250` | `8` | `C86` | `842` | `6` | `11` | `4` / `1` |
+| `engine/Config.py` | `engine.Config` | `250` | `8` | `C4` | `851` | `6` | `11` | `4` / `1` |
 
 ### `engine/Config.py`
 

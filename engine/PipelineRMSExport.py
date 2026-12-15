@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,6 +47,8 @@ from engine.synthesis.SphereManifold import SphereManifoldProfile
 if TYPE_CHECKING:
     from engine.calibration.DeTailStore import DeTailStore
     from engine.ropetree.OrchestrationPrior import OrchestrationPrior
+
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -263,7 +266,8 @@ def runClosedLoopRmsCalibration(
                 cfg=cfg,
             )
             return graph, 1 + extraIters
-    except Exception:
+    except (ValueError, ZeroDivisionError) as exc:
+        _LOGGER.warning("Closed-loop RMS calibration skipped due to numeric edge case: %s", exc)
         return graph, 0
 
 

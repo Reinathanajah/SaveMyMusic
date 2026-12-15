@@ -61,8 +61,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `4` module(s) (`Pipeline.py, PipelineFrontend.py, PipelineRMSExport.py, PipelineRefinement.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 24`, `Community 28`, `Community 100`, `Community 102`
-- **Live AST Footprint**: `40` Graphify symbol nodes, `652` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 4`, `Community 6`, `Community 24`, `Community 58`, `Community 100`, `Community 102`
+- **Live AST Footprint**: `40` Graphify symbol nodes, `659` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -174,6 +174,7 @@ flowchart LR
 |---|---:|
 | `tests/test_real_world_blind_benchmarks.py` | `6` |
 | `tests/test_s09_urtext_dual_output.py` | `6` |
+| `tests/test_s13_wp_n5b_fixes_and_hygiene.py` | `6` |
 | `tests/test_export_roundtrip.py` | `5` |
 | `tests/test_dna_part_d.py` | `3` |
 | `tests/test_internal_dry_grid_subtraction_dual.py` | `3` |
@@ -186,10 +187,10 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Pipeline.py` | `engine.Pipeline` | `204` | `7` | `C102` | `143` | `0` | `0` | `6` / `0` |
-| `engine/PipelineFrontend.py` | `engine.PipelineFrontend` | `468` | `10` | `C28` | `190` | `0` | `2` | `4` / `4` |
-| `engine/PipelineRMSExport.py` | `engine.PipelineRMSExport` | `518` | `13` | `C24` | `169` | `0` | `1` | `6` / `3` |
-| `engine/PipelineRefinement.py` | `engine.PipelineRefinement` | `446` | `11` | `C6` | `150` | `0` | `2` | `2` / `5` |
+| `engine/Pipeline.py` | `engine.Pipeline` | `204` | `7` | `C58` | `143` | `0` | `0` | `6` / `0` |
+| `engine/PipelineFrontend.py` | `engine.PipelineFrontend` | `468` | `10` | `C100` | `190` | `0` | `2` | `4` / `4` |
+| `engine/PipelineRMSExport.py` | `engine.PipelineRMSExport` | `522` | `13` | `C24` | `173` | `1` | `1` | `6` / `3` |
+| `engine/PipelineRefinement.py` | `engine.PipelineRefinement` | `450` | `11` | `C6` | `153` | `0` | `2` | `2` / `5` |
 
 ### `engine/Pipeline.py`
 
@@ -247,9 +248,15 @@ flowchart LR
 
 ### `engine/PipelineRMSExport.py`
 
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_LOGGER` | `L51` | `logging.getLogger(__name__)` |
+
 #### Classes & Complete Data Contracts
 
-##### `DualExportOutput` (`L52`) — Outputs of single-run Track A (`Recovered`) + optional Track B (`Urtext`) batched export.
+##### `DualExportOutput` (`L55`) — Outputs of single-run Track A (`Recovered`) + optional Track B (`Urtext`) batched export.
 
 | Field | Type | Default |
 |---|---|---|
@@ -267,15 +274,15 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `shouldRunClosedLoopRms` | **public** | `L66` | `5` | `(graph, audio, sr, routingPlan, cfg) -> bool` | - |
-| `_renderAndMeasureDryWav` | internal | `L82` | `2` | `(graph, preset, xmlPath, wavPath, title, liveAudio, sr, beatsPerBar, cfg, writeXml) -> tuple...` | - |
-| `_isRmsPassImproved` | internal | `L118` | `5` | `(candM, prevM, maeDrop, maeSlack, dbCorrGain, envTol, linTol) -> bool` | - |
-| `_runPolishPasses` | internal | `L139` | `5` | `(graph, curY, curM, tmpDir, liveAudio, preset, sr, beatsPerBar, title, cfg) -> tuple[Candida...` | - |
-| `runClosedLoopRmsCalibration` | **public** | `L195` | `5` | `(graph, audio, sr, preset, routingPlan, xmlOut, title, cfg) -> tuple[CandidateNoteGraph, int]` | - |
-| `writeByokAuditTrace` | **public** | `L270` | `3` | `(outRoot, stem, src, preset, byokProviderUsed, byokReceipts) -> None` | - |
-| `exportOptionalHeatmap` | **public** | `L296` | `7` | `(residualBars, outRoot, stem, title, preset, codecProfile, graph, structure, frontendMode, m...` | - |
-| `finalizeAndExportDualTracks` | **public** | `L343` | `7` | `(trackAPreQuant, outRoot, stem, scoreTitle, preset, routingPlan, cfg, audio, sr, exportMscz,...` | Quantize + Closed-Loop RMS Track A, fork Track B (<80 ms), and export both in 1x MS4 `-j` batch. |
-| `assembleRecoveryResult` | **public** | `L439` | `13` | `(src, xmlPath, msczPath, heatmapJsonPath, heatmapHtmlPath, structure, graph, meanSliceRes, i...` | - |
+| `shouldRunClosedLoopRms` | **public** | `L69` | `5` | `(graph, audio, sr, routingPlan, cfg) -> bool` | - |
+| `_renderAndMeasureDryWav` | internal | `L85` | `2` | `(graph, preset, xmlPath, wavPath, title, liveAudio, sr, beatsPerBar, cfg, writeXml) -> tuple...` | - |
+| `_isRmsPassImproved` | internal | `L121` | `5` | `(candM, prevM, maeDrop, maeSlack, dbCorrGain, envTol, linTol) -> bool` | - |
+| `_runPolishPasses` | internal | `L142` | `5` | `(graph, curY, curM, tmpDir, liveAudio, preset, sr, beatsPerBar, title, cfg) -> tuple[Candida...` | - |
+| `runClosedLoopRmsCalibration` | **public** | `L198` | `5` | `(graph, audio, sr, preset, routingPlan, xmlOut, title, cfg) -> tuple[CandidateNoteGraph, int]` | - |
+| `writeByokAuditTrace` | **public** | `L274` | `3` | `(outRoot, stem, src, preset, byokProviderUsed, byokReceipts) -> None` | - |
+| `exportOptionalHeatmap` | **public** | `L300` | `7` | `(residualBars, outRoot, stem, title, preset, codecProfile, graph, structure, frontendMode, m...` | - |
+| `finalizeAndExportDualTracks` | **public** | `L347` | `7` | `(trackAPreQuant, outRoot, stem, scoreTitle, preset, routingPlan, cfg, audio, sr, exportMscz,...` | Quantize + Closed-Loop RMS Track A, fork Track B (<80 ms), and export both in 1x MS4 `-j` batch. |
+| `assembleRecoveryResult` | **public** | `L443` | `13` | `(src, xmlPath, msczPath, heatmapJsonPath, heatmapHtmlPath, structure, graph, meanSliceRes, i...` | - |
 
 ### `engine/PipelineRefinement.py`
 
@@ -315,8 +322,8 @@ flowchart LR
 | `runEigenAndDnaJudgeStage` | **public** | `L134` | `5` | `(graph, hotDb, sphereProf, audio, hallProf, preset, store, prior, songDna, residualBars, rou...` | - |
 | `_evaluateByokGaussNewton` | internal | `L214` | `6` | `(refinedGraph, noteStructuralChange, hotDb, eigenReport, preset, store, prior, residualBars,...` | - |
 | `_commitByokWithDna` | internal | `L247` | `11` | `(preByokGraph, refinedGraph, refinerReport, noteStructuralChange, gnRegressed, rollbackReaso...` | - |
-| `_commitByokWithoutDna` | internal | `L317` | `5` | `(preByokGraph, refinedGraph, refinerReport, gnRegressed, rollbackReason, byokReceipts) -> tu...` | - |
-| `runByokRefinerStage` | **public** | `L343` | `7` | `(graph, preset, cfg, songDna, universeStore, hotDb, eigenReport, eigenByokCtx, dnaJudgmentsD...` | - |
+| `_commitByokWithoutDna` | internal | `L318` | `5` | `(preByokGraph, refinedGraph, refinerReport, gnRegressed, rollbackReason, byokReceipts) -> tu...` | - |
+| `runByokRefinerStage` | **public** | `L345` | `8` | `(graph, preset, cfg, songDna, universeStore, hotDb, eigenReport, eigenByokCtx, dnaJudgmentsD...` | - |
 
 ---
 

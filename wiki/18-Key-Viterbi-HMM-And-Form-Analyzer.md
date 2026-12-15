@@ -35,8 +35,8 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `2` module(s) (`FormAnalyzer.py, KeyDetector.py`)
-- **Graphify Community Membership**: `Community 34`, `Community 40`, `Community 86`
-- **Live AST Footprint**: `33` Graphify symbol nodes, `285` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 40`, `Community 86`, `Community 87`
+- **Live AST Footprint**: `33` Graphify symbol nodes, `286` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -113,7 +113,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/structure/FormAnalyzer.py` | `engine.structure.FormAnalyzer` | `531` | `12` | `C40` | `190` | `0` | `0` | `2` / `21` |
-| `engine/structure/KeyDetector.py` | `engine.structure.KeyDetector` | `325` | `13` | `C34` | `95` | `7` | `0` | `3` / `5` |
+| `engine/structure/KeyDetector.py` | `engine.structure.KeyDetector` | `329` | `13` | `C87` | `96` | `8` | `0` | `3` / `5` |
 
 ### `engine/structure/FormAnalyzer.py`
 
@@ -151,26 +151,27 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_KS_MAJOR` | `L12` | `np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], dtype=np.float64)` |
-| `_KS_MINOR` | `L16` | `np.array([6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.45], dtype=np.float64)` |
-| `_MAJOR_NAMES` | `L21` | `['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']` |
-| `_MINOR_NAMES` | `L22` | `['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'G#', 'A', 'Bb', 'B']` |
-| `_MAJOR_FIFTHS` | `L25` | `[0, -5, 2, -3, 4, -1, 6, 1, -4, 3, -2, 5]` |
-| `_MINOR_FIFTHS` | `L26` | `[-3, 4, -1, -6, 1, -4, 3, -2, 5, 0, -5, 2]` |
-| `_BASS_INSTRUMENT_IDS` | `L169` | `{'piano_lh', 'cello', 'contrabass', 'bassoon', 'tuba'}` |
+| `_LOGGER` | `L11` | `logging.getLogger(__name__)` |
+| `_KS_MAJOR` | `L15` | `np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], dtype=np.float64)` |
+| `_KS_MINOR` | `L19` | `np.array([6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.45], dtype=np.float64)` |
+| `_MAJOR_NAMES` | `L24` | `['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']` |
+| `_MINOR_NAMES` | `L25` | `['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'G#', 'A', 'Bb', 'B']` |
+| `_MAJOR_FIFTHS` | `L28` | `[0, -5, 2, -3, 4, -1, 6, 1, -4, 3, -2, 5]` |
+| `_MINOR_FIFTHS` | `L29` | `[-3, 4, -1, -6, 1, -4, 3, -2, 5, 0, -5, 2]` |
+| `_BASS_INSTRUMENT_IDS` | `L173` | `{'piano_lh', 'cello', 'contrabass', 'bassoon', 'tuba'}` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_pearson` | internal | `L29` | `2` | `(a, b) -> float` | - |
-| `_scorePitchClassProfile` | internal | `L38` | `10` | `(profile, bassProfile, cadencePcs) -> tuple[str, Literal['major', 'minor'], int, float]` | - |
-| `detectKeyFromNotes` | **public** | `L86` | `11` | `(notes) -> tuple[str, Literal['major', 'minor'], int, float]` | Gate 4 Symbolic Key Detector (100% immune to acoustic 3rd-harmonic overtone fifth-shift!). |
-| `detectKey` | **public** | `L120` | `7` | `(audio, sampleRate, hopLength) -> tuple[str, Literal['major', 'minor'], int, float]` | Estimate musical key via overtone-debiased CQT chromagram + low-register bass anchor. |
-| `_buildBarChromaAndBass` | internal | `L172` | `8` | `(notes, bts, useDyn, tempoBpm, spb, bpb, nBars) -> tuple[np.ndarray, np.ndarray]` | - |
-| `_computeBarKeyEmissions` | internal | `L203` | `11` | `(barChroma, barBass, mI, nBars, states, templates, globalIdx, globalKeyPrior) -> np.ndarray` | - |
-| `_viterbiDecodeBarKeys` | internal | `L241` | `5` | `(barChroma, barBass, nBars, states, templates, globalIdx, switchPenalty, globalKeyPrior) ->...` | - |
-| `detectLocalBarKeysViterbi` | **public** | `L276` | `13` | `(notes, beatTimesSec, tempoBpm, beatsPerMeasure, globalFifths, globalMode, switchPenalty, gl...` | Sprint 7 (`F11`) Conservative 24-State Local Key / Modulation Viterbi HMM: |
+| `_pearson` | internal | `L32` | `2` | `(a, b) -> float` | - |
+| `_scorePitchClassProfile` | internal | `L41` | `10` | `(profile, bassProfile, cadencePcs) -> tuple[str, Literal['major', 'minor'], int, float]` | - |
+| `detectKeyFromNotes` | **public** | `L89` | `11` | `(notes) -> tuple[str, Literal['major', 'minor'], int, float]` | Gate 4 Symbolic Key Detector (100% immune to acoustic 3rd-harmonic overtone fifth-shift!). |
+| `detectKey` | **public** | `L123` | `7` | `(audio, sampleRate, hopLength) -> tuple[str, Literal['major', 'minor'], int, float]` | Estimate musical key via overtone-debiased CQT chromagram + low-register bass anchor. |
+| `_buildBarChromaAndBass` | internal | `L176` | `8` | `(notes, bts, useDyn, tempoBpm, spb, bpb, nBars) -> tuple[np.ndarray, np.ndarray]` | - |
+| `_computeBarKeyEmissions` | internal | `L207` | `11` | `(barChroma, barBass, mI, nBars, states, templates, globalIdx, globalKeyPrior) -> np.ndarray` | - |
+| `_viterbiDecodeBarKeys` | internal | `L245` | `5` | `(barChroma, barBass, nBars, states, templates, globalIdx, switchPenalty, globalKeyPrior) ->...` | - |
+| `detectLocalBarKeysViterbi` | **public** | `L280` | `13` | `(notes, beatTimesSec, tempoBpm, beatsPerMeasure, globalFifths, globalMode, switchPenalty, gl...` | Sprint 7 (`F11`) Conservative 24-State Local Key / Modulation Viterbi HMM: |
 
 ---
 

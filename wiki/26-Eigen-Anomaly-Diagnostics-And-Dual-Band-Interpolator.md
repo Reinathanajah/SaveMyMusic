@@ -30,8 +30,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `3` module(s) (`DualBandInterpolator.py, EigenNewton.py, PedalCleaner.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 25`, `Community 53`, `Community 92`
-- **Live AST Footprint**: `40` Graphify symbol nodes, `380` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 25`, `Community 53`
+- **Live AST Footprint**: `40` Graphify symbol nodes, `387` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -110,6 +110,7 @@ flowchart LR
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
+| `tests/test_s13_wp_n5b_fixes_and_hygiene.py` | `7` |
 | `tests/test_all_features_and_byok_isolated.py` | `6` |
 | `tests/test_s08_t5_stitching_r8.py` | `3` |
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
@@ -123,7 +124,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/spectral/DualBandInterpolator.py` | `engine.spectral.DualBandInterpolator` | `307` | `12` | `C25` | `100` | `0` | `1` | `1` / `9` |
-| `engine/spectral/EigenNewton.py` | `engine.spectral.EigenNewton` | `500` | `10` | `C53` | `218` | `0` | `1` | `1` / `14` |
+| `engine/spectral/EigenNewton.py` | `engine.spectral.EigenNewton` | `503` | `12` | `C53` | `225` | `0` | `1` | `1` / `14` |
 | `engine/spectral/PedalCleaner.py` | `engine.spectral.PedalCleaner` | `197` | `10` | `C25` | `62` | `0` | `0` | `0` / `8` |
 
 ### `engine/spectral/DualBandInterpolator.py`
@@ -189,21 +190,21 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_buildPitchEigenmodes` | internal | `L58` | `5` | `(keys, wSustain, weights, nBins) -> tuple[np.ndarray, np.ndarray]` | Normalized pitch eigenmode matrix W_pitch (nBins x 88) for MIDI 21..108. |
-| `_selectAuditBars` | internal | `L77` | `4` | `(graph, flaggedBars, maxBarsToAudit) -> list[ResidualBar]` | Select top dirty bars (or synthetic 4-beat bars across the duration if none supplied). |
-| `_missingAlreadyProposed` | internal | `L103` | `7` | `(candPitch, tOn, rb, barNotesIndexed, missingCands) -> bool` | Skip if this pitch already exists within +-0.22s OR was already proposed in this bar. |
-| `_isSympatheticOvertone` | internal | `L120` | `4` | `(barNotesIndexed, candPitch, tOn) -> bool` | Candidate sits +12/+19/+24/+28/+31 above a loud, still-sounding active note. |
-| `_harmonicCombHits` | internal | `L134` | `4` | `(ctx, candPitch, absF0, absF1, barPeak) -> float` | Weighted H1 + H2 + H3 harmonic comb support. |
-| `_onsetSurplusDb` | internal | `L148` | `4` | `(ctx, candPitch, absF0, absF1, barPeak) -> float \| None` | Fresh-attack surplus in dB over the prediction, or None when rejected by the onset/surplus guards. |
-| `_suggestInstrument` | internal | `L163` | `8` | `(preset, candPitch) -> str` | Assign best playable preset instrument by pitch range (RH vs LH for piano). |
-| `_evaluateMissingWindow` | internal | `L172` | `10` | `(ctx, rb, eProj, relF, winF, bf0, barPeak, barNotesIndexed, preset, missingCands) -> Missing...` | - |
-| `_detectMissingInBar` | internal | `L226` | `4` | `(ctx, rb, bf0, bf1, barNotesIndexed, preset, missingCands) -> None` | A. Positive eigenmode surplus (likely missing notes) via beat-scale sub-windows (~0.35s). |
-| `_observedNoteEnergy` | internal | `L253` | `3` | `(ctx, n, nf0, nf1) -> tuple[float, float, int, int]` | Fundamental H1 (and H2 for low bass notes <= 45 whose energy peaks at H2) observed energy. |
-| `_evaluateSpuriousNote` | internal | `L267` | `10` | `(ctx, rb, nIdx, n, barPeakObs, codecProfile) -> SpuriousNoteEigenCandidate \| None` | - |
-| `_detectSpuriousInBar` | internal | `L320` | `3` | `(ctx, rb, bf0, bf1, barNotesIndexed, codecProfile, spuriousCands) -> None` | B. Negative eigenmode deficit (likely false-positive ghost notes). |
-| `_pairSwapCandidates` | internal | `L337` | `9` | `(spuriousCands, missingCands) -> list[PairedSwapEigenCandidate]` | C. Pair simultaneous (spurious, missing) candidates at +-1 semitone or +-12 octave into swap diagnostics. |
-| `_buildEigenContext` | internal | `L381` | `2` | `(graph, hotDb, cqtCfg, gn, vObs, vDry, vWet, weights, keys, wSustain) -> _EigenContext` | Build EQ- and gain-aligned predicted spectrogram for clean physical residual extraction. |
-| `analyzeEigenAnomaliesAndGaussNewton` | **public** | `L423` | `9` | `(graph, hotDb, preset, store, cqtCfg, codecProfile, prior, flaggedBars, maxBarsToAudit, vSyn...` | Unified Hot `float64` Reassigned-DFT Eigenmode + Inner Gauss-Newton Acoustic Analyzer: |
+| `_buildPitchEigenmodes` | internal | `L58` | `4` | `(keys, wSustain, weights, nBins) -> tuple[np.ndarray, np.ndarray]` | Composite unit-L2 pitch eigenmode matrix W_pitch (nBins x 88) across all preset instruments. |
+| `_selectAuditBars` | internal | `L80` | `4` | `(graph, flaggedBars, maxBarsToAudit) -> list[ResidualBar]` | Select top dirty bars (or synthetic 4-beat bars across the duration if none supplied). |
+| `_missingAlreadyProposed` | internal | `L106` | `7` | `(candPitch, tOn, rb, barNotesIndexed, missingCands) -> bool` | Skip if this pitch already exists within +-0.22s OR was already proposed in this bar. |
+| `_isSympatheticOvertone` | internal | `L123` | `4` | `(barNotesIndexed, candPitch, tOn) -> bool` | Candidate sits +12/+19/+24/+28/+31 above a loud, still-sounding active note. |
+| `_harmonicCombHits` | internal | `L137` | `4` | `(ctx, candPitch, absF0, absF1, barPeak) -> float` | Weighted H1 + H2 + H3 harmonic comb support. |
+| `_onsetSurplusDb` | internal | `L151` | `4` | `(ctx, candPitch, absF0, absF1, barPeak) -> float \| None` | Fresh-attack surplus in dB over the prediction, or None when rejected by the onset/surplus guards. |
+| `_suggestInstrument` | internal | `L166` | `8` | `(preset, candPitch) -> str` | Assign best playable preset instrument by pitch range (RH vs LH for piano). |
+| `_evaluateMissingWindow` | internal | `L175` | `10` | `(ctx, rb, eProj, relF, winF, bf0, barPeak, barNotesIndexed, preset, missingCands) -> Missing...` | - |
+| `_detectMissingInBar` | internal | `L229` | `4` | `(ctx, rb, bf0, bf1, barNotesIndexed, preset, missingCands) -> None` | A. Positive eigenmode surplus (likely missing notes) via beat-scale sub-windows (~0.35s). |
+| `_observedNoteEnergy` | internal | `L256` | `3` | `(ctx, n, nf0, nf1) -> tuple[float, float, int, int]` | Fundamental H1 (and H2 for low bass notes <= 45 whose energy peaks at H2) observed energy. |
+| `_evaluateSpuriousNote` | internal | `L270` | `12` | `(ctx, rb, nIdx, n, barPeakObs, codecProfile) -> SpuriousNoteEigenCandidate \| None` | - |
+| `_detectSpuriousInBar` | internal | `L323` | `3` | `(ctx, rb, bf0, bf1, barNotesIndexed, codecProfile, spuriousCands) -> None` | B. Negative eigenmode deficit (likely false-positive ghost notes). |
+| `_pairSwapCandidates` | internal | `L340` | `9` | `(spuriousCands, missingCands) -> list[PairedSwapEigenCandidate]` | C. Pair simultaneous (spurious, missing) candidates at +-1 semitone or +-12 octave into swap diagnostics. |
+| `_buildEigenContext` | internal | `L384` | `2` | `(graph, hotDb, cqtCfg, gn, vObs, vDry, vWet, weights, keys, wSustain) -> _EigenContext` | Build EQ- and gain-aligned predicted spectrogram for clean physical residual extraction. |
+| `analyzeEigenAnomaliesAndGaussNewton` | **public** | `L426` | `9` | `(graph, hotDb, preset, store, cqtCfg, codecProfile, prior, flaggedBars, maxBarsToAudit, vSyn...` | Unified Hot `float64` Reassigned-DFT Eigenmode + Inner Gauss-Newton Acoustic Analyzer: |
 
 ### `engine/spectral/PedalCleaner.py`
 

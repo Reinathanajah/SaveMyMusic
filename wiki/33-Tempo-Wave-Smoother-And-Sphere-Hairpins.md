@@ -30,7 +30,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`SphereHairpinBuilder.py, TempoWaveSmoother.py`)
-- **Graphify Community Membership**: `Community 40`, `Community 44`, `Community 50`, `Community 96`
+- **Graphify Community Membership**: `Community 44`, `Community 96`
 - **Live AST Footprint**: `30` Graphify symbol nodes, `223` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

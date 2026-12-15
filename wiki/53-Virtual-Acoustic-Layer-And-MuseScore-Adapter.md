@@ -30,8 +30,8 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `2` module(s) (`AcousticLayer.py, MuseScoreAdapter.py`)
-- **Graphify Community Membership**: `Community 46`, `Community 102`
-- **Live AST Footprint**: `13` Graphify symbol nodes, `129` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 46`, `Community 86`, `Community 102`
+- **Live AST Footprint**: `13` Graphify symbol nodes, `130` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -88,7 +88,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/export/AcousticLayer.py` | `engine.export.AcousticLayer` | `204` | `11` | `C46` | `61` | `1` | `2` | `1` / `2` |
-| `engine/export/MuseScoreAdapter.py` | `engine.export.MuseScoreAdapter` | `322` | `13` | `C46` | `68` | `1` | `1` | `2` / `3` |
+| `engine/export/MuseScoreAdapter.py` | `engine.export.MuseScoreAdapter` | `326` | `13` | `C46` | `69` | `2` | `1` | `2` / `3` |
 
 ### `engine/export/AcousticLayer.py`
 
@@ -133,11 +133,12 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_CONCERT_STAGE_BALANCE` | `L19` | `{'piano_rh': 0.0, 'piano_lh': 0.0, 'piano': 0.0, 'violin_1': -0.45, 'violin': -0.42, 'violin_2': -0.22, 'viola': 0.12, 'cello': 0.36, 'contrabass': 0.48, 'flute': -0.14, 'piccolo': -0.18, 'oboe': 0.08, 'english_horn':...` |
+| `_LOGGER` | `L18` | `logging.getLogger(__name__)` |
+| `_CONCERT_STAGE_BALANCE` | `L22` | `{'piano_rh': 0.0, 'piano_lh': 0.0, 'piano': 0.0, 'violin_1': -0.45, 'violin': -0.42, 'violin_2': -0.22, 'viola': 0.12, 'cello': 0.36, 'contrabass': 0.48, 'flute': -0.14, 'piccolo': -0.18, 'oboe': 0.08, 'english_horn':...` |
 
 #### Classes & Complete Data Contracts
 
-##### `MuseScoreAdapterReport` (`L49`)
+##### `MuseScoreAdapterReport` (`L52`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -156,11 +157,11 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_extractPartsFromMscx` | internal | `L62` | `9` | `(mscxXml) -> list[tuple[str, str, str]]` | Parse native MuseScore 4 `.mscx` XML to recover exact `(part_id, instrumentId, track_name)` pairs required by MuseScore 4.7.8's `ProjectA... |
-| `_extractMixTarget` | internal | `L86` | `6` | `(graph, hallProfile, mixTarget) -> VirtualAcousticMixTarget` | - |
-| `_matchTrackGainAndPan` | internal | `L121` | `13` | `(trackName, instId, graph, preset) -> tuple[float, float]` | Compute calibrated track `volumeDb` and stereo stage `balance` for one `.mscx` Part. |
-| `apply3bandEqTiltPcm` | **public** | `L153` | `6` | `(audio, sampleRate, lowShelfDb, midGainDb, trebleShelfDb) -> np.ndarray` | Zero-phase 3-band Linkwitz-style acoustic EQ filter (Low < 250 Hz, Mid 250..2000 Hz, Treble > 2000 Hz) used by the continuous Gauss-Newto... |
-| `adaptMsczVirtualAcoustics` | **public** | `L192` | `13` | `(msczPath, graph, preset, hallProfile, mixTarget, soundProfile) -> MuseScoreAdapterReport` | Native MuseScore 4.7.8 Virtual Acoustic & Mixer Adapter: |
+| `_extractPartsFromMscx` | internal | `L65` | `9` | `(mscxXml) -> list[tuple[str, str, str]]` | Parse native MuseScore 4 `.mscx` XML to recover exact `(part_id, instrumentId, track_name)` pairs required by MuseScore 4.7.8's `ProjectA... |
+| `_extractMixTarget` | internal | `L89` | `6` | `(graph, hallProfile, mixTarget) -> VirtualAcousticMixTarget` | - |
+| `_matchTrackGainAndPan` | internal | `L124` | `13` | `(trackName, instId, graph, preset) -> tuple[float, float]` | Compute calibrated track `volumeDb` and stereo stage `balance` for one `.mscx` Part. |
+| `apply3bandEqTiltPcm` | **public** | `L156` | `6` | `(audio, sampleRate, lowShelfDb, midGainDb, trebleShelfDb) -> np.ndarray` | Zero-phase 3-band Linkwitz-style acoustic EQ filter (Low < 250 Hz, Mid 250..2000 Hz, Treble > 2000 Hz) used by the continuous Gauss-Newto... |
+| `adaptMsczVirtualAcoustics` | **public** | `L195` | `13` | `(msczPath, graph, preset, hallProfile, mixTarget, soundProfile) -> MuseScoreAdapterReport` | Native MuseScore 4.7.8 Virtual Acoustic & Mixer Adapter: |
 
 ---
 

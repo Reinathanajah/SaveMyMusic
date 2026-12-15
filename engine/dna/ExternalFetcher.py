@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import csv
 import io
 import json
+import logging
 import math
 import time
 from pathlib import Path
@@ -12,6 +13,8 @@ from urllib.parse import quote
 import httpx
 import librosa
 import numpy as np
+
+_LOGGER = logging.getLogger(__name__)
 
 from engine.Config import CQTConfig
 from engine.dna.CorpusCatalog import (
@@ -88,7 +91,8 @@ def _downloadFileCached(url: str, dst: Path, client: httpx.Client, maxBytes: int
                 return False
             tmp.replace(dst)
             return True
-    except Exception:
+    except (httpx.HTTPError, OSError, ValueError) as exc:
+        _LOGGER.warning("External download failed for %s: %s", url, exc)
         return False
 
 
@@ -100,7 +104,8 @@ def _discoverOpenscoreMahlerMxl(folderApiUrl: str, client: httpx.Client) -> str 
         for entry in r.json():
             if isinstance(entry, dict) and str(entry.get("name", "")).lower().endswith(".mxl"):
                 return str(entry.get("download_url"))
-    except Exception:
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        _LOGGER.warning("OpenScore Mahler MXL discovery failed for %s: %s", folderApiUrl, exc)
         return None
     return None
 
@@ -185,7 +190,8 @@ def _resolveWikimediaBatch(titles: list[str], client: httpx.Client) -> dict[str,
                 out[tNorm] = pair
                 if tNorm in normMap:
                     out[normMap[tNorm]] = pair
-        except Exception:
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            _LOGGER.warning("Wikimedia batch resolution failed: %s", exc)
             continue
     return out
 
@@ -218,8 +224,8 @@ def _collectAsapSpecs(client: httpx.Client, specs: list[ExternalScoreSpec], seen
             st = _mapAsapComposerToStyle(comp, rel)
             pid = _slugifyPieceId("asap_" + rel.replace("/xml_score.musicxml", ""))
             _appendScaledSpec(specs, seen, perStyle, cap, pid, st, comp, title, f"{_ASAP_RAW}/{quote(rel, safe='/')}", ".musicxml", rel)
-    except Exception:
-        pass
+    except (httpx.HTTPError, csv.Error, ValueError, KeyError) as exc:
+        _LOGGER.warning("ASAP metadata catalog fetch failed: %s", exc)
 
 
 def _collectStringQuartetSpecs(client: httpx.Client, specs: list[ExternalScoreSpec], seen: set[str], perStyle: dict[str, int], cap: int) -> None:
@@ -237,8 +243,8 @@ def _collectStringQuartetSpecs(client: httpx.Client, specs: list[ExternalScoreSp
                 continue
             pid = _slugifyPieceId("sq_" + "_".join(parts[1:-1]) + "_" + Path(rel).stem)
             _appendScaledSpec(specs, seen, perStyle, cap, pid, st, parts[1], "/".join(parts[1:-1]), f"https://raw.githubusercontent.com/OpenScore/StringQuartets/{branch}/{quote(rel, safe='/')}", ".mxl", rel)
-    except Exception:
-        pass
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        _LOGGER.warning("OpenScore StringQuartets catalog fetch failed: %s", exc)
 
 
 def _liederPriority(p: str) -> tuple[int, int, str]:
@@ -271,8 +277,8 @@ def _collectLiederSpecs(client: httpx.Client, specs: list[ExternalScoreSpec], se
             pid = _slugifyPieceId("lieder_" + "_".join(parts[1:-1]) + "_" + Path(rel).stem)
             if _appendScaledSpec(specs, seen, perStyle, cap, pid, st, parts[1], "/".join(parts[1:-1]), f"https://raw.githubusercontent.com/OpenScore/Lieder/main/{quote(rel, safe='/')}", ".mxl", rel):
                 compCnt[parts[1]] = compCnt.get(parts[1], 0) + 1
-    except Exception:
-        pass
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        _LOGGER.warning("OpenScore Lieder catalog fetch failed: %s", exc)
 
 
 def _legacyLiveMatch(spec: ExternalScoreSpec, styleDir: Path, legacyCache: dict[str, Path]) -> Path | None:

@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import logging
 from typing import Literal, Sequence
 
 import librosa
 import numpy as np
 
 from engine.Schema import NoteEvent
+
+_LOGGER = logging.getLogger(__name__)
 
 # Temperley / Krumhansl-Schmuckler balanced major & minor key pitch-class profiles (C=0 .. B=11)
 # (Temperley 1999 classical-repertoire profiles reduce the fifth-degree minor bias of raw KS profiles)
@@ -159,7 +162,8 @@ def detectKey(
         nTail = max(4, int(round(3.0 * sampleRate / hopLength)))
         tailBass = np.mean(bassChroma[:, -min(bassChroma.shape[1], nTail) :], axis=1)
         cadPcs = [int(np.argmax(tailBass))] if float(np.max(tailBass)) > 1e-6 else []
-    except Exception:
+    except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
+        _LOGGER.warning("Bass chromagram extraction failed (%s); falling back to full-band key profile", exc)
         bassProf = None
         cadPcs = []
 

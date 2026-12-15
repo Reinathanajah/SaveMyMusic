@@ -35,7 +35,7 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`DynamicMixerSolver.py, PhraseDynamics.py`)
-- **Graphify Community Membership**: `Community 12`, `Community 90`
+- **Graphify Community Membership**: `Community 12`, `Community 86`, `Community 90`, `Community 100`
 - **Live AST Footprint**: `24` Graphify symbol nodes, `223` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -101,7 +101,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/DynamicMixerSolver.py` | `engine.synthesis.DynamicMixerSolver` | `404` | `15` | `C90` | `165` | `2` | `0` | `2` / `11` |
+| `engine/synthesis/DynamicMixerSolver.py` | `engine.synthesis.DynamicMixerSolver` | `404` | `15` | `C100` | `165` | `2` | `0` | `2` / `11` |
 | `engine/synthesis/PhraseDynamics.py` | `engine.synthesis.PhraseDynamics` | `180` | `15` | `C12` | `58` | `2` | `0` | `1` / `6` |
 
 ### `engine/synthesis/DynamicMixerSolver.py`

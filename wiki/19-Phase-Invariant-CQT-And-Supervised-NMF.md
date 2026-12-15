@@ -51,8 +51,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`CQTNMF.py, __init__.py`)
-- **Graphify Community Membership**: `Community 4`, `Community 11`, `Community 18`
-- **Live AST Footprint**: `20` Graphify symbol nodes, `251` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 4`, `Community 18`
+- **Live AST Footprint**: `20` Graphify symbol nodes, `252` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -136,8 +136,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/CQTNMF.py` | `engine.spectral.CQTNMF` | `519` | `13` | `C18` | `242` | `1` | `0` | `7` / `11` |
-| `engine/spectral/__init__.py` | `engine.spectral` | `16` | `0` | `C11` | `9` | `0` | `0` | `0` / `0` |
+| `engine/spectral/CQTNMF.py` | `engine.spectral.CQTNMF` | `522` | `13` | `C18` | `243` | `2` | `0` | `7` / `11` |
+| `engine/spectral/__init__.py` | `engine.spectral` | `16` | `0` | `C18` | `9` | `0` | `0` | `0` / `0` |
 
 ### `engine/spectral/CQTNMF.py`
 
@@ -145,30 +145,31 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_MIN_CQT_SAMPLES` | `L16` | `131072` |
+| `_MIN_CQT_SAMPLES` | `L17` | `131072` |
+| `_LOGGER` | `L18` | `logging.getLogger(__name__)` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `tuningBinsToCents` | **public** | `L19` | `1` | `(tuningBins, binsPerOctave) -> float` | Convert CQT tuning deviation (fractions of a bin at `binsPerOctave`) to cents. |
-| `tuningBinsToA4Hz` | **public** | `L24` | `1` | `(tuningBins, binsPerOctave) -> float` | Convert CQT tuning deviation to exact concert reference frequency A4 in Hz. |
-| `estimateAudioTuningBins` | **public** | `L30` | `13` | `(audio, cqtCfg) -> float` | F04 Multi-Window Unwrapped Concert-Pitch Tuning Estimator: |
-| `computePhaseInvariantCqt` | **public** | `L90` | `4` | `(audio, cqtCfg, tuning) -> np.ndarray` | Compute non-negative, phase-invariant CQT magnitude spectrogram V [nBins, nFrames]. |
-| `runSupervisedNmf` | **public** | `L120` | `10` | `(V, wFixed, nmfCfg, seedPriorH) -> tuple[np.ndarray, float]` | BLAS-vectorized KL-divergence Supervised NMF (V ~= wFixed @ hNotes + wNoise @ hNoise) with fixed calibrated basis wFixed and L1 sparsity... |
-| `_peelHarmonicOvertones` | internal | `L193` | `7` | `(hOut, keys) -> None` | Suppress +12/+19 octave/fifth overtones (both cross- and same-instrument) and weak +28 bass 5th harmonics. |
-| `_applyLowAnchorAndHarmonicPeeling` | internal | `L216` | `5` | `(H, V, keys, cqtCfg, nmfCfg) -> np.ndarray` | Bottom-up low-register f0 anchoring and top-down harmonic overtone ghost peeling. |
-| `_suppressCrossInstrumentBleed` | internal | `L242` | `5` | `(hSmooth, keys) -> None` | Cross-instrument same-pitch winner-take-most suppression (< 58% of dominant owner). |
-| `_suppressVibratoSidebands` | internal | `L256` | `6` | `(hSmooth, keys) -> None` | Intra-instrument +-1 semitone vibrato sideband suppression (phantom neighbors from +-35-cent vibrato). |
-| `_enforcePolyphonyCap` | internal | `L273` | `9` | `(hSmooth, keys, cfg, T) -> None` | Enforce per-instrument polyphony cap and suppress weak secondary bleed (< 48% of primary). |
-| `_backtrackAttackRamps` | internal | `L295` | `4` | `(row, spans, threshOn) -> list[tuple[int, int]]` | Backtrack confirmed-note onsets leftward along slow rising bow/breath attack ramps. |
-| `_hysteresisSpans` | internal | `L313` | `7` | `(row, threshOn, threshOff, T) -> list[tuple[int, int]]` | Dual-threshold hysteresis state machine with bow-attack onset backtracking. |
-| `_mergeMicroGaps` | internal | `L331` | `4` | `(spans, mergeFrames) -> list[tuple[int, int]]` | - |
-| `_spansToNoteEvents` | internal | `L341` | `3` | `(row, merged, instId, midiPitch, instPeak, frameSec, minFrames, maxTime) -> list[NoteEvent]` | - |
-| `_perInstrumentPeaks` | internal | `L377` | `3` | `(hSmooth, keys) -> dict[str, float]` | Per-instrument peaks keep loud bass from starving quieter upper voices while tacet instruments stay gated. |
-| `_effectiveInstrumentPeaks` | internal | `L387` | `4` | `(hSmooth, keys, minFrames) -> tuple[dict[str, float], dict[str, float]]` | Compute raw and transient-clamped sustained per-instrument peaks. |
-| `decodeActivationsToNotes` | **public** | `L403` | `12` | `(H, keys, cqtCfg, nmfCfg, durationSec) -> list[NoteEvent]` | Decode continuous NMF activations H [K, T] into pruned, hysteresis-gated NoteEvents. |
-| `transcribeAudioNmf` | **public** | `L451` | `11` | `(audio, structure, preset, store, cqtCfg, nmfCfg, dynamic, seedNotes, vObsPrecomputed) -> Ca...` | Full Stage 1 phase-invariant CQT + BLAS Supervised NMF transcription. |
+| `tuningBinsToCents` | **public** | `L21` | `1` | `(tuningBins, binsPerOctave) -> float` | Convert CQT tuning deviation (fractions of a bin at `binsPerOctave`) to cents. |
+| `tuningBinsToA4Hz` | **public** | `L26` | `1` | `(tuningBins, binsPerOctave) -> float` | Convert CQT tuning deviation to exact concert reference frequency A4 in Hz. |
+| `estimateAudioTuningBins` | **public** | `L32` | `13` | `(audio, cqtCfg) -> float` | F04 Multi-Window Unwrapped Concert-Pitch Tuning Estimator: |
+| `computePhaseInvariantCqt` | **public** | `L93` | `4` | `(audio, cqtCfg, tuning) -> np.ndarray` | Compute non-negative, phase-invariant CQT magnitude spectrogram V [nBins, nFrames]. |
+| `runSupervisedNmf` | **public** | `L123` | `10` | `(V, wFixed, nmfCfg, seedPriorH) -> tuple[np.ndarray, float]` | BLAS-vectorized KL-divergence Supervised NMF (V ~= wFixed @ hNotes + wNoise @ hNoise) with fixed calibrated basis wFixed and L1 sparsity... |
+| `_peelHarmonicOvertones` | internal | `L196` | `7` | `(hOut, keys) -> None` | Suppress +12/+19 octave/fifth overtones (both cross- and same-instrument) and weak +28 bass 5th harmonics. |
+| `_applyLowAnchorAndHarmonicPeeling` | internal | `L219` | `5` | `(H, V, keys, cqtCfg, nmfCfg) -> np.ndarray` | Bottom-up low-register f0 anchoring and top-down harmonic overtone ghost peeling. |
+| `_suppressCrossInstrumentBleed` | internal | `L245` | `5` | `(hSmooth, keys) -> None` | Cross-instrument same-pitch winner-take-most suppression (< 58% of dominant owner). |
+| `_suppressVibratoSidebands` | internal | `L259` | `6` | `(hSmooth, keys) -> None` | Intra-instrument +-1 semitone vibrato sideband suppression (phantom neighbors from +-35-cent vibrato). |
+| `_enforcePolyphonyCap` | internal | `L276` | `9` | `(hSmooth, keys, cfg, T) -> None` | Enforce per-instrument polyphony cap and suppress weak secondary bleed (< 48% of primary). |
+| `_backtrackAttackRamps` | internal | `L298` | `4` | `(row, spans, threshOn) -> list[tuple[int, int]]` | Backtrack confirmed-note onsets leftward along slow rising bow/breath attack ramps. |
+| `_hysteresisSpans` | internal | `L316` | `7` | `(row, threshOn, threshOff, T) -> list[tuple[int, int]]` | Dual-threshold hysteresis state machine with bow-attack onset backtracking. |
+| `_mergeMicroGaps` | internal | `L334` | `4` | `(spans, mergeFrames) -> list[tuple[int, int]]` | - |
+| `_spansToNoteEvents` | internal | `L344` | `3` | `(row, merged, instId, midiPitch, instPeak, frameSec, minFrames, maxTime) -> list[NoteEvent]` | - |
+| `_perInstrumentPeaks` | internal | `L380` | `3` | `(hSmooth, keys) -> dict[str, float]` | Per-instrument peaks keep loud bass from starving quieter upper voices while tacet instruments stay gated. |
+| `_effectiveInstrumentPeaks` | internal | `L390` | `4` | `(hSmooth, keys, minFrames) -> tuple[dict[str, float], dict[str, float]]` | Compute raw and transient-clamped sustained per-instrument peaks. |
+| `decodeActivationsToNotes` | **public** | `L406` | `12` | `(H, keys, cqtCfg, nmfCfg, durationSec) -> list[NoteEvent]` | Decode continuous NMF activations H [K, T] into pruned, hysteresis-gated NoteEvents. |
+| `transcribeAudioNmf` | **public** | `L454` | `11` | `(audio, structure, preset, store, cqtCfg, nmfCfg, dynamic, seedNotes, vObsPrecomputed) -> Ca...` | Full Stage 1 phase-invariant CQT + BLAS Supervised NMF transcription. |
 
 ### `engine/spectral/__init__.py`
 

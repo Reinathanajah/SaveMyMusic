@@ -27,7 +27,7 @@ $$
 - **Architectural Layer**: **Layer 6: BYOK Symbolic Refiner**
 - **Owned Tree Nodes**: `1` module(s) (`PatchApplier.py`)
 - **Graphify Community Membership**: `Community 23`
-- **Live AST Footprint**: `17` Graphify symbol nodes, `144` incident edges, **`0` circular imports**
+- **Live AST Footprint**: `17` Graphify symbol nodes, `147` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -69,13 +69,15 @@ flowchart LR
 
 ### Verifying Test Suites (`tests/`)
 
-- **Indirectly verified**: exercised via end-to-end pipeline suites (`test_export_roundtrip.py`, `test_stage3b_heatmap_and_ensemble.py`, `test_wp1_stateless_dual_sphere.py`).
+| Test Suite | Graphify Reference Edges |
+|---|---:|
+| `tests/test_s13_wp_n5b_fixes_and_hygiene.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/refiner/PatchApplier.py` | `engine.refiner.PatchApplier` | `375` | `10` | `C23` | `144` | `0` | `0` | `1` / `15` |
+| `engine/refiner/PatchApplier.py` | `engine.refiner.PatchApplier` | `380` | `10` | `C23` | `147` | `0` | `0` | `1` / `15` |
 
 ### `engine/refiner/PatchApplier.py`
 
@@ -93,12 +95,12 @@ flowchart LR
 | `_isValidInpaintBounds` | internal | `L157` | `5` | `(inp, spec, bar) -> bool` | - |
 | `_isInpaintEigenBacked` | internal | `L171` | `4` | `(inp, allowedMissing) -> bool` | - |
 | `_isDuplicateSimultaneousNote` | internal | `L183` | `5` | `(inp, notes) -> bool` | - |
-| `_applyInpaintedNotes` | internal | `L194` | `6` | `(graph, notes, instMap, flaggedByMeasure, inpaintedNotes, eigenAnomalies, report) -> None` | Apply masked-tutti inpainting strictly inside flagged high-residual bars. |
-| `_extractAllowedSpurious` | internal | `L238` | `7` | `(eigenAnomalies) -> set[tuple[int, int]]` | - |
-| `_isDeletableSpurious` | internal | `L248` | `7` | `(dp, allowedSpurious, notes, origNoteCount) -> bool` | - |
-| `_applySpuriousDeletions` | internal | `L264` | `7` | `(notes, origNoteCount, deleteSpuriousNotes, eigenAnomalies, report) -> list[NoteEvent]` | Apply surgical eigen-verified spurious ghost deletions strictly from deficit allowlist. |
-| `_applyExpressions` | internal | `L287` | `10` | `(expressions, instMap, expPatches, report) -> None` | Attach musical expression markings with strict anti-spam dedup guard. |
-| `applySymbolicPatches` | **public** | `L326` | `10` | `(graph, preset, patchSet, flaggedBars, songDna, eigenAnomalies) -> tuple[CandidateNoteGraph,...` | Deterministically validate and apply BYOK symbolic patches to `graph`: |
+| `_applyInpaintedNotes` | internal | `L194` | `7` | `(graph, notes, instMap, flaggedByMeasure, inpaintedNotes, eigenAnomalies, report) -> None` | Apply masked-tutti inpainting strictly inside flagged high-residual bars. |
+| `_extractAllowedSpurious` | internal | `L243` | `7` | `(eigenAnomalies) -> set[tuple[int, int]]` | - |
+| `_isDeletableSpurious` | internal | `L253` | `7` | `(dp, allowedSpurious, notes, origNoteCount) -> bool` | - |
+| `_applySpuriousDeletions` | internal | `L269` | `7` | `(notes, origNoteCount, deleteSpuriousNotes, eigenAnomalies, report) -> list[NoteEvent]` | Apply surgical eigen-verified spurious ghost deletions strictly from deficit allowlist. |
+| `_applyExpressions` | internal | `L292` | `10` | `(expressions, instMap, expPatches, report) -> None` | Attach musical expression markings with strict anti-spam dedup guard. |
+| `applySymbolicPatches` | **public** | `L331` | `10` | `(graph, preset, patchSet, flaggedBars, songDna, eigenAnomalies) -> tuple[CandidateNoteGraph,...` | Deterministically validate and apply BYOK symbolic patches to `graph`: |
 
 ---
 

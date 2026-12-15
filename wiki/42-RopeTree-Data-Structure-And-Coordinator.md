@@ -32,7 +32,7 @@ $$
 
 - **Architectural Layer**: **Layer 5A: Adaptive RopeTree**
 - **Owned Tree Nodes**: `4` module(s) (`RopeCoordinator.py, RopeTree.py, SliceCandidateProposer.py, __init__.py`)
-- **Graphify Community Membership**: `Community 15`, `Community 19`, `Community 85`, `Community 113`, `Community 125`
+- **Graphify Community Membership**: `Community 15`, `Community 19`, `Community 85`, `Community 125`
 - **Live AST Footprint**: `45` Graphify symbol nodes, `406` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -111,8 +111,8 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/ropetree/RopeCoordinator.py` | `engine.ropetree.RopeCoordinator` | `319` | `14` | `C15` | `167` | `0` | `0` | `5` / `6` |
 | `engine/ropetree/RopeTree.py` | `engine.ropetree.RopeTree` | `324` | `12` | `C19` | `162` | `0` | `2` | `1` / `0` |
-| `engine/ropetree/SliceCandidateProposer.py` | `engine.ropetree.SliceCandidateProposer` | `151` | `15` | `C85` | `65` | `0` | `0` | `0` / `5` |
-| `engine/ropetree/__init__.py` | `engine.ropetree` | `21` | `0` | `C19` | `12` | `0` | `0` | `0` / `0` |
+| `engine/ropetree/SliceCandidateProposer.py` | `engine.ropetree.SliceCandidateProposer` | `148` | `15` | `C85` | `65` | `0` | `0` | `0` / `5` |
+| `engine/ropetree/__init__.py` | `engine.ropetree` | `21` | `0` | `C15` | `12` | `0` | `0` | `0` / `0` |
 
 ### `engine/ropetree/RopeCoordinator.py`
 
@@ -192,7 +192,7 @@ flowchart LR
 | `_proposeHandResplitCandidate` | internal | `L33` | `8` | `(baseline, preset, adaptedPrior) -> list[NoteEvent] \| None` | - |
 | `_bestSpectralSwapPitch` | internal | `L65` | `15` | `(n, baseline, hotDb, cqtCfg) -> int` | - |
 | `_proposeSpectralSwapCandidate` | internal | `L99` | `6` | `(baseline, hotDb, vObsSlice, cqtCfg) -> list[NoteEvent] \| None` | - |
-| `_proposeHybridSliceCandidates` | internal | `L119` | `11` | `(sliceObj, preset, adaptedPrior, vObsSlice, wSustain, keys, cqtCfg, hotDb) -> list[tuple[str...` | Generate DNA-adapted hybrid candidate refinements for one dirty RopeSlice (depth 3). |
+| `_proposeHybridSliceCandidates` | internal | `L119` | `11` | `(sliceObj, preset, adaptedPrior, vObsSlice, cqtCfg, hotDb) -> list[tuple[str, list[NoteEvent]]]` | Generate DNA-adapted hybrid candidate refinements for one dirty RopeSlice (depth 3). |
 
 ### `engine/ropetree/__init__.py`
 

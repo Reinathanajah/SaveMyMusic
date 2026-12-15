@@ -37,8 +37,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`EigenModels.py, HotSpectralDB.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 41`, `Community 53`, `Community 85`
-- **Live AST Footprint**: `19` Graphify symbol nodes, `204` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 30`, `Community 53`, `Community 78`
+- **Live AST Footprint**: `19` Graphify symbol nodes, `207` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -116,14 +116,15 @@ flowchart LR
 | `tests/test_s08_t5_stitching_r8.py` | `4` |
 | `tests/test_s04_statetensor_transkun_rob.py` | `3` |
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
+| `tests/test_s13_wp_n5b_fixes_and_hygiene.py` | `3` |
 | `tests/test_live_kissin_truth_gate.py` | `1` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/EigenModels.py` | `engine.spectral.EigenModels` | `126` | `4` | `C53` | `49` | `0` | `4` | `0` / `0` |
-| `engine/spectral/HotSpectralDB.py` | `engine.spectral.HotSpectralDB` | `342` | `9` | `C85` | `155` | `8` | `1` | `2` / `3` |
+| `engine/spectral/EigenModels.py` | `engine.spectral.EigenModels` | `126` | `4` | `C53` | `52` | `0` | `4` | `0` / `0` |
+| `engine/spectral/HotSpectralDB.py` | `engine.spectral.HotSpectralDB` | `342` | `9` | `C30` | `155` | `8` | `1` | `2` / `3` |
 
 ### `engine/spectral/EigenModels.py`
 

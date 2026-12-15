@@ -40,7 +40,7 @@ $$
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
 - **Owned Tree Nodes**: `2` module(s) (`MuseScoreOracle.py, __init__.py`)
-- **Graphify Community Membership**: `Community 7`, `Community 102`
+- **Graphify Community Membership**: `Community 7`, `Community 23`, `Community 102`
 - **Live AST Footprint**: `13` Graphify symbol nodes, `256` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

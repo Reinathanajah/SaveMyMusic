@@ -112,8 +112,8 @@ $$
 
 - **Architectural Layer**: **Layer 2.5: Coupled 3-Way Bus**
 - **Owned Tree Nodes**: `10` module(s) (`CoupledGraphRunner.py, PosteriorAttributeFuser.py, ScoreMotifGraph.py, StateTensor.py, TranskunCacheBridge.py, UrtextArbitrator.py, UrtextTrackBuilder.py, YourMT3CacheBridge.py, YourMT3LogitController.py, __init__.py`)
-- **Graphify Community Membership**: `Community 24`, `Community 25`, `Community 31`, `Community 34`, `Community 36`, `Community 37`, `Community 39`, `Community 47`, `Community 54`, `Community 74`, `Community 83`, `Community 95`, `Community 123`
-- **Live AST Footprint**: `160` Graphify symbol nodes, `1490` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 24`, `Community 31`, `Community 34`, `Community 36`, `Community 37`, `Community 39`, `Community 40`, `Community 47`, `Community 54`, `Community 66`, `Community 74`, `Community 83`, `Community 95`, `Community 100`, `Community 110`
+- **Live AST Footprint**: `163` Graphify symbol nodes, `1509` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -140,7 +140,7 @@ flowchart LR
     OW_engine_coupled___init___py["__init__.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (75)"]
+    DN_engine_Schema_py["Schema.py (80)"]
     DN_engine_neural_yourmt3_YourMT3Runner_py["YourMT3Runner.py (13)"]
     DN_engine_spectral_HotSpectralDB_py["HotSpectralDB.py (12)"]
     DN_engine_Config_py["Config.py (10)"]
@@ -208,7 +208,7 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `75` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `80` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/neural/yourmt3/YourMT3Runner.py` | `13` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/spectral/HotSpectralDB.py` | `12` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/Config.py` | `10` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
@@ -261,13 +261,13 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/coupled/CoupledGraphRunner.py` | `engine.coupled.CoupledGraphRunner` | `405` | `10` | `C24` | `184` | `4` | `2` | `2` / `6` |
+| `engine/coupled/CoupledGraphRunner.py` | `engine.coupled.CoupledGraphRunner` | `406` | `10` | `C31` | `184` | `4` | `2` | `2` / `6` |
 | `engine/coupled/PosteriorAttributeFuser.py` | `engine.coupled.PosteriorAttributeFuser` | `395` | `13` | `C54` | `128` | `3` | `1` | `6` / `6` |
-| `engine/coupled/ScoreMotifGraph.py` | `engine.coupled.ScoreMotifGraph` | `474` | `8` | `C83` | `189` | `6` | `1` | `4` / `13` |
+| `engine/coupled/ScoreMotifGraph.py` | `engine.coupled.ScoreMotifGraph` | `474` | `8` | `C34` | `189` | `6` | `1` | `4` / `13` |
 | `engine/coupled/StateTensor.py` | `engine.coupled.StateTensor` | `228` | `6` | `C31` | `162` | `2` | `6` | `0` / `2` |
 | `engine/coupled/TranskunCacheBridge.py` | `engine.coupled.TranskunCacheBridge` | `446` | `11` | `C74` | `133` | `0` | `1` | `4` / `6` |
-| `engine/coupled/UrtextArbitrator.py` | `engine.coupled.UrtextArbitrator` | `320` | `12` | `C37` | `152` | `2` | `3` | `3` / `11` |
-| `engine/coupled/UrtextTrackBuilder.py` | `engine.coupled.UrtextTrackBuilder` | `370` | `15` | `C36` | `194` | `0` | `1` | `4` / `11` |
+| `engine/coupled/UrtextArbitrator.py` | `engine.coupled.UrtextArbitrator` | `320` | `12` | `C37` | `153` | `2` | `3` | `3` / `11` |
+| `engine/coupled/UrtextTrackBuilder.py` | `engine.coupled.UrtextTrackBuilder` | `385` | `12` | `C36` | `212` | `0` | `1` | `4` / `14` |
 | `engine/coupled/YourMT3CacheBridge.py` | `engine.coupled.YourMT3CacheBridge` | `426` | `14` | `C47` | `156` | `2` | `1` | `6` / `6` |
 | `engine/coupled/YourMT3LogitController.py` | `engine.coupled.YourMT3LogitController` | `338` | `13` | `C39` | `144` | `4` | `4` | `2` / `8` |
 | `engine/coupled/__init__.py` | `engine.coupled` | `64` | `0` | `C54` | `48` | `0` | `0` | `0` / `0` |
@@ -319,8 +319,8 @@ flowchart LR
 | `_commitSlotIfUnwritten` | internal | `L153` | `2` | `(stateTensor, slot, writer, value) -> None` | - |
 | `_capturePipelineBusBaseline` | internal | `L158` | `9` | `(stateTensor, graph, structure, hotDb, preset, store, hallProf, cfg, codecProfile) -> None` | Wave 3 `R1` Pass-1 DualClockBus baseline: snapshots frozen `(alpha0, beta0, gamma0, eq0, diag_0)`. |
 | `_runWave4And5` | internal | `L201` | `6` | `(stateTensor, graph, fe, structure, hotDb, audio, sr, preset, store, hallProf, routingPlan,...` | - |
-| `_runWave7HybridRopetree` | internal | `L247` | `3` | `(stateTensor, graph, isNeuralMode, audio, sr, preset, store, prior, hallProf, cfg, effective...` | - |
-| `runCoupled12WaveGraph` | **public** | `L272` | `8` | `(inputAudio, outDir, cfg, seedMidi, exportMscz, autoCalibrate, title, runId) -> RecoveryResult` | Execute the 12-Wave Hazard-Free Coupled DAG over a run-local `StateTensor Z`. |
+| `_runWave7HybridRopetree` | internal | `L247` | `4` | `(stateTensor, graph, isNeuralMode, audio, sr, preset, store, prior, hallProf, cfg, effective...` | - |
+| `runCoupled12WaveGraph` | **public** | `L273` | `8` | `(inputAudio, outDir, cfg, seedMidi, exportMscz, autoCalibrate, title, runId) -> RecoveryResult` | Execute the 12-Wave Hazard-Free Coupled DAG over a run-local `StateTensor Z`. |
 
 ### `engine/coupled/PosteriorAttributeFuser.py`
 
@@ -693,9 +693,12 @@ flowchart LR
 | `_refineDirtyWindowNotes` | internal | `L197` | `7` | `(editedNotes, editedMeasures, starts, nBars, trackAPostRms, preset, cfg, store, prior, rt60S...` | Surgically refine ONLY edited `(instrumentId, voice)` streams; copy untouched hands verbatim (<15 ms). |
 | `_refreshEditedBarPopulisGrids` | internal | `L226` | `4` | `(graphB, editedMeasures, starts, nBars) -> dict[int, str]` | - |
 | `_quantizeDirtySpanSlots` | internal | `L243` | `7` | `(graphB, spanNotes, lo, hi, editedMeasures, beatsPerMeasure, measureDivs, cfg) -> list[Quant...` | - |
-| `_requantizeEditedBarsLocked` | internal | `L267` | `15` | `(graphB, trackAPostRms, haloBySpan, editedMeasures, editedInsts, beatsPerMeasure, measureDiv...` | Re-quantize only edited instruments inside dirty bar slices; copy untouched hands verbatim from Track A. |
-| `_shallowForkGraph` | internal | `L295` | `1` | `(src, **overrides) -> CandidateNoteGraph` | Copy-on-Write Track-B fork (<1 ms vs 400 ms Pydantic deep copy); never mutates Track A. |
-| `buildUrtextTrackB` | **public** | `L308` | `15` | `(trackAPreQuant, trackAPostRms, preset, cfg, routingPlan, stem, store, prior, hallProf, song...` | Build Track B (`Urtext`) via unidirectional post-freeze fork + Minimal Phase-3 Tail (<80 ms). |
+| `_clampAndSortLockedSlots` | internal | `L267` | `5` | `(merged, maxTotalDivs) -> list[QuantizedSlot]` | - |
+| `_requantizeEditedBarsLocked` | internal | `L276` | `11` | `(graphB, trackAPostRms, haloBySpan, editedMeasures, editedInsts, beatsPerMeasure, measureDiv...` | Re-quantize only edited instruments inside dirty bar slices; copy untouched hands verbatim from Track A. |
+| `_shallowForkGraph` | internal | `L298` | `1` | `(src, **overrides) -> CandidateNoteGraph` | Copy-on-Write Track-B fork (<1 ms vs 400 ms Pydantic deep copy); never mutates Track A. |
+| `_partitionArbitratedNotes` | internal | `L311` | `6` | `(trackAPreQuant, arb) -> tuple[list[NoteEvent], set[tuple[int, float]], set[tuple[str, int]]...` | - |
+| `_countNotesByInstrument` | internal | `L334` | `3` | `(finalNotes, preset) -> dict[str, int]` | - |
+| `buildUrtextTrackB` | **public** | `L341` | `8` | `(trackAPreQuant, trackAPostRms, preset, cfg, routingPlan, stem, store, prior, hallProf, song...` | Build Track B (`Urtext`) via unidirectional post-freeze fork + Minimal Phase-3 Tail (<80 ms). |
 
 ### `engine/coupled/YourMT3CacheBridge.py`
 

@@ -1,4 +1,13 @@
+"""UNIT-ONLY STATIC SNAPSHOT HARNESS (ANTI-GOODHART §3.5 NOTICE).
+
+Reads pre-saved `out/gate4_verification/winter_wind_gate4.musicxml` and
+`out/gate5_verification/mountain_king_gate5.musicxml` strictly for DNA corpus
+scaling benchmarks. NEVER cite this script as live HEAD audio-to-score E2E proof —
+run fresh HEAD inference + `tests/test_live_kissin_truth_gate.py`.
+"""
 from __future__ import annotations
+
+STATIC_SNAPSHOT_ONLY = True
 
 import json
 import sys

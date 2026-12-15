@@ -261,7 +261,7 @@ def _commitByokWithDna(
     effectiveDynKey: str,
     pieceStem: str,
     cfg: EngineConfig,
-) -> tuple[CandidateNoteGraph, int, float | None, SongDNAProfile]:
+) -> tuple[CandidateNoteGraph, int, float | None, SongDNAProfile, bool]:
     preByokDna = songDna
     if noteStructuralChange:
         preByokDna = solveSongDna(
@@ -310,8 +310,9 @@ def _commitByokWithDna(
             refinerReport.expressionsAdded,
             songDna.meanInternalNorm,
             songDna,
+            True,
         )
-    return refinedGraph, refinerReport.totalApplied, postDna.meanInternalNorm, postDna
+    return refinedGraph, refinerReport.totalApplied, postDna.meanInternalNorm, postDna, False
 
 
 def _commitByokWithoutDna(
@@ -321,12 +322,12 @@ def _commitByokWithoutDna(
     gnRegressed: bool,
     rollbackReason: str,
     byokReceipts: list[BYOKCallReceipt],
-) -> tuple[CandidateNoteGraph, int]:
+) -> tuple[CandidateNoteGraph, int, bool]:
     unauthorizedDrop = len(refinedGraph.notes) < (
         len(preByokGraph.notes) - refinerReport.spuriousNotesDeleted
     )
     if not unauthorizedDrop and not gnRegressed:
-        return refinedGraph, refinerReport.totalApplied
+        return refinedGraph, refinerReport.totalApplied, False
     if byokReceipts:
         byokReceipts[-1] = byokReceipts[-1].model_copy(
             update={
@@ -337,6 +338,7 @@ def _commitByokWithoutDna(
     return (
         preByokGraph.model_copy(update={"expressions": refinedGraph.expressions}),
         refinerReport.expressionsAdded,
+        True,
     )
 
 
@@ -392,7 +394,8 @@ def runByokRefinerStage(
             refinerReport.pairedSwapsApplied > 0,
         )
     )
-    gnRegressed, rollbackReason, eigenReport = _evaluateByokGaussNewton(
+    preByokEigen = eigenReport
+    gnRegressed, rollbackReason, postEigenReport = _evaluateByokGaussNewton(
         refinedGraph=refinedGraph,
         noteStructuralChange=noteStructuralChange,
         hotDb=hotDb,
@@ -405,7 +408,7 @@ def runByokRefinerStage(
         codecProfile=codecProfile,
     )
     if songDna is not None and universeStore is not None and refinerReport.totalApplied > 0:
-        graph, refinerPatches, dnaNormAfter, songDna = _commitByokWithDna(
+        graph, refinerPatches, dnaNormAfter, songDna, rolledBack = _commitByokWithDna(
             preByokGraph=preByokGraph,
             refinedGraph=refinedGraph,
             refinerReport=refinerReport,
@@ -424,7 +427,7 @@ def runByokRefinerStage(
             cfg=cfg,
         )
     else:
-        graph, refinerPatches = _commitByokWithoutDna(
+        graph, refinerPatches, rolledBack = _commitByokWithoutDna(
             preByokGraph=preByokGraph,
             refinedGraph=refinedGraph,
             refinerReport=refinerReport,
@@ -433,6 +436,7 @@ def runByokRefinerStage(
             byokReceipts=byokReceipts,
         )
         dnaNormAfter = songDna.meanInternalNorm if songDna is not None else None
+    eigenReport = preByokEigen if rolledBack else postEigenReport
 
     return ByokStageOutput(
         graph=graph,

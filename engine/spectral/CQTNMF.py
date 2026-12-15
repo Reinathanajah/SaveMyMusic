@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 import librosa
@@ -14,6 +15,7 @@ if TYPE_CHECKING:  # avoids the calibration <-> spectral import cycle at runtime
 
 
 _MIN_CQT_SAMPLES = 131072  # >= 128 * 1024 so 7-octave CQT never underflows lowest-octave n_fft=1024
+_LOGGER = logging.getLogger(__name__)
 
 
 def tuningBinsToCents(tuningBins: float, binsPerOctave: int = 36) -> float:
@@ -69,7 +71,8 @@ def estimateAudioTuningBins(audio: np.ndarray, cqtCfg: CQTConfig) -> float:
                     resolution=0.01,
                 )
             )
-        except Exception:
+        except (ValueError, RuntimeError, FloatingPointError) as exc:
+            _LOGGER.debug("Skipping CQT tuning estimate segment: %s", exc)
             continue
         if np.isfinite(t12):
             semiEsts.append(t12)

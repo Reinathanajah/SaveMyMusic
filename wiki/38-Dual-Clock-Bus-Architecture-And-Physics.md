@@ -140,7 +140,7 @@ flowchart LR
 | `engine/synthesis/BusModels.py` | `engine.synthesis.BusModels` | `235` | `0` | `C30` | `142` | `2` | `9` | `0` / `0` |
 | `engine/synthesis/BusPhysics.py` | `engine.synthesis.BusPhysics` | `533` | `15` | `C10` | `202` | `0` | `0` | `1` / `14` |
 | `engine/synthesis/BusRobGate.py` | `engine.synthesis.BusRobGate` | `450` | `12` | `C30` | `149` | `0` | `0` | `5` / `8` |
-| `engine/synthesis/DualClockBus.py` | `engine.synthesis.DualClockBus` | `71` | `0` | `C30` | `51` | `0` | `0` | `0` / `0` |
+| `engine/synthesis/DualClockBus.py` | `engine.synthesis.DualClockBus` | `71` | `0` | `C10` | `51` | `0` | `0` | `0` / `0` |
 
 ### `engine/synthesis/BusModels.py`
 

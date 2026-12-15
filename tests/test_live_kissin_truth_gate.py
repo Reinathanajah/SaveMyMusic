@@ -20,7 +20,7 @@ from engine.Schema import NoteEvent
 from engine.spectral.HotSpectralDB import MIDI_MAX_88, MIDI_MIN_88
 
 ROOT = Path(__file__).resolve().parents[1]
-LIVE_DIR = Path(os.environ.get("SMM_LIVE_KISSIN_DIR", r"D:\SaveMyMusicScratch\s09_5_live"))
+LIVE_DIR = Path(os.environ.get("SMM_LIVE_KISSIN_DIR", r"D:\SaveMyMusicScratch\s13_live"))
 GT_XML = ROOT / "data" / "blind_benchmarks" / "chopin_winter_wind" / "hidden_ground_truth.musicxml"
 GT_MID = ROOT / "data" / "blind_benchmarks" / "chopin_winter_wind" / "hidden_ground_truth.mid"
 STEP_PC = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
@@ -44,7 +44,11 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
     pedTags = stackedPed = hpTotal = 0
     visDynByBar: dict[int, list[str]] = {}
     wordsByBar: dict[int, list[str]] = {}
+    metrosByBar: dict[int, list[str]] = {}
     octStarts: list[tuple[int, int]] = []
+    octActive: dict[str, dict[str, object]] = {}
+    octSpans: list[dict[str, object]] = []
+    bar53Pedals: list[tuple[int, str]] = []
     rhBassClefBars: list[int] = []
     slurB5Lh = tenutosB69Lh = 0
     slurOpen = {"1": False, "2": False}
@@ -82,10 +86,16 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
             if ch.tag == "direction":
                 dts = ch.findall("direction-type")
                 snd = ch.find("sound")
+                dirStaff = ch.findtext("staff") or "1"
                 hasMetro = any(d.find("metronome") is not None for d in dts)
                 if snd is not None and "tempo" in snd.attrib and not hasMetro:
                     microTempoAll += 1
                 for dt in dts:
+                    mt = dt.find("metronome")
+                    if mt is not None:
+                        pm = mt.findtext("per-minute")
+                        if pm:
+                            metrosByBar.setdefault(mNum, []).append(pm)
                     dyn = dt.find("dynamics")
                     if dyn is not None:
                         tags = [d.tag for d in dyn]
@@ -104,13 +114,27 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
                     ped = dt.find("pedal")
                     if ped is not None:
                         pedTags += 1
-                        pedAtDiv.setdefault(curDiv, []).append(ped.attrib.get("type", ""))
+                        pType = ped.attrib.get("type", "")
+                        pedAtDiv.setdefault(curDiv, []).append(pType)
+                        if mNum == 53:
+                            bar53Pedals.append((curDiv, pType))
                     wdg = dt.find("wedge")
                     if wdg is not None and wdg.attrib.get("type") in ("crescendo", "diminuendo"):
                         hpTotal += 1
                     osh = dt.find("octave-shift")
-                    if osh is not None and osh.attrib.get("type") in ("down", "up"):
-                        octStarts.append((mNum, curDiv))
+                    if osh is not None:
+                        oType = osh.attrib.get("type", "")
+                        if oType in ("down", "up"):
+                            octStarts.append((mNum, curDiv))
+                            octActive[dirStaff] = {
+                                "type": "8va" if oType == "down" else "8vb",
+                                "start": (mNum, curDiv),
+                                "pitches": [],
+                            }
+                        elif oType == "stop" and dirStaff in octActive:
+                            spInfo = octActive.pop(dirStaff)
+                            spInfo["end"] = (mNum, curDiv)
+                            octSpans.append(spInfo)
                 continue
             if ch.tag != "note":
                 continue
@@ -172,6 +196,8 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
                     midi = (octv + 1) * 12 + STEP_PC[step] + alter
                     pcAll[midi] += 1
                     sp[stInt][midi] += 1
+                    if stStr in octActive:
+                        octActive[stStr]["pitches"].append(midi)  # type: ignore[union-attr]
                     if mNum == 4 and midi == 55:
                         bar4G3Staff.append(stInt)
 
@@ -186,6 +212,25 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
                 durErr += 1
         barsAll.append(pcAll)
         barsStaff.append(sp)
+
+    unsafe8va = [
+        (s["start"], s["end"], min(s["pitches"]))  # type: ignore[arg-type]
+        for s in octSpans
+        if s["type"] == "8va" and s["pitches"] and min(s["pitches"]) < 67  # type: ignore[arg-type]
+    ]
+    unsafe8vb = [
+        (s["start"], s["end"], max(s["pitches"]))  # type: ignore[arg-type]
+        for s in octSpans
+        if s["type"] == "8vb" and s["pitches"] and max(s["pitches"]) > 45  # type: ignore[arg-type]
+    ]
+    metroWordConflicts = [
+        (m, metrosByBar[m], wordsByBar.get(m, []))
+        for m in sorted(metrosByBar)
+        if any(any(k in w for k in ("accel", "rit", "rall")) for w in wordsByBar.get(m, []))
+    ]
+    allegroSemplice = [
+        (m, ws) for m, ws in sorted(wordsByBar.items()) if m >= 5 and any("semplice" in w for w in ws)
+    ]
 
     return {
         "bars": len(measures),
@@ -211,7 +256,15 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
         "hpTotal": hpTotal,
         "visDynByBar": visDynByBar,
         "wordsByBar": wordsByBar,
+        "metrosByBar": metrosByBar,
         "octStarts": octStarts,
+        "octSpanCount": len(octSpans),
+        "unclosedOctSpans": len(octActive),
+        "unsafe8va": unsafe8va,
+        "unsafe8vb": unsafe8vb,
+        "metroWordConflicts": metroWordConflicts,
+        "allegroSemplice": allegroSemplice,
+        "bar53Pedals": bar53Pedals,
         "rhBassClefBars": rhBassClefBars,
         "slurB5Lh": slurB5Lh,
         "tenutosB69Lh": tenutosB69Lh,
@@ -377,3 +430,14 @@ def test_live_kissin_truth_gate() -> None:
     rhBass = set(rec["rhBassClefBars"])  # type: ignore[arg-type]
     for expectedBassBar in (8, 26, 72):
         assert expectedBassBar in rhBass, f"Expected RH Bass Clef in Bar {expectedBassBar}, got {sorted(rhBass)}"
+
+    # === S12 / S13 Anti-Regression Gates (8va bounds, 0 Allegro semplice, 0 metro+accel conflicts, Bar 53 pedal) ===
+    for tag, aud in (("TrackA", rec), ("TrackB", urt)):
+        assert int(aud["octSpanCount"]) <= 22, f"{tag} fragmented octave spans: {aud['octSpanCount']} > 22"
+        assert int(aud["unclosedOctSpans"]) == 0, f"{tag} unclosed octave spans: {aud['unclosedOctSpans']}"
+        assert not aud["unsafe8va"], f"{tag} unsafe 8va span below G4(67): {aud['unsafe8va']}"
+        assert not aud["unsafe8vb"], f"{tag} unsafe 8vb span above A2(45): {aud['unsafe8vb']}"
+        assert not any(m == 55 for m, _ in aud["octStarts"]), f"{tag} Bar 55 broken 8va returned: {aud['octStarts']}"  # type: ignore[union-attr]
+        assert not aud["allegroSemplice"], f"{tag} Allegro 'semplice' leaked: {aud['allegroSemplice']}"
+        assert not aud["metroWordConflicts"], f"{tag} metronome+accel/rit conflict: {aud['metroWordConflicts']}"
+        assert not aud["bar53Pedals"], f"{tag} Bar 53 LH pedal collision: {aud['bar53Pedals']}"

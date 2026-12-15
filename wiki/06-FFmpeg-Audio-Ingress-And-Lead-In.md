@@ -31,8 +31,8 @@ $$
 
 - **Architectural Layer**: **Layer 0: Ingress & Acoustics**
 - **Owned Tree Nodes**: `2` module(s) (`FFmpegLoader.py, __init__.py`)
-- **Graphify Community Membership**: `Community 4`, `Community 9`, `Community 50`, `Community 55`, `Community 86`
-- **Live AST Footprint**: `11` Graphify symbol nodes, `242` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 4`, `Community 50`, `Community 55`, `Community 86`
+- **Live AST Footprint**: `11` Graphify symbol nodes, `243` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -128,24 +128,30 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ingress/FFmpegLoader.py` | `engine.ingress.FFmpegLoader` | `283` | `12` | `C55` | `225` | `0` | `0` | `5` / `4` |
+| `engine/ingress/FFmpegLoader.py` | `engine.ingress.FFmpegLoader` | `286` | `12` | `C55` | `226` | `1` | `0` | `5` / `4` |
 | `engine/ingress/__init__.py` | `engine.ingress` | `37` | `0` | `C4` | `17` | `0` | `0` | `0` / `0` |
 
 ### `engine/ingress/FFmpegLoader.py`
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_LOGGER` | `L15` | `logging.getLogger(__name__)` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_highpassLeadWindow` | internal | `L15` | `3` | `(audio, sampleRate, maxScanSec) -> np.ndarray` | High-pass filter (> 80 Hz) the leading window to reject concert hall rumble / pedal thumps. |
-| `_computeFrameRmsDb` | internal | `L30` | `2` | `(samples, win, hop) -> np.ndarray` | Compute sliding-window RMS envelope in dBFS over a 1D float64 signal. |
-| `_findSustainedOnsetFrame` | internal | `L40` | `5` | `(rmsDb, thrDb) -> int` | Find the first frame index with 3 consecutive frames at or above `thr_db`. |
-| `_refineLeadInAttack` | internal | `L48` | `4` | `(headHp, tCoarse, thrDb, sampleRate) -> float` | Sub-10 ms attack-edge refinement via 2 ms fine envelope around `t_coarse`. |
-| `detectAudioLeadInSec` | **public** | `L72` | `8` | `(audio, sampleRate, maxScanSec) -> float` | F01 Ingress Lead-In Detector: |
-| `alignAudioToLeadIn` | **public** | `L127` | `5` | `(audio, sampleRate, leadInSec) -> np.ndarray` | Trim exact `lead_in_sec` leading silence so sample 0 aligns with Measure 1 Beat 1. |
-| `probeAudio` | **public** | `L143` | `12` | `(sourcePath, ffmpegPath) -> AudioMetadata` | - |
-| `decodeAudio` | **public** | `L192` | `6` | `(sourcePath, sampleRate, ffmpegPath) -> tuple[np.ndarray, int]` | Decode MP4/WAV/MP3/FLAC into 44.1 kHz mono float32 PCM in [-1.0, 1.0]. |
-| `exportSlice` | **public** | `L241` | `3` | `(sourcePath, outWav, startSec, endSec, sampleRate, ffmpegPath) -> Path` | Slice an audio/video file cleanly to a 44.1 kHz mono WAV segment. |
+| `_highpassLeadWindow` | internal | `L18` | `3` | `(audio, sampleRate, maxScanSec) -> np.ndarray` | High-pass filter (> 80 Hz) the leading window to reject concert hall rumble / pedal thumps. |
+| `_computeFrameRmsDb` | internal | `L33` | `2` | `(samples, win, hop) -> np.ndarray` | Compute sliding-window RMS envelope in dBFS over a 1D float64 signal. |
+| `_findSustainedOnsetFrame` | internal | `L43` | `5` | `(rmsDb, thrDb) -> int` | Find the first frame index with 3 consecutive frames at or above `thr_db`. |
+| `_refineLeadInAttack` | internal | `L51` | `4` | `(headHp, tCoarse, thrDb, sampleRate) -> float` | Sub-10 ms attack-edge refinement via 2 ms fine envelope around `t_coarse`. |
+| `detectAudioLeadInSec` | **public** | `L75` | `8` | `(audio, sampleRate, maxScanSec) -> float` | F01 Ingress Lead-In Detector: |
+| `alignAudioToLeadIn` | **public** | `L130` | `5` | `(audio, sampleRate, leadInSec) -> np.ndarray` | Trim exact `lead_in_sec` leading silence so sample 0 aligns with Measure 1 Beat 1. |
+| `probeAudio` | **public** | `L146` | `12` | `(sourcePath, ffmpegPath) -> AudioMetadata` | - |
+| `decodeAudio` | **public** | `L195` | `6` | `(sourcePath, sampleRate, ffmpegPath) -> tuple[np.ndarray, int]` | Decode MP4/WAV/MP3/FLAC into 44.1 kHz mono float32 PCM in [-1.0, 1.0]. |
+| `exportSlice` | **public** | `L244` | `3` | `(sourcePath, outWav, startSec, endSec, sampleRate, ffmpegPath) -> Path` | Slice an audio/video file cleanly to a 44.1 kHz mono WAV segment. |
 
 ### `engine/ingress/__init__.py`
 

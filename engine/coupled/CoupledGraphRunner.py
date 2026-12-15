@@ -252,7 +252,8 @@ def _runWave7HybridRopetree(
 ) -> tuple[CandidateNoteGraph, list[Any], float | None, int, dict[str, np.ndarray]]:
     ms4Specs: dict[str, np.ndarray] = {}
     if isNeuralMode:
-        graph, _ = quantizeGraphDp(graph, cfg=cfg.conductor)
+        if cfg.synthesis.renderDirtySlices:
+            graph, _ = quantizeGraphDp(graph, cfg=cfg.conductor)
         graph, hybridResBars, ropeRep = runHybridRopetreeDnaLoop(
             graph=graph, fullAudio=audio, sampleRate=sr, preset=preset, store=store,
             adaptedPrior=prior, hall=hallProf, cqtCfg=cfg.cqt, ropeCfg=cfg.ropetree,

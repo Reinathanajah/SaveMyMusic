@@ -121,13 +121,10 @@ def _proposeHybridSliceCandidates(
     preset: InstrumentationPreset,
     adaptedPrior: OrchestrationPrior,
     vObsSlice: np.ndarray,
-    wSustain: np.ndarray,
-    keys: list[tuple[str, int]],
     cqtCfg: CQTConfig,
     hotDb: HotSpectralDB | None = None,
 ) -> list[tuple[str, list[NoteEvent]]]:
     """Generate DNA-adapted hybrid candidate refinements for one dirty RopeSlice (depth 3)."""
-    _ = wSustain, keys
     baseline = [n.model_copy() for n in sliceObj.notes]
     cands: list[tuple[str, list[NoteEvent]]] = [("baseline", baseline)]
     if not baseline:

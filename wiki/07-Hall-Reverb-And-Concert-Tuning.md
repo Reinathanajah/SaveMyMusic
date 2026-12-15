@@ -42,7 +42,7 @@ $$
 
 - **Architectural Layer**: **Layer 0: Ingress & Acoustics**
 - **Owned Tree Nodes**: `1` module(s) (`HallReverb.py`)
-- **Graphify Community Membership**: `Community 4`, `Community 13`, `Community 98`
+- **Graphify Community Membership**: `Community 4`, `Community 13`, `Community 22`, `Community 86`, `Community 98`
 - **Live AST Footprint**: `12` Graphify symbol nodes, `236` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

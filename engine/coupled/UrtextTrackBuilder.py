@@ -264,6 +264,15 @@ def _quantizeDirtySpanSlots(
     ]
 
 
+def _clampAndSortLockedSlots(merged: list[QuantizedSlot], maxTotalDivs: int) -> list[QuantizedSlot]:
+    clamped = [
+        sl if min(maxTotalDivs, sl.endDiv) == sl.endDiv else sl.model_copy(update={"endDiv": min(maxTotalDivs, sl.endDiv)})
+        for sl in merged if sl.startDiv < maxTotalDivs and min(maxTotalDivs, sl.endDiv) > sl.startDiv
+    ]
+    clamped.sort(key=lambda s: (s.instrumentId, s.voice, s.startDiv, -s.midiPitch))
+    return clamped
+
+
 def _requantizeEditedBarsLocked(
     graphB: CandidateNoteGraph, trackAPostRms: CandidateNoteGraph,
     haloBySpan: dict[tuple[int, int], list[NoteEvent]], editedMeasures: set[int],
@@ -271,25 +280,19 @@ def _requantizeEditedBarsLocked(
 ) -> list[QuantizedSlot]:
     """Re-quantize only edited instruments inside dirty bar slices; copy untouched hands verbatim from Track A."""
     maxTotalDivs = totalMeasuresA * measureDivs
-    if trackAPostRms.quantizedSlots and len(graphB.beatTimesSec) >= 2 and haloBySpan:
-        merged = [
-            sl for sl in trackAPostRms.quantizedSlots
-            if (((sl.startDiv // measureDivs) + 1) not in editedMeasures) or (sl.instrumentId not in editedInsts)
-        ]
-        for (lo, hi), spanNotes in haloBySpan.items():
-            if spanNotes:
-                newSlots = _quantizeDirtySpanSlots(graphB, spanNotes, lo, hi, editedMeasures, beatsPerMeasure, measureDivs, cfg)
-                merged.extend(sl for sl in newSlots if sl.instrumentId in editedInsts)
-    else:
+    if not (trackAPostRms.quantizedSlots and len(graphB.beatTimesSec) >= 2 and haloBySpan):
         qFull, _ = quantizeGraphDp(graphB, cfg=cfg.conductor)
-        merged = list(qFull.quantizedSlots)
+        return _clampAndSortLockedSlots(list(qFull.quantizedSlots), maxTotalDivs)
 
-    clamped = [
-        sl if min(maxTotalDivs, sl.endDiv) == sl.endDiv else sl.model_copy(update={"endDiv": min(maxTotalDivs, sl.endDiv)})
-        for sl in merged if sl.startDiv < maxTotalDivs and min(maxTotalDivs, sl.endDiv) > sl.startDiv
+    merged = [
+        sl for sl in trackAPostRms.quantizedSlots
+        if (((sl.startDiv // measureDivs) + 1) not in editedMeasures) or (sl.instrumentId not in editedInsts)
     ]
-    clamped.sort(key=lambda s: (s.instrumentId, s.voice, s.startDiv, -s.midiPitch))
-    return clamped
+    for (lo, hi), spanNotes in haloBySpan.items():
+        if spanNotes:
+            newSlots = _quantizeDirtySpanSlots(graphB, spanNotes, lo, hi, editedMeasures, beatsPerMeasure, measureDivs, cfg)
+            merged.extend(sl for sl in newSlots if sl.instrumentId in editedInsts)
+    return _clampAndSortLockedSlots(merged, maxTotalDivs)
 
 
 def _shallowForkGraph(src: CandidateNoteGraph, **overrides: Any) -> CandidateNoteGraph:
@@ -303,6 +306,36 @@ def _shallowForkGraph(src: CandidateNoteGraph, **overrides: Any) -> CandidateNot
     }
     base.update(overrides)
     return src.model_copy(update=base)
+
+
+def _partitionArbitratedNotes(
+    trackAPreQuant: CandidateNoteGraph,
+    arb: UrtextArbitrationResult,
+) -> tuple[list[NoteEvent], set[tuple[int, float]], set[tuple[str, int]], dict[tuple[str, int], list[float]]]:
+    removedSet, keptSet = set(arb.removedNoteIndices), set(arb.keptNoteIndices)
+    editedStreams: set[tuple[str, int]] = set()
+    editedOnsetsByStream: dict[tuple[str, int], list[float]] = {}
+    editedNotes: list[NoteEvent] = []
+    repairedKeys: set[tuple[int, float]] = set()
+    for idx, nt in enumerate(trackAPreQuant.notes):
+        if idx in removedSet or idx in keptSet:
+            sKey = (nt.instrumentId, nt.voice)
+            editedStreams.add(sKey)
+            editedOnsetsByStream.setdefault(sKey, []).append(float(nt.onsetSec))
+        if idx in removedSet:
+            continue
+        if idx in keptSet:
+            nt = nt.model_copy(update={"source": "urtext_repaired"})
+            repairedKeys.add((nt.midiPitch, nt.onsetSec))
+        editedNotes.append(nt)
+    return editedNotes, repairedKeys, editedStreams, editedOnsetsByStream
+
+
+def _countNotesByInstrument(finalNotes: list[NoteEvent], preset: InstrumentationPreset) -> dict[str, int]:
+    counts: dict[str, int] = {inst.id: 0 for inst in preset.instruments}
+    for n in finalNotes:
+        counts[n.instrumentId] = counts.get(n.instrumentId, 0) + 1
+    return counts
 
 
 def buildUrtextTrackB(
@@ -325,22 +358,7 @@ def buildUrtextTrackB(
         now = time.perf_counter()
         return UrtextTrackBuildOutput(graphB, arb, diffPayload, totalMeasuresA, round((now - t0) * 1000.0, 2), round((now - tTail0) * 1000.0, 2))
 
-    removedSet, keptSet = set(arb.removedNoteIndices), set(arb.keptNoteIndices)
-    editedStreams: set[tuple[str, int]] = set()
-    editedOnsetsByStream: dict[tuple[str, int], list[float]] = {}
-    editedNotes, repairedKeys = [], set()
-    for idx, nt in enumerate(trackAPreQuant.notes):
-        if idx in removedSet or idx in keptSet:
-            sKey = (nt.instrumentId, nt.voice)
-            editedStreams.add(sKey)
-            editedOnsetsByStream.setdefault(sKey, []).append(float(nt.onsetSec))
-        if idx in removedSet:
-            continue
-        if idx in keptSet:
-            nt = nt.model_copy(update={"source": "urtext_repaired"})
-            repairedKeys.add((nt.midiPitch, nt.onsetSec))
-        editedNotes.append(nt)
-
+    editedNotes, repairedKeys, editedStreams, editedOnsetsByStream = _partitionArbitratedNotes(trackAPreQuant, arb)
     bounds = computeBarBounds(trackAPreQuant)
     starts = np.array([b[1] for b in bounds], dtype=np.float64) if bounds else np.array([0.0])
     nBars, editedMeasures = max(1, len(bounds)), {e.measure for e in arb.edits}
@@ -350,11 +368,8 @@ def buildUrtextTrackB(
         editedNotes, editedMeasures, starts, nBars, trackAPostRms, preset, cfg, store, prior, rt60Sec,
         repairedKeys, editedStreams, editedOnsetsByStream,
     )
-    counts: dict[str, int] = {inst.id: 0 for inst in preset.instruments}
-    for n in finalNotes:
-        counts[n.instrumentId] = counts.get(n.instrumentId, 0) + 1
     graphB = _shallowForkGraph(
-        trackAPreQuant, notes=finalNotes, notesPerInstrument=counts,
+        trackAPreQuant, notes=finalNotes, notesPerInstrument=_countNotesByInstrument(finalNotes, preset),
         beatPlaybackDynamics=list(trackAPostRms.beatPlaybackDynamics), hairpins=list(trackAPostRms.hairpins),
     )
     prefGrids = _refreshEditedBarPopulisGrids(graphB, editedMeasures, starts, nBars)

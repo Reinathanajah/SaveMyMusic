@@ -9,7 +9,7 @@ import librosa
 import numpy as np
 from scipy.optimize import nnls
 
-from engine.calibration.DeTailStore import DeTailStore, _codecFallbackOrder
+from engine.calibration.DeTailStore import DeTailStore
 from engine.calibration.MuseScoreOracle import runMusescoreBatch
 from engine.Config import CQTConfig, ExportConfig, RopeTreeConfig
 from engine.export.MusicXMLWriter import writeMusicxmlScore
@@ -17,7 +17,6 @@ from engine.ingress.CodecProfile import (
     CodecProfile,
     applyForwardCodecFile,
     computeCodecCqtWeights,
-    dynamicStorageKey,
 )
 from engine.ingress.HallReverb import (
     HallAcousticProfile,
@@ -264,21 +263,12 @@ def evaluateFullGraphMusesoundsResiduals(
 def _selectDirtySliceProposals(
     tree: RopeTree,
     preset: InstrumentationPreset,
-    store: DeTailStore,
     adaptedPrior: OrchestrationPrior,
     vObsFull: np.ndarray,
     ccfg: CQTConfig,
-    codecProfile: CodecProfile,
     maxDirtySlicesToRefine: int,
     hotDb: HotSpectralDB | None,
 ) -> tuple[list[RopeSlice], list[tuple[RopeSlice, str, list[NoteEvent]]]]:
-    dynKey = "mf"
-    for cProf in _codecFallbackOrder(codecProfile):
-        candKey = dynamicStorageKey("mf", cProf)  # type: ignore[arg-type]
-        if store.countTemplates(preset.name, candKey) > 0:
-            dynKey = candKey
-            break
-    wSustain, keys, _, _ = store.loadBasisMatrix(preset.name, [i.id for i in preset.instruments], dynamic=dynKey)
     dirtyTargets = tree.getDirtySlicesPrioritized(limit=maxDirtySlicesToRefine)
     modifiedProposals: list[tuple[RopeSlice, str, list[NoteEvent]]] = []
     fsec = ccfg.frameDurationSec
@@ -288,7 +278,7 @@ def _selectDirtySliceProposals(
         sf0 = max(0, min(vObsFull.shape[1] - 1, int(round(s.startSec / fsec))))
         sf1 = max(sf0 + 2, min(vObsFull.shape[1], int(round(s.endSec / fsec))))
         cands = _proposeHybridSliceCandidates(
-            s, preset, adaptedPrior, vObsFull[:, sf0:sf1], wSustain, keys, ccfg, hotDb=hotDb
+            s, preset, adaptedPrior, vObsFull[:, sf0:sf1], ccfg, hotDb=hotDb
         )
         if len(cands) <= 1:
             tree.updateSlice(s.sliceIndex, dirty=False)
@@ -319,10 +309,17 @@ def _writeSliceXmlPair(
     localBpm = float(np.clip(60.0 * nBarsS * bpb / localDur, 36.0, 210.0))
 
     def _emit(notesIn: list[NoteEvent], tag: str) -> tuple[Path, Path]:
-        loc = [
-            n.model_copy(update={"onsetSec": round(max(0.0, n.onsetSec - s.startSec), 4), "offsetSec": round(min(localDur, max(0.04, n.offsetSec - s.startSec)), 4)})
-            for n in notesIn if n.offsetSec > s.startSec + 0.02
-        ]
+        loc: list[NoteEvent] = []
+        for n in notesIn:
+            if n.offsetSec <= s.startSec + 0.02:
+                continue
+            locOn = round(max(0.0, n.onsetSec - s.startSec), 4)
+            if locOn >= localDur - 0.02:
+                continue
+            locOff = round(min(localDur, max(locOn + 0.04, n.offsetSec - s.startSec)), 4)
+            if locOff <= locOn + 0.01:
+                continue
+            loc.append(n.model_copy(update={"onsetSec": locOn, "offsetSec": locOff}))
         sg = CandidateNoteGraph(
             presetName=preset.name, durationSec=localDur, tempoBpm=localBpm,
             timeSigNum=graph.timeSigNum, timeSigDen=graph.timeSigDen,
@@ -481,7 +478,7 @@ def runHybridRopetreeDnaLoop(
     meanBarBefore = _meanBarResidual(residualBars)
     meanSliceBefore, dirtyInitial = _propagateBarResidualsToTree(tree, allSlices, barResMap)
     dirtyTargets, modifiedProposals = _selectDirtySliceProposals(
-        tree, preset, store, adaptedPrior, vObsFull, ccfg, codecProfile, maxDirtySlicesToRefine, hotDb
+        tree, preset, adaptedPrior, vObsFull, ccfg, maxDirtySlicesToRefine, hotDb
     )
     slicesImproved, slicesKept, verifyRenders = _verifyProposalsMonotonic(
         tree, modifiedProposals, graph, fullAudio, sampleRate, preset, hallProf,

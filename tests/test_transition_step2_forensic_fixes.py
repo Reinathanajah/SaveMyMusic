@@ -1,4 +1,13 @@
+"""UNIT-ONLY STATIC SNAPSHOT HARNESS (ANTI-GOODHART §3.5 NOTICE).
+
+Reads pre-saved `out/gate1_verification/winter_wind_transkun_raw.json` and
+`out/transition_kissin/kissin_transkun_raw.json` strictly to benchmark beat/tempo
+tracking helpers in isolation. NEVER cite this script as live HEAD audio-to-score
+E2E proof — run fresh HEAD inference + `tests/test_live_kissin_truth_gate.py`.
+"""
 from __future__ import annotations
+
+STATIC_SNAPSHOT_ONLY = True
 
 import json
 from pathlib import Path

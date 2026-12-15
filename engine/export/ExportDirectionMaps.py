@@ -147,7 +147,7 @@ def _buildPedalMaps(
         eQ = max(sQ + 6, min(maxTotal, int(round(eAbs / 6.0)) * 6))
         if ped.pedalType == "sustain":
             barOver = eQ % measureDivs
-            if 0 < barOver <= 6 and (eQ - barOver) >= sQ + minDur:
+            if 0 < barOver <= 6 and (eQ - barOver) >= sQ + 24:
                 eQ -= barOver
             sustainSpans.append((sQ, eQ))
         else:

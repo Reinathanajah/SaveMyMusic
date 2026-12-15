@@ -37,7 +37,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`GridViterbiDP.py, __init__.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 51`
+- **Graphify Community Membership**: `Community 0`, `Community 51`, `Community 74`
 - **Live AST Footprint**: `21` Graphify symbol nodes, `144` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

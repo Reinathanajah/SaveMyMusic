@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass
@@ -13,6 +14,8 @@ from scipy.signal import sosfiltfilt, butter
 from engine.ingress.HallReverb import HallAcousticProfile
 from engine.Schema import CandidateNoteGraph, InstrumentationPreset
 from engine.synthesis.SphereManifold import VirtualAcousticMixTarget
+
+_LOGGER = logging.getLogger(__name__)
 
 
 # Concert stage stereo pan positions [-1.0 left .. +1.0 right] for solo & orchestral presets
@@ -231,7 +234,8 @@ def adaptMsczVirtualAcoustics(
         elif info.filename == "audiosettings.json":
             try:
                 existingAudioCfg = json.loads(data.decode("utf-8"))
-            except Exception:
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                _LOGGER.warning("Malformed audiosettings.json in %s (%s); rebuilding defaults", dst, exc)
                 existingAudioCfg = {}
 
     parts = _extractPartsFromMscx(mscxBytes) if mscxBytes is not None else [("1", "keyboard.piano", "Piano")]

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import subprocess
 from pathlib import Path
 
@@ -10,6 +11,8 @@ import soundfile as sf
 
 from engine.Config import resolveFfmpegPath, resolveFfprobePath
 from engine.Schema import AudioMetadata
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _highpassLeadWindow(
@@ -207,8 +210,8 @@ def decodeAudio(
                 data, sr = sf.read(str(src), dtype="float32", always_2d=True)
                 mono = data.mean(axis=1, dtype=np.float32)
                 return np.ascontiguousarray(mono, dtype=np.float32), int(sr)
-        except Exception:
-            pass
+        except (sf.LibsndfileError, RuntimeError, OSError, ValueError) as exc:
+            _LOGGER.debug("Native soundfile decode fallback to FFmpeg for %s: %s", src, exc)
 
     ffmpeg = resolveFfmpegPath(ffmpegPath)
     cmd = [

@@ -219,12 +219,17 @@ def _applyInpaintedNotes(
             report.rejectedPatches += 1
             continue
 
+        clampedOn = round(max(0.0, inp.onsetSec), 4)
+        clampedOff = round(min(max(graph.durationSec, bar.endSec), inp.offsetSec), 4)
+        if clampedOff <= clampedOn + 0.02:
+            report.rejectedPatches += 1
+            continue
         notes.append(
             NoteEvent(
                 instrumentId=inp.instrumentId,
                 midiPitch=inp.midiPitch,
-                onsetSec=round(max(0.0, inp.onsetSec), 4),
-                offsetSec=round(min(max(graph.durationSec, bar.endSec), inp.offsetSec), 4),
+                onsetSec=clampedOn,
+                offsetSec=clampedOff,
                 velocity=76,
                 confidence=0.72,
                 voice=1,

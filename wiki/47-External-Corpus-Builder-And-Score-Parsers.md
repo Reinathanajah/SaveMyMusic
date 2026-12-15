@@ -26,8 +26,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `4` module(s) (`CorpusBuilder.py, CorpusCatalog.py, ExternalFetcher.py, ScoreParsers.py`)
-- **Graphify Community Membership**: `Community 42`, `Community 79`, `Community 111`, `Community 124`, `Community 127`
-- **Live AST Footprint**: `71` Graphify symbol nodes, `685` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 42`, `Community 79`, `Community 111`, `Community 115`, `Community 124`, `Community 127`
+- **Live AST Footprint**: `71` Graphify symbol nodes, `688` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -60,8 +60,8 @@ flowchart LR
   OW_engine_dna_CorpusBuilder_py --> DN_engine_Schema_py
   OW_engine_dna_CorpusBuilder_py --> DN_engine_dna_VEBUniverse_py
   OW_engine_dna_CorpusBuilder_py --> DN_engine_Config_py
-  OW_engine_dna_CorpusBuilder_py --> DN_engine_dna_Schema_py
   OW_engine_dna_CorpusBuilder_py --> DN_engine_calibration_DeTailStore_py
+  OW_engine_dna_CorpusBuilder_py --> DN_engine_dna_Schema_py
   OW_engine_dna_CorpusBuilder_py --> DN_engine_ingress_FFmpegLoader_py
   OW_engine_dna_ExternalFetcher_py --> OW_engine_dna_CorpusCatalog_py
   UP_engine_dna_InstrumentTaxonomy_py --> OW_engine_dna_CorpusCatalog_py
@@ -129,30 +129,36 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/dna/CorpusBuilder.py` | `engine.dna.CorpusBuilder` | `381` | `15` | `C79` | `202` | `0` | `0` | `2` / `11` |
+| `engine/dna/CorpusBuilder.py` | `engine.dna.CorpusBuilder` | `386` | `15` | `C79` | `204` | `1` | `0` | `2` / `11` |
 | `engine/dna/CorpusCatalog.py` | `engine.dna.CorpusCatalog` | `200` | `10` | `C111` | `62` | `10` | `2` | `1` / `4` |
-| `engine/dna/ExternalFetcher.py` | `engine.dna.ExternalFetcher` | `471` | `12` | `C111` | `211` | `0` | `0` | `6` / `14` |
+| `engine/dna/ExternalFetcher.py` | `engine.dna.ExternalFetcher` | `477` | `12` | `C111` | `212` | `1` | `0` | `6` / `14` |
 | `engine/dna/ScoreParsers.py` | `engine.dna.ScoreParsers` | `541` | `15` | `C42` | `210` | `5` | `0` | `2` / `24` |
 
 ### `engine/dna/CorpusBuilder.py`
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_LOGGER` | `L43` | `logging.getLogger(__name__)` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_findPairedLiveAudio` | internal | `L42` | `5` | `(scorePath) -> Path \| None` | Locate a paired live concert recording beside `score_path` (`<stem>_live.*`). |
-| `_makeExemplarHint` | internal | `L51` | `5` | `(node, audioSource) -> str` | Create a compact, non-leaky stylistic hint string for Bagian C/D symbolic guidance. |
-| `_scanRealScores` | internal | `L66` | `6` | `(directory) -> list[Path]` | - |
-| `_parseScoreForCorpus` | internal | `L77` | `3` | `(fp, preset, maxBars, *, allowStringsTranscription) -> CandidateNoteGraph \| None` | - |
-| `_finalizeCompiledUniverse` | internal | `L92` | `3` | `(compiledPairs, outDbPath, preset, codecProfile) -> UniverseManifest` | - |
-| `compileDnaUniverse` | **public** | `L106` | `7` | `(preset, outDbPath, piecesPerStyle, barsPerPiece, codecProfile, scoresDir, calibrationStore,...` | 100% Real External-Corpus Blackbox Universe Compiler. |
-| `_collectPieceSpecs` | internal | `L142` | `8` | `(scoreFiles, targetDir, preset, piecesPerStyle, barsPerPiece) -> list[tuple[str, str, Candid...` | - |
-| `_renderAndPackPieces` | internal | `L166` | `13` | `(pieceSpecs, preset, codecProfile, calibrationStore, dynKey, ccfg, musescorePath, ffmpegPath...` | - |
-| `_collectScaledSpecs` | internal | `L201` | `11` | `(scoreFiles, targetDir, preset, maxPerStyle, maxBars) -> tuple[list[tuple[str, str, Candidat...` | - |
-| `_packLiveDtwRenders` | internal | `L230` | `14` | `(needRender, preset, calibrationStore, dynKey, ccfg, musescorePath, ffmpegPath) -> tuple[lis...` | - |
-| `_loadCachedLiveBarSlices` | internal | `L274` | `8` | `(liveAudio, cacheJson, ccfg, ffmpegPath) -> dict[int, np.ndarray] \| None` | - |
-| `_prepareLiveSpecs` | internal | `L293` | `7` | `(liveSpecs, maxBars) -> tuple[list[tuple[str, str, CandidateNoteGraph, Path, Path]], list[tu...` | - |
-| `compileScaledDnaUniverse` | **public** | `L309` | `15` | `(preset, outDbPath, maxPerStyle, barsPerPiece, codecProfile, scoresDir, calibrationStore, mu...` | Gate 6 Large-Scale Real External-Corpus Blackbox Compiler (300-400+ real scores + live audio). |
+| `_findPairedLiveAudio` | internal | `L46` | `5` | `(scorePath) -> Path \| None` | Locate a paired live concert recording beside `score_path` (`<stem>_live.*`). |
+| `_makeExemplarHint` | internal | `L55` | `5` | `(node, audioSource) -> str` | Create a compact, non-leaky stylistic hint string for Bagian C/D symbolic guidance. |
+| `_scanRealScores` | internal | `L70` | `6` | `(directory) -> list[Path]` | - |
+| `_parseScoreForCorpus` | internal | `L81` | `3` | `(fp, preset, maxBars, *, allowStringsTranscription) -> CandidateNoteGraph \| None` | - |
+| `_finalizeCompiledUniverse` | internal | `L96` | `3` | `(compiledPairs, outDbPath, preset, codecProfile) -> UniverseManifest` | - |
+| `compileDnaUniverse` | **public** | `L110` | `7` | `(preset, outDbPath, piecesPerStyle, barsPerPiece, codecProfile, scoresDir, calibrationStore,...` | 100% Real External-Corpus Blackbox Universe Compiler. |
+| `_collectPieceSpecs` | internal | `L146` | `8` | `(scoreFiles, targetDir, preset, piecesPerStyle, barsPerPiece) -> list[tuple[str, str, Candid...` | - |
+| `_renderAndPackPieces` | internal | `L170` | `13` | `(pieceSpecs, preset, codecProfile, calibrationStore, dynKey, ccfg, musescorePath, ffmpegPath...` | - |
+| `_collectScaledSpecs` | internal | `L205` | `11` | `(scoreFiles, targetDir, preset, maxPerStyle, maxBars) -> tuple[list[tuple[str, str, Candidat...` | - |
+| `_packLiveDtwRenders` | internal | `L234` | `14` | `(needRender, preset, calibrationStore, dynKey, ccfg, musescorePath, ffmpegPath) -> tuple[lis...` | - |
+| `_loadCachedLiveBarSlices` | internal | `L278` | `8` | `(liveAudio, cacheJson, ccfg, ffmpegPath) -> dict[int, np.ndarray] \| None` | - |
+| `_prepareLiveSpecs` | internal | `L298` | `7` | `(liveSpecs, maxBars) -> tuple[list[tuple[str, str, CandidateNoteGraph, Path, Path]], list[tu...` | - |
+| `compileScaledDnaUniverse` | **public** | `L314` | `15` | `(preset, outDbPath, maxPerStyle, barsPerPiece, codecProfile, scoresDir, calibrationStore, mu...` | Gate 6 Large-Scale Real External-Corpus Blackbox Compiler (300-400+ real scores + live audio). |
 
 ### `engine/dna/CorpusCatalog.py`
 
@@ -208,30 +214,36 @@ flowchart LR
 
 ### `engine/dna/ExternalFetcher.py`
 
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_LOGGER` | `L17` | `logging.getLogger(__name__)` |
+
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_extFromMedia` | internal | `L39` | `5` | `(url, mime) -> str` | - |
-| `resolveWikimediaAudioUrl` | **public** | `L47` | `7` | `(wikiTitle, client) -> tuple[str \| None, str]` | Query Wikimedia Commons API for direct original audio URL and extension. |
-| `_downloadFileCached` | internal | `L69` | `8` | `(url, dst, client, maxBytes) -> bool` | - |
-| `_discoverOpenscoreMahlerMxl` | internal | `L95` | `6` | `(folderApiUrl, client) -> str \| None` | - |
-| `_resolveLiveAudioForItem` | internal | `L108` | `9` | `(spec, styleDir, downloadLiveAudio, client) -> Path \| None` | - |
-| `fetchRealExternalCorpus` | **public** | `L127` | `10` | `(corpusDir, piecesPerStyle, downloadLiveAudio, timeoutSec) -> list[DownloadedExternalItem]` | Download and cache real open-source classical & modern scores + live recordings. |
-| `_resolveWikimediaBatch` | internal | `L163` | `12` | `(titles, client) -> dict[str, tuple[str, str]]` | Resolve Wikimedia Commons file titles in batches of 25 API calls. |
-| `_appendScaledSpec` | internal | `L193` | `6` | `(specs, seenIds, perStyle, maxPerStyle, pieceId, styleLabel, composer, title, scoreUrl, scor...` | - |
-| `_collectAsapSpecs` | internal | `L207` | `11` | `(client, specs, seen, perStyle, cap) -> None` | - |
-| `_collectStringQuartetSpecs` | internal | `L225` | `10` | `(client, specs, seen, perStyle, cap) -> None` | - |
-| `_liederPriority` | internal | `L244` | `7` | `(p) -> tuple[int, int, str]` | - |
-| `_collectLiederSpecs` | internal | `L256` | `12` | `(client, specs, seen, perStyle, cap) -> None` | - |
-| `_legacyLiveMatch` | internal | `L278` | `6` | `(spec, styleDir, legacyCache) -> Path \| None` | - |
-| `_downloadWikiLive` | internal | `L288` | `5` | `(spec, styleDir, wikiResolved, wClient) -> Path \| None` | - |
-| `_resolveScaledLivePath` | internal | `L300` | `6` | `(spec, styleDir, legacyCache, wikiResolved, wClient) -> Path \| None` | - |
-| `_downloadScaledLiveAudios` | internal | `L314` | `9` | `(fetchedScores, wikiResolved, downloadLiveAudio, timeoutSec) -> list[DownloadedExternalItem]` | - |
-| `fetchScaledExternalCorpus` | **public** | `L336` | `11` | `(corpusDir, maxPerStyle, downloadLiveAudio, maxWorkers, timeoutSec) -> list[DownloadedExtern...` | Gate 6 Scaled Real Open-Source Corpus Fetcher (ASAP + OpenScore StringQuartets + Lieder). |
-| `fetchBlindBenchmarkAssets` | **public** | `L370` | `11` | `(benchmarkKey, outDir, timeoutSec) -> tuple[Path, Path]` | Download a strictly held-out real benchmark pair into `data/blind_benchmarks/`. |
-| `alignLiveAudioToScoreBarSpans` | **public** | `L400` | `5` | `(graph, scoreRefPcm, liveAudioPath, sampleRate, ffmpegPath, cqtCfg) -> tuple[dict[int, np.nd...` | Align a real live recording to a maestro score's bar grid using Chroma-CQT DTW, returning true timestamps. |
-| `alignLiveAudioToScoreBars` | **public** | `L437` | `1` | `(graph, scoreRefPcm, liveAudioPath, sampleRate, ffmpegPath, cqtCfg) -> dict[int, np.ndarray]` | Align a real live recording to a maestro score's bar grid using Chroma-CQT DTW. |
+| `_extFromMedia` | internal | `L42` | `5` | `(url, mime) -> str` | - |
+| `resolveWikimediaAudioUrl` | **public** | `L50` | `7` | `(wikiTitle, client) -> tuple[str \| None, str]` | Query Wikimedia Commons API for direct original audio URL and extension. |
+| `_downloadFileCached` | internal | `L72` | `8` | `(url, dst, client, maxBytes) -> bool` | - |
+| `_discoverOpenscoreMahlerMxl` | internal | `L99` | `6` | `(folderApiUrl, client) -> str \| None` | - |
+| `_resolveLiveAudioForItem` | internal | `L113` | `9` | `(spec, styleDir, downloadLiveAudio, client) -> Path \| None` | - |
+| `fetchRealExternalCorpus` | **public** | `L132` | `10` | `(corpusDir, piecesPerStyle, downloadLiveAudio, timeoutSec) -> list[DownloadedExternalItem]` | Download and cache real open-source classical & modern scores + live recordings. |
+| `_resolveWikimediaBatch` | internal | `L168` | `12` | `(titles, client) -> dict[str, tuple[str, str]]` | Resolve Wikimedia Commons file titles in batches of 25 API calls. |
+| `_appendScaledSpec` | internal | `L199` | `6` | `(specs, seenIds, perStyle, maxPerStyle, pieceId, styleLabel, composer, title, scoreUrl, scor...` | - |
+| `_collectAsapSpecs` | internal | `L213` | `11` | `(client, specs, seen, perStyle, cap) -> None` | - |
+| `_collectStringQuartetSpecs` | internal | `L231` | `10` | `(client, specs, seen, perStyle, cap) -> None` | - |
+| `_liederPriority` | internal | `L250` | `7` | `(p) -> tuple[int, int, str]` | - |
+| `_collectLiederSpecs` | internal | `L262` | `12` | `(client, specs, seen, perStyle, cap) -> None` | - |
+| `_legacyLiveMatch` | internal | `L284` | `6` | `(spec, styleDir, legacyCache) -> Path \| None` | - |
+| `_downloadWikiLive` | internal | `L294` | `5` | `(spec, styleDir, wikiResolved, wClient) -> Path \| None` | - |
+| `_resolveScaledLivePath` | internal | `L306` | `6` | `(spec, styleDir, legacyCache, wikiResolved, wClient) -> Path \| None` | - |
+| `_downloadScaledLiveAudios` | internal | `L320` | `9` | `(fetchedScores, wikiResolved, downloadLiveAudio, timeoutSec) -> list[DownloadedExternalItem]` | - |
+| `fetchScaledExternalCorpus` | **public** | `L342` | `11` | `(corpusDir, maxPerStyle, downloadLiveAudio, maxWorkers, timeoutSec) -> list[DownloadedExtern...` | Gate 6 Scaled Real Open-Source Corpus Fetcher (ASAP + OpenScore StringQuartets + Lieder). |
+| `fetchBlindBenchmarkAssets` | **public** | `L376` | `11` | `(benchmarkKey, outDir, timeoutSec) -> tuple[Path, Path]` | Download a strictly held-out real benchmark pair into `data/blind_benchmarks/`. |
+| `alignLiveAudioToScoreBarSpans` | **public** | `L406` | `5` | `(graph, scoreRefPcm, liveAudioPath, sampleRate, ffmpegPath, cqtCfg) -> tuple[dict[int, np.nd...` | Align a real live recording to a maestro score's bar grid using Chroma-CQT DTW, returning true timestamps. |
+| `alignLiveAudioToScoreBars` | **public** | `L443` | `1` | `(graph, scoreRefPcm, liveAudioPath, sampleRate, ffmpegPath, cqtCfg) -> dict[int, np.ndarray]` | Align a real live recording to a maestro score's bar grid using Chroma-CQT DTW. |
 
 ### `engine/dna/ScoreParsers.py`
 

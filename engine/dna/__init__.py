@@ -35,7 +35,6 @@ from engine.dna.CorpusBuilder import (
     parseExternalMusicxmlToGraph,
 )
 from engine.dna.DNABridge import (
-    DNABridgeReport,
     adaptPriorToDna,
     applyDnaConductorReinforcement,
     buildDnaPromptContext,
@@ -111,7 +110,6 @@ __all__ = [
     "Basis3SoundVector",
     "DEFAULT_BLIND_BENCHMARK_DIR",
     "DEFAULT_EXTERNAL_CORPUS_DIR",
-    "DNABridgeReport",
     "DNAUniverseStore",
     "HOLD_OUT_PATTERNS",
     "INSTRUMENT_BY_ID",
