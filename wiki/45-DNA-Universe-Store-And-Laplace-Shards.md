@@ -44,8 +44,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `6` module(s) (`BarPacker.py, BarPackerFeatures.py, CSRIndex.py, InstrumentTaxonomy.py, LaplaceShard.py, VEBUniverse.py`)
-- **Graphify Community Membership**: `Community 5`, `Community 14`, `Community 26`, `Community 35`, `Community 38`, `Community 45`, `Community 65`, `Community 89`
-- **Live AST Footprint**: `100` Graphify symbol nodes, `901` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 5`, `Community 13`, `Community 14`, `Community 26`, `Community 35`, `Community 38`, `Community 45`, `Community 79`, `Community 100`
+- **Live AST Footprint**: `100` Graphify symbol nodes, `904` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -152,6 +152,7 @@ flowchart LR
 | `tests/test_all_features_and_byok_isolated.py` | `3` |
 | `tests/test_dna_part_c.py` | `3` |
 | `tests/test_dna_part_d.py` | `3` |
+| `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
 | `tests/test_unit1e_hybrid_ropetree_dna_loop.py` | `3` |
 | `tests/test_unit1f_form_and_concert_engraving.py` | `3` |
 
@@ -159,7 +160,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `280` | `14` | `C35` | `128` | `0` | `0` | `1` / `9` |
+| `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `280` | `14` | `C35` | `131` | `0` | `0` | `1` / `9` |
 | `engine/dna/BarPackerFeatures.py` | `engine.dna.BarPackerFeatures` | `368` | `12` | `C35` | `121` | `5` | `0` | `3` / `13` |
 | `engine/dna/CSRIndex.py` | `engine.dna.CSRIndex` | `406` | `11` | `C14` | `155` | `12` | `1` | `6` / `3` |
 | `engine/dna/InstrumentTaxonomy.py` | `engine.dna.InstrumentTaxonomy` | `403` | `8` | `C26` | `149` | `14` | `3` | `7` / `7` |

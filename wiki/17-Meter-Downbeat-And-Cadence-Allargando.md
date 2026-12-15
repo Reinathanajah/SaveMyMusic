@@ -30,7 +30,7 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `1` module(s) (`MeterTempoMap.py`)
-- **Graphify Community Membership**: `Community 59`
+- **Graphify Community Membership**: `Community 66`
 - **Live AST Footprint**: `15` Graphify symbol nodes, `93` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -70,7 +70,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/MeterTempoMap.py` | `engine.structure.MeterTempoMap` | `310` | `13` | `C59` | `93` | `0` | `0` | `0` / `14` |
+| `engine/structure/MeterTempoMap.py` | `engine.structure.MeterTempoMap` | `310` | `13` | `C66` | `93` | `0` | `0` | `0` / `14` |
 
 ### `engine/structure/MeterTempoMap.py`
 

@@ -219,6 +219,22 @@ def _smoothSegmentArray(arr: np.ndarray, cuts: list[int], sigma: float) -> np.nd
     return out
 
 
+def _printedRankBoundsForBeat(
+    beatIdx: int,
+    beatsPerBar: int,
+    printedBarDyns: list[str] | None,
+    levels: tuple[str, ...],
+) -> tuple[int, int]:
+    """FIX-05 Hard Timbral Ceiling Guard: clamp hidden rank to `[printedBarRank - 1, printedBarRank + 2]`."""
+    if not printedBarDyns:
+        return 0, len(levels) - 1
+    mIdx = min(len(printedBarDyns) - 1, max(0, beatIdx // max(1, beatsPerBar)))
+    pLv = printedBarDyns[mIdx]
+    pRank = levels.index(pLv) if pLv in levels else 4
+    hiCap = max(4, pRank + 2) if pRank <= 2 else pRank + 2
+    return max(0, pRank - 1), min(len(levels) - 1, hiCap)
+
+
 def _stepInverseBeatDynamics(
     hasNotes: np.ndarray,
     smoothBeatRmsDb: np.ndarray,
@@ -228,23 +244,32 @@ def _stepInverseBeatDynamics(
     climaxTotalSynDb: float,
     liveP95Db: float,
     hysteresisDb: float,
+    beatsPerBar: int = 4,
+    printedBarDyns: list[str] | None = None,
 ) -> tuple[list[str], int]:
     levels = _MUSESOUNDS_DYN_ORDER
     beatDyns: list[str] = []
-    curIdx, transitions = 4, 0
+    curIdx, transitions, lastChgBeat = 4, 0, -99
+    effHyst = max(float(hysteresisDb), 3.4)
     for k in range(len(hasNotes)):
+        loB, hiB = _printedRankBoundsForBeat(k, beatsPerBar, printedBarDyns, levels)
         if not hasNotes[k]:
+            curIdx = max(loB, min(hiB, curIdx))
             beatDyns.append(levels[curIdx])
             continue
         req1noteDb = (climaxTotalSynDb + float(smoothBeatRmsDb[k]) - liveP95Db) - float(boostDb[k])
-        bestIdx = int(np.argmin(np.abs(levelDbs - req1noteDb)))
-        if (k == 0) or (k in breakBeats):
+        bestIdx = max(loB, min(hiB, int(np.argmin(np.abs(levelDbs - req1noteDb)))))
+        isBreak = (k == 0) or (k in breakBeats)
+        if isBreak:
             if k > 0 and bestIdx != curIdx:
                 transitions += 1
-            curIdx = bestIdx
-        elif abs(req1noteDb - float(levelDbs[curIdx])) >= hysteresisDb and bestIdx != curIdx:
-            curIdx = max(0, min(len(levels) - 1, curIdx + int(np.clip(bestIdx - curIdx, -2, 2))))
+            curIdx, lastChgBeat = bestIdx, k
+        elif (k - lastChgBeat) >= 8 and abs(req1noteDb - float(levelDbs[curIdx])) >= effHyst and bestIdx != curIdx:
+            curIdx = max(loB, min(hiB, curIdx + int(np.clip(bestIdx - curIdx, -2, 2))))
             transitions += 1
+            lastChgBeat = k
+        else:
+            curIdx = max(loB, min(hiB, curIdx))
         beatDyns.append(levels[curIdx])
     return beatDyns, transitions
 
@@ -259,8 +284,9 @@ def solveMusesoundsInverseBeatDynamics(
     beatsPerBar: int,
     primaryArchetype: InstrumentArchetype = "hammered_plucked_poly",
     hysteresisDb: float = 2.0,
+    printedBarDyns: list[str] | None = None,
 ) -> tuple[list[str], int]:
-    """Sprint 2 Empirical MuseSounds Core Inverse Transfer Solver (`<dynamics print-object="no">`)."""
+    """Sprint 2 + FIX-05 Empirical MuseSounds Inverse Transfer Solver (`<dynamics print-object="no">`)."""
     nBeats = len(beatSpans)
     if nBeats == 0 or len(smoothBeatRmsDb) == 0:
         return [], 0
@@ -275,7 +301,7 @@ def solveMusesoundsInverseBeatDynamics(
 
     breakBeats = set(suddenBeats) | {m * beatsPerBar for m in suddenBars if 0 < m * beatsPerBar < nBeats}
     cuts = sorted({0, nBeats} | {b for b in breakBeats if 0 < b < nBeats})
-    boostDb = 15.0 * np.log10(np.maximum(1.0, _smoothSegmentArray(nEff, cuts, sigma=1.1)))
+    boostDb = 10.0 * np.log10(np.maximum(1.0, _smoothSegmentArray(nEff, cuts, sigma=1.1)))
     liveP95Db = float(np.percentile(smoothBeatRmsDb[activeMask], 95))
     boostP90 = float(np.percentile(boostDb[activeMask], 90))
     maxReqOffset = float(np.percentile((smoothBeatRmsDb[activeMask] - liveP95Db) - boostDb[activeMask], 96))
@@ -284,7 +310,8 @@ def solveMusesoundsInverseBeatDynamics(
         np.clip(table["ff"] - maxReqOffset, table["mp"] + boostP90, defaultClimax1note + boostP90)
     )
     return _stepInverseBeatDynamics(
-        hasNotes, smoothBeatRmsDb, boostDb, breakBeats, levelDbs, climaxTotalSynDb, liveP95Db, hysteresisDb
+        hasNotes, smoothBeatRmsDb, boostDb, breakBeats, levelDbs, climaxTotalSynDb, liveP95Db,
+        hysteresisDb, beatsPerBar=beatsPerBar, printedBarDyns=printedBarDyns,
     )
 
 
@@ -298,22 +325,22 @@ def _computeRawPrintedRanks(
     rmsP10, rmsP95 = float(np.percentile(barRmsDb, 10)), float(np.percentile(barRmsDb, 95))
     rmsSpan = max(3.0, rmsP95 - rmsP10)
     activeVels = barPeakVel[np.asarray(barNoteCounts) > 0]
-    velP10, velP95 = (
-        (float(np.percentile(activeVels, 10)), float(np.percentile(activeVels, 95)))
+    velP03, velP95 = (
+        (float(np.percentile(activeVels, 3)), float(np.percentile(activeVels, 95)))
         if len(activeVels) >= 4
         else (42.0, 112.0)
     )
-    velSpan = max(12.0, velP95 - velP10)
+    velSpan = max(12.0, velP95 - velP03)
 
     rawRanks = np.zeros(nBars, dtype=np.float64)
     for mI in range(nBars):
         rmsN = float(np.clip((barRmsDb[mI] - rmsP10) / rmsSpan, 0.0, 1.0))
-        velN = float(np.clip((barPeakVel[mI] - velP10) / velSpan, 0.0, 1.0))
+        velN = float(np.clip((barPeakVel[mI] - velP03) / velSpan, 0.0, 1.0))
         if barNoteCounts[mI] > 0 and (mI == nBars - 1 or (mI >= 1 and rmsN < velN - 0.25)):
             comb = 0.35 * rmsN + 0.65 * velN
         else:
             comb = 0.58 * rmsN + 0.42 * velN
-        rawRanks[mI] = float(np.clip(comb * 5.2, 0.0, 5.0))
+        rawRanks[mI] = float(np.clip(comb * 5.5, 0.0, 5.0))
 
     cuts = sorted({0, nBars} | {b for b in suddenBars if 0 < b < nBars})
     smoothRanks = _smoothSegmentArray(rawRanks, cuts, sigma=1.1)

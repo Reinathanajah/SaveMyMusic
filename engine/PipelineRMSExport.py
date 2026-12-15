@@ -416,6 +416,7 @@ def finalizeAndExportDualTracks(
                 outMscz=(outRoot / f"{pStem}Urtext.mscz") if exportMscz else None,
                 title=f"{scoreTitle} (Urtext)",
                 lockedTotalMeasures=tb.totalMeasuresA,
+                editorialUrtext=True,
             )
         )
 

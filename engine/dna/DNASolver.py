@@ -251,12 +251,20 @@ def _barProtectsChromaticHarmony(st: str, barNodes: list[BarFootprintNode]) -> b
     return bool(extended or (_STYLE_CHROMATIC_BASE_TOLERANCE.get(st, 0.35) >= 0.75))
 
 
-def _resolveBarExpression(st: str, barNodes: list[BarFootprintNode], tempoBpm: float) -> str:
+def _resolveBarExpression(
+    st: str,
+    barNodes: list[BarFootprintNode],
+    tempoBpm: float,
+    keyMode: str = "major",
+) -> str:
     expr = _STYLE_EXPRESSION_WORD.get(st, "espressivo")
-    if expr in ("cantabile", "espressivo"):
+    if expr in ("cantabile", "espressivo", "grazioso", "appassionato", "con fuoco"):
         totalNotes = sum(n.noteCount for n in barNodes)
         barDur = max(0.1, max((n.endSec - n.startSec for n in barNodes), default=1.0))
-        if (totalNotes / barDur) > 10.0 or tempoBpm > 135.0:
+        nps = totalNotes / barDur
+        if 0 < totalNotes and nps < 2.5:
+            return "mesto" if keyMode == "minor" else "espressivo"
+        if nps > 10.0 or (expr in ("cantabile", "espressivo") and tempoBpm > 135.0 and nps >= 5.0):
             return "con fuoco"
     return expr
 
@@ -270,6 +278,7 @@ def _assemblePiecewiseDnaBars(
     nodesByBar: dict[int, list[BarFootprintNode]],
     availableStyles: list[str],
     tempoBpm: float = 96.0,
+    keyMode: str = "major",
 ) -> tuple[list[BarDNAResult], list[tuple[int, int, float]], dict[str, float], list[StyleTransition], list[tuple[int, str]], list[int], list[float]]:
     barResults: list[BarDNAResult] = []
     allPairs: list[tuple[int, int, float]] = []
@@ -279,6 +288,7 @@ def _assemblePiecewiseDnaBars(
     protectionBars: list[int] = []
     allNorms: list[float] = []
     prevStyle: str | None = None
+    prevExpr: str | None = None
 
     for idx, mNum in enumerate(measureNumbers):
         st, recConf, post = chosenStyles[idx], recursiveConfs[idx], barPosteriors[idx]
@@ -294,12 +304,12 @@ def _assemblePiecewiseDnaBars(
         protect = _barProtectsChromaticHarmony(st, barNodes)
         if protect:
             protectionBars.append(mNum)
-        expr = _resolveBarExpression(st, barNodes, tempoBpm)
-        if prevStyle is None or st != prevStyle:
+        expr = _resolveBarExpression(st, barNodes, tempoBpm, keyMode=keyMode)
+        if prevStyle is None or st != prevStyle or expr != prevExpr:
             recommendedExprs.append((mNum, expr))
-            if prevStyle is not None:
+            if prevStyle is not None and st != prevStyle:
                 transitions.append(StyleTransition(measureNumber=mNum, fromStyle=prevStyle, toStyle=st, confidence=recConf))
-        prevStyle = st
+        prevStyle, prevExpr = st, expr
         barResults.append(
             BarDNAResult(
                 measureNumber=mNum, dominantStyle=st, eraGroup=_styleEra(st),
@@ -411,6 +421,6 @@ def solveSongDna(
     chosenStyles, recursiveConfs, totalDijkstraCost = _dijkstraStyleTrajectory(barPosteriors, availableStyles, switchPenalty)
     assembled = _assemblePiecewiseDnaBars(
         measureNumbers, chosenStyles, recursiveConfs, barPosteriors, matchesByBar, nodesByBar, availableStyles,
-        tempoBpm=float(graph.tempoBpm),
+        tempoBpm=float(graph.tempoBpm), keyMode=str(graph.keyMode),
     )
     return _summarizeSongProfile(pieceId, manifest.sha256Digest, chosenStyles, recursiveConfs, totalDijkstraCost, assembled)

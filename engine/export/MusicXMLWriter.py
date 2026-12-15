@@ -50,6 +50,7 @@ class BatchExportSpec:
     outMscz: str | Path | None = None
     title: str = "SaveMyMusic Recovered Score"
     lockedTotalMeasures: int | None = None
+    editorialUrtext: bool = False
 
 
 def writeMusicxmlScore(
@@ -59,10 +60,14 @@ def writeMusicxmlScore(
     title: str = "SaveMyMusic Recovered Score",
     exportCfg: ExportConfig | None = None,
     lockedTotalMeasures: int | None = None,
+    editorialUrtext: bool = False,
 ) -> Path:
     """Serialize a CandidateNoteGraph into publication-clean MusicXML 4.0."""
     cfg = exportCfg or ExportConfig(divisionsPerQuarter=DIVISIONS_PER_QUARTER, gridSubdivision=4)
-    smaps = _prepareScoreMaps(graph, preset, DIVISIONS_PER_QUARTER, cfg, lockedTotalMeasures=lockedTotalMeasures)
+    smaps = _prepareScoreMaps(
+        graph, preset, DIVISIONS_PER_QUARTER, cfg,
+        lockedTotalMeasures=lockedTotalMeasures, editorialUrtext=editorialUrtext,
+    )
 
     score = ET.Element("score-partwise", version="4.0")
     ET.SubElement(ET.SubElement(score, "work"), "work-title").text = title
@@ -124,6 +129,7 @@ def exportCandidateGraph(
     exportCfg: ExportConfig | None = None,
     musescorePath: Path | None = None,
     lockedTotalMeasures: int | None = None,
+    editorialUrtext: bool = False,
 ) -> tuple[Path, Path | None]:
     """Write MusicXML 4.0 and optionally convert to native `.mscz` via MuseScore 4 CLI."""
     xmlPath = writeMusicxmlScore(
@@ -133,6 +139,7 @@ def exportCandidateGraph(
         title=title,
         exportCfg=exportCfg,
         lockedTotalMeasures=lockedTotalMeasures,
+        editorialUrtext=editorialUrtext,
     )
     msczResult: Path | None = None
     if outMscz is not None:
@@ -160,6 +167,7 @@ def exportCandidateGraphBatch(
             title=sp.title,
             exportCfg=exportCfg,
             lockedTotalMeasures=sp.lockedTotalMeasures,
+            editorialUrtext=sp.editorialUrtext,
         )
         xmlPaths.append(xmlP)
         if sp.outMscz is not None:

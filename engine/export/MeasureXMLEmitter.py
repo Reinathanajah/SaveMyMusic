@@ -24,6 +24,57 @@ from engine.export.NoteXMLBuilder import (
 from engine.Schema import TempoChangeEvent
 
 
+_PEDAL_PAIR_REDUCE: dict[tuple[str, str], str | None] = {
+    ("start", "stop"): None,
+    ("change", "stop"): "stop",
+    ("stop", "start"): "change",
+    ("start", "change"): "start",
+    ("change", "change"): "change",
+    ("start", "start"): "start",
+    ("stop", "stop"): "stop",
+    ("stop", "change"): "change",
+    ("change", "start"): "change",
+}
+
+
+def _reducePedalActionsAtDiv(actions: list[str]) -> list[str]:
+    """Atomically collapse multiple pedal actions at the same `posDiv` (0 stacked `| ^` marks)."""
+    cur: str | None = None
+    for act in actions:
+        if cur is None:
+            cur = act
+        else:
+            cur = _PEDAL_PAIR_REDUCE.get((cur, act), act)
+    return [cur] if cur is not None else []
+
+
+def _findSlurAttackChunkIdx(plan: list[tuple], lastIdx: int) -> int:
+    atkIdx = lastIdx
+    leadPitch = plan[lastIdx][10][0][0]
+    while atkIdx > 0 and not plan[atkIdx - 1][0] and plan[atkIdx][10][0][2]:
+        prevSpecs = plan[atkIdx - 1][10]
+        if not prevSpecs or prevSpecs[0][0] != leadPitch:
+            break
+        atkIdx -= 1
+    return atkIdx
+
+
+def _closeOpenSlurBeforeRest(ctx: _MeasureEmitContext, plan: list[tuple]) -> None:
+    """R10 hard rest-barrier & EOF slur closer: close on last pitched note or cancel 1-note orphan start."""
+    if ctx.slurState is None or not ctx.slurState[0]:
+        return
+    lastIdx = next((k for k in range(len(plan) - 1, -1, -1) if not plan[k][0] and plan[k][10]), -1)
+    if lastIdx >= 0:
+        atkIdx = _findSlurAttackChunkIdx(plan, lastIdx)
+        atkSpec = plan[atkIdx][10][0]
+        if atkSpec[5] and not atkSpec[6]:
+            plan[atkIdx][10][0] = (*atkSpec[:5], False, atkSpec[6], atkSpec[7])
+        else:
+            endSpec = plan[lastIdx][10][0]
+            plan[lastIdx][10][0] = (*endSpec[:6], True, endSpec[7])
+    ctx.slurState[0] = False
+
+
 @dataclass
 class _MeasureEmitContext:
     measureEl: ET.Element
@@ -54,6 +105,7 @@ class _MeasureEmitContext:
     hdEvts: dict[int, str]
     wStarts: dict[int, tuple[str, bool]]
     wStops: dict[int, bool]
+    closeSlurAtMeasureEnd: bool = False
     usedPDivs: set[int] = field(default_factory=set)
     usedODivs: set[int] = field(default_factory=set)
     usedUDivs: set[int] = field(default_factory=set)
@@ -95,11 +147,13 @@ class _MeasureEmitContext:
                 for act in self.oEvts[d]:
                     _appendOctaveShiftDirection(self.measureEl, act, staffNum=self.staffNum)
                 self.usedODivs.add(d)
+        pendingPeds: list[str] = []
         for d in sorted(self.pEvts):
             if d <= posDiv and d not in self.usedPDivs:
-                for pAct in self.pEvts[d]:
-                    _appendPedalDirection(self.measureEl, pAct, staffNum=self.staffNum)
+                pendingPeds.extend(self.pEvts[d])
                 self.usedPDivs.add(d)
+        for pAct in _reducePedalActionsAtDiv(pendingPeds):
+            _appendPedalDirection(self.measureEl, pAct, staffNum=self.staffNum)
         for d in sorted(self.uEvts):
             if d <= posDiv and d not in self.usedUDivs:
                 for uTxt in self.uEvts[d]:
@@ -136,6 +190,8 @@ class _MeasureEmitContext:
 
 
 def _emitEmptyVoiceMeasure(ctx: _MeasureEmitContext) -> None:
+    if ctx.slurState is not None and ctx.slurState[0]:
+        ctx.slurState[0] = False
     ctx.emitTokenTempo(0, 0, ctx.measureDivs, isFerm=False)
     ctx.emitInlineDirectionsUpTo(0)
     ctx.emitWedgeStops([ctx.wStops[d] for d in sorted(ctx.wStops) if d <= 0])
@@ -153,6 +209,7 @@ def _appendRestGap(
     emittedTokens: list[BeamableToken],
     plan: list[tuple],
 ) -> int:
+    _closeOpenSlurBeforeRest(ctx, plan)
     for d, nt, dots, isTrip, tNorm in _decomposeWithMidpoint(
         cursor, gapDivs, ctx.measureDivs, ctx.timeSigNum, ctx.timeSigDen, isRest=True
     ):
@@ -261,6 +318,8 @@ def _buildVoicePlan(
 
     if cursor < ctx.measureDivs:
         _appendRestGap(ctx, cursor, ctx.measureDivs - cursor, True, emittedTokens, plan)
+    if ctx.closeSlurAtMeasureEnd:
+        _closeOpenSlurBeforeRest(ctx, plan)
     return emittedTokens, plan
 
 
@@ -399,6 +458,7 @@ def _emitVoiceMeasure(
     tempoChangeEvent: TempoChangeEvent | None = None,
     fallbackMeasureBpm: float = 100.0,
     fermataStretch: float = MUSESCORE_FERMATA_STRETCH,
+    closeSlurAtMeasureEnd: bool = False,
 ) -> None:
     """Emit a strictly sequential, gap-filled MusicXML voice stream for one measure."""
     ctx = _MeasureEmitContext(
@@ -412,6 +472,7 @@ def _emitVoiceMeasure(
         lastPlaybackDyn=lastPlaybackDyn, pEvts=pedalEvents or {}, oEvts=octaveEvents or {},
         uEvts=unaCordaEvents or {}, tEvts=hiddenBeatTempos or {}, hdEvts=hiddenBeatDynamics or {},
         wStarts=wedgeStarts or {}, wStops=wedgeStops or {},
+        closeSlurAtMeasureEnd=closeSlurAtMeasureEnd,
     )
     if not events:
         _emitEmptyVoiceMeasure(ctx)

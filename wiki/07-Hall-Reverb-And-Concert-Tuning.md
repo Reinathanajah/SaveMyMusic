@@ -42,8 +42,8 @@ $$
 
 - **Architectural Layer**: **Layer 0: Ingress & Acoustics**
 - **Owned Tree Nodes**: `1` module(s) (`HallReverb.py`)
-- **Graphify Community Membership**: `Community 13`, `Community 98`, `Community 102`
-- **Live AST Footprint**: `12` Graphify symbol nodes, `233` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 86`, `Community 98`
+- **Live AST Footprint**: `12` Graphify symbol nodes, `236` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -118,6 +118,7 @@ flowchart LR
 | `tests/test_all_features_and_byok_isolated.py` | `3` |
 | `tests/test_internal_dry_grid_subtraction_dual.py` | `3` |
 | `tests/test_s04_statetensor_transkun_rob.py` | `3` |
+| `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
 | `tests/test_s09_urtext_dual_output.py` | `3` |
 | `tests/test_sprint1_routing_and_raw_anchors.py` | `3` |
 | `tests/test_sprint8_tuning_detail_codec.py` | `3` |
@@ -131,7 +132,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ingress/HallReverb.py` | `engine.ingress.HallReverb` | `404` | `11` | `C98` | `233` | `0` | `1` | `5` / `5` |
+| `engine/ingress/HallReverb.py` | `engine.ingress.HallReverb` | `404` | `11` | `C98` | `236` | `0` | `1` | `5` / `5` |
 
 ### `engine/ingress/HallReverb.py`
 

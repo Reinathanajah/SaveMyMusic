@@ -61,7 +61,7 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `4` module(s) (`Pipeline.py, PipelineFrontend.py, PipelineRMSExport.py, PipelineRefinement.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 11`, `Community 15`, `Community 24`, `Community 36`, `Community 54`, `Community 128`
+- **Graphify Community Membership**: `Community 6`, `Community 11`, `Community 15`, `Community 24`, `Community 100`
 - **Live AST Footprint**: `42` Graphify symbol nodes, `734` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -188,7 +188,7 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/Pipeline.py` | `engine.Pipeline` | `548` | `13` | `C24` | `226` | `0` | `0` | `6` / `2` |
 | `engine/PipelineFrontend.py` | `engine.PipelineFrontend` | `450` | `10` | `C11` | `189` | `0` | `2` | `4` / `4` |
-| `engine/PipelineRMSExport.py` | `engine.PipelineRMSExport` | `517` | `13` | `C36` | `169` | `0` | `1` | `6` / `3` |
+| `engine/PipelineRMSExport.py` | `engine.PipelineRMSExport` | `518` | `13` | `C24` | `169` | `0` | `1` | `6` / `3` |
 | `engine/PipelineRefinement.py` | `engine.PipelineRefinement` | `441` | `11` | `C6` | `150` | `0` | `2` | `2` / `5` |
 
 ### `engine/Pipeline.py`
@@ -277,7 +277,7 @@ flowchart LR
 | `writeByokAuditTrace` | **public** | `L270` | `3` | `(outRoot, stem, src, preset, byokProviderUsed, byokReceipts) -> None` | - |
 | `exportOptionalHeatmap` | **public** | `L296` | `7` | `(residualBars, outRoot, stem, title, preset, codecProfile, graph, structure, frontendMode, m...` | - |
 | `finalizeAndExportDualTracks` | **public** | `L343` | `7` | `(trackAPreQuant, outRoot, stem, scoreTitle, preset, routingPlan, cfg, audio, sr, exportMscz,...` | Quantize + Closed-Loop RMS Track A, fork Track B (<80 ms), and export both in 1x MS4 `-j` batch. |
-| `assembleRecoveryResult` | **public** | `L438` | `13` | `(src, xmlPath, msczPath, heatmapJsonPath, heatmapHtmlPath, structure, graph, meanSliceRes, i...` | - |
+| `assembleRecoveryResult` | **public** | `L439` | `13` | `(src, xmlPath, msczPath, heatmapJsonPath, heatmapHtmlPath, structure, graph, meanSliceRes, i...` | - |
 
 ### `engine/PipelineRefinement.py`
 

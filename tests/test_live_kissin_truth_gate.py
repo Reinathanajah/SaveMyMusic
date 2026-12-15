@@ -41,6 +41,12 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
 
     durErr = totalRests = lhRests = bar4Rests = attacks = n32 = tups = stacs = slurs = 0
     floatingCrossRestSlurs = hiddenFffBars14 = hiddenDynAll = microTempoAll = unaTreCollisions = 0
+    pedTags = stackedPed = hpTotal = 0
+    visDynByBar: dict[int, list[str]] = {}
+    wordsByBar: dict[int, list[str]] = {}
+    octStarts: list[tuple[int, int]] = []
+    rhBassClefBars: list[int] = []
+    slurB5Lh = tenutosB69Lh = 0
     slurOpen = {"1": False, "2": False}
     divPerQ = 24
 
@@ -55,6 +61,7 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
         vs: dict[str, int] = {}
         curDiv = 0
         unaAtDiv: dict[int, list[str]] = {}
+        pedAtDiv: dict[int, list[str]] = {}
 
         for ch in m:
             if ch.tag == "backup":
@@ -63,20 +70,47 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
             if ch.tag == "forward":
                 curDiv += int(ch.findtext("duration") or "0")
                 continue
-            if ch.tag == "direction":
-                dt = ch.find("direction-type")
-                snd = ch.find("sound")
-                if snd is not None and "tempo" in snd.attrib and (dt is None or dt.find("metronome") is None):
+            if ch.tag == "attributes":
+                for cl in ch.findall("clef"):
+                    if cl.attrib.get("number") == "1" and cl.findtext("sign") == "F":
+                        rhBassClefBars.append(mNum)
+                continue
+            if ch.tag == "sound":
+                if "tempo" in ch.attrib:
                     microTempoAll += 1
-                if dt is not None:
+                continue
+            if ch.tag == "direction":
+                dts = ch.findall("direction-type")
+                snd = ch.find("sound")
+                hasMetro = any(d.find("metronome") is not None for d in dts)
+                if snd is not None and "tempo" in snd.attrib and not hasMetro:
+                    microTempoAll += 1
+                for dt in dts:
                     dyn = dt.find("dynamics")
-                    if dyn is not None and dyn.attrib.get("print-object") == "no":
-                        hiddenDynAll += 1
-                        if mNum <= 4 and any(d.tag in ("ff", "fff") for d in dyn):
-                            hiddenFffBars14 += 1
+                    if dyn is not None:
+                        tags = [d.tag for d in dyn]
+                        if dyn.attrib.get("print-object") == "no":
+                            hiddenDynAll += 1
+                            if mNum <= 4 and any(t in ("ff", "fff") for t in tags):
+                                hiddenFffBars14 += 1
+                        else:
+                            visDynByBar.setdefault(mNum, []).extend(tags)
                     words = dt.findtext("words")
-                    if words and words.strip().lower() in ("una corda", "tre corde"):
-                        unaAtDiv.setdefault(curDiv, []).append(words.strip().lower())
+                    if words:
+                        wl = words.strip().lower()
+                        wordsByBar.setdefault(mNum, []).append(wl)
+                        if wl in ("una corda", "tre corde"):
+                            unaAtDiv.setdefault(curDiv, []).append(wl)
+                    ped = dt.find("pedal")
+                    if ped is not None:
+                        pedTags += 1
+                        pedAtDiv.setdefault(curDiv, []).append(ped.attrib.get("type", ""))
+                    wdg = dt.find("wedge")
+                    if wdg is not None and wdg.attrib.get("type") in ("crescendo", "diminuendo"):
+                        hpTotal += 1
+                    osh = dt.find("octave-shift")
+                    if osh is not None and osh.attrib.get("type") in ("down", "up"):
+                        octStarts.append((mNum, curDiv))
                 continue
             if ch.tag != "note":
                 continue
@@ -114,11 +148,15 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
                     if sl.attrib.get("type") == "start":
                         slurs += 1
                         slurOpen[stStr] = True
+                        if mNum == 5 and stInt == 2:
+                            slurB5Lh += 1
                     elif sl.attrib.get("type") == "stop":
                         slurOpen[stStr] = False
                 arts = nots.find("articulations")
                 if arts is not None and arts.find("staccato") is not None:
                     stacs += 1
+                if arts is not None and arts.find("tenuto") is not None and mNum == 69 and stInt == 2:
+                    tenutosB69Lh += 1
 
             if ch.findtext("type") == "32nd" and not isTiedStop:
                 n32 += 1
@@ -140,6 +178,9 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
         for labels in unaAtDiv.values():
             if len(labels) >= 2:
                 unaTreCollisions += len(labels) - 1
+        for acts in pedAtDiv.values():
+            if len(acts) >= 2:
+                stackedPed += len(acts) - 1
         for vTot in vs.values():
             if vTot != expectedBarDivs:
                 durErr += 1
@@ -165,6 +206,15 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
         "hiddenDynAll": hiddenDynAll,
         "microTempoAll": microTempoAll,
         "unaTreCollisions": unaTreCollisions,
+        "pedTags": pedTags,
+        "stackedPed": stackedPed,
+        "hpTotal": hpTotal,
+        "visDynByBar": visDynByBar,
+        "wordsByBar": wordsByBar,
+        "octStarts": octStarts,
+        "rhBassClefBars": rhBassClefBars,
+        "slurB5Lh": slurB5Lh,
+        "tenutosB69Lh": tenutosB69Lh,
         "bar4G3Staff": bar4G3Staff,
         "barsAll": barsAll,
         "barsStaff": barsStaff,
@@ -264,8 +314,11 @@ def test_live_kissin_truth_gate() -> None:
         f"32nd={rec['n32']}({rec['n32ByBar']}) tups={rec['tups']} "
         f"swaps={swapsAll}(no95={swapsNo95}) B4_G3={rec['bar4G3Staff']} "
         f"stacs={rec['stacs']} slurs={rec['slurs']}/{urt['slurs']} floatSlurs={rec['floatingCrossRestSlurs']} "
-        f"hidFff14={rec['hiddenFffBars14']} unaColl={rec['unaTreCollisions']} "
-        f"urtEdits={urtextEdits} urtHidDyn={urt['hiddenDynAll']} urtMicroBpm={urt['microTempoAll']} "
+        f"hidFff14={rec['hiddenFffBars14']} hidDyn={rec['hiddenDynAll']}/{urt['hiddenDynAll']} "
+        f"hp={rec['hpTotal']}/{urt['hpTotal']} ped={rec['pedTags']}/{urt['pedTags']} "
+        f"stackedPed={rec['stackedPed']}/{urt['stackedPed']} unaColl={rec['unaTreCollisions']} "
+        f"urtEdits={urtextEdits} urtMicroBpm={urt['microTempoAll']} "
+        f"slurB5Lh={urt['slurB5Lh']} tenB69Lh={urt['tenutosB69Lh']} "
         f"hmFlagged={hmFlagged} hmMeanRes={hmMeanRes}"
     )
 
@@ -295,12 +348,32 @@ def test_live_kissin_truth_gate() -> None:
     assert int(rec["unaTreCollisions"]) == 0, f"una corda / tre corde collision detected: {rec['unaTreCollisions']}"
     assert urtextEdits == 2, f"Expected exact 2 surgical Urtext edits (Bar 5 D7, Bar 69 G7), got {urtextEdits}"
 
-    # === S09.5B Hard Gates (activated once Half 2 lands via SMM_TRUTH_GATE_HALF2=1) ===
-    if os.environ.get("SMM_TRUTH_GATE_HALF2") == "1":
-        assert int(rec["floatingCrossRestSlurs"]) == 0
-        assert int(rec["hiddenFffBars14"]) == 0
-        assert int(rec["stacs"]) <= 85
-        assert 105 <= int(rec["slurs"]) <= 140
-        assert int(urt["hiddenDynAll"]) == 0
-        assert int(urt["microTempoAll"]) == 0
-        assert int(urt["slurs"]) == int(rec["slurs"])
+    # === S09.5B Mandatory Hard Gates (Unconditionally Active) ===
+    assert int(rec["floatingCrossRestSlurs"]) == 0, f"Floating cross-rest slurs: {rec['floatingCrossRestSlurs']}"
+    assert int(urt["floatingCrossRestSlurs"]) == 0, f"Urtext floating cross-rest slurs: {urt['floatingCrossRestSlurs']}"
+    assert int(rec["hiddenFffBars14"]) == 0, f"Hidden ff/fff in Bars 1-4: {rec['hiddenFffBars14']}"
+    assert int(rec["hiddenDynAll"]) <= 50, f"Track A hidden dynamics {rec['hiddenDynAll']} > 50"
+    assert int(rec["hpTotal"]) <= 34, f"Track A hairpins {rec['hpTotal']} > 34"
+    assert int(rec["pedTags"]) <= 220, f"Track A pedal tags {rec['pedTags']} > 220"
+    assert int(urt["pedTags"]) <= 160, f"Track B pedal tags {urt['pedTags']} > 160"
+    assert int(rec["stackedPed"]) == 0, f"Track A stacked pedals: {rec['stackedPed']}"
+    assert int(urt["stackedPed"]) == 0, f"Track B stacked pedals: {urt['stackedPed']}"
+    assert int(rec["stacs"]) <= 85, f"Staccatos {rec['stacs']} > 85"
+    assert 105 <= int(rec["slurs"]) <= 140, f"Slurs {rec['slurs']} outside [105, 140]"
+    assert int(urt["slurs"]) == int(rec["slurs"]), f"Urtext slur count mismatch: {urt['slurs']} != {rec['slurs']}"
+    assert int(urt["slurB5Lh"]) >= 1, f"Collateral Bar 5 LH slur drop in Track B: {urt['slurB5Lh']}"
+    assert int(urt["tenutosB69Lh"]) >= 1, f"Collateral Bar 69 LH tenuto drop in Track B: {urt['tenutosB69Lh']}"
+    assert int(urt["hiddenDynAll"]) == 0, f"Track B hidden dynamics {urt['hiddenDynAll']} != 0"
+    assert int(urt["microTempoAll"]) == 0, f"Track B micro-BPM jitter {urt['microTempoAll']} != 0"
+    visDyn = rec["visDynByBar"]  # type: ignore[assignment]
+    assert "ff" in visDyn.get(5, []), f"Bar 5 expected ff, got {visDyn.get(5)}"
+    assert "mf" in visDyn.get(7, []), f"Bar 7 expected mf, got {visDyn.get(7)}"
+    wordsByBar = rec["wordsByBar"]  # type: ignore[assignment]
+    assert "mesto" in wordsByBar.get(1, []), f"Bar 1 expected 0-BYOK mesto, got {wordsByBar.get(1)}"
+    assert "con fuoco" in wordsByBar.get(5, []), f"Bar 5 expected 0-BYOK con fuoco, got {wordsByBar.get(5)}"
+    octStarts = rec["octStarts"]  # type: ignore[assignment]
+    assert not any(m == 4 for m, _ in octStarts), f"8va leaked into Bar 4: {octStarts}"
+    assert any(m == 5 and d == 0 for m, d in octStarts), f"Missing clean Bar 5 @0 8va start: {octStarts}"
+    rhBass = set(rec["rhBassClefBars"])  # type: ignore[arg-type]
+    for expectedBassBar in (8, 26, 72):
+        assert expectedBassBar in rhBass, f"Expected RH Bass Clef in Bar {expectedBassBar}, got {sorted(rhBass)}"

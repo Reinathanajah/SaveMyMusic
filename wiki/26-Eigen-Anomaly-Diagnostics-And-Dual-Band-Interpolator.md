@@ -29,9 +29,9 @@ $$
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
-- **Owned Tree Nodes**: `2` module(s) (`DualBandInterpolator.py, EigenNewton.py`)
+- **Owned Tree Nodes**: `3` module(s) (`DualBandInterpolator.py, EigenNewton.py, PedalCleaner.py`)
 - **Graphify Community Membership**: `Community 25`, `Community 53`
-- **Live AST Footprint**: `39` Graphify symbol nodes, `371` incident edges, **`0` circular imports**
+- **Live AST Footprint**: `40` Graphify symbol nodes, `380` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -48,11 +48,12 @@ flowchart LR
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_spectral_DualBandInterpolator_py["DualBandInterpolator.py"]
     OW_engine_spectral_EigenNewton_py["EigenNewton.py"]
+    OW_engine_spectral_PedalCleaner_py["PedalCleaner.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (44)"]
+    DN_engine_Schema_py["Schema.py (47)"]
     DN_engine_spectral_EigenModels_py["EigenModels.py (16)"]
-    DN_engine_Config_py["Config.py (11)"]
+    DN_engine_Config_py["Config.py (10)"]
     DN_engine_spectral_GaussNewtonSolver_py["GaussNewtonSolver.py (10)"]
     DN_engine_spectral_HotSpectralDB_py["HotSpectralDB.py (8)"]
     DN_engine_calibration_DeTailStore_py["DeTailStore.py (5)"]
@@ -74,6 +75,8 @@ flowchart LR
   OW_engine_spectral_EigenNewton_py --> DN_engine_spectral_HotSpectralDB_py
   OW_engine_spectral_EigenNewton_py --> DN_engine_calibration_DeTailStore_py
   OW_engine_spectral_EigenNewton_py --> DN_engine_Config_py
+  OW_engine_spectral_DualBandInterpolator_py --> OW_engine_spectral_PedalCleaner_py
+  OW_engine_spectral_PedalCleaner_py --> DN_engine_Schema_py
 ```
 
 ### Upstream Callers & Importers (`engine/`)
@@ -94,9 +97,9 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `44` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `47` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/spectral/EigenModels.py` | `16` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
-| `engine/Config.py` | `11` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/Config.py` | `10` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/spectral/GaussNewtonSolver.py` | `10` | [25-Continuous-Gauss-Newton-Optimizer](25-Continuous-Gauss-Newton-Optimizer.md) |
 | `engine/spectral/HotSpectralDB.py` | `8` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/calibration/DeTailStore.py` | `5` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
@@ -108,9 +111,10 @@ flowchart LR
 | Test Suite | Graphify Reference Edges |
 |---|---:|
 | `tests/test_all_features_and_byok_isolated.py` | `6` |
-| `tests/test_s08_t5_stitching_r8.py` | `5` |
-| `tests/test_sprint3_pedal_deinflation.py` | `3` |
+| `tests/test_s08_t5_stitching_r8.py` | `3` |
+| `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
 | `tests/test_transition_step4_eigen_newton_byok.py` | `3` |
+| `tests/test_sprint3_pedal_deinflation.py` | `1` |
 | `tests/test_sprint8_tuning_detail_codec.py` | `1` |
 | `tests/test_wp3_dual_clock_bus.py` | `1` |
 
@@ -118,14 +122,15 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/DualBandInterpolator.py` | `engine.spectral.DualBandInterpolator` | `470` | `12` | `C25` | `153` | `0` | `1` | `1` / `17` |
+| `engine/spectral/DualBandInterpolator.py` | `engine.spectral.DualBandInterpolator` | `307` | `12` | `C25` | `100` | `0` | `1` | `1` / `9` |
 | `engine/spectral/EigenNewton.py` | `engine.spectral.EigenNewton` | `500` | `10` | `C53` | `218` | `0` | `1` | `1` / `14` |
+| `engine/spectral/PedalCleaner.py` | `engine.spectral.PedalCleaner` | `197` | `10` | `C25` | `62` | `0` | `0` | `0` / `8` |
 
 ### `engine/spectral/DualBandInterpolator.py`
 
 #### Classes & Complete Data Contracts
 
-##### `DualBandInterpolationReport` (`L15`)
+##### `DualBandInterpolationReport` (`L16`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -142,24 +147,16 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_midiToCqtBin` | internal | `L26` | `1` | `(midiPitch, cqtCfg, nBins) -> int` | - |
-| `_harmonicEnergyProfile` | internal | `L33` | `3` | `(vCqt, midiPitch, f0, f1, cqtCfg) -> np.ndarray` | Extract 1D frame-by-frame harmonic energy (`0.65*H1 + 0.35*H2`) for one note in `[f0, f1)`. |
-| `_mergeTinySustainFragments` | internal | `L58` | `4` | `(rawSustain) -> list[list[float]]` | Keep real pianist foot lifts intact; only coalesce ultra-tiny (< 0.04s) duplicate fragments. |
-| `_harmonicBassCuts` | internal | `L71` | `8` | `(notes) -> list[float]` | Harmonic bass change flutter cuts (`midi <= 54`, >= 0.35s) flush old harmony every half-bar/beat. |
-| `_isRapidStepwiseRun` | internal | `L89` | `3` | `(allPitches, idxLo, idxHi, localRate) -> bool` | Rapid stepwise scale detector (e.g. concert octave/monophonic scale run): lift pedal! |
-| `_applyHalfPedalDuty` | internal | `L99` | `5` | `(a, segEnd, localRate) -> float` | Concert half-pedal clarity duty-cycle on dense chromatic washes (62% duty, max 0.68s). |
-| `_splitSustainSpan` | internal | `L108` | `8` | `(s0, e0, conf, harmCuts, allOnsets, allPitches, durationSec, flushGapSec) -> list[PedalEvent]` | - |
-| `_trimHallOverhangSpan` | internal | `L146` | `10` | `(s0, e0, audio, sampleRate, hallRt60Sec) -> float` | R8: Remove concert-hall tail overhang (`min(0.18, 0.08 * RT60)`) & silent tail fade on CC64 spans. |
-| `_demudPedalsHarmonicHalfpedal` | internal | `L170` | `10` | `(pedals, notes, audio, sampleRate, durationSec, hallRt60Sec) -> list[PedalEvent]` | Sprint 3 + R8 RT60-Aware 1:1 Sustain Pedal Consolidator & Sub-Bass Clarity Cleaner: |
-| `_clusterChordNotes` | internal | `L215` | `3` | `(seq) -> list[list[NoteEvent]]` | Group simultaneous chord notes (<= 16 ms) so inter-note interpolation acts on sequential events. |
-| `_transientOnsetShift` | internal | `L229` | `5` | `(flux, fOn, nFrames, fluxP50, fsec) -> float` | Band 1 (Fast 1024-pt Transient): gentle sub-frame onset snap (+-1 frame) onto a crisp isolated hammer peak. |
-| `_gapBridgeRatio` | internal | `L240` | `4` | `(vCqt, lead, fOn, tOn, ioi, fsec, nFrames, cqtCfg) -> float` | Band 2 (High-Freq 4096-pt / CQT Harmonic Sustain): dual-band bridge ratio across [n_i .. n_{i+1}]. |
-| `_refineStaccato` | internal | `L262` | `12` | `(lead, instId, ioi, dpNext, gapBridgeRatio, attackSharpness, hallBias) -> tuple[str, bool, b...` | Returns `(new_articulation, slur_restored, fake_staccato_cleared)`. |
-| `_refineSoftConnection` | internal | `L285` | `7` | `(lead, ioi, dpNext, gapBridgeRatio, leadRawDur, hallBias) -> bool` | Restore cantabile/melodic legato slurs where Band 2 harmonic energy bridges across the boundary. |
-| `_refineClusterArticulation` | internal | `L301` | `7` | `(lead, instId, nxtGrp, ioi, gapBridgeRatio, attackSharpness, hallBias) -> tuple[str, int, int]` | Dual-Band Articulation Refinement. Returns `(new_art, slurs_restored, fake_staccatos_cleared)`. |
-| `_emitClusterNotes` | internal | `L322` | `5` | `(grp, onsetShift, newArt, attackSharpness) -> tuple[list[NoteEvent], int]` | Soft-Stem Clarity & Attack Preservation (no muffled < 38 velocity wash on melodic notes!). |
-| `_interpolateStream` | internal | `L352` | `6` | `(instId, seq, hotDb, fluxP50, cqtCfg, counts, hallRt60Sec, skipOnsetShift) -> list[NoteEvent]` | - |
-| `applyDualBandPerNoteInterpolation` | **public** | `L390` | `11` | `(graph, hotDb, audio, sampleRate, cqtCfg, hallRt60Sec, enablePedalDemudder, skipOnsetShift)...` | Dual-Band Per-Note Interpolator (Fast-Time 1024-pt Transient Band + High-Freq 4096-pt Harmonic Sustain Band) operating directly between n... |
+| `_harmonicEnergyProfile` | internal | `L27` | `3` | `(vCqt, midiPitch, f0, f1, cqtCfg) -> np.ndarray` | Extract 1D frame-by-frame harmonic energy (`0.65*H1 + 0.35*H2`) for one note in `[f0, f1)`. |
+| `_clusterChordNotes` | internal | `L52` | `3` | `(seq) -> list[list[NoteEvent]]` | Group simultaneous chord notes (<= 16 ms) so inter-note interpolation acts on sequential events. |
+| `_transientOnsetShift` | internal | `L66` | `5` | `(flux, fOn, nFrames, fluxP50, fsec) -> float` | Band 1 (Fast 1024-pt Transient): gentle sub-frame onset snap (+-1 frame) onto a crisp isolated hammer peak. |
+| `_gapBridgeRatio` | internal | `L77` | `4` | `(vCqt, lead, fOn, tOn, ioi, fsec, nFrames, cqtCfg) -> float` | Band 2 (High-Freq 4096-pt / CQT Harmonic Sustain): dual-band bridge ratio across [n_i .. n_{i+1}]. |
+| `_refineStaccato` | internal | `L99` | `12` | `(lead, instId, ioi, dpNext, gapBridgeRatio, attackSharpness, hallBias) -> tuple[str, bool, b...` | Returns `(new_articulation, slur_restored, fake_staccato_cleared)`. |
+| `_refineSoftConnection` | internal | `L122` | `7` | `(lead, ioi, dpNext, gapBridgeRatio, leadRawDur, hallBias) -> bool` | Restore cantabile/melodic legato slurs where Band 2 harmonic energy bridges across the boundary. |
+| `_refineClusterArticulation` | internal | `L138` | `7` | `(lead, instId, nxtGrp, ioi, gapBridgeRatio, attackSharpness, hallBias) -> tuple[str, int, int]` | Dual-Band Articulation Refinement. Returns `(new_art, slurs_restored, fake_staccatos_cleared)`. |
+| `_emitClusterNotes` | internal | `L159` | `5` | `(grp, onsetShift, newArt, attackSharpness) -> tuple[list[NoteEvent], int]` | Soft-Stem Clarity & Attack Preservation (no muffled < 38 velocity wash on melodic notes!). |
+| `_interpolateStream` | internal | `L189` | `6` | `(instId, seq, hotDb, fluxP50, cqtCfg, counts, hallRt60Sec, skipOnsetShift) -> list[NoteEvent]` | - |
+| `applyDualBandPerNoteInterpolation` | **public** | `L227` | `11` | `(graph, hotDb, audio, sampleRate, cqtCfg, hallRt60Sec, enablePedalDemudder, skipOnsetShift)...` | Dual-Band Per-Note Interpolator (Fast-Time 1024-pt Transient Band + High-Freq 4096-pt Harmonic Sustain Band) operating directly between n... |
 
 ### `engine/spectral/EigenNewton.py`
 
@@ -207,6 +204,21 @@ flowchart LR
 | `_pairSwapCandidates` | internal | `L337` | `9` | `(spuriousCands, missingCands) -> list[PairedSwapEigenCandidate]` | C. Pair simultaneous (spurious, missing) candidates at +-1 semitone or +-12 octave into swap diagnostics. |
 | `_buildEigenContext` | internal | `L381` | `2` | `(graph, hotDb, cqtCfg, gn, vObs, vDry, vWet, weights, keys, wSustain) -> _EigenContext` | Build EQ- and gain-aligned predicted spectrogram for clean physical residual extraction. |
 | `analyzeEigenAnomaliesAndGaussNewton` | **public** | `L423` | `9` | `(graph, hotDb, preset, store, cqtCfg, codecProfile, prior, flaggedBars, maxBarsToAudit, vSyn...` | Unified Hot `float64` Reassigned-DFT Eigenmode + Inner Gauss-Newton Acoustic Analyzer: |
+
+### `engine/spectral/PedalCleaner.py`
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_mergeTinySustainFragments` | internal | `L8` | `4` | `(rawSustain) -> list[list[float]]` | Keep real pianist foot lifts intact; only coalesce ultra-tiny (< 0.04s) duplicate fragments. |
+| `_harmonicBassCuts` | internal | `L21` | `8` | `(notes) -> list[float]` | Harmonic bass change flutter cuts (`midi <= 54`, >= 0.35s) flush old harmony every half-bar/beat. |
+| `_isRapidStepwiseRun` | internal | `L39` | `3` | `(allPitches, idxLo, idxHi, localRate) -> bool` | Rapid stepwise scale detector (e.g. concert octave/monophonic scale run): lift pedal! |
+| `_applyHalfPedalDuty` | internal | `L49` | `5` | `(a, segEnd, localRate) -> float` | Concert half-pedal clarity duty-cycle on dense chromatic washes (62% duty, max 0.68s). |
+| `_splitSustainSpan` | internal | `L58` | `8` | `(s0, e0, conf, harmCuts, allOnsets, allPitches, durationSec, flushGapSec) -> list[PedalEvent]` | - |
+| `_trimHallOverhangSpan` | internal | `L95` | `10` | `(s0, e0, audio, sampleRate, hallRt60Sec) -> float` | R8: Remove concert-hall tail overhang (`min(0.18, 0.08 * RT60)`) & silent tail fade on CC64 spans. |
+| `_debounceUnaCorda` | internal | `L119` | `8` | `(rawUna, durationSec, minGapSec, minSpanSec) -> list[PedalEvent]` | FIX-03b: Merge CC67 `una_corda` gaps < `1.5s` and drop micro-chatter spans < `1.5s`. |
+| `_demudPedalsHarmonicHalfpedal` | internal | `L155` | `10` | `(pedals, notes, audio, sampleRate, durationSec, hallRt60Sec) -> list[PedalEvent]` | Sprint 3 + R8 + FIX-03b RT60-Aware Sustain & Una Corda Pedal Cleaner: |
 
 ---
 

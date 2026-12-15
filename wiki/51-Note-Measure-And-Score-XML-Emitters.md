@@ -34,9 +34,9 @@ $$
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
-- **Owned Tree Nodes**: `4` module(s) (`MeasureXMLEmitter.py, MusicXMLWriter.py, NoteXMLBuilder.py, ScoreXMLAssembler.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 36`, `Community 49`, `Community 55`, `Community 112`, `Community 122`
-- **Live AST Footprint**: `60` Graphify symbol nodes, `596` incident edges, **`0` circular imports**
+- **Owned Tree Nodes**: `5` module(s) (`ExportDirectionMaps.py, MeasureXMLEmitter.py, MusicXMLWriter.py, NoteXMLBuilder.py, ScoreXMLAssembler.py`)
+- **Graphify Community Membership**: `Community 2`, `Community 4`, `Community 24`, `Community 36`, `Community 49`, `Community 55`, `Community 76`, `Community 78`, `Community 92`, `Community 112`
+- **Live AST Footprint**: `70` Graphify symbol nodes, `675` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -51,19 +51,22 @@ flowchart LR
     UP_engine_Pipeline_py["Pipeline.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
+    OW_engine_export_ExportDirectionMaps_py["ExportDirectionMaps.py"]
     OW_engine_export_MeasureXMLEmitter_py["MeasureXMLEmitter.py"]
     OW_engine_export_MusicXMLWriter_py["MusicXMLWriter.py"]
     OW_engine_export_NoteXMLBuilder_py["NoteXMLBuilder.py"]
     OW_engine_export_ScoreXMLAssembler_py["ScoreXMLAssembler.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (48)"]
+    DN_engine_Schema_py["Schema.py (51)"]
     DN_engine_export_DurationDecomposer_py["DurationDecomposer.py (15)"]
     DN_engine_Config_py["Config.py (10)"]
     DN_engine_calibration_MuseScoreOracle_py["MuseScoreOracle.py (6)"]
     DN_engine_conductor_BeamingRules_py["BeamingRules.py (6)"]
     DN_engine_conductor_RhythmQuantizer_py["RhythmQuantizer.py (4)"]
   end
+  OW_engine_export_ScoreXMLAssembler_py --> OW_engine_export_ExportDirectionMaps_py
+  OW_engine_export_ExportDirectionMaps_py --> DN_engine_Schema_py
   OW_engine_export_ScoreXMLAssembler_py --> OW_engine_export_MeasureXMLEmitter_py
   OW_engine_export_MusicXMLWriter_py --> OW_engine_export_MeasureXMLEmitter_py
   OW_engine_export_MeasureXMLEmitter_py --> DN_engine_export_DurationDecomposer_py
@@ -111,7 +114,7 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `48` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `51` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/export/DurationDecomposer.py` | `15` | [50-Duration-Decomposer-And-Tuplet-Rules](50-Duration-Decomposer-And-Tuplet-Rules.md) |
 | `engine/Config.py` | `10` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/calibration/MuseScoreOracle.py` | `6` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
@@ -124,6 +127,7 @@ flowchart LR
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
+| `tests/test_s09_5b_engraving_urtext_dynamics.py` | `10` |
 | `tests/test_dna_part_d.py` | `5` |
 | `tests/test_export_roundtrip.py` | `5` |
 | `tests/test_conductor_rtree.py` | `4` |
@@ -148,22 +152,43 @@ flowchart LR
 | `tests/test_unit1a_ingress_hall_tuning_codec.py` | `3` |
 | `tests/test_unit1f_form_and_concert_engraving.py` | `3` |
 | `tests/test_wp1_stateless_dual_sphere.py` | `3` |
-| `tests/test_sprint6_zero_loss_quantizer.py` | `2` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/export/MeasureXMLEmitter.py` | `engine.export.MeasureXMLEmitter` | `432` | `14` | `C2` | `129` | `0` | `1` | `0` / `13` |
-| `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `178` | `7` | `C36` | `201` | `0` | `1` | `3` / `1` |
+| `engine/export/ExportDirectionMaps.py` | `engine.export.ExportDirectionMaps` | `205` | `14` | `C78` | `57` | `0` | `0` | `0` / `8` |
+| `engine/export/MeasureXMLEmitter.py` | `engine.export.MeasureXMLEmitter` | `493` | `14` | `C2` | `150` | `1` | `1` | `0` / `16` |
+| `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `186` | `7` | `C4` | `204` | `0` | `1` | `3` / `1` |
 | `engine/export/NoteXMLBuilder.py` | `engine.export.NoteXMLBuilder` | `338` | `12` | `C112` | `99` | `2` | `0` | `0` / `14` |
-| `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `504` | `12` | `C49` | `167` | `0` | `1` | `0` / `17` |
+| `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `446` | `12` | `C49` | `165` | `0` | `1` | `0` / `15` |
+
+### `engine/export/ExportDirectionMaps.py`
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_timeToAbsDiv` | internal | `L7` | `2` | `(timeSec, graph, divisions) -> int` | - |
+| `_snapToBeatOrBarline` | internal | `L14` | `5` | `(posDiv, divisions, measureDivs, tol) -> int` | Snap a division offset to the nearest barline or beat boundary within `tol` divs. |
+| `_buildWedgeMaps` | internal | `L29` | `13` | `(graph, validInstIds, measureDivs, totalMeasures, divisions, editorialUrtext) -> tuple[dict[...` | - |
+| `_dedupUnaCordaSpans` | internal | `L62` | `14` | `(unaSpans, measureDivs, totalMeasures, buckets, minDurDivs, minGapDivs) -> dict[int, dict[in...` | FIX-03b: Deduplicate CC67 `una corda`/`tre corde` spans & push empty-bar `@96` release to next `@0`. |
+| `_chainSustainPedalEvents` | internal | `L98` | `8` | `(dedup, pedalMap, measureDivs, totalMeasures, minPedalDurDivs, chainGapDivs) -> None` | - |
+| `_buildPedalMaps` | internal | `L129` | `9` | `(graph, measureDivs, totalMeasures, divisions, editorialUrtext, buckets) -> tuple[dict[int,...` | - |
+| `_buildExpressionMap` | internal | `L166` | `6` | `(graph, totalMeasures) -> dict[tuple[str, int], list[str]]` | - |
+| `_buildOctaveShiftMap` | internal | `L182` | `4` | `(graph, validInstIds, measureDivs, totalMeasures, divisions) -> dict[tuple[str, int], dict[i...` | FIX-11: Map 8va/8vb spans cleanly to beat/barline boundaries (no `-3` leak into previous bar!). |
 
 ### `engine/export/MeasureXMLEmitter.py`
 
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_PEDAL_PAIR_REDUCE` | `L27` | `{('start', 'stop'): None, ('change', 'stop'): 'stop', ('stop', 'start'): 'change', ('start', 'change'): 'start', ('change', 'change'): 'change', ('start', 'start'): 'start', ('stop', 'stop'): 'stop', ('stop', 'change'...` |
+
 #### Classes & Complete Data Contracts
 
-##### `_MeasureEmitContext` (`L28`)
+##### `_MeasureEmitContext` (`L79`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -195,6 +220,7 @@ flowchart LR
 | `hdEvts` | `dict[int, str]` | `-` |
 | `wStarts` | `dict[int, tuple[str, bool]]` | `-` |
 | `wStops` | `dict[int, bool]` | `-` |
+| `closeSlurAtMeasureEnd` | `bool` | `False` |
 | `usedPDivs` | `set[int]` | `field(default_factory=set)` |
 | `usedODivs` | `set[int]` | `field(default_factory=set)` |
 | `usedUDivs` | `set[int]` | `field(default_factory=set)` |
@@ -204,29 +230,32 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `emitTokenTempo` | **public** | `L64` | `13` | `(tokIdxCur, posDiv, durDivs, isFerm) -> None` | - |
-| `emitInlineDirectionsUpTo` | **public** | `L92` | `13` | `(posDiv) -> None` | - |
-| `collectWedgesUpTo` | **public** | `L109` | `8` | `(posDiv, collectStarts) -> tuple[list[tuple[str, bool]], list[bool]]` | - |
-| `emitWedgeStops` | **public** | `L123` | `3` | `(stops) -> None` | - |
-| `emitWedgeStarts` | **public** | `L129` | `6` | `(starts, skipIfActive) -> None` | - |
+| `emitTokenTempo` | **public** | `L116` | `13` | `(tokIdxCur, posDiv, durDivs, isFerm) -> None` | - |
+| `emitInlineDirectionsUpTo` | **public** | `L144` | `13` | `(posDiv) -> None` | - |
+| `collectWedgesUpTo` | **public** | `L163` | `8` | `(posDiv, collectStarts) -> tuple[list[tuple[str, bool]], list[bool]]` | - |
+| `emitWedgeStops` | **public** | `L177` | `3` | `(stops) -> None` | - |
+| `emitWedgeStarts` | **public** | `L183` | `6` | `(starts, skipIfActive) -> None` | - |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_emitEmptyVoiceMeasure` | internal | `L138` | `6` | `(ctx) -> None` | - |
-| `_appendRestGap` | internal | `L148` | `2` | `(ctx, cursor, gapDivs, collectStarts, emittedTokens, plan) -> int` | - |
-| `_resolveLeadDynAndSlur` | internal | `L166` | `12` | `(ctx, lead) -> tuple[str \| None, bool, bool]` | - |
-| `_buildChunkChordSpecs` | internal | `L180` | `14` | `(chordGroup, cIdx, nChunks, emitNoteVelocity, slurStartFlag, slurStopFlag) -> list[tuple]` | - |
-| `_collectSimultaneousChordGroup` | internal | `L208` | `5` | `(events, idx, cursor, s, measureDivs) -> tuple[list[_MeasureEvent], int]` | - |
-| `_buildVoicePlan` | internal | `L225` | `13` | `(ctx, events) -> tuple[list[BeamableToken], list[tuple]]` | - |
-| `_popHiddenDynUpTo` | internal | `L267` | `5` | `(ctx, tokPosDiv) -> str \| None` | - |
-| `_latestHiddenDyn` | internal | `L277` | `6` | `(hdEvts, tokPosDiv) -> str \| None` | - |
-| `_maybeEmitHiddenPlaybackDyn` | internal | `L286` | `12` | `(ctx, tokPosDiv, emitDyn, wedgeJustStopped) -> None` | - |
-| `_neighborNotePitches` | internal | `L309` | `9` | `(plan, tokIdx) -> tuple[list[int], list[int]]` | - |
-| `_passingToneMelodicDir` | internal | `L315` | `7` | `(cPitch, isChord, nChord, prevP, nextP) -> int` | - |
-| `_emitPlannedToken` | internal | `L325` | `10` | `(ctx, plan, tokIdx, beamMap, tupletMarks, tupletNormTypes, tupletRatios, lastNoteTokIdx) ->...` | - |
-| `_emitVoiceMeasure` | internal | `L372` | `13` | `(measureEl, events, measureDivs, voice, timeSigNum, timeSigDen, divisions, dynState, slurSta...` | Emit a strictly sequential, gap-filled MusicXML voice stream for one measure. |
+| `_reducePedalActionsAtDiv` | internal | `L40` | `4` | `(actions) -> list[str]` | Atomically collapse multiple pedal actions at the same `posDiv` (0 stacked `\\| ^` marks). |
+| `_findSlurAttackChunkIdx` | internal | `L51` | `6` | `(plan, lastIdx) -> int` | - |
+| `_closeOpenSlurBeforeRest` | internal | `L62` | `9` | `(ctx, plan) -> None` | R10 hard rest-barrier & EOF slur closer: close on last pitched note or cancel 1-note orphan start. |
+| `_emitEmptyVoiceMeasure` | internal | `L192` | `8` | `(ctx) -> None` | - |
+| `_appendRestGap` | internal | `L204` | `2` | `(ctx, cursor, gapDivs, collectStarts, emittedTokens, plan) -> int` | - |
+| `_resolveLeadDynAndSlur` | internal | `L223` | `12` | `(ctx, lead) -> tuple[str \| None, bool, bool]` | - |
+| `_buildChunkChordSpecs` | internal | `L237` | `14` | `(chordGroup, cIdx, nChunks, emitNoteVelocity, slurStartFlag, slurStopFlag) -> list[tuple]` | - |
+| `_collectSimultaneousChordGroup` | internal | `L265` | `5` | `(events, idx, cursor, s, measureDivs) -> tuple[list[_MeasureEvent], int]` | - |
+| `_buildVoicePlan` | internal | `L282` | `14` | `(ctx, events) -> tuple[list[BeamableToken], list[tuple]]` | - |
+| `_popHiddenDynUpTo` | internal | `L326` | `5` | `(ctx, tokPosDiv) -> str \| None` | - |
+| `_latestHiddenDyn` | internal | `L336` | `6` | `(hdEvts, tokPosDiv) -> str \| None` | - |
+| `_maybeEmitHiddenPlaybackDyn` | internal | `L345` | `12` | `(ctx, tokPosDiv, emitDyn, wedgeJustStopped) -> None` | - |
+| `_neighborNotePitches` | internal | `L368` | `9` | `(plan, tokIdx) -> tuple[list[int], list[int]]` | - |
+| `_passingToneMelodicDir` | internal | `L374` | `7` | `(cPitch, isChord, nChord, prevP, nextP) -> int` | - |
+| `_emitPlannedToken` | internal | `L384` | `10` | `(ctx, plan, tokIdx, beamMap, tupletMarks, tupletNormTypes, tupletRatios, lastNoteTokIdx) ->...` | - |
+| `_emitVoiceMeasure` | internal | `L431` | `13` | `(measureEl, events, measureDivs, voice, timeSigNum, timeSigDen, divisions, dynState, slurSta...` | Emit a strictly sequential, gap-filled MusicXML voice stream for one measure. |
 
 ### `engine/export/MusicXMLWriter.py`
 
@@ -242,15 +271,16 @@ flowchart LR
 | `outMscz` | `str \| Path \| None` | `None` |
 | `title` | `str` | `'SaveMyMusic Recovered Score'` |
 | `lockedTotalMeasures` | `int \| None` | `None` |
+| `editorialUrtext` | `bool` | `False` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `writeMusicxmlScore` | **public** | `L55` | `4` | `(graph, preset, outMusicxml, title, exportCfg, lockedTotalMeasures) -> Path` | Serialize a CandidateNoteGraph into publication-clean MusicXML 4.0. |
-| `_maybeApplyAcousticLayer` | internal | `L89` | `7` | `(msczResult, graph, preset, exportCfg) -> None` | - |
-| `exportCandidateGraph` | **public** | `L118` | `2` | `(graph, preset, outMusicxml, outMscz, title, exportCfg, musescorePath, lockedTotalMeasures)...` | Write MusicXML 4.0 and optionally convert to native `.mscz` via MuseScore 4 CLI. |
-| `exportCandidateGraphBatch` | **public** | `L144` | `7` | `(specs, exportCfg, musescorePath) -> list[tuple[Path, Path \| None]]` | Write multiple MusicXML 4.0 scores and convert all `.mscz` targets in 1x `MuseScore4.exe -j`. |
+| `writeMusicxmlScore` | **public** | `L56` | `4` | `(graph, preset, outMusicxml, title, exportCfg, lockedTotalMeasures, editorialUrtext) -> Path` | Serialize a CandidateNoteGraph into publication-clean MusicXML 4.0. |
+| `_maybeApplyAcousticLayer` | internal | `L94` | `7` | `(msczResult, graph, preset, exportCfg) -> None` | - |
+| `exportCandidateGraph` | **public** | `L123` | `2` | `(graph, preset, outMusicxml, outMscz, title, exportCfg, musescorePath, lockedTotalMeasures,...` | Write MusicXML 4.0 and optionally convert to native `.mscz` via MuseScore 4 CLI. |
+| `exportCandidateGraphBatch` | **public** | `L151` | `7` | `(specs, exportCfg, musescorePath) -> list[tuple[Path, Path \| None]]` | Write multiple MusicXML 4.0 scores and convert all `.mscz` targets in 1x `MuseScore4.exe -j`. |
 
 ### `engine/export/NoteXMLBuilder.py`
 
@@ -284,7 +314,7 @@ flowchart LR
 
 #### Classes & Complete Data Contracts
 
-##### `_ScoreMaps` (`L32`)
+##### `_ScoreMaps` (`L76`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -309,23 +339,21 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_isGrandStaffPiano` | internal | `L20` | `3` | `(preset) -> bool` | - |
-| `_timeToAbsDiv` | internal | `L24` | `2` | `(timeSec, graph, divisions) -> int` | - |
-| `_computeTotalMeasures` | internal | `L51` | `5` | `(graph, measureDivs, beatsPerMeasure) -> int` | - |
-| `_bucketGraphEvents` | internal | `L62` | `12` | `(graph, validInstIds, measureDivs, totalMeasures, divisions, cfg) -> dict[tuple[str, int, in...` | - |
-| `_buildWedgeMaps` | internal | `L103` | `11` | `(graph, validInstIds, measureDivs, totalMeasures, divisions) -> tuple[dict[tuple[str, int],...` | - |
-| `_buildPedalMaps` | internal | `L135` | `7` | `(graph, measureDivs, totalMeasures, divisions) -> tuple[dict[int, dict[int, list[str]]], dic...` | - |
-| `_chainSustainPedalEvents` | internal | `L169` | `8` | `(dedup, pedalMap, measureDivs, totalMeasures) -> None` | - |
-| `_buildExpressionMap` | internal | `L198` | `6` | `(graph, totalMeasures) -> dict[tuple[str, int], list[str]]` | - |
-| `_buildBeatIndexedMap` | internal | `L214` | `3` | `(seq, bpbInt, totalMeasures, divisions, cast) -> dict[int, dict[int, object]]` | - |
-| `_prepareScoreMaps` | internal | `L224` | `10` | `(graph, preset, divisions, cfg, lockedTotalMeasures) -> _ScoreMaps` | - |
-| `_appendMeasureAttributes` | internal | `L280` | `4` | `(mEl, graph, divisions, staves, clefs) -> None` | - |
-| `_appendBackup` | internal | `L303` | `1` | `(mEl, measureDivs) -> None` | - |
-| `_writeGrandStaffPiano` | internal | `L307` | `8` | `(score, partList, graph, preset, smaps) -> None` | - |
-| `_emitGrandStaffMeasureVoices` | internal | `L354` | `10` | `(mEl, mIdx, mForms, graph, smaps, dynState, slurs, lastSoundTempo, lastPlaybackDyn, activeWe...` | - |
-| `_writeMultipartEnsemble` | internal | `L408` | `6` | `(score, partList, graph, preset, smaps) -> None` | - |
-| `_emitEnsembleMeasureHeaders` | internal | `L436` | `7` | `(mEl, mIdx, pIdx, instId, mForms, smaps) -> None` | - |
-| `_writeSingleEnsemblePart` | internal | `L457` | `10` | `(score, pid, pIdx, inst, graph, preset, smaps) -> None` | - |
+| `_isGrandStaffPiano` | internal | `L27` | `3` | `(preset) -> bool` | - |
+| `_shouldCloseSlurAtBarEnd` | internal | `L31` | `6` | `(buckets, instId, voiceIdx, mIdx, totalMeasures) -> bool` | R10: Close open slurs cleanly at EOF, voice-2 entry, or when next measure begins with a rest. |
+| `_resolveNextRhClef` | internal | `L50` | `10` | `(curClef, rhEvts) -> tuple[str, str]` | FIX-11: Dynamic RH treble/bass clef switching (avoids 4+ ledger lines below treble staff). |
+| `_appendStaffClefChange` | internal | `L68` | `1` | `(mEl, staffNum, clef) -> None` | - |
+| `_computeTotalMeasures` | internal | `L95` | `5` | `(graph, measureDivs, beatsPerMeasure) -> int` | - |
+| `_bucketGraphEvents` | internal | `L106` | `12` | `(graph, validInstIds, measureDivs, totalMeasures, divisions, cfg) -> dict[tuple[str, int, in...` | - |
+| `_buildBeatIndexedMap` | internal | `L147` | `3` | `(seq, bpbInt, totalMeasures, divisions, cast) -> dict[int, dict[int, object]]` | - |
+| `_prepareScoreMaps` | internal | `L157` | `10` | `(graph, preset, divisions, cfg, lockedTotalMeasures, editorialUrtext) -> _ScoreMaps` | - |
+| `_appendMeasureAttributes` | internal | `L209` | `4` | `(mEl, graph, divisions, staves, clefs) -> None` | - |
+| `_appendBackup` | internal | `L232` | `1` | `(mEl, measureDivs) -> None` | - |
+| `_writeGrandStaffPiano` | internal | `L236` | `9` | `(score, partList, graph, preset, smaps) -> None` | - |
+| `_emitGrandStaffMeasureVoices` | internal | `L290` | `10` | `(mEl, mIdx, mForms, graph, smaps, dynState, slurs, lastSoundTempo, lastPlaybackDyn, activeWe...` | - |
+| `_writeMultipartEnsemble` | internal | `L348` | `6` | `(score, partList, graph, preset, smaps) -> None` | - |
+| `_emitEnsembleMeasureHeaders` | internal | `L376` | `7` | `(mEl, mIdx, pIdx, instId, mForms, smaps) -> None` | - |
+| `_writeSingleEnsemblePart` | internal | `L397` | `10` | `(score, pid, pIdx, inst, graph, preset, smaps) -> None` | - |
 
 ---
 

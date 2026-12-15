@@ -74,8 +74,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Schema.py`)
-- **Graphify Community Membership**: `Community 1`, `Community 2`, `Community 8`, `Community 9`, `Community 11`, `Community 15`, `Community 19`, `Community 20`, `Community 23`, `Community 28`, `Community 30`, `Community 36`, `Community 38`, `Community 40`, `Community 42`, `Community 48`, `Community 49`, `Community 55`, `Community 86`, `Community 92`, `Community 100`, `Community 102`, `Community 122`
-- **Live AST Footprint**: `35` Graphify symbol nodes, `1651` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 1`, `Community 3`, `Community 4`, `Community 8`, `Community 9`, `Community 15`, `Community 19`, `Community 22`, `Community 23`, `Community 24`, `Community 28`, `Community 30`, `Community 40`, `Community 42`, `Community 49`, `Community 53`, `Community 55`, `Community 59`, `Community 86`, `Community 90`, `Community 100`, `Community 102`, `Community 111`, `Community 122`
+- **Live AST Footprint**: `35` Graphify symbol nodes, `1683` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -87,7 +87,7 @@ flowchart LR
     UP_engine_conductor_ConductorPass_py["ConductorPass.py (31)"]
     UP_engine_dna_ScoreParsers_py["ScoreParsers.py (31)"]
     UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (31)"]
-    UP_engine_export_ScoreXMLAssembler_py["ScoreXMLAssembler.py (29)"]
+    UP_engine_structure_FormAnalyzer_py["FormAnalyzer.py (30)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_Schema_py["Schema.py"]
@@ -97,7 +97,7 @@ flowchart LR
   UP_engine_conductor_ConductorPass_py --> OW_engine_Schema_py
   UP_engine_dna_ScoreParsers_py --> OW_engine_Schema_py
   UP_engine_ropetree_HybridRefiner_py --> OW_engine_Schema_py
-  UP_engine_export_ScoreXMLAssembler_py --> OW_engine_Schema_py
+  UP_engine_structure_FormAnalyzer_py --> OW_engine_Schema_py
 ```
 
 ### Upstream Callers & Importers (`engine/`)
@@ -109,16 +109,16 @@ flowchart LR
 | `engine/conductor/ConductorPass.py` | `31` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
 | `engine/dna/ScoreParsers.py` | `31` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/ropetree/HybridRefiner.py` | `31` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
-| `engine/export/ScoreXMLAssembler.py` | `29` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `engine/structure/FormAnalyzer.py` | `30` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
 | `engine/PipelineRMSExport.py` | `28` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/structure/FormAnalyzer.py` | `28` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
+| `engine/coupled/UrtextTrackBuilder.py` | `26` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/ropetree/RopeCoordinator.py` | `26` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/spectral/EigenNewton.py` | `26` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
+| `engine/export/ScoreXMLAssembler.py` | `25` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/PipelineRefinement.py` | `24` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/synthesis/ResidualEvaluator.py` | `24` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/refiner/Prompts.py` | `23` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
 | `engine/synthesis/DynamicMixerSolver.py` | `23` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
-| `engine/coupled/UrtextTrackBuilder.py` | `22` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/conductor/GlobalController.py` | `21` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/dna/BarPackerFeatures.py` | `21` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/ropetree/RopeTree.py` | `21` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
@@ -128,7 +128,7 @@ flowchart LR
 | `engine/synthesis/BusRobGate.py` | `19` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/conductor/PopulisConsensus.py` | `18` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 | `engine/dna/BarPacker.py` | `18` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
-| `engine/spectral/DualBandInterpolator.py` | `18` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
+| `engine/synthesis/BusOuterLoop.py` | `17` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -139,6 +139,7 @@ flowchart LR
 | Test Suite | Graphify Reference Edges |
 |---|---:|
 | `tests/test_dna_part_a.py` | `17` |
+| `tests/test_s09_5b_engraving_urtext_dynamics.py` | `17` |
 | `tests/test_rope_tree.py` | `15` |
 | `tests/test_s09_5a_forensic_repairs.py` | `14` |
 | `tests/test_refiner.py` | `13` |
@@ -162,13 +163,12 @@ flowchart LR
 | `tests/test_s04_statetensor_transkun_rob.py` | `8` |
 | `tests/test_wp1_stateless_dual_sphere.py` | `8` |
 | `tests/conftest.py` | `7` |
-| `tests/test_dna_part_c.py` | `7` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Schema.py` | `engine.Schema` | `394` | `4` | `C92` | `1651` | `1` | `23` | `0` / `1` |
+| `engine/Schema.py` | `engine.Schema` | `394` | `4` | `C40` | `1683` | `1` | `23` | `0` / `1` |
 
 ### `engine/Schema.py`
 

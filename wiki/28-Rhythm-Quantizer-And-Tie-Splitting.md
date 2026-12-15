@@ -24,7 +24,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `1` module(s) (`RhythmQuantizer.py`)
-- **Graphify Community Membership**: `Community 51`, `Community 75`, `Community 122`
+- **Graphify Community Membership**: `Community 122`
 - **Live AST Footprint**: `8` Graphify symbol nodes, `129` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

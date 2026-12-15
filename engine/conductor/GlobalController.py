@@ -341,6 +341,7 @@ def runGlobalController(
     hiddenBeatDyns, hiddenDynTransitions = solveMusesoundsInverseBeatDynamics(
         ergNotes, baseGraph.pedals, beatSpans, smoothBeatRmsDb,
         suddenBeats, suddenBars, beatsPerBar, primaryArch, hysteresisDb=2.0,
+        printedBarDyns=printedBarDyns,
     )
     sphereHairpins, nSpPrint, nSpPerf, nSpKnots = _buildSphereHairpinsForPreset(
         baseGraph, preset, hiddenBeatDyns, hiddenDynTransitions,

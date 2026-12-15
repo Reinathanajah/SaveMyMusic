@@ -32,8 +32,8 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `2` module(s) (`BeatDPTracker.py, BeatTracker.py`)
-- **Graphify Community Membership**: `Community 11`, `Community 12`, `Community 59`, `Community 86`
-- **Live AST Footprint**: `19` Graphify symbol nodes, `225` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 12`, `Community 30`, `Community 59`, `Community 86`
+- **Live AST Footprint**: `19` Graphify symbol nodes, `226` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -42,7 +42,7 @@ flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (5)"]
     UP_engine_conductor_ChordSlotHelpers_py["ChordSlotHelpers.py (5)"]
-    UP_engine_structure_FormAnalyzer_py["FormAnalyzer.py (4)"]
+    UP_engine_structure_FormAnalyzer_py["FormAnalyzer.py (5)"]
     UP_engine_structure___init___py["__init__.py (4)"]
     UP_engine_synthesis_PhraseDynamics_py["PhraseDynamics.py (4)"]
     UP_engine_conductor_GridViterbiDP_py["GridViterbiDP.py (3)"]
@@ -77,7 +77,7 @@ flowchart LR
 |---|---:|---|
 | `engine/PipelineFrontend.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/conductor/ChordSlotHelpers.py` | `5` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
-| `engine/structure/FormAnalyzer.py` | `4` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
+| `engine/structure/FormAnalyzer.py` | `5` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
 | `engine/structure/__init__.py` | `4` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
 | `engine/synthesis/PhraseDynamics.py` | `4` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
 | `engine/conductor/GridViterbiDP.py` | `3` | [27-Grid-Viterbi-DP-Quantizer](27-Grid-Viterbi-DP-Quantizer.md) |
@@ -85,7 +85,7 @@ flowchart LR
 | `engine/conductor/SphereHairpinBuilder.py` | `3` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/conductor/TempoWaveSmoother.py` | `3` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/conductor/VoiceSlotCleaner.py` | `3` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
-| `engine/export/ScoreXMLAssembler.py` | `3` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `engine/export/ExportDirectionMaps.py` | `3` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/dna/DNABridge.py` | `2` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/structure/KeyDetector.py` | `2` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
 
@@ -123,7 +123,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/structure/BeatDPTracker.py` | `engine.structure.BeatDPTracker` | `219` | `15` | `C59` | `60` | `0` | `0` | `0` / `8` |
-| `engine/structure/BeatTracker.py` | `engine.structure.BeatTracker` | `232` | `15` | `C59` | `165` | `0` | `1` | `2` / `5` |
+| `engine/structure/BeatTracker.py` | `engine.structure.BeatTracker` | `232` | `15` | `C59` | `166` | `0` | `1` | `2` / `5` |
 
 ### `engine/structure/BeatDPTracker.py`
 

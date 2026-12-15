@@ -68,7 +68,7 @@ $$
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
 - **Owned Tree Nodes**: `1` module(s) (`DeTailStore.py`)
-- **Graphify Community Membership**: `Community 7`, `Community 13`, `Community 24`, `Community 55`, `Community 93`, `Community 100`
+- **Graphify Community Membership**: `Community 10`, `Community 55`, `Community 69`, `Community 93`, `Community 100`
 - **Live AST Footprint**: `23` Graphify symbol nodes, `385` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

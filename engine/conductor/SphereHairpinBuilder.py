@@ -94,9 +94,9 @@ def _extractRawRamps(
 
 
 def _isVisibleRampEligible(dRungs: int, spanB: int, dRms: float, endsPrinted: bool) -> bool:
-    if spanB < 2 or dRungs < 1:
+    if spanB < 2 or dRungs < 1 or dRms < 2.8:
         return False
-    return (dRungs >= 2 and dRms >= 1.6) or dRms >= 2.2 or (endsPrinted and dRms >= 1.4)
+    return (dRungs >= 2) or dRms >= 3.2 or endsPrinted
 
 
 def _selectVisiblePrintRamps(
@@ -106,7 +106,7 @@ def _selectVisiblePrintRamps(
     bpb: int,
 ) -> set[int]:
     nBarsEst = max(1, int(math.ceil(nBeats / float(bpb))))
-    maxVisible = max(6, min(32, int(round(nBarsEst * 0.32))))
+    maxVisible = max(4, min(24, int(round(nBarsEst * 0.22))))
     visCandidates = [
         (dRms + 1.4 * abs(idxs[k1] - idxs[k0]) + (1.2 if endsP else 0.0) + 0.15 * (k1 - k0), ri)
         for ri, (k0, k1, _sgn, dRms, endsP) in enumerate(rawRamps)
@@ -119,7 +119,7 @@ def _selectVisiblePrintRamps(
         if len(chosenVis) >= maxVisible:
             break
         k0, k1 = rawRamps[ri][0], rawRamps[ri][1]
-        if not any(not (k1 + 3 <= vk0 or k0 >= vk1 + 3) for vk0, vk1 in chosenSpans):
+        if not any(not (k1 + 4 <= vk0 or k0 >= vk1 + 4) for vk0, vk1 in chosenSpans):
             chosenVis.add(ri)
             chosenSpans.append((k0, k1))
     return chosenVis

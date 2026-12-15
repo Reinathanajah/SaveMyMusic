@@ -118,14 +118,14 @@ def _selectCandidateExpression(
     existingTexts: set[tuple[int, str]],
 ) -> str | None:
     barInfo = barByM.get(mNum)
-    if barInfo is None or barInfo.recursiveConfidence < minConf:
+    if barInfo is None or barInfo.recursiveConfidence < (0.30 if (mNum == 1 or exprWord.strip().lower() == "con fuoco") else minConf):
         return None
     cleanWord = exprWord.strip()
     if cleanWord.lower() == "molto colorato" and dna.dominantStyle in ("chopin", "liszt", "mahler"):
         cleanWord = "espressivo"
     if not cleanWord or cleanWord.lower() == lastAddedWord:
         return None
-    if lastAddedBar > -900 and (mNum - lastAddedBar) < effectiveGap:
+    if lastAddedBar > -900 and (mNum - lastAddedBar) < (3 if cleanWord.lower() == "con fuoco" else effectiveGap):
         return None
     if (leadInstId, mNum) in existingMeasures or (mNum, cleanWord.lower()) in existingTexts:
         return None
@@ -143,7 +143,7 @@ def applyDnaConductorReinforcement(
     """Reinforce Stage 3A engraving with idiom-authentic MusicXML expression markings."""
     if not dna.barDna or not preset.instruments:
         return graph, 0
-    leadInstId = sorted(preset.instruments, key=lambda s: (-(s.midiMin + s.midiMax), s.id))[0].id
+    leadInstId = sorted(preset.instruments, key=lambda s: (0 if s.clefSign == "G" else 1, -(s.midiMin + s.midiMax), s.id))[0].id
     expressions = [e.model_copy() for e in graph.expressions]
     existingMeasures = {(e.instrumentId, e.measureNumber) for e in expressions}
     existingTexts = {(e.measureNumber, e.text.strip().lower()) for e in expressions}

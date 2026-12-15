@@ -34,8 +34,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`PopulisConsensus.py, RMSGainCalibrator.py`)
-- **Graphify Community Membership**: `Community 43`, `Community 48`, `Community 50`
-- **Live AST Footprint**: `31` Graphify symbol nodes, `227` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 30`, `Community 43`, `Community 48`, `Community 50`
+- **Live AST Footprint**: `33` Graphify symbol nodes, `247` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -50,9 +50,9 @@ flowchart LR
     OW_engine_conductor_RMSGainCalibrator_py["RMSGainCalibrator.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (27)"]
+    DN_engine_Schema_py["Schema.py (28)"]
+    DN_engine_conductor_TempoWaveSmoother_py["TempoWaveSmoother.py (12)"]
     DN_engine_coupled_ScoreMotifGraph_py["ScoreMotifGraph.py (7)"]
-    DN_engine_conductor_TempoWaveSmoother_py["TempoWaveSmoother.py (6)"]
     DN_engine_conductor_RoutingPolicy_py["RoutingPolicy.py (3)"]
     DN_engine_ingress_FFmpegLoader_py["FFmpegLoader.py (2)"]
   end
@@ -63,8 +63,8 @@ flowchart LR
   OW_engine_conductor_PopulisConsensus_py --> DN_engine_conductor_TempoWaveSmoother_py
   UP_engine_conductor_GlobalController_py --> OW_engine_conductor_RMSGainCalibrator_py
   OW_engine_conductor_RMSGainCalibrator_py --> DN_engine_Schema_py
-  OW_engine_conductor_RMSGainCalibrator_py --> DN_engine_conductor_RoutingPolicy_py
   OW_engine_conductor_RMSGainCalibrator_py --> DN_engine_conductor_TempoWaveSmoother_py
+  OW_engine_conductor_RMSGainCalibrator_py --> DN_engine_conductor_RoutingPolicy_py
   OW_engine_conductor_RMSGainCalibrator_py --> DN_engine_ingress_FFmpegLoader_py
 ```
 
@@ -79,9 +79,9 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `27` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `28` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/conductor/TempoWaveSmoother.py` | `12` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/coupled/ScoreMotifGraph.py` | `7` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
-| `engine/conductor/TempoWaveSmoother.py` | `6` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/conductor/RoutingPolicy.py` | `3` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/ingress/FFmpegLoader.py` | `2` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
 
@@ -91,13 +91,14 @@ flowchart LR
 |---|---:|
 | `tests/test_s07_taxonomy_motif_graph_populis.py` | `3` |
 | `tests/test_s09_5a_forensic_repairs.py` | `3` |
+| `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/conductor/PopulisConsensus.py` | `engine.conductor.PopulisConsensus` | `430` | `14` | `C43` | `127` | `0` | `1` | `0` / `16` |
-| `engine/conductor/RMSGainCalibrator.py` | `engine.conductor.RMSGainCalibrator` | `321` | `13` | `C50` | `100` | `0` | `1` | `2` / `9` |
+| `engine/conductor/RMSGainCalibrator.py` | `engine.conductor.RMSGainCalibrator` | `374` | `13` | `C50` | `120` | `0` | `1` | `2` / `11` |
 
 ### `engine/conductor/PopulisConsensus.py`
 
@@ -141,7 +142,7 @@ flowchart LR
 
 #### Classes & Complete Data Contracts
 
-##### `ClosedLoopRMSCalibrationReport(CamelModel)` (`L18`) — Telemetry from Sprint 10 (`F25`) 1-Pass Closed-Loop MuseSounds Core Bar RMS Calibration.
+##### `ClosedLoopRMSCalibrationReport(CamelModel)` (`L23`) — Telemetry from Sprint 10 (`F25`) 1-Pass Closed-Loop MuseSounds Core Bar RMS Calibration.
 
 | Field | Type | Default |
 |---|---|---|
@@ -159,17 +160,19 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_rmsDb` | internal | `L32` | `1` | `(seg) -> float` | - |
-| `_segDb` | internal | `L36` | `1` | `(arr, t0, t1, sampleRate) -> float` | - |
-| `_safeCorr` | internal | `L43` | `4` | `(x, y, minStd) -> float` | - |
-| `_compute20msFrameCorrs` | internal | `L49` | `3` | `(a, b, sampleRate) -> tuple[float, float]` | - |
-| `_measureBarRmsPairs` | internal | `L66` | `13` | `(liveAudio, aAligned, bMatched, beatTemposBpm, beatsPerBar, sampleRate, liveBeatTimesSec) ->...` | - |
-| `evaluateDryWavEnvelopeMetrics` | **public** | `L107` | `3` | `(liveAudio, synAudio, beatTemposBpm, beatsPerBar, leadInSec, sampleRate, liveBeatTimesSec) -...` | Measure exact time-locked acoustic envelope metrics on a real MuseScore 4.7.8 dry WAV. |
-| `_buildAlignedBeatSpans` | internal | `L159` | `7` | `(graph, nBeats) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]` | - |
-| `_computeBlendedBeatRms` | internal | `L183` | `5` | `(aLive, bSyn, liveSpans, synSpans, beatsPerBar, sampleRate) -> tuple[np.ndarray, np.ndarray]` | - |
-| `_quantizeCalibratedLadder` | internal | `L207` | `12` | `(graph, targets, effErr, active, breakBeats, levelDbs, cShift, hysteresisDb) -> tuple[list[s...` | - |
-| `_extractBreakBeatsFromReport` | internal | `L240` | `6` | `(gcRep, beatsPerBar, nBeats) -> tuple[set[int], list[int]]` | - |
-| `calibrateBeatDynamicsClosedLoopRms` | **public** | `L249` | `12` | `(graph, liveAudio, synAudio, preset, sampleRate, damping, deadbandDb, hysteresisDb, sigmaSmo...` | Sprint 10 (`F25`) 1-Pass Deadband Closed-Loop Bar/Beat RMS Calibration against real MS4 WAV. |
+| `_rmsDb` | internal | `L37` | `1` | `(seg) -> float` | - |
+| `_segDb` | internal | `L41` | `1` | `(arr, t0, t1, sampleRate) -> float` | - |
+| `_safeCorr` | internal | `L48` | `4` | `(x, y, minStd) -> float` | - |
+| `_compute20msFrameCorrs` | internal | `L54` | `3` | `(a, b, sampleRate) -> tuple[float, float]` | - |
+| `_measureBarRmsPairs` | internal | `L71` | `13` | `(liveAudio, aAligned, bMatched, beatTemposBpm, beatsPerBar, sampleRate, liveBeatTimesSec) ->...` | - |
+| `evaluateDryWavEnvelopeMetrics` | **public** | `L112` | `3` | `(liveAudio, synAudio, beatTemposBpm, beatsPerBar, leadInSec, sampleRate, liveBeatTimesSec) -...` | Measure exact time-locked acoustic envelope metrics on a real MuseScore 4.7.8 dry WAV. |
+| `_buildAlignedBeatSpans` | internal | `L164` | `7` | `(graph, nBeats) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]` | - |
+| `_computeBlendedBeatRms` | internal | `L188` | `5` | `(aLive, bSyn, liveSpans, synSpans, beatsPerBar, sampleRate) -> tuple[np.ndarray, np.ndarray]` | - |
+| `_printedBarDynsFromNotes` | internal | `L212` | `5` | `(graph, beatsPerBar, nBars) -> list[str]` | - |
+| `_stepCalibratedBeatRank` | internal | `L226` | `8` | `(k, p1Idx, tgtDb, errVal, loB, hiB, isBreak, isSlowOrSparse, lastChgBeat, levelDbs, hysteres...` | - |
+| `_quantizeCalibratedLadder` | internal | `L249` | `13` | `(graph, targets, effErr, active, breakBeats, levelDbs, cShift, hysteresisDb, beatsPerBar, pr...` | - |
+| `_extractBreakBeatsFromReport` | internal | `L288` | `6` | `(gcRep, beatsPerBar, nBeats) -> tuple[set[int], list[int]]` | - |
+| `calibrateBeatDynamicsClosedLoopRms` | **public** | `L297` | `12` | `(graph, liveAudio, synAudio, preset, sampleRate, damping, deadbandDb, hysteresisDb, sigmaSmo...` | Sprint 10 (`F25`) 1-Pass Deadband Closed-Loop Bar/Beat RMS Calibration against real MS4 WAV. |
 
 ---
 

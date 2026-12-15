@@ -30,8 +30,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `3` module(s) (`Benchmark.py, DNABridge.py, DNASolver.py`)
-- **Graphify Community Membership**: `Community 8`, `Community 11`, `Community 23`, `Community 26`, `Community 33`, `Community 45`, `Community 65`, `Community 86`, `Community 89`
-- **Live AST Footprint**: `57` Graphify symbol nodes, `573` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 4`, `Community 6`, `Community 8`, `Community 11`, `Community 33`, `Community 45`, `Community 86`, `Community 89`
+- **Live AST Footprint**: `57` Graphify symbol nodes, `583` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -127,6 +127,7 @@ flowchart LR
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
+| `tests/test_s09_5b_engraving_urtext_dynamics.py` | `10` |
 | `tests/test_sprint10_dna_byok_closedloop_rms.py` | `10` |
 | `tests/test_unit1e_hybrid_ropetree_dna_loop.py` | `8` |
 | `tests/test_dna_part_d.py` | `7` |
@@ -143,9 +144,9 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/dna/Benchmark.py` | `engine.dna.Benchmark` | `456` | `9` | `C65` | `149` | `0` | `2` | `2` / `10` |
-| `engine/dna/DNABridge.py` | `engine.dna.DNABridge` | `542` | `15` | `C33` | `208` | `0` | `2` | `6` / `16` |
-| `engine/dna/DNASolver.py` | `engine.dna.DNASolver` | `416` | `11` | `C89` | `216` | `2` | `4` | `1` / `11` |
+| `engine/dna/Benchmark.py` | `engine.dna.Benchmark` | `456` | `9` | `C4` | `149` | `0` | `2` | `2` / `10` |
+| `engine/dna/DNABridge.py` | `engine.dna.DNABridge` | `542` | `15` | `C33` | `211` | `0` | `2` | `6` / `16` |
+| `engine/dna/DNASolver.py` | `engine.dna.DNASolver` | `426` | `13` | `C89` | `223` | `2` | `4` | `1` / `11` |
 
 ### `engine/dna/Benchmark.py`
 
@@ -254,8 +255,8 @@ flowchart LR
 |---|---|---:|---:|---|---|
 | `buildDnaPromptContext` | **public** | `L26` | `6` | `(dna, flaggedMeasures) -> dict[str, Any]` | Serialize compact, strictly symbolic Song DNA + Viterbi-Lattice + Corpus Neighbor context for the non-destructive BYOK musicologist refiner. |
 | `adaptPriorToDna` | **public** | `L85` | `3` | `(prior, dna) -> OrchestrationPrior` | Create a non-destructive copy of `OrchestrationPrior` whose harmonic interval and voice-leading smoothness weights adapt to the song's Dy... |
-| `_selectCandidateExpression` | internal | `L107` | `11` | `(mNum, exprWord, barByM, dna, leadInstId, minConf, effectiveGap, lastAddedBar, lastAddedWord...` | - |
-| `applyDnaConductorReinforcement` | **public** | `L135` | `12` | `(graph, preset, dna, minRecursiveConfidence, minBarGap, maxExpressions) -> tuple[CandidateNo...` | Reinforce Stage 3A engraving with idiom-authentic MusicXML expression markings. |
+| `_selectCandidateExpression` | internal | `L107` | `14` | `(mNum, exprWord, barByM, dna, leadInstId, minConf, effectiveGap, lastAddedBar, lastAddedWord...` | - |
+| `applyDnaConductorReinforcement` | **public** | `L135` | `13` | `(graph, preset, dna, minRecursiveConfidence, minBarGap, maxExpressions) -> tuple[CandidateNo...` | Reinforce Stage 3A engraving with idiom-authentic MusicXML expression markings. |
 | `isProtectedNoteOvercorrection` | **public** | `L174` | `4` | `(noteOnsetSec, oldMidiPitch, allowedMin, allowedMax, tempoBpm, timeSigNum, timeSigDen, dna)...` | Hard anti-over-correction guardrail for Stage 3++ Part D: |
 | `_localKeyScalePcs` | internal | `L227` | `4` | `(fifths, mode) -> set[int]` | Return allowed diatonic + harmonic/melodic-minor pitch classes for `(fifths, mode)`. |
 | `_barPitchClasses` | internal | `L237` | `3` | `(graph) -> tuple[dict[int, dict[int, int]], dict[int, set[int]]]` | Bucket note pitch counts & pitch classes per 1-based measure using dynamic beats. |
@@ -361,11 +362,11 @@ flowchart LR
 | `_accumulateUniverseVotes` | internal | `L177` | `6` | `(orderedNodes, universeStore, availableStyles, stylePriorWeight, effTopKAll, effTopKB1, effV...` | - |
 | `_buildBarPosteriors` | internal | `L232` | `3` | `(measureNumbers, votesByBar, availableStyles) -> list[dict[str, float]]` | - |
 | `_barProtectsChromaticHarmony` | internal | `L247` | `6` | `(st, barNodes) -> bool` | - |
-| `_resolveBarExpression` | internal | `L254` | `6` | `(st, barNodes, tempoBpm) -> str` | - |
-| `_assemblePiecewiseDnaBars` | internal | `L264` | `11` | `(measureNumbers, chosenStyles, recursiveConfs, barPosteriors, matchesByBar, nodesByBar, avai...` | - |
-| `_universeSearchParams` | internal | `L315` | `6` | `(manifest, availableStyles, topK, vebKeyRadius) -> tuple[dict[str, float], int, int, int]` | - |
-| `_summarizeSongProfile` | internal | `L333` | `9` | `(pieceId, digest, chosenStyles, recursiveConfs, totalDijkstraCost, assembled) -> SongDNAProfile` | - |
-| `solveSongDna` | **public** | `L362` | `9` | `(graph, preset, universeStore, audio, sampleRate, calibrationStore, dynamicKey, cqtCfg, piec...` | Stage 3++ Part C: Dynamic Per-Song Queue + Masked Joint Universe Lookup + Dijkstra. |
+| `_resolveBarExpression` | internal | `L254` | `11` | `(st, barNodes, tempoBpm, keyMode) -> str` | - |
+| `_assemblePiecewiseDnaBars` | internal | `L272` | `13` | `(measureNumbers, chosenStyles, recursiveConfs, barPosteriors, matchesByBar, nodesByBar, avai...` | - |
+| `_universeSearchParams` | internal | `L325` | `6` | `(manifest, availableStyles, topK, vebKeyRadius) -> tuple[dict[str, float], int, int, int]` | - |
+| `_summarizeSongProfile` | internal | `L343` | `9` | `(pieceId, digest, chosenStyles, recursiveConfs, totalDijkstraCost, assembled) -> SongDNAProfile` | - |
+| `solveSongDna` | **public** | `L372` | `9` | `(graph, preset, universeStore, audio, sampleRate, calibrationStore, dynamicKey, cqtCfg, piec...` | Stage 3++ Part C: Dynamic Per-Song Queue + Masked Joint Universe Lookup + Dijkstra. |
 
 ---
 

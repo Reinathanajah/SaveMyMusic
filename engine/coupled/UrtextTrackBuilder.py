@@ -139,31 +139,84 @@ def _collectEditedBarDyns(
     return {m: c.most_common(1)[0][0] for m, c in perBarDyn.items()}
 
 
+def _restoreUntouchedArticulations(
+    refinedNotes: list[NoteEvent],
+    origArtMap: dict[tuple[str, int, float], str],
+    editedOnsetsByStream: dict[tuple[str, int], list[float]],
+) -> list[NoteEvent]:
+    """Preserve Track-A DualBandInterpolator articulations on clusters outside ±0.05s of any Urtext edit."""
+    out: list[NoteEvent] = []
+    for nt in refinedNotes:
+        onsets = editedOnsetsByStream.get((nt.instrumentId, nt.voice), ())
+        nearEdit = any(abs(float(nt.onsetSec) - tEd) <= 0.05 for tEd in onsets)
+        origArt = origArtMap.get((nt.instrumentId, nt.midiPitch, round(float(nt.onsetSec), 4)))
+        if (not nearEdit) and origArt is not None and nt.articulation != origArt:
+            out.append(nt.model_copy(update={"articulation": origArt}))
+        else:
+            out.append(nt)
+    return out
+
+
+def _refineSingleHaloSpan(
+    spanNotes: list[NoteEvent],
+    editedMeasures: set[int],
+    starts: np.ndarray,
+    nBars: int,
+    trackAPostRms: CandidateNoteGraph,
+    preset: InstrumentationPreset,
+    cfg: "EngineConfig",
+    store: "DeTailStore | None",
+    prior: "OrchestrationPrior | None",
+    rt60Sec: float,
+    printedDyns: dict[int, str],
+    isGrandPiano: bool,
+    bothHandsEdited: bool,
+    repairedKeys: set[tuple[int, float]],
+    editedStreams: set[tuple[str, int]],
+    editedOnsetsByStream: dict[tuple[str, int], list[float]],
+) -> tuple[list[NoteEvent], list[NoteEvent]]:
+    touched = [n for n in spanNotes if (n.instrumentId, n.voice) in editedStreams]
+    untouched = [n for n in spanNotes if (n.instrumentId, n.voice) not in editedStreams]
+    origArtMap = {(n.instrumentId, n.midiPitch, round(float(n.onsetSec), 4)): n.articulation for n in touched}
+    if isGrandPiano and bothHandsEdited and touched:
+        touched = reassignPianoHandsOnNotes(touched, rhId="piano_rh", lhId="piano_lh", beamWidth=8, prior=prior)
+    if touched:
+        touched = applyArticulationFsm(
+            notes=touched, tempoBpm=trackAPostRms.tempoBpm, synthCfg=cfg.synthesis,
+            store=store, presetName=preset.name, hallRt60Sec=rt60Sec, pedals=trackAPostRms.pedals,
+        )
+        touched = _restoreUntouchedArticulations(touched, origArtMap, editedOnsetsByStream)
+        tMeas = _vectorizedMeasures(touched, starts, nBars)
+        touched = _applyHaloVoicing(touched, tMeas, editedMeasures, printedDyns, isGrandPiano, repairedKeys)
+    combined = sorted(untouched + touched, key=lambda n: (n.onsetSec, n.instrumentId, -n.midiPitch))
+    combMeas = _vectorizedMeasures(combined, starts, nBars)
+    spliced = [combined[i] for i in range(len(combined)) if int(combMeas[i]) in editedMeasures]
+    return combined, spliced
+
+
 def _refineDirtyWindowNotes(
     editedNotes: list[NoteEvent], editedMeasures: set[int], starts: np.ndarray, nBars: int,
     trackAPostRms: CandidateNoteGraph, preset: InstrumentationPreset, cfg: "EngineConfig",
     store: "DeTailStore | None", prior: "OrchestrationPrior | None", rt60Sec: float,
     repairedKeys: set[tuple[int, float]],
+    editedStreams: set[tuple[str, int]],
+    editedOnsetsByStream: dict[tuple[str, int], list[float]],
 ) -> tuple[list[NoteEvent], dict[tuple[int, int], list[NoteEvent]]]:
-    """Run metadata-preserving hand split + A13/A15 ArticulationFSM + voicing per dirty halo (<20 ms)."""
+    """Surgically refine ONLY edited `(instrumentId, voice)` streams; copy untouched hands verbatim (<15 ms)."""
     measArr = _vectorizedMeasures(editedNotes, starts, nBars)
     printedDyns = _collectEditedBarDyns(trackAPostRms, editedMeasures, starts, nBars)
     isGrandPiano = _isGrandStaffPiano(preset)
+    bothHandsEdited = {"piano_rh", "piano_lh"}.issubset({s[0] for s in editedStreams})
     haloBySpan: dict[tuple[int, int], list[NoteEvent]] = {}
     splicedEdited: list[NoteEvent] = []
     for lo, hi in _mergeHaloSpans(editedMeasures, nBars):
         spanNotes = [editedNotes[i] for i in range(len(editedNotes)) if lo <= int(measArr[i]) <= hi]
-        if isGrandPiano and spanNotes:
-            spanNotes = reassignPianoHandsOnNotes(spanNotes, rhId="piano_rh", lhId="piano_lh", beamWidth=8, prior=prior)
-        if spanNotes:
-            spanNotes = applyArticulationFsm(
-                notes=spanNotes, tempoBpm=trackAPostRms.tempoBpm, synthCfg=cfg.synthesis,
-                store=store, presetName=preset.name, hallRt60Sec=rt60Sec, pedals=trackAPostRms.pedals,
-            )
-            spanMeas = _vectorizedMeasures(spanNotes, starts, nBars)
-            spanNotes = _applyHaloVoicing(spanNotes, spanMeas, editedMeasures, printedDyns, isGrandPiano, repairedKeys)
-            splicedEdited.extend(spanNotes[i] for i in range(len(spanNotes)) if int(spanMeas[i]) in editedMeasures)
-        haloBySpan[(lo, hi)] = spanNotes
+        combined, spliced = _refineSingleHaloSpan(
+            spanNotes, editedMeasures, starts, nBars, trackAPostRms, preset, cfg, store, prior,
+            rt60Sec, printedDyns, isGrandPiano, bothHandsEdited, repairedKeys, editedStreams, editedOnsetsByStream,
+        )
+        splicedEdited.extend(spliced)
+        haloBySpan[(lo, hi)] = combined
     finalNotes = [editedNotes[i] for i in range(len(editedNotes)) if int(measArr[i]) not in editedMeasures]
     finalNotes.extend(splicedEdited)
     finalNotes.sort(key=lambda n: (n.onsetSec, n.instrumentId, -n.midiPitch))
@@ -214,15 +267,19 @@ def _quantizeDirtySpanSlots(
 def _requantizeEditedBarsLocked(
     graphB: CandidateNoteGraph, trackAPostRms: CandidateNoteGraph,
     haloBySpan: dict[tuple[int, int], list[NoteEvent]], editedMeasures: set[int],
-    beatsPerMeasure: float, measureDivs: int, totalMeasuresA: int, cfg: "EngineConfig",
+    editedInsts: set[str], beatsPerMeasure: float, measureDivs: int, totalMeasuresA: int, cfg: "EngineConfig",
 ) -> list[QuantizedSlot]:
-    """Re-quantize only dirty bar slices (<8 ms vs 200 ms full score) and lock strictly to totalMeasuresA."""
+    """Re-quantize only edited instruments inside dirty bar slices; copy untouched hands verbatim from Track A."""
     maxTotalDivs = totalMeasuresA * measureDivs
     if trackAPostRms.quantizedSlots and len(graphB.beatTimesSec) >= 2 and haloBySpan:
-        merged = [sl for sl in trackAPostRms.quantizedSlots if ((sl.startDiv // measureDivs) + 1) not in editedMeasures]
+        merged = [
+            sl for sl in trackAPostRms.quantizedSlots
+            if (((sl.startDiv // measureDivs) + 1) not in editedMeasures) or (sl.instrumentId not in editedInsts)
+        ]
         for (lo, hi), spanNotes in haloBySpan.items():
             if spanNotes:
-                merged.extend(_quantizeDirtySpanSlots(graphB, spanNotes, lo, hi, editedMeasures, beatsPerMeasure, measureDivs, cfg))
+                newSlots = _quantizeDirtySpanSlots(graphB, spanNotes, lo, hi, editedMeasures, beatsPerMeasure, measureDivs, cfg)
+                merged.extend(sl for sl in newSlots if sl.instrumentId in editedInsts)
     else:
         qFull, _ = quantizeGraphDp(graphB, cfg=cfg.conductor)
         merged = list(qFull.quantizedSlots)
@@ -269,8 +326,14 @@ def buildUrtextTrackB(
         return UrtextTrackBuildOutput(graphB, arb, diffPayload, totalMeasuresA, round((now - t0) * 1000.0, 2), round((now - tTail0) * 1000.0, 2))
 
     removedSet, keptSet = set(arb.removedNoteIndices), set(arb.keptNoteIndices)
+    editedStreams: set[tuple[str, int]] = set()
+    editedOnsetsByStream: dict[tuple[str, int], list[float]] = {}
     editedNotes, repairedKeys = [], set()
     for idx, nt in enumerate(trackAPreQuant.notes):
+        if idx in removedSet or idx in keptSet:
+            sKey = (nt.instrumentId, nt.voice)
+            editedStreams.add(sKey)
+            editedOnsetsByStream.setdefault(sKey, []).append(float(nt.onsetSec))
         if idx in removedSet:
             continue
         if idx in keptSet:
@@ -284,7 +347,8 @@ def buildUrtextTrackB(
     rt60Sec = float(hallProf.rt60Sec) if hallProf is not None else float((trackAPreQuant.hallProfile or {}).get("rt60_sec", 0.0))
 
     finalNotes, haloBySpan = _refineDirtyWindowNotes(
-        editedNotes, editedMeasures, starts, nBars, trackAPostRms, preset, cfg, store, prior, rt60Sec, repairedKeys,
+        editedNotes, editedMeasures, starts, nBars, trackAPostRms, preset, cfg, store, prior, rt60Sec,
+        repairedKeys, editedStreams, editedOnsetsByStream,
     )
     counts: dict[str, int] = {inst.id: 0 for inst in preset.instruments}
     for n in finalNotes:
@@ -296,8 +360,9 @@ def buildUrtextTrackB(
     prefGrids = _refreshEditedBarPopulisGrids(graphB, editedMeasures, starts, nBars)
     graphB = graphB.model_copy(update={"octaveShifts": detectOctaveShifts(graphB, preset), "populisPreferredGrids": prefGrids})
     graphB = reconcileHairpinsToCalibratedDynamics(graphB)
+    editedInsts = {inst for inst, _ in editedStreams}
     lockedSlots = _requantizeEditedBarsLocked(
-        graphB, trackAPostRms, haloBySpan, editedMeasures, beatsPerMeasure, measureDivs, totalMeasuresA, cfg,
+        graphB, trackAPostRms, haloBySpan, editedMeasures, editedInsts, beatsPerMeasure, measureDivs, totalMeasuresA, cfg,
     )
     graphB = graphB.model_copy(update={"quantizedSlots": lockedSlots})
     diffPayload = buildDeterministicUrtextDiff(stem, len(trackAPostRms.notes), len(graphB.notes), totalMeasuresA, arb)

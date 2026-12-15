@@ -54,8 +54,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Config.py`)
-- **Graphify Community Membership**: `Community 7`, `Community 13`, `Community 18`, `Community 19`, `Community 24`, `Community 36`, `Community 55`, `Community 86`, `Community 90`, `Community 102`, `Community 122`, `Community 124`
-- **Live AST Footprint**: `19` Graphify symbol nodes, `821` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 3`, `Community 4`, `Community 7`, `Community 9`, `Community 13`, `Community 18`, `Community 19`, `Community 20`, `Community 24`, `Community 55`, `Community 86`, `Community 102`
+- **Live AST Footprint**: `19` Graphify symbol nodes, `830` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -101,6 +101,7 @@ flowchart LR
 | `engine/PipelineRefinement.py` | `8` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/dna/Benchmark.py` | `8` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/ingress/CodecProfile.py` | `8` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
+| `engine/synthesis/ArticulationFSM.py` | `8` | [35-Articulation-FSM-Lookahead](35-Articulation-FSM-Lookahead.md) |
 | `engine/synthesis/BusInnerSolver.py` | `8` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/synthesis/BusPhysics.py` | `8` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/synthesis/ResidualEvaluator.py` | `8` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
@@ -108,11 +109,10 @@ flowchart LR
 | `engine/conductor/ConductorPass.py` | `7` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
 | `engine/dna/CorpusBuilder.py` | `7` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/dna/LaplaceShard.py` | `7` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
-| `engine/spectral/DualBandInterpolator.py` | `7` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
 | `engine/spectral/GaussNewtonSolver.py` | `7` | [25-Continuous-Gauss-Newton-Optimizer](25-Continuous-Gauss-Newton-Optimizer.md) |
-| `engine/synthesis/ArticulationFSM.py` | `7` | [35-Articulation-FSM-Lookahead](35-Articulation-FSM-Lookahead.md) |
 | `engine/synthesis/BusFeatureExtract.py` | `7` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/synthesis/BusRobGate.py` | `7` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/export/MusicXMLWriter.py` | `6` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -145,16 +145,16 @@ flowchart LR
 | `tests/test_unit1a_ingress_hall_tuning_codec.py` | `10` |
 | `tests/conftest.py` | `9` |
 | `tests/test_all_features_and_byok_isolated.py` | `9` |
+| `tests/test_s09_5b_engraving_urtext_dynamics.py` | `9` |
 | `tests/test_stage3b_heatmap_and_ensemble.py` | `9` |
 | `tests/test_dynamic_mixer_solver.py` | `8` |
 | `tests/test_refiner.py` | `8` |
-| `tests/test_s09_urtext_dual_output.py` | `8` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Config.py` | `engine.Config` | `250` | `8` | `C102` | `821` | `6` | `11` | `4` / `1` |
+| `engine/Config.py` | `engine.Config` | `250` | `8` | `C102` | `830` | `6` | `11` | `4` / `1` |
 
 ### `engine/Config.py`
 

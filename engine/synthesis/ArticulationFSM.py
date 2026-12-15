@@ -137,6 +137,34 @@ def _effectiveClusterDuration(
     return cDurRaw, underSustain
 
 
+def _articulateCluster(
+    grp: list[NoteEvent],
+    nxtGrp: list[NoteEvent] | None,
+    prevVel: int | None,
+    hallPad: float,
+    spans: list[tuple[float, float]],
+    effAccentVel: int,
+    secPerBeat: float,
+    maxPhraseIoi: float,
+    cfg: SynthesisConfig,
+) -> tuple[list[NoteEvent], int]:
+    lead = grp[0]
+    cOnset = min(x.onsetSec for x in grp)
+    cDurRaw = max(_rawDuration(x) for x in grp)
+    cDur, underSustain = _effectiveClusterDuration(cOnset, cDurRaw, hallPad, spans)
+    cVel = max(_rawVelocity(x) for x in grp)
+    nxtOnset = min(x.onsetSec for x in nxtGrp) if nxtGrp is not None else None
+    nxtDur = max(_rawDuration(x) for x in nxtGrp) if nxtGrp is not None else None
+    ioi = (nxtOnset - cOnset) if nxtOnset is not None else None
+    articulation = _classifyClusterArticulation(
+        lead, nxtGrp, cDur, cVel, prevVel, ioi, nxtDur,
+        effAccentVel, secPerBeat, maxPhraseIoi, cfg, underSustain=underSustain,
+    )
+    for idxG, note in enumerate(grp):
+        note.articulation = articulation if idxG == 0 else "none"  # type: ignore[assignment]
+    return grp, cVel
+
+
 def _articulateStream(
     seq: list[NoteEvent],
     effAccentVel: int,
@@ -154,23 +182,11 @@ def _articulateStream(
     prevVel: int | None = None
     out: list[NoteEvent] = []
     for i, grp in enumerate(clusters):
-        lead = grp[0]
-        cOnset = min(x.onsetSec for x in grp)
-        cDurRaw = max(_rawDuration(x) for x in grp)
-        cDur, underSustain = _effectiveClusterDuration(cOnset, cDurRaw, hallPad, spans)
-        cVel = max(_rawVelocity(x) for x in grp)
         nxtGrp = clusters[i + 1] if i + 1 < nCl else None
-        nxtOnset = min(x.onsetSec for x in nxtGrp) if nxtGrp is not None else None
-        nxtDur = max(_rawDuration(x) for x in nxtGrp) if nxtGrp is not None else None
-        ioi = (nxtOnset - cOnset) if nxtOnset is not None else None
-        articulation = _classifyClusterArticulation(
-            lead, nxtGrp, cDur, cVel, prevVel, ioi, nxtDur,
-            effAccentVel, secPerBeat, maxPhraseIoi, cfg, underSustain=underSustain,
+        artGrp, prevVel = _articulateCluster(
+            grp, nxtGrp, prevVel, hallPad, spans, effAccentVel, secPerBeat, maxPhraseIoi, cfg
         )
-        for idxG, note in enumerate(grp):
-            note.articulation = articulation if idxG == 0 else "none"  # type: ignore[assignment]
-            out.append(note)
-        prevVel = cVel
+        out.extend(artGrp)
     return out
 
 
@@ -230,10 +246,35 @@ def applyArticulationFsm(
     return result
 
 
-def extractLegatoSlurGroups(notes: list[NoteEvent]) -> dict[tuple[str, int], list[tuple[int, int]]]:
+def _extractStreamSlurGroups(seq: list[NoteEvent], maxGapSec: float) -> list[tuple[int, int]]:
+    groups: list[tuple[int, int]] = []
+    i = 0
+    nLen = len(seq)
+    while i < nLen:
+        if seq[i].articulation != "legato":
+            i += 1
+            continue
+        start = i
+        while i + 1 < nLen and seq[i].articulation == "legato":
+            if (seq[i + 1].onsetSec - seq[i].offsetSec) > maxGapSec:
+                break
+            i += 1
+            if seq[i].articulation != "legato":
+                break
+        end = i
+        if end > start:
+            groups.append((start, end))
+        i = end + 1 if end == start else (end if seq[end].articulation == "legato" else end + 1)
+    return groups
+
+
+def extractLegatoSlurGroups(
+    notes: list[NoteEvent],
+    maxGapSec: float = 0.35,
+) -> dict[tuple[str, int], list[tuple[int, int]]]:
     """
     Identify contiguous runs of 'legato' notes within each (instrument_id, voice) stream
-    (including the resolving target note immediately following the last legato note).
+    (including the resolving target note when within `maxGapSec` of the preceding note).
     Returns {(inst_id, voice): [(start_seq_idx, end_seq_idx), ...]}.
     """
     streams: dict[tuple[str, int], list[NoteEvent]] = {}
@@ -243,19 +284,7 @@ def extractLegatoSlurGroups(notes: list[NoteEvent]) -> dict[tuple[str, int], lis
     slurs: dict[tuple[str, int], list[tuple[int, int]]] = {}
     for key, seq in streams.items():
         seq.sort(key=lambda x: (x.onsetSec, -x.midiPitch))
-        groups: list[tuple[int, int]] = []
-        i = 0
-        while i < len(seq):
-            if seq[i].articulation == "legato":
-                start = i
-                while i < len(seq) and seq[i].articulation == "legato":
-                    i += 1
-                # Slur resolves onto the following note if present
-                end = min(len(seq) - 1, i)
-                if end > start:
-                    groups.append((start, end))
-            else:
-                i += 1
+        groups = _extractStreamSlurGroups(seq, float(maxGapSec))
         if groups:
             slurs[key] = groups
     return slurs

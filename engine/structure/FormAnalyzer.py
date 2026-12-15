@@ -101,6 +101,42 @@ def _clusterInstrumentNotes(notes: list) -> list[tuple[float, float, int, int]]:
     return clusters
 
 
+def _beatToSec(beatIdx: float, graph: CandidateNoteGraph, spb: float) -> float:
+    bts = graph.beatTimesSec
+    if len(bts) >= 2:
+        k = int(math.floor(beatIdx))
+        frac = beatIdx - k
+        if k <= 0:
+            return max(0.0, float(bts[0]) + beatIdx * (float(bts[1]) - float(bts[0])))
+        if k >= len(bts) - 1:
+            step = max(0.05, float(bts[-1]) - float(bts[-2]))
+            return float(bts[-1]) + (beatIdx - (len(bts) - 1)) * step
+        return float(bts[k]) + frac * (float(bts[k + 1]) - float(bts[k]))
+    return max(0.0, beatIdx * spb)
+
+
+def _snapOctaveEndpoints(
+    sT: float,
+    eT: float,
+    lastPeakT: float,
+    graph: CandidateNoteGraph,
+    spb: float,
+) -> tuple[float, float]:
+    """FIX-11: Snap 8va/8vb start & end cleanly to beat/barline boundaries (never cut mid-tuplet!)."""
+    bpb = max(1, int(round(graph.timeSigNum * (4.0 / max(1, graph.timeSigDen)))))
+    bS = mapTimeToFractionalBeat(sT, graph.beatTimesSec, graph.tempoBpm) if len(graph.beatTimesSec) >= 2 else sT / spb
+    bE = mapTimeToFractionalBeat(eT, graph.beatTimesSec, graph.tempoBpm) if len(graph.beatTimesSec) >= 2 else eT / spb
+    bPk = mapTimeToFractionalBeat(lastPeakT, graph.beatTimesSec, graph.tempoBpm) if len(graph.beatTimesSec) >= 2 else lastPeakT / spb
+    barS = round(bS / bpb) * bpb
+    bSSnap = float(barS) if abs(bS - barS) <= 0.35 else float(round(bS))
+    barEFloor = math.floor(bE / bpb) * bpb
+    if barEFloor > bSSnap and bPk <= barEFloor + 0.05 and (bE - barEFloor) <= 2.2:
+        bESnap = float(barEFloor)
+    else:
+        bESnap = max(bSSnap + 1.0, float(round(bE)))
+    return _beatToSec(bSSnap, graph, spb), _beatToSec(bESnap, graph, spb)
+
+
 def _flushOctaveRun(
     shifts: list[OctaveShiftEvent],
     clusters: list[tuple[float, float, int, int]],
@@ -108,6 +144,7 @@ def _flushOctaveRun(
     endIdx: int,
     runHasPeak: bool,
     runCount: int,
+    lastPeakIdx: int,
     instId: str,
     shiftType: str,
     minNotes: int,
@@ -117,8 +154,13 @@ def _flushOctaveRun(
 ) -> None:
     if runStart < 0 or not runHasPeak or runCount < minNotes:
         return
-    sT = clusters[runStart][0]
-    eT = clusters[endIdx][1]
+    sT, eT = _snapOctaveEndpoints(
+        clusters[runStart][0],
+        clusters[endIdx][1],
+        clusters[max(runStart, lastPeakIdx)][0],
+        graph,
+        spb,
+    )
     if _beatSpan(sT, eT, graph, spb) >= minBeats:
         shifts.append(
             OctaveShiftEvent(
@@ -146,6 +188,7 @@ def _scanOctaveShiftRuns(
     runStart = -1
     runHasPeak = False
     runCount = 0
+    lastPeakIdx = -1
     for idx, (_, _, loP, hiP) in enumerate(clusters):
         qualifies = (loP >= sustainMidi and hiP >= sustainMidi) if isHigh else (hiP <= sustainMidi)
         isPeak = (hiP >= triggerMidi) if isHigh else (loP <= triggerMidi)
@@ -154,20 +197,20 @@ def _scanOctaveShiftRuns(
                 runStart = idx
                 runHasPeak = isPeak
                 runCount = 1
+                lastPeakIdx = idx if isPeak else -1
             else:
                 runCount += 1
                 if isPeak:
                     runHasPeak = True
+                    lastPeakIdx = idx
         else:
             _flushOctaveRun(
-                shifts, clusters, runStart, idx - 1, runHasPeak, runCount,
+                shifts, clusters, runStart, idx - 1, runHasPeak, runCount, lastPeakIdx,
                 instId, shiftType, minNotes, minBeats, graph, spb,
             )
-            runStart = -1
-            runHasPeak = False
-            runCount = 0
+            runStart, runHasPeak, runCount, lastPeakIdx = -1, False, 0, -1
     _flushOctaveRun(
-        shifts, clusters, runStart, len(clusters) - 1, runHasPeak, runCount,
+        shifts, clusters, runStart, len(clusters) - 1, runHasPeak, runCount, lastPeakIdx,
         instId, shiftType, minNotes, minBeats, graph, spb,
     )
     return shifts
@@ -196,7 +239,7 @@ def _mergeOctaveShifts(
 def detectOctaveShifts(
     graph: CandidateNoteGraph,
     preset: InstrumentationPreset,
-    highTriggerMidi: int = 88,  # E6 (3 ledger lines above treble staff)
+    highTriggerMidi: int = 91,  # G6 (4 ledger lines above treble staff)
     highSustainMidi: int = 81,  # A5 (1 ledger line above treble staff)
     lowTriggerMidi: int = 31,   # G1 (below bass staff)
     lowSustainMidi: int = 38,   # D2

@@ -30,8 +30,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`SphereHairpinBuilder.py, TempoWaveSmoother.py`)
-- **Graphify Community Membership**: `Community 44`, `Community 48`, `Community 96`
-- **Live AST Footprint**: `28` Graphify symbol nodes, `200` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 44`, `Community 48`, `Community 50`, `Community 96`
+- **Live AST Footprint**: `29` Graphify symbol nodes, `214` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -39,8 +39,8 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_conductor_GlobalController_py["GlobalController.py (22)"]
+    UP_engine_conductor_RMSGainCalibrator_py["RMSGainCalibrator.py (9)"]
     UP_engine_conductor_PopulisConsensus_py["PopulisConsensus.py (3)"]
-    UP_engine_conductor_RMSGainCalibrator_py["RMSGainCalibrator.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_conductor_SphereHairpinBuilder_py["SphereHairpinBuilder.py"]
@@ -56,9 +56,9 @@ flowchart LR
   OW_engine_conductor_SphereHairpinBuilder_py --> DN_engine_structure_BeatTracker_py
   OW_engine_conductor_SphereHairpinBuilder_py --> DN_engine_conductor_RoutingPolicy_py
   UP_engine_conductor_GlobalController_py --> OW_engine_conductor_TempoWaveSmoother_py
+  UP_engine_conductor_RMSGainCalibrator_py --> OW_engine_conductor_TempoWaveSmoother_py
   OW_engine_conductor_SphereHairpinBuilder_py --> OW_engine_conductor_TempoWaveSmoother_py
   UP_engine_conductor_PopulisConsensus_py --> OW_engine_conductor_TempoWaveSmoother_py
-  UP_engine_conductor_RMSGainCalibrator_py --> OW_engine_conductor_TempoWaveSmoother_py
   OW_engine_conductor_TempoWaveSmoother_py --> DN_engine_Schema_py
   OW_engine_conductor_TempoWaveSmoother_py --> DN_engine_structure_BeatTracker_py
   OW_engine_conductor_TempoWaveSmoother_py --> DN_engine_conductor_RoutingPolicy_py
@@ -69,8 +69,8 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/conductor/GlobalController.py` | `22` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
+| `engine/conductor/RMSGainCalibrator.py` | `9` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 | `engine/conductor/PopulisConsensus.py` | `3` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
-| `engine/conductor/RMSGainCalibrator.py` | `3` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -82,14 +82,16 @@ flowchart LR
 
 ### Verifying Test Suites (`tests/`)
 
-- **Indirectly verified**: exercised via end-to-end pipeline suites (`test_export_roundtrip.py`, `test_stage3b_heatmap_and_ensemble.py`, `test_wp1_stateless_dual_sphere.py`).
+| Test Suite | Graphify Reference Edges |
+|---|---:|
+| `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/conductor/SphereHairpinBuilder.py` | `engine.conductor.SphereHairpinBuilder` | `314` | `14` | `C96` | `86` | `0` | `0` | `3` / `9` |
-| `engine/conductor/TempoWaveSmoother.py` | `engine.conductor.TempoWaveSmoother` | `373` | `13` | `C44` | `114` | `0` | `0` | `1` / `13` |
+| `engine/conductor/TempoWaveSmoother.py` | `engine.conductor.TempoWaveSmoother` | `400` | `13` | `C44` | `128` | `0` | `0` | `1` / `14` |
 
 ### `engine/conductor/SphereHairpinBuilder.py`
 
@@ -101,7 +103,7 @@ flowchart LR
 | `_extendMonotonicRamp` | internal | `L34` | `7` | `(idxs, kChg, p, bIncl, sgn) -> int` | - |
 | `_pickFohRampStart` | internal | `L51` | `5` | `(kChg, kEnd, loBound, sgn, eDb) -> int` | - |
 | `_extractRawRamps` | internal | `L69` | `9` | `(idxs, eDb, subSegments, printedChangeBeats) -> list[tuple[int, int, int, float, bool]]` | - |
-| `_isVisibleRampEligible` | internal | `L96` | `7` | `(dRungs, spanB, dRms, endsPrinted) -> bool` | - |
+| `_isVisibleRampEligible` | internal | `L96` | `6` | `(dRungs, spanB, dRms, endsPrinted) -> bool` | - |
 | `_selectVisiblePrintRamps` | internal | `L102` | `9` | `(rawRamps, idxs, nBeats, bpb) -> set[int]` | - |
 | `_materializeSphereHairpins` | internal | `L128` | `8` | `(rawRamps, chosenVis, beatPlaybackDynamics, beatSpans, leadInstrumentId, nBeats) -> tuple[li...` | - |
 | `buildDualEntitySphereHairpins` | **public** | `L169` | `12` | `(beatPlaybackDynamics, beatSpans, smoothBeatRmsDb, printedBarDyns, suddenBeats, suddenBars,...` | WP1 Dual-Entity 3D Sphere (`Sphere_Print` + `Sphere_Perform`) Hairpin & Knot Synthesizer. |
@@ -125,11 +127,12 @@ flowchart LR
 | `_smoothConnectedEnergyWave` | internal | `L162` | `8` | `(beatRmsDb, suddenBeats, suddenBars, beatsPerBar, sigmaBeats) -> np.ndarray` | Piecewise-C^1 connected loudness wave across beats, preserving sharp subito contrasts. |
 | `_estimateBeatEffectivePolyphony` | internal | `L186` | `13` | `(notes, pedals, beatSpans) -> tuple[np.ndarray, np.ndarray]` | - |
 | `_smoothSegmentArray` | internal | `L213` | `3` | `(arr, cuts, sigma) -> np.ndarray` | - |
-| `_stepInverseBeatDynamics` | internal | `L222` | `9` | `(hasNotes, smoothBeatRmsDb, boostDb, breakBeats, levelDbs, climaxTotalSynDb, liveP95Db, hyst...` | - |
-| `solveMusesoundsInverseBeatDynamics` | **public** | `L252` | `9` | `(notes, pedals, beatSpans, smoothBeatRmsDb, suddenBeats, suddenBars, beatsPerBar, primaryArc...` | Sprint 2 Empirical MuseSounds Core Inverse Transfer Solver (`<dynamics print-object="no">`). |
-| `_computeRawPrintedRanks` | internal | `L291` | `12` | `(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars) -> tuple[np.ndarray, np.ndarray]` | - |
-| `_shouldStepPrintedDynamic` | internal | `L325` | `10` | `(mI, curRank, tgt, barsSince, isSudden, nxtConfirms, minHoldBars) -> bool` | - |
-| `_solveGlobalPrintedDynamics` | internal | `L342` | `8` | `(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars, minHoldBars) -> tuple[list[str], int]` | Generalized Urtext Global Printed Dynamics Solver (4-bar hysteresis + subito + sparse-climax protection). |
+| `_printedRankBoundsForBeat` | internal | `L222` | `4` | `(beatIdx, beatsPerBar, printedBarDyns, levels) -> tuple[int, int]` | FIX-05 Hard Timbral Ceiling Guard: clamp hidden rank to `[printedBarRank - 1, printedBarRank + 2]`. |
+| `_stepInverseBeatDynamics` | internal | `L238` | `10` | `(hasNotes, smoothBeatRmsDb, boostDb, breakBeats, levelDbs, climaxTotalSynDb, liveP95Db, hyst...` | - |
+| `solveMusesoundsInverseBeatDynamics` | **public** | `L277` | `9` | `(notes, pedals, beatSpans, smoothBeatRmsDb, suddenBeats, suddenBars, beatsPerBar, primaryArc...` | Sprint 2 + FIX-05 Empirical MuseSounds Inverse Transfer Solver (`<dynamics print-object="no">`). |
+| `_computeRawPrintedRanks` | internal | `L318` | `12` | `(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars) -> tuple[np.ndarray, np.ndarray]` | - |
+| `_shouldStepPrintedDynamic` | internal | `L352` | `10` | `(mI, curRank, tgt, barsSince, isSudden, nxtConfirms, minHoldBars) -> bool` | - |
+| `_solveGlobalPrintedDynamics` | internal | `L369` | `8` | `(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars, minHoldBars) -> tuple[list[str], int]` | Generalized Urtext Global Printed Dynamics Solver (4-bar hysteresis + subito + sparse-climax protection). |
 
 ---
 

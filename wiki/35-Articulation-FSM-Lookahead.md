@@ -37,8 +37,8 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`ArticulationFSM.py, __init__.py`)
-- **Graphify Community Membership**: `Community 86`
-- **Live AST Footprint**: `15` Graphify symbol nodes, `127` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 31`, `Community 86`, `Community 90`
+- **Live AST Footprint**: `17` Graphify symbol nodes, `141` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -53,8 +53,8 @@ flowchart LR
     OW_engine_synthesis___init___py["__init__.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (12)"]
-    DN_engine_Config_py["Config.py (7)"]
+    DN_engine_Schema_py["Schema.py (14)"]
+    DN_engine_Config_py["Config.py (8)"]
     DN_engine_calibration_DeTailStore_py["DeTailStore.py (3)"]
     DN_engine_synthesis_DynamicMixerSolver_py["DynamicMixerSolver.py (3)"]
     DN_engine_synthesis_ResidualEvaluator_py["ResidualEvaluator.py (3)"]
@@ -80,8 +80,8 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `12` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/Config.py` | `7` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/Schema.py` | `14` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Config.py` | `8` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/calibration/DeTailStore.py` | `3` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/synthesis/DynamicMixerSolver.py` | `3` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
 | `engine/synthesis/ResidualEvaluator.py` | `3` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
@@ -95,6 +95,7 @@ flowchart LR
 | `tests/test_gate4_piano_e2e.py` | `3` |
 | `tests/test_gate5_neural_orchestra.py` | `3` |
 | `tests/test_s08_t5_stitching_r8.py` | `3` |
+| `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
 | `tests/test_sprint1_routing_and_raw_anchors.py` | `3` |
 | `tests/test_sprint7_hand_articulation_populis_key.py` | `3` |
 | `tests/test_unit1e_hybrid_ropetree_dna_loop.py` | `3` |
@@ -104,8 +105,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/ArticulationFSM.py` | `engine.synthesis.ArticulationFSM` | `261` | `15` | `C86` | `118` | `0` | `0` | `2` / `11` |
-| `engine/synthesis/__init__.py` | `engine.synthesis` | `20` | `0` | `C86` | `9` | `0` | `0` | `0` / `0` |
+| `engine/synthesis/ArticulationFSM.py` | `engine.synthesis.ArticulationFSM` | `290` | `12` | `C86` | `132` | `0` | `0` | `2` / `13` |
+| `engine/synthesis/__init__.py` | `engine.synthesis` | `20` | `0` | `C90` | `9` | `0` | `0` | `0` / `0` |
 
 ### `engine/synthesis/ArticulationFSM.py`
 
@@ -123,9 +124,11 @@ flowchart LR
 | `_classifyUnmeasuredIoi` | internal | `L87` | `5` | `(cDur, cVel, prevVel, effAccentVel, secPerBeat) -> str` | - |
 | `_classifyClusterArticulation` | internal | `L101` | `9` | `(lead, nxtGrp, cDur, cVel, prevVel, ioi, nxtDur, effAccentVel, secPerBeat, maxPhraseIoi, cfg...` | - |
 | `_effectiveClusterDuration` | internal | `L127` | `5` | `(cOnset, cDurRaw, hallPad, spans) -> tuple[float, bool]` | Compensate unpedaled raw duration for hall reverb tail smear without mutating note offsets. |
-| `_articulateStream` | internal | `L140` | `15` | `(seq, effAccentVel, secPerBeat, maxPhraseIoi, cfg, hallRt60Sec, sustainSpans) -> list[NoteEv...` | - |
-| `applyArticulationFsm` | **public** | `L177` | `10` | `(notes, tempoBpm, synthCfg, store, presetName, hallRt60Sec, pedals) -> list[NoteEvent]` | Two-step Articulation & Voice Assignment FSM: |
-| `extractLegatoSlurGroups` | **public** | `L233` | `9` | `(notes) -> dict[tuple[str, int], list[tuple[int, int]]]` | Identify contiguous runs of 'legato' notes within each (instrumentId, voice) stream (including the resolving target note immediately foll... |
+| `_articulateCluster` | internal | `L140` | `11` | `(grp, nxtGrp, prevVel, hallPad, spans, effAccentVel, secPerBeat, maxPhraseIoi, cfg) -> tuple...` | - |
+| `_articulateStream` | internal | `L168` | `5` | `(seq, effAccentVel, secPerBeat, maxPhraseIoi, cfg, hallRt60Sec, sustainSpans) -> list[NoteEv...` | - |
+| `applyArticulationFsm` | **public** | `L193` | `10` | `(notes, tempoBpm, synthCfg, store, presetName, hallRt60Sec, pedals) -> list[NoteEvent]` | Two-step Articulation & Voice Assignment FSM: |
+| `_extractStreamSlurGroups` | internal | `L249` | `10` | `(seq, maxGapSec) -> list[tuple[int, int]]` | - |
+| `extractLegatoSlurGroups` | **public** | `L271` | `4` | `(notes, maxGapSec) -> dict[tuple[str, int], list[tuple[int, int]]]` | Identify contiguous runs of 'legato' notes within each (instrumentId, voice) stream (including the resolving target note when within `max... |
 
 ### `engine/synthesis/__init__.py`
 

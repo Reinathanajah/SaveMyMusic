@@ -317,7 +317,6 @@ def _fuseSingleNoteT5(
         update={
             "onsetSec": newOn,
             "offsetSec": notatedOff,
-            "rawDurationSec": round(max(_MIN_NOTE_DUR_SEC, notatedOff - newOn), 4),
         }
     )
     updatedRec = (
