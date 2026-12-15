@@ -24,8 +24,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `1` module(s) (`RhythmQuantizer.py`)
-- **Graphify Community Membership**: `Community 3`, `Community 69`, `Community 119`
-- **Live AST Footprint**: `8` Graphify symbol nodes, `114` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 51`, `Community 69`, `Community 119`, `Community 122`
+- **Live AST Footprint**: `8` Graphify symbol nodes, `125` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -33,7 +33,9 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_conductor___init___py["__init__.py (4)"]
+    UP_engine_coupled_UrtextTrackBuilder_py["UrtextTrackBuilder.py (4)"]
     UP_engine_Pipeline_py["Pipeline.py (3)"]
+    UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (3)"]
     UP_engine_export_ScoreXMLAssembler_py["ScoreXMLAssembler.py (3)"]
     UP_engine_export_MusicXMLWriter_py["MusicXMLWriter.py (1)"]
   end
@@ -47,9 +49,11 @@ flowchart LR
     DN_engine_conductor_VoiceSlotCleaner_py["VoiceSlotCleaner.py (4)"]
     DN_engine_structure_BeatTracker_py["BeatTracker.py (3)"]
   end
+  UP_engine_coupled_UrtextTrackBuilder_py --> OW_engine_conductor_RhythmQuantizer_py
   UP_engine_conductor___init___py --> OW_engine_conductor_RhythmQuantizer_py
   UP_engine_export_ScoreXMLAssembler_py --> OW_engine_conductor_RhythmQuantizer_py
   UP_engine_Pipeline_py --> OW_engine_conductor_RhythmQuantizer_py
+  UP_engine_PipelineRMSExport_py --> OW_engine_conductor_RhythmQuantizer_py
   UP_engine_export_MusicXMLWriter_py --> OW_engine_conductor_RhythmQuantizer_py
   OW_engine_conductor_RhythmQuantizer_py --> DN_engine_Schema_py
   OW_engine_conductor_RhythmQuantizer_py --> DN_engine_conductor_GridViterbiDP_py
@@ -63,7 +67,9 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/conductor/__init__.py` | `4` | [27-Grid-Viterbi-DP-Quantizer](27-Grid-Viterbi-DP-Quantizer.md) |
+| `engine/coupled/UrtextTrackBuilder.py` | `4` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/Pipeline.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/PipelineRMSExport.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/export/ScoreXMLAssembler.py` | `3` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/export/MusicXMLWriter.py` | `1` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 
@@ -82,6 +88,7 @@ flowchart LR
 | Test Suite | Graphify Reference Edges |
 |---|---:|
 | `tests/test_rhythm_quantizer.py` | `6` |
+| `tests/test_s09_urtext_dual_output.py` | `4` |
 | `tests/test_sprint6_zero_loss_quantizer.py` | `4` |
 | `tests/test_all_features_and_byok_isolated.py` | `3` |
 | `tests/test_gate3_quantizer_engraving.py` | `3` |
@@ -97,7 +104,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/RhythmQuantizer.py` | `engine.conductor.RhythmQuantizer` | `252` | `12` | `C119` | `114` | `0` | `1` | `2` / `4` |
+| `engine/conductor/RhythmQuantizer.py` | `engine.conductor.RhythmQuantizer` | `252` | `12` | `C119` | `125` | `0` | `1` | `2` / `4` |
 
 ### `engine/conductor/RhythmQuantizer.py`
 

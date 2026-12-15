@@ -163,6 +163,7 @@ class NoteEvent(CamelModel):
         "neural_piano",
         "neural_orchestra",
         "hybrid_verified",
+        "urtext_repaired",
     ] = "nmf"
 
     @model_validator(mode="after")
@@ -347,6 +348,11 @@ class RecoveryResult(CamelModel):
     inputAudio: Path
     musicxmlPath: Path
     msczPath: Path | None = None
+    urtextMusicxmlPath: Path | None = None
+    urtextMsczPath: Path | None = None
+    urtextDiffPath: Path | None = None
+    urtextEditsApplied: int = 0
+    urtextNoteCount: int | None = None
     heatmapJsonPath: Path | None = None
     heatmapHtmlPath: Path | None = None
     structure: StructureMap

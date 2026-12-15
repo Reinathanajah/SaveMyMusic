@@ -54,8 +54,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Config.py`)
-- **Graphify Community Membership**: `Community 9`, `Community 13`, `Community 18`, `Community 19`, `Community 20`, `Community 36`, `Community 69`, `Community 78`, `Community 98`, `Community 100`
-- **Live AST Footprint**: `19` Graphify symbol nodes, `802` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 9`, `Community 13`, `Community 18`, `Community 19`, `Community 36`, `Community 55`, `Community 69`, `Community 86`, `Community 102`
+- **Live AST Footprint**: `19` Graphify symbol nodes, `815` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -104,6 +104,7 @@ flowchart LR
 | `engine/synthesis/BusInnerSolver.py` | `8` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/synthesis/BusPhysics.py` | `8` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/synthesis/ResidualEvaluator.py` | `8` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/PipelineRMSExport.py` | `7` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/conductor/ConductorPass.py` | `7` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
 | `engine/dna/CorpusBuilder.py` | `7` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/dna/LaplaceShard.py` | `7` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
@@ -112,7 +113,6 @@ flowchart LR
 | `engine/synthesis/ArticulationFSM.py` | `7` | [35-Articulation-FSM-Lookahead](35-Articulation-FSM-Lookahead.md) |
 | `engine/synthesis/BusFeatureExtract.py` | `7` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/synthesis/BusRobGate.py` | `7` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
-| `engine/ingress/FFmpegLoader.py` | `6` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -148,13 +148,13 @@ flowchart LR
 | `tests/test_stage3b_heatmap_and_ensemble.py` | `9` |
 | `tests/test_dynamic_mixer_solver.py` | `8` |
 | `tests/test_refiner.py` | `8` |
-| `tests/test_unit1b_musesounds_cal_and_prior.py` | `8` |
+| `tests/test_s09_urtext_dual_output.py` | `8` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Config.py` | `engine.Config` | `249` | `8` | `C36` | `802` | `6` | `11` | `4` / `1` |
+| `engine/Config.py` | `engine.Config` | `250` | `8` | `C102` | `815` | `6` | `11` | `4` / `1` |
 
 ### `engine/Config.py`
 
@@ -302,11 +302,12 @@ flowchart LR
 | `divisionsPerQuarter` | `int` | `24` |
 | `gridSubdivision` | `int` | `4` |
 | `minQuantizedBeats` | `float` | `0.25` |
+| `enableDualUrtextOutput` | `bool` | `True` |
 | `applyMusescoreMixerAdapter` | `bool` | `False` |
 | `acousticStageBaseline` | `Literal['berlin_philharmonie', 'live_matched']` | `'berlin_philharmonie'` |
 | `externalVst3PluginPath` | `Path \| None` | `None` |
 
-##### `EngineConfig(CamelModel)` (`L234`)
+##### `EngineConfig(CamelModel)` (`L235`)
 
 | Field | Type | Default |
 |---|---|---|

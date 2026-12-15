@@ -238,10 +238,10 @@ def test_blind_live_single_instrument_chopin_winter_wind_complete(
     _require(res.musicxmlPath.exists(), "Winter Wind .musicxml missing")
 
     # Export visual PDF + 120-DPI PNGs in MuseScore 4.7.8 alongside re-render WAV
-    for stalePng in outDir.glob("chopin_winter_wind_recovered*.png"):
+    for stalePng in outDir.glob("ChopinWinterWindRecovered*.png"):
         stalePng.unlink(missing_ok=True)
-    pdfOut = outDir / "chopin_winter_wind_recovered.pdf"
-    pngOut = outDir / "chopin_winter_wind_recovered.png"
+    pdfOut = outDir / "ChopinWinterWindRecovered.pdf"
+    pngOut = outDir / "ChopinWinterWindRecovered.png"
     subprocess.run([str(musescore_bin), "-o", str(pdfOut), str(res.msczPath)], check=True)
     subprocess.run([str(musescore_bin), "-r", "120", "-o", str(pngOut), str(res.msczPath)], check=True)
 
@@ -367,10 +367,10 @@ def test_blind_live_full_orchestra_grieg_mountain_king_complete(
     _require(res.msczPath is not None and res.msczPath.exists(), "Mountain King .mscz missing")
     _require(res.musicxmlPath.exists(), "Mountain King .musicxml missing")
 
-    for stalePng in outDir.glob("grieg_mountain_king_recovered*.png"):
+    for stalePng in outDir.glob("GriegMountainKingRecovered*.png"):
         stalePng.unlink(missing_ok=True)
-    pdfOut = outDir / "grieg_mountain_king_recovered.pdf"
-    pngOut = outDir / "grieg_mountain_king_recovered.png"
+    pdfOut = outDir / "GriegMountainKingRecovered.pdf"
+    pngOut = outDir / "GriegMountainKingRecovered.png"
     subprocess.run([str(musescore_bin), "-o", str(pdfOut), str(res.msczPath)], check=True)
     subprocess.run([str(musescore_bin), "-r", "120", "-o", str(pngOut), str(res.msczPath)], check=True)
 

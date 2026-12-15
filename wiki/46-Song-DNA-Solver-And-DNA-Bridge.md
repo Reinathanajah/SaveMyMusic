@@ -30,8 +30,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `3` module(s) (`Benchmark.py, DNABridge.py, DNASolver.py`)
-- **Graphify Community Membership**: `Community 20`, `Community 23`, `Community 33`, `Community 35`, `Community 45`, `Community 58`, `Community 65`, `Community 89`, `Community 96`
-- **Live AST Footprint**: `57` Graphify symbol nodes, `563` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 4`, `Community 6`, `Community 8`, `Community 11`, `Community 23`, `Community 33`, `Community 65`, `Community 86`, `Community 89`, `Community 117`
+- **Live AST Footprint**: `57` Graphify symbol nodes, `568` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -94,8 +94,10 @@ flowchart LR
 | `engine/refiner/PatchApplier.py` | `7` | [49-BYOK-Symbolic-Patch-Applier-And-Guardrails](49-BYOK-Symbolic-Patch-Applier-And-Guardrails.md) |
 | `engine/refiner/Prompts.py` | `6` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
 | `engine/Pipeline.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/PipelineRMSExport.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/PipelineRMSExport.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/refiner/LLMClient.py` | `3` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
+| `engine/coupled/UrtextArbitrator.py` | `2` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| `engine/coupled/UrtextTrackBuilder.py` | `2` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -142,7 +144,7 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/dna/Benchmark.py` | `engine.dna.Benchmark` | `456` | `9` | `C65` | `149` | `0` | `2` | `2` / `10` |
 | `engine/dna/DNABridge.py` | `engine.dna.DNABridge` | `542` | `15` | `C33` | `203` | `0` | `2` | `6` / `16` |
-| `engine/dna/DNASolver.py` | `engine.dna.DNASolver` | `416` | `11` | `C89` | `211` | `2` | `4` | `1` / `11` |
+| `engine/dna/DNASolver.py` | `engine.dna.DNASolver` | `416` | `11` | `C89` | `216` | `2` | `4` | `1` / `11` |
 
 ### `engine/dna/Benchmark.py`
 

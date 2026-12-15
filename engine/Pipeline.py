@@ -13,6 +13,7 @@ from engine.conductor.GlobalController import runGlobalController
 from engine.conductor.RhythmQuantizer import quantizeGraphDp
 from engine.Config import REFERENCE_SCORES_DIR, EngineConfig, loadPreset
 from engine.coupled.StateTensor import BeatClockLedger, StateTensor
+from engine.coupled.UrtextTrackBuilder import toPascalStem
 from engine.dna.CorpusBuilder import compileDnaUniverse
 from engine.dna.DNASolver import SongDNAProfile, solveSongDna
 from engine.dna.ExternalFetcher import DEFAULT_EXTERNAL_CORPUS_DIR
@@ -24,7 +25,7 @@ from engine.ingress.HallReverb import estimateHallAcoustics
 from engine.PipelineRMSExport import (
     assembleRecoveryResult,
     exportOptionalHeatmap,
-    runClosedLoopRmsCalibration,
+    finalizeAndExportDualTracks,
     writeByokAuditTrace,
 )
 from engine.PipelineFrontend import (
@@ -246,8 +247,9 @@ def runRecoveryStage1(
         graph = fuseSeedMidi(graph, seedNotes)
 
     stem = src.stem
-    xmlOut = outRoot / f"{stem}_recovered.musicxml"
-    msczOut = (outRoot / f"{stem}_recovered.mscz") if exportMscz else None
+    pStem = toPascalStem(stem)
+    xmlOut = outRoot / f"{pStem}Recovered.musicxml"
+    msczOut = (outRoot / f"{pStem}Recovered.mscz") if exportMscz else None
     xmlPath, msczPath = exportCandidateGraph(
         graph=graph,
         preset=preset,
@@ -389,6 +391,7 @@ def runRecoveryStage2(
         graph, sphereProf, _ = runGlobalController(
             graph=graph, audio=audio, preset=preset, sampleRate=sr, hallProfile=hallProf, stateTensor=stateTensor
         )
+        motifGraph = stateTensor.motifLedger.motifGraph if stateTensor.motifLedger is not None else None
     graph, conductorReport = runConductorPass(
         graph=graph,
         preset=preset,
@@ -473,33 +476,27 @@ def runRecoveryStage2(
         effectiveDynKey=effectiveDynKey,
         pieceStem=src.stem,
     )
-    graph, _ = quantizeGraphDp(byok.graph, cfg=cfg.conductor)
-
     stem = src.stem
     scoreTitle = title or f"Recovered - {stem}"
-    xmlOut = outRoot / f"{stem}_recovered.musicxml"
-    msczOut = (outRoot / f"{stem}_recovered.mscz") if exportMscz else None
-    graph, rmsIters = runClosedLoopRmsCalibration(
-        graph=graph,
-        audio=audio,
-        sr=sr,
+    dualOut = finalizeAndExportDualTracks(
+        trackAPreQuant=byok.graph,
+        outRoot=outRoot,
+        stem=stem,
+        scoreTitle=scoreTitle,
         preset=preset,
         routingPlan=routingPlan,
-        xmlOut=xmlOut,
-        title=scoreTitle,
         cfg=cfg,
+        audio=audio,
+        sr=sr,
+        exportMscz=exportMscz,
+        store=store,
+        prior=prior,
+        hallProf=hallProf,
+        songDna=byok.songDna,
+        motifGraph=motifGraph,
     )
-    itersDone += rmsIters
-
-    xmlPath, msczPath = exportCandidateGraph(
-        graph=graph,
-        preset=preset,
-        outMusicxml=xmlOut,
-        outMscz=msczOut,
-        title=scoreTitle,
-        exportCfg=cfg.export,
-        musescorePath=cfg.musescorePath,
-    )
+    graph, xmlPath, msczPath = dualOut.graphA, dualOut.xmlPathA, dualOut.msczPathA
+    itersDone += dualOut.rmsIters
     writeByokAuditTrace(outRoot, stem, src, preset, byok.byokProviderUsed, byok.byokReceipts)
     hmJson, hmHtml = exportOptionalHeatmap(
         residualBars=residualBars,
@@ -543,4 +540,9 @@ def runRecoveryStage2(
         eigenReport=byok.eigenReport,
         sphereProf=ej.sphereProf,
         elapsedSec=time.perf_counter() - t0,
+        urtextMusicxmlPath=dualOut.urtextXmlPath,
+        urtextMsczPath=dualOut.urtextMsczPath,
+        urtextDiffPath=dualOut.urtextDiffPath,
+        urtextEditsApplied=dualOut.urtextEditsApplied,
+        urtextNoteCount=dualOut.urtextNoteCount,
     )

@@ -37,6 +37,15 @@ from engine.coupled.TranskunCacheBridge import (  # noqa: F401
     reconstructScoresFromPreUp,
     transcribeWithCacheAndPosteriors,
 )
+from engine.coupled.UrtextArbitrator import (  # noqa: F401
+    IDIOM_PRIOR_TABLE,
+    IdiomPriorTuple,
+    UrtextArbitrationResult,
+    UrtextEditRecord,
+    arbitrateUrtextGraph,
+    computeBarBounds,
+    resolveIdiomPriors,
+)
 from engine.coupled.YourMT3CacheBridge import (  # noqa: F401
     YourMT3DecodeResult,
     buildYourmt3CacheKey,

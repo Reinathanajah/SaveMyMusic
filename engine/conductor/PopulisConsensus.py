@@ -237,15 +237,16 @@ def _findMotifAnchor(
     barTexVecs: dict[int, np.ndarray],
     motifGraph: ScoreMotifGraph | None = None,
 ) -> int | None:
-    if mNum < 8 or float(np.linalg.norm(barVecs[mNum])) <= 0.1:
+    if mNum < 1 or float(np.linalg.norm(barVecs[mNum])) <= 0.1:
         return None
     bestS = 0.85
     anchor: int | None = None
     cCur, tCur = barChromas[mNum], barTexVecs[mNum]
+    earlierOnly = mNum >= 8
     candBars = (
-        motifGraph.candidateBarsForMeasure(mNum, minSeparation=4, earlierOnly=True)
+        motifGraph.candidateBarsForMeasure(mNum, minSeparation=4, earlierOnly=earlierOnly)
         if motifGraph is not None
-        else list(range(1, mNum - 3))
+        else ([m for m in range(1, mNum - 3)] if earlierOnly else [m for m in barVecs if abs(m - mNum) >= 4])
     )
     for prevM in candBars:
         sEff = float(np.dot(barVecs[mNum], barVecs[prevM]))

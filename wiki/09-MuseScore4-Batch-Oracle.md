@@ -40,20 +40,20 @@ $$
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
 - **Owned Tree Nodes**: `2` module(s) (`MuseScoreOracle.py, __init__.py`)
-- **Graphify Community Membership**: `Community 98`, `Community 100`
-- **Live AST Footprint**: `13` Graphify symbol nodes, `254` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 55`, `Community 98`
+- **Live AST Footprint**: `13` Graphify symbol nodes, `256` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
+    UP_engine_export_MusicXMLWriter_py["MusicXMLWriter.py (5)"]
     UP_engine_Pipeline_py["Pipeline.py (4)"]
     UP_engine_dna_Benchmark_py["Benchmark.py (4)"]
     UP_engine_dna_CorpusBuilder_py["CorpusBuilder.py (4)"]
     UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (4)"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (3)"]
-    UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_calibration_MuseScoreOracle_py["MuseScoreOracle.py"]
@@ -68,12 +68,12 @@ flowchart LR
     DN_engine_spectral_CQTNMF_py["CQTNMF.py (5)"]
   end
   OW_engine_calibration___init___py --> OW_engine_calibration_MuseScoreOracle_py
+  UP_engine_export_MusicXMLWriter_py --> OW_engine_calibration_MuseScoreOracle_py
   UP_engine_dna_Benchmark_py --> OW_engine_calibration_MuseScoreOracle_py
   UP_engine_dna_CorpusBuilder_py --> OW_engine_calibration_MuseScoreOracle_py
   UP_engine_Pipeline_py --> OW_engine_calibration_MuseScoreOracle_py
   UP_engine_ropetree_HybridRefiner_py --> OW_engine_calibration_MuseScoreOracle_py
   UP_engine_PipelineFrontend_py --> OW_engine_calibration_MuseScoreOracle_py
-  UP_engine_PipelineRMSExport_py --> OW_engine_calibration_MuseScoreOracle_py
   OW_engine_calibration_MuseScoreOracle_py --> DN_engine_Schema_py
   OW_engine_calibration_MuseScoreOracle_py --> DN_engine_Config_py
   OW_engine_calibration_MuseScoreOracle_py --> DN_engine_calibration_OracleTemplates_py
@@ -87,13 +87,13 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
+| `engine/export/MusicXMLWriter.py` | `5` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/Pipeline.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/dna/Benchmark.py` | `4` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/dna/CorpusBuilder.py` | `4` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/ropetree/HybridRefiner.py` | `4` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 | `engine/PipelineFrontend.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineRMSExport.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/export/MusicXMLWriter.py` | `3` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/synthesis/BusOuterLoop.py` | `3` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/synthesis/ResidualEvaluator.py` | `3` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/export/NoteXMLBuilder.py` | `1` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
@@ -138,8 +138,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/calibration/MuseScoreOracle.py` | `engine.calibration.MuseScoreOracle` | `377` | `11` | `C98` | `246` | `0` | `0` | `5` / `6` |
-| `engine/calibration/__init__.py` | `engine.calibration` | `18` | `0` | `C98` | `8` | `0` | `0` | `0` / `0` |
+| `engine/calibration/MuseScoreOracle.py` | `engine.calibration.MuseScoreOracle` | `377` | `11` | `C55` | `248` | `0` | `0` | `5` / `6` |
+| `engine/calibration/__init__.py` | `engine.calibration` | `18` | `0` | `C55` | `8` | `0` | `0` | `0` / `0` |
 
 ### `engine/calibration/MuseScoreOracle.py`
 

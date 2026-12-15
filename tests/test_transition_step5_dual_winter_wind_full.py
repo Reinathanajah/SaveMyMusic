@@ -15,6 +15,7 @@ from engine.Config import CQTConfig, EngineConfig, PROJECT_ROOT, RefinerConfig, 
 from engine.export.MuseScoreAdapter import apply3bandEqTiltPcm
 from engine.ingress.FFmpegLoader import decodeAudio
 from engine.ingress.HallReverb import estimateHallAcoustics
+from engine.coupled.UrtextTrackBuilder import toPascalStem
 from engine.Pipeline import runRecoveryStage2
 from engine.spectral.CQTNMF import computePhaseInvariantCqt
 
@@ -223,7 +224,7 @@ def runStep5DualBenchmark() -> None:
         # Render PDF + 120-DPI PNG pages from the adapted `.mscz` via MuseScore 4.7.8!
         pagesDir = recOut / "pages"
         pagesDir.mkdir(parents=True, exist_ok=True)
-        pdfPath = recOut / f"{tag}_recovered.pdf"
+        pdfPath = recOut / f"{toPascalStem(tag)}Recovered.pdf"
         pngBase = pagesDir / "page.png"
         subprocess.run([ms, "-o", str(pdfPath), str(res.msczPath)], check=True, capture_output=True)
         subprocess.run([ms, "-r", "120", "-o", str(pngBase), str(res.msczPath)], check=True, capture_output=True)

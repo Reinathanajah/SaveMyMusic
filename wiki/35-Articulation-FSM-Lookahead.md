@@ -37,8 +37,8 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`ArticulationFSM.py, __init__.py`)
-- **Graphify Community Membership**: `Community 15`, `Community 78`
-- **Live AST Footprint**: `15` Graphify symbol nodes, `124` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 15`, `Community 78`, `Community 86`
+- **Live AST Footprint**: `15` Graphify symbol nodes, `127` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -46,6 +46,7 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_Pipeline_py["Pipeline.py (3)"]
+    UP_engine_coupled_UrtextTrackBuilder_py["UrtextTrackBuilder.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_synthesis_ArticulationFSM_py["ArticulationFSM.py"]
@@ -58,6 +59,7 @@ flowchart LR
     DN_engine_synthesis_DynamicMixerSolver_py["DynamicMixerSolver.py (3)"]
     DN_engine_synthesis_ResidualEvaluator_py["ResidualEvaluator.py (3)"]
   end
+  UP_engine_coupled_UrtextTrackBuilder_py --> OW_engine_synthesis_ArticulationFSM_py
   UP_engine_Pipeline_py --> OW_engine_synthesis_ArticulationFSM_py
   OW_engine_synthesis___init___py --> OW_engine_synthesis_ArticulationFSM_py
   OW_engine_synthesis_ArticulationFSM_py --> DN_engine_Schema_py
@@ -72,6 +74,7 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/Pipeline.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/coupled/UrtextTrackBuilder.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -101,7 +104,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/ArticulationFSM.py` | `engine.synthesis.ArticulationFSM` | `261` | `15` | `C78` | `115` | `0` | `0` | `2` / `11` |
+| `engine/synthesis/ArticulationFSM.py` | `engine.synthesis.ArticulationFSM` | `261` | `15` | `C78` | `118` | `0` | `0` | `2` / `11` |
 | `engine/synthesis/__init__.py` | `engine.synthesis` | `20` | `0` | `C15` | `9` | `0` | `0` | `0` / `0` |
 
 ### `engine/synthesis/ArticulationFSM.py`

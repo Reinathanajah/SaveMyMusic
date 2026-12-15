@@ -42,8 +42,8 @@ $$
 
 - **Architectural Layer**: **Layer 0: Ingress & Acoustics**
 - **Owned Tree Nodes**: `1` module(s) (`HallReverb.py`)
-- **Graphify Community Membership**: `Community 7`, `Community 13`, `Community 100`, `Community 101`
-- **Live AST Footprint**: `12` Graphify symbol nodes, `227` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 46`, `Community 86`
+- **Live AST Footprint**: `12` Graphify symbol nodes, `233` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -54,8 +54,8 @@ flowchart LR
     UP_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py (8)"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (6)"]
     UP_engine_ingress___init___py["__init__.py (6)"]
+    UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (5)"]
     UP_engine_synthesis_BusInnerSolver_py["BusInnerSolver.py (5)"]
-    UP_engine_synthesis_SphereManifold_py["SphereManifold.py (5)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_ingress_HallReverb_py["HallReverb.py"]
@@ -69,8 +69,8 @@ flowchart LR
   UP_engine_synthesis_BusOuterLoop_py --> OW_engine_ingress_HallReverb_py
   UP_engine_ingress___init___py --> OW_engine_ingress_HallReverb_py
   UP_engine_PipelineFrontend_py --> OW_engine_ingress_HallReverb_py
+  UP_engine_PipelineRMSExport_py --> OW_engine_ingress_HallReverb_py
   UP_engine_synthesis_BusInnerSolver_py --> OW_engine_ingress_HallReverb_py
-  UP_engine_synthesis_SphereManifold_py --> OW_engine_ingress_HallReverb_py
   OW_engine_ingress_HallReverb_py --> DN_engine_spectral_CQTNMF_py
   OW_engine_ingress_HallReverb_py --> DN_engine_Config_py
   OW_engine_ingress_HallReverb_py --> DN_engine_Schema_py
@@ -84,9 +84,9 @@ flowchart LR
 | `engine/synthesis/BusOuterLoop.py` | `8` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/PipelineFrontend.py` | `6` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/ingress/__init__.py` | `6` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
+| `engine/PipelineRMSExport.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/synthesis/BusInnerSolver.py` | `5` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/synthesis/SphereManifold.py` | `5` | [37-Sphere-Emotional-Manifold](37-Sphere-Emotional-Manifold.md) |
-| `engine/PipelineRMSExport.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineRefinement.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/export/AcousticLayer.py` | `4` | [53-Virtual-Acoustic-Layer-And-MuseScore-Adapter](53-Virtual-Acoustic-Layer-And-MuseScore-Adapter.md) |
 | `engine/export/MuseScoreAdapter.py` | `4` | [53-Virtual-Acoustic-Layer-And-MuseScore-Adapter](53-Virtual-Acoustic-Layer-And-MuseScore-Adapter.md) |
@@ -98,6 +98,7 @@ flowchart LR
 | `engine/Pipeline.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/conductor/GlobalController.py` | `3` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/spectral/HotSpectralDB.py` | `3` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
+| `engine/coupled/UrtextTrackBuilder.py` | `2` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -117,6 +118,7 @@ flowchart LR
 | `tests/test_all_features_and_byok_isolated.py` | `3` |
 | `tests/test_internal_dry_grid_subtraction_dual.py` | `3` |
 | `tests/test_s04_statetensor_transkun_rob.py` | `3` |
+| `tests/test_s09_urtext_dual_output.py` | `3` |
 | `tests/test_sprint1_routing_and_raw_anchors.py` | `3` |
 | `tests/test_sprint8_tuning_detail_codec.py` | `3` |
 | `tests/test_transition_step3_sphere_and_musescore_adapter.py` | `3` |
@@ -129,7 +131,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ingress/HallReverb.py` | `engine.ingress.HallReverb` | `404` | `11` | `C101` | `227` | `0` | `1` | `5` / `5` |
+| `engine/ingress/HallReverb.py` | `engine.ingress.HallReverb` | `404` | `11` | `C46` | `233` | `0` | `1` | `5` / `5` |
 
 ### `engine/ingress/HallReverb.py`
 

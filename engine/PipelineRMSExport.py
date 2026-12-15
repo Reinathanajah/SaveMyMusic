@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -15,9 +17,16 @@ from engine.conductor.GlobalController import (
     reconcileHairpinsToCalibratedDynamics,
     syncDualEntitySphereHairpins,
 )
+from engine.conductor.RhythmQuantizer import quantizeGraphDp
 from engine.Config import EngineConfig
+from engine.coupled.ScoreMotifGraph import ScoreMotifGraph
+from engine.coupled.UrtextTrackBuilder import (
+    buildUrtextTrackB,
+    toPascalStem,
+    writeUrtextDiffJson,
+)
 from engine.dna.DNASolver import SongDNAProfile
-from engine.export.MusicXMLWriter import exportCandidateGraph
+from engine.export.MusicXMLWriter import BatchExportSpec, exportCandidateGraph, exportCandidateGraphBatch
 from engine.export.ResidualHeatmap import exportResidualHeatmap
 from engine.ingress.CodecProfile import CodecProfile
 from engine.ingress.FFmpegLoader import decodeAudio
@@ -33,6 +42,25 @@ from engine.Schema import (
 )
 from engine.spectral.EigenNewton import EigenAnomalyReport
 from engine.synthesis.SphereManifold import SphereManifoldProfile
+
+if TYPE_CHECKING:
+    from engine.calibration.DeTailStore import DeTailStore
+    from engine.ropetree.OrchestrationPrior import OrchestrationPrior
+
+
+@dataclass(frozen=True)
+class DualExportOutput:
+    """Outputs of single-run Track A (`Recovered`) + optional Track B (`Urtext`) batched export."""
+
+    graphA: CandidateNoteGraph
+    xmlPathA: Path
+    msczPathA: Path | None
+    urtextXmlPath: Path | None
+    urtextMsczPath: Path | None
+    urtextDiffPath: Path | None
+    urtextEditsApplied: int
+    urtextNoteCount: int | None
+    rmsIters: int
 
 
 def shouldRunClosedLoopRms(
@@ -312,6 +340,101 @@ def exportOptionalHeatmap(
     )
 
 
+def finalizeAndExportDualTracks(
+    trackAPreQuant: CandidateNoteGraph,
+    outRoot: Path,
+    stem: str,
+    scoreTitle: str,
+    preset: InstrumentationPreset,
+    routingPlan: FeatureRoutingPlan,
+    cfg: EngineConfig,
+    audio: np.ndarray,
+    sr: int,
+    exportMscz: bool,
+    store: "DeTailStore | None" = None,
+    prior: "OrchestrationPrior | None" = None,
+    hallProf: HallAcousticProfile | None = None,
+    songDna: SongDNAProfile | None = None,
+    motifGraph: ScoreMotifGraph | None = None,
+) -> DualExportOutput:
+    """Quantize + Closed-Loop RMS Track A, fork Track B (<80 ms), and export both in 1x MS4 `-j` batch."""
+    pStem = toPascalStem(stem)
+    xmlAOut = outRoot / f"{pStem}Recovered.musicxml"
+    msczAOut = (outRoot / f"{pStem}Recovered.mscz") if exportMscz else None
+
+    graphA, _ = quantizeGraphDp(trackAPreQuant, cfg=cfg.conductor)
+    graphA, rmsIters = runClosedLoopRmsCalibration(
+        graph=graphA,
+        audio=audio,
+        sr=sr,
+        preset=preset,
+        routingPlan=routingPlan,
+        xmlOut=xmlAOut,
+        title=scoreTitle,
+        cfg=cfg,
+    )
+
+    specs = [
+        BatchExportSpec(
+            graph=graphA,
+            preset=preset,
+            outMusicxml=xmlAOut,
+            outMscz=msczAOut,
+            title=scoreTitle,
+        )
+    ]
+    urtextDiffPath: Path | None = None
+    urtextEditsApplied = 0
+    urtextNoteCount: int | None = None
+    dualActive = (
+        bool(cfg.export.enableDualUrtextOutput)
+        and routingPlan.urtextArbitratorMode == "single_instrument"
+        and routingPlan.primaryArchetype == "hammered_plucked_poly"
+    )
+    if dualActive:
+        tb = buildUrtextTrackB(
+            trackAPreQuant=trackAPreQuant,
+            trackAPostRms=graphA,
+            preset=preset,
+            cfg=cfg,
+            routingPlan=routingPlan,
+            stem=stem,
+            store=store,
+            prior=prior,
+            hallProf=hallProf,
+            songDna=songDna,
+            motifGraph=motifGraph,
+        )
+        urtextDiffPath = writeUrtextDiffJson(outRoot / f"{pStem}UrtextDiff.json", tb.diffPayload)
+        urtextEditsApplied = len(tb.arbitration.edits)
+        urtextNoteCount = len(tb.graphB.notes)
+        specs.append(
+            BatchExportSpec(
+                graph=tb.graphB,
+                preset=preset,
+                outMusicxml=outRoot / f"{pStem}Urtext.musicxml",
+                outMscz=(outRoot / f"{pStem}Urtext.mscz") if exportMscz else None,
+                title=f"{scoreTitle} (Urtext)",
+                lockedTotalMeasures=tb.totalMeasuresA,
+            )
+        )
+
+    exported = exportCandidateGraphBatch(specs, exportCfg=cfg.export, musescorePath=cfg.musescorePath)
+    xmlPathA, msczPathA = exported[0]
+    urtextXmlPath, urtextMsczPath = exported[1] if len(exported) > 1 else (None, None)
+    return DualExportOutput(
+        graphA=graphA,
+        xmlPathA=xmlPathA,
+        msczPathA=msczPathA,
+        urtextXmlPath=urtextXmlPath,
+        urtextMsczPath=urtextMsczPath,
+        urtextDiffPath=urtextDiffPath,
+        urtextEditsApplied=urtextEditsApplied,
+        urtextNoteCount=urtextNoteCount,
+        rmsIters=rmsIters,
+    )
+
+
 def assembleRecoveryResult(
     src: Path,
     xmlPath: Path,
@@ -337,11 +460,21 @@ def assembleRecoveryResult(
     eigenReport: EigenAnomalyReport | None,
     sphereProf: SphereManifoldProfile | None,
     elapsedSec: float,
+    urtextMusicxmlPath: Path | None = None,
+    urtextMsczPath: Path | None = None,
+    urtextDiffPath: Path | None = None,
+    urtextEditsApplied: int = 0,
+    urtextNoteCount: int | None = None,
 ) -> RecoveryResult:
     return RecoveryResult(
         inputAudio=src,
         musicxmlPath=xmlPath,
         msczPath=msczPath,
+        urtextMusicxmlPath=urtextMusicxmlPath,
+        urtextMsczPath=urtextMsczPath,
+        urtextDiffPath=urtextDiffPath,
+        urtextEditsApplied=urtextEditsApplied,
+        urtextNoteCount=urtextNoteCount,
         heatmapJsonPath=heatmapJsonPath,
         heatmapHtmlPath=heatmapHtmlPath,
         structure=structure,

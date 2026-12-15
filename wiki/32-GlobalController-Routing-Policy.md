@@ -40,20 +40,20 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`GlobalController.py, RoutingPolicy.py`)
-- **Graphify Community Membership**: `Community 44`, `Community 52`, `Community 54`, `Community 58`, `Community 114`
-- **Live AST Footprint**: `22` Graphify symbol nodes, `242` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 36`, `Community 37`, `Community 48`, `Community 52`
+- **Live AST Footprint**: `22` Graphify symbol nodes, `258` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
+    UP_engine_coupled_UrtextTrackBuilder_py["UrtextTrackBuilder.py (7)"]
+    UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (4)"]
     UP_engine_Pipeline_py["Pipeline.py (3)"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (3)"]
-    UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (3)"]
     UP_engine_conductor_RMSGainCalibrator_py["RMSGainCalibrator.py (3)"]
     UP_engine_conductor___init___py["__init__.py (3)"]
-    UP_engine_PipelineRefinement_py["PipelineRefinement.py (2)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_conductor_GlobalController_py["GlobalController.py"]
@@ -67,10 +67,10 @@ flowchart LR
     DN_engine_conductor_SphereHairpinBuilder_py["SphereHairpinBuilder.py (7)"]
     DN_engine_coupled_PosteriorAttributeFuser_py["PosteriorAttributeFuser.py (7)"]
   end
+  UP_engine_coupled_UrtextTrackBuilder_py --> OW_engine_conductor_GlobalController_py
   UP_engine_Pipeline_py --> OW_engine_conductor_GlobalController_py
   UP_engine_conductor___init___py --> OW_engine_conductor_GlobalController_py
   UP_engine_PipelineFrontend_py --> OW_engine_conductor_GlobalController_py
-  UP_engine_PipelineRefinement_py --> OW_engine_conductor_GlobalController_py
   UP_engine_PipelineRMSExport_py --> OW_engine_conductor_GlobalController_py
   OW_engine_conductor_GlobalController_py --> DN_engine_Schema_py
   OW_engine_conductor_GlobalController_py --> DN_engine_conductor_TempoWaveSmoother_py
@@ -80,9 +80,9 @@ flowchart LR
   OW_engine_conductor_GlobalController_py --> DN_engine_coupled_PosteriorAttributeFuser_py
   OW_engine_conductor_GlobalController_py --> OW_engine_conductor_RoutingPolicy_py
   UP_engine_conductor_RMSGainCalibrator_py --> OW_engine_conductor_RoutingPolicy_py
-  UP_engine_PipelineFrontend_py --> OW_engine_conductor_RoutingPolicy_py
   UP_engine_PipelineRMSExport_py --> OW_engine_conductor_RoutingPolicy_py
-  UP_engine_PipelineRefinement_py --> OW_engine_conductor_RoutingPolicy_py
+  UP_engine_coupled_UrtextTrackBuilder_py --> OW_engine_conductor_RoutingPolicy_py
+  UP_engine_PipelineFrontend_py --> OW_engine_conductor_RoutingPolicy_py
   OW_engine_conductor_RoutingPolicy_py --> DN_engine_Schema_py
 ```
 
@@ -90,12 +90,14 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
+| `engine/coupled/UrtextTrackBuilder.py` | `7` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| `engine/PipelineRMSExport.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/Pipeline.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineFrontend.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/PipelineRMSExport.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/conductor/RMSGainCalibrator.py` | `3` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 | `engine/conductor/__init__.py` | `3` | [27-Grid-Viterbi-DP-Quantizer](27-Grid-Viterbi-DP-Quantizer.md) |
 | `engine/PipelineRefinement.py` | `2` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/coupled/UrtextArbitrator.py` | `2` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/conductor/SphereHairpinBuilder.py` | `1` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/conductor/TempoWaveSmoother.py` | `1` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 
@@ -119,6 +121,7 @@ flowchart LR
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
+| `tests/test_s09_urtext_dual_output.py` | `6` |
 | `tests/test_sprint1_routing_and_raw_anchors.py` | `3` |
 | `tests/test_sprint2_musesounds_gain_curve.py` | `3` |
 | `tests/test_sprint10_dna_byok_closedloop_rms.py` | `1` |
@@ -129,8 +132,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `369` | `12` | `C44` | `165` | `0` | `1` | `1` / `9` |
-| `engine/conductor/RoutingPolicy.py` | `engine.conductor.RoutingPolicy` | `322` | `14` | `C52` | `77` | `6` | `1` | `2` / `6` |
+| `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `369` | `12` | `C48` | `170` | `0` | `1` | `1` / `9` |
+| `engine/conductor/RoutingPolicy.py` | `engine.conductor.RoutingPolicy` | `326` | `14` | `C52` | `88` | `6` | `1` | `2` / `6` |
 
 ### `engine/conductor/GlobalController.py`
 
@@ -218,20 +221,21 @@ flowchart LR
 | `enableConnectedSphere` | `bool` | `True` |
 | `enablePopulisNode` | `bool` | `True` |
 | `enableLayer2AcousticMixer` | `bool` | `False` |
+| `urtextArbitratorMode` | `Literal['off', 'single_instrument', 'orchestral_cross_inst']` | `'off'` |
 | `featuresSleeping` | `list[str]` | `Field(default_factory=list)` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_isHammeredOrPlucked` | internal | `L104` | `6` | `(iid, iname, fam, sound) -> bool` | - |
-| `classifyInstrumentArchetype` | **public** | `L110` | `11` | `(inst) -> InstrumentArchetype` | Map any orchestral/solo instrument deterministically to one of the 5 acoustic archetypes. |
-| `_countLogicalPlayers` | internal | `L125` | `8` | `(preset) -> tuple[int, bool, bool]` | Compute logical player count (collapsing `piano_rh`+`piano_lh`), `has_piano_or_harp`, and `is_pure_solo_poly`. |
-| `_probeHfRolloffRatio` | internal | `L136` | `7` | `(audio, sampleRate) -> float` | Fast (< 20 ms) spectral rolloff ratio `E(11..18 kHz) / E(1..8 kHz)` to detect lossy compression. |
-| `_determineEnsembleTier` | internal | `L158` | `4` | `(logicalN, isPureSoloPoly) -> EnsembleTier` | - |
-| `_ensembleTierSwitches` | internal | `L164` | `10` | `(isChamber, hasPianoOrHarp, hasPianoSplit, hasBowOrWindOrBrass, neuralOrchAvailable, duratio...` | - |
-| `_tierRoutingSwitches` | internal | `L203` | `6` | `(tier, preset, hasPianoOrHarp, hasPianoSplit, hasBowOrWindOrBrass, neuralOrchAvailable, dura...` | Compute tier-specific feature switches and sleeping feature tags. |
-| `planFeatureRouting` | **public** | `L258` | `14` | `(preset, audio, sampleRate, cfg, hallRt60Sec, tuningCents, neuralOrchAvailable, durationSec)...` | GlobalController Front-Gate Decision Engine: Ensemble Tier x 5 Acoustic Archetypes. |
+| `_isHammeredOrPlucked` | internal | `L105` | `6` | `(iid, iname, fam, sound) -> bool` | - |
+| `classifyInstrumentArchetype` | **public** | `L111` | `11` | `(inst) -> InstrumentArchetype` | Map any orchestral/solo instrument deterministically to one of the 5 acoustic archetypes. |
+| `_countLogicalPlayers` | internal | `L126` | `8` | `(preset) -> tuple[int, bool, bool]` | Compute logical player count (collapsing `piano_rh`+`piano_lh`), `has_piano_or_harp`, and `is_pure_solo_poly`. |
+| `_probeHfRolloffRatio` | internal | `L137` | `7` | `(audio, sampleRate) -> float` | Fast (< 20 ms) spectral rolloff ratio `E(11..18 kHz) / E(1..8 kHz)` to detect lossy compression. |
+| `_determineEnsembleTier` | internal | `L159` | `4` | `(logicalN, isPureSoloPoly) -> EnsembleTier` | - |
+| `_ensembleTierSwitches` | internal | `L165` | `10` | `(isChamber, hasPianoOrHarp, hasPianoSplit, hasBowOrWindOrBrass, neuralOrchAvailable, duratio...` | - |
+| `_tierRoutingSwitches` | internal | `L205` | `6` | `(tier, preset, hasPianoOrHarp, hasPianoSplit, hasBowOrWindOrBrass, neuralOrchAvailable, dura...` | Compute tier-specific feature switches and sleeping feature tags. |
+| `planFeatureRouting` | **public** | `L262` | `14` | `(preset, audio, sampleRate, cfg, hallRt60Sec, tuningCents, neuralOrchAvailable, durationSec)...` | GlobalController Front-Gate Decision Engine: Ensemble Tier x 5 Acoustic Archetypes. |
 
 ---
 

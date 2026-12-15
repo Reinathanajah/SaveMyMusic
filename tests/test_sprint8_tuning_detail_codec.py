@@ -237,7 +237,7 @@ def test_s8_real_kissin_zero_regression() -> None:
     s8Dir = Path(
         r"C:\Users\Reinathan\.gemini\antigravity\brain\46f9edf6-a274-4257-88c8-1e76524b95ac\scratch\s8_kissin_audit"
     )
-    s8Xml = s8Dir / "live_recording_recovered.musicxml"
+    s8Xml = s8Dir / "LiveRecordingRecovered.musicxml"
     s8Mid = s8Dir / "s8_kissin_dry.mid"
     s8Wav = s8Dir / "s8_kissin_dry.wav"
     if not s8Xml.exists() or not s8Mid.exists() or not s8Wav.exists():

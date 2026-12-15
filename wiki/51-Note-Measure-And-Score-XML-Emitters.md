@@ -35,20 +35,20 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `4` module(s) (`MeasureXMLEmitter.py, MusicXMLWriter.py, NoteXMLBuilder.py, ScoreXMLAssembler.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 49`, `Community 69`, `Community 98`, `Community 112`
-- **Live AST Footprint**: `57` Graphify symbol nodes, `559` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 2`, `Community 36`, `Community 37`, `Community 49`, `Community 69`, `Community 98`, `Community 112`
+- **Live AST Footprint**: `60` Graphify symbol nodes, `596` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
+    UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (8)"]
+    UP_engine_coupled_UrtextTrackBuilder_py["UrtextTrackBuilder.py (5)"]
+    UP_engine_export___init___py["__init__.py (5)"]
     UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (5)"]
-    UP_engine_Pipeline_py["Pipeline.py (4)"]
-    UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (4)"]
     UP_engine_dna_CorpusBuilder_py["CorpusBuilder.py (4)"]
-    UP_engine_dna_Benchmark_py["Benchmark.py (3)"]
-    UP_engine_export___init___py["__init__.py (3)"]
+    UP_engine_Pipeline_py["Pipeline.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_export_MeasureXMLEmitter_py["MeasureXMLEmitter.py"]
@@ -57,11 +57,11 @@ flowchart LR
     OW_engine_export_ScoreXMLAssembler_py["ScoreXMLAssembler.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (44)"]
+    DN_engine_Schema_py["Schema.py (48)"]
     DN_engine_export_DurationDecomposer_py["DurationDecomposer.py (15)"]
-    DN_engine_Config_py["Config.py (8)"]
+    DN_engine_Config_py["Config.py (10)"]
+    DN_engine_calibration_MuseScoreOracle_py["MuseScoreOracle.py (6)"]
     DN_engine_conductor_BeamingRules_py["BeamingRules.py (6)"]
-    DN_engine_calibration_MuseScoreOracle_py["MuseScoreOracle.py (4)"]
     DN_engine_conductor_RhythmQuantizer_py["RhythmQuantizer.py (4)"]
   end
   OW_engine_export_ScoreXMLAssembler_py --> OW_engine_export_MeasureXMLEmitter_py
@@ -69,16 +69,15 @@ flowchart LR
   OW_engine_export_MeasureXMLEmitter_py --> DN_engine_export_DurationDecomposer_py
   OW_engine_export_MeasureXMLEmitter_py --> DN_engine_conductor_BeamingRules_py
   OW_engine_export_MeasureXMLEmitter_py --> DN_engine_Schema_py
+  UP_engine_PipelineRMSExport_py --> OW_engine_export_MusicXMLWriter_py
   UP_engine_ropetree_HybridRefiner_py --> OW_engine_export_MusicXMLWriter_py
+  UP_engine_export___init___py --> OW_engine_export_MusicXMLWriter_py
   UP_engine_dna_CorpusBuilder_py --> OW_engine_export_MusicXMLWriter_py
   UP_engine_Pipeline_py --> OW_engine_export_MusicXMLWriter_py
-  UP_engine_PipelineRMSExport_py --> OW_engine_export_MusicXMLWriter_py
-  UP_engine_dna_Benchmark_py --> OW_engine_export_MusicXMLWriter_py
-  UP_engine_export___init___py --> OW_engine_export_MusicXMLWriter_py
   OW_engine_export_MusicXMLWriter_py --> DN_engine_Schema_py
-  OW_engine_export_MusicXMLWriter_py --> DN_engine_export_DurationDecomposer_py
   OW_engine_export_MusicXMLWriter_py --> DN_engine_Config_py
   OW_engine_export_MusicXMLWriter_py --> DN_engine_calibration_MuseScoreOracle_py
+  OW_engine_export_MusicXMLWriter_py --> DN_engine_export_DurationDecomposer_py
   OW_engine_export_MusicXMLWriter_py --> DN_engine_conductor_RhythmQuantizer_py
   OW_engine_export_MeasureXMLEmitter_py --> OW_engine_export_NoteXMLBuilder_py
   OW_engine_export_ScoreXMLAssembler_py --> OW_engine_export_NoteXMLBuilder_py
@@ -87,6 +86,7 @@ flowchart LR
   OW_engine_export_NoteXMLBuilder_py --> DN_engine_calibration_MuseScoreOracle_py
   OW_engine_export_NoteXMLBuilder_py --> DN_engine_export_DurationDecomposer_py
   OW_engine_export_MusicXMLWriter_py --> OW_engine_export_ScoreXMLAssembler_py
+  UP_engine_coupled_UrtextTrackBuilder_py --> OW_engine_export_ScoreXMLAssembler_py
   OW_engine_export_ScoreXMLAssembler_py --> DN_engine_Schema_py
   OW_engine_export_ScoreXMLAssembler_py --> DN_engine_Config_py
   OW_engine_export_ScoreXMLAssembler_py --> DN_engine_conductor_RhythmQuantizer_py
@@ -97,12 +97,13 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
+| `engine/PipelineRMSExport.py` | `8` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/coupled/UrtextTrackBuilder.py` | `5` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| `engine/export/__init__.py` | `5` | [50-Duration-Decomposer-And-Tuplet-Rules](50-Duration-Decomposer-And-Tuplet-Rules.md) |
 | `engine/ropetree/HybridRefiner.py` | `5` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
-| `engine/Pipeline.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/PipelineRMSExport.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/dna/CorpusBuilder.py` | `4` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
+| `engine/Pipeline.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/dna/Benchmark.py` | `3` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
-| `engine/export/__init__.py` | `3` | [50-Duration-Decomposer-And-Tuplet-Rules](50-Duration-Decomposer-And-Tuplet-Rules.md) |
 | `engine/synthesis/BusOuterLoop.py` | `3` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/synthesis/ResidualEvaluator.py` | `3` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 
@@ -110,11 +111,11 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `44` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `48` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/export/DurationDecomposer.py` | `15` | [50-Duration-Decomposer-And-Tuplet-Rules](50-Duration-Decomposer-And-Tuplet-Rules.md) |
-| `engine/Config.py` | `8` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/Config.py` | `10` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/calibration/MuseScoreOracle.py` | `6` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
 | `engine/conductor/BeamingRules.py` | `6` | [30-Standard-Meter-Beaming-Rules](30-Standard-Meter-Beaming-Rules.md) |
-| `engine/calibration/MuseScoreOracle.py` | `4` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
 | `engine/conductor/RhythmQuantizer.py` | `4` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
 | `engine/export/AcousticLayer.py` | `4` | [53-Virtual-Acoustic-Layer-And-MuseScore-Adapter](53-Virtual-Acoustic-Layer-And-MuseScore-Adapter.md) |
 | `engine/structure/BeatTracker.py` | `3` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
@@ -154,9 +155,9 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/export/MeasureXMLEmitter.py` | `engine.export.MeasureXMLEmitter` | `432` | `14` | `C2` | `129` | `0` | `1` | `0` / `13` |
-| `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `106` | `8` | `C98` | `169` | `0` | `0` | `2` / `0` |
+| `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `178` | `7` | `C36` | `201` | `0` | `1` | `3` / `1` |
 | `engine/export/NoteXMLBuilder.py` | `engine.export.NoteXMLBuilder` | `338` | `12` | `C112` | `99` | `2` | `0` | `0` / `14` |
-| `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `499` | `12` | `C49` | `162` | `0` | `1` | `0` / `17` |
+| `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `504` | `12` | `C49` | `167` | `0` | `1` | `0` / `17` |
 
 ### `engine/export/MeasureXMLEmitter.py`
 
@@ -229,12 +230,27 @@ flowchart LR
 
 ### `engine/export/MusicXMLWriter.py`
 
+#### Classes & Complete Data Contracts
+
+##### `BatchExportSpec` (`L44`) — One score target for single-process batched `exportCandidateGraphBatch`.
+
+| Field | Type | Default |
+|---|---|---|
+| `graph` | `CandidateNoteGraph` | `-` |
+| `preset` | `InstrumentationPreset` | `-` |
+| `outMusicxml` | `str \| Path` | `-` |
+| `outMscz` | `str \| Path \| None` | `None` |
+| `title` | `str` | `'SaveMyMusic Recovered Score'` |
+| `lockedTotalMeasures` | `int \| None` | `None` |
+
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `writeMusicxmlScore` | **public** | `L42` | `4` | `(graph, preset, outMusicxml, title, exportCfg) -> Path` | Serialize a CandidateNoteGraph into publication-clean MusicXML 4.0. |
-| `exportCandidateGraph` | **public** | `L75` | `8` | `(graph, preset, outMusicxml, outMscz, title, exportCfg, musescorePath) -> tuple[Path, Path \...` | Write MusicXML 4.0 and optionally convert to native `.mscz` via MuseScore 4 CLI. |
+| `writeMusicxmlScore` | **public** | `L55` | `4` | `(graph, preset, outMusicxml, title, exportCfg, lockedTotalMeasures) -> Path` | Serialize a CandidateNoteGraph into publication-clean MusicXML 4.0. |
+| `_maybeApplyAcousticLayer` | internal | `L89` | `7` | `(msczResult, graph, preset, exportCfg) -> None` | - |
+| `exportCandidateGraph` | **public** | `L118` | `2` | `(graph, preset, outMusicxml, outMscz, title, exportCfg, musescorePath, lockedTotalMeasures)...` | Write MusicXML 4.0 and optionally convert to native `.mscz` via MuseScore 4 CLI. |
+| `exportCandidateGraphBatch` | **public** | `L144` | `7` | `(specs, exportCfg, musescorePath) -> list[tuple[Path, Path \| None]]` | Write multiple MusicXML 4.0 scores and convert all `.mscz` targets in 1x `MuseScore4.exe -j`. |
 
 ### `engine/export/NoteXMLBuilder.py`
 
@@ -302,14 +318,14 @@ flowchart LR
 | `_chainSustainPedalEvents` | internal | `L169` | `8` | `(dedup, pedalMap, measureDivs, totalMeasures) -> None` | - |
 | `_buildExpressionMap` | internal | `L198` | `6` | `(graph, totalMeasures) -> dict[tuple[str, int], list[str]]` | - |
 | `_buildBeatIndexedMap` | internal | `L214` | `3` | `(seq, bpbInt, totalMeasures, divisions, cast) -> dict[int, dict[int, object]]` | - |
-| `_prepareScoreMaps` | internal | `L224` | `9` | `(graph, preset, divisions, cfg) -> _ScoreMaps` | - |
-| `_appendMeasureAttributes` | internal | `L275` | `4` | `(mEl, graph, divisions, staves, clefs) -> None` | - |
-| `_appendBackup` | internal | `L298` | `1` | `(mEl, measureDivs) -> None` | - |
-| `_writeGrandStaffPiano` | internal | `L302` | `8` | `(score, partList, graph, preset, smaps) -> None` | - |
-| `_emitGrandStaffMeasureVoices` | internal | `L349` | `10` | `(mEl, mIdx, mForms, graph, smaps, dynState, slurs, lastSoundTempo, lastPlaybackDyn, activeWe...` | - |
-| `_writeMultipartEnsemble` | internal | `L403` | `6` | `(score, partList, graph, preset, smaps) -> None` | - |
-| `_emitEnsembleMeasureHeaders` | internal | `L431` | `7` | `(mEl, mIdx, pIdx, instId, mForms, smaps) -> None` | - |
-| `_writeSingleEnsemblePart` | internal | `L452` | `10` | `(score, pid, pIdx, inst, graph, preset, smaps) -> None` | - |
+| `_prepareScoreMaps` | internal | `L224` | `10` | `(graph, preset, divisions, cfg, lockedTotalMeasures) -> _ScoreMaps` | - |
+| `_appendMeasureAttributes` | internal | `L280` | `4` | `(mEl, graph, divisions, staves, clefs) -> None` | - |
+| `_appendBackup` | internal | `L303` | `1` | `(mEl, measureDivs) -> None` | - |
+| `_writeGrandStaffPiano` | internal | `L307` | `8` | `(score, partList, graph, preset, smaps) -> None` | - |
+| `_emitGrandStaffMeasureVoices` | internal | `L354` | `10` | `(mEl, mIdx, mForms, graph, smaps, dynState, slurs, lastSoundTempo, lastPlaybackDyn, activeWe...` | - |
+| `_writeMultipartEnsemble` | internal | `L408` | `6` | `(score, partList, graph, preset, smaps) -> None` | - |
+| `_emitEnsembleMeasureHeaders` | internal | `L436` | `7` | `(mEl, mIdx, pIdx, instId, mForms, smaps) -> None` | - |
+| `_writeSingleEnsemblePart` | internal | `L457` | `10` | `(score, pid, pIdx, inst, graph, preset, smaps) -> None` | - |
 
 ---
 

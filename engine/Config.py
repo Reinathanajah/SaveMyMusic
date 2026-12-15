@@ -226,6 +226,7 @@ class ExportConfig(CamelModel):
     divisionsPerQuarter: int = 24  # Exact integer arithmetic for 1/4, 1/8, 1/12, 1/16, 1/32
     gridSubdivision: int = 4  # 4 = 16th-note grid per quarter note
     minQuantizedBeats: float = 0.25
+    enableDualUrtextOutput: bool = True  # Dual-output <PascalStem>Recovered + <PascalStem>Urtext + UrtextDiff.json
     applyMusescoreMixerAdapter: bool = False  # LOCKED OFF until S1-S10 dry baseline passes Layer 2 Unlock Gate
     acousticStageBaseline: Literal["berlin_philharmonie", "live_matched"] = "berlin_philharmonie"
     externalVst3PluginPath: Path | None = None  # Optional separate-layer VST3 FX hook

@@ -31,8 +31,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `1` module(s) (`PianoHandSplitter.py`)
-- **Graphify Community Membership**: `Community 21`, `Community 126`
-- **Live AST Footprint**: `20` Graphify symbol nodes, `116` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 1`, `Community 21`, `Community 126`
+- **Live AST Footprint**: `22` Graphify symbol nodes, `129` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -41,17 +41,19 @@ flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_spectral_NeuralPiano_py["NeuralPiano.py (6)"]
     UP_engine_spectral_NeuralOrchestraRouting_py["NeuralOrchestraRouting.py (4)"]
+    UP_engine_coupled_UrtextTrackBuilder_py["UrtextTrackBuilder.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_spectral_PianoHandSplitter_py["PianoHandSplitter.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (4)"]
+    DN_engine_Schema_py["Schema.py (5)"]
     DN_engine_ropetree_OrchestrationPrior_py["OrchestrationPrior.py (2)"]
     DN_engine_spectral_NeuralPiano_py["NeuralPiano.py (2)"]
   end
   UP_engine_spectral_NeuralPiano_py --> OW_engine_spectral_PianoHandSplitter_py
   UP_engine_spectral_NeuralOrchestraRouting_py --> OW_engine_spectral_PianoHandSplitter_py
+  UP_engine_coupled_UrtextTrackBuilder_py --> OW_engine_spectral_PianoHandSplitter_py
   OW_engine_spectral_PianoHandSplitter_py --> DN_engine_Schema_py
   OW_engine_spectral_PianoHandSplitter_py --> DN_engine_ropetree_OrchestrationPrior_py
   OW_engine_spectral_PianoHandSplitter_py --> DN_engine_spectral_NeuralPiano_py
@@ -63,12 +65,13 @@ flowchart LR
 |---|---:|---|
 | `engine/spectral/NeuralPiano.py` | `6` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
 | `engine/spectral/NeuralOrchestraRouting.py` | `4` | [22-Neural-Orchestra-YourMT3-Frontend](22-Neural-Orchestra-YourMT3-Frontend.md) |
+| `engine/coupled/UrtextTrackBuilder.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `4` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `5` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/ropetree/OrchestrationPrior.py` | `2` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 | `engine/spectral/NeuralPiano.py` | `2` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
 
@@ -80,7 +83,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/PianoHandSplitter.py` | `engine.spectral.PianoHandSplitter` | `429` | `11` | `C21` | `116` | `0` | `0` | `1` / `18` |
+| `engine/spectral/PianoHandSplitter.py` | `engine.spectral.PianoHandSplitter` | `460` | `11` | `C21` | `129` | `0` | `0` | `2` / `19` |
 
 ### `engine/spectral/PianoHandSplitter.py`
 
@@ -106,7 +109,9 @@ flowchart LR
 | `_pruneBeam` | internal | `L336` | `4` | `(candidates, beamWidth) -> list[BeamState]` | Deduplicate states by (lh_center, rh_center, stream_regime) before pruning beam. |
 | `_backtrackSplits` | internal | `L352` | `2` | `(trellis, nCl) -> list[int]` | - |
 | `_emitSplitEvents` | internal | `L362` | `5` | `(clusters, splits, lhId, rhId) -> list[NoteEvent]` | Emit NoteEvents cleanly (1-to-1 bijection with raw_notes, zero duplication!). |
-| `splitPianoHandsDp` | **public** | `L395` | `6` | `(rawNotes, rhId, lhId, clusterWindowSec, beamWidth, prior) -> list[NoteEvent]` | Sprint 7 (`F15`) Voice-Stream Continuity Beam-Viterbi Ergonomic Piano Hand Splitter: |
+| `_solveHandSplits` | internal | `L395` | `5` | `(ordered, clusterWindowSec, beamWidth, prior) -> tuple[list[list], list[int]]` | - |
+| `reassignPianoHandsOnNotes` | **public** | `L416` | `6` | `(notes, rhId, lhId, clusterWindowSec, beamWidth, prior) -> list[NoteEvent]` | Metadata-preserving Beam-Viterbi hand split on NoteEvents (never wipes P_onset/confidence/source). |
+| `splitPianoHandsDp` | **public** | `L438` | `2` | `(rawNotes, rhId, lhId, clusterWindowSec, beamWidth, prior) -> list[NoteEvent]` | Sprint 7 (`F15`) Voice-Stream Continuity Beam-Viterbi Ergonomic Piano Hand Splitter: |
 
 ---
 

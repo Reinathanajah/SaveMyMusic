@@ -35,8 +35,8 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `2` module(s) (`FormAnalyzer.py, KeyDetector.py`)
-- **Graphify Community Membership**: `Community 40`, `Community 69`, `Community 116`
-- **Live AST Footprint**: `25` Graphify symbol nodes, `227` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 9`, `Community 40`, `Community 86`
+- **Live AST Footprint**: `25` Graphify symbol nodes, `233` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -45,6 +45,7 @@ flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_structure___init___py["__init__.py (8)"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (4)"]
+    UP_engine_coupled_UrtextTrackBuilder_py["UrtextTrackBuilder.py (3)"]
     UP_engine_dna_ScoreParsers_py["ScoreParsers.py (3)"]
     UP_engine_Pipeline_py["Pipeline.py (2)"]
   end
@@ -57,6 +58,7 @@ flowchart LR
     DN_engine_coupled_StateTensor_py["StateTensor.py (6)"]
     DN_engine_structure_BeatTracker_py["BeatTracker.py (6)"]
   end
+  UP_engine_coupled_UrtextTrackBuilder_py --> OW_engine_structure_FormAnalyzer_py
   UP_engine_structure___init___py --> OW_engine_structure_FormAnalyzer_py
   UP_engine_Pipeline_py --> OW_engine_structure_FormAnalyzer_py
   OW_engine_structure_FormAnalyzer_py --> DN_engine_Schema_py
@@ -75,6 +77,7 @@ flowchart LR
 |---|---:|---|
 | `engine/structure/__init__.py` | `8` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
 | `engine/PipelineFrontend.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/coupled/UrtextTrackBuilder.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/dna/ScoreParsers.py` | `3` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/Pipeline.py` | `2` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 
@@ -95,6 +98,7 @@ flowchart LR
 | `tests/test_transition_step3_sphere_and_musescore_adapter.py` | `4` |
 | `tests/test_gate4_piano_e2e.py` | `3` |
 | `tests/test_s07_taxonomy_motif_graph_populis.py` | `3` |
+| `tests/test_s09_urtext_dual_output.py` | `3` |
 | `tests/test_sprint7_hand_articulation_populis_key.py` | `3` |
 | `tests/test_structure.py` | `3` |
 | `tests/test_unit1e_hybrid_ropetree_dna_loop.py` | `3` |
@@ -106,8 +110,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/FormAnalyzer.py` | `engine.structure.FormAnalyzer` | `397` | `10` | `C40` | `132` | `0` | `0` | `2` / `13` |
-| `engine/structure/KeyDetector.py` | `engine.structure.KeyDetector` | `325` | `13` | `C116` | `95` | `7` | `0` | `3` / `5` |
+| `engine/structure/FormAnalyzer.py` | `engine.structure.FormAnalyzer` | `397` | `10` | `C40` | `138` | `0` | `0` | `2` / `13` |
+| `engine/structure/KeyDetector.py` | `engine.structure.KeyDetector` | `325` | `13` | `C9` | `95` | `7` | `0` | `3` / `5` |
 
 ### `engine/structure/FormAnalyzer.py`
 

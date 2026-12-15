@@ -226,10 +226,15 @@ def _prepareScoreMaps(
     preset: InstrumentationPreset,
     divisions: int,
     cfg: ExportConfig,
+    lockedTotalMeasures: int | None = None,
 ) -> _ScoreMaps:
     beatsPerMeasure = graph.timeSigNum * (4.0 / graph.timeSigDen)
     measureDivs = int(round(beatsPerMeasure * divisions))
-    totalMeasures = _computeTotalMeasures(graph, measureDivs, beatsPerMeasure)
+    totalMeasures = (
+        max(1, int(lockedTotalMeasures))
+        if lockedTotalMeasures is not None
+        else _computeTotalMeasures(graph, measureDivs, beatsPerMeasure)
+    )
     validInstIds = {inst.id for inst in preset.instruments}
     maxTotal = totalMeasures * measureDivs
 

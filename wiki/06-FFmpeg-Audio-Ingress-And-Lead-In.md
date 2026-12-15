@@ -31,8 +31,8 @@ $$
 
 - **Architectural Layer**: **Layer 0: Ingress & Acoustics**
 - **Owned Tree Nodes**: `2` module(s) (`FFmpegLoader.py, __init__.py`)
-- **Graphify Community Membership**: `Community 7`, `Community 50`, `Community 102`
-- **Live AST Footprint**: `11` Graphify symbol nodes, `237` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 7`, `Community 102`
+- **Live AST Footprint**: `11` Graphify symbol nodes, `240` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -117,17 +117,17 @@ flowchart LR
 | `tests/test_internal_dry_grid_subtraction_dual.py` | `3` |
 | `tests/test_s04_statetensor_transkun_rob.py` | `3` |
 | `tests/test_s05_yourmt3_wpn4.py` | `3` |
+| `tests/test_s09_urtext_dual_output.py` | `3` |
 | `tests/test_sprint1_routing_and_raw_anchors.py` | `3` |
 | `tests/test_sprint2_musesounds_gain_curve.py` | `3` |
 | `tests/test_transition_step2_forensic_fixes.py` | `3` |
 | `tests/test_transition_step3_sphere_and_musescore_adapter.py` | `3` |
-| `tests/test_transition_step4_eigen_newton_byok.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ingress/FFmpegLoader.py` | `engine.ingress.FFmpegLoader` | `283` | `12` | `C102` | `220` | `0` | `0` | `5` / `4` |
+| `engine/ingress/FFmpegLoader.py` | `engine.ingress.FFmpegLoader` | `283` | `12` | `C102` | `223` | `0` | `0` | `5` / `4` |
 | `engine/ingress/__init__.py` | `engine.ingress` | `37` | `0` | `C7` | `17` | `0` | `0` | `0` / `0` |
 
 ### `engine/ingress/FFmpegLoader.py`

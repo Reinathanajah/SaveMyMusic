@@ -236,11 +236,11 @@ def test_s10_f25_closed_loop_bar_rms_calibration() -> None:
 def test_s10_real_kissin_and_neeman_gates() -> None:
     s10K = Path(r"C:\Users\Reinathan\.gemini\antigravity\brain\46f9edf6-a274-4257-88c8-1e76524b95ac\scratch\s10_kissin_audit")
     s10N = Path(r"C:\Users\Reinathan\.gemini\antigravity\brain\46f9edf6-a274-4257-88c8-1e76524b95ac\scratch\s10_neeman_audit")
-    kXml = s10K / "live_recording_recovered.musicxml"
+    kXml = s10K / "LiveRecordingRecovered.musicxml"
     kMid = s10K / "s10_kissin_dry.mid"
     kWav = s10K / "s10_kissin_dry.wav"
     kByok = s10K / "live_recording_byok_trace.json"
-    nXml = s10N / "live_recording_recovered.musicxml"
+    nXml = s10N / "LiveRecordingRecovered.musicxml"
     if not kXml.exists() or not kMid.exists() or not kWav.exists() or not nXml.exists():
         print("[S10-5] Skipped real S10 Kissin/Neeman artifact audit (run S10 build first)")
         return

@@ -61,8 +61,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `4` module(s) (`Pipeline.py, PipelineFrontend.py, PipelineRMSExport.py, PipelineRefinement.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 11`, `Community 23`, `Community 36`, `Community 98`, `Community 114`
-- **Live AST Footprint**: `40` Graphify symbol nodes, `681` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 6`, `Community 11`, `Community 15`, `Community 36`, `Community 100`
+- **Live AST Footprint**: `42` Graphify symbol nodes, `731` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -79,12 +79,12 @@ flowchart LR
     OW_engine_PipelineRefinement_py["PipelineRefinement.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (87)"]
-    DN_engine_Config_py["Config.py (38)"]
-    DN_engine_calibration_DeTailStore_py["DeTailStore.py (27)"]
-    DN_engine_dna_DNASolver_py["DNASolver.py (23)"]
-    DN_engine_ropetree_OrchestrationPrior_py["OrchestrationPrior.py (21)"]
-    DN_engine_ingress_HallReverb_py["HallReverb.py (17)"]
+    DN_engine_Schema_py["Schema.py (90)"]
+    DN_engine_Config_py["Config.py (39)"]
+    DN_engine_calibration_DeTailStore_py["DeTailStore.py (29)"]
+    DN_engine_dna_DNASolver_py["DNASolver.py (24)"]
+    DN_engine_ropetree_OrchestrationPrior_py["OrchestrationPrior.py (23)"]
+    DN_engine_ingress_HallReverb_py["HallReverb.py (18)"]
   end
   UP_engine_CLI_py --> OW_engine_Pipeline_py
   UP_engine_dna_Benchmark_py --> OW_engine_Pipeline_py
@@ -106,6 +106,8 @@ flowchart LR
   OW_engine_PipelineRMSExport_py --> DN_engine_Config_py
   OW_engine_PipelineRMSExport_py --> DN_engine_dna_DNASolver_py
   OW_engine_PipelineRMSExport_py --> DN_engine_ingress_HallReverb_py
+  OW_engine_PipelineRMSExport_py --> DN_engine_calibration_DeTailStore_py
+  OW_engine_PipelineRMSExport_py --> DN_engine_ropetree_OrchestrationPrior_py
   OW_engine_Pipeline_py --> OW_engine_PipelineRefinement_py
   OW_engine_PipelineRefinement_py --> DN_engine_Schema_py
   OW_engine_PipelineRefinement_py --> DN_engine_dna_DNASolver_py
@@ -126,29 +128,30 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `87` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/Config.py` | `38` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `engine/calibration/DeTailStore.py` | `27` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
-| `engine/dna/DNASolver.py` | `23` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
-| `engine/ropetree/OrchestrationPrior.py` | `21` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
-| `engine/ingress/HallReverb.py` | `17` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
+| `engine/Schema.py` | `90` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Config.py` | `39` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/calibration/DeTailStore.py` | `29` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `engine/dna/DNASolver.py` | `24` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
+| `engine/ropetree/OrchestrationPrior.py` | `23` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
+| `engine/ingress/HallReverb.py` | `18` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
 | `engine/dna/VEBUniverse.py` | `13` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/dna/DNABridge.py` | `11` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
+| `engine/export/MusicXMLWriter.py` | `11` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/refiner/LLMClient.py` | `11` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
 | `engine/calibration/MuseScoreOracle.py` | `10` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
+| `engine/coupled/UrtextTrackBuilder.py` | `10` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/ingress/CodecProfile.py` | `10` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
 | `engine/spectral/MIDISeed.py` | `10` | [23-MIDI-Seed-Fusion](23-MIDI-Seed-Fusion.md) |
 | `engine/coupled/StateTensor.py` | `9` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/synthesis/SphereManifold.py` | `9` | [37-Sphere-Emotional-Manifold](37-Sphere-Emotional-Manifold.md) |
-| `engine/export/MusicXMLWriter.py` | `8` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/spectral/HotSpectralDB.py` | `8` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/ingress/FFmpegLoader.py` | `7` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
 | `engine/conductor/ConductorPass.py` | `6` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
 | `engine/conductor/GlobalController.py` | `6` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
+| `engine/conductor/RoutingPolicy.py` | `6` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/spectral/CQTNMF.py` | `6` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
 | `engine/spectral/EigenModels.py` | `6` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/spectral/EigenNewton.py` | `6` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
-| `engine/conductor/RoutingPolicy.py` | `5` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/ropetree/RopeCoordinator.py` | `5` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/spectral/NeuralPiano.py` | `5` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
 | `engine/structure/__init__.py` | `5` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
@@ -156,6 +159,7 @@ flowchart LR
 | `engine/synthesis/ResidualEvaluator.py` | `4` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/conductor/RhythmQuantizer.py` | `3` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
 | `engine/coupled/PosteriorAttributeFuser.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| `engine/coupled/ScoreMotifGraph.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/dna/CorpusBuilder.py` | `3` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/export/ResidualHeatmap.py` | `3` | [52-Residual-Heatmap-Diagnostics](52-Residual-Heatmap-Diagnostics.md) |
 | `engine/spectral/DualBandInterpolator.py` | `3` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
@@ -169,6 +173,7 @@ flowchart LR
 | Test Suite | Graphify Reference Edges |
 |---|---:|
 | `tests/test_real_world_blind_benchmarks.py` | `6` |
+| `tests/test_s09_urtext_dual_output.py` | `6` |
 | `tests/test_export_roundtrip.py` | `5` |
 | `tests/test_dna_part_d.py` | `3` |
 | `tests/test_internal_dry_grid_subtraction_dual.py` | `3` |
@@ -181,9 +186,9 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Pipeline.py` | `engine.Pipeline` | `546` | `13` | `C36` | `224` | `0` | `0` | `6` / `2` |
-| `engine/PipelineFrontend.py` | `engine.PipelineFrontend` | `447` | `10` | `C11` | `183` | `0` | `2` | `4` / `4` |
-| `engine/PipelineRMSExport.py` | `engine.PipelineRMSExport` | `384` | `13` | `C114` | `124` | `0` | `0` | `5` / `3` |
+| `engine/Pipeline.py` | `engine.Pipeline` | `548` | `13` | `C36` | `226` | `0` | `0` | `6` / `2` |
+| `engine/PipelineFrontend.py` | `engine.PipelineFrontend` | `447` | `10` | `C11` | `186` | `0` | `2` | `4` / `4` |
+| `engine/PipelineRMSExport.py` | `engine.PipelineRMSExport` | `517` | `13` | `C36` | `169` | `0` | `1` | `6` / `3` |
 | `engine/PipelineRefinement.py` | `engine.PipelineRefinement` | `441` | `11` | `C6` | `150` | `0` | `2` | `2` / `5` |
 
 ### `engine/Pipeline.py`
@@ -192,14 +197,14 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_buildBarBoundsForBus` | internal | `L53` | `8` | `(structure, durationSec) -> list[tuple[int, float, float]]` | Derive measure `(measureNumber, startSec, endSec)` spans from StructureMap beats. |
-| `_capturePipelineBusBaseline` | internal | `L74` | `9` | `(stateTensor, graph, structure, hotDb, preset, store, hallProf, cfg, codecProfile) -> None` | Resurrected `R1` Pass-1 DualClockBus baseline: snapshots frozen `(alpha0, beta0, gamma0, eq0, diag_0)`. |
-| `runCalibration` | **public** | `L120` | `1` | `(cfg, pitchesByInstrument) -> int` | Calibrate all instrument patches in `cfg.preset` via batched MuseScore 4 CLI. |
-| `runTrainPrior` | **public** | `L138` | `2` | `(cfg, scoresDir) -> tuple[int, Path]` | Fit empirical Bayesian orchestration prior from .mid/.musicxml files into SQLite. |
-| `runBuildDnaUniverse` | **public** | `L152` | `3` | `(cfg, scoresDir) -> tuple[UniverseManifest, dict[str, int]]` | Compile real open-source scores + live recordings into the invariant .smmdna blackbox. |
-| `runAnalyzeSongDna` | **public** | `L177` | `2` | `(graph, cfg, audio, sampleRate, pieceId) -> SongDNAProfile` | Dynamically pack bar footprints against the vEB blackbox and solve SongDNAProfile. |
-| `runRecoveryStage1` | **public** | `L205` | `7` | `(inputAudio, outDir, cfg, seedMidi, exportMscz, autoCalibrate, title) -> RecoveryResult` | Execute Stage 1 End-to-End Core Pipeline (FFmpeg -> Structure -> CQT-NMF -> MusicXML/.mscz). |
-| `runRecoveryStage2` | **public** | `L273` | `13` | `(inputAudio, outDir, cfg, seedMidi, exportMscz, autoCalibrate, title, runId, precomputedView...` | Execute Pure-Stateless Full Recovery Pipeline (Ingress -> Frontend -> Sphere/DNA -> Export). |
+| `_buildBarBoundsForBus` | internal | `L54` | `8` | `(structure, durationSec) -> list[tuple[int, float, float]]` | Derive measure `(measureNumber, startSec, endSec)` spans from StructureMap beats. |
+| `_capturePipelineBusBaseline` | internal | `L75` | `9` | `(stateTensor, graph, structure, hotDb, preset, store, hallProf, cfg, codecProfile) -> None` | Resurrected `R1` Pass-1 DualClockBus baseline: snapshots frozen `(alpha0, beta0, gamma0, eq0, diag_0)`. |
+| `runCalibration` | **public** | `L121` | `1` | `(cfg, pitchesByInstrument) -> int` | Calibrate all instrument patches in `cfg.preset` via batched MuseScore 4 CLI. |
+| `runTrainPrior` | **public** | `L139` | `2` | `(cfg, scoresDir) -> tuple[int, Path]` | Fit empirical Bayesian orchestration prior from .mid/.musicxml files into SQLite. |
+| `runBuildDnaUniverse` | **public** | `L153` | `3` | `(cfg, scoresDir) -> tuple[UniverseManifest, dict[str, int]]` | Compile real open-source scores + live recordings into the invariant .smmdna blackbox. |
+| `runAnalyzeSongDna` | **public** | `L178` | `2` | `(graph, cfg, audio, sampleRate, pieceId) -> SongDNAProfile` | Dynamically pack bar footprints against the vEB blackbox and solve SongDNAProfile. |
+| `runRecoveryStage1` | **public** | `L206` | `7` | `(inputAudio, outDir, cfg, seedMidi, exportMscz, autoCalibrate, title) -> RecoveryResult` | Execute Stage 1 End-to-End Core Pipeline (FFmpeg -> Structure -> CQT-NMF -> MusicXML/.mscz). |
+| `runRecoveryStage2` | **public** | `L275` | `13` | `(inputAudio, outDir, cfg, seedMidi, exportMscz, autoCalibrate, title, runId, precomputedView...` | Execute Pure-Stateless Full Recovery Pipeline (Ingress -> Frontend -> Sphere/DNA -> Export). |
 
 ### `engine/PipelineFrontend.py`
 
@@ -244,18 +249,35 @@ flowchart LR
 
 ### `engine/PipelineRMSExport.py`
 
+#### Classes & Complete Data Contracts
+
+##### `DualExportOutput` (`L52`) — Outputs of single-run Track A (`Recovered`) + optional Track B (`Urtext`) batched export.
+
+| Field | Type | Default |
+|---|---|---|
+| `graphA` | `CandidateNoteGraph` | `-` |
+| `xmlPathA` | `Path` | `-` |
+| `msczPathA` | `Path \| None` | `-` |
+| `urtextXmlPath` | `Path \| None` | `-` |
+| `urtextMsczPath` | `Path \| None` | `-` |
+| `urtextDiffPath` | `Path \| None` | `-` |
+| `urtextEditsApplied` | `int` | `-` |
+| `urtextNoteCount` | `int \| None` | `-` |
+| `rmsIters` | `int` | `-` |
+
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `shouldRunClosedLoopRms` | **public** | `L38` | `5` | `(graph, audio, sr, routingPlan, cfg) -> bool` | - |
-| `_renderAndMeasureDryWav` | internal | `L54` | `2` | `(graph, preset, xmlPath, wavPath, title, liveAudio, sr, beatsPerBar, cfg, writeXml) -> tuple...` | - |
-| `_isRmsPassImproved` | internal | `L90` | `5` | `(candM, prevM, maeDrop, maeSlack, dbCorrGain, envTol, linTol) -> bool` | - |
-| `_runPolishPasses` | internal | `L111` | `5` | `(graph, curY, curM, tmpDir, liveAudio, preset, sr, beatsPerBar, title, cfg) -> tuple[Candida...` | - |
-| `runClosedLoopRmsCalibration` | **public** | `L167` | `5` | `(graph, audio, sr, preset, routingPlan, xmlOut, title, cfg) -> tuple[CandidateNoteGraph, int]` | - |
-| `writeByokAuditTrace` | **public** | `L242` | `3` | `(outRoot, stem, src, preset, byokProviderUsed, byokReceipts) -> None` | - |
-| `exportOptionalHeatmap` | **public** | `L268` | `7` | `(residualBars, outRoot, stem, title, preset, codecProfile, graph, structure, frontendMode, m...` | - |
-| `assembleRecoveryResult` | **public** | `L315` | `13` | `(src, xmlPath, msczPath, heatmapJsonPath, heatmapHtmlPath, structure, graph, meanSliceRes, i...` | - |
+| `shouldRunClosedLoopRms` | **public** | `L66` | `5` | `(graph, audio, sr, routingPlan, cfg) -> bool` | - |
+| `_renderAndMeasureDryWav` | internal | `L82` | `2` | `(graph, preset, xmlPath, wavPath, title, liveAudio, sr, beatsPerBar, cfg, writeXml) -> tuple...` | - |
+| `_isRmsPassImproved` | internal | `L118` | `5` | `(candM, prevM, maeDrop, maeSlack, dbCorrGain, envTol, linTol) -> bool` | - |
+| `_runPolishPasses` | internal | `L139` | `5` | `(graph, curY, curM, tmpDir, liveAudio, preset, sr, beatsPerBar, title, cfg) -> tuple[Candida...` | - |
+| `runClosedLoopRmsCalibration` | **public** | `L195` | `5` | `(graph, audio, sr, preset, routingPlan, xmlOut, title, cfg) -> tuple[CandidateNoteGraph, int]` | - |
+| `writeByokAuditTrace` | **public** | `L270` | `3` | `(outRoot, stem, src, preset, byokProviderUsed, byokReceipts) -> None` | - |
+| `exportOptionalHeatmap` | **public** | `L296` | `7` | `(residualBars, outRoot, stem, title, preset, codecProfile, graph, structure, frontendMode, m...` | - |
+| `finalizeAndExportDualTracks` | **public** | `L343` | `7` | `(trackAPreQuant, outRoot, stem, scoreTitle, preset, routingPlan, cfg, audio, sr, exportMscz,...` | Quantize + Closed-Loop RMS Track A, fork Track B (<80 ms), and export both in 1x MS4 `-j` batch. |
+| `assembleRecoveryResult` | **public** | `L438` | `13` | `(src, xmlPath, msczPath, heatmapJsonPath, heatmapHtmlPath, structure, graph, meanSliceRes, i...` | - |
 
 ### `engine/PipelineRefinement.py`
 

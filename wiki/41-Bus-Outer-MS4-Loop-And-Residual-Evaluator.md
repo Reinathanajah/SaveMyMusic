@@ -37,7 +37,7 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`BusOuterLoop.py, ResidualEvaluator.py`)
-- **Graphify Community Membership**: `Community 13`, `Community 15`
+- **Graphify Community Membership**: `Community 13`, `Community 15`, `Community 19`
 - **Live AST Footprint**: `25` Graphify symbol nodes, `356` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

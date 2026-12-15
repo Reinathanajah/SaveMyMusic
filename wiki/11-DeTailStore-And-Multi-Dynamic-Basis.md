@@ -68,8 +68,8 @@ $$
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
 - **Owned Tree Nodes**: `1` module(s) (`DeTailStore.py`)
-- **Graphify Community Membership**: `Community 83`, `Community 87`, `Community 98`, `Community 100`
-- **Live AST Footprint**: `23` Graphify symbol nodes, `381` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 10`, `Community 55`, `Community 93`, `Community 98`, `Community 100`
+- **Live AST Footprint**: `23` Graphify symbol nodes, `385` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -129,9 +129,10 @@ flowchart LR
 | `engine/synthesis/BusRobGate.py` | `4` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/dna/DNASolver.py` | `3` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/synthesis/ArticulationFSM.py` | `3` | [35-Articulation-FSM-Lookahead](35-Articulation-FSM-Lookahead.md) |
+| `engine/PipelineRMSExport.py` | `2` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/calibration/VoiceAllocator.py` | `2` | [12-Voice-Allocator-And-Counterpoint-Splitting](12-Voice-Allocator-And-Counterpoint-Splitting.md) |
 | `engine/calibration/__init__.py` | `2` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
-| `engine/spectral/MIDISeed.py` | `1` | [23-MIDI-Seed-Fusion](23-MIDI-Seed-Fusion.md) |
+| `engine/coupled/UrtextTrackBuilder.py` | `2` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -174,7 +175,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/calibration/DeTailStore.py` | `engine.calibration.DeTailStore` | `505` | `14` | `C100` | `381` | `2` | `2` | `0` / `3` |
+| `engine/calibration/DeTailStore.py` | `engine.calibration.DeTailStore` | `505` | `14` | `C100` | `385` | `2` | `2` | `0` / `3` |
 
 ### `engine/calibration/DeTailStore.py`
 

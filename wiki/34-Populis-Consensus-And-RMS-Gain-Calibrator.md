@@ -34,8 +34,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`PopulisConsensus.py, RMSGainCalibrator.py`)
-- **Graphify Community Membership**: `Community 43`, `Community 50`
-- **Live AST Footprint**: `30` Graphify symbol nodes, `216` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 37`, `Community 43`, `Community 48`, `Community 50`
+- **Live AST Footprint**: `30` Graphify symbol nodes, `219` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -43,6 +43,7 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_conductor_GlobalController_py["GlobalController.py (11)"]
+    UP_engine_coupled_UrtextTrackBuilder_py["UrtextTrackBuilder.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_conductor_PopulisConsensus_py["PopulisConsensus.py"]
@@ -56,6 +57,7 @@ flowchart LR
     DN_engine_ingress_FFmpegLoader_py["FFmpegLoader.py (2)"]
   end
   UP_engine_conductor_GlobalController_py --> OW_engine_conductor_PopulisConsensus_py
+  UP_engine_coupled_UrtextTrackBuilder_py --> OW_engine_conductor_PopulisConsensus_py
   OW_engine_conductor_PopulisConsensus_py --> DN_engine_Schema_py
   OW_engine_conductor_PopulisConsensus_py --> DN_engine_coupled_ScoreMotifGraph_py
   OW_engine_conductor_PopulisConsensus_py --> DN_engine_conductor_TempoWaveSmoother_py
@@ -71,6 +73,7 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/conductor/GlobalController.py` | `11` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
+| `engine/coupled/UrtextTrackBuilder.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -92,7 +95,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/PopulisConsensus.py` | `engine.conductor.PopulisConsensus` | `416` | `14` | `C43` | `116` | `0` | `1` | `0` / `15` |
+| `engine/conductor/PopulisConsensus.py` | `engine.conductor.PopulisConsensus` | `417` | `14` | `C43` | `119` | `0` | `1` | `0` / `15` |
 | `engine/conductor/RMSGainCalibrator.py` | `engine.conductor.RMSGainCalibrator` | `321` | `13` | `C50` | `100` | `0` | `1` | `2` / `9` |
 
 ### `engine/conductor/PopulisConsensus.py`
@@ -125,12 +128,12 @@ flowchart LR
 | `_inferGridFromDensity` | internal | `L162` | `4` | `(maxInstPerBeat) -> str` | - |
 | `_barChromaAndInstGroups` | internal | `L172` | `5` | `(bNotes) -> tuple[np.ndarray, dict[str, int], dict[str, list[NoteEvent]]]` | - |
 | `_computeBarThematicFeatures` | internal | `L188` | `13` | `(bNotes, beatsPerBar) -> tuple[np.ndarray, np.ndarray, np.ndarray, str, tuple[int, float, fl...` | - |
-| `_findMotifAnchor` | internal | `L233` | `10` | `(mNum, barVecs, barChromas, barTexVecs, motifGraph) -> int \| None` | - |
-| `_clearBarStaccatoGlitches` | internal | `L263` | `8` | `(bIdxs, workNotes) -> int` | Clear isolated rapid staccato glitches per instrument stream (B20: never cross-instrument nxtDt). |
-| `_clearChainStaccatoGlitches` | internal | `L281` | `8` | `(ch, barNotesIdx, workNotes) -> int` | - |
-| `_propagateChainConsensus` | internal | `L295` | `14` | `(chains, barInferredGrid, barNotesIdx, descriptors, workNotes) -> tuple[dict[int, str], int]` | - |
-| `_indexNotesByBarAndFeatures` | internal | `L330` | `5` | `(notes, nBars, beatTimesSec, tempoBpm, beatsPerBar) -> tuple[dict[int, list[int]], dict[int,...` | - |
-| `_runPopulisNodeConsensus` | internal | `L361` | `11` | `(notes, nBars, beatTimesSec, tempoBpm, beatsPerBar, suddenBars, motifGraph) -> tuple[list[No...` | Populis Node: 16D thematic descriptors, chains, O(1) ScoreMotifGraph reprises, and consensus grids. |
+| `_findMotifAnchor` | internal | `L233` | `14` | `(mNum, barVecs, barChromas, barTexVecs, motifGraph) -> int \| None` | - |
+| `_clearBarStaccatoGlitches` | internal | `L264` | `8` | `(bIdxs, workNotes) -> int` | Clear isolated rapid staccato glitches per instrument stream (B20: never cross-instrument nxtDt). |
+| `_clearChainStaccatoGlitches` | internal | `L282` | `8` | `(ch, barNotesIdx, workNotes) -> int` | - |
+| `_propagateChainConsensus` | internal | `L296` | `14` | `(chains, barInferredGrid, barNotesIdx, descriptors, workNotes) -> tuple[dict[int, str], int]` | - |
+| `_indexNotesByBarAndFeatures` | internal | `L331` | `5` | `(notes, nBars, beatTimesSec, tempoBpm, beatsPerBar) -> tuple[dict[int, list[int]], dict[int,...` | - |
+| `_runPopulisNodeConsensus` | internal | `L362` | `11` | `(notes, nBars, beatTimesSec, tempoBpm, beatsPerBar, suddenBars, motifGraph) -> tuple[list[No...` | Populis Node: 16D thematic descriptors, chains, O(1) ScoreMotifGraph reprises, and consensus grids. |
 
 ### `engine/conductor/RMSGainCalibrator.py`
 

@@ -35,8 +35,8 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `2` module(s) (`DurationDecomposer.py, __init__.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 46`, `Community 76`
-- **Live AST Footprint**: `14` Graphify symbol nodes, `81` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 76`, `Community 95`, `Community 112`
+- **Live AST Footprint**: `14` Graphify symbol nodes, `83` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -53,17 +53,17 @@ flowchart LR
     OW_engine_export___init___py["__init__.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
+    DN_engine_export_MusicXMLWriter_py["MusicXMLWriter.py (5)"]
     DN_engine_export_AcousticLayer_py["AcousticLayer.py (4)"]
     DN_engine_export_ResidualHeatmap_py["ResidualHeatmap.py (4)"]
-    DN_engine_export_MusicXMLWriter_py["MusicXMLWriter.py (3)"]
   end
   UP_engine_export_MeasureXMLEmitter_py --> OW_engine_export_DurationDecomposer_py
   UP_engine_export_MusicXMLWriter_py --> OW_engine_export_DurationDecomposer_py
   UP_engine_export_NoteXMLBuilder_py --> OW_engine_export_DurationDecomposer_py
   UP_engine_export_ScoreXMLAssembler_py --> OW_engine_export_DurationDecomposer_py
+  OW_engine_export___init___py --> DN_engine_export_MusicXMLWriter_py
   OW_engine_export___init___py --> DN_engine_export_AcousticLayer_py
   OW_engine_export___init___py --> DN_engine_export_ResidualHeatmap_py
-  OW_engine_export___init___py --> DN_engine_export_MusicXMLWriter_py
 ```
 
 ### Upstream Callers & Importers (`engine/`)
@@ -79,9 +79,9 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
+| `engine/export/MusicXMLWriter.py` | `5` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/export/AcousticLayer.py` | `4` | [53-Virtual-Acoustic-Layer-And-MuseScore-Adapter](53-Virtual-Acoustic-Layer-And-MuseScore-Adapter.md) |
 | `engine/export/ResidualHeatmap.py` | `4` | [52-Residual-Heatmap-Diagnostics](52-Residual-Heatmap-Diagnostics.md) |
-| `engine/export/MusicXMLWriter.py` | `3` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 
 ### Verifying Test Suites (`tests/`)
 
@@ -92,7 +92,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/export/DurationDecomposer.py` | `engine.export.DurationDecomposer` | `246` | `14` | `C76` | `70` | `3` | `0` | `1` / `11` |
-| `engine/export/__init__.py` | `engine.export` | `24` | `0` | `C46` | `11` | `0` | `0` | `0` / `0` |
+| `engine/export/__init__.py` | `engine.export` | `31` | `0` | `C95` | `13` | `0` | `0` | `0` / `0` |
 
 ### `engine/export/DurationDecomposer.py`
 
@@ -126,7 +126,7 @@ flowchart LR
 **Package Re-Exports**:
 
 - From `engine.export.AcousticLayer`: `BERLIN_PHILHARMONIE_BASELINE`, `AcousticLayerReport`, `ExternalVST3Spec`, `applyAcousticLayerToMscz`
-- From `engine.export.MusicXMLWriter`: `exportCandidateGraph`, `writeMusicxmlScore`
+- From `engine.export.MusicXMLWriter`: `BatchExportSpec`, `exportCandidateGraph`, `exportCandidateGraphBatch`, `writeMusicxmlScore`
 - From `engine.export.ResidualHeatmap`: `buildHeatmapPayload`, `exportResidualHeatmap`, `renderResidualHeatmapHtml`
 
 ---

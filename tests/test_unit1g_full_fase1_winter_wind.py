@@ -190,7 +190,7 @@ def runFullFase1WinterWind() -> dict:
 
     # 3. Export final PDF & 120-DPI PNG pages via MuseScore 4.7.8
     mscore = resolveMusescorePath()
-    pdfPath = outDir / "winter_wind_recovered.pdf"
+    pdfPath = outDir / "WinterWindRecovered.pdf"
     pagesDir = outDir / "pages"
     pagesDir.mkdir(parents=True, exist_ok=True)
     for oldPng in pagesDir.glob("page-*.png"):

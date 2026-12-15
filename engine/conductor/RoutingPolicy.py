@@ -98,6 +98,7 @@ class FeatureRoutingPlan(CamelModel):
     enableConnectedSphere: bool = True
     enablePopulisNode: bool = True
     enableLayer2AcousticMixer: bool = False
+    urtextArbitratorMode: Literal["off", "single_instrument", "orchestral_cross_inst"] = "off"
     featuresSleeping: list[str] = Field(default_factory=list)
 
 
@@ -195,6 +196,7 @@ def _ensembleTierSwitches(
             ropetree_max_depth=2 if isChamber else 3,
             eigen_newton_mode="medium" if isChamber else "full",
             byok_mode="medium" if isChamber else "full_xhigh",
+            urtext_arbitrator_mode="off",
         ),
         sleepExtra,
     )
@@ -223,6 +225,7 @@ def _tierRoutingSwitches(
                 ropetree_max_depth=1,
                 eigen_newton_mode="light",
                 byok_mode="light",
+                urtext_arbitrator_mode="single_instrument",
             ),
             [
                 "F05_transkun_piano", "F15_beam_viterbi_hand_split", "F21_pedal_cc64_demudder",
@@ -243,6 +246,7 @@ def _tierRoutingSwitches(
                 ropetree_max_depth=2,
                 eigen_newton_mode="targeted_swap",
                 byok_mode="targeted_swap",
+                urtext_arbitrator_mode="single_instrument",
             ),
             [
                 "F05b_yourmt3_orchestra", "F21b_bow_breath_vibrato_guard", "F22b_lsq_multitrack_mixer",

@@ -111,7 +111,7 @@ flowchart LR
 | `engine/neural/transkun/Evaluation.py` | `engine.neural.transkun.Evaluation` | `348` | `26` | `C88` | `51` | `0` | `0` | `11` / `1` |
 | `engine/neural/transkun/LayersTransformer.py` | `engine.neural.transkun.LayersTransformer` | `894` | `9` | `C27` | `93` | `0` | `9` | `0` / `0` |
 | `engine/neural/transkun/Layers_ablation.py` | `engine.neural.transkun.Layers_ablation` | `242` | `6` | `C27` | `47` | `0` | `4` | `0` / `0` |
-| `engine/neural/transkun/ModelTransformer.py` | `engine.neural.transkun.ModelTransformer` | `889` | `22` | `C88` | `73` | `0` | `2` | `0` / `0` |
+| `engine/neural/transkun/ModelTransformer.py` | `engine.neural.transkun.ModelTransformer` | `889` | `22` | `C39` | `73` | `0` | `2` | `0` / `0` |
 | `engine/neural/transkun/SyncBN.py` | `engine.neural.transkun.SyncBN` | `164` | `12` | `C81` | `39` | `0` | `5` | `0` / `0` |
 | `engine/neural/transkun/Util.py` | `engine.neural.transkun.Util` | `178` | `4` | `C27` | `64` | `0` | `3` | `5` / `0` |
 | `engine/neural/transkun/__init__.py` | `engine.neural.transkun` | `0` | `0` | `C88` | `2` | `0` | `0` | `0` / `0` |

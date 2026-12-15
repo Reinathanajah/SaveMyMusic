@@ -52,7 +52,9 @@ def runUnit1aVerification() -> dict[str, object]:
     # 3. Compute & persist 4-platform empirical social codec weights `w_emp(f)` into calibration.sqlite
     # Render a clean 8-bar MuseSounds Core piano clip of Winter Wind opening for codec ensemble & Hall ablation
     piano = loadPreset("solo_piano")
-    recXml = PROJECT_ROOT / "out" / "blind_live_benchmarks" / "chopin_winter_wind" / "chopin_winter_wind_live_recovered.musicxml"
+    recXml = PROJECT_ROOT / "out" / "blind_live_benchmarks" / "chopin_winter_wind" / "ChopinWinterWindLiveRecovered.musicxml"
+    if not recXml.exists():
+        recXml = PROJECT_ROOT / "data" / "blind_benchmarks" / "chopin_winter_wind" / "hidden_ground_truth.musicxml"
     recGraph = parseExternalMusicxmlToGraph(recXml, piano, maxBars=8)
     if recGraph is None or not recGraph.notes:
         raise RuntimeError("Failed parsing Winter Wind recovered MusicXML for Unit 1A test")

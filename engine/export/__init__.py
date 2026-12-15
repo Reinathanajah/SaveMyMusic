@@ -4,7 +4,12 @@ from engine.export.AcousticLayer import (
     ExternalVST3Spec,
     applyAcousticLayerToMscz,
 )
-from engine.export.MusicXMLWriter import exportCandidateGraph, writeMusicxmlScore
+from engine.export.MusicXMLWriter import (
+    BatchExportSpec,
+    exportCandidateGraph,
+    exportCandidateGraphBatch,
+    writeMusicxmlScore,
+)
 from engine.export.ResidualHeatmap import (
     buildHeatmapPayload,
     exportResidualHeatmap,
@@ -14,10 +19,12 @@ from engine.export.ResidualHeatmap import (
 __all__ = [
     "AcousticLayerReport",
     "BERLIN_PHILHARMONIE_BASELINE",
+    "BatchExportSpec",
     "ExternalVST3Spec",
     "applyAcousticLayerToMscz",
     "buildHeatmapPayload",
     "exportCandidateGraph",
+    "exportCandidateGraphBatch",
     "exportResidualHeatmap",
     "renderResidualHeatmapHtml",
     "writeMusicxmlScore",

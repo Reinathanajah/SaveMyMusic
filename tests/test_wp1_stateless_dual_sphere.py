@@ -426,12 +426,12 @@ def test_wp1_4_real_kissin_and_neeman_stateless_audit() -> None:
     """
     wp1K = Path(r"C:\Users\Reinathan\.gemini\antigravity\brain\46f9edf6-a274-4257-88c8-1e76524b95ac\scratch\wp1_kissin_audit")
     wp1N = Path(r"C:\Users\Reinathan\.gemini\antigravity\brain\46f9edf6-a274-4257-88c8-1e76524b95ac\scratch\wp1_neeman_audit")
-    kXml = wp1K / "live_recording_recovered.musicxml"
-    kMscz = wp1K / "live_recording_recovered.mscz"
+    kXml = wp1K / "LiveRecordingRecovered.musicxml"
+    kMscz = wp1K / "LiveRecordingRecovered.mscz"
     kWav = wp1K / "wp1_kissin_dry.wav"
     kMid = wp1K / "wp1_kissin_dry.mid"
-    nXml = wp1N / "live_recording_recovered.musicxml"
-    nMscz = wp1N / "live_recording_recovered.mscz"
+    nXml = wp1N / "LiveRecordingRecovered.musicxml"
+    nMscz = wp1N / "LiveRecordingRecovered.mscz"
     nMid = wp1N / "wp1_neeman_dry.mid"
     if not (kXml.exists() and kMscz.exists() and kWav.exists() and kMid.exists() and nXml.exists() and nMscz.exists() and nMid.exists()):
         print("[WP1-4] Skipped full real Kissin/Neeman audit (run WP1 stateless build first)")

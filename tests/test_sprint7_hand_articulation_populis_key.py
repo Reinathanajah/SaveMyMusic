@@ -219,7 +219,7 @@ def test_s7_f19_populis_transposed_reprise_and_scalar_guard() -> None:
 def test_s7_real_kissin_gates() -> None:
     gtXml = ROOT / "data" / "blind_benchmarks" / "chopin_winter_wind" / "hidden_ground_truth.musicxml"
     s7Xml = Path(
-        r"C:\Users\Reinathan\.gemini\antigravity\brain\46f9edf6-a274-4257-88c8-1e76524b95ac\scratch\s7_kissin_audit\live_recording_recovered.musicxml"
+        r"C:\Users\Reinathan\.gemini\antigravity\brain\46f9edf6-a274-4257-88c8-1e76524b95ac\scratch\s7_kissin_audit\LiveRecordingRecovered.musicxml"
     )
     s7Mid = Path(
         r"C:\Users\Reinathan\.gemini\antigravity\brain\46f9edf6-a274-4257-88c8-1e76524b95ac\scratch\s7_kissin_audit\s7_kissin_dry.mid"

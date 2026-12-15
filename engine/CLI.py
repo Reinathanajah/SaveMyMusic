@@ -147,6 +147,7 @@ def _buildParser() -> argparse.ArgumentParser:
         help="Compiled .smmdna vEB blackbox store for Stage 3++ Bidirectional Song DNA Bridge.",
     )
     pRec.add_argument("--no-dna", action="store_true", help="Disable Stage 3++ Dynamic Song DNA reinforcement bridge.")
+    pRec.add_argument("--no-urtext", action="store_true", help="Disable Track-B Urtext dual output (<PascalStem>Urtext.{musicxml,mscz} + UrtextDiff.json).")
     pRec.add_argument("--no-mscz", action="store_true", help="Write MusicXML 4.0 only (skip .mscz conversion).")
     pRec.add_argument("--title", default=None, help="Score title metadata.")
     pRec.add_argument("--musescore", type=Path, default=None, help="Explicit path to MuseScore4.exe.")
@@ -278,6 +279,7 @@ def main(argv: list[str] | None = None) -> int:
         cfg.refiner.baseUrl = args.byok_base_url
         cfg.dna.universeDbPath = args.dna_db
         cfg.dna.enableDnaBridge = not args.no_dna
+        cfg.export.enableDualUrtextOutput = not args.no_urtext
         runner = runRecoveryStage1 if args.stage1_only else runRecoveryStage2
         res = runner(
             inputAudio=args.input_audio,

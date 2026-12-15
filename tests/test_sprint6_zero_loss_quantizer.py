@@ -346,7 +346,7 @@ def test_s6_raw_duration_cap_and_barline_guard() -> None:
 
 def test_s6_real_kissin_gates() -> None:
     s6Xml = Path(
-        r"C:\Users\Reinathan\.gemini\antigravity\brain\46f9edf6-a274-4257-88c8-1e76524b95ac\scratch\s6_kissin_audit\live_recording_recovered.musicxml"
+        r"C:\Users\Reinathan\.gemini\antigravity\brain\46f9edf6-a274-4257-88c8-1e76524b95ac\scratch\s6_kissin_audit\LiveRecordingRecovered.musicxml"
     )
     s6Mid = Path(
         r"C:\Users\Reinathan\.gemini\antigravity\brain\46f9edf6-a274-4257-88c8-1e76524b95ac\scratch\s6_kissin_audit\s6_kissin_dry.mid"

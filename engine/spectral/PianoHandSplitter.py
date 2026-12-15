@@ -392,6 +392,49 @@ def _emitSplitEvents(
     return events
 
 
+def _solveHandSplits(
+    ordered: list,
+    clusterWindowSec: float,
+    beamWidth: int,
+    prior: "OrchestrationPrior | None",
+) -> tuple[list[list], list[int]]:
+    clusters = _clusterPianoOnsets(ordered, clusterWindowSec)
+    clTimes = [float(np.mean([n.onsetSec for n in cl])) for cl in clusters]
+    fastDualVoice = _fastDualVoiceMask(clusters, clTimes)
+
+    firstT = clTimes[0]
+    initState: BeamState = (0.0, 48.0, 68.0, firstT - 4.0, firstT - 4.0, 0, 0, 0.40, 0.40, -1, 0)
+    trellis: list[list[BeamState]] = [[initState]]
+    for cIdx, cluster in enumerate(clusters):
+        pitches = [n.midiPitch for n in cluster]
+        candidates = _expandBeam(trellis[-1], pitches, clTimes[cIdx], fastDualVoice[cIdx], prior)
+        trellis.append(_pruneBeam(candidates, beamWidth))
+
+    return clusters, _backtrackSplits(trellis, len(clusters))
+
+
+def reassignPianoHandsOnNotes(
+    notes: list[NoteEvent],
+    rhId: str = "piano_rh",
+    lhId: str = "piano_lh",
+    clusterWindowSec: float = 0.035,
+    beamWidth: int = 24,
+    prior: "OrchestrationPrior | None" = None,
+) -> list[NoteEvent]:
+    """Metadata-preserving Beam-Viterbi hand split on NoteEvents (never wipes P_onset/confidence/source)."""
+    if not notes:
+        return []
+    ordered = sorted(notes, key=lambda n: (n.onsetSec, n.midiPitch))
+    clusters, splits = _solveHandSplits(ordered, clusterWindowSec, beamWidth, prior)
+    reassigned: list[NoteEvent] = []
+    for cluster, k in zip(clusters, splits):
+        for idxInC, nt in enumerate(cluster):
+            newInst = lhId if idxInC < k else rhId
+            reassigned.append(nt if nt.instrumentId == newInst else nt.model_copy(update={"instrumentId": newInst}))
+    reassigned.sort(key=lambda n: (n.onsetSec, n.instrumentId, -n.midiPitch))
+    return reassigned
+
+
 def splitPianoHandsDp(
     rawNotes: list["RawPianoNote"],
     rhId: str = "piano_rh",
@@ -413,17 +456,5 @@ def splitPianoHandsDp(
         return []
 
     ordered = sorted(rawNotes, key=lambda n: (n.onsetSec, n.midiPitch))
-    clusters = _clusterPianoOnsets(ordered, clusterWindowSec)
-    clTimes = [float(np.mean([n.onsetSec for n in cl])) for cl in clusters]
-    fastDualVoice = _fastDualVoiceMask(clusters, clTimes)
-
-    firstT = clTimes[0]
-    initState: BeamState = (0.0, 48.0, 68.0, firstT - 4.0, firstT - 4.0, 0, 0, 0.40, 0.40, -1, 0)
-    trellis: list[list[BeamState]] = [[initState]]
-    for cIdx, cluster in enumerate(clusters):
-        pitches = [n.midiPitch for n in cluster]
-        candidates = _expandBeam(trellis[-1], pitches, clTimes[cIdx], fastDualVoice[cIdx], prior)
-        trellis.append(_pruneBeam(candidates, beamWidth))
-
-    splits = _backtrackSplits(trellis, len(clusters))
+    clusters, splits = _solveHandSplits(ordered, clusterWindowSec, beamWidth, prior)
     return _emitSplitEvents(clusters, splits, lhId, rhId)
