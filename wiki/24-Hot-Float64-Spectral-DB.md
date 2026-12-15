@@ -38,7 +38,7 @@ $$
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`EigenModels.py, HotSpectralDB.py`)
 - **Graphify Community Membership**: `Community 6`, `Community 30`, `Community 41`, `Community 53`, `Community 91`
-- **Live AST Footprint**: `19` Graphify symbol nodes, `184` incident edges, **`0` circular imports**
+- **Live AST Footprint**: `19` Graphify symbol nodes, `198` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -48,9 +48,9 @@ flowchart LR
     UP_engine_spectral_EigenNewton_py["EigenNewton.py (22)"]
     UP_engine_synthesis_BusRobGate_py["BusRobGate.py (11)"]
     UP_engine_PipelineRefinement_py["PipelineRefinement.py (10)"]
+    UP_engine_coupled_PosteriorAttributeFuser_py["PosteriorAttributeFuser.py (8)"]
     UP_engine_evaluation_PolarEvaluator_py["PolarEvaluator.py (6)"]
     UP_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py (5)"]
-    UP_engine_ropetree_SliceCandidateProposer_py["SliceCandidateProposer.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_spectral_EigenModels_py["EigenModels.py"]
@@ -68,11 +68,11 @@ flowchart LR
   OW_engine_spectral_EigenModels_py --> DN_engine_Schema_py
   OW_engine_spectral_EigenModels_py --> DN_engine_spectral_GaussNewtonSolver_py
   UP_engine_synthesis_BusRobGate_py --> OW_engine_spectral_HotSpectralDB_py
+  UP_engine_coupled_PosteriorAttributeFuser_py --> OW_engine_spectral_HotSpectralDB_py
   UP_engine_evaluation_PolarEvaluator_py --> OW_engine_spectral_HotSpectralDB_py
   UP_engine_spectral_EigenNewton_py --> OW_engine_spectral_HotSpectralDB_py
   UP_engine_PipelineRefinement_py --> OW_engine_spectral_HotSpectralDB_py
   UP_engine_synthesis_BusOuterLoop_py --> OW_engine_spectral_HotSpectralDB_py
-  UP_engine_ropetree_SliceCandidateProposer_py --> OW_engine_spectral_HotSpectralDB_py
   OW_engine_spectral_HotSpectralDB_py --> DN_engine_spectral_CQTNMF_py
   OW_engine_spectral_HotSpectralDB_py --> DN_engine_Config_py
   OW_engine_spectral_HotSpectralDB_py --> DN_engine_ingress_HallReverb_py
@@ -85,11 +85,13 @@ flowchart LR
 | `engine/spectral/EigenNewton.py` | `22` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
 | `engine/synthesis/BusRobGate.py` | `11` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/PipelineRefinement.py` | `10` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/coupled/PosteriorAttributeFuser.py` | `8` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/evaluation/PolarEvaluator.py` | `6` | [55-Testing-Suite-And-Real-Oracle-Verification](55-Testing-Suite-And-Real-Oracle-Verification.md) |
 | `engine/synthesis/BusOuterLoop.py` | `5` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/ropetree/SliceCandidateProposer.py` | `3` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/synthesis/BusFeatureExtract.py` | `3` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/Pipeline.py` | `2` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/PipelineFrontend.py` | `2` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineRMSExport.py` | `2` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/ropetree/HybridRefiner.py` | `2` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 | `engine/spectral/DualBandInterpolator.py` | `2` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
@@ -111,6 +113,7 @@ flowchart LR
 | Test Suite | Graphify Reference Edges |
 |---|---:|
 | `tests/test_s01_hygiene_bugs_polar.py` | `6` |
+| `tests/test_s08_t5_stitching_r8.py` | `4` |
 | `tests/test_s04_statetensor_transkun_rob.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
@@ -118,7 +121,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/spectral/EigenModels.py` | `engine.spectral.EigenModels` | `126` | `4` | `C53` | `49` | `0` | `4` | `0` / `0` |
-| `engine/spectral/HotSpectralDB.py` | `engine.spectral.HotSpectralDB` | `342` | `9` | `C30` | `135` | `8` | `1` | `2` / `3` |
+| `engine/spectral/HotSpectralDB.py` | `engine.spectral.HotSpectralDB` | `342` | `9` | `C30` | `149` | `8` | `1` | `2` / `3` |
 
 ### `engine/spectral/EigenModels.py`
 

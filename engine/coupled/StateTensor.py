@@ -22,6 +22,7 @@ SINGLE_WRITER_OWNERS: dict[str, str] = {
     "motifLedger": "FormAnalyzer",
     "dnaPrior": "DNASolver",
     "busBaseline": "DualClockBus",
+    "t5Fusion": "PosteriorAttributeFuser",
     "trackAPreQuant": "Pipeline.dualOutput",
 }
 
@@ -50,6 +51,7 @@ class NotePosteriorRecord:
     hBound: float
     s0Nat: float
     velocityMean: float
+    velocityEntropy: float = 0.0
 
 
 @dataclass

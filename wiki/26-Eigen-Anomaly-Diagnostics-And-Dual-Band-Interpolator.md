@@ -24,14 +24,14 @@ $$
 \kappa(H_{\text{GN}}) = \frac{\lambda_{\max}(H_{\text{GN}})}{\lambda_{\min}(H_{\text{GN}}) + \epsilon}
 $$
 
-- **Dual-Band Envelope Interpolation**: Separates **low-frequency harmonic fundamental energy** (`f <= fSplit`) from **high-frequency attack transient brilliance** (`f > fSplit`) to interpolate clean velocity envelopes across masked collisions.
+- **Dual-Band Envelope Interpolation & `R8` RT60 Pedal Consolidation (`S08 / WP-N3`)**: Separates **low-frequency harmonic fundamental energy** (`f <= fSplit`) from **high-frequency attack transient brilliance** (`f > fSplit`), removes concert-hall sustain overhang (`min(0.18, 0.08 * hallRt60Sec)` when `hallRt60Sec >= 1.0 s`) + RT60-scaled harmonic flush gap (`flushGapSec`) inside `_demudPedalsHarmonicHalfpedal`, adds causal hall-decay threshold compensation (`hallBias = min(0.16, 0.08 * max(0, hallRt60Sec - 0.8))`) to gap-bridge articulation refinement, and supports `skipOnsetShift = True` on solo piano so `T5` remains the sole onset writer.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`DualBandInterpolator.py, EigenNewton.py`)
-- **Graphify Community Membership**: `Community 25`, `Community 53`, `Community 91`
-- **Live AST Footprint**: `38` Graphify symbol nodes, `359` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 6`, `Community 20`, `Community 25`, `Community 53`
+- **Live AST Footprint**: `39` Graphify symbol nodes, `371` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -108,6 +108,7 @@ flowchart LR
 | Test Suite | Graphify Reference Edges |
 |---|---:|
 | `tests/test_all_features_and_byok_isolated.py` | `6` |
+| `tests/test_s08_t5_stitching_r8.py` | `5` |
 | `tests/test_sprint3_pedal_deinflation.py` | `3` |
 | `tests/test_transition_step4_eigen_newton_byok.py` | `3` |
 | `tests/test_sprint8_tuning_detail_codec.py` | `1` |
@@ -117,7 +118,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/DualBandInterpolator.py` | `engine.spectral.DualBandInterpolator` | `427` | `12` | `C25` | `141` | `0` | `1` | `1` / `16` |
+| `engine/spectral/DualBandInterpolator.py` | `engine.spectral.DualBandInterpolator` | `470` | `12` | `C25` | `153` | `0` | `1` | `1` / `17` |
 | `engine/spectral/EigenNewton.py` | `engine.spectral.EigenNewton` | `500` | `10` | `C53` | `218` | `0` | `1` | `1` / `14` |
 
 ### `engine/spectral/DualBandInterpolator.py`
@@ -147,17 +148,18 @@ flowchart LR
 | `_harmonicBassCuts` | internal | `L71` | `8` | `(notes) -> list[float]` | Harmonic bass change flutter cuts (`midi <= 54`, >= 0.35s) flush old harmony every half-bar/beat. |
 | `_isRapidStepwiseRun` | internal | `L89` | `3` | `(allPitches, idxLo, idxHi, localRate) -> bool` | Rapid stepwise scale detector (e.g. concert octave/monophonic scale run): lift pedal! |
 | `_applyHalfPedalDuty` | internal | `L99` | `5` | `(a, segEnd, localRate) -> float` | Concert half-pedal clarity duty-cycle on dense chromatic washes (62% duty, max 0.68s). |
-| `_splitSustainSpan` | internal | `L108` | `8` | `(s0, e0, conf, harmCuts, allOnsets, allPitches, durationSec) -> list[PedalEvent]` | - |
-| `_demudPedalsHarmonicHalfpedal` | internal | `L145` | `10` | `(pedals, notes, audio, sampleRate, durationSec, hallRt60Sec) -> list[PedalEvent]` | Sprint 3 RT60-Aware 1:1 Sustain Pedal Consolidator & Sub-Bass Clarity Cleaner: |
-| `_clusterChordNotes` | internal | `L192` | `3` | `(seq) -> list[list[NoteEvent]]` | Group simultaneous chord notes (<= 16 ms) so inter-note interpolation acts on sequential events. |
-| `_transientOnsetShift` | internal | `L206` | `5` | `(flux, fOn, nFrames, fluxP50, fsec) -> float` | Band 1 (Fast 1024-pt Transient): gentle sub-frame onset snap (+-1 frame) onto a crisp isolated hammer peak. |
-| `_gapBridgeRatio` | internal | `L217` | `4` | `(vCqt, lead, fOn, tOn, ioi, fsec, nFrames, cqtCfg) -> float` | Band 2 (High-Freq 4096-pt / CQT Harmonic Sustain): dual-band bridge ratio across [n_i .. n_{i+1}]. |
-| `_refineStaccato` | internal | `L239` | `12` | `(lead, instId, ioi, dpNext, gapBridgeRatio, attackSharpness) -> tuple[str, bool, bool]` | Returns `(new_articulation, slur_restored, fake_staccato_cleared)`. |
-| `_refineSoftConnection` | internal | `L261` | `7` | `(lead, ioi, dpNext, gapBridgeRatio, leadRawDur) -> bool` | Restore cantabile/melodic legato slurs where Band 2 harmonic energy bridges across the boundary. |
-| `_refineClusterArticulation` | internal | `L276` | `7` | `(lead, instId, nxtGrp, ioi, gapBridgeRatio, attackSharpness) -> tuple[str, int, int]` | Dual-Band Articulation Refinement. Returns `(new_art, slurs_restored, fake_staccatos_cleared)`. |
-| `_emitClusterNotes` | internal | `L296` | `5` | `(grp, onsetShift, newArt, attackSharpness) -> tuple[list[NoteEvent], int]` | Soft-Stem Clarity & Attack Preservation (no muffled < 38 velocity wash on melodic notes!). |
-| `_interpolateStream` | internal | `L326` | `5` | `(instId, seq, hotDb, fluxP50, cqtCfg, counts) -> list[NoteEvent]` | - |
-| `applyDualBandPerNoteInterpolation` | **public** | `L359` | `11` | `(graph, hotDb, audio, sampleRate, cqtCfg, hallRt60Sec, enablePedalDemudder) -> tuple[Candida...` | Dual-Band Per-Note Interpolator (Fast-Time 1024-pt Transient Band + High-Freq 4096-pt Harmonic Sustain Band) operating directly between n... |
+| `_splitSustainSpan` | internal | `L108` | `8` | `(s0, e0, conf, harmCuts, allOnsets, allPitches, durationSec, flushGapSec) -> list[PedalEvent]` | - |
+| `_trimHallOverhangSpan` | internal | `L146` | `10` | `(s0, e0, audio, sampleRate, hallRt60Sec) -> float` | R8: Remove concert-hall tail overhang (`min(0.18, 0.08 * RT60)`) & silent tail fade on CC64 spans. |
+| `_demudPedalsHarmonicHalfpedal` | internal | `L170` | `10` | `(pedals, notes, audio, sampleRate, durationSec, hallRt60Sec) -> list[PedalEvent]` | Sprint 3 + R8 RT60-Aware 1:1 Sustain Pedal Consolidator & Sub-Bass Clarity Cleaner: |
+| `_clusterChordNotes` | internal | `L215` | `3` | `(seq) -> list[list[NoteEvent]]` | Group simultaneous chord notes (<= 16 ms) so inter-note interpolation acts on sequential events. |
+| `_transientOnsetShift` | internal | `L229` | `5` | `(flux, fOn, nFrames, fluxP50, fsec) -> float` | Band 1 (Fast 1024-pt Transient): gentle sub-frame onset snap (+-1 frame) onto a crisp isolated hammer peak. |
+| `_gapBridgeRatio` | internal | `L240` | `4` | `(vCqt, lead, fOn, tOn, ioi, fsec, nFrames, cqtCfg) -> float` | Band 2 (High-Freq 4096-pt / CQT Harmonic Sustain): dual-band bridge ratio across [n_i .. n_{i+1}]. |
+| `_refineStaccato` | internal | `L262` | `12` | `(lead, instId, ioi, dpNext, gapBridgeRatio, attackSharpness, hallBias) -> tuple[str, bool, b...` | Returns `(new_articulation, slur_restored, fake_staccato_cleared)`. |
+| `_refineSoftConnection` | internal | `L285` | `7` | `(lead, ioi, dpNext, gapBridgeRatio, leadRawDur, hallBias) -> bool` | Restore cantabile/melodic legato slurs where Band 2 harmonic energy bridges across the boundary. |
+| `_refineClusterArticulation` | internal | `L301` | `7` | `(lead, instId, nxtGrp, ioi, gapBridgeRatio, attackSharpness, hallBias) -> tuple[str, int, int]` | Dual-Band Articulation Refinement. Returns `(new_art, slurs_restored, fake_staccatos_cleared)`. |
+| `_emitClusterNotes` | internal | `L322` | `5` | `(grp, onsetShift, newArt, attackSharpness) -> tuple[list[NoteEvent], int]` | Soft-Stem Clarity & Attack Preservation (no muffled < 38 velocity wash on melodic notes!). |
+| `_interpolateStream` | internal | `L352` | `6` | `(instId, seq, hotDb, fluxP50, cqtCfg, counts, hallRt60Sec, skipOnsetShift) -> list[NoteEvent]` | - |
+| `applyDualBandPerNoteInterpolation` | **public** | `L390` | `11` | `(graph, hotDb, audio, sampleRate, cqtCfg, hallRt60Sec, enablePedalDemudder, skipOnsetShift)...` | Dual-Band Per-Note Interpolator (Fast-Time 1024-pt Transient Band + High-Freq 4096-pt Harmonic Sustain Band) operating directly between n... |
 
 ### `engine/spectral/EigenNewton.py`
 

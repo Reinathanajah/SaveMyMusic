@@ -12,6 +12,7 @@ from engine.calibration.DeTailStore import DeTailStore
 from engine.calibration.MuseScoreOracle import calibratePreset
 from engine.conductor.GlobalController import FeatureRoutingPlan, planFeatureRouting
 from engine.Config import EngineConfig
+from engine.coupled.PosteriorAttributeFuser import applyT5OnsetAndDualOffsetFusion
 from engine.dna.DNABridge import adaptPriorToDna, applyDnaConductorReinforcement
 from engine.dna.DNASolver import SongDNAProfile, solveSongDna
 from engine.dna.VEBUniverse import DNAUniverseStore
@@ -44,6 +45,7 @@ from engine.synthesis.ResidualEvaluator import evaluateDirtySlicesMusescore
 
 if TYPE_CHECKING:
     from engine.coupled.StateTensor import StateTensor
+    from engine.spectral.HotSpectralDB import HotSpectralDB
 
 
 @dataclass
@@ -326,6 +328,7 @@ def runFrontendStage(
     effectiveRunId: str,
     seedNotes: list[NoteEvent] | None,
     stateTensor: "StateTensor | None" = None,
+    hotDb: "HotSpectralDB | None" = None,
 ) -> FrontendStageOutput:
     soloPianoMode = isSoloPianoPreset(preset)
     neuralOrchMode = (
@@ -347,6 +350,13 @@ def runFrontendStage(
             prior=prior,
             stateTensor=stateTensor,
         )
+        if soloPianoMode and hotDb is not None and stateTensor is not None:
+            graph, _ = applyT5OnsetAndDualOffsetFusion(
+                graph=graph,
+                hotDb=hotDb,
+                stateTensor=stateTensor,
+                hallRt60Sec=float(hallProf.rt60Sec),
+            )
         return FrontendStageOutput(
             graph=graph,
             structure=structure,

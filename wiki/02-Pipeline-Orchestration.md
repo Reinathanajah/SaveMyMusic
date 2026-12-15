@@ -61,8 +61,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `4` module(s) (`Pipeline.py, PipelineFrontend.py, PipelineRMSExport.py, PipelineRefinement.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 11`, `Community 15`, `Community 45`, `Community 54`, `Community 114`
-- **Live AST Footprint**: `40` Graphify symbol nodes, `676` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 6`, `Community 11`, `Community 23`, `Community 36`, `Community 98`, `Community 114`
+- **Live AST Footprint**: `40` Graphify symbol nodes, `681` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -141,13 +141,13 @@ flowchart LR
 | `engine/coupled/StateTensor.py` | `9` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/synthesis/SphereManifold.py` | `9` | [37-Sphere-Emotional-Manifold](37-Sphere-Emotional-Manifold.md) |
 | `engine/export/MusicXMLWriter.py` | `8` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `engine/spectral/HotSpectralDB.py` | `8` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/ingress/FFmpegLoader.py` | `7` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
 | `engine/conductor/ConductorPass.py` | `6` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
 | `engine/conductor/GlobalController.py` | `6` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/spectral/CQTNMF.py` | `6` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
 | `engine/spectral/EigenModels.py` | `6` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/spectral/EigenNewton.py` | `6` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
-| `engine/spectral/HotSpectralDB.py` | `6` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/conductor/RoutingPolicy.py` | `5` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/ropetree/RopeCoordinator.py` | `5` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/spectral/NeuralPiano.py` | `5` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
@@ -155,6 +155,7 @@ flowchart LR
 | `engine/structure/KeyDetector.py` | `4` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
 | `engine/synthesis/ResidualEvaluator.py` | `4` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/conductor/RhythmQuantizer.py` | `3` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
+| `engine/coupled/PosteriorAttributeFuser.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/dna/CorpusBuilder.py` | `3` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/export/ResidualHeatmap.py` | `3` | [52-Residual-Heatmap-Diagnostics](52-Residual-Heatmap-Diagnostics.md) |
 | `engine/spectral/DualBandInterpolator.py` | `3` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
@@ -180,8 +181,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Pipeline.py` | `engine.Pipeline` | `542` | `13` | `C114` | `224` | `0` | `0` | `6` / `2` |
-| `engine/PipelineFrontend.py` | `engine.PipelineFrontend` | `437` | `7` | `C11` | `178` | `0` | `2` | `4` / `4` |
+| `engine/Pipeline.py` | `engine.Pipeline` | `546` | `13` | `C36` | `224` | `0` | `0` | `6` / `2` |
+| `engine/PipelineFrontend.py` | `engine.PipelineFrontend` | `447` | `10` | `C11` | `183` | `0` | `2` | `4` / `4` |
 | `engine/PipelineRMSExport.py` | `engine.PipelineRMSExport` | `384` | `13` | `C114` | `124` | `0` | `0` | `5` / `3` |
 | `engine/PipelineRefinement.py` | `engine.PipelineRefinement` | `441` | `11` | `C6` | `150` | `0` | `2` | `2` / `5` |
 
@@ -204,7 +205,7 @@ flowchart LR
 
 #### Classes & Complete Data Contracts
 
-##### `FrontendStageOutput` (`L50`)
+##### `FrontendStageOutput` (`L52`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -218,7 +219,7 @@ flowchart LR
 | `meanSliceRes` | `float \| None` | `-` |
 | `latestBarsByMeasure` | `dict[int, ResidualBar]` | `-` |
 
-##### `DnaStageOutput` (`L63`)
+##### `DnaStageOutput` (`L65`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -232,14 +233,14 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `ensureCalibrationTemplates` | **public** | `L71` | `6` | `(preset, store, cfg, codecProfile, autoCalibrate) -> str` | - |
-| `computeRoutingPlan` | **public** | `L101` | `3` | `(preset, audio, sr, cfg, hallProf, durationSec) -> FeatureRoutingPlan` | - |
-| `_syncNeuralBeatsAndKeys` | internal | `L124` | `4` | `(graph, structure, audio, sr, soloPianoMode, hallProf) -> tuple[CandidateNoteGraph, Structur...` | - |
-| `_runNeuralFrontend` | internal | `L184` | `7` | `(audio, sr, structure, preset, hallProf, soloPianoMode, seedNotes, prior, stateTensor) -> tu...` | - |
-| `_runNmfRopetreeFrontend` | internal | `L242` | `7` | `(audio, sr, structure, preset, store, prior, cfg, codecProfile, effectiveDynKey, effectiveRu...` | - |
-| `runFrontendStage` | **public** | `L314` | `7` | `(audio, sr, structure, preset, store, prior, hallProf, routingPlan, cfg, codecProfile, effec...` | - |
-| `_resolveUniversePath` | internal | `L387` | `6` | `(cfg, preset, soloPianoMode) -> Path` | - |
-| `runDnaBridgeStage` | **public** | `L400` | `3` | `(graph, preset, prior, cfg, audio, sr, store, effectiveDynKey, pieceStem, soloPianoMode) ->...` | - |
+| `ensureCalibrationTemplates` | **public** | `L73` | `6` | `(preset, store, cfg, codecProfile, autoCalibrate) -> str` | - |
+| `computeRoutingPlan` | **public** | `L103` | `3` | `(preset, audio, sr, cfg, hallProf, durationSec) -> FeatureRoutingPlan` | - |
+| `_syncNeuralBeatsAndKeys` | internal | `L126` | `4` | `(graph, structure, audio, sr, soloPianoMode, hallProf) -> tuple[CandidateNoteGraph, Structur...` | - |
+| `_runNeuralFrontend` | internal | `L186` | `7` | `(audio, sr, structure, preset, hallProf, soloPianoMode, seedNotes, prior, stateTensor) -> tu...` | - |
+| `_runNmfRopetreeFrontend` | internal | `L244` | `7` | `(audio, sr, structure, preset, store, prior, cfg, codecProfile, effectiveDynKey, effectiveRu...` | - |
+| `runFrontendStage` | **public** | `L316` | `10` | `(audio, sr, structure, preset, store, prior, hallProf, routingPlan, cfg, codecProfile, effec...` | - |
+| `_resolveUniversePath` | internal | `L397` | `6` | `(cfg, preset, soloPianoMode) -> Path` | - |
+| `runDnaBridgeStage` | **public** | `L410` | `3` | `(graph, preset, prior, cfg, audio, sr, store, effectiveDynKey, pieceStem, soloPianoMode) ->...` | - |
 
 ### `engine/PipelineRMSExport.py`
 

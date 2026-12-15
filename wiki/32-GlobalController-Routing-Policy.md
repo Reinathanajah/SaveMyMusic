@@ -40,8 +40,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`GlobalController.py, RoutingPolicy.py`)
-- **Graphify Community Membership**: `Community 48`, `Community 52`, `Community 114`
-- **Live AST Footprint**: `22` Graphify symbol nodes, `234` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 44`, `Community 52`, `Community 54`, `Community 58`, `Community 114`
+- **Live AST Footprint**: `22` Graphify symbol nodes, `242` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -65,7 +65,7 @@ flowchart LR
     DN_engine_synthesis_SphereManifold_py["SphereManifold.py (9)"]
     DN_engine_conductor_PopulisConsensus_py["PopulisConsensus.py (7)"]
     DN_engine_conductor_SphereHairpinBuilder_py["SphereHairpinBuilder.py (7)"]
-    DN_engine_conductor_RMSGainCalibrator_py["RMSGainCalibrator.py (4)"]
+    DN_engine_coupled_PosteriorAttributeFuser_py["PosteriorAttributeFuser.py (7)"]
   end
   UP_engine_Pipeline_py --> OW_engine_conductor_GlobalController_py
   UP_engine_conductor___init___py --> OW_engine_conductor_GlobalController_py
@@ -77,7 +77,7 @@ flowchart LR
   OW_engine_conductor_GlobalController_py --> DN_engine_synthesis_SphereManifold_py
   OW_engine_conductor_GlobalController_py --> DN_engine_conductor_SphereHairpinBuilder_py
   OW_engine_conductor_GlobalController_py --> DN_engine_conductor_PopulisConsensus_py
-  OW_engine_conductor_GlobalController_py --> DN_engine_conductor_RMSGainCalibrator_py
+  OW_engine_conductor_GlobalController_py --> DN_engine_coupled_PosteriorAttributeFuser_py
   OW_engine_conductor_GlobalController_py --> OW_engine_conductor_RoutingPolicy_py
   UP_engine_conductor_RMSGainCalibrator_py --> OW_engine_conductor_RoutingPolicy_py
   UP_engine_PipelineFrontend_py --> OW_engine_conductor_RoutingPolicy_py
@@ -108,9 +108,10 @@ flowchart LR
 | `engine/synthesis/SphereManifold.py` | `9` | [37-Sphere-Emotional-Manifold](37-Sphere-Emotional-Manifold.md) |
 | `engine/conductor/PopulisConsensus.py` | `7` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 | `engine/conductor/SphereHairpinBuilder.py` | `7` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
+| `engine/coupled/PosteriorAttributeFuser.py` | `7` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/conductor/RMSGainCalibrator.py` | `4` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
+| `engine/coupled/StateTensor.py` | `4` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/coupled/ScoreMotifGraph.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
-| `engine/coupled/StateTensor.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/ingress/HallReverb.py` | `3` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
 | `engine/Config.py` | `2` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 
@@ -128,14 +129,14 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `361` | `9` | `C48` | `157` | `0` | `1` | `1` / `9` |
+| `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `369` | `12` | `C44` | `165` | `0` | `1` | `1` / `9` |
 | `engine/conductor/RoutingPolicy.py` | `engine.conductor.RoutingPolicy` | `322` | `14` | `C52` | `77` | `6` | `1` | `2` / `6` |
 
 ### `engine/conductor/GlobalController.py`
 
 #### Classes & Complete Data Contracts
 
-##### `GlobalControllerReport(CamelModel)` (`L57`) — Centralized telemetry from `GlobalController` (unified conductor/captain).
+##### `GlobalControllerReport(CamelModel)` (`L62`) — Centralized telemetry from `GlobalController` (unified conductor/captain).
 
 | Field | Type | Default |
 |---|---|---|
@@ -162,16 +163,16 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_smoothSphereBarNodes` | internal | `L80` | `8` | `(baseBars, smoothBeatBpms, suddenBars, nBars, beatsPerBar) -> tuple[list[SphereBarNode], np....` | - |
-| `_flagTopVoiceNotes` | internal | `L109` | `4` | `(notes) -> list[bool]` | - |
-| `_noteVoicingDelta` | internal | `L124` | `5` | `(instrumentId, isTop, isTwoHandPiano) -> float` | - |
-| `_shapeConnectedNoteVelocities` | internal | `L132` | `9` | `(ergNotes, beatSpans, smoothBeatRmsDb, phisArr, printedBarDyns, suddenBeats, suddenBars, nBa...` | - |
-| `_collectBarVelocityStats` | internal | `L172` | `6` | `(ergNotes, bts, tempoBpm, nBars, beatsPerBar) -> tuple[list[int], np.ndarray]` | - |
-| `_buildSphereHairpinsForPreset` | internal | `L188` | `6` | `(baseGraph, preset, hiddenBeatDyns, hiddenDynTransitions, beatSpans, smoothBeatRmsDb, printe...` | - |
-| `_fermataBeatIndices` | internal | `L216` | `4` | `(formMarkers, beatsPerBar, nBeats) -> set[int]` | - |
-| `_countNotesByInst` | internal | `L224` | `6` | `(notes, preset) -> tuple[dict[str, int], float]` | - |
-| `_assembleGcOutput` | internal | `L233` | `6` | `(baseGraph, baseProfile, preset, finalNotes, sphereHairpins, smoothBeatBpms, hiddenBeatDyns,...` | - |
-| `runGlobalController` | **public** | `L288` | `8` | `(graph, audio, preset, sampleRate, hallProfile, referenceDryAudio, stateTensor) -> tuple[Can...` | Central Captain (`GlobalController`) coordinating expressive & structural internal features. |
+| `_smoothSphereBarNodes` | internal | `L85` | `8` | `(baseBars, smoothBeatBpms, suddenBars, nBars, beatsPerBar) -> tuple[list[SphereBarNode], np....` | - |
+| `_flagTopVoiceNotes` | internal | `L114` | `4` | `(notes) -> list[bool]` | - |
+| `_noteVoicingDelta` | internal | `L129` | `5` | `(instrumentId, isTop, isTwoHandPiano) -> float` | - |
+| `_shapeConnectedNoteVelocities` | internal | `L137` | `12` | `(ergNotes, beatSpans, smoothBeatRmsDb, phisArr, printedBarDyns, suddenBeats, suddenBars, nBa...` | - |
+| `_collectBarVelocityStats` | internal | `L180` | `6` | `(ergNotes, bts, tempoBpm, nBars, beatsPerBar) -> tuple[list[int], np.ndarray]` | - |
+| `_buildSphereHairpinsForPreset` | internal | `L196` | `6` | `(baseGraph, preset, hiddenBeatDyns, hiddenDynTransitions, beatSpans, smoothBeatRmsDb, printe...` | - |
+| `_fermataBeatIndices` | internal | `L224` | `4` | `(formMarkers, beatsPerBar, nBeats) -> set[int]` | - |
+| `_countNotesByInst` | internal | `L232` | `6` | `(notes, preset) -> tuple[dict[str, int], float]` | - |
+| `_assembleGcOutput` | internal | `L241` | `6` | `(baseGraph, baseProfile, preset, finalNotes, sphereHairpins, smoothBeatBpms, hiddenBeatDyns,...` | - |
+| `runGlobalController` | **public** | `L296` | `8` | `(graph, audio, preset, sampleRate, hallProfile, referenceDryAudio, stateTensor) -> tuple[Can...` | Central Captain (`GlobalController`) coordinating expressive & structural internal features. |
 
 ### `engine/conductor/RoutingPolicy.py`
 

@@ -778,7 +778,7 @@ class TransKun(torch.nn.Module):
             # # print(startPos)
             # startPos = None
             if discardSecondHalf:
-                onsetBound = stepSize
+                onsetBound = stepSize // self.hopSize
             else:
                 onsetBound = None
 
@@ -804,21 +804,27 @@ class TransKun(torch.nn.Module):
                 if mergeIncompleteEvent:
                     if len(eventsByType[e.pitch])>0:
                         last_e = eventsByType[e.pitch][-1]
-
-                        # test if e overlap with the last event 
+                        if not e.hasOnset:
+                            # Continuation tail across 8s seam (allow <=50ms sub-frame ofValue jitter)
+                            if e.start <= last_e.end + 0.050:
+                                last_e.hasOffset = e.hasOffset
+                                last_e.end = max(e.end, last_e.end)
+                            continue
                         if e.start < last_e.end:
-
-
-                            if e.hasOnset: #and e.hasOffset:
+                            if abs(e.start - last_e.start) <= 0.045:
+                                # Same event re-decoded across seam; preserve non-shrinking end if open
+                                if not e.hasOffset:
+                                    e.end = max(e.end, last_e.end)
                                 eventsByType[e.pitch][-1] = e
                             else:
-                                # merge two events
-                                eventsByType[e.pitch][-1].hasOffset = e.hasOffset
-                                eventsByType[e.pitch][-1].end = max(e.end, last_e.end)
-                                # eventsByType[e.pitch][-1].end = max(e.end, last_e.end)
-
+                                # Distinct re-strike overlapping previous tail: truncate prev, NEVER delete!
+                                last_e.end = max(last_e.start + 0.015, e.start)
+                                last_e.hasOffset = True
+                                eventsByType[e.pitch].append(e)
                             continue
-
+                        if not last_e.hasOffset:
+                            # Close unclosed earlier boundary event before appending a later re-strike
+                            last_e.hasOffset = True
 
                 if e.hasOnset:
                     eventsByType[e.pitch].append(e)

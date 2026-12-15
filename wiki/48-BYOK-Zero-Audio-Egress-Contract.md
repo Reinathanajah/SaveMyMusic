@@ -39,7 +39,7 @@ $$
 
 - **Architectural Layer**: **Layer 6: BYOK Symbolic Refiner**
 - **Owned Tree Nodes**: `3` module(s) (`LLMClient.py, Prompts.py, __init__.py`)
-- **Graphify Community Membership**: `Community 20`, `Community 23`
+- **Graphify Community Membership**: `Community 6`, `Community 20`, `Community 23`, `Community 36`, `Community 67`
 - **Live AST Footprint**: `35` Graphify symbol nodes, `424` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -121,7 +121,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/refiner/LLMClient.py` | `engine.refiner.LLMClient` | `543` | `10` | `C20` | `219` | `3` | `1` | `4` / `12` |
+| `engine/refiner/LLMClient.py` | `engine.refiner.LLMClient` | `543` | `10` | `C67` | `219` | `3` | `1` | `4` / `12` |
 | `engine/refiner/Prompts.py` | `engine.refiner.Prompts` | `338` | `10` | `C20` | `192` | `2` | `7` | `2` / `5` |
 | `engine/refiner/__init__.py` | `engine.refiner` | `33` | `0` | `C20` | `13` | `0` | `0` | `0` / `0` |
 

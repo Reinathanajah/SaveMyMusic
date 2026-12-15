@@ -178,6 +178,7 @@ def _decodeAttributesAndBuildNotes(
     pVel = F.softmax(logitsVel, dim=-1)
     wBins = torch.arange(128, device=device, dtype=pVel.dtype)
     velMeanTensor = (pVel * wBins).sum(-1)
+    velEntTensor = (-(pVel * torch.log(pVel.clamp(min=1e-12))).sum(-1) / math.log(128.0)).clamp(0.0, 1.0)
     if velocityCriterion == "mse":
         velTensor = velMeanTensor
     else:
@@ -190,6 +191,7 @@ def _decodeAttributesAndBuildNotes(
 
     velList = velTensor.detach().cpu().tolist()
     velMeanList = velMeanTensor.detach().cpu().tolist()
+    velEntList = velEntTensor.detach().cpu().tolist()
     ofList = ofVal.detach().cpu().tolist()
     presList = ofPres.detach().cpu().tolist()
 
@@ -200,6 +202,7 @@ def _decodeAttributesAndBuildNotes(
     nCount = 0
 
     for j, eventType in enumerate(model.targetMIDIPitch):
+        isPedal = int(eventType) < 0
         lastEnd = 0.0
         curLastP = 0
         for b, e in path[j]:
@@ -210,7 +213,8 @@ def _decodeAttributesAndBuildNotes(
             hasOn = (b > 0) or bool(presList[nCount][0])
             hasOff = (e < lastFrameIdx) or bool(presList[nCount][1])
             pOn, pAct, hBnd, s0 = posteriors.get((j, b, e), (0.5, 0.5, 0.0, 0.0))
-            vMean = float(velMeanList[nCount])
+            vMean = 0.0 if isPedal else float(velMeanList[nCount])
+            vEnt = 0.0 if isPedal else float(velEntList[nCount])
             curNote = Note(
                 start=start,
                 end=end,
@@ -224,6 +228,7 @@ def _decodeAttributesAndBuildNotes(
             curNote.hBound = hBnd
             curNote.s0Nat = s0
             curNote.velocityMean = vMean
+            curNote.velocityEntropy = vEnt
             notes.append(curNote)
             postById[id(curNote)] = (pOn, pAct, hBnd, s0, vMean)
             if hasOff:
@@ -302,19 +307,29 @@ def _mergeSegmentNotes(
     segNotes: list[Note],
     beginTime: float,
 ) -> None:
-    """Shift segment notes by `beginTime` and merge incomplete notes across 8s boundaries."""
+    """Shift segment notes by `beginTime` and stitch 8s boundaries without destructive L813 overwrites."""
     for ev in segNotes:
         ev.start = max(ev.start + beginTime, 0.0)
         ev.end = max(ev.end + beginTime, ev.start)
         if eventsByType[ev.pitch]:
             lastEv = eventsByType[ev.pitch][-1]
-            if ev.start < lastEv.end:
-                if ev.hasOnset:
-                    eventsByType[ev.pitch][-1] = ev
-                else:
+            if not ev.hasOnset:
+                if ev.start <= lastEv.end + 0.050:
                     lastEv.hasOffset = ev.hasOffset
                     lastEv.end = max(ev.end, lastEv.end)
                 continue
+            if ev.start < lastEv.end:
+                if abs(ev.start - lastEv.start) <= 0.045:
+                    if not ev.hasOffset:
+                        ev.end = max(ev.end, lastEv.end)
+                    eventsByType[ev.pitch][-1] = ev
+                else:
+                    lastEv.end = max(lastEv.start + 0.015, ev.start)
+                    lastEv.hasOffset = True
+                    eventsByType[ev.pitch].append(ev)
+                continue
+            if not lastEv.hasOffset:
+                lastEv.hasOffset = True
         if ev.hasOnset:
             eventsByType[ev.pitch].append(ev)
 
@@ -332,6 +347,7 @@ def _eventsToPosteriorRecords(eventsAll: list[Note]) -> list[NotePosteriorRecord
             hBound=float(getattr(ev, "hBound", 0.0)),
             s0Nat=float(getattr(ev, "s0Nat", 0.0)),
             velocityMean=float(getattr(ev, "velocityMean", float(ev.velocity))),
+            velocityEntropy=float(getattr(ev, "velocityEntropy", 0.0)),
         )
         for ev in eventsAll
         if 21 <= int(ev.pitch) <= 108

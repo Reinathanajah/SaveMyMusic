@@ -31,14 +31,14 @@ $$
 \rho_i = \frac{D_i}{\text{IOI}_i + \epsilon}, \qquad \text{art}(n_i) = \begin{cases} \texttt{appoggiatura} & D_i \le 0.080\,\text{s} \land \text{IOI}_i \le 0.095\,\text{s} \\ \texttt{staccato} & \rho_i \le 0.50 \\ \texttt{legato\_slur} & \rho_i \ge 0.92 \\ \texttt{normal} & \text{otherwise} \end{cases}
 $$
 
-- **Accent Promotion**: Notes whose **velocity excess** above the local phrase median exceeds `deltaVelAccent` receive explicit `<accent/>` markings.
+- **Accent Promotion & `R8` RT60 / Sustain-Pedal Awareness (`S08 / WP-N3`)**: Notes whose **velocity excess** above the local phrase median exceeds `deltaVelAccent` receive explicit `<accent/>` markings. When `hallRt60Sec >= 0.8 s`, unpedaled cluster durations subtract causal hall smear `hallPad = min(0.085, 0.045 * (hallRt60Sec - 0.6))` strictly for ratio classification (never mutating `NoteEvent.offsetSec`), while active `CC64` sustain spans suppress spurious slow-note `staccato` marks on pedaled legatissimo unless sharp martellato (`cDur <= 0.10 s`).
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`ArticulationFSM.py, __init__.py`)
-- **Graphify Community Membership**: `Community 90`
-- **Live AST Footprint**: `12` Graphify symbol nodes, `104` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 15`, `Community 78`
+- **Live AST Footprint**: `15` Graphify symbol nodes, `124` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -52,7 +52,7 @@ flowchart LR
     OW_engine_synthesis___init___py["__init__.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (10)"]
+    DN_engine_Schema_py["Schema.py (12)"]
     DN_engine_Config_py["Config.py (7)"]
     DN_engine_calibration_DeTailStore_py["DeTailStore.py (3)"]
     DN_engine_synthesis_DynamicMixerSolver_py["DynamicMixerSolver.py (3)"]
@@ -77,7 +77,7 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `10` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `12` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/Config.py` | `7` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/calibration/DeTailStore.py` | `3` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/synthesis/DynamicMixerSolver.py` | `3` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
@@ -91,6 +91,7 @@ flowchart LR
 | `tests/test_all_features_and_byok_isolated.py` | `3` |
 | `tests/test_gate4_piano_e2e.py` | `3` |
 | `tests/test_gate5_neural_orchestra.py` | `3` |
+| `tests/test_s08_t5_stitching_r8.py` | `3` |
 | `tests/test_sprint1_routing_and_raw_anchors.py` | `3` |
 | `tests/test_sprint7_hand_articulation_populis_key.py` | `3` |
 | `tests/test_unit1e_hybrid_ropetree_dna_loop.py` | `3` |
@@ -100,8 +101,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/ArticulationFSM.py` | `engine.synthesis.ArticulationFSM` | `214` | `13` | `C90` | `95` | `0` | `0` | `2` / `8` |
-| `engine/synthesis/__init__.py` | `engine.synthesis` | `20` | `0` | `C90` | `9` | `0` | `0` | `0` / `0` |
+| `engine/synthesis/ArticulationFSM.py` | `engine.synthesis.ArticulationFSM` | `261` | `15` | `C78` | `115` | `0` | `0` | `2` / `11` |
+| `engine/synthesis/__init__.py` | `engine.synthesis` | `20` | `0` | `C15` | `9` | `0` | `0` | `0` / `0` |
 
 ### `engine/synthesis/ArticulationFSM.py`
 
@@ -109,16 +110,19 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_rawDuration` | internal | `L8` | `2` | `(n) -> float` | - |
-| `_rawVelocity` | internal | `L12` | `2` | `(n) -> int` | - |
-| `_clusterStream` | internal | `L16` | `3` | `(seq) -> list[list[NoteEvent]]` | Collapse simultaneous chord attacks (<= 42 ms) so IOI is measured between chords, not unison notes. |
-| `_isGraceAppoggiatura` | internal | `L30` | `7` | `(lead, nxtGrp, cDur, ioi, nxtDur, cfg) -> bool` | Ultra-short (<= 65 ms) grace stepping 1-2 semitones into a clearly longer target note. |
-| `_classifyMeasuredIoi` | internal | `L48` | `11` | `(cDur, cVel, prevVel, ioi, effAccentVel, cfg) -> str` | - |
-| `_classifyUnmeasuredIoi` | internal | `L68` | `5` | `(cDur, cVel, prevVel, effAccentVel, secPerBeat) -> str` | - |
-| `_classifyClusterArticulation` | internal | `L82` | `9` | `(lead, nxtGrp, cDur, cVel, prevVel, ioi, nxtDur, effAccentVel, secPerBeat, maxPhraseIoi, cfg...` | - |
-| `_articulateStream` | internal | `L107` | `13` | `(seq, effAccentVel, secPerBeat, maxPhraseIoi, cfg) -> list[NoteEvent]` | - |
-| `applyArticulationFsm` | **public** | `L141` | `7` | `(notes, tempoBpm, synthCfg, store, presetName) -> list[NoteEvent]` | Two-step Articulation & Voice Assignment FSM: |
-| `extractLegatoSlurGroups` | **public** | `L186` | `9` | `(notes) -> dict[tuple[str, int], list[tuple[int, int]]]` | Identify contiguous runs of 'legato' notes within each (instrumentId, voice) stream (including the resolving target note immediately foll... |
+| `_isReleaseUnderSustain` | internal | `L8` | `4` | `(cOnset, cDur, sustainSpans) -> bool` | Return True when active `CC64` sustain pedal bridges the cluster's release. |
+| `_rawDuration` | internal | `L19` | `2` | `(n) -> float` | - |
+| `_rawVelocity` | internal | `L23` | `2` | `(n) -> int` | - |
+| `_clusterStream` | internal | `L27` | `3` | `(seq) -> list[list[NoteEvent]]` | Collapse simultaneous chord attacks (<= 42 ms) so IOI is measured between chords, not unison notes. |
+| `_isGraceAppoggiatura` | internal | `L41` | `7` | `(lead, nxtGrp, cDur, ioi, nxtDur, cfg) -> bool` | Ultra-short (<= 65 ms) grace stepping 1-2 semitones into a clearly longer target note. |
+| `_isPedalSuppressedStaccato` | internal | `L59` | `4` | `(cDur, cVel, ioi, effAccentVel, underSustain) -> bool` | Suppress spurious staccato on slow pedaled legatissimo unless sharp martellato. |
+| `_classifyMeasuredIoi` | internal | `L66` | `12` | `(cDur, cVel, prevVel, ioi, effAccentVel, cfg, underSustain) -> str` | - |
+| `_classifyUnmeasuredIoi` | internal | `L87` | `5` | `(cDur, cVel, prevVel, effAccentVel, secPerBeat) -> str` | - |
+| `_classifyClusterArticulation` | internal | `L101` | `9` | `(lead, nxtGrp, cDur, cVel, prevVel, ioi, nxtDur, effAccentVel, secPerBeat, maxPhraseIoi, cfg...` | - |
+| `_effectiveClusterDuration` | internal | `L127` | `5` | `(cOnset, cDurRaw, hallPad, spans) -> tuple[float, bool]` | Compensate unpedaled raw duration for hall reverb tail smear without mutating note offsets. |
+| `_articulateStream` | internal | `L140` | `15` | `(seq, effAccentVel, secPerBeat, maxPhraseIoi, cfg, hallRt60Sec, sustainSpans) -> list[NoteEv...` | - |
+| `applyArticulationFsm` | **public** | `L177` | `10` | `(notes, tempoBpm, synthCfg, store, presetName, hallRt60Sec, pedals) -> list[NoteEvent]` | Two-step Articulation & Voice Assignment FSM: |
+| `extractLegatoSlurGroups` | **public** | `L233` | `9` | `(notes) -> dict[tuple[str, int], list[tuple[int, int]]]` | Identify contiguous runs of 'legato' notes within each (instrumentId, voice) stream (including the resolving target note immediately foll... |
 
 ### `engine/synthesis/__init__.py`
 

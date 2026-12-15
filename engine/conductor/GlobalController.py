@@ -43,6 +43,11 @@ from engine.conductor.TempoWaveSmoother import (  # noqa: F401
     _solveGlobalPrintedDynamics,
     solveMusesoundsInverseBeatDynamics,
 )
+from engine.coupled.PosteriorAttributeFuser import (
+    fuseVelocityA9A20,
+    indexPosteriorsByPitch,
+    matchPosteriorRecord,
+)
 from engine.coupled.ScoreMotifGraph import buildScoreMotifGraph
 from engine.coupled.StateTensor import StateTensor
 from engine.ingress.HallReverb import HallAcousticProfile
@@ -140,12 +145,14 @@ def _shapeConnectedNoteVelocities(
     nBars: int,
     beatsPerBar: int,
     isTwoHandPiano: bool,
+    stateTensor: StateTensor | None = None,
 ) -> list[NoteEvent]:
     bP06 = float(np.percentile(smoothBeatRmsDb, 6))
     bSpan = max(3.0, float(np.percentile(smoothBeatRmsDb, 95)) - bP06)
     beatStarts = np.array([s[0] for s in beatSpans], dtype=np.float64) if beatSpans else np.array([0.0])
     isTopVoice = _flagTopVoiceNotes(ergNotes)
     breakBeats = set(suddenBeats) | {m * beatsPerBar for m in suddenBars}
+    postIdx = indexPosteriorsByPitch(stateTensor.posteriors) if (stateTensor is not None and stateTensor.posteriors) else None
 
     finalNotes: list[NoteEvent] = []
     for idxN, n in enumerate(ergNotes):
@@ -163,7 +170,8 @@ def _shapeConnectedNoteVelocities(
         rawV = float(n.rawVelocity if n.rawVelocity is not None else n.velocity)
         phiDelta = 2.5 * math.sin(float(phisArr[mI])) if mI < len(phisArr) else 0.0
         voicingDelta = _noteVoicingDelta(n.instrumentId, isTopVoice[idxN], isTwoHandPiano)
-        vFinal = max(42, min(116, int(round(0.55 * rawV + 0.45 * acousticTarget + phiDelta + voicingDelta))))
+        rec = matchPosteriorRecord(n.midiPitch, float(n.onsetSec), postIdx) if postIdx is not None else None
+        vFinal = fuseVelocityA9A20(rawV, acousticTarget, phiDelta, voicingDelta, rec)
         dynLbl = printedBarDyns[mI] if mI < len(printedBarDyns) else n.dynamic
         finalNotes.append(n.model_copy(update={"velocity": vFinal, "dynamic": dynLbl}))
     return finalNotes
@@ -340,7 +348,7 @@ def runGlobalController(
     )
     finalNotes = _shapeConnectedNoteVelocities(
         ergNotes, beatSpans, smoothBeatRmsDb, phisArr, printedBarDyns,
-        suddenBeats, suddenBars, nBars, beatsPerBar, isTwoHandPiano,
+        suddenBeats, suddenBars, nBars, beatsPerBar, isTwoHandPiano, stateTensor=stateTensor,
     )
     motifGraph = buildScoreMotifGraph(
         notes=finalNotes, nBars=nBars, beatTimesSec=bts, tempoBpm=baseGraph.tempoBpm, beatsPerBar=beatsPerBar,

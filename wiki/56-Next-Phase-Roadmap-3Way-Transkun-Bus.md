@@ -79,27 +79,39 @@ u = (m - 1) I + i, \qquad K_{\text{exact}}^{(4)} = \big|_{j=0}^{3} \big((\Delta 
 $$
 
   - **Verified 40-Min 25-Stave Symphony Benchmark (`M=1,200, I=25, N=149,985`)**: `build = 0.329 s (< 0.5 s)`, `RAM = 4.23 MB (<= 12 MB)`, `lookup = 0.058 us/query (< 1 us)`, `CSR hop = 153.8 ns/hop (< 1 us)`, `32,441` hubs, `116` verified FO matches.
+- **S08 (`WP-N3`) Single Canonical `T5` Posterior Fusion (`PosteriorAttributeFuser.py`), `8s` Stitching & `Gate P-ESC` Verdict**:
+  - **Entropy-Gated `A9 + A20` Velocity Fusion (`fuseVelocityA9A20`)**: Fuses Transkun's `"mse"` posterior expectation `velocityMean` (skipping `pitch < 0` pedals) with `GlobalController` `A20` RMS target `v_A20` weighted by normalized softmax entropy `u_vel = H(p_vel) / ln(128) in [0, 1]`:
+
+$$
+w_{A20}(i) = \operatorname{clip}\!\big(0.22 + 0.30\, u_{\text{vel}}(i),\; 0.22,\; 0.52\big), \qquad v_{\text{fused}}(i) = \operatorname{clip}\!\Big(\operatorname{round}\big((1 - w_{A20})\,\mu_{\text{vel}, A9} + w_{A20}\,v_{A20} + \Delta_\phi + \Delta_{\text{voice}}\big),\; 42,\; 116\Big)
+$$
+
+  - **Entropy-Gated `A9 + A3` Sub-Frame Onset Refinement (`refineOnsetA9A3`)**: Preserves Transkun's `4.4–7.5 ms` `ofValue` accuracy when boundary uncertainty is low (`hBound <= 0.35`, `pOnset >= 0.90`), and refines uncertain attacks toward the `hop = 256` (`5.805 ms`) early-rise `35%` flux inflection point bounded to `+-14 ms` (`atkJumpDb >= 8 dB`, `gTonal > 0`).
+  - **`A7` Dual `notatedOffsetSec` / `acousticOffsetSec` (`computeDualOffsetsA7`)**: Keeps `NoteEvent.offsetSec = notatedOffsetSec` (key-release score duration with dead unpedaled hall-tail trim when `hallRt60Sec >= 0.8 s`, preserving clean `<pedal>` notation) while storing physical pedaled string sustain `acousticOffsetSec` in `StateTensor.posteriors` (`137/164` Kissin notes & `516/726` Yuja notes cleanly split; `mirOffF1` stays `0.6103` notated vs `0.3142` if pedal were baked into notes).
+  - **`8s` Window Stitching (`ModelTransformer.py:781,813` + `TranskunCacheBridge._mergeSegmentNotes`)**: Fixed `discardSecondHalf` unit bug (`stepSize // hopSize`) and destructive `L813` overwrite (distinct overlapping re-strikes truncate `lastEv.end` instead of deleting `lastEv`; continuation tails tolerate `<= 50 ms` sub-frame jitter; unclosed earlier notes close cleanly instead of being silently dropped).
+  - **S08 `PolarEvaluator` Piano Benchmark & `Gate P-ESC` Verdict**: `asap_bach_bwv866` `mirOnF1 = 0.9927`, `mirOffF1 = 0.6960`, `dtw88 = 0.8276` (`mae = 4.7 ms`); `asap_chopin_op10_1` `mirOnF1 = 0.9870`, `mirOffF1 = 0.9125`, `mae = 7.7 ms`; `kissin_30s` `mirOnF1 = 0.8399`, `mirOffF1 = 0.6103` (`+0.0061` vs S02), `polarRes = 0.1852`; `yuja_30s` (`24.20 nps`) `mirOnF1 = 0.6035` (`+0.0031`), `mirOffF1 = 0.5333` (`+0.0030`), `polarRes = 0.2418`; `volodos_30s` (`18.90 nps`) `polarRes = 0.2661`. **`Gate P-ESC = TRIGGERED` (non-blocking eligible for optional `S11b / WP-FT-A1` GPU `PixelUnshuffle` skip + LoRA)** because `yuja_30s` (`0.6035 < 0.88`, `90%` missed short intervals at `S_0 <= -6.97` nats) and `kissin_30s` (`0.8399 < 0.92`, `liveDrop = 0.1500 > 0.04`) meet Blueprint 04 §3.1 Criteria 1 & 2, without blocking `S09 (WP-U1)` or higher-ROI `WP-FT-B1`.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 2.5: Coupled 3-Way Bus**
-- **Owned Tree Nodes**: `6` module(s) (`ScoreMotifGraph.py, StateTensor.py, TranskunCacheBridge.py, YourMT3CacheBridge.py, YourMT3LogitController.py, __init__.py`)
-- **Graphify Community Membership**: `Community 4`, `Community 34`, `Community 39`, `Community 40`, `Community 47`, `Community 55`, `Community 58`
-- **Live AST Footprint**: `99` Graphify symbol nodes, `752` incident edges, **`0` circular imports**
+- **Owned Tree Nodes**: `7` module(s) (`PosteriorAttributeFuser.py, ScoreMotifGraph.py, StateTensor.py, TranskunCacheBridge.py, YourMT3CacheBridge.py, YourMT3LogitController.py, __init__.py`)
+- **Graphify Community Membership**: `Community 4`, `Community 34`, `Community 37`, `Community 39`, `Community 40`, `Community 47`, `Community 54`, `Community 55`, `Community 93`
+- **Live AST Footprint**: `113` Graphify symbol nodes, `907` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
+    UP_engine_conductor_GlobalController_py["GlobalController.py (14)"]
     UP_engine_Pipeline_py["Pipeline.py (7)"]
     UP_engine_conductor_PopulisConsensus_py["PopulisConsensus.py (7)"]
     UP_engine_spectral_NeuralOrchestra_py["NeuralOrchestra.py (7)"]
-    UP_engine_conductor_GlobalController_py["GlobalController.py (6)"]
     UP_engine_structure_FormAnalyzer_py["FormAnalyzer.py (6)"]
-    UP_engine_spectral_NeuralPiano_py["NeuralPiano.py (5)"]
+    UP_engine_PipelineFrontend_py["PipelineFrontend.py (5)"]
   end
   subgraph Owned["This Wiki Page Scope"]
+    OW_engine_coupled_PosteriorAttributeFuser_py["PosteriorAttributeFuser.py"]
     OW_engine_coupled_ScoreMotifGraph_py["ScoreMotifGraph.py"]
     OW_engine_coupled_StateTensor_py["StateTensor.py"]
     OW_engine_coupled_TranskunCacheBridge_py["TranskunCacheBridge.py"]
@@ -108,34 +120,38 @@ flowchart LR
     OW_engine_coupled___init___py["__init__.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (13)"]
+    DN_engine_Schema_py["Schema.py (21)"]
     DN_engine_neural_yourmt3_YourMT3Runner_py["YourMT3Runner.py (13)"]
     DN_engine_neural_transkun_Data_py["Data.py (9)"]
+    DN_engine_spectral_HotSpectralDB_py["HotSpectralDB.py (8)"]
     DN_engine_neural_transkun_CRF_NeuralSemiCRFInterval_py["NeuralSemiCRFInterval.py (6)"]
     DN_engine_neural_transkun_Util_py["Util.py (3)"]
-    DN_engine_neural_yourmt3_model_ff_layer_py["ff_layer.py (3)"]
   end
+  OW_engine_coupled___init___py --> OW_engine_coupled_PosteriorAttributeFuser_py
+  UP_engine_conductor_GlobalController_py --> OW_engine_coupled_PosteriorAttributeFuser_py
+  UP_engine_PipelineFrontend_py --> OW_engine_coupled_PosteriorAttributeFuser_py
+  OW_engine_coupled_PosteriorAttributeFuser_py --> DN_engine_Schema_py
+  OW_engine_coupled_PosteriorAttributeFuser_py --> DN_engine_spectral_HotSpectralDB_py
   UP_engine_conductor_PopulisConsensus_py --> OW_engine_coupled_ScoreMotifGraph_py
   OW_engine_coupled___init___py --> OW_engine_coupled_ScoreMotifGraph_py
   UP_engine_conductor_GlobalController_py --> OW_engine_coupled_ScoreMotifGraph_py
   OW_engine_coupled_ScoreMotifGraph_py --> DN_engine_Schema_py
+  OW_engine_coupled_PosteriorAttributeFuser_py --> OW_engine_coupled_StateTensor_py
   OW_engine_coupled_YourMT3CacheBridge_py --> OW_engine_coupled_StateTensor_py
   OW_engine_coupled_TranskunCacheBridge_py --> OW_engine_coupled_StateTensor_py
   UP_engine_Pipeline_py --> OW_engine_coupled_StateTensor_py
   OW_engine_coupled___init___py --> OW_engine_coupled_StateTensor_py
   UP_engine_structure_FormAnalyzer_py --> OW_engine_coupled_StateTensor_py
   UP_engine_conductor_GlobalController_py --> OW_engine_coupled_StateTensor_py
+  UP_engine_PipelineFrontend_py --> OW_engine_coupled_StateTensor_py
   UP_engine_spectral_NeuralOrchestra_py --> OW_engine_coupled_StateTensor_py
-  UP_engine_spectral_NeuralPiano_py --> OW_engine_coupled_StateTensor_py
   OW_engine_coupled___init___py --> OW_engine_coupled_TranskunCacheBridge_py
-  UP_engine_spectral_NeuralPiano_py --> OW_engine_coupled_TranskunCacheBridge_py
   OW_engine_coupled_TranskunCacheBridge_py --> DN_engine_neural_transkun_Data_py
   OW_engine_coupled_TranskunCacheBridge_py --> DN_engine_neural_transkun_CRF_NeuralSemiCRFInterval_py
   OW_engine_coupled_TranskunCacheBridge_py --> DN_engine_neural_transkun_Util_py
   OW_engine_coupled___init___py --> OW_engine_coupled_YourMT3CacheBridge_py
   UP_engine_spectral_NeuralOrchestra_py --> OW_engine_coupled_YourMT3CacheBridge_py
   OW_engine_coupled_YourMT3CacheBridge_py --> DN_engine_neural_yourmt3_YourMT3Runner_py
-  OW_engine_coupled_YourMT3CacheBridge_py --> DN_engine_neural_yourmt3_model_ff_layer_py
   OW_engine_coupled_YourMT3CacheBridge_py --> DN_engine_Schema_py
   OW_engine_coupled_YourMT3CacheBridge_py --> OW_engine_coupled_YourMT3LogitController_py
   OW_engine_coupled___init___py --> OW_engine_coupled_YourMT3LogitController_py
@@ -146,22 +162,23 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
+| `engine/conductor/GlobalController.py` | `14` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/Pipeline.py` | `7` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/conductor/PopulisConsensus.py` | `7` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 | `engine/spectral/NeuralOrchestra.py` | `7` | [22-Neural-Orchestra-YourMT3-Frontend](22-Neural-Orchestra-YourMT3-Frontend.md) |
-| `engine/conductor/GlobalController.py` | `6` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/structure/FormAnalyzer.py` | `6` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
+| `engine/PipelineFrontend.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/spectral/NeuralPiano.py` | `5` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
 | `engine/synthesis/BusOuterLoop.py` | `3` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
-| `engine/PipelineFrontend.py` | `2` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `13` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `21` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/neural/yourmt3/YourMT3Runner.py` | `13` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
 | `engine/neural/transkun/Data.py` | `9` | [57-Vendored-Transkun-V2-Architecture-And-SemiCRF](57-Vendored-Transkun-V2-Architecture-And-SemiCRF.md) |
+| `engine/spectral/HotSpectralDB.py` | `8` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/neural/transkun/CRF/NeuralSemiCRFInterval.py` | `6` | [57-Vendored-Transkun-V2-Architecture-And-SemiCRF](57-Vendored-Transkun-V2-Architecture-And-SemiCRF.md) |
 | `engine/neural/transkun/Util.py` | `3` | [57-Vendored-Transkun-V2-Architecture-And-SemiCRF](57-Vendored-Transkun-V2-Architecture-And-SemiCRF.md) |
 | `engine/neural/yourmt3/model/ff_layer.py` | `3` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
@@ -171,6 +188,7 @@ flowchart LR
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
+| `tests/test_s08_t5_stitching_r8.py` | `17` |
 | `tests/test_s05_yourmt3_wpn4.py` | `16` |
 | `tests/test_s04_statetensor_transkun_rob.py` | `13` |
 | `tests/test_s07_taxonomy_motif_graph_populis.py` | `12` |
@@ -179,12 +197,53 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
+| `engine/coupled/PosteriorAttributeFuser.py` | `engine.coupled.PosteriorAttributeFuser` | `396` | `13` | `C54` | `125` | `3` | `1` | `6` / `6` |
 | `engine/coupled/ScoreMotifGraph.py` | `engine.coupled.ScoreMotifGraph` | `474` | `8` | `C55` | `172` | `6` | `1` | `4` / `13` |
-| `engine/coupled/StateTensor.py` | `engine.coupled.StateTensor` | `221` | `6` | `C47` | `127` | `2` | `6` | `0` / `2` |
-| `engine/coupled/TranskunCacheBridge.py` | `engine.coupled.TranskunCacheBridge` | `407` | `11` | `C39` | `120` | `0` | `1` | `4` / `5` |
+| `engine/coupled/StateTensor.py` | `engine.coupled.StateTensor` | `223` | `6` | `C93` | `145` | `2` | `6` | `0` / `2` |
+| `engine/coupled/TranskunCacheBridge.py` | `engine.coupled.TranskunCacheBridge` | `423` | `11` | `C39` | `124` | `0` | `1` | `4` / `5` |
 | `engine/coupled/YourMT3CacheBridge.py` | `engine.coupled.YourMT3CacheBridge` | `426` | `14` | `C47` | `156` | `2` | `1` | `6` / `6` |
 | `engine/coupled/YourMT3LogitController.py` | `engine.coupled.YourMT3LogitController` | `338` | `13` | `C4` | `144` | `4` | `4` | `2` / `8` |
-| `engine/coupled/__init__.py` | `engine.coupled` | `46` | `0` | `C47` | `33` | `0` | `0` | `0` / `0` |
+| `engine/coupled/__init__.py` | `engine.coupled` | `55` | `0` | `C39` | `41` | `0` | `0` | `0` / `0` |
+
+### `engine/coupled/PosteriorAttributeFuser.py`
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_MIN_NOTE_DUR_SEC` | `L14` | `0.02` |
+| `_MAX_ONSET_SHIFT_SEC` | `L15` | `0.014` |
+| `_POSTERIOR_MATCH_TOL_SEC` | `L16` | `0.055` |
+
+#### Classes & Complete Data Contracts
+
+##### `T5FusionReport` (`L20`) — Telemetry from single canonical `T5` posterior fusion (`A9+A3`, `A7`, `A9+A20`).
+
+| Field | Type | Default |
+|---|---|---|
+| `notesProcessed` | `int` | `0` |
+| `onsetsRefined` | `int` | `0` |
+| `meanAbsOnsetShiftMs` | `float` | `0.0` |
+| `dualOffsetsSplit` | `int` | `0` |
+| `hallTailsTrimmed` | `int` | `0` |
+| `velocitiesFused` | `int` | `0` |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `indexPosteriorsByPitch` | **public** | `L31` | `5` | `(posteriors) -> dict[int, tuple[list[float], list[NotePosteriorRecord]]]` | - |
+| `matchPosteriorRecord` | **public** | `L45` | `5` | `(midiPitch, onsetSec, indexed) -> NotePosteriorRecord \| None` | - |
+| `_estimateSubFrameRiseSec` | internal | `L66` | `11` | `(fluxRow, microSec, tOn) -> tuple[float \| None, float]` | Locate the early-rise inflection point (35% of local peak flux) to avoid STFT peak lag. |
+| `refineOnsetA9A3` | **public** | `L110` | `9` | `(midiPitch, onsetSec, offsetSec, posterior, hotDb) -> float` | Entropy-gated `A9 + A3` sub-frame onset refinement: |
+| `_findActiveSustainEnd` | internal | `L150` | `6` | `(onsetSec, offsetSec, sustainSpans) -> float \| None` | Return active `CC64` sustain release time covering `[onsetSec, offsetSec]`, or None if unpedaled. |
+| `_estimateAcousticDecayStopSec` | internal | `L160` | `8` | `(magRow, microSec, onsetSec, startCheckSec, maxEndSec, decayRatioFloor) -> float` | Track when `pitchMagH1` decays below `decayRatioFloor * attackPeak` under active sustain. |
+| `_trimUnpedaledHallTail` | internal | `L191` | `11` | `(magRow, snrRow, microSec, onsetSec, notatedOff, hallRt60Sec) -> tuple[float, bool]` | Trim verified dead diffuse hall overhang on unpedaled notes (`hallRt60Sec >= 0.8s`). |
+| `computeDualOffsetsA7` | **public** | `L220` | `7` | `(midiPitch, onsetSec, offsetSec, sustainSpans, nextSamePitchOnset, hotDb, hallRt60Sec) -> tu...` | Compute `A7` dual `(notatedOffsetSec, acousticOffsetSec, hallTrimmed)` without corrupting pedal notation: |
+| `fuseVelocityA9A20` | **public** | `L263` | `3` | `(rawVelocity, acousticTarget, phiDelta, voicingDelta, posterior, velMin, velMax) -> int` | Single canonical `T5` entropy-gated Bayesian `A9 + A20` velocity fusion: |
+| `_buildNextOnsetLookup` | internal | `L288` | `3` | `(notes) -> dict[int, list[float]]` | - |
+| `_fuseSingleNoteT5` | internal | `L297` | `2` | `(note, rec, sustainSpans, nextSamePitchOnset, hotDb, hallRt60Sec) -> tuple[NoteEvent, NotePo...` | - |
+| `applyT5OnsetAndDualOffsetFusion` | **public** | `L343` | `13` | `(graph, hotDb, stateTensor, hallRt60Sec) -> tuple[CandidateNoteGraph, T5FusionReport]` | Execute `T5` sub-frame onset refinement (`A9+A3`) and `A7` dual `acousticOffsetSec`/`notatedOffsetSec` in a single canonical pass, updati... |
 
 ### `engine/coupled/ScoreMotifGraph.py`
 
@@ -277,11 +336,11 @@ flowchart LR
 | Constant | Line | Value / Annotation |
 |---|---:|---|
 | `SINGLE_WRITER_OWNERS` | `L15` | `{'audioMeta': 'Pipeline.ingress', 'hotSpectralDb': 'HotSpectralDB', 'transkunCache': 'TranskunCacheBridge', 'yourmt3Cache': 'YourMT3CacheBridge', 'posteriors': 'NeuralFrontend', 'beatClockLedger': 'BeatTracker', 'moti...` |
-| `DEFAULT_SCRATCH_DIR` | `L28` | `Path('D:/SaveMyMusicScratch/state_tensor')` |
+| `DEFAULT_SCRATCH_DIR` | `L29` | `Path('D:/SaveMyMusicScratch/state_tensor')` |
 
 #### Classes & Complete Data Contracts
 
-##### `TranskunSegmentCacheEntry` (`L32`)
+##### `TranskunSegmentCacheEntry` (`L33`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -292,7 +351,7 @@ flowchart LR
 | `beginTimeSec` | `float` | `-` |
 | `forcedStartPos` | `tuple[int, ...]` | `-` |
 
-##### `NotePosteriorRecord` (`L42`)
+##### `NotePosteriorRecord` (`L43`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -306,8 +365,9 @@ flowchart LR
 | `hBound` | `float` | `-` |
 | `s0Nat` | `float` | `-` |
 | `velocityMean` | `float` | `-` |
+| `velocityEntropy` | `float` | `0.0` |
 
-##### `FrozenBarNuisance` (`L56`)
+##### `FrozenBarNuisance` (`L58`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -323,7 +383,7 @@ flowchart LR
 | `carryOut` | `np.ndarray` | `-` |
 | `diag0` | `np.ndarray \| None` | `None` |
 
-##### `BeatClockLedger` (`L71`)
+##### `BeatClockLedger` (`L73`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -332,7 +392,7 @@ flowchart LR
 | `downbeatBeatIndices` | `list[int]` | `field(default_factory=list)` |
 | `totalMeasuresA` | `int \| None` | `None` |
 
-##### `MotifLedger` (`L79`)
+##### `MotifLedger` (`L81`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -340,7 +400,7 @@ flowchart LR
 | `ssm` | `np.ndarray \| None` | `None` |
 | `motifGraph` | `Any \| None` | `None` |
 
-##### `StateTensor` (`L100`) — Lean run-local channel carrier (`StateTensor Z`) with auto-cleaned `np.memmap` scratch.
+##### `StateTensor` (`L102`) — Lean run-local channel carrier (`StateTensor Z`) with auto-cleaned `np.memmap` scratch.
 
 | Field | Type | Default |
 |---|---|---|
@@ -366,21 +426,21 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `openRun` | **public** | `L125` | `3` | `(runId, sampleRate, durationSec, leadInSec, tuningCents, codecBandwidthHz, primaryArche...` | Open run-local StateTensor backed by an auto-cleaned memmap directory on `D:\`. |
-| `commitSlot` | **public** | `L153` | `4` | `(slot, writer, value) -> None` | Enforce single-writer SSA ownership on canonical StateTensor slots (fail-loud on WAW). |
-| `allocateMemmap` | **public** | `L165` | `3` | `(name, shape, dtype) -> np.memmap` | - |
-| `storeTranskunPreUp` | **public** | `L173` | `5` | `(segIdx, hPreUp, nFrames, beginTimeSec, forcedStartPos) -> TranskunSegmentCacheEntry` | Store `hTarget_pre_up` strictly in `float32` (`[1, 90, 256, T_down]`, ~8.11 MB/seg). |
-| `loadTranskunPreUp` | **public** | `L192` | `1` | `(segIdx) -> np.ndarray` | - |
-| `storeYourmt3EncRaw` | **public** | `L195` | `3` | `(segIdx, encRaw) -> str` | Store pre-`pre_decoder` YourMT3+ active latent pairs strictly in `float16`. |
-| `loadYourmt3EncRaw` | **public** | `L207` | `1` | `(segIdx) -> np.ndarray` | - |
-| `close` | **public** | `L210` | `6` | `() -> None` | - |
+| `openRun` | **public** | `L127` | `3` | `(runId, sampleRate, durationSec, leadInSec, tuningCents, codecBandwidthHz, primaryArche...` | Open run-local StateTensor backed by an auto-cleaned memmap directory on `D:\`. |
+| `commitSlot` | **public** | `L155` | `4` | `(slot, writer, value) -> None` | Enforce single-writer SSA ownership on canonical StateTensor slots (fail-loud on WAW). |
+| `allocateMemmap` | **public** | `L167` | `3` | `(name, shape, dtype) -> np.memmap` | - |
+| `storeTranskunPreUp` | **public** | `L175` | `5` | `(segIdx, hPreUp, nFrames, beginTimeSec, forcedStartPos) -> TranskunSegmentCacheEntry` | Store `hTarget_pre_up` strictly in `float32` (`[1, 90, 256, T_down]`, ~8.11 MB/seg). |
+| `loadTranskunPreUp` | **public** | `L194` | `1` | `(segIdx) -> np.ndarray` | - |
+| `storeYourmt3EncRaw` | **public** | `L197` | `3` | `(segIdx, encRaw) -> str` | Store pre-`pre_decoder` YourMT3+ active latent pairs strictly in `float16`. |
+| `loadYourmt3EncRaw` | **public** | `L209` | `1` | `(segIdx) -> np.ndarray` | - |
+| `close` | **public** | `L212` | `6` | `() -> None` | - |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_resolveScratchBase` | internal | `L85` | `4` | `(scratchRoot) -> Path \| None` | - |
-| `_closeMemmapHandle` | internal | `L92` | `2` | `(mm) -> None` | - |
+| `_resolveScratchBase` | internal | `L87` | `4` | `(scratchRoot) -> Path \| None` | - |
+| `_closeMemmapHandle` | internal | `L94` | `2` | `(mm) -> None` | - |
 
 ### `engine/coupled/TranskunCacheBridge.py`
 
@@ -404,11 +464,11 @@ flowchart LR
 | `_applyBoundedDeltaScore` | internal | `L39` | `2` | `(score, deltaScore) -> torch.Tensor` | Apply optional `Delta S` strictly on `e >= b + 1` (never diagonal `(j, j)` or upper triangle). |
 | `reconstructScoresFromPreUp` | **public** | `L54` | `8` | `(model, hPreUp, nFrames, dirtySyms, deltaScore) -> tuple[torch.Tensor, torch.Tensor, torch.T...` | Reconstruct `(S_sub, S_skip_sub, ctx_sub)` directly from cached `float32` `hTarget_pre_up` `[1, nSym, D, T_down]` using `backbone.upConv1... |
 | `computeCalibratedIntervalPosteriors` | **public** | `L100` | `11` | `(score, noiseScore, intervalsByTrack, forcedStartPos) -> dict[tuple[int, int, int], tuple[fl...` | Compute exact calibrated `(P_onset(+-1), P_active, H_bound, s0_nat)` for decoded intervals using `forward_backwardOld` strictly on active... |
-| `_decodeAttributesAndBuildNotes` | internal | `L160` | `9` | `(model, ctxBatch, path, lastFrameIdx, posteriors, velocityCriterion) -> tuple[list[Note], li...` | Decode Transkun velocity & continuous sub-frame offset attributes and attach calibrated posteriors. |
-| `extractSegmentWithPreUpCache` | **public** | `L238` | `6` | `(model, framesBatch, forcedStartPos, lastFrameIdx, computeMarginals, deltaScore, velocityCri...` | Execute 1x Transkun segment forward pass, capturing `hTarget_pre_up [1, 90, 256, T_down]` (fp32) via a `register_forward_pre_hook` guarde... |
-| `_mergeSegmentNotes` | internal | `L300` | `6` | `(eventsByType, segNotes, beginTime) -> None` | Shift segment notes by `beginTime` and merge incomplete notes across 8s boundaries. |
-| `_eventsToPosteriorRecords` | internal | `L322` | `3` | `(eventsAll) -> list[NotePosteriorRecord]` | - |
-| `transcribeWithCacheAndPosteriors` | **public** | `L341` | `11` | `(model, x, stateTensor, computeMarginals, deltaScoreBySeg, velocityCriterion) -> tuple[list[...` | First-End-Read Transkun V2 transcription with exact `TransKun.transcribe()` parity (`< 1e-5` when `deltaScoreBySeg` is None/zeros), `hTar... |
+| `_decodeAttributesAndBuildNotes` | internal | `L160` | `11` | `(model, ctxBatch, path, lastFrameIdx, posteriors, velocityCriterion) -> tuple[list[Note], li...` | Decode Transkun velocity & continuous sub-frame offset attributes and attach calibrated posteriors. |
+| `extractSegmentWithPreUpCache` | **public** | `L243` | `6` | `(model, framesBatch, forcedStartPos, lastFrameIdx, computeMarginals, deltaScore, velocityCri...` | Execute 1x Transkun segment forward pass, capturing `hTarget_pre_up [1, 90, 256, T_down]` (fp32) via a `register_forward_pre_hook` guarde... |
+| `_mergeSegmentNotes` | internal | `L305` | `10` | `(eventsByType, segNotes, beginTime) -> None` | Shift segment notes by `beginTime` and stitch 8s boundaries without destructive L813 overwrites. |
+| `_eventsToPosteriorRecords` | internal | `L337` | `3` | `(eventsAll) -> list[NotePosteriorRecord]` | - |
+| `transcribeWithCacheAndPosteriors` | **public** | `L357` | `11` | `(model, x, stateTensor, computeMarginals, deltaScoreBySeg, velocityCriterion) -> tuple[list[...` | First-End-Read Transkun V2 transcription with exact `TransKun.transcribe()` parity (`< 1e-5` when `deltaScoreBySeg` is None/zeros), `hTar... |
 
 ### `engine/coupled/YourMT3CacheBridge.py`
 
@@ -542,6 +602,7 @@ flowchart LR
 
 **Package Re-Exports**:
 
+- From `engine.coupled.PosteriorAttributeFuser`: `T5FusionReport`, `applyT5OnsetAndDualOffsetFusion`, `computeDualOffsetsA7`, `fuseVelocityA9A20`, `indexPosteriorsByPitch`, `matchPosteriorRecord`, `refineOnsetA9A3`
 - From `engine.coupled.ScoreMotifGraph`: `FO_MIN_CHROMA_COS`, `FO_MIN_LRS`, `HUB_MAX_DF`, `HUB_MIN_DF`, `ScoreMotifGraph`, `buildScoreMotifGraph`, `buildScoreMotifGraphFromArrays`, `encodeContourQ5Key`, `encodeExactQ4Key`
 - From `engine.coupled.StateTensor`: `SINGLE_WRITER_OWNERS`, `BeatClockLedger`, `FrozenBarNuisance`, `MotifLedger`, `NotePosteriorRecord`, `StateTensor`, `TranskunSegmentCacheEntry`
 - From `engine.coupled.TranskunCacheBridge`: `SegmentDecodeBundle`, `computeCalibratedIntervalPosteriors`, `extractSegmentWithPreUpCache`, `reconstructScoresFromPreUp`, `transcribeWithCacheAndPosteriors`

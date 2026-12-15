@@ -2,7 +2,18 @@ from __future__ import annotations
 
 from engine.calibration.DeTailStore import DeTailStore, assignDuplicateTailVoices
 from engine.Config import SynthesisConfig
-from engine.Schema import NoteEvent
+from engine.Schema import NoteEvent, PedalEvent
+
+
+def _isReleaseUnderSustain(cOnset: float, cDur: float, sustainSpans: list[tuple[float, float]]) -> bool:
+    """Return True when active `CC64` sustain pedal bridges the cluster's release."""
+    tRel = cOnset + cDur
+    for s0, e0 in sustainSpans:
+        if s0 > tRel + 0.02:
+            break
+        if s0 - 0.02 <= tRel <= e0 - 0.03:
+            return True
+    return False
 
 
 def _rawDuration(n: NoteEvent) -> float:
@@ -45,6 +56,13 @@ def _isGraceAppoggiatura(
     return 1 <= abs(nxtGrp[0].midiPitch - lead.midiPitch) <= 2
 
 
+def _isPedalSuppressedStaccato(cDur: float, cVel: int, ioi: float, effAccentVel: int, underSustain: bool) -> bool:
+    """Suppress spurious staccato on slow pedaled legatissimo unless sharp martellato."""
+    if not underSustain or ioi < 0.35:
+        return False
+    return not (cDur <= 0.10 and cVel >= effAccentVel - 10)
+
+
 def _classifyMeasuredIoi(
     cDur: float,
     cVel: int,
@@ -52,10 +70,11 @@ def _classifyMeasuredIoi(
     ioi: float,
     effAccentVel: int,
     cfg: SynthesisConfig,
+    underSustain: bool = False,
 ) -> str:
     ratio = cDur / ioi
     if ratio <= min(0.42, cfg.staccatoRatioMax) and cDur <= 0.26 and ioi >= 0.22:
-        return "staccato"
+        return "none" if _isPedalSuppressedStaccato(cDur, cVel, ioi, effAccentVel, underSustain) else "staccato"
     if cVel >= effAccentVel and (prevVel is None or cVel >= prevVel + 18):
         return "accent"
     if cfg.legatoRatioMin <= ratio <= cfg.legatoRatioMax and ioi >= 0.26:
@@ -91,6 +110,7 @@ def _classifyClusterArticulation(
     secPerBeat: float,
     maxPhraseIoi: float,
     cfg: SynthesisConfig,
+    underSustain: bool = False,
 ) -> str:
     if _isGraceAppoggiatura(lead, nxtGrp, cDur, ioi, nxtDur, cfg):
         return "appoggiatura"
@@ -100,8 +120,21 @@ def _classifyClusterArticulation(
             return "accent"
         return "none"
     if ioi is not None and 1e-4 < ioi <= maxPhraseIoi:
-        return _classifyMeasuredIoi(cDur, cVel, prevVel, ioi, effAccentVel, cfg)
+        return _classifyMeasuredIoi(cDur, cVel, prevVel, ioi, effAccentVel, cfg, underSustain=underSustain)
     return _classifyUnmeasuredIoi(cDur, cVel, prevVel, effAccentVel, secPerBeat)
+
+
+def _effectiveClusterDuration(
+    cOnset: float,
+    cDurRaw: float,
+    hallPad: float,
+    spans: list[tuple[float, float]],
+) -> tuple[float, bool]:
+    """Compensate unpedaled raw duration for hall reverb tail smear without mutating note offsets."""
+    underSustain = _isReleaseUnderSustain(cOnset, cDurRaw, spans) if spans else False
+    if hallPad > 0.0 and not underSustain and cDurRaw > 0.12:
+        return max(0.035, cDurRaw - hallPad), False
+    return cDurRaw, underSustain
 
 
 def _articulateStream(
@@ -110,18 +143,21 @@ def _articulateStream(
     secPerBeat: float,
     maxPhraseIoi: float,
     cfg: SynthesisConfig,
+    hallRt60Sec: float = 0.0,
+    sustainSpans: list[tuple[float, float]] | None = None,
 ) -> list[NoteEvent]:
     seq.sort(key=lambda x: (x.onsetSec, -x.midiPitch))
     clusters = _clusterStream(seq)
     nCl = len(clusters)
+    hallPad = min(0.085, 0.045 * max(0.0, float(hallRt60Sec) - 0.6)) if hallRt60Sec >= 0.8 else 0.0
+    spans = sustainSpans or []
     prevVel: int | None = None
     out: list[NoteEvent] = []
     for i, grp in enumerate(clusters):
         lead = grp[0]
         cOnset = min(x.onsetSec for x in grp)
-        # Sprint 7 (`F20`): measure articulation strictly on immutable S1 raw anchors
-        # (`raw_duration_sec` & `raw_velocity`), immune to downstream quantization/velocity scaling!
-        cDur = max(_rawDuration(x) for x in grp)
+        cDurRaw = max(_rawDuration(x) for x in grp)
+        cDur, underSustain = _effectiveClusterDuration(cOnset, cDurRaw, hallPad, spans)
         cVel = max(_rawVelocity(x) for x in grp)
         nxtGrp = clusters[i + 1] if i + 1 < nCl else None
         nxtOnset = min(x.onsetSec for x in nxtGrp) if nxtGrp is not None else None
@@ -129,7 +165,7 @@ def _articulateStream(
         ioi = (nxtOnset - cOnset) if nxtOnset is not None else None
         articulation = _classifyClusterArticulation(
             lead, nxtGrp, cDur, cVel, prevVel, ioi, nxtDur,
-            effAccentVel, secPerBeat, maxPhraseIoi, cfg,
+            effAccentVel, secPerBeat, maxPhraseIoi, cfg, underSustain=underSustain,
         )
         for idxG, note in enumerate(grp):
             note.articulation = articulation if idxG == 0 else "none"  # type: ignore[assignment]
@@ -144,6 +180,8 @@ def applyArticulationFsm(
     synthCfg: SynthesisConfig | None = None,
     store: DeTailStore | None = None,
     presetName: str | None = None,
+    hallRt60Sec: float = 0.0,
+    pedals: list[PedalEvent] | None = None,
 ) -> list[NoteEvent]:
     """
     Two-step Articulation & Voice Assignment FSM:
@@ -175,9 +213,18 @@ def applyArticulationFsm(
     for n in voiced:
         streams.setdefault((n.instrumentId, n.voice), []).append(n.model_copy())
 
+    sustainSpans = sorted(
+        [(float(p.startSec), float(p.endSec)) for p in (pedals or []) if p.pedalType == "sustain"],
+        key=lambda x: (x[0], x[1]),
+    )
     result: list[NoteEvent] = []
     for seq in streams.values():
-        result.extend(_articulateStream(seq, effAccentVel, secPerBeat, maxPhraseIoi, cfg))
+        result.extend(
+            _articulateStream(
+                seq, effAccentVel, secPerBeat, maxPhraseIoi, cfg,
+                hallRt60Sec=float(hallRt60Sec), sustainSpans=sustainSpans,
+            )
+        )
 
     result.sort(key=lambda n: (n.onsetSec, n.instrumentId, n.voice, -n.midiPitch))
     return result

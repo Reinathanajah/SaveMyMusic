@@ -35,7 +35,7 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `2` module(s) (`FormAnalyzer.py, KeyDetector.py`)
-- **Graphify Community Membership**: `Community 9`, `Community 40`, `Community 69`
+- **Graphify Community Membership**: `Community 40`, `Community 69`, `Community 116`
 - **Live AST Footprint**: `25` Graphify symbol nodes, `227` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -107,7 +107,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/structure/FormAnalyzer.py` | `engine.structure.FormAnalyzer` | `397` | `10` | `C40` | `132` | `0` | `0` | `2` / `13` |
-| `engine/structure/KeyDetector.py` | `engine.structure.KeyDetector` | `325` | `13` | `C9` | `95` | `7` | `0` | `3` / `5` |
+| `engine/structure/KeyDetector.py` | `engine.structure.KeyDetector` | `325` | `13` | `C116` | `95` | `7` | `0` | `3` / `5` |
 
 ### `engine/structure/FormAnalyzer.py`
 

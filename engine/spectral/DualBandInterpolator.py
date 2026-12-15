@@ -113,13 +113,14 @@ def _splitSustainSpan(
     allOnsets: np.ndarray,
     allPitches: np.ndarray,
     durationSec: float,
+    flushGapSec: float = 0.055,
 ) -> list[PedalEvent]:
     out: list[PedalEvent] = []
     cuts = [t for t in harmCuts if s0 + 0.25 < t < e0 - 0.15]
     pts = [s0] + cuts + [e0]
     for a, b in zip(pts[:-1], pts[1:]):
-        # Crisp 55 ms damper flush gap before harmonic change (empirically best DTW Env Corr + CQT!)
-        segEnd = (b - 0.055) if b < e0 else b
+        # Crisp RT60-aware damper flush gap before harmonic change (empirically best DTW Env Corr + CQT!)
+        segEnd = (b - flushGapSec) if b < e0 else b
         if segEnd - a < 0.16:
             continue
         idxLo = int(np.searchsorted(allOnsets, a, side="left"))
@@ -142,6 +143,30 @@ def _splitSustainSpan(
     return out
 
 
+def _trimHallOverhangSpan(
+    s0: float,
+    e0: float,
+    audio: np.ndarray,
+    sampleRate: int,
+    hallRt60Sec: float,
+) -> float:
+    """R8: Remove concert-hall tail overhang (`min(0.18, 0.08 * RT60)`) & silent tail fade on CC64 spans."""
+    if hallRt60Sec < 1.0 or (e0 - s0) <= 0.35:
+        return e0
+    overhang = min(0.18, 0.08 * hallRt60Sec)
+    eEff = max(s0 + 0.16, e0 - overhang)
+    nSamp = int(len(audio)) if audio is not None else 0
+    if sampleRate > 0 and nSamp >= sampleRate // 4 and (eEff - s0) > 0.65:
+        i0 = max(0, min(nSamp - 1, int(round(s0 * sampleRate))))
+        i1 = max(i0 + 1, min(nSamp, int(round(eEff * sampleRate))))
+        iTail = max(i0, i1 - int(round(0.15 * sampleRate)))
+        midRms = float(np.sqrt(np.mean(np.square(audio[i0:i1], dtype=np.float64))))
+        tailRms = float(np.sqrt(np.mean(np.square(audio[iTail:i1], dtype=np.float64)))) if i1 > iTail else midRms
+        if midRms > 1e-4 and tailRms < 0.10 * midRms:
+            eEff = max(s0 + 0.16, eEff - 0.10)
+    return eEff
+
+
 def _demudPedalsHarmonicHalfpedal(
     pedals: list[PedalEvent],
     notes: list[NoteEvent],
@@ -151,19 +176,13 @@ def _demudPedalsHarmonicHalfpedal(
     hallRt60Sec: float = 0.0,
 ) -> list[PedalEvent]:
     """
-    Sprint 3 RT60-Aware 1:1 Sustain Pedal Consolidator & Sub-Bass Clarity Cleaner:
-      Fixes the 169 -> 486 CC64 inflation bug while preserving crisp concert pedaling:
-        1. Coalesces neural pedal micro-flutter gaps (< 0.16s) BEFORE splitting so Transkun
-           reverb chatter does not create duplicate start/stop pairs.
-        2. Removes concert-hall tail over-hang (`min(0.18, 0.08 * RT60)` sec) when `hall_rt60_sec >= 1.0s`
-           so MuseScore's binary full-damper does not smear Sub-Bass across chord changes.
-        3. Splits overly long sustain spans ONLY at genuine structural bass root changes
-           (`midi <= 48`, C3 and below, minimum 0.85s apart, NEVER inner chord tones!)
-           with a clean 45 ms damper flush gap.
-        4. Enforces clean concert span hygiene: drops ultra-short micro-pedals (< 0.28s),
-           lifts pedal on rapid monophonic/octave scalar runs (`>= 14 notes/sec` stepwise),
-           and caps dense full-damper washes (`>= 10 notes/sec`) cleanly.
-        5. Preserves all `una_corda` (CC67) spans cleanly.
+    Sprint 3 + R8 RT60-Aware 1:1 Sustain Pedal Consolidator & Sub-Bass Clarity Cleaner:
+      1. Coalesces neural pedal micro-flutter gaps (< 0.04s) BEFORE splitting.
+      2. Removes concert-hall tail overhang (`min(0.18, 0.08 * RT60)` sec) when `hallRt60Sec >= 1.0s`
+         plus verified silent tail fade on non-silent audio.
+      3. Splits overly long sustain spans at genuine bass root changes with RT60-aware damper flush gap.
+      4. Lifts pedal on rapid stepwise scalar runs and applies half-pedal duty-cycle on dense washes.
+      5. Preserves all `una_corda` (CC67) spans cleanly.
     """
     if not pedals:
         return []
@@ -175,6 +194,7 @@ def _demudPedalsHarmonicHalfpedal(
 
     merged = _mergeTinySustainFragments(rawSustain)
     harmCuts = _harmonicBassCuts(notes)
+    flushGap = min(0.085, 0.055 + 0.015 * max(0.0, float(hallRt60Sec) - 1.0))
 
     orderedNotes = sorted(notes, key=lambda n: n.onsetSec)
     allOnsets = np.array([n.onsetSec for n in orderedNotes], dtype=np.float64)
@@ -182,7 +202,10 @@ def _demudPedalsHarmonicHalfpedal(
 
     cleanedSustain: list[PedalEvent] = []
     for s0, e0, conf in merged:
-        cleanedSustain.extend(_splitSustainSpan(s0, e0, conf, harmCuts, allOnsets, allPitches, durationSec))
+        eEff = _trimHallOverhangSpan(s0, e0, audio, sampleRate, float(hallRt60Sec))
+        cleanedSustain.extend(
+            _splitSustainSpan(s0, eEff, conf, harmCuts, allOnsets, allPitches, durationSec, flushGapSec=flushGap)
+        )
 
     out = cleanedSustain + unaCorda
     out.sort(key=lambda p: (p.startSec, p.ccNumber))
@@ -243,17 +266,18 @@ def _refineStaccato(
     dpNext: int,
     gapBridgeRatio: float,
     attackSharpness: float,
+    hallBias: float = 0.0,
 ) -> tuple[str, bool, bool]:
     """Returns `(new_articulation, slur_restored, fake_staccato_cleared)`."""
     # A genuine staccato MUST drop cleanly in Band 2 harmonic energy OR be a sharp detached bass leap!
     isTrueBassStac = (
         instId == "piano_lh" and lead.midiPitch <= 52 and dpNext >= 9 and attackSharpness >= 1.25
     )
-    bridged = gapBridgeRatio >= 0.34 or (ioi is not None and ioi < 0.24)
+    bridged = gapBridgeRatio >= (0.34 + hallBias) or (ioi is not None and ioi < 0.24)
     if isTrueBassStac or not bridged:
         return lead.articulation, False, False
     # Soft articulated note was NOT clipped staccato: restore smooth connection!
-    if ioi is not None and 0.16 <= ioi <= 1.35 and 1 <= dpNext <= 12 and gapBridgeRatio >= 0.42:
+    if ioi is not None and 0.16 <= ioi <= 1.35 and 1 <= dpNext <= 12 and gapBridgeRatio >= (0.42 + hallBias):
         return "legato", True, True
     return "none", False, True
 
@@ -264,13 +288,14 @@ def _refineSoftConnection(
     dpNext: int,
     gapBridgeRatio: float,
     leadRawDur: float,
+    hallBias: float = 0.0,
 ) -> bool:
     """Restore cantabile/melodic legato slurs where Band 2 harmonic energy bridges across the boundary."""
-    minBridge = 0.42 if lead.articulation == "tenuto" else 0.38
+    minBridge = (0.42 if lead.articulation == "tenuto" else 0.38) + hallBias
     rawRatio = leadRawDur / max(0.05, ioi)
     if not (0.155 <= ioi <= 1.50 and 1 <= dpNext <= 12):
         return False
-    return (gapBridgeRatio >= minBridge and rawRatio >= 0.37) or (gapBridgeRatio >= 0.48 and rawRatio >= 0.26)
+    return (gapBridgeRatio >= minBridge and rawRatio >= 0.37) or (gapBridgeRatio >= (0.48 + hallBias) and rawRatio >= 0.26)
 
 
 def _refineClusterArticulation(
@@ -280,15 +305,16 @@ def _refineClusterArticulation(
     ioi: float | None,
     gapBridgeRatio: float,
     attackSharpness: float,
+    hallBias: float = 0.0,
 ) -> tuple[str, int, int]:
     """Dual-Band Articulation Refinement. Returns `(new_art, slurs_restored, fake_staccatos_cleared)`."""
     dpNext = abs(nxtGrp[0].midiPitch - lead.midiPitch) if nxtGrp is not None else 99
     leadRawDur = float(lead.rawDurationSec) if lead.rawDurationSec is not None else float(lead.durationSec)
     if lead.articulation == "staccato":
-        art, slur, fake = _refineStaccato(lead, instId, ioi, dpNext, gapBridgeRatio, attackSharpness)
+        art, slur, fake = _refineStaccato(lead, instId, ioi, dpNext, gapBridgeRatio, attackSharpness, hallBias)
         return art, int(slur), int(fake)
     if lead.articulation in ("none", "tenuto") and ioi is not None:
-        if _refineSoftConnection(lead, ioi, dpNext, gapBridgeRatio, leadRawDur):
+        if _refineSoftConnection(lead, ioi, dpNext, gapBridgeRatio, leadRawDur, hallBias):
             return "legato", 1, 0
     return lead.articulation, 0, 0
 
@@ -330,9 +356,12 @@ def _interpolateStream(
     fluxP50: float,
     cqtCfg: CQTConfig,
     counts: dict[str, int],
+    hallRt60Sec: float = 0.0,
+    skipOnsetShift: bool = False,
 ) -> list[NoteEvent]:
     vCqt, flux, fsec = hotDb.vCqt, hotDb.transientFlux, hotDb.frameDurationSec
     nFrames = vCqt.shape[1]
+    hallBias = min(0.16, 0.08 * max(0.0, float(hallRt60Sec) - 0.8))
     seq.sort(key=lambda x: (x.onsetSec, -x.midiPitch))
     clusters = _clusterChordNotes(seq)
     updated: list[NoteEvent] = []
@@ -340,14 +369,16 @@ def _interpolateStream(
         lead = grp[0]  # highest sounding pitch in cluster (melodic top voice!)
         tOn = lead.onsetSec
         fOn = max(0, min(nFrames - 1, int(round(tOn / fsec))))
-        onsetShift = _transientOnsetShift(flux, fOn, nFrames, fluxP50, fsec)
+        onsetShift = 0.0 if skipOnsetShift else _transientOnsetShift(flux, fOn, nFrames, fluxP50, fsec)
         if onsetShift != 0.0:
             counts["interp"] += len(grp)
         nxtGrp = clusters[i + 1] if i + 1 < len(clusters) else None
         ioi = (nxtGrp[0].onsetSec - tOn) if nxtGrp is not None else None
         bridge = _gapBridgeRatio(vCqt, lead, fOn, tOn, ioi, fsec, nFrames, cqtCfg)
         attackSharpness = float(flux[fOn]) / fluxP50
-        newArt, slurs, fakes = _refineClusterArticulation(lead, instId, nxtGrp, ioi, bridge, attackSharpness)
+        newArt, slurs, fakes = _refineClusterArticulation(
+            lead, instId, nxtGrp, ioi, bridge, attackSharpness, hallBias=hallBias
+        )
         counts["slur"] += slurs
         counts["fake"] += fakes
         clusterNotes, soft = _emitClusterNotes(grp, onsetShift, newArt, attackSharpness)
@@ -364,6 +395,7 @@ def applyDualBandPerNoteInterpolation(
     cqtCfg: CQTConfig,
     hallRt60Sec: float = 0.0,
     enablePedalDemudder: bool = True,
+    skipOnsetShift: bool = False,
 ) -> tuple[CandidateNoteGraph, DualBandInterpolationReport]:
     """
     Dual-Band Per-Note Interpolator (Fast-Time 1024-pt Transient Band + High-Freq 4096-pt
@@ -395,7 +427,18 @@ def applyDualBandPerNoteInterpolation(
     counts = {"interp": 0, "fake": 0, "slur": 0, "soft": 0}
     updatedNotes: list[NoteEvent] = []
     for (instId, _voice), seq in streams.items():
-        updatedNotes.extend(_interpolateStream(instId, seq, hotDb, fluxP50, cqtCfg, counts))
+        updatedNotes.extend(
+            _interpolateStream(
+                instId,
+                seq,
+                hotDb,
+                fluxP50,
+                cqtCfg,
+                counts,
+                hallRt60Sec=hallRt60Sec,
+                skipOnsetShift=skipOnsetShift,
+            )
+        )
     updatedNotes.sort(key=lambda n: (n.onsetSec, n.instrumentId, n.voice, -n.midiPitch))
 
     # 4. RT60-Aware 1:1 Sustain Pedal Consolidator & Sub-Bass Clarity Cleaner (Tier-gated!)

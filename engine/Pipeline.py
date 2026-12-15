@@ -330,6 +330,7 @@ def runRecoveryStage2(
             effectiveRunId=effectiveRunId,
             seedNotes=seedNotes,
             stateTensor=stateTensor,
+            hotDb=hotDb,
         )
         graph, structure = fe.graph, fe.structure
         itersDone, meanSliceRes = fe.itersDone, fe.meanSliceRes
@@ -343,6 +344,8 @@ def runRecoveryStage2(
             synthCfg=cfg.synthesis,
             store=store,
             presetName=preset.name,
+            hallRt60Sec=float(hallProf.rt60Sec),
+            pedals=graph.pedals,
         )
         counts: dict[str, int] = {inst.id: 0 for inst in preset.instruments}
         for n in articulated:
@@ -380,6 +383,7 @@ def runRecoveryStage2(
                 cqtCfg=cfg.cqt,
                 hallRt60Sec=float(hallProf.rt60Sec),
                 enablePedalDemudder=routingPlan.enablePedalDemudder,
+                skipOnsetShift=fe.soloPianoMode,
             )
 
         graph, sphereProf, _ = runGlobalController(

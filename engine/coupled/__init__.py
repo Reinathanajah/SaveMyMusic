@@ -1,6 +1,15 @@
 """Coupled 3-Way Bus shared state, neural cache bridges, and verification utilities."""
 from __future__ import annotations
 
+from engine.coupled.PosteriorAttributeFuser import (  # noqa: F401
+    T5FusionReport,
+    applyT5OnsetAndDualOffsetFusion,
+    computeDualOffsetsA7,
+    fuseVelocityA9A20,
+    indexPosteriorsByPitch,
+    matchPosteriorRecord,
+    refineOnsetA9A3,
+)
 from engine.coupled.ScoreMotifGraph import (  # noqa: F401
     FO_MIN_CHROMA_COS,
     FO_MIN_LRS,
