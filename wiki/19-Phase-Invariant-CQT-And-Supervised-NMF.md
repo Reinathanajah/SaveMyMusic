@@ -51,7 +51,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`CQTNMF.py, __init__.py`)
-- **Graphify Community Membership**: `Community 13`, `Community 18`, `Community 41`
+- **Graphify Community Membership**: `Community 4`, `Community 11`, `Community 18`
 - **Live AST Footprint**: `20` Graphify symbol nodes, `251` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -136,8 +136,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/CQTNMF.py` | `engine.spectral.CQTNMF` | `515` | `13` | `C18` | `242` | `1` | `0` | `7` / `11` |
-| `engine/spectral/__init__.py` | `engine.spectral` | `16` | `0` | `C18` | `9` | `0` | `0` | `0` / `0` |
+| `engine/spectral/CQTNMF.py` | `engine.spectral.CQTNMF` | `519` | `13` | `C18` | `242` | `1` | `0` | `7` / `11` |
+| `engine/spectral/__init__.py` | `engine.spectral` | `16` | `0` | `C11` | `9` | `0` | `0` | `0` / `0` |
 
 ### `engine/spectral/CQTNMF.py`
 
@@ -168,7 +168,7 @@ flowchart LR
 | `_perInstrumentPeaks` | internal | `L377` | `3` | `(hSmooth, keys) -> dict[str, float]` | Per-instrument peaks keep loud bass from starving quieter upper voices while tacet instruments stay gated. |
 | `_effectiveInstrumentPeaks` | internal | `L387` | `4` | `(hSmooth, keys, minFrames) -> tuple[dict[str, float], dict[str, float]]` | Compute raw and transient-clamped sustained per-instrument peaks. |
 | `decodeActivationsToNotes` | **public** | `L403` | `12` | `(H, keys, cqtCfg, nmfCfg, durationSec) -> list[NoteEvent]` | Decode continuous NMF activations H [K, T] into pruned, hysteresis-gated NoteEvents. |
-| `transcribeAudioNmf` | **public** | `L451` | `10` | `(audio, structure, preset, store, cqtCfg, nmfCfg, dynamic, seedNotes) -> CandidateNoteGraph` | Full Stage 1 phase-invariant CQT + BLAS Supervised NMF transcription. |
+| `transcribeAudioNmf` | **public** | `L451` | `11` | `(audio, structure, preset, store, cqtCfg, nmfCfg, dynamic, seedNotes, vObsPrecomputed) -> Ca...` | Full Stage 1 phase-invariant CQT + BLAS Supervised NMF transcription. |
 
 ### `engine/spectral/__init__.py`
 

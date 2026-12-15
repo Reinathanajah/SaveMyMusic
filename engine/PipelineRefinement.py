@@ -64,6 +64,8 @@ def _runEigenProjection(
     cfg: EngineConfig,
     codecProfile: CodecProfile,
     effectiveDynKey: str,
+    vSynDryOverride: np.ndarray | None = None,
+    vSynWetOverride: np.ndarray | None = None,
 ) -> tuple[CandidateNoteGraph, HotSpectralDB | None, SphereManifoldProfile | None, EigenAnomalyReport | None, dict | None]:
     if store.countTemplates(preset.name, effectiveDynKey) <= 0:
         return graph, hotDb, sphereProf, None, None
@@ -78,6 +80,8 @@ def _runEigenProjection(
         codecProfile=codecProfile,
         prior=prior,
         flaggedBars=residualBars if residualBars else None,
+        vSynDryOverride=vSynDryOverride,
+        vSynWetOverride=vSynWetOverride,
     )
     eigenByokCtx = eigenReport.toByokContext()
     if sphereProf is not None:
@@ -142,7 +146,10 @@ def runEigenAndDnaJudgeStage(
     cfg: EngineConfig,
     codecProfile: CodecProfile,
     effectiveDynKey: str,
+    vSynDryOverride: np.ndarray | None = None,
+    vSynWetOverride: np.ndarray | None = None,
 ) -> EigenJudgeStageOutput:
+    _ = routingPlan  # R4: preserve eigenByokCtx["missing_note_candidates"] (no targeted_swap wipe)
     graph, hotDb, sphereProf, eigenReport, eigenByokCtx = _runEigenProjection(
         graph=graph,
         hotDb=hotDb,
@@ -156,6 +163,8 @@ def runEigenAndDnaJudgeStage(
         cfg=cfg,
         codecProfile=codecProfile,
         effectiveDynKey=effectiveDynKey,
+        vSynDryOverride=vSynDryOverride,
+        vSynWetOverride=vSynWetOverride,
     )
     dnaJudgmentsDicts: list[dict] = []
     motifAnchorComps: list[dict] = []
@@ -190,10 +199,6 @@ def runEigenAndDnaJudgeStage(
             dnaJudgmentsDicts=dnaJudgmentsDicts,
             motifAnchorComps=motifAnchorComps,
         )
-
-    if eigenByokCtx is not None and routingPlan.byokMode in ("light", "targeted_swap"):
-        eigenByokCtx = dict(eigenByokCtx)
-        eigenByokCtx["missing_note_candidates"] = []
 
     return EigenJudgeStageOutput(
         graph=graph,

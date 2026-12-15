@@ -149,14 +149,32 @@ def _emitTempoChangeEvents(
     return changes
 
 
+def _tempoChangeDirectionByBar(changes: list[TempoChangeEvent] | None) -> dict[int, int]:
+    """Map 0-based measure index -> +1 (faster BPM) / -1 (slower BPM) for metronome changes."""
+    if not changes or len(changes) < 2:
+        return {}
+    ordered = sorted(changes, key=lambda t: t.measureNumber)
+    out: dict[int, int] = {}
+    for k in range(1, len(ordered)):
+        prevBpm = float(ordered[k - 1].tempoBpm)
+        curBpm = float(ordered[k].tempoBpm)
+        if curBpm < prevBpm - 1.0:
+            out[max(0, ordered[k].measureNumber - 1)] = -1
+        elif curBpm > prevBpm + 1.0:
+            out[max(0, ordered[k].measureNumber - 1)] = 1
+    return out
+
+
 def _detectTempoCurves(
     smoothBpms: np.ndarray,
     barStarts: list[float],
     timeSigNum: int,
     regimeBarSet: set[int],
+    tempoChanges: list[TempoChangeEvent] | None = None,
 ) -> list[TempoCurveEvent]:
     nMeasures = len(smoothBpms)
     curves: list[TempoCurveEvent] = []
+    changeDir = _tempoChangeDirectionByBar(tempoChanges)
     m = 1 if nMeasures > 5 else 0
     while m + 4 <= nMeasures:
         if any(rb in range(m + 1, m + 4) for rb in regimeBarSet):
@@ -172,19 +190,23 @@ def _detectTempoCurves(
             if direction * (smoothBpms[endM] - smoothBpms[endM - 1]) < -0.05 * smoothBpms[endM - 1]:
                 break
             endM += 1
-        sBpm, eBpm = round(float(smoothBpms[m]), 1), round(float(smoothBpms[endM - 1]), 1)
-        if direction * (eBpm - sBpm) / max(20.0, sBpm) >= 0.14:
-            t0 = barStarts[m]
-            t1 = barStarts[min(nMeasures - 1, endM - 1)] + (60.0 * timeSigNum / max(30.0, eBpm))
-            curves.append(
-                TempoCurveEvent(
-                    label="accel." if direction > 0 else "rit.",
-                    startSec=round(t0, 4),
-                    endSec=round(max(t0 + 0.5, t1), 4),
-                    startBpm=sBpm,
-                    endBpm=eBpm,
+        startM = m
+        if direction * changeDir.get(startM, 0) < 0:
+            startM += 1
+        if startM + 2 <= endM:
+            sBpm, eBpm = round(float(smoothBpms[startM]), 1), round(float(smoothBpms[endM - 1]), 1)
+            if direction * (eBpm - sBpm) / max(20.0, sBpm) >= 0.10:
+                t0 = barStarts[startM]
+                t1 = barStarts[min(nMeasures - 1, endM - 1)] + (60.0 * timeSigNum / max(30.0, eBpm))
+                curves.append(
+                    TempoCurveEvent(
+                        label="accel." if direction > 0 else "rit.",
+                        startSec=round(t0, 4),
+                        endSec=round(max(t0 + 0.5, t1), 4),
+                        startBpm=sBpm,
+                        endBpm=eBpm,
+                    )
                 )
-            )
         m = endM
     return curves
 
@@ -204,7 +226,7 @@ def _buildPiecewiseTempoMap(
 
     smoothBpms, barStarts, regimeBarBounds = _computeSmoothBarBpms(bts, timeSigNum, globalBpm, regimeBoundaryBeats)
     changes = _emitTempoChangeEvents(smoothBpms, barStarts, regimeBarBounds)
-    curves = _detectTempoCurves(smoothBpms, barStarts, timeSigNum, set(regimeBarBounds))
+    curves = _detectTempoCurves(smoothBpms, barStarts, timeSigNum, set(regimeBarBounds), tempoChanges=changes)
     return round(globalBpm, 2), changes, curves
 
 

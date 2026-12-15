@@ -33,14 +33,15 @@ $$
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `3` module(s) (`MeterTempo.py, SilenceSegmenter.py, __init__.py`)
 - **Graphify Community Membership**: `Community 9`, `Community 86`, `Community 91`
-- **Live AST Footprint**: `12` Graphify symbol nodes, `120` incident edges, **`0` circular imports**
+- **Live AST Footprint**: `12` Graphify symbol nodes, `122` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_Pipeline_py["Pipeline.py (4)"]
+    UP_engine_Pipeline_py["Pipeline.py (3)"]
+    UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (3)"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (1)"]
   end
   subgraph Owned["This Wiki Page Scope"]
@@ -59,6 +60,7 @@ flowchart LR
   OW_engine_structure___init___py --> OW_engine_structure_MeterTempo_py
   OW_engine_structure_MeterTempo_py --> DN_engine_Schema_py
   OW_engine_structure___init___py --> OW_engine_structure_SilenceSegmenter_py
+  UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_structure___init___py
   UP_engine_Pipeline_py --> OW_engine_structure___init___py
   UP_engine_PipelineFrontend_py --> OW_engine_structure___init___py
   OW_engine_structure___init___py --> DN_engine_structure_KeyDetector_py
@@ -73,7 +75,8 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Pipeline.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/Pipeline.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/coupled/CoupledGraphRunner.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/PipelineFrontend.py` | `1` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
@@ -107,7 +110,7 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/structure/MeterTempo.py` | `engine.structure.MeterTempo` | `130` | `15` | `C9` | `29` | `0` | `0` | `2` / `1` |
 | `engine/structure/SilenceSegmenter.py` | `engine.structure.SilenceSegmenter` | `120` | `6` | `C91` | `36` | `0` | `0` | `1` / `4` |
-| `engine/structure/__init__.py` | `engine.structure` | `111` | `12` | `C9` | `55` | `0` | `0` | `1` / `0` |
+| `engine/structure/__init__.py` | `engine.structure` | `111` | `12` | `C9` | `57` | `0` | `0` | `1` / `0` |
 
 ### `engine/structure/MeterTempo.py`
 

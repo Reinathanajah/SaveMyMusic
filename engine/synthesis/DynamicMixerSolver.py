@@ -116,6 +116,7 @@ def estimateTimbreDynamics(
     store: DeTailStore,
     cqtCfg: CQTConfig | None = None,
     dynamicRef: str = "mf",
+    vObsPrecomputed: np.ndarray | None = None,
 ) -> tuple[list[NoteEvent], dict[str, str]]:
     """
     Top-down timbre dynamic assignment (pp..ff):
@@ -135,7 +136,7 @@ def estimateTimbreDynamics(
     )
     keyToCol = {k: idx for idx, k in enumerate(keys)}
 
-    V = computePhaseInvariantCqt(audio, ccfg)
+    V = np.asarray(vObsPrecomputed, dtype=np.float64) if vObsPrecomputed is not None else computePhaseInvariantCqt(audio, ccfg)
     fmin = float(librosa.midi_to_hz(ccfg.fminMidi))
     cqtFreqs = librosa.cqt_frequencies(n_bins=ccfg.nBins, fmin=fmin, bins_per_octave=ccfg.binsPerOctave)
     frameSec = ccfg.frameDurationSec
@@ -192,6 +193,7 @@ def _resolveDynamics(
     store: DeTailStore | None,
     ccfg: CQTConfig,
     dynamicRef: str,
+    vObsPrecomputed: np.ndarray | None = None,
 ) -> tuple[list[NoteEvent], dict[str, str]]:
     """Gate 4 phrase dynamics for real pieces, per-note spectral centroid for short probes."""
     isNeural = any(n.source in {"neural_piano", "neural_orchestra"} for n in graph.notes)
@@ -208,7 +210,8 @@ def _resolveDynamics(
             beatTimesSec=graph.beatTimesSec,
         )
     return estimateTimbreDynamics(
-        notes=graph.notes, audio=audio, preset=preset, store=store, cqtCfg=ccfg, dynamicRef=dynamicRef
+        notes=graph.notes, audio=audio, preset=preset, store=store, cqtCfg=ccfg,
+        dynamicRef=dynamicRef, vObsPrecomputed=vObsPrecomputed,
     )
 
 
@@ -307,13 +310,14 @@ def _fitLsqMixerGains(
     ccfg: CQTConfig,
     scfg: SynthesisConfig,
     dynamicRef: str,
+    vObsPrecomputed: np.ndarray | None = None,
 ) -> tuple[np.ndarray, float, float, float] | str:
     """Return `(g_rel, err_before, err_after, max_dev)` or a bypass reason string."""
     wSustain, keys, records, _ = store.loadBasisMatrix(presetName=preset.name, instrumentIds=instIds, dynamic=dynamicRef)
     keyToCol = {k: idx for idx, k in enumerate(keys)}
     recMap = {(r.instrumentId, r.midiPitch): r for r in records}
 
-    vObs = computePhaseInvariantCqt(audio, ccfg)
+    vObs = np.asarray(vObsPrecomputed, dtype=np.float64) if vObsPrecomputed is not None else computePhaseInvariantCqt(audio, ccfg)
     F, T = vObs.shape
     stride = max(1, 4 if T >= 40 else 1)
     tIndices = np.arange(0, T, stride)
@@ -342,6 +346,7 @@ def solveDynamicsAndMixer(
     synthCfg: SynthesisConfig | None = None,
     dynamicRef: str = "mf",
     enableLsqMixer: bool = True,
+    vObsPrecomputed: np.ndarray | None = None,
 ) -> tuple[CandidateNoteGraph, MixerSolution]:
     """
     Two-stage Dynamics + Mixer Balance Solver:
@@ -352,7 +357,9 @@ def solveDynamicsAndMixer(
     """
     ccfg = cqtCfg or CQTConfig()
     scfg = synthCfg or SynthesisConfig()
-    dynNotes, instDynamics = _resolveDynamics(graph, audio, preset, store, ccfg, dynamicRef)
+    dynNotes, instDynamics = _resolveDynamics(
+        graph, audio, preset, store, ccfg, dynamicRef, vObsPrecomputed=vObsPrecomputed
+    )
 
     instIds = [i.id for i in preset.instruments]
     unityGains = {i: 1.0 for i in instIds}
@@ -366,7 +373,10 @@ def solveDynamicsAndMixer(
     if not activeInsts:
         return _bypassResult(graph, dynNotes, unityGains, instDynamics, "No preset instruments active.")
 
-    fitted = _fitLsqMixerGains(dynNotes, activeInsts, instIds, audio, preset, store, ccfg, scfg, dynamicRef)
+    fitted = _fitLsqMixerGains(
+        dynNotes, activeInsts, instIds, audio, preset, store, ccfg, scfg, dynamicRef,
+        vObsPrecomputed=vObsPrecomputed,
+    )
     if isinstance(fitted, str):
         return _bypassResult(graph, dynNotes, unityGains, instDynamics, fitted)
     gRel, errBefore, errAfter, maxDev = fitted

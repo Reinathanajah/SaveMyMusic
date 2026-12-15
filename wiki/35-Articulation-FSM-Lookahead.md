@@ -37,7 +37,7 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`ArticulationFSM.py, __init__.py`)
-- **Graphify Community Membership**: `Community 31`, `Community 86`, `Community 90`
+- **Graphify Community Membership**: `Community 75`, `Community 90`
 - **Live AST Footprint**: `17` Graphify symbol nodes, `141` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -45,7 +45,7 @@ $$
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_Pipeline_py["Pipeline.py (3)"]
+    UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (3)"]
     UP_engine_coupled_UrtextTrackBuilder_py["UrtextTrackBuilder.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
@@ -59,8 +59,8 @@ flowchart LR
     DN_engine_synthesis_DynamicMixerSolver_py["DynamicMixerSolver.py (3)"]
     DN_engine_synthesis_ResidualEvaluator_py["ResidualEvaluator.py (3)"]
   end
+  UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_synthesis_ArticulationFSM_py
   UP_engine_coupled_UrtextTrackBuilder_py --> OW_engine_synthesis_ArticulationFSM_py
-  UP_engine_Pipeline_py --> OW_engine_synthesis_ArticulationFSM_py
   OW_engine_synthesis___init___py --> OW_engine_synthesis_ArticulationFSM_py
   OW_engine_synthesis_ArticulationFSM_py --> DN_engine_Schema_py
   OW_engine_synthesis_ArticulationFSM_py --> DN_engine_Config_py
@@ -73,7 +73,7 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Pipeline.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/coupled/CoupledGraphRunner.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/coupled/UrtextTrackBuilder.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
@@ -105,7 +105,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/ArticulationFSM.py` | `engine.synthesis.ArticulationFSM` | `290` | `12` | `C86` | `132` | `0` | `0` | `2` / `13` |
+| `engine/synthesis/ArticulationFSM.py` | `engine.synthesis.ArticulationFSM` | `290` | `12` | `C75` | `132` | `0` | `0` | `2` / `13` |
 | `engine/synthesis/__init__.py` | `engine.synthesis` | `20` | `0` | `C90` | `9` | `0` | `0` | `0` / `0` |
 
 ### `engine/synthesis/ArticulationFSM.py`

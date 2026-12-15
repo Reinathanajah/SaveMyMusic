@@ -1,4 +1,13 @@
+"""UNIT-ONLY STATIC SNAPSHOT HARNESS (ANTI-GOODHART §3.5 NOTICE).
+
+Reads pre-saved `out/gate1_verification/winter_wind_transkun_raw.json` and writes
+`out/gate4_verification/winter_wind_gate4.musicxml` strictly for isolated Gate-4
+sub-stage checks. NEVER cite this script as live HEAD E2E proof — run fresh HEAD
+inference + `tests/test_live_kissin_truth_gate.py`.
+"""
 from __future__ import annotations
+
+STATIC_SNAPSHOT_ONLY = True
 
 import json
 import subprocess
@@ -33,6 +42,12 @@ def main() -> None:
     outDir = PROJECT_ROOT / "out" / "gate4_verification"
     outDir.mkdir(parents=True, exist_ok=True)
 
+    if not rawCache.exists():
+        raise FileNotFoundError(
+            f"[UNIT-ONLY STATIC SNAPSHOT] Missing static cache {rawCache}. "
+            "For live HEAD proof, run fresh inference + tests/test_live_kissin_truth_gate.py."
+        )
+    print("[UNIT-ONLY STATIC SNAPSHOT — NOT LIVE HEAD E2E PROOF] Reading", rawCache)
     preset = loadPreset("solo_piano")
     yWw, sr = decodeAudio(wwAudioP, sampleRate=44100)
     payload = json.loads(rawCache.read_text(encoding="utf-8"))
@@ -167,7 +182,7 @@ def main() -> None:
 
     if failures:
         raise RuntimeError("GATE 4 FAILED: " + "; ".join(failures))
-    print("\nGATE 4 PASSED ALL HARD CRITERIA! Inspect winter_wind_gate4-1.png now!")
+    print("\n[UNIT-ONLY STATIC SNAPSHOT] GATE 4 HARNESS PASSED (NOT LIVE HEAD E2E PROOF).")
 
 
 if __name__ == "__main__":

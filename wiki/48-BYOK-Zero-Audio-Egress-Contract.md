@@ -39,7 +39,7 @@ $$
 
 - **Architectural Layer**: **Layer 6: BYOK Symbolic Refiner**
 - **Owned Tree Nodes**: `3` module(s) (`LLMClient.py, Prompts.py, __init__.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 8`, `Community 20`, `Community 23`, `Community 86`
+- **Graphify Community Membership**: `Community 8`, `Community 20`, `Community 23`, `Community 122`
 - **Live AST Footprint**: `35` Graphify symbol nodes, `424` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

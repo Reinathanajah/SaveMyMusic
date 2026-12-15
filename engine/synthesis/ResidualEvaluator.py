@@ -11,6 +11,7 @@ from engine.Config import CQTConfig, ExportConfig
 from engine.export.MusicXMLWriter import writeMusicxmlScore
 from engine.ingress.CodecProfile import (
     CodecProfile,
+    applyForwardCodecArray,
     applyForwardCodecFile,
     computeCodecCqtWeights,
 )
@@ -32,6 +33,8 @@ def computeGainInvariantCqtResidual(
     empiricalWeights: np.ndarray | None = None,
     obsTuningBins: float = 0.0,
     synTuningBins: float = 0.0,
+    applyForwardCodec: bool = False,
+    ffmpegPath: Path | None = None,
 ) -> float:
     """
     Compute phase-invariant, master-gain-invariant, tuning-compensated CQT magnitude residual:
@@ -53,6 +56,10 @@ def computeGainInvariantCqtResidual(
         synAligned = synAudio[:nTarget]
     else:
         synAligned = np.pad(synAudio, (0, nTarget - len(synAudio)), mode="constant")
+    if applyForwardCodec and codecProfile != "none":
+        synAligned = applyForwardCodecArray(
+            synAligned, codecProfile, sampleRate=cqtCfg.sampleRate, ffmpegPath=ffmpegPath
+        )
 
     vObs = computePhaseInvariantCqt(obsAudio, cqtCfg, tuning=obsTuningBins)
     vSyn = computePhaseInvariantCqt(synAligned, cqtCfg, tuning=synTuningBins)

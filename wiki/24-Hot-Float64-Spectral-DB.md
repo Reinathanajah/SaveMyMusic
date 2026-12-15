@@ -37,8 +37,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`EigenModels.py, HotSpectralDB.py`)
-- **Graphify Community Membership**: `Community 30`, `Community 41`, `Community 53`, `Community 95`
-- **Live AST Footprint**: `19` Graphify symbol nodes, `202` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 6`, `Community 41`, `Community 53`, `Community 85`
+- **Live AST Footprint**: `19` Graphify symbol nodes, `204` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -88,9 +88,9 @@ flowchart LR
 | `engine/coupled/PosteriorAttributeFuser.py` | `8` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/evaluation/PolarEvaluator.py` | `6` | [55-Testing-Suite-And-Real-Oracle-Verification](55-Testing-Suite-And-Real-Oracle-Verification.md) |
 | `engine/synthesis/BusOuterLoop.py` | `5` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/coupled/CoupledGraphRunner.py` | `4` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/ropetree/SliceCandidateProposer.py` | `3` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/synthesis/BusFeatureExtract.py` | `3` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
-| `engine/Pipeline.py` | `2` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineFrontend.py` | `2` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineRMSExport.py` | `2` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/ropetree/HybridRefiner.py` | `2` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
@@ -123,7 +123,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/spectral/EigenModels.py` | `engine.spectral.EigenModels` | `126` | `4` | `C53` | `49` | `0` | `4` | `0` / `0` |
-| `engine/spectral/HotSpectralDB.py` | `engine.spectral.HotSpectralDB` | `342` | `9` | `C30` | `153` | `8` | `1` | `2` / `3` |
+| `engine/spectral/HotSpectralDB.py` | `engine.spectral.HotSpectralDB` | `342` | `9` | `C85` | `155` | `8` | `1` | `2` / `3` |
 
 ### `engine/spectral/EigenModels.py`
 

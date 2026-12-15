@@ -31,7 +31,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `1` module(s) (`PianoHandSplitter.py`)
-- **Graphify Community Membership**: `Community 1`, `Community 21`
+- **Graphify Community Membership**: `Community 1`, `Community 21`, `Community 132`
 - **Live AST Footprint**: `22` Graphify symbol nodes, `132` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

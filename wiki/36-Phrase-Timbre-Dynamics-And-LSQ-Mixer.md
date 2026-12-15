@@ -35,15 +35,15 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`DynamicMixerSolver.py, PhraseDynamics.py`)
-- **Graphify Community Membership**: `Community 12`, `Community 59`, `Community 90`
-- **Live AST Footprint**: `24` Graphify symbol nodes, `222` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 12`, `Community 90`
+- **Live AST Footprint**: `24` Graphify symbol nodes, `223` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_Pipeline_py["Pipeline.py (3)"]
+    UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (3)"]
     UP_engine_synthesis___init___py["__init__.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
@@ -57,7 +57,7 @@ flowchart LR
     DN_engine_spectral_CQTNMF_py["CQTNMF.py (4)"]
     DN_engine_structure_BeatTracker_py["BeatTracker.py (4)"]
   end
-  UP_engine_Pipeline_py --> OW_engine_synthesis_DynamicMixerSolver_py
+  UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_synthesis_DynamicMixerSolver_py
   UP_engine_synthesis___init___py --> OW_engine_synthesis_DynamicMixerSolver_py
   OW_engine_synthesis_DynamicMixerSolver_py --> DN_engine_Schema_py
   OW_engine_synthesis_DynamicMixerSolver_py --> DN_engine_Config_py
@@ -72,7 +72,7 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Pipeline.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/coupled/CoupledGraphRunner.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/synthesis/__init__.py` | `3` | [35-Articulation-FSM-Lookahead](35-Articulation-FSM-Lookahead.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
@@ -95,12 +95,13 @@ flowchart LR
 | `tests/test_sprint1_routing_and_raw_anchors.py` | `3` |
 | `tests/test_unit1e_hybrid_ropetree_dna_loop.py` | `3` |
 | `tests/test_unit1f_form_and_concert_engraving.py` | `3` |
+| `tests/test_s12_coupled_graph_runner.py` | `1` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/DynamicMixerSolver.py` | `engine.synthesis.DynamicMixerSolver` | `394` | `15` | `C90` | `164` | `2` | `0` | `2` / `11` |
+| `engine/synthesis/DynamicMixerSolver.py` | `engine.synthesis.DynamicMixerSolver` | `404` | `15` | `C90` | `165` | `2` | `0` | `2` / `11` |
 | `engine/synthesis/PhraseDynamics.py` | `engine.synthesis.PhraseDynamics` | `180` | `15` | `C12` | `58` | `2` | `0` | `1` / `6` |
 
 ### `engine/synthesis/DynamicMixerSolver.py`
@@ -120,15 +121,15 @@ flowchart LR
 | `_harmonicCombCentroid` | internal | `L41` | `9` | `(spec, midiPitch, cqtCfg, cqtFreqs, avoidF0Bins, maxHarmonics) -> float \| None` | Compute spectral centroid strictly along the note's harmonic comb (k * f0, k=1..6), avoiding bins colliding with simultaneously sounding... |
 | `_concurrentFundamentalBins` | internal | `L80` | `6` | `(notes, idxN, ccfg, fmin) -> set[int]` | Fundamental CQT bins of other concurrently sounding notes (to avoid harmonic bleed). |
 | `_noteCentroidRatio` | internal | `L93` | `5` | `(n, colIdx, wSustain, segSpec, ccfg, cqtFreqs, avoidBins) -> float` | Observed / calibrated-mf harmonic-comb centroid ratio, clipped to [0.55, 1.65]. |
-| `estimateTimbreDynamics` | **public** | `L112` | `8` | `(notes, audio, preset, store, cqtCfg, dynamicRef) -> tuple[list[NoteEvent], dict[str, str]]` | Top-down timbre dynamic assignment (pp..ff): |
-| `_bypassResult` | internal | `L166` | `1` | `(graph, dynNotes, unityGains, instDynamics, reason, errBefore, errAfter) -> tuple[CandidateN...` | Unity-gain (bypassed) mixer solution plus the dynamics-annotated graph. |
-| `_resolveDynamics` | internal | `L188` | `6` | `(graph, audio, preset, store, ccfg, dynamicRef) -> tuple[list[NoteEvent], dict[str, str]]` | Gate 4 phrase dynamics for real pieces, per-note spectral centroid for short probes. |
-| `_noteCqtScale` | internal | `L215` | `5` | `(rec, midiPitch) -> float` | Calibrated native CQT L2 norm (fallback: RMS scaled by sqrt(f0/440)). |
-| `_buildPredictedMatrix` | internal | `L224` | `5` | `(dynNotes, activeInsts, wSustain, keyToCol, recMap, F, tSub, T, stride, frameSec) -> np.ndarray` | Per-instrument predicted CQT magnitude matrix A (F*T_sub x n_act) at unity mixer gain. |
-| `_solveRelativeGains` | internal | `L259` | `1` | `(aScaled, b, bNorm, scfg) -> tuple[np.ndarray, float, float, float]` | Bounded ridge LSQ around g=1; returns (g_rel, err_before, err_after, max_dev). |
-| `_isMixerSleeping` | internal | `L289` | `7` | `(enableLsqMixer, dynNotes, audio, store, preset) -> bool` | - |
-| `_fitLsqMixerGains` | internal | `L300` | `6` | `(dynNotes, activeInsts, instIds, audio, preset, store, ccfg, scfg, dynamicRef) -> tuple[np.n...` | Return `(g_rel, err_before, err_after, max_dev)` or a bypass reason string. |
-| `solveDynamicsAndMixer` | **public** | `L336` | `15` | `(graph, audio, preset, store, cqtCfg, synthCfg, dynamicRef, enableLsqMixer) -> tuple[Candida...` | Two-stage Dynamics + Mixer Balance Solver: |
+| `estimateTimbreDynamics` | **public** | `L112` | `9` | `(notes, audio, preset, store, cqtCfg, dynamicRef, vObsPrecomputed) -> tuple[list[NoteEvent],...` | Top-down timbre dynamic assignment (pp..ff): |
+| `_bypassResult` | internal | `L167` | `1` | `(graph, dynNotes, unityGains, instDynamics, reason, errBefore, errAfter) -> tuple[CandidateN...` | Unity-gain (bypassed) mixer solution plus the dynamics-annotated graph. |
+| `_resolveDynamics` | internal | `L189` | `6` | `(graph, audio, preset, store, ccfg, dynamicRef, vObsPrecomputed) -> tuple[list[NoteEvent], d...` | Gate 4 phrase dynamics for real pieces, per-note spectral centroid for short probes. |
+| `_noteCqtScale` | internal | `L218` | `5` | `(rec, midiPitch) -> float` | Calibrated native CQT L2 norm (fallback: RMS scaled by sqrt(f0/440)). |
+| `_buildPredictedMatrix` | internal | `L227` | `5` | `(dynNotes, activeInsts, wSustain, keyToCol, recMap, F, tSub, T, stride, frameSec) -> np.ndarray` | Per-instrument predicted CQT magnitude matrix A (F*T_sub x n_act) at unity mixer gain. |
+| `_solveRelativeGains` | internal | `L262` | `1` | `(aScaled, b, bNorm, scfg) -> tuple[np.ndarray, float, float, float]` | Bounded ridge LSQ around g=1; returns (g_rel, err_before, err_after, max_dev). |
+| `_isMixerSleeping` | internal | `L292` | `7` | `(enableLsqMixer, dynNotes, audio, store, preset) -> bool` | - |
+| `_fitLsqMixerGains` | internal | `L303` | `7` | `(dynNotes, activeInsts, instIds, audio, preset, store, ccfg, scfg, dynamicRef, vObsPrecomput...` | Return `(g_rel, err_before, err_after, max_dev)` or a bypass reason string. |
+| `solveDynamicsAndMixer` | **public** | `L340` | `15` | `(graph, audio, preset, store, cqtCfg, synthCfg, dynamicRef, enableLsqMixer, vObsPrecomputed)...` | Two-stage Dynamics + Mixer Balance Solver: |
 
 ### `engine/synthesis/PhraseDynamics.py`
 

@@ -30,7 +30,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `3` module(s) (`DualBandInterpolator.py, EigenNewton.py, PedalCleaner.py`)
-- **Graphify Community Membership**: `Community 25`, `Community 53`
+- **Graphify Community Membership**: `Community 6`, `Community 25`, `Community 53`, `Community 92`
 - **Live AST Footprint**: `40` Graphify symbol nodes, `380` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -39,7 +39,7 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_PipelineRefinement_py["PipelineRefinement.py (5)"]
-    UP_engine_Pipeline_py["Pipeline.py (4)"]
+    UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (4)"]
     UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (1)"]
     UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (1)"]
     UP_engine_ropetree_SliceCandidateProposer_py["SliceCandidateProposer.py (1)"]
@@ -58,12 +58,12 @@ flowchart LR
     DN_engine_spectral_HotSpectralDB_py["HotSpectralDB.py (8)"]
     DN_engine_calibration_DeTailStore_py["DeTailStore.py (5)"]
   end
-  UP_engine_Pipeline_py --> OW_engine_spectral_DualBandInterpolator_py
+  UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_spectral_DualBandInterpolator_py
   OW_engine_spectral_DualBandInterpolator_py --> DN_engine_Schema_py
   OW_engine_spectral_DualBandInterpolator_py --> DN_engine_Config_py
   OW_engine_spectral_DualBandInterpolator_py --> DN_engine_spectral_HotSpectralDB_py
   UP_engine_PipelineRefinement_py --> OW_engine_spectral_EigenNewton_py
-  UP_engine_Pipeline_py --> OW_engine_spectral_EigenNewton_py
+  UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_spectral_EigenNewton_py
   UP_engine_PipelineRMSExport_py --> OW_engine_spectral_EigenNewton_py
   UP_engine_ropetree_HybridRefiner_py --> OW_engine_spectral_EigenNewton_py
   UP_engine_ropetree_SliceCandidateProposer_py --> OW_engine_spectral_EigenNewton_py
@@ -84,7 +84,7 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/PipelineRefinement.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/Pipeline.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/coupled/CoupledGraphRunner.py` | `4` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/PipelineRMSExport.py` | `1` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/ropetree/HybridRefiner.py` | `1` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 | `engine/ropetree/SliceCandidateProposer.py` | `1` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |

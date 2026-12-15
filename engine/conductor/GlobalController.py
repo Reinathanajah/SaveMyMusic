@@ -51,7 +51,7 @@ from engine.coupled.PosteriorAttributeFuser import (
 from engine.coupled.ScoreMotifGraph import buildScoreMotifGraph
 from engine.coupled.StateTensor import StateTensor
 from engine.ingress.HallReverb import HallAcousticProfile
-from engine.Schema import CamelModel, CandidateNoteGraph, HairpinEvent, InstrumentationPreset, NoteEvent
+from engine.Schema import CamelModel, CandidateNoteGraph, HairpinEvent, InstrumentationPreset, MixerSolution, NoteEvent
 from engine.synthesis.SphereManifold import (
     SphereBarNode,
     SphereManifoldProfile,
@@ -134,6 +134,25 @@ def _noteVoicingDelta(instrumentId: str, isTop: bool, isTwoHandPiano: bool) -> f
     return 2.0 if isTop else 0.0
 
 
+def _resolveNoteDynamicWithMixer(
+    baseDyn: str,
+    instrumentId: str,
+    isMultiInst: bool,
+    mixerDynamics: dict[str, str] | None,
+) -> str:
+    """R11: Blend per-instrument `MixerSolution.instrumentDynamics` on multi-instrument ensembles."""
+    if not isMultiInst or not mixerDynamics:
+        return baseDyn
+    instDyn = mixerDynamics.get(instrumentId)
+    if instDyn not in _DYN_LEVELS or baseDyn not in _DYN_LEVELS:
+        return baseDyn
+    # Blend bar contour with instrument timbre-balance offset (+/- 1 dynamic step max)
+    baseRank = _DYN_LEVELS.index(baseDyn)
+    instRank = _DYN_LEVELS.index(instDyn)
+    adjRank = max(0, min(len(_DYN_LEVELS) - 1, baseRank + int(np.clip(instRank - 3, -1, 1))))
+    return _DYN_LEVELS[adjRank]
+
+
 def _shapeConnectedNoteVelocities(
     ergNotes: list[NoteEvent],
     beatSpans: list[tuple[float, float]],
@@ -146,6 +165,8 @@ def _shapeConnectedNoteVelocities(
     beatsPerBar: int,
     isTwoHandPiano: bool,
     stateTensor: StateTensor | None = None,
+    mixerSolution: MixerSolution | None = None,
+    nPresetInstruments: int = 1,
 ) -> list[NoteEvent]:
     bP06 = float(np.percentile(smoothBeatRmsDb, 6))
     bSpan = max(3.0, float(np.percentile(smoothBeatRmsDb, 95)) - bP06)
@@ -153,6 +174,8 @@ def _shapeConnectedNoteVelocities(
     isTopVoice = _flagTopVoiceNotes(ergNotes)
     breakBeats = set(suddenBeats) | {m * beatsPerBar for m in suddenBars}
     postIdx = indexPosteriorsByPitch(stateTensor.posteriors) if (stateTensor is not None and stateTensor.posteriors) else None
+    isMultiInst = (not isTwoHandPiano) and nPresetInstruments > 1
+    mixerDyns = mixerSolution.instrumentDynamics if mixerSolution is not None else None
 
     finalNotes: list[NoteEvent] = []
     for idxN, n in enumerate(ergNotes):
@@ -172,7 +195,8 @@ def _shapeConnectedNoteVelocities(
         voicingDelta = _noteVoicingDelta(n.instrumentId, isTopVoice[idxN], isTwoHandPiano)
         rec = matchPosteriorRecord(n.midiPitch, float(n.onsetSec), postIdx) if postIdx is not None else None
         vFinal = fuseVelocityA9A20(rawV, acousticTarget, phiDelta, voicingDelta, rec)
-        dynLbl = printedBarDyns[mI] if mI < len(printedBarDyns) else n.dynamic
+        barDyn = printedBarDyns[mI] if mI < len(printedBarDyns) else n.dynamic
+        dynLbl = _resolveNoteDynamicWithMixer(barDyn, n.instrumentId, isMultiInst, mixerDyns)
         finalNotes.append(n.model_copy(update={"velocity": vFinal, "dynamic": dynLbl}))
     return finalNotes
 
@@ -301,6 +325,7 @@ def runGlobalController(
     hallProfile: HallAcousticProfile | None = None,
     referenceDryAudio: np.ndarray | None = None,
     stateTensor: StateTensor | None = None,
+    mixerSolution: MixerSolution | None = None,
 ) -> tuple[CandidateNoteGraph, SphereManifoldProfile, GlobalControllerReport]:
     """Central Captain (`GlobalController`) coordinating expressive & structural internal features."""
     baseGraph, baseProfile = buildSphereEmotionalManifold(
@@ -318,7 +343,8 @@ def runGlobalController(
     barNoteCounts, barPeakVel = _collectBarVelocityStats(ergNotes, bts, baseGraph.tempoBpm, nBars, beatsPerBar)
 
     suddenBeats, suddenBars = _detectIntentionalBreakpoints(
-        baseProfile.beatTemposBpm, barRmsDb, barPeakVel, beatsPerBar, baseGraph.formMarkers
+        baseProfile.beatTemposBpm, barRmsDb, barPeakVel, beatsPerBar, baseGraph.formMarkers,
+        regimeBoundariesSec=baseGraph.regimeBoundariesSec, beatTimesSec=bts, tempoBpm=baseGraph.tempoBpm,
     )
     smoothBeatBpms, jitterBefore, jitterAfter, driftMs = _smoothConnectedTempoWave(
         baseProfile.beatTemposBpm, suddenBeats, _fermataBeatIndices(baseGraph.formMarkers, beatsPerBar, nBeats), 1.65
@@ -349,7 +375,8 @@ def runGlobalController(
     )
     finalNotes = _shapeConnectedNoteVelocities(
         ergNotes, beatSpans, smoothBeatRmsDb, phisArr, printedBarDyns,
-        suddenBeats, suddenBars, nBars, beatsPerBar, isTwoHandPiano, stateTensor=stateTensor,
+        suddenBeats, suddenBars, nBars, beatsPerBar, isTwoHandPiano,
+        stateTensor=stateTensor, mixerSolution=mixerSolution, nPresetInstruments=len(preset.instruments),
     )
     motifGraph = buildScoreMotifGraph(
         notes=finalNotes, nBars=nBars, beatTimesSec=bts, tempoBpm=baseGraph.tempoBpm, beatsPerBar=beatsPerBar,

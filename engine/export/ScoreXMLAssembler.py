@@ -154,6 +154,35 @@ def _buildBeatIndexedMap(seq: list, bpbInt: int, totalMeasures: int, divisions: 
     return out
 
 
+def _filterContradictoryTempoWords(
+    tempoWords: dict[int, list[str]],
+    tempoChangeByM: dict[int, TempoChangeEvent],
+) -> dict[int, list[str]]:
+    """Suppress `accel.` on a decreasing-BPM metronome bar and `rit.` on an increasing-BPM bar."""
+    if not tempoWords or len(tempoChangeByM) < 2:
+        return tempoWords
+    orderedMs = sorted(tempoChangeByM)
+    prevBpmByM: dict[int, float] = {
+        orderedMs[k]: float(tempoChangeByM[orderedMs[k - 1]].tempoBpm) for k in range(1, len(orderedMs))
+    }
+    cleaned: dict[int, list[str]] = {}
+    for mIdx, labels in tempoWords.items():
+        tc = tempoChangeByM.get(mIdx)
+        prevBpm = prevBpmByM.get(mIdx)
+        if tc is None or prevBpm is None:
+            cleaned[mIdx] = labels
+            continue
+        curBpm = float(tc.tempoBpm)
+        kept = [
+            lb for lb in labels
+            if not ((lb.strip().lower().startswith("accel") and curBpm < prevBpm - 1.0)
+                    or (lb.strip().lower().startswith("rit") and curBpm > prevBpm + 1.0))
+        ]
+        if kept:
+            cleaned[mIdx] = kept
+    return cleaned
+
+
 def _prepareScoreMaps(
     graph: CandidateNoteGraph,
     preset: InstrumentationPreset,
@@ -186,8 +215,9 @@ def _prepareScoreMaps(
     for tc in graph.tempoCurves:
         mIdx = min(totalMeasures - 1, _timeToAbsDiv(tc.startSec, graph, divisions) // measureDivs)
         tempoWords.setdefault(mIdx, []).append(tc.label)
+    tempoWords = _filterContradictoryTempoWords(tempoWords, tempoChangeByM)
 
-    octaveMap = _buildOctaveShiftMap(graph, validInstIds, measureDivs, totalMeasures, divisions)
+    octaveMap = _buildOctaveShiftMap(graph, validInstIds, measureDivs, totalMeasures, divisions, buckets=buckets)
 
     bpbInt = max(1, int(round(beatsPerMeasure)))
     hiddenTempo = {} if editorialUrtext else _buildBeatIndexedMap(graph.beatTemposBpm, bpbInt, totalMeasures, divisions, float)

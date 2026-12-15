@@ -120,7 +120,9 @@ def test_s01_b6_cqt_config_full_88key_and_dead_code_deleted() -> None:
     assert "dynamicLevels" not in SynthesisConfig.model_fields
     assert "dpComplexityPenalty" not in ConductorConfig.model_fields
     pipeSrc = (PROJECT_ROOT / "engine" / "Pipeline.py").read_text(encoding="utf-8")
-    assert pipeSrc.count("runConductorPass(") == 1
+    runnerSrc = (PROJECT_ROOT / "engine" / "coupled" / "CoupledGraphRunner.py").read_text(encoding="utf-8")
+    assert pipeSrc.count("runConductorPass(") == 0
+    assert runnerSrc.count("runConductorPass(") == 1
     assert segmentBySilence(np.zeros(100, dtype=np.float32), 44100) == [(0.0, 100 / 44100.0)]
 
 

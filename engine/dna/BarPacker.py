@@ -156,6 +156,7 @@ def _extractBarAudioAndCqt(
     sampleRate: int,
     ccfg: CQTConfig,
     barAudioSlices: dict[int, np.ndarray] | None,
+    vObsPrecomputed: np.ndarray | None = None,
 ) -> tuple[np.ndarray | None, np.ndarray | None]:
     seg: np.ndarray | None = None
     if barAudioSlices is not None and mNum in barAudioSlices:
@@ -170,6 +171,12 @@ def _extractBarAudioAndCqt(
 
     if seg is None or float(np.max(np.abs(seg))) < 1e-5:
         return None, None
+    if vObsPrecomputed is not None and barAudioSlices is None:
+        fps = float(ccfg.sampleRate) / float(ccfg.hopLength)
+        f0 = max(0, min(vObsPrecomputed.shape[1] - 1, int(round(t0 * fps))))
+        f1 = max(f0 + 1, min(vObsPrecomputed.shape[1], int(round(t1 * fps))))
+        if f1 > f0:
+            return seg, np.asarray(vObsPrecomputed[:, f0:f1], dtype=np.float64)
     return seg, computePhaseInvariantCqt(seg, ccfg)
 
 
@@ -241,6 +248,7 @@ def packGraphToBarFootprints(
     styleLabel: str = "unknown",
     includeEmptyBars: bool = False,
     barAudioSlices: dict[int, np.ndarray] | None = None,
+    vObsPrecomputed: np.ndarray | None = None,
 ) -> list[BarFootprintNode]:
     """Pack every active (measure, instrument) into a 3-Basis + Laplace BarFootprintNode."""
     ccfg = cqtCfg or CQTConfig(sampleRate=sampleRate)
@@ -263,7 +271,9 @@ def packGraphToBarFootprints(
             continue
         localKey = graph.barLocalKeys.get(mNum)
         diatonicPcs = _diatonicPcsForKey(localKey[0], localKey[1]) if localKey is not None else globalDiatonicPcs
-        barAudio, barCqt = _extractBarAudioAndCqt(mNum, t0, t1, audio, sampleRate, ccfg, barAudioSlices)
+        barAudio, barCqt = _extractBarAudioAndCqt(
+            mNum, t0, t1, audio, sampleRate, ccfg, barAudioSlices, vObsPrecomputed=vObsPrecomputed
+        )
         for spec in preset.instruments:
             instNotes = [n for n in allBarNotes if n.instrumentId == spec.id]
             if not instNotes and not includeEmptyBars:

@@ -44,7 +44,7 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `6` module(s) (`BarPacker.py, BarPackerFeatures.py, CSRIndex.py, InstrumentTaxonomy.py, LaplaceShard.py, VEBUniverse.py`)
-- **Graphify Community Membership**: `Community 5`, `Community 13`, `Community 14`, `Community 26`, `Community 35`, `Community 38`, `Community 45`, `Community 79`, `Community 100`
+- **Graphify Community Membership**: `Community 5`, `Community 14`, `Community 26`, `Community 35`, `Community 38`, `Community 45`, `Community 79`
 - **Live AST Footprint**: `100` Graphify symbol nodes, `904` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -160,7 +160,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `280` | `14` | `C35` | `131` | `0` | `0` | `1` / `9` |
+| `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `290` | `14` | `C35` | `131` | `0` | `0` | `1` / `9` |
 | `engine/dna/BarPackerFeatures.py` | `engine.dna.BarPackerFeatures` | `368` | `12` | `C35` | `121` | `5` | `0` | `3` / `13` |
 | `engine/dna/CSRIndex.py` | `engine.dna.CSRIndex` | `406` | `11` | `C14` | `155` | `12` | `1` | `6` / `3` |
 | `engine/dna/InstrumentTaxonomy.py` | `engine.dna.InstrumentTaxonomy` | `403` | `8` | `C26` | `149` | `14` | `3` | `7` / `7` |
@@ -180,9 +180,9 @@ flowchart LR
 | `_buildDynamicBarWindows` | internal | `L89` | `7` | `(graph, beatsPerBar, secPerBeat, totalSec) -> list[tuple[int, float, float, float]]` | - |
 | `_buildBarWindows` | internal | `L122` | `3` | `(graph, beatsPerBar, barSec, secPerBeat, totalSec, totalBars) -> list[tuple[int, float, floa...` | - |
 | `_sliceBarNotes` | internal | `L135` | `5` | `(sortedNotes, noteStarts, t0, t1) -> list[NoteEvent]` | - |
-| `_extractBarAudioAndCqt` | internal | `L151` | `9` | `(mNum, t0, t1, audio, sampleRate, ccfg, barAudioSlices) -> tuple[np.ndarray \| None, np.ndar...` | - |
-| `_packInstrumentBarNode` | internal | `L176` | `5` | `(spec, instNotes, allBarNotes, mNum, t0, t1, barSpb, beatsPerBar, diatonicPcs, tripletCounts...` | - |
-| `packGraphToBarFootprints` | **public** | `L232` | `14` | `(graph, preset, audio, sampleRate, store, dynamicKey, cqtCfg, pieceId, styleLabel, includeEm...` | Pack every active (measure, instrument) into a 3-Basis + Laplace BarFootprintNode. |
+| `_extractBarAudioAndCqt` | internal | `L151` | `12` | `(mNum, t0, t1, audio, sampleRate, ccfg, barAudioSlices, vObsPrecomputed) -> tuple[np.ndarray...` | - |
+| `_packInstrumentBarNode` | internal | `L183` | `5` | `(spec, instNotes, allBarNotes, mNum, t0, t1, barSpb, beatsPerBar, diatonicPcs, tripletCounts...` | - |
+| `packGraphToBarFootprints` | **public** | `L239` | `14` | `(graph, preset, audio, sampleRate, store, dynamicKey, cqtCfg, pieceId, styleLabel, includeEm...` | Pack every active (measure, instrument) into a 3-Basis + Laplace BarFootprintNode. |
 
 ### `engine/dna/BarPackerFeatures.py`
 

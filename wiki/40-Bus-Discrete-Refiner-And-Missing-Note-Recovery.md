@@ -33,7 +33,7 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`BusDiscreteRefiner.py, BusMissingNoteRecovery.py`)
-- **Graphify Community Membership**: `Community 10`, `Community 56`
+- **Graphify Community Membership**: `Community 56`
 - **Live AST Footprint**: `27` Graphify symbol nodes, `220` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -102,7 +102,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/BusDiscreteRefiner.py` | `engine.synthesis.BusDiscreteRefiner` | `377` | `15` | `C10` | `143` | `0` | `1` | `0` / `7` |
+| `engine/synthesis/BusDiscreteRefiner.py` | `engine.synthesis.BusDiscreteRefiner` | `377` | `15` | `C56` | `143` | `0` | `1` | `0` / `7` |
 | `engine/synthesis/BusMissingNoteRecovery.py` | `engine.synthesis.BusMissingNoteRecovery` | `323` | `14` | `C56` | `77` | `0` | `0` | `0` / `10` |
 
 ### `engine/synthesis/BusDiscreteRefiner.py`

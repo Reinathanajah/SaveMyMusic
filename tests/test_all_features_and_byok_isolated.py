@@ -1,4 +1,12 @@
+"""UNIT-ONLY STATIC SNAPSHOT HARNESS (ANTI-GOODHART §3.5 NOTICE).
+
+Reads pre-saved `out/transition_kissin/kissin_transkun_raw.json` strictly to verify
+isolated internal features and BYOK guardrails. NEVER cite this script as live HEAD
+audio-to-score E2E proof — run fresh HEAD inference + `tests/test_live_kissin_truth_gate.py`.
+"""
 from __future__ import annotations
+
+STATIC_SNAPSHOT_ONLY = True
 
 import json
 from pathlib import Path
@@ -38,6 +46,12 @@ def runAllIsolatedVerifications() -> None:
 
     kissinAudio = PROJECT_ROOT / "data/blind_benchmarks/chopin_winter_wind_kissin/live_recording.m4a"
     kissinRawJson = PROJECT_ROOT / "out/transition_kissin/kissin_transkun_raw.json"
+    if not kissinRawJson.exists():
+        raise FileNotFoundError(
+            f"[UNIT-ONLY STATIC SNAPSHOT] Missing static cache {kissinRawJson}. "
+            "For live HEAD proof, run fresh inference + tests/test_live_kissin_truth_gate.py."
+        )
+    print("[UNIT-ONLY STATIC SNAPSHOT — NOT LIVE HEAD E2E PROOF] Reading", kissinRawJson)
     y, sr = decodeAudio(kissinAudio, sampleRate=44100)
     rawD = json.loads(kissinRawJson.read_text(encoding="utf-8"))
     rawNotes = [NoteEvent.model_validate(n) for n in rawD["notes"]]
@@ -327,7 +341,7 @@ def runAllIsolatedVerifications() -> None:
 
     outReceipt = PROJECT_ROOT / "out/isolated_verification_receipt.json"
     outReceipt.write_text(rec.model_dump_json(indent=2), encoding="utf-8")
-    print(f"\nALL 7 ISOLATED INTERNAL FEATURES + GUARDS + LIVE DEEPSEEK-REASONER EXTRA-HIGH PASSED!")
+    print(f"\n[UNIT-ONLY STATIC SNAPSHOT] ISOLATED FEATURE/BYOK HARNESS PASSED (NOT LIVE HEAD E2E PROOF).")
     print(f"Verifiable live receipt written to: {outReceipt}")
 
 

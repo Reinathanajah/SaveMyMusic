@@ -74,8 +74,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Schema.py`)
-- **Graphify Community Membership**: `Community 1`, `Community 3`, `Community 4`, `Community 8`, `Community 9`, `Community 15`, `Community 19`, `Community 22`, `Community 23`, `Community 24`, `Community 28`, `Community 30`, `Community 40`, `Community 42`, `Community 49`, `Community 53`, `Community 55`, `Community 59`, `Community 86`, `Community 90`, `Community 100`, `Community 102`, `Community 111`, `Community 122`
-- **Live AST Footprint**: `35` Graphify symbol nodes, `1683` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 6`, `Community 9`, `Community 15`, `Community 19`, `Community 22`, `Community 23`, `Community 24`, `Community 25`, `Community 28`, `Community 40`, `Community 42`, `Community 49`, `Community 53`, `Community 55`, `Community 78`, `Community 84`, `Community 86`, `Community 90`, `Community 92`, `Community 100`, `Community 111`, `Community 129`
+- **Live AST Footprint**: `35` Graphify symbol nodes, `1719` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -84,20 +84,20 @@ flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (34)"]
     UP_engine_refiner_PatchApplier_py["PatchApplier.py (33)"]
+    UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (33)"]
+    UP_engine_structure_FormAnalyzer_py["FormAnalyzer.py (32)"]
     UP_engine_conductor_ConductorPass_py["ConductorPass.py (31)"]
     UP_engine_dna_ScoreParsers_py["ScoreParsers.py (31)"]
-    UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (31)"]
-    UP_engine_structure_FormAnalyzer_py["FormAnalyzer.py (30)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_Schema_py["Schema.py"]
   end
   UP_engine_PipelineFrontend_py --> OW_engine_Schema_py
   UP_engine_refiner_PatchApplier_py --> OW_engine_Schema_py
-  UP_engine_conductor_ConductorPass_py --> OW_engine_Schema_py
-  UP_engine_dna_ScoreParsers_py --> OW_engine_Schema_py
   UP_engine_ropetree_HybridRefiner_py --> OW_engine_Schema_py
   UP_engine_structure_FormAnalyzer_py --> OW_engine_Schema_py
+  UP_engine_conductor_ConductorPass_py --> OW_engine_Schema_py
+  UP_engine_dna_ScoreParsers_py --> OW_engine_Schema_py
 ```
 
 ### Upstream Callers & Importers (`engine/`)
@@ -106,20 +106,20 @@ flowchart LR
 |---|---:|---|
 | `engine/PipelineFrontend.py` | `34` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/refiner/PatchApplier.py` | `33` | [49-BYOK-Symbolic-Patch-Applier-And-Guardrails](49-BYOK-Symbolic-Patch-Applier-And-Guardrails.md) |
+| `engine/ropetree/HybridRefiner.py` | `33` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
+| `engine/structure/FormAnalyzer.py` | `32` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
 | `engine/conductor/ConductorPass.py` | `31` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
 | `engine/dna/ScoreParsers.py` | `31` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
-| `engine/ropetree/HybridRefiner.py` | `31` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
-| `engine/structure/FormAnalyzer.py` | `30` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
 | `engine/PipelineRMSExport.py` | `28` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/ropetree/RopeCoordinator.py` | `27` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/coupled/UrtextTrackBuilder.py` | `26` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
-| `engine/ropetree/RopeCoordinator.py` | `26` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
+| `engine/export/ScoreXMLAssembler.py` | `26` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/spectral/EigenNewton.py` | `26` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
-| `engine/export/ScoreXMLAssembler.py` | `25` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/PipelineRefinement.py` | `24` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/conductor/GlobalController.py` | `24` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/synthesis/ResidualEvaluator.py` | `24` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/refiner/Prompts.py` | `23` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
 | `engine/synthesis/DynamicMixerSolver.py` | `23` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
-| `engine/conductor/GlobalController.py` | `21` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/dna/BarPackerFeatures.py` | `21` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/ropetree/RopeTree.py` | `21` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/dna/Benchmark.py` | `19` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
@@ -142,6 +142,7 @@ flowchart LR
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `17` |
 | `tests/test_rope_tree.py` | `15` |
 | `tests/test_s09_5a_forensic_repairs.py` | `14` |
+| `tests/test_s12_coupled_graph_runner.py` | `14` |
 | `tests/test_refiner.py` | `13` |
 | `tests/test_conductor_rtree.py` | `12` |
 | `tests/test_dynamic_mixer_solver.py` | `12` |
@@ -162,13 +163,12 @@ flowchart LR
 | `tests/test_wp3_dual_clock_bus.py` | `9` |
 | `tests/test_s04_statetensor_transkun_rob.py` | `8` |
 | `tests/test_wp1_stateless_dual_sphere.py` | `8` |
-| `tests/conftest.py` | `7` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Schema.py` | `engine.Schema` | `394` | `4` | `C40` | `1683` | `1` | `23` | `0` / `1` |
+| `engine/Schema.py` | `engine.Schema` | `397` | `4` | `C86` | `1719` | `1` | `23` | `0` / `1` |
 
 ### `engine/Schema.py`
 
@@ -279,13 +279,15 @@ flowchart LR
 | `globalKeyTonic` | `str` | `'C'` |
 | `globalKeyMode` | `Literal['major', 'minor']` | `'major'` |
 | `globalKeyFifths` | `int` | `0` |
+| `globalKeyConfidence` | `float` | `0.0` |
 | `beatTimesSec` | `list[float]` | `Field(default_factory=list)` |
 | `downbeatBeatIndices` | `list[int]` | `Field(default_factory=list)` |
 | `tempoChanges` | `list[TempoChangeEvent]` | `Field(default_factory=list)` |
+| `regimeBoundariesSec` | `list[float]` | `Field(default_factory=list)` |
 | `leadInSec` | `float` | `Field(default=0.0, ge=0.0)` |
 | `segments` | `list[SegmentStructure]` | `-` |
 
-##### `DeTailRecord(CamelModel)` (`L132`)
+##### `DeTailRecord(CamelModel)` (`L134`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -301,7 +303,7 @@ flowchart LR
 | `tailDecaySec` | `float` | `-` |
 | `harmonicRatios` | `list[float]` | `Field(default_factory=list)` |
 
-##### `NoteEvent(CamelModel)` (`L146`)
+##### `NoteEvent(CamelModel)` (`L148`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -320,10 +322,10 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_validateTimes` | internal | `L170` | `4` | `() -> 'NoteEvent'` | - |
-| `durationSec` | **public** | `L180` | `1` | `() -> float` | - |
+| `_validateTimes` | internal | `L172` | `4` | `() -> 'NoteEvent'` | - |
+| `durationSec` | **public** | `L182` | `1` | `() -> float` | - |
 
-##### `HairpinEvent(CamelModel)` (`L184`)
+##### `HairpinEvent(CamelModel)` (`L186`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -336,7 +338,7 @@ flowchart LR
 | `hidden` | `bool` | `False` |
 | `source` | `Literal['conductor', 'sphere_print', 'sphere_perform']` | `'conductor'` |
 
-##### `TempoCurveEvent(CamelModel)` (`L195`)
+##### `TempoCurveEvent(CamelModel)` (`L197`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -346,7 +348,7 @@ flowchart LR
 | `startBpm` | `float` | `Field(gt=0.0)` |
 | `endBpm` | `float` | `Field(gt=0.0)` |
 
-##### `TempoChangeEvent(CamelModel)` (`L203`)
+##### `TempoChangeEvent(CamelModel)` (`L205`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -355,7 +357,7 @@ flowchart LR
 | `tempoBpm` | `float` | `Field(gt=0.0)` |
 | `label` | `str` | `''` |
 
-##### `ExpressionEvent(CamelModel)` (`L210`)
+##### `ExpressionEvent(CamelModel)` (`L212`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -363,7 +365,7 @@ flowchart LR
 | `measureNumber` | `int` | `Field(ge=1)` |
 | `text` | `str` | `Field(min_length=1, max_length=48)` |
 
-##### `PedalEvent(CamelModel)` (`L216`)
+##### `PedalEvent(CamelModel)` (`L218`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -376,9 +378,9 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_validatePedalTimes` | internal | `L225` | `2` | `() -> 'PedalEvent'` | - |
+| `_validatePedalTimes` | internal | `L227` | `2` | `() -> 'PedalEvent'` | - |
 
-##### `FormMarkerEvent(CamelModel)` (`L231`)
+##### `FormMarkerEvent(CamelModel)` (`L233`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -387,7 +389,7 @@ flowchart LR
 | `label` | `str` | `''` |
 | `placement` | `Literal['left', 'right']` | `'left'` |
 
-##### `OctaveShiftEvent(CamelModel)` (`L249`)
+##### `OctaveShiftEvent(CamelModel)` (`L251`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -398,9 +400,9 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_validateOctaveTimes` | internal | `L256` | `2` | `() -> 'OctaveShiftEvent'` | - |
+| `_validateOctaveTimes` | internal | `L258` | `2` | `() -> 'OctaveShiftEvent'` | - |
 
-##### `QuantizedSlot(CamelModel)` (`L262`)
+##### `QuantizedSlot(CamelModel)` (`L264`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -414,7 +416,7 @@ flowchart LR
 | `articulation` | `Literal['none', 'staccato', 'legato', 'accent', 'tenuto', 'appoggiatura']` | `'none'` |
 | `velocity` | `int` | `Field(default=80, ge=1, le=127)` |
 
-##### `CandidateNoteGraph(CamelModel)` (`L274`)
+##### `CandidateNoteGraph(CamelModel)` (`L276`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -436,6 +438,7 @@ flowchart LR
 | `tempoChanges` | `list[TempoChangeEvent]` | `Field(default_factory=list)` |
 | `beatTimesSec` | `list[float]` | `Field(default_factory=list)` |
 | `downbeatBeatIndices` | `list[int]` | `Field(default_factory=list)` |
+| `regimeBoundariesSec` | `list[float]` | `Field(default_factory=list)` |
 | `leadInSec` | `float` | `Field(default=0.0, ge=0.0)` |
 | `expressions` | `list[ExpressionEvent]` | `Field(default_factory=list)` |
 | `quantizedSlots` | `list[QuantizedSlot]` | `Field(default_factory=list)` |
@@ -452,7 +455,7 @@ flowchart LR
 | `globalControllerReport` | `dict[str, Any] \| None` | `None` |
 | `featureRoutingPlan` | `dict[str, Any] \| None` | `None` |
 
-##### `ResidualBar(CamelModel)` (`L310`)
+##### `ResidualBar(CamelModel)` (`L313`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -463,7 +466,7 @@ flowchart LR
 | `confidence` | `float` | `-` |
 | `flagged` | `bool` | `False` |
 
-##### `RopeSlice(CamelModel)` (`L319`)
+##### `RopeSlice(CamelModel)` (`L322`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -482,9 +485,9 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `durationSec` | **public** | `L334` | `1` | `() -> float` | - |
+| `durationSec` | **public** | `L337` | `1` | `() -> float` | - |
 
-##### `MixerSolution(CamelModel)` (`L338`)
+##### `MixerSolution(CamelModel)` (`L341`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -495,7 +498,7 @@ flowchart LR
 | `mixerBypassed` | `bool` | `True` |
 | `reason` | `str` | `''` |
 
-##### `RecoveryResult(CamelModel)` (`L347`)
+##### `RecoveryResult(CamelModel)` (`L350`)
 
 | Field | Type | Default |
 |---|---|---|

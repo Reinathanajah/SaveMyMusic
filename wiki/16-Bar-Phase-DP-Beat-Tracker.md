@@ -32,20 +32,20 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `2` module(s) (`BeatDPTracker.py, BeatTracker.py`)
-- **Graphify Community Membership**: `Community 12`, `Community 30`, `Community 59`, `Community 86`
-- **Live AST Footprint**: `19` Graphify symbol nodes, `226` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 40`, `Community 59`, `Community 86`, `Community 92`
+- **Live AST Footprint**: `19` Graphify symbol nodes, `228` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
+    UP_engine_structure_FormAnalyzer_py["FormAnalyzer.py (6)"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (5)"]
     UP_engine_conductor_ChordSlotHelpers_py["ChordSlotHelpers.py (5)"]
-    UP_engine_structure_FormAnalyzer_py["FormAnalyzer.py (5)"]
+    UP_engine_conductor_TempoWaveSmoother_py["TempoWaveSmoother.py (4)"]
     UP_engine_structure___init___py["__init__.py (4)"]
     UP_engine_synthesis_PhraseDynamics_py["PhraseDynamics.py (4)"]
-    UP_engine_conductor_GridViterbiDP_py["GridViterbiDP.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_structure_BeatDPTracker_py["BeatDPTracker.py"]
@@ -59,12 +59,12 @@ flowchart LR
   end
   OW_engine_structure_BeatTracker_py --> OW_engine_structure_BeatDPTracker_py
   OW_engine_structure_BeatDPTracker_py --> DN_engine_Schema_py
+  UP_engine_structure_FormAnalyzer_py --> OW_engine_structure_BeatTracker_py
   UP_engine_conductor_ChordSlotHelpers_py --> OW_engine_structure_BeatTracker_py
   UP_engine_PipelineFrontend_py --> OW_engine_structure_BeatTracker_py
-  UP_engine_structure_FormAnalyzer_py --> OW_engine_structure_BeatTracker_py
+  UP_engine_conductor_TempoWaveSmoother_py --> OW_engine_structure_BeatTracker_py
   UP_engine_synthesis_PhraseDynamics_py --> OW_engine_structure_BeatTracker_py
   UP_engine_structure___init___py --> OW_engine_structure_BeatTracker_py
-  UP_engine_conductor_GridViterbiDP_py --> OW_engine_structure_BeatTracker_py
   OW_engine_structure_BeatTracker_py --> DN_engine_Schema_py
   OW_engine_structure_BeatTracker_py --> DN_engine_structure_OnsetEnvelopes_py
   OW_engine_structure_BeatTracker_py --> DN_engine_structure_MeterTempoMap_py
@@ -75,15 +75,15 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
+| `engine/structure/FormAnalyzer.py` | `6` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
 | `engine/PipelineFrontend.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/conductor/ChordSlotHelpers.py` | `5` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
-| `engine/structure/FormAnalyzer.py` | `5` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
+| `engine/conductor/TempoWaveSmoother.py` | `4` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/structure/__init__.py` | `4` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
 | `engine/synthesis/PhraseDynamics.py` | `4` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
 | `engine/conductor/GridViterbiDP.py` | `3` | [27-Grid-Viterbi-DP-Quantizer](27-Grid-Viterbi-DP-Quantizer.md) |
 | `engine/conductor/RhythmQuantizer.py` | `3` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
 | `engine/conductor/SphereHairpinBuilder.py` | `3` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
-| `engine/conductor/TempoWaveSmoother.py` | `3` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/conductor/VoiceSlotCleaner.py` | `3` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
 | `engine/export/ExportDirectionMaps.py` | `3` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/dna/DNABridge.py` | `2` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
@@ -122,8 +122,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/BeatDPTracker.py` | `engine.structure.BeatDPTracker` | `219` | `15` | `C59` | `60` | `0` | `0` | `0` / `8` |
-| `engine/structure/BeatTracker.py` | `engine.structure.BeatTracker` | `232` | `15` | `C59` | `166` | `0` | `1` | `2` / `5` |
+| `engine/structure/BeatDPTracker.py` | `engine.structure.BeatDPTracker` | `219` | `15` | `C92` | `60` | `0` | `0` | `0` / `8` |
+| `engine/structure/BeatTracker.py` | `engine.structure.BeatTracker` | `232` | `15` | `C59` | `168` | `0` | `1` | `2` / `5` |
 
 ### `engine/structure/BeatDPTracker.py`
 

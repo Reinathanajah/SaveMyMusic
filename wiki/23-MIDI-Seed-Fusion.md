@@ -24,16 +24,17 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `1` module(s) (`MIDISeed.py`)
-- **Graphify Community Membership**: `Community 11`, `Community 18`
-- **Live AST Footprint**: `5` Graphify symbol nodes, `48` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 11`
+- **Live AST Footprint**: `5` Graphify symbol nodes, `50` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_Pipeline_py["Pipeline.py (6)"]
+    UP_engine_Pipeline_py["Pipeline.py (5)"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (4)"]
+    UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (3)"]
     UP_engine_spectral___init___py["__init__.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
@@ -45,6 +46,7 @@ flowchart LR
   end
   UP_engine_Pipeline_py --> OW_engine_spectral_MIDISeed_py
   UP_engine_PipelineFrontend_py --> OW_engine_spectral_MIDISeed_py
+  UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_spectral_MIDISeed_py
   UP_engine_spectral___init___py --> OW_engine_spectral_MIDISeed_py
   OW_engine_spectral_MIDISeed_py --> DN_engine_Schema_py
   OW_engine_spectral_MIDISeed_py --> DN_engine_calibration_DeTailStore_py
@@ -54,8 +56,9 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Pipeline.py` | `6` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/Pipeline.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineFrontend.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/coupled/CoupledGraphRunner.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/spectral/__init__.py` | `3` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
@@ -75,7 +78,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/MIDISeed.py` | `engine.spectral.MIDISeed` | `136` | `12` | `C18` | `48` | `0` | `0` | `2` / `2` |
+| `engine/spectral/MIDISeed.py` | `engine.spectral.MIDISeed` | `136` | `12` | `C11` | `50` | `0` | `0` | `2` / `2` |
 
 ### `engine/spectral/MIDISeed.py`
 

@@ -35,8 +35,8 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `5` module(s) (`ExportDirectionMaps.py, MeasureXMLEmitter.py, MusicXMLWriter.py, NoteXMLBuilder.py, ScoreXMLAssembler.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 4`, `Community 24`, `Community 36`, `Community 49`, `Community 55`, `Community 76`, `Community 78`, `Community 92`, `Community 112`
-- **Live AST Footprint**: `70` Graphify symbol nodes, `675` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 2`, `Community 24`, `Community 36`, `Community 49`, `Community 78`, `Community 86`, `Community 102`
+- **Live AST Footprint**: `72` Graphify symbol nodes, `693` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -58,7 +58,7 @@ flowchart LR
     OW_engine_export_ScoreXMLAssembler_py["ScoreXMLAssembler.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (51)"]
+    DN_engine_Schema_py["Schema.py (52)"]
     DN_engine_export_DurationDecomposer_py["DurationDecomposer.py (15)"]
     DN_engine_Config_py["Config.py (10)"]
     DN_engine_calibration_MuseScoreOracle_py["MuseScoreOracle.py (6)"]
@@ -114,7 +114,7 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `51` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `52` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/export/DurationDecomposer.py` | `15` | [50-Duration-Decomposer-And-Tuplet-Rules](50-Duration-Decomposer-And-Tuplet-Rules.md) |
 | `engine/Config.py` | `10` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/calibration/MuseScoreOracle.py` | `6` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
@@ -128,6 +128,7 @@ flowchart LR
 | Test Suite | Graphify Reference Edges |
 |---|---:|
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `10` |
+| `tests/test_s12_coupled_graph_runner.py` | `8` |
 | `tests/test_dna_part_d.py` | `5` |
 | `tests/test_export_roundtrip.py` | `5` |
 | `tests/test_conductor_rtree.py` | `4` |
@@ -157,11 +158,11 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/export/ExportDirectionMaps.py` | `engine.export.ExportDirectionMaps` | `205` | `14` | `C78` | `57` | `0` | `0` | `0` / `8` |
+| `engine/export/ExportDirectionMaps.py` | `engine.export.ExportDirectionMaps` | `256` | `14` | `C78` | `66` | `0` | `0` | `0` / `9` |
 | `engine/export/MeasureXMLEmitter.py` | `engine.export.MeasureXMLEmitter` | `493` | `14` | `C2` | `150` | `1` | `1` | `0` / `16` |
-| `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `186` | `7` | `C4` | `204` | `0` | `1` | `3` / `1` |
-| `engine/export/NoteXMLBuilder.py` | `engine.export.NoteXMLBuilder` | `338` | `12` | `C112` | `99` | `2` | `0` | `0` / `14` |
-| `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `446` | `12` | `C49` | `165` | `0` | `1` | `0` / `15` |
+| `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `186` | `7` | `C102` | `204` | `0` | `1` | `3` / `1` |
+| `engine/export/NoteXMLBuilder.py` | `engine.export.NoteXMLBuilder` | `338` | `12` | `C2` | `99` | `2` | `0` | `0` / `14` |
+| `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `476` | `13` | `C49` | `174` | `0` | `1` | `0` / `16` |
 
 ### `engine/export/ExportDirectionMaps.py`
 
@@ -174,9 +175,10 @@ flowchart LR
 | `_buildWedgeMaps` | internal | `L29` | `13` | `(graph, validInstIds, measureDivs, totalMeasures, divisions, editorialUrtext) -> tuple[dict[...` | - |
 | `_dedupUnaCordaSpans` | internal | `L62` | `14` | `(unaSpans, measureDivs, totalMeasures, buckets, minDurDivs, minGapDivs) -> dict[int, dict[in...` | FIX-03b: Deduplicate CC67 `una corda`/`tre corde` spans & push empty-bar `@96` release to next `@0`. |
 | `_chainSustainPedalEvents` | internal | `L98` | `8` | `(dedup, pedalMap, measureDivs, totalMeasures, minPedalDurDivs, chainGapDivs) -> None` | - |
-| `_buildPedalMaps` | internal | `L129` | `9` | `(graph, measureDivs, totalMeasures, divisions, editorialUrtext, buckets) -> tuple[dict[int,...` | - |
-| `_buildExpressionMap` | internal | `L166` | `6` | `(graph, totalMeasures) -> dict[tuple[str, int], list[str]]` | - |
-| `_buildOctaveShiftMap` | internal | `L182` | `4` | `(graph, validInstIds, measureDivs, totalMeasures, divisions) -> dict[tuple[str, int], dict[i...` | FIX-11: Map 8va/8vb spans cleanly to beat/barline boundaries (no `-3` leak into previous bar!). |
+| `_buildPedalMaps` | internal | `L129` | `11` | `(graph, measureDivs, totalMeasures, divisions, editorialUrtext, buckets) -> tuple[dict[int,...` | - |
+| `_buildExpressionMap` | internal | `L169` | `6` | `(graph, totalMeasures) -> dict[tuple[str, int], list[str]]` | - |
+| `_spanHasSafeBucketPitches` | internal | `L185` | `10` | `(buckets, instId, sAbs, eAbs, measureDivs, is8va, minSafeHigh, maxSafeLow) -> bool` | - |
+| `_buildOctaveShiftMap` | internal | `L212` | `13` | `(graph, validInstIds, measureDivs, totalMeasures, divisions, buckets) -> dict[tuple[str, int...` | FIX-11 + S12: Map 8va/8vb spans cleanly to beat/barline boundaries with safe pitch floor & >=2-beat span. |
 
 ### `engine/export/MeasureXMLEmitter.py`
 
@@ -346,14 +348,15 @@ flowchart LR
 | `_computeTotalMeasures` | internal | `L95` | `5` | `(graph, measureDivs, beatsPerMeasure) -> int` | - |
 | `_bucketGraphEvents` | internal | `L106` | `12` | `(graph, validInstIds, measureDivs, totalMeasures, divisions, cfg) -> dict[tuple[str, int, in...` | - |
 | `_buildBeatIndexedMap` | internal | `L147` | `3` | `(seq, bpbInt, totalMeasures, divisions, cast) -> dict[int, dict[int, object]]` | - |
-| `_prepareScoreMaps` | internal | `L157` | `10` | `(graph, preset, divisions, cfg, lockedTotalMeasures, editorialUrtext) -> _ScoreMaps` | - |
-| `_appendMeasureAttributes` | internal | `L209` | `4` | `(mEl, graph, divisions, staves, clefs) -> None` | - |
-| `_appendBackup` | internal | `L232` | `1` | `(mEl, measureDivs) -> None` | - |
-| `_writeGrandStaffPiano` | internal | `L236` | `9` | `(score, partList, graph, preset, smaps) -> None` | - |
-| `_emitGrandStaffMeasureVoices` | internal | `L290` | `10` | `(mEl, mIdx, mForms, graph, smaps, dynState, slurs, lastSoundTempo, lastPlaybackDyn, activeWe...` | - |
-| `_writeMultipartEnsemble` | internal | `L348` | `6` | `(score, partList, graph, preset, smaps) -> None` | - |
-| `_emitEnsembleMeasureHeaders` | internal | `L376` | `7` | `(mEl, mIdx, pIdx, instId, mForms, smaps) -> None` | - |
-| `_writeSingleEnsemblePart` | internal | `L397` | `10` | `(score, pid, pIdx, inst, graph, preset, smaps) -> None` | - |
+| `_filterContradictoryTempoWords` | internal | `L157` | `13` | `(tempoWords, tempoChangeByM) -> dict[int, list[str]]` | Suppress `accel.` on a decreasing-BPM metronome bar and `rit.` on an increasing-BPM bar. |
+| `_prepareScoreMaps` | internal | `L186` | `10` | `(graph, preset, divisions, cfg, lockedTotalMeasures, editorialUrtext) -> _ScoreMaps` | - |
+| `_appendMeasureAttributes` | internal | `L239` | `4` | `(mEl, graph, divisions, staves, clefs) -> None` | - |
+| `_appendBackup` | internal | `L262` | `1` | `(mEl, measureDivs) -> None` | - |
+| `_writeGrandStaffPiano` | internal | `L266` | `9` | `(score, partList, graph, preset, smaps) -> None` | - |
+| `_emitGrandStaffMeasureVoices` | internal | `L320` | `10` | `(mEl, mIdx, mForms, graph, smaps, dynState, slurs, lastSoundTempo, lastPlaybackDyn, activeWe...` | - |
+| `_writeMultipartEnsemble` | internal | `L378` | `6` | `(score, partList, graph, preset, smaps) -> None` | - |
+| `_emitEnsembleMeasureHeaders` | internal | `L406` | `7` | `(mEl, mIdx, pIdx, instId, mForms, smaps) -> None` | - |
+| `_writeSingleEnsemblePart` | internal | `L427` | `10` | `(score, pid, pIdx, inst, graph, preset, smaps) -> None` | - |
 
 ---
 

@@ -31,8 +31,8 @@ $$
 
 - **Architectural Layer**: **Layer 0: Ingress & Acoustics**
 - **Owned Tree Nodes**: `2` module(s) (`FFmpegLoader.py, __init__.py`)
-- **Graphify Community Membership**: `Community 50`, `Community 98`, `Community 102`
-- **Live AST Footprint**: `11` Graphify symbol nodes, `240` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 4`, `Community 9`, `Community 50`, `Community 55`, `Community 86`
+- **Live AST Footprint**: `11` Graphify symbol nodes, `242` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -41,10 +41,10 @@ flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_dna_CorpusBuilder_py["CorpusBuilder.py (5)"]
     UP_engine_ingress_CodecProfile_py["CodecProfile.py (5)"]
-    UP_engine_Pipeline_py["Pipeline.py (4)"]
     UP_engine_CLI_py["CLI.py (3)"]
+    UP_engine_Pipeline_py["Pipeline.py (3)"]
     UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (3)"]
-    UP_engine_dna_Benchmark_py["Benchmark.py (3)"]
+    UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_ingress_FFmpegLoader_py["FFmpegLoader.py"]
@@ -58,10 +58,10 @@ flowchart LR
   end
   UP_engine_dna_CorpusBuilder_py --> OW_engine_ingress_FFmpegLoader_py
   UP_engine_ingress_CodecProfile_py --> OW_engine_ingress_FFmpegLoader_py
-  UP_engine_Pipeline_py --> OW_engine_ingress_FFmpegLoader_py
   OW_engine_ingress___init___py --> OW_engine_ingress_FFmpegLoader_py
   UP_engine_CLI_py --> OW_engine_ingress_FFmpegLoader_py
-  UP_engine_dna_Benchmark_py --> OW_engine_ingress_FFmpegLoader_py
+  UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_ingress_FFmpegLoader_py
+  UP_engine_Pipeline_py --> OW_engine_ingress_FFmpegLoader_py
   UP_engine_PipelineRMSExport_py --> OW_engine_ingress_FFmpegLoader_py
   OW_engine_ingress_FFmpegLoader_py --> DN_engine_Config_py
   OW_engine_ingress_FFmpegLoader_py --> DN_engine_Schema_py
@@ -75,9 +75,10 @@ flowchart LR
 |---|---:|---|
 | `engine/dna/CorpusBuilder.py` | `5` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/ingress/CodecProfile.py` | `5` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
-| `engine/Pipeline.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/CLI.py` | `3` | [03-CLI-Reference](03-CLI-Reference.md) |
+| `engine/Pipeline.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineRMSExport.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/coupled/CoupledGraphRunner.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/dna/Benchmark.py` | `3` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/dna/ExternalFetcher.py` | `3` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/structure/__init__.py` | `3` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
@@ -127,8 +128,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ingress/FFmpegLoader.py` | `engine.ingress.FFmpegLoader` | `283` | `12` | `C102` | `223` | `0` | `0` | `5` / `4` |
-| `engine/ingress/__init__.py` | `engine.ingress` | `37` | `0` | `C98` | `17` | `0` | `0` | `0` / `0` |
+| `engine/ingress/FFmpegLoader.py` | `engine.ingress.FFmpegLoader` | `283` | `12` | `C55` | `225` | `0` | `0` | `5` / `4` |
+| `engine/ingress/__init__.py` | `engine.ingress` | `37` | `0` | `C4` | `17` | `0` | `0` | `0` / `0` |
 
 ### `engine/ingress/FFmpegLoader.py`
 

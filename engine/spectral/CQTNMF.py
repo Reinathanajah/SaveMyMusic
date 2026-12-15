@@ -457,6 +457,7 @@ def transcribeAudioNmf(
     nmfCfg: NMFConfig | None = None,
     dynamic: str = "mf",
     seedNotes: list[NoteEvent] | None = None,
+    vObsPrecomputed: np.ndarray | None = None,
 ) -> CandidateNoteGraph:
     """Full Stage 1 phase-invariant CQT + BLAS Supervised NMF transcription."""
     from engine.calibration.DeTailStore import assignDuplicateTailVoices
@@ -470,8 +471,11 @@ def transcribeAudioNmf(
         instrumentIds=instIds,
         dynamic=dynamic,
     )
-    tuning = estimateAudioTuningBins(audio, ccfg)
-    V = computePhaseInvariantCqt(audio, ccfg, tuning=tuning)
+    if vObsPrecomputed is not None:
+        V = np.asarray(vObsPrecomputed, dtype=np.float64)
+    else:
+        tuning = estimateAudioTuningBins(audio, ccfg)
+        V = computePhaseInvariantCqt(audio, ccfg, tuning=tuning)
 
     # Optional seed MIDI prior matrix
     seedPriorH: np.ndarray | None = None

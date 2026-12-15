@@ -31,7 +31,7 @@ $$
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `1` module(s) (`MeterTempoMap.py`)
 - **Graphify Community Membership**: `Community 66`
-- **Live AST Footprint**: `15` Graphify symbol nodes, `93` incident edges, **`0` circular imports**
+- **Live AST Footprint**: `16` Graphify symbol nodes, `103` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -44,7 +44,7 @@ flowchart LR
     OW_engine_structure_MeterTempoMap_py["MeterTempoMap.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (13)"]
+    DN_engine_Schema_py["Schema.py (15)"]
   end
   UP_engine_structure_BeatTracker_py --> OW_engine_structure_MeterTempoMap_py
   OW_engine_structure_MeterTempoMap_py --> DN_engine_Schema_py
@@ -60,17 +60,19 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `13` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `15` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 
 ### Verifying Test Suites (`tests/`)
 
-- **Indirectly verified**: exercised via end-to-end pipeline suites (`test_export_roundtrip.py`, `test_stage3b_heatmap_and_ensemble.py`, `test_wp1_stateless_dual_sphere.py`).
+| Test Suite | Graphify Reference Edges |
+|---|---:|
+| `tests/test_s12_coupled_graph_runner.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/MeterTempoMap.py` | `engine.structure.MeterTempoMap` | `310` | `13` | `C66` | `93` | `0` | `0` | `0` / `14` |
+| `engine/structure/MeterTempoMap.py` | `engine.structure.MeterTempoMap` | `332` | `14` | `C66` | `103` | `0` | `0` | `0` / `15` |
 
 ### `engine/structure/MeterTempoMap.py`
 
@@ -84,14 +86,15 @@ flowchart LR
 | `_computeSmoothBarBpms` | internal | `L81` | `13` | `(bts, timeSigNum, globalBpm, regimeBoundaryBeats) -> tuple[np.ndarray, list[float], list[int]]` | - |
 | `_tempoJumpLabel` | internal | `L116` | `4` | `(isJump, curBpm, activeBpm) -> str` | - |
 | `_emitTempoChangeEvents` | internal | `L124` | `12` | `(smoothBpms, barStarts, regimeBarBounds) -> list[TempoChangeEvent]` | - |
-| `_detectTempoCurves` | internal | `L152` | `12` | `(smoothBpms, barStarts, timeSigNum, regimeBarSet) -> list[TempoCurveEvent]` | - |
-| `_buildPiecewiseTempoMap` | internal | `L192` | `3` | `(beatTimes, timeSigNum, regimeBoundaryBeats) -> tuple[float, list[TempoChangeEvent], list[Te...` | Build clean human-readable MusicXML measure-level `TempoChangeEvent`s and `TempoCurveEvent`s. |
-| `_extractClosingCadenceCluster` | internal | `L211` | `6` | `(ordered) -> list[NoteEvent]` | - |
-| `_clusterPrecedingRun` | internal | `L224` | `3` | `(preNotes) -> list[list[NoteEvent]]` | - |
-| `_isRapidRunToCadence` | internal | `L234` | `10` | `(runClusters, cadCluster) -> bool` | - |
-| `_detectClosingCadenceRun` | internal | `L244` | `10` | `(ordered) -> tuple[float, float] \| None` | Return `(t_cad, gap_to_cad)` if the piece ends with a rapid run into a closing cadence, else None. |
-| `_rescalePenultimateBar` | internal | `L260` | `8` | `(allBeats, downbeats, dbIdx, tsNum, tAnchor, shift, medDt) -> tuple[list[float], list[int]]` | - |
-| `_alignFinalCadenceAllargando` | internal | `L287` | `12` | `(allBeats, downbeats, tsNum, cleanNotes) -> tuple[list[float], list[int]]` | WP1 Generalized Final Cadence *Allargando* Barline Alignment. |
+| `_tempoChangeDirectionByBar` | internal | `L152` | `6` | `(changes) -> dict[int, int]` | Map 0-based measure index -> +1 (faster BPM) / -1 (slower BPM) for metronome changes. |
+| `_detectTempoCurves` | internal | `L168` | `14` | `(smoothBpms, barStarts, timeSigNum, regimeBarSet, tempoChanges) -> list[TempoCurveEvent]` | - |
+| `_buildPiecewiseTempoMap` | internal | `L214` | `3` | `(beatTimes, timeSigNum, regimeBoundaryBeats) -> tuple[float, list[TempoChangeEvent], list[Te...` | Build clean human-readable MusicXML measure-level `TempoChangeEvent`s and `TempoCurveEvent`s. |
+| `_extractClosingCadenceCluster` | internal | `L233` | `6` | `(ordered) -> list[NoteEvent]` | - |
+| `_clusterPrecedingRun` | internal | `L246` | `3` | `(preNotes) -> list[list[NoteEvent]]` | - |
+| `_isRapidRunToCadence` | internal | `L256` | `10` | `(runClusters, cadCluster) -> bool` | - |
+| `_detectClosingCadenceRun` | internal | `L266` | `10` | `(ordered) -> tuple[float, float] \| None` | Return `(t_cad, gap_to_cad)` if the piece ends with a rapid run into a closing cadence, else None. |
+| `_rescalePenultimateBar` | internal | `L282` | `8` | `(allBeats, downbeats, dbIdx, tsNum, tAnchor, shift, medDt) -> tuple[list[float], list[int]]` | - |
+| `_alignFinalCadenceAllargando` | internal | `L309` | `12` | `(allBeats, downbeats, tsNum, cleanNotes) -> tuple[list[float], list[int]]` | WP1 Generalized Final Cadence *Allargando* Barline Alignment. |
 
 ---
 

@@ -13,7 +13,7 @@ from engine.coupled.StateTensor import FrozenBarNuisance
 from engine.export.MusicXMLWriter import writeMusicxmlScore
 from engine.ingress.CodecProfile import (
     CodecProfile,
-    applyForwardCodecFile,
+    applyForwardCodecArray,
     computeCodecCqtWeights,
 )
 from engine.ingress.FFmpegLoader import decodeAudio
@@ -113,10 +113,9 @@ def _decodeRenderedBarCqt(
 ) -> np.ndarray:
     if not wavP.exists():
         return np.zeros((cqtCfg.nBins, nFramesTarget), dtype=np.float64)
+    pcm, _ = decodeAudio(wavP, sampleRate=cqtCfg.sampleRate, ffmpegPath=ffmpegPath)
     if codecProfile != "none":
-        pcm, _ = applyForwardCodecFile(wavP, codecProfile, sampleRate=cqtCfg.sampleRate, ffmpegPath=ffmpegPath)
-    else:
-        pcm, _ = decodeAudio(wavP, sampleRate=cqtCfg.sampleRate, ffmpegPath=ffmpegPath)
+        pcm = applyForwardCodecArray(pcm, codecProfile, sampleRate=cqtCfg.sampleRate, ffmpegPath=ffmpegPath)
     vSyn = computePhaseInvariantCqt(pcm, cqtCfg, tuning=synTuningBins)
     if vSyn.shape[1] >= nFramesTarget:
         return vSyn[:, :nFramesTarget]

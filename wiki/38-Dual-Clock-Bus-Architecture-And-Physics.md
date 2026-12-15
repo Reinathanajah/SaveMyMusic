@@ -54,7 +54,7 @@ flowchart LR
     UP_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py (30)"]
     UP_engine_synthesis_BusFeatureExtract_py["BusFeatureExtract.py (13)"]
     UP_engine_synthesis_BusMissingNoteRecovery_py["BusMissingNoteRecovery.py (9)"]
-    UP_engine_Pipeline_py["Pipeline.py (1)"]
+    UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (1)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_synthesis_BusModels_py["BusModels.py"]
@@ -97,7 +97,7 @@ flowchart LR
   OW_engine_synthesis_BusRobGate_py --> DN_engine_Config_py
   OW_engine_synthesis_BusRobGate_py --> DN_engine_ingress_HallReverb_py
   OW_engine_synthesis_BusRobGate_py --> DN_engine_calibration_DeTailStore_py
-  UP_engine_Pipeline_py --> OW_engine_synthesis_DualClockBus_py
+  UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_synthesis_DualClockBus_py
   OW_engine_synthesis_DualClockBus_py --> DN_engine_synthesis_BusInnerSolver_py
 ```
 
@@ -110,7 +110,7 @@ flowchart LR
 | `engine/synthesis/BusOuterLoop.py` | `30` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/synthesis/BusFeatureExtract.py` | `13` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/synthesis/BusMissingNoteRecovery.py` | `9` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
-| `engine/Pipeline.py` | `1` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/coupled/CoupledGraphRunner.py` | `1` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -137,10 +137,10 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/BusModels.py` | `engine.synthesis.BusModels` | `235` | `0` | `C10` | `142` | `2` | `9` | `0` / `0` |
+| `engine/synthesis/BusModels.py` | `engine.synthesis.BusModels` | `235` | `0` | `C30` | `142` | `2` | `9` | `0` / `0` |
 | `engine/synthesis/BusPhysics.py` | `engine.synthesis.BusPhysics` | `533` | `15` | `C10` | `202` | `0` | `0` | `1` / `14` |
 | `engine/synthesis/BusRobGate.py` | `engine.synthesis.BusRobGate` | `450` | `12` | `C30` | `149` | `0` | `0` | `5` / `8` |
-| `engine/synthesis/DualClockBus.py` | `engine.synthesis.DualClockBus` | `71` | `0` | `C10` | `51` | `0` | `0` | `0` / `0` |
+| `engine/synthesis/DualClockBus.py` | `engine.synthesis.DualClockBus` | `71` | `0` | `C30` | `51` | `0` | `0` | `0` / `0` |
 
 ### `engine/synthesis/BusModels.py`
 

@@ -38,8 +38,8 @@ $$
 
 - **Architectural Layer**: **Layer 0: Ingress & Acoustics**
 - **Owned Tree Nodes**: `1` module(s) (`CodecProfile.py`)
-- **Graphify Community Membership**: `Community 7`, `Community 13`, `Community 55`, `Community 79`, `Community 102`
-- **Live AST Footprint**: `9` Graphify symbol nodes, `177` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 4`
+- **Live AST Footprint**: `9` Graphify symbol nodes, `180` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -49,9 +49,9 @@ flowchart LR
     UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (9)"]
     UP_engine_calibration_OracleTemplates_py["OracleTemplates.py (7)"]
     UP_engine_ingress___init___py["__init__.py (7)"]
+    UP_engine_synthesis_ResidualEvaluator_py["ResidualEvaluator.py (7)"]
     UP_engine_calibration_MuseScoreOracle_py["MuseScoreOracle.py (6)"]
     UP_engine_dna_CorpusBuilder_py["CorpusBuilder.py (6)"]
-    UP_engine_Pipeline_py["Pipeline.py (5)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_ingress_CodecProfile_py["CodecProfile.py"]
@@ -62,10 +62,10 @@ flowchart LR
   end
   UP_engine_ropetree_HybridRefiner_py --> OW_engine_ingress_CodecProfile_py
   UP_engine_calibration_OracleTemplates_py --> OW_engine_ingress_CodecProfile_py
+  UP_engine_synthesis_ResidualEvaluator_py --> OW_engine_ingress_CodecProfile_py
   UP_engine_ingress___init___py --> OW_engine_ingress_CodecProfile_py
   UP_engine_calibration_MuseScoreOracle_py --> OW_engine_ingress_CodecProfile_py
   UP_engine_dna_CorpusBuilder_py --> OW_engine_ingress_CodecProfile_py
-  UP_engine_Pipeline_py --> OW_engine_ingress_CodecProfile_py
   OW_engine_ingress_CodecProfile_py --> DN_engine_Config_py
   OW_engine_ingress_CodecProfile_py --> DN_engine_ingress_FFmpegLoader_py
 ```
@@ -77,12 +77,13 @@ flowchart LR
 | `engine/ropetree/HybridRefiner.py` | `9` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 | `engine/calibration/OracleTemplates.py` | `7` | [10-Oracle-Templates-And-Shifted-CQT](10-Oracle-Templates-And-Shifted-CQT.md) |
 | `engine/ingress/__init__.py` | `7` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
+| `engine/synthesis/ResidualEvaluator.py` | `7` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/calibration/MuseScoreOracle.py` | `6` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
 | `engine/dna/CorpusBuilder.py` | `6` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
-| `engine/Pipeline.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/synthesis/BusOuterLoop.py` | `5` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
-| `engine/synthesis/ResidualEvaluator.py` | `5` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/Pipeline.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineFrontend.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/coupled/CoupledGraphRunner.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/dna/Benchmark.py` | `3` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/spectral/EigenNewton.py` | `3` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
 | `engine/synthesis/BusFeatureExtract.py` | `3` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
@@ -114,7 +115,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ingress/CodecProfile.py` | `engine.ingress.CodecProfile` | `274` | `12` | `C102` | `177` | `3` | `0` | `7` / `1` |
+| `engine/ingress/CodecProfile.py` | `engine.ingress.CodecProfile` | `274` | `12` | `C4` | `180` | `3` | `0` | `7` / `1` |
 
 ### `engine/ingress/CodecProfile.py`
 

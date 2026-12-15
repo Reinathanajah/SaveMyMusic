@@ -76,12 +76,40 @@ def _addTempoCliffBreakpoints(
                 suddenBars.add(mIdx)
 
 
+def _addRegimeBoundaryBreakpoints(
+    regimeBoundariesSec: list[float] | None,
+    beatTimesSec: list[float] | None,
+    tempoBpm: float,
+    beatsPerBar: int,
+    nBeats: int,
+    nBars: int,
+    suddenBeats: set[int],
+    suddenBars: set[int],
+) -> None:
+    """R14: Honor BeatTracker macro regime boundaries so tempo smoothing never blurs rubato transitions."""
+    if not regimeBoundariesSec:
+        return
+    bts = beatTimesSec or []
+    spb = 60.0 / max(20.0, float(tempoBpm))
+    for tSec in regimeBoundariesSec:
+        bPos = mapTimeToFractionalBeat(float(tSec), bts, tempoBpm) if len(bts) >= 2 else float(tSec) / spb
+        bIdx = int(round(bPos))
+        if 0 < bIdx < nBeats:
+            suddenBeats.add(bIdx)
+            mIdx = bIdx // max(1, beatsPerBar)
+            if 0 < mIdx < nBars:
+                suddenBars.add(mIdx)
+
+
 def _detectIntentionalBreakpoints(
     beatBpms: list[float],
     barRmsDb: np.ndarray,
     barPeakVel: np.ndarray,
     beatsPerBar: int,
     formMarkers: list[Any],
+    regimeBoundariesSec: list[float] | None = None,
+    beatTimesSec: list[float] | None = None,
+    tempoBpm: float = 100.0,
 ) -> tuple[set[int], set[int]]:
     """Identify genuine performer-intended sudden discontinuities (never blurred by Sphere wave)."""
     nBeats, nBars = len(beatBpms), len(barRmsDb)
@@ -90,6 +118,9 @@ def _detectIntentionalBreakpoints(
 
     _addFormMarkerBreakpoints(formMarkers, beatsPerBar, nBeats, nBars, suddenBeats, suddenBars)
     _addTempoCliffBreakpoints(beatBpms, beatsPerBar, nBars, suddenBeats, suddenBars)
+    _addRegimeBoundaryBreakpoints(
+        regimeBoundariesSec, beatTimesSec, tempoBpm, beatsPerBar, nBeats, nBars, suddenBeats, suddenBars
+    )
 
     # Genuine subito dynamic cliffs (>= 6.5 dB RMS jump AND >= 14 MIDI velocity jump, or >= 9.0 dB)
     for mIdx in range(1, nBars):

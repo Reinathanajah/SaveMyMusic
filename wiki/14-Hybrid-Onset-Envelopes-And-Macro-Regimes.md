@@ -31,7 +31,7 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `1` module(s) (`OnsetEnvelopes.py`)
-- **Graphify Community Membership**: `Community 59`
+- **Graphify Community Membership**: `Community 59`, `Community 110`
 - **Live AST Footprint**: `16` Graphify symbol nodes, `111` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -76,7 +76,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/OnsetEnvelopes.py` | `engine.structure.OnsetEnvelopes` | `336` | `15` | `C59` | `111` | `0` | `0` | `0` / `15` |
+| `engine/structure/OnsetEnvelopes.py` | `engine.structure.OnsetEnvelopes` | `336` | `15` | `C110` | `111` | `0` | `0` | `0` / `15` |
 
 ### `engine/structure/OnsetEnvelopes.py`
 

@@ -181,6 +181,21 @@ def _selectSliceInstIds(sliceObj: RopeSlice, preset: InstrumentationPreset) -> l
     return [i.id for i in preset.instruments]
 
 
+def _sliceObsCqt(
+    segAudio: np.ndarray,
+    sliceObj: RopeSlice,
+    cqtCfg: CQTConfig,
+    vObsPrecomputed: np.ndarray | None,
+) -> np.ndarray:
+    """R15: Slice precomputed tuning-aligned HotSpectralDB.vCqt when available."""
+    if vObsPrecomputed is not None and vObsPrecomputed.shape[1] >= 4:
+        fsec = cqtCfg.frameDurationSec
+        f0 = max(0, min(vObsPrecomputed.shape[1] - 2, int(round(sliceObj.startSec / fsec))))
+        f1 = max(f0 + 2, min(vObsPrecomputed.shape[1], int(round(sliceObj.endSec / fsec))))
+        return np.asarray(vObsPrecomputed[:, f0:f1], dtype=np.float64)
+    return computePhaseInvariantCqt(segAudio, cqtCfg)
+
+
 def refineDirtySlice(
     sliceObj: RopeSlice,
     fullAudio: np.ndarray,
@@ -192,6 +207,7 @@ def refineDirtySlice(
     nmfCfg: NMFConfig,
     ropeCfg: RopeTreeConfig,
     dynamic: str = "mf",
+    vObsPrecomputed: np.ndarray | None = None,
 ) -> list[NoteEvent]:
     """Adaptive slice refiner governed by `slice_obj.depth_level` (1=solo, 2=family, 3=tutti beam)."""
     if sliceObj.depthLevel == 1 and sliceObj.notes:
@@ -204,7 +220,7 @@ def refineDirtySlice(
 
     instIds = _selectSliceInstIds(sliceObj, preset)
     wSustain, keys, _, _ = store.loadBasisMatrix(preset.name, instIds, dynamic=dynamic)
-    V = computePhaseInvariantCqt(segAudio, cqtCfg)
+    V = _sliceObsCqt(segAudio, sliceObj, cqtCfg, vObsPrecomputed)
     localNmfCfg = nmfCfg.model_copy(
         update={
             "nIter": nmfCfg.nIter + (30 if sliceObj.depthLevel == 2 else 60),
@@ -262,6 +278,7 @@ def runAdaptiveRefinementLoop(
     ropeCfg: RopeTreeConfig,
     residualEvalFn: ResidualEvalFn,
     dynamic: str = "mf",
+    vObsPrecomputed: np.ndarray | None = None,
 ) -> tuple[RopeTree, int, list[float]]:
     """Bounded closed-loop refinement over dirty slices in `RopeTree`."""
     maxIters = max(1, int(ropeCfg.maxLoopIterations))
@@ -289,7 +306,10 @@ def runAdaptiveRefinementLoop(
                 tree.expandDepth(s.sliceIndex)
             refreshed, _ = tree.getSlice(s.sliceIndex)
             prevNotes = [n.model_copy() for n in refreshed.notes]
-            newNotes = refineDirtySlice(refreshed, fullAudio, sampleRate, preset, store, prior, cqtCfg, nmfCfg, ropeCfg, dynamic=dynamic)
+            newNotes = refineDirtySlice(
+                refreshed, fullAudio, sampleRate, preset, store, prior, cqtCfg, nmfCfg, ropeCfg,
+                dynamic=dynamic, vObsPrecomputed=vObsPrecomputed,
+            )
             changed = len(newNotes) != len(prevNotes) or any(
                 (a.instrumentId, a.midiPitch, round(a.onsetSec, 2)) != (b.instrumentId, b.midiPitch, round(b.onsetSec, 2))
                 for a, b in zip(newNotes, prevNotes)

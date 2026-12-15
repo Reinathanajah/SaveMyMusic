@@ -138,7 +138,10 @@ def _syncNeuralBeatsAndKeys(
         sampleRate=sr,
         notes=cleanNotes if soloPianoMode else None,
     )
-    kTonic, kMode, kFifths, _ = detectKeyFromNotes(cleanNotes)
+    kTonic, kMode, kFifths, kConf = detectKeyFromNotes(cleanNotes)
+    segConfs = [float(s.keyConfidence) for s in structure.segments if s.keyConfidence > 0.0]
+    effKeyConf = kConf if kConf > 0.0 else (float(np.mean(segConfs)) if segConfs else 0.5)
+    keyPrior = float(np.clip(0.14 + 0.24 * effKeyConf, 0.18, 0.42))
     bpbVal = beatRes.timeSigNum * (4.0 / beatRes.timeSigDen)
     localBarKeys = detectLocalBarKeysViterbi(
         notes=cleanNotes,
@@ -147,6 +150,7 @@ def _syncNeuralBeatsAndKeys(
         beatsPerMeasure=bpbVal,
         globalFifths=kFifths,
         globalMode=kMode,
+        globalKeyPrior=keyPrior,
     )
     effLeadIn = float(structure.leadInSec)
     if beatRes.beatTimesSec and 0.0 <= float(beatRes.beatTimesSec[0]) <= 15.0:
@@ -160,9 +164,11 @@ def _syncNeuralBeatsAndKeys(
             "globalKeyTonic": kTonic,
             "globalKeyMode": kMode,
             "globalKeyFifths": kFifths,
+            "globalKeyConfidence": round(float(effKeyConf), 4),
             "beatTimesSec": beatRes.beatTimesSec,
             "downbeatBeatIndices": beatRes.downbeatBeatIndices,
             "tempoChanges": beatRes.tempoChanges,
+            "regimeBoundariesSec": list(beatRes.regimeBoundariesSec),
             "leadInSec": effLeadIn,
         }
     )
@@ -179,6 +185,7 @@ def _syncNeuralBeatsAndKeys(
             "downbeatBeatIndices": beatRes.downbeatBeatIndices,
             "tempoChanges": beatRes.tempoChanges,
             "tempoCurves": beatRes.tempoCurves,
+            "regimeBoundariesSec": list(beatRes.regimeBoundariesSec),
             "leadInSec": effLeadIn,
             "hallProfile": hallProf.model_dump(),
         }
@@ -256,7 +263,10 @@ def _runNmfRopetreeFrontend(
     effectiveDynKey: str,
     effectiveRunId: str,
     seedNotes: list[NoteEvent] | None,
+    hotDb: "HotSpectralDB | None" = None,
+    hallTuningBins: float = 0.0,
 ) -> tuple[CandidateNoteGraph, list[NoteEvent], int, float | None, dict[int, ResidualBar]]:
+    vObsPre = hotDb.vCqt if hotDb is not None else None
     graph = transcribeAudioNmf(
         audio=audio,
         structure=structure,
@@ -266,6 +276,7 @@ def _runNmfRopetreeFrontend(
         nmfCfg=cfg.nmf,
         dynamic=effectiveDynKey,
         seedNotes=seedNotes,
+        vObsPrecomputed=vObsPre,
     )
     if seedNotes:
         graph = fuseSeedMidi(graph, seedNotes)
@@ -278,6 +289,8 @@ def _runNmfRopetreeFrontend(
     def _evalDirty(dirtySlices: list[RopeSlice]) -> dict[int, float]:
         if not cfg.synthesis.renderDirtySlices:
             return {s.sliceIndex: graph.nmfReconstructionError for s in dirtySlices}
+        effSyn = store.loadSynTuningBins(preset.name)
+        effObsTuning = hallTuningBins if abs(effSyn) > 1e-4 else 0.0
         resMap, bars = evaluateDirtySlicesMusescore(
             dirtySlices=dirtySlices,
             fullAudio=audio,
@@ -292,6 +305,8 @@ def _runNmfRopetreeFrontend(
             ffmpegPath=cfg.ffmpegPath,
             dirtyThreshold=cfg.ropetree.residualDirtyThreshold,
             codecProfile=codecProfile,
+            obsTuningBins=effObsTuning,
+            synTuningBins=effSyn,
         )
         for rb in bars:
             latestBars[rb.measureNumber] = rb
@@ -309,6 +324,7 @@ def _runNmfRopetreeFrontend(
         ropeCfg=cfg.ropetree,
         residualEvalFn=_evalDirty,
         dynamic=effectiveDynKey,
+        vObsPrecomputed=(vObsPre if abs(hallTuningBins) <= 0.05 else None),
     )
     refinedNotes = tree.flattenNotes()
     allS = tree.allSlices()
@@ -383,6 +399,8 @@ def runFrontendStage(
         effectiveDynKey=effectiveDynKey,
         effectiveRunId=effectiveRunId,
         seedNotes=seedNotes,
+        hotDb=hotDb,
+        hallTuningBins=float(hallProf.tuningBins),
     )
     return FrontendStageOutput(
         graph=graph,

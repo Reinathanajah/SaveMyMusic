@@ -122,9 +122,11 @@ class StructureMap(CamelModel):
     globalKeyTonic: str = "C"
     globalKeyMode: Literal["major", "minor"] = "major"
     globalKeyFifths: int = 0
+    globalKeyConfidence: float = 0.0
     beatTimesSec: list[float] = Field(default_factory=list)
     downbeatBeatIndices: list[int] = Field(default_factory=list)
     tempoChanges: list[TempoChangeEvent] = Field(default_factory=list)
+    regimeBoundariesSec: list[float] = Field(default_factory=list)
     leadInSec: float = Field(default=0.0, ge=0.0)
     segments: list[SegmentStructure]
 
@@ -290,6 +292,7 @@ class CandidateNoteGraph(CamelModel):
     tempoChanges: list[TempoChangeEvent] = Field(default_factory=list)
     beatTimesSec: list[float] = Field(default_factory=list)
     downbeatBeatIndices: list[int] = Field(default_factory=list)
+    regimeBoundariesSec: list[float] = Field(default_factory=list)
     leadInSec: float = Field(default=0.0, ge=0.0)
     expressions: list[ExpressionEvent] = Field(default_factory=list)
     quantizedSlots: list[QuantizedSlot] = Field(default_factory=list)

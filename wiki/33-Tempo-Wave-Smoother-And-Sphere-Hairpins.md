@@ -30,8 +30,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`SphereHairpinBuilder.py, TempoWaveSmoother.py`)
-- **Graphify Community Membership**: `Community 44`, `Community 48`, `Community 50`, `Community 96`
-- **Live AST Footprint**: `29` Graphify symbol nodes, `214` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 40`, `Community 44`, `Community 50`, `Community 96`
+- **Live AST Footprint**: `30` Graphify symbol nodes, `223` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -48,7 +48,7 @@ flowchart LR
   end
   subgraph Downstream["Downstream Dependencies"]
     DN_engine_Schema_py["Schema.py (16)"]
-    DN_engine_structure_BeatTracker_py["BeatTracker.py (6)"]
+    DN_engine_structure_BeatTracker_py["BeatTracker.py (7)"]
     DN_engine_conductor_RoutingPolicy_py["RoutingPolicy.py (2)"]
   end
   UP_engine_conductor_GlobalController_py --> OW_engine_conductor_SphereHairpinBuilder_py
@@ -59,8 +59,8 @@ flowchart LR
   UP_engine_conductor_RMSGainCalibrator_py --> OW_engine_conductor_TempoWaveSmoother_py
   OW_engine_conductor_SphereHairpinBuilder_py --> OW_engine_conductor_TempoWaveSmoother_py
   UP_engine_conductor_PopulisConsensus_py --> OW_engine_conductor_TempoWaveSmoother_py
-  OW_engine_conductor_TempoWaveSmoother_py --> DN_engine_Schema_py
   OW_engine_conductor_TempoWaveSmoother_py --> DN_engine_structure_BeatTracker_py
+  OW_engine_conductor_TempoWaveSmoother_py --> DN_engine_Schema_py
   OW_engine_conductor_TempoWaveSmoother_py --> DN_engine_conductor_RoutingPolicy_py
 ```
 
@@ -77,7 +77,7 @@ flowchart LR
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/Schema.py` | `16` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/structure/BeatTracker.py` | `6` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
+| `engine/structure/BeatTracker.py` | `7` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
 | `engine/conductor/RoutingPolicy.py` | `2` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 
 ### Verifying Test Suites (`tests/`)
@@ -85,13 +85,14 @@ flowchart LR
 | Test Suite | Graphify Reference Edges |
 |---|---:|
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
+| `tests/test_s12_coupled_graph_runner.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/conductor/SphereHairpinBuilder.py` | `engine.conductor.SphereHairpinBuilder` | `314` | `14` | `C96` | `86` | `0` | `0` | `3` / `9` |
-| `engine/conductor/TempoWaveSmoother.py` | `engine.conductor.TempoWaveSmoother` | `400` | `13` | `C44` | `128` | `0` | `0` | `1` / `14` |
+| `engine/conductor/TempoWaveSmoother.py` | `engine.conductor.TempoWaveSmoother` | `431` | `13` | `C44` | `137` | `0` | `0` | `1` / `15` |
 
 ### `engine/conductor/SphereHairpinBuilder.py`
 
@@ -121,18 +122,19 @@ flowchart LR
 | `_noteBarIndex` | internal | `L19` | `2` | `(onsetSec, beatTimesSec, tempoBpm, beatsPerBar) -> int` | Return 1-based measure number for `onsetSec`. |
 | `_addFormMarkerBreakpoints` | internal | `L33` | `9` | `(formMarkers, beatsPerBar, nBeats, nBars, suddenBeats, suddenBars) -> None` | - |
 | `_addTempoCliffBreakpoints` | internal | `L56` | `6` | `(beatBpms, beatsPerBar, nBars, suddenBeats, suddenBars) -> None` | - |
-| `_detectIntentionalBreakpoints` | internal | `L79` | `5` | `(beatBpms, barRmsDb, barPeakVel, beatsPerBar, formMarkers) -> tuple[set[int], set[int]]` | Identify genuine performer-intended sudden discontinuities (never blurred by Sphere wave). |
-| `_meanNonBreakTempoJitter` | internal | `L103` | `6` | `(arr, suddenBeats, fermataBeatIndices) -> float` | - |
-| `_smoothConnectedTempoWave` | internal | `L116` | `13` | `(rawBpms, suddenBeats, fermataBeatIndices, sigmaBeats) -> tuple[list[float], float, float, f...` | Smooth per-beat tempo trajectory into a piecewise-C^1 connected wave inside every continuous phrase segment bounded by `sudden_beats`, wh... |
-| `_smoothConnectedEnergyWave` | internal | `L162` | `8` | `(beatRmsDb, suddenBeats, suddenBars, beatsPerBar, sigmaBeats) -> np.ndarray` | Piecewise-C^1 connected loudness wave across beats, preserving sharp subito contrasts. |
-| `_estimateBeatEffectivePolyphony` | internal | `L186` | `13` | `(notes, pedals, beatSpans) -> tuple[np.ndarray, np.ndarray]` | - |
-| `_smoothSegmentArray` | internal | `L213` | `3` | `(arr, cuts, sigma) -> np.ndarray` | - |
-| `_printedRankBoundsForBeat` | internal | `L222` | `4` | `(beatIdx, beatsPerBar, printedBarDyns, levels) -> tuple[int, int]` | FIX-05 Hard Timbral Ceiling Guard: clamp hidden rank to `[printedBarRank - 1, printedBarRank + 2]`. |
-| `_stepInverseBeatDynamics` | internal | `L238` | `10` | `(hasNotes, smoothBeatRmsDb, boostDb, breakBeats, levelDbs, climaxTotalSynDb, liveP95Db, hyst...` | - |
-| `solveMusesoundsInverseBeatDynamics` | **public** | `L277` | `9` | `(notes, pedals, beatSpans, smoothBeatRmsDb, suddenBeats, suddenBars, beatsPerBar, primaryArc...` | Sprint 2 + FIX-05 Empirical MuseSounds Inverse Transfer Solver (`<dynamics print-object="no">`). |
-| `_computeRawPrintedRanks` | internal | `L318` | `12` | `(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars) -> tuple[np.ndarray, np.ndarray]` | - |
-| `_shouldStepPrintedDynamic` | internal | `L352` | `10` | `(mI, curRank, tgt, barsSince, isSudden, nxtConfirms, minHoldBars) -> bool` | - |
-| `_solveGlobalPrintedDynamics` | internal | `L369` | `8` | `(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars, minHoldBars) -> tuple[list[str], int]` | Generalized Urtext Global Printed Dynamics Solver (4-bar hysteresis + subito + sparse-climax protection). |
+| `_addRegimeBoundaryBreakpoints` | internal | `L79` | `7` | `(regimeBoundariesSec, beatTimesSec, tempoBpm, beatsPerBar, nBeats, nBars, suddenBeats, sudde...` | R14: Honor BeatTracker macro regime boundaries so tempo smoothing never blurs rubato transitions. |
+| `_detectIntentionalBreakpoints` | internal | `L104` | `5` | `(beatBpms, barRmsDb, barPeakVel, beatsPerBar, formMarkers, regimeBoundariesSec, beatTimesSec...` | Identify genuine performer-intended sudden discontinuities (never blurred by Sphere wave). |
+| `_meanNonBreakTempoJitter` | internal | `L134` | `6` | `(arr, suddenBeats, fermataBeatIndices) -> float` | - |
+| `_smoothConnectedTempoWave` | internal | `L147` | `13` | `(rawBpms, suddenBeats, fermataBeatIndices, sigmaBeats) -> tuple[list[float], float, float, f...` | Smooth per-beat tempo trajectory into a piecewise-C^1 connected wave inside every continuous phrase segment bounded by `sudden_beats`, wh... |
+| `_smoothConnectedEnergyWave` | internal | `L193` | `8` | `(beatRmsDb, suddenBeats, suddenBars, beatsPerBar, sigmaBeats) -> np.ndarray` | Piecewise-C^1 connected loudness wave across beats, preserving sharp subito contrasts. |
+| `_estimateBeatEffectivePolyphony` | internal | `L217` | `13` | `(notes, pedals, beatSpans) -> tuple[np.ndarray, np.ndarray]` | - |
+| `_smoothSegmentArray` | internal | `L244` | `3` | `(arr, cuts, sigma) -> np.ndarray` | - |
+| `_printedRankBoundsForBeat` | internal | `L253` | `4` | `(beatIdx, beatsPerBar, printedBarDyns, levels) -> tuple[int, int]` | FIX-05 Hard Timbral Ceiling Guard: clamp hidden rank to `[printedBarRank - 1, printedBarRank + 2]`. |
+| `_stepInverseBeatDynamics` | internal | `L269` | `10` | `(hasNotes, smoothBeatRmsDb, boostDb, breakBeats, levelDbs, climaxTotalSynDb, liveP95Db, hyst...` | - |
+| `solveMusesoundsInverseBeatDynamics` | **public** | `L308` | `9` | `(notes, pedals, beatSpans, smoothBeatRmsDb, suddenBeats, suddenBars, beatsPerBar, primaryArc...` | Sprint 2 + FIX-05 Empirical MuseSounds Inverse Transfer Solver (`<dynamics print-object="no">`). |
+| `_computeRawPrintedRanks` | internal | `L349` | `12` | `(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars) -> tuple[np.ndarray, np.ndarray]` | - |
+| `_shouldStepPrintedDynamic` | internal | `L383` | `10` | `(mI, curRank, tgt, barsSince, isSudden, nxtConfirms, minHoldBars) -> bool` | - |
+| `_solveGlobalPrintedDynamics` | internal | `L400` | `8` | `(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars, minHoldBars) -> tuple[list[str], int]` | Generalized Urtext Global Printed Dynamics Solver (4-bar hysteresis + subito + sparse-climax protection). |
 
 ---
 

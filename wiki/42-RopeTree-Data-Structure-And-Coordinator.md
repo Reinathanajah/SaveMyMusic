@@ -32,8 +32,8 @@ $$
 
 - **Architectural Layer**: **Layer 5A: Adaptive RopeTree**
 - **Owned Tree Nodes**: `4` module(s) (`RopeCoordinator.py, RopeTree.py, SliceCandidateProposer.py, __init__.py`)
-- **Graphify Community Membership**: `Community 18`, `Community 19`, `Community 85`
-- **Live AST Footprint**: `44` Graphify symbol nodes, `396` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 15`, `Community 19`, `Community 85`, `Community 113`, `Community 125`
+- **Live AST Footprint**: `45` Graphify symbol nodes, `406` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -50,8 +50,8 @@ flowchart LR
     OW_engine_ropetree___init___py["__init__.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (58)"]
-    DN_engine_Config_py["Config.py (22)"]
+    DN_engine_Schema_py["Schema.py (59)"]
+    DN_engine_Config_py["Config.py (24)"]
     DN_engine_ropetree_OrchestrationPrior_py["OrchestrationPrior.py (11)"]
     DN_engine_spectral_CQTNMF_py["CQTNMF.py (10)"]
     DN_engine_calibration_DeTailStore_py["DeTailStore.py (6)"]
@@ -88,8 +88,8 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `58` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/Config.py` | `22` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/Schema.py` | `59` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Config.py` | `24` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/ropetree/OrchestrationPrior.py` | `11` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 | `engine/spectral/CQTNMF.py` | `10` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
 | `engine/calibration/DeTailStore.py` | `6` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
@@ -109,7 +109,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ropetree/RopeCoordinator.py` | `engine.ropetree.RopeCoordinator` | `299` | `14` | `C19` | `157` | `0` | `0` | `5` / `5` |
+| `engine/ropetree/RopeCoordinator.py` | `engine.ropetree.RopeCoordinator` | `319` | `14` | `C15` | `167` | `0` | `0` | `5` / `6` |
 | `engine/ropetree/RopeTree.py` | `engine.ropetree.RopeTree` | `324` | `12` | `C19` | `162` | `0` | `2` | `1` / `0` |
 | `engine/ropetree/SliceCandidateProposer.py` | `engine.ropetree.SliceCandidateProposer` | `151` | `15` | `C85` | `65` | `0` | `0` | `0` / `5` |
 | `engine/ropetree/__init__.py` | `engine.ropetree` | `21` | `0` | `C19` | `12` | `0` | `0` | `0` / `0` |
@@ -126,10 +126,11 @@ flowchart LR
 | `partitionGraphIntoRopeTree` | **public** | `L91` | `8` | `(graph, audio, sampleRate, preset, ropeCfg) -> RopeTree` | Partition a CandidateNoteGraph into 2-4 bar RopeSlices aligned to dynamic beats. |
 | `_beamSearchTuttiSlice` | internal | `L130` | `14` | `(sliceObj, V, wSustain, hClean, keys, preset, store, prior, cqtCfg, nmfCfg, localNmfCfg, rop...` | - |
 | `_selectSliceInstIds` | internal | `L176` | `7` | `(sliceObj, preset) -> list[str]` | - |
-| `refineDirtySlice` | **public** | `L184` | `12` | `(sliceObj, fullAudio, sampleRate, preset, store, prior, cqtCfg, nmfCfg, ropeCfg, dynamic) ->...` | Adaptive slice refiner governed by `slice_obj.depth_level` (1=solo, 2=family, 3=tutti beam). |
-| `_shiftNotesToSlice` | internal | `L223` | `3` | `(localNotes, sliceStartSec, sliceEndSec) -> list[NoteEvent]` | - |
-| `_commitSliceResiduals` | internal | `L236` | `6` | `(tree, dirtySlices, residuals, bestBySlice, dirtyThreshold) -> None` | - |
-| `runAdaptiveRefinementLoop` | **public** | `L253` | `14` | `(tree, fullAudio, sampleRate, preset, store, prior, cqtCfg, nmfCfg, ropeCfg, residualEvalFn,...` | Bounded closed-loop refinement over dirty slices in `RopeTree`. |
+| `_sliceObsCqt` | internal | `L184` | `3` | `(segAudio, sliceObj, cqtCfg, vObsPrecomputed) -> np.ndarray` | R15: Slice precomputed tuning-aligned HotSpectralDB.vCqt when available. |
+| `refineDirtySlice` | **public** | `L199` | `12` | `(sliceObj, fullAudio, sampleRate, preset, store, prior, cqtCfg, nmfCfg, ropeCfg, dynamic, vO...` | Adaptive slice refiner governed by `slice_obj.depth_level` (1=solo, 2=family, 3=tutti beam). |
+| `_shiftNotesToSlice` | internal | `L239` | `3` | `(localNotes, sliceStartSec, sliceEndSec) -> list[NoteEvent]` | - |
+| `_commitSliceResiduals` | internal | `L252` | `6` | `(tree, dirtySlices, residuals, bestBySlice, dirtyThreshold) -> None` | - |
+| `runAdaptiveRefinementLoop` | **public** | `L269` | `14` | `(tree, fullAudio, sampleRate, preset, store, prior, cqtCfg, nmfCfg, ropeCfg, residualEvalFn,...` | Bounded closed-loop refinement over dirty slices in `RopeTree`. |
 
 ### `engine/ropetree/RopeTree.py`
 

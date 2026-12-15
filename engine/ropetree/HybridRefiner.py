@@ -152,6 +152,61 @@ def _computeDtwFrameMapping(
     )
 
 
+def _warpMs4SpectrogramToObs(
+    vSrc: np.ndarray,
+    obsPts: np.ndarray,
+    synPts: np.ndarray,
+    totalObsFrames: int,
+    leadInFrames: int,
+) -> np.ndarray:
+    """R4: DTW-warp real MS4 CQT spectrogram onto observed HotSpectralDB frame axis."""
+    evalLen = max(1, totalObsFrames - leadInFrames)
+    synIdx = np.clip(
+        np.round(np.interp(np.arange(evalLen, dtype=np.float64), obsPts, synPts)).astype(int),
+        0,
+        max(0, vSrc.shape[1] - 1),
+    )
+    out = np.zeros((vSrc.shape[0], totalObsFrames), dtype=np.float64)
+    out[:, leadInFrames : leadInFrames + evalLen] = vSrc[:, synIdx]
+    return out
+
+
+def _scoreAlignedBarResiduals(
+    barBounds: list[tuple[int, float, float]],
+    vObsEval: np.ndarray,
+    vDry: np.ndarray,
+    vWet: np.ndarray,
+    obsPts: np.ndarray,
+    synPts: np.ndarray,
+    weights: np.ndarray,
+    leadInSec: float,
+    fsec: float,
+    dirtyThreshold: float,
+    store: DeTailStore | None,
+    runId: str | None,
+) -> tuple[list[ResidualBar], dict[int, float]]:
+    residualBars: list[ResidualBar] = []
+    barResMap: dict[int, float] = {}
+    obsTot, synTot = vObsEval.shape[1], vDry.shape[1]
+    for mNum, oT0, oT1 in barBounds:
+        of0 = max(0, min(obsTot - 1, int(round(max(0.0, oT0 - leadInSec) / fsec))))
+        of1 = max(of0 + 2, min(obsTot, int(round(max(0.0, oT1 - leadInSec) / fsec))))
+        sf0 = max(0, min(synTot - 1, int(round(float(np.interp(of0, obsPts, synPts))))))
+        sf1 = max(sf0 + 2, min(synTot, int(round(float(np.interp(of1, obsPts, synPts))))))
+        Vo, Vd, Vw = vObsEval[:, of0:of1], vDry[:, sf0:sf1], vWet[:, sf0:sf1]
+        if Vd.shape[1] >= 2 and Vd.shape[1] != Vo.shape[1]:
+            idxMap = np.clip(np.round(np.linspace(0, Vd.shape[1] - 1, Vo.shape[1])).astype(int), 0, Vd.shape[1] - 1)
+            Vd, Vw = Vd[:, idxMap], Vw[:, idxMap]
+        rBar = _lagAlignedHallResidual(Vo, Vd, Vw, weights, maxLagFrames=6)
+        conf = round(float(np.clip(1.0 - rBar, 0.0, 1.0)), 4)
+        rb = ResidualBar(measureNumber=mNum, startSec=round(oT0, 4), endSec=round(oT1, 4), cqtResidual=rBar, confidence=conf, flagged=(rBar >= dirtyThreshold))
+        residualBars.append(rb)
+        barResMap[mNum] = rBar
+        if store is not None and runId is not None:
+            store.saveResidualBar(runId, mNum, rb.startSec, rb.endSec, rBar, conf)
+    return residualBars, barResMap
+
+
 def evaluateFullGraphMusesoundsResiduals(
     graph: CandidateNoteGraph,
     fullAudio: np.ndarray,
@@ -167,6 +222,7 @@ def evaluateFullGraphMusesoundsResiduals(
     codecProfile: CodecProfile = "social_lossy_mix",
     dirtyThreshold: float = 0.72,
     vObsPrecomputed: np.ndarray | None = None,
+    outMs4Spectrograms: dict[str, np.ndarray] | None = None,
 ) -> tuple[list[ResidualBar], dict[int, float]]:
     """Render full graph via MuseScore 4.7.8 + Hall RIR once and score every measure via DTW NNLS."""
     empLoaded = store.loadCodecWeights(preset.name, codecProfile) if (store is not None and codecProfile != "none") else None
@@ -195,27 +251,14 @@ def evaluateFullGraphMusesoundsResiduals(
         leadInFrames, leadInSec = 0, 0.0
     vObsEval = vObs[:, leadInFrames:]
     obsPts, synPts = _computeDtwFrameMapping(vObsEval, vDry, cqtCfg.binsPerOctave)
+    if outMs4Spectrograms is not None and vDry.shape[1] > 0:
+        outMs4Spectrograms["vSynDry"] = _warpMs4SpectrogramToObs(vDry, obsPts, synPts, vObs.shape[1], leadInFrames)
+        outMs4Spectrograms["vSynWet"] = _warpMs4SpectrogramToObs(vWet, obsPts, synPts, vObs.shape[1], leadInFrames)
 
-    residualBars: list[ResidualBar] = []
-    barResMap: dict[int, float] = {}
-    obsTot, synTot = vObsEval.shape[1], vDry.shape[1]
-    for mNum, oT0, oT1 in barBounds:
-        of0 = max(0, min(obsTot - 1, int(round(max(0.0, oT0 - leadInSec) / fsec))))
-        of1 = max(of0 + 2, min(obsTot, int(round(max(0.0, oT1 - leadInSec) / fsec))))
-        sf0 = max(0, min(synTot - 1, int(round(float(np.interp(of0, obsPts, synPts))))))
-        sf1 = max(sf0 + 2, min(synTot, int(round(float(np.interp(of1, obsPts, synPts))))))
-        Vo, Vd, Vw = vObsEval[:, of0:of1], vDry[:, sf0:sf1], vWet[:, sf0:sf1]
-        if Vd.shape[1] >= 2 and Vd.shape[1] != Vo.shape[1]:
-            idxMap = np.clip(np.round(np.linspace(0, Vd.shape[1] - 1, Vo.shape[1])).astype(int), 0, Vd.shape[1] - 1)
-            Vd, Vw = Vd[:, idxMap], Vw[:, idxMap]
-        rBar = _lagAlignedHallResidual(Vo, Vd, Vw, weights, maxLagFrames=6)
-        conf = round(float(np.clip(1.0 - rBar, 0.0, 1.0)), 4)
-        rb = ResidualBar(measureNumber=mNum, startSec=round(oT0, 4), endSec=round(oT1, 4), cqtResidual=rBar, confidence=conf, flagged=(rBar >= dirtyThreshold))
-        residualBars.append(rb)
-        barResMap[mNum] = rBar
-        if store is not None and runId is not None:
-            store.saveResidualBar(runId, mNum, rb.startSec, rb.endSec, rBar, conf)
-    return residualBars, barResMap
+    return _scoreAlignedBarResiduals(
+        barBounds, vObsEval, vDry, vWet, obsPts, synPts, weights,
+        leadInSec, fsec, dirtyThreshold, store, runId,
+    )
 
 
 def _selectDirtySliceProposals(
@@ -386,6 +429,10 @@ def _buildHybridUpdatedGraph(
     )
 
 
+def _meanBarResidual(residualBars: list[ResidualBar]) -> float:
+    return round(float(np.mean([rb.cqtResidual for rb in residualBars])), 5) if residualBars else 0.0
+
+
 def runHybridRopetreeDnaLoop(
     graph: CandidateNoteGraph,
     fullAudio: np.ndarray,
@@ -404,6 +451,7 @@ def runHybridRopetreeDnaLoop(
     maxDirtySlicesToRefine: int = 4,
     renderMusesounds: bool = True,
     hotDb: HotSpectralDB | None = None,
+    outMs4Spectrograms: dict[str, np.ndarray] | None = None,
 ) -> tuple[CandidateNoteGraph, list[ResidualBar], HybridRopeLoopReport]:
     """Closed-Loop Adaptive Rope-Tree + DNA-Adapted Prior + MuseSounds Core + Hall RT60."""
     ccfg, rcfg = cqtCfg or CQTConfig(), ropeCfg or RopeTreeConfig()
@@ -413,7 +461,7 @@ def runHybridRopetreeDnaLoop(
     if not allSlices:
         return graph, [], HybridRopeLoopReport(0, 0, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0, adaptedPrior.chromaticTolerance)
 
-    vObsFull = computePhaseInvariantCqt(fullAudio, ccfg, tuning=hallProf.tuningBins)
+    vObsFull = hotDb.vCqt if hotDb is not None else computePhaseInvariantCqt(fullAudio, ccfg, tuning=hallProf.tuningBins)
     synTuning = store.loadSynTuningBins(preset.name)
     empLoaded = store.loadCodecWeights(preset.name, codecProfile) if codecProfile != "none" else None
     weights = computeCodecCqtWeights(ccfg, codecProfile, empiricalWeights=(empLoaded[0] if empLoaded else None))
@@ -425,11 +473,12 @@ def runHybridRopetreeDnaLoop(
         residualBars, barResMap = evaluateFullGraphMusesoundsResiduals(
             graph, fullAudio, sampleRate, preset, hallProf, ccfg,
             exportCfg=exportCfg, store=store, runId=runId, musescorePath=musescorePath,
-            ffmpegPath=ffmpegPath, codecProfile=codecProfile, dirtyThreshold=0.72, vObsPrecomputed=vObsFull,
+            ffmpegPath=ffmpegPath, codecProfile=codecProfile, dirtyThreshold=0.72,
+            vObsPrecomputed=vObsFull, outMs4Spectrograms=outMs4Spectrograms,
         )
         rendersExecuted = 1
 
-    meanBarBefore = round(float(np.mean([rb.cqtResidual for rb in residualBars])), 5) if residualBars else 0.0
+    meanBarBefore = _meanBarResidual(residualBars)
     meanSliceBefore, dirtyInitial = _propagateBarResidualsToTree(tree, allSlices, barResMap)
     dirtyTargets, modifiedProposals = _selectDirtySliceProposals(
         tree, preset, store, adaptedPrior, vObsFull, ccfg, codecProfile, maxDirtySlicesToRefine, hotDb
@@ -440,7 +489,7 @@ def runHybridRopetreeDnaLoop(
     )
     finalNotes = tree.flattenNotes() if slicesImproved > 0 else [n.model_copy() for n in graph.notes]
     updatedGraph = _buildHybridUpdatedGraph(graph, preset, finalNotes, residualBars, hallProf)
-    meanBarAfter = round(float(np.mean([rb.cqtResidual for rb in residualBars])), 5) if residualBars else 0.0
+    meanBarAfter = _meanBarResidual(residualBars)
     meanSliceAfter = round(float(np.mean([s.cqtResidual for s in tree.allSlices()])), 5)
     rep = HybridRopeLoopReport(
         len(residualBars), len(allSlices), dirtyInitial, len(dirtyTargets),

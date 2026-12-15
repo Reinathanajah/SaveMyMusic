@@ -258,12 +258,14 @@ def _resolveBarExpression(
     keyMode: str = "major",
 ) -> str:
     expr = _STYLE_EXPRESSION_WORD.get(st, "espressivo")
-    if expr in ("cantabile", "espressivo", "grazioso", "appassionato", "con fuoco"):
+    if expr in ("semplice", "cantabile", "espressivo", "grazioso", "appassionato", "con fuoco"):
         totalNotes = sum(n.noteCount for n in barNodes)
         barDur = max(0.1, max((n.endSec - n.startSec for n in barNodes), default=1.0))
         nps = totalNotes / barDur
-        if 0 < totalNotes and nps < 2.5:
+        if 0 < totalNotes and nps < 2.5 and expr != "semplice":
             return "mesto" if keyMode == "minor" else "espressivo"
+        if expr == "semplice" and nps > 8.0:
+            return "con fuoco"
         if nps > 10.0 or (expr in ("cantabile", "espressivo") and tempoBpm > 135.0 and nps >= 5.0):
             return "con fuoco"
     return expr

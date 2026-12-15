@@ -14,7 +14,9 @@ import numpy as np
 # Canonical Single-Writer SSA ownership contract (0 RAW/WAR/WAW hazards across the 12-wave graph).
 SINGLE_WRITER_OWNERS: dict[str, str] = {
     "audioMeta": "Pipeline.ingress",
+    "structurePre": "StructureAnalyzer",
     "hotSpectralDb": "HotSpectralDB",
+    "routingPlan": "RoutingPolicy",
     "transkunCache": "TranskunCacheBridge",
     "yourmt3Cache": "YourMT3CacheBridge",
     "posteriors": "NeuralFrontend",
@@ -22,7 +24,10 @@ SINGLE_WRITER_OWNERS: dict[str, str] = {
     "motifLedger": "FormAnalyzer",
     "dnaPrior": "DNASolver",
     "busBaseline": "DualClockBus",
+    "ropeResidualOverrides": "HybridRefiner",
     "t5Fusion": "PosteriorAttributeFuser",
+    "mixerSolution": "DynamicMixerSolver",
+    "eigenReport": "EigenNewton",
     "trackAPreQuant": "Pipeline.dualOutput",
 }
 

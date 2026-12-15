@@ -26,7 +26,7 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `4` module(s) (`CorpusBuilder.py, CorpusCatalog.py, ExternalFetcher.py, ScoreParsers.py`)
-- **Graphify Community Membership**: `Community 42`, `Community 79`, `Community 111`
+- **Graphify Community Membership**: `Community 42`, `Community 79`, `Community 111`, `Community 124`, `Community 127`
 - **Live AST Footprint**: `71` Graphify symbol nodes, `685` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

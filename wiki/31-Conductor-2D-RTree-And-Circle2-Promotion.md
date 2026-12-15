@@ -32,7 +32,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`ConductorPass.py, RTree2D.py`)
-- **Graphify Community Membership**: `Community 3`, `Community 59`
+- **Graphify Community Membership**: `Community 3`, `Community 84`, `Community 86`
 - **Live AST Footprint**: `33` Graphify symbol nodes, `253` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -41,8 +41,8 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_conductor___init___py["__init__.py (8)"]
-    UP_engine_Pipeline_py["Pipeline.py (3)"]
     UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (3)"]
+    UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_conductor_ConductorPass_py["ConductorPass.py"]
@@ -52,7 +52,7 @@ flowchart LR
     DN_engine_Schema_py["Schema.py (40)"]
     DN_engine_Config_py["Config.py (7)"]
   end
-  UP_engine_Pipeline_py --> OW_engine_conductor_ConductorPass_py
+  UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_conductor_ConductorPass_py
   UP_engine_conductor___init___py --> OW_engine_conductor_ConductorPass_py
   UP_engine_PipelineRMSExport_py --> OW_engine_conductor_ConductorPass_py
   OW_engine_conductor_ConductorPass_py --> DN_engine_Schema_py
@@ -67,8 +67,8 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/conductor/__init__.py` | `8` | [27-Grid-Viterbi-DP-Quantizer](27-Grid-Viterbi-DP-Quantizer.md) |
-| `engine/Pipeline.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineRMSExport.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/coupled/CoupledGraphRunner.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -92,7 +92,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/ConductorPass.py` | `engine.conductor.ConductorPass` | `424` | `15` | `C3` | `144` | `2` | `1` | `1` / `11` |
+| `engine/conductor/ConductorPass.py` | `engine.conductor.ConductorPass` | `424` | `15` | `C84` | `144` | `2` | `1` | `1` / `11` |
 | `engine/conductor/RTree2D.py` | `engine.conductor.RTree2D` | `238` | `9` | `C3` | `109` | `0` | `4` | `1` / `0` |
 
 ### `engine/conductor/ConductorPass.py`

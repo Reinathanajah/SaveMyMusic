@@ -146,6 +146,9 @@ def _buildPedalMaps(
         sQ = (sAbs // 6) * 6
         eQ = max(sQ + 6, min(maxTotal, int(round(eAbs / 6.0)) * 6))
         if ped.pedalType == "sustain":
+            barOver = eQ % measureDivs
+            if 0 < barOver <= 6 and (eQ - barOver) >= sQ + minDur:
+                eQ -= barOver
             sustainSpans.append((sQ, eQ))
         else:
             unaSpans.append((sQ, eQ))
@@ -179,16 +182,46 @@ def _buildExpressionMap(graph: CandidateNoteGraph, totalMeasures: int) -> dict[t
     return exprMap
 
 
+def _spanHasSafeBucketPitches(
+    buckets: dict | None,
+    instId: str,
+    sAbs: int,
+    eAbs: int,
+    measureDivs: int,
+    is8va: bool,
+    minSafeHigh: int = 67,
+    maxSafeLow: int = 45,
+) -> bool:
+    if buckets is None:
+        return True
+    sm = sAbs // measureDivs
+    em = max(sm, (eAbs - 1) // measureDivs)
+    for mIdx in range(sm, em + 1):
+        base = mIdx * measureDivs
+        for v in (1, 2):
+            for ev in buckets.get((instId, v, mIdx), ()):
+                absPos = base + ev[0]
+                if sAbs <= absPos < eAbs:
+                    if is8va and ev[2] < minSafeHigh:
+                        return False
+                    if (not is8va) and ev[2] > maxSafeLow:
+                        return False
+    return True
+
+
 def _buildOctaveShiftMap(
     graph: CandidateNoteGraph,
     validInstIds: set[str],
     measureDivs: int,
     totalMeasures: int,
     divisions: int,
+    buckets: dict | None = None,
 ) -> dict[tuple[str, int], dict[int, list[str]]]:
-    """FIX-11: Map 8va/8vb spans cleanly to beat/barline boundaries (no `-3` leak into previous bar!)."""
+    """FIX-11 + S12: Map 8va/8vb spans cleanly to beat/barline boundaries with safe pitch floor & >=2-beat span."""
     octaveMap: dict[tuple[str, int], dict[int, list[str]]] = {}
     maxTotal = totalMeasures * measureDivs
+    minSpanDivs = (2 * divisions) if totalMeasures >= 4 else divisions
+    rawByInst: dict[tuple[str, str], list[tuple[int, int]]] = {}
     for osh in graph.octaveShifts:
         if osh.instrumentId not in validInstIds:
             continue
@@ -196,10 +229,28 @@ def _buildOctaveShiftMap(
         rawE = max(rawS + 6, min(maxTotal, _timeToAbsDiv(osh.endSec, graph, divisions)))
         sAbs = max(0, min(maxTotal - 6, _snapToBeatOrBarline(rawS, divisions, measureDivs, tol=4)))
         eAbs = max(sAbs + 6, min(maxTotal, _snapToBeatOrBarline(rawE, divisions, measureDivs, tol=4)))
-        sm = min(totalMeasures - 1, sAbs // measureDivs)
-        em = min(totalMeasures - 1, max(0, eAbs - 1) // measureDivs)
-        octaveMap.setdefault((osh.instrumentId, sm), {}).setdefault(sAbs - sm * measureDivs, []).append(
-            "down" if osh.shiftType == "8va" else "up"
-        )
-        octaveMap.setdefault((osh.instrumentId, em), {}).setdefault(eAbs - em * measureDivs, []).append("stop")
+        if (eAbs - sAbs) < minSpanDivs:
+            continue
+        if not _spanHasSafeBucketPitches(buckets, osh.instrumentId, sAbs, eAbs, measureDivs, osh.shiftType == "8va"):
+            continue
+        rawByInst.setdefault((osh.instrumentId, osh.shiftType), []).append((sAbs, eAbs))
+
+    for (iid, sType), spans in rawByInst.items():
+        merged: list[tuple[int, int]] = []
+        for sAbs, eAbs in sorted(spans):
+            if (
+                merged
+                and (sAbs - merged[-1][1]) <= divisions
+                and _spanHasSafeBucketPitches(buckets, iid, merged[-1][1], sAbs, measureDivs, sType == "8va")
+            ):
+                merged[-1] = (merged[-1][0], max(merged[-1][1], eAbs))
+            else:
+                merged.append((sAbs, eAbs))
+        for sAbs, eAbs in merged:
+            sm = min(totalMeasures - 1, sAbs // measureDivs)
+            em = min(totalMeasures - 1, max(0, eAbs - 1) // measureDivs)
+            octaveMap.setdefault((iid, sm), {}).setdefault(sAbs - sm * measureDivs, []).append(
+                "down" if sType == "8va" else "up"
+            )
+            octaveMap.setdefault((iid, em), {}).setdefault(eAbs - em * measureDivs, []).append("stop")
     return octaveMap

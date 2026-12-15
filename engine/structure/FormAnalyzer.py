@@ -137,6 +137,68 @@ def _snapOctaveEndpoints(
     return _beatToSec(bSSnap, graph, spb), _beatToSec(bESnap, graph, spb)
 
 
+def _isClusterUnsafe(c: tuple[float, float, int, int], isHigh: bool, minSafeHigh: int, maxSafeLow: int) -> bool:
+    return (c[2] < minSafeHigh) if isHigh else (c[3] > maxSafeLow)
+
+
+def _secToBeat(tSec: float, graph: CandidateNoteGraph, spb: float) -> float:
+    return mapTimeToFractionalBeat(tSec, graph.beatTimesSec, graph.tempoBpm) if len(graph.beatTimesSec) >= 2 else tSec / spb
+
+
+def _clustersInWindow(
+    clusters: list[tuple[float, float, int, int]],
+    sT: float,
+    eT: float,
+) -> list[tuple[float, float, int, int]]:
+    return [c for c in clusters if (sT - 0.015) <= c[0] < (eT - 0.015)]
+
+
+def _safeInnerRange(badMask: list[bool]) -> tuple[int, int] | None:
+    lo, hi = 0, len(badMask)
+    while lo < hi and badMask[lo]:
+        lo += 1
+    while hi > lo and badMask[hi - 1]:
+        hi -= 1
+    if lo >= hi or any(badMask[lo:hi]):
+        return None
+    return lo, hi
+
+
+def _trimUnsafeOctaveEndpoints(
+    clusters: list[tuple[float, float, int, int]],
+    sT: float,
+    eT: float,
+    isHigh: bool,
+    graph: CandidateNoteGraph,
+    spb: float,
+    minSafeHigh: int = 67,
+    maxSafeLow: int = 45,
+) -> tuple[float, float] | None:
+    """Enforce safe pitch bounds inside snapped 8va (`minPitch >= 67`) / 8vb (`maxPitch <= 45`) spans."""
+    inside = _clustersInWindow(clusters, sT, eT)
+    if not inside:
+        return None
+    badMask = [_isClusterUnsafe(c, isHigh, minSafeHigh, maxSafeLow) for c in inside]
+    if not any(badMask):
+        return sT, eT
+    bounds = _safeInnerRange(badMask)
+    if bounds is None:
+        return None
+    lo, hi = bounds
+    newS, newE = sT, eT
+    if lo > 0:
+        bNext = _secToBeat(inside[lo][0], graph, spb)
+        newS = max(sT, _beatToSec(float(math.floor(bNext + 1e-4)), graph, spb))
+        if inside[lo - 1][0] >= newS - 0.015:
+            newS = _beatToSec(float(math.ceil(bNext - 1e-4)), graph, spb)
+    if hi < len(inside):
+        newE = min(eT, _beatToSec(float(math.floor(_secToBeat(inside[hi][0], graph, spb) + 1e-4)), graph, spb))
+    if newE <= newS + 0.1:
+        return None
+    recheck = _clustersInWindow(clusters, newS, newE)
+    return (newS, newE) if recheck and not any(_isClusterUnsafe(c, isHigh, minSafeHigh, maxSafeLow) for c in recheck) else None
+
+
 def _flushOctaveRun(
     shifts: list[OctaveShiftEvent],
     clusters: list[tuple[float, float, int, int]],
@@ -161,6 +223,10 @@ def _flushOctaveRun(
         graph,
         spb,
     )
+    trimmed = _trimUnsafeOctaveEndpoints(clusters, sT, eT, shiftType == "8va", graph, spb)
+    if trimmed is None:
+        return
+    sT, eT = trimmed
     if _beatSpan(sT, eT, graph, spb) >= minBeats:
         shifts.append(
             OctaveShiftEvent(
@@ -216,20 +282,43 @@ def _scanOctaveShiftRuns(
     return shifts
 
 
+def _gapIsSafeForOctaveMerge(
+    clusters: list[tuple[float, float, int, int]],
+    t0: float,
+    t1: float,
+    isHigh: bool,
+    minSafeHigh: int = 67,
+    maxSafeLow: int = 45,
+) -> bool:
+    for cT0, _, loP, hiP in clusters:
+        if (t0 - 0.015) <= cT0 < (t1 + 0.015):
+            if isHigh and loP < minSafeHigh:
+                return False
+            if (not isHigh) and hiP > maxSafeLow:
+                return False
+    return True
+
+
 def _mergeOctaveShifts(
     shifts: list[OctaveShiftEvent],
     graph: CandidateNoteGraph,
     spb: float,
+    clustersByInst: dict[str, list[tuple[float, float, int, int]]] | None = None,
 ) -> list[OctaveShiftEvent]:
     shifts.sort(key=lambda s: (s.instrumentId, s.shiftType, s.startSec))
     merged: list[OctaveShiftEvent] = []
     for sh in shifts:
-        if (
-            merged
+        canMerge = (
+            bool(merged)
             and merged[-1].instrumentId == sh.instrumentId
             and merged[-1].shiftType == sh.shiftType
             and _beatSpan(merged[-1].endSec, sh.startSec, graph, spb) <= 1.0
-        ):
+        )
+        if canMerge and clustersByInst is not None:
+            canMerge = _gapIsSafeForOctaveMerge(
+                clustersByInst.get(sh.instrumentId, []), merged[-1].endSec, sh.startSec, sh.shiftType == "8va"
+            )
+        if canMerge:
             merged[-1] = merged[-1].model_copy(update={"endSec": max(merged[-1].endSec, sh.endSec)})
         else:
             merged.append(sh)
@@ -240,11 +329,11 @@ def detectOctaveShifts(
     graph: CandidateNoteGraph,
     preset: InstrumentationPreset,
     highTriggerMidi: int = 91,  # G6 (4 ledger lines above treble staff)
-    highSustainMidi: int = 81,  # A5 (1 ledger line above treble staff)
+    highSustainMidi: int = 72,  # C5 (written C4 under 8va; safe floor enforced >= G4/67)
     lowTriggerMidi: int = 31,   # G1 (below bass staff)
     lowSustainMidi: int = 38,   # D2
     minNotes: int = 4,
-    minBeats: float = 1.5,
+    minBeats: float = 2.0,
 ) -> list[OctaveShiftEvent]:
     """
     Detect clean, publication-grade `8va` (treble) and `8vb` (bass) octave-shift spans
@@ -260,10 +349,12 @@ def detectOctaveShifts(
     for n in graph.notes:
         byInst.setdefault(n.instrumentId, []).append(n)
 
+    clustersByInst: dict[str, list[tuple[float, float, int, int]]] = {}
     for instId, notes in byInst.items():
         if not notes:
             continue
         clusters = _clusterInstrumentNotes(notes)
+        clustersByInst[instId] = clusters
         if instId in trebleIds:
             shifts.extend(
                 _scanOctaveShiftRuns(
@@ -279,7 +370,7 @@ def detectOctaveShifts(
                 )
             )
 
-    return _mergeOctaveShifts(shifts, graph, spb)
+    return _mergeOctaveShifts(shifts, graph, spb, clustersByInst=clustersByInst)
 
 
 def _addFormMarker(

@@ -40,7 +40,7 @@ $$
 
 - **Architectural Layer**: **Layer 8: Polar Evaluation & Audits**
 - **Owned Tree Nodes**: `2` module(s) (`PolarEvaluator.py, __init__.py`)
-- **Graphify Community Membership**: `Community 41`
+- **Graphify Community Membership**: `Community 41`, `Community 85`
 - **Live AST Footprint**: `10` Graphify symbol nodes, `92` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
