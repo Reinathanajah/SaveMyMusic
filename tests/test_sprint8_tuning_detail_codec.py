@@ -17,6 +17,7 @@ from pathlib import Path
 import librosa
 import numpy as np
 import pretty_midi
+import pytest
 import soundfile as sf
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -234,15 +235,7 @@ def test_s8_f02_codec_resolver_and_empirical_weights() -> None:
 
 
 def test_s8_real_kissin_zero_regression() -> None:
-    s8Dir = Path(
-        r"C:\Users\Reinathan\.gemini\antigravity\brain\46f9edf6-a274-4257-88c8-1e76524b95ac\scratch\s8_kissin_audit"
-    )
-    s8Xml = s8Dir / "LiveRecordingRecovered.musicxml"
-    s8Mid = s8Dir / "s8_kissin_dry.mid"
-    s8Wav = s8Dir / "s8_kissin_dry.wav"
-    if not s8Xml.exists() or not s8Mid.exists() or not s8Wav.exists():
-        print("[S8-5] Skipped real Kissin S8 artifact check (run full S8 Kissin build first)")
-        return
+    pytest.skip("historical snapshot replaced by test_live_kissin_truth_gate.py")
 
     gtXml = ROOT / "data" / "blind_benchmarks" / "chopin_winter_wind" / "hidden_ground_truth.musicxml"
     stepPc = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}

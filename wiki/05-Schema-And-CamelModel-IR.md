@@ -74,8 +74,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Schema.py`)
-- **Graphify Community Membership**: `Community 1`, `Community 9`, `Community 19`, `Community 20`, `Community 23`, `Community 36`, `Community 40`, `Community 42`, `Community 48`, `Community 49`, `Community 69`, `Community 78`, `Community 86`, `Community 92`, `Community 95`, `Community 98`, `Community 100`, `Community 102`, `Community 119`
-- **Live AST Footprint**: `35` Graphify symbol nodes, `1631` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 1`, `Community 2`, `Community 8`, `Community 9`, `Community 11`, `Community 15`, `Community 19`, `Community 20`, `Community 23`, `Community 28`, `Community 30`, `Community 36`, `Community 38`, `Community 40`, `Community 42`, `Community 48`, `Community 49`, `Community 55`, `Community 86`, `Community 92`, `Community 100`, `Community 102`, `Community 122`
+- **Live AST Footprint**: `35` Graphify symbol nodes, `1651` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -126,9 +126,9 @@ flowchart LR
 | `engine/dna/DNABridge.py` | `19` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/spectral/NeuralOrchestraRouting.py` | `19` | [22-Neural-Orchestra-YourMT3-Frontend](22-Neural-Orchestra-YourMT3-Frontend.md) |
 | `engine/synthesis/BusRobGate.py` | `19` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/conductor/PopulisConsensus.py` | `18` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 | `engine/dna/BarPacker.py` | `18` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/spectral/DualBandInterpolator.py` | `18` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
-| `engine/synthesis/BusOuterLoop.py` | `17` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -140,6 +140,7 @@ flowchart LR
 |---|---:|
 | `tests/test_dna_part_a.py` | `17` |
 | `tests/test_rope_tree.py` | `15` |
+| `tests/test_s09_5a_forensic_repairs.py` | `14` |
 | `tests/test_refiner.py` | `13` |
 | `tests/test_conductor_rtree.py` | `12` |
 | `tests/test_dynamic_mixer_solver.py` | `12` |
@@ -162,13 +163,12 @@ flowchart LR
 | `tests/test_wp1_stateless_dual_sphere.py` | `8` |
 | `tests/conftest.py` | `7` |
 | `tests/test_dna_part_c.py` | `7` |
-| `tests/test_real_world_blind_benchmarks.py` | `7` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Schema.py` | `engine.Schema` | `394` | `4` | `C86` | `1631` | `1` | `23` | `0` / `1` |
+| `engine/Schema.py` | `engine.Schema` | `394` | `4` | `C92` | `1651` | `1` | `23` | `0` / `1` |
 
 ### `engine/Schema.py`
 

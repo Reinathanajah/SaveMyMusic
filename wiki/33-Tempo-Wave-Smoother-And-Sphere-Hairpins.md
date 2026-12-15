@@ -30,7 +30,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`SphereHairpinBuilder.py, TempoWaveSmoother.py`)
-- **Graphify Community Membership**: `Community 44`, `Community 48`
+- **Graphify Community Membership**: `Community 44`, `Community 48`, `Community 96`
 - **Live AST Footprint**: `28` Graphify symbol nodes, `200` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -88,7 +88,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/SphereHairpinBuilder.py` | `engine.conductor.SphereHairpinBuilder` | `314` | `14` | `C48` | `86` | `0` | `0` | `3` / `9` |
+| `engine/conductor/SphereHairpinBuilder.py` | `engine.conductor.SphereHairpinBuilder` | `314` | `14` | `C96` | `86` | `0` | `0` | `3` / `9` |
 | `engine/conductor/TempoWaveSmoother.py` | `engine.conductor.TempoWaveSmoother` | `373` | `13` | `C44` | `114` | `0` | `0` | `1` / `13` |
 
 ### `engine/conductor/SphereHairpinBuilder.py`

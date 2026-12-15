@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -19,7 +20,7 @@ def _check(cond: bool, msg: str, failures: list[str]) -> None:
         failures.append(msg)
 
 
-def main() -> int:
+def main(tmpPath: Path | None = None) -> int:
     failures: list[str] = []
     preset = loadPreset("solo_piano")
     sr = 44100
@@ -81,28 +82,33 @@ def main() -> int:
     print(f"[S3-1] Pedal consolidator OK: raw={len(rawPedals)} -> cleaned={len(sust)} (bar12={len(bar12)}, bar34={len(bar34)}, scale_lift={len(bar56)})")
 
     # 2. REAL MuseScore 4.7.8 Export Proof: verify clean XML `<pedal>` tags & exact bounded MIDI CC64 count!
-    scratch = Path(r"C:\Users\Reinathan\.gemini\antigravity\brain\46f9edf6-a274-4257-88c8-1e76524b95ac\scratch")
-    scratch.mkdir(parents=True, exist_ok=True)
-    xmlP = scratch / "s3_pedal_verify.musicxml"
-    midP = scratch / "s3_pedal_verify.mid"
-    g = CandidateNoteGraph(
-        presetName="solo_piano",
-        durationSec=10.0,
-        tempoBpm=120.0,
-        notes=notes,
-        pedals=cleaned,
-        beatTimesSec=[0.5 * k for k in range(20)],
-    )
-    writeMusicxmlScore(g, preset, xmlP, title="Sprint 3 Pedal Verify")
-    runMusescoreBatch([(xmlP, midP)])
+    tmpCtx = tempfile.TemporaryDirectory(prefix="smm_s3_pedal_") if tmpPath is None else None
+    scratch = tmpPath if tmpPath is not None else Path(tmpCtx.name)
+    try:
+        scratch.mkdir(parents=True, exist_ok=True)
+        xmlP = scratch / "s3_pedal_verify.musicxml"
+        midP = scratch / "s3_pedal_verify.mid"
+        g = CandidateNoteGraph(
+            presetName="solo_piano",
+            durationSec=10.0,
+            tempoBpm=120.0,
+            notes=notes,
+            pedals=cleaned,
+            beatTimesSec=[0.5 * k for k in range(20)],
+        )
+        writeMusicxmlScore(g, preset, xmlP, title="Sprint 3 Pedal Verify")
+        runMusescoreBatch([(xmlP, midP)])
 
-    root = ET.parse(xmlP).getroot()
-    xmlPedals = root.findall(".//pedal")
-    pm = pretty_midi.PrettyMIDI(str(midP))
-    cc64 = [cc for inst in pm.instruments for cc in inst.control_changes if cc.number == 64]
-    _check(len(xmlPedals) <= 2 * len(sust), f"XML pedal tags inflated: {len(xmlPedals)} for {len(sust)} spans", failures)
-    _check(len(cc64) <= 2 * len(sust) + 2, f"MIDI CC64 inflated: {len(cc64)} for {len(sust)} spans", failures)
-    print(f"[S3-2] REAL MuseScore 4.7.8 pedal export verified: spans={len(sust)}, XML_tags={len(xmlPedals)}, MIDI_CC64={len(cc64)}")
+        root = ET.parse(xmlP).getroot()
+        xmlPedals = root.findall(".//pedal")
+        pm = pretty_midi.PrettyMIDI(str(midP))
+        cc64 = [cc for inst in pm.instruments for cc in inst.control_changes if cc.number == 64]
+        _check(len(xmlPedals) <= 2 * len(sust), f"XML pedal tags inflated: {len(xmlPedals)} for {len(sust)} spans", failures)
+        _check(len(cc64) <= 2 * len(sust) + 2, f"MIDI CC64 inflated: {len(cc64)} for {len(sust)} spans", failures)
+        print(f"[S3-2] REAL MuseScore 4.7.8 pedal export verified: spans={len(sust)}, XML_tags={len(xmlPedals)}, MIDI_CC64={len(cc64)}")
+    finally:
+        if tmpCtx is not None:
+            tmpCtx.cleanup()
 
     if failures:
         print("\nSPRINT 3 FAILURES:")
@@ -112,6 +118,10 @@ def main() -> int:
 
     print("\nSPRINT 3 ISOLATED VERIFICATION PASSED!")
     return 0
+
+
+def test_sprint3_pedal_deinflation(tmp_path: Path) -> None:
+    assert main(tmp_path) == 0
 
 
 if __name__ == "__main__":

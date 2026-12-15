@@ -35,7 +35,7 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `4` module(s) (`MeasureXMLEmitter.py, MusicXMLWriter.py, NoteXMLBuilder.py, ScoreXMLAssembler.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 36`, `Community 37`, `Community 49`, `Community 69`, `Community 98`, `Community 112`
+- **Graphify Community Membership**: `Community 2`, `Community 36`, `Community 49`, `Community 55`, `Community 112`, `Community 122`
 - **Live AST Footprint**: `60` Graphify symbol nodes, `596` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

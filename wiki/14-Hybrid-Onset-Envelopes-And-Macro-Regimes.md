@@ -32,7 +32,7 @@ $$
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `1` module(s) (`OnsetEnvelopes.py`)
 - **Graphify Community Membership**: `Community 59`
-- **Live AST Footprint**: `16` Graphify symbol nodes, `108` incident edges, **`0` circular imports**
+- **Live AST Footprint**: `16` Graphify symbol nodes, `111` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -68,13 +68,15 @@ flowchart LR
 
 ### Verifying Test Suites (`tests/`)
 
-- **Indirectly verified**: exercised via end-to-end pipeline suites (`test_export_roundtrip.py`, `test_stage3b_heatmap_and_ensemble.py`, `test_wp1_stateless_dual_sphere.py`).
+| Test Suite | Graphify Reference Edges |
+|---|---:|
+| `tests/test_s09_5a_forensic_repairs.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/OnsetEnvelopes.py` | `engine.structure.OnsetEnvelopes` | `336` | `15` | `C59` | `108` | `0` | `0` | `0` / `15` |
+| `engine/structure/OnsetEnvelopes.py` | `engine.structure.OnsetEnvelopes` | `336` | `15` | `C59` | `111` | `0` | `0` | `0` / `15` |
 
 ### `engine/structure/OnsetEnvelopes.py`
 
@@ -84,7 +86,7 @@ flowchart LR
 |---|---|---:|---:|---|---|
 | `_clusterNoteOnsets` | internal | `L12` | `6` | `(notes, windowSec) -> list[tuple[float, list[NoteEvent]]]` | - |
 | `_computeAcousticOnsetEnv` | internal | `L33` | `4` | `(audio, sampleRate, nFrames, fps) -> np.ndarray` | - |
-| `_tagBassClusters` | internal | `L47` | `9` | `(clusters) -> tuple[list[bool], list[int]]` | - |
+| `_tagBassClusters` | internal | `L47` | `10` | `(clusters) -> tuple[list[bool], list[int]]` | - |
 | `_bassNeighborIois` | internal | `L60` | `4` | `(bi, bassIndices, clusters) -> tuple[float, float, float]` | - |
 | `_classifySingleBassRole` | internal | `L73` | `14` | `(bi, bassIndices, clusters, bassRole, inRapidRun) -> tuple[str, bool]` | - |
 | `_classifyBassClusterRoles` | internal | `L92` | `2` | `(clusters) -> tuple[list[bool], dict[int, str]]` | Two-sided look-ahead bass role classifier (`pickup` / `anchor` / `rapid_leap` / `rapid`). |

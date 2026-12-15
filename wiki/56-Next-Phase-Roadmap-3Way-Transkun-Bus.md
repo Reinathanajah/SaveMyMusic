@@ -104,8 +104,8 @@ $$
 
 - **Architectural Layer**: **Layer 2.5: Coupled 3-Way Bus**
 - **Owned Tree Nodes**: `9` module(s) (`PosteriorAttributeFuser.py, ScoreMotifGraph.py, StateTensor.py, TranskunCacheBridge.py, UrtextArbitrator.py, UrtextTrackBuilder.py, YourMT3CacheBridge.py, YourMT3LogitController.py, __init__.py`)
-- **Graphify Community Membership**: `Community 13`, `Community 17`, `Community 34`, `Community 36`, `Community 37`, `Community 47`, `Community 54`
-- **Live AST Footprint**: `146` Graphify symbol nodes, `1259` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 21`, `Community 31`, `Community 34`, `Community 36`, `Community 37`, `Community 47`, `Community 54`, `Community 74`, `Community 83`, `Community 102`, `Community 122`
+- **Live AST Footprint**: `147` Graphify symbol nodes, `1268` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -133,7 +133,7 @@ flowchart LR
   subgraph Downstream["Downstream Dependencies"]
     DN_engine_Schema_py["Schema.py (60)"]
     DN_engine_neural_yourmt3_YourMT3Runner_py["YourMT3Runner.py (13)"]
-    DN_engine_neural_transkun_Data_py["Data.py (9)"]
+    DN_engine_neural_transkun_Data_py["Data.py (10)"]
     DN_engine_spectral_HotSpectralDB_py["HotSpectralDB.py (8)"]
     DN_engine_neural_transkun_CRF_NeuralSemiCRFInterval_py["NeuralSemiCRFInterval.py (6)"]
     DN_engine_conductor_GlobalController_py["GlobalController.py (5)"]
@@ -196,7 +196,7 @@ flowchart LR
 |---|---:|---|
 | `engine/Schema.py` | `60` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/neural/yourmt3/YourMT3Runner.py` | `13` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
-| `engine/neural/transkun/Data.py` | `9` | [57-Vendored-Transkun-V2-Architecture-And-SemiCRF](57-Vendored-Transkun-V2-Architecture-And-SemiCRF.md) |
+| `engine/neural/transkun/Data.py` | `10` | [57-Vendored-Transkun-V2-Architecture-And-SemiCRF](57-Vendored-Transkun-V2-Architecture-And-SemiCRF.md) |
 | `engine/spectral/HotSpectralDB.py` | `8` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/neural/transkun/CRF/NeuralSemiCRFInterval.py` | `6` | [57-Vendored-Transkun-V2-Architecture-And-SemiCRF](57-Vendored-Transkun-V2-Architecture-And-SemiCRF.md) |
 | `engine/conductor/GlobalController.py` | `5` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
@@ -225,6 +225,7 @@ flowchart LR
 | `tests/test_s05_yourmt3_wpn4.py` | `16` |
 | `tests/test_s04_statetensor_transkun_rob.py` | `13` |
 | `tests/test_s07_taxonomy_motif_graph_populis.py` | `12` |
+| `tests/test_s09_5a_forensic_repairs.py` | `3` |
 | `tests/test_transition_step5_dual_winter_wind_full.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
@@ -232,11 +233,11 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/coupled/PosteriorAttributeFuser.py` | `engine.coupled.PosteriorAttributeFuser` | `396` | `13` | `C54` | `125` | `3` | `1` | `6` / `6` |
-| `engine/coupled/ScoreMotifGraph.py` | `engine.coupled.ScoreMotifGraph` | `474` | `8` | `C34` | `189` | `6` | `1` | `4` / `13` |
+| `engine/coupled/ScoreMotifGraph.py` | `engine.coupled.ScoreMotifGraph` | `474` | `8` | `C83` | `189` | `6` | `1` | `4` / `13` |
 | `engine/coupled/StateTensor.py` | `engine.coupled.StateTensor` | `223` | `6` | `C54` | `145` | `2` | `6` | `0` / `2` |
-| `engine/coupled/TranskunCacheBridge.py` | `engine.coupled.TranskunCacheBridge` | `423` | `11` | `C17` | `124` | `0` | `1` | `4` / `5` |
+| `engine/coupled/TranskunCacheBridge.py` | `engine.coupled.TranskunCacheBridge` | `446` | `11` | `C74` | `133` | `0` | `1` | `4` / `6` |
 | `engine/coupled/UrtextArbitrator.py` | `engine.coupled.UrtextArbitrator` | `320` | `12` | `C37` | `152` | `2` | `3` | `3` / `11` |
-| `engine/coupled/UrtextTrackBuilder.py` | `engine.coupled.UrtextTrackBuilder` | `305` | `12` | `C37` | `176` | `0` | `1` | `4` / `9` |
+| `engine/coupled/UrtextTrackBuilder.py` | `engine.coupled.UrtextTrackBuilder` | `305` | `12` | `C122` | `176` | `0` | `1` | `4` / `9` |
 | `engine/coupled/YourMT3CacheBridge.py` | `engine.coupled.YourMT3CacheBridge` | `426` | `14` | `C47` | `156` | `2` | `1` | `6` / `6` |
 | `engine/coupled/YourMT3LogitController.py` | `engine.coupled.YourMT3LogitController` | `338` | `13` | `C47` | `144` | `4` | `4` | `2` / `8` |
 | `engine/coupled/__init__.py` | `engine.coupled` | `64` | `0` | `C54` | `48` | `0` | `0` | `0` / `0` |
@@ -502,9 +503,10 @@ flowchart LR
 | `computeCalibratedIntervalPosteriors` | **public** | `L100` | `11` | `(score, noiseScore, intervalsByTrack, forcedStartPos) -> dict[tuple[int, int, int], tuple[fl...` | Compute exact calibrated `(P_onset(+-1), P_active, H_bound, s0_nat)` for decoded intervals using `forward_backwardOld` strictly on active... |
 | `_decodeAttributesAndBuildNotes` | internal | `L160` | `11` | `(model, ctxBatch, path, lastFrameIdx, posteriors, velocityCriterion) -> tuple[list[Note], li...` | Decode Transkun velocity & continuous sub-frame offset attributes and attach calibrated posteriors. |
 | `extractSegmentWithPreUpCache` | **public** | `L243` | `6` | `(model, framesBatch, forcedStartPos, lastFrameIdx, computeMarginals, deltaScore, velocityCri...` | Execute 1x Transkun segment forward pass, capturing `hTarget_pre_up [1, 90, 256, T_down]` (fp32) via a `register_forward_pre_hook` guarde... |
-| `_mergeSegmentNotes` | internal | `L305` | `10` | `(eventsByType, segNotes, beginTime) -> None` | Shift segment notes by `beginTime` and stitch 8s boundaries without destructive L813 overwrites. |
-| `_eventsToPosteriorRecords` | internal | `L337` | `3` | `(eventsAll) -> list[NotePosteriorRecord]` | - |
-| `transcribeWithCacheAndPosteriors` | **public** | `L357` | `11` | `(model, x, stateTensor, computeMarginals, deltaScoreBySeg, velocityCriterion) -> tuple[list[...` | First-End-Read Transkun V2 transcription with exact `TransKun.transcribe()` parity (`< 1e-5` when `deltaScoreBySeg` is None/zeros), `hTar... |
+| `_mergePedalSegmentEvent` | internal | `L305` | `8` | `(track, ev) -> None` | Coalesce continuous CC64/CC67 pedal spans across 8s seams without 45ms truncation or stub force-close. |
+| `_mergeSegmentNotes` | internal | `L325` | `11` | `(eventsByType, segNotes, beginTime) -> None` | Shift segment notes by `beginTime` and stitch 8s boundaries without destructive L813 overwrites. |
+| `_eventsToPosteriorRecords` | internal | `L360` | `3` | `(eventsAll) -> list[NotePosteriorRecord]` | - |
+| `transcribeWithCacheAndPosteriors` | **public** | `L380` | `11` | `(model, x, stateTensor, computeMarginals, deltaScoreBySeg, velocityCriterion) -> tuple[list[...` | First-End-Read Transkun V2 transcription with exact `TransKun.transcribe()` parity (`< 1e-5` when `deltaScoreBySeg` is None/zeros), `hTar... |
 
 ### `engine/coupled/UrtextArbitrator.py`
 

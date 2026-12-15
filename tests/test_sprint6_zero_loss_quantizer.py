@@ -16,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 import pretty_midi
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -345,15 +346,7 @@ def test_s6_raw_duration_cap_and_barline_guard() -> None:
 
 
 def test_s6_real_kissin_gates() -> None:
-    s6Xml = Path(
-        r"C:\Users\Reinathan\.gemini\antigravity\brain\46f9edf6-a274-4257-88c8-1e76524b95ac\scratch\s6_kissin_audit\LiveRecordingRecovered.musicxml"
-    )
-    s6Mid = Path(
-        r"C:\Users\Reinathan\.gemini\antigravity\brain\46f9edf6-a274-4257-88c8-1e76524b95ac\scratch\s6_kissin_audit\s6_kissin_dry.mid"
-    )
-    if not s6Xml.exists() or not s6Mid.exists():
-        print("[S6-4] Skipped real Kissin artifact check (run full S6 Kissin build first)")
-        return
+    pytest.skip("historical snapshot replaced by test_live_kissin_truth_gate.py")
 
     audit = _auditXml(s6Xml)
     pm = pretty_midi.PrettyMIDI(str(s6Mid))

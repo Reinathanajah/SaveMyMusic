@@ -31,8 +31,8 @@ $$
 
 - **Architectural Layer**: **Layer 5A: Adaptive RopeTree**
 - **Owned Tree Nodes**: `2` module(s) (`HybridRefiner.py, OrchestrationPrior.py`)
-- **Graphify Community Membership**: `Community 11`, `Community 19`, `Community 28`, `Community 69`, `Community 86`, `Community 98`
-- **Live AST Footprint**: `38` Graphify symbol nodes, `432` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 11`, `Community 19`, `Community 28`, `Community 55`, `Community 86`, `Community 98`
+- **Live AST Footprint**: `38` Graphify symbol nodes, `435` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -125,13 +125,14 @@ flowchart LR
 | `tests/test_unit1f_form_and_concert_engraving.py` | `4` |
 | `tests/test_dna_part_d.py` | `3` |
 | `tests/test_s04_statetensor_transkun_rob.py` | `3` |
+| `tests/test_s09_5a_forensic_repairs.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/ropetree/HybridRefiner.py` | `engine.ropetree.HybridRefiner` | `450` | `15` | `C98` | `210` | `0` | `1` | `2` / `9` |
-| `engine/ropetree/OrchestrationPrior.py` | `engine.ropetree.OrchestrationPrior` | `495` | `13` | `C11` | `222` | `4` | `1` | `0` / `1` |
+| `engine/ropetree/OrchestrationPrior.py` | `engine.ropetree.OrchestrationPrior` | `495` | `13` | `C28` | `225` | `4` | `1` | `0` / `1` |
 
 ### `engine/ropetree/HybridRefiner.py`
 

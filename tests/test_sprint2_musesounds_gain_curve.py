@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -24,7 +25,7 @@ def _check(cond: bool, msg: str, failures: list[str]) -> None:
         failures.append(msg)
 
 
-def main() -> int:
+def main(tmpPath: Path | None = None) -> int:
     failures: list[str] = []
     preset = loadPreset("solo_piano")
 
@@ -121,37 +122,42 @@ def main() -> int:
     )
 
     # 2. REAL MuseScore 4.7.8 Render Proof: verify rendered WAV intro vs climax gap matches live -12.4 dB within +-3.5 dB!
-    scratch = Path(r"C:\Users\Reinathan\.gemini\antigravity\brain\46f9edf6-a274-4257-88c8-1e76524b95ac\scratch")
-    scratch.mkdir(parents=True, exist_ok=True)
-    xmlP = scratch / "s2_isolated_verify.musicxml"
-    wavP = scratch / "s2_isolated_verify.wav"
-    writeMusicxmlScore(gOut, preset, xmlP, title="Sprint 2 Isolated Gain Verify")
+    tmpCtx = tempfile.TemporaryDirectory(prefix="smm_s2_gain_") if tmpPath is None else None
+    scratch = tmpPath if tmpPath is not None else Path(tmpCtx.name)
+    try:
+        scratch.mkdir(parents=True, exist_ok=True)
+        xmlP = scratch / "s2_isolated_verify.musicxml"
+        wavP = scratch / "s2_isolated_verify.wav"
+        writeMusicxmlScore(gOut, preset, xmlP, title="Sprint 2 Isolated Gain Verify")
 
-    # Confirm XML contains hidden print-object="no" dynamics without cluttering visible paper
-    root = ET.parse(xmlP).getroot()
-    hidEls = root.findall(".//dynamics[@print-object='no']")
-    visEls = [el for el in root.findall(".//dynamics") if el.get("print-object") != "no"]
-    _check(len(hidEls) >= 1, "Expected hidden <dynamics print-object='no'> in MusicXML", failures)
-    _check(len(visEls) <= 3, f"Expected clean visible dynamics (<=3), got {len(visEls)}", failures)
+        # Confirm XML contains hidden print-object="no" dynamics without cluttering visible paper
+        root = ET.parse(xmlP).getroot()
+        hidEls = root.findall(".//dynamics[@print-object='no']")
+        visEls = [el for el in root.findall(".//dynamics") if el.get("print-object") != "no"]
+        _check(len(hidEls) >= 1, "Expected hidden <dynamics print-object='no'> in MusicXML", failures)
+        _check(len(visEls) <= 3, f"Expected clean visible dynamics (<=3), got {len(visEls)}", failures)
 
-    runMusescoreBatch([(xmlP, wavP)])
-    yMs, srMs = decodeAudio(wavP, sampleRate=44100)
-    segIntro = yMs[int(0.1 * srMs) : int(3.8 * srMs)].astype(np.float64)
-    segAllg = yMs[int(4.1 * srMs) : int(7.8 * srMs)].astype(np.float64)
-    dbIntro = 20.0 * math.log10(float(np.sqrt(np.mean(segIntro ** 2))) + 1e-9)
-    dbAllg = 20.0 * math.log10(float(np.sqrt(np.mean(segAllg ** 2))) + 1e-9)
-    gapSyn = dbIntro - dbAllg
-    gapLive = -12.4
-    gapErr = abs(gapSyn - gapLive)
-    _check(
-        gapErr <= 4.0,
-        f"MuseScore 4.7.8 rendered intro-to-climax gap ({gapSyn:+.2f} dB) deviated > 4.0 dB from live ({gapLive:+.2f} dB)!",
-        failures,
-    )
-    print(
-        f"[S2-2] REAL MuseScore 4.7.8 render verified: visible_dyns={len(visEls)}, hidden_dyns={len(hidEls)}, "
-        f"intro={dbIntro:+.2f} dBFS, climax={dbAllg:+.2f} dBFS, gap={gapSyn:+.2f} dB vs live {gapLive:+.2f} dB (err={gapErr:.2f} dB)"
-    )
+        runMusescoreBatch([(xmlP, wavP)])
+        yMs, srMs = decodeAudio(wavP, sampleRate=44100)
+        segIntro = yMs[int(0.1 * srMs) : int(3.8 * srMs)].astype(np.float64)
+        segAllg = yMs[int(4.1 * srMs) : int(7.8 * srMs)].astype(np.float64)
+        dbIntro = 20.0 * math.log10(float(np.sqrt(np.mean(segIntro ** 2))) + 1e-9)
+        dbAllg = 20.0 * math.log10(float(np.sqrt(np.mean(segAllg ** 2))) + 1e-9)
+        gapSyn = dbIntro - dbAllg
+        gapLive = -12.4
+        gapErr = abs(gapSyn - gapLive)
+        _check(
+            gapErr <= 4.0,
+            f"MuseScore 4.7.8 rendered intro-to-climax gap ({gapSyn:+.2f} dB) deviated > 4.0 dB from live ({gapLive:+.2f} dB)!",
+            failures,
+        )
+        print(
+            f"[S2-2] REAL MuseScore 4.7.8 render verified: visible_dyns={len(visEls)}, hidden_dyns={len(hidEls)}, "
+            f"intro={dbIntro:+.2f} dBFS, climax={dbAllg:+.2f} dBFS, gap={gapSyn:+.2f} dB vs live {gapLive:+.2f} dB (err={gapErr:.2f} dB)"
+        )
+    finally:
+        if tmpCtx is not None:
+            tmpCtx.cleanup()
 
     if failures:
         print("\nSPRINT 2 FAILURES:")
@@ -161,6 +167,10 @@ def main() -> int:
 
     print("\nSPRINT 2 ISOLATED VERIFICATION PASSED!")
     return 0
+
+
+def test_sprint2_musesounds_gain_curve(tmp_path: Path) -> None:
+    assert main(tmp_path) == 0
 
 
 if __name__ == "__main__":

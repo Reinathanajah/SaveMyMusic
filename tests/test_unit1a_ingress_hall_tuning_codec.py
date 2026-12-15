@@ -54,7 +54,9 @@ def runUnit1aVerification() -> dict[str, object]:
     piano = loadPreset("solo_piano")
     recXml = PROJECT_ROOT / "out" / "blind_live_benchmarks" / "chopin_winter_wind" / "ChopinWinterWindLiveRecovered.musicxml"
     if not recXml.exists():
-        recXml = PROJECT_ROOT / "data" / "blind_benchmarks" / "chopin_winter_wind" / "hidden_ground_truth.musicxml"
+        raise FileNotFoundError(
+            f"Missing live recovered MusicXML fixture for Unit 1A (never fall back to hidden GT): {recXml}"
+        )
     recGraph = parseExternalMusicxmlToGraph(recXml, piano, maxBars=8)
     if recGraph is None or not recGraph.notes:
         raise RuntimeError("Failed parsing Winter Wind recovered MusicXML for Unit 1A test")

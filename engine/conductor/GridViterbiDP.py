@@ -163,7 +163,42 @@ def _neighborDensityFlags(bIdx: int, nAttacks: list[int]) -> tuple[bool, bool]:
     return nbrDense, bothNbrDense
 
 
-def _isGenuine32ndBeat(cnt: int, mdt: float) -> bool:
+def _computeBeatDurationsAndMedian(
+    nBeats: int,
+    tempoBpm: float,
+    beatTimesSec: list[float] | None,
+) -> tuple[list[float], float]:
+    spbFallback = 60.0 / max(20.0, float(tempoBpm))
+    if not beatTimesSec or len(beatTimesSec) < 2:
+        return [spbFallback] * nBeats, spbFallback
+    durs: list[float] = []
+    nBts = len(beatTimesSec)
+    for b in range(nBeats):
+        if b + 1 < nBts:
+            durs.append(max(0.12, float(beatTimesSec[b + 1] - beatTimesSec[b])))
+        elif durs:
+            durs.append(durs[-1])
+        else:
+            durs.append(spbFallback)
+    sDurs = sorted(durs)
+    mid = len(sDurs) // 2
+    med = sDurs[mid] if len(sDurs) % 2 == 1 else 0.5 * (sDurs[mid - 1] + sDurs[mid])
+    return durs, max(0.12, float(med))
+
+
+def _isGenuine32ndBeat(
+    bIdx: int,
+    cnt: int,
+    mdt: float,
+    nAttacks: list[int],
+    beatDurs: list[float],
+    medianSpb: float,
+    inSextupletCtx: bool,
+) -> bool:
+    if inSextupletCtx:
+        nBeats = len(nAttacks)
+        nbr7 = (bIdx > 0 and nAttacks[bIdx - 1] >= 7) or (bIdx + 1 < nBeats and nAttacks[bIdx + 1] >= 7)
+        return cnt >= 8 and mdt <= 0.115 and beatDurs[bIdx] <= 1.12 * medianSpb and nbr7
     return (cnt >= 8 and mdt <= 0.142) or (cnt >= 7 and mdt <= 0.122)
 
 
@@ -181,7 +216,7 @@ def _gateSextupletPenalty(
     elif cnt >= 3 and (nbrDense or bothNbrDense):
         basePen = 0.014
     if isGenuine32nd and cnt >= 8:
-        return 1.25, basePen
+        return 0.25, basePen
     return None, basePen
 
 
@@ -245,12 +280,22 @@ def _beatGridEmissionCost(
     isClearTriplet: list[bool],
     populisPreferredGrids: dict[int, str] | None,
     beatsPerMeasure: float,
+    beatDurs: list[float],
+    medianSpb: float,
 ) -> float:
     attacks = beatAttacks[bIdx]
     cnt = len(attacks)
     step = _GRID_STEPS[gName]
     nbrDense, bothNbrDense = _neighborDensityFlags(bIdx, nAttacks)
-    isGenuine32nd = _isGenuine32ndBeat(cnt, medDts[bIdx])
+    mNum = int(bIdx // max(1.0, float(beatsPerMeasure))) + 1
+    pop124 = bool(
+        populisPreferredGrids
+        and (populisPreferredGrids.get(mNum) == "1/24" or populisPreferredGrids.get(mNum - 1) == "1/24")
+    )
+    inSextupletCtx = pop124 or bothNbrDense
+    isGenuine32nd = _isGenuine32ndBeat(
+        bIdx, cnt, medDts[bIdx], nAttacks, beatDurs, medianSpb, inSextupletCtx
+    )
 
     earlyCost, basePen = _gateGridBasePenalty(
         gName, cnt, isGenuine32nd, nbrDense, bothNbrDense, isClearTriplet[bIdx]
@@ -300,6 +345,8 @@ def _runViterbiGridDp(
     switchPen: float,
     populisPreferredGrids: dict[int, str] | None,
     beatsPerMeasure: float,
+    beatDurs: list[float],
+    medianSpb: float,
 ) -> list[GridName]:
     nStates = len(_GRIDS)
     dp = [[0.0] * nStates for _ in range(nBeats)]
@@ -307,13 +354,13 @@ def _runViterbiGridDp(
 
     for s, g in enumerate(_GRIDS):
         dp[0][s] = _beatGridEmissionCost(
-            0, g, beatAttacks, nAttacks, medDts, isClearTriplet, populisPreferredGrids, beatsPerMeasure
+            0, g, beatAttacks, nAttacks, medDts, isClearTriplet, populisPreferredGrids, beatsPerMeasure, beatDurs, medianSpb
         )
 
     for b in range(1, nBeats):
         for s, g in enumerate(_GRIDS):
             em = _beatGridEmissionCost(
-                b, g, beatAttacks, nAttacks, medDts, isClearTriplet, populisPreferredGrids, beatsPerMeasure
+                b, g, beatAttacks, nAttacks, medDts, isClearTriplet, populisPreferredGrids, beatsPerMeasure, beatDurs, medianSpb
             )
             bestCost = float("inf")
             bestPrev = 0
@@ -362,6 +409,7 @@ def selectOptimalBeatGridsDp(
     nAttacks = [len(a) for a in beatAttacks]
     medDts = _computeBeatMedianDts(beatAttacks)
     isClearTriplet = _detectClearTripletBeats(beatAttacks)
+    beatDurs, medianSpb = _computeBeatDurationsAndMedian(nBeats, tempoBpm, beatTimesSec)
     switchPen = max(0.025, float(ccfg.dpGridSwitchPenalty))
     return _runViterbiGridDp(
         nBeats=nBeats,
@@ -372,18 +420,25 @@ def selectOptimalBeatGridsDp(
         switchPen=switchPen,
         populisPreferredGrids=populisPreferredGrids,
         beatsPerMeasure=beatsPerMeasure,
+        beatDurs=beatDurs,
+        medianSpb=medianSpb,
     )
 
 
 def _snapBeatPosToGrid(
     beatPos: float,
     beatGrids: list[GridName],
+    beatsPerMeasure: float = 4.0,
+    isRunNote: bool = False,
 ) -> tuple[int, GridName]:
+    _ = beatsPerMeasure, isRunNote
     bp = max(0.0, float(beatPos))
-    bIdx = min(len(beatGrids) - 1, int(math.floor(bp)))
+    bIdx = min(len(beatGrids) - 1, int(math.floor(bp + 0.045)))
     gridName = beatGrids[bIdx]
     step = _GRID_STEPS[gridName]
-    localDivs = (bp - bIdx) * DIVISIONS_PER_QUARTER
+    localDivs = max(0.0, (bp - bIdx) * DIVISIONS_PER_QUARTER)
+    if bIdx == len(beatGrids) - 1:
+        localDivs = min(localDivs, float(DIVISIONS_PER_QUARTER))
     snappedLocal = int(round(localDivs / float(step))) * step
     absDiv = bIdx * DIVISIONS_PER_QUARTER + snappedLocal
     return max(0, absDiv), gridName

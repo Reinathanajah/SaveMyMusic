@@ -61,8 +61,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `4` module(s) (`Pipeline.py, PipelineFrontend.py, PipelineRMSExport.py, PipelineRefinement.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 11`, `Community 15`, `Community 36`, `Community 100`
-- **Live AST Footprint**: `42` Graphify symbol nodes, `731` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 6`, `Community 11`, `Community 15`, `Community 24`, `Community 36`, `Community 54`, `Community 128`
+- **Live AST Footprint**: `42` Graphify symbol nodes, `734` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -154,6 +154,7 @@ flowchart LR
 | `engine/spectral/EigenNewton.py` | `6` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
 | `engine/ropetree/RopeCoordinator.py` | `5` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/spectral/NeuralPiano.py` | `5` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
+| `engine/structure/BeatTracker.py` | `5` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
 | `engine/structure/__init__.py` | `5` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
 | `engine/structure/KeyDetector.py` | `4` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
 | `engine/synthesis/ResidualEvaluator.py` | `4` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
@@ -166,7 +167,6 @@ flowchart LR
 | `engine/spectral/NeuralOrchestra.py` | `3` | [22-Neural-Orchestra-YourMT3-Frontend](22-Neural-Orchestra-YourMT3-Frontend.md) |
 | `engine/synthesis/ArticulationFSM.py` | `3` | [35-Articulation-FSM-Lookahead](35-Articulation-FSM-Lookahead.md) |
 | `engine/synthesis/DynamicMixerSolver.py` | `3` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
-| `engine/structure/BeatTracker.py` | `2` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
 
 ### Verifying Test Suites (`tests/`)
 
@@ -186,8 +186,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Pipeline.py` | `engine.Pipeline` | `548` | `13` | `C36` | `226` | `0` | `0` | `6` / `2` |
-| `engine/PipelineFrontend.py` | `engine.PipelineFrontend` | `447` | `10` | `C11` | `186` | `0` | `2` | `4` / `4` |
+| `engine/Pipeline.py` | `engine.Pipeline` | `548` | `13` | `C24` | `226` | `0` | `0` | `6` / `2` |
+| `engine/PipelineFrontend.py` | `engine.PipelineFrontend` | `450` | `10` | `C11` | `189` | `0` | `2` | `4` / `4` |
 | `engine/PipelineRMSExport.py` | `engine.PipelineRMSExport` | `517` | `13` | `C36` | `169` | `0` | `1` | `6` / `3` |
 | `engine/PipelineRefinement.py` | `engine.PipelineRefinement` | `441` | `11` | `C6` | `150` | `0` | `2` | `2` / `5` |
 
@@ -210,7 +210,7 @@ flowchart LR
 
 #### Classes & Complete Data Contracts
 
-##### `FrontendStageOutput` (`L52`)
+##### `FrontendStageOutput` (`L53`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -224,7 +224,7 @@ flowchart LR
 | `meanSliceRes` | `float \| None` | `-` |
 | `latestBarsByMeasure` | `dict[int, ResidualBar]` | `-` |
 
-##### `DnaStageOutput` (`L65`)
+##### `DnaStageOutput` (`L66`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -238,14 +238,14 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `ensureCalibrationTemplates` | **public** | `L73` | `6` | `(preset, store, cfg, codecProfile, autoCalibrate) -> str` | - |
-| `computeRoutingPlan` | **public** | `L103` | `3` | `(preset, audio, sr, cfg, hallProf, durationSec) -> FeatureRoutingPlan` | - |
-| `_syncNeuralBeatsAndKeys` | internal | `L126` | `4` | `(graph, structure, audio, sr, soloPianoMode, hallProf) -> tuple[CandidateNoteGraph, Structur...` | - |
-| `_runNeuralFrontend` | internal | `L186` | `7` | `(audio, sr, structure, preset, hallProf, soloPianoMode, seedNotes, prior, stateTensor) -> tu...` | - |
-| `_runNmfRopetreeFrontend` | internal | `L244` | `7` | `(audio, sr, structure, preset, store, prior, cfg, codecProfile, effectiveDynKey, effectiveRu...` | - |
-| `runFrontendStage` | **public** | `L316` | `10` | `(audio, sr, structure, preset, store, prior, hallProf, routingPlan, cfg, codecProfile, effec...` | - |
-| `_resolveUniversePath` | internal | `L397` | `6` | `(cfg, preset, soloPianoMode) -> Path` | - |
-| `runDnaBridgeStage` | **public** | `L410` | `3` | `(graph, preset, prior, cfg, audio, sr, store, effectiveDynKey, pieceStem, soloPianoMode) ->...` | - |
+| `ensureCalibrationTemplates` | **public** | `L74` | `6` | `(preset, store, cfg, codecProfile, autoCalibrate) -> str` | - |
+| `computeRoutingPlan` | **public** | `L104` | `3` | `(preset, audio, sr, cfg, hallProf, durationSec) -> FeatureRoutingPlan` | - |
+| `_syncNeuralBeatsAndKeys` | internal | `L127` | `4` | `(graph, structure, audio, sr, soloPianoMode, hallProf) -> tuple[CandidateNoteGraph, Structur...` | - |
+| `_runNeuralFrontend` | internal | `L189` | `7` | `(audio, sr, structure, preset, hallProf, soloPianoMode, seedNotes, prior, stateTensor) -> tu...` | - |
+| `_runNmfRopetreeFrontend` | internal | `L247` | `7` | `(audio, sr, structure, preset, store, prior, cfg, codecProfile, effectiveDynKey, effectiveRu...` | - |
+| `runFrontendStage` | **public** | `L319` | `10` | `(audio, sr, structure, preset, store, prior, hallProf, routingPlan, cfg, codecProfile, effec...` | - |
+| `_resolveUniversePath` | internal | `L400` | `6` | `(cfg, preset, soloPianoMode) -> Path` | - |
+| `runDnaBridgeStage` | **public** | `L413` | `3` | `(graph, preset, prior, cfg, audio, sr, store, effectiveDynKey, pieceStem, soloPianoMode) ->...` | - |
 
 ### `engine/PipelineRMSExport.py`
 

@@ -32,8 +32,8 @@ $$
 
 - **Architectural Layer**: **Layer 5A: Adaptive RopeTree**
 - **Owned Tree Nodes**: `4` module(s) (`RopeCoordinator.py, RopeTree.py, SliceCandidateProposer.py, __init__.py`)
-- **Graphify Community Membership**: `Community 19`, `Community 90`
-- **Live AST Footprint**: `44` Graphify symbol nodes, `393` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 18`, `Community 19`, `Community 90`
+- **Live AST Footprint**: `44` Graphify symbol nodes, `396` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -103,6 +103,7 @@ flowchart LR
 |---|---:|
 | `tests/test_rope_tree.py` | `12` |
 | `tests/test_sprint6_zero_loss_quantizer.py` | `4` |
+| `tests/test_s09_5a_forensic_repairs.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
@@ -110,7 +111,7 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/ropetree/RopeCoordinator.py` | `engine.ropetree.RopeCoordinator` | `299` | `14` | `C19` | `157` | `0` | `0` | `5` / `5` |
 | `engine/ropetree/RopeTree.py` | `engine.ropetree.RopeTree` | `324` | `12` | `C19` | `162` | `0` | `2` | `1` / `0` |
-| `engine/ropetree/SliceCandidateProposer.py` | `engine.ropetree.SliceCandidateProposer` | `151` | `15` | `C90` | `62` | `0` | `0` | `0` / `5` |
+| `engine/ropetree/SliceCandidateProposer.py` | `engine.ropetree.SliceCandidateProposer` | `151` | `15` | `C90` | `65` | `0` | `0` | `0` / `5` |
 | `engine/ropetree/__init__.py` | `engine.ropetree` | `21` | `0` | `C19` | `12` | `0` | `0` | `0` / `0` |
 
 ### `engine/ropetree/RopeCoordinator.py`

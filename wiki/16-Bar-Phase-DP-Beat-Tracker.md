@@ -32,27 +32,27 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `2` module(s) (`BeatDPTracker.py, BeatTracker.py`)
-- **Graphify Community Membership**: `Community 12`, `Community 59`, `Community 69`
-- **Live AST Footprint**: `18` Graphify symbol nodes, `208` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 11`, `Community 12`, `Community 59`, `Community 86`
+- **Live AST Footprint**: `19` Graphify symbol nodes, `225` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
+    UP_engine_PipelineFrontend_py["PipelineFrontend.py (5)"]
     UP_engine_conductor_ChordSlotHelpers_py["ChordSlotHelpers.py (5)"]
     UP_engine_structure_FormAnalyzer_py["FormAnalyzer.py (4)"]
     UP_engine_structure___init___py["__init__.py (4)"]
     UP_engine_synthesis_PhraseDynamics_py["PhraseDynamics.py (4)"]
     UP_engine_conductor_GridViterbiDP_py["GridViterbiDP.py (3)"]
-    UP_engine_conductor_RhythmQuantizer_py["RhythmQuantizer.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_structure_BeatDPTracker_py["BeatDPTracker.py"]
     OW_engine_structure_BeatTracker_py["BeatTracker.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (18)"]
+    DN_engine_Schema_py["Schema.py (19)"]
     DN_engine_structure_OnsetEnvelopes_py["OnsetEnvelopes.py (10)"]
     DN_engine_structure_MeterTempoMap_py["MeterTempoMap.py (7)"]
     DN_engine_structure_TempogramViterbi_py["TempogramViterbi.py (3)"]
@@ -60,11 +60,11 @@ flowchart LR
   OW_engine_structure_BeatTracker_py --> OW_engine_structure_BeatDPTracker_py
   OW_engine_structure_BeatDPTracker_py --> DN_engine_Schema_py
   UP_engine_conductor_ChordSlotHelpers_py --> OW_engine_structure_BeatTracker_py
+  UP_engine_PipelineFrontend_py --> OW_engine_structure_BeatTracker_py
   UP_engine_structure_FormAnalyzer_py --> OW_engine_structure_BeatTracker_py
   UP_engine_synthesis_PhraseDynamics_py --> OW_engine_structure_BeatTracker_py
   UP_engine_structure___init___py --> OW_engine_structure_BeatTracker_py
   UP_engine_conductor_GridViterbiDP_py --> OW_engine_structure_BeatTracker_py
-  UP_engine_conductor_RhythmQuantizer_py --> OW_engine_structure_BeatTracker_py
   OW_engine_structure_BeatTracker_py --> DN_engine_Schema_py
   OW_engine_structure_BeatTracker_py --> DN_engine_structure_OnsetEnvelopes_py
   OW_engine_structure_BeatTracker_py --> DN_engine_structure_MeterTempoMap_py
@@ -75,6 +75,7 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
+| `engine/PipelineFrontend.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/conductor/ChordSlotHelpers.py` | `5` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
 | `engine/structure/FormAnalyzer.py` | `4` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
 | `engine/structure/__init__.py` | `4` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
@@ -83,8 +84,8 @@ flowchart LR
 | `engine/conductor/RhythmQuantizer.py` | `3` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
 | `engine/conductor/SphereHairpinBuilder.py` | `3` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/conductor/TempoWaveSmoother.py` | `3` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
+| `engine/conductor/VoiceSlotCleaner.py` | `3` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
 | `engine/export/ScoreXMLAssembler.py` | `3` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
-| `engine/PipelineFrontend.py` | `2` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/dna/DNABridge.py` | `2` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/structure/KeyDetector.py` | `2` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
 
@@ -92,7 +93,7 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `18` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `19` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/structure/OnsetEnvelopes.py` | `10` | [14-Hybrid-Onset-Envelopes-And-Macro-Regimes](14-Hybrid-Onset-Envelopes-And-Macro-Regimes.md) |
 | `engine/structure/MeterTempoMap.py` | `7` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/structure/TempogramViterbi.py` | `3` | [15-Unbiased-Tempogram-And-Subdivision-Clock](15-Unbiased-Tempogram-And-Subdivision-Clock.md) |
@@ -102,6 +103,7 @@ flowchart LR
 | Test Suite | Graphify Reference Edges |
 |---|---:|
 | `tests/test_sprint5_structural_bass_and_phaselock.py` | `7` |
+| `tests/test_s09_5a_forensic_repairs.py` | `6` |
 | `tests/test_gate2_dynamic_tempo.py` | `5` |
 | `tests/test_gate3_quantizer_engraving.py` | `3` |
 | `tests/test_unit1d_gate2_exact_96bars.py` | `3` |
@@ -120,8 +122,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/BeatDPTracker.py` | `engine.structure.BeatDPTracker` | `215` | `15` | `C59` | `52` | `0` | `0` | `0` / `7` |
-| `engine/structure/BeatTracker.py` | `engine.structure.BeatTracker` | `232` | `15` | `C59` | `156` | `0` | `1` | `2` / `5` |
+| `engine/structure/BeatDPTracker.py` | `engine.structure.BeatDPTracker` | `219` | `15` | `C59` | `60` | `0` | `0` | `0` / `8` |
+| `engine/structure/BeatTracker.py` | `engine.structure.BeatTracker` | `232` | `15` | `C59` | `165` | `0` | `1` | `2` / `5` |
 
 ### `engine/structure/BeatDPTracker.py`
 
@@ -132,10 +134,11 @@ flowchart LR
 | `_applyCaesuraGuard` | internal | `L8` | `3` | `(obs, segClusters, tOrigin, dpFps) -> np.ndarray` | F12 Silent-Caesura Phantom-Beat Guard: discourage phantom beats in silent dramatic pauses. |
 | `_solve4stateBarPhaseDp` | internal | `L26` | `6` | `(obs, tau50, segDb100, tightness, downbeatWeight) -> list[int]` | - |
 | `_solve1stateEllisDp` | internal | `L82` | `6` | `(obs, tau50, tightness) -> list[int]` | - |
-| `_microSnapBeatsToClusters` | internal | `L110` | `14` | `(beatsSec, segClusters) -> list[float]` | - |
-| `_resolveRegimeAttackBounds` | internal | `L137` | `3` | `(segEnv100, segClusters, regimeStartSec, fps) -> tuple[float, float] \| None` | - |
-| `_prepareDpObs` | internal | `L151` | `4` | `(subEnv, segClusters, tOrigin, nDp, dpFps, useGentleBase) -> np.ndarray` | - |
-| `_trackBeatsTimeVaryingDp` | internal | `L168` | `15` | `(env, bpmCurve, regimeStartSec, regimeEndSec, clusters, fps, tightness, downbeatEnv, enableP...` | Time-varying Ellis / 4-State Bar-Phase Viterbi DP beat tracker along local `bpm_curve`. |
+| `_isBassSnapNote` | internal | `L110` | `3` | `(n) -> bool` | - |
+| `_microSnapBeatsToClusters` | internal | `L114` | `13` | `(beatsSec, segClusters) -> list[float]` | - |
+| `_resolveRegimeAttackBounds` | internal | `L141` | `3` | `(segEnv100, segClusters, regimeStartSec, fps) -> tuple[float, float] \| None` | - |
+| `_prepareDpObs` | internal | `L155` | `4` | `(subEnv, segClusters, tOrigin, nDp, dpFps, useGentleBase) -> np.ndarray` | - |
+| `_trackBeatsTimeVaryingDp` | internal | `L172` | `15` | `(env, bpmCurve, regimeStartSec, regimeEndSec, clusters, fps, tightness, downbeatEnv, enableP...` | Time-varying Ellis / 4-State Bar-Phase Viterbi DP beat tracker along local `bpm_curve`. |
 
 ### `engine/structure/BeatTracker.py`
 

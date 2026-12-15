@@ -474,7 +474,7 @@ def _canApplyTripleDelete(j: DNAHarmonicJudgment, n, sc: dict | None) -> bool:
     if sc is None or n.midiPitch != j.midiPitch:
         return False
     rawV = int(n.rawVelocity) if n.rawVelocity is not None else int(n.velocity)
-    if rawV >= 52 or float(n.confidence) >= 0.80 or float(sc.get("h1_support", 1.0)) >= 0.035:
+    if rawV >= 52 or float(n.confidence) >= 0.50 or float(sc.get("h1_support", 1.0)) >= 0.035:
         return False
     deficit = float(sc.get("deficit_db", 0.0))
     return (j.anchorSupportsAction and deficit <= -7.5) or deficit <= -11.5

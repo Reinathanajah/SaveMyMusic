@@ -140,7 +140,7 @@ def _proposeHybridSliceCandidates(
     pruned = [
         n.model_copy()
         for n in baseline
-        if not (n.confidence < 0.70 and n.velocity <= 44 and n.durationSec <= 0.06)
+        if not (n.confidence < 0.35 and n.velocity <= 44 and n.durationSec <= 0.06)
     ]
     if len(pruned) < len(baseline) and len(pruned) >= max(1, int(0.85 * len(baseline))):
         cands.append(("low_conf_prune", pruned))

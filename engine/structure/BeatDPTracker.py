@@ -107,6 +107,10 @@ def _solve1stateEllisDp(obs: np.ndarray, tau50: np.ndarray, tightness: float) ->
     return frames
 
 
+def _isBassSnapNote(n: NoteEvent) -> bool:
+    return n.midiPitch <= 52 or (n.instrumentId == "piano_lh" and n.midiPitch <= 72)
+
+
 def _microSnapBeatsToClusters(
     beatsSec: list[float],
     segClusters: list[tuple[float, list[NoteEvent]]],
@@ -118,7 +122,7 @@ def _microSnapBeatsToClusters(
         [
             float(np.mean([n.velocity for n in c[1]]))
             * (1.0 + 0.4 * min(4, len(c[1]) - 1))
-            * (2.2 if any(n.instrumentId == "piano_lh" or n.midiPitch <= 52 for n in c[1]) else 1.0)
+            * (2.2 if any(_isBassSnapNote(n) for n in c[1]) else 1.0)
             for c in segClusters
         ],
         dtype=np.float64,

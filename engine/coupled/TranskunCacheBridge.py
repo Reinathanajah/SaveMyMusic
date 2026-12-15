@@ -302,6 +302,26 @@ def extractSegmentWithPreUpCache(
     )
 
 
+def _mergePedalSegmentEvent(track: list[Note], ev: Note) -> None:
+    """Coalesce continuous CC64/CC67 pedal spans across 8s seams without 45ms truncation or stub force-close."""
+    if track:
+        lastEv = track[-1]
+        if not ev.hasOnset:
+            if ev.start <= lastEv.end + 0.08:
+                lastEv.hasOffset = ev.hasOffset
+                lastEv.end = max(lastEv.end, ev.end)
+            return
+        if ev.start <= lastEv.end + 0.08:
+            if ev.end >= lastEv.end:
+                lastEv.end = ev.end
+                lastEv.hasOffset = ev.hasOffset
+            else:
+                lastEv.hasOffset = bool(lastEv.hasOffset or ev.hasOffset)
+            return
+    if ev.hasOnset:
+        track.append(ev)
+
+
 def _mergeSegmentNotes(
     eventsByType: dict[int, list[Note]],
     segNotes: list[Note],
@@ -311,6 +331,9 @@ def _mergeSegmentNotes(
     for ev in segNotes:
         ev.start = max(ev.start + beginTime, 0.0)
         ev.end = max(ev.end + beginTime, ev.start)
+        if ev.pitch < 0:
+            _mergePedalSegmentEvent(eventsByType[ev.pitch], ev)
+            continue
         if eventsByType[ev.pitch]:
             lastEv = eventsByType[ev.pitch][-1]
             if not ev.hasOnset:

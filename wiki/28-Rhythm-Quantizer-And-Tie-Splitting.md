@@ -24,8 +24,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `1` module(s) (`RhythmQuantizer.py`)
-- **Graphify Community Membership**: `Community 51`, `Community 69`, `Community 119`, `Community 122`
-- **Live AST Footprint**: `8` Graphify symbol nodes, `125` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 51`, `Community 75`, `Community 122`
+- **Live AST Footprint**: `8` Graphify symbol nodes, `129` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -88,6 +88,7 @@ flowchart LR
 | Test Suite | Graphify Reference Edges |
 |---|---:|
 | `tests/test_rhythm_quantizer.py` | `6` |
+| `tests/test_s09_5a_forensic_repairs.py` | `4` |
 | `tests/test_s09_urtext_dual_output.py` | `4` |
 | `tests/test_sprint6_zero_loss_quantizer.py` | `4` |
 | `tests/test_all_features_and_byok_isolated.py` | `3` |
@@ -104,7 +105,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/RhythmQuantizer.py` | `engine.conductor.RhythmQuantizer` | `252` | `12` | `C119` | `125` | `0` | `1` | `2` / `4` |
+| `engine/conductor/RhythmQuantizer.py` | `engine.conductor.RhythmQuantizer` | `254` | `12` | `C122` | `129` | `0` | `1` | `2` / `4` |
 
 ### `engine/conductor/RhythmQuantizer.py`
 
@@ -131,10 +132,10 @@ flowchart LR
 |---|---|---:|---:|---|---|
 | `_computeTotalBeats` | internal | `L67` | `3` | `(graph, useDynamic, secPerBeat) -> int` | - |
 | `_quantizeInstrumentStaff` | internal | `L82` | `9` | `(instNotes, graph, totalBeats, measureDivs, beatsPerMeasure, secPerBeat, useDynamic, sustain...` | - |
-| `_pianoHandPriority` | internal | `L138` | `2` | `(sl) -> int` | - |
-| `_dedupPianoCrossHandSlots` | internal | `L143` | `5` | `(allSlotPairs) -> list[QuantizedSlot]` | Drop ONLY true simultaneous cross-hand duplicate triggers (<= 25 ms apart). |
-| `quantizeGraphDp` | **public** | `L163` | `12` | `(graph, cfg) -> tuple[CandidateNoteGraph, list[GridName]]` | Sprint 6 Zero-Loss Beat-Relative Per-Staff DP Rhythm Quantizer: |
-| `splitSlotAcrossBarlines` | **public** | `L216` | `4` | `(slot, measureDivs, totalMeasures) -> list[BarlineSegment]` | Deterministically split any quantized note slot crossing barlines with exact tie flags. |
+| `_pianoHandPriority` | internal | `L140` | `2` | `(sl) -> int` | - |
+| `_dedupPianoCrossHandSlots` | internal | `L145` | `5` | `(allSlotPairs) -> list[QuantizedSlot]` | Drop ONLY true simultaneous cross-hand duplicate triggers (<= 25 ms apart). |
+| `quantizeGraphDp` | **public** | `L165` | `12` | `(graph, cfg) -> tuple[CandidateNoteGraph, list[GridName]]` | Sprint 6 Zero-Loss Beat-Relative Per-Staff DP Rhythm Quantizer: |
+| `splitSlotAcrossBarlines` | **public** | `L218` | `4` | `(slot, measureDivs, totalMeasures) -> list[BarlineSegment]` | Deterministically split any quantized note slot crossing barlines with exact tie flags. |
 
 ---
 

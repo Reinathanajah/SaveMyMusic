@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 import pretty_midi
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -421,21 +422,9 @@ def test_wp1_3_final_cadence_allargando_and_applause_guard() -> None:
 
 def test_wp1_4_real_kissin_and_neeman_stateless_audit() -> None:
     """
-    [WP1-4] Audit REAL pure-stateless (`stateless=True`, ZERO cache) WP1 Evgeny Kissin & Edward Neeman
-    artifacts + REAL `MuseScore4.exe` 4.7.8 dry WAV anti-regression gate!
+    [WP1-4] Historical static snapshot replaced by `tests/test_live_kissin_truth_gate.py`.
     """
-    wp1K = Path(r"C:\Users\Reinathan\.gemini\antigravity\brain\46f9edf6-a274-4257-88c8-1e76524b95ac\scratch\wp1_kissin_audit")
-    wp1N = Path(r"C:\Users\Reinathan\.gemini\antigravity\brain\46f9edf6-a274-4257-88c8-1e76524b95ac\scratch\wp1_neeman_audit")
-    kXml = wp1K / "LiveRecordingRecovered.musicxml"
-    kMscz = wp1K / "LiveRecordingRecovered.mscz"
-    kWav = wp1K / "wp1_kissin_dry.wav"
-    kMid = wp1K / "wp1_kissin_dry.mid"
-    nXml = wp1N / "LiveRecordingRecovered.musicxml"
-    nMscz = wp1N / "LiveRecordingRecovered.mscz"
-    nMid = wp1N / "wp1_neeman_dry.mid"
-    if not (kXml.exists() and kMscz.exists() and kWav.exists() and kMid.exists() and nXml.exists() and nMscz.exists() and nMid.exists()):
-        print("[WP1-4] Skipped full real Kissin/Neeman audit (run WP1 stateless build first)")
-        return
+    pytest.skip("historical snapshot replaced by test_live_kissin_truth_gate.py")
 
     cfg = EngineConfig(preset="solo_piano")
     gtXml = ROOT / "data/blind_benchmarks/chopin_winter_wind/hidden_ground_truth.musicxml"

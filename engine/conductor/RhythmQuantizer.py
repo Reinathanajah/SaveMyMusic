@@ -113,8 +113,10 @@ def _quantizeInstrumentStaff(
             if useDynamic
             else max(b0 + 0.05, n.offsetSec / secPerBeat)
         )
-        sDiv, sGrid = _snapBeatPosToGrid(b0, beatGrids)
-        eDiv, _ = _snapBeatPosToGrid(b1, beatGrids)
+        sDiv, sGrid = _snapBeatPosToGrid(
+            b0, beatGrids, beatsPerMeasure=beatsPerMeasure, isRunNote=(n.durationSec < 0.16)
+        )
+        eDiv, _ = _snapBeatPosToGrid(b1, beatGrids, beatsPerMeasure=beatsPerMeasure)
         minStep = _GRID_STEPS[sGrid]
         if eDiv <= sDiv:
             eDiv = sDiv + minStep

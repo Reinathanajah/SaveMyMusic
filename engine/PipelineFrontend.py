@@ -41,6 +41,7 @@ from engine.structure import (
     detectLocalBarKeysViterbi,
     trackDynamicBeatsAndTempo,
 )
+from engine.structure.BeatTracker import _trimTailApplauseGlitches
 from engine.synthesis.ResidualEvaluator import evaluateDirtySlicesMusescore
 
 if TYPE_CHECKING:
@@ -131,15 +132,16 @@ def _syncNeuralBeatsAndKeys(
     soloPianoMode: bool,
     hallProf: HallAcousticProfile,
 ) -> tuple[CandidateNoteGraph, StructureMap]:
+    cleanNotes = _trimTailApplauseGlitches(graph.notes, strictGap=True)
     beatRes = trackDynamicBeatsAndTempo(
         audio=audio,
         sampleRate=sr,
-        notes=graph.notes if soloPianoMode else None,
+        notes=cleanNotes if soloPianoMode else None,
     )
-    kTonic, kMode, kFifths, _ = detectKeyFromNotes(graph.notes)
+    kTonic, kMode, kFifths, _ = detectKeyFromNotes(cleanNotes)
     bpbVal = beatRes.timeSigNum * (4.0 / beatRes.timeSigDen)
     localBarKeys = detectLocalBarKeysViterbi(
-        notes=graph.notes,
+        notes=cleanNotes,
         beatTimesSec=beatRes.beatTimesSec,
         tempoBpm=beatRes.globalTempoBpm,
         beatsPerMeasure=bpbVal,
@@ -166,6 +168,7 @@ def _syncNeuralBeatsAndKeys(
     )
     newGraph = graph.model_copy(
         update={
+            "notes": cleanNotes,
             "tempoBpm": beatRes.globalTempoBpm,
             "timeSigNum": beatRes.timeSigNum,
             "timeSigDen": beatRes.timeSigDen,

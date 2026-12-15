@@ -802,6 +802,24 @@ class TransKun(torch.nn.Module):
 
             for e in curEvents:
                 if mergeIncompleteEvent:
+                    if e.pitch < 0:
+                        if len(eventsByType[e.pitch]) > 0:
+                            last_e = eventsByType[e.pitch][-1]
+                            if not e.hasOnset:
+                                if e.start <= last_e.end + 0.08:
+                                    last_e.hasOffset = e.hasOffset
+                                    last_e.end = max(last_e.end, e.end)
+                                continue
+                            if e.start <= last_e.end + 0.08:
+                                if e.end >= last_e.end:
+                                    last_e.end = e.end
+                                    last_e.hasOffset = e.hasOffset
+                                else:
+                                    last_e.hasOffset = bool(last_e.hasOffset or e.hasOffset)
+                                continue
+                        if e.hasOnset:
+                            eventsByType[e.pitch].append(e)
+                        continue
                     if len(eventsByType[e.pitch])>0:
                         last_e = eventsByType[e.pitch][-1]
                         if not e.hasOnset:

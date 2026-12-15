@@ -31,8 +31,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `1` module(s) (`PianoHandSplitter.py`)
-- **Graphify Community Membership**: `Community 1`, `Community 21`, `Community 126`
-- **Live AST Footprint**: `22` Graphify symbol nodes, `129` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 1`, `Community 21`
+- **Live AST Footprint**: `22` Graphify symbol nodes, `132` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -77,13 +77,15 @@ flowchart LR
 
 ### Verifying Test Suites (`tests/`)
 
-- **Indirectly verified**: exercised via end-to-end pipeline suites (`test_export_roundtrip.py`, `test_stage3b_heatmap_and_ensemble.py`, `test_wp1_stateless_dual_sphere.py`).
+| Test Suite | Graphify Reference Edges |
+|---|---:|
+| `tests/test_s09_5a_forensic_repairs.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/PianoHandSplitter.py` | `engine.spectral.PianoHandSplitter` | `460` | `11` | `C21` | `129` | `0` | `0` | `2` / `19` |
+| `engine/spectral/PianoHandSplitter.py` | `engine.spectral.PianoHandSplitter` | `468` | `12` | `C21` | `132` | `0` | `0` | `2` / `19` |
 
 ### `engine/spectral/PianoHandSplitter.py`
 
@@ -93,7 +95,7 @@ flowchart LR
 |---|---|---:|---:|---|---|
 | `_velocityToInitialDynamic` | internal | `L17` | `6` | `(vel) -> str` | - |
 | `_handAnatomyCost` | internal | `L31` | `5` | `(pitches) -> float` | Physical hand span limits (<= 12th) and finger limits (<= 5). |
-| `_leftHandCost` | internal | `L46` | `11` | `(lhPitches, hasRh, prevLh, dtLh, lhStreaming, isFastParallelOctave, rhDominantFast) -> float` | Left hand anatomy & stream-modulated register prior (resting center ~ 48 = C3). |
+| `_leftHandCost` | internal | `L46` | `12` | `(lhPitches, hasRh, prevLh, dtLh, lhStreaming, isFastParallelOctave, rhDominantFast) -> float` | Left hand anatomy & stream-modulated register prior (resting center ~ 48 = C3). |
 | `_rightHandCost` | internal | `L73` | `11` | `(rhPitches, hasLh, prevRh, dtRh, rhStreaming, isFastParallelOctave, lhDominantFast) -> float` | Right hand anatomy & stream-modulated register prior (resting center ~ 68 = G#4). |
 | `_dominantStreamCost` | internal | `L100` | `6` | `(own, allPitches, prev, m, edge) -> float` | Protects an active fast motor stream: `edge` is -1 for the right hand, 0 for the left hand. |
 | `_streamContinuityCost` | internal | `L109` | `8` | `(lhPitches, rhPitches, prevLh, prevRh, flags) -> float` | Voice-Stream Continuity (protects active fast motor streams on BOTH m == 1 and m >= 2!). |
@@ -101,17 +103,17 @@ flowchart LR
 | `_dualVoiceTiebreakCost` | internal | `L144` | `11` | `(lhPitches, rhPitches, isFastParallelOctave, lhStreaming, rhStreaming) -> float` | Rapid dual-voice run split vs compact single-hand chord tie-breaker. |
 | `_priorCost` | internal | `L165` | `9` | `(prior, priorWeight, lhPitches, rhPitches, prevLh, prevRh, dtLh, dtRh) -> float` | Empirical 399-score Bayesian OrchestrationPrior voice-leading & RH\\|LH harmonic co-occurrence. |
 | `_handPartitionCost` | internal | `L191` | `4` | `(lhPitches, rhPitches, prevLh, prevRh, dtLh, dtRh, prior, priorWeight, isFastParallelOctave,...` | Sprint 7 (`F15`) Voice-Stream Continuity & Ergonomic Piano Hand-Assignment Cost: |
-| `_clusterPianoOnsets` | internal | `L237` | `9` | `(ordered, clusterWindowSec) -> list[list['RawPianoNote']]` | Pitch-motion-aware onset clustering. |
-| `_fastDualVoiceMask` | internal | `L259` | `10` | `(clusters, clTimes) -> list[bool]` | Fast dual-voice run mask (parallel octaves/double-octaves/6ths/10ths & contrary cascades). |
-| `_advanceHandState` | internal | `L273` | `7` | `(handPitches, pCenter, tLast, run, ioi, dt, tNow) -> tuple[float, float, int, float]` | Update one hand's `(center, last_t, run, ioi)` after a candidate partition. |
-| `_streamFlags` | internal | `L293` | `9` | `(rLh, rRh, dtLh, dtRh, ioiLh, ioiRh) -> tuple[bool, bool, bool, bool]` | Returns `(lh_streaming, rh_streaming, lh_dominant_fast, rh_dominant_fast)`. |
-| `_expandBeam` | internal | `L304` | `3` | `(prevBeam, pitches, tNow, fDual, prior) -> list[BeamState]` | - |
-| `_pruneBeam` | internal | `L336` | `4` | `(candidates, beamWidth) -> list[BeamState]` | Deduplicate states by (lh_center, rh_center, stream_regime) before pruning beam. |
-| `_backtrackSplits` | internal | `L352` | `2` | `(trellis, nCl) -> list[int]` | - |
-| `_emitSplitEvents` | internal | `L362` | `5` | `(clusters, splits, lhId, rhId) -> list[NoteEvent]` | Emit NoteEvents cleanly (1-to-1 bijection with raw_notes, zero duplication!). |
-| `_solveHandSplits` | internal | `L395` | `5` | `(ordered, clusterWindowSec, beamWidth, prior) -> tuple[list[list], list[int]]` | - |
-| `reassignPianoHandsOnNotes` | **public** | `L416` | `6` | `(notes, rhId, lhId, clusterWindowSec, beamWidth, prior) -> list[NoteEvent]` | Metadata-preserving Beam-Viterbi hand split on NoteEvents (never wipes P_onset/confidence/source). |
-| `splitPianoHandsDp` | **public** | `L438` | `2` | `(rawNotes, rhId, lhId, clusterWindowSec, beamWidth, prior) -> list[NoteEvent]` | Sprint 7 (`F15`) Voice-Stream Continuity Beam-Viterbi Ergonomic Piano Hand Splitter: |
+| `_clusterPianoOnsets` | internal | `L237` | `12` | `(ordered, clusterWindowSec) -> list[list['RawPianoNote']]` | Pitch-motion-aware onset clustering. |
+| `_fastDualVoiceMask` | internal | `L263` | `12` | `(clusters, clTimes) -> list[bool]` | Fast dual-voice run mask (parallel octaves/double-octaves/6ths/10ths & contrary cascades). |
+| `_advanceHandState` | internal | `L281` | `7` | `(handPitches, pCenter, tLast, run, ioi, dt, tNow) -> tuple[float, float, int, float]` | Update one hand's `(center, last_t, run, ioi)` after a candidate partition. |
+| `_streamFlags` | internal | `L301` | `9` | `(rLh, rRh, dtLh, dtRh, ioiLh, ioiRh) -> tuple[bool, bool, bool, bool]` | Returns `(lh_streaming, rh_streaming, lh_dominant_fast, rh_dominant_fast)`. |
+| `_expandBeam` | internal | `L312` | `3` | `(prevBeam, pitches, tNow, fDual, prior) -> list[BeamState]` | - |
+| `_pruneBeam` | internal | `L344` | `4` | `(candidates, beamWidth) -> list[BeamState]` | Deduplicate states by (lh_center, rh_center, stream_regime) before pruning beam. |
+| `_backtrackSplits` | internal | `L360` | `2` | `(trellis, nCl) -> list[int]` | - |
+| `_emitSplitEvents` | internal | `L370` | `5` | `(clusters, splits, lhId, rhId) -> list[NoteEvent]` | Emit NoteEvents cleanly (1-to-1 bijection with raw_notes, zero duplication!). |
+| `_solveHandSplits` | internal | `L403` | `5` | `(ordered, clusterWindowSec, beamWidth, prior) -> tuple[list[list], list[int]]` | - |
+| `reassignPianoHandsOnNotes` | **public** | `L424` | `6` | `(notes, rhId, lhId, clusterWindowSec, beamWidth, prior) -> list[NoteEvent]` | Metadata-preserving Beam-Viterbi hand split on NoteEvents (never wipes P_onset/confidence/source). |
+| `splitPianoHandsDp` | **public** | `L446` | `2` | `(rawNotes, rhId, lhId, clusterWindowSec, beamWidth, prior) -> list[NoteEvent]` | Sprint 7 (`F15`) Voice-Stream Continuity Beam-Viterbi Ergonomic Piano Hand Splitter: |
 
 ---
 

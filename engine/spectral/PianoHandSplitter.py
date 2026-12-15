@@ -60,8 +60,8 @@ def _leftHandCost(
     for p in lhPitches:
         if p >= 60:
             cost += regScale * 0.40 * float(p - 59)
-        if p >= 68:
-            cost += regScale * 0.80 * float(p - 67)
+        if p >= 67:
+            cost += (0.50 if p >= 72 else regScale) * 0.90 * float(p - 66)
         if p <= 52 and not rhDominantFast:
             cost -= 0.25
     cLh = 0.5 * (lhPitches[0] + lhPitches[-1])
@@ -242,7 +242,11 @@ def _clusterPianoOnsets(ordered: list["RawPianoNote"], clusterWindowSec: float) 
     for n in ordered[1:]:
         dt = n.onsetSec - curT0
         minDp = min(abs(n.midiPitch - x.midiPitch) for x in cur)
-        maxWin = max(clusterWindowSec, 0.042) if minDp >= 11 else clusterWindowSec
+        dtPrev = (curT0 - clusters[-1][0].onsetSec) if clusters else 1.0
+        if dtPrev > 0.25 and minDp >= 3:
+            maxWin = max(clusterWindowSec, 0.048)
+        else:
+            maxWin = max(clusterWindowSec, 0.042) if minDp >= 11 else clusterWindowSec
         samePitchPresent = any(x.midiPitch == n.midiPitch for x in cur)
         if dt <= maxWin and not (minDp in (1, 2) and dt > 0.014) and not samePitchPresent:
             cur.append(n)
@@ -264,8 +268,12 @@ def _fastDualVoiceMask(clusters: list[list["RawPianoNote"]], clTimes: list[float
     for cI in range(nCl):
         if not isTwoVoice[cI]:
             continue
-        adjPrev = cI > 0 and isTwoVoice[cI - 1] and (clTimes[cI] - clTimes[cI - 1]) <= 0.165
-        adjNext = cI + 1 < nCl and isTwoVoice[cI + 1] and (clTimes[cI + 1] - clTimes[cI]) <= 0.165
+        adjPrev = any(
+            cI - k >= 0 and isTwoVoice[cI - k] and (clTimes[cI] - clTimes[cI - k]) <= 0.38 for k in (1, 2)
+        )
+        adjNext = any(
+            cI + k < nCl and isTwoVoice[cI + k] and (clTimes[cI + k] - clTimes[cI]) <= 0.38 for k in (1, 2)
+        )
         mask[cI] = adjPrev or adjNext
     return mask
 

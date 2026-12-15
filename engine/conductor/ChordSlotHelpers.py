@@ -63,11 +63,13 @@ def _bucketClustersByBeat(
     nBeats: int,
     beatTimesSec: list[float],
     tempoBpm: float,
+    beatsPerMeasure: int = 4,
 ) -> tuple[list[float], dict[int, list[int]]]:
     useDynamic = len(beatTimesSec) >= 2
     spb = 60.0 / max(20.0, float(tempoBpm))
     clBeats: list[float] = []
     byBeat: dict[int, list[int]] = {}
+    bpbI = max(1, int(beatsPerMeasure))
     for ci, cl in enumerate(clusters):
         tRep = float(cl[0][0])
         bp = (
@@ -76,9 +78,36 @@ def _bucketClustersByBeat(
             else max(0.0, tRep / spb)
         )
         clBeats.append(bp)
-        bIdx = max(0, min(nBeats - 1, int(math.floor(bp + 0.04))))
+        bIdx = max(0, min(nBeats - 1, int(math.floor(bp + 0.045))))
         byBeat.setdefault(bIdx, []).append(ci)
     return clBeats, byBeat
+
+
+def _leftAlignLeadingSextupletBeat(
+    aligned: list[list[_RawSlot]],
+    cIndices: list[int],
+    clBeats: list[float],
+    bIdx: int,
+) -> None:
+    """Left-align 5-attack 1/24 beats when slot @0 is empty and first attack is <= 0.22 beat late."""
+    baseDiv = bIdx * DIVISIONS_PER_QUARTER
+    firstCl = aligned[cIndices[0]]
+    if firstCl[0][3] <= baseDiv or (clBeats[cIndices[0]] - bIdx) > 0.28:
+        return
+    usedSlots: list[int] = [0]
+    for ci in cIndices[1:]:
+        rawK = max(usedSlots[-1] + 1, min(5, int(round((clBeats[ci] - bIdx) * 6.0))))
+        usedSlots.append(rawK)
+    for kIdx in range(len(usedSlots) - 2, -1, -1):
+        if usedSlots[kIdx] >= usedSlots[kIdx + 1]:
+            usedSlots[kIdx] = max(0, usedSlots[kIdx + 1] - 1)
+    for slotK, ci in zip(usedSlots, cIndices):
+        sNew = baseDiv + slotK * 4
+        eMin = sNew + 4
+        aligned[ci] = [
+            (t0, t1, ne, sNew, max(eMin, oldE) if (oldE - sNew) >= 12 else eMin, "1/24")
+            for t0, t1, ne, _oldS, oldE, _oldG in aligned[ci]
+        ]
 
 
 def _alignEqualCardinalityBeatClusters(
@@ -86,11 +115,12 @@ def _alignEqualCardinalityBeatClusters(
     beatGrids: list[GridName],
     beatTimesSec: list[float],
     tempoBpm: float,
+    beatsPerMeasure: int = 4,
 ) -> list[list[_RawSlot]]:
     """Snap exact-cardinality sextuplet/triplet/32nd beats onto exact equal slots."""
     if not clusters or not beatGrids:
         return clusters
-    clBeats, byBeat = _bucketClustersByBeat(clusters, len(beatGrids), beatTimesSec, tempoBpm)
+    clBeats, byBeat = _bucketClustersByBeat(clusters, len(beatGrids), beatTimesSec, tempoBpm, beatsPerMeasure)
     expectedCard: dict[GridName, tuple[int, int]] = {"1/24": (6, 4), "1/12": (3, 8), "1/32": (8, 3)}
     aligned = [list(cl) for cl in clusters]
     for bIdx, cIndices in byBeat.items():
@@ -98,6 +128,9 @@ def _alignEqualCardinalityBeatClusters(
         if gName not in expectedCard:
             continue
         kReq, step = expectedCard[gName]
+        if gName == "1/24" and len(cIndices) in (4, 5):
+            _leftAlignLeadingSextupletBeat(aligned, cIndices, clBeats, bIdx)
+            continue
         if len(cIndices) != kReq or (clBeats[cIndices[-1]] - clBeats[cIndices[0]]) < 0.42:
             continue
         baseDiv = bIdx * DIVISIONS_PER_QUARTER
@@ -118,13 +151,14 @@ def _localSpb(absDiv: int, bts: list[float], spbFallback: float) -> float:
     return spbFallback
 
 
-def _hasSustainPedal(t0: float, pedSpans: list[tuple[float, float]]) -> bool:
+def _activeSustainEndSec(t0: float, pedSpans: list[tuple[float, float]]) -> float | None:
+    bestEnd: float | None = None
     for ps, pe in pedSpans:
-        if ps > t0 + 0.08:
+        if ps > t0 + 0.16:
             break
-        if ps <= t0 + 0.08 and pe >= t0 + 0.12:
-            return True
-    return False
+        if ps <= t0 + 0.16 and pe >= t0 + 0.08:
+            bestEnd = pe if bestEnd is None else max(bestEnd, pe)
+    return bestEnd
 
 
 def _groupOnsetClusters(rawSlots: list[_RawSlot]) -> list[list[_RawSlot]]:
@@ -244,6 +278,47 @@ def _findRapidRunStart(chords: list[_ChordSlot], rawBarStart: int) -> int:
     return runStart
 
 
+def _isBar124Consensus(beatGrids: list[GridName], rawBarIdx: int, bpbInt: int, lastBiBar: int) -> bool:
+    barStartBi = rawBarIdx * bpbInt
+    return sum(1 for bi in range(barStartBi, min(lastBiBar, len(beatGrids))) if beatGrids[bi] == "1/24") >= 2
+
+
+def _packRunIntoBar(
+    chords: list[_ChordSlot],
+    runStart: int,
+    rawBarStart: int,
+    rawBarEnd: int,
+    notesU: list[NoteEvent],
+    step: int,
+    gridName: GridName,
+    beatGrids: list[GridName],
+) -> bool:
+    prevStepFloor = max(step, _GRID_STEPS[chords[runStart - 1][2]]) if step == 3 else step
+    floorDiv = (
+        chords[runStart - 1][0] + prevStepFloor
+        if (runStart > 0 and chords[runStart - 1][0] >= rawBarStart)
+        else rawBarStart
+    )
+    nRun = len(chords) - runStart
+    neededSpan = (nRun + 1) * step
+    if rawBarEnd - floorDiv < neededSpan:
+        return False
+    packStart = (max(floorDiv, rawBarEnd - neededSpan) // step) * step
+    if packStart < floorDiv:
+        packStart += step
+    if packStart + neededSpan > rawBarEnd:
+        return False
+    for rk in range(nRun):
+        _oldS, _oldE, _og, oldNs = chords[runStart + rk]
+        nsP = packStart + rk * step
+        chords[runStart + rk] = (nsP, nsP + step, gridName, oldNs)
+    sDiv = packStart + nRun * step
+    chords.append((sDiv, sDiv + step, gridName, notesU))
+    for bi in range(packStart // DIVISIONS_PER_QUARTER, min(len(beatGrids), rawBarEnd // DIVISIONS_PER_QUARTER)):
+        beatGrids[bi] = gridName
+    return True
+
+
 def _tryPackTrailing32ndRun(
     chords: list[_ChordSlot],
     candS: int,
@@ -257,7 +332,7 @@ def _tryPackTrailing32ndRun(
     tempoBpm: float,
     spbFallback: float,
 ) -> bool:
-    """WP1 In-Bar Cadenza/Scale Anti-Spillover Guard: pack trailing 32nd runs cleanly inside their bar."""
+    """In-Bar Cadenza/Scale Anti-Spillover Guard: pack trailing rapid runs cleanly inside their bar."""
     curBp = (
         mapTimeToFractionalBeat(curTMin, bts, tempoBpm)
         if len(bts) >= 2
@@ -268,32 +343,18 @@ def _tryPackTrailing32ndRun(
     rawBarEnd = (rawBarIdx + 1) * measureDivs
     rawBarStart = rawBarIdx * measureDivs
     lastBiBar = (rawBarIdx + 1) * bpbInt - 1
-    barEndsOn32nd = (0 <= lastBiBar < len(beatGrids)) and (beatGrids[lastBiBar] == "1/32")
-    if not (barEndsOn32nd and candS >= rawBarEnd and prevS >= rawBarStart and prevStep <= 4):
+    if not (0 <= lastBiBar < len(beatGrids) and candS >= rawBarEnd and prevS >= rawBarStart and prevStep <= 4):
         return False
-
+    lastGrid = beatGrids[lastBiBar]
     runStart = _findRapidRunStart(chords, rawBarStart)
-    floorDiv = (
-        chords[runStart - 1][0] + max(6, _GRID_STEPS[chords[runStart - 1][2]])
-        if (runStart > 0 and chords[runStart - 1][0] >= rawBarStart)
-        else rawBarStart
-    )
     nRun = len(chords) - runStart
-    neededSpan = (nRun + 1) * 3
-    if rawBarEnd - floorDiv < neededSpan:
+    if lastGrid == "1/24":
+        return _packRunIntoBar(chords, runStart, rawBarStart, rawBarEnd, notesU, 4, "1/24", beatGrids)
+    if lastGrid != "1/32":
         return False
-    packStart = (max(floorDiv, rawBarEnd - neededSpan) // 3) * 3
-    if packStart < floorDiv:
-        packStart += 3
-    if packStart + neededSpan > rawBarEnd:
+    if _isBar124Consensus(beatGrids, rawBarIdx, bpbInt, lastBiBar) and (nRun + 1) < 8:
         return False
-    for rk in range(nRun):
-        _oldS, _oldE, _og, oldNs = chords[runStart + rk]
-        nsP = packStart + rk * 3
-        chords[runStart + rk] = (nsP, nsP + 3, "1/32", oldNs)
-    sDiv = packStart + nRun * 3
-    chords.append((sDiv, sDiv + 3, "1/32", notesU))
-    return True
+    return _packRunIntoBar(chords, runStart, rawBarStart, rawBarEnd, notesU, 3, "1/32", beatGrids)
 
 
 def _mergeSimultaneousCollision(

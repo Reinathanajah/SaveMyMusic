@@ -48,9 +48,9 @@ def _tagBassClusters(clusters: list[tuple[float, list[NoteEvent]]]) -> tuple[lis
     bassFlags: list[bool] = []
     bassIndices: list[int] = []
     for ci, (_, grp) in enumerate(clusters):
-        hasLh = any(n.instrumentId == "piano_lh" for n in grp)
+        hasLhBass = any(n.instrumentId == "piano_lh" and n.midiPitch <= 72 for n in grp)
         minP, maxP = min(n.midiPitch for n in grp), max(n.midiPitch for n in grp)
-        isB = hasLh or minP <= 52 or (minP <= 57 and maxP - minP >= 12)
+        isB = hasLhBass or minP <= 52 or (minP <= 57 and maxP - minP >= 12)
         bassFlags.append(isB)
         if isB:
             bassIndices.append(ci)

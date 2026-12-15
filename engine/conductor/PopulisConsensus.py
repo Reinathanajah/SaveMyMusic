@@ -185,6 +185,17 @@ def _barChromaAndInstGroups(bNotes: list[NoteEvent]) -> tuple[np.ndarray, dict[s
     return chroma, instCounts, byInst
 
 
+def _countInstClusterAttacks(grpS: list[NoteEvent]) -> int:
+    if not grpS:
+        return 0
+    nCl, t0 = 1, grpS[0].onsetSec
+    for n in grpS[1:]:
+        if n.onsetSec - t0 > 0.032:
+            nCl += 1
+            t0 = n.onsetSec
+    return nCl
+
+
 def _computeBarThematicFeatures(
     bNotes: list[NoteEvent],
     beatsPerBar: int,
@@ -192,15 +203,17 @@ def _computeBarThematicFeatures(
     if not bNotes:
         return np.zeros(16), np.zeros(12), np.zeros(4), "1/16", (0, 0.5, 0.0)
 
-    chroma, instCounts, byInst = _barChromaAndInstGroups(bNotes)
+    chroma, _instCounts, byInst = _barChromaAndInstGroups(bNotes)
     instIois: list[float] = []
+    maxInstClusters = 0
     for grp in byInst.values():
         grpS = sorted(grp, key=lambda x: x.onsetSec)
+        maxInstClusters = max(maxInstClusters, _countInstClusterAttacks(grpS))
         for k in range(1, len(grpS)):
             dt = grpS[k].onsetSec - grpS[k - 1].onsetSec
             if dt > 0.025:
                 instIois.append(dt)
-    maxInstPerBeat = max(instCounts.values()) / float(max(1, beatsPerBar))
+    maxInstPerBeat = maxInstClusters / float(max(1, beatsPerBar))
     medIoi = float(np.median(instIois)) if instIois else 0.40
 
     onsetsS = sorted(n.onsetSec for n in bNotes)

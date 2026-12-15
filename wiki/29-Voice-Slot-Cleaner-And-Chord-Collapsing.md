@@ -32,8 +32,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`ChordSlotHelpers.py, VoiceSlotCleaner.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 84`, `Community 119`
-- **Live AST Footprint**: `30` Graphify symbol nodes, `201` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 0`, `Community 84`
+- **Live AST Footprint**: `37` Graphify symbol nodes, `243` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -47,9 +47,9 @@ flowchart LR
     OW_engine_conductor_VoiceSlotCleaner_py["VoiceSlotCleaner.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (17)"]
+    DN_engine_Schema_py["Schema.py (18)"]
     DN_engine_conductor_GridViterbiDP_py["GridViterbiDP.py (10)"]
-    DN_engine_structure_BeatTracker_py["BeatTracker.py (5)"]
+    DN_engine_structure_BeatTracker_py["BeatTracker.py (8)"]
   end
   OW_engine_conductor_VoiceSlotCleaner_py --> OW_engine_conductor_ChordSlotHelpers_py
   OW_engine_conductor_ChordSlotHelpers_py --> DN_engine_Schema_py
@@ -58,6 +58,7 @@ flowchart LR
   UP_engine_conductor_RhythmQuantizer_py --> OW_engine_conductor_VoiceSlotCleaner_py
   OW_engine_conductor_VoiceSlotCleaner_py --> DN_engine_Schema_py
   OW_engine_conductor_VoiceSlotCleaner_py --> DN_engine_conductor_GridViterbiDP_py
+  OW_engine_conductor_VoiceSlotCleaner_py --> DN_engine_structure_BeatTracker_py
 ```
 
 ### Upstream Callers & Importers (`engine/`)
@@ -70,9 +71,9 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `17` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `18` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/conductor/GridViterbiDP.py` | `10` | [27-Grid-Viterbi-DP-Quantizer](27-Grid-Viterbi-DP-Quantizer.md) |
-| `engine/structure/BeatTracker.py` | `5` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
+| `engine/structure/BeatTracker.py` | `8` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
 
 ### Verifying Test Suites (`tests/`)
 
@@ -82,8 +83,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/ChordSlotHelpers.py` | `engine.conductor.ChordSlotHelpers` | `388` | `13` | `C0` | `120` | `0` | `0` | `0` / `17` |
-| `engine/conductor/VoiceSlotCleaner.py` | `engine.conductor.VoiceSlotCleaner` | `314` | `14` | `C84` | `81` | `1` | `0` | `0` / `11` |
+| `engine/conductor/ChordSlotHelpers.py` | `engine.conductor.ChordSlotHelpers` | `449` | `13` | `C0` | `139` | `0` | `0` | `0` / `20` |
+| `engine/conductor/VoiceSlotCleaner.py` | `engine.conductor.VoiceSlotCleaner` | `356` | `13` | `C84` | `104` | `3` | `0` | `0` / `15` |
 
 ### `engine/conductor/ChordSlotHelpers.py`
 
@@ -94,20 +95,23 @@ flowchart LR
 | `_isTightStepwiseScalePair` | internal | `L18` | `6` | `(curCluster, nextItem, pNext, dt, minDp) -> bool` | - |
 | `_isFastShortMelodicPair` | internal | `L32` | `5` | `(curCluster, nextItem, dt, minDp) -> bool` | - |
 | `_shouldMergeIntoChord` | internal | `L45` | `7` | `(curCluster, nextItem) -> bool` | Adaptive pitch-motion-aware chord window preserving rapid stepwise runs and repeated pitches. |
-| `_bucketClustersByBeat` | internal | `L61` | `3` | `(clusters, nBeats, beatTimesSec, tempoBpm) -> tuple[list[float], dict[int, list[int]]]` | - |
-| `_alignEqualCardinalityBeatClusters` | internal | `L84` | `11` | `(clusters, beatGrids, beatTimesSec, tempoBpm) -> list[list[_RawSlot]]` | Snap exact-cardinality sextuplet/triplet/32nd beats onto exact equal slots. |
-| `_localSpb` | internal | `L114` | `2` | `(absDiv, bts, spbFallback) -> float` | - |
-| `_hasSustainPedal` | internal | `L121` | `5` | `(t0, pedSpans) -> bool` | - |
-| `_groupOnsetClusters` | internal | `L130` | `3` | `(rawSlots) -> list[list[_RawSlot]]` | - |
-| `_guardBarlineScaleSpillover` | internal | `L143` | `12` | `(cl, anchor, sDiv, gName, chords, measureDivs, beatGrids, bts, tempoBpm) -> tuple[int, GridN...` | Keep rapid stepwise scale notes whose true raw onset precedes a barline inside their measure. |
-| `_dedupClusterByPitch` | internal | `L174` | `9` | `(cl, sDiv, gName, beatGrids) -> list[_ChordSlot]` | - |
-| `_isFastStepwisePair` | internal | `L203` | `13` | `(prevNotes, notesU, dtSep) -> bool` | - |
-| `_isSequentialCollision` | internal | `L218` | `9` | `(prevNotes, notesU) -> tuple[bool, float]` | - |
-| `_findRapidRunStart` | internal | `L235` | `6` | `(chords, rawBarStart) -> int` | - |
-| `_tryPackTrailing32ndRun` | internal | `L247` | `13` | `(chords, candS, prevS, prevStep, curTMin, notesU, measureDivs, beatGrids, bts, tempoBpm, spb...` | WP1 In-Bar Cadenza/Scale Anti-Spillover Guard: pack trailing 32nd runs cleanly inside their bar. |
-| `_mergeSimultaneousCollision` | internal | `L299` | `8` | `(chords, prevS, prevE, prevG, prevNotes, prevStep, eDiv, notesU, beatGrids) -> None` | - |
-| `_appendResolvedGroup` | internal | `L331` | `7` | `(chords, sDiv, eDiv, gName, notesU, measureDivs, beatGrids, bts, tempoBpm, spbFallback) -> None` | - |
-| `_collapseClustersToChords` | internal | `L369` | `3` | `(clusters, measureDivs, beatGrids, bts, tempoBpm, spbFallback) -> list[_ChordSlot]` | - |
+| `_bucketClustersByBeat` | internal | `L61` | `3` | `(clusters, nBeats, beatTimesSec, tempoBpm, beatsPerMeasure) -> tuple[list[float], dict[int,...` | - |
+| `_leftAlignLeadingSextupletBeat` | internal | `L86` | `9` | `(aligned, cIndices, clBeats, bIdx) -> None` | Left-align 5-attack 1/24 beats when slot @0 is empty and first attack is <= 0.22 beat late. |
+| `_alignEqualCardinalityBeatClusters` | internal | `L113` | `13` | `(clusters, beatGrids, beatTimesSec, tempoBpm, beatsPerMeasure) -> list[list[_RawSlot]]` | Snap exact-cardinality sextuplet/triplet/32nd beats onto exact equal slots. |
+| `_localSpb` | internal | `L147` | `2` | `(absDiv, bts, spbFallback) -> float` | - |
+| `_activeSustainEndSec` | internal | `L154` | `6` | `(t0, pedSpans) -> float \| None` | - |
+| `_groupOnsetClusters` | internal | `L164` | `3` | `(rawSlots) -> list[list[_RawSlot]]` | - |
+| `_guardBarlineScaleSpillover` | internal | `L177` | `12` | `(cl, anchor, sDiv, gName, chords, measureDivs, beatGrids, bts, tempoBpm) -> tuple[int, GridN...` | Keep rapid stepwise scale notes whose true raw onset precedes a barline inside their measure. |
+| `_dedupClusterByPitch` | internal | `L208` | `9` | `(cl, sDiv, gName, beatGrids) -> list[_ChordSlot]` | - |
+| `_isFastStepwisePair` | internal | `L237` | `13` | `(prevNotes, notesU, dtSep) -> bool` | - |
+| `_isSequentialCollision` | internal | `L252` | `9` | `(prevNotes, notesU) -> tuple[bool, float]` | - |
+| `_findRapidRunStart` | internal | `L269` | `6` | `(chords, rawBarStart) -> int` | - |
+| `_isBar124Consensus` | internal | `L281` | `3` | `(beatGrids, rawBarIdx, bpbInt, lastBiBar) -> bool` | - |
+| `_packRunIntoBar` | internal | `L286` | `9` | `(chords, runStart, rawBarStart, rawBarEnd, notesU, step, gridName, beatGrids) -> bool` | - |
+| `_tryPackTrailing32ndRun` | internal | `L322` | `10` | `(chords, candS, prevS, prevStep, curTMin, notesU, measureDivs, beatGrids, bts, tempoBpm, spb...` | In-Bar Cadenza/Scale Anti-Spillover Guard: pack trailing rapid runs cleanly inside their bar. |
+| `_mergeSimultaneousCollision` | internal | `L360` | `8` | `(chords, prevS, prevE, prevG, prevNotes, prevStep, eDiv, notesU, beatGrids) -> None` | - |
+| `_appendResolvedGroup` | internal | `L392` | `7` | `(chords, sDiv, eDiv, gName, notesU, measureDivs, beatGrids, bts, tempoBpm, spbFallback) -> None` | - |
+| `_collapseClustersToChords` | internal | `L430` | `3` | `(clusters, measureDivs, beatGrids, bts, tempoBpm, spbFallback) -> list[_ChordSlot]` | - |
 
 ### `engine/conductor/VoiceSlotCleaner.py`
 
@@ -115,23 +119,29 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_CLEAN_DUR_DIVS` | `L24` | `(4, 6, 8, 12, 16, 18, 24, 36, 48, 72, 96)` |
+| `_CLEAN_DUR_DIVS` | `L25` | `(4, 6, 8, 12, 16, 18, 24, 36, 48, 72, 96)` |
+| `_BEAT_METRIC_FILL_DIVS` | `L26` | `(96, 72, 48, 36, 24, 18, 12)` |
+| `_HALFBEAT_METRIC_FILL_DIVS` | `L27` | `(24, 18, 12)` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_roundIsolatedDuration` | internal | `L27` | `6` | `(durDivs, gridStep) -> int` | Round an isolated/phrase-end note duration to a clean readable standard value. |
-| `_computeChordRawDurDivs` | internal | `L41` | `4` | `(notesU, sDiv, bts, spbFallback) -> tuple[float, float, float]` | - |
-| `_canBridgeMicroGap` | internal | `L58` | `10` | `(eDiv, nxtS, gap, spanToNext, step, rawDivs, isPedaled, bridgeCrossesBarline, rawCrossesBarl...` | - |
-| `_canBridgeAlignedBeatGap` | internal | `L76` | `13` | `(sDiv, eDiv, nxtS, gap, spanToNext, rawDivs, isPedaled) -> bool` | - |
-| `_bridgeDurationToNext` | internal | `L104` | `8` | `(sDiv, eDiv, nxtS, step, rawDivs, isPedaled, mEndStart, rawCrossesBarline, beatGrids) -> tup...` | - |
-| `_isPedaledMarchUpgrade` | internal | `L135` | `8` | `(sDiv, nxtS, curDur, rawDivs, rDurSec, isPedaled) -> bool` | - |
-| `_capPedaledOverstretchedNote` | internal | `L155` | `13` | `(sDiv, eDiv, curDur, rawDivs, isPedaled, notesU) -> tuple[int, str \| None] \| None` | - |
-| `_computeRawDurationCapDivs` | internal | `L177` | `7` | `(sDiv, curDur, step, rawDivs, isPedaled) -> int` | - |
-| `_applyPedaledDurationCap` | internal | `L193` | `11` | `(sDiv, eDiv, nxtS, step, rawDivs, rDurSec, isPedaled, notesU) -> tuple[int, str \| None]` | Sprint 6 Pedal-Aware Raw-Duration Cap preventing short strikes from stretching into drones. |
-| `_cleanSingleChordSlot` | internal | `L222` | `14` | `(sDiv, eDiv, gName, notesU, nxtS, measureDivs, beatGrids, bts, pedSpans, spbFallback) -> lis...` | - |
-| `_cleanVoiceSlots` | internal | `L285` | `6` | `(rawSlots, measureDivs, beatGrids, beatTimesSec, tempoBpm, sustainSpansSec) -> list[tuple[Qu...` | Sprint 6 Zero-Loss Engraving & Strict Raw-Duration Cap Pass for one `(instrumentId, voice)`. |
+| `_roundIsolatedDuration` | internal | `L30` | `6` | `(durDivs, gridStep) -> int` | Round an isolated/phrase-end note duration to a clean readable standard value. |
+| `_computeChordRawDurDivs` | internal | `L44` | `4` | `(notesU, sDiv, bts, spbFallback) -> tuple[float, float, float]` | - |
+| `_isSextupletMicroBridge` | internal | `L61` | `6` | `(step, gap, spanToNext, isPedaled, rawDivs, bridgeCrossesBarline) -> bool` | - |
+| `_canBridgeMicroGap` | internal | `L78` | `11` | `(eDiv, nxtS, gap, spanToNext, step, rawDivs, isPedaled, bridgeCrossesBarline, rawCrossesBarl...` | - |
+| `_canBridgeAlignedBeatGap` | internal | `L98` | `13` | `(sDiv, eDiv, nxtS, gap, spanToNext, rawDivs, isPedaled) -> bool` | - |
+| `_bridgeDurationToNext` | internal | `L126` | `8` | `(sDiv, eDiv, nxtS, step, rawDivs, isPedaled, mEndStart, rawCrossesBarline, beatGrids) -> tup...` | - |
+| `_mapSecToAbsDiv` | internal | `L157` | `2` | `(tSec, bts, spbFallback) -> int` | - |
+| `_pedCoversSlot` | internal | `L166` | `6` | `(sDiv, slotCap, avail, pedEndDiv) -> bool` | - |
+| `_pedaledFillAvailDivs` | internal | `L177` | `7` | `(sDiv, nxtS, mEndStart, pedEndDiv, localSpb, rDurSec) -> int` | - |
+| `_isStaccatoFillBlocked` | internal | `L194` | `6` | `(sDiv, nxtS, mEndStart, pedEndDiv, notesU) -> bool` | - |
+| `_fillPedaledMetricDuration` | internal | `L208` | `9` | `(sDiv, nxtS, mEndStart, pedEndDiv, localSpb, rDurSec, notesU) -> int \| None` | Fill pedaled or slow-Lento sustained slots strictly on QuantizedSlot.endDiv without crossing barlines. |
+| `_computeRawDurationCapDivs` | internal | `L229` | `7` | `(sDiv, curDur, step, rawDivs, isPedaled) -> int` | - |
+| `_applyPedaledDurationCap` | internal | `L245` | `9` | `(sDiv, eDiv, step, rawDivs, rDurSec, isPedaled) -> int` | Sprint 6 Raw-Duration Cap preventing unpedaled short strikes from stretching into drones. |
+| `_cleanSingleChordSlot` | internal | `L265` | `13` | `(sDiv, eDiv, gName, notesU, nxtS, measureDivs, beatGrids, bts, pedSpans, spbFallback) -> lis...` | - |
+| `_cleanVoiceSlots` | internal | `L326` | `6` | `(rawSlots, measureDivs, beatGrids, beatTimesSec, tempoBpm, sustainSpansSec) -> list[tuple[Qu...` | Sprint 6 Zero-Loss Engraving & Strict Raw-Duration Cap Pass for one `(instrumentId, voice)`. |
 
 ---
 

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import pretty_midi
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -217,16 +218,7 @@ def test_s7_f19_populis_transposed_reprise_and_scalar_guard() -> None:
 
 
 def test_s7_real_kissin_gates() -> None:
-    gtXml = ROOT / "data" / "blind_benchmarks" / "chopin_winter_wind" / "hidden_ground_truth.musicxml"
-    s7Xml = Path(
-        r"C:\Users\Reinathan\.gemini\antigravity\brain\46f9edf6-a274-4257-88c8-1e76524b95ac\scratch\s7_kissin_audit\LiveRecordingRecovered.musicxml"
-    )
-    s7Mid = Path(
-        r"C:\Users\Reinathan\.gemini\antigravity\brain\46f9edf6-a274-4257-88c8-1e76524b95ac\scratch\s7_kissin_audit\s7_kissin_dry.mid"
-    )
-    if not s7Xml.exists() or not s7Mid.exists():
-        print("[S7-5] Skipped real Kissin artifact check (run full S7 Kissin build first)")
-        return
+    pytest.skip("historical snapshot replaced by test_live_kissin_truth_gate.py")
 
     stepPc = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 

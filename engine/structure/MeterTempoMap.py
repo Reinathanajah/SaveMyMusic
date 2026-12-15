@@ -303,7 +303,7 @@ def _alignFinalCadenceAllargando(
     dbIdx = min(candDbs, key=lambda db: abs(allBeats[db] - tCad))
     histDts = np.diff(allBeats[max(0, dbIdx - 2 * tsNum) : dbIdx + 1])
     medDt = float(np.median(histDts)) if len(histDts) else 0.50
-    tAnchor = tCad - min(0.012, 0.40 * max(0.010, gapToCad))
+    tAnchor = tCad - min(0.006, 0.25 * max(0.008, gapToCad))
     shift = tAnchor - allBeats[dbIdx]
     if abs(shift) < 0.015 or abs(shift) > min(0.85, 0.70 * tsNum * medDt):
         return allBeats, downbeats

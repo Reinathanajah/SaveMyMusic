@@ -41,7 +41,7 @@ $$
 - **Architectural Layer**: **Layer 8: Polar Evaluation & Audits**
 - **Owned Tree Nodes**: `2` module(s) (`PolarEvaluator.py, __init__.py`)
 - **Graphify Community Membership**: `Community 41`
-- **Live AST Footprint**: `10` Graphify symbol nodes, `89` incident edges, **`0` circular imports**
+- **Live AST Footprint**: `10` Graphify symbol nodes, `92` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -76,12 +76,13 @@ flowchart LR
 | Test Suite | Graphify Reference Edges |
 |---|---:|
 | `tests/test_s01_hygiene_bugs_polar.py` | `5` |
+| `tests/test_live_kissin_truth_gate.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/evaluation/PolarEvaluator.py` | `engine.evaluation.PolarEvaluator` | `183` | `11` | `C41` | `82` | `0` | `1` | `5` / `2` |
+| `engine/evaluation/PolarEvaluator.py` | `engine.evaluation.PolarEvaluator` | `183` | `11` | `C41` | `85` | `0` | `1` | `5` / `2` |
 | `engine/evaluation/__init__.py` | `engine.evaluation` | `17` | `0` | `C41` | `7` | `0` | `0` | `0` / `0` |
 
 ### `engine/evaluation/PolarEvaluator.py`
