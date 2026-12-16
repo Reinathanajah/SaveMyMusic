@@ -24,7 +24,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `1` module(s) (`MIDISeed.py`)
-- **Graphify Community Membership**: `Community 24`, `Community 100`
+- **Graphify Community Membership**: `Community 7`
 - **Live AST Footprint**: `5` Graphify symbol nodes, `50` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -78,7 +78,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/MIDISeed.py` | `engine.spectral.MIDISeed` | `136` | `12` | `C100` | `50` | `0` | `0` | `2` / `2` |
+| `engine/spectral/MIDISeed.py` | `engine.spectral.MIDISeed` | `138` | `13` | `C7` | `50` | `0` | `0` | `2` / `2` |
 
 ### `engine/spectral/MIDISeed.py`
 
@@ -88,8 +88,8 @@ flowchart LR
 |---|---|---:|---:|---|---|
 | `_mapProgramToInstrument` | internal | `L11` | `7` | `(midiProgram1based, midiPitch, preset) -> str` | - |
 | `_closeSeedNote` | internal | `L30` | `3` | `(item, pitch, endT, minDurationSec, preset, confidence, notes) -> None` | - |
-| `loadSeedMidi` | **public** | `L56` | `12` | `(midiPath, preset, minDurationSec) -> list[NoteEvent]` | Load an external AMT MIDI file (`--seed-midi`) into typed NoteEvents mapped to `preset`. |
-| `fuseSeedMidi` | **public** | `L95` | `11` | `(graph, seedNotes, onsetTolSec) -> CandidateNoteGraph` | Fuse external `--seed-midi` events with NMF proposals: |
+| `loadSeedMidi` | **public** | `L56` | `13` | `(midiPath, preset, minDurationSec) -> list[NoteEvent]` | Load an external AMT MIDI file (`--seed-midi`) into typed NoteEvents mapped to `preset`. |
+| `fuseSeedMidi` | **public** | `L97` | `11` | `(graph, seedNotes, onsetTolSec) -> CandidateNoteGraph` | Fuse external `--seed-midi` events with NMF proposals: |
 
 ---
 

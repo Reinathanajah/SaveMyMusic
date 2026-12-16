@@ -62,7 +62,7 @@ def _leftHandCost(
             cost += regScale * 0.40 * float(p - 59)
         if p >= 67:
             cost += (0.50 if p >= 72 else regScale) * 0.90 * float(p - 66)
-        if p <= 52 and not rhDominantFast:
+        if p <= 52 and not rhDominantFast and abs(float(p) - prevLh) < 10.0:
             cost -= 0.25
     cLh = 0.5 * (lhPitches[0] + lhPitches[-1])
     effPrev = prevLh if dtLh < 2.5 else (0.5 * prevLh + 0.5 * 48.0)
@@ -103,7 +103,22 @@ def _dominantStreamCost(own: list[int], allPitches: list[int], prev: float, m: i
         if allPitches and abs(allPitches[edge] - prev) <= 14:
             return 6.2 if m == 1 else 5.4
         return 0.0
-    return -4.2 if abs(own[edge] - prev) <= 11 else 0.0
+    return -4.2 if abs(own[edge] - prev) <= 14 else 0.0
+
+
+def _fastStreamChordPenalty(
+    lhPitches: list[int],
+    rhPitches: list[int],
+    lhStreaming: bool,
+    lhDominantFast: bool,
+) -> float:
+    if len(lhPitches) < 2 or not rhPitches or (rhPitches[-1] - lhPitches[-1]) > 12:
+        return 0.0
+    if lhDominantFast and len(rhPitches) < 5:
+        return 4.8 + 0.5 * float(lhPitches[-1] - lhPitches[0])
+    if (not lhDominantFast) and (not lhStreaming) and lhPitches[-1] >= 64:
+        return 3.0
+    return 0.0
 
 
 def _streamContinuityCost(
@@ -117,9 +132,11 @@ def _streamContinuityCost(
     lhStreaming, rhStreaming, lhDominantFast, rhDominantFast = flags
     m = len(lhPitches) + len(rhPitches)
     if rhDominantFast:
-        return _dominantStreamCost(rhPitches, lhPitches + rhPitches, prevRh, m, -1)
+        pen = _dominantStreamCost(rhPitches, lhPitches + rhPitches, prevRh, m, -1)
+        return pen + _fastStreamChordPenalty(lhPitches, rhPitches, lhStreaming, False)
     if lhDominantFast:
-        return _dominantStreamCost(lhPitches, lhPitches + rhPitches, prevLh, m, 0)
+        pen = _dominantStreamCost(lhPitches, lhPitches + rhPitches, prevLh, m, 0)
+        return pen + _fastStreamChordPenalty(lhPitches, rhPitches, lhStreaming, True)
     if rhStreaming and lhStreaming and m >= 2:
         return -4.5 if (lhPitches and rhPitches) else 5.5
     return 0.0
@@ -269,10 +286,10 @@ def _fastDualVoiceMask(clusters: list[list["RawPianoNote"]], clTimes: list[float
         if not isTwoVoice[cI]:
             continue
         adjPrev = any(
-            cI - k >= 0 and isTwoVoice[cI - k] and (clTimes[cI] - clTimes[cI - k]) <= 0.38 for k in (1, 2)
+            cI - k >= 0 and isTwoVoice[cI - k] and 0.048 <= (clTimes[cI] - clTimes[cI - k]) <= 0.38 for k in (1, 2)
         )
         adjNext = any(
-            cI + k < nCl and isTwoVoice[cI + k] and (clTimes[cI + k] - clTimes[cI]) <= 0.38 for k in (1, 2)
+            cI + k < nCl and isTwoVoice[cI + k] and 0.048 <= (clTimes[cI + k] - clTimes[cI]) <= 0.38 for k in (1, 2)
         )
         mask[cI] = adjPrev or adjNext
     return mask
@@ -288,12 +305,13 @@ def _advanceHandState(
     tNow: float,
 ) -> tuple[float, float, int, float]:
     """Update one hand's `(center, last_t, run, ioi)` after a candidate partition."""
+    resetTol = min(0.27, max(0.19, 2.2 * ioi))
     if not handPitches:
-        return pCenter, tLast, (run if dt <= 0.19 else 0), ioi
+        return pCenter, tLast, (run if dt <= resetTol else 0), ioi
     rawC = 0.5 * (handPitches[0] + handPitches[-1])
     # Mild EMA smoothing during rapid single-note arpeggios keeps hand center stable across zigzags
     newC = (0.70 * rawC + 0.30 * pCenter) if (len(handPitches) == 1 and dt <= 0.17) else rawC
-    newRun = min(6, run + 1) if dt <= 0.19 else 1
+    newRun = min(6, run + 1) if dt <= resetTol else 1
     newIoi = (0.45 * min(0.50, dt) + 0.55 * ioi) if dt <= 0.60 else 0.40
     return newC, tNow, newRun, newIoi
 
@@ -302,10 +320,12 @@ def _streamFlags(
     rLh: int, rRh: int, dtLh: float, dtRh: float, ioiLh: float, ioiRh: float
 ) -> tuple[bool, bool, bool, bool]:
     """Returns `(lh_streaming, rh_streaming, lh_dominant_fast, rh_dominant_fast)`."""
-    lhStreaming = rLh >= 2 and dtLh <= 0.20
-    rhStreaming = rRh >= 2 and dtRh <= 0.20
-    rhDomFast = rhStreaming and (not lhStreaming or (ioiRh < 0.72 * ioiLh and ioiRh <= 0.125))
-    lhDomFast = lhStreaming and (not rhStreaming or (ioiLh < 0.72 * ioiRh and ioiLh <= 0.125))
+    lhTol = min(0.28, max(0.20, 2.3 * ioiLh))
+    rhTol = min(0.28, max(0.20, 2.3 * ioiRh))
+    lhStreaming = rLh >= 2 and dtLh <= lhTol
+    rhStreaming = rRh >= 2 and dtRh <= rhTol
+    rhDomFast = rhStreaming and (not lhStreaming or (ioiRh < 0.78 * ioiLh and ioiRh <= 0.155))
+    lhDomFast = lhStreaming and (not rhStreaming or (ioiLh < 0.78 * ioiRh and ioiLh <= 0.155))
     return lhStreaming, rhStreaming, lhDomFast, rhDomFast
 
 

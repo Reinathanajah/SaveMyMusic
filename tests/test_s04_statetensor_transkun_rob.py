@@ -101,13 +101,22 @@ def test_transkun_pre_up_parity_hook_cleanup_cache_key_and_b2_calibrated_confide
     assert cacheKey is not None
     assert len(cacheKey) == 3 and len(cacheKey[0]) == 64 and cacheKey[1] == "" and cacheKey[2] == "cpu"
 
-    # Verify adapter path changes cache key and missing adapter fails loud
+    # Verify adapter path changes cache key and missing/corrupt adapter fails loud (H-11)
     with pytest.raises(FileNotFoundError):
         _loadTranskunModel(device="cpu", adapterPath=PROJECT_ROOT / "nonexistent_adapter.pt")
     with tempfile.NamedTemporaryFile(suffix=".pt", delete=False) as tf:
-        tf.write(b"dummy_adapter_bytes_s04")
         tmpAdapter = Path(tf.name)
     try:
+        paramName = next(k for k, v in model.named_parameters() if v.ndim == 2 and k.endswith(".weight"))
+        paramPrefix = paramName[: -len(".weight")]
+        pShape = model.state_dict()[paramName].shape
+        torch.save(
+            {
+                f"{paramPrefix}.lora_A": torch.zeros(2, pShape[1]),
+                f"{paramPrefix}.lora_B": torch.zeros(pShape[0], 2),
+            },
+            tmpAdapter,
+        )
         _, _ = _loadTranskunModel(device="cpu", adapterPath=tmpAdapter)
         adapterKey = getCachedTranskunKey()
         assert adapterKey is not None and adapterKey[1] != "" and adapterKey[0] == cacheKey[0]

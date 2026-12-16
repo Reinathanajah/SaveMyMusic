@@ -37,8 +37,8 @@ $$
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
 - **Owned Tree Nodes**: `1` module(s) (`VoiceAllocator.py`)
-- **Graphify Community Membership**: `Community 92`
-- **Live AST Footprint**: `6` Graphify symbol nodes, `37` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 65`
+- **Live AST Footprint**: `8` Graphify symbol nodes, `51` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -52,7 +52,7 @@ flowchart LR
     OW_engine_calibration_VoiceAllocator_py["VoiceAllocator.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (6)"]
+    DN_engine_Schema_py["Schema.py (8)"]
     DN_engine_calibration_DeTailStore_py["DeTailStore.py (2)"]
   end
   UP_engine_calibration_DeTailStore_py --> OW_engine_calibration_VoiceAllocator_py
@@ -72,18 +72,20 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `6` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `8` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/calibration/DeTailStore.py` | `2` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 
 ### Verifying Test Suites (`tests/`)
 
-- **Indirectly verified**: exercised via end-to-end pipeline suites (`test_export_roundtrip.py`, `test_stage3b_heatmap_and_ensemble.py`, `test_wp1_stateless_dual_sphere.py`).
+| Test Suite | Graphify Reference Edges |
+|---|---:|
+| `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/calibration/VoiceAllocator.py` | `engine.calibration.VoiceAllocator` | `155` | `15` | `C92` | `37` | `0` | `0` | `1` / `4` |
+| `engine/calibration/VoiceAllocator.py` | `engine.calibration.VoiceAllocator` | `183` | `15` | `C65` | `51` | `0` | `0` | `1` / `6` |
 
 ### `engine/calibration/VoiceAllocator.py`
 
@@ -94,8 +96,10 @@ flowchart LR
 | `_clusterChordOnsets` | internal | `L13` | `3` | `(instNotes, chordWindowSec) -> list[list[NoteEvent]]` | Group simultaneous or near-simultaneous onsets into chord clusters. |
 | `_splitClusterPedalNotes` | internal | `L32` | `9` | `(cluster) -> tuple[list[NoteEvent], list[NoteEvent]] \| None` | Detect a simultaneous cluster mixing a sustained lower pedal (>= 0.50s longer AND >= 2.5x duration) with a short upper melody note. |
 | `_isTrueCounterpointEntry` | internal | `L54` | `5` | `(cOnset, cOffset, cMaxPitch, v1Onset, v1Offset, v1MinPitch) -> bool` | Return True when Voice 1 holds a genuinely long sustained note (>= 0.65s total with >= 0.38s remaining after this entry) while an indepen... |
-| `_assignInstrumentVoices` | internal | `L78` | `15` | `(instNotes, chordWindowSec) -> list[NoteEvent]` | Assign Voice 1 / Voice 2 across sorted clusters of a single instrument. |
-| `assignDuplicateTailVoices` | **public** | `L127` | `4` | `(notes, store, presetName, overlapToleranceSec, chordWindowSec) -> list[NoteEvent]` | Chord-preserving Voice 1 / Voice 2 splitter: |
+| `_pianoLhPedalHasMovingUpperVoice` | internal | `L78` | `12` | `(clusters, cIdx, pedalNotes) -> bool` | Only split a piano_lh pedal into Voice 2 if it genuinely holds >= 1.2s under >= 4 moving upper attacks. |
+| `_appendClusterVoice` | internal | `L102` | `2` | `(assigned, notes, voice) -> None` | - |
+| `_assignInstrumentVoices` | internal | `L108` | `15` | `(instNotes, chordWindowSec, instrumentId) -> list[NoteEvent]` | Assign Voice 1 / Voice 2 across sorted clusters of a single instrument. |
+| `assignDuplicateTailVoices` | **public** | `L155` | `4` | `(notes, store, presetName, overlapToleranceSec, chordWindowSec) -> list[NoteEvent]` | Chord-preserving Voice 1 / Voice 2 splitter: |
 
 ---
 

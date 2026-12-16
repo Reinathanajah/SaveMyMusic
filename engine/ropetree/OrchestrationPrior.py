@@ -148,6 +148,8 @@ class OrchestrationPrior:
         t = 0.0
         for msg in mid:
             t += float(msg.time)
+            if getattr(msg, "channel", None) == 9:
+                continue
             if msg.type == "program_change":
                 chProg[msg.channel] = int(msg.program) + 1
             elif msg.type == "note_on" and msg.velocity > 0 and 21 <= int(msg.note) <= 108:

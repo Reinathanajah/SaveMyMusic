@@ -199,7 +199,7 @@ def _isGenuine32ndBeat(
         nBeats = len(nAttacks)
         nbr7 = (bIdx > 0 and nAttacks[bIdx - 1] >= 7) or (bIdx + 1 < nBeats and nAttacks[bIdx + 1] >= 7)
         return cnt >= 8 and mdt <= 0.115 and beatDurs[bIdx] <= 1.12 * medianSpb and nbr7
-    return (cnt >= 8 and mdt <= 0.142) or (cnt >= 7 and mdt <= 0.122)
+    return beatDurs[bIdx] <= 1.12 * medianSpb and ((cnt >= 8 and mdt <= 0.142) or (cnt >= 7 and mdt <= 0.122))
 
 
 def _gateSextupletPenalty(
@@ -209,7 +209,7 @@ def _gateSextupletPenalty(
     bothNbrDense: bool,
     basePen: float,
 ) -> tuple[float | None, float]:
-    if cnt < 4 and not (cnt >= 3 and nbrDense):
+    if cnt < 5 and not (cnt >= 3 and nbrDense):
         return 2.5, basePen
     if cnt >= 5:
         basePen = 0.004
@@ -253,15 +253,17 @@ def _computePopulisGridBonus(
     isTriplet: bool,
     populisPreferredGrids: dict[int, str] | None,
     beatsPerMeasure: float,
+    attacks: list[float] | None = None,
 ) -> float:
-    """Per-staff compatibility guard: never let RH sextuplets force 1/24 onto a sparse LH beat!"""
+    """Per-staff compatibility guard: never let RH sextuplets force 1/24 onto a sparse LH or 4-note 1/16 beat!"""
+    _ = attacks
     if not populisPreferredGrids:
         return 0.0
     mNum = int(bIdx // max(1.0, float(beatsPerMeasure))) + 1
     if populisPreferredGrids.get(mNum) != gName:
         return 0.0
     if gName == "1/24":
-        return -0.022 if cnt >= 4 else 0.0
+        return -0.022 if cnt >= 5 else 0.0
     if gName == "1/12":
         return -0.022 if (2 <= cnt <= 3) else 0.0
     if gName == "1/32":
@@ -315,7 +317,7 @@ def _beatGridEmissionCost(
         collPen = min(collPen, 0.05)
 
     popBonus = _computePopulisGridBonus(
-        bIdx, gName, cnt, isGenuine32nd, isClearTriplet[bIdx], populisPreferredGrids, beatsPerMeasure
+        bIdx, gName, cnt, isGenuine32nd, isClearTriplet[bIdx], populisPreferredGrids, beatsPerMeasure, attacks=attacks
     )
     return max(0.0, err + basePen + collPen + popBonus)
 

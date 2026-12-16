@@ -74,8 +74,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Schema.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 9`, `Community 15`, `Community 20`, `Community 23`, `Community 24`, `Community 37`, `Community 40`, `Community 42`, `Community 49`, `Community 53`, `Community 66`, `Community 86`, `Community 92`, `Community 100`, `Community 111`, `Community 129`
-- **Live AST Footprint**: `35` Graphify symbol nodes, `1741` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 8`, `Community 9`, `Community 15`, `Community 28`, `Community 33`, `Community 35`, `Community 37`, `Community 38`, `Community 40`, `Community 42`, `Community 49`, `Community 52`, `Community 54`, `Community 65`, `Community 73`, `Community 82`, `Community 86`, `Community 100`, `Community 101`, `Community 111`, `Community 113`, `Community 135`
+- **Live AST Footprint**: `35` Graphify symbol nodes, `1774` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -110,25 +110,25 @@ flowchart LR
 | `engine/structure/FormAnalyzer.py` | `32` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
 | `engine/conductor/ConductorPass.py` | `31` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
 | `engine/coupled/UrtextTrackBuilder.py` | `31` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
-| `engine/dna/ScoreParsers.py` | `31` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/PipelineRMSExport.py` | `28` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/PipelineRefinement.py` | `27` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/ropetree/RopeCoordinator.py` | `27` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
+| `engine/spectral/EigenNewton.py` | `27` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
 | `engine/export/ScoreXMLAssembler.py` | `26` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
-| `engine/spectral/EigenNewton.py` | `26` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
-| `engine/PipelineRefinement.py` | `24` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/conductor/GlobalController.py` | `24` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/synthesis/ResidualEvaluator.py` | `24` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/dna/ScoreParsers.py` | `23` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/refiner/Prompts.py` | `23` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
 | `engine/synthesis/DynamicMixerSolver.py` | `23` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
 | `engine/dna/BarPackerFeatures.py` | `21` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/ropetree/RopeTree.py` | `21` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
+| `engine/coupled/UrtextArbitrator.py` | `20` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/dna/Benchmark.py` | `19` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/spectral/NeuralOrchestraRouting.py` | `19` | [22-Neural-Orchestra-YourMT3-Frontend](22-Neural-Orchestra-YourMT3-Frontend.md) |
 | `engine/synthesis/BusRobGate.py` | `19` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/conductor/PopulisConsensus.py` | `18` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 | `engine/dna/BarPacker.py` | `18` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/dna/DNABridge.py` | `18` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
-| `engine/synthesis/BusOuterLoop.py` | `17` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -168,7 +168,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Schema.py` | `engine.Schema` | `397` | `4` | `C86` | `1741` | `1` | `23` | `0` / `1` |
+| `engine/Schema.py` | `engine.Schema` | `397` | `4` | `C135` | `1774` | `1` | `23` | `0` / `1` |
 
 ### `engine/Schema.py`
 

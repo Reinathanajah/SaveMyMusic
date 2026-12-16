@@ -347,11 +347,13 @@ def forward_backwardOld(score, noiseScore):
 
 
      
-    grad = grad*torch.ones(T, T, device= grad.device).tril().unsqueeze(-1)
+    trilMask = torch.ones((T, T), dtype=torch.bool, device=grad.device).tril().unsqueeze(-1)
+    zeroGrad = torch.zeros_like(grad)
+    grad = torch.where(trilMask, grad, zeroGrad)
 
     grad = grad.exp()
 
-    grad = grad*torch.ones(T, T, device= grad.device).tril().unsqueeze(-1)
+    grad = torch.where(trilMask, grad, zeroGrad)
 
     # for grad of noise, it is similar
 
@@ -433,11 +435,13 @@ def forward_backward(score, noiseScore):
     # grad = grad - grad*(grad>0)
 
      
-    grad = grad*torch.ones(T, T, device= grad.device).tril().unsqueeze(-1)
+    trilMask = torch.ones((T, T), dtype=torch.bool, device=grad.device).tril().unsqueeze(-1)
+    zeroGrad = torch.zeros_like(grad)
+    grad = torch.where(trilMask, grad, zeroGrad)
 
     grad = grad.exp()
 
-    grad = grad*torch.ones(T, T, device= grad.device).tril().unsqueeze(-1)
+    grad = torch.where(trilMask, grad, zeroGrad)
 
     # for grad of noise, it is similar
 

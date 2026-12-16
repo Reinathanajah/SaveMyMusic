@@ -56,6 +56,7 @@ def _isDnaProtectedRangeFix(
         timeSigNum=graph.timeSigNum,
         timeSigDen=graph.timeSigDen,
         dna=songDna,
+        beatTimesSec=graph.beatTimesSec,
     )
 
 

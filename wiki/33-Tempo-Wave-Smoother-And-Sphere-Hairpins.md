@@ -30,8 +30,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`SphereHairpinBuilder.py, TempoWaveSmoother.py`)
-- **Graphify Community Membership**: `Community 44`, `Community 96`
-- **Live AST Footprint**: `30` Graphify symbol nodes, `223` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 35`, `Community 44`, `Community 50`, `Community 96`
+- **Live AST Footprint**: `30` Graphify symbol nodes, `226` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -86,13 +86,14 @@ flowchart LR
 |---|---:|
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
 | `tests/test_s12_coupled_graph_runner.py` | `3` |
+| `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/conductor/SphereHairpinBuilder.py` | `engine.conductor.SphereHairpinBuilder` | `314` | `14` | `C96` | `86` | `0` | `0` | `3` / `9` |
-| `engine/conductor/TempoWaveSmoother.py` | `engine.conductor.TempoWaveSmoother` | `431` | `13` | `C44` | `137` | `0` | `0` | `1` / `15` |
+| `engine/conductor/TempoWaveSmoother.py` | `engine.conductor.TempoWaveSmoother` | `431` | `13` | `C44` | `140` | `0` | `0` | `1` / `15` |
 
 ### `engine/conductor/SphereHairpinBuilder.py`
 

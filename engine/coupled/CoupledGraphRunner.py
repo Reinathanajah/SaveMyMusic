@@ -311,7 +311,7 @@ def runCoupled12WaveGraph(
         primaryArchetype=routingPlan.primaryArchetype,
     ) as stateTensor:
         stateTensor.commitSlot("audioMeta", "Pipeline.ingress", {"sr": sr, "samples": len(audio)})
-        stateTensor.commitSlot("hotSpectralDb", "HotSpectralDB", hotDb is not None)
+        stateTensor.commitSlot("hotSpectralDb", "HotSpectralDB", hotDb)
         stateTensor.commitSlot("structurePre", "StructureAnalyzer", structure)
         stateTensor.commitSlot("routingPlan", "RoutingPolicy", routingPlan)
 
@@ -353,12 +353,14 @@ def runCoupled12WaveGraph(
             stateTensor, graph, isNeuralMode, audio, sr, preset, store, prior, hallProf,
             cfg, effectiveRunId, codecProfile, hotDb, residualBars, meanSliceRes, itersDone,
         )
+        usedMs4 = ms4Specs.get("vSynDry") is not None and ms4Specs.get("vSynWet") is not None
         ej = runEigenAndDnaJudgeStage(
             graph=graph, hotDb=hotDb, sphereProf=sphereProf, audio=audio, hallProf=hallProf,
             preset=preset, store=store, prior=prior, songDna=dnaOut.songDna,
             residualBars=residualBars, routingPlan=routingPlan, cfg=cfg,
             codecProfile=codecProfile, effectiveDynKey=effectiveDynKey,
             vSynDryOverride=ms4Specs.get("vSynDry"), vSynWetOverride=ms4Specs.get("vSynWet"),
+            stateTensor=stateTensor,
         )
         stateTensor.commitSlot("eigenReport", "EigenNewton", ej.eigenReport)
         byok = runByokRefinerStage(
@@ -367,7 +369,7 @@ def runCoupled12WaveGraph(
             eigenByokCtx=ej.eigenByokCtx, dnaJudgmentsDicts=ej.dnaJudgmentsDicts,
             motifAnchorComps=ej.motifAnchorComps, residualBars=residualBars, audio=audio,
             sr=sr, store=store, prior=prior, codecProfile=codecProfile,
-            effectiveDynKey=effectiveDynKey, pieceStem=src.stem,
+            effectiveDynKey=effectiveDynKey, pieceStem=src.stem, usedMs4Override=usedMs4,
         )
         stateTensor.commitSlot("trackAPreQuant", "Pipeline.dualOutput", len(byok.graph.notes))
 
@@ -377,7 +379,7 @@ def runCoupled12WaveGraph(
             trackAPreQuant=byok.graph, outRoot=outRoot, stem=stem, scoreTitle=scoreTitle,
             preset=preset, routingPlan=routingPlan, cfg=cfg, audio=audio, sr=sr,
             exportMscz=exportMscz, store=store, prior=prior, hallProf=hallProf,
-            songDna=byok.songDna, motifGraph=motifGraph,
+            songDna=byok.songDna, motifGraph=motifGraph, stateTensor=stateTensor,
         )
         graph, xmlPath, msczPath = dualOut.graphA, dualOut.xmlPathA, dualOut.msczPathA
         itersDone += dualOut.rmsIters

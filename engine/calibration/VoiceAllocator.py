@@ -75,9 +75,40 @@ def _isTrueCounterpointEntry(
     )
 
 
+def _pianoLhPedalHasMovingUpperVoice(
+    clusters: list[list[NoteEvent]],
+    cIdx: int,
+    pedalNotes: list[NoteEvent],
+) -> bool:
+    """Only split a piano_lh pedal into Voice 2 if it genuinely holds >= 1.2s under >= 4 moving upper attacks."""
+    maxPedDur = max(float(n.durationSec) for n in pedalNotes)
+    if maxPedDur < 1.20:
+        return False
+    pedOnset = min(float(n.onsetSec) for n in pedalNotes)
+    pedEnd = max(float(n.offsetSec) for n in pedalNotes)
+    pedTopPitch = max(int(n.midiPitch) for n in pedalNotes)
+    movingUpper = 0
+    for nxt in clusters[cIdx + 1 :]:
+        nxtOn = float(nxt[0].onsetSec)
+        if nxtOn >= pedEnd - 0.12:
+            break
+        if nxtOn > pedOnset + 0.08 and min(int(n.midiPitch) for n in nxt) > pedTopPitch + 2:
+            movingUpper += 1
+            if movingUpper >= 4:
+                return True
+    return False
+
+
+def _appendClusterVoice(assigned: list[NoteEvent], notes: list[NoteEvent], voice: int) -> None:
+    for n in notes:
+        n.voice = voice
+        assigned.append(n)
+
+
 def _assignInstrumentVoices(
     instNotes: list[NoteEvent],
     chordWindowSec: float,
+    instrumentId: str = "",
 ) -> list[NoteEvent]:
     """Assign Voice 1 / Voice 2 across sorted clusters of a single instrument."""
     instNotes.sort(key=lambda x: (round(x.onsetSec, 4), -x.midiPitch))
@@ -88,16 +119,15 @@ def _assignInstrumentVoices(
     v1Offset = -10.0
     v1MinPitch = 128
 
-    for cluster in clusters:
+    for cIdx, cluster in enumerate(clusters):
         pedalSplit = _splitClusterPedalNotes(cluster)
+        if pedalSplit is not None and instrumentId == "piano_lh":
+            if not _pianoLhPedalHasMovingUpperVoice(clusters, cIdx, pedalSplit[1]):
+                pedalSplit = None
         if pedalSplit is not None:
             upperNotes, pedalNotes = pedalSplit
-            for n in upperNotes:
-                n.voice = 1
-                assigned.append(n)
-            for n in pedalNotes:
-                n.voice = 2
-                assigned.append(n)
+            _appendClusterVoice(assigned, upperNotes, 1)
+            _appendClusterVoice(assigned, pedalNotes, 2)
             v1Onset = float(np.mean([n.onsetSec for n in upperNotes]))
             v1Offset = float(np.median([n.offsetSec for n in upperNotes]))
             v1MinPitch = min(n.midiPitch for n in upperNotes)
@@ -112,9 +142,7 @@ def _assignInstrumentVoices(
             cOnset, cOffset, cMaxPitch, v1Onset, v1Offset, v1MinPitch
         )
         targetVoice = 2 if isCounterpoint else 1
-        for n in cluster:
-            n.voice = targetVoice
-            assigned.append(n)
+        _appendClusterVoice(assigned, cluster, targetVoice)
 
         if targetVoice == 1:
             v1Onset = cOnset
@@ -148,8 +176,8 @@ def assignDuplicateTailVoices(
         byInst.setdefault(n.instrumentId, []).append(n.model_copy())
 
     assigned: list[NoteEvent] = []
-    for instNotes in byInst.values():
-        assigned.extend(_assignInstrumentVoices(instNotes, chordWindowSec))
+    for instId, instNotes in byInst.items():
+        assigned.extend(_assignInstrumentVoices(instNotes, chordWindowSec, instrumentId=instId))
 
     assigned.sort(key=lambda x: (x.instrumentId, x.voice, x.onsetSec, -x.midiPitch))
     return assigned

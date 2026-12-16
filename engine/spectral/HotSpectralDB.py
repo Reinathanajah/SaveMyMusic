@@ -62,6 +62,8 @@ class HotSpectralDB:
     referenceA4Hz: float = 440.0
     binsPerOctave: int = 36
     fminMidi: int = MIDI_MIN_88
+    frameRmsDb: np.ndarray | None = None
+    globalMedianRmsDb: float = -30.0
 
     def midiToCqtBin(self, midiPitch: int) -> int:
         """Map MIDI pitch onto the canonical `A4=440 Hz` CQT bin index."""
@@ -130,7 +132,7 @@ class HotSpectralDB:
         preWinSec: float = 0.040,
         atkWinSec: float = 0.030,
     ) -> float:
-        """Measure `5.805 ms`-resolved attack energy jump `Delta_atk` in dB around `tSec`."""
+        """Measure `5.805 ms`-resolved attack energy jump `Delta_atk` in dB around `tSec` (silence-floor guarded)."""
         pIdx = max(0, min(N_KEYS_88 - 1, int(midiPitch) - MIDI_MIN_88))
         nMicro = self.pitchMagH1.shape[1]
         if nMicro < 2:
@@ -142,7 +144,46 @@ class HotSpectralDB:
         atkSlice = self.pitchMagH1[pIdx, mMid : min(nMicro, mMid + nAtk + 1)]
         ePre = float(np.mean(preSlice)) if len(preSlice) > 0 else 0.0
         eAtk = float(np.max(atkSlice)) if len(atkSlice) > 0 else 0.0
-        return float(np.clip(20.0 * math.log10((eAtk + 1e-6) / (ePre + 1e-6)), -20.0, 50.0))
+        # H-08: Guard against 0/1e-6 division in lead-in silence (+46.7 dB artifact)
+        p95 = float(np.percentile(self.pitchMagH1, 95)) if self.pitchMagH1.size else 0.0
+        noiseFloor = max(1e-3, 0.005 * p95)
+        if eAtk < noiseFloor:
+            return 0.0
+        return float(np.clip(20.0 * math.log10((eAtk + noiseFloor) / (ePre + noiseFloor)), -20.0, 50.0))
+
+    def frameRmsRelDb(self, t0Sec: float, t1Sec: float) -> tuple[float, float]:
+        """H-08: Return `(localRmsDb, localRmsDb - globalMedianRmsDb)` over `[t0Sec, t1Sec)`."""
+        if self.frameRmsDb is None or self.frameRmsDb.size == 0:
+            return -25.0, 0.0
+        nMicro = int(self.frameRmsDb.shape[0])
+        m0 = max(0, min(nMicro - 1, int(round(t0Sec / self.microFrameDurationSec))))
+        m1 = max(m0 + 1, min(nMicro, int(round(t1Sec / self.microFrameDurationSec))))
+        locDb = float(np.percentile(self.frameRmsDb[m0:m1], 75))
+        return locDb, locDb - float(self.globalMedianRmsDb)
+
+    def bandMaskingRatioDb(self, midiPitch: int, t0Sec: float, t1Sec: float) -> float:
+        """H-08: Simultaneous Band Masking Ratio (dB) of nearby & sub-octave maskers vs target `midiPitch`."""
+        pIdx = max(0, min(N_KEYS_88 - 1, int(midiPitch) - MIDI_MIN_88))
+        nMicro = self.pitchMagH1.shape[1]
+        if nMicro < 2:
+            return 0.0
+        m0 = max(0, min(nMicro - 1, int(round(t0Sec / self.microFrameDurationSec))))
+        m1 = max(m0 + 1, min(nMicro, int(round(t1Sec / self.microFrameDurationSec))))
+        eWin = np.mean(self.pitchMagH1[:, m0:m1], axis=1).astype(np.float64)
+        eTgt = float(eWin[pIdx])
+        lo, hi = max(0, pIdx - 12), min(N_KEYS_88, pIdx + 13)
+        maskSq = 0.0
+        for q in range(lo, hi):
+            if q == pIdx:
+                continue
+            w = 1.0 if q < pIdx else 0.5
+            maskSq += w * (float(eWin[q]) ** 2)
+        for subOff in (12, 19, 24):
+            qSub = pIdx - subOff
+            if qSub >= 0:
+                maskSq += float(eWin[qSub]) ** 2
+        maskerRms = math.sqrt(maskSq)
+        return float(np.clip(20.0 * math.log10((maskerRms + 1e-6) / (eTgt + 1e-6)), -20.0, 45.0))
 
 
 def _bandSearchBounds(fHz: float, df: float, nFreqBins: int) -> tuple[int, int]:
@@ -313,6 +354,12 @@ def buildHotSpectralDb(
     tuneScale = 2.0 ** (tuning / max(1.0, bpo))
 
     pH1, pH2, pSnr, pD2, pFlux = _computeMicroPitchBank(yF32, sr, microHop, tuneScale)
+    rmsMicro = librosa.feature.rms(y=yF32, frame_length=512, hop_length=microHop, center=True)[0].astype(np.float32)
+    nMicro = pH1.shape[1]
+    rmsMicro = np.pad(rmsMicro, (0, nMicro - len(rmsMicro))) if len(rmsMicro) < nMicro else rmsMicro[:nMicro]
+    frameRmsDb = (20.0 * np.log10(np.maximum(rmsMicro, 1e-7))).astype(np.float32)
+    activeDb = frameRmsDb[frameRmsDb > -58.0]
+    globalMedDb = float(np.median(activeDb)) if activeDb.size > 0 else -40.0
 
     flux = librosa.onset.onset_strength(
         y=yF32, sr=sr, hop_length=hop, n_fft=1024, lag=1, max_size=3
@@ -339,4 +386,6 @@ def buildHotSpectralDb(
         referenceA4Hz=round(refA4, 2),
         binsPerOctave=int(cqtCfg.binsPerOctave),
         fminMidi=int(cqtCfg.fminMidi),
+        frameRmsDb=frameRmsDb,
+        globalMedianRmsDb=round(globalMedDb, 2),
     )

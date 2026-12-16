@@ -203,6 +203,7 @@ def _runNeuralFrontend(
     seedNotes: list[NoteEvent] | None,
     prior: OrchestrationPrior | None = None,
     stateTensor: "StateTensor | None" = None,
+    adapterPath: Path | None = None,
 ) -> tuple[CandidateNoteGraph, StructureMap, str]:
     if soloPianoMode:
         graph, rawPedals = transcribeSoloPianoNeural(
@@ -212,6 +213,7 @@ def _runNeuralFrontend(
             sampleRate=sr,
             prior=prior,
             stateTensor=stateTensor,
+            adapterPath=adapterPath,
         )
         pedalEvents = [
             PedalEvent(
@@ -266,7 +268,10 @@ def _runNmfRopetreeFrontend(
     hotDb: "HotSpectralDB | None" = None,
     hallTuningBins: float = 0.0,
 ) -> tuple[CandidateNoteGraph, list[NoteEvent], int, float | None, dict[int, ResidualBar]]:
-    vObsPre = hotDb.vCqt if hotDb is not None else None
+    effSyn = store.loadSynTuningBins(preset.name)
+    # H-09: Symmetric R15 tuning lattice across Pass-1 NMF and Pass-2 RopeCoordinator
+    useHotObs = hotDb is not None and (abs(hallTuningBins) <= 0.05 or abs(effSyn) > 1e-4)
+    vObsPre = hotDb.vCqt if useHotObs else None
     graph = transcribeAudioNmf(
         audio=audio,
         structure=structure,
@@ -289,7 +294,6 @@ def _runNmfRopetreeFrontend(
     def _evalDirty(dirtySlices: list[RopeSlice]) -> dict[int, float]:
         if not cfg.synthesis.renderDirtySlices:
             return {s.sliceIndex: graph.nmfReconstructionError for s in dirtySlices}
-        effSyn = store.loadSynTuningBins(preset.name)
         effObsTuning = hallTuningBins if abs(effSyn) > 1e-4 else 0.0
         resMap, bars = evaluateDirtySlicesMusescore(
             dirtySlices=dirtySlices,
@@ -324,7 +328,7 @@ def _runNmfRopetreeFrontend(
         ropeCfg=cfg.ropetree,
         residualEvalFn=_evalDirty,
         dynamic=effectiveDynKey,
-        vObsPrecomputed=(vObsPre if abs(hallTuningBins) <= 0.05 else None),
+        vObsPrecomputed=vObsPre,
     )
     refinedNotes = tree.flattenNotes()
     allS = tree.allSlices()

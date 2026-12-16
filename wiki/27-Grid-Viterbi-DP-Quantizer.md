@@ -37,8 +37,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`GridViterbiDP.py, __init__.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 51`, `Community 74`
-- **Live AST Footprint**: `21` Graphify symbol nodes, `144` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 0`, `Community 32`, `Community 38`, `Community 51`, `Community 132`
+- **Live AST Footprint**: `21` Graphify symbol nodes, `147` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -98,12 +98,13 @@ flowchart LR
 | Test Suite | Graphify Reference Edges |
 |---|---:|
 | `tests/test_s09_5a_forensic_repairs.py` | `6` |
+| `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/GridViterbiDP.py` | `engine.conductor.GridViterbiDP` | `455` | `12` | `C0` | `125` | `4` | `0` | `1` / `18` |
+| `engine/conductor/GridViterbiDP.py` | `engine.conductor.GridViterbiDP` | `457` | `12` | `C32` | `128` | `4` | `0` | `1` / `18` |
 | `engine/conductor/__init__.py` | `engine.conductor` | `49` | `0` | `C51` | `19` | `0` | `0` | `0` / `0` |
 
 ### `engine/conductor/GridViterbiDP.py`
@@ -130,16 +131,16 @@ flowchart LR
 | `_detectClearTripletBeats` | internal | `L138` | `11` | `(beatAttacks) -> list[bool]` | Identify unmistakable triple-subdivision (`1/12`) beats (e.g., isolated 3:2 march/melodic triplets). |
 | `_neighborDensityFlags` | internal | `L155` | `7` | `(bIdx, nAttacks) -> tuple[bool, bool]` | - |
 | `_computeBeatDurationsAndMedian` | internal | `L166` | `7` | `(nBeats, tempoBpm, beatTimesSec) -> tuple[list[float], float]` | - |
-| `_isGenuine32ndBeat` | internal | `L189` | `11` | `(bIdx, cnt, mdt, nAttacks, beatDurs, medianSpb, inSextupletCtx) -> bool` | - |
+| `_isGenuine32ndBeat` | internal | `L189` | `12` | `(bIdx, cnt, mdt, nAttacks, beatDurs, medianSpb, inSextupletCtx) -> bool` | - |
 | `_gateSextupletPenalty` | internal | `L205` | `10` | `(cnt, isGenuine32nd, nbrDense, bothNbrDense, basePen) -> tuple[float \| None, float]` | - |
 | `_gateGridBasePenalty` | internal | `L223` | `10` | `(gName, cnt, isGenuine32nd, nbrDense, bothNbrDense, isTriplet) -> tuple[float \| None, float]` | Strict density + cadence gating separating 1/32, 1/24 sextuplets, 1/12 triplets, and 1/16. |
-| `_computePopulisGridBonus` | internal | `L248` | `12` | `(bIdx, gName, cnt, isGenuine32nd, isTriplet, populisPreferredGrids, beatsPerMeasure) -> float` | Per-staff compatibility guard: never let RH sextuplets force 1/24 onto a sparse LH beat! |
-| `_beatGridEmissionCost` | internal | `L274` | `11` | `(bIdx, gName, beatAttacks, nAttacks, medDts, isClearTriplet, populisPreferredGrids, beatsPer...` | - |
-| `_viterbiTransitionCost` | internal | `L323` | `6` | `(ps, s, g, b, isClearTriplet, switchPen) -> float` | - |
-| `_runViterbiGridDp` | internal | `L339` | `10` | `(nBeats, beatAttacks, nAttacks, medDts, isClearTriplet, switchPen, populisPreferredGrids, be...` | - |
-| `selectOptimalBeatGridsDp` | **public** | `L384` | `5` | `(notes, tempoBpm, totalBeats, cfg, beatTimesSec, populisPreferredGrids, beatsPerMeasure) ->...` | Sprint 6 Per-Staff Deterministic Viterbi DP Beat-Grid Selector over {'1/16', '1/12', '1/24', '1/32'}. |
-| `_snapBeatPosToGrid` | internal | `L428` | `2` | `(beatPos, beatGrids, beatsPerMeasure, isRunNote) -> tuple[int, GridName]` | - |
-| `_snapDivToOwnBeatGrid` | internal | `L447` | `1` | `(absDiv, beatGrids) -> tuple[int, GridName]` | Guarantee `abs_div` lies strictly on the grid step of the beat it inhabits (divides 24). |
+| `_computePopulisGridBonus` | internal | `L248` | `12` | `(bIdx, gName, cnt, isGenuine32nd, isTriplet, populisPreferredGrids, beatsPerMeasure, attacks...` | Per-staff compatibility guard: never let RH sextuplets force 1/24 onto a sparse LH or 4-note 1/16 beat! |
+| `_beatGridEmissionCost` | internal | `L276` | `11` | `(bIdx, gName, beatAttacks, nAttacks, medDts, isClearTriplet, populisPreferredGrids, beatsPer...` | - |
+| `_viterbiTransitionCost` | internal | `L325` | `6` | `(ps, s, g, b, isClearTriplet, switchPen) -> float` | - |
+| `_runViterbiGridDp` | internal | `L341` | `10` | `(nBeats, beatAttacks, nAttacks, medDts, isClearTriplet, switchPen, populisPreferredGrids, be...` | - |
+| `selectOptimalBeatGridsDp` | **public** | `L386` | `5` | `(notes, tempoBpm, totalBeats, cfg, beatTimesSec, populisPreferredGrids, beatsPerMeasure) ->...` | Sprint 6 Per-Staff Deterministic Viterbi DP Beat-Grid Selector over {'1/16', '1/12', '1/24', '1/32'}. |
+| `_snapBeatPosToGrid` | internal | `L430` | `2` | `(beatPos, beatGrids, beatsPerMeasure, isRunNote) -> tuple[int, GridName]` | - |
+| `_snapDivToOwnBeatGrid` | internal | `L449` | `1` | `(absDiv, beatGrids) -> tuple[int, GridName]` | Guarantee `abs_div` lies strictly on the grid step of the beat it inhabits (divides 24). |
 
 ### `engine/conductor/__init__.py`
 

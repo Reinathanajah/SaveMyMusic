@@ -25,9 +25,9 @@ $$
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
-- **Owned Tree Nodes**: `4` module(s) (`CorpusBuilder.py, CorpusCatalog.py, ExternalFetcher.py, ScoreParsers.py`)
-- **Graphify Community Membership**: `Community 42`, `Community 79`, `Community 111`, `Community 115`, `Community 124`, `Community 127`
-- **Live AST Footprint**: `71` Graphify symbol nodes, `688` incident edges, **`0` circular imports**
+- **Owned Tree Nodes**: `5` module(s) (`CorpusBuilder.py, CorpusCatalog.py, ExternalFetcher.py, ScoreParsers.py, ScorePartRouting.py`)
+- **Graphify Community Membership**: `Community 4`, `Community 8`, `Community 42`, `Community 58`, `Community 111`, `Community 113`
+- **Live AST Footprint**: `74` Graphify symbol nodes, `715` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -45,9 +45,10 @@ flowchart LR
     OW_engine_dna_CorpusCatalog_py["CorpusCatalog.py"]
     OW_engine_dna_ExternalFetcher_py["ExternalFetcher.py"]
     OW_engine_dna_ScoreParsers_py["ScoreParsers.py"]
+    OW_engine_dna_ScorePartRouting_py["ScorePartRouting.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (56)"]
+    DN_engine_Schema_py["Schema.py (59)"]
     DN_engine_Config_py["Config.py (12)"]
     DN_engine_dna_VEBUniverse_py["VEBUniverse.py (8)"]
     DN_engine_ingress_FFmpegLoader_py["FFmpegLoader.py (8)"]
@@ -76,6 +77,8 @@ flowchart LR
   OW_engine_dna_ExternalFetcher_py --> DN_engine_ingress_FFmpegLoader_py
   OW_engine_dna_CorpusBuilder_py --> OW_engine_dna_ScoreParsers_py
   OW_engine_dna_ScoreParsers_py --> DN_engine_Schema_py
+  OW_engine_dna_ScoreParsers_py --> OW_engine_dna_ScorePartRouting_py
+  OW_engine_dna_ScorePartRouting_py --> DN_engine_Schema_py
 ```
 
 ### Upstream Callers & Importers (`engine/`)
@@ -92,7 +95,7 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `56` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `59` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/Config.py` | `12` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/dna/VEBUniverse.py` | `8` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/ingress/FFmpegLoader.py` | `8` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
@@ -108,11 +111,12 @@ flowchart LR
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
-| `tests/test_s06_dna_csr_parsers_packer.py` | `8` |
 | `tests/test_gate6_dna_scale.py` | `6` |
+| `tests/test_s06_dna_csr_parsers_packer.py` | `6` |
 | `tests/test_real_world_blind_benchmarks.py` | `4` |
 | `tests/test_s01_hygiene_bugs_polar.py` | `3` |
 | `tests/test_s09_urtext_dual_output.py` | `3` |
+| `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
 | `tests/test_dna_part_b.py` | `2` |
 | `tests/test_dna_part_c.py` | `2` |
 | `tests/test_dna_part_d.py` | `2` |
@@ -129,10 +133,11 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/dna/CorpusBuilder.py` | `engine.dna.CorpusBuilder` | `386` | `15` | `C79` | `204` | `1` | `0` | `2` / `11` |
+| `engine/dna/CorpusBuilder.py` | `engine.dna.CorpusBuilder` | `386` | `15` | `C58` | `203` | `1` | `0` | `2` / `11` |
 | `engine/dna/CorpusCatalog.py` | `engine.dna.CorpusCatalog` | `200` | `10` | `C111` | `62` | `10` | `2` | `1` / `4` |
 | `engine/dna/ExternalFetcher.py` | `engine.dna.ExternalFetcher` | `477` | `12` | `C111` | `212` | `1` | `0` | `6` / `14` |
-| `engine/dna/ScoreParsers.py` | `engine.dna.ScoreParsers` | `541` | `15` | `C42` | `210` | `5` | `0` | `2` / `24` |
+| `engine/dna/ScoreParsers.py` | `engine.dna.ScoreParsers` | `478` | `15` | `C42` | `187` | `4` | `0` | `2` / `19` |
+| `engine/dna/ScorePartRouting.py` | `engine.dna.ScorePartRouting` | `126` | `14` | `C113` | `51` | `3` | `0` | `0` / `7` |
 
 ### `engine/dna/CorpusBuilder.py`
 
@@ -251,42 +256,58 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `STYLE_CATALOG` | `L21` | `{'bach': ('baroque', 'Real Bach WTC counterpoint: stepwise diatonic polyphony, terraced dynamics, crisp Baroque phrasing'), 'mozart': ('classical', 'Real Mozart Sonatas & Fantasie: Galant balanced phrasing, Alberti cl...` |
-| `_STYLE_EXPRESSION_WORD` | `L30` | `{'bach': 'semplice', 'mozart': 'grazioso', 'chopin': 'cantabile', 'liszt': 'con fuoco', 'mahler': 'espressivo', 'extended_modern': 'molto colorato'}` |
-| `_STEP_TO_PC` | `L34` | `{'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}` |
-| `_MIN_NOTE_DUR_SEC` | `L36` | `0.015` |
-| `_PART_NAME_KEYWORDS` | `L38` | `((('contrabass', 'double bass', 'kontrabass', 'string bass'), 'contrabass'), (('violoncello', 'cello'), 'cello'), (('viola', 'bratsche'), 'viola'), (('violin', 'violino', 'geige'), 'violin'), (('piccolo', 'flute', 'fl...` |
+| `STYLE_CATALOG` | `L31` | `{'bach': ('baroque', 'Real Bach WTC counterpoint: stepwise diatonic polyphony, terraced dynamics, crisp Baroque phrasing'), 'mozart': ('classical', 'Real Mozart Sonatas & Fantasie: Galant balanced phrasing, Alberti cl...` |
+| `_STYLE_EXPRESSION_WORD` | `L40` | `{'bach': 'semplice', 'mozart': 'grazioso', 'chopin': 'cantabile', 'liszt': 'con fuoco', 'mahler': 'espressivo', 'extended_modern': 'molto colorato'}` |
+| `_STEP_TO_PC` | `L44` | `{'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}` |
+| `_MIN_NOTE_DUR_SEC` | `L46` | `0.015` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_foldPitchToSpec` | internal | `L56` | `3` | `(pitch, spec) -> int` | - |
-| `_dynFromVelocity` | internal | `L65` | `3` | `(vel) -> str` | - |
-| `_velFromDyn` | internal | `L72` | `1` | `(dyn) -> int` | - |
-| `_routePianoStaff` | internal | `L76` | `8` | `(instIds, avgPitch, staffNum, partName) -> InstrumentSpec` | - |
-| `_gmProgramFamily` | internal | `L85` | `7` | `(midiProgram) -> str \| None` | - |
-| `_matchPresetByPartName` | internal | `L101` | `8` | `(partName, preset) -> InstrumentSpec \| None` | - |
-| `_nearestByMidpoint` | internal | `L113` | `1` | `(cands, avgPitch) -> InstrumentSpec` | - |
-| `_fallbackStringsTranscription` | internal | `L117` | `7` | `(avgPitch, preset) -> InstrumentSpec \| None` | - |
-| `_mapInstrumentForExternal` | internal | `L125` | `14` | `(midiProgram, avgPitch, preset, staffNum, partName, *, allowStringsTranscription) -> Instrum...` | Strict external part-to-preset mapper (B8: zero cross-family pitch-range guessing). |
-| `_inferStyleFromPath` | internal | `L152` | `8` | `(scorePath, rootDir) -> str` | - |
-| `_loadMusicxmlRoot` | internal | `L166` | `12` | `(xmlPath) -> ET.Element \| None` | Load XML root from either uncompressed `.musicxml`/`.xml` or compressed `.mxl` ZIP. |
-| `_safeFloat` | internal | `L184` | `4` | `(text, default) -> float` | - |
-| `_parseXmlScoreHeader` | internal | `L191` | `15` | `(root) -> tuple[dict[str, int \| None], dict[str, str], float, int, int, int, str]` | - |
-| `_collectMeasureTempos` | internal | `L216` | `6` | `(root, defaultBpm, maxBars) -> dict[int, float]` | - |
-| `_extractNoteArticulation` | internal | `L232` | `9` | `(child, isGrace) -> str` | - |
-| `_updateOpenWedge` | internal | `L248` | `6` | `(child, cursorSec, curDyn, openWedge, leadInstId, hairpins) -> tuple[str, float, str] \| None` | - |
-| `_appendTempoWordCurve` | internal | `L269` | `6` | `(child, cursorSec, mBpm, mSpq, tsNum, tempoCurves) -> None` | - |
-| `_handleXmlDirection` | internal | `L285` | `6` | `(child, cursorSec, mBpm, curDyn, openWedge, tsNum, leadInstId, hairpins, tempoCurves) -> tup...` | - |
-| `_parseTransposeSemitones` | internal | `L310` | `2` | `(attrEl, current) -> int` | - |
-| `_extractXmlNoteEntry` | internal | `L319` | `11` | `(child, pid, onsetSec, durSec, isGrace, curDyn, transposeSemitones, rawPartNotes, partStaffS...` | - |
-| `_walkXmlMeasure` | internal | `L352` | `12` | `(measure, pid, mBpm, divisions, transposeSemitones, cursorSec, curDyn, openWedge, tsNum, lea...` | - |
-| `_buildXmlNoteEvents` | internal | `L396` | `7` | `(rawPartNotes, partStaffSets, partPrograms, partNames, preset, *, allowStringsTranscription)...` | - |
-| `parseExternalMusicxmlToGraph` | **public** | `L420` | `11` | `(xmlPath, preset, maxBars, *, allowStringsTranscription) -> CandidateNoteGraph \| None` | Parse a real `.musicxml`, `.xml`, or `.mxl` score into a concert-pitch CandidateNoteGraph. |
-| `_collectMidiChannelEvents` | internal | `L464` | `8` | `(mid) -> tuple[float, int, int, dict[int, int], dict[int, list[tuple[int, float, float, int]]]]` | - |
-| `_handleMidiChannelMsg` | internal | `L486` | `11` | `(msg, t, chProg, active, rawByCh) -> None` | - |
-| `parseExternalMidiToGraph` | **public** | `L505` | `11` | `(midiPath, preset, maxBars, *, allowStringsTranscription) -> CandidateNoteGraph \| None` | Parse a real open-source `.mid`/`.midi` file into a CandidateNoteGraph with Krumhansl-Schmuckler key estimation. |
+| `_foldPitchToSpec` | internal | `L49` | `3` | `(pitch, spec) -> int` | - |
+| `_dynFromVelocity` | internal | `L58` | `3` | `(vel) -> str` | - |
+| `_velFromDyn` | internal | `L65` | `1` | `(dyn) -> int` | - |
+| `_inferStyleFromPath` | internal | `L69` | `8` | `(scorePath, rootDir) -> str` | - |
+| `_loadMusicxmlRoot` | internal | `L83` | `12` | `(xmlPath) -> ET.Element \| None` | Load XML root from either uncompressed `.musicxml`/`.xml` or compressed `.mxl` ZIP. |
+| `_safeFloat` | internal | `L101` | `4` | `(text, default) -> float` | - |
+| `_parseXmlScoreHeader` | internal | `L108` | `15` | `(root) -> tuple[dict[str, int \| None], dict[str, str], float, int, int, int, str]` | - |
+| `_collectMeasureTempos` | internal | `L133` | `6` | `(root, defaultBpm, maxBars) -> dict[int, float]` | - |
+| `_extractNoteArticulation` | internal | `L149` | `9` | `(child, isGrace) -> str` | - |
+| `_updateOpenWedge` | internal | `L165` | `6` | `(child, cursorSec, curDyn, openWedge, leadInstId, hairpins) -> tuple[str, float, str] \| None` | - |
+| `_appendTempoWordCurve` | internal | `L186` | `6` | `(child, cursorSec, mBpm, mSpq, tsNum, tempoCurves) -> None` | - |
+| `_handleXmlDirection` | internal | `L202` | `6` | `(child, cursorSec, mBpm, curDyn, openWedge, tsNum, leadInstId, hairpins, tempoCurves) -> tup...` | - |
+| `_parseTransposeSemitones` | internal | `L227` | `2` | `(attrEl, current) -> int` | - |
+| `_extendTiedXmlNote` | internal | `L236` | `5` | `(bucket, midi, vClamped, onsetSec, endSec) -> bool` | - |
+| `_extractXmlNoteEntry` | internal | `L251` | `14` | `(child, pid, onsetSec, durSec, isGrace, curDyn, transposeSemitones, rawPartNotes, partStaffS...` | - |
+| `_walkXmlMeasure` | internal | `L289` | `12` | `(measure, pid, mBpm, divisions, transposeSemitones, cursorSec, curDyn, openWedge, tsNum, lea...` | - |
+| `_buildXmlNoteEvents` | internal | `L333` | `7` | `(rawPartNotes, partStaffSets, partPrograms, partNames, preset, *, allowStringsTranscription)...` | - |
+| `parseExternalMusicxmlToGraph` | **public** | `L357` | `11` | `(xmlPath, preset, maxBars, *, allowStringsTranscription) -> CandidateNoteGraph \| None` | Parse a real `.musicxml`, `.xml`, or `.mxl` score into a concert-pitch CandidateNoteGraph. |
+| `_collectMidiChannelEvents` | internal | `L401` | `8` | `(mid) -> tuple[float, int, int, dict[int, int], dict[int, list[tuple[int, float, float, int]]]]` | - |
+| `_handleMidiChannelMsg` | internal | `L423` | `11` | `(msg, t, chProg, active, rawByCh) -> None` | - |
+| `parseExternalMidiToGraph` | **public** | `L442` | `11` | `(midiPath, preset, maxBars, *, allowStringsTranscription) -> CandidateNoteGraph \| None` | Parse a real open-source `.mid`/`.midi` file into a CandidateNoteGraph with Krumhansl-Schmuckler key estimation. |
+
+### `engine/dna/ScorePartRouting.py`
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_PART_NAME_KEYWORDS` | `L5` | `((('contrabass', 'double bass', 'kontrabass', 'string bass'), 'contrabass'), (('violoncello', 'cello'), 'cello'), (('viola', 'bratsche'), 'viola'), (('violin', 'violino', 'geige'), 'violin'), (('piccolo', 'flute', 'fl...` |
+| `_KEYBOARD_PART_KW` | `L22` | `('piano', 'klavier', 'cembalo', 'harpsichord', 'organ', 'clavichord', 'forte', 'keyboard')` |
+| `_NON_KEYBOARD_PART_KW` | `L26` | `('violin', 'violino', 'geige', 'viola', 'bratsche', 'cello', 'violoncello', 'contrabass', 'double bass', 'kontrabass', 'flute', 'flauto', 'piccolo', 'oboe', 'clarinet', 'bassoon', 'fagott', 'horn', 'corno', 'trumpet',...` |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_isNonKeyboardPart` | internal | `L35` | `7` | `(midiProgram, partName) -> bool` | H-05: Reject non-keyboard strings/vocal/wind/brass parts from contaminating solo_piano DNA. |
+| `_routePianoStaff` | internal | `L45` | `9` | `(instIds, avgPitch, staffNum, partName, midiProgram) -> InstrumentSpec \| None` | - |
+| `_gmProgramFamily` | internal | `L62` | `7` | `(midiProgram) -> str \| None` | - |
+| `_matchPresetByPartName` | internal | `L78` | `8` | `(partName, preset) -> InstrumentSpec \| None` | - |
+| `_nearestByMidpoint` | internal | `L90` | `1` | `(cands, avgPitch) -> InstrumentSpec` | - |
+| `_fallbackStringsTranscription` | internal | `L94` | `7` | `(avgPitch, preset) -> InstrumentSpec \| None` | - |
+| `_mapInstrumentForExternal` | internal | `L102` | `14` | `(midiProgram, avgPitch, preset, staffNum, partName, *, allowStringsTranscription) -> Instrum...` | Strict external part-to-preset mapper (B8 + H-05: zero cross-family or non-keyboard contamination). |
 
 ---
 

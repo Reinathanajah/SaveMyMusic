@@ -343,8 +343,10 @@ def buildUrtextTrackB(
     cfg: "EngineConfig", routingPlan: "FeatureRoutingPlan", stem: str, store: "DeTailStore | None" = None,
     prior: "OrchestrationPrior | None" = None, hallProf: "HallAcousticProfile | None" = None,
     songDna: "SongDNAProfile | None" = None, motifGraph: ScoreMotifGraph | None = None, styleOverride: str | None = None,
+    stateTensor: Any | None = None,
 ) -> UrtextTrackBuildOutput:
     """Build Track B (`Urtext`) via unidirectional post-freeze fork + Minimal Phase-3 Tail (<80 ms)."""
+    _ = stateTensor  # Read-only S14a plumbing for S14b WP-E2 AcousticGrayZoneOracle
     t0 = time.perf_counter()
     beatsPerMeasure = float(trackAPostRms.timeSigNum) * (4.0 / max(1, int(trackAPostRms.timeSigDen)))
     measureDivs = int(round(beatsPerMeasure * DIVISIONS_PER_QUARTER))

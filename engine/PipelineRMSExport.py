@@ -5,7 +5,7 @@ import logging
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -360,6 +360,7 @@ def finalizeAndExportDualTracks(
     hallProf: HallAcousticProfile | None = None,
     songDna: SongDNAProfile | None = None,
     motifGraph: ScoreMotifGraph | None = None,
+    stateTensor: Any | None = None,
 ) -> DualExportOutput:
     """Quantize + Closed-Loop RMS Track A, fork Track B (<80 ms), and export both in 1x MS4 `-j` batch."""
     pStem = toPascalStem(stem)
@@ -408,6 +409,7 @@ def finalizeAndExportDualTracks(
             hallProf=hallProf,
             songDna=songDna,
             motifGraph=motifGraph,
+            stateTensor=stateTensor,
         )
         urtextDiffPath = writeUrtextDiffJson(outRoot / f"{pStem}UrtextDiff.json", tb.diffPayload)
         urtextEditsApplied = len(tb.arbitration.edits)

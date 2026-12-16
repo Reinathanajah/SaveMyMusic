@@ -166,6 +166,7 @@ def isProtectedNoteOvercorrection(
     timeSigNum: int,
     timeSigDen: int,
     dna: SongDNAProfile | None,
+    beatTimesSec: list[float] | None = None,
 ) -> bool:
     """
     Hard anti-over-correction guardrail for Stage 3++ Part D:
@@ -180,9 +181,10 @@ def isProtectedNoteOvercorrection(
         # True physical range violation (e.g. Violin below G3) is always eligible for range fix
         return False
 
-    secPerBeat = 60.0 / max(20.0, float(tempoBpm))
-    barSec = max(0.25, timeSigNum * (4.0 / timeSigDen) * secPerBeat)
-    measureNumber = int(noteOnsetSec // barSec) + 1
+    from engine.structure.BeatTracker import mapTimeToFractionalBeat
+
+    bPos = mapTimeToFractionalBeat(noteOnsetSec, beatTimesSec, tempoBpm) if beatTimesSec and len(beatTimesSec) >= 2 else noteOnsetSec / (60.0 / max(20.0, float(tempoBpm)))
+    measureNumber = max(1, int(max(0.0, bPos + 0.045) // max(0.25, timeSigNum * (4.0 / timeSigDen))) + 1)
     if measureNumber in set(dna.dissonanceProtectionBars):
         return True
     return dna.chromaticTolerance >= 0.60
@@ -471,9 +473,11 @@ def _canApplyTripleDelete(j: DNAHarmonicJudgment, n, sc: dict | None) -> bool:
     if sc is None or n.midiPitch != j.midiPitch:
         return False
     rawV = int(n.rawVelocity) if n.rawVelocity is not None else int(n.velocity)
-    if rawV >= 52 or float(n.confidence) >= 0.50 or float(sc.get("h1_support", 1.0)) >= 0.035:
+    deficit, h1 = float(sc.get("deficit_db", 0.0)), float(sc.get("h1_support", 1.0))
+    if deficit <= -12.0 and h1 < 0.02 and float(sc.get("phase_coherence", 1.0)) < 0.48:
+        return True
+    if rawV >= 52 or float(n.confidence) >= 0.50 or h1 >= 0.035:
         return False
-    deficit = float(sc.get("deficit_db", 0.0))
     return (j.anchorSupportsAction and deficit <= -7.5) or deficit <= -11.5
 
 

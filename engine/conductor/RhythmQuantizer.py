@@ -162,6 +162,50 @@ def _dedupPianoCrossHandSlots(
     return deduped
 
 
+def _fixOneBarBoundaryDynamics(
+    out: list[QuantizedSlot],
+    idxs: list[int],
+    prevIdxs: list[int],
+    nextIdxs: list[int],
+    measureDivs: int,
+    earlyLim: int,
+) -> None:
+    if len(idxs) < 2:
+        return
+    lateStart = measureDivs - earlyLim
+    midDyns = {out[i].dynamic for i in idxs if earlyLim <= (out[i].startDiv % measureDivs) < lateStart}
+    if len(midDyns) != 1:
+        return
+    barDyn = next(iter(midDyns))
+    prevDyn = out[prevIdxs[-1]].dynamic if prevIdxs else None
+    nextDyn = out[nextIdxs[0]].dynamic if nextIdxs else None
+    for i in idxs:
+        rel = out[i].startDiv % measureDivs
+        if (rel < earlyLim and prevDyn is not None and out[i].dynamic == prevDyn != barDyn) or (
+            rel >= lateStart and nextDyn is not None and out[i].dynamic == nextDyn != barDyn
+        ):
+            out[i] = out[i].model_copy(update={"dynamic": barDyn})
+
+
+def _alignBarBoundarySlotDynamics(
+    slots: list[QuantizedSlot],
+    measureDivs: int,
+) -> list[QuantizedSlot]:
+    """Snap quantization boundary-spill slots (<1/4 or >=3/4 bar carrying adjacent-bar dynamic) to bar dynamic."""
+    if not slots or measureDivs <= 0:
+        return slots
+    byBar: dict[tuple[str, int], list[int]] = {}
+    for idx, sl in enumerate(slots):
+        byBar.setdefault((sl.instrumentId, sl.startDiv // measureDivs), []).append(idx)
+    out = list(slots)
+    earlyLim = max(1, measureDivs // 4)
+    for (instId, mIdx), idxs in byBar.items():
+        _fixOneBarBoundaryDynamics(
+            out, idxs, byBar.get((instId, mIdx - 1), []), byBar.get((instId, mIdx + 1), []), measureDivs, earlyLim
+        )
+    return out
+
+
 def quantizeGraphDp(
     graph: CandidateNoteGraph,
     cfg: ConductorConfig | None = None,
@@ -211,6 +255,7 @@ def quantizeGraphDp(
     else:
         allSlots = [sl for sl, _ in allSlotPairs]
 
+    allSlots = _alignBarBoundarySlotDynamics(allSlots, measureDivs)
     allSlots.sort(key=lambda s: (s.instrumentId, s.voice, s.startDiv, -s.midiPitch))
     return graph.model_copy(update={"quantizedSlots": allSlots}), primaryGrids
 

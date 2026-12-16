@@ -74,12 +74,59 @@ class UrtextArbitrationResult(CamelModel):
     keptNoteIndices: list[int] = Field(default_factory=list)
 
 
-def resolveIdiomPriors(
-    songDna: "SongDNAProfile | None" = None, styleOverride: str | None = None,
+def computeSequentialityPrior(
+    graph: CandidateNoteGraph,
+    motifGraph: ScoreMotifGraph | None = None,
+) -> dict[str, float]:
+    """H-05: Zero-shot sequentiality features separating sequential classical from Jazz/Prog/Modern."""
+    oddMeter = 1.0 if (graph.timeSigNum in (5, 7, 11, 13) or (graph.timeSigDen == 8 and graph.timeSigNum % 3 != 0)) else 0.0
+    if not graph.notes:
+        return {"motifRepeatFrac": 0.0, "oddMeterFrac": oddMeter, "verticalClusterRate": 0.0, "pcEntropy": 0.0}
+    pcs = np.bincount([n.midiPitch % 12 for n in graph.notes], minlength=12).astype(np.float64)
+    probs = pcs / max(1.0, float(pcs.sum()))
+    nz = probs[probs > 0.0]
+    pcEntropy = float(-np.sum(nz * np.log2(nz)) / math.log2(12.0))
+    bounds = computeBarBounds(graph)
+    beatsPerBar = max(1, int(round(graph.timeSigNum * (4.0 / max(1, graph.timeSigDen)))))
+    mg = motifGraph if (motifGraph is not None and motifGraph.nMeasures == len(bounds)) else buildScoreMotifGraph(graph.notes, len(bounds), graph.beatTimesSec, graph.tempoBpm, beatsPerBar)
+    repBars = sum(1 for m in range(1, len(bounds) + 1) if mg.candidateBarsForMeasure(m))
+    motifRepeatFrac = repBars / float(max(1, len(bounds)))
+    _, _, _, totSlots, totM2 = _indexBarHands(graph.notes, bounds)
+    vertRate = totM2 / float(max(1, totSlots))
+    return {
+        "motifRepeatFrac": round(motifRepeatFrac, 4),
+        "oddMeterFrac": oddMeter,
+        "verticalClusterRate": round(vertRate, 4),
+        "pcEntropy": round(pcEntropy, 4),
+    }
+
+
+def _blendSequentialityIntoPriors(
+    base: IdiomPriorTuple,
+    graph: CandidateNoteGraph,
+    motifGraph: ScoreMotifGraph | None,
 ) -> IdiomPriorTuple:
-    """Resolve 4 decoupled idiomatic priors (rho_vert, rho_mel, rho_imp, rho_odd) from Song DNA."""
+    seq = computeSequentialityPrior(graph, motifGraph=motifGraph)
+    rhoOdd = max(base.rhoOdd, 0.85 if seq["oddMeterFrac"] > 0.0 else base.rhoOdd)
+    rhoVert = max(base.rhoVert, min(0.75, seq["verticalClusterRate"] * 6.0))
+    impBoost = (
+        0.45 if (seq["motifRepeatFrac"] < 0.20 and seq["pcEntropy"] >= 0.88)
+        else (0.25 if (seq["oddMeterFrac"] > 0.0 and seq["motifRepeatFrac"] < 0.45) else 0.0)
+    )
+    rhoImp = min(0.95, max(base.rhoImp, impBoost))
+    return IdiomPriorTuple(rhoVert=round(rhoVert, 4), rhoMel=base.rhoMel, rhoImp=round(rhoImp, 4), rhoOdd=round(rhoOdd, 4))
+
+
+def resolveIdiomPriors(
+    songDna: "SongDNAProfile | None" = None,
+    styleOverride: str | None = None,
+    graph: CandidateNoteGraph | None = None,
+    motifGraph: ScoreMotifGraph | None = None,
+) -> IdiomPriorTuple:
+    """Resolve 4 decoupled idiomatic priors (rho_vert, rho_mel, rho_imp, rho_odd) from Song DNA + zero-shot sequentiality."""
     if styleOverride and styleOverride in IDIOM_PRIOR_TABLE:
         return IDIOM_PRIOR_TABLE[styleOverride]
+    base = IDIOM_PRIOR_TABLE["unknown"]
     if songDna is not None and songDna.composerAffinity:
         acc, totW = np.zeros(4, dtype=np.float64), 0.0
         for label, weight in songDna.composerAffinity.items():
@@ -89,10 +136,10 @@ def resolveIdiomPriors(
                 totW += w
         if totW > 1e-6:
             v = acc / totW
-            return IdiomPriorTuple(rhoVert=round(v[0], 4), rhoMel=round(v[1], 4), rhoImp=round(v[2], 4), rhoOdd=round(v[3], 4))
-    if songDna is not None and songDna.dominantStyle in IDIOM_PRIOR_TABLE:
-        return IDIOM_PRIOR_TABLE[songDna.dominantStyle]
-    return IDIOM_PRIOR_TABLE["unknown"]
+            base = IdiomPriorTuple(rhoVert=round(v[0], 4), rhoMel=round(v[1], 4), rhoImp=round(v[2], 4), rhoOdd=round(v[3], 4))
+    elif songDna is not None and songDna.dominantStyle in IDIOM_PRIOR_TABLE:
+        base = IDIOM_PRIOR_TABLE[songDna.dominantStyle]
+    return _blendSequentialityIntoPriors(base, graph, motifGraph) if graph is not None else base
 
 
 def _interpBeatTime(bts: list[float], beatPos: float, spb: float) -> float:
@@ -301,7 +348,8 @@ def arbitrateUrtextGraph(
     songDna: "SongDNAProfile | None" = None, motifGraph: ScoreMotifGraph | None = None, styleOverride: str | None = None,
 ) -> UrtextArbitrationResult:
     """Run Stage-1A 6-Gate Hard Abstention Urtext Arbitrator (strictly dispatched on primaryArchetype)."""
-    priors, mode, arch = resolveIdiomPriors(songDna=songDna, styleOverride=styleOverride), getattr(routingPlan, "urtextArbitratorMode", "off"), routingPlan.primaryArchetype
+    mode, arch = getattr(routingPlan, "urtextArbitratorMode", "off"), routingPlan.primaryArchetype
+    priors = resolveIdiomPriors(songDna=songDna, styleOverride=styleOverride, graph=graph, motifGraph=motifGraph)
     if mode != "single_instrument" or arch != "hammered_plucked_poly" or not graph.notes:
         return UrtextArbitrationResult(applied=False, archetype=arch, mode=mode, idiomPriors=priors)
     bounds = computeBarBounds(graph)

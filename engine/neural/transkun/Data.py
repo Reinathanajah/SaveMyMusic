@@ -73,7 +73,7 @@ def parseControlChangeSwitch(ccSeq, controlNumber, onThreshold = 64, endT = None
 
     return seqEvent
 
-def parseEventAll(notesList, ccList, supportedCC = [64, 66, 67], extendSustainPedal = True, pedal_ext_offset = 0.0):
+def parseEventAll(notesList, ccList, supportedCC = [64, 66, 67], extendSustainPedal = False, pedal_ext_offset = 0.0):
     
     # CC 64: sustain
     # CC 66: sostenuto
@@ -304,7 +304,7 @@ def parseMIDIFile(midiPath, extendSustainPedal=False, pedal_ext_offset = 0.0):
     return events
 
 
-def createDatasetMaestro(datasetPath, datasetMetaJsonPath, extendSustainPedal=True):
+def createDatasetMaestro(datasetPath, datasetMetaJsonPath, extendSustainPedal=False):
     datasetMetaJsonPath = Path(datasetMetaJsonPath)
 
     samplesAll = []
@@ -340,7 +340,7 @@ def createDatasetMaestro(datasetPath, datasetMetaJsonPath, extendSustainPedal=Tr
 
     return samplesAll
 
-def createDatasetMaestroCSV(datasetPath, datasetMetaCSVPath, extendSustainPedal=True):
+def createDatasetMaestroCSV(datasetPath, datasetMetaCSVPath, extendSustainPedal=False):
     datasetMetaCSVPath = Path(datasetMetaCSVPath)
 
     samplesAll = []
@@ -377,7 +377,7 @@ def createDatasetMaestroCSV(datasetPath, datasetMetaCSVPath, extendSustainPedal=
     return samplesAll
 
 
-def readAudioSlice(audioPath, begin, end, normalize=True):
+def readAudioSlice(audioPath, begin, end, normalize=True, targetFs=None):
     from scipy.io import wavfile
     import scipy.io
     fs, data = wavfile.read(audioPath, mmap = True)
@@ -385,12 +385,8 @@ def readAudioSlice(audioPath, begin, end, normalize=True):
     b = math.floor((begin)*fs)
     e = math.floor(end*fs)
     dur = e - b 
-    # dur = math.ceil((end-begin)*fs)
     e = b+ dur
-    # print(dur)
 
-    # handle the case where b is negative
-    
     l = data.shape[0]
 
     if len(data.shape) == 1:
@@ -398,28 +394,23 @@ def readAudioSlice(audioPath, begin, end, normalize=True):
 
     result = (data[max(b,0): min(e,l), :])
 
-    # print("-----------")
-    # print(dur, l, b, e)
-    # print(result.shape)
-
-    # handle padding
     lPad = max(-b, 0)
     rPad = max(e-l, 0)
 
-    # print(lPad,rPad)
-
-
-
-    # print(e-b)
-    # print(result.shape)
-
-    # normalize the audio to [-1,1] accoriding to the type
     if normalize:
-        tMax = (np.iinfo(result.dtype)).max
-        result = np.divide(result, tMax, dtype=np.float32)
+        if np.issubdtype(result.dtype, np.integer):
+            tMax = (np.iinfo(result.dtype)).max
+            result = np.divide(result, tMax, dtype=np.float32)
+        else:
+            result = np.asarray(result, dtype=np.float32)
 
     if lPad >0 or rPad>0:
         result = np.pad(result,  ((lPad, rPad),(0,0)), 'constant')
+
+    if targetFs is not None and fs != targetFs and result.shape[0] > 0:
+        import soxr
+        result = soxr.resample(np.asarray(result, dtype=np.float32), fs, int(targetFs)).astype(np.float32)
+        fs = int(targetFs)
 
     return result, fs
 
@@ -590,7 +581,7 @@ class DatasetMaestro:
             begin = random.random()*(dur-durationInSecond)
             end = begin + durationInSecond
 
-        notes, audioSlice = self.fetchData(idx, begin,end, audioNormalize, notesStrictlyContained)
+        notes, audioSlice, fs = self.fetchData(idx, begin,end, audioNormalize, notesStrictlyContained)
 
         return notes, audioSlice, fs
 
@@ -1028,7 +1019,7 @@ def prepareIntervalsNoQuantize(notes, targetPitch):
     result = {"intervals": intervals_all, "endPointRefine": endPointRefine_all, "velocity": velocity_all}
     return result
 
-def prepareIntervals(notes, hopSizeInSecond, targetPitch):
+def prepareIntervals(notes, hopSizeInSecond, targetPitch, maxFrameIdx=None):
     validateNotes(notes)
     # print("hopSizeInSecond:", hopSizeInSecond)
 
@@ -1063,6 +1054,9 @@ def prepareIntervals(notes, hopSizeInSecond, targetPitch):
 
             start_quantized = int(round(n.start/hopSizeInSecond))
             end_quantized = int(round(n.end/hopSizeInSecond))
+            if maxFrameIdx is not None:
+                start_quantized = max(0, min(int(maxFrameIdx), start_quantized))
+                end_quantized = max(start_quantized, min(int(maxFrameIdx), end_quantized))
 
 
             start_refine = n.start/hopSizeInSecond - start_quantized

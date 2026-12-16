@@ -172,6 +172,24 @@ def _suggestInstrument(preset: InstrumentationPreset, candPitch: int) -> str:
     return playable[0].id if playable else preset.instruments[0].id
 
 
+def _missingPriorAdjust(
+    prior: OrchestrationPrior | None,
+    suggInst: str,
+    candPitch: int,
+    tOn: float,
+    barNotesIndexed: list[tuple[int, NoteEvent]],
+) -> float:
+    """R3: Mild bounded Bayesian voice-leading prior calibration for missing-note candidates."""
+    if prior is None:
+        return 0.0
+    sameInst = [n for _, n in barNotesIndexed if n.instrumentId == suggInst]
+    if not sameInst:
+        return 0.0
+    nearest = min(sameInst, key=lambda n: abs(n.onsetSec - tOn))
+    lpVl = prior.logProbVoiceLeading(suggInst, abs(candPitch - nearest.midiPitch))
+    return float(np.clip((lpVl + 3.5) * 0.025, -0.05, 0.05))
+
+
 def _evaluateMissingWindow(
     ctx: _EigenContext,
     rb: ResidualBar,
@@ -183,6 +201,7 @@ def _evaluateMissingWindow(
     barNotesIndexed: list[tuple[int, NoteEvent]],
     preset: InstrumentationPreset,
     missingCands: list[MissingNoteEigenCandidate],
+    prior: OrchestrationPrior | None = None,
 ) -> MissingNoteEigenCandidate | None:
     subE = np.mean(eProj[:, relF : relF + winF], axis=1)
     bestPi = int(np.argmax(subE))
@@ -211,13 +230,15 @@ def _evaluateMissingWindow(
     if surplusDb is None:
         return None
 
-    conf = float(np.clip(0.35 * min(1.0, surplusDb / 12.0) + 0.35 * hHits + 0.30 * coh, 0.0, 0.99))
+    suggInst = _suggestInstrument(preset, candPitch)
+    priorAdj = _missingPriorAdjust(prior, suggInst, candPitch, tOn, barNotesIndexed)
+    conf = float(np.clip(0.35 * min(1.0, surplusDb / 12.0) + 0.35 * hHits + 0.30 * coh + priorAdj, 0.0, 0.99))
     return MissingNoteEigenCandidate(
         measureNumber=rb.measureNumber,
         onsetSec=round(tOn, 4),
         offsetSec=round(max(tOn + 0.12, tOff), 4),
         midiPitch=candPitch,
-        suggestedInstrumentId=_suggestInstrument(preset, candPitch),
+        suggestedInstrumentId=suggInst,
         surplusDb=round(surplusDb, 2),
         harmonicCombScore=round(hHits, 3),
         phaseCoherence=round(coh, 3),
@@ -234,6 +255,7 @@ def _detectMissingInBar(
     barNotesIndexed: list[tuple[int, NoteEvent]],
     preset: InstrumentationPreset,
     missingCands: list[MissingNoteEigenCandidate],
+    prior: OrchestrationPrior | None = None,
 ) -> None:
     """A. Positive eigenmode surplus (likely missing notes) via beat-scale sub-windows (~0.35s)."""
     rPos = np.maximum(ctx.rSigned[:, bf0:bf1], 0.0)
@@ -246,7 +268,7 @@ def _detectMissingInBar(
         if barMissingCount >= 2:
             break
         cand = _evaluateMissingWindow(
-            ctx, rb, eProj, relF, winF, bf0, barPeak, barNotesIndexed, preset, missingCands
+            ctx, rb, eProj, relF, winF, bf0, barPeak, barNotesIndexed, preset, missingCands, prior=prior
         )
         if cand is not None:
             missingCands.append(cand)
@@ -423,6 +445,17 @@ def _buildEigenContext(
     )
 
 
+def _captureEigenPitchEnergy(ctx: _EigenContext) -> np.ndarray:
+    """H-08: Compress `[nBins, T_cqt]` Vo & vPred into `float16[2, 88, T_cqt]` (~3.3 MB)."""
+    out = np.zeros((2, 88, ctx.T), dtype=np.float16)
+    for pi in range(88):
+        b = ctx.midiBin(21 + pi)
+        lo, hi = max(0, b - 1), min(ctx.nBins, b + 2)
+        out[0, pi, :] = np.mean(ctx.Vo[lo:hi, :], axis=0).astype(np.float16)
+        out[1, pi, :] = np.mean(ctx.vPred[lo:hi, :], axis=0).astype(np.float16)
+    return out
+
+
 def analyzeEigenAnomaliesAndGaussNewton(
     graph: CandidateNoteGraph,
     hotDb: HotSpectralDB,
@@ -435,6 +468,7 @@ def analyzeEigenAnomaliesAndGaussNewton(
     maxBarsToAudit: int = 12,
     vSynDryOverride: np.ndarray | None = None,
     vSynWetOverride: np.ndarray | None = None,
+    stateTensor: Any | None = None,
 ) -> EigenAnomalyReport:
     """
     Unified Hot `float64` Reassigned-DFT Eigenmode + Inner Gauss-Newton Acoustic Analyzer:
@@ -477,6 +511,9 @@ def analyzeEigenAnomaliesAndGaussNewton(
         codecWeights=weights,
     )
     ctx = _buildEigenContext(graph, hotDb, cqtCfg, gn, vObs, vDry, vWet, weights, keys, wSustain)
+    if stateTensor is not None and getattr(stateTensor, "eigenPitchEnergy", None) is None:
+        stateTensor.eigenPitchEnergy = _captureEigenPitchEnergy(ctx)
+        stateTensor.eigenFrameSec = float(ctx.fsec)
     auditBars = _selectAuditBars(graph, flaggedBars, maxBarsToAudit)
 
     missingCands: list[MissingNoteEigenCandidate] = []
@@ -487,7 +524,7 @@ def analyzeEigenAnomaliesAndGaussNewton(
         barNotesIndexed = [
             (idx, n) for idx, n in enumerate(graph.notes) if rb.startSec - 0.05 <= n.onsetSec < rb.endSec + 0.05
         ]
-        _detectMissingInBar(ctx, rb, bf0, bf1, barNotesIndexed, preset, missingCands)
+        _detectMissingInBar(ctx, rb, bf0, bf1, barNotesIndexed, preset, missingCands, prior=prior)
         _detectSpuriousInBar(ctx, rb, bf0, bf1, barNotesIndexed, codecProfile, spuriousCands)
 
     missingCands.sort(key=lambda c: (-c.confidence, -c.surplusDb))

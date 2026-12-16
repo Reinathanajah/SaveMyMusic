@@ -116,13 +116,40 @@ def _trimHallOverhangSpan(
     return eEff
 
 
+def _unaCordaSpanVelocityOk(
+    sF: float,
+    eF: float,
+    notes: list[NoteEvent] | None,
+    maxMedianVel: float,
+    durationSec: float = 0.0,
+) -> bool:
+    """Reject bogus loud una_corda spans (median vel > 78, or full-piece >=65% span with median >= 64)."""
+    if not notes:
+        return True
+    vels = [
+        float(n.rawVelocity if n.rawVelocity is not None else n.velocity)
+        for n in notes
+        if (sF - 0.05) <= float(n.onsetSec) <= (eF + 0.05)
+    ]
+    if len(vels) < 4:
+        return True
+    medV = float(np.median(vels))
+    if medV > maxMedianVel:
+        return False
+    if durationSec > 0.0 and (eF - sF) >= 0.65 * durationSec and medV >= 64.0:
+        return False
+    return True
+
+
 def _debounceUnaCorda(
     rawUna: list[PedalEvent],
     durationSec: float,
     minGapSec: float = 1.5,
     minSpanSec: float = 1.5,
+    notes: list[NoteEvent] | None = None,
+    maxMedianVel: float = 78.0,
 ) -> list[PedalEvent]:
-    """FIX-03b: Merge CC67 `una_corda` gaps < `1.5s` and drop micro-chatter spans < `1.5s`."""
+    """FIX-03b + H-06: Merge CC67 gaps < 1.5s, drop micro-chatter < 1.5s, and reject loud (vel > 78) spans."""
     if not rawUna:
         return []
     ordered = sorted(rawUna, key=lambda p: (float(p.startSec), float(p.endSec)))
@@ -138,7 +165,7 @@ def _debounceUnaCorda(
     out: list[PedalEvent] = []
     for s0, e0, conf, ccNum, pType, src in merged:
         sF, eF = float(s0), min(float(durationSec), float(e0))
-        if (eF - sF) >= effMinSpan:
+        if (eF - sF) >= effMinSpan and _unaCordaSpanVelocityOk(sF, eF, notes, maxMedianVel, durationSec=durationSec):
             out.append(
                 PedalEvent(
                     ccNumber=int(ccNum),
@@ -173,7 +200,7 @@ def _demudPedalsHarmonicHalfpedal(
 
     rawSustain = sorted([p for p in pedals if p.pedalType == "sustain"], key=lambda x: (x.startSec, x.endSec))
     rawUna = [p for p in pedals if p.pedalType != "sustain"]
-    unaCorda = _debounceUnaCorda(rawUna, durationSec=durationSec)
+    unaCorda = _debounceUnaCorda(rawUna, durationSec=durationSec, notes=notes)
     if not rawSustain:
         return unaCorda
 

@@ -68,20 +68,20 @@ $$
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
 - **Owned Tree Nodes**: `1` module(s) (`DeTailStore.py`)
-- **Graphify Community Membership**: `Community 7`, `Community 11`, `Community 13`, `Community 69`, `Community 100`
-- **Live AST Footprint**: `23` Graphify symbol nodes, `385` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 8`, `Community 16`, `Community 91`, `Community 100`
+- **Live AST Footprint**: `23` Graphify symbol nodes, `387` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
+    UP_engine_PipelineRefinement_py["PipelineRefinement.py (10)"]
     UP_engine_calibration_MuseScoreOracle_py["MuseScoreOracle.py (10)"]
     UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (10)"]
-    UP_engine_PipelineRefinement_py["PipelineRefinement.py (9)"]
     UP_engine_synthesis_DynamicMixerSolver_py["DynamicMixerSolver.py (9)"]
     UP_engine_synthesis_ResidualEvaluator_py["ResidualEvaluator.py (9)"]
-    UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (8)"]
+    UP_engine_PipelineFrontend_py["PipelineFrontend.py (8)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_calibration_DeTailStore_py["DeTailStore.py"]
@@ -93,11 +93,11 @@ flowchart LR
     DN_engine_ingress_CodecProfile_py["CodecProfile.py (2)"]
   end
   UP_engine_calibration_MuseScoreOracle_py --> OW_engine_calibration_DeTailStore_py
-  UP_engine_ropetree_HybridRefiner_py --> OW_engine_calibration_DeTailStore_py
   UP_engine_PipelineRefinement_py --> OW_engine_calibration_DeTailStore_py
+  UP_engine_ropetree_HybridRefiner_py --> OW_engine_calibration_DeTailStore_py
   UP_engine_synthesis_DynamicMixerSolver_py --> OW_engine_calibration_DeTailStore_py
   UP_engine_synthesis_ResidualEvaluator_py --> OW_engine_calibration_DeTailStore_py
-  UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_calibration_DeTailStore_py
+  UP_engine_PipelineFrontend_py --> OW_engine_calibration_DeTailStore_py
   OW_engine_calibration_DeTailStore_py --> DN_engine_Schema_py
   OW_engine_calibration_DeTailStore_py --> DN_engine_Config_py
   OW_engine_calibration_DeTailStore_py --> DN_engine_ingress_CodecProfile_py
@@ -108,14 +108,14 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
+| `engine/PipelineRefinement.py` | `10` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/calibration/MuseScoreOracle.py` | `10` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
 | `engine/ropetree/HybridRefiner.py` | `10` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
-| `engine/PipelineRefinement.py` | `9` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/synthesis/DynamicMixerSolver.py` | `9` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
 | `engine/synthesis/ResidualEvaluator.py` | `9` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/PipelineFrontend.py` | `8` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/coupled/CoupledGraphRunner.py` | `8` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/Pipeline.py` | `7` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/PipelineFrontend.py` | `7` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/dna/CorpusBuilder.py` | `6` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/ropetree/RopeCoordinator.py` | `6` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/spectral/GaussNewtonSolver.py` | `6` | [25-Continuous-Gauss-Newton-Optimizer](25-Continuous-Gauss-Newton-Optimizer.md) |
@@ -175,7 +175,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/calibration/DeTailStore.py` | `engine.calibration.DeTailStore` | `505` | `14` | `C100` | `385` | `2` | `2` | `0` / `3` |
+| `engine/calibration/DeTailStore.py` | `engine.calibration.DeTailStore` | `505` | `14` | `C100` | `387` | `2` | `2` | `0` / `3` |
 
 ### `engine/calibration/DeTailStore.py`
 

@@ -39,7 +39,7 @@ $$
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `4` module(s) (`BitstringCodec.py, Schema.py, VEBTree.py, __init__.py`)
 - **Graphify Community Membership**: `Community 38`, `Community 60`
-- **Live AST Footprint**: `36` Graphify symbol nodes, `334` incident edges, **`0` circular imports**
+- **Live AST Footprint**: `36` Graphify symbol nodes, `346` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -47,8 +47,8 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_dna_VEBUniverse_py["VEBUniverse.py (19)"]
+    UP_engine_dna_DNASolver_py["DNASolver.py (10)"]
     UP_engine_dna_BarPacker_py["BarPacker.py (9)"]
-    UP_engine_dna_DNASolver_py["DNASolver.py (9)"]
     UP_engine_dna_BarPackerFeatures_py["BarPackerFeatures.py (7)"]
     UP_engine_dna_CorpusBuilder_py["CorpusBuilder.py (6)"]
     UP_engine_dna_LaplaceShard_py["LaplaceShard.py (6)"]
@@ -74,8 +74,8 @@ flowchart LR
   OW_engine_dna_BitstringCodec_py --> DN_engine_dna_LaplaceShard_py
   OW_engine_dna_BitstringCodec_py --> OW_engine_dna_Schema_py
   OW_engine_dna_VEBTree_py --> OW_engine_dna_Schema_py
-  UP_engine_dna_VEBUniverse_py --> OW_engine_dna_Schema_py
   UP_engine_dna_DNASolver_py --> OW_engine_dna_Schema_py
+  UP_engine_dna_VEBUniverse_py --> OW_engine_dna_Schema_py
   UP_engine_dna_BarPackerFeatures_py --> OW_engine_dna_Schema_py
   UP_engine_dna_LaplaceShard_py --> OW_engine_dna_Schema_py
   OW_engine_dna___init___py --> OW_engine_dna_Schema_py
@@ -95,8 +95,8 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/dna/VEBUniverse.py` | `19` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
+| `engine/dna/DNASolver.py` | `10` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/dna/BarPacker.py` | `9` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
-| `engine/dna/DNASolver.py` | `9` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/dna/BarPackerFeatures.py` | `7` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/dna/CorpusBuilder.py` | `6` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/dna/LaplaceShard.py` | `6` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
@@ -125,6 +125,7 @@ flowchart LR
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
+| `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `11` |
 | `tests/test_dna_part_a.py` | `7` |
 | `tests/test_dna_part_c.py` | `3` |
 | `tests/test_s13_wp_n5b_fixes_and_hygiene.py` | `2` |
@@ -138,7 +139,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/dna/BitstringCodec.py` | `engine.dna.BitstringCodec` | `223` | `7` | `C38` | `80` | `15` | `0` | `5` / `4` |
-| `engine/dna/Schema.py` | `engine.dna.Schema` | `175` | `1` | `C38` | `115` | `0` | `5` | `0` / `0` |
+| `engine/dna/Schema.py` | `engine.dna.Schema` | `175` | `1` | `C38` | `127` | `0` | `5` | `0` / `0` |
 | `engine/dna/VEBTree.py` | `engine.dna.VEBTree` | `204` | `12` | `C60` | `68` | `2` | `1` | `2` / `0` |
 | `engine/dna/__init__.py` | `engine.dna` | `171` | `0` | `C38` | `71` | `0` | `0` | `0` / `0` |
 

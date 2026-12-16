@@ -27,7 +27,7 @@ def _noteBarIndex(
         b = mapTimeToFractionalBeat(onsetSec, beatTimesSec, tempoBpm)
     else:
         b = max(0.0, onsetSec / (60.0 / max(20.0, float(tempoBpm))))
-    return max(1, int(math.floor(max(0.0, b) / float(max(1, beatsPerBar)))) + 1)
+    return max(1, int(math.floor(max(0.0, b + 0.045) / float(max(1, beatsPerBar)))) + 1)
 
 
 def _addFormMarkerBreakpoints(

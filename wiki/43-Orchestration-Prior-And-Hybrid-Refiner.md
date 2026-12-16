@@ -31,20 +31,20 @@ $$
 
 - **Architectural Layer**: **Layer 5A: Adaptive RopeTree**
 - **Owned Tree Nodes**: `2` module(s) (`HybridRefiner.py, OrchestrationPrior.py`)
-- **Graphify Community Membership**: `Community 19`, `Community 28`, `Community 69`, `Community 86`
-- **Live AST Footprint**: `41` Graphify symbol nodes, `454` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 8`, `Community 15`, `Community 28`, `Community 35`, `Community 69`, `Community 82`, `Community 86`
+- **Live AST Footprint**: `41` Graphify symbol nodes, `459` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
+    UP_engine_PipelineRefinement_py["PipelineRefinement.py (8)"]
     UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (8)"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (7)"]
-    UP_engine_PipelineRefinement_py["PipelineRefinement.py (7)"]
+    UP_engine_spectral_EigenNewton_py["EigenNewton.py (7)"]
     UP_engine_Pipeline_py["Pipeline.py (5)"]
     UP_engine_ropetree_RopeCoordinator_py["RopeCoordinator.py (5)"]
-    UP_engine_ropetree_SliceCandidateProposer_py["SliceCandidateProposer.py (4)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_ropetree_HybridRefiner_py["HybridRefiner.py"]
@@ -65,13 +65,13 @@ flowchart LR
   OW_engine_ropetree_HybridRefiner_py --> DN_engine_ropetree_RopeTree_py
   OW_engine_ropetree_HybridRefiner_py --> DN_engine_calibration_DeTailStore_py
   OW_engine_ropetree_HybridRefiner_py --> DN_engine_ingress_CodecProfile_py
-  UP_engine_PipelineFrontend_py --> OW_engine_ropetree_OrchestrationPrior_py
   UP_engine_PipelineRefinement_py --> OW_engine_ropetree_OrchestrationPrior_py
+  UP_engine_PipelineFrontend_py --> OW_engine_ropetree_OrchestrationPrior_py
+  UP_engine_spectral_EigenNewton_py --> OW_engine_ropetree_OrchestrationPrior_py
   UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_ropetree_OrchestrationPrior_py
   UP_engine_Pipeline_py --> OW_engine_ropetree_OrchestrationPrior_py
   OW_engine_ropetree_HybridRefiner_py --> OW_engine_ropetree_OrchestrationPrior_py
   UP_engine_ropetree_RopeCoordinator_py --> OW_engine_ropetree_OrchestrationPrior_py
-  UP_engine_ropetree_SliceCandidateProposer_py --> OW_engine_ropetree_OrchestrationPrior_py
   OW_engine_ropetree_OrchestrationPrior_py --> DN_engine_Schema_py
 ```
 
@@ -79,14 +79,14 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
+| `engine/PipelineRefinement.py` | `8` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/coupled/CoupledGraphRunner.py` | `8` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/PipelineFrontend.py` | `7` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/PipelineRefinement.py` | `7` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/spectral/EigenNewton.py` | `7` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
 | `engine/Pipeline.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/ropetree/RopeCoordinator.py` | `5` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/ropetree/SliceCandidateProposer.py` | `4` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/dna/DNABridge.py` | `3` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
-| `engine/spectral/EigenNewton.py` | `3` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
 | `engine/PipelineRMSExport.py` | `2` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/coupled/UrtextTrackBuilder.py` | `2` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/ropetree/__init__.py` | `2` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
@@ -134,7 +134,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/ropetree/HybridRefiner.py` | `engine.ropetree.HybridRefiner` | `496` | `12` | `C69` | `225` | `0` | `1` | `2` / `12` |
-| `engine/ropetree/OrchestrationPrior.py` | `engine.ropetree.OrchestrationPrior` | `499` | `13` | `C28` | `229` | `5` | `1` | `0` / `1` |
+| `engine/ropetree/OrchestrationPrior.py` | `engine.ropetree.OrchestrationPrior` | `501` | `13` | `C28` | `234` | `5` | `1` | `0` / `1` |
 
 ### `engine/ropetree/HybridRefiner.py`
 
@@ -198,23 +198,23 @@ flowchart LR
 | `_pairKey` | internal | `L102` | `2` | `(a, b) -> str` | - |
 | `_loadMusicxmlRoot` | internal | `L106` | `11` | `(path) -> ET.Element` | - |
 | `_mapProgram` | internal | `L129` | `13` | `(prog1based, pitch, preset) -> str` | - |
-| `_extractEventsFromMidi` | internal | `L142` | `6` | `(midiPath, preset) -> list[tuple[str, int, float]]` | - |
-| `_safeFloatInt` | internal | `L159` | `3` | `(text, default) -> int` | - |
-| `_matchScorePart` | internal | `L166` | `13` | `(sp, preset) -> tuple[bool, str \| None]` | - |
-| `_resolveXmlNoteInst` | internal | `L185` | `8` | `(child, midi, pid, hasPianoPair, isPianoPart, partToInst, preset) -> str` | - |
-| `_extractPartNoteEvent` | internal | `L197` | `7` | `(child, vCur, mStart, divisions, pid, hasPianoPair, isPianoPart, partToInst, preset) ->...` | - |
-| `_extractSinglePartEvents` | internal | `L217` | `9` | `(part, preset, hasPianoPair, isPnoPart, partToInst) -> list[tuple[str, int, float]]` | - |
-| `_extractEventsFromMusicxml` | internal | `L245` | `8` | `(xmlPath, preset) -> list[tuple[str, int, float]]` | - |
-| `fitFromEvents` | **public** | `L268` | `9` | `(events, preset, cooccurWindow) -> None` | Accumulate empirical co-occurrence & voice-leading counts from (inst, midi, time) events. |
-| `fitFromDirectory` | **public** | `L307` | `11` | `(scoresDir, preset, enforceHoldout) -> int` | Parse all .mid/.midi/.musicxml/.xml/.mxl files in `scores_dir` and update empirical counts. |
-| `_effectiveVlWeight` | internal | `L345` | `3` | `(d) -> float` | - |
-| `_effectiveIntervalWeight` | internal | `L354` | `4` | `(ic) -> float` | - |
-| `logProbVoiceLeading` | **public** | `L365` | `5` | `(instrumentId, deltaSemitones) -> float` | - |
-| `logProbCooccurrence` | **public** | `L387` | `2` | `(instA, instB, intervalSemitones) -> float` | - |
-| `scoreNotes` | **public** | `L399` | `10` | `(notes, overlapTolSec) -> float` | Compute normalized mean Bayesian log-probability (voice-leading + harmonic co-occurrence) for a candidate set of NoteEvents. Higher (less... |
-| `_connect` | internal | `L439` | `2` | `(dbPath) -> Iterator[sqlite3.Connection]` | - |
-| `saveToSqlite` | **public** | `L454` | `1` | `(dbPath) -> None` | - |
-| `loadFromSqlite` | **public** | `L479` | `3` | `(dbPath, presetName) -> 'OrchestrationPrior'` | - |
+| `_extractEventsFromMidi` | internal | `L142` | `7` | `(midiPath, preset) -> list[tuple[str, int, float]]` | - |
+| `_safeFloatInt` | internal | `L161` | `3` | `(text, default) -> int` | - |
+| `_matchScorePart` | internal | `L168` | `13` | `(sp, preset) -> tuple[bool, str \| None]` | - |
+| `_resolveXmlNoteInst` | internal | `L187` | `8` | `(child, midi, pid, hasPianoPair, isPianoPart, partToInst, preset) -> str` | - |
+| `_extractPartNoteEvent` | internal | `L199` | `7` | `(child, vCur, mStart, divisions, pid, hasPianoPair, isPianoPart, partToInst, preset) ->...` | - |
+| `_extractSinglePartEvents` | internal | `L219` | `9` | `(part, preset, hasPianoPair, isPnoPart, partToInst) -> list[tuple[str, int, float]]` | - |
+| `_extractEventsFromMusicxml` | internal | `L247` | `8` | `(xmlPath, preset) -> list[tuple[str, int, float]]` | - |
+| `fitFromEvents` | **public** | `L270` | `9` | `(events, preset, cooccurWindow) -> None` | Accumulate empirical co-occurrence & voice-leading counts from (inst, midi, time) events. |
+| `fitFromDirectory` | **public** | `L309` | `11` | `(scoresDir, preset, enforceHoldout) -> int` | Parse all .mid/.midi/.musicxml/.xml/.mxl files in `scores_dir` and update empirical counts. |
+| `_effectiveVlWeight` | internal | `L347` | `3` | `(d) -> float` | - |
+| `_effectiveIntervalWeight` | internal | `L356` | `4` | `(ic) -> float` | - |
+| `logProbVoiceLeading` | **public** | `L367` | `5` | `(instrumentId, deltaSemitones) -> float` | - |
+| `logProbCooccurrence` | **public** | `L389` | `2` | `(instA, instB, intervalSemitones) -> float` | - |
+| `scoreNotes` | **public** | `L401` | `10` | `(notes, overlapTolSec) -> float` | Compute normalized mean Bayesian log-probability (voice-leading + harmonic co-occurrence) for a candidate set of NoteEvents. Higher (less... |
+| `_connect` | internal | `L441` | `2` | `(dbPath) -> Iterator[sqlite3.Connection]` | - |
+| `saveToSqlite` | **public** | `L456` | `1` | `(dbPath) -> None` | - |
+| `loadFromSqlite` | **public** | `L481` | `3` | `(dbPath, presetName) -> 'OrchestrationPrior'` | - |
 
 #### All Functions (Public API + Internal Helpers)
 

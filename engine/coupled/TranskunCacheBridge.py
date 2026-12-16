@@ -20,13 +20,14 @@ from engine.neural.transkun.Util import makeFrame
 
 @dataclass
 class SegmentDecodeBundle:
-    """Single-segment First-End-Read output: decoded notes, `hTarget_pre_up` (fp32), and calibrated posteriors."""
+    """Single-segment First-End-Read output: decoded notes, `hTarget_pre_up` (fp32), posteriors, and `frameS0`."""
 
     notes: list[Note]
     lastPos: list[int]
     hPreUp: np.ndarray  # [1, nSym=90, D=256, T_down] float32
     nFrames: int
     posteriorsByNoteId: dict[int, tuple[float, float, float, float, float]]
+    frameS0: np.ndarray | None = None  # [88, nFrames] float16 onset margin S0 - sum(noise)
 
 
 def _zeroUpperTriangle(score: torch.Tensor) -> torch.Tensor:
@@ -240,6 +241,49 @@ def _decodeAttributesAndBuildNotes(
     return notes, lastP, postById
 
 
+def _extractSegmentFrameMarginS0(
+    model: Any,
+    scoreRaw: torch.Tensor,
+    noiseScore: torch.Tensor,
+    maxDurFrames: int = 16,
+) -> np.ndarray:
+    """H-08: Compute exact `[88, T]` Semi-CRF onset margin `max_L (S_0[b+L, b] - sum noise)` using exact `p2sym`."""
+    nFrame = int(scoreRaw.shape[0])
+    p2sym = {int(mp): idx for idx, mp in enumerate(model.targetMIDIPitch)}
+    symIdx88 = [p2sym[p] for p in range(21, 109)]
+    idxT = torch.tensor(symIdx88, dtype=torch.long, device=scoreRaw.device)
+    s88 = scoreRaw.index_select(dim=2, index=idxT)  # [T, T, 88]
+    n88 = noiseScore.index_select(dim=1, index=idxT)  # [T-1, 88]
+    cumN = torch.cat([n88.new_zeros((1, 88)), torch.cumsum(n88, dim=0)], dim=0)  # [T, 88]
+    best = torch.full((nFrame, 88), -30.0, dtype=s88.dtype, device=s88.device)
+    maxL = min(int(maxDurFrames), max(0, nFrame - 1))
+    for durL in range(1, maxL + 1):
+        bIdx = torch.arange(nFrame - durL, device=s88.device)
+        mL = s88[bIdx + durL, bIdx, :] - (cumN[bIdx + durL, :] - cumN[bIdx, :])
+        best[: nFrame - durL, :] = torch.maximum(best[: nFrame - durL, :], mL)
+    return best.clamp(-30.0, 30.0).transpose(0, 1).detach().cpu().numpy().astype(np.float16)
+
+
+def _mergeSegmentFrameS0(
+    fullS0: np.ndarray,
+    segS0: np.ndarray | None,
+    beginTimeSec: float,
+    hopSec: float,
+) -> None:
+    if segS0 is None or hopSec <= 0.0:
+        return
+    nF = int(segS0.shape[1])
+    g0 = int(round(beginTimeSec / hopSec))
+    srcLo = max(0, -g0)
+    dstLo = max(0, g0)
+    span = min(nF - srcLo, fullS0.shape[1] - dstLo)
+    if span > 0:
+        fullS0[:, dstLo : dstLo + span] = np.maximum(
+            fullS0[:, dstLo : dstLo + span],
+            segS0[:, srcLo : srcLo + span],
+        )
+
+
 def extractSegmentWithPreUpCache(
     model: Any,
     framesBatch: torch.Tensor,
@@ -279,6 +323,7 @@ def extractSegmentWithPreUpCache(
     noiseScore = crfBatch.noiseScore
     scoreEff = _applyBoundedDeltaScore(scoreRaw, deltaScore)
     with torch.no_grad():
+        frameS0 = _extractSegmentFrameMarginS0(model, scoreRaw, noiseScore)
         path = NeuralSemiCRFInterval(scoreEff, noiseScore).decode(forcedStartPos=forcedStartPos, forward=False)
         posteriors = (
             computeCalibratedIntervalPosteriors(scoreRaw, noiseScore, path, forcedStartPos)
@@ -299,6 +344,7 @@ def extractSegmentWithPreUpCache(
         hPreUp=hPreUp,
         nFrames=nFrame,
         posteriorsByNoteId=postById,
+        frameS0=frameS0,
     )
 
 
@@ -404,6 +450,9 @@ def transcribeWithCacheAndPosteriors(
     stepSize = math.ceil(stepInSecond * model.fs / model.hopSize) * model.hopSize
     segmentSize = math.ceil(segmentSizeInSecond * model.fs)
     lastFrameIdx = round(segmentSize / model.hopSize)
+    hopSec = float(model.hopSize) / float(model.fs)
+    totalFramesTk = max(1, int(math.ceil(float(x.shape[0]) / float(model.hopSize))) + 2)
+    fullFrameS0 = np.full((88, totalFramesTk), -30.0, dtype=np.float16) if stateTensor is not None else None
 
     for segIdx, i in enumerate(range(0, nSample, stepSize)):
         j = min(i + segmentSize, nSample)
@@ -431,6 +480,8 @@ def transcribeWithCacheAndPosteriors(
                 beginTimeSec=beginTime,
                 forcedStartPos=startPos,
             )
+            if fullFrameS0 is not None:
+                _mergeSegmentFrameS0(fullFrameS0, bundle.frameS0, beginTime, hopSec)
 
         startPos = [max(k - int(stepSize / model.hopSize), 0) for k in bundle.lastPos]
         _mergeSegmentNotes(eventsByType, bundle.notes, beginTime)
@@ -443,4 +494,6 @@ def transcribeWithCacheAndPosteriors(
     records = _eventsToPosteriorRecords(eventsAll)
     if stateTensor is not None:
         stateTensor.posteriors = records
+        stateTensor.transkunFrameS0 = fullFrameS0
+        stateTensor.transkunHopSec = hopSec
     return eventsAll, records

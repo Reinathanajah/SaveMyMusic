@@ -225,7 +225,7 @@ class TransKun(torch.nn.Module):
         return crf, ctx
 
 
-    def log_prob(self, xBatch, notesBatch):
+    def log_prob(self, xBatch, notesBatch, pedalMask=None):
         nBatch = xBatch.shape[0]
         xBatch = xBatch.transpose(-1,-2)
         # now with shape[nbatch, nAudioChannel, nSample]
@@ -235,6 +235,7 @@ class TransKun(torch.nn.Module):
 
         #[nBatch, nChannel, nSample]
         framesBatch = makeFrame(xBatch, self.hopSize, self.windowSize)
+        nFrame = framesBatch.shape[-2]
 
         # crf returned would be nBatch*nChannel flattened for batch processing
         crfBatch, ctxBatch = self.processFramesBatch(framesBatch)
@@ -246,7 +247,7 @@ class TransKun(torch.nn.Module):
         ofRefinedGTBatch = []
         ofPresenceGTBatch = []
         for notes in notesBatch:
-            data = prepareIntervals(notes, self.hopSize/self.fs, self.targetMIDIPitch)
+            data = prepareIntervals(notes, self.hopSize/self.fs, self.targetMIDIPitch, maxFrameIdx=nFrame - 1)
             intervalsBatch .append(data["intervals"])
             velocityBatch.append(sum(data["velocity"], []))
             ofRefinedGTBatch.append(sum(data["endPointRefine"], []))
@@ -293,6 +294,9 @@ class TransKun(torch.nn.Module):
             velocityBatch= torch.tensor(velocityBatch, dtype =torch.long, device = device)
 
             logProbVelocity = torch.gather(logitsVelocity, dim = -1, index = velocityBatch.unsqueeze(-1)).squeeze(-1)
+            targetPitchesT = torch.tensor(self.targetMIDIPitch, dtype=torch.long, device=device)
+            isNoteMask = (targetPitchesT[symIdx_all] >= 0).to(dtype=logProbVelocity.dtype)
+            logProbVelocity = logProbVelocity * isNoteMask
 
             ofRefinedGTBatch = torch.tensor(ofRefinedGTBatch, device = device, dtype = torch.float)
             ofPresenceGTBatch = torch.tensor(ofPresenceGTBatch, device = device, dtype = torch.float)
@@ -328,6 +332,14 @@ class TransKun(torch.nn.Module):
             logProb = logProb.scatter_add(-1, scatterIdx_all, logProbVelocity+ logProbOF + logProbOFPresence)
 
         logProb = logProb.view(nBatch, -1)
+        if pedalMask is not None:
+            pedalIndices = [idx for idx, mp in enumerate(self.targetMIDIPitch) if int(mp) < 0]
+            if pedalIndices:
+                pm = pedalMask.to(device=logProb.device, dtype=logProb.dtype)
+                if pm.ndim == 1:
+                    pm = pm.unsqueeze(-1)
+                logProb = logProb.clone()
+                logProb[:, pedalIndices] = logProb[:, pedalIndices] * pm[:, : len(pedalIndices)]
 
         return logProb
 
@@ -396,6 +408,7 @@ class TransKun(torch.nn.Module):
 
         #[nBatch, nChannel, nSample]
         framesBatch = makeFrame(xBatch, self.hopSize, self.windowSize)
+        nFrame = framesBatch.shape[-2]
 
         # crf returned would be nBatch*nChannel flattened for batch processing
         crfBatch, ctxBatch = self.processFramesBatch(framesBatch)
@@ -407,7 +420,7 @@ class TransKun(torch.nn.Module):
         velocityBatch = []
         ofRefinedGTBatch = []
         for notes in notesBatch:
-            data = prepareIntervals(notes, self.hopSize/self.fs, self.targetMIDIPitch)
+            data = prepareIntervals(notes, self.hopSize/self.fs, self.targetMIDIPitch, maxFrameIdx=nFrame - 1)
             intervalsBatch .append(data["intervals"])
             velocityBatch.append(sum(data["velocity"], []))
             ofRefinedGTBatch.append(sum(data["endPointRefine"], []))
@@ -441,6 +454,18 @@ class TransKun(torch.nn.Module):
 
 
         # then make forced predictions about velocity and refined onset offset
+        nIntervalsAll = sum(len(_) for _ in intervalsBatch_flatten)
+        if nIntervalsAll == 0:
+            return {
+                "nGT": nGT,
+                "nEst": nEst,
+                "nCorrect": nCorrect,
+                "nGTFramewise": nGTFramewise,
+                "nEstFramewise": nEstFramewise,
+                "nCorrectFramewise": nCorrectFramewise,
+                "seVelocityForced": 0.0,
+                "seOFForced": 0.0,
+            }
 
         ctx_a_all, ctx_b_all, symIdx_all, scatterIdx_all = self.fetchIntervalFeaturesBatch(ctxBatch, intervalsBatch)
 
@@ -523,6 +548,12 @@ class TransKun(torch.nn.Module):
 
                 ctx_a_all.append(ctx_a)
                 ctx_b_all.append(ctx_b)
+
+        if not ctx_a_all:
+            dFeat = ctxBatch.shape[-1]
+            emptyFeat = ctxBatch.new_zeros((0, dFeat))
+            emptyIdx = torch.zeros(0, dtype=torch.long, device=device)
+            return emptyFeat, emptyFeat, emptyIdx, emptyIdx
 
         ctx_a_all = torch.cat(ctx_a_all, dim = 0)
         ctx_b_all = torch.cat(ctx_b_all, dim = 0)

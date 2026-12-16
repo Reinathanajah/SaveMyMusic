@@ -40,8 +40,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`GlobalController.py, RoutingPolicy.py`)
-- **Graphify Community Membership**: `Community 24`, `Community 36`, `Community 52`, `Community 54`, `Community 73`, `Community 113`
-- **Live AST Footprint**: `23` Graphify symbol nodes, `275` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 24`, `Community 52`, `Community 121`, `Community 137`
+- **Live AST Footprint**: `24` Graphify symbol nodes, `285` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -124,6 +124,7 @@ flowchart LR
 | `tests/test_s09_urtext_dual_output.py` | `6` |
 | `tests/test_s12_coupled_graph_runner.py` | `3` |
 | `tests/test_s13_wp_n5b_fixes_and_hygiene.py` | `3` |
+| `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
 | `tests/test_sprint1_routing_and_raw_anchors.py` | `3` |
 | `tests/test_sprint2_musesounds_gain_curve.py` | `3` |
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `2` |
@@ -135,8 +136,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `397` | `14` | `C73` | `182` | `0` | `1` | `1` / `10` |
-| `engine/conductor/RoutingPolicy.py` | `engine.conductor.RoutingPolicy` | `326` | `14` | `C52` | `93` | `6` | `1` | `2` / `6` |
+| `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `412` | `14` | `C52` | `192` | `0` | `1` | `1` / `11` |
+| `engine/conductor/RoutingPolicy.py` | `engine.conductor.RoutingPolicy` | `326` | `14` | `C121` | `93` | `6` | `1` | `2` / `6` |
 
 ### `engine/conductor/GlobalController.py`
 
@@ -173,13 +174,14 @@ flowchart LR
 | `_flagTopVoiceNotes` | internal | `L114` | `4` | `(notes) -> list[bool]` | - |
 | `_noteVoicingDelta` | internal | `L129` | `5` | `(instrumentId, isTop, isTwoHandPiano) -> float` | - |
 | `_resolveNoteDynamicWithMixer` | internal | `L137` | `5` | `(baseDyn, instrumentId, isMultiInst, mixerDynamics) -> str` | R11: Blend per-instrument `MixerSolution.instrumentDynamics` on multi-instrument ensembles. |
-| `_shapeConnectedNoteVelocities` | internal | `L156` | `14` | `(ergNotes, beatSpans, smoothBeatRmsDb, phisArr, printedBarDyns, suddenBeats, suddenBars, nBa...` | - |
-| `_collectBarVelocityStats` | internal | `L204` | `6` | `(ergNotes, bts, tempoBpm, nBars, beatsPerBar) -> tuple[list[int], np.ndarray]` | - |
-| `_buildSphereHairpinsForPreset` | internal | `L220` | `6` | `(baseGraph, preset, hiddenBeatDyns, hiddenDynTransitions, beatSpans, smoothBeatRmsDb, printe...` | - |
-| `_fermataBeatIndices` | internal | `L248` | `4` | `(formMarkers, beatsPerBar, nBeats) -> set[int]` | - |
-| `_countNotesByInst` | internal | `L256` | `6` | `(notes, preset) -> tuple[dict[str, int], float]` | - |
-| `_assembleGcOutput` | internal | `L265` | `6` | `(baseGraph, baseProfile, preset, finalNotes, sphereHairpins, smoothBeatBpms, hiddenBeatDyns,...` | - |
-| `runGlobalController` | **public** | `L320` | `8` | `(graph, audio, preset, sampleRate, hallProfile, referenceDryAudio, stateTensor, mixerSolutio...` | Central Captain (`GlobalController`) coordinating expressive & structural internal features. |
+| `_noteBeatIndex` | internal | `L156` | `3` | `(onsetSec, beatStarts, beatSpans, maxIdx) -> int` | Match GridViterbiDP's +0.045-beat early-downbeat wraparound guard so bar dynamics land on div 0. |
+| `_shapeConnectedNoteVelocities` | internal | `L171` | `14` | `(ergNotes, beatSpans, smoothBeatRmsDb, phisArr, printedBarDyns, suddenBeats, suddenBars, nBa...` | - |
+| `_collectBarVelocityStats` | internal | `L219` | `6` | `(ergNotes, bts, tempoBpm, nBars, beatsPerBar) -> tuple[list[int], np.ndarray]` | - |
+| `_buildSphereHairpinsForPreset` | internal | `L235` | `6` | `(baseGraph, preset, hiddenBeatDyns, hiddenDynTransitions, beatSpans, smoothBeatRmsDb, printe...` | - |
+| `_fermataBeatIndices` | internal | `L263` | `4` | `(formMarkers, beatsPerBar, nBeats) -> set[int]` | - |
+| `_countNotesByInst` | internal | `L271` | `6` | `(notes, preset) -> tuple[dict[str, int], float]` | - |
+| `_assembleGcOutput` | internal | `L280` | `6` | `(baseGraph, baseProfile, preset, finalNotes, sphereHairpins, smoothBeatBpms, hiddenBeatDyns,...` | - |
+| `runGlobalController` | **public** | `L335` | `8` | `(graph, audio, preset, sampleRate, hallProfile, referenceDryAudio, stateTensor, mixerSolutio...` | Central Captain (`GlobalController`) coordinating expressive & structural internal features. |
 
 ### `engine/conductor/RoutingPolicy.py`
 

@@ -30,7 +30,7 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `1` module(s) (`TempogramViterbi.py`)
-- **Graphify Community Membership**: `Community 59`
+- **Graphify Community Membership**: `Community 78`
 - **Live AST Footprint**: `13` Graphify symbol nodes, `91` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -73,7 +73,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/TempogramViterbi.py` | `engine.structure.TempogramViterbi` | `395` | `15` | `C59` | `91` | `0` | `0` | `0` / `12` |
+| `engine/structure/TempogramViterbi.py` | `engine.structure.TempogramViterbi` | `395` | `15` | `C78` | `91` | `0` | `0` | `0` / `12` |
 
 ### `engine/structure/TempogramViterbi.py`
 

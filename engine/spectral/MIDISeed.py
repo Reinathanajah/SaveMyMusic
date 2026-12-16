@@ -71,6 +71,8 @@ def loadSeedMidi(
     tSec = 0.0
     for msg in mid:
         tSec += float(msg.time)
+        if getattr(msg, "channel", None) == 9:
+            continue
         if msg.type == "program_change":
             channelPrograms[msg.channel] = int(msg.program) + 1  # GM 1-based
         elif msg.type == "note_on" and msg.velocity > 0:

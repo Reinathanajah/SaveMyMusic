@@ -54,8 +54,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Config.py`)
-- **Graphify Community Membership**: `Community 4`, `Community 7`, `Community 9`, `Community 13`, `Community 15`, `Community 18`, `Community 69`, `Community 86`, `Community 102`
-- **Live AST Footprint**: `19` Graphify symbol nodes, `851` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 4`, `Community 8`, `Community 9`, `Community 10`, `Community 16`, `Community 36`, `Community 86`, `Community 90`
+- **Live AST Footprint**: `19` Graphify symbol nodes, `860` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -97,8 +97,8 @@ flowchart LR
 | `engine/synthesis/DynamicMixerSolver.py` | `14` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
 | `engine/calibration/MuseScoreOracle.py` | `13` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
 | `engine/CLI.py` | `9` | [03-CLI-Reference](03-CLI-Reference.md) |
+| `engine/PipelineRefinement.py` | `9` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineFrontend.py` | `8` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/PipelineRefinement.py` | `8` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/coupled/CoupledGraphRunner.py` | `8` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/dna/Benchmark.py` | `8` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/ingress/CodecProfile.py` | `8` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
@@ -154,7 +154,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Config.py` | `engine.Config` | `250` | `8` | `C4` | `851` | `6` | `11` | `4` / `1` |
+| `engine/Config.py` | `engine.Config` | `251` | `8` | `C86` | `860` | `6` | `11` | `4` / `1` |
 
 ### `engine/Config.py`
 
@@ -324,6 +324,7 @@ flowchart LR
 | `export` | `ExportConfig` | `Field(default_factory=lambda: ExportConfig(divisionsPerQuarter=24, gridSubdiv...` |
 | `musescorePath` | `Path \| None` | `None` |
 | `ffmpegPath` | `Path \| None` | `None` |
+| `transkunAdapterPath` | `Path \| None` | `None` |
 
 #### All Functions (Public API + Internal Helpers)
 

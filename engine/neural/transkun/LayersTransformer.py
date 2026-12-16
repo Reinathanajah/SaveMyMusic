@@ -568,7 +568,7 @@ class Backbone(nn.Module):
 
 
     def forward(self, x, outputIndices):
-        if self.useGradientCheckpoint or self.training:
+        if self.useGradientCheckpoint and self.training:
             checkpoint = torch.utils.checkpoint.checkpoint
         else:
             checkpoint = checkpointByPass
@@ -625,7 +625,10 @@ class Backbone(nn.Module):
 
 
         for l in self.encoderLayers:
-            hAll = checkpoint(l, hAll)
+            if self.useGradientCheckpoint and self.training:
+                hAll = checkpoint(l, hAll, use_reentrant=False)
+            else:
+                hAll = l(hAll)
 
 
         h, hTarget = hAll.split([h.shape[-2], hTarget.shape[-2]], dim = -2)

@@ -35,7 +35,7 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `5` module(s) (`ExportDirectionMaps.py, MeasureXMLEmitter.py, MusicXMLWriter.py, NoteXMLBuilder.py, ScoreXMLAssembler.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 24`, `Community 36`, `Community 46`, `Community 49`, `Community 66`, `Community 69`, `Community 86`
+- **Graphify Community Membership**: `Community 2`, `Community 8`, `Community 24`, `Community 33`, `Community 35`, `Community 46`, `Community 49`, `Community 86`, `Community 101`, `Community 122`
 - **Live AST Footprint**: `72` Graphify symbol nodes, `696` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -162,8 +162,8 @@ flowchart LR
 | `engine/export/ExportDirectionMaps.py` | `engine.export.ExportDirectionMaps` | `256` | `14` | `C49` | `69` | `0` | `0` | `0` / `9` |
 | `engine/export/MeasureXMLEmitter.py` | `engine.export.MeasureXMLEmitter` | `493` | `14` | `C2` | `150` | `1` | `1` | `0` / `16` |
 | `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `186` | `7` | `C46` | `204` | `0` | `1` | `3` / `1` |
-| `engine/export/NoteXMLBuilder.py` | `engine.export.NoteXMLBuilder` | `338` | `12` | `C2` | `99` | `2` | `0` | `0` / `14` |
-| `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `476` | `13` | `C49` | `174` | `0` | `1` | `0` / `16` |
+| `engine/export/NoteXMLBuilder.py` | `engine.export.NoteXMLBuilder` | `338` | `12` | `C122` | `99` | `2` | `0` | `0` / `14` |
+| `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `476` | `13` | `C101` | `174` | `0` | `1` | `0` / `16` |
 
 ### `engine/export/ExportDirectionMaps.py`
 

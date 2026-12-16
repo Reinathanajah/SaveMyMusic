@@ -91,6 +91,65 @@ def _resolveTranskunWeightPath(pkgDir: Path) -> Path:
     )
 
 
+def _loadAdapterPayload(adapterPath: Path, device: str) -> dict[str, Any]:
+    import torch
+
+    suffix = adapterPath.suffix.lower()
+    if suffix == ".safetensors":
+        from safetensors.torch import load_file
+
+        payload = load_file(str(adapterPath), device=str(device))
+    else:
+        raw = torch.load(str(adapterPath), map_location=device, weights_only=True)
+        payload = raw["state_dict"] if isinstance(raw, dict) and "state_dict" in raw and isinstance(raw["state_dict"], dict) else raw
+    if not isinstance(payload, dict) or not payload:
+        raise ValueError(f"Transkun adapter at {adapterPath} must be a non-empty tensor dict")
+    return payload
+
+
+def _mergeOneLoraPair(pref: str, payload: dict[str, Any], modelState: dict[str, Any], adapterPath: Path) -> set[str]:
+    kA, kB, kAlpha = f"{pref}.lora_A", f"{pref}.lora_B", f"{pref}.lora_alpha"
+    if kA not in payload or kB not in payload:
+        raise ValueError(f"Incomplete LoRA pair for '{pref}' in {adapterPath}")
+    targetKey = f"{pref}.weight"
+    if targetKey not in modelState:
+        raise KeyError(f"LoRA target '{targetKey}' not found in Transkun model")
+    tgt = modelState[targetKey]
+    matA = payload[kA].to(device=tgt.device, dtype=tgt.dtype)
+    matB = payload[kB].to(device=tgt.device, dtype=tgt.dtype)
+    rank = int(matA.shape[0])
+    if rank <= 0:
+        raise ValueError(f"Invalid LoRA rank {rank} for '{pref}'")
+    alpha = float(payload[kAlpha].item()) if kAlpha in payload else float(rank)
+    delta = (alpha / float(rank)) * (matB @ matA)
+    if tuple(delta.shape) != tuple(tgt.shape):
+        raise ValueError(f"LoRA shape mismatch for '{targetKey}': delta={tuple(delta.shape)} vs {tuple(tgt.shape)}")
+    tgt.add_(delta)
+    return {kA, kB, kAlpha}
+
+
+def _applyTranskunAdapter(model: Any, adapterPath: Path, device: str) -> None:
+    """H-11: Real fail-loud Transkun adapter loader supporting LoRA (lora_A/lora_B) & direct weight deltas."""
+    import torch
+
+    payload = _loadAdapterPayload(adapterPath, device)
+    modelState = model.state_dict()
+    loraPrefixes = {k[: -len(sfx)] for k in payload for sfx in (".lora_A", ".lora_B") if k.endswith(sfx)}
+    consumed: set[str] = set()
+
+    with torch.no_grad():
+        for pref in sorted(loraPrefixes):
+            consumed.update(_mergeOneLoraPair(pref, payload, modelState, adapterPath))
+        for k, tensor in payload.items():
+            if k in consumed:
+                continue
+            if k not in modelState:
+                raise KeyError(f"Unknown Transkun adapter key '{k}' in {adapterPath}")
+            if not isinstance(tensor, torch.Tensor) or tuple(tensor.shape) != tuple(modelState[k].shape):
+                raise ValueError(f"Adapter tensor shape mismatch for '{k}' in {adapterPath}")
+            modelState[k].copy_(tensor.to(device=modelState[k].device, dtype=modelState[k].dtype))
+
+
 def _loadTranskunModel(
     device: str = "cpu",
     weightPath: Path | None = None,
@@ -131,7 +190,9 @@ def _loadTranskunModel(
     checkpoint = torch.load(str(resolvedWeight), map_location=device, weights_only=False)
     model = modelCls(conf=modelConf).to(device)
     state = checkpoint["best_state_dict"] if "best_state_dict" in checkpoint else checkpoint["state_dict"]
-    model.load_state_dict(state, strict=False)
+    model.load_state_dict(state, strict=True)
+    if adapterPath is not None:
+        _applyTranskunAdapter(model, adapterPath, device)
     model.eval()
     if hasattr(model, "backbone") and hasattr(model.backbone, "useGradientCheckpoint"):
         model.backbone.useGradientCheckpoint = False
@@ -334,6 +395,7 @@ def transcribeSoloPianoNeural(
     device: str = "cpu",
     prior: "OrchestrationPrior | None" = None,
     stateTensor: "StateTensor | None" = None,
+    adapterPath: Path | None = None,
 ) -> tuple[CandidateNoteGraph, list[PedalSpan]]:
     """
     Gate 1 Solo Piano Neural AMT Frontend:
@@ -345,6 +407,7 @@ def transcribeSoloPianoNeural(
         sampleRate=sampleRate,
         device=device,
         stateTensor=stateTensor,
+        adapterPath=adapterPath,
     )
 
     instIds = [i.id for i in preset.instruments]

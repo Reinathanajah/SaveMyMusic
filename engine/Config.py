@@ -248,3 +248,4 @@ class EngineConfig(CamelModel):
     )
     musescorePath: Path | None = None
     ffmpegPath: Path | None = None
+    transkunAdapterPath: Path | None = None

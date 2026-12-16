@@ -20,7 +20,7 @@ from engine.Schema import NoteEvent
 from engine.spectral.HotSpectralDB import MIDI_MAX_88, MIDI_MIN_88
 
 ROOT = Path(__file__).resolve().parents[1]
-LIVE_DIR = Path(os.environ.get("SMM_LIVE_KISSIN_DIR", r"D:\SaveMyMusicScratch\s13_live"))
+LIVE_DIR = Path(os.environ.get("SMM_LIVE_KISSIN_DIR", r"D:\SaveMyMusicScratch\s14a_live"))
 GT_XML = ROOT / "data" / "blind_benchmarks" / "chopin_winter_wind" / "hidden_ground_truth.musicxml"
 GT_MID = ROOT / "data" / "blind_benchmarks" / "chopin_winter_wind" / "hidden_ground_truth.mid"
 STEP_PC = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
@@ -43,6 +43,9 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
     floatingCrossRestSlurs = hiddenFffBars14 = hiddenDynAll = microTempoAll = unaTreCollisions = 0
     pedTags = stackedPed = hpTotal = 0
     visDynByBar: dict[int, list[str]] = {}
+    midBarVisDyns: list[tuple[int, int, list[str]]] = []
+    v6Bars: list[int] = []
+    bar65B3Rests: list[tuple[int, int]] = []
     wordsByBar: dict[int, list[str]] = {}
     metrosByBar: dict[int, list[str]] = {}
     octStarts: list[tuple[int, int]] = []
@@ -105,6 +108,8 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
                                 hiddenFffBars14 += 1
                         else:
                             visDynByBar.setdefault(mNum, []).extend(tags)
+                            if curDiv > 0:
+                                midBarVisDyns.append((mNum, curDiv, tags))
                     words = dt.findtext("words")
                     if words:
                         wl = words.strip().lower()
@@ -144,6 +149,10 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
             stStr = ch.findtext("staff") or "1"
             stInt = int(stStr)
             v = ch.findtext("voice") or "1"
+            if v == "6" and mNum not in v6Bars:
+                v6Bars.append(mNum)
+            if ch.find("rest") is not None and mNum == 65 and stInt == 1 and 48 <= curDiv < 72:
+                bar65B3Rests.append((curDiv, dur))
             if not isChord:
                 vs[v] = vs.get(v, 0) + dur
                 curDiv += dur
@@ -255,6 +264,9 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
         "stackedPed": stackedPed,
         "hpTotal": hpTotal,
         "visDynByBar": visDynByBar,
+        "midBarVisDyns": midBarVisDyns,
+        "v6Bars": v6Bars,
+        "bar65B3Rests": bar65B3Rests,
         "wordsByBar": wordsByBar,
         "metrosByBar": metrosByBar,
         "octStarts": octStarts,
@@ -394,9 +406,9 @@ def test_live_kissin_truth_gate() -> None:
     for forbiddenBar in (21, 53, 89):
         assert rec["n32ByBar"].get(forbiddenBar, 0) == 0, f"32nd leak in Bar {forbiddenBar}: {rec['n32ByBar']}"  # type: ignore[union-attr]
     assert int(rec["tups"]) >= 385, f"Tuplets {rec['tups']} < 385"
-    # Bar 95 parallel-octave split accounts for 15 GT-staff diffs; lock non-95 <= 36 and total <= 52
-    assert swapsAll <= 52, f"Hand swaps {swapsAll} > 52"
-    assert swapsNo95 <= 36, f"Hand swaps (no Bar 95) {swapsNo95} > 36"
+    # Bar 95 parallel-octave split accounts for 15 GT-staff diffs; S14a tightens non-95 <= 30 and total <= 46
+    assert swapsAll <= 46, f"Hand swaps {swapsAll} > 46"
+    assert swapsNo95 <= 30, f"Hand swaps (no Bar 95) {swapsNo95} > 30"
     assert rec["bar4G3Staff"] and all(st == 1 for st in rec["bar4G3Staff"]), f"Bar 4 G3 strayed to LH: {rec['bar4G3Staff']}"  # type: ignore[union-attr]
     assert int(rec["unaTreCollisions"]) == 0, f"una corda / tre corde collision detected: {rec['unaTreCollisions']}"
     assert urtextEdits == 2, f"Expected exact 2 surgical Urtext edits (Bar 5 D7, Bar 69 G7), got {urtextEdits}"
@@ -412,7 +424,8 @@ def test_live_kissin_truth_gate() -> None:
     assert int(rec["stackedPed"]) == 0, f"Track A stacked pedals: {rec['stackedPed']}"
     assert int(urt["stackedPed"]) == 0, f"Track B stacked pedals: {urt['stackedPed']}"
     assert int(rec["stacs"]) <= 85, f"Staccatos {rec['stacs']} > 85"
-    assert 105 <= int(rec["slurs"]) <= 140, f"Slurs {rec['slurs']} outside [105, 140]"
+    # S14a removed 5 spurious short slurs (Bars 79/80 Voice-6 & Bars 19/92 hand swaps: 107 -> 102); preserve floor >= 100
+    assert 100 <= int(rec["slurs"]) <= 140, f"Slurs {rec['slurs']} outside [100, 140]"
     assert int(urt["slurs"]) == int(rec["slurs"]), f"Urtext slur count mismatch: {urt['slurs']} != {rec['slurs']}"
     assert int(urt["slurB5Lh"]) >= 1, f"Collateral Bar 5 LH slur drop in Track B: {urt['slurB5Lh']}"
     assert int(urt["tenutosB69Lh"]) >= 1, f"Collateral Bar 69 LH tenuto drop in Track B: {urt['tenutosB69Lh']}"
@@ -441,3 +454,9 @@ def test_live_kissin_truth_gate() -> None:
         assert not aud["allegroSemplice"], f"{tag} Allegro 'semplice' leaked: {aud['allegroSemplice']}"
         assert not aud["metroWordConflicts"], f"{tag} metronome+accel/rit conflict: {aud['metroWordConflicts']}"
         assert not aud["bar53Pedals"], f"{tag} Bar 53 LH pedal collision: {aud['bar53Pedals']}"
+
+    # === S14a Anti-Regression Gates (H-01 mid-bar dynamics, H-05 Bar 94 cantabile, H-06 Voice-6 & Bar 65 B3) ===
+    assert len(rec["midBarVisDyns"]) <= 2, f"TrackA mid-bar visible dynamics {rec['midBarVisDyns']}"  # type: ignore[arg-type]
+    assert not rec["v6Bars"], f"TrackA Voice-6 colliding rest bars returned: {rec['v6Bars']}"
+    assert not rec["bar65B3Rests"], f"TrackA Bar 65 Beat 3 extra rest returned: {rec['bar65B3Rests']}"
+    assert not any("cantabile" in w for w in wordsByBar.get(94, [])), f"Bar 94 ff coda 'cantabile' leaked: {wordsByBar.get(94)}"

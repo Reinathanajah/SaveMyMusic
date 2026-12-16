@@ -153,6 +153,21 @@ def _resolveNoteDynamicWithMixer(
     return _DYN_LEVELS[adjRank]
 
 
+def _noteBeatIndex(
+    onsetSec: float,
+    beatStarts: np.ndarray,
+    beatSpans: list[tuple[float, float]],
+    maxIdx: int,
+) -> int:
+    """Match GridViterbiDP's +0.045-beat early-downbeat wraparound guard so bar dynamics land on div 0."""
+    kBeat = max(0, min(maxIdx, int(np.searchsorted(beatStarts, onsetSec, side="right")) - 1))
+    if kBeat + 1 < len(beatSpans):
+        bT0, bT1 = beatSpans[kBeat]
+        if onsetSec >= bT1 - 0.045 * max(0.05, bT1 - bT0):
+            kBeat = min(maxIdx, kBeat + 1)
+    return kBeat
+
+
 def _shapeConnectedNoteVelocities(
     ergNotes: list[NoteEvent],
     beatSpans: list[tuple[float, float]],
@@ -179,7 +194,7 @@ def _shapeConnectedNoteVelocities(
 
     finalNotes: list[NoteEvent] = []
     for idxN, n in enumerate(ergNotes):
-        kBeat = max(0, min(len(smoothBeatRmsDb) - 1, int(np.searchsorted(beatStarts, n.onsetSec, side="right")) - 1))
+        kBeat = _noteBeatIndex(n.onsetSec, beatStarts, beatSpans, len(smoothBeatRmsDb) - 1)
         mI = max(0, min(nBars - 1, kBeat // beatsPerBar))
         bT0, bT1 = beatSpans[kBeat]
         frac = float(np.clip((n.onsetSec - bT0) / max(0.05, bT1 - bT0), 0.0, 1.0))

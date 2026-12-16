@@ -121,6 +121,10 @@ class StateTensor:
     beatClock: BeatClockLedger | None = None
     motifLedger: MotifLedger | None = None
     busBaseline: dict[int, FrozenBarNuisance] = field(default_factory=dict)
+    transkunFrameS0: np.ndarray | None = None  # float16[88, T_tk] (MIDI 21..108, exact p2sym map)
+    transkunHopSec: float = 1024.0 / 44100.0
+    eigenPitchEnergy: np.ndarray | None = None  # float16[2, 88, T_cqt] ([0]=obs, [1]=pred)
+    eigenFrameSec: float = 512.0 / 44100.0
     slots: dict[str, Any] = field(default_factory=dict)
     _writtenSlots: dict[str, str] = field(default_factory=dict, repr=False)
     _memmaps: dict[str, np.memmap] = field(default_factory=dict, repr=False)

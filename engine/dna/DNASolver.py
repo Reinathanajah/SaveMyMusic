@@ -174,6 +174,17 @@ def _dijkstraStyleTrajectory(
     return chosenStyles, recursiveConfs, round(totalCost, 4)
 
 
+def _blendTop2AndKde(perTop2: np.ndarray, perKde: np.ndarray, priorVec: np.ndarray) -> np.ndarray:
+    """Blend peak-confidence-weighted sharpened per-idiom top-2 (`tau/2`) with prior-corrected local KDE."""
+    top2 = np.maximum(perTop2, 0.0)
+    peak = np.max(top2, axis=1, keepdims=True)
+    sharpTop2 = np.power(top2, 4.0)
+    pTop2 = peak * (sharpTop2 / np.maximum(np.sum(sharpTop2, axis=1, keepdims=True), 1e-12))
+    kdeAdj = np.maximum(perKde, 0.0) * priorVec[None, :]
+    pKde = peak * (kdeAdj / np.maximum(np.sum(kdeAdj, axis=1, keepdims=True), 1e-12))
+    return 0.55 * pTop2 + 0.45 * pKde
+
+
 def _accumulateUniverseVotes(
     orderedNodes: list[BarFootprintNode],
     universeStore: DNAUniverseStore,
@@ -185,15 +196,22 @@ def _accumulateUniverseVotes(
     similarityTau: float,
 ) -> tuple[dict[int, list[BarPairMatch]], dict[int, list[BarFootprintNode]], dict[int, dict[str, float]]]:
     nprobe = max(16, effVebRadius // 2)
-    # Match strictly on symbolic Basis1+Basis2+audio-free Basis3 (wComplex=0.0, zero Laplace/audio leak)
-    perAll, styleNames, top1All = universeStore.queryBatchForSolver(
+    # H-05: Weight 0.70*MASK_BASIS1 + 0.30*MASK_ALL & blend 0.55*perIdiomTop2 + 0.45*localKDE
+    perAllKde, styleNames, top1All = universeStore.queryBatchForSolver(
         orderedNodes, basisMask=MASK_ALL, similarityTau=similarityTau, nprobe=nprobe, topK=effTopKAll,
     )
-    perB1, _, _ = universeStore.queryBatchForSolver(
+    perAllTop2, _, _ = universeStore.queryBatchForSolver(
+        orderedNodes, basisMask=MASK_ALL, similarityTau=similarityTau, nprobe=nprobe, topK=None,
+    )
+    perB1Kde, _, _ = universeStore.queryBatchForSolver(
         orderedNodes, basisMask=MASK_BASIS1, similarityTau=similarityTau, nprobe=nprobe, topK=effTopKB1,
     )
-    perAll = perAll / max(1.0, float(effTopKAll))
-    perB1 = perB1 / max(1.0, float(effTopKB1))
+    perB1Top2, _, _ = universeStore.queryBatchForSolver(
+        orderedNodes, basisMask=MASK_BASIS1, similarityTau=similarityTau, nprobe=nprobe, topK=None,
+    )
+    priorVec = np.array([stylePriorWeight.get(stLbl, 1.0) for stLbl in styleNames], dtype=np.float64)
+    perAll = _blendTop2AndKde(perAllTop2, perAllKde, priorVec)
+    perB1 = _blendTop2AndKde(perB1Top2, perB1Kde, priorVec)
     matchesByBar: dict[int, list[BarPairMatch]] = {}
     nodesByBar: dict[int, list[BarFootprintNode]] = {}
     votesByBar: dict[int, dict[str, float]] = {}
@@ -211,9 +229,9 @@ def _accumulateUniverseVotes(
         )
         barVotes = votesByBar.setdefault(mNum, {st: 0.0 for st in availableStyles})
         for sIdx, stLbl in enumerate(styleNames):
-            simCombined = 0.65 * float(perAll[rowI, sIdx]) + 0.35 * float(perB1[rowI, sIdx])
+            simCombined = 0.70 * float(perB1[rowI, sIdx]) + 0.30 * float(perAll[rowI, sIdx])
             if simCombined > 0.0:
-                barVotes[stLbl] = barVotes.get(stLbl, 0.0) + infoW * stylePriorWeight.get(stLbl, 1.0) * simCombined
+                barVotes[stLbl] = barVotes.get(stLbl, 0.0) + infoW * simCombined
 
         matchesByBar.setdefault(mNum, []).append(
             BarPairMatch(
@@ -257,6 +275,15 @@ def _barRateStats(barNodes: list[BarFootprintNode]) -> tuple[int, float, float]:
     return totalNotes, barDur, totalNotes / barDur
 
 
+def _resolveLoudCodaExpr(expr: str, barNodes: list[BarFootprintNode], tempoBpm: float) -> str:
+    if expr != "cantabile":
+        return expr
+    maxDyn = max((n.basis2.dynamicLevelNorm for n in barNodes), default=0.6)
+    if maxDyn >= 0.75:
+        return "con fuoco" if tempoBpm > 105.0 else "appassionato"
+    return expr
+
+
 def _resolveBarExpression(
     st: str,
     barNodes: list[BarFootprintNode],
@@ -264,16 +291,19 @@ def _resolveBarExpression(
     keyMode: str = "major",
 ) -> str:
     expr = _STYLE_EXPRESSION_WORD.get(st, "espressivo")
+    totalNotes, barDur, nps = _barRateStats(barNodes)
+    if 0 < totalNotes and nps < 2.5 and expr != "semplice":
+        if keyMode == "minor":
+            return "mesto"
+        if expr in ("cantabile", "espressivo", "grazioso", "appassionato", "con fuoco"):
+            return "espressivo"
     if expr not in ("semplice", "cantabile", "espressivo", "grazioso", "appassionato", "con fuoco"):
         return expr
-    totalNotes, barDur, nps = _barRateStats(barNodes)
     if expr == "semplice":
         return "con fuoco" if (nps > 8.0 or (tempoBpm > 105.0 and barDur < 2.6)) else expr
-    if 0 < totalNotes and nps < 2.5:
-        return "mesto" if keyMode == "minor" else "espressivo"
     if nps > 10.0 or (expr in ("cantabile", "espressivo") and tempoBpm > 135.0 and nps >= 5.0):
         return "con fuoco"
-    return expr
+    return _resolveLoudCodaExpr(expr, barNodes, tempoBpm)
 
 
 def _assemblePiecewiseDnaBars(

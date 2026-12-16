@@ -30,8 +30,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `3` module(s) (`Benchmark.py, DNABridge.py, DNASolver.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 20`, `Community 23`, `Community 33`, `Community 45`, `Community 66`, `Community 79`, `Community 86`, `Community 89`, `Community 114`
-- **Live AST Footprint**: `58` Graphify symbol nodes, `594` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 33`, `Community 35`, `Community 89`, `Community 114`
+- **Live AST Footprint**: `60` Graphify symbol nodes, `610` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -54,7 +54,7 @@ flowchart LR
     DN_engine_Schema_py["Schema.py (47)"]
     DN_engine_dna_VEBUniverse_py["VEBUniverse.py (18)"]
     DN_engine_Config_py["Config.py (11)"]
-    DN_engine_dna_Schema_py["Schema.py (8)"]
+    DN_engine_dna_Schema_py["Schema.py (9)"]
     DN_engine_refiner_Prompts_py["Prompts.py (5)"]
     DN_engine_calibration_MuseScoreOracle_py["MuseScoreOracle.py (4)"]
   end
@@ -106,7 +106,7 @@ flowchart LR
 | `engine/Schema.py` | `47` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/dna/VEBUniverse.py` | `18` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/Config.py` | `11` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `engine/dna/Schema.py` | `8` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
+| `engine/dna/Schema.py` | `9` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
 | `engine/refiner/Prompts.py` | `5` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
 | `engine/calibration/MuseScoreOracle.py` | `4` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
 | `engine/calibration/DeTailStore.py` | `3` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
@@ -117,9 +117,9 @@ flowchart LR
 | `engine/ingress/FFmpegLoader.py` | `3` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
 | `engine/refiner/LLMClient.py` | `3` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
 | `engine/ropetree/OrchestrationPrior.py` | `3` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
+| `engine/structure/BeatTracker.py` | `3` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
 | `engine/synthesis/ResidualEvaluator.py` | `3` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/Pipeline.py` | `2` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/structure/BeatTracker.py` | `2` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
 | `engine/dna/BitstringCodec.py` | `1` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
 | `engine/dna/CorpusBuilder.py` | `1` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 
@@ -140,6 +140,7 @@ flowchart LR
 | `tests/test_s06_dna_csr_parsers_packer.py` | `3` |
 | `tests/test_s12_coupled_graph_runner.py` | `3` |
 | `tests/test_s13_wp_n5b_fixes_and_hygiene.py` | `3` |
+| `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
 | `tests/test_real_world_blind_benchmarks.py` | `2` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
@@ -147,8 +148,8 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/dna/Benchmark.py` | `engine.dna.Benchmark` | `456` | `9` | `C114` | `149` | `0` | `2` | `2` / `10` |
-| `engine/dna/DNABridge.py` | `engine.dna.DNABridge` | `539` | `14` | `C33` | `211` | `0` | `1` | `6` / `17` |
-| `engine/dna/DNASolver.py` | `engine.dna.DNASolver` | `433` | `13` | `C89` | `234` | `2` | `4` | `1` / `12` |
+| `engine/dna/DNABridge.py` | `engine.dna.DNABridge` | `543` | `14` | `C33` | `212` | `0` | `1` | `6` / `17` |
+| `engine/dna/DNASolver.py` | `engine.dna.DNASolver` | `463` | `15` | `C89` | `249` | `2` | `4` | `1` / `14` |
 
 ### `engine/dna/Benchmark.py`
 
@@ -221,7 +222,7 @@ flowchart LR
 
 #### Classes & Complete Data Contracts
 
-##### `DNAHarmonicJudgment(CamelModel)` (`L191`) — Sprint 10 (`F29`) DNA + Populis Motif-Anchor Harmonic Verdict for a single acoustic anomaly.
+##### `DNAHarmonicJudgment(CamelModel)` (`L193`) — Sprint 10 (`F29`) DNA + Populis Motif-Anchor Harmonic Verdict for a single acoustic anomaly.
 
 | Field | Type | Default |
 |---|---|---|
@@ -245,25 +246,25 @@ flowchart LR
 | `adaptPriorToDna` | **public** | `L71` | `3` | `(prior, dna) -> OrchestrationPrior` | Create a non-destructive copy of `OrchestrationPrior` whose harmonic interval and voice-leading smoothness weights adapt to the song's Dy... |
 | `_selectCandidateExpression` | internal | `L93` | `14` | `(mNum, exprWord, barByM, dna, leadInstId, minConf, effectiveGap, lastAddedBar, lastAddedWord...` | - |
 | `applyDnaConductorReinforcement` | **public** | `L121` | `13` | `(graph, preset, dna, minRecursiveConfidence, minBarGap, maxExpressions) -> tuple[CandidateNo...` | Reinforce Stage 3A engraving with idiom-authentic MusicXML expression markings. |
-| `isProtectedNoteOvercorrection` | **public** | `L160` | `4` | `(noteOnsetSec, oldMidiPitch, allowedMin, allowedMax, tempoBpm, timeSigNum, timeSigDen, dna)...` | Hard anti-over-correction guardrail for Stage 3++ Part D: |
-| `_localKeyScalePcs` | internal | `L213` | `4` | `(fifths, mode) -> set[int]` | Return allowed diatonic + harmonic/melodic-minor pitch classes for `(fifths, mode)`. |
-| `_barPitchClasses` | internal | `L223` | `3` | `(graph) -> tuple[dict[int, dict[int, int]], dict[int, set[int]]]` | Bucket note pitch counts & pitch classes per 1-based measure using dynamic beats. |
-| `_bestTranspositionShift` | internal | `L246` | `8` | `(curPcs, anchorPcs) -> tuple[int, float]` | Find cyclic pitch-class transposition `sh` in 0..11 maximizing overlap with anchor bar. |
-| `_resolveAnchorInfo` | internal | `L264` | `7` | `(mNum, anchors, barPcs, barMidis) -> tuple[int \| None, int, set[int], set[int]]` | - |
-| `_swapAcousticStrong` | internal | `L280` | `3` | `(sw) -> bool` | - |
-| `_swapVerdictAndReason` | internal | `L288` | `12` | `(sw, mNum, pFrom, pTo, keyLabel, inScale, anchor, protected) -> tuple[str, str]` | - |
-| `_judgePairedSwap` | internal | `L314` | `5` | `(sw, graph, protectedBars, anchors, barPcs, barMidis) -> DNAHarmonicJudgment` | - |
-| `_judgeMissingNote` | internal | `L341` | `9` | `(mc, graph, anchors, barPcs, barMidis) -> DNAHarmonicJudgment` | - |
-| `_spuriousVerdictAndReason` | internal | `L366` | `8` | `(sc, mNum, p, inSc, anc, ancAbsent, isProt) -> tuple[str, str]` | - |
-| `_judgeSpuriousNote` | internal | `L385` | `7` | `(sc, graph, protectedBars, chromTol, anchors, barPcs, barMidis) -> DNAHarmonicJudgment` | - |
-| `judgeAnomaliesWithDnaAndPopulis` | **public** | `L409` | `13` | `(graph, eigenByokCtx, songDna, flaggedMeasures) -> tuple[list[DNAHarmonicJudgment], list[dic...` | Sprint 10 DNA Harmonic Judge + Populis Motif-Anchor Verifier. |
-| `_buildMotifComparisons` | internal | `L435` | `4` | `(targetBars, anchors, barPcs, barMidis) -> list[dict[str, Any]]` | - |
-| `_canApplyTripleSwap` | internal | `L457` | `9` | `(j, n, sw, spec) -> bool` | - |
-| `_canApplyTripleDelete` | internal | `L470` | `9` | `(j, n, sc) -> bool` | - |
-| `_indexCandidatesByNote` | internal | `L480` | `4` | `(ctx, key) -> dict[int, dict[str, Any]]` | - |
-| `applyDnaHarmonicPruning` | **public** | `L484` | `8` | `(graph, preset, judgments, eigenByokCtx) -> tuple[CandidateNoteGraph, int, int]` | Deterministic Triple-Judge Harmonic Repair (0 LLM tokens, ultra-conservative). |
-| `_applyJudgmentsToNotes` | internal | `L504` | `10` | `(judgments, notes, swapByIdx, spuriousByIdx, instMap) -> tuple[int, set[int]]` | - |
-| `_rebuildPrunedGraph` | internal | `L527` | `6` | `(graph, preset, notes, deleteIndices) -> CandidateNoteGraph` | - |
+| `isProtectedNoteOvercorrection` | **public** | `L160` | `6` | `(noteOnsetSec, oldMidiPitch, allowedMin, allowedMax, tempoBpm, timeSigNum, timeSigDen, dna,...` | Hard anti-over-correction guardrail for Stage 3++ Part D: |
+| `_localKeyScalePcs` | internal | `L215` | `4` | `(fifths, mode) -> set[int]` | Return allowed diatonic + harmonic/melodic-minor pitch classes for `(fifths, mode)`. |
+| `_barPitchClasses` | internal | `L225` | `3` | `(graph) -> tuple[dict[int, dict[int, int]], dict[int, set[int]]]` | Bucket note pitch counts & pitch classes per 1-based measure using dynamic beats. |
+| `_bestTranspositionShift` | internal | `L248` | `8` | `(curPcs, anchorPcs) -> tuple[int, float]` | Find cyclic pitch-class transposition `sh` in 0..11 maximizing overlap with anchor bar. |
+| `_resolveAnchorInfo` | internal | `L266` | `7` | `(mNum, anchors, barPcs, barMidis) -> tuple[int \| None, int, set[int], set[int]]` | - |
+| `_swapAcousticStrong` | internal | `L282` | `3` | `(sw) -> bool` | - |
+| `_swapVerdictAndReason` | internal | `L290` | `12` | `(sw, mNum, pFrom, pTo, keyLabel, inScale, anchor, protected) -> tuple[str, str]` | - |
+| `_judgePairedSwap` | internal | `L316` | `5` | `(sw, graph, protectedBars, anchors, barPcs, barMidis) -> DNAHarmonicJudgment` | - |
+| `_judgeMissingNote` | internal | `L343` | `9` | `(mc, graph, anchors, barPcs, barMidis) -> DNAHarmonicJudgment` | - |
+| `_spuriousVerdictAndReason` | internal | `L368` | `8` | `(sc, mNum, p, inSc, anc, ancAbsent, isProt) -> tuple[str, str]` | - |
+| `_judgeSpuriousNote` | internal | `L387` | `7` | `(sc, graph, protectedBars, chromTol, anchors, barPcs, barMidis) -> DNAHarmonicJudgment` | - |
+| `judgeAnomaliesWithDnaAndPopulis` | **public** | `L411` | `13` | `(graph, eigenByokCtx, songDna, flaggedMeasures) -> tuple[list[DNAHarmonicJudgment], list[dic...` | Sprint 10 DNA Harmonic Judge + Populis Motif-Anchor Verifier. |
+| `_buildMotifComparisons` | internal | `L437` | `4` | `(targetBars, anchors, barPcs, barMidis) -> list[dict[str, Any]]` | - |
+| `_canApplyTripleSwap` | internal | `L459` | `9` | `(j, n, sw, spec) -> bool` | - |
+| `_canApplyTripleDelete` | internal | `L472` | `12` | `(j, n, sc) -> bool` | - |
+| `_indexCandidatesByNote` | internal | `L484` | `4` | `(ctx, key) -> dict[int, dict[str, Any]]` | - |
+| `applyDnaHarmonicPruning` | **public** | `L488` | `8` | `(graph, preset, judgments, eigenByokCtx) -> tuple[CandidateNoteGraph, int, int]` | Deterministic Triple-Judge Harmonic Repair (0 LLM tokens, ultra-conservative). |
+| `_applyJudgmentsToNotes` | internal | `L508` | `10` | `(judgments, notes, swapByIdx, spuriousByIdx, instMap) -> tuple[int, set[int]]` | - |
+| `_rebuildPrunedGraph` | internal | `L531` | `6` | `(graph, preset, notes, deleteIndices) -> CandidateNoteGraph` | - |
 
 ### `engine/dna/DNASolver.py`
 
@@ -348,15 +349,17 @@ flowchart LR
 | `_similarityKernel` | internal | `L109` | `1` | `(internalNorm, tau) -> float` | - |
 | `_accumulatePiecewiseBitstring` | internal | `L113` | `8` | `(weightedPairs) -> tuple[int, float]` | Sum piecewise bipolar bit-votes across all paired (target_u64, matched_u64, weight) nodes to produce a single measurable 64-bit DNA bitst... |
 | `_dijkstraStyleTrajectory` | internal | `L140` | `10` | `(barPosteriors, styles, switchPenalty, crossEraBonus) -> tuple[list[str], list[float], float]` | Exact min-cost style trajectory across bars using vectorized forward+backward NumPy Viterbi. |
-| `_accumulateUniverseVotes` | internal | `L177` | `6` | `(orderedNodes, universeStore, availableStyles, stylePriorWeight, effTopKAll, effTopKB1, effV...` | - |
-| `_buildBarPosteriors` | internal | `L232` | `3` | `(measureNumbers, votesByBar, availableStyles) -> list[dict[str, float]]` | - |
-| `_barProtectsChromaticHarmony` | internal | `L247` | `6` | `(st, barNodes) -> bool` | - |
-| `_barRateStats` | internal | `L254` | `3` | `(barNodes) -> tuple[int, float, float]` | - |
-| `_resolveBarExpression` | internal | `L260` | `13` | `(st, barNodes, tempoBpm, keyMode) -> str` | - |
-| `_assemblePiecewiseDnaBars` | internal | `L279` | `13` | `(measureNumbers, chosenStyles, recursiveConfs, barPosteriors, matchesByBar, nodesByBar, avai...` | - |
-| `_universeSearchParams` | internal | `L332` | `6` | `(manifest, availableStyles, topK, vebKeyRadius) -> tuple[dict[str, float], int, int, int]` | - |
-| `_summarizeSongProfile` | internal | `L350` | `9` | `(pieceId, digest, chosenStyles, recursiveConfs, totalDijkstraCost, assembled) -> SongDNAProfile` | - |
-| `solveSongDna` | **public** | `L379` | `9` | `(graph, preset, universeStore, audio, sampleRate, calibrationStore, dynamicKey, cqtCfg, piec...` | Stage 3++ Part C: Dynamic Per-Song Queue + Masked Joint Universe Lookup + Dijkstra. |
+| `_blendTop2AndKde` | internal | `L177` | `1` | `(perTop2, perKde, priorVec) -> np.ndarray` | Blend peak-confidence-weighted sharpened per-idiom top-2 (`tau/2`) with prior-corrected local KDE. |
+| `_accumulateUniverseVotes` | internal | `L188` | `7` | `(orderedNodes, universeStore, availableStyles, stylePriorWeight, effTopKAll, effTopKB1, effV...` | - |
+| `_buildBarPosteriors` | internal | `L250` | `3` | `(measureNumbers, votesByBar, availableStyles) -> list[dict[str, float]]` | - |
+| `_barProtectsChromaticHarmony` | internal | `L265` | `6` | `(st, barNodes) -> bool` | - |
+| `_barRateStats` | internal | `L272` | `3` | `(barNodes) -> tuple[int, float, float]` | - |
+| `_resolveLoudCodaExpr` | internal | `L278` | `5` | `(expr, barNodes, tempoBpm) -> str` | - |
+| `_resolveBarExpression` | internal | `L287` | `15` | `(st, barNodes, tempoBpm, keyMode) -> str` | - |
+| `_assemblePiecewiseDnaBars` | internal | `L309` | `13` | `(measureNumbers, chosenStyles, recursiveConfs, barPosteriors, matchesByBar, nodesByBar, avai...` | - |
+| `_universeSearchParams` | internal | `L362` | `6` | `(manifest, availableStyles, topK, vebKeyRadius) -> tuple[dict[str, float], int, int, int]` | - |
+| `_summarizeSongProfile` | internal | `L380` | `9` | `(pieceId, digest, chosenStyles, recursiveConfs, totalDijkstraCost, assembled) -> SongDNAProfile` | - |
+| `solveSongDna` | **public** | `L409` | `9` | `(graph, preset, universeStore, audio, sampleRate, calibrationStore, dynamicKey, cqtCfg, piec...` | Stage 3++ Part C: Dynamic Per-Song Queue + Masked Joint Universe Lookup + Dijkstra. |
 
 ---
 

@@ -16,6 +16,16 @@ from engine.Schema import (
     NoteEvent,
     TempoCurveEvent,
 )
+from engine.dna.ScorePartRouting import (
+    _PART_NAME_KEYWORDS,
+    _fallbackStringsTranscription,
+    _gmProgramFamily,
+    _isNonKeyboardPart,
+    _mapInstrumentForExternal,
+    _matchPresetByPartName,
+    _nearestByMidpoint,
+    _routePianoStaff,
+)
 from engine.structure.KeyDetector import detectKeyFromNotes
 
 STYLE_CATALOG: dict[str, tuple[str, str]] = {
@@ -34,23 +44,6 @@ _STYLE_EXPRESSION_WORD: dict[str, str] = {
 _STEP_TO_PC = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 _BPM_MIN, _BPM_MAX = 20.0, 360.0
 _MIN_NOTE_DUR_SEC = 0.015
-
-_PART_NAME_KEYWORDS: tuple[tuple[tuple[str, ...], str], ...] = (
-    (("contrabass", "double bass", "kontrabass", "string bass"), "contrabass"),
-    (("violoncello", "cello"), "cello"),
-    (("viola", "bratsche"), "viola"),
-    (("violin", "violino", "geige"), "violin"),
-    (("piccolo", "flute", "flauto", "flöte", "flote"), "flute"),
-    (("oboe", "english horn", "cor anglais"), "oboe"),
-    (("clarinet", "klarinette"), "clarinet"),
-    (("bassoon", "fagott", "fagotto"), "bassoon"),
-    (("french horn", "waldhorn", "corno", "horn"), "horn"),
-    (("trumpet", "tromba", "trompete"), "trumpet"),
-    (("trombone", "posaune"), "trombone"),
-    (("tuba",), "tuba"),
-    (("timpani", "pauken", "kettledrum"), "timpani"),
-    (("harp", "harfe", "arpa"), "harp"),
-)
 
 
 def _foldPitchToSpec(pitch: int, spec: InstrumentSpec) -> int:
@@ -71,82 +64,6 @@ def _dynFromVelocity(vel: int) -> str:
 
 def _velFromDyn(dyn: str) -> int:
     return {"pp": 36, "p": 52, "mp": 68, "mf": 84, "f": 100, "ff": 116}.get(dyn, 84)
-
-
-def _routePianoStaff(instIds: dict[str, InstrumentSpec], avgPitch: float, staffNum: int | None, partName: str) -> InstrumentSpec:
-    pname = partName.lower()
-    if any(k in pname for k in ("left", "l.h.", "lh")) or staffNum == 2:
-        return instIds["piano_lh"]
-    if any(k in pname for k in ("right", "r.h.", "rh")) or staffNum == 1:
-        return instIds["piano_rh"]
-    return instIds["piano_rh"] if avgPitch >= 60.0 else instIds["piano_lh"]
-
-
-def _gmProgramFamily(midiProgram: int | None) -> str | None:
-    if midiProgram is None:
-        return None
-    if 1 <= midiProgram <= 8:
-        return "keyboard"
-    if midiProgram in (41, 42, 43, 44, 45, 46, 49, 50):
-        return "strings"
-    if midiProgram == 48:
-        return "percussion"
-    if 57 <= midiProgram <= 64:
-        return "brass"
-    if 65 <= midiProgram <= 80:
-        return "woodwinds"
-    return None
-
-
-def _matchPresetByPartName(partName: str, preset: InstrumentationPreset) -> InstrumentSpec | None:
-    pname = partName.strip().lower()
-    if not pname:
-        return None
-    for keywords, canonical in _PART_NAME_KEYWORDS:
-        if any(kw in pname for kw in keywords):
-            for inst in preset.instruments:
-                if canonical in inst.id.lower() or canonical in inst.name.lower():
-                    return inst
-    return None
-
-
-def _nearestByMidpoint(cands: list[InstrumentSpec], avgPitch: float) -> InstrumentSpec:
-    return min(cands, key=lambda i: abs(avgPitch - 0.5 * (i.midiMin + i.midiMax)))
-
-
-def _fallbackStringsTranscription(avgPitch: float, preset: InstrumentationPreset) -> InstrumentSpec | None:
-    # shortcut: v1 chamber_strings test compat on piano external_corpus, remove when chamber_strings tests use native StringQuartets
-    if not preset.instruments or any(i.family != "strings" for i in preset.instruments):
-        return None
-    inRange = [i for i in preset.instruments if i.midiMin <= avgPitch <= i.midiMax]
-    return _nearestByMidpoint(inRange if inRange else preset.instruments, avgPitch)
-
-
-def _mapInstrumentForExternal(
-    midiProgram: int | None,
-    avgPitch: float,
-    preset: InstrumentationPreset,
-    staffNum: int | None = None,
-    partName: str = "",
-    *,
-    allowStringsTranscription: bool = False,
-) -> InstrumentSpec | None:
-    """Strict external part-to-preset mapper (B8: zero cross-family pitch-range guessing)."""
-    instIds = {i.id: i for i in preset.instruments}
-    if "piano_rh" in instIds and "piano_lh" in instIds:
-        return _routePianoStaff(instIds, avgPitch, staffNum, partName)
-    if midiProgram is not None:
-        exact = next((i for i in preset.instruments if i.midiProgram == midiProgram), None)
-        if exact is not None:
-            return exact
-    byName = _matchPresetByPartName(partName, preset)
-    if byName is not None:
-        return byName
-    gmFam = _gmProgramFamily(midiProgram)
-    sameFam = [i for i in preset.instruments if i.family == gmFam] if gmFam is not None else []
-    if sameFam:
-        return _nearestByMidpoint(sameFam, avgPitch)
-    return _fallbackStringsTranscription(avgPitch, preset) if allowStringsTranscription else None
 
 
 def _inferStyleFromPath(scorePath: Path, rootDir: Path) -> str:
@@ -316,6 +233,21 @@ def _parseTransposeSemitones(attrEl: ET.Element, current: int) -> int:
     return chrom + 12 * octChg
 
 
+def _extendTiedXmlNote(
+    bucket: list[tuple[int, float, float, str, str, int]],
+    midi: int,
+    vClamped: int,
+    onsetSec: float,
+    endSec: float,
+) -> bool:
+    for idx in range(len(bucket) - 1, max(-1, len(bucket) - 16), -1):
+        pm, t0, t1, dyn, art, pv = bucket[idx]
+        if pm == midi and pv == vClamped and abs(t1 - onsetSec) <= 0.03:
+            bucket[idx] = (pm, t0, max(t1, endSec), dyn, art, pv)
+            return True
+    return False
+
+
 def _extractXmlNoteEntry(
     child: ET.Element,
     pid: str,
@@ -344,8 +276,13 @@ def _extractXmlNoteEntry(
     vNum = int(vTxt) if (vTxt and vTxt.isdigit()) else 1
     sNum = int(sTxt) if (sTxt and sTxt.isdigit()) else 1
     partStaffSets.setdefault(pid, set()).add(sNum)
-    rawPartNotes.setdefault((pid, sNum), []).append(
-        (midi, onsetSec, onsetSec + durSec, curDyn, _extractNoteArticulation(child, isGrace), max(1, min(4, vNum)))
+    vClamped = max(1, min(4, vNum))
+    bucket = rawPartNotes.setdefault((pid, sNum), [])
+    isTieStop = any(t.attrib.get("type") == "stop" for t in child.findall("tie"))
+    if isTieStop and _extendTiedXmlNote(bucket, midi, vClamped, onsetSec, onsetSec + durSec):
+        return
+    bucket.append(
+        (midi, onsetSec, onsetSec + durSec, curDyn, _extractNoteArticulation(child, isGrace), vClamped)
     )
 
 
