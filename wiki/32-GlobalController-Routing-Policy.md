@@ -40,8 +40,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`GlobalController.py, RoutingPolicy.py`)
-- **Graphify Community Membership**: `Community 24`, `Community 52`, `Community 121`, `Community 137`
-- **Live AST Footprint**: `24` Graphify symbol nodes, `285` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 24`, `Community 52`, `Community 121`
+- **Live AST Footprint**: `24` Graphify symbol nodes, `287` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -128,6 +128,7 @@ flowchart LR
 | `tests/test_sprint1_routing_and_raw_anchors.py` | `3` |
 | `tests/test_sprint2_musesounds_gain_curve.py` | `3` |
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `2` |
+| `tests/test_s14b_rednote_and_belief_reinforcement.py` | `2` |
 | `tests/test_sprint10_dna_byok_closedloop_rms.py` | `1` |
 | `tests/test_sprint7_hand_articulation_populis_key.py` | `1` |
 | `tests/test_wp1_stateless_dual_sphere.py` | `1` |
@@ -137,7 +138,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `412` | `14` | `C52` | `192` | `0` | `1` | `1` / `11` |
-| `engine/conductor/RoutingPolicy.py` | `engine.conductor.RoutingPolicy` | `326` | `14` | `C121` | `93` | `6` | `1` | `2` / `6` |
+| `engine/conductor/RoutingPolicy.py` | `engine.conductor.RoutingPolicy` | `326` | `14` | `C121` | `95` | `6` | `1` | `2` / `6` |
 
 ### `engine/conductor/GlobalController.py`
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import xml.etree.ElementTree as ET
+import zipfile
 from collections import Counter
 from pathlib import Path
 
@@ -20,7 +21,7 @@ from engine.Schema import NoteEvent
 from engine.spectral.HotSpectralDB import MIDI_MAX_88, MIDI_MIN_88
 
 ROOT = Path(__file__).resolve().parents[1]
-LIVE_DIR = Path(os.environ.get("SMM_LIVE_KISSIN_DIR", r"D:\SaveMyMusicScratch\s14a_live"))
+LIVE_DIR = Path(os.environ.get("SMM_LIVE_KISSIN_DIR", r"D:\SaveMyMusicScratch\s14b_live"))
 GT_XML = ROOT / "data" / "blind_benchmarks" / "chopin_winter_wind" / "hidden_ground_truth.musicxml"
 GT_MID = ROOT / "data" / "blind_benchmarks" / "chopin_winter_wind" / "hidden_ground_truth.mid"
 STEP_PC = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
@@ -41,7 +42,9 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
 
     durErr = totalRests = lhRests = bar4Rests = attacks = n32 = tups = stacs = slurs = 0
     floatingCrossRestSlurs = hiddenFffBars14 = hiddenDynAll = microTempoAll = unaTreCollisions = 0
-    pedTags = stackedPed = hpTotal = 0
+    pedTags = stackedPed = hpTotal = redNotes = 0
+    redTiedColorOk = True
+    redNoteBars: dict[int, list[int]] = {}
     visDynByBar: dict[int, list[str]] = {}
     midBarVisDyns: list[tuple[int, int, list[str]]] = []
     v6Bars: list[int] = []
@@ -209,6 +212,13 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
                         octActive[stStr]["pitches"].append(midi)  # type: ignore[union-attr]
                     if mNum == 4 and midi == 55:
                         bar4G3Staff.append(stInt)
+                    if ch.attrib.get("color", "").upper() == "#CC0000":
+                        redNotes += 1
+                        redNoteBars.setdefault(mNum, []).append(midi)
+            if ch.attrib.get("color", "").upper() == "#CC0000" and nots is not None:
+                for td in nots.findall("tied"):
+                    if td.attrib.get("color", "").upper() != "#CC0000":
+                        redTiedColorOk = False
 
         for labels in unaAtDiv.values():
             if len(labels) >= 2:
@@ -283,7 +293,29 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
         "bar4G3Staff": bar4G3Staff,
         "barsAll": barsAll,
         "barsStaff": barsStaff,
+        "redNotes": redNotes,
+        "redNoteBars": redNoteBars,
+        "redTiedColorOk": redTiedColorOk,
     }
+
+
+def _auditMsczRedPlayback(msczPath: Path) -> tuple[int, int]:
+    """Return `(redNoteCount, mutedRedNoteCount)` directly from unzipped `.mscx` inside `.mscz`."""
+    redCount = mutedCount = 0
+    with zipfile.ZipFile(msczPath, "r") as zin:
+        mscxName = next((n for n in zin.namelist() if n.lower().endswith(".mscx")), None)
+        assert mscxName is not None, f"Missing .mscx inside {msczPath}"
+        root = ET.fromstring(zin.read(mscxName))
+    for noteEl in root.iter("Note"):
+        isRed = any(
+            c.attrib.get("r") == "204" and c.attrib.get("g") == "0" and c.attrib.get("b") == "0"
+            for c in noteEl.findall("color")
+        )
+        if isRed:
+            redCount += 1
+            if noteEl.findtext("play") == "0":
+                mutedCount += 1
+    return redCount, mutedCount
 
 
 def _midiToNoteEvents(midPath: Path, source: str) -> tuple[list[NoteEvent], float]:
@@ -460,3 +492,17 @@ def test_live_kissin_truth_gate() -> None:
     assert not rec["v6Bars"], f"TrackA Voice-6 colliding rest bars returned: {rec['v6Bars']}"
     assert not rec["bar65B3Rests"], f"TrackA Bar 65 Beat 3 extra rest returned: {rec['bar65B3Rests']}"
     assert not any("cantabile" in w for w in wordsByBar.get(94, [])), f"Bar 94 ff coda 'cantabile' leaked: {wordsByBar.get(94)}"
+
+    # === S14b WP-E2 Track-A Firewall, Track-B Red-Note Sanity, durErr==0 & <play>0</play> Gates ===
+    assert int(rec["redNotes"]) == 0, f"Track-A Firewall violated in KissinRecovered.musicxml: {rec['redNotes']} red notes"
+    assert bool(urt["redTiedColorOk"]), "Track-B tied red note missing color=#CC0000 on <tied>"
+    assert 0 <= int(urt["redNotes"]) <= 28, f"Track-B red notes {urt['redNotes']} exceeded solo fatigue cap (<= 28)"
+    recMscz = LIVE_DIR / "KissinRecovered.mscz"
+    urtMscz = LIVE_DIR / "KissinUrtext.mscz"
+    assert recMscz.exists() and urtMscz.exists(), f"Missing live HEAD .mscz files: {recMscz}, {urtMscz}"
+    recMsczRed, _ = _auditMsczRedPlayback(recMscz)
+    urtMsczRed, urtMsczMuted = _auditMsczRedPlayback(urtMscz)
+    assert recMsczRed == 0, f"Track-A Firewall violated in KissinRecovered.mscz: {recMsczRed} red notes"
+    assert urtMsczRed == urtMsczMuted, f"Unmuted red notes in KissinUrtext.mscz: {urtMsczMuted}/{urtMsczRed} have <play>0</play>"
+    assert "belief_ledger" in diffData, "Missing deterministic belief_ledger in KissinUrtextDiff.json"
+    print(f"[LIVE-KISSIN-S14b] recRed={rec['redNotes']}(mscz={recMsczRed}) urtRed={urt['redNotes']}(mscz={urtMsczRed}, muted={urtMsczMuted}) redBars={urt['redNoteBars']}")

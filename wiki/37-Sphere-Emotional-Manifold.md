@@ -29,7 +29,7 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `1` module(s) (`SphereManifold.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 46`, `Community 112`
+- **Graphify Community Membership**: `Community 46`, `Community 52`, `Community 112`
 - **Live AST Footprint**: `12` Graphify symbol nodes, `125` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

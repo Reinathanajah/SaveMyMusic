@@ -62,6 +62,7 @@ class BarlineSegment:
     articulation: str
     gridName: GridName
     velocity: int = 80
+    isAdvisoryRedNote: bool = False
 
 
 def _computeTotalBeats(
@@ -292,6 +293,7 @@ def splitSlotAcrossBarlines(
                 articulation=slot.articulation,
                 gridName=slot.gridName,
                 velocity=slot.velocity,
+                isAdvisoryRedNote=slot.isAdvisoryRedNote,
             )
         )
         cur = segEnd

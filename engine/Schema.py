@@ -166,7 +166,11 @@ class NoteEvent(CamelModel):
         "neural_orchestra",
         "hybrid_verified",
         "urtext_repaired",
+        "advisory_red_imputation",
     ] = "nmf"
+    isAdvisoryRedNote: bool = False
+    advisoryReason: str | None = None
+    advisoryConfidence: float | None = Field(default=None, ge=0.0, le=1.0)
 
     @model_validator(mode="after")
     def _validateTimes(self) -> "NoteEvent":
@@ -271,6 +275,7 @@ class QuantizedSlot(CamelModel):
     dynamic: str = "mf"
     articulation: Literal["none", "staccato", "legato", "accent", "tenuto", "appoggiatura"] = "none"
     velocity: int = Field(default=80, ge=1, le=127)
+    isAdvisoryRedNote: bool = False
 
 
 class CandidateNoteGraph(CamelModel):

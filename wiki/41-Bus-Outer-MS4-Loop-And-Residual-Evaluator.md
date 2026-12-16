@@ -37,7 +37,7 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`BusOuterLoop.py, ResidualEvaluator.py`)
-- **Graphify Community Membership**: `Community 4`, `Community 10`, `Community 13`, `Community 15`, `Community 100`
+- **Graphify Community Membership**: `Community 4`, `Community 13`, `Community 15`, `Community 69`, `Community 83`
 - **Live AST Footprint**: `25` Graphify symbol nodes, `359` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -124,7 +124,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/synthesis/BusOuterLoop.py` | `engine.synthesis.BusOuterLoop` | `539` | `14` | `C13` | `221` | `0` | `0` | `1` / `14` |
-| `engine/synthesis/ResidualEvaluator.py` | `engine.synthesis.ResidualEvaluator` | `296` | `14` | `C100` | `138` | `0` | `0` | `2` / `6` |
+| `engine/synthesis/ResidualEvaluator.py` | `engine.synthesis.ResidualEvaluator` | `296` | `14` | `C83` | `138` | `0` | `0` | `2` / `6` |
 
 ### `engine/synthesis/BusOuterLoop.py`
 

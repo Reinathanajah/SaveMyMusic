@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import os
 import xml.etree.ElementTree as ET
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -53,6 +55,69 @@ class BatchExportSpec:
     editorialUrtext: bool = False
 
 
+_DETERMINISTIC_ZIP_DATE: tuple[int, int, int, int, int, int] = (2020, 1, 1, 0, 0, 0)
+
+
+def _assertTrackAFirewall(graph: CandidateNoteGraph, editorialUrtext: bool) -> None:
+    """Hard Track-A Firewall: advisory red notes are strictly forbidden on non-editorial Track A."""
+    if editorialUrtext:
+        return
+    if any(n.isAdvisoryRedNote for n in graph.notes) or any(s.isAdvisoryRedNote for s in graph.quantizedSlots):
+        raise AssertionError("Track-A Firewall violation: advisory red notes are forbidden on Track A")
+
+
+def _isMscxRedNote(noteEl: ET.Element) -> bool:
+    for col in noteEl.findall("color"):
+        if col.attrib.get("r") == "204" and col.attrib.get("g") == "0" and col.attrib.get("b") == "0":
+            return True
+    return False
+
+
+def _muteRedNotesInMscxBytes(mscxBytes: bytes) -> tuple[bytes, int]:
+    root = ET.fromstring(mscxBytes)
+    muted = 0
+    for noteEl in root.iter("Note"):
+        if not _isMscxRedNote(noteEl):
+            continue
+        playEl = noteEl.find("play")
+        if playEl is None:
+            playEl = ET.Element("play")
+            pitchIdx = next((i for i, ch in enumerate(noteEl) if ch.tag == "pitch"), len(noteEl))
+            noteEl.insert(pitchIdx, playEl)
+        playEl.text = "0"
+        muted += 1
+    if muted == 0:
+        return mscxBytes, 0
+    ET.indent(root, space="  ")
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n").encode("utf-8"), muted
+
+
+def applyRedNotePlaybackPolicyToMscz(msczPath: str | Path, redNotePlayback: str = "off") -> int:
+    """Atomically inject `<play>0</play>` on `#CC0000` `<Note>` elements inside `.mscz` with deterministic ZipInfo."""
+    if redNotePlayback != "off":
+        return 0
+    dst = Path(msczPath)
+    entries: list[tuple[zipfile.ZipInfo, bytes]] = []
+    mutedTotal = 0
+    with zipfile.ZipFile(dst, "r") as zin:
+        for info in zin.infolist():
+            raw = zin.read(info.filename)
+            if info.filename.lower().endswith(".mscx"):
+                raw, cnt = _muteRedNotesInMscxBytes(raw)
+                mutedTotal += cnt
+            entries.append((info, raw))
+    if mutedTotal == 0:
+        return 0
+    tmpPath = dst.with_suffix(".mscz.tmp")
+    with zipfile.ZipFile(tmpPath, "w") as zout:
+        for info, raw in entries:
+            zi = zipfile.ZipInfo(filename=info.filename, date_time=_DETERMINISTIC_ZIP_DATE)
+            zi.compress_type = info.compress_type
+            zout.writestr(zi, raw)
+    os.replace(tmpPath, dst)
+    return mutedTotal
+
+
 def writeMusicxmlScore(
     graph: CandidateNoteGraph,
     preset: InstrumentationPreset,
@@ -63,6 +128,7 @@ def writeMusicxmlScore(
     editorialUrtext: bool = False,
 ) -> Path:
     """Serialize a CandidateNoteGraph into publication-clean MusicXML 4.0."""
+    _assertTrackAFirewall(graph, editorialUrtext)
     cfg = exportCfg or ExportConfig(divisionsPerQuarter=DIVISIONS_PER_QUARTER, gridSubdivision=4)
     smaps = _prepareScoreMaps(
         graph, preset, DIVISIONS_PER_QUARTER, cfg,
@@ -144,6 +210,9 @@ def exportCandidateGraph(
     msczResult: Path | None = None
     if outMscz is not None:
         msczResult = convertMusicxmlToMscz(musicxmlPath=xmlPath, msczPath=outMscz, musescorePath=musescorePath)
+        if editorialUrtext:
+            cfgEff = exportCfg or ExportConfig()
+            applyRedNotePlaybackPolicyToMscz(msczResult, redNotePlayback=cfgEff.redNotePlayback)
         _maybeApplyAcousticLayer(msczResult, graph, preset, exportCfg)
     return xmlPath, msczResult
 
@@ -179,8 +248,11 @@ def exportCandidateGraphBatch(
 
     if ms4Jobs:
         runMusescoreBatch(ms4Jobs, musescorePath=musescorePath)
+        cfgEff = exportCfg or ExportConfig()
         for sp, dstMscz in zip(specs, msczTargets):
             if dstMscz is not None:
+                if sp.editorialUrtext:
+                    applyRedNotePlaybackPolicyToMscz(dstMscz, redNotePlayback=cfgEff.redNotePlayback)
                 _maybeApplyAcousticLayer(dstMscz, sp.graph, sp.preset, exportCfg)
 
     return list(zip(xmlPaths, msczTargets))

@@ -26,8 +26,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `5` module(s) (`CorpusBuilder.py, CorpusCatalog.py, ExternalFetcher.py, ScoreParsers.py, ScorePartRouting.py`)
-- **Graphify Community Membership**: `Community 4`, `Community 8`, `Community 42`, `Community 58`, `Community 111`, `Community 113`
-- **Live AST Footprint**: `74` Graphify symbol nodes, `715` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 42`, `Community 58`, `Community 111`, `Community 113`
+- **Live AST Footprint**: `74` Graphify symbol nodes, `718` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -117,6 +117,7 @@ flowchart LR
 | `tests/test_s01_hygiene_bugs_polar.py` | `3` |
 | `tests/test_s09_urtext_dual_output.py` | `3` |
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
+| `tests/test_s14b_rednote_and_belief_reinforcement.py` | `3` |
 | `tests/test_dna_part_b.py` | `2` |
 | `tests/test_dna_part_c.py` | `2` |
 | `tests/test_dna_part_d.py` | `2` |
@@ -136,7 +137,7 @@ flowchart LR
 | `engine/dna/CorpusBuilder.py` | `engine.dna.CorpusBuilder` | `386` | `15` | `C58` | `203` | `1` | `0` | `2` / `11` |
 | `engine/dna/CorpusCatalog.py` | `engine.dna.CorpusCatalog` | `200` | `10` | `C111` | `62` | `10` | `2` | `1` / `4` |
 | `engine/dna/ExternalFetcher.py` | `engine.dna.ExternalFetcher` | `477` | `12` | `C111` | `212` | `1` | `0` | `6` / `14` |
-| `engine/dna/ScoreParsers.py` | `engine.dna.ScoreParsers` | `478` | `15` | `C42` | `187` | `4` | `0` | `2` / `19` |
+| `engine/dna/ScoreParsers.py` | `engine.dna.ScoreParsers` | `478` | `15` | `C42` | `190` | `4` | `0` | `2` / `19` |
 | `engine/dna/ScorePartRouting.py` | `engine.dna.ScorePartRouting` | `126` | `14` | `C113` | `51` | `3` | `0` | `0` / `7` |
 
 ### `engine/dna/CorpusBuilder.py`

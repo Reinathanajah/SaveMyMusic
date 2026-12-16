@@ -58,8 +58,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`CLI.py`)
-- **Graphify Community Membership**: `Community 16`
-- **Live AST Footprint**: `3` Graphify symbol nodes, `50` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 37`, `Community 102`
+- **Live AST Footprint**: `3` Graphify symbol nodes, `53` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -102,6 +102,7 @@ flowchart LR
 |---|---:|
 | `tests/test_conductor_rtree.py` | `3` |
 | `tests/test_s09_urtext_dual_output.py` | `3` |
+| `tests/test_s14b_rednote_and_belief_reinforcement.py` | `3` |
 | `tests/test_export_roundtrip.py` | `2` |
 | `tests/test_rope_tree.py` | `2` |
 
@@ -109,7 +110,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/CLI.py` | `engine.CLI` | `300` | `12` | `C16` | `50` | `0` | `0` | `1` / `1` |
+| `engine/CLI.py` | `engine.CLI` | `309` | `12` | `C102` | `53` | `0` | `0` | `1` / `1` |
 
 ### `engine/CLI.py`
 
@@ -118,7 +119,7 @@ flowchart LR
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
 | `_buildParser` | internal | `L34` | `1` | `() -> argparse.ArgumentParser` | - |
-| `main` | **public** | `L164` | `12` | `(argv) -> int` | - |
+| `main` | **public** | `L171` | `12` | `(argv) -> int` | - |
 
 ---
 

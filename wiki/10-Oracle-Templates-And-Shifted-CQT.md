@@ -33,7 +33,7 @@ $$
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
 - **Owned Tree Nodes**: `1` module(s) (`OracleTemplates.py`)
-- **Graphify Community Membership**: `Community 4`
+- **Graphify Community Membership**: `Community 30`
 - **Live AST Footprint**: `11` Graphify symbol nodes, `97` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -79,7 +79,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/calibration/OracleTemplates.py` | `engine.calibration.OracleTemplates` | `300` | `12` | `C4` | `97` | `6` | `0` | `2` / `8` |
+| `engine/calibration/OracleTemplates.py` | `engine.calibration.OracleTemplates` | `300` | `12` | `C30` | `97` | `6` | `0` | `2` / `8` |
 
 ### `engine/calibration/OracleTemplates.py`
 

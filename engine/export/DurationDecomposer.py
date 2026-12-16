@@ -23,8 +23,8 @@ MUSESCORE_FERMATA_STRETCH: float = 2.0
 # (duration_divs, note_type, dots, is_triplet, triplet_normal_type)
 _DurationChunk = tuple[int, str, int, bool, str | None]
 
-# Event tuple: (start_div, end_div, midi_pitch, tied_from_prev, tied_to_next, dynamic, articulation, velocity)
-_MeasureEvent = tuple[int, int, int, bool, bool, str, str, int]
+# Event tuple: (start_div, end_div, midi_pitch, tied_from_prev, tied_to_next, dynamic, articulation, velocity, is_advisory_red)
+_MeasureEvent = tuple[int, int, int, bool, bool, str, str, int, bool]
 
 
 def computeTokenEffectiveTempo(

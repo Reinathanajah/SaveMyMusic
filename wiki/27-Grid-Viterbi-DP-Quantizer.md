@@ -37,8 +37,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`GridViterbiDP.py, __init__.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 32`, `Community 38`, `Community 51`, `Community 132`
-- **Live AST Footprint**: `21` Graphify symbol nodes, `147` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 0`, `Community 3`, `Community 32`, `Community 89`
+- **Live AST Footprint**: `21` Graphify symbol nodes, `148` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -48,6 +48,7 @@ flowchart LR
     UP_engine_conductor_RhythmQuantizer_py["RhythmQuantizer.py (9)"]
     UP_engine_conductor_ChordSlotHelpers_py["ChordSlotHelpers.py (6)"]
     UP_engine_conductor_VoiceSlotCleaner_py["VoiceSlotCleaner.py (4)"]
+    UP_engine_coupled_RedNoteSlotOverlay_py["RedNoteSlotOverlay.py (1)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_conductor_GridViterbiDP_py["GridViterbiDP.py"]
@@ -64,6 +65,7 @@ flowchart LR
   UP_engine_conductor_RhythmQuantizer_py --> OW_engine_conductor_GridViterbiDP_py
   UP_engine_conductor_ChordSlotHelpers_py --> OW_engine_conductor_GridViterbiDP_py
   UP_engine_conductor_VoiceSlotCleaner_py --> OW_engine_conductor_GridViterbiDP_py
+  UP_engine_coupled_RedNoteSlotOverlay_py --> OW_engine_conductor_GridViterbiDP_py
   OW_engine_conductor_GridViterbiDP_py --> DN_engine_Schema_py
   OW_engine_conductor_GridViterbiDP_py --> DN_engine_Config_py
   OW_engine_conductor___init___py --> DN_engine_conductor_RTree2D_py
@@ -79,6 +81,7 @@ flowchart LR
 | `engine/conductor/RhythmQuantizer.py` | `9` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
 | `engine/conductor/ChordSlotHelpers.py` | `6` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
 | `engine/conductor/VoiceSlotCleaner.py` | `4` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
+| `engine/coupled/RedNoteSlotOverlay.py` | `1` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -104,8 +107,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/GridViterbiDP.py` | `engine.conductor.GridViterbiDP` | `457` | `12` | `C32` | `128` | `4` | `0` | `1` / `18` |
-| `engine/conductor/__init__.py` | `engine.conductor` | `49` | `0` | `C51` | `19` | `0` | `0` | `0` / `0` |
+| `engine/conductor/GridViterbiDP.py` | `engine.conductor.GridViterbiDP` | `457` | `12` | `C32` | `129` | `4` | `0` | `1` / `18` |
+| `engine/conductor/__init__.py` | `engine.conductor` | `49` | `0` | `C3` | `19` | `0` | `0` | `0` / `0` |
 
 ### `engine/conductor/GridViterbiDP.py`
 

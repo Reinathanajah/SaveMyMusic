@@ -68,10 +68,10 @@ def _closeOpenSlurBeforeRest(ctx: _MeasureEmitContext, plan: list[tuple]) -> Non
         atkIdx = _findSlurAttackChunkIdx(plan, lastIdx)
         atkSpec = plan[atkIdx][10][0]
         if atkSpec[5] and not atkSpec[6]:
-            plan[atkIdx][10][0] = (*atkSpec[:5], False, atkSpec[6], atkSpec[7])
+            plan[atkIdx][10][0] = (*atkSpec[:5], False, atkSpec[6], *atkSpec[7:])
         else:
             endSpec = plan[lastIdx][10][0]
-            plan[lastIdx][10][0] = (*endSpec[:6], True, endSpec[7])
+            plan[lastIdx][10][0] = (*endSpec[:6], True, *endSpec[7:])
     ctx.slurState[0] = False
 
 
@@ -221,6 +221,8 @@ def _appendRestGap(
 
 
 def _resolveLeadDynAndSlur(ctx: _MeasureEmitContext, lead: _MeasureEvent) -> tuple[str | None, bool, bool]:
+    if lead[8]:
+        return None, False, False
     emitDyn: str | None = None
     if ctx.emitDynamics and ctx.dynState is not None and not lead[3] and lead[5] in _VALID_DYNAMICS and ctx.dynState[0] != lead[5]:
         emitDyn = lead[5]
@@ -243,7 +245,7 @@ def _buildChunkChordSpecs(
     slurStopFlag: bool,
 ) -> list[tuple]:
     specs: list[tuple] = []
-    for nIdx, (_, _, cPitch, cTStop, cTStart, _, cArt, cVel) in enumerate(chordGroup):
+    for nIdx, (_, _, cPitch, cTStop, cTStart, _, cArt, cVel, cRed) in enumerate(chordGroup):
         tsStop = (cIdx == 0 and cTStop) or (cIdx > 0)
         tsStart = (cIdx < nChunks - 1) or (cIdx == nChunks - 1 and cTStart)
         dynPct = (
@@ -256,7 +258,7 @@ def _buildChunkChordSpecs(
                 cPitch, tsStart, tsStop, nIdx > 0, cArt if cIdx == 0 else "none",
                 slurStartFlag and cIdx == 0 and nIdx == 0,
                 slurStopFlag and cIdx == 0 and nIdx == 0,
-                dynPct,
+                dynPct, bool(cRed),
             )
         )
     return specs
@@ -276,14 +278,14 @@ def _collectSimultaneousChordGroup(
         if ev[2] not in byPitch or ev[1] > byPitch[ev[2]][1]:
             byPitch[ev[2]] = ev
         j += 1
-    return sorted(byPitch.values(), key=lambda x: -x[2]), j
+    return sorted(byPitch.values(), key=lambda x: (bool(x[8]), -x[2])), j
 
 
 def _buildVoicePlan(
     ctx: _MeasureEmitContext,
     events: list[_MeasureEvent],
 ) -> tuple[list[BeamableToken], list[tuple]]:
-    events.sort(key=lambda e: (e[0], -e[2]))
+    events.sort(key=lambda e: (e[0], bool(e[8]), -e[2]))
     emittedTokens: list[BeamableToken] = []
     plan: list[tuple] = []
     cursor, idx, seenUntied = 0, 0, False
@@ -415,7 +417,7 @@ def _emitPlannedToken(
 
     tokBeams = beamMap[tokIdx]
     prevP, nextP = _neighborNotePitches(plan, tokIdx)
-    for cPitch, tsStart, tsStop, isChord, cArt, slStart, slStop, dynPct in chordSpecs:
+    for cPitch, tsStart, tsStop, isChord, cArt, slStart, slStop, dynPct, isRed in chordSpecs:
         mDir = _passingToneMelodicDir(cPitch, isChord, len(chordSpecs), prevP, nextP)
         _appendNoteElement(
             ctx.measureEl, cPitch, cDivs, cType, cDots, ctx.voice,
@@ -425,6 +427,7 @@ def _emitPlannedToken(
             tupletActual=tAct, tupletNormal=tNor, fermata=isFermTok and not isChord,
             beams=tokBeams if not isChord else None, staffNum=ctx.staffNum,
             keyFifths=ctx.keyFifths, keyMode=ctx.keyMode, playbackDynamicsPct=dynPct, melodicDir=mDir,
+            isAdvisoryRedNote=isRed,
         )
 
 

@@ -227,6 +227,8 @@ class ExportConfig(CamelModel):
     gridSubdivision: int = 4  # 4 = 16th-note grid per quarter note
     minQuantizedBeats: float = 0.25
     enableDualUrtextOutput: bool = True  # Dual-output <PascalStem>Recovered + <PascalStem>Urtext + UrtextDiff.json
+    enableRedNoteImputation: bool = True  # WP-E2 Track-B advisory red-note (#CC0000) imputation
+    redNotePlayback: Literal["off", "on"] = "off"  # Default "off" injects <play>0</play> on red notes in Track B .mscz
     applyMusescoreMixerAdapter: bool = False  # LOCKED OFF until S1-S10 dry baseline passes Layer 2 Unlock Gate
     acousticStageBaseline: Literal["berlin_philharmonie", "live_matched"] = "berlin_philharmonie"
     externalVst3PluginPath: Path | None = None  # Optional separate-layer VST3 FX hook

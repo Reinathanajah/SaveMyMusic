@@ -119,7 +119,10 @@ def _bucketGraphEvents(
             v = 1 if slot.voice <= 1 else 2
             for seg in splitSlotAcrossBarlines(slot, measureDivs, totalMeasures):
                 buckets.setdefault((slot.instrumentId, v, seg.measureIndex), []).append(
-                    (seg.startDiv, seg.endDiv, seg.midiPitch, seg.tiedFromPrev, seg.tiedToNext, seg.dynamic, seg.articulation, seg.velocity)
+                    (
+                        seg.startDiv, seg.endDiv, seg.midiPitch, seg.tiedFromPrev, seg.tiedToNext,
+                        seg.dynamic, seg.articulation, seg.velocity, seg.isAdvisoryRedNote,
+                    )
                 )
         return buckets
 
@@ -138,7 +141,11 @@ def _bucketGraphEvents(
                 break
             segEnd = min(endQ, (mIdx + 1) * measureDivs)
             buckets.setdefault((n.instrumentId, v, mIdx), []).append(
-                (cur - mIdx * measureDivs, segEnd - mIdx * measureDivs, n.midiPitch, cur > startQ, segEnd < endQ and (mIdx + 1) < totalMeasures, n.dynamic, n.articulation, n.velocity)
+                (
+                    cur - mIdx * measureDivs, segEnd - mIdx * measureDivs, n.midiPitch,
+                    cur > startQ, segEnd < endQ and (mIdx + 1) < totalMeasures,
+                    n.dynamic, n.articulation, n.velocity, n.isAdvisoryRedNote,
+                )
             )
             cur = segEnd
     return buckets

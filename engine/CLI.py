@@ -148,6 +148,13 @@ def _buildParser() -> argparse.ArgumentParser:
     )
     pRec.add_argument("--no-dna", action="store_true", help="Disable Stage 3++ Dynamic Song DNA reinforcement bridge.")
     pRec.add_argument("--no-urtext", action="store_true", help="Disable Track-B Urtext dual output (<PascalStem>Urtext.{musicxml,mscz} + UrtextDiff.json).")
+    pRec.add_argument("--no-red-notes", action="store_true", help="Disable Track-B WP-E2 advisory red-note (#CC0000) imputation.")
+    pRec.add_argument(
+        "--red-note-playback",
+        choices=["off", "on"],
+        default="off",
+        help="Playback policy for Track-B advisory red notes in .mscz (default: off -> muted via <play>0</play>).",
+    )
     pRec.add_argument("--no-mscz", action="store_true", help="Write MusicXML 4.0 only (skip .mscz conversion).")
     pRec.add_argument("--title", default=None, help="Score title metadata.")
     pRec.add_argument("--musescore", type=Path, default=None, help="Explicit path to MuseScore4.exe.")
@@ -280,6 +287,8 @@ def main(argv: list[str] | None = None) -> int:
         cfg.dna.universeDbPath = args.dna_db
         cfg.dna.enableDnaBridge = not args.no_dna
         cfg.export.enableDualUrtextOutput = not args.no_urtext
+        cfg.export.enableRedNoteImputation = not args.no_red_notes
+        cfg.export.redNotePlayback = args.red_note_playback
         runner = runRecoveryStage1 if args.stage1_only else runRecoveryStage2
         res = runner(
             inputAudio=args.input_audio,

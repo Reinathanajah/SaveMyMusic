@@ -26,7 +26,7 @@ $$
 
 - **Architectural Layer**: **Layer 6: BYOK Symbolic Refiner**
 - **Owned Tree Nodes**: `1` module(s) (`PatchApplier.py`)
-- **Graphify Community Membership**: `Community 23`, `Community 33`
+- **Graphify Community Membership**: `Community 20`
 - **Live AST Footprint**: `17` Graphify symbol nodes, `147` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -77,7 +77,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/refiner/PatchApplier.py` | `engine.refiner.PatchApplier` | `381` | `10` | `C23` | `147` | `0` | `0` | `1` / `15` |
+| `engine/refiner/PatchApplier.py` | `engine.refiner.PatchApplier` | `381` | `10` | `C20` | `147` | `0` | `0` | `1` / `15` |
 
 ### `engine/refiner/PatchApplier.py`
 

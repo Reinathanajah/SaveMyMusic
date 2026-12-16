@@ -30,7 +30,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `3` module(s) (`DualBandInterpolator.py, EigenNewton.py, PedalCleaner.py`)
-- **Graphify Community Membership**: `Community 25`, `Community 53`, `Community 76`, `Community 82`
+- **Graphify Community Membership**: `Community 25`, `Community 28`, `Community 53`
 - **Live AST Footprint**: `43` Graphify symbol nodes, `418` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -126,7 +126,7 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/spectral/DualBandInterpolator.py` | `engine.spectral.DualBandInterpolator` | `307` | `12` | `C25` | `100` | `0` | `1` | `1` / `9` |
 | `engine/spectral/EigenNewton.py` | `engine.spectral.EigenNewton` | `540` | `12` | `C53` | `245` | `0` | `1` | `1` / `16` |
-| `engine/spectral/PedalCleaner.py` | `engine.spectral.PedalCleaner` | `224` | `10` | `C76` | `73` | `0` | `0` | `0` / `9` |
+| `engine/spectral/PedalCleaner.py` | `engine.spectral.PedalCleaner` | `224` | `10` | `C25` | `73` | `0` | `0` | `0` / `9` |
 
 ### `engine/spectral/DualBandInterpolator.py`
 

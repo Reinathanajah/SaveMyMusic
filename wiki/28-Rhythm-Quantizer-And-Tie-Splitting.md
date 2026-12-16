@@ -24,8 +24,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `1` module(s) (`RhythmQuantizer.py`)
-- **Graphify Community Membership**: `Community 35`, `Community 51`, `Community 73`, `Community 86`
-- **Live AST Footprint**: `10` Graphify symbol nodes, `140` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 32`, `Community 51`, `Community 86`
+- **Live AST Footprint**: `10` Graphify symbol nodes, `143` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -36,8 +36,8 @@ flowchart LR
     UP_engine_coupled_UrtextTrackBuilder_py["UrtextTrackBuilder.py (4)"]
     UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (3)"]
     UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (3)"]
+    UP_engine_coupled_RedNoteSlotOverlay_py["RedNoteSlotOverlay.py (3)"]
     UP_engine_export_ScoreXMLAssembler_py["ScoreXMLAssembler.py (3)"]
-    UP_engine_export_MusicXMLWriter_py["MusicXMLWriter.py (1)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_conductor_RhythmQuantizer_py["RhythmQuantizer.py"]
@@ -52,9 +52,9 @@ flowchart LR
   UP_engine_coupled_UrtextTrackBuilder_py --> OW_engine_conductor_RhythmQuantizer_py
   UP_engine_conductor___init___py --> OW_engine_conductor_RhythmQuantizer_py
   UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_conductor_RhythmQuantizer_py
+  UP_engine_coupled_RedNoteSlotOverlay_py --> OW_engine_conductor_RhythmQuantizer_py
   UP_engine_export_ScoreXMLAssembler_py --> OW_engine_conductor_RhythmQuantizer_py
   UP_engine_PipelineRMSExport_py --> OW_engine_conductor_RhythmQuantizer_py
-  UP_engine_export_MusicXMLWriter_py --> OW_engine_conductor_RhythmQuantizer_py
   OW_engine_conductor_RhythmQuantizer_py --> DN_engine_Schema_py
   OW_engine_conductor_RhythmQuantizer_py --> DN_engine_conductor_GridViterbiDP_py
   OW_engine_conductor_RhythmQuantizer_py --> DN_engine_Config_py
@@ -70,6 +70,7 @@ flowchart LR
 | `engine/coupled/UrtextTrackBuilder.py` | `4` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/PipelineRMSExport.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/coupled/CoupledGraphRunner.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| `engine/coupled/RedNoteSlotOverlay.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/export/ScoreXMLAssembler.py` | `3` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/export/MusicXMLWriter.py` | `1` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 
@@ -105,7 +106,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/RhythmQuantizer.py` | `engine.conductor.RhythmQuantizer` | `299` | `14` | `C73` | `140` | `0` | `1` | `2` / `6` |
+| `engine/conductor/RhythmQuantizer.py` | `engine.conductor.RhythmQuantizer` | `301` | `14` | `C32` | `143` | `0` | `1` | `2` / `6` |
 
 ### `engine/conductor/RhythmQuantizer.py`
 
@@ -125,19 +126,20 @@ flowchart LR
 | `articulation` | `str` | `-` |
 | `gridName` | `GridName` | `-` |
 | `velocity` | `int` | `80` |
+| `isAdvisoryRedNote` | `bool` | `False` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_computeTotalBeats` | internal | `L67` | `3` | `(graph, useDynamic, secPerBeat) -> int` | - |
-| `_quantizeInstrumentStaff` | internal | `L82` | `9` | `(instNotes, graph, totalBeats, measureDivs, beatsPerMeasure, secPerBeat, useDynamic, sustain...` | - |
-| `_pianoHandPriority` | internal | `L140` | `2` | `(sl) -> int` | - |
-| `_dedupPianoCrossHandSlots` | internal | `L145` | `5` | `(allSlotPairs) -> list[QuantizedSlot]` | Drop ONLY true simultaneous cross-hand duplicate triggers (<= 25 ms apart). |
-| `_fixOneBarBoundaryDynamics` | internal | `L165` | `14` | `(out, idxs, prevIdxs, nextIdxs, measureDivs, earlyLim) -> None` | - |
-| `_alignBarBoundarySlotDynamics` | internal | `L190` | `5` | `(slots, measureDivs) -> list[QuantizedSlot]` | Snap quantization boundary-spill slots (<1/4 or >=3/4 bar carrying adjacent-bar dynamic) to bar dynamic. |
-| `quantizeGraphDp` | **public** | `L209` | `12` | `(graph, cfg) -> tuple[CandidateNoteGraph, list[GridName]]` | Sprint 6 Zero-Loss Beat-Relative Per-Staff DP Rhythm Quantizer: |
-| `splitSlotAcrossBarlines` | **public** | `L263` | `4` | `(slot, measureDivs, totalMeasures) -> list[BarlineSegment]` | Deterministically split any quantized note slot crossing barlines with exact tie flags. |
+| `_computeTotalBeats` | internal | `L68` | `3` | `(graph, useDynamic, secPerBeat) -> int` | - |
+| `_quantizeInstrumentStaff` | internal | `L83` | `9` | `(instNotes, graph, totalBeats, measureDivs, beatsPerMeasure, secPerBeat, useDynamic, sustain...` | - |
+| `_pianoHandPriority` | internal | `L141` | `2` | `(sl) -> int` | - |
+| `_dedupPianoCrossHandSlots` | internal | `L146` | `5` | `(allSlotPairs) -> list[QuantizedSlot]` | Drop ONLY true simultaneous cross-hand duplicate triggers (<= 25 ms apart). |
+| `_fixOneBarBoundaryDynamics` | internal | `L166` | `14` | `(out, idxs, prevIdxs, nextIdxs, measureDivs, earlyLim) -> None` | - |
+| `_alignBarBoundarySlotDynamics` | internal | `L191` | `5` | `(slots, measureDivs) -> list[QuantizedSlot]` | Snap quantization boundary-spill slots (<1/4 or >=3/4 bar carrying adjacent-bar dynamic) to bar dynamic. |
+| `quantizeGraphDp` | **public** | `L210` | `12` | `(graph, cfg) -> tuple[CandidateNoteGraph, list[GridName]]` | Sprint 6 Zero-Loss Beat-Relative Per-Staff DP Rhythm Quantizer: |
+| `splitSlotAcrossBarlines` | **public** | `L264` | `4` | `(slot, measureDivs, totalMeasures) -> list[BarlineSegment]` | Deterministically split any quantized note slot crossing barlines with exact tie flags. |
 
 ---
 

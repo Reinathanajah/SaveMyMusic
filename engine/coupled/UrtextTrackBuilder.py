@@ -17,6 +17,8 @@ from engine.conductor.GlobalController import (
 )
 from engine.conductor.PopulisConsensus import _inferGridFromDensity
 from engine.conductor.RhythmQuantizer import DIVISIONS_PER_QUARTER, quantizeGraphDp
+from engine.coupled.DampedBeliefReinforcement import runDampedBeliefReinforcement
+from engine.coupled.RedNoteSlotOverlay import applyRedNoteSlotOverlay
 from engine.coupled.ScoreMotifGraph import ScoreMotifGraph
 from engine.coupled.UrtextArbitrator import (
     UrtextArbitrationResult,
@@ -64,9 +66,11 @@ def toPascalStem(stem: str) -> str:
 
 def buildDeterministicUrtextDiff(
     stem: str, trackANoteCount: int, trackBNoteCount: int, totalMeasuresA: int, arb: UrtextArbitrationResult,
+    *, beliefLedger: dict[str, Any] | None = None, redNotes: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build byte-deterministic `<PascalStem>UrtextDiff.json` payload (ZERO UUID or timestamps)."""
     orderedEdits = sorted(arb.edits, key=lambda e: (e.measure, e.onsetSec, e.droppedPitch, e.action))
+    orderedRed = list(redNotes or ())
     return {
         "schema_version": "1.0",
         "piece_stem": toPascalStem(stem),
@@ -80,6 +84,9 @@ def buildDeterministicUrtextDiff(
         "total_measures": int(totalMeasuresA),
         "edits_applied": len(orderedEdits),
         "edits": [e.model_dump() for e in orderedEdits],
+        "red_notes_applied": len(orderedRed),
+        "red_notes": orderedRed,
+        "belief_ledger": beliefLedger or {"schema_version": "1.0", "status": "abstained", "accepted_count": 0, "entries": []},
     }
 
 
@@ -338,6 +345,38 @@ def _countNotesByInstrument(finalNotes: list[NoteEvent], preset: Instrumentation
     return counts
 
 
+def _applyWpE2RedNoteOverlay(
+    trackAPostRms: CandidateNoteGraph, graphB: CandidateNoteGraph, arb: UrtextArbitrationResult,
+    cfg: "EngineConfig", routingPlan: "FeatureRoutingPlan", totalMeasuresA: int, stateTensor: Any | None,
+) -> tuple[CandidateNoteGraph, dict[str, Any], list[dict[str, Any]]]:
+    """Run WP-E2 Constructive Belief Reinforcement + Dual-Mode Stage 3.3b post-quantization overlay."""
+    if not getattr(cfg.export, "enableRedNoteImputation", True):
+        return graphB, {"schema_version": "1.0", "status": "disabled", "accepted_count": 0, "entries": []}, []
+    if stateTensor is None:
+        return graphB, {"schema_version": "1.0", "status": "no_acoustic_state", "accepted_count": 0, "entries": []}, []
+    bpOut = runDampedBeliefReinforcement(
+        graphB, arb, stateTensor=stateTensor, totalMeasures=totalMeasuresA,
+        isTutti=(getattr(routingPlan, "ensembleTier", "") == "tier_3_orchestra"),
+    )
+    ovOut = applyRedNoteSlotOverlay(trackAPostRms, graphB, bpOut.decisions, totalMeasuresA)
+    ledger = dict(bpOut.ledger)
+    ledger["overlay_mode_counts"] = dict(sorted(ovOut.modeCounts.items()))
+    ledger["overlaid_count"] = len(ovOut.records)
+    redPayload = [
+        {
+            "measure": r.decision.measureNumber, "beat": r.decision.beatInBar, "slot": r.decision.slotIndex,
+            "instrument": r.decision.instrumentId, "voice": r.voice, "pitch": r.decision.midiPitch,
+            "start_div": r.startDiv, "end_div": r.endDiv, "overlay_mode": r.overlayMode,
+            "source": r.decision.sourceKind, "acoustic_channel": r.decision.acousticChannel,
+            "z_score": r.decision.acousticZScore, "bp_delta_nats": r.decision.bpDeltaNats,
+            "prob": r.decision.posteriorProb, "witness_bars": list(r.decision.witnessBars),
+            "reason": r.decision.reason,
+        }
+        for r in ovOut.records
+    ]
+    return ovOut.graphB, ledger, redPayload
+
+
 def buildUrtextTrackB(
     trackAPreQuant: CandidateNoteGraph, trackAPostRms: CandidateNoteGraph, preset: InstrumentationPreset,
     cfg: "EngineConfig", routingPlan: "FeatureRoutingPlan", stem: str, store: "DeTailStore | None" = None,
@@ -345,8 +384,7 @@ def buildUrtextTrackB(
     songDna: "SongDNAProfile | None" = None, motifGraph: ScoreMotifGraph | None = None, styleOverride: str | None = None,
     stateTensor: Any | None = None,
 ) -> UrtextTrackBuildOutput:
-    """Build Track B (`Urtext`) via unidirectional post-freeze fork + Minimal Phase-3 Tail (<80 ms)."""
-    _ = stateTensor  # Read-only S14a plumbing for S14b WP-E2 AcousticGrayZoneOracle
+    """Build Track B (`Urtext`) via unidirectional post-freeze fork + Minimal Phase-3 Tail + WP-E2 Stage 3.3b."""
     t0 = time.perf_counter()
     beatsPerMeasure = float(trackAPostRms.timeSigNum) * (4.0 / max(1, int(trackAPostRms.timeSigDen)))
     measureDivs = int(round(beatsPerMeasure * DIVISIONS_PER_QUARTER))
@@ -356,32 +394,35 @@ def buildUrtextTrackB(
     tTail0 = time.perf_counter()
     if not arb.edits:
         graphB = _shallowForkGraph(trackAPostRms, quantizedSlots=list(trackAPostRms.quantizedSlots), octaveShifts=list(trackAPostRms.octaveShifts))
-        diffPayload = buildDeterministicUrtextDiff(stem, len(trackAPostRms.notes), len(graphB.notes), totalMeasuresA, arb)
-        now = time.perf_counter()
-        return UrtextTrackBuildOutput(graphB, arb, diffPayload, totalMeasuresA, round((now - t0) * 1000.0, 2), round((now - tTail0) * 1000.0, 2))
+    else:
+        editedNotes, repairedKeys, editedStreams, editedOnsetsByStream = _partitionArbitratedNotes(trackAPreQuant, arb)
+        bounds = computeBarBounds(trackAPreQuant)
+        starts = np.array([b[1] for b in bounds], dtype=np.float64) if bounds else np.array([0.0])
+        nBars, editedMeasures = max(1, len(bounds)), {e.measure for e in arb.edits}
+        rt60Sec = float(hallProf.rt60Sec) if hallProf is not None else float((trackAPreQuant.hallProfile or {}).get("rt60_sec", 0.0))
+        finalNotes, haloBySpan = _refineDirtyWindowNotes(
+            editedNotes, editedMeasures, starts, nBars, trackAPostRms, preset, cfg, store, prior, rt60Sec,
+            repairedKeys, editedStreams, editedOnsetsByStream,
+        )
+        graphB = _shallowForkGraph(
+            trackAPreQuant, notes=finalNotes, notesPerInstrument=_countNotesByInstrument(finalNotes, preset),
+            beatPlaybackDynamics=list(trackAPostRms.beatPlaybackDynamics), hairpins=list(trackAPostRms.hairpins),
+        )
+        prefGrids = _refreshEditedBarPopulisGrids(graphB, editedMeasures, starts, nBars)
+        graphB = graphB.model_copy(update={"octaveShifts": detectOctaveShifts(graphB, preset), "populisPreferredGrids": prefGrids})
+        graphB = reconcileHairpinsToCalibratedDynamics(graphB)
+        editedInsts = {inst for inst, _ in editedStreams}
+        lockedSlots = _requantizeEditedBarsLocked(
+            graphB, trackAPostRms, haloBySpan, editedMeasures, editedInsts, beatsPerMeasure, measureDivs, totalMeasuresA, cfg,
+        )
+        graphB = graphB.model_copy(update={"quantizedSlots": lockedSlots})
 
-    editedNotes, repairedKeys, editedStreams, editedOnsetsByStream = _partitionArbitratedNotes(trackAPreQuant, arb)
-    bounds = computeBarBounds(trackAPreQuant)
-    starts = np.array([b[1] for b in bounds], dtype=np.float64) if bounds else np.array([0.0])
-    nBars, editedMeasures = max(1, len(bounds)), {e.measure for e in arb.edits}
-    rt60Sec = float(hallProf.rt60Sec) if hallProf is not None else float((trackAPreQuant.hallProfile or {}).get("rt60_sec", 0.0))
-
-    finalNotes, haloBySpan = _refineDirtyWindowNotes(
-        editedNotes, editedMeasures, starts, nBars, trackAPostRms, preset, cfg, store, prior, rt60Sec,
-        repairedKeys, editedStreams, editedOnsetsByStream,
+    graphB, beliefLedger, redPayload = _applyWpE2RedNoteOverlay(
+        trackAPostRms, graphB, arb, cfg, routingPlan, totalMeasuresA, stateTensor,
     )
-    graphB = _shallowForkGraph(
-        trackAPreQuant, notes=finalNotes, notesPerInstrument=_countNotesByInstrument(finalNotes, preset),
-        beatPlaybackDynamics=list(trackAPostRms.beatPlaybackDynamics), hairpins=list(trackAPostRms.hairpins),
+    diffPayload = buildDeterministicUrtextDiff(
+        stem, len(trackAPostRms.notes), len(graphB.notes), totalMeasuresA, arb,
+        beliefLedger=beliefLedger, redNotes=redPayload,
     )
-    prefGrids = _refreshEditedBarPopulisGrids(graphB, editedMeasures, starts, nBars)
-    graphB = graphB.model_copy(update={"octaveShifts": detectOctaveShifts(graphB, preset), "populisPreferredGrids": prefGrids})
-    graphB = reconcileHairpinsToCalibratedDynamics(graphB)
-    editedInsts = {inst for inst, _ in editedStreams}
-    lockedSlots = _requantizeEditedBarsLocked(
-        graphB, trackAPostRms, haloBySpan, editedMeasures, editedInsts, beatsPerMeasure, measureDivs, totalMeasuresA, cfg,
-    )
-    graphB = graphB.model_copy(update={"quantizedSlots": lockedSlots})
-    diffPayload = buildDeterministicUrtextDiff(stem, len(trackAPostRms.notes), len(graphB.notes), totalMeasuresA, arb)
     now = time.perf_counter()
     return UrtextTrackBuildOutput(graphB, arb, diffPayload, totalMeasuresA, round((now - t0) * 1000.0, 2), round((now - tTail0) * 1000.0, 2))

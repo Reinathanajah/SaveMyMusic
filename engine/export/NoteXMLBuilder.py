@@ -7,6 +7,7 @@ from engine.export.DurationDecomposer import _VALID_DYNAMICS
 from engine.Schema import FormMarkerEvent
 
 _BARLINE_TYPES = {"double_barline", "final_barline", "repeat_start", "repeat_end", "ending_1", "ending_2"}
+ADVISORY_RED_HEX = "#CC0000"
 _BAR_STYLE_PRIORITY: tuple[tuple[str, str], ...] = (
     ("final_barline", "light-heavy"),
     ("repeat_start", "heavy-light"),
@@ -187,11 +188,13 @@ def _appendPitchedNotations(
     hasArt: bool,
     hasOrn: bool,
     hasFermata: bool,
+    isAdvisoryRedNote: bool = False,
 ) -> None:
+    tieColor = {"color": ADVISORY_RED_HEX} if isAdvisoryRedNote else {}
     if tieStop:
-        ET.SubElement(notations, "tied", type="stop")
+        ET.SubElement(notations, "tied", type="stop", **tieColor)
     if tieStart:
-        ET.SubElement(notations, "tied", type="start")
+        ET.SubElement(notations, "tied", type="start", **tieColor)
     if slurStop:
         ET.SubElement(notations, "slur", type="stop", number=str(slurNumber))
     if slurStart:
@@ -237,6 +240,7 @@ def _appendNoteNotations(
     tupletMark: str | None,
     fermata: bool,
     measureRest: bool,
+    isAdvisoryRedNote: bool = False,
 ) -> None:
     hasArt, hasOrn, hasSlur, hasTuplet, hasFermata = _resolveNotationFlags(
         isPitched, chord, tieStop, articulation, slurStart, slurStop, tupletMark, fermata, measureRest
@@ -249,6 +253,7 @@ def _appendNoteNotations(
             notations, tieStart, tieStop, articulation,
             hasSlur and slurStart, hasSlur and slurStop,
             slurNumber, hasArt, hasOrn, hasFermata,
+            isAdvisoryRedNote=isAdvisoryRedNote,
         )
     if hasTuplet and tupletMark is not None:
         ET.SubElement(notations, "tuplet", type=tupletMark, bracket="no")
@@ -312,9 +317,12 @@ def _appendNoteElement(
     keyMode: str = "major",
     playbackDynamicsPct: float | None = None,
     melodicDir: int = 0,
+    isAdvisoryRedNote: bool = False,
 ) -> None:
     noteAttrs: dict[str, str] = {}
-    if midiPitch is not None and not tieStop and playbackDynamicsPct is not None:
+    if midiPitch is not None and isAdvisoryRedNote:
+        noteAttrs["color"] = ADVISORY_RED_HEX
+    elif midiPitch is not None and not tieStop and playbackDynamicsPct is not None:
         noteAttrs["dynamics"] = f"{playbackDynamicsPct:.1f}"
     noteEl = ET.SubElement(measureEl, "note", **noteAttrs)
     if chord:
@@ -335,4 +343,5 @@ def _appendNoteElement(
     _appendNoteNotations(
         noteEl, midiPitch is not None, chord, tieStart, tieStop, articulation,
         slurStart, slurStop, slurNumber, tupletMark, fermata, measureRest,
+        isAdvisoryRedNote=isAdvisoryRedNote,
     )

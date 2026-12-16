@@ -44,8 +44,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `6` module(s) (`BarPacker.py, BarPackerFeatures.py, CSRIndex.py, InstrumentTaxonomy.py, LaplaceShard.py, VEBUniverse.py`)
-- **Graphify Community Membership**: `Community 5`, `Community 14`, `Community 26`, `Community 35`, `Community 38`, `Community 45`, `Community 100`, `Community 116`
-- **Live AST Footprint**: `100` Graphify symbol nodes, `904` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 5`, `Community 14`, `Community 26`, `Community 35`, `Community 38`, `Community 45`, `Community 58`, `Community 76`, `Community 100`
+- **Live AST Footprint**: `100` Graphify symbol nodes, `908` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -149,6 +149,7 @@ flowchart LR
 | `tests/test_gate6_dna_scale.py` | `6` |
 | `tests/test_dna_part_e_benchmark.py` | `5` |
 | `tests/test_real_world_blind_benchmarks.py` | `5` |
+| `tests/test_s14b_rednote_and_belief_reinforcement.py` | `4` |
 | `tests/test_all_features_and_byok_isolated.py` | `3` |
 | `tests/test_dna_part_c.py` | `3` |
 | `tests/test_dna_part_d.py` | `3` |
@@ -161,11 +162,11 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `290` | `14` | `C35` | `131` | `0` | `0` | `1` / `9` |
-| `engine/dna/BarPackerFeatures.py` | `engine.dna.BarPackerFeatures` | `368` | `12` | `C35` | `121` | `5` | `0` | `3` / `13` |
+| `engine/dna/BarPackerFeatures.py` | `engine.dna.BarPackerFeatures` | `368` | `12` | `C38` | `121` | `5` | `0` | `3` / `13` |
 | `engine/dna/CSRIndex.py` | `engine.dna.CSRIndex` | `406` | `11` | `C14` | `155` | `12` | `1` | `6` / `3` |
 | `engine/dna/InstrumentTaxonomy.py` | `engine.dna.InstrumentTaxonomy` | `403` | `8` | `C26` | `149` | `14` | `3` | `7` / `7` |
 | `engine/dna/LaplaceShard.py` | `engine.dna.LaplaceShard` | `331` | `8` | `C5` | `123` | `0` | `0` | `2` / `12` |
-| `engine/dna/VEBUniverse.py` | `engine.dna.VEBUniverse` | `452` | `13` | `C45` | `225` | `2` | `3` | `0` / `2` |
+| `engine/dna/VEBUniverse.py` | `engine.dna.VEBUniverse` | `452` | `13` | `C45` | `229` | `2` | `3` | `0` / `2` |
 
 ### `engine/dna/BarPacker.py`
 

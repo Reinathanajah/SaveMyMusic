@@ -27,7 +27,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `1` module(s) (`BeamingRules.py`)
-- **Graphify Community Membership**: `Community 51`
+- **Graphify Community Membership**: `Community 3`
 - **Live AST Footprint**: `8` Graphify symbol nodes, `60` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -67,7 +67,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/BeamingRules.py` | `engine.conductor.BeamingRules` | `152` | `11` | `C51` | `60` | `1` | `1` | `2` / `4` |
+| `engine/conductor/BeamingRules.py` | `engine.conductor.BeamingRules` | `152` | `11` | `C3` | `60` | `1` | `1` | `2` / `4` |
 
 ### `engine/conductor/BeamingRules.py`
 

@@ -54,8 +54,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Config.py`)
-- **Graphify Community Membership**: `Community 4`, `Community 8`, `Community 9`, `Community 10`, `Community 16`, `Community 36`, `Community 86`, `Community 90`
-- **Live AST Footprint**: `19` Graphify symbol nodes, `860` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 4`, `Community 9`, `Community 13`, `Community 15`, `Community 23`, `Community 30`, `Community 36`, `Community 45`, `Community 86`, `Community 90`, `Community 102`, `Community 118`
+- **Live AST Footprint**: `19` Graphify symbol nodes, `867` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -154,7 +154,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Config.py` | `engine.Config` | `251` | `8` | `C86` | `860` | `6` | `11` | `4` / `1` |
+| `engine/Config.py` | `engine.Config` | `253` | `8` | `C86` | `867` | `6` | `11` | `4` / `1` |
 
 ### `engine/Config.py`
 
@@ -303,11 +303,13 @@ flowchart LR
 | `gridSubdivision` | `int` | `4` |
 | `minQuantizedBeats` | `float` | `0.25` |
 | `enableDualUrtextOutput` | `bool` | `True` |
+| `enableRedNoteImputation` | `bool` | `True` |
+| `redNotePlayback` | `Literal['off', 'on']` | `'off'` |
 | `applyMusescoreMixerAdapter` | `bool` | `False` |
 | `acousticStageBaseline` | `Literal['berlin_philharmonie', 'live_matched']` | `'berlin_philharmonie'` |
 | `externalVst3PluginPath` | `Path \| None` | `None` |
 
-##### `EngineConfig(CamelModel)` (`L235`)
+##### `EngineConfig(CamelModel)` (`L237`)
 
 | Field | Type | Default |
 |---|---|---|

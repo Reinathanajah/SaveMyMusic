@@ -35,7 +35,7 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `2` module(s) (`DurationDecomposer.py, __init__.py`)
-- **Graphify Community Membership**: `Community 46`, `Community 98`
+- **Graphify Community Membership**: `Community 2`, `Community 46`, `Community 98`
 - **Live AST Footprint**: `14` Graphify symbol nodes, `83` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

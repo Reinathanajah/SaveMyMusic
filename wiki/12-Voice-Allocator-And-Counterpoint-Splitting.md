@@ -37,7 +37,7 @@ $$
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
 - **Owned Tree Nodes**: `1` module(s) (`VoiceAllocator.py`)
-- **Graphify Community Membership**: `Community 65`
+- **Graphify Community Membership**: `Community 25`
 - **Live AST Footprint**: `8` Graphify symbol nodes, `51` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -85,7 +85,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/calibration/VoiceAllocator.py` | `engine.calibration.VoiceAllocator` | `183` | `15` | `C65` | `51` | `0` | `0` | `1` / `6` |
+| `engine/calibration/VoiceAllocator.py` | `engine.calibration.VoiceAllocator` | `183` | `15` | `C25` | `51` | `0` | `0` | `1` / `6` |
 
 ### `engine/calibration/VoiceAllocator.py`
 
