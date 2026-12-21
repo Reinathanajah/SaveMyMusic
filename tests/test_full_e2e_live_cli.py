@@ -12,7 +12,6 @@ from engine.calibration.MuseScoreOracle import runMusescoreBatch
 from engine.Config import CQTConfig, loadPreset
 from engine.export.MusicXMLWriter import writeMusicxmlScore
 from engine.ingress.FFmpegLoader import decodeAudio
-from engine.refiner.LLMClient import listConfiguredByokProviders
 from engine.Schema import CandidateNoteGraph, NoteEvent
 from engine.synthesis.ResidualEvaluator import computeGainInvariantCqtResidual
 from tests.test_export_roundtrip import _computePitchF1, _extractMusicxmlPitchesByPart
@@ -31,7 +30,7 @@ def test_full_stack_live_cli_stages_1_to_3c_4_instruments(
            savemymusic verify
            savemymusic calibrate --preset chamber_strings --youtube-codec social_lossy_mix
            savemymusic train-prior --preset chamber_strings
-           savemymusic recover <yt.webm> --youtube-codec social_lossy_mix --byok --byok-provider deepseek
+           savemymusic recover <yt.webm> --youtube-codec social_lossy_mix
       4. Re-open and re-render the recovered .mscz BACK through real MuseScore4.exe to prove
          lossless MuseScore 4 studio compatibility, exact bar duration sums, and empirical CQT fidelity.
     """
@@ -167,7 +166,7 @@ def test_full_stack_live_cli_stages_1_to_3c_4_instruments(
     if tOut["scores_parsed"] != 1:
         raise RuntimeError(f"Unexpected prior score count: {tOut}")
 
-    # 4. recover (full pipeline + live DeepSeek BYOK if configured)
+    # 4. recover (full pipeline)
     outDir = tmp_path / "recovered_out"
     recArgs = [
         "recover",
@@ -183,9 +182,6 @@ def test_full_stack_live_cli_stages_1_to_3c_4_instruments(
         "--max-loop-iters",
         "2",
     ]
-    hasDeepseek = "deepseek" in listConfiguredByokProviders()
-    if hasDeepseek:
-        recArgs.extend(["--byok", "--byok-provider", "deepseek"])
 
     recOut = _runCli(recArgs)
 
@@ -242,8 +238,7 @@ def test_full_stack_live_cli_stages_1_to_3c_4_instruments(
         f"per_inst={recOut['notes_per_instrument']}, "
         f"pitch_F1={f1:.3f} (P={prec:.3f}, R={rec:.3f}), "
         f"full_CQT_res={fullCqtRes:.4f}, "
-        f"frontend={recOut['frontend_mode']}, "
-        f"byok={recOut['byok_provider']} (patches={recOut['refiner_patches_applied']})"
+        f"frontend={recOut['frontend_mode']}"
     )
 
     if recOut["structure"]["global_key_tonic"] != "G" or recOut["structure"]["global_key_mode"] != "major":

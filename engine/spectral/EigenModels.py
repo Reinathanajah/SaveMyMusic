@@ -57,7 +57,7 @@ class PairedSwapEigenCandidate(CamelModel):
 
 
 class EigenAnomalyReport(CamelModel):
-    """Compact symbolic eigen-anomaly summary (Zero-Audio-Egress safe for BYOK)."""
+    """Compact symbolic eigen-anomaly summary (Zero-Audio-Egress safe)."""
 
     gaussNewton: GaussNewtonAcousticSolution
     missingNoteCandidates: list[MissingNoteEigenCandidate] = Field(default_factory=list)
@@ -65,7 +65,7 @@ class EigenAnomalyReport(CamelModel):
     pairedSwapCandidates: list[PairedSwapEigenCandidate] = Field(default_factory=list)
     barsAudited: int = 0
 
-    def toByokContext(self, maxMissing: int = 10, maxSpurious: int = 10, maxSwaps: int = 8) -> dict[str, Any]:
+    def toAnomalyContext(self, maxMissing: int = 10, maxSpurious: int = 10, maxSwaps: int = 8) -> dict[str, Any]:
         """Serialize ONLY compact symbolic anomaly summaries (NEVER raw DFT/CQT arrays!)."""
         return {
             "gauss_newton_acoustics": {
@@ -120,6 +120,7 @@ class EigenAnomalyReport(CamelModel):
                     "velocity": s.velocity,
                     "deficit_db": round(s.deficitDb, 2),
                     "h1_support": round(s.h1SupportRatio, 3),
+                    "phase_coherence": round(s.phaseCoherence, 3),
                 }
                 for s in self.spuriousNoteCandidates[:maxSpurious]
             ],

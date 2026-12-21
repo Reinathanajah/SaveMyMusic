@@ -218,7 +218,7 @@ def applyArticulationFsm(
     maxPhraseIoi = 4.0 * secPerBeat
 
     # Step 1: Chord-preserving Voice 1 / Voice 2 split
-    voiced = assignDuplicateTailVoices(notes, store=store, presetName=presetName)
+    voiced = assignDuplicateTailVoices(notes, store=store, presetName=presetName, tempoBpm=tempoBpm)
 
     # Calibrate velocity accent threshold against the song's immutable raw velocity distribution (p92)
     allVels = sorted(_rawVelocity(n) for n in voiced)

@@ -4,6 +4,7 @@ import librosa
 import numpy as np
 
 from engine.Schema import InstrumentationPreset, NoteEvent
+from engine.structure.BarGridSSOT import resolveBeatStepForMeter
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
 _DYN_LEVELS: tuple[str, ...] = ("pp", "p", "mp", "mf", "f", "ff")
@@ -16,15 +17,15 @@ def _makeBarIndexFn(
     timeSigNum: int,
     timeSigDen: int,
 ):
-    """Return `t_sec -> bar index` using dynamic beat times when available."""
-    bts = beatTimesSec or []
+    """Return `t_sec -> 0-based bar index` using BarGridSSOT beat step."""
+    bts = list(beatTimesSec or ())
     useDynBeats = len(bts) >= 2
-    beatsPerBar = timeSigNum * (4.0 / timeSigDen)
     spb = 60.0 / max(20.0, float(tempoBpm))
+    stepBeats = resolveBeatStepForMeter(timeSigNum, timeSigDen, bts, spb, None)
 
     def _noteBarIdx(tSec: float) -> int:
         b = mapTimeToFractionalBeat(tSec, bts, tempoBpm) if useDynBeats else max(0.0, tSec / spb)
-        return max(0, int(b // max(1.0, beatsPerBar)))
+        return max(0, int(b // stepBeats))
 
     return _noteBarIdx
 

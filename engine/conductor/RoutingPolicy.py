@@ -94,7 +94,6 @@ class FeatureRoutingPlan(CamelModel):
     enableRtreeCircle2FamilyPromotion: bool = False
     ropetreeMaxDepth: int = Field(default=1, ge=1, le=3)
     eigenNewtonMode: Literal["light", "targeted_swap", "medium", "full"] = "light"
-    byokMode: Literal["light", "targeted_swap", "medium", "full_xhigh"] = "light"
     enableConnectedSphere: bool = True
     enablePopulisNode: bool = True
     enableLayer2AcousticMixer: bool = False
@@ -195,7 +194,6 @@ def _ensembleTierSwitches(
             enable_rtree_circle2_family_promotion=True,
             ropetree_max_depth=2 if isChamber else 3,
             eigen_newton_mode="medium" if isChamber else "full",
-            byok_mode="medium" if isChamber else "full_xhigh",
             urtext_arbitrator_mode="off",
         ),
         sleepExtra,
@@ -224,7 +222,6 @@ def _tierRoutingSwitches(
                 enable_rtree_circle2_family_promotion=False,
                 ropetree_max_depth=1,
                 eigen_newton_mode="light",
-                byok_mode="light",
                 urtext_arbitrator_mode="single_instrument",
             ),
             [
@@ -245,7 +242,6 @@ def _tierRoutingSwitches(
                 enable_rtree_circle2_family_promotion=False,
                 ropetree_max_depth=2,
                 eigen_newton_mode="targeted_swap",
-                byok_mode="targeted_swap",
                 urtext_arbitrator_mode="single_instrument",
             ),
             [

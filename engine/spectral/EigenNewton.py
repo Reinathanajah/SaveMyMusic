@@ -13,6 +13,7 @@ from engine.Config import CQTConfig
 from engine.ingress.CodecProfile import CodecProfile, computeCodecCqtWeights
 from engine.ropetree.OrchestrationPrior import OrchestrationPrior
 from engine.Schema import CandidateNoteGraph, InstrumentationPreset, NoteEvent, ResidualBar
+from engine.structure.BarGridSSOT import canonicalBarBoundsFromGraph
 from engine.spectral.GaussNewtonSolver import (  # noqa: F401  (re-exported public API)
     GaussNewtonAcousticSolution,
     _cqt3bandEqCurve,
@@ -82,24 +83,23 @@ def _selectAuditBars(
     flaggedBars: list[ResidualBar] | None,
     maxBarsToAudit: int,
 ) -> list[ResidualBar]:
-    """Select top dirty bars (or synthetic 4-beat bars across the duration if none supplied)."""
+    """Select top dirty bars (or canonical SSOT bar windows across the duration if none supplied)."""
     barsSrc = flaggedBars if flaggedBars is not None else graph.residualBars
     if barsSrc:
         auditBars = sorted(barsSrc, key=lambda b: -b.cqtResidual)[:maxBarsToAudit]
         auditBars.sort(key=lambda b: b.measureNumber)
         return auditBars
-    barS = max(1.0, graph.timeSigNum * 60.0 / max(20.0, graph.tempoBpm))
-    nB = max(1, int(math.ceil(graph.durationSec / barS)))
+    bounds = canonicalBarBoundsFromGraph(graph)
     return [
         ResidualBar(
-            measureNumber=m + 1,
-            startSec=m * barS,
-            endSec=min(graph.durationSec, (m + 1) * barS),
+            measureNumber=mNum,
+            startSec=t0,
+            endSec=t1,
             cqtResidual=0.5,
             confidence=0.5,
             flagged=True,
         )
-        for m in range(min(nB, maxBarsToAudit))
+        for mNum, t0, t1 in bounds[:maxBarsToAudit]
     ]
 
 
@@ -480,16 +480,17 @@ def analyzeEigenAnomaliesAndGaussNewton(
          and projects onto calibrated harmonic eigenmodes + `float64` phase coherence to emit:
            - Ranked `missing_note_candidates` (surplus `+dB`, H1..H3 comb, transient jump, sympathetic guard)
            - Ranked `spurious_note_candidates` (deficit `-dB`, absent H1, low phase coherence)
-      4. Ready for Zero-Audio-Egress Outer `deepseek-reasoner` symbolic patching!
+      4. Ready for downstream DNA / Populis symbolic anomaly judgment.
     """
     instIds = [i.id for i in preset.instruments]
     multiBasis = store.loadMultiDynamicBasis(
         presetName=preset.name,
         instrumentIds=instIds,
         codecProfile=codecProfile,
+        cqtCfg=cqtCfg,
     )
     wSustain, keys, _, wTail = multiBasis.primaryLayer
-    empLoaded = store.loadCodecWeights(preset.name, codecProfile) if codecProfile != "none" else None
+    empLoaded = store.loadCodecWeights(preset.name, codecProfile, cqtCfg=cqtCfg) if codecProfile != "none" else None
     empW = empLoaded[0] if empLoaded is not None else None
     weights = computeCodecCqtWeights(cqtCfg, codecProfile, empiricalWeights=empW)
 
@@ -511,7 +512,7 @@ def analyzeEigenAnomaliesAndGaussNewton(
         codecWeights=weights,
     )
     ctx = _buildEigenContext(graph, hotDb, cqtCfg, gn, vObs, vDry, vWet, weights, keys, wSustain)
-    if stateTensor is not None and getattr(stateTensor, "eigenPitchEnergy", None) is None:
+    if stateTensor is not None:
         stateTensor.eigenPitchEnergy = _captureEigenPitchEnergy(ctx)
         stateTensor.eigenFrameSec = float(ctx.fsec)
     auditBars = _selectAuditBars(graph, flaggedBars, maxBarsToAudit)

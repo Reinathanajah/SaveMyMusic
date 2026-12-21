@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+import logging
+import math
 import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import numpy as np
 
@@ -13,8 +17,9 @@ from engine.conductor.ConductorPass import runConductorPass
 from engine.conductor.GlobalController import runGlobalController
 from engine.conductor.RhythmQuantizer import quantizeGraphDp
 from engine.Config import EngineConfig, loadPreset
+from engine.coupled.ScoreMotifGraph import _noteWeight, buildScoreMotifGraph, buildScoreMotifGraphFromArrays
 from engine.coupled.StateTensor import SINGLE_WRITER_OWNERS, BeatClockLedger, StateTensor
-from engine.ingress.CodecProfile import resolveEffectiveCodecProfile
+from engine.ingress.CodecProfile import _CODEC_CURVE_PARAMS, resolveEffectiveCodecProfile
 from engine.ingress.FFmpegLoader import decodeAudio
 from engine.ingress.HallReverb import estimateHallAcoustics
 from engine.PipelineFrontend import (
@@ -23,12 +28,11 @@ from engine.PipelineFrontend import (
     runDnaBridgeStage,
     runFrontendStage,
 )
-from engine.PipelineRefinement import runByokRefinerStage, runEigenAndDnaJudgeStage
+from engine.PipelineRefinement import runEigenAndDnaJudgeStage
 from engine.PipelineRMSExport import (
     assembleRecoveryResult,
     exportOptionalHeatmap,
     finalizeAndExportDualTracks,
-    writeByokAuditTrace,
 )
 from engine.ropetree.HybridRefiner import runHybridRopetreeDnaLoop
 from engine.ropetree.OrchestrationPrior import OrchestrationPrior
@@ -37,9 +41,25 @@ from engine.spectral.DualBandInterpolator import applyDualBandPerNoteInterpolati
 from engine.spectral.EigenNewton import HotSpectralDB, buildHotSpectralDb
 from engine.spectral.MIDISeed import loadSeedMidi
 from engine.structure import analyzeMusicalForm, analyzeStructure
+from engine.structure.BarGridSSOT import beatsPerBarForMeter, buildCanonicalBarWindows
+from engine.structure.FormAnalyzer import _buildBarChromaRhythmFeatures
 from engine.synthesis.ArticulationFSM import applyArticulationFsm
 from engine.synthesis.DualClockBus import DualClockBusConfig, runDualClockBus
 from engine.synthesis.DynamicMixerSolver import solveDynamicsAndMixer
+
+_TStore = TypeVar("_TStore")
+_LOGGER = logging.getLogger(__name__)
+
+
+@contextmanager
+def _managedStore(store: _TStore) -> Iterator[_TStore]:
+    """Close SQLite-backed stores deterministically on exit (prevents Windows file locks)."""
+    try:
+        yield store
+    finally:
+        closeFn = getattr(store, "close", None)
+        if callable(closeFn):
+            closeFn()
 
 # Exact 32-feature partition (15 Pure Global / 9 Pure Per-Line / 8 Hybrid) from Master DAG v3.
 PURE_GLOBAL_FEATURES: tuple[str, ...] = (
@@ -115,13 +135,15 @@ def validateTwelveWaveDag(specs: tuple[WaveSpec, ...] = TWELVE_WAVE_SPECS) -> Da
     rawHazards = warHazards = wawHazards = 0
     for w in specs:
         for slot in w.readsSlots:
+            if slot not in SINGLE_WRITER_OWNERS:
+                raise KeyError(f"Wave {w.waveId} reads unregistered slot {slot!r}")
             readWaves.setdefault(slot, []).append(w.waveId)
             rawHazards += int(slot not in writeWave)
         for slot in w.writesSlots:
             if slot not in SINGLE_WRITER_OWNERS:
                 raise KeyError(f"Wave {w.waveId} writes unregistered slot {slot!r}")
             wawHazards += int(slot in writeWave)
-            warHazards += int(any(rw <= w.waveId for rw in readWaves.get(slot, ())))
+            warHazards += sum(1 for rw in readWaves.get(slot, ()) if rw <= w.waveId)
             writeWave[slot] = w.waveId
     missing = sorted(set(SINGLE_WRITER_OWNERS.keys()) - set(writeWave.keys()))
     if missing:
@@ -130,24 +152,17 @@ def validateTwelveWaveDag(specs: tuple[WaveSpec, ...] = TWELVE_WAVE_SPECS) -> Da
 
 
 def _buildBarBoundsForBus(structure: StructureMap, durationSec: float) -> list[tuple[int, float, float]]:
-    """Derive measure `(measureNumber, startSec, endSec)` spans from StructureMap beats."""
-    bpb = max(1, int(round(float(structure.globalTimeSigNum) * (4.0 / float(structure.globalTimeSigDen)))))
-    beats = list(structure.beatTimesSec or [])
-    if len(beats) < bpb + 1:
-        barSec = max(0.5, bpb * (60.0 / max(30.0, float(structure.globalTempoBpm))))
-        nBars = max(1, int(round(durationSec / barSec)))
-        return [(m + 1, round(m * barSec, 4), round(min(durationSec, (m + 1) * barSec), 4)) for m in range(nBars)]
-    bounds: list[tuple[int, float, float]] = []
-    idx, m = 0, 1
-    while idx < len(beats):
-        t0 = float(beats[idx])
-        nxt = idx + bpb
-        t1 = float(beats[nxt]) if nxt < len(beats) else min(durationSec, t0 + 2.0)
-        if t1 > t0 + 0.20 and t0 < durationSec - 0.10:
-            bounds.append((m, round(t0, 4), round(min(durationSec, t1), 4)))
-            m += 1
-        idx = nxt
-    return bounds
+    """Derive measure `(measureNumber, startSec, endSec)` spans via `BarGridSSOT.buildCanonicalBarWindows`."""
+    windows = buildCanonicalBarWindows(
+        beatTimesSec=structure.beatTimesSec,
+        downbeatBeatIndices=structure.downbeatBeatIndices,
+        timeSigNum=structure.globalTimeSigNum,
+        timeSigDen=structure.globalTimeSigDen,
+        tempoBpm=structure.globalTempoBpm,
+        durationSec=durationSec,
+        leadInSec=getattr(structure, "leadInSec", 0.0),
+    )
+    return [(w.measureNumber, round(w.startSec, 4), round(w.endSec, 4)) for w in windows]
 
 
 def _commitSlotIfUnwritten(stateTensor: StateTensor, slot: str, writer: str, value: Any) -> None:
@@ -169,21 +184,29 @@ def _capturePipelineBusBaseline(
     )
     stateTensor.beatClock = ledger
     stateTensor.commitSlot("beatClockLedger", "BeatTracker", ledger)
-    if hotDb is None or not graph.notes or not barBounds:
+    hotDbEff = stateTensor.readSlot("hotSpectralDb", "BeatTracker") if "hotSpectralDb" in stateTensor.slots else hotDb
+    if hotDbEff is None or not graph.notes or not barBounds:
         stateTensor.commitSlot("busBaseline", "DualClockBus", {})
         return
     instIds = [i.id for i in preset.instruments]
-    multiBasis = store.loadMultiDynamicBasis(
-        presetName=preset.name, instrumentIds=instIds, codecProfile=codecProfile
-    )
+    try:
+        multiBasis = store.loadMultiDynamicBasis(
+            presetName=preset.name, instrumentIds=instIds, codecProfile=codecProfile, cqtCfg=cfg.cqt,
+        )
+    except RuntimeError as exc:
+        if "No calibration templates found" not in str(exc):
+            raise
+        _LOGGER.warning("Wave 3 DualClockBus baseline skipped (uncalibrated store): %s", exc)
+        stateTensor.commitSlot("busBaseline", "DualClockBus", {})
+        return
     if not multiBasis.layers:
         stateTensor.commitSlot("busBaseline", "DualClockBus", {})
         return
-    empLoaded = store.loadCodecWeights(preset.name, codecProfile)
+    empLoaded = store.loadCodecWeights(preset.name, codecProfile, cqtCfg=cfg.cqt)
     empW = empLoaded[0] if empLoaded is not None else None
     runDualClockBus(
         graph=graph,
-        hotDb=hotDb,
+        hotDb=hotDbEff,
         multiBasis=multiBasis,
         barBounds=barBounds,
         hallProfile=hallProf,
@@ -203,8 +226,11 @@ def _runWave4And5(
     hotDb: HotSpectralDB | None, audio: np.ndarray, sr: int, preset: Any,
     store: DeTailStore, hallProf: Any, routingPlan: Any, cfg: EngineConfig, effectiveDynKey: str,
 ) -> tuple[CandidateNoteGraph, Any, Any, list[Any]]:
+    planEff = stateTensor.readSlot("routingPlan", "DynamicMixerSolver") if "routingPlan" in stateTensor.slots else routingPlan
+    if "beatClockLedger" in stateTensor.slots:
+        stateTensor.readSlot("beatClockLedger", "FormAnalyzer")
     articulated = applyArticulationFsm(
-        notes=fe.refinedNotes, tempoBpm=graph.tempoBpm, synthCfg=cfg.synthesis,
+        notes=graph.notes, tempoBpm=graph.tempoBpm, synthCfg=cfg.synthesis,
         store=store, presetName=preset.name, hallRt60Sec=float(hallProf.rt60Sec), pedals=graph.pedals,
     )
     counts: dict[str, int] = {inst.id: 0 for inst in preset.instruments}
@@ -215,14 +241,14 @@ def _runWave4And5(
         update={
             "notes": articulated, "notesPerInstrument": counts,
             "residualBars": residualBars, "leadInSec": structure.leadInSec,
-            "featureRoutingPlan": routingPlan.model_dump(),
+            "featureRoutingPlan": planEff.model_dump(),
         }
     )
     vObsFull = hotDb.vCqt if hotDb is not None else None
     graph, mixerSol = solveDynamicsAndMixer(
         graph=graph, audio=audio, preset=preset, store=store, cqtCfg=cfg.cqt,
         synthCfg=cfg.synthesis, dynamicRef=effectiveDynKey,
-        enableLsqMixer=routingPlan.enableLsqMultitrackMixer, vObsPrecomputed=vObsFull,
+        enableLsqMixer=planEff.enableLsqMultitrackMixer, vObsPrecomputed=vObsFull,
     )
     stateTensor.commitSlot("mixerSolution", "DynamicMixerSolver", mixerSol)
     formMarkers, octaveShifts = analyzeMusicalForm(graph=graph, preset=preset, stateTensor=stateTensor)
@@ -233,7 +259,7 @@ def _runWave4And5(
         graph, _ = applyDualBandPerNoteInterpolation(
             graph=graph, hotDb=hotDb, audio=audio, sampleRate=sr, cqtCfg=cfg.cqt,
             hallRt60Sec=float(hallProf.rt60Sec),
-            enablePedalDemudder=routingPlan.enablePedalDemudder,
+            enablePedalDemudder=planEff.enablePedalDemudder,
             skipOnsetShift=fe.soloPianoMode,
         )
     graph, sphereProf, _ = runGlobalController(
@@ -252,7 +278,7 @@ def _runWave7HybridRopetree(
 ) -> tuple[CandidateNoteGraph, list[Any], float | None, int, dict[str, np.ndarray]]:
     ms4Specs: dict[str, np.ndarray] = {}
     if isNeuralMode:
-        if cfg.synthesis.renderDirtySlices:
+        if cfg.synthesis.renderDirtySlices and cfg.conductor.enableDpQuantizer:
             graph, _ = quantizeGraphDp(graph, cfg=cfg.conductor)
         graph, hybridResBars, ropeRep = runHybridRopetreeDnaLoop(
             graph=graph, fullAudio=audio, sampleRate=sr, preset=preset, store=store,
@@ -266,8 +292,79 @@ def _runWave7HybridRopetree(
             residualBars = hybridResBars
             meanSliceRes = ropeRep.meanSliceResidualAfter
         itersDone = max(itersDone, ropeRep.musesoundsRendersExecuted)
-    stateTensor.commitSlot("ropeResidualOverrides", "HybridRefiner", ms4Specs)
-    return graph, residualBars, meanSliceRes, itersDone, ms4Specs
+    stateTensor.commitSlot("ropeResidualOverrides", "HybridRefiner", dict(ms4Specs))
+    return graph, residualBars, meanSliceRes, itersDone, dict(ms4Specs)
+
+
+def _resolveCodecBandwidthHz(sr: int, codecProfile: str) -> float:
+    nyquistHz = 0.5 * float(sr)
+    if codecProfile == "none":
+        return nyquistHz
+    ceilingHz = _CODEC_CURVE_PARAMS.get(codecProfile, (2350.0, 13500.0, 0.16, 0.68))[1]
+    return min(nyquistHz, float(ceilingHz))
+
+
+def _syncCodecConfig(cfg: EngineConfig, codecProfile: Any) -> EngineConfig:
+    return cfg.model_copy(
+        update={
+            "calibration": cfg.calibration.model_copy(update={"youtubeCodec": codecProfile}),
+            "dna": cfg.dna.model_copy(update={"codecProfile": codecProfile}),
+        }
+    )
+
+
+def _buildMotifGraphWithBarBounds(
+    graph: CandidateNoteGraph,
+    barBounds: list[tuple[int, float, float]],
+    nBars: int,
+    beatsPerBar: float,
+) -> Any:
+    if not barBounds or not graph.notes:
+        return buildScoreMotifGraph(
+            notes=graph.notes, nBars=nBars, beatTimesSec=list(graph.beatTimesSec or []),
+            tempoBpm=graph.tempoBpm, beatsPerBar=int(round(beatsPerBar)),
+        )
+    names = tuple(sorted({n.instrumentId for n in graph.notes}))
+    iMap = {name: i for i, name in enumerate(names)}
+    n = len(graph.notes)
+    instIdx = np.fromiter((iMap[nt.instrumentId] for nt in graph.notes), dtype=np.int32, count=n)
+    onsetSec = np.fromiter((nt.onsetSec for nt in graph.notes), dtype=np.float64, count=n)
+    pitches = np.fromiter((nt.midiPitch for nt in graph.notes), dtype=np.int32, count=n)
+    weights = np.fromiter((_noteWeight(nt) for nt in graph.notes), dtype=np.float32, count=n)
+    barStarts = np.fromiter((b[1] for b in barBounds), dtype=np.float64, count=len(barBounds))
+    measIdx = np.clip(np.searchsorted(barStarts, onsetSec, side="right") - 1, 0, nBars - 1).astype(np.int32)
+    return buildScoreMotifGraphFromArrays(instIdx, measIdx, onsetSec, pitches, weights, nBars, names)
+
+
+def _refreshPostRefinementArtifacts(
+    graph: CandidateNoteGraph,
+    preset: Any,
+    stateTensor: StateTensor,
+    residualBars: list[Any] | None = None,
+) -> tuple[CandidateNoteGraph, Any]:
+    """Recompute formMarkers, octaveShifts, notesPerInstrument, barFeats16/ssm, and SSOT motifGraph after Wave 7/8."""
+    counts: dict[str, int] = {inst.id: 0 for inst in preset.instruments}
+    for n in graph.notes:
+        counts[n.instrumentId] = counts.get(n.instrumentId, 0) + 1
+    formMarkers, octaveShifts = analyzeMusicalForm(graph=graph, preset=preset, stateTensor=None)
+    beatsPerBar = beatsPerBarForMeter(graph.timeSigNum, graph.timeSigDen)
+    secPerBeat = 60.0 / max(20.0, float(graph.tempoBpm))
+    barBounds = stateTensor.beatClock.barBounds if (stateTensor.beatClock is not None) else []
+    nBars = len(barBounds) if barBounds else max(1, int(math.ceil(graph.durationSec / max(0.25, beatsPerBar * secPerBeat))))
+    motifGraph = _buildMotifGraphWithBarBounds(graph, barBounds, nBars, beatsPerBar)
+    if stateTensor.motifLedger is not None:
+        feats = _buildBarChromaRhythmFeatures(graph, nBars).astype(np.float32)
+        stateTensor.motifLedger.barFeats16 = feats
+        stateTensor.motifLedger.ssm = (feats @ feats.T).astype(np.float32)
+        stateTensor.motifLedger.motifGraph = motifGraph
+    upd: dict[str, Any] = {
+        "notesPerInstrument": counts,
+        "formMarkers": formMarkers,
+        "octaveShifts": octaveShifts,
+    }
+    if residualBars is not None:
+        upd["residualBars"] = residualBars
+    return graph.model_copy(update=upd), motifGraph
 
 
 def runCoupled12WaveGraph(
@@ -283,125 +380,129 @@ def runCoupled12WaveGraph(
     """Execute the 12-Wave Hazard-Free Coupled DAG over a run-local `StateTensor Z`."""
     t0 = time.perf_counter()
     src = Path(inputAudio).resolve()
+    if not src.is_file():
+        raise FileNotFoundError(f"Input audio file not found: {src}")
+    if seedMidi is not None and not Path(seedMidi).is_file():
+        raise FileNotFoundError(f"Seed MIDI file not found: {seedMidi}")
+
+    preset = loadPreset(cfg.preset)
     outRoot = Path(outDir).resolve()
     outRoot.mkdir(parents=True, exist_ok=True)
     effectiveRunId = runId or f"{src.stem}_{uuid.uuid4().hex[:8]}"
 
-    preset = loadPreset(cfg.preset)
-    store = DeTailStore(cfg.calibration.calibrationDbPath)
-    codecProfile = resolveEffectiveCodecProfile(src, cfg.calibration.youtubeCodec)
-    effectiveDynKey = ensureCalibrationTemplates(preset, store, cfg, codecProfile, autoCalibrate)
+    with _managedStore(DeTailStore(cfg.calibration.calibrationDbPath)) as store:
+        codecProfile = resolveEffectiveCodecProfile(src, cfg.calibration.youtubeCodec)
+        syncedCfg = _syncCodecConfig(cfg, codecProfile)
+        effectiveDynKey = ensureCalibrationTemplates(preset, store, syncedCfg, codecProfile, autoCalibrate)
 
-    audio, sr = decodeAudio(src, sampleRate=cfg.cqt.sampleRate, ffmpegPath=cfg.ffmpegPath)
-    hallProf = estimateHallAcoustics(audio, sampleRate=sr, cqtCfg=cfg.cqt)
-    hotDb: HotSpectralDB | None = (
-        buildHotSpectralDb(audio=audio, cqtCfg=cfg.cqt, hallProfile=hallProf)
-        if len(audio) >= 4096
-        else None
-    )
-    structure = analyzeStructure(audio, sr, sourcePath=src, cfg=cfg.structure)
-    routingPlan = computeRoutingPlan(preset, audio, sr, cfg, hallProf, structure.durationSec)
-    prior = OrchestrationPrior.loadFromSqlite(cfg.calibration.calibrationDbPath, preset.name)
-    seedNotes = loadSeedMidi(seedMidi, preset) if seedMidi else None
+        audio, sr = decodeAudio(src, sampleRate=syncedCfg.cqt.sampleRate, ffmpegPath=syncedCfg.ffmpegPath)
+        hallProf = estimateHallAcoustics(audio, sampleRate=sr, cqtCfg=syncedCfg.cqt)
+        hotDb: HotSpectralDB | None = (
+            buildHotSpectralDb(audio=audio, cqtCfg=syncedCfg.cqt, hallProfile=hallProf)
+            if len(audio) >= 4096
+            else None
+        )
+        structure = analyzeStructure(audio, sr, sourcePath=src, cfg=syncedCfg.structure)
+        routingPlan = computeRoutingPlan(preset, audio, sr, syncedCfg, hallProf, structure.durationSec)
+        prior = OrchestrationPrior.loadFromSqlite(syncedCfg.calibration.calibrationDbPath, preset.name)
+        seedNotes = loadSeedMidi(seedMidi, preset) if seedMidi else None
 
-    with StateTensor.openRun(
-        runId=effectiveRunId, sampleRate=sr, durationSec=structure.durationSec,
-        leadInSec=structure.leadInSec, tuningCents=float(hallProf.tuningCents),
-        codecBandwidthHz=16000.0 if codecProfile != "none" else 22050.0,
-        primaryArchetype=routingPlan.primaryArchetype,
-    ) as stateTensor:
-        stateTensor.commitSlot("audioMeta", "Pipeline.ingress", {"sr": sr, "samples": len(audio)})
-        stateTensor.commitSlot("hotSpectralDb", "HotSpectralDB", hotDb)
-        stateTensor.commitSlot("structurePre", "StructureAnalyzer", structure)
-        stateTensor.commitSlot("routingPlan", "RoutingPolicy", routingPlan)
+        with StateTensor.openRun(
+            runId=effectiveRunId, sampleRate=sr, durationSec=structure.durationSec,
+            leadInSec=structure.leadInSec, tuningCents=float(hallProf.tuningCents),
+            codecBandwidthHz=_resolveCodecBandwidthHz(sr, codecProfile),
+            primaryArchetype=routingPlan.primaryArchetype,
+            cqtHopLength=syncedCfg.cqt.hopLength,
+        ) as stateTensor:
+            stateTensor.commitSlot("audioMeta", "Pipeline.ingress", {"sr": sr, "samples": len(audio)})
+            stateTensor.commitSlot("hotSpectralDb", "HotSpectralDB", hotDb)
+            stateTensor.commitSlot("structurePre", "StructureAnalyzer", structure)
+            stateTensor.commitSlot("routingPlan", "RoutingPolicy", routingPlan)
 
-        fe = runFrontendStage(
-            audio=audio, sr=sr, structure=structure, preset=preset, store=store, prior=prior,
-            hallProf=hallProf, routingPlan=routingPlan, cfg=cfg, codecProfile=codecProfile,
-            effectiveDynKey=effectiveDynKey, effectiveRunId=effectiveRunId,
-            seedNotes=seedNotes, stateTensor=stateTensor, hotDb=hotDb,
-        )
-        _commitSlotIfUnwritten(stateTensor, "transkunCache", "TranskunCacheBridge", len(stateTensor.transkunSegments))
-        _commitSlotIfUnwritten(stateTensor, "yourmt3Cache", "YourMT3CacheBridge", len(stateTensor.yourmt3Segments))
-        _commitSlotIfUnwritten(stateTensor, "posteriors", "NeuralFrontend", len(stateTensor.posteriors))
-        graph, structure = fe.graph, fe.structure
-        itersDone, meanSliceRes = fe.itersDone, fe.meanSliceRes
+            fe = runFrontendStage(
+                audio=audio, sr=sr, structure=structure, preset=preset, store=store, prior=prior,
+                hallProf=hallProf, routingPlan=routingPlan, cfg=syncedCfg, codecProfile=codecProfile,
+                effectiveDynKey=effectiveDynKey, effectiveRunId=effectiveRunId,
+                seedNotes=seedNotes, stateTensor=stateTensor, hotDb=hotDb,
+            )
+            _commitSlotIfUnwritten(stateTensor, "transkunCache", "TranskunCacheBridge", len(stateTensor.transkunSegments))
+            _commitSlotIfUnwritten(stateTensor, "yourmt3Cache", "YourMT3CacheBridge", len(stateTensor.yourmt3Segments))
+            _commitSlotIfUnwritten(stateTensor, "posteriors", "NeuralFrontend", len(stateTensor.posteriors))
+            graph, structure = fe.graph, fe.structure
+            itersDone, meanSliceRes = fe.itersDone, fe.meanSliceRes
 
-        _capturePipelineBusBaseline(
-            stateTensor, graph, structure, hotDb, preset, store, hallProf, cfg, codecProfile
-        )
-        graph, mixerSol, sphereProf, residualBars = _runWave4And5(
-            stateTensor, graph, fe, structure, hotDb, audio, sr, preset, store,
-            hallProf, routingPlan, cfg, effectiveDynKey,
-        )
-        motifGraph = stateTensor.motifLedger.motifGraph if stateTensor.motifLedger is not None else None
+            _capturePipelineBusBaseline(
+                stateTensor, graph, structure, hotDb, preset, store, hallProf, syncedCfg, codecProfile
+            )
+            graph, mixerSol, sphereProf, residualBars = _runWave4And5(
+                stateTensor, graph, fe, structure, hotDb, audio, sr, preset, store,
+                hallProf, routingPlan, syncedCfg, effectiveDynKey,
+            )
 
-        graph, conductorReport = runConductorPass(
-            graph=graph, preset=preset, structure=structure, cfg=cfg.conductor,
-            enableCircle2FamilyPromotion=routingPlan.enableRtreeCircle2FamilyPromotion,
-        )
-        dnaOut = runDnaBridgeStage(
-            graph=graph, preset=preset, prior=prior, cfg=cfg, audio=audio, sr=sr,
-            store=store, effectiveDynKey=effectiveDynKey, pieceStem=src.stem,
-            soloPianoMode=fe.soloPianoMode,
-        )
-        stateTensor.commitSlot("dnaPrior", "DNASolver", dnaOut.songDna)
-        graph, prior = dnaOut.graph, dnaOut.prior
+            graph, conductorReport = runConductorPass(
+                graph=graph, preset=preset, structure=structure, cfg=syncedCfg.conductor,
+                enableCircle2FamilyPromotion=routingPlan.enableRtreeCircle2FamilyPromotion,
+            )
+            dnaOut = runDnaBridgeStage(
+                graph=graph, preset=preset, prior=prior, cfg=syncedCfg, audio=audio, sr=sr,
+                store=store, effectiveDynKey=effectiveDynKey, pieceStem=src.stem,
+                soloPianoMode=fe.soloPianoMode, codecProfile=codecProfile,
+            )
+            with _managedStore(dnaOut.universeStore):
+                stateTensor.commitSlot("dnaPrior", "DNASolver", dnaOut.songDna)
+                graph, prior = dnaOut.graph, dnaOut.prior
+                stateTensor.readSlot("dnaPrior", "HybridRefiner")
 
-        isNeuralMode = fe.soloPianoMode or fe.neuralOrchMode
-        graph, residualBars, meanSliceRes, itersDone, ms4Specs = _runWave7HybridRopetree(
-            stateTensor, graph, isNeuralMode, audio, sr, preset, store, prior, hallProf,
-            cfg, effectiveRunId, codecProfile, hotDb, residualBars, meanSliceRes, itersDone,
-        )
-        usedMs4 = ms4Specs.get("vSynDry") is not None and ms4Specs.get("vSynWet") is not None
-        ej = runEigenAndDnaJudgeStage(
-            graph=graph, hotDb=hotDb, sphereProf=sphereProf, audio=audio, hallProf=hallProf,
-            preset=preset, store=store, prior=prior, songDna=dnaOut.songDna,
-            residualBars=residualBars, routingPlan=routingPlan, cfg=cfg,
-            codecProfile=codecProfile, effectiveDynKey=effectiveDynKey,
-            vSynDryOverride=ms4Specs.get("vSynDry"), vSynWetOverride=ms4Specs.get("vSynWet"),
-            stateTensor=stateTensor,
-        )
-        stateTensor.commitSlot("eigenReport", "EigenNewton", ej.eigenReport)
-        byok = runByokRefinerStage(
-            graph=ej.graph, preset=preset, cfg=cfg, songDna=dnaOut.songDna,
-            universeStore=dnaOut.universeStore, hotDb=ej.hotDb, eigenReport=ej.eigenReport,
-            eigenByokCtx=ej.eigenByokCtx, dnaJudgmentsDicts=ej.dnaJudgmentsDicts,
-            motifAnchorComps=ej.motifAnchorComps, residualBars=residualBars, audio=audio,
-            sr=sr, store=store, prior=prior, codecProfile=codecProfile,
-            effectiveDynKey=effectiveDynKey, pieceStem=src.stem, usedMs4Override=usedMs4,
-        )
-        stateTensor.commitSlot("trackAPreQuant", "Pipeline.dualOutput", len(byok.graph.notes))
+                isNeuralMode = fe.soloPianoMode or fe.neuralOrchMode
+                graph, residualBars, meanSliceRes, itersDone, ms4Specs = _runWave7HybridRopetree(
+                    stateTensor, graph, isNeuralMode, audio, sr, preset, store, prior, hallProf,
+                    syncedCfg, effectiveRunId, codecProfile, hotDb, residualBars, meanSliceRes, itersDone,
+                )
+                ej = runEigenAndDnaJudgeStage(
+                    graph=graph, hotDb=hotDb, sphereProf=sphereProf, audio=audio, hallProf=hallProf,
+                    preset=preset, store=store, prior=prior, songDna=dnaOut.songDna,
+                    residualBars=residualBars, routingPlan=routingPlan, cfg=syncedCfg,
+                    codecProfile=codecProfile, effectiveDynKey=effectiveDynKey,
+                    vSynDryOverride=ms4Specs.get("vSynDry"), vSynWetOverride=ms4Specs.get("vSynWet"),
+                    stateTensor=stateTensor,
+                )
+                stateTensor.commitSlot("eigenReport", "EigenNewton", ej.eigenReport)
+                stateTensor.readSlot("eigenReport", "Pipeline.dualOutput")
+                finalResidualBars = list(ej.graph.residualBars or residualBars)
+                refreshedTrackA, motifGraph = _refreshPostRefinementArtifacts(
+                    ej.graph, preset, stateTensor, residualBars=finalResidualBars,
+                )
+                stateTensor.commitSlot("trackAPreQuant", "Pipeline.dualOutput", len(refreshedTrackA.notes))
+                stateTensor.readSlot("trackAPreQuant", "Pipeline.result")
 
-        stem = src.stem
-        scoreTitle = title or f"Recovered - {stem}"
-        dualOut = finalizeAndExportDualTracks(
-            trackAPreQuant=byok.graph, outRoot=outRoot, stem=stem, scoreTitle=scoreTitle,
-            preset=preset, routingPlan=routingPlan, cfg=cfg, audio=audio, sr=sr,
-            exportMscz=exportMscz, store=store, prior=prior, hallProf=hallProf,
-            songDna=byok.songDna, motifGraph=motifGraph, stateTensor=stateTensor,
-        )
-        graph, xmlPath, msczPath = dualOut.graphA, dualOut.xmlPathA, dualOut.msczPathA
-        itersDone += dualOut.rmsIters
-        writeByokAuditTrace(outRoot, stem, src, preset, byok.byokProviderUsed, byok.byokReceipts)
-        hmJson, hmHtml = exportOptionalHeatmap(
-            residualBars=residualBars, outRoot=outRoot, stem=stem, title=scoreTitle,
-            preset=preset, codecProfile=codecProfile, graph=graph, structure=structure,
-            frontendMode=fe.frontendMode, mixerSol=mixerSol, hallProf=hallProf,
-            sphereProf=ej.sphereProf, eigenReport=byok.eigenReport, songDna=byok.songDna,
-            isNeuralMode=isNeuralMode,
-        )
+                stem = src.stem
+                scoreTitle = title or f"Recovered - {stem}"
+                dualOut = finalizeAndExportDualTracks(
+                    trackAPreQuant=refreshedTrackA, outRoot=outRoot, stem=stem, scoreTitle=scoreTitle,
+                    preset=preset, routingPlan=routingPlan, cfg=syncedCfg, audio=audio, sr=sr,
+                    exportMscz=exportMscz, store=store, prior=prior, hallProf=hallProf,
+                    songDna=dnaOut.songDna, motifGraph=motifGraph, stateTensor=stateTensor,
+                )
+                graph, xmlPath, msczPath = dualOut.graphA, dualOut.xmlPathA, dualOut.msczPathA
+                itersDone += dualOut.rmsIters
+                residualBars = finalResidualBars
+                hmJson, hmHtml = exportOptionalHeatmap(
+                    residualBars=residualBars, outRoot=outRoot, stem=stem, title=scoreTitle,
+                    preset=preset, codecProfile=codecProfile, graph=graph, structure=structure,
+                    frontendMode=fe.frontendMode, mixerSol=mixerSol, hallProf=hallProf,
+                    sphereProf=ej.sphereProf, eigenReport=ej.eigenReport, songDna=dnaOut.songDna,
+                    isNeuralMode=isNeuralMode,
+                )
 
+    dnaNormAfter = dnaOut.songDna.meanInternalNorm if dnaOut.songDna is not None else None
     return assembleRecoveryResult(
         src=src, xmlPath=xmlPath, msczPath=msczPath, heatmapJsonPath=hmJson,
         heatmapHtmlPath=hmHtml, structure=structure, graph=graph, meanSliceRes=meanSliceRes,
         itersDone=itersDone, codecProfile=codecProfile, frontendMode=fe.frontendMode,
-        conductorReport=conductorReport, byokProviderUsed=byok.byokProviderUsed,
-        refinerPatches=byok.refinerPatches, songDna=byok.songDna,
-        dnaOvercorrectionsBlocked=byok.dnaOvercorrectionsBlocked,
-        dnaNormBefore=dnaOut.dnaNormBefore, dnaNormAfter=byok.dnaNormAfter,
+        conductorReport=conductorReport, songDna=dnaOut.songDna,
+        dnaNormBefore=dnaOut.dnaNormBefore, dnaNormAfter=dnaNormAfter,
         mixerSol=mixerSol, residualBars=residualBars, hallProf=hallProf,
-        eigenReport=byok.eigenReport, sphereProf=ej.sphereProf,
+        eigenReport=ej.eigenReport, sphereProf=ej.sphereProf,
         elapsedSec=time.perf_counter() - t0, urtextMusicxmlPath=dualOut.urtextXmlPath,
         urtextMsczPath=dualOut.urtextMsczPath, urtextDiffPath=dualOut.urtextDiffPath,
         urtextEditsApplied=dualOut.urtextEditsApplied, urtextNoteCount=dualOut.urtextNoteCount,

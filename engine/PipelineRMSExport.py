@@ -1,13 +1,14 @@
 from __future__ import annotations
 
-import json
 import logging
+import math
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
+from pydantic import ValidationError
 
 from engine.calibration.MuseScoreOracle import runMusescoreBatch
 from engine.conductor.ConductorPass import ConductorReport
@@ -32,7 +33,6 @@ from engine.export.ResidualHeatmap import exportResidualHeatmap
 from engine.ingress.CodecProfile import CodecProfile
 from engine.ingress.FFmpegLoader import decodeAudio
 from engine.ingress.HallReverb import HallAcousticProfile
-from engine.refiner.LLMClient import BYOKCallReceipt
 from engine.Schema import (
     CandidateNoteGraph,
     InstrumentationPreset,
@@ -42,13 +42,31 @@ from engine.Schema import (
     StructureMap,
 )
 from engine.spectral.EigenNewton import EigenAnomalyReport
+from engine.structure.BarGridSSOT import beatsPerBarForMeter
 from engine.synthesis.SphereManifold import SphereManifoldProfile
 
 if TYPE_CHECKING:
     from engine.calibration.DeTailStore import DeTailStore
+    from engine.coupled.StateTensor import StateTensor
     from engine.ropetree.OrchestrationPrior import OrchestrationPrior
 
 _LOGGER = logging.getLogger(__name__)
+_MIN_VALID_WAV_BYTES = 44
+_POLISH_PASS_SCHEDULE: tuple[tuple[float, float, float, float, float], ...] = (
+    (0.78, 0.85, 0.85, 0.65, 0.90),
+    (0.65, 0.55, 0.60, 0.45, 0.75),
+)
+
+
+def _computeRmsBeatsPerBar(timeSigNum: int, timeSigDen: int) -> int:
+    """Resolve measure beat count for RMS bar framing; guards timeSigDen<=0, 3/8, and compound meters."""
+    bpb = beatsPerBarForMeter(timeSigNum, timeSigDen)
+    num, den = int(timeSigNum), int(timeSigDen)
+    if den == 8 and num == 3:
+        return 3
+    if den == 8 and num >= 6 and num % 3 == 0:
+        return num // 3
+    return max(1, int(round(bpb)))
 
 
 @dataclass(frozen=True)
@@ -73,12 +91,15 @@ def shouldRunClosedLoopRms(
     routingPlan: FeatureRoutingPlan,
     cfg: EngineConfig,
 ) -> bool:
+    if isinstance(sr, bool) or int(sr) <= 0:
+        return False
+    nSamples = int(max(audio.shape)) if getattr(audio, "ndim", 1) >= 2 and audio.size > 0 else int(len(audio))
     return (
         cfg.synthesis.renderDirtySlices
         and routingPlan.ensembleTier in ("tier_1a_solo_melodic", "tier_1b_solo_polyphonic")
         and bool(graph.beatPlaybackDynamics)
         and len(graph.beatTemposBpm) >= len(graph.beatPlaybackDynamics)
-        and len(audio) >= int(8.0 * sr)
+        and nSamples >= int(8.0 * int(sr))
     )
 
 
@@ -105,6 +126,10 @@ def _renderAndMeasureDryWav(
             musescorePath=cfg.musescorePath,
         )
     runMusescoreBatch([(xmlPath, wavPath)], musescorePath=cfg.musescorePath)
+    if not wavPath.is_file() or wavPath.stat().st_size <= _MIN_VALID_WAV_BYTES:
+        raise RuntimeError(
+            f"MuseScore4 batch did not produce a valid WAV (> {_MIN_VALID_WAV_BYTES} bytes) at {wavPath}"
+        )
     synY, _ = decodeAudio(wavPath, sampleRate=sr, ffmpegPath=cfg.ffmpegPath)
     metrics = evaluateDryWavEnvelopeMetrics(
         liveAudio=liveAudio,
@@ -127,6 +152,9 @@ def _isRmsPassImproved(
     envTol: float,
     linTol: float,
 ) -> bool:
+    keys = ("bar_rms_mae_db", "bar_db_corr", "raw_20ms_env_corr", "bar_rms_corr")
+    if not all(math.isfinite(float(candM[k])) and math.isfinite(float(prevM[k])) for k in keys):
+        return False
     maeImproved = (
         candM["bar_rms_mae_db"] < prevM["bar_rms_mae_db"] - maeDrop
         or (
@@ -152,13 +180,9 @@ def _runPolishPasses(
     cfg: EngineConfig,
 ) -> tuple[CandidateNoteGraph, int]:
     extraIters = 0
-    schedule = (
-        (0.78, 0.85, 0.85, 0.65, 0.90),
-        (0.65, 0.55, 0.60, 0.45, 0.98),
-    )
-    for pIdx, (pDamp, pDead, pHyst, pSig, maeTrigger) in enumerate(schedule, start=3):
+    for pIdx, (pDamp, pDead, pHyst, pSig, maeTrigger) in enumerate(_POLISH_PASS_SCHEDULE, start=3):
         if curM["bar_rms_mae_db"] <= maeTrigger:
-            break
+            continue
         candPk, clPk = calibrateBeatDynamicsClosedLoopRms(
             graph=graph,
             liveAudio=liveAudio,
@@ -207,6 +231,7 @@ def runClosedLoopRmsCalibration(
 ) -> tuple[CandidateNoteGraph, int]:
     if not shouldRunClosedLoopRms(graph, audio, sr, routingPlan, cfg):
         return graph, 0
+    beatsPerBar = _computeRmsBeatsPerBar(graph.timeSigNum, graph.timeSigDen)
     xmlPathP1, _ = exportCandidateGraph(
         graph=graph,
         preset=preset,
@@ -219,7 +244,6 @@ def runClosedLoopRmsCalibration(
     try:
         with tempfile.TemporaryDirectory(prefix="smm_clrms_") as tmpCl:
             tmpDir = Path(tmpCl)
-            beatsPerBar = max(1, int(round(graph.timeSigNum * (4.0 / graph.timeSigDen))))
             yP1, mP1 = _renderAndMeasureDryWav(
                 graph=graph,
                 preset=preset,
@@ -240,6 +264,7 @@ def runClosedLoopRmsCalibration(
             candGraph = syncDualEntitySphereHairpins(
                 graph=candGraph, audio=audio, preset=preset, sampleRate=sr
             )
+            candGraph = reconcileHairpinsToCalibratedDynamics(candGraph)
             yP2, mP2 = _renderAndMeasureDryWav(
                 graph=candGraph,
                 preset=preset,
@@ -266,35 +291,11 @@ def runClosedLoopRmsCalibration(
                 cfg=cfg,
             )
             return graph, 1 + extraIters
+    except ValidationError:
+        raise
     except (ValueError, ZeroDivisionError) as exc:
         _LOGGER.warning("Closed-loop RMS calibration skipped due to numeric edge case: %s", exc)
         return graph, 0
-
-
-def writeByokAuditTrace(
-    outRoot: Path,
-    stem: str,
-    src: Path,
-    preset: InstrumentationPreset,
-    byokProviderUsed: str | None,
-    byokReceipts: list[BYOKCallReceipt],
-) -> None:
-    if not byokReceipts:
-        return
-    byokTracePath = outRoot / f"{stem}_byok_trace.json"
-    byokTracePath.write_text(
-        json.dumps(
-            {
-                "input_audio": str(src),
-                "preset": preset.name,
-                "byok_provider": byokProviderUsed,
-                "calls": [r.model_dump() for r in byokReceipts],
-            },
-            indent=2,
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
-    )
 
 
 def exportOptionalHeatmap(
@@ -360,14 +361,18 @@ def finalizeAndExportDualTracks(
     hallProf: HallAcousticProfile | None = None,
     songDna: SongDNAProfile | None = None,
     motifGraph: ScoreMotifGraph | None = None,
-    stateTensor: Any | None = None,
+    stateTensor: StateTensor | None = None,
 ) -> DualExportOutput:
     """Quantize + Closed-Loop RMS Track A, fork Track B (<80 ms), and export both in 1x MS4 `-j` batch."""
     pStem = toPascalStem(stem)
     xmlAOut = outRoot / f"{pStem}Recovered.musicxml"
     msczAOut = (outRoot / f"{pStem}Recovered.mscz") if exportMscz else None
 
-    graphA, _ = quantizeGraphDp(trackAPreQuant, cfg=cfg.conductor)
+    graphA = (
+        quantizeGraphDp(trackAPreQuant, cfg=cfg.conductor)[0]
+        if cfg.conductor.enableDpQuantizer
+        else trackAPreQuant
+    )
     graphA, rmsIters = runClosedLoopRmsCalibration(
         graph=graphA,
         audio=audio,
@@ -442,83 +447,73 @@ def finalizeAndExportDualTracks(
     )
 
 
-def assembleRecoveryResult(
-    src: Path,
-    xmlPath: Path,
-    msczPath: Path | None,
-    heatmapJsonPath: Path | None,
-    heatmapHtmlPath: Path | None,
-    structure: StructureMap,
-    graph: CandidateNoteGraph,
-    meanSliceRes: float | None,
-    itersDone: int,
-    codecProfile: CodecProfile,
-    frontendMode: str,
-    conductorReport: ConductorReport,
-    byokProviderUsed: str | None,
-    refinerPatches: int,
+def _optionalTelemetryFields(
     songDna: SongDNAProfile | None,
-    dnaOvercorrectionsBlocked: int,
-    dnaNormBefore: float | None,
-    dnaNormAfter: float | None,
-    mixerSol: MixerSolution,
-    residualBars: list[ResidualBar],
-    hallProf: HallAcousticProfile,
     eigenReport: EigenAnomalyReport | None,
     sphereProf: SphereManifoldProfile | None,
-    elapsedSec: float,
-    urtextMusicxmlPath: Path | None = None,
-    urtextMsczPath: Path | None = None,
-    urtextDiffPath: Path | None = None,
-    urtextEditsApplied: int = 0,
-    urtextNoteCount: int | None = None,
+) -> dict[str, object]:
+    out: dict[str, object] = {
+        "dnaDominantStyle": None, "dnaIsHybrid": False, "dnaHex": None,
+        "dnaComposerAffinity": {}, "dnaChromaticTolerance": None, "dnaProtectedBars": [],
+        "gaussNewtonObjBefore": None, "gaussNewtonObjAfter": None,
+        "eigenMissingCandidates": 0, "eigenSpuriousCandidates": 0,
+        "reverbAuxSend": None, "trebleShelfDb": None,
+    }
+    if songDna is not None:
+        out.update(
+            dnaDominantStyle=songDna.dominantStyle, dnaIsHybrid=songDna.isHybridStyle,
+            dnaHex=songDna.songDnaHex, dnaComposerAffinity=songDna.composerAffinity,
+            dnaChromaticTolerance=songDna.chromaticTolerance,
+            dnaProtectedBars=songDna.dissonanceProtectionBars,
+        )
+    if eigenReport is not None:
+        out.update(
+            gaussNewtonObjBefore=eigenReport.gaussNewton.objectiveBefore,
+            gaussNewtonObjAfter=eigenReport.gaussNewton.objectiveAfter,
+            eigenMissingCandidates=len(eigenReport.missingNoteCandidates),
+            eigenSpuriousCandidates=len(eigenReport.spuriousNoteCandidates),
+        )
+    if sphereProf is not None:
+        out.update(
+            reverbAuxSend=sphereProf.acousticMix.reverbAuxSend,
+            trebleShelfDb=sphereProf.acousticMix.trebleShelfDb,
+        )
+    return out
+
+
+def assembleRecoveryResult(
+    src: Path, xmlPath: Path, msczPath: Path | None,
+    heatmapJsonPath: Path | None, heatmapHtmlPath: Path | None,
+    structure: StructureMap, graph: CandidateNoteGraph, meanSliceRes: float | None,
+    itersDone: int, codecProfile: CodecProfile, frontendMode: str,
+    conductorReport: ConductorReport, songDna: SongDNAProfile | None,
+    dnaNormBefore: float | None, dnaNormAfter: float | None, mixerSol: MixerSolution,
+    residualBars: list[ResidualBar], hallProf: HallAcousticProfile,
+    eigenReport: EigenAnomalyReport | None, sphereProf: SphereManifoldProfile | None,
+    elapsedSec: float, urtextMusicxmlPath: Path | None = None,
+    urtextMsczPath: Path | None = None, urtextDiffPath: Path | None = None,
+    urtextEditsApplied: int = 0, urtextNoteCount: int | None = None,
 ) -> RecoveryResult:
+    notesPerInst: dict[str, int] = {k: 0 for k in graph.notesPerInstrument}
+    for note in graph.notes:
+        notesPerInst[note.instrumentId] = notesPerInst.get(note.instrumentId, 0) + 1
+    optFields = _optionalTelemetryFields(songDna, eigenReport, sphereProf)
     return RecoveryResult(
-        inputAudio=src,
-        musicxmlPath=xmlPath,
-        msczPath=msczPath,
-        urtextMusicxmlPath=urtextMusicxmlPath,
-        urtextMsczPath=urtextMsczPath,
-        urtextDiffPath=urtextDiffPath,
-        urtextEditsApplied=urtextEditsApplied,
-        urtextNoteCount=urtextNoteCount,
-        heatmapJsonPath=heatmapJsonPath,
-        heatmapHtmlPath=heatmapHtmlPath,
-        structure=structure,
-        noteCount=len(graph.notes),
-        notesPerInstrument=graph.notesPerInstrument,
-        nmfReconstructionError=graph.nmfReconstructionError,
-        meanSliceResidual=meanSliceRes,
-        stage2Iterations=itersDone,
-        youtubeCodec=codecProfile,
-        frontendMode=frontendMode,
-        hairpinCount=len(graph.hairpins),
-        tempoCurveCount=len(conductorReport.tempoCurves),
+        inputAudio=src, musicxmlPath=xmlPath, msczPath=msczPath,
+        urtextMusicxmlPath=urtextMusicxmlPath, urtextMsczPath=urtextMsczPath,
+        urtextDiffPath=urtextDiffPath, urtextEditsApplied=urtextEditsApplied,
+        urtextNoteCount=urtextNoteCount, heatmapJsonPath=heatmapJsonPath,
+        heatmapHtmlPath=heatmapHtmlPath, structure=structure, noteCount=len(graph.notes),
+        notesPerInstrument=notesPerInst, nmfReconstructionError=graph.nmfReconstructionError,
+        meanSliceResidual=meanSliceRes, stage2Iterations=itersDone,
+        youtubeCodec=codecProfile, frontendMode=frontendMode,
+        hairpinCount=len(graph.hairpins), tempoCurveCount=len(graph.tempoCurves),
         familyPromotions=conductorReport.familyPromotions,
-        byokProvider=byokProviderUsed,
-        refinerPatchesApplied=refinerPatches,
-        dnaDominantStyle=songDna.dominantStyle if songDna is not None else None,
-        dnaIsHybrid=songDna.isHybridStyle if songDna is not None else False,
-        dnaHex=songDna.songDnaHex if songDna is not None else None,
-        dnaComposerAffinity=songDna.composerAffinity if songDna is not None else {},
-        dnaChromaticTolerance=songDna.chromaticTolerance if songDna is not None else None,
-        dnaProtectedBars=songDna.dissonanceProtectionBars if songDna is not None else [],
-        dnaOvercorrectionsBlocked=dnaOvercorrectionsBlocked,
-        dnaNormBefore=dnaNormBefore,
-        dnaNormAfter=dnaNormAfter,
-        mixerBypassed=mixerSol.mixerBypassed,
-        instrumentGains=mixerSol.instrumentGains,
-        residualBars=residualBars,
-        pedalCount=len(graph.pedals),
-        formMarkerCount=len(graph.formMarkers),
-        hallRt60Sec=hallProf.rt60Sec,
-        hallTuningA4Hz=hallProf.referenceA4Hz,
-        sphereHiddenBeats=len(graph.beatTemposBpm),
-        gaussNewtonObjBefore=(eigenReport.gaussNewton.objectiveBefore if eigenReport else None),
-        gaussNewtonObjAfter=(eigenReport.gaussNewton.objectiveAfter if eigenReport else None),
-        eigenMissingCandidates=(len(eigenReport.missingNoteCandidates) if eigenReport else 0),
-        eigenSpuriousCandidates=(len(eigenReport.spuriousNoteCandidates) if eigenReport else 0),
-        reverbAuxSend=(sphereProf.acousticMix.reverbAuxSend if sphereProf else None),
-        trebleShelfDb=(sphereProf.acousticMix.trebleShelfDb if sphereProf else None),
+        dnaNormBefore=dnaNormBefore, dnaNormAfter=dnaNormAfter,
+        mixerBypassed=mixerSol.mixerBypassed, instrumentGains=mixerSol.instrumentGains,
+        residualBars=residualBars, pedalCount=len(graph.pedals),
+        formMarkerCount=len(graph.formMarkers), hallRt60Sec=hallProf.rt60Sec,
+        hallTuningA4Hz=hallProf.referenceA4Hz, sphereHiddenBeats=len(graph.beatTemposBpm),
         elapsedSec=round(elapsedSec, 3),
+        **optFields,  # type: ignore[arg-type]
     )

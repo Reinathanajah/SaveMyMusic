@@ -6,17 +6,8 @@ real Evgeny Kissin audio/notes without regressions!
 """
 from __future__ import annotations
 
-import json
-import subprocess
 import sys
-import tempfile
-import xml.etree.ElementTree as ET
-from collections import Counter
 from pathlib import Path
-
-import numpy as np
-import pretty_midi
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -28,71 +19,14 @@ from engine.conductor.RhythmQuantizer import (
     quantizeGraphDp,
     selectOptimalBeatGridsDp,
 )
-from engine.Config import ConductorConfig, EngineConfig, loadPreset, resolveMusescorePath
-from engine.export.MusicXMLWriter import writeMusicxmlScore
+from engine.Config import ConductorConfig, loadPreset
 from engine.ropetree.RopeTree import RopeTree
-from engine.Schema import CandidateNoteGraph, NoteEvent, PedalEvent, RopeSlice
+from engine.Schema import CandidateNoteGraph, NoteEvent, RopeSlice
 
 
 def _require(cond: bool, msg: str) -> None:
     if not cond:
         raise RuntimeError(f"SPRINT 6 VERIFICATION FAILED: {msg}")
-
-
-def _auditXml(xmlPath: Path) -> dict[str, object]:
-    root = ET.parse(xmlPath).getroot()
-    parts = root.findall("part")
-    measures = parts[0].findall("measure") if parts else []
-    attacks = 0
-    ties = 0
-    rests = 0
-    durErr = 0
-    tups: Counter[str] = Counter()
-    types: Counter[str] = Counter()
-    for part in parts:
-        for m in part.findall("measure"):
-            vs: dict[str, int] = {}
-            for ch in m:
-                if ch.tag != "note":
-                    continue
-                dur = int(ch.findtext("duration") or "0")
-                if ch.find("chord") is None:
-                    v = ch.findtext("voice") or "1"
-                    vs[v] = vs.get(v, 0) + dur
-                nots = ch.find("notations")
-                if nots is not None:
-                    for tp in nots.findall("tuplet"):
-                        if tp.attrib.get("type") == "start":
-                            tm = ch.find("time-modification")
-                            ratio = (
-                                f"{tm.findtext('actual-notes')}:{tm.findtext('normal-notes')}"
-                                if tm is not None
-                                else "?"
-                            )
-                            tups[ratio] += 1
-                if ch.find("rest") is not None:
-                    rests += 1
-                    continue
-                nt = ch.findtext("type") or "none"
-                types[nt] += 1
-                isTs = any(t.attrib.get("type") == "stop" for t in ch.findall("tie"))
-                if isTs:
-                    ties += 1
-                else:
-                    attacks += 1
-            for sv in vs.values():
-                if sv != 96:
-                    durErr += 1
-    return {
-        "measures": len(measures),
-        "attacks": attacks,
-        "ties": ties,
-        "rests_ms": rests / float(max(1, len(measures) * 2)),
-        "dur_err": durErr,
-        "tups": dict(tups),
-        "tup_total": sum(tups.values()),
-        "types": dict(types),
-    }
 
 
 def test_s6_zero_loss_quantizer_and_ropetree() -> None:
@@ -343,38 +277,3 @@ def test_s6_raw_duration_cap_and_barline_guard() -> None:
         f"Short 90 ms note before barline created spurious cross-barline tie: end_div={byStart[84].endDiv} > 96!",
     )
     print("[S6-3] Strict raw-duration cap + genuine sustain preservation + barline-tie guard PASS")
-
-
-def test_s6_real_kissin_gates() -> None:
-    pytest.skip("historical snapshot replaced by test_live_kissin_truth_gate.py")
-
-    audit = _auditXml(s6Xml)
-    pm = pretty_midi.PrettyMIDI(str(s6Mid))
-    mdurs = np.array([(n.end - n.start) * 1000.0 for inst in pm.instruments for n in inst.notes])
-    p90 = float(np.percentile(mdurs, 90))
-    n32 = int(audit["types"].get("32nd", 0))  # type: ignore[union-attr]
-
-    _require(int(audit["measures"]) == 96, f"Expected 96 exact bars, got {audit['measures']}")
-    _require(int(audit["dur_err"]) == 0, f"Found {audit['dur_err']} MusicXML duration conservation errors")
-    _require(int(audit["attacks"]) == 3068, f"Quantizer/RopeTree lost notes: {audit['attacks']} != 3068")
-    _require(int(audit["tup_total"]) >= 390, f"Tuplets {audit['tup_total']} < 390 target")
-    _require(p90 <= 200.0, f"Real MS4.7.8 MIDI duration p90={p90:.1f} ms > 200.0 ms")
-    _require(n32 <= 30, f"Spurious 32nd notes {n32} > 30")
-    _require(float(audit["rests_ms"]) <= 1.80, f"Rests/measure/staff {audit['rests_ms']:.2f} > 1.80")
-    print(
-        f"[S6-4] Real Kissin MS4.7.8 PASS: bars={audit['measures']}, attacks={audit['attacks']} (0 lost), "
-        f"tuplets={audit['tup_total']}, 32nds={n32}, MID_p90={p90:.1f} ms, rests/ms={audit['rests_ms']:.2f}, dur_err=0"
-    )
-
-
-def main() -> int:
-    test_s6_zero_loss_quantizer_and_ropetree()
-    test_s6_tuplet_grid_wraparound_and_beaming()
-    test_s6_raw_duration_cap_and_barline_guard()
-    test_s6_real_kissin_gates()
-    print("\nALL SPRINT 6 ISOLATED TESTS PASSED (0 ERRORS)!")
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

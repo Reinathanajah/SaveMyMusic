@@ -9,6 +9,7 @@ from pydantic import Field
 
 from engine.coupled.ScoreMotifGraph import ScoreMotifGraph, buildScoreMotifGraph
 from engine.Schema import CamelModel, CandidateNoteGraph, FrozenCamelModel, NoteEvent
+from engine.structure.BarGridSSOT import canonicalBarBoundsFromGraph
 
 if TYPE_CHECKING:
     from engine.conductor.RoutingPolicy import FeatureRoutingPlan
@@ -142,30 +143,10 @@ def resolveIdiomPriors(
     return _blendSequentialityIntoPriors(base, graph, motifGraph) if graph is not None else base
 
 
-def _interpBeatTime(bts: list[float], beatPos: float, spb: float) -> float:
-    if beatPos <= 0.0:
-        return max(0.0, bts[0] + beatPos * spb)
-    if beatPos >= len(bts) - 1:
-        return bts[-1] + (beatPos - (len(bts) - 1)) * spb
-    idx = int(math.floor(beatPos))
-    return (1.0 - (beatPos - idx)) * bts[idx] + (beatPos - idx) * bts[idx + 1]
-
-
 def computeBarBounds(graph: CandidateNoteGraph) -> list[tuple[int, float, float]]:
-    """Compute exact 1-based `(measureNumber, startSec, endSec)` spans supporting odd/variable meters."""
-    spb = 60.0 / max(20.0, float(graph.tempoBpm))
-    bpmVal = max(0.25, float(graph.timeSigNum) * (4.0 / max(1, int(graph.timeSigDen))))
-    bts = graph.beatTimesSec
-    maxEnd = max(float(graph.durationSec), max((float(n.offsetSec) for n in graph.notes), default=0.0), spb * bpmVal)
-    if len(bts) >= 2:
-        medSpb = max(0.08, float(np.median(np.diff(np.asarray(bts, dtype=np.float64)))))
-        dbs = sorted({int(i) for i in graph.downbeatBeatIndices if 0 <= int(i) < len(bts)})
-        if len(dbs) >= 2:
-            return [(k + 1, float(bts[db]), max(float(bts[db]) + 0.05, float(bts[dbs[k + 1]]) if k + 1 < len(dbs) else max(maxEnd, float(bts[db]) + bpmVal * medSpb))) for k, db in enumerate(dbs)]
-        nBars = max(1, int(math.ceil(max(1.0, len(bts) - 1) / bpmVal)))
-        return [(m + 1, (t0 := _interpBeatTime(bts, m * bpmVal, medSpb)), max(t0 + 0.05, _interpBeatTime(bts, (m + 1) * bpmVal, medSpb))) for m in range(nBars)]
-    barDur = max(0.10, spb * bpmVal)
-    return [(m + 1, m * barDur, (m + 1) * barDur) for m in range(max(1, int(math.ceil(maxEnd / barDur))))]
+    """Compute exact 1-based `(measureNumber, startSec, endSec)` spans via `BarGridSSOT`."""
+    maxNoteEnd = max((float(n.offsetSec) for n in graph.notes), default=0.0)
+    return canonicalBarBoundsFromGraph(graph, minDurationSec=maxNoteEnd)
 
 
 def _clusterBarHandSlots(noteIndices: list[int], notes: list[NoteEvent]) -> tuple[list[list[int]], float]:

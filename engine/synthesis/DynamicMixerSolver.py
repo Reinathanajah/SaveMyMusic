@@ -133,6 +133,7 @@ def estimateTimbreDynamics(
         presetName=preset.name,
         instrumentIds=instIds,
         dynamic=dynamicRef,
+        cqtCfg=ccfg,
     )
     keyToCol = {k: idx for idx, k in enumerate(keys)}
 
@@ -313,7 +314,9 @@ def _fitLsqMixerGains(
     vObsPrecomputed: np.ndarray | None = None,
 ) -> tuple[np.ndarray, float, float, float] | str:
     """Return `(g_rel, err_before, err_after, max_dev)` or a bypass reason string."""
-    wSustain, keys, records, _ = store.loadBasisMatrix(presetName=preset.name, instrumentIds=instIds, dynamic=dynamicRef)
+    wSustain, keys, records, _ = store.loadBasisMatrix(
+        presetName=preset.name, instrumentIds=instIds, dynamic=dynamicRef, cqtCfg=ccfg
+    )
     keyToCol = {k: idx for idx, k in enumerate(keys)}
     recMap = {(r.instrumentId, r.midiPitch): r for r in records}
 

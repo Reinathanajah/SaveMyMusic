@@ -721,13 +721,13 @@ def test_wp3_5_virtuoso_volodos_yuja_feature_export(
         (
             "volodos_turkish_march",
             PROJECT_ROOT / "data" / "training_audio" / "virtuoso_unaligned" / "volodos_turkish_march.m4a",
-            PROJECT_ROOT / "data" / "training_shards" / "piano" / "A_virtuoso" / "volodos_turkish_march.npz",
+            PROJECT_ROOT / "data" / "training_shards" / "piano" / "strict_blind_holdout" / "volodos_turkish_march.npz",
             24.0,
         ),
         (
             "yuja_wang_bumblebee",
             PROJECT_ROOT / "data" / "training_audio" / "virtuoso_unaligned" / "yuja_wang_bumblebee.m4a",
-            PROJECT_ROOT / "data" / "training_shards" / "piano" / "A_virtuoso" / "yuja_wang_bumblebee.npz",
+            PROJECT_ROOT / "data" / "training_shards" / "piano" / "strict_blind_holdout" / "yuja_wang_bumblebee.npz",
             24.0,
         ),
     ]

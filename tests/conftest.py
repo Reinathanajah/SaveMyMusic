@@ -1,96 +1,45 @@
 from __future__ import annotations
 
-import math
+import contextlib
+import shutil
+import sqlite3
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import numpy as np
 import pytest
 
-from engine.calibration.DeTailStore import DeTailStore
-from engine.calibration.MuseScoreOracle import calibratePreset
-from engine.Config import CQTConfig, CalibrationConfig, resolveFfmpegPath, resolveMusescorePath
-from engine.Schema import InstrumentSpec, InstrumentationPreset
+from tests._audio_helpers import SR, SR_OPUS, synthesizeHarmonicTone
 
-
-SR = 44100
-
-
-def synthesizeHarmonicTone(
-    midiPitch: int,
-    durationSec: float,
-    sr: int = SR,
-    amplitude: float = 0.25,
-    harmonics: tuple[float, ...] = (1.0, 0.55, 0.30, 0.18, 0.10),
-    phases: tuple[float, ...] | None = None,
-    attackSec: float = 0.02,
-    releaseSec: float = 0.04,
-) -> np.ndarray:
-    """Synthesize a clean multi-harmonic pitched tone with deterministic phase control."""
-    n = max(1, int(round(durationSec * sr)))
-    t = np.arange(n, dtype=np.float64) / float(sr)
-    f0 = 440.0 * (2.0 ** ((midiPitch - 69) / 12.0))
-    sig = np.zeros(n, dtype=np.float64)
-    for idx, amp in enumerate(harmonics, start=1):
-        if f0 * idx >= 0.45 * sr:
-            break
-        phi = phases[idx - 1] if phases and idx - 1 < len(phases) else 0.0
-        sig += amp * np.sin(2.0 * math.pi * f0 * idx * t + phi)
-    peak = float(np.max(np.abs(sig)))
-    if peak > 1e-12:
-        sig = (sig / peak) * amplitude
-
-    # Smooth attack/release envelope
-    env = np.ones(n, dtype=np.float64)
-    atkN = min(n // 2, int(round(attackSec * sr)))
-    relN = min(n // 2, int(round(releaseSec * sr)))
-    if atkN > 1:
-        env[:atkN] = np.linspace(0.0, 1.0, atkN)
-    if relN > 1:
-        env[-relN:] = np.linspace(1.0, 0.0, relN)
-    return (sig * env).astype(np.float32)
+if TYPE_CHECKING:
+    from engine.calibration.DeTailStore import DeTailStore
+    from engine.Schema import InstrumentationPreset
 
 
 def makeDuetPreset() -> InstrumentationPreset:
-    """Compact 2-instrument Violin + Cello preset for fast real MuseScore 4 tests."""
+    """Compact 2-instrument Violin + Cello preset derived from SSOT chamber_strings.json."""
+    from engine.Config import loadPreset
+    from engine.Schema import InstrumentationPreset
+
+    chamber = loadPreset("chamber_strings")
+    duetInsts = [inst.model_copy() for inst in chamber.instruments if inst.id in ("violin", "cello")]
     return InstrumentationPreset(
         name="duet_violin_cello",
-        description="Two-instrument chamber strings duet (Violin + Cello) for Stage 1 verification.",
-        instruments=[
-            InstrumentSpec(
-                id="violin",
-                name="Violin",
-                abbreviation="Vln.",
-                family="strings",
-                musicxmlSound="strings.violin",
-                midiProgram=41,
-                clefSign="G",
-                clefLine=2,
-                midiMin=55,
-                midiMax=88,
-            ),
-            InstrumentSpec(
-                id="cello",
-                name="Violoncello",
-                abbreviation="Vc.",
-                family="strings",
-                musicxmlSound="strings.cello",
-                midiProgram=43,
-                clefSign="F",
-                clefLine=4,
-                midiMin=36,
-                midiMax=67,
-            ),
-        ],
+        description="Two-instrument chamber strings duet (Violin + Cello) derived from chamber_strings SSOT.",
+        instruments=duetInsts,
     )
 
 
 @pytest.fixture(scope="session")
 def musescore_bin() -> Path:
+    from engine.Config import resolveMusescorePath
+
     return resolveMusescorePath()
 
 
 @pytest.fixture(scope="session")
 def ffmpeg_bin() -> Path:
+    from engine.Config import resolveFfmpegPath
+
     return resolveFfmpegPath()
 
 
@@ -100,18 +49,18 @@ def duet_preset() -> InstrumentationPreset:
 
 
 @pytest.fixture(scope="session")
-def calibrated_duet_store(
+def _calibrated_duet_db_template(
     tmp_path_factory: pytest.TempPathFactory,
     duet_preset: InstrumentationPreset,
     musescore_bin: Path,
     ffmpeg_bin: Path,
-) -> tuple[DeTailStore, Path]:
-    """
-    Real session-scoped MuseScore 4 `-j` batch calibration for Violin + Cello.
-    Uses pitch_step_semitones=3 (with exact CQT shift interpolation for intermediate semitones)
-    so full playable ranges are calibrated empirically in ~15 seconds.
-    """
-    dbDir = tmp_path_factory.mktemp("smm_cal_db")
+) -> Path:
+    """Session-cached MuseScore 4 calibration SQLite template (copied per-test for full isolation)."""
+    from engine.calibration.DeTailStore import DeTailStore
+    from engine.calibration.MuseScoreOracle import calibratePreset
+    from engine.Config import CQTConfig, CalibrationConfig
+
+    dbDir = tmp_path_factory.mktemp("smm_cal_db_template")
     dbPath = dbDir / "duet_calibration.sqlite"
     store = DeTailStore(dbPath)
     calCfg = CalibrationConfig(
@@ -131,5 +80,30 @@ def calibrated_duet_store(
         musescorePath=musescore_bin,
         ffmpegPath=ffmpeg_bin,
     )
-    assert count == (88 - 55 + 1) + (67 - 36 + 1)
-    return store, dbPath
+    expectedCount = sum(inst.midiMax - inst.midiMin + 1 for inst in duet_preset.instruments)
+    assert count == expectedCount, f"Calibrated {count} templates, expected {expectedCount}"
+    with contextlib.closing(sqlite3.connect(dbPath)) as conn:
+        with conn:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+    return dbPath
+
+
+@pytest.fixture(scope="function")
+def calibrated_duet_store(
+    tmp_path: Path,
+    _calibrated_duet_db_template: Path,
+) -> tuple[DeTailStore, Path]:
+    """Per-test isolated copy of the calibrated Violin + Cello DeTailStore (zero cross-test mutation)."""
+    from engine.calibration.DeTailStore import DeTailStore
+
+    localDb = tmp_path / "duet_calibration.sqlite"
+    shutil.copy2(_calibrated_duet_db_template, localDb)
+    return DeTailStore(localDb), localDb
+
+
+__all__ = [
+    "SR",
+    "SR_OPUS",
+    "makeDuetPreset",
+    "synthesizeHarmonicTone",
+]

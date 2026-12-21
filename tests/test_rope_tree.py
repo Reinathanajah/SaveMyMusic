@@ -12,7 +12,6 @@ from engine.Config import CQTConfig, NMFConfig, RopeTreeConfig, loadPreset
 from engine.export.MusicXMLWriter import writeMusicxmlScore
 from engine.ropetree.OrchestrationPrior import OrchestrationPrior
 from engine.ropetree.RopeCoordinator import (
-    chooseAdaptiveDepth,
     partitionGraphIntoRopeTree,
     runAdaptiveRefinementLoop,
 )

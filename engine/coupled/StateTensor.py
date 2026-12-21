@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+import math
 import os
 import re
 import tempfile
@@ -10,6 +12,8 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 # Canonical Single-Writer SSA ownership contract (0 RAW/WAR/WAW hazards across the 12-wave graph).
 SINGLE_WRITER_OWNERS: dict[str, str] = {
@@ -31,7 +35,8 @@ SINGLE_WRITER_OWNERS: dict[str, str] = {
     "trackAPreQuant": "Pipeline.dualOutput",
 }
 
-DEFAULT_SCRATCH_DIR = Path("D:/SaveMyMusicScratch/state_tensor")
+DEFAULT_SCRATCH_DIR = Path(tempfile.gettempdir()) / "savemymusic_state_tensor"
+_FP16_MAX_FINITE = float(np.finfo(np.float16).max)
 
 
 @dataclass(frozen=True)
@@ -59,7 +64,15 @@ class NotePosteriorRecord:
     velocityEntropy: float = 0.0
 
 
-@dataclass
+def _freezeFiniteArray(arr: np.ndarray, name: str) -> np.ndarray:
+    copyArr = np.array(arr, copy=True)
+    if not np.all(np.isfinite(copyArr)):
+        raise ValueError(f"FrozenBarNuisance.{name} contains non-finite values (NaN or Inf)")
+    copyArr.flags.writeable = False
+    return copyArr
+
+
+@dataclass(frozen=True)
 class FrozenBarNuisance:
     measureNumber: int
     startSec: float
@@ -72,6 +85,24 @@ class FrozenBarNuisance:
     carryIn: np.ndarray
     carryOut: np.ndarray
     diag0: np.ndarray | None = None
+
+    def __post_init__(self) -> None:
+        if isinstance(self.measureNumber, bool) or int(self.measureNumber) < 1:
+            raise ValueError(f"measureNumber must be >= 1, got {self.measureNumber!r}")
+        scalars = (
+            ("startSec", self.startSec), ("endSec", self.endSec), ("alphaDry", self.alphaDry),
+            ("betaHall", self.betaHall), ("betaCarry", self.betaCarry),
+            ("eqTiltDb", self.eqTiltDb), ("baselineResidual", self.baselineResidual),
+        )
+        for fname, val in scalars:
+            if not math.isfinite(float(val)):
+                raise ValueError(f"FrozenBarNuisance.{fname} must be finite, got {val}")
+        if float(self.startSec) < 0.0 or float(self.endSec) <= float(self.startSec):
+            raise ValueError(f"Invalid bar span: startSec={self.startSec}, endSec={self.endSec}")
+        object.__setattr__(self, "carryIn", _freezeFiniteArray(self.carryIn, "carryIn"))
+        object.__setattr__(self, "carryOut", _freezeFiniteArray(self.carryOut, "carryOut"))
+        if self.diag0 is not None:
+            object.__setattr__(self, "diag0", _freezeFiniteArray(self.diag0, "diag0"))
 
 
 @dataclass
@@ -89,15 +120,31 @@ class MotifLedger:
     motifGraph: Any | None = None
 
 
-def _resolveScratchBase(scratchRoot: Path | None) -> Path | None:
-    target = scratchRoot if scratchRoot is not None else (DEFAULT_SCRATCH_DIR if Path("D:/").exists() else None)
-    if target is not None:
+def _resolveScratchBase(scratchRoot: Path | None) -> Path:
+    if scratchRoot is not None:
+        target = Path(scratchRoot)
         target.mkdir(parents=True, exist_ok=True)
-    return target
+        return target
+    envScratch = os.environ.get("SAVEMYMUSIC_SCRATCH_DIR", "").strip()
+    if envScratch:
+        envTarget = Path(envScratch)
+        try:
+            envTarget.mkdir(parents=True, exist_ok=True)
+            return envTarget
+        except OSError as exc:
+            logger.warning(
+                "SAVEMYMUSIC_SCRATCH_DIR '%s' is unwritable (%s); falling back to portable system temp.",
+                envTarget,
+                exc,
+            )
+    portable = Path(tempfile.gettempdir()) / "savemymusic_state_tensor"
+    portable.mkdir(parents=True, exist_ok=True)
+    return portable
 
 
-def _closeMemmapHandle(mm: np.memmap) -> None:
-    mm.flush()
+def _closeMemmapHandle(mm: np.memmap, *, flush: bool = False) -> None:
+    if flush:
+        mm.flush()
     baseMmap = getattr(mm, "_mmap", None)
     if baseMmap is not None:
         baseMmap.close()
@@ -122,14 +169,49 @@ class StateTensor:
     motifLedger: MotifLedger | None = None
     busBaseline: dict[int, FrozenBarNuisance] = field(default_factory=dict)
     transkunFrameS0: np.ndarray | None = None  # float16[88, T_tk] (MIDI 21..108, exact p2sym map)
-    transkunHopSec: float = 1024.0 / 44100.0
+    transkunHopSamples: int = 1024
+    transkunHopSec: float = 0.0
     eigenPitchEnergy: np.ndarray | None = None  # float16[2, 88, T_cqt] ([0]=obs, [1]=pred)
-    eigenFrameSec: float = 512.0 / 44100.0
+    cqtHopLength: int = 512
+    eigenFrameSec: float = 0.0
     slots: dict[str, Any] = field(default_factory=dict)
     _writtenSlots: dict[str, str] = field(default_factory=dict, repr=False)
+    _readSlots: dict[str, set[str]] = field(default_factory=dict, repr=False)
     _memmaps: dict[str, np.memmap] = field(default_factory=dict, repr=False)
+    _memmapOriginals: dict[str, str] = field(default_factory=dict, repr=False)
     _tmpHandle: tempfile.TemporaryDirectory[str] | None = field(default=None, repr=False)
     _closed: bool = field(default=False, repr=False)
+
+    def _validateFloatFields(self) -> None:
+        for fname, val in (
+            ("durationSec", self.durationSec), ("leadInSec", self.leadInSec),
+            ("tuningCents", self.tuningCents), ("codecBandwidthHz", self.codecBandwidthHz),
+            ("transkunHopSec", self.transkunHopSec), ("eigenFrameSec", self.eigenFrameSec),
+        ):
+            if not math.isfinite(float(val)):
+                raise ValueError(f"StateTensor.{fname} must be finite, got {val}")
+
+    def __post_init__(self) -> None:
+        if isinstance(self.sampleRate, bool) or self.sampleRate <= 0:
+            raise ValueError(f"sampleRate must be > 0, got {self.sampleRate}")
+        self._validateFloatFields()
+        if self.durationSec < 0.0 or self.leadInSec < 0.0:
+            raise ValueError("durationSec and leadInSec must be >= 0.0")
+        nyquistHz = 0.5 * float(self.sampleRate)
+        if not (0.0 < float(self.codecBandwidthHz) <= nyquistHz):
+            raise ValueError(
+                f"codecBandwidthHz must satisfy 0 < bw <= {nyquistHz} Hz, got {self.codecBandwidthHz}"
+            )
+        if self.transkunHopSamples <= 0 or self.cqtHopLength <= 0:
+            raise ValueError("transkunHopSamples and cqtHopLength must be > 0")
+        if self.transkunHopSec <= 0.0:
+            self.transkunHopSec = float(self.transkunHopSamples) / float(self.sampleRate)
+        if self.eigenFrameSec <= 0.0:
+            self.eigenFrameSec = float(self.cqtHopLength) / float(self.sampleRate)
+
+    def _ensureOpen(self) -> None:
+        if self._closed:
+            raise RuntimeError("StateTensor is closed")
 
     @classmethod
     @contextmanager
@@ -143,19 +225,24 @@ class StateTensor:
         codecBandwidthHz: float = 22050.0,
         primaryArchetype: str = "hammered_plucked_poly",
         scratchRoot: Path | None = None,
+        transkunHopSamples: int = 1024,
+        cqtHopLength: int = 512,
     ) -> Iterator[StateTensor]:
-        """Open run-local StateTensor backed by an auto-cleaned memmap directory on `D:\\`."""
+        """Open run-local StateTensor backed by an auto-cleaned portable memmap directory."""
         safeId = re.sub(r"[^A-Za-z0-9_.-]+", "_", runId)[:40] or "run"
         baseDir = _resolveScratchBase(scratchRoot)
-        tmpHandle = tempfile.TemporaryDirectory(
-            prefix=f"smm_z_{safeId}_", dir=str(baseDir) if baseDir is not None else None
-        )
-        z = cls(
-            runId=runId, sampleRate=int(sampleRate), durationSec=float(durationSec),
-            leadInSec=float(leadInSec), tuningCents=float(tuningCents),
-            codecBandwidthHz=float(codecBandwidthHz), primaryArchetype=primaryArchetype,
-            tempDir=Path(tmpHandle.name), _tmpHandle=tmpHandle,
-        )
+        tmpHandle = tempfile.TemporaryDirectory(prefix=f"smm_z_{safeId}_", dir=str(baseDir))
+        try:
+            z = cls(
+                runId=runId, sampleRate=int(sampleRate), durationSec=float(durationSec),
+                leadInSec=float(leadInSec), tuningCents=float(tuningCents),
+                codecBandwidthHz=float(codecBandwidthHz), primaryArchetype=primaryArchetype,
+                tempDir=Path(tmpHandle.name), transkunHopSamples=int(transkunHopSamples),
+                cqtHopLength=int(cqtHopLength), _tmpHandle=tmpHandle,
+            )
+        except Exception:
+            tmpHandle.cleanup()
+            raise
         try:
             yield z
         finally:
@@ -163,6 +250,7 @@ class StateTensor:
 
     def commitSlot(self, slot: str, writer: str, value: Any) -> None:
         """Enforce single-writer SSA ownership on canonical StateTensor slots (fail-loud on WAW)."""
+        self._ensureOpen()
         expected = SINGLE_WRITER_OWNERS.get(slot)
         if expected is None:
             raise KeyError(f"Unknown StateTensor slot: {slot!r}")
@@ -173,22 +261,52 @@ class StateTensor:
         self._writtenSlots[slot] = writer
         self.slots[slot] = value
 
+    def readSlot(self, slot: str, reader: str) -> Any:
+        """Enforce RAW ownership guard when reading a canonical StateTensor slot."""
+        self._ensureOpen()
+        if slot not in SINGLE_WRITER_OWNERS:
+            raise KeyError(f"Unknown StateTensor slot: {slot!r}")
+        if slot not in self._writtenSlots:
+            raise RuntimeError(f"RAW hazard: reader {reader!r} attempted to read unwritten slot {slot!r}")
+        self._readSlots.setdefault(slot, set()).add(reader)
+        return self.slots[slot]
+
     def allocateMemmap(self, name: str, shape: tuple[int, ...], dtype: Any = np.float32) -> np.memmap:
-        if self._closed or self.tempDir is None:
-            raise RuntimeError("StateTensor is closed or has no active run-local tempDir")
-        safeName = re.sub(r"[^A-Za-z0-9_.-]+", "_", name)
-        mm = np.memmap(self.tempDir / f"{safeName}.mmap", dtype=dtype, mode="w+", shape=shape)
+        self._ensureOpen()
+        if self.tempDir is None:
+            raise RuntimeError("StateTensor has no active run-local tempDir")
+        normShape = tuple(int(d) for d in shape)
+        if not normShape or any(d <= 0 for d in normShape):
+            raise ValueError(f"Memmap shape dimensions must all be > 0, got {shape}")
+        rawName = str(name)
+        safeName = re.sub(r"[^A-Za-z0-9_.-]+", "_", rawName).strip("._")
+        if not safeName:
+            raise ValueError(f"Memmap name must be non-empty after sanitization, got {name!r}")
+        prevOrigin = self._memmapOriginals.get(safeName)
+        if prevOrigin is not None and prevOrigin != rawName:
+            raise ValueError(
+                f"Memmap name collision: {rawName!r} and {prevOrigin!r} both sanitize to {safeName!r}"
+            )
+        if safeName in self._memmaps:
+            _closeMemmapHandle(self._memmaps.pop(safeName), flush=False)
+        mm = np.memmap(self.tempDir / f"{safeName}.mmap", dtype=dtype, mode="w+", shape=normShape)
         self._memmaps[safeName] = mm
+        self._memmapOriginals[safeName] = rawName
         return mm
 
     def storeTranskunPreUp(
         self, segIdx: int, hPreUp: np.ndarray, nFrames: int, beginTimeSec: float, forcedStartPos: Sequence[int]
     ) -> TranskunSegmentCacheEntry:
-        """Store `hTarget_pre_up` strictly in `float32` (`[1, 90, 256, T_down]`, ~8.11 MB/seg)."""
+        """Store `hTarget_pre_up` strictly in `float32` (`[1, nSym, D, T_down]`, ~8.11 MB/seg)."""
+        self._ensureOpen()
+        if int(segIdx) < 0 or int(nFrames) <= 0 or not np.isfinite(float(beginTimeSec)):
+            raise ValueError(f"Invalid Transkun segment metadata: segIdx={segIdx}, nFrames={nFrames}, begin={beginTimeSec}")
         arr = np.asarray(hPreUp, dtype=np.float32)
         arr = arr[None, ...] if arr.ndim == 3 else arr
-        if arr.ndim != 4 or arr.shape[0] != 1:
-            raise ValueError(f"Expected hTarget_pre_up shape [1, nSym, D, T_down], got {arr.shape}")
+        if arr.ndim != 4 or arr.shape[0] != 1 or any(d <= 0 for d in arr.shape):
+            raise ValueError(f"Expected hTarget_pre_up shape [1, nSym, D, T_down] with dims > 0, got {arr.shape}")
+        if not np.all(np.isfinite(arr)):
+            raise ValueError("hTarget_pre_up contains non-finite values (NaN or Inf)")
         key = f"transkun_preup_seg{int(segIdx):04d}"
         shape4 = (int(arr.shape[0]), int(arr.shape[1]), int(arr.shape[2]), int(arr.shape[3]))
         mm = self.allocateMemmap(key, shape4, dtype=np.float32)
@@ -201,13 +319,25 @@ class StateTensor:
         return entry
 
     def loadTranskunPreUp(self, segIdx: int) -> np.ndarray:
+        self._ensureOpen()
         return np.array(self._memmaps[self.transkunSegments[int(segIdx)].memmapKey], dtype=np.float32, copy=True)
 
     def storeYourmt3EncRaw(self, segIdx: int, encRaw: np.ndarray) -> str:
-        """Store pre-`pre_decoder` YourMT3+ active latent pairs strictly in `float16`."""
-        arr = np.asarray(encRaw, dtype=np.float16)
-        if arr.ndim < 3:
-            raise ValueError(f"Expected YourMT3+ enc_raw ndim >= 3, got {arr.shape}")
+        """Store pre-`pre_decoder` YourMT3+ active latent pairs strictly in `float16` (finite & range-checked)."""
+        self._ensureOpen()
+        if int(segIdx) < 0:
+            raise ValueError(f"segIdx must be >= 0, got {segIdx}")
+        raw32 = np.asarray(encRaw, dtype=np.float32)
+        if raw32.ndim < 3 or any(d <= 0 for d in raw32.shape):
+            raise ValueError(f"Expected YourMT3+ enc_raw ndim >= 3 with dims > 0, got {raw32.shape}")
+        if not np.all(np.isfinite(raw32)):
+            raise ValueError("YourMT3+ enc_raw contains non-finite values (NaN or Inf)")
+        maxAbs = float(np.max(np.abs(raw32)))
+        if maxAbs > _FP16_MAX_FINITE:
+            raise ValueError(
+                f"YourMT3+ enc_raw exceeds float16 finite range ({_FP16_MAX_FINITE}): max_abs={maxAbs:.2f}"
+            )
+        arr = raw32.astype(np.float16)
         key = f"yourmt3_encraw_seg{int(segIdx):04d}"
         mm = self.allocateMemmap(key, tuple(int(d) for d in arr.shape), dtype=np.float16)
         mm[...] = arr
@@ -216,17 +346,25 @@ class StateTensor:
         return key
 
     def loadYourmt3EncRaw(self, segIdx: int) -> np.ndarray:
+        self._ensureOpen()
         return np.array(self._memmaps[self.yourmt3Segments[int(segIdx)]], dtype=np.float16, copy=True)
 
     def close(self) -> None:
         if self._closed:
             return
         self._closed = True
-        for mm in self._memmaps.values():
-            _closeMemmapHandle(mm)
-        self._memmaps.clear()
-        if self._tmpHandle is not None:
-            self._tmpHandle.cleanup()
-            self._tmpHandle = None
-        if self.tempDir is not None and self.tempDir.exists():
-            os.rmdir(self.tempDir)
+        closeErrors: list[Exception] = []
+        try:
+            for mm in list(self._memmaps.values()):
+                try:
+                    _closeMemmapHandle(mm, flush=False)
+                except OSError as exc:
+                    closeErrors.append(exc)
+            self._memmaps.clear()
+            self._memmapOriginals.clear()
+        finally:
+            if self._tmpHandle is not None:
+                self._tmpHandle.cleanup()
+                self._tmpHandle = None
+        if closeErrors:
+            raise closeErrors[0]

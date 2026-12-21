@@ -12,22 +12,16 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
-from collections import Counter
 from pathlib import Path
 
 import numpy as np
-import pretty_midi
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from engine.calibration.MuseScoreOracle import runMusescoreBatch
-from engine.conductor.GlobalController import (
-    buildDualEntitySphereHairpins,
-    evaluateDryWavEnvelopeMetrics,
-)
+from engine.conductor.GlobalController import buildDualEntitySphereHairpins
 from engine.Config import EngineConfig, loadPreset, resolveFfmpegPath, resolveMusescorePath
 from engine.export.MusicXMLWriter import exportCandidateGraph
 from engine.ingress.FFmpegLoader import decodeAudio
@@ -146,7 +140,6 @@ def test_wp1_1_stateless_determinism_and_hygiene() -> None:
     kissinAudio = ROOT / "data/blind_benchmarks/chopin_winter_wind_kissin/live_recording.m4a"
     _require(kissinAudio.exists(), f"Missing Kissin audio: {kissinAudio}")
     cfg = EngineConfig(preset="solo_piano")
-    cfg.refiner.enabled = False
     cfg.synthesis.renderDirtySlices = False
     cfg.export.applyMusescoreMixerAdapter = False
 
@@ -418,180 +411,3 @@ def test_wp1_3_final_cadence_allargando_and_applause_guard() -> None:
         f"(Case A: scale={fbScaleA:.3f}<44, cad={fbCadA:.3f}; "
         f"Case B: scale={fbScaleB:.3f}<44, cad={fbCadB:.3f})"
     )
-
-
-def test_wp1_4_real_kissin_and_neeman_stateless_audit() -> None:
-    """
-    [WP1-4] Historical static snapshot replaced by `tests/test_live_kissin_truth_gate.py`.
-    """
-    pytest.skip("historical snapshot replaced by test_live_kissin_truth_gate.py")
-
-    cfg = EngineConfig(preset="solo_piano")
-    gtXml = ROOT / "data/blind_benchmarks/chopin_winter_wind/hidden_ground_truth.musicxml"
-    stepPc = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
-
-    def _parseBars(xmlP: Path) -> tuple[list[list[int]], int, list[float], float]:
-        root = ET.parse(xmlP).getroot()
-        part = root.find("part")
-        _require(part is not None, f"Missing <part> in {xmlP}")
-        leadIn = 0.0
-        for mf in root.findall(".//miscellaneous-field"):
-            if mf.get("name") == "savemymusic:lead-in-sec" and mf.text:
-                leadIn = float(mf.text)
-        bars: list[list[int]] = []
-        beatBpms: list[float] = []
-        durErr = 0
-        curBpm = 100.0
-        for m in part.findall("measure"):
-            msPitches: list[int] = []
-            # Check duration conservation per voice
-            vDurs: dict[str, int] = {}
-            divs = 24
-            attrD = m.find("attributes/divisions")
-            if attrD is not None and attrD.text:
-                divs = int(attrD.text)
-            mBpms: list[float] = []
-            for ch in list(m):
-                if ch.tag == "direction":
-                    snd = ch.find("sound")
-                    if snd is not None and snd.get("tempo"):
-                        curBpm = float(snd.get("tempo"))
-                        mBpms.append(curBpm)
-                elif ch.tag == "sound" and ch.get("tempo"):
-                    curBpm = float(ch.get("tempo"))
-                    mBpms.append(curBpm)
-                elif ch.tag == "note":
-                    vId = ch.findtext("voice") or "1"
-                    if ch.find("chord") is None:
-                        dEl = ch.findtext("duration")
-                        if dEl:
-                            vDurs[vId] = vDurs.get(vId, 0) + int(dEl)
-                    p = ch.find("pitch")
-                    if p is not None and ch.find("tie[@type='stop']") is None:
-                        st = p.findtext("step") or "C"
-                        al = int(p.findtext("alter") or 0)
-                        oc = int(p.findtext("octave") or 4)
-                        midi = (oc + 1) * 12 + stepPc[st] + al
-                        msPitches.append(midi)
-            for vId, tot in vDurs.items():
-                if divs == 24 and tot != 96:
-                    durErr += 1
-            bars.append(msPitches)
-            # Reconstruct 4 beat tempos for envelope evaluation fallback
-            if len(mBpms) >= 4:
-                beatBpms.extend(mBpms[:4])
-            elif mBpms:
-                beatBpms.extend(mBpms + [mBpms[-1]] * (4 - len(mBpms)))
-            else:
-                beatBpms.extend([curBpm] * 4)
-        return bars, durErr, beatBpms, leadIn
-
-    gtBars, _, _, _ = _parseBars(gtXml)
-    kBars, kDurErr, kBpms, kLead = _parseBars(kXml)
-    nBars, nDurErr, _, _ = _parseBars(nXml)
-
-    # 1. MuseScore 4.7.8 sanityCheck
-    rcK = _checkMusescoreSanity(kMscz, cfg)
-    rcN = _checkMusescoreSanity(nMscz, cfg)
-    _require(rcK == 0 and rcN == 0, f"MuseScore sanityCheck failed: rc_k={rcK}, rc_n={rcN}")
-    _require(kDurErr == 0 and nDurErr == 0, f"Duration errors found: k={kDurErr}, n={nDurErr}")
-    _require(len(kBars) == 96, f"Expected exact 96 bars on Kissin, got {len(kBars)}")
-
-    # 2. True Sounding Pitch Bag F1 (via MuseScore-exported MIDI, immune to 8va multi-voice XML quirk)
-    #    + Exact Per-Bar Sounding F1 on all 96 bars!
-    def _bagF1(a: list[int], b: list[int]) -> tuple[float, float, float, int]:
-        ca, cb = Counter(a), Counter(b)
-        tp = sum((ca & cb).values())
-        p = tp / max(1, sum(ca.values()))
-        r = tp / max(1, sum(cb.values()))
-        f1 = (2 * p * r / (p + r)) if (p + r) > 0 else 0.0
-        return p, r, f1, tp
-
-    gtAll = [x for b in gtBars for x in b]
-    pmK = pretty_midi.PrettyMIDI(str(kMid))
-    pmN = pretty_midi.PrettyMIDI(str(nMid))
-    kMidPitches = [int(n.pitch) for inst in pmK.instruments for n in inst.notes]
-    nMidPitches = [int(n.pitch) for inst in pmN.instruments for n in inst.notes]
-    kp, kr, kf1, ktp = _bagF1(kMidPitches, gtAll)
-    nPrec, nr, nf1, ntp = _bagF1(nMidPitches, gtAll)
-
-    # Exact per-bar sounding F1 (using XML per-bar structure, handling Voice 1 & Voice 2 per-bar octave shifts)
-    barF1s = [_bagF1(kBars[i], gtBars[i])[2] for i in range(96)]
-    meanBarF1 = float(np.mean(barF1s))
-    bar95F1 = barF1s[94]
-    bar96F1 = barF1s[95]
-    bar96Attacks = len(kBars[95])
-
-    # 3. Dual-Entity Sphere MSCX verification
-    hpInfo = _inspectMsczHairpinsAndDynamics(kMscz)
-    _require(
-        14 <= hpInfo["visible_hairpins"] <= 40,
-        f"Sphere_Print visible hairpins out of [14..40]: {hpInfo}",
-    )
-    _require(
-        hpInfo["hidden_hairpins"] >= 8,
-        f"Sphere_Perform hidden hairpins too low (<8): {hpInfo}",
-    )
-    _require(
-        hpInfo["hidden_dyn_inside_hairpin"] == 0 and hpInfo["dyn_inside_hairpin"] <= 2,
-        f"Dynamic strictly inside HairPin detected: {hpInfo}",
-    )
-
-    # 4. Bar 95 -> Bar 96 Final Cadence Verification
-    _require(
-        bar96Attacks <= 3 and bar96F1 >= 0.85,
-        f"Bar 96 closing cadence still polluted: attacks={bar96Attacks}, F1={bar96F1:.3f}, pitches={kBars[95]}",
-    )
-    _require(
-        kf1 >= 0.9780 and meanBarF1 >= 0.9200 and bar95F1 >= 0.90,
-        f"Kissin symbolic regression: Global F1={kf1:.4f}, Same-Bar F1={meanBarF1:.4f}, Bar95 F1={bar95F1:.4f}",
-    )
-    _require(
-        nf1 >= 0.9865,
-        f"Neeman symbolic regression: Global F1={nf1:.4f}",
-    )
-
-    # 5. REAL MuseScore 4.7.8 Dry WAV Anti-Regression Gate
-    liveK, sr = decodeAudio(
-        ROOT / "data/blind_benchmarks/chopin_winter_wind_kissin/live_recording.m4a",
-        sampleRate=44100,
-        ffmpegPath=cfg.ffmpegPath,
-    )
-    synK, _ = decodeAudio(kWav, sampleRate=44100, ffmpegPath=cfg.ffmpegPath)
-    wavM = evaluateDryWavEnvelopeMetrics(
-        liveAudio=liveK,
-        synAudio=synK,
-        beatTemposBpm=kBpms,
-        beatsPerBar=4,
-        leadInSec=kLead,
-        sampleRate=sr,
-    )
-    _require(wavM["raw_20ms_env_corr"] >= 0.655, f"RAW_Env regressed: {wavM}")
-    _require(wavM["bar_rms_mae_db"] <= 1.45, f"Bar_MAE regressed: {wavM}")
-    _require(wavM["bar_db_corr"] >= 0.800, f"Bar_dB_Corr regressed: {wavM}")
-    _require(abs(wavM["intro_diff_db"]) <= 3.5, f"Intro diff regressed: {wavM}")
-
-    print(
-        f"[WP1-4] Real Pure-Stateless Kissin & Neeman Audit PASS!\n"
-        f"  Kissin Symbolic : bars=96/96, dur_err=0, Global_F1={kf1:.4f} (P={kp:.4f}, R={kr:.4f}, TP={ktp}), "
-        f"SameBar_F1={meanBarF1:.4f}, Bar95_F1={bar95F1:.4f}, Bar96_F1={bar96F1:.4f} (attacks={bar96Attacks})\n"
-        f"  Dual Sphere MSCX: vis_hp={hpInfo['visible_hairpins']}, hid_hp={hpInfo['hidden_hairpins']}, "
-        f"vis_dyn={hpInfo['visible_dynamics']}, hid_dyn={hpInfo['hidden_dynamics']}, "
-        f"hid_dyn_inside_hp={hpInfo['hidden_dyn_inside_hairpin']}, sanityCheck=0\n"
-        f"  Kissin MS4 WAV  : RAW_Env={wavM['raw_20ms_env_corr']:.4f}, RAW_dB={wavM['raw_20ms_db_corr']:.4f}, "
-        f"Bar_Lin={wavM['bar_rms_corr']:.4f}, Bar_dB={wavM['bar_db_corr']:.4f}, "
-        f"Bar_MAE={wavM['bar_rms_mae_db']:.2f}dB, Intro={wavM['intro_diff_db']:+.2f}dB\n"
-        f"  Neeman Symbolic : bars={len(nBars)}, dur_err=0, Global_F1={nf1:.4f} (TP={ntp}), sanityCheck=0"
-    )
-
-
-def main() -> None:
-    test_wp1_1_stateless_determinism_and_hygiene()
-    test_wp1_2_dual_entity_sphere_real_ms4_continuous_ramp()
-    test_wp1_3_final_cadence_allargando_and_applause_guard()
-    test_wp1_4_real_kissin_and_neeman_stateless_audit()
-    print("\nALL WP1 ISOLATED VERIFICATION GATES PASSED 100%!")
-
-
-if __name__ == "__main__":
-    main()

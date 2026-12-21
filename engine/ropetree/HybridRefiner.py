@@ -31,6 +31,7 @@ from engine.ropetree.SliceCandidateProposer import _proposeHybridSliceCandidates
 from engine.Schema import CandidateNoteGraph, InstrumentationPreset, NoteEvent, ResidualBar, RopeSlice
 from engine.spectral.CQTNMF import computePhaseInvariantCqt
 from engine.spectral.EigenNewton import HotSpectralDB
+from engine.structure.BarGridSSOT import beatsPerBarForMeter, canonicalBarBoundsFromGraph
 
 
 @dataclass
@@ -97,28 +98,7 @@ def _lagAlignedHallResidual(
 
 
 def _barTimeBoundsFromGraph(graph: CandidateNoteGraph) -> list[tuple[int, float, float]]:
-    beatsPerBar = max(1, int(round(graph.timeSigNum * (4.0 / graph.timeSigDen))))
-    secPerBeat = 60.0 / max(1.0, graph.tempoBpm)
-    bounds: list[tuple[int, float, float]] = []
-    if graph.beatTimesSec and len(graph.beatTimesSec) >= beatsPerBar:
-        bts = graph.beatTimesSec
-        nBars = max(1, int(math.ceil(len(bts) / float(beatsPerBar))))
-        tailDt = max(0.20, bts[-1] - bts[-2]) if len(bts) >= 2 else secPerBeat
-        for mIdx in range(nBars):
-            b0, b1 = mIdx * beatsPerBar, (mIdx + 1) * beatsPerBar
-            t0 = float(bts[b0]) if b0 < len(bts) else (bounds[-1][2] if bounds else float(graph.leadInSec))
-            t1 = float(bts[b1]) if b1 < len(bts) else min(max(graph.durationSec, t0 + 0.5), float(bts[-1]) + (b1 - (len(bts) - 1)) * tailDt)
-            t1 = max(t0 + 0.15, min(graph.durationSec, t1) if mIdx + 1 == nBars else t1)
-            bounds.append((mIdx + 1, t0, t1))
-        return bounds
-
-    barSec = beatsPerBar * secPerBeat
-    nBars = max(1, int(math.ceil(graph.durationSec / max(0.2, barSec))))
-    for mIdx in range(nBars):
-        t0, t1 = mIdx * barSec, min(graph.durationSec, (mIdx + 1) * barSec)
-        if t1 > t0 + 0.1:
-            bounds.append((mIdx + 1, t0, t1))
-    return bounds
+    return canonicalBarBoundsFromGraph(graph)
 
 
 def _cqtToChromaDs(V: np.ndarray, binsPerOctave: int, stride: int = 4) -> np.ndarray:
@@ -224,7 +204,7 @@ def evaluateFullGraphMusesoundsResiduals(
     outMs4Spectrograms: dict[str, np.ndarray] | None = None,
 ) -> tuple[list[ResidualBar], dict[int, float]]:
     """Render full graph via MuseScore 4.7.8 + Hall RIR once and score every measure via DTW NNLS."""
-    empLoaded = store.loadCodecWeights(preset.name, codecProfile) if (store is not None and codecProfile != "none") else None
+    empLoaded = store.loadCodecWeights(preset.name, codecProfile, cqtCfg=cqtCfg) if (store is not None and codecProfile != "none") else None
     weights = computeCodecCqtWeights(cqtCfg, codecProfile, empiricalWeights=(empLoaded[0] if empLoaded else None))
     synTuning = store.loadSynTuningBins(preset.name) if store is not None else 0.0
     vObs = vObsPrecomputed if vObsPrecomputed is not None else computePhaseInvariantCqt(fullAudio, cqtCfg, tuning=hall.tuningBins)
@@ -305,7 +285,7 @@ def _writeSliceXmlPair(
 ) -> tuple[Path, Path, Path, Path]:
     localDur = max(0.5, s.endSec - s.startSec)
     nBarsS = max(1, s.endMeasure - s.startMeasure + 1)
-    bpb = max(1, int(round(graph.timeSigNum * (4.0 / graph.timeSigDen))))
+    bpb = beatsPerBarForMeter(graph.timeSigNum, graph.timeSigDen)
     localBpm = float(np.clip(60.0 * nBarsS * bpb / localDur, 36.0, 210.0))
 
     def _emit(notesIn: list[NoteEvent], tag: str) -> tuple[Path, Path]:
@@ -460,7 +440,7 @@ def runHybridRopetreeDnaLoop(
 
     vObsFull = hotDb.vCqt if hotDb is not None else computePhaseInvariantCqt(fullAudio, ccfg, tuning=hallProf.tuningBins)
     synTuning = store.loadSynTuningBins(preset.name)
-    empLoaded = store.loadCodecWeights(preset.name, codecProfile) if codecProfile != "none" else None
+    empLoaded = store.loadCodecWeights(preset.name, codecProfile, cqtCfg=ccfg) if codecProfile != "none" else None
     weights = computeCodecCqtWeights(ccfg, codecProfile, empiricalWeights=(empLoaded[0] if empLoaded else None))
 
     residualBars: list[ResidualBar] = []

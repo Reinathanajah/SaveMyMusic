@@ -120,7 +120,7 @@ def evaluateDirtySlicesMusescore(
 
     sliceResiduals: dict[int, float] = {}
     residualBars: list[ResidualBar] = []
-    empW = _loadEmpiricalWeights(store, preset, codecProfile)
+    empW = _loadEmpiricalWeights(store, preset, codecProfile, cqtCfg)
     effSynTuning = _effectiveSynTuning(store, preset, synTuningBins)
 
     with tempfile.TemporaryDirectory(prefix="smm_res_batch_") as tmpdir:
@@ -184,10 +184,11 @@ def _loadEmpiricalWeights(
     store: DeTailStore | None,
     preset: InstrumentationPreset,
     codecProfile: CodecProfile,
+    cqtCfg: CQTConfig | None = None,
 ) -> np.ndarray | None:
     if store is None or codecProfile == "none":
         return None
-    loadedW = store.loadCodecWeights(preset.name, codecProfile)
+    loadedW = store.loadCodecWeights(preset.name, codecProfile, cqtCfg=cqtCfg)
     return loadedW[0] if loadedW is not None else None
 
 

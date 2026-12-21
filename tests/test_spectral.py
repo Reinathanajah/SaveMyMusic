@@ -5,9 +5,8 @@ from pathlib import Path
 import mido
 import numpy as np
 
-from engine.calibration.DeTailStore import DeTailStore
 from engine.Config import CQTConfig, NMFConfig
-from engine.Schema import CandidateNoteGraph, InstrumentationPreset, NoteEvent, StructureMap, SegmentStructure
+from engine.Schema import CandidateNoteGraph, InstrumentationPreset, NoteEvent
 from engine.spectral.CQTNMF import (
     computePhaseInvariantCqt,
     decodeActivationsToNotes,
@@ -118,3 +117,31 @@ def test_seed_midi_load_and_fusion(tmp_path: Path, duet_preset: InstrumentationP
     vc = [n for n in fused.notes if n.instrumentId == "cello"][0]
     assert vln.source == "fused" and vln.confidence > 0.80
     assert vc.source == "midi_seed" and vc.midiPitch == 48
+
+
+def test_rf3_06_midi_seed_piano_lh_routing_and_advisory_red_note_fusion() -> None:
+    """[RF3-06] solo_piano GM=1 routes bass C2->piano_lh & treble C5->piano_rh; fuseSeedMidi never crashes on advisory red notes."""
+    from engine.Config import loadPreset
+    from engine.spectral.MIDISeed import _mapProgramToInstrument
+
+    piano = loadPreset("solo_piano")
+    assert _mapProgramToInstrument(1, 36, piano) == "piano_lh"
+    assert _mapProgramToInstrument(1, 72, piano) == "piano_rh"
+
+    advisory = NoteEvent(
+        instrumentId="piano_rh", midiPitch=72, onsetSec=0.5, offsetSec=1.0,
+        velocity=75, confidence=0.60, source="advisory_red_imputation",
+        isAdvisoryRedNote=True, advisoryReason="test", advisoryConfidence=0.60,
+    )
+    baseGraph = CandidateNoteGraph(
+        presetName="solo_piano", durationSec=2.0, tempoBpm=120.0,
+        notes=[advisory], notesPerInstrument={"piano_rh": 1, "piano_lh": 0},
+    )
+    seedMatch = NoteEvent(
+        instrumentId="piano_rh", midiPitch=72, onsetSec=0.51, offsetSec=1.0,
+        velocity=80, confidence=0.75, source="midi_seed",
+    )
+    fused = fuseSeedMidi(baseGraph, [seedMatch])
+    assert len(fused.notes) >= 1
+    for n in fused.notes:
+        NoteEvent.model_validate(n.model_dump())

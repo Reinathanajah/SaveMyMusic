@@ -1,20 +1,14 @@
 """
 Sprint 10 Isolated Verification (`S10`: F29 DNA Harmonic Judge + Contextual Voice-Leading Spelling,
-F30 Motif-Guided `deepseek-reasoner` `PairedSwapPatch` + Strict Physical Allowlist + Zero-Audio-Egress,
 and F25 1-Pass Closed-Loop Bar RMS Calibration against REAL MuseScore 4.7.8 dry renders).
 ZERO mocks, ZERO `assert` statements!
 """
 from __future__ import annotations
 
-import json
 import sys
-import xml.etree.ElementTree as ET
-from collections import Counter
 from pathlib import Path
 
 import numpy as np
-import pretty_midi
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -24,7 +18,6 @@ from engine.calibration.MuseScoreOracle import midiToStepAlterOctave
 from engine.conductor.GlobalController import (
     _MUSESOUNDS_DYN_ORDER,
     calibrateBeatDynamicsClosedLoopRms,
-    evaluateDryWavEnvelopeMetrics,
 )
 from engine.Config import loadPreset
 from engine.dna.DNABridge import (
@@ -32,15 +25,7 @@ from engine.dna.DNABridge import (
     judgeAnomaliesWithDnaAndPopulis,
 )
 from engine.dna.DNASolver import BarDNAResult, SongDNAProfile
-from engine.refiner.Prompts import (
-    InpaintNotePatch,
-    PairedSwapPatch,
-    SymbolicPatchSet,
-    applySymbolicPatches,
-    assertZeroAudioEgress,
-    buildSymbolicRefinerPayload,
-)
-from engine.Schema import CandidateNoteGraph, NoteEvent, ResidualBar
+from engine.Schema import CandidateNoteGraph, NoteEvent
 
 
 def _require(cond: bool, msg: str) -> None:
@@ -158,52 +143,6 @@ def test_s10_f29_dna_harmonic_judge_and_triple_pruning() -> None:
     print("[S10-2] F29 DNA Harmonic Judge + Populis Anchor + Triple-Judge Pruning PASS (swaps=1, ghosts=1, Bar5 protected)")
 
 
-def test_s10_f30_byok_paired_swap_allowlist_and_zero_egress() -> None:
-    preset = loadPreset("solo_piano")
-    notes = [
-        NoteEvent(instrumentId="piano_rh", midiPitch=70, onsetSec=0.0, offsetSec=0.5, velocity=55, rawVelocity=55, confidence=0.76),
-        NoteEvent(instrumentId="piano_rh", midiPitch=64, onsetSec=0.5, offsetSec=1.0, velocity=85, rawVelocity=85, confidence=0.96),
-    ]
-    bars = [ResidualBar(measureNumber=1, startSec=0.0, endSec=2.0, cqtResidual=0.55, confidence=0.45, flagged=True)]
-    graph = CandidateNoteGraph(presetName="solo_piano", durationSec=2.0, tempoBpm=120.0, notes=notes, residualBars=bars)
-    eigenCtx = {
-        "paired_swap_candidates": [
-            {"note_index": 0, "measure": 1, "inst": "piano_rh", "from_pitch": 70, "to_pitch": 69, "swap_kind": "semitone", "onset_sec": 0.0, "surplus_db": 6.2, "deficit_db": -7.8, "coherence_delta": 0.25},
-        ],
-        "missing_note_candidates": [
-            {"measure": 1, "inst": "piano_lh", "midi": 57, "onset_sec": 0.0, "offset_sec": 0.5, "surplus_db": 5.5, "harmonic_comb": 0.85, "phase_coherence": 0.72},
-        ],
-        "spurious_note_candidates": [],
-    }
-    payload = buildSymbolicRefinerPayload(
-        graph=graph,
-        preset=preset,
-        eigenAnomalies=eigenCtx,
-        dnaHarmonicJudgments=[{"anomaly_type": "paired_swap", "measure_number": 1, "verdict": "confirm_swap"}],
-        motifAnchorComparisons=[{"reprise_bar": 1, "anchor_bar": 1, "transposition_semitones": 0}],
-    )
-    assertZeroAudioEgress(payload)
-    _require("dna_harmonic_judgments" in payload and "motif_anchor_comparisons" in payload, "Missing S10 payload fields")
-
-    # Propose 1 allowlisted swap (0: 70->69), 1 ROGUE non-allowlisted swap (1: 64->65),
-    # 1 allowlisted inpaint (57@0.0s), and 1 ROGUE ungrounded inpaint (88@1.2s)
-    patch = SymbolicPatchSet(
-        pairedSwapFixes=[
-            PairedSwapPatch(noteIndex=0, instrumentId="piano_rh", oldMidiPitch=70, newMidiPitch=69, swapKind="semitone", reason="allowlisted"),
-            PairedSwapPatch(noteIndex=1, instrumentId="piano_rh", oldMidiPitch=64, newMidiPitch=65, swapKind="semitone", reason="rogue"),
-        ],
-        inpaintedNotes=[
-            InpaintNotePatch(measureNumber=1, instrumentId="piano_lh", midiPitch=57, onsetSec=0.02, offsetSec=0.50, dynamic="mf", reason="backed"),
-            InpaintNotePatch(measureNumber=1, instrumentId="piano_rh", midiPitch=88, onsetSec=1.20, offsetSec=1.60, dynamic="mf", reason="hallucinated"),
-        ],
-    )
-    upd, rep = applySymbolicPatches(graph, preset, patch, eigenAnomalies=eigenCtx)
-    _require(rep.pairedSwapsApplied == 1 and rep.inpaintedNotesAdded == 1 and rep.rejectedPatches == 2, f"Allowlist guard failed: {rep}")
-    pitches = sorted(n.midiPitch for n in upd.notes)
-    _require(pitches == [57, 64, 69], f"Unexpected post-patch pitches: {pitches}")
-    print("[S10-3] F30 BYOK PairedSwapPatch Allowlist + Anti-Hallucination Inpaint Guard + Zero-Audio-Egress PASS")
-
-
 def test_s10_f25_closed_loop_bar_rms_calibration() -> None:
     sr = 44100
     preset = loadPreset("solo_piano")
@@ -232,119 +171,3 @@ def test_s10_f25_closed_loop_bar_rms_calibration() -> None:
     rB34 = float(np.mean([_MUSESOUNDS_DYN_ORDER.index(d) for d in calG.beatPlaybackDynamics[8:]]))
     _require(rB12 >= rB34 + 1.0, f"Closed-loop RMS failed to boost quiet Bar1-2 above loud Bar3-4: {calG.beatPlaybackDynamics}")
     print(f"[S10-4] F25 Closed-Loop Bar RMS Calibration PASS: pre_MAE={rep.barRmsMaeDb:.2f}dB, shift={rep.headroomShiftDb:+.2f}dB, dyn_changed={rep.dynamicLevelsChanged}, Bar1-2_rank={rB12:.1f} > Bar3-4_rank={rB34:.1f}")
-
-
-def test_s10_real_kissin_and_neeman_gates() -> None:
-    pytest.skip("historical snapshot replaced by test_live_kissin_truth_gate.py")
-
-    gtXml = ROOT / "data/blind_benchmarks/chopin_winter_wind/hidden_ground_truth.musicxml"
-    stepPc = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
-
-    def _parse(p: Path):
-        r = ET.parse(p).getroot()
-        ms = r.findall("part")[0].findall("measure")
-        barsAll, barsSt, barsSp = [], [], []
-        att = derr = tups = slurs = stacs = n32 = 0
-        for m in ms:
-            pcAll = Counter(); sp = {1: Counter(), 2: Counter()}; spSpell = Counter(); vs = {}
-            for ch in m:
-                if ch.tag != "note": continue
-                if ch.find("chord") is None:
-                    v = ch.findtext("voice") or "1"
-                    vs[v] = vs.get(v, 0) + int(ch.findtext("duration") or "0")
-                nots = ch.find("notations")
-                if nots is not None:
-                    if any(tp.attrib.get("type") == "start" for tp in nots.findall("tuplet")): tups += 1
-                    if any(sl.attrib.get("type") == "start" for sl in nots.findall("slur")): slurs += 1
-                    arts = nots.find("articulations")
-                    if arts is not None and arts.find("staccato") is not None: stacs += 1
-                if ch.find("rest") is not None: continue
-                if ch.findtext("type") == "32nd": n32 += 1
-                if any(t.attrib.get("type") == "stop" for t in ch.findall("tie")): continue
-                att += 1
-                pe = ch.find("pitch")
-                if pe is not None:
-                    st = pe.findtext("step") or "C"; al = int(pe.findtext("alter") or "0"); oc = int(pe.findtext("octave") or "4")
-                    midi = (oc + 1) * 12 + stepPc[st] + al
-                    pcAll[midi] += 1; sp[int(ch.findtext("staff") or "1")][midi] += 1; spSpell[(midi, st, al)] += 1
-            for sv in vs.values():
-                if sv != 96: derr += 1
-            barsAll.append(pcAll); barsSt.append(sp); barsSp.append(spSpell)
-        return len(ms), att, derr, tups, slurs, stacs, n32, barsAll, barsSt, barsSp
-
-    _, _, _, _, _, _, _, gtAll, gtSt, gtSp = _parse(gtXml)
-    gtTot = sum(gtAll, Counter())
-
-    km, katt, kderr, ktups, kslurs, kstacs, kn32, kAll, kSt, kSp = _parse(kXml)
-    kTot = sum(kAll, Counter())
-    kEx = sum((gtTot & kTot).values())
-    kF1 = 2 * kEx / max(1, sum(gtTot.values()) + sum(kTot.values()))
-    kFn = sum((gtTot - kTot).values())
-    bf1s = [2 * sum((gtAll[i] & kAll[i]).values()) / max(1, sum(gtAll[i].values()) + sum(kAll[i].values())) for i in range(min(len(gtAll), len(kAll)))]
-    strictF1 = sum(bf1s) / max(1, len(bf1s))
-    barsLt = sum(1 for x in bf1s if x < 0.75)
-
-    spMatch = spTot = 0
-    for i in range(min(len(gtSp), len(kSp))):
-        for (midi, st, al), cnt in (gtSp[i] & kSp[i]).items():
-            if al != 0: spMatch += cnt
-        for (midi, st, al), cnt in gtSp[i].items():
-            if al != 0: spTot += min(cnt, kAll[i][midi])
-    spellPct = 100.0 * spMatch / max(1, spTot)
-
-    pm = pretty_midi.PrettyMIDI(str(kMid))
-    p90 = float(np.percentile([(nn.end - nn.start) * 1000.0 for inst in pm.instruments for nn in inst.notes], 90))
-
-    # Verify live DeepSeek Reasoner receipt exists and succeeded HTTP 200
-    _require(kByok.exists(), "Live BYOK trace JSON missing for Kissin S10!")
-    bt = json.loads(kByok.read_text(encoding="utf-8"))
-    calls = bt.get("calls", [])
-    _require(len(calls) >= 1 and int(calls[0].get("http_status", 0)) == 200 and calls[0].get("model") == "deepseek-reasoner", f"Invalid BYOK receipt: {calls}")
-
-    # Verify real dry MS4 WAV closed-loop RMS improvement
-    from engine.ingress.FFmpegLoader import decodeAudio, detectAudioLeadInSec
-    yLive, sr = decodeAudio(ROOT / "data/blind_benchmarks/chopin_winter_wind_kissin/live_recording.m4a", sampleRate=44100)
-    lead = detectAudioLeadInSec(yLive, sr)
-    ySyn, _ = decodeAudio(kWav, sampleRate=44100)
-    envM = evaluateDryWavEnvelopeMetrics(
-        liveAudio=yLive,
-        synAudio=ySyn[: int(round((pm.get_end_time() + 1.0) * sr))],
-        beatTemposBpm=[115.0] * 384,
-        beatsPerBar=4,
-        leadInSec=lead,
-        sampleRate=sr,
-    )
-
-    _require(km == 96 and kderr == 0, f"Kissin S10 bars={km}, derr={kderr}")
-    _require(kF1 >= 0.9785, f"Kissin S10 GlobalF1={kF1:.4f} regressed below S9!")
-    _require(kFn <= 85, f"Kissin S10 FN={kFn} > 85!")
-    _require(barsLt <= 4, f"Kissin S10 Bars<0.75={barsLt} > 4!")
-    _require(p90 <= 200.0, f"Kissin S10 p90={p90:.1f}ms > 200ms!")
-    _require(abs(envM["intro_diff_db"]) <= 3.5, f"Kissin S10 Intro_diff={envM['intro_diff_db']:+.2f}dB failed closed-loop target!")
-    _require(envM["raw_20ms_env_corr"] >= 0.625, f"Kissin S10 RAW_Env={envM['raw_20ms_env_corr']:.4f} regressed!")
-
-    # Neeman generalization gate
-    nm, natt, nderr, _, _, _, _, nAll, _, _ = _parse(nXml)
-    nTot = sum(nAll, Counter())
-    nEx = sum((gtTot & nTot).values())
-    nF1 = 2 * nEx / max(1, sum(gtTot.values()) + sum(nTot.values()))
-    _require(nderr == 0 and nF1 >= 0.9870, f"Neeman S10 regressed: F1={nF1:.4f}, derr={nderr}")
-    print(
-        f"[S10-5] Real MS4.7.8 + LIVE deepseek-reasoner PASS: Kissin GlobalF1={kF1:.4f}, StrictF1={strictF1:.4f}, "
-        f"Bars<0.75={barsLt}, Spell={spellPct:.1f}%, Intro={envM['intro_diff_db']:+.2f}dB, RAW_Env={envM['raw_20ms_env_corr']:.4f} | "
-        f"Neeman GlobalF1={nF1:.4f}"
-    )
-
-
-def main() -> int:
-    test_s10_f11_f29_contextual_voice_leading_spelling()
-    test_s10_f29_dna_harmonic_judge_and_triple_pruning()
-    test_s10_f30_byok_paired_swap_allowlist_and_zero_egress()
-    test_s10_f25_closed_loop_bar_rms_calibration()
-    test_s10_real_kissin_and_neeman_gates()
-    print("\nALL SPRINT 10 ISOLATED TESTS PASSED (0 ERRORS)!")
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

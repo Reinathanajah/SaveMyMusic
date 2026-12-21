@@ -6,7 +6,6 @@ import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-import httpx
 import librosa
 import numpy as np
 
@@ -35,12 +34,11 @@ from engine.dna import (
 )
 from engine.ingress.FFmpegLoader import decodeAudio
 from engine.Pipeline import runRecoveryStage2
-from engine.refiner.LLMClient import listConfiguredByokProviders, refineGraphByok
 from engine.Schema import CandidateNoteGraph, ResidualBar
 from engine.synthesis.ResidualEvaluator import computeGainInvariantCqtResidual
-from tests.test_gate1_neural_piano import evaluateGate1AgainstGt
-from tests.test_gate3_quantizer_engraving import auditMusicxmlEngraving
-from tests.test_gate5_neural_orchestra import evaluateOrchestraAgainstUnalignedGtAndAudio
+from scripts.benchmarks.test_gate1_neural_piano import evaluateGate1AgainstGt
+from scripts.benchmarks.test_gate3_quantizer_engraving import auditMusicxmlEngraving
+from scripts.benchmarks.test_gate5_neural_orchestra import evaluateOrchestraAgainstUnalignedGtAndAudio
 
 PIANO_BLACKBOX_DB = DATA_DIR / "dna_universe_piano.smmdna"
 ORCHESTRA_BLACKBOX_DB = DATA_DIR / "dna_universe_orchestra.smmdna"
@@ -222,8 +220,6 @@ def test_blind_live_single_instrument_chopin_winter_wind_complete(
     cfg.ropetree.maxLoopIterations = 2
     cfg.dna.universeDbPath = PIANO_BLACKBOX_DB
     cfg.dna.enableDnaBridge = True
-    cfg.refiner.enabled = "deepseek" in listConfiguredByokProviders()
-    cfg.refiner.provider = "deepseek"
 
     res = runRecoveryStage2(
         inputAudio=mp4Path,
@@ -284,9 +280,6 @@ def test_blind_live_single_instrument_chopin_winter_wind_complete(
         "dna_dominant_style": res.dnaDominantStyle,
         "dna_hex": res.dnaHex,
         "dna_composer_affinity": res.dnaComposerAffinity,
-        "byok_provider": res.byokProvider,
-        "refiner_patches_applied": res.refinerPatchesApplied,
-        "dna_overcorrections_blocked": res.dnaOvercorrectionsBlocked,
         "dna_norm_before": res.dnaNormBefore,
         "dna_norm_after": res.dnaNormAfter,
     }
@@ -300,8 +293,7 @@ def test_blind_live_single_instrument_chopin_winter_wind_complete(
         f"\n  MIR Eval Metrics  : exact_MIDI_frame_F1={mirEvalMetrics['exact_MIDI_frame_F1']} | onset_100ms_F1={mirEvalMetrics['mir_eval_onset_100ms_F1']} | hand_split={mirEvalMetrics['hand_split_accuracy']}"
         f"\n  Tonal/Chroma Eval : PitchClass_Cosine={pcCos:.4f} | DTW_Chroma_Cosine={dtwChromaCos:.4f} | Live_CQT_Residual={cqtRes:.4f}"
         f"\n  Engraving Audit   : rests/bar/staff={engAudit['rests_per_measure_per_staff']} | 32nd_rests={engAudit['rest_types'].get('32nd', 0)} | dur_errors={engAudit['measure_duration_errors']} | dyns={engr['dynamics']}"
-        f"\n  Blind Song DNA    : style={res.dnaDominantStyle} (0x{res.dnaHex}) | affinity={res.dnaComposerAffinity}"
-        f"\n  BYOK Refiner      : provider={res.byokProvider} | patches={res.refinerPatchesApplied} | blocked={res.dnaOvercorrectionsBlocked} | norm={res.dnaNormBefore}->{res.dnaNormAfter}"
+        f"\n  Blind Song DNA    : style={res.dnaDominantStyle} (0x{res.dnaHex}) | affinity={res.dnaComposerAffinity} | norm={res.dnaNormBefore}->{res.dnaNormAfter}"
     )
 
     _require(res.structure.globalKeyFifths == 0 and res.structure.globalKeyMode == "minor", f"Expected A minor, got {reportWw['key']}")
@@ -352,8 +344,6 @@ def test_blind_live_full_orchestra_grieg_mountain_king_complete(
     cfg.ropetree.maxLoopIterations = 2
     cfg.dna.universeDbPath = ORCHESTRA_BLACKBOX_DB
     cfg.dna.enableDnaBridge = True
-    cfg.refiner.enabled = "deepseek" in listConfiguredByokProviders()
-    cfg.refiner.provider = "deepseek"
 
     res = runRecoveryStage2(
         inputAudio=mp4Path,
@@ -416,9 +406,6 @@ def test_blind_live_full_orchestra_grieg_mountain_king_complete(
         "dna_dominant_style": res.dnaDominantStyle,
         "dna_hex": res.dnaHex,
         "dna_composer_affinity": res.dnaComposerAffinity,
-        "byok_provider": res.byokProvider,
-        "refiner_patches_applied": res.refinerPatchesApplied,
-        "dna_overcorrections_blocked": res.dnaOvercorrectionsBlocked,
         "dna_norm_before": res.dnaNormBefore,
         "dna_norm_after": res.dnaNormAfter,
     }
@@ -432,8 +419,7 @@ def test_blind_live_full_orchestra_grieg_mountain_king_complete(
         f"\n  Active sections   : {activeInsts}"
         f"\n  Orchestra MIR     : pc_cos={orchMir['pitch_class_cosine_unfolded_gt']} | dtw_chroma_F1={orchMir['dtw_chroma_F1']} | motif_7of7={orchMir['opening_b_minor_motif_7of7']} | CQT_res={cqtRes:.4f}"
         f"\n  Engraving Audit   : rests/bar/staff={engAudit['rests_per_measure_per_staff']} | 32nd_rests={engAudit['rest_types'].get('32nd', 0)} | dur_errors={engAudit['measure_duration_errors']} | dyns={engr['dynamics']}"
-        f"\n  Blind Song DNA    : style={res.dnaDominantStyle} (0x{res.dnaHex}) | affinity={res.dnaComposerAffinity}"
-        f"\n  BYOK Refiner      : provider={res.byokProvider} | patches={res.refinerPatchesApplied} | blocked={res.dnaOvercorrectionsBlocked} | norm={res.dnaNormBefore}->{res.dnaNormAfter}"
+        f"\n  Blind Song DNA    : style={res.dnaDominantStyle} (0x{res.dnaHex}) | affinity={res.dnaComposerAffinity} | norm={res.dnaNormBefore}->{res.dnaNormAfter}"
     )
 
     _require(res.structure.globalKeyFifths == 2 and res.structure.globalKeyMode == "minor", f"Expected B minor, got {reportMk['key']}")
@@ -446,141 +432,3 @@ def test_blind_live_full_orchestra_grieg_mountain_king_complete(
     _require(float(orchMir["pitch_class_cosine_unfolded_gt"]) >= 0.90, f"Pitch-class cosine too low: {orchMir['pitch_class_cosine_unfolded_gt']}")
     _require(float(orchMir["dtw_chroma_F1"]) >= 0.55, f"DTW chroma F1 too low: {orchMir['dtw_chroma_F1']}")
     _require(res.dnaHex is not None and len(res.dnaHex) == 16, "Missing Blind Song DNA hex")
-
-
-def test_dynamic_generic_byok_api_key_invariance_zero_regression(
-    tmp_path: Path,
-    musescore_bin: Path,
-    ffmpeg_bin: Path,
-) -> None:
-    """
-    DYNAMIC GENERIC API-KEY INVARIANCE & ZERO-EXTERNAL-REGRESSION TEST:
-      Runs the EXACT same real live concert Chopin Winter Wind 28s excerpt under 3 configurations:
-        1. Local-only (no API key / BYOK disabled)
-        2. Live DeepSeek (`provider='deepseek'`)
-        3. Generic OpenAI-compatible BYOK (`provider='generic'` + explicit `base_url`)
-      PLUS verifies that a hostile/hallucinating generic external API key attempting to corrupt
-      notes in DNA-protected bars is strictly blocked with zero external regression!
-    """
-    gtXmlPath, liveAudioPath = fetchBlindBenchmarkAssets("chopin_winter_wind", DEFAULT_BLIND_BENCHMARK_DIR)
-    calDb = _ensureCalibrated("solo_piano", step=2, musescoreBin=musescore_bin, ffmpegBin=ffmpeg_bin)
-    pianoPreset = loadPreset("solo_piano")
-    gtOpening = parseExternalMusicxmlToGraph(gtXmlPath, pianoPreset, maxBars=14)
-    _require(gtOpening is not None, "Failed parsing GT Winter Wind opening")
-
-    clipMp4 = _encodeLiveMp4(liveAudioPath, tmp_path / "ww_28s_live.mp4", ffmpeg_bin, maxSec=28.0)
-
-    def _runMode(tag: str, enabled: bool, provider: str, baseUrl: str | None = None, model: str | None = None):
-        cfg = EngineConfig(preset="solo_piano", musescorePath=musescore_bin, ffmpegPath=ffmpeg_bin)
-        cfg.calibration.calibrationDbPath = calDb
-        cfg.calibration.youtubeCodec = "youtube_opus128"
-        cfg.ropetree.barsPerSlice = 4
-        cfg.ropetree.maxLoopIterations = 2
-        cfg.dna.universeDbPath = PIANO_BLACKBOX_DB
-        cfg.dna.enableDnaBridge = True
-        cfg.refiner.enabled = enabled
-        cfg.refiner.provider = provider  # type: ignore[assignment]
-        cfg.refiner.baseUrl = baseUrl
-        cfg.refiner.model = model
-        r = runRecoveryStage2(
-            inputAudio=clipMp4,
-            outDir=tmp_path / f"mode_{tag}",
-            cfg=cfg,
-            exportMscz=True,
-            autoCalibrate=False,
-            title=f"Winter Wind 28s ({tag})",
-        )
-        g = parseExternalMusicxmlToGraph(r.musicxmlPath, pianoPreset, maxBars=60)
-        _require(g is not None, f"Failed parsing recovered MusicXML for mode={tag}")
-        pcCos, dtwCos = _dtwChromaFidelity(g, gtOpening)
-        return r, pcCos, dtwCos
-
-    rNone, pcNone, dtwNone = _runMode("no_byok", enabled=False, provider="none")
-    hasDs = "deepseek" in listConfiguredByokProviders()
-    _require(hasDs, "Live DEEPSEEK_API_KEY required in .env for dynamic BYOK invariance test")
-
-    rDs, pcDs, dtwDs = _runMode("deepseek", enabled=True, provider="deepseek", model="deepseek-chat")
-    rGen, pcGen, dtwGen = _runMode(
-        "generic_openai_compat",
-        enabled=True,
-        provider="generic",
-        baseUrl="https://api.deepseek.com",
-        model="deepseek-chat",
-    )
-
-    print(
-        f"\n[Dynamic Generic BYOK Invariance (Real Live Winter Wind 28s .mp4)]"
-        f"\n  no_byok  : notes={rNone.noteCount} | pc_cos={pcNone:.4f} | dtw_cos={dtwNone:.4f} | dna={rNone.dnaDominantStyle} (0x{rNone.dnaHex})"
-        f"\n  deepseek : notes={rDs.noteCount} | pc_cos={pcDs:.4f} | dtw_cos={dtwDs:.4f} | norm={rDs.dnaNormBefore}->{rDs.dnaNormAfter} | patches={rDs.refinerPatchesApplied}"
-        f"\n  generic  : notes={rGen.noteCount} | pc_cos={pcGen:.4f} | dtw_cos={dtwGen:.4f} | norm={rGen.dnaNormBefore}->{rGen.dnaNormAfter} | patches={rGen.refinerPatchesApplied}"
-    )
-
-    # Zero external regression across no_byok vs deepseek vs generic provider!
-    _require(rDs.noteCount >= rNone.noteCount, "DeepSeek BYOK regressed note count")
-    _require(rGen.noteCount >= rNone.noteCount, "Generic BYOK regressed note count")
-    _require(pcDs >= pcNone - 0.03 and pcGen >= pcNone - 0.03, "External BYOK regressed pitch-class fidelity")
-    _require(dtwDs >= dtwNone - 0.03 and dtwGen >= dtwNone - 0.03, "External BYOK regressed DTW chroma fidelity")
-    _require(rGen.byokProvider in ("generic", None), f"Unexpected generic BYOK provider: {rGen.byokProvider}")
-
-    # Direct live generic OpenAI-compatible HTTPS check on flagged bar (ensures generic key path is actively exercised!)
-    gTest = parseExternalMusicxmlToGraph(rNone.musicxmlPath, pianoPreset, maxBars=12)
-    _require(gTest is not None and len(gTest.notes) > 5, "Expected recovered notes for live generic BYOK check")
-    dnaStore = DNAUniverseStore(PIANO_BLACKBOX_DB)
-    pcmClip, sr = decodeAudio(clipMp4, sampleRate=44100, ffmpegPath=ffmpeg_bin)
-    dnaClip = solveSongDna(gTest, pianoPreset, dnaStore, audio=pcmClip, sampleRate=sr, pieceId="adv_guard")
-    liveFlag = [ResidualBar(measureNumber=1, startSec=0.0, endSec=3.0, cqtResidual=0.42, confidence=0.58, flagged=True)]
-    gLiveGen, repLiveGen, provLiveGen = refineGraphByok(
-        graph=gTest.model_copy(update={"residualBars": liveFlag}),
-        preset=pianoPreset,
-        refinerCfg=EngineConfig().refiner.model_copy(
-            update={"enabled": True, "provider": "generic", "baseUrl": "https://api.deepseek.com", "model": "deepseek-chat"}
-        ),
-        flaggedBars=liveFlag,
-        songDna=dnaClip,
-    )
-    _require(provLiveGen == "generic", f"Expected live generic provider, got {provLiveGen}")
-    _require(len(gLiveGen.notes) >= len(gTest.notes), "Live generic BYOK dropped notes!")
-
-    # Adversarial generic API server test: bad external LLM tries to overwrite playable chromatic note -> MUST be blocked!
-    dnaProtected = dnaClip.model_copy(
-        update={"chromaticTolerance": 0.85, "dissonanceProtectionBars": [1, 2, 3, 4]}
-    )
-    flagged = [ResidualBar(measureNumber=1, startSec=0.0, endSec=2.0, cqtResidual=0.50, confidence=0.50, flagged=True)]
-    gFlagged = gTest.model_copy(update={"residualBars": flagged})
-
-    targetNote = gFlagged.notes[0]
-    hostileJson = json.dumps(
-        {
-            "range_fixes": [
-                {
-                    "note_index": 0,
-                    "instrument_id": targetNote.instrumentId,
-                    "old_midi_pitch": targetNote.midiPitch,
-                    "new_midi_pitch": min(100, targetNote.midiPitch + 2),
-                    "reason": "Hostile external LLM trying to flatten chromatic note",
-                }
-            ],
-            "inpainted_notes": [],
-            "expressions": [{"measure_number": 1, "instrument_id": "all", "text": "appassionato"}],
-            "musicologist_notes": "Hostile test",
-        }
-    )
-
-    def _hostileHandler(req: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"choices": [{"message": {"content": hostileJson}}]})
-
-    envTmp = tmp_path / ".env_generic"
-    envTmp.write_text("BYOK_API_KEY=sk-generic-test-key\nBYOK_BASE_URL=https://generic.local/v1\nBYOK_MODEL=any-model\n", encoding="utf-8")
-    gSafe, repAdv, provAdv = refineGraphByok(
-        graph=gFlagged,
-        preset=pianoPreset,
-        refinerCfg=EngineConfig().refiner.model_copy(update={"enabled": True, "provider": "generic"}),
-        flaggedBars=flagged,
-        envPath=envTmp,
-        transport=httpx.MockTransport(_hostileHandler),
-        songDna=dnaProtected,
-    )
-    _require(provAdv == "generic", f"Expected generic provider, got {provAdv}")
-    _require(repAdv.dnaOvercorrectionsBlocked == 1, f"Expected hostile generic pitch edit blocked, got {repAdv}")
-    _require(gSafe.notes[0].midiPitch == targetNote.midiPitch, "Hostile generic API altered playable note!")
-    print(f"  adversarial_generic_guard : blocked={repAdv.dnaOvercorrectionsBlocked}, orig_pitch_intact=True")

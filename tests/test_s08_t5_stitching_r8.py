@@ -8,7 +8,6 @@ import numpy as np
 from engine.Config import CQTConfig, SynthesisConfig
 from engine.coupled.PosteriorAttributeFuser import (
     applyT5OnsetAndDualOffsetFusion,
-    computeDualOffsetsA7,
     fuseVelocityA9A20,
     refineOnsetA9A3,
 )

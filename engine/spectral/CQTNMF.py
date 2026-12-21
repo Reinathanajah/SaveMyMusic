@@ -473,6 +473,7 @@ def transcribeAudioNmf(
         presetName=preset.name,
         instrumentIds=instIds,
         dynamic=dynamic,
+        cqtCfg=ccfg,
     )
     if vObsPrecomputed is not None:
         V = np.asarray(vObsPrecomputed, dtype=np.float64)
@@ -502,7 +503,12 @@ def transcribeAudioNmf(
         nmfCfg=ncfg,
         durationSec=structure.durationSec,
     )
-    notes = assignDuplicateTailVoices(notes, store=store, presetName=preset.name)
+    notes = assignDuplicateTailVoices(
+        notes,
+        store=store,
+        presetName=preset.name,
+        tempoBpm=structure.globalTempoBpm,
+    )
 
     counts: dict[str, int] = {inst.id: 0 for inst in preset.instruments}
     for n in notes:
