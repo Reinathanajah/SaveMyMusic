@@ -31,7 +31,7 @@ from engine.spectral.NeuralOrchestra import (
 from engine.structure import detectKeyFromNotes, trackDynamicBeatsAndTempo
 from engine.synthesis.ArticulationFSM import applyArticulationFsm
 from engine.synthesis.DynamicMixerSolver import solveDynamicsAndMixer
-from tests.test_gate3_quantizer_engraving import auditMusicxmlEngraving
+from scripts.benchmarks.test_gate3_quantizer_engraving import auditMusicxmlEngraving
 
 
 def evaluateOrchestraAgainstUnalignedGtAndAudio(

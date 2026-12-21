@@ -46,7 +46,7 @@ from engine.structure.BeatTracker import trackDynamicBeatsAndTempo
 from engine.structure.KeyDetector import detectKeyFromNotes
 from engine.synthesis.ArticulationFSM import applyArticulationFsm
 from engine.synthesis.DynamicMixerSolver import solveDynamicsAndMixer
-from tests.test_gate1_neural_piano import evaluateGate1AgainstGt
+from scripts.benchmarks.test_gate1_neural_piano import evaluateGate1AgainstGt
 
 
 def _require(cond: bool, msg: str) -> None:

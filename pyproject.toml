@@ -32,3 +32,11 @@ include = ["engine*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = [
+    "live_ms4: requires real local MuseScore4.exe rendering",
+    "live_ffmpeg: requires real local ffmpeg binary",
+    "live_weights: requires local gitignored neural checkpoints (2.0.pt / YourMT3+)",
+    "live_assets: requires local blind benchmark or training audio assets",
+    "slow: long-running end-to-end verification suite",
+    "benchmark: full-piece live audio/score benchmark",
+]

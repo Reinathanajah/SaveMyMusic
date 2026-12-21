@@ -11,7 +11,7 @@ import mir_eval
 import numpy as np
 import soundfile as sf
 
-from engine.Config import CQTConfig, EngineConfig, PROJECT_ROOT, RefinerConfig, resolveMusescorePath
+from engine.Config import CQTConfig, EngineConfig, PROJECT_ROOT, resolveMusescorePath
 from engine.export.MuseScoreAdapter import apply3bandEqTiltPcm
 from engine.ingress.FFmpegLoader import decodeAudio
 from engine.ingress.HallReverb import estimateHallAcoustics
@@ -200,15 +200,7 @@ def runStep5DualBenchmark() -> None:
         recOut = outRoot / tag
         recOut.mkdir(parents=True, exist_ok=True)
 
-        cfg = EngineConfig(
-            preset="solo_piano",
-            refiner=RefinerConfig(
-                enabled=True,
-                provider="deepseek",
-                model="deepseek-reasoner",
-                timeoutSec=150.0,
-            ),
-        )
+        cfg = EngineConfig(preset="solo_piano")
         cfg.calibration.youtubeCodec = "social_lossy_mix"
         cfg.dna.enableDnaBridge = True
 
@@ -309,8 +301,6 @@ def runStep5DualBenchmark() -> None:
             "dna_dominant_style": res.dnaDominantStyle,
             "dna_hex": res.dnaHex,
             "dna_composer_affinity": res.dnaComposerAffinity,
-            "byok_provider": res.byokProvider,
-            "refiner_patches_applied": res.refinerPatchesApplied,
             "bar2_rh": bar2Rh,
             "bar5_b1_rh": bar5B1Rh,
             "coda_crushed_2nds": crushed2nds,
@@ -328,8 +318,6 @@ def runStep5DualBenchmark() -> None:
         print(json.dumps(recSummary, indent=2))
 
         # Hard real-world assertions (ZERO assert!)
-        if res.byokProvider != "deepseek":
-            raise RuntimeError(f"{tag}: Expected live deepseek-reasoner provider, got {res.byokProvider}")
         if asCfg.get("activeSoundProfile") != "MuseSounds" or len(asCfg.get("aux", [])) < 1:
             raise RuntimeError(f"{tag}: MSCZ virtual acoustic adapter did not populate Muse Reverb aux!")
         if hiddenTempos < 50:

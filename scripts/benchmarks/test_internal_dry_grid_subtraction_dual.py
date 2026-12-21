@@ -12,7 +12,7 @@ import librosa
 import numpy as np
 import soundfile as sf
 
-from engine.Config import CQTConfig, EngineConfig, ExportConfig, PROJECT_ROOT, RefinerConfig, resolveMusescorePath
+from engine.Config import CQTConfig, EngineConfig, ExportConfig, PROJECT_ROOT, resolveMusescorePath
 from engine.ingress.FFmpegLoader import decodeAudio
 from engine.ingress.HallReverb import estimateHallAcoustics
 from engine.Pipeline import runRecoveryStage2
@@ -242,12 +242,6 @@ def runDryInternalDualBenchmark() -> None:
                 gridSubdivision=4,
                 applyMusescoreMixerAdapter=False,  # STRICTLY ZERO MIXER OVERRIDE!
             ),
-            refiner=RefinerConfig(
-                enabled=True,
-                provider="deepseek",
-                model="deepseek-reasoner",
-                timeoutSec=150.0,
-            ),
         )
         cfg.calibration.youtubeCodec = "social_lossy_mix"
         cfg.dna.enableDnaBridge = True
@@ -295,9 +289,6 @@ def runDryInternalDualBenchmark() -> None:
             "note_count": res.noteCount,
             "pedal_count": res.pedalCount,
             "sphere_hidden_beats": res.sphereHiddenBeats,
-            "byok_provider": res.byokProvider,
-            "refiner_patches_applied": res.refinerPatchesApplied,
-            "dna_overcorrections_blocked": res.dnaOvercorrectionsBlocked,
             "dna_dominant_style": res.dnaDominantStyle,
             "xml_expressive_and_f1": xmlAudit,
             "dry_grid_x_time_subtraction": gridSub,

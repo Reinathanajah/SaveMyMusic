@@ -127,7 +127,6 @@ def main() -> int:
     _check(p3.enableRtreeCircle2FamilyPromotion, "Tier 3 Circle 2 must be ON", failures)
     _check(p3.neuralBusFeedbackMode == "full", f"Tier 3 neural_bus_feedback mismatch: {p3.neuralBusFeedbackMode}", failures)
     _check(p3.ropetreeMaxDepth == 3, f"Tier 3 depth should be 3: {p3.ropetreeMaxDepth}", failures)
-    _check(p3.byokMode == "full_xhigh", f"Tier 3 BYOK mode should be full_xhigh: {p3.byokMode}", failures)
 
     concertoPreset = InstrumentationPreset(
         name="piano_concerto",

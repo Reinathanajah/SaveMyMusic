@@ -30,8 +30,8 @@ from engine.spectral.NeuralPiano import RawPianoNote, splitPianoHandsDp
 from engine.structure import detectKey, detectKeyFromNotes, trackDynamicBeatsAndTempo
 from engine.synthesis.ArticulationFSM import applyArticulationFsm
 from engine.synthesis.DynamicMixerSolver import solveDynamicsAndMixer
-from tests.test_gate1_neural_piano import evaluateGate1AgainstGt
-from tests.test_gate3_quantizer_engraving import auditMusicxmlEngraving
+from scripts.benchmarks.test_gate1_neural_piano import evaluateGate1AgainstGt
+from scripts.benchmarks.test_gate3_quantizer_engraving import auditMusicxmlEngraving
 
 
 def main() -> None:

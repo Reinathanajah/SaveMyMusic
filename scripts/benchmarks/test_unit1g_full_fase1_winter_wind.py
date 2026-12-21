@@ -20,7 +20,6 @@ from engine.Config import (
     DNAUniverseConfig,
     EngineConfig,
     ExportConfig,
-    RefinerConfig,
     RopeTreeConfig,
     SynthesisConfig,
     loadPreset,
@@ -28,8 +27,7 @@ from engine.Config import (
 )
 from engine.dna.CorpusBuilder import parseExternalMusicxmlToGraph
 from engine.Pipeline import runRecoveryStage2
-from engine.refiner.LLMClient import listConfiguredByokProviders
-from tests.test_gate1_neural_piano import evaluateGate1AgainstGt
+from scripts.benchmarks.test_gate1_neural_piano import evaluateGate1AgainstGt
 
 
 def _require(cond: bool, msg: str) -> None:
@@ -46,10 +44,6 @@ def runFullFase1WinterWind() -> dict:
 
     _require(audioPath.exists(), f"Missing Winter Wind live audio: {audioPath}")
     _require(gtXml.exists(), f"Missing Winter Wind GT XML: {gtXml}")
-    _require(
-        "deepseek" in listConfiguredByokProviders(),
-        "DEEPSEEK_API_KEY not found in .env — required for Unit 1G deepseek-reasoner verification!",
-    )
 
     cfg = EngineConfig(
         preset="solo_piano",
@@ -66,13 +60,6 @@ def runFullFase1WinterWind() -> dict:
             universeDbPath=DATA_DIR / "dna_universe_piano.smmdna",
             codecProfile="social_lossy_mix",
             enableDnaBridge=True,
-        ),
-        refiner=RefinerConfig(
-            enabled=True,
-            provider="deepseek",
-            model="deepseek-reasoner",
-            timeoutSec=150.0,
-            maxFlaggedBars=8,
         ),
         export=ExportConfig(divisionsPerQuarter=24, gridSubdivision=4),
     )
@@ -222,7 +209,6 @@ def runFullFase1WinterWind() -> dict:
         f"Expected A minor, got {result.structure.globalKeyTonic} {result.structure.globalKeyMode}",
     )
     _require(result.dnaDominantStyle == "chopin", f"Expected blind DNA chopin, got {result.dnaDominantStyle}")
-    _require(result.byokProvider == "deepseek", f"Expected live deepseek-reasoner BYOK, got {result.byokProvider}")
     _require(durErrors == 0, f"Duration errors found: {durErrors}")
     _require(rest32nd == 0, f"32nd rests found: {rest32nd}")
     _require(spamViolations == 0, f"Expression spam violations: {spamViolations}, exprs={expressionsEmitted}")
@@ -262,7 +248,7 @@ def runFullFase1WinterWind() -> dict:
     _require(len(pngPages) >= 8, f"Expected >= 8 PNG pages, got {len(pngPages)}")
 
     report = {
-        "unit": "1G_full_fase1_winter_wind_deepseek_reasoner",
+        "unit": "1G_full_fase1_winter_wind",
         "elapsed_sec": round(time.perf_counter() - t0, 2),
         "pipeline_result": {
             "frontend_mode": result.frontendMode,
@@ -282,10 +268,6 @@ def runFullFase1WinterWind() -> dict:
             "dna_hex": result.dnaHex,
             "dna_norm_before": result.dnaNormBefore,
             "dna_norm_after": result.dnaNormAfter,
-            "byok_provider": result.byokProvider,
-            "byok_model": "deepseek-reasoner",
-            "refiner_patches_applied": result.refinerPatchesApplied,
-            "dna_overcorrections_blocked": result.dnaOvercorrectionsBlocked,
         },
         "engraving_audit": {
             "duration_errors": durErrors,

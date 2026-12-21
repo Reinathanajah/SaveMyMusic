@@ -28,7 +28,7 @@ from engine.ingress.FFmpegLoader import decodeAudio
 from engine.Schema import CandidateNoteGraph
 from engine.spectral.NeuralPiano import RawPianoNote, splitPianoHandsDp
 from engine.structure.BeatTracker import trackDynamicBeatsAndTempo
-from tests.test_gate1_neural_piano import evaluateGate1AgainstGt
+from scripts.benchmarks.test_gate1_neural_piano import evaluateGate1AgainstGt
 
 
 def auditMusicxmlEngraving(xmlPath: Path) -> dict[str, object]:
