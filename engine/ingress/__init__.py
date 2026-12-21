@@ -1,16 +1,27 @@
 from engine.ingress.CodecProfile import (
+    LOSSLESS_EXTENSIONS,
+    LOSSY_EXTENSIONS,
+    MIN_CODEC_WEIGHT,
     SOCIAL_CODEC_CHANNELS,
-    CodecProfile,
+    CodecProfile as CodecProfileName,
     applyForwardCodecArray,
     applyForwardCodecFile,
     applySocialLossyEnsembleFile,
     computeCodecCqtWeights,
     computeEmpiricalCodecWeights,
     dynamicStorageKey,
+    resolveEffectiveCodecProfile,
 )
-from engine.ingress.FFmpegLoader import decodeAudio, exportSlice, probeAudio
+from engine.ingress.FFmpegLoader import (
+    alignAudioToLeadIn,
+    decodeAudio,
+    detectAudioLeadInSec,
+    exportSlice,
+    probeAudio,
+)
 from engine.ingress.HallReverb import (
     HallAcousticProfile,
+    applyCausalHallDereverb,
     applyHallConvolution,
     computeHallMatchedCqtResidual,
     estimateHallAcoustics,
@@ -18,9 +29,14 @@ from engine.ingress.HallReverb import (
 )
 
 __all__ = [
+    "CodecProfileName",
     "HallAcousticProfile",
+    "LOSSLESS_EXTENSIONS",
+    "LOSSY_EXTENSIONS",
+    "MIN_CODEC_WEIGHT",
     "SOCIAL_CODEC_CHANNELS",
-    "CodecProfile",
+    "alignAudioToLeadIn",
+    "applyCausalHallDereverb",
     "applyForwardCodecArray",
     "applyForwardCodecFile",
     "applyHallConvolution",
@@ -29,9 +45,11 @@ __all__ = [
     "computeEmpiricalCodecWeights",
     "computeHallMatchedCqtResidual",
     "decodeAudio",
+    "detectAudioLeadInSec",
     "dynamicStorageKey",
     "estimateHallAcoustics",
     "exportSlice",
     "probeAudio",
+    "resolveEffectiveCodecProfile",
     "synthesizeHallRir",
 ]

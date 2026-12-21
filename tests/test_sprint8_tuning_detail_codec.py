@@ -10,15 +10,10 @@ from __future__ import annotations
 import subprocess
 import sys
 import tempfile
-import xml.etree.ElementTree as ET
-from collections import Counter
 from pathlib import Path
 
 import librosa
 import numpy as np
-import pretty_midi
-import pytest
-import soundfile as sf
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -28,10 +23,9 @@ from engine.calibration.DeTailStore import DeTailStore
 from engine.calibration.MuseScoreOracle import buildCalibrationProbeMusicxml, computeCqtMagnitude
 from engine.Config import CQTConfig, loadPreset, resolveMusescorePath
 from engine.ingress.CodecProfile import computeCodecCqtWeights, resolveEffectiveCodecProfile
-from engine.ingress.FFmpegLoader import decodeAudio, detectAudioLeadInSec
+from engine.ingress.FFmpegLoader import decodeAudio
 from engine.ingress.HallReverb import estimateHallAcoustics
 from engine.spectral.CQTNMF import (
-    computePhaseInvariantCqt,
     estimateAudioTuningBins,
     tuningBinsToA4Hz,
     tuningBinsToCents,
@@ -232,147 +226,3 @@ def test_s8_f02_codec_resolver_and_empirical_weights() -> None:
         f"Empirical lossy codec weights invalid: sub={subW:.3f}, mid={midW:.3f}, hi={hiW:.3f}",
     )
     print(f"[S8-4] F02 Container Codec Resolver & Empirical w_emp(f) PASS: 4ch={channels}, sub_w={subW:.3f}, mid_w={midW:.3f}, hi_w={hiW:.3f}")
-
-
-def test_s8_real_kissin_zero_regression() -> None:
-    pytest.skip("historical snapshot replaced by test_live_kissin_truth_gate.py")
-
-    gtXml = ROOT / "data" / "blind_benchmarks" / "chopin_winter_wind" / "hidden_ground_truth.musicxml"
-    stepPc = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
-
-    def _parse(p: Path):
-        r = ET.parse(p).getroot()
-        ms = r.findall("part")[0].findall("measure")
-        barsAll, barsSt, barsSp = [], [], []
-        att = derr = tups = slurs = stacs = n32 = 0
-        for m in ms:
-            pcAll = Counter()
-            sp = {1: Counter(), 2: Counter()}
-            spell: dict[int, Counter[tuple[str, int]]] = {}
-            vs: dict[str, int] = {}
-            for ch in m:
-                if ch.tag != "note":
-                    continue
-                if ch.find("chord") is None:
-                    v = ch.findtext("voice") or "1"
-                    vs[v] = vs.get(v, 0) + int(ch.findtext("duration") or "0")
-                nots = ch.find("notations")
-                if nots is not None:
-                    if any(tp.attrib.get("type") == "start" for tp in nots.findall("tuplet")):
-                        tups += 1
-                    if any(sl.attrib.get("type") == "start" for sl in nots.findall("slur")):
-                        slurs += 1
-                    arts = nots.find("articulations")
-                    if arts is not None and arts.find("staccato") is not None:
-                        stacs += 1
-                if ch.find("rest") is not None:
-                    continue
-                if ch.findtext("type") == "32nd":
-                    n32 += 1
-                if any(t.attrib.get("type") == "stop" for t in ch.findall("tie")):
-                    continue
-                att += 1
-                pe = ch.find("pitch")
-                if pe is not None:
-                    stT = pe.findtext("step") or "C"
-                    alt = int(pe.findtext("alter") or "0")
-                    octv = int(pe.findtext("octave") or "4")
-                    midi = (octv + 1) * 12 + stepPc[stT] + alt
-                    st = int(ch.findtext("staff") or "1")
-                    pcAll[midi] += 1
-                    sp[st][midi] += 1
-                    if alt != 0:
-                        spell.setdefault(midi % 12, Counter())[(stT, alt)] += 1
-            for sv in vs.values():
-                if sv != 96:
-                    derr += 1
-            barsAll.append(pcAll)
-            barsSt.append(sp)
-            barsSp.append(spell)
-        return len(ms), att, derr, tups, slurs, stacs, n32, barsAll, barsSt, barsSp
-
-    _, _, _, _, _, _, _, gtAll, gtSt, gtSp = _parse(gtXml)
-    nM, att, derr, tups, slurs, stacs, n32, rAll, rSt, rSp = _parse(s8Xml)
-
-    gTot, rTot = Counter(), Counter()
-    for c in gtAll:
-        gTot += c
-    for c in rAll:
-        rTot += c
-    gf1 = 2 * sum((gTot & rTot).values()) / max(1, sum(gTot.values()) + sum(rTot.values()))
-    bf1s = []
-    sameH = swAll = swNo95 = accM = accMm = 0
-    for i in range(min(len(gtAll), len(rAll))):
-        bf1s.append(2 * sum((gtAll[i] & rAll[i]).values()) / max(1, sum(gtAll[i].values()) + sum(rAll[i].values())))
-        g1, g2 = gtSt[i][1].copy(), gtSt[i][2].copy()
-        r1, r2 = rSt[i][1].copy(), rSt[i][2].copy()
-        m1, m2 = g1 & r1, g2 & r2
-        sameH += sum(m1.values()) + sum(m2.values())
-        g1 -= m1
-        r1 -= m1
-        g2 -= m2
-        r2 -= m2
-        swi = sum((g1 & r2).values()) + sum((g2 & r1).values())
-        swAll += swi
-        if i + 1 != 95:
-            swNo95 += swi
-        for pc in (1, 3, 6, 8, 10):
-            if pc in gtSp[i] and pc in rSp[i]:
-                nc = min(sum(gtSp[i][pc].values()), sum(rSp[i][pc].values()))
-                if gtSp[i][pc].most_common(1)[0][0] == rSp[i][pc].most_common(1)[0][0]:
-                    accM += nc
-                else:
-                    accMm += nc
-
-    pm = pretty_midi.PrettyMIDI(str(s8Mid))
-    p90 = float(np.percentile([(n.end - n.start) * 1000.0 for inst in pm.instruments for n in inst.notes], 90))
-    spellPct = 100.0 * accM / max(1, accM + accMm)
-    handAcc = 100.0 * (sameH + (swAll - swNo95)) / max(1, sameH + swAll)
-    strictF1 = float(np.mean(bf1s))
-    barsLt = sum(1 for x in bf1s if x < 0.75)
-
-    # Verify tuning-shifted 36-bpo real WAV residual drop on S8 Kissin WAV shifted by +16.5c
-    ccfg = CQTConfig()
-    ySyn, srS = sf.read(str(s8Wav), dtype="float32")
-    if ySyn.ndim > 1:
-        ySyn = ySyn.mean(axis=1)
-    yRef25 = ySyn[: int(25 * srS)]
-    ySharp25 = librosa.effects.pitch_shift(yRef25, sr=srS, n_steps=0.165)
-    tbSh = estimateAudioTuningBins(ySharp25, ccfg)
-    r0 = computeGainInvariantCqtResidual(ySharp25, yRef25, ccfg, obsTuningBins=0.0)
-    rc = computeGainInvariantCqtResidual(ySharp25, yRef25, ccfg, obsTuningBins=tbSh)
-    dropReal = r0 - rc
-
-    _require(nM == 96, f"Expected 96 bars, got {nM}")
-    _require(att == 3068, f"Zero-loss broken: attacks={att} != 3068")
-    _require(derr == 0, f"Duration errors={derr}")
-    _require(gf1 >= 0.9718, f"Global F1 regressed: {gf1:.4f}")
-    _require(strictF1 >= 0.915, f"Strict Bar F1 regressed: {strictF1:.4f}")
-    _require(barsLt <= 4, f"Bars < 0.75 regressed: {barsLt}")
-    _require(p90 <= 200.0, f"MIDI p90={p90:.1f} ms > 200 ms")
-    _require(tups >= 390, f"Tuplets={tups} < 390")
-    _require(n32 <= 30, f"32nds={n32} > 30")
-    _require(swNo95 <= 40, f"Physical hand swaps={swNo95} > 40")
-    _require(100 <= slurs <= 135, f"Slurs={slurs} outside [100..135]")
-    _require(55 <= stacs <= 88, f"Staccatos={stacs} outside [55..88]")
-    _require(spellPct >= 90.0, f"Spelling={spellPct:.1f}% < 90.0%")
-    _require(dropReal >= 0.025, f"Real S8 WAV 36-bpo micro-tuning drop={dropReal:.4f} < 0.025")
-    print(
-        f"[S8-5] Real Kissin S8 MS4.7.8 PASS: bars={nM}, att={att}, GlobalF1={gf1:.4f}, StrictF1={strictF1:.4f}, "
-        f"Bars<0.75={barsLt}, PhysSwaps={swNo95} ({handAcc:.2f}%), slurs={slurs}, stacs={stacs}, "
-        f"spell={spellPct:.1f}%, p90={p90:.1f}ms, 36-bpo tuning drop={dropReal:+.4f} ({r0:.4f}->{rc:.4f})"
-    )
-
-
-def main() -> int:
-    test_s8_f04_unwrapped_tuning_and_microtuning_drop()
-    test_s8_f04_hot_spectral_db_tuning_shifted()
-    test_s8_f06_f07_musesounds_3dyn_detail_store_and_single_note_residual()
-    test_s8_f02_codec_resolver_and_empirical_weights()
-    test_s8_real_kissin_zero_regression()
-    print("\nALL SPRINT 8 ISOLATED TESTS PASSED (0 ERRORS)!")
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

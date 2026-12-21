@@ -19,11 +19,7 @@ if str(ROOT) not in sys.path:
 
 from engine.calibration.MuseScoreOracle import runMusescoreBatch
 from engine.Config import ExportConfig, loadPreset
-from engine.export.MusicXMLWriter import (
-    MUSESCORE_FERMATA_STRETCH,
-    computeTokenEffectiveTempo,
-    writeMusicxmlScore,
-)
+from engine.export.MusicXMLWriter import writeMusicxmlScore
 from engine.ingress.FFmpegLoader import alignAudioToLeadIn, decodeAudio, detectAudioLeadInSec
 from engine.Schema import (
     CandidateNoteGraph,

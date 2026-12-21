@@ -2,17 +2,39 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+import re
 import subprocess
 from pathlib import Path
 
 import numpy as np
-from scipy.signal import butter, sosfiltfilt
+from numpy.lib.stride_tricks import sliding_window_view
+from scipy.signal import butter, sosfilt
 import soundfile as sf
 
 from engine.Config import resolveFfmpegPath, resolveFfprobePath
 from engine.Schema import AudioMetadata
 
 _LOGGER = logging.getLogger(__name__)
+_FFPROBE_TIMEOUT_SEC: float = 30.0
+_FFMPEG_TIMEOUT_SEC: float = 300.0
+_SOUNDFILE_FAST_EXTS: frozenset[str] = frozenset({".wav", ".flac", ".ogg", ".aiff", ".aif"})
+
+_LEAD_IN_HPF_HZ: float = 35.0
+_IMMEDIATE_TONAL_MIN_HZ: float = 65.0
+_TONAL_LOCAL_SNR_MIN_DB: float = 24.0
+_IMPULSIVE_CREST_MIN_DB: float = 14.0
+_DURATION_TAG_RE = re.compile(r"^(\d+):([0-5]?\d):([0-5]?\d(?:\.\d+)?)$")
+
+
+def _toMonoSanitized(audio: np.ndarray) -> np.ndarray:
+    """Convert 1D or 2D stereo (C, N)/(N, C) audio to finite 1D float64 mono."""
+    arr = np.asarray(audio, dtype=np.float64)
+    if arr.ndim == 2:
+        arr = np.mean(arr, axis=0) if (arr.shape[0] <= 8 and arr.shape[0] < arr.shape[1]) else np.mean(arr, axis=1)
+    elif arr.ndim != 1:
+        raise ValueError(f"Expected 1D or 2D audio array, got shape {arr.shape}")
+    return np.nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0, copy=True)
 
 
 def _highpassLeadWindow(
@@ -20,31 +42,93 @@ def _highpassLeadWindow(
     sampleRate: int,
     maxScanSec: float,
 ) -> np.ndarray:
-    """High-pass filter (> 80 Hz) the leading window to reject concert hall rumble / pedal thumps."""
-    scanN = min(len(audio), int(round(maxScanSec * sampleRate)))
+    """Causal 35 Hz HPF on leading window: rejects DC/sub-rumble with zero pre-ringing while keeping 45-80 Hz bass."""
+    scanN = max(0, min(len(audio), int(round(maxScanSec * sampleRate))))
     head = audio[:scanN].astype(np.float64, copy=False)
     nyq = 0.5 * float(sampleRate)
-    if scanN >= 128 and nyq > 120.0:
-        sos = butter(4, 80.0 / nyq, btype="high", output="sos")
-        return sosfiltfilt(sos, head)
+    if scanN >= 128 and nyq > (_LEAD_IN_HPF_HZ * 2.0):
+        sos = butter(3, _LEAD_IN_HPF_HZ / nyq, btype="high", output="sos")
+        return sosfilt(sos, head)
     return head
 
 
 def _computeFrameRmsDb(samples: np.ndarray, win: int, hop: int) -> np.ndarray:
-    """Compute sliding-window RMS envelope in dBFS over a 1D float64 signal."""
-    nFr = 1 + (len(samples) - win) // hop
-    rms = np.empty(nFr, dtype=np.float64)
-    for i in range(nFr):
-        seg = samples[i * hop : i * hop + win]
-        rms[i] = float(np.sqrt(np.mean(seg * seg)))
-    return 20.0 * np.log10(np.maximum(rms, 1e-8))
+    """Vectorized per-frame RMS envelope in dBFS via sliding_window_view (0 loops, spike-cancellation immune)."""
+    if win <= 0 or hop <= 0:
+        raise ValueError(f"win ({win}) and hop ({hop}) must be > 0")
+    if len(samples) < win:
+        return np.empty(0, dtype=np.float64)
+    x = np.asarray(samples, dtype=np.float64)
+    frames = sliding_window_view(x, win)[::hop]
+    meanSq = np.einsum("ij,ij->i", frames, frames) / float(win)
+    return 20.0 * np.log10(np.maximum(np.sqrt(np.maximum(meanSq, 0.0)), 1e-8))
 
 
-def _findSustainedOnsetFrame(rmsDb: np.ndarray, thrDb: float) -> int:
-    """Find the first frame index with 3 consecutive frames at or above `thr_db`."""
-    for i in range(len(rmsDb) - 2):
+def _maxLocalPeakSnrDb(band: np.ndarray) -> float:
+    """Compute highest local peak-to-median narrowband SNR (dB) against +-12 bin neighborhood."""
+    n = band.size
+    if n < 8:
+        return 0.0
+    peaks = np.flatnonzero((band[1:-1] >= band[:-2]) & (band[1:-1] >= band[2:])) + 1
+    if peaks.size == 0:
+        return 0.0
+    if peaks.size > 12:
+        peaks = peaks[np.argpartition(band[peaks], -12)[-12:]]
+    best = -1e9
+    for k in peaks:
+        idx = int(k)
+        lo, hi = max(0, idx - 12), min(n, idx + 13)
+        neigh = np.concatenate((band[lo : max(lo, idx - 2)], band[min(hi, idx + 3) : hi]))
+        if neigh.size >= 4:
+            snr = 20.0 * math.log10(float(band[idx]) / (float(np.median(neigh)) + 1e-12))
+            if snr > best:
+                best = snr
+    return best
+
+
+def _isTonalCandidateWindow(
+    headHp: np.ndarray,
+    startSample: int,
+    sampleRate: int,
+    minPeakHz: float = _LEAD_IN_HPF_HZ,
+) -> bool:
+    """Pass narrowband tonal ppp/bass/pizzicato attacks or high-crest impulsive percussion; reject room rumble."""
+    rem = len(headHp) - startSample
+    segLen = min(rem, max(256, int(round(0.060 * sampleRate))))
+    if segLen < 128:
+        return True
+    if minPeakHz <= _LEAD_IN_HPF_HZ:
+        seg45 = headHp[startSample : startSample + min(rem, max(256, int(round(0.045 * sampleRate))))]
+        rms45 = float(np.sqrt(np.mean(seg45 * seg45)))
+        if rms45 > 1e-8 and 20.0 * math.log10(float(np.max(np.abs(seg45))) / rms45) >= _IMPULSIVE_CREST_MIN_DB:
+            return True
+    seg = headHp[startSample : startSample + segLen]
+    spec = np.abs(np.fft.rfft(seg * np.hanning(segLen))) + 1e-12
+    freqs = np.fft.rfftfreq(segLen, d=1.0 / float(sampleRate))
+    band = spec[(freqs >= minPeakHz) & (freqs <= min(4000.0, 0.45 * sampleRate))]
+    if band.size < 8:
+        return True
+    if float(np.mean(band)) <= 1e-11:
+        return False
+    return _maxLocalPeakSnrDb(band) >= _TONAL_LOCAL_SNR_MIN_DB
+
+
+def _findSustainedOnsetFrame(
+    rmsDb: np.ndarray,
+    thrDb: float,
+    headHp: np.ndarray | None = None,
+    hop: int = 1,
+    sampleRate: int = 44100,
+    quietZoneDb: float = -160.0,
+) -> int:
+    """Find first frame with 3 consecutive frames >= thrDb (applies tonality gate in quiet room-tone zone)."""
+    nFr = len(rmsDb)
+    for i in range(nFr - 2):
         if rmsDb[i] >= thrDb and rmsDb[i + 1] >= thrDb and rmsDb[i + 2] >= thrDb:
-            return i
+            if max(rmsDb[i], rmsDb[i + 1], rmsDb[i + 2]) >= quietZoneDb or headHp is None:
+                return i
+            if _isTonalCandidateWindow(headHp, i * hop, sampleRate):
+                return i
     return -1
 
 
@@ -54,22 +138,56 @@ def _refineLeadInAttack(
     thrDb: float,
     sampleRate: int,
 ) -> float:
-    """Sub-10 ms attack-edge refinement via 2 ms fine envelope around `t_coarse`."""
+    """Forward-scanning sub-5 ms attack-edge refinement (preserves soft pickups & eliminates early bias)."""
     fineHop = max(1, int(round(0.002 * sampleRate)))
     fineWin = max(fineHop, int(round(0.008 * sampleRate)))
-    sLo = max(0, int(round((tCoarse - 0.035) * sampleRate)))
-    sHi = min(len(headHp), int(round((tCoarse + 0.080) * sampleRate)))
-    if sHi - sLo <= fineWin + 4 * fineHop:
+    sLo = max(0, int(round((tCoarse - 0.025) * sampleRate)))
+    sHi = min(len(headHp), int(round((tCoarse + 0.045) * sampleRate)))
+    if sHi - sLo <= fineWin + 2 * fineHop:
         return round(max(0.0, float(tCoarse)), 4)
 
+    preLo = max(0, int(round((tCoarse - 0.060) * sampleRate)))
+    preHi = max(preLo, int(round((tCoarse - 0.015) * sampleRate)))
+    refineThr = thrDb
+    if preHi - preLo >= fineWin:
+        preRms = float(np.sqrt(np.mean(headHp[preLo:preHi] ** 2)))
+        preDb = 20.0 * math.log10(max(preRms, 1e-8))
+        refineThr = max(thrDb, preDb + 8.0)
+
     fDb = _computeFrameRmsDb(headHp[sLo:sHi], fineWin, fineHop)
-    peakI = int(np.argmax(fDb))
-    edgeThr = max(thrDb - 4.0, float(fDb[peakI]) - 10.0)
-    edgeI = peakI
-    while edgeI > 0 and fDb[edgeI - 1] >= edgeThr:
-        edgeI -= 1
-    tExact = (sLo + edgeI * fineHop) / float(sampleRate)
-    return round(max(0.0, float(tExact)), 4)
+    edgeI = 0
+    found = False
+    for idx in range(len(fDb)):
+        nxtOk = (idx + 1 >= len(fDb)) or (fDb[idx + 1] >= refineThr)
+        if fDb[idx] >= refineThr and nxtOk:
+            edgeI = idx
+            found = True
+            break
+    if not found:
+        return round(max(0.0, float(tCoarse)), 4)
+
+    segStart = sLo + edgeI * fineHop
+    segEnd = min(len(headHp), segStart + fineWin)
+    ampThr = 10.0 ** (refineThr / 20.0)
+    hits = np.flatnonzero(np.abs(headHp[segStart:segEnd]) >= ampThr)
+    exactSample = (segStart + int(hits[0])) if hits.size > 0 else (segStart + fineWin // 2)
+    return round(max(0.0, float(exactSample) / float(sampleRate)), 4)
+
+
+def _estimateAmbientFloorDb(rmsDb: np.ndarray, gP95Db: float) -> float:
+    """Estimate leading ambient floor (dBFS) using p10 so early 0.05s ppp above hall noise cannot inflate it."""
+    nFr = len(rmsDb)
+    if nFr >= 4 and float(np.median(rmsDb[:4])) <= -65.0:
+        return -60.0
+    headFrames = rmsDb[: min(nFr, max(6, int(round(0.15 / 0.005))))]
+    quietHead = headFrames[(headFrames > -70.0) & (headFrames < gP95Db - 22.0)]
+    return float(np.percentile(quietHead, 10)) if len(quietHead) >= 4 else -60.0
+
+
+def _requirePositiveSampleRate(sampleRate: int) -> int:
+    if isinstance(sampleRate, bool) or int(sampleRate) <= 0:
+        raise ValueError(f"sampleRate must be a positive int (not bool), got {sampleRate!r}")
+    return int(sampleRate)
 
 
 def detectAudioLeadInSec(
@@ -80,51 +198,145 @@ def detectAudioLeadInSec(
     """
     F01 Ingress Lead-In Detector:
       Detect exact wall-clock start time (seconds) of the first genuine musical note attack,
-      rejecting BOTH digital leading silence AND low-frequency concert hall ambient/bench rumble
-      (< 80 Hz, -40..-48 dBFS room-tone floor).
-      Returns `0.0` immediately when audio already begins on Beat 1 (e.g. synthetic renders).
+      preserving ppp intros, 45-80 Hz bass, 25 ms pizzicato, and soft pickups while rejecting
+      leading silence and broadband concert-hall rumble.
     """
-    nSamples = len(audio)
-    if nSamples < max(256, int(0.10 * sampleRate)):
-        return 0.0
-    if float(np.max(np.abs(audio))) < 1e-5:
+    sr = _requirePositiveSampleRate(sampleRate)
+    if isinstance(maxScanSec, bool) or not math.isfinite(float(maxScanSec)) or float(maxScanSec) <= 0.0:
+        raise ValueError(f"maxScanSec must be finite and > 0 (not bool), got {maxScanSec!r}")
+    scanSec = float(maxScanSec)
+
+    mono = _toMonoSanitized(audio)
+    nSamples = len(mono)
+    if nSamples < max(256, int(0.10 * sr)) or float(np.max(np.abs(mono))) < 1e-5:
         return 0.0
 
-    # Global active loudness anchor (p95 over 50 ms RMS blocks)
-    blockG = max(1, int(round(0.050 * sampleRate)))
+    blockG = max(1, int(round(0.050 * sr)))
     nG = max(1, nSamples // blockG)
-    trimmed = audio[: nG * blockG].astype(np.float64, copy=False).reshape(nG, blockG)
+    trimmed = mono[: nG * blockG].reshape(nG, blockG)
     gRms = np.sqrt(np.mean(trimmed * trimmed, axis=1))
     gP95Db = float(20.0 * np.log10(max(1e-8, float(np.percentile(gRms, 95)))))
 
-    headHp = _highpassLeadWindow(audio, sampleRate, maxScanSec)
-
-    hop = max(1, int(round(0.010 * sampleRate)))  # 10 ms hop
-    win = max(hop, int(round(0.030 * sampleRate)))  # 30 ms window
+    headHp = _highpassLeadWindow(mono, sr, scanSec)
+    hop = max(1, int(round(0.005 * sr)))
+    win = max(hop, int(round(0.020 * sr)))
     if len(headHp) < win + 4 * hop:
         return 0.0
     rmsDb = _computeFrameRmsDb(headHp, win, hop)
     nFr = len(rmsDb)
 
-    # Immediate-start fast path: no leading silence when first 30 ms already carries musical energy
-    baseThrDb = max(gP95Db - 28.0, -45.0)
-    if nFr >= 3 and float(np.median(rmsDb[:3])) >= baseThrDb:
+    immThrDb = max(gP95Db - 28.0, -45.0)
+    immMedDb = float(np.median(rmsDb[:3])) if nFr >= 3 else -160.0
+    if immMedDb >= immThrDb or (
+        immMedDb >= -48.0 and _isTonalCandidateWindow(headHp, 0, sr, minPeakHz=_IMMEDIATE_TONAL_MIN_HZ)
+    ):
         return 0.0
 
-    # Estimate ambient room-tone floor strictly from quiet leading frames (< g_p95 - 22 dB)
-    initCap = min(nFr, int(round(1.5 / 0.010)))
-    initSlice = rmsDb[:initCap]
-    ambient = initSlice[(initSlice > -70.0) & (initSlice < gP95Db - 22.0)]
-    floorDb = float(np.percentile(ambient, 35)) if len(ambient) >= 8 else -60.0
+    floorDb = _estimateAmbientFloorDb(rmsDb, gP95Db)
+    thrDb = min(gP95Db - 6.0, max(floorDb + 12.0, -48.0))
+    quietZoneDb = max(gP95Db - 18.0, -30.0)
 
-    thrDb = min(gP95Db - 6.0, max(floorDb + 12.0, baseThrDb))
-
-    hitIdx = _findSustainedOnsetFrame(rmsDb, thrDb)
+    hitIdx = _findSustainedOnsetFrame(
+        rmsDb, thrDb, headHp=headHp, hop=hop, sampleRate=sr, quietZoneDb=quietZoneDb
+    )
     if hitIdx <= 0:
         return 0.0
 
-    tCoarse = hitIdx * (hop / float(sampleRate))
-    return _refineLeadInAttack(headHp, tCoarse, thrDb, sampleRate)
+    tCoarse = hitIdx * (hop / float(sr))
+    return _refineLeadInAttack(headHp, tCoarse, thrDb, sr)
+
+
+def _safeFfmpegPath(path: Path) -> str:
+    """Resolve path to an absolute path so filenames starting with '-' cannot inject FFmpeg CLI flags."""
+    resolved = str(path.resolve())
+    return f"./{resolved}" if resolved.startswith("-") else resolved
+
+
+def _parsePositiveFloat(raw: object) -> float | None:
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    if not text or text.upper() == "N/A":
+        return None
+    try:
+        val = float(text)
+    except ValueError:
+        return None
+    return val if (math.isfinite(val) and val > 0.0) else None
+
+
+def _parsePositiveInt(raw: object) -> int | None:
+    val = _parsePositiveFloat(raw)
+    if val is None:
+        return None
+    ival = int(round(val))
+    return ival if ival > 0 else None
+
+
+def _parseDurationTag(raw: object) -> float | None:
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    m = _DURATION_TAG_RE.match(text)
+    if m is not None:
+        sec = int(m.group(1)) * 3600.0 + int(m.group(2)) * 60.0 + float(m.group(3))
+        return sec if (math.isfinite(sec) and sec > 0.0) else None
+    return _parsePositiveFloat(text)
+
+
+def _extractTagDuration(container: dict) -> float | None:
+    tags = container.get("tags")
+    if not isinstance(tags, dict):
+        return None
+    for k, v in tags.items():
+        if isinstance(k, str) and (k.lower() == "duration" or k.lower().startswith("duration")):
+            parsed = _parseDurationTag(v)
+            if parsed is not None:
+                return parsed
+    return None
+
+
+def _extractFfprobeDuration(src: Path, st: dict, fmt: dict) -> float | None:
+    durSec = (
+        _parsePositiveFloat(st.get("duration"))
+        or _parsePositiveFloat(fmt.get("duration"))
+        or _extractTagDuration(st)
+        or _extractTagDuration(fmt)
+    )
+    if durSec is None and src.suffix.lower() in _SOUNDFILE_FAST_EXTS:
+        try:
+            durSec = _parsePositiveFloat(sf.info(str(src.resolve())).duration)
+        except (sf.LibsndfileError, OSError, RuntimeError) as exc:
+            _LOGGER.debug("soundfile duration fallback failed for %s: %s", src, exc)
+            durSec = None
+    return durSec
+
+
+def _runSubprocess(
+    cmd: list[str], *, timeoutSec: float, text: bool, context: str
+) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=text, check=False, timeout=timeoutSec)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"{context} timed out after {timeoutSec:.0f}s") from exc
+
+
+def _pickDefaultAudioStream(streams: list[dict]) -> dict | None:
+    audioStreams = [s for s in streams if isinstance(s, dict) and s.get("codec_type") == "audio"]
+    if not audioStreams:
+        return None
+    for st in audioStreams:
+        disp = st.get("disposition")
+        if isinstance(disp, dict) and int(disp.get("default", 0) or 0) == 1:
+            return st
+    return audioStreams[0]
+
+
+def _sanitizeDecodedPcm(pcm: np.ndarray, src: Path) -> np.ndarray:
+    arr = np.ascontiguousarray(pcm, dtype=np.float32)
+    if arr.size > 0 and not np.all(np.isfinite(arr)):
+        raise RuntimeError(f"Decoded PCM contains non-finite values for '{src}'")
+    return np.clip(arr, -1.0, 1.0, out=arr)
 
 
 def alignAudioToLeadIn(
@@ -132,61 +344,83 @@ def alignAudioToLeadIn(
     sampleRate: int,
     leadInSec: float,
 ) -> np.ndarray:
-    """Trim exact `lead_in_sec` leading silence so sample 0 aligns with Measure 1 Beat 1."""
-    if leadInSec <= 0.0 or len(audio) == 0:
-        return audio
-    nTrim = int(round(float(leadInSec) * float(sampleRate)))
+    """Trim exact `leadInSec` leading silence along the time axis (1D or 2D stereo; returns copy)."""
+    sr = _requirePositiveSampleRate(sampleRate)
+    if isinstance(leadInSec, bool) or not math.isfinite(float(leadInSec)) or float(leadInSec) < 0.0:
+        raise ValueError(f"leadInSec must be finite and >= 0.0 (not bool), got {leadInSec!r}")
+    leadF = float(leadInSec)
+    arr = np.asarray(audio)
+    if arr.ndim not in (1, 2):
+        raise ValueError(f"Expected 1D or 2D audio array, got shape {arr.shape}")
+    if arr.size == 0 or leadF == 0.0:
+        return np.array(arr, copy=True)
+    timeAxis = 1 if (arr.ndim == 2 and arr.shape[0] <= 8 and arr.shape[0] < arr.shape[1]) else 0
+    nSamples = arr.shape[timeAxis]
+    nTrim = int(round(leadF * float(sr)))
     if nTrim <= 0:
-        return audio
-    if nTrim >= len(audio):
-        return audio[-1:]
-    return audio[nTrim:]
+        return np.array(arr, copy=True)
+    slc = slice(-1, None) if nTrim >= nSamples else slice(nTrim, None)
+    return np.array(arr[:, slc] if timeAxis == 1 else arr[slc], copy=True)
+
+
+def _probeViaFfprobe(src: Path, ffprobe: Path) -> AudioMetadata | None:
+    cmd = [
+        str(ffprobe), "-v", "quiet", "-print_format", "json",
+        "-show_format", "-show_streams", _safeFfmpegPath(src),
+    ]
+    res = _runSubprocess(cmd, timeoutSec=_FFPROBE_TIMEOUT_SEC, text=True, context=f"ffprobe '{src}'")
+    if res.returncode != 0 or not res.stdout.strip():
+        return None
+    try:
+        payload = json.loads(res.stdout)
+    except json.JSONDecodeError as exc:
+        _LOGGER.debug("ffprobe JSON parse failed for %s: %s", src, exc)
+        return None
+    st = _pickDefaultAudioStream(payload.get("streams", []))
+    if st is None:
+        raise ValueError(f"No audio stream found in '{src}'")
+    fmt = payload.get("format") or {}
+    durSec = _extractFfprobeDuration(src, st, fmt)
+    sr, ch = _parsePositiveInt(st.get("sample_rate")), _parsePositiveInt(st.get("channels"))
+    if durSec is None or sr is None or ch is None:
+        raise ValueError(
+            f"Invalid audio stream metadata for '{src}': duration={durSec}, sampleRate={sr}, channels={ch}"
+        )
+    br = _parsePositiveInt(st.get("bit_rate")) or _parsePositiveInt(fmt.get("bit_rate"))
+    return AudioMetadata(
+        sourcePath=src.resolve(),
+        durationSec=durSec,
+        sampleRate=sr,
+        channels=ch,
+        codec=str(st.get("codec_name") or "unknown"),
+        bitRate=br,
+    )
 
 
 def probeAudio(sourcePath: str | Path, ffmpegPath: Path | None = None) -> AudioMetadata:
     src = Path(sourcePath)
-    if not src.exists():
+    if not src.is_file():
         raise FileNotFoundError(f"Audio source does not exist: {src}")
 
     ffprobe = resolveFfprobePath(ffmpegPath)
     if ffprobe is not None:
-        cmd = [
-            str(ffprobe),
-            "-v",
-            "quiet",
-            "-print_format",
-            "json",
-            "-show_format",
-            "-show_streams",
-            str(src),
-        ]
-        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if res.returncode == 0 and res.stdout.strip():
-            payload = json.loads(res.stdout)
-            audioStreams = [
-                s for s in payload.get("streams", []) if s.get("codec_type") == "audio"
-            ]
-            fmt = payload.get("format", {})
-            if audioStreams:
-                st = audioStreams[0]
-                durRaw = st.get("duration") or fmt.get("duration") or 0.0
-                brRaw = st.get("bit_rate") or fmt.get("bit_rate")
-                return AudioMetadata(
-                    sourcePath=src.resolve(),
-                    durationSec=float(durRaw),
-                    sampleRate=int(st.get("sample_rate", 44100)),
-                    channels=int(st.get("channels", 1)),
-                    codec=str(st.get("codec_name", "unknown")),
-                    bitRate=int(brRaw) if brRaw else None,
-                )
+        meta = _probeViaFfprobe(src, ffprobe)
+        if meta is not None:
+            return meta
 
-    # Fallback to soundfile for WAV/FLAC/OGG when ffprobe is unavailable
-    info = sf.info(str(src))
+    info = sf.info(str(src.resolve()))
+    durSec = _parsePositiveFloat(info.duration)
+    sr = _parsePositiveInt(info.samplerate)
+    ch = _parsePositiveInt(info.channels)
+    if durSec is None or sr is None or ch is None:
+        raise ValueError(
+            f"Invalid soundfile metadata for '{src}': duration={info.duration}, sampleRate={info.samplerate}, channels={info.channels}"
+        )
     return AudioMetadata(
         sourcePath=src.resolve(),
-        durationSec=float(info.duration),
-        sampleRate=int(info.samplerate),
-        channels=int(info.channels),
+        durationSec=durSec,
+        sampleRate=sr,
+        channels=ch,
         codec=str(info.subtype),
         bitRate=None,
     )
@@ -197,19 +431,20 @@ def decodeAudio(
     sampleRate: int = 44100,
     ffmpegPath: Path | None = None,
 ) -> tuple[np.ndarray, int]:
-    """Decode MP4/WAV/MP3/FLAC into 44.1 kHz mono float32 PCM in [-1.0, 1.0]."""
+    """Decode MP4/WAV/MP3/FLAC/OGG/AIFF into mono float32 PCM in [-1.0, 1.0]."""
+    targetSr = _requirePositiveSampleRate(sampleRate)
     src = Path(sourcePath)
-    if not src.exists():
+    if not src.is_file():
         raise FileNotFoundError(f"Audio source does not exist: {src}")
 
-    # Fast native path for uncompressed WAV/FLAC already at target sample rate
-    if src.suffix.lower() in {".wav", ".flac"}:
+    if src.suffix.lower() in _SOUNDFILE_FAST_EXTS:
         try:
-            info = sf.info(str(src))
-            if int(info.samplerate) == int(sampleRate):
-                data, sr = sf.read(str(src), dtype="float32", always_2d=True)
+            srcStr = str(src.resolve())
+            info = sf.info(srcStr)
+            if int(info.samplerate) == targetSr and 1 <= int(info.channels) <= 2:
+                data, sr = sf.read(srcStr, dtype="float32", always_2d=True)
                 mono = data.mean(axis=1, dtype=np.float32)
-                return np.ascontiguousarray(mono, dtype=np.float32), int(sr)
+                return _sanitizeDecodedPcm(mono, src), int(sr)
         except (sf.LibsndfileError, RuntimeError, OSError, ValueError) as exc:
             _LOGGER.debug("Native soundfile decode fallback to FFmpeg for %s: %s", src, exc)
 
@@ -220,25 +455,31 @@ def decodeAudio(
         "-v",
         "error",
         "-i",
-        str(src),
+        _safeFfmpegPath(src),
         "-vn",
         "-ac",
         "1",
         "-ar",
-        str(sampleRate),
+        str(targetSr),
         "-f",
         "f32le",
         "-acodec",
         "pcm_f32le",
         "pipe:1",
     ]
-    res = subprocess.run(cmd, capture_output=True, check=False)
+    res = _runSubprocess(cmd, timeoutSec=_FFMPEG_TIMEOUT_SEC, text=False, context=f"FFmpeg decode '{src}'")
     if res.returncode != 0:
         err = res.stderr.decode("utf-8", errors="ignore").strip()
         raise RuntimeError(f"FFmpeg failed decoding '{src}': {err}")
+    if len(res.stdout) % 4 != 0:
+        raise RuntimeError(
+            f"FFmpeg produced misaligned PCM byte stream ({len(res.stdout)} bytes) for '{src}'"
+        )
+    if len(res.stdout) == 0:
+        _LOGGER.warning("FFmpeg decoded 0 bytes of PCM for '%s'", src)
 
     pcm = np.frombuffer(res.stdout, dtype="<f4").copy()
-    return pcm, int(sampleRate)
+    return _sanitizeDecodedPcm(pcm, src), targetSr
 
 
 def exportSlice(
@@ -249,38 +490,35 @@ def exportSlice(
     sampleRate: int = 44100,
     ffmpegPath: Path | None = None,
 ) -> Path:
-    """Slice an audio/video file cleanly to a 44.1 kHz mono WAV segment."""
-    if endSec <= startSec:
-        raise ValueError(f"end_sec ({endSec}) must be greater than start_sec ({startSec})")
+    """Slice an audio/video file cleanly to a mono WAV segment (validates inputs & binary before mkdir)."""
+    targetSr = _requirePositiveSampleRate(sampleRate)
+    if isinstance(startSec, bool) or isinstance(endSec, bool):
+        raise ValueError(f"startSec ({startSec!r}) and endSec ({endSec!r}) must not be bool")
+    startF, endF = float(startSec), float(endSec)
+    if not (math.isfinite(startF) and math.isfinite(endF)):
+        raise ValueError(f"startSec ({startSec}) and endSec ({endSec}) must be finite")
+    if startF < 0.0:
+        raise ValueError(f"startSec ({startSec}) must be >= 0.0")
+    if endF <= startF:
+        raise ValueError(f"endSec ({endSec}) must be greater than startSec ({startSec})")
 
     src = Path(sourcePath)
-    dst = Path(outWav)
-    dst.parent.mkdir(parents=True, exist_ok=True)
+    if not src.is_file():
+        raise FileNotFoundError(f"Audio source does not exist: {src}")
 
     ffmpeg = resolveFfmpegPath(ffmpegPath)
+    dst = Path(outWav)
+    dst.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
-        str(ffmpeg),
-        "-y",
-        "-nostdin",
-        "-v",
-        "error",
-        "-ss",
-        f"{startSec:.6f}",
-        "-to",
-        f"{endSec:.6f}",
-        "-i",
-        str(src),
-        "-vn",
-        "-ac",
-        "1",
-        "-ar",
-        str(sampleRate),
-        "-c:a",
-        "pcm_s16le",
-        str(dst),
+        str(ffmpeg), "-y", "-nostdin", "-v", "error",
+        "-ss", f"{startF:.6f}", "-to", f"{endF:.6f}",
+        "-i", _safeFfmpegPath(src), "-vn", "-ac", "1", "-ar", str(targetSr),
+        "-c:a", "pcm_s16le", _safeFfmpegPath(dst),
     ]
-    res = subprocess.run(cmd, capture_output=True, check=False)
+    res = _runSubprocess(cmd, timeoutSec=_FFMPEG_TIMEOUT_SEC, text=False, context=f"FFmpeg slice export '{src}'")
     if res.returncode != 0:
         err = res.stderr.decode("utf-8", errors="ignore").strip()
         raise RuntimeError(f"FFmpeg slice export failed: {err}")
+    if not dst.is_file() or dst.stat().st_size <= 44:
+        raise RuntimeError(f"FFmpeg slice export produced missing or empty WAV: '{dst}'")
     return dst
