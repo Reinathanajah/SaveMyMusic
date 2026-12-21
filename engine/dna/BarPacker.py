@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from bisect import bisect_right
+import logging
 import math
+import sqlite3
 
 import numpy as np
 
@@ -24,27 +27,78 @@ from engine.Schema import (
     NoteEvent,
 )
 from engine.spectral.CQTNMF import computePhaseInvariantCqt
+from engine.structure.BarGridSSOT import (
+    CanonicalBarWindow,
+    _resolveBeatStepForMeter,
+    beatsPerBarForMeter,
+    buildCanonicalBarWindows,
+    interpBeatTime,
+    resolveCanonicalDownbeats,
+)
+
+
+logger = logging.getLogger(__name__)
 
 
 def _loadDetailRecordMap(
     store: DeTailStore | None,
     presetName: str,
     dynamicKey: str,
+    cqtCfg: CQTConfig | None = None,
 ) -> dict[tuple[str, int], DeTailRecord]:
     if store is None:
         return {}
     try:
-        _, _, recs, _ = store.loadBasisMatrix(presetName, dynamic=dynamicKey)
+        _, _, recs, _ = store.loadBasisMatrix(presetName, dynamic=dynamicKey, cqtCfg=cqtCfg)
         return {(r.instrumentId, r.midiPitch): r for r in recs}
-    except RuntimeError:
-        return {}
+    except (RuntimeError, sqlite3.OperationalError) as exc:
+        msg = str(exc)
+        if "No calibration templates found" in msg or "no such table" in msg.lower():
+            logger.warning(
+                "DeTailStore uncalibrated for preset='%s', dynamic='%s'; using empty record map: %s",
+                presetName,
+                dynamicKey,
+                msg,
+            )
+            return {}
+        raise
 
 
-def _buildTripletCounts(graph: CandidateNoteGraph, beatsPerBar: float) -> dict[tuple[int, str], list[int]]:
-    measureDivs = max(1, int(round(beatsPerBar * 24)))
+def _quarterScaleForBarWindows(graph: CandidateNoteGraph, beatsPerBar: float) -> float:
+    """Convert `CanonicalBarWindow.actualBeatsInBar` (dotted-quarter/eighth/quarter step) to quarter-note units."""
+    secPerBeat = 60.0 / max(20.0, float(graph.tempoBpm))
+    cleanBeats = [float(b) for b in graph.beatTimesSec if math.isfinite(float(b)) and float(b) >= 0.0]
+    nominalBeatStep = _resolveBeatStepForMeter(graph.timeSigNum, graph.timeSigDen, cleanBeats, secPerBeat, None)
+    return beatsPerBar / max(0.25, nominalBeatStep)
+
+
+def _buildTripletCounts(
+    graph: CandidateNoteGraph,
+    beatsPerBar: float,
+    barWindows: list[CanonicalBarWindow] | None = None,
+    divisionsPerQuarter: int = 24,
+) -> dict[tuple[int, str], list[int]]:
+    dpq = max(1, int(divisionsPerQuarter))
+    measureDivs = max(1, int(round(beatsPerBar * dpq)))
+    barStartDivs: list[int] = []
+    totalDivs = 0
+    if barWindows:
+        qScale = _quarterScaleForBarWindows(graph, beatsPerBar)
+        cursor = 0
+        for w in barWindows:
+            barStartDivs.append(cursor)
+            cursor += max(1, int(round(w.actualBeatsInBar * qScale * dpq)))
+        totalDivs = cursor
     tripletCounts: dict[tuple[int, str], list[int]] = {}
     for slot in graph.quantizedSlots:
-        mNum = (slot.startDiv // measureDivs) + 1
+        divPos = max(0, int(slot.startDiv))
+        if barStartDivs:
+            if divPos >= totalDivs:
+                mNum = len(barStartDivs) + ((divPos - totalDivs) // measureDivs) + 1
+            else:
+                mNum = max(1, bisect_right(barStartDivs, divPos))
+        else:
+            mNum = (divPos // measureDivs) + 1
         bucket = tripletCounts.setdefault((mNum, slot.instrumentId), [0, 0])
         bucket[1] += 1
         if slot.gridName in ("1/12", "1/24"):
@@ -53,18 +107,8 @@ def _buildTripletCounts(graph: CandidateNoteGraph, beatsPerBar: float) -> dict[t
 
 
 def _interpBeatTime(bts: list[float], beatPos: float, fallbackSpb: float) -> float:
-    """Linearly interpolate wall-clock seconds at a fractional beat position (eliminates 7/8 & 13/16 drift)."""
-    if not bts:
-        return max(0.0, beatPos * fallbackSpb)
-    if beatPos <= 0.0:
-        return bts[0]
-    lastIdx = len(bts) - 1
-    if beatPos >= float(lastIdx):
-        tailSpb = (bts[lastIdx] - bts[max(0, lastIdx - 1)]) if lastIdx > 0 else fallbackSpb
-        return bts[lastIdx] + (beatPos - float(lastIdx)) * float(np.clip(tailSpb, 0.15, 2.5))
-    lo = int(math.floor(beatPos))
-    frac = beatPos - float(lo)
-    return bts[lo] + frac * (bts[lo + 1] - bts[lo])
+    """Linearly interpolate wall-clock seconds at a fractional beat position (SSOT delegate)."""
+    return interpBeatTime(bts, beatPos, fallbackSpb)
 
 
 def _resolveFractionalDownbeats(
@@ -72,18 +116,7 @@ def _resolveFractionalDownbeats(
     nBeats: int,
     beatsPerBar: float,
 ) -> list[float]:
-    if graph.downbeatBeatIndices:
-        dbPos = [float(i) for i in graph.downbeatBeatIndices if float(i) < float(nBeats)]
-    else:
-        step = max(0.25, float(beatsPerBar))
-        dbPos = []
-        pos = 0.0
-        while pos < float(nBeats) - 1e-6:
-            dbPos.append(pos)
-            pos += step
-    if dbPos and dbPos[0] > 1e-6:
-        dbPos = [0.0] + dbPos
-    return dbPos
+    return resolveCanonicalDownbeats(graph.downbeatBeatIndices, nBeats, beatsPerBar)
 
 
 def _buildDynamicBarWindows(
@@ -91,32 +124,19 @@ def _buildDynamicBarWindows(
     beatsPerBar: float,
     secPerBeat: float,
     totalSec: float,
-) -> list[tuple[int, float, float, float]]:
-    bts = [float(b) for b in graph.beatTimesSec]
-    step = max(0.25, float(beatsPerBar))
-    dbPos = _resolveFractionalDownbeats(graph, len(bts), step)
-
-    windows: list[tuple[int, float, float, float]] = []
-    for idxI, bStartPos in enumerate(dbPos):
-        t0W = 0.0 if idxI == 0 else _interpBeatTime(bts, bStartPos, secPerBeat)
-        if idxI + 1 < len(dbPos):
-            bEndPos = dbPos[idxI + 1]
-            t1W = _interpBeatTime(bts, bEndPos, secPerBeat)
-            nB = max(0.25, bEndPos - bStartPos)
-        else:
-            prevPos = max(0.0, bStartPos - step)
-            if bStartPos > 1e-6:
-                localSpb = (_interpBeatTime(bts, bStartPos, secPerBeat) - _interpBeatTime(bts, prevPos, secPerBeat)) / max(0.25, bStartPos - prevPos)
-            else:
-                localSpb = secPerBeat
-            localSpb = float(np.clip(localSpb, 0.15, 2.5))
-            t1W = max(totalSec, _interpBeatTime(bts, bStartPos, localSpb) + step * localSpb)
-            nB = step
-        if t1W <= t0W + 0.05:
-            continue
-        spbW = max(0.15, (t1W - t0W) / float(nB))
-        windows.append((len(windows) + 1, t0W, t1W, spbW))
-    return windows
+) -> list[CanonicalBarWindow]:
+    _ = beatsPerBar
+    return buildCanonicalBarWindows(
+        beatTimesSec=graph.beatTimesSec,
+        downbeatBeatIndices=graph.downbeatBeatIndices,
+        timeSigNum=graph.timeSigNum,
+        timeSigDen=graph.timeSigDen,
+        tempoBpm=graph.tempoBpm,
+        durationSec=totalSec,
+        leadInSec=graph.leadInSec,
+        beatsPerBarOverride=None,
+        secPerBeatOverride=secPerBeat,
+    )
 
 
 def _buildBarWindows(
@@ -126,10 +146,9 @@ def _buildBarWindows(
     secPerBeat: float,
     totalSec: float,
     totalBars: int,
-) -> list[tuple[int, float, float, float]]:
-    if len(graph.beatTimesSec) >= max(4, int(math.ceil(beatsPerBar))):
-        return _buildDynamicBarWindows(graph, beatsPerBar, secPerBeat, totalSec)
-    return [(bIdx + 1, bIdx * barSec, (bIdx + 1) * barSec, secPerBeat) for bIdx in range(totalBars)]
+) -> list[CanonicalBarWindow]:
+    _ = barSec, totalBars
+    return _buildDynamicBarWindows(graph, beatsPerBar, secPerBeat, totalSec)
 
 
 def _sliceBarNotes(
@@ -137,15 +156,89 @@ def _sliceBarNotes(
     noteStarts: np.ndarray,
     t0: float,
     t1: float,
+    *,
+    maxNoteDurSec: float | None = None,
+    onsetsOnly: bool = False,
 ) -> list[NoteEvent]:
     if not sortedNotes:
         return []
-    loIdx = int(np.searchsorted(noteStarts, t0 - 8.0, side="left"))
     hiIdx = int(np.searchsorted(noteStarts, t1 - 1e-4, side="right"))
+    if onsetsOnly:
+        loIdx = int(np.searchsorted(noteStarts, t0 - 1e-4, side="left"))
+        return [n for n in sortedNotes[loIdx:hiIdx] if t0 - 1e-4 <= n.onsetSec < t1 - 1e-4]
+    lookback = (
+        float(maxNoteDurSec)
+        if maxNoteDurSec is not None
+        else max((n.offsetSec - n.onsetSec for n in sortedNotes), default=0.0)
+    )
+    loIdx = int(np.searchsorted(noteStarts, t0 - lookback - 1e-4, side="left"))
     return [
         n for n in sortedNotes[loIdx:hiIdx]
         if n.onsetSec < t1 - 1e-4 and n.offsetSec > t0 + 1e-4
     ]
+
+
+def _toMono1d(arr: np.ndarray) -> np.ndarray:
+    data = np.asarray(arr)
+    if data.ndim not in (1, 2):
+        raise ValueError(f"Audio array must be 1D or 2D, got ndim={data.ndim} with shape={data.shape}")
+    if data.ndim == 2:
+        if data.shape[0] == 0 or data.shape[1] == 0:
+            return np.zeros(0, dtype=np.float64)
+        channelAxis = 0 if data.shape[0] < data.shape[1] else 1
+        return np.mean(data, axis=channelAxis)
+    return data
+
+
+def _slicePrecomputedCqt(
+    vObsPrecomputed: np.ndarray | None,
+    t0: float,
+    t1: float,
+    ccfg: CQTConfig,
+) -> np.ndarray | None:
+    if vObsPrecomputed is None:
+        return None
+    if vObsPrecomputed.ndim != 2 or vObsPrecomputed.shape[0] != ccfg.nBins:
+        raise ValueError(
+            f"vObsPrecomputed must have shape ({ccfg.nBins}, T), got {vObsPrecomputed.shape}"
+        )
+    if vObsPrecomputed.shape[1] == 0:
+        return None
+    fps = float(ccfg.sampleRate) / float(ccfg.hopLength)
+    f0 = int(round(t0 * fps))
+    if f0 < 0 or f0 >= vObsPrecomputed.shape[1]:
+        return None
+    f1 = min(vObsPrecomputed.shape[1], max(f0 + 1, int(round(t1 * fps))))
+    cqtSlice = np.asarray(vObsPrecomputed[:, f0:f1], dtype=np.float64)
+    if not np.all(np.isfinite(cqtSlice)):
+        raise ValueError("vObsPrecomputed slice contains non-finite values (NaN or Inf)")
+    return cqtSlice
+
+
+def _extractAudioSegment(
+    mNum: int,
+    t0: float,
+    t1: float,
+    audio: np.ndarray | None,
+    sampleRate: int,
+    barAudioSlices: dict[int, np.ndarray] | None,
+) -> np.ndarray | None:
+    seg: np.ndarray | None = None
+    if barAudioSlices is not None and mNum in barAudioSlices:
+        cand = _toMono1d(barAudioSlices[mNum])
+        if len(cand) > 512:
+            seg = cand
+    if seg is None and audio is not None and len(audio) > 0:
+        audArr = _toMono1d(audio)
+        a0 = max(0, int(round(t0 * sampleRate)))
+        a1 = min(len(audArr), int(round(t1 * sampleRate)))
+        if a1 > a0 + 512:
+            seg = audArr[a0:a1]
+    if seg is None:
+        return None
+    if not np.all(np.isfinite(seg)):
+        raise ValueError(f"Audio segment for bar {mNum} contains non-finite values (NaN or Inf)")
+    return None if float(np.max(np.abs(seg))) < 1e-5 else seg
 
 
 def _extractBarAudioAndCqt(
@@ -158,25 +251,17 @@ def _extractBarAudioAndCqt(
     barAudioSlices: dict[int, np.ndarray] | None,
     vObsPrecomputed: np.ndarray | None = None,
 ) -> tuple[np.ndarray | None, np.ndarray | None]:
-    seg: np.ndarray | None = None
-    if barAudioSlices is not None and mNum in barAudioSlices:
-        cand = barAudioSlices[mNum]
-        if len(cand) > 512:
-            seg = cand
-    elif audio is not None and len(audio) > 0:
-        a0 = max(0, int(round(t0 * sampleRate)))
-        a1 = min(len(audio), int(round(t1 * sampleRate)))
-        if a1 > a0 + 512:
-            seg = audio[a0:a1]
-
-    if seg is None or float(np.max(np.abs(seg))) < 1e-5:
+    if isinstance(sampleRate, bool) or int(sampleRate) <= 0:
+        raise ValueError(f"sampleRate must be > 0, got {sampleRate}")
+    if int(sampleRate) != int(ccfg.sampleRate):
+        raise ValueError(f"sampleRate ({sampleRate}) must match cqtCfg.sampleRate ({ccfg.sampleRate})")
+    seg = _extractAudioSegment(mNum, t0, t1, audio, sampleRate, barAudioSlices)
+    if vObsPrecomputed is not None and (barAudioSlices is None or mNum not in barAudioSlices):
+        preCqt = _slicePrecomputedCqt(vObsPrecomputed, t0, t1, ccfg)
+        if preCqt is not None:
+            return seg, preCqt
+    if seg is None:
         return None, None
-    if vObsPrecomputed is not None and barAudioSlices is None:
-        fps = float(ccfg.sampleRate) / float(ccfg.hopLength)
-        f0 = max(0, min(vObsPrecomputed.shape[1] - 1, int(round(t0 * fps))))
-        f1 = max(f0 + 1, min(vObsPrecomputed.shape[1], int(round(t1 * fps))))
-        if f1 > f0:
-            return seg, np.asarray(vObsPrecomputed[:, f0:f1], dtype=np.float64)
     return seg, computePhaseInvariantCqt(seg, ccfg)
 
 
@@ -199,11 +284,13 @@ def _packInstrumentBarNode(
     recMap: dict[tuple[str, int], DeTailRecord],
     pieceId: str,
     styleLabel: str,
+    instOnsetNotes: list[NoteEvent] | None = None,
 ) -> BarFootprintNode:
+    onsetSeq = instNotes if instOnsetNotes is None else instOnsetNotes
     tc = tripletCounts.get((mNum, spec.id))
     tripFrac = (tc[0] / float(tc[1])) if tc and tc[1] > 0 else 0.0
     b1 = _buildBasis1(
-        barNotes=instNotes, allBarNotes=allBarNotes, barStart=t0,
+        barNotes=onsetSeq, allBarNotes=allBarNotes, barStart=t0,
         secPerBeat=barSpb, beatsPerBar=beatsPerBar,
         diatonicPcs=diatonicPcs, tripletFraction=tripFrac,
     )
@@ -225,7 +312,7 @@ def _packInstrumentBarNode(
         instrumentId=spec.id,
         startSec=round(t0, 4),
         endSec=round(t1, 4),
-        noteCount=len(instNotes),
+        noteCount=len(onsetSeq),
         basis1=b1,
         basis2=b2,
         basis3=b3,
@@ -234,6 +321,53 @@ def _packInstrumentBarNode(
         mortonU24=encodeMortonU24(b1, b2, b3),
         relRegisterNorm=round(relReg, 4),
     )
+
+
+def _packBarWindowFootprints(
+    win: CanonicalBarWindow,
+    sortedNotes: list[NoteEvent],
+    noteStarts: np.ndarray,
+    maxNoteDurSec: float,
+    globalDiatonicPcs: set[int],
+    tripletCounts: dict[tuple[int, str], list[int]],
+    graph: CandidateNoteGraph,
+    preset: InstrumentationPreset,
+    audio: np.ndarray | None,
+    sampleRate: int,
+    ccfg: CQTConfig,
+    barAudioSlices: dict[int, np.ndarray] | None,
+    vObsPrecomputed: np.ndarray | None,
+    recMap: dict[tuple[str, int], DeTailRecord],
+    pieceId: str,
+    styleLabel: str,
+    includeEmptyBars: bool,
+) -> list[BarFootprintNode]:
+    mNum, t0, t1, barSpb, barBeats = win
+    allBarNotes = _sliceBarNotes(sortedNotes, noteStarts, t0, t1, maxNoteDurSec=maxNoteDurSec)
+    if not allBarNotes and not includeEmptyBars:
+        return []
+    localKey = graph.barLocalKeys.get(mNum)
+    diatonicPcs = _diatonicPcsForKey(localKey[0], localKey[1]) if localKey is not None else globalDiatonicPcs
+    barAudio, barCqt = _extractBarAudioAndCqt(
+        mNum, t0, t1, audio, sampleRate, ccfg, barAudioSlices, vObsPrecomputed=vObsPrecomputed
+    )
+    barNodes: list[BarFootprintNode] = []
+    for spec in preset.instruments:
+        instNotes = [n for n in allBarNotes if n.instrumentId == spec.id]
+        if not instNotes and not includeEmptyBars:
+            continue
+        instOnsets = [n for n in instNotes if t0 - 1e-4 <= n.onsetSec < t1 - 1e-4]
+        barNodes.append(
+            _packInstrumentBarNode(
+                spec=spec, instNotes=instNotes, allBarNotes=allBarNotes,
+                mNum=mNum, t0=t0, t1=t1, barSpb=barSpb, beatsPerBar=barBeats,
+                diatonicPcs=diatonicPcs, tripletCounts=tripletCounts, graph=graph,
+                barAudio=barAudio, barCqt=barCqt, sampleRate=sampleRate, ccfg=ccfg,
+                recMap=recMap, pieceId=pieceId, styleLabel=styleLabel,
+                instOnsetNotes=instOnsets,
+            )
+        )
+    return barNodes
 
 
 def packGraphToBarFootprints(
@@ -253,38 +387,27 @@ def packGraphToBarFootprints(
     """Pack every active (measure, instrument) into a 3-Basis + Laplace BarFootprintNode."""
     ccfg = cqtCfg or CQTConfig(sampleRate=sampleRate)
     secPerBeat = 60.0 / max(20.0, float(graph.tempoBpm))
-    beatsPerBar = graph.timeSigNum * (4.0 / graph.timeSigDen)
+    beatsPerBar = beatsPerBarForMeter(graph.timeSigNum, graph.timeSigDen)
     barSec = beatsPerBar * secPerBeat
     totalSec = max(graph.durationSec, max((n.offsetSec for n in graph.notes), default=barSec))
     totalBars = max(1, int(math.ceil(totalSec / max(1e-4, barSec))))
     globalDiatonicPcs = _diatonicPcsForKey(graph.keyFifths, graph.keyMode)
-    recMap = _loadDetailRecordMap(store, preset.name, dynamicKey)
-    tripletCounts = _buildTripletCounts(graph, beatsPerBar)
+    recMap = _loadDetailRecordMap(store, preset.name, dynamicKey, cqtCfg=ccfg)
     barWindows = _buildBarWindows(graph, beatsPerBar, barSec, secPerBeat, totalSec, totalBars)
+    tripletCounts = _buildTripletCounts(graph, beatsPerBar, barWindows=barWindows)
     sortedNotes = sorted(graph.notes, key=lambda n: n.onsetSec)
     noteStarts = np.array([n.onsetSec for n in sortedNotes], dtype=np.float64) if sortedNotes else np.zeros(0)
+    maxNoteDurSec = max((n.offsetSec - n.onsetSec for n in sortedNotes), default=0.0)
 
     footprints: list[BarFootprintNode] = []
-    for mNum, t0, t1, barSpb in barWindows:
-        allBarNotes = _sliceBarNotes(sortedNotes, noteStarts, t0, t1)
-        if not allBarNotes and not includeEmptyBars:
-            continue
-        localKey = graph.barLocalKeys.get(mNum)
-        diatonicPcs = _diatonicPcsForKey(localKey[0], localKey[1]) if localKey is not None else globalDiatonicPcs
-        barAudio, barCqt = _extractBarAudioAndCqt(
-            mNum, t0, t1, audio, sampleRate, ccfg, barAudioSlices, vObsPrecomputed=vObsPrecomputed
-        )
-        for spec in preset.instruments:
-            instNotes = [n for n in allBarNotes if n.instrumentId == spec.id]
-            if not instNotes and not includeEmptyBars:
-                continue
-            footprints.append(
-                _packInstrumentBarNode(
-                    spec=spec, instNotes=instNotes, allBarNotes=allBarNotes,
-                    mNum=mNum, t0=t0, t1=t1, barSpb=barSpb, beatsPerBar=beatsPerBar,
-                    diatonicPcs=diatonicPcs, tripletCounts=tripletCounts, graph=graph,
-                    barAudio=barAudio, barCqt=barCqt, sampleRate=sampleRate, ccfg=ccfg,
-                    recMap=recMap, pieceId=pieceId, styleLabel=styleLabel,
-                )
+    for win in barWindows:
+        footprints.extend(
+            _packBarWindowFootprints(
+                win=win, sortedNotes=sortedNotes, noteStarts=noteStarts, maxNoteDurSec=maxNoteDurSec,
+                globalDiatonicPcs=globalDiatonicPcs, tripletCounts=tripletCounts, graph=graph,
+                preset=preset, audio=audio, sampleRate=sampleRate, ccfg=ccfg,
+                barAudioSlices=barAudioSlices, vObsPrecomputed=vObsPrecomputed, recMap=recMap,
+                pieceId=pieceId, styleLabel=styleLabel, includeEmptyBars=includeEmptyBars,
             )
+        )
     return footprints

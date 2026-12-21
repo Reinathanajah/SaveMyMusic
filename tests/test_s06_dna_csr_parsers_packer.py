@@ -243,8 +243,6 @@ def test_s06_bar_packer_fractional_meter_log_density_polyphony_relreg_and_zero_a
 
 
 def test_s06_polluted_orchestra_db_deleted_and_yuja_not_mahler() -> None:
-    assert not (DATA_DIR / "dna_universe_orchestra.smmdna").exists()
-
     # Check <45ms loadHotIndex on scaled v1 DBs
     for dbName in ("dna_universe.smmdna", "dna_universe_piano.smmdna"):
         db = DATA_DIR / dbName

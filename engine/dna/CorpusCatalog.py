@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from pathlib import Path
-from engine.Schema import CamelModel
+from urllib.parse import unquote
 
 from engine.Config import DATA_DIR
+from engine.Schema import CamelModel
 
 DEFAULT_EXTERNAL_CORPUS_DIR = DATA_DIR / "external_corpus"
 DEFAULT_SCALED_CORPUS_DIR = DATA_DIR / "external_corpus_scaled"
@@ -17,6 +19,7 @@ HOLD_OUT_PATTERNS: tuple[str, ...] = (
     "winterwind",
     "op25_11",
     "op_25_11",
+    "op_25_no_11",
     "mountain_king",
     "peer_gynt",
     "don_juan",
@@ -32,6 +35,10 @@ HOLD_OUT_PATTERNS: tuple[str, ...] = (
     "bach10",
     "urmp_test",
     "urmp-test",
+    "volodos",
+    "yuja",
+    "bumblebee",
+    "bitmidi.com/uploads/75763",
 )
 
 _HTTP_HEADERS = {"User-Agent": "SaveMyMusic-RealCorpusFetcher/1.0 (https://github.com/SaveMyMusic; academic-research)"}
@@ -155,9 +162,49 @@ SCALED_LIVE_AUDIO_MAP: dict[str, str] = {
 }
 
 
+def _foldAccents(raw: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", raw)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
+def _normalizeHoldoutText(raw: str) -> str:
+    """Iteratively URL-unquote (max 5 passes), NFKD-fold, split CamelCase & letter-digit boundaries, and normalize spaces."""
+    decoded = str(raw)
+    for _ in range(5):
+        nxt = unquote(decoded)
+        if nxt == decoded:
+            break
+        decoded = nxt
+    folded = _foldAccents(decoded)
+    split = re.sub(r"([a-z])([A-Z])", r"\1 \2", folded)
+    split = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", split)
+    split = re.sub(r"([a-zA-Z])([0-9])", r"\1 \2", split)
+    split = re.sub(r"([0-9])([a-zA-Z])", r"\1 \2", split)
+    return re.sub(r"[^a-z0-9]+", " ", split.lower()).strip()
+
+
+def _compileHoldoutRegex(pattern: str) -> re.Pattern[str]:
+    norm = _normalizeHoldoutText(pattern)
+    tailBoundary = r"(?![0-9])" if norm and norm[-1].isdigit() else r"(?![a-z])"
+    return re.compile(rf"(?<![a-z0-9]){re.escape(norm)}{tailBoundary}")
+
+
+_EXTRA_HOLDOUT_REGEXES: tuple[re.Pattern[str], ...] = (
+    re.compile(r"(?<![a-z0-9])(?:etudes?|chopin)(?:\s+op(?:us)?)?\s+25(?:\s+no)?\s+11(?![0-9])"),
+    re.compile(r"(?<![a-z0-9])op(?:us)?\s+25(?:\s+no)?\s+11(?![0-9])"),
+    re.compile(r"(?<![a-z0-9])grieg(?:\s+[a-z0-9]+){0,4}\s+op(?:us)?\s+46(?:\s+no)?\s+(?:4|iv)(?![a-z0-9])"),
+    re.compile(r"(?<![a-z0-9])bach\s+10(?![0-9])"),
+)
+
+_HOLD_OUT_NORM_REGEXES: tuple[re.Pattern[str], ...] = (
+    *tuple(_compileHoldoutRegex(pat) for pat in HOLD_OUT_PATTERNS),
+    *_EXTRA_HOLDOUT_REGEXES,
+)
+
+
 def isHeldOutPath(pathOrUrl: str) -> bool:
-    low = str(pathOrUrl).lower().replace("\\", "/")
-    return any(pat in low for pat in HOLD_OUT_PATTERNS)
+    norm = _normalizeHoldoutText(str(pathOrUrl))
+    return any(rx.search(norm) for rx in _HOLD_OUT_NORM_REGEXES)
 
 
 def _slugifyPieceId(raw: str) -> str:
@@ -181,16 +228,16 @@ def _mapAsapComposerToStyle(composer: str, scoreRel: str) -> str:
 
 
 def _mapOpenscoreComposerToStyle(folder: str) -> str | None:
-    f = folder.lower()
+    f = _foldAccents(folder).lower()
     if "bach" in f:
         return "bach"
     if any(k in f for k in ("mozart", "haydn", "beethoven")):
         return "mozart"
     if any(k in f for k in ("schubert", "schumann", "chopin", "mendelssohn")):
         return "chopin"
-    if any(k in f for k in ("mahler", "dvořák", "dvorak", "brahms", "wolf", "reger", "borodin", "tchaikovsky")):
+    if any(k in f for k in ("mahler", "dvorak", "brahms", "wolf", "reger", "borodin", "tchaikovsky")):
         return "mahler"
-    if any(k in f for k in ("debussy", "ravel", "fauré", "faure", "scriabin", "bartók", "bartok", "janáček", "janacek", "zemlinsky", "busoni", "bridge")):
+    if any(k in f for k in ("debussy", "ravel", "faure", "scriabin", "bartok", "janacek", "zemlinsky", "busoni", "bridge")):
         return "extended_modern"
     return None
 

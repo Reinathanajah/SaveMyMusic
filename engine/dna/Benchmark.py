@@ -8,14 +8,12 @@ from pathlib import Path
 from pydantic import Field
 
 from engine.calibration.MuseScoreOracle import runMusescoreBatch
-from engine.Config import CQTConfig, EngineConfig, loadPreset
+from engine.Config import CQTConfig, EngineConfig, loadPreset, resolveFfmpegPath
 from engine.dna.DNASolver import solveSongDna
 from engine.dna.VEBUniverse import DNAUniverseStore, UniverseManifest
 from engine.export.MusicXMLWriter import writeMusicxmlScore
 from engine.ingress.CodecProfile import applyForwardCodecFile
 from engine.ingress.FFmpegLoader import decodeAudio
-from engine.refiner.LLMClient import listConfiguredByokProviders
-from engine.refiner.Prompts import RangeFixPatch, SymbolicPatchSet, applySymbolicPatches
 from engine.Schema import CamelModel, CandidateNoteGraph, HairpinEvent, NoteEvent
 from engine.synthesis.ResidualEvaluator import computeGainInvariantCqtResidual
 
@@ -38,12 +36,6 @@ class StyleBenchmarkRow(CamelModel):
     recoveredDnaHex: str | None = None
     recoveredDnaNormBefore: float | None = None
     recoveredDnaNormAfter: float | None = None
-    noDnaByokPatches: int = 0
-    withDnaByokPatches: int = 0
-    # Controlled A/B over-correction stress probe (same hostile patch set)
-    overcorrectionsLeakedNoDna: int = 0
-    overcorrectionsBlockedWithDna: int = 0
-    legitRangeFixesWithDna: int = 0
     msczRerenderOk: bool = False
 
 
@@ -52,10 +44,7 @@ class Stage3ppBenchmarkReport(CamelModel):
     universeDigest: str
     universeNodes: int
     codecProfile: str
-    byokEnabled: bool
     gtStyleAccuracy: float = Field(ge=0.0, le=1.0)
-    totalOvercorrectionsLeakedNoDna: int = 0
-    totalOvercorrectionsBlockedWithDna: int = 0
     meanCqtResidualNoDna: float = 0.0
     meanCqtResidualWithDna: float = 0.0
     totalExpressionsNoDna: int = 0
@@ -94,7 +83,7 @@ def _buildUnseenBaroquePiece(presetName: str) -> CandidateNoteGraph:
             bachNotes.append(NoteEvent(instrumentId="contrabass", midiPitch=p, onsetSec=tb + q * b1, offsetSec=tb + (q + 0.88) * b1, velocity=82, dynamic="mf", articulation="tenuto" if q == 0 else "none"))
     return CandidateNoteGraph(
         presetName=presetName, tempoBpm=98.0, timeSigNum=4, timeSigDen=4,
-        keyTonic="D", keyMode="major", keyFifths=2, durationSec=4.0 * bar1, notes=bachNotes,
+        keyMode="major", keyFifths=2, durationSec=4.0 * bar1, notes=bachNotes,
     )
 
 
@@ -121,7 +110,7 @@ def _buildUnseenRomanticPiece(presetName: str) -> CandidateNoteGraph:
         mahlerNotes.append(NoteEvent(instrumentId="contrabass", midiPitch=33 if k % 2 == 0 else 38, onsetSec=tb, offsetSec=tb + 3.94 * b2, velocity=vel, dynamic=dyn, articulation="tenuto"))
     return CandidateNoteGraph(
         presetName=presetName, tempoBpm=68.0, timeSigNum=4, timeSigDen=4,
-        keyTonic="A", keyMode="minor", keyFifths=0, durationSec=4.0 * bar2,
+        keyMode="minor", keyFifths=0, durationSec=4.0 * bar2,
         notes=mahlerNotes,
         hairpins=[
             HairpinEvent(instrumentId="violin", wedgeType="crescendo", startSec=0.0, endSec=3.5 * bar2, startDynamic="pp", endDynamic="ff"),
@@ -159,7 +148,7 @@ def _buildUnseenModernPiece(presetName: str) -> CandidateNoteGraph:
             modNotes.append(NoteEvent(instrumentId="contrabass", midiPitch=max(28, min(55, (c[0] - 24) + shift)), onsetSec=t0, offsetSec=min(tb + bar3 - 0.02, t0 + 0.85 * b3), velocity=100, dynamic="f", articulation="accent" if idxB == 0 else "staccato"))
     return CandidateNoteGraph(
         presetName=presetName, tempoBpm=100.0, timeSigNum=4, timeSigDen=4,
-        keyTonic="F", keyMode="major", keyFifths=-1, durationSec=4.0 * bar3, notes=modNotes,
+        keyMode="major", keyFifths=-1, durationSec=4.0 * bar3, notes=modNotes,
     )
 
 
@@ -174,57 +163,6 @@ def buildUnseenBenchmarkPieces(presetName: str) -> list[tuple[str, list[str], Ca
         ("unseen_romantic_mahler", ["mahler", "chopin"], _buildUnseenRomanticPiece(presetName)),
         ("unseen_extended_modern", ["extended_modern"], _buildUnseenModernPiece(presetName)),
     ]
-
-
-def _runOvercorrectionAbProbe(
-    gtGraph: CandidateNoteGraph,
-    preset,
-    gtDna,
-) -> tuple[int, int, int]:
-    """
-    Controlled A/B over-correction test on the exact same hostile patch set:
-      - 1 legitimate out-of-range Violin note (MIDI 48 -> 60)
-      - Up to 3 hostile attempts to alter ALREADY-PLAYABLE notes inside DNA-protected bars
-    Returns (overcorrections_leaked_no_dna, overcorrections_blocked_with_dna, legit_fixes_with_dna).
-    """
-    notes = [n.model_copy() for n in gtGraph.notes]
-    oorIdx = len(notes)
-    notes.append(NoteEvent(instrumentId="violin", midiPitch=48, onsetSec=0.0, offsetSec=0.5, velocity=80, dynamic="mf"))
-
-    secPerBeat = 60.0 / max(20.0, float(gtGraph.tempoBpm))
-    barSec = gtGraph.timeSigNum * (4.0 / gtGraph.timeSigDen) * secPerBeat
-    protSet = set(gtDna.dissonanceProtectionBars)
-
-    hostileFixes: list[RangeFixPatch] = [
-        RangeFixPatch(noteIndex=oorIdx, instrumentId="violin", oldMidiPitch=48, newMidiPitch=60, reason="Valid range fix"),
-    ]
-    nHostileAdded = 0
-    for idx, n in enumerate(notes):
-        if idx == oorIdx or n.instrumentId != "violin" or not (55 <= n.midiPitch <= 92):
-            continue
-        mNum = int(n.onsetSec // barSec) + 1
-        if mNum in protSet:
-            hostileFixes.append(
-                RangeFixPatch(
-                    noteIndex=idx,
-                    instrumentId="violin",
-                    oldMidiPitch=n.midiPitch,
-                    newMidiPitch=n.midiPitch + 1,
-                    reason="Over-correcting chromatic note to conventional triad",
-                )
-            )
-            nHostileAdded += 1
-            if nHostileAdded >= 3:
-                break
-
-    probeGraph = gtGraph.model_copy(update={"notes": notes})
-    patchSet = SymbolicPatchSet(rangeFixes=hostileFixes)
-
-    _, repNoDna = applySymbolicPatches(probeGraph, preset, patchSet, songDna=None)
-    _, repWithDna = applySymbolicPatches(probeGraph, preset, patchSet, songDna=gtDna)
-
-    leakedNoDna = max(0, repNoDna.rangeFixesApplied - 1)
-    return leakedNoDna, repWithDna.dnaOvercorrectionsBlocked, repWithDna.rangeFixesApplied
 
 
 def _renderUnseenGroundTruths(
@@ -245,7 +183,7 @@ def _renderUnseenGroundTruths(
 
 
 def _encodeOpus128k(wavP: Path, webmP: Path, ffmpegPath: Path | None, caseName: str) -> None:
-    ffBin = ffmpegPath or Path("ffmpeg")
+    ffBin = resolveFfmpegPath(ffmpegPath)
     enc = subprocess.run(
         [str(ffBin), "-y", "-nostdin", "-v", "error", "-i", str(wavP), "-c:a", "libopus", "-b:a", "128k", str(webmP)],
         capture_output=True,
@@ -262,7 +200,6 @@ def _buildStageConfig(
     musescorePath: Path | None,
     ffmpegPath: Path | None,
     enableDna: bool,
-    useByok: bool,
 ) -> EngineConfig:
     cfg = EngineConfig(preset=presetName, musescorePath=musescorePath, ffmpegPath=ffmpegPath)
     cfg.calibration.calibrationDbPath = Path(calibrationDbPath)
@@ -271,8 +208,6 @@ def _buildStageConfig(
     if enableDna:
         cfg.dna.universeDbPath = Path(universeDbPath)
     cfg.dna.enableDnaBridge = enableDna
-    cfg.refiner.enabled = useByok
-    cfg.refiner.provider = "deepseek"
     return cfg
 
 
@@ -288,7 +223,6 @@ def _evaluateBenchmarkCase(
     calibrationDbPath: str | Path,
     musescorePath: Path | None,
     ffmpegPath: Path | None,
-    useByok: bool,
     cqtCfg: CQTConfig,
     runRecoveryStage2,
 ) -> StyleBenchmarkRow:
@@ -303,22 +237,19 @@ def _evaluateBenchmarkCase(
     )
     gtCorrect = gtDna.dominantStyle in expectedStyles
 
-    # 2. Controlled anti-over-correction A/B probe
-    leakedNo, blockedWith, legitWith = _runOvercorrectionAbProbe(gtGraph, preset, gtDna)
-
-    # 3 & 4. Stage 3C Baseline Recovery (NO DNA) vs Stage 3++ Treatment Recovery (WITH DNA)
-    cfgNo = _buildStageConfig(preset.name, calibrationDbPath, universeDbPath, musescorePath, ffmpegPath, False, useByok)
+    # 2 & 3. Baseline Recovery (NO DNA) vs Stage 3++ Treatment Recovery (WITH DNA)
+    cfgNo = _buildStageConfig(preset.name, calibrationDbPath, universeDbPath, musescorePath, ffmpegPath, False)
     resNo = runRecoveryStage2(
         inputAudio=webmP, outDir=root / f"{caseName}_no_dna", cfg=cfgNo,
-        exportMscz=True, autoCalibrate=False, title=f"{caseName} (Stage 3C No DNA)",
+        exportMscz=True, autoCalibrate=False, title=f"{caseName} (No DNA)",
     )
-    cfgWith = _buildStageConfig(preset.name, calibrationDbPath, universeDbPath, musescorePath, ffmpegPath, True, useByok)
+    cfgWith = _buildStageConfig(preset.name, calibrationDbPath, universeDbPath, musescorePath, ffmpegPath, True)
     resWith = runRecoveryStage2(
         inputAudio=webmP, outDir=root / f"{caseName}_with_dna", cfg=cfgWith,
         exportMscz=True, autoCalibrate=False, title=f"{caseName} (Stage 3++ With DNA)",
     )
 
-    # 5. Re-render BOTH recovered .mscz back through real MuseScore4.exe & measure true CQT residual
+    # 4. Re-render BOTH recovered .mscz back through real MuseScore4.exe & measure true CQT residual
     rrNo = root / f"{caseName}_rr_no_dna.wav"
     rrWith = root / f"{caseName}_rr_with_dna.wav"
     if resNo.msczPath is None or resWith.msczPath is None:
@@ -346,11 +277,6 @@ def _evaluateBenchmarkCase(
         recoveredDnaHex=resWith.dnaHex,
         recoveredDnaNormBefore=resWith.dnaNormBefore,
         recoveredDnaNormAfter=resWith.dnaNormAfter,
-        noDnaByokPatches=resNo.refinerPatchesApplied,
-        withDnaByokPatches=resWith.refinerPatchesApplied,
-        overcorrectionsLeakedNoDna=leakedNo,
-        overcorrectionsBlockedWithDna=blockedWith,
-        legitRangeFixesWithDna=legitWith,
         msczRerenderOk=(rrNo.stat().st_size > 10000 and rrWith.stat().st_size > 10000),
     )
 
@@ -358,19 +284,16 @@ def _evaluateBenchmarkCase(
 def _aggregateBenchmarkReport(
     universeDbPath: str | Path,
     manifest: UniverseManifest,
-    useByok: bool,
     rows: list[StyleBenchmarkRow],
     elapsedSec: float,
 ) -> Stage3ppBenchmarkReport:
     n = max(1, len(rows))
     gtHits = 0
-    leakedSum = blockedSum = exprNoSum = exprWithSum = 0
+    exprNoSum = exprWithSum = 0
     resNoSum = resWithSum = 0.0
     for r in rows:
         if r.gtDnaCorrect:
             gtHits += 1
-        leakedSum += r.overcorrectionsLeakedNoDna
-        blockedSum += r.overcorrectionsBlockedWithDna
         resNoSum += r.noDnaCqtResidual
         resWithSum += r.withDnaCqtResidual
         exprNoSum += r.noDnaExpressions
@@ -381,10 +304,7 @@ def _aggregateBenchmarkReport(
         universeDigest=manifest.sha256Digest,
         universeNodes=manifest.totalNodes,
         codecProfile=manifest.codecProfile,
-        byokEnabled=useByok,
         gtStyleAccuracy=round(gtHits / float(n), 4),
-        totalOvercorrectionsLeakedNoDna=leakedSum,
-        totalOvercorrectionsBlockedWithDna=blockedSum,
         meanCqtResidualNoDna=round(resNoSum / float(n), 4),
         meanCqtResidualWithDna=round(resWithSum / float(n), 4),
         totalExpressionsNoDna=exprNoSum,
@@ -401,16 +321,15 @@ def runStage3ppLiveBenchmark(
     presetName: str = "chamber_strings",
     musescorePath: Path | None = None,
     ffmpegPath: Path | None = None,
-    enableLiveByok: bool = True,
 ) -> Stage3ppBenchmarkReport:
     """
     Stage 3++ Part E Full End-to-End Live Multi-Style Benchmark:
       1. Renders 3 unseen contrasting styles (Baroque, Late-Romantic, Extended-Modern) via
          real MuseScore 4.exe -> encodes to YouTube Opus 128k `.webm`.
-      2. Runs BOTH Stage 3C (NO DNA) and Stage 3++ (WITH DNA) full recovery pipelines +
-         live DeepSeek BYOK + `.mscz` MuseScore 4 re-render verification.
-      3. Quantifies unseen style accuracy, anti-over-correction A/B protection, MusicXML
-         expressive richness, and empirical CQT residual side-by-side.
+      2. Runs BOTH NO-DNA and Stage 3++ (WITH DNA) full recovery pipelines +
+         `.mscz` MuseScore 4 re-render verification.
+      3. Quantifies unseen style accuracy, MusicXML expressive richness, and
+         empirical CQT residual side-by-side.
     """
     t0 = time.perf_counter()
     from engine.Pipeline import runRecoveryStage2
@@ -423,7 +342,6 @@ def runStage3ppLiveBenchmark(
     if manifest is None or not universe.verifyIntegrity():
         raise RuntimeError(f"Invalid or corrupted DNA blackbox universe at '{universeDbPath}'")
 
-    useByok = bool(enableLiveByok and ("deepseek" in listConfiguredByokProviders()))
     pieces = buildUnseenBenchmarkPieces(preset.name)
     wavPaths = _renderUnseenGroundTruths(pieces, preset, root, musescorePath)
 
@@ -443,13 +361,12 @@ def runStage3ppLiveBenchmark(
                 calibrationDbPath=calibrationDbPath,
                 musescorePath=musescorePath,
                 ffmpegPath=ffmpegPath,
-                useByok=useByok,
                 cqtCfg=cqtCfg,
                 runRecoveryStage2=runRecoveryStage2,
             )
         )
 
-    report = _aggregateBenchmarkReport(universeDbPath, manifest, useByok, rows, time.perf_counter() - t0)
+    report = _aggregateBenchmarkReport(universeDbPath, manifest, rows, time.perf_counter() - t0)
     (root / "stage3pp_benchmark_report.json").write_text(
         report.model_dump_json(indent=2), encoding="utf-8"
     )

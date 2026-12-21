@@ -10,29 +10,33 @@ from engine.Schema import (
     InstrumentationPreset,
     OctaveShiftEvent,
 )
+from engine.structure.BarGridSSOT import (
+    beatsPerBarForMeter,
+    canonicalBarBoundsFromGraph,
+    resolveBeatStepForMeter,
+)
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
 
 def _estimateTotalMeasures(graph: CandidateNoteGraph) -> int:
-    beatsPerBar = max(1.0, graph.timeSigNum * (4.0 / graph.timeSigDen))
+    beatsPerBar = beatsPerBarForMeter(graph.timeSigNum, graph.timeSigDen)
     if graph.quantizedSlots:
-        measureDivs = int(round(beatsPerBar * 24))
+        measureDivs = max(1, int(round(beatsPerBar * 24)))
         maxDiv = max(s.endDiv for s in graph.quantizedSlots)
         return max(1, int(math.ceil(maxDiv / float(measureDivs))))
-    if len(graph.beatTimesSec) >= 2:
-        return max(1, int(math.ceil(len(graph.beatTimesSec) / beatsPerBar)))
-    spb = 60.0 / max(20.0, graph.tempoBpm)
-    return max(1, int(math.ceil((graph.durationSec / spb) / beatsPerBar)))
+    return max(1, len(canonicalBarBoundsFromGraph(graph)))
 
 
 def _measureIndexForSec(timeSec: float, graph: CandidateNoteGraph, totalMeasures: int) -> int:
-    beatsPerBar = max(1.0, graph.timeSigNum * (4.0 / graph.timeSigDen))
-    if len(graph.beatTimesSec) >= 2:
-        b = mapTimeToFractionalBeat(timeSec, graph.beatTimesSec, graph.tempoBpm)
+    spb = 60.0 / max(20.0, float(graph.tempoBpm))
+    bts = list(graph.beatTimesSec or ())
+    stepBeats = resolveBeatStepForMeter(graph.timeSigNum, graph.timeSigDen, bts, spb, None)
+    if len(bts) >= 2:
+        b = mapTimeToFractionalBeat(timeSec, bts, graph.tempoBpm)
     else:
-        spb = 60.0 / max(20.0, graph.tempoBpm)
-        b = timeSec / spb
-    return max(0, min(totalMeasures - 1, int(b // beatsPerBar)))
+        origin = max(0.0, float(getattr(graph, "leadInSec", 0.0)))
+        b = max(0.0, (timeSec - origin) / spb)
+    return max(0, min(totalMeasures - 1, int(b // stepBeats)))
 
 
 def _buildBarChromaRhythmFeatures(

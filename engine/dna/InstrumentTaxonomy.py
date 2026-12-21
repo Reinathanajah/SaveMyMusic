@@ -1,13 +1,25 @@
 from __future__ import annotations
 
+import logging
+import math
+import re
+import unicodedata
+from collections import Counter
 from dataclasses import dataclass
 from typing import Sequence
 
 import numpy as np
 
+logger = logging.getLogger(__name__)
+
 from engine.dna.BitstringCodec import MASK_ALL
 from engine.dna.CorpusCatalog import isHeldOutPath
-from engine.dna.CSRIndex import CSRHotIndex, buildCsrIndex
+from engine.dna.CSRIndex import (
+    _SQRT_W_48,
+    CSRHotIndex,
+    _maskSlicesAndWeightSum,
+    buildCsrIndex,
+)
 
 TIER_A_MAX_DEATH_YEAR = 1955
 TIER_A_MAX_PUB_YEAR = 1930
@@ -33,23 +45,25 @@ class CanonicalInstrumentSpec:
 
 # 18 canonical uint8 unique physical instruments (total budget = 43,800 <= 50,000).
 # Separates 17 pitched_percussion from 18 unpitched_percussion (rhythmic-only mask) and keeps 10 saxophone.
+# Boundary note (R4-01): harp (16) lives in `strings` (familyIdx=0, concert pedal range MIDI 24..103 C1..G7)
+# to stay aligned with GM 47 / ScorePartRouting non-keyboard classification; midiMin..midiMax are SSOT register bounds.
 CANONICAL_INSTRUMENTS: tuple[CanonicalInstrumentSpec, ...] = (
     CanonicalInstrumentSpec(1, "piano", "keyboard", 4, 6000, False, 21, 108),
-    CanonicalInstrumentSpec(2, "violin", "strings", 0, 4000, False, 55, 103),
-    CanonicalInstrumentSpec(3, "viola", "strings", 0, 2500, False, 48, 91),
-    CanonicalInstrumentSpec(4, "cello", "strings", 0, 3500, False, 36, 84),
-    CanonicalInstrumentSpec(5, "contrabass", "strings", 0, 2000, False, 28, 67),
-    CanonicalInstrumentSpec(6, "flute", "woodwinds", 1, 2500, False, 60, 98),
-    CanonicalInstrumentSpec(7, "oboe", "woodwinds", 1, 2200, False, 58, 91),
-    CanonicalInstrumentSpec(8, "clarinet", "woodwinds", 1, 2500, False, 50, 94),
-    CanonicalInstrumentSpec(9, "bassoon", "woodwinds", 1, 2200, False, 34, 75),
+    CanonicalInstrumentSpec(2, "violin", "strings", 0, 4000, False, 55, 93),
+    CanonicalInstrumentSpec(3, "viola", "strings", 0, 2500, False, 48, 81),
+    CanonicalInstrumentSpec(4, "cello", "strings", 0, 3500, False, 36, 72),
+    CanonicalInstrumentSpec(5, "contrabass", "strings", 0, 2000, False, 28, 58),
+    CanonicalInstrumentSpec(6, "flute", "woodwinds", 1, 2500, False, 60, 96),
+    CanonicalInstrumentSpec(7, "oboe", "woodwinds", 1, 2200, False, 58, 88),
+    CanonicalInstrumentSpec(8, "clarinet", "woodwinds", 1, 2500, False, 50, 86),
+    CanonicalInstrumentSpec(9, "bassoon", "woodwinds", 1, 2200, False, 34, 72),
     CanonicalInstrumentSpec(10, "saxophone", "woodwinds", 1, 2000, False, 44, 87),
     CanonicalInstrumentSpec(11, "horn", "brass", 2, 2500, False, 41, 77),
-    CanonicalInstrumentSpec(12, "trumpet", "brass", 2, 2500, False, 52, 84),
+    CanonicalInstrumentSpec(12, "trumpet", "brass", 2, 2500, False, 52, 82),
     CanonicalInstrumentSpec(13, "trombone", "brass", 2, 2000, False, 40, 72),
     CanonicalInstrumentSpec(14, "tuba", "brass", 2, 1200, False, 28, 58),
-    CanonicalInstrumentSpec(15, "timpani", "percussion", 3, 1500, False, 40, 60),
-    CanonicalInstrumentSpec(16, "harp", "keyboard", 4, 2000, False, 24, 103),
+    CanonicalInstrumentSpec(15, "timpani", "percussion", 3, 1500, False, 38, 57),
+    CanonicalInstrumentSpec(16, "harp", "strings", 0, 2000, False, 24, 103),
     CanonicalInstrumentSpec(17, "pitched_percussion", "percussion", 3, 1200, False, 48, 108),
     CanonicalInstrumentSpec(18, "unpitched_percussion", "percussion", 3, 1500, True, 35, 81),
 )
@@ -69,41 +83,67 @@ UNPITCHED_RHYTHMIC_MASK_48: np.ndarray = np.array(
 )
 
 _ALIAS_KEYWORDS: tuple[tuple[tuple[str, ...], int], ...] = (
-    (("unpitched_percussion", "unpitched", "drum_kit", "drum kit", "snare", "bass_drum", "bass drum", "cymbal", "tam-tam", "triangle", "tambourine"), 18),
-    (("pitched_percussion", "celesta", "glockenspiel", "xylophone", "marimba", "vibraphone", "tubular_bells", "chimes"), 17),
+    (("unpitched percussion", "unpitched", "drum kit", "snare", "bass drum", "cymbal", "tam tam", "triangle", "tambourine"), 18),
+    (("pitched percussion", "percussion pitched", "celesta", "glockenspiel", "xylophone", "marimba", "vibraphone", "tubular bells", "chimes"), 17),
+    (("harpsichord", "clavecin", "cembalo", "piano", "pianoforte", "fortepiano", "clavichord", "klavier", "organ", "keyboard"), 1),
+    (("contrabass clarinet", "bass clarinet", "basset horn", "clarinet", "clarinette", "klarinette"), 8),
+    (("piccolo trumpet", "trumpet", "trompette", "cornet", "tromba", "trompete"), 12),
+    (("english horn", "cor anglais", "corno inglese", "oboe", "hautbois"), 7),
     (("timpani", "pauken", "kettledrum"), 15),
     (("harp", "harfe", "arpa"), 16),
-    (("contrabassoon", "bassoon", "fagott"), 9),
-    (("contrabass", "double_bass", "double bass", "kontrabass", "string_bass"), 5),
+    (("contrabassoon", "contrafagott", "bassoon", "basson", "fagott", "fagotto"), 9),
+    (("contrabass", "contrebasse", "double bass", "kontrabass", "string bass"), 5),
     (("violoncello", "cello"), 4),
     (("viola", "bratsche"), 3),
-    (("violin", "violino", "geige"), 2),
-    (("piccolo", "flute", "flauto", "flote", "flöte"), 6),
-    (("english_horn", "english horn", "cor_anglais", "cor anglais", "oboe"), 7),
-    (("bass_clarinet", "clarinet", "klarinette"), 8),
-    (("saxophone", "sax", "alto_sax", "tenor_sax", "soprano_sax", "baritone_sax"), 10),
-    (("french_horn", "french horn", "waldhorn", "corno", "horn"), 11),
-    (("trumpet", "cornet", "tromba", "trompete"), 12),
+    (("violin", "violon", "violino", "geige"), 2),
+    (("piccolo", "flute", "flauto", "flote"), 6),
+    (("saxophone", "sax", "alto sax", "tenor sax", "soprano sax", "baritone sax"), 10),
+    (("french horn", "waldhorn", "corno", "horn"), 11),
     (("trombone", "posaune"), 13),
     (("tuba", "euphonium"), 14),
-    (("piano", "klavier", "harpsichord", "organ", "keyboard"), 1),
     (("percussion", "drums"), 18),
 )
 
+_ALIAS_PATTERNS: tuple[tuple[re.Pattern[str], int], ...] = tuple(
+    (
+        re.compile(
+            "|".join(rf"(?<![a-z]){re.escape(kw)}(?![a-z])" for kw in keywords),
+            flags=re.IGNORECASE,
+        ),
+        instId,
+    )
+    for keywords, instId in _ALIAS_KEYWORDS
+)
+
+_GM_DIRECT_MAP: dict[int, int] = {
+    41: 2, 42: 3, 43: 4, 44: 5, 45: 2, 46: 2, 47: 16, 48: 15, 49: 2, 50: 2,
+    57: 12, 58: 13, 59: 14, 60: 12, 61: 11, 62: 11, 63: 11, 64: 11, 69: 7, 70: 7, 71: 9, 72: 8,
+}
+
+
+def _foldAccents(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
+def _normalizeComposerKey(value: str) -> str:
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", value).strip().lower())
+
 
 def _resolveFromGmProgram(midiProgram: int) -> int:
-    """Map 1-based GM program [1..128] to canonical uint8 instrument ID (0 if unmapped)."""
+    """Map 1-based GM program [1..128] (plus 0-based grand piano 0->1) to canonical uint8 ID (0 if unmapped)."""
     p = int(midiProgram)
-    if 1 <= p <= 8 or 17 <= p <= 24:
+    if p == 0 or 1 <= p <= 8 or 17 <= p <= 24:
         return 1
-    if 9 <= p <= 16:
+    if 9 <= p <= 16 or 113 <= p <= 115:
         return 17
+    if 116 <= p <= 120:
+        return 18
     if 65 <= p <= 68:
         return 10
     if 73 <= p <= 80:
         return 6
-    direct = {41: 2, 42: 3, 43: 4, 44: 5, 47: 16, 48: 15, 57: 12, 58: 13, 59: 14, 61: 11, 69: 7, 70: 7, 71: 9, 72: 8}
-    return direct.get(p, 0)
+    return _GM_DIRECT_MAP.get(p, 0)
 
 
 def resolveCanonicalInstrumentId(
@@ -111,25 +151,29 @@ def resolveCanonicalInstrumentId(
     midiProgram: int | None = None,
     isDrumChannel: bool = False,
 ) -> int:
-    """Resolve instrument name/id or 1-based GM program to canonical uint8 ID in [1..18] (0 if unknown)."""
+    """Resolve instrument name/id (with NFKD accent folding) or GM program to canonical ID in [1..18] (0 if unknown)."""
+    if not isinstance(isDrumChannel, bool) or isinstance(midiProgram, bool):
+        raise ValueError(f"midiProgram must not be bool and isDrumChannel must be bool, got {midiProgram!r}, {isDrumChannel!r}")
     if isDrumChannel:
         return 18
-    clean = nameOrId.strip().lower()
+    clean = _foldAccents(nameOrId).strip().lower()
     if clean in INSTRUMENT_ID_BY_NAME:
         return INSTRUMENT_ID_BY_NAME[clean]
     if clean:
-        for keywords, instId in _ALIAS_KEYWORDS:
-            if any(kw in clean for kw in keywords):
+        norm = re.sub(r"[_\-()/.,]+", " ", clean)
+        norm = re.sub(r"\s+", " ", norm).strip()
+        for pat, instId in _ALIAS_PATTERNS:
+            if pat.search(norm):
                 return instId
     return _resolveFromGmProgram(midiProgram) if midiProgram is not None else 0
 
 
 def applyInstrumentFeatureMask(vec48: np.ndarray, instId: int) -> np.ndarray:
-    """Apply rhythmic-only mask for unpitched_percussion (instId=18); identity for pitched instruments [1..17]."""
+    """Apply rhythmic-only mask for unpitched_percussion (instId=18); copy-consistent for [1..17]."""
     arr = np.asarray(vec48, dtype=np.float32)
     if arr.shape[-1] != 48:
         raise ValueError(f"Expected 48D footprint vector, got shape {arr.shape}")
-    return arr * UNPITCHED_RHYTHMIC_MASK_48 if int(instId) == 18 else arr
+    return (arr * UNPITCHED_RHYTHMIC_MASK_48) if int(instId) == 18 else arr.copy()
 
 
 def empiricalBayesAlpha(instPartitionCount: int, priorStrength: float = EB_PRIOR_STRENGTH) -> float:
@@ -145,20 +189,37 @@ def shrinkToFamilySimilarity(
     priorStrength: float = EB_PRIOR_STRENGTH,
     shrinkThreshold: int = EB_SHRINK_THRESHOLD,
 ) -> np.ndarray | float:
-    """Shrink sparse instrument partition similarity toward family similarity when N_inst < 400."""
-    if int(instPartitionCount) >= int(shrinkThreshold):
+    """Continuously shrink sparse instrument similarity toward family similarity on [0, shrinkThreshold]."""
+    n = max(0.0, float(instPartitionCount))
+    if n <= 0.0:
+        return familySim
+    thr = max(0.0, float(shrinkThreshold))
+    if thr <= 0.0 or n >= thr:
         return instSim
-    alpha = empiricalBayesAlpha(instPartitionCount, priorStrength=priorStrength)
+    prior = max(1e-6, float(priorStrength))
+    if thr <= prior:
+        alpha = n / thr
+    elif n <= prior:
+        alpha = empiricalBayesAlpha(instPartitionCount, priorStrength=prior)
+    else:
+        a0 = prior / (2.0 * prior)  # == empiricalBayesAlpha(prior, prior) == 0.5
+        alpha = a0 + (1.0 - a0) * ((n - prior) / (thr - prior))
     return alpha * instSim + (1.0 - alpha) * familySim
 
 
 def isTierAGlobalPd(deathYear: int | None, pubYear: int | None, isCc0: bool = False) -> bool:
-    """Strict Tier-A Global Public Domain gate: CC0 OR (composer d. <= 1955 AND first pub <= 1930)."""
+    """Strict Tier-A Global Public Domain gate: CC0 OR (death <= 1955 AND pub <= 1930 when known, years > 0)."""
+    if isinstance(deathYear, bool) or isinstance(pubYear, bool) or not isinstance(isCc0, bool):
+        raise ValueError(f"deathYear/pubYear must be int|None and isCc0 must be bool, got {deathYear!r}, {pubYear!r}, {isCc0!r}")
+    if deathYear is not None and int(deathYear) <= 0:
+        return False
+    if pubYear is not None and int(pubYear) <= 0:
+        return False
     if isCc0:
         return True
-    if deathYear is None or pubYear is None:
+    if deathYear is None or int(deathYear) > TIER_A_MAX_DEATH_YEAR:
         return False
-    return int(deathYear) <= TIER_A_MAX_DEATH_YEAR and int(pubYear) <= TIER_A_MAX_PUB_YEAR
+    return True if pubYear is None else (int(pubYear) <= TIER_A_MAX_PUB_YEAR)
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,21 +270,56 @@ class CompiledUniverseV2:
         similarityTau: float = 0.22,
         topK: int | None = 16,
     ) -> np.ndarray:
-        """Query 3pp.v2 with unpitched mask + Empirical-Bayes family shrinkage alpha=N/(N+250)."""
-        qMasked = applyInstrumentFeatureMask(qRaw48, instId)
+        """Query 3pp.v2 with unpitched mask + continuous EB shrinkage (self excluded from famPool)."""
+        instIdInt = int(instId)
+        if instIdInt not in INSTRUMENT_BY_ID:
+            raise ValueError(f"Unknown canonical instId: {instId} (expected 1..18)")
+        if topK is not None and int(topK) <= 0:
+            raise ValueError(f"topK must be > 0 or None, got {topK}")
+        if isinstance(similarityTau, bool) or not math.isfinite(float(similarityTau)) or float(similarityTau) <= 0.0:
+            raise ValueError(f"similarityTau must be finite and > 0, got {similarityTau}")
+        qMasked = applyInstrumentFeatureMask(qRaw48, instIdInt)
+        if qMasked.ndim == 1:
+            qMasked = qMasked[None, :]
+        elif qMasked.ndim != 2:
+            raise ValueError(f"Expected 1D (48,) or 2D (B, 48) query, got shape {qMasked.shape}")
+        if not np.all(np.isfinite(qMasked)):
+            raise ValueError("queryBranchedPerIdiom received non-finite query values (NaN or Inf)")
         idx = self.csrIndex
         nQ, nS = qMasked.shape[0], idx.nStyles
         if nQ == 0 or nS == 0 or idx.nNodes == 0:
             return np.zeros((nQ, nS), dtype=np.float64)
-        famIdx = INSTRUMENT_BY_ID[instId].familyIdx if instId in INSTRUMENT_BY_ID else -1
-        famPool = np.flatnonzero(idx.instFamily == famIdx).astype(np.int32)
-        instPool = np.flatnonzero(self.instIds == instId).astype(np.int32)
-        famScores = _scorePoolPerIdiom(idx, qMasked, famPool, basisMask, similarityTau, topK)
+        rhythmicOnly = INSTRUMENT_BY_ID[instIdInt].rhythmicOnly
+        famIdx = INSTRUMENT_BY_ID[instIdInt].familyIdx
+        famPool = np.flatnonzero((idx.instFamily == famIdx) & (self.instIds != instIdInt)).astype(np.int32)
+        instPool = np.flatnonzero(self.instIds == instIdInt).astype(np.int32)
         nInst = int(instPool.size)
         if nInst == 0:
-            return famScores
-        instScores = _scorePoolPerIdiom(idx, qMasked, instPool, basisMask, similarityTau, topK)
+            return _scorePoolPerIdiom(idx, qMasked, famPool, basisMask, similarityTau, topK, rhythmicOnly=rhythmicOnly)
+        instScores = _scorePoolPerIdiom(idx, qMasked, instPool, basisMask, similarityTau, topK, rhythmicOnly=rhythmicOnly)
+        if famPool.size == 0:
+            return instScores
+        famScores = _scorePoolPerIdiom(idx, qMasked, famPool, basisMask, similarityTau, topK, rhythmicOnly=rhythmicOnly)
         return np.asarray(shrinkToFamilySimilarity(instScores, famScores, nInst), dtype=np.float64)
+
+
+def _computeRhythmicMaskedDistMatrix(
+    idx: CSRHotIndex,
+    qRaw48: np.ndarray,
+    basisMask: int,
+    poolIdx: np.ndarray,
+) -> np.ndarray:
+    cols, _wFull, _ = _maskSlicesAndWeightSum(basisMask)
+    activeCols = cols[UNPITCHED_RHYTHMIC_MASK_48[cols] > 0.0]
+    if activeCols.size == 0 or poolIdx.size == 0:
+        return np.zeros((qRaw48.shape[0], poolIdx.size), dtype=np.float32)
+    wActive = float(np.sum(_SQRT_W_48[activeCols] ** 2))
+    qW = qRaw48[:, activeCols].astype(np.float32, copy=False) * _SQRT_W_48[None, activeCols]
+    uSub = idx.uX[poolIdx][:, activeCols].astype(np.float32, copy=False)
+    qNormSq = np.sum(qW * qW, axis=1, keepdims=True)
+    uNormSq = np.sum(uSub * uSub, axis=1, keepdims=True).T
+    dSq = np.maximum(0.0, qNormSq + uNormSq - 2.0 * (qW @ uSub.T))
+    return np.clip(np.sqrt(dSq / np.float32(max(1e-6, wActive))) * np.float32(1.8), 0.0, 1.0)
 
 
 def _scorePoolPerIdiom(
@@ -233,15 +329,20 @@ def _scorePoolPerIdiom(
     basisMask: int,
     similarityTau: float,
     topK: int | None,
+    rhythmicOnly: bool = False,
 ) -> np.ndarray:
     nQ, nS = qRaw48.shape[0], idx.nStyles
     out = np.zeros((nQ, nS), dtype=np.float64)
     if poolIdx.size == 0:
         return out
-    dists = idx._computeMaskedDistMatrix(qRaw48, basisMask, poolIdx)
+    dists = (
+        _computeRhythmicMaskedDistMatrix(idx, qRaw48, basisMask, poolIdx)
+        if rhythmicOnly
+        else idx._computeMaskedDistMatrix(qRaw48, basisMask, poolIdx)
+    )
     invDen = -0.5 / (max(1e-4, float(similarityTau)) ** 2)
     styles = idx.styleIdx[poolIdx]
-    kEff = min(poolIdx.size, int(topK)) if (topK is not None and topK > 0) else poolIdx.size
+    kEff = min(poolIdx.size, int(topK)) if topK is not None else poolIdx.size
     cols = np.argpartition(dists, kEff - 1, axis=1)[:, :kEff] if kEff < poolIdx.size else np.broadcast_to(np.arange(poolIdx.size)[None, :], (nQ, poolIdx.size))
     sims = np.exp((np.take_along_axis(dists, cols, axis=1).astype(np.float64) ** 2) * invDen)
     stSel = styles[cols]
@@ -251,34 +352,48 @@ def _scorePoolPerIdiom(
 
 
 def _selectDiverseCap(vecs48: np.ndarray, indices: np.ndarray, cap: int) -> np.ndarray:
-    """Deterministic greedy farthest-point prototype subsampling capped at <= cap."""
-    n = indices.size
-    if n <= cap:
-        return indices
-    sub = vecs48[indices].astype(np.float32, copy=False)
+    """Deterministic greedy farthest-point prototype subsampling capped at <= cap (NaN & cap<=0 safe)."""
+    if cap <= 0 or indices.size == 0:
+        return np.empty(0, dtype=np.int32)
+    subAll = vecs48[indices].astype(np.float32, copy=False)
+    finiteMask = np.all(np.isfinite(subAll), axis=1)
+    validIdx = indices[finiteMask]
+    if validIdx.size == 0:
+        logger.warning("_selectDiverseCap dropped all %d candidate rows due to non-finite values.", int(indices.size))
+        return np.empty(0, dtype=np.int32)
+    if validIdx.size <= cap:
+        return np.sort(validIdx.astype(np.int32, copy=False))
+    sub = subAll[finiteMask]
     centroid = np.mean(sub, axis=0)
     first = int(np.argmin(np.sum((sub - centroid) ** 2, axis=1)))
     chosen = np.empty(cap, dtype=np.int32)
     chosen[0] = first
     minSq = np.sum((sub - sub[first]) ** 2, axis=1)
+    minSq[first] = -1.0
     for k in range(1, cap):
         nxt = int(np.argmax(minSq))
         chosen[k] = nxt
         dSq = np.sum((sub - sub[nxt]) ** 2, axis=1)
         np.minimum(minSq, dSq, out=minSq)
-    return np.sort(indices[chosen])
+        minSq[nxt] = -1.0
+    return np.sort(validIdx[chosen])
 
 
 def auditCoverageFloor(records: Sequence[ProvenanceRecord]) -> dict[int, tuple[int, int, bool]]:
-    """Audit K>=5 pioneer composers across >=4 eras as a MINIMUM FLOOR (never a hard cap)."""
-    compByInst: dict[int, set[str]] = {}
-    eraByInst: dict[int, set[str]] = {}
+    """Audit K>=5 pioneer composers across >=4 eras for all 18 canonical instruments (ignores empty metadata)."""
+    compByInst: dict[int, set[str]] = {i: set() for i in range(1, 19)}
+    eraByInst: dict[int, set[str]] = {i: set() for i in range(1, 19)}
     for rec in records:
-        if rec.instId in INSTRUMENT_BY_ID:
-            compByInst.setdefault(rec.instId, set()).add(rec.composer.strip().lower())
-            eraByInst.setdefault(rec.instId, set()).add(rec.era.strip().lower())
+        if rec.instId not in INSTRUMENT_BY_ID:
+            continue
+        comp = _normalizeComposerKey(rec.composer)
+        era = _normalizeComposerKey(rec.era)
+        if comp:
+            compByInst[rec.instId].add(comp)
+        if era:
+            eraByInst[rec.instId].add(era)
     out: dict[int, tuple[int, int, bool]] = {}
-    for instId in sorted(compByInst):
+    for instId in range(1, 19):
         nC, nE = len(compByInst[instId]), len(eraByInst[instId])
         out[instId] = (nC, nE, nC >= MIN_PIONEER_COMPOSERS_FLOOR and nE >= MIN_PIONEER_ERAS_FLOOR)
     return out
@@ -288,7 +403,9 @@ def _filterEligibleRows(records: Sequence[ProvenanceRecord]) -> tuple[list[int],
     kept: list[int] = []
     rejHold, rejPd = 0, 0
     for i, rec in enumerate(records):
-        if isHeldOutPath(rec.pieceId) or isHeldOutPath(rec.sourcePath):
+        pid = unicodedata.normalize("NFC", rec.pieceId)
+        sp = unicodedata.normalize("NFC", rec.sourcePath)
+        if isHeldOutPath(pid) or isHeldOutPath(sp):
             rejHold += 1
             continue
         if not isTierAGlobalPd(rec.deathYear, rec.pubYear, rec.isCc0):
@@ -305,19 +422,25 @@ def _capByInstrumentAndComposer(
     eligible: list[int],
     perComposerCap: int,
 ) -> np.ndarray:
-    effCap = max(1, min(MAX_PER_COMPOSER_CAP, int(perComposerCap)))
+    if int(perComposerCap) <= 0:
+        raise ValueError(f"perComposerCap must be > 0, got {perComposerCap}")
+    effCap = min(MAX_PER_COMPOSER_CAP, int(perComposerCap))
+    vecsForCap = rawVec48.astype(np.float32, copy=True)
+    unpIdxs = [i for i in eligible if records[i].instId == 18]
+    if unpIdxs:
+        vecsForCap[unpIdxs] *= UNPITCHED_RHYTHMIC_MASK_48[None, :]
     byInstComp: dict[tuple[int, str], list[int]] = {}
     for i in eligible:
         rec = records[i]
-        byInstComp.setdefault((rec.instId, rec.composer.strip().lower()), []).append(i)
+        byInstComp.setdefault((rec.instId, _normalizeComposerKey(rec.composer)), []).append(i)
     byInst: dict[int, list[int]] = {}
     for (instId, _comp), idxs in sorted(byInstComp.items()):
-        sel = _selectDiverseCap(rawVec48, np.array(idxs, dtype=np.int32), effCap)
+        sel = _selectDiverseCap(vecsForCap, np.array(idxs, dtype=np.int32), effCap)
         byInst.setdefault(instId, []).extend(sel.tolist())
     finalIdxs: list[int] = []
     for instId, idxs in sorted(byInst.items()):
         budget = INSTRUMENT_BY_ID[instId].prototypeBudget
-        sel = _selectDiverseCap(rawVec48, np.array(idxs, dtype=np.int32), budget)
+        sel = _selectDiverseCap(vecsForCap, np.array(idxs, dtype=np.int32), budget)
         finalIdxs.extend(sel.tolist())
     return np.array(sorted(finalIdxs), dtype=np.int32)
 
@@ -327,8 +450,10 @@ def _extractRecordMetaArrays(
 ) -> tuple[list[str], list[str], np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     styleNames = sorted({r.styleLabel for r in keptRecs})
     styleToIdx = {s: i for i, s in enumerate(styleNames)}
-    eraByStyle = {r.styleLabel: r.era for r in keptRecs}
-    eraNames = [eraByStyle[s] for s in styleNames]
+    eraVotes: dict[str, Counter[str]] = {}
+    for r in keptRecs:
+        eraVotes.setdefault(r.styleLabel, Counter())[r.era] += 1
+    eraNames = [sorted(eraVotes[s].items(), key=lambda kv: (-kv[1], kv[0]))[0][0] for s in styleNames]
     n = len(keptRecs)
     instArr = np.empty(n, dtype=np.uint8)
     famArr = np.empty(n, dtype=np.uint8)
@@ -377,6 +502,27 @@ def _buildV2CsrIndex(
     return csr, instArr[csr.nodeIds - 1]
 
 
+def _validateCompileInputs(
+    rawVec48: np.ndarray,
+    bitstringsU64: np.ndarray,
+    mortonU24: np.ndarray,
+    nRec: int,
+    ensemblePrototypesFp16: np.ndarray | None,
+) -> None:
+    if rawVec48.ndim != 2 or rawVec48.shape[1] != 48 or rawVec48.shape[0] != nRec:
+        raise ValueError(f"Expected rawVec48 shape [N, 48] matching {nRec} records, got {rawVec48.shape}")
+    if bitstringsU64.ndim != 1 or bitstringsU64.shape[0] != nRec:
+        raise ValueError(f"Expected bitstringsU64 shape ({nRec},), got {bitstringsU64.shape}")
+    if mortonU24.ndim != 1 or mortonU24.shape[0] != nRec:
+        raise ValueError(f"Expected mortonU24 shape ({nRec},), got {mortonU24.shape}")
+    if ensemblePrototypesFp16 is None:
+        return
+    if ensemblePrototypesFp16.ndim != 2 or ensemblePrototypesFp16.shape[1] != 48 or ensemblePrototypesFp16.dtype != np.float16:
+        raise ValueError(f"Expected ensemblePrototypesFp16 as (M, 48) float16, got {ensemblePrototypesFp16.shape} {ensemblePrototypesFp16.dtype}")
+    if not np.all(np.isfinite(ensemblePrototypesFp16)):
+        raise ValueError("ensemblePrototypesFp16 contains non-finite values (NaN or Inf)")
+
+
 def compileUniverseV2(
     rawVec48: np.ndarray,
     bitstringsU64: np.ndarray,
@@ -387,8 +533,7 @@ def compileUniverseV2(
     ensemblePrototypesFp16: np.ndarray | None = None,
 ) -> CompiledUniverseV2:
     """Compile branched 3pp.v2 CSR-IVF float16 universe: Tier-A PD only, 0% holdout, K>=5 floor, <=250/composer cap."""
-    if rawVec48.ndim != 2 or rawVec48.shape[1] != 48 or rawVec48.shape[0] != len(records):
-        raise ValueError(f"Expected rawVec48 shape [N, 48] matching {len(records)} records, got {rawVec48.shape}")
+    _validateCompileInputs(rawVec48, bitstringsU64, mortonU24, len(records), ensemblePrototypesFp16)
     eligible, rejHold, rejPd = _filterEligibleRows(records)
     selected = _capByInstrumentAndComposer(rawVec48, records, eligible, perComposerCap)
     keptRecs = [records[int(i)] for i in selected.tolist()]

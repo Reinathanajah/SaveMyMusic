@@ -28,7 +28,7 @@ from engine.dna.CSRIndex import (
     saveCsrCache,
 )
 from engine.dna.Schema import BarFootprintNode
-from engine.dna.VEBTree import SparseVEBTree, packNodeBlob, unpackNodeBlob
+from engine.dna.VEBTree import packNodeBlob, unpackNodeBlob
 from engine.Schema import CamelModel
 
 BLACKBOX_SCHEMA_VERSION = "3pp.v1"
@@ -444,7 +444,6 @@ class DNAUniverseStore:
 __all__ = [
     "BLACKBOX_SCHEMA_VERSION",
     "DNAUniverseStore",
-    "SparseVEBTree",
     "UniverseManifest",
     "UniverseQueryHit",
     "packNodeBlob",

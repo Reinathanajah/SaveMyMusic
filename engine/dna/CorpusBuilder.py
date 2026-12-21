@@ -25,12 +25,8 @@ from engine.dna.Schema import BarFootprintNode
 from engine.dna.ScoreParsers import (
     STYLE_CATALOG,
     _STYLE_EXPRESSION_WORD,
-    _dynFromVelocity,
-    _foldPitchToSpec,
     _inferStyleFromPath,
-    _loadMusicxmlRoot,
     _mapInstrumentForExternal,
-    _velFromDyn,
     parseExternalMidiToGraph,
     parseExternalMusicxmlToGraph,
 )
@@ -143,6 +139,11 @@ def compileDnaUniverse(
     return manifest, {"external_pieces": len(pieceSpecs), "live_human_dtw_pieces": liveAligned, "total_pieces": len(pieceSpecs), "compiled_bar_nodes": manifest.totalNodes}
 
 
+def _allowStringsCorpusTranscription(preset: InstrumentationPreset) -> bool:
+    """Enable keyboard-to-strings transcription only for pure string presets (vocal/brass/percussion blocked)."""
+    return bool(preset.instruments) and all(i.family == "strings" for i in preset.instruments)
+
+
 def _collectPieceSpecs(
     scoreFiles: list[Path],
     targetDir: Path,
@@ -151,7 +152,7 @@ def _collectPieceSpecs(
     barsPerPiece: int,
 ) -> list[tuple[str, str, CandidateNoteGraph, Path | None]]:
     # shortcut: v1 chamber_strings test compat on piano external_corpus, remove when chamber_strings tests use native StringQuartets
-    allowStringsTx = preset.name == "chamber_strings" and all(i.family == "strings" for i in preset.instruments)
+    allowStringsTx = _allowStringsCorpusTranscription(preset)
     perStyleSeen: dict[str, int] = {}
     pieceSpecs: list[tuple[str, str, CandidateNoteGraph, Path | None]] = []
     for fp in scoreFiles:
@@ -165,6 +166,24 @@ def _collectPieceSpecs(
         pieceSpecs.append((pieceId, lbl, graph, _findPairedLiveAudio(fp)))
         perStyleSeen[lbl] = perStyleSeen.get(lbl, 0) + 1
     return pieceSpecs
+
+
+def _safeIndexedStem(idx: int, pieceId: str) -> str:
+    safe = "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in pieceId)
+    return f"{idx:04d}_{safe[:56]}"
+
+
+def _loadRenderedReferencePcm(
+    wavPath: Path,
+    codecProfile: CodecProfile,
+    ccfg: CQTConfig,
+    ffmpegPath: Path | None,
+) -> tuple[np.ndarray, int]:
+    if codecProfile != "none":
+        return applyForwardCodecFile(
+            wavPath, codecProfile=codecProfile, sampleRate=ccfg.sampleRate, ffmpegPath=ffmpegPath
+        )
+    return decodeAudio(wavPath, sampleRate=ccfg.sampleRate, ffmpegPath=ffmpegPath)
 
 
 def _renderAndPackPieces(
@@ -182,18 +201,15 @@ def _renderAndPackPieces(
     with tempfile.TemporaryDirectory(prefix="smm_real_dna_universe_") as tmpdir:
         tmp = Path(tmpdir)
         ms4Jobs, jobMeta = [], []
-        for pieceId, styleLabel, graph, liveAudio in pieceSpecs:
-            safe = "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in pieceId)[:64]
-            xp, wp = tmp / f"{safe}.musicxml", tmp / f"{safe}.wav"
-            writeMusicxmlScore(graph=graph, preset=preset, outMusicxml=xp, title=safe)
+        for idx, (pieceId, styleLabel, graph, liveAudio) in enumerate(pieceSpecs):
+            stem = _safeIndexedStem(idx, pieceId)
+            xp, wp = tmp / f"{stem}.musicxml", tmp / f"{stem}.wav"
+            writeMusicxmlScore(graph=graph, preset=preset, outMusicxml=xp, title=stem)
             ms4Jobs.append((xp, wp))
             jobMeta.append((pieceId, styleLabel, graph, wp, liveAudio))
         runMusescoreBatch(ms4Jobs, musescorePath=musescorePath, timeoutSec=900)
         for pieceId, styleLabel, graph, wp, liveAudio in jobMeta:
-            refPcm, sr = (
-                applyForwardCodecFile(wp, codecProfile=codecProfile, sampleRate=ccfg.sampleRate, ffmpegPath=ffmpegPath)
-                if codecProfile != "none" else decodeAudio(wp, sampleRate=ccfg.sampleRate, ffmpegPath=ffmpegPath)
-            )
+            refPcm, sr = _loadRenderedReferencePcm(wp, codecProfile, ccfg, ffmpegPath)
             aligned = alignLiveAudioToScoreBars(graph, refPcm, liveAudio, sr, ffmpegPath, ccfg) if (liveAudio and liveAudio.exists()) else None
             liveAligned += 1 if aligned else 0
             srcTag = "live_human_dtw" if aligned else "ms4_real_score"
@@ -209,19 +225,19 @@ def _collectScaledSpecs(
     maxPerStyle: int,
     maxBars: int,
 ) -> tuple[list[tuple[str, str, CandidateNoteGraph, Path]], list[tuple[str, str, CandidateNoteGraph]]]:
-    allowStringsTx = preset.name == "chamber_strings" and all(i.family == "strings" for i in preset.instruments)
-    scoreFiles.sort(key=lambda fp: (0 if _findPairedLiveAudio(fp) is not None else 1, str(fp)))
+    allowStringsTx = _allowStringsCorpusTranscription(preset)
+    pairedFiles = [(fp, _findPairedLiveAudio(fp)) for fp in scoreFiles]
+    pairedFiles.sort(key=lambda item: (0 if item[1] is not None else 1, str(item[0])))
     perStyleSeen: dict[str, int] = {}
     liveSpecs: list[tuple[str, str, CandidateNoteGraph, Path]] = []
     scoreOnlySpecs: list[tuple[str, str, CandidateNoteGraph]] = []
-    for fp in scoreFiles:
+    for fp, liveAudio in pairedFiles:
         lbl = _inferStyleFromPath(fp, targetDir)
         if maxPerStyle > 0 and perStyleSeen.get(lbl, 0) >= maxPerStyle:
             continue
         graph = _parseScoreForCorpus(fp, preset, maxBars, allowStringsTranscription=allowStringsTx)
         if graph is None or len(graph.notes) < 8:
             continue
-        liveAudio = _findPairedLiveAudio(fp)
         pieceId = f"{lbl}_{perStyleSeen.get(lbl, 0):03d}_{fp.stem}"
         perStyleSeen[lbl] = perStyleSeen.get(lbl, 0) + 1
         if liveAudio is not None and liveAudio.exists():
@@ -229,6 +245,36 @@ def _collectScaledSpecs(
         else:
             scoreOnlySpecs.append((pieceId, lbl, graph))
     return liveSpecs, scoreOnlySpecs
+
+
+def _packSingleLiveDtwItem(
+    pid: str,
+    lbl: str,
+    subGraph: CandidateNoteGraph,
+    wp: Path,
+    liveAudio: Path,
+    cacheJson: Path,
+    preset: InstrumentationPreset,
+    calibrationStore: DeTailStore | None,
+    dynKey: str,
+    ccfg: CQTConfig,
+    ffmpegPath: Path | None,
+    codecProfile: CodecProfile,
+) -> list[tuple[BarFootprintNode, str]] | None:
+    if not (wp.exists() and wp.stat().st_size > 2048):
+        return None
+    try:
+        refPcm, sr = _loadRenderedReferencePcm(wp, codecProfile, ccfg, ffmpegPath)
+        aligned, trueSpansSec, srL = alignLiveAudioToScoreBarSpans(subGraph, refPcm, liveAudio, sr, ffmpegPath, ccfg)
+        if not aligned:
+            return None
+        spansJson = {str(mK): [t0S, t1S] for mK, (t0S, t1S) in sorted(trueSpansSec.items())}
+        cacheJson.write_text(json.dumps({"sr": srL, "spans": spansJson}), encoding="utf-8")
+        nodes = packGraphToBarFootprints(subGraph, preset, refPcm, sr, calibrationStore, dynKey, ccfg, pid, lbl, False, aligned)
+        return [(node, _makeExemplarHint(node, audioSource="live_human_dtw")) for node in nodes]
+    except (OSError, RuntimeError, ValueError) as exc:
+        _LOGGER.warning("Skipping live DTW render pack for piece '%s': %s", pid, exc)
+        return None
 
 
 def _packLiveDtwRenders(
@@ -239,6 +285,7 @@ def _packLiveDtwRenders(
     ccfg: CQTConfig,
     musescorePath: Path | None,
     ffmpegPath: Path | None,
+    codecProfile: CodecProfile = "none",
 ) -> tuple[list[tuple[BarFootprintNode, str]], set[int]]:
     pairs: list[tuple[BarFootprintNode, str]] = []
     packedIdxs: set[int] = set()
@@ -247,10 +294,10 @@ def _packLiveDtwRenders(
     with tempfile.TemporaryDirectory(prefix="smm_scaled_live_dna_") as tmpdir:
         tmp = Path(tmpdir)
         ms4Jobs, meta = [], []
-        for idxL, pid, lbl, subGraph, liveAudio, cacheJson in needRender:
-            safe = "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in pid)[:64]
-            xp, wp = tmp / f"{safe}.musicxml", tmp / f"{safe}.wav"
-            writeMusicxmlScore(graph=subGraph, preset=preset, outMusicxml=xp, title=safe)
+        for idxJob, (idxL, pid, lbl, subGraph, liveAudio, cacheJson) in enumerate(needRender):
+            stem = _safeIndexedStem(idxJob, pid)
+            xp, wp = tmp / f"{stem}.musicxml", tmp / f"{stem}.wav"
+            writeMusicxmlScore(graph=subGraph, preset=preset, outMusicxml=xp, title=stem)
             ms4Jobs.append((xp, wp))
             meta.append((idxL, pid, lbl, subGraph, wp, liveAudio, cacheJson))
         try:
@@ -258,20 +305,13 @@ def _packLiveDtwRenders(
         except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
             _LOGGER.warning("MuseScore batch render for live DTW DNA corpus failed: %s", exc)
         for idxL, pid, lbl, subGraph, wp, liveAudio, cacheJson in meta:
-            if not (wp.exists() and wp.stat().st_size > 2048):
-                continue
-            try:
-                refPcm, sr = decodeAudio(wp, sampleRate=ccfg.sampleRate, ffmpegPath=ffmpegPath)
-                aligned, trueSpansSec, srL = alignLiveAudioToScoreBarSpans(subGraph, refPcm, liveAudio, sr, ffmpegPath, ccfg)
-                if not aligned:
-                    continue
-                spansJson = {str(mK): [t0S, t1S] for mK, (t0S, t1S) in sorted(trueSpansSec.items())}
-                cacheJson.write_text(json.dumps({"sr": srL, "spans": spansJson}), encoding="utf-8")
-                for node in packGraphToBarFootprints(subGraph, preset, refPcm, sr, calibrationStore, dynKey, ccfg, pid, lbl, False, aligned):
-                    pairs.append((node, _makeExemplarHint(node, audioSource="live_human_dtw")))
+            itemPairs = _packSingleLiveDtwItem(
+                pid, lbl, subGraph, wp, liveAudio, cacheJson, preset,
+                calibrationStore, dynKey, ccfg, ffmpegPath, codecProfile,
+            )
+            if itemPairs:
+                pairs.extend(itemPairs)
                 packedIdxs.add(idxL)
-            except (OSError, RuntimeError, ValueError):
-                continue
     return pairs, packedIdxs
 
 
@@ -303,12 +343,43 @@ def _prepareLiveSpecs(
     for idxL, (pid, lbl, graph, liveAudio) in enumerate(liveSpecs):
         capSec = min(18, maxBars) * graph.timeSigNum * (4.0 / graph.timeSigDen) * (60.0 / max(25.0, graph.tempoBpm))
         subNotes = [n for n in graph.notes if n.onsetSec < capSec - 0.02]
-        subG = graph.model_copy(update={"durationSec": min(graph.durationSec, capSec), "notes": subNotes or graph.notes[:64]})
+        chosenNotes = subNotes if subNotes else graph.notes[:64]
+        if not chosenNotes:
+            continue
+        maxNoteEnd = max(n.offsetSec for n in chosenNotes)
+        subDur = max(min(graph.durationSec, capSec), maxNoteEnd)
+        subG = graph.model_copy(update={"durationSec": subDur, "notes": chosenNotes})
         cacheJson = liveAudio.with_name(f"{liveAudio.stem}_dtw_bars.json")
         preparedLive.append((pid, lbl, subG, liveAudio, cacheJson))
         if not (cacheJson.exists() and cacheJson.stat().st_size > 16):
             needRender.append((idxL, pid, lbl, subG, liveAudio, cacheJson))
     return preparedLive, needRender
+
+
+def _packRemainingScaledSpecs(
+    preparedLive: list[tuple[str, str, CandidateNoteGraph, Path, Path]],
+    packedIdxs: set[int],
+    scoreOnlySpecs: list[tuple[str, str, CandidateNoteGraph]],
+    preset: InstrumentationPreset,
+    calibrationStore: DeTailStore | None,
+    dynKey: str,
+    ccfg: CQTConfig,
+    ffmpegPath: Path | None,
+) -> tuple[list[tuple[BarFootprintNode, str]], int]:
+    extraPairs: list[tuple[BarFootprintNode, str]] = []
+    cachedAligned = 0
+    for idxL, (pid, lbl, subG, liveAudio, cacheJson) in enumerate(preparedLive):
+        if idxL in packedIdxs:
+            continue
+        barSlices = _loadCachedLiveBarSlices(liveAudio, cacheJson, ccfg, ffmpegPath)
+        cachedAligned += 1 if barSlices else 0
+        tag = "live_human_dtw" if barSlices else "calibrated_real_score"
+        for node in packGraphToBarFootprints(subG, preset, None, ccfg.sampleRate, calibrationStore, dynKey, ccfg, pid, lbl, False, barSlices):
+            extraPairs.append((node, _makeExemplarHint(node, audioSource=tag)))
+    for pid, lbl, graph in scoreOnlySpecs:
+        for node in packGraphToBarFootprints(graph, preset, None, ccfg.sampleRate, calibrationStore, dynKey, ccfg, pid, lbl, False):
+            extraPairs.append((node, _makeExemplarHint(node, audioSource="calibrated_real_score")))
+    return extraPairs, cachedAligned
 
 
 def compileScaledDnaUniverse(
@@ -342,22 +413,14 @@ def compileScaledDnaUniverse(
 
     dynKey = dynamicStorageKey("mf", codecProfile)
     preparedLive, needRender = _prepareLiveSpecs(liveSpecs, maxBars)
-
-    compiledPairs, packedIdxs = _packLiveDtwRenders(needRender, preset, calibrationStore, dynKey, ccfg, musescorePath, ffmpegPath)
-    liveAligned = len(packedIdxs)
-
-    for idxL, (pid, lbl, subG, liveAudio, cacheJson) in enumerate(preparedLive):
-        if idxL in packedIdxs:
-            continue
-        barSlices = _loadCachedLiveBarSlices(liveAudio, cacheJson, ccfg, ffmpegPath)
-        liveAligned += 1 if barSlices else 0
-        tag = "live_human_dtw" if barSlices else "calibrated_real_score"
-        for node in packGraphToBarFootprints(subG, preset, None, ccfg.sampleRate, calibrationStore, dynKey, ccfg, pid, lbl, False, barSlices):
-            compiledPairs.append((node, _makeExemplarHint(node, audioSource=tag)))
-
-    for pid, lbl, graph in scoreOnlySpecs:
-        for node in packGraphToBarFootprints(graph, preset, None, ccfg.sampleRate, calibrationStore, dynKey, ccfg, pid, lbl, False):
-            compiledPairs.append((node, _makeExemplarHint(node, audioSource="calibrated_real_score")))
+    compiledPairs, packedIdxs = _packLiveDtwRenders(
+        needRender, preset, calibrationStore, dynKey, ccfg, musescorePath, ffmpegPath, codecProfile=codecProfile
+    )
+    extraPairs, cachedAligned = _packRemainingScaledSpecs(
+        preparedLive, packedIdxs, scoreOnlySpecs, preset, calibrationStore, dynKey, ccfg, ffmpegPath
+    )
+    compiledPairs.extend(extraPairs)
+    liveAligned = len(packedIdxs) + cachedAligned
 
     manifest = _finalizeCompiledUniverse(compiledPairs, outDbPath, preset, codecProfile)
     totalP = len(liveSpecs) + len(scoreOnlySpecs)
@@ -370,15 +433,7 @@ def compileScaledDnaUniverse(
 
 __all__ = [
     "STYLE_CATALOG",
-    "_STYLE_EXPRESSION_WORD",
-    "_dynFromVelocity",
-    "_findPairedLiveAudio",
-    "_foldPitchToSpec",
-    "_inferStyleFromPath",
-    "_loadMusicxmlRoot",
-    "_makeExemplarHint",
     "_mapInstrumentForExternal",
-    "_velFromDyn",
     "compileDnaUniverse",
     "compileScaledDnaUniverse",
     "parseExternalMidiToGraph",

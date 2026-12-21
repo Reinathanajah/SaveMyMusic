@@ -1,25 +1,23 @@
 from __future__ import annotations
 
-import bisect
 import json
 import shutil
 import sqlite3
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 import mido
-import numpy as np
 
 from engine.calibration.MuseScoreOracle import runMusescoreBatch
-from engine.Config import CQTConfig, loadPreset
+from engine.Config import loadPreset
 from engine.dna import (
     DEFAULT_EXTERNAL_CORPUS_DIR,
     MASK_ALL,
     MASK_BASIS1,
     MASK_BASIS2,
     DNAUniverseStore,
-    SparseVEBTree,
     compileDnaUniverse,
     packGraphToBarFootprints,
 )
@@ -31,62 +29,6 @@ from engine.Schema import CandidateNoteGraph, NoteEvent
 def _require(condition: bool, message: str) -> None:
     if not condition:
         raise RuntimeError(f"Part B verification failed: {message}")
-
-
-def test_part_b_sparse_veb_tree_exactness_against_sorted_oracle() -> None:
-    """
-    Exhaustively verify SparseVEBTree (U = 2^24) insert, membership, exact predecessor,
-    exact successor, and k_nearest_keys against a ground-truth sorted bisect oracle across
-    2,000 random 24-bit Morton keys + edge/cluster boundaries + duplicate inserts.
-    """
-    rng = np.random.default_rng(1337)
-    rawKeys = rng.integers(0, (1 << 24), size=2000, dtype=np.int64).tolist()
-    edgeKeys = [0, 1, 7, 8, 63, 64, 4095, 4096, 4097, 8388607, 8388608, (1 << 24) - 2, (1 << 24) - 1]
-    allKeys = rawKeys + edgeKeys + rawKeys[:100]  # includes deliberate duplicates
-
-    veb = SparseVEBTree(bits=24)
-    for k in allKeys:
-        veb.insert(int(k))
-
-    oracle = sorted(set(int(k) for k in allKeys))
-    oracleSet = set(oracle)
-
-    queries = rng.integers(0, (1 << 24), size=400, dtype=np.int64).tolist()
-    queries += [0, 1, 2, 4095, 4096, 4097, oracle[0], oracle[-1], (1 << 24) - 1]
-    queries += oracle[:80]
-
-    t0 = time.perf_counter()
-    for q in queries:
-        qi = int(q)
-        # 1. Membership
-        _require(veb.member(qi) == (qi in oracleSet), f"member({qi}) mismatch")
-
-        # 2. Exact successor
-        idxS = bisect.bisect_right(oracle, qi)
-        expectedSucc = oracle[idxS] if idxS < len(oracle) else None
-        gotSucc = veb.successor(qi)
-        _require(gotSucc == expectedSucc, f"successor({qi}): got {gotSucc}, expected {expectedSucc}")
-
-        # 3. Exact predecessor
-        idxP = bisect.bisect_left(oracle, qi) - 1
-        expectedPred = oracle[idxP] if idxP >= 0 else None
-        gotPred = veb.predecessor(qi)
-        _require(gotPred == expectedPred, f"predecessor({qi}): got {gotPred}, expected {expectedPred}")
-
-    # 4. Exact k_nearest_keys verification on 50 diverse queries
-    for q in queries[:50]:
-        qi = int(q)
-        gotK = veb.kNearestKeys(qi, k=16)
-        _require(len(gotK) == 16 and len(set(gotK)) == 16, f"Expected 16 distinct keys, got {len(gotK)}")
-        gotDists = sorted(abs(x - qi) for x in gotK)
-        expDists = sorted(abs(x - qi) for x in oracle)[:16]
-        _require(gotDists == expDists, f"k_nearest_keys({qi}) distances mismatch: {gotDists} vs {expDists}")
-
-    elapsedMs = (time.perf_counter() - t0) * 1000.0
-    print(
-        f"\n[Part B vEB Oracle] U=2^24 | unique_keys={len(oracle)} | "
-        f"queries={len(queries)} (member+pred+succ+kNN) | total={elapsedMs:.2f} ms"
-    )
 
 
 def _writeExternalMidiFixture(path: Path) -> None:
@@ -104,16 +46,14 @@ def _writeExternalMidiFixture(path: Path) -> None:
     trCel.append(mido.Message("program_change", channel=1, program=42, time=0))  # Cello (43 1-based)
 
     vlnPitches = [72, 76, 79, 76, 74, 77, 79, 74, 72, 74, 76, 72, 71, 74, 72, 72]
-    for p in vlnPitches:
-        trVln.append(mido.Message("note_on", channel=0, note=p, velocity=82, time=0))
+    for idx, p in enumerate(vlnPitches):
+        trVln.append(mido.Message("note_on", channel=0, note=p, velocity=82, time=0 if idx == 0 else 60))
         trVln.append(mido.Message("note_off", channel=0, note=p, velocity=0, time=420))
-        trVln.append(mido.Message("note_on", channel=0, note=p, velocity=0, time=60))
 
     celPitches = [48, 55, 52, 55, 53, 57, 55, 57, 48, 55, 52, 55, 43, 50, 48, 48]
-    for p in celPitches:
-        trCel.append(mido.Message("note_on", channel=1, note=p, velocity=64, time=0))
+    for idx, p in enumerate(celPitches):
+        trCel.append(mido.Message("note_on", channel=1, note=p, velocity=64, time=0 if idx == 0 else 40))
         trCel.append(mido.Message("note_off", channel=1, note=p, velocity=0, time=440))
-        trCel.append(mido.Message("note_on", channel=1, note=p, velocity=0, time=40))
 
     mid.save(str(path))
 
@@ -142,7 +82,6 @@ def test_part_b_live_musescore4_blackbox_compile_and_masked_retrieval(
         tempoBpm=96.0,
         timeSigNum=4,
         timeSigDen=4,
-        keyTonic="G",
         keyMode="major",
         keyFifths=1,
         durationSec=8.0 * beat,
@@ -246,7 +185,6 @@ def test_part_b_live_musescore4_blackbox_compile_and_masked_retrieval(
         tempoBpm=100.0,
         timeSigNum=4,
         timeSigDen=4,
-        keyTonic="C",
         keyMode="major",
         keyFifths=0,
         durationSec=4.0 * qBeat,
@@ -268,7 +206,6 @@ def test_part_b_live_musescore4_blackbox_compile_and_masked_retrieval(
         tempoBpm=100.0,
         timeSigNum=4,
         timeSigDen=4,
-        keyTonic="C",
         keyMode="major",
         keyFifths=0,
         durationSec=4.0 * qBeat,
@@ -344,13 +281,12 @@ def test_part_b_live_cli_build_dna_universe_subcommand(
     100% REAL packaged CLI invocation of `savemymusic build-dna-universe` on the real external
     open-source corpus (`data/external_corpus/`).
     """
-    cli = Path(".venv/Scripts/savemymusic.exe").resolve()
-    _require(cli.exists(), f"Packaged CLI not found at {cli}")
-
     outDb = tmp_path / "cli_dna_universe.smmdna"
 
     cmd = [
-        str(cli),
+        sys.executable,
+        "-m",
+        "engine.CLI",
         "build-dna-universe",
         "--preset",
         "chamber_strings",

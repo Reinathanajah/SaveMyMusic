@@ -4,6 +4,7 @@ import itertools
 import json
 import math
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -258,131 +259,58 @@ def test_part_c_dijkstra_smoothing_and_hybrid_transition_math() -> None:
     )
 
 
-def test_part_c_full_abc_glue_live_musescore4_pure_and_hybrid_songs(
-    tmp_path: Path,
-    compiled_chamber_blackbox: tuple[Path, str],
-    musescore_bin: Path,
-    ffmpeg_bin: Path,
-) -> None:
-    """
-    100% REAL Stage 3++ A + B + C End-to-End Glue Verification:
-      - Renders 3 brand-new unseen 4-instrument pieces (Pure Bach, Pure Extended-Modern, and
-        8-bar Hybrid Bach->Extended-Modern) through real MuseScore 4.7.4 + YouTube Opus 128k.
-      - Solves dynamic SongDNAProfile for each against the EXACT SAME invariant blackbox.
-      - Proves empirically:
-          1. Pure Bach -> dominant_style='bach', low chromatic_tolerance, 0 protected dissonance bars.
-          2. Pure Modern -> dominant_style='extended_modern', high chromatic_tolerance, protected bars.
-          3. Hybrid -> is_hybrid_style=True, detects both Bach (bars 1-4) and Extended-Modern (bars 5-8)
-             with real Dijkstra StyleTransition and selective dissonance protection on bars 5-8 only!
-          4. Measurable 64-bit Song DNA bitstring separates Bach vs Modern cleanly & is 100% deterministic.
-    """
-    dbPath, expectedDigest = compiled_chamber_blackbox
-    chamber = loadPreset("chamber_strings")
-    beat = 60.0 / 100.0
-
+def _buildUnseenGlueGraphs(chamberName: str, beat: float) -> tuple[CandidateNoteGraph, CandidateNoteGraph, CandidateNoteGraph]:
     pureBach = CandidateNoteGraph(
-        presetName=chamber.name,
-        tempoBpm=100.0,
-        timeSigNum=4,
-        timeSigDen=4,
-        keyTonic="D",
-        keyMode="major",
-        keyFifths=2,
-        durationSec=16.0 * beat,
-        notes=_buildUnseenBachBars(chamber.name, startBar=0, nBars=4, bpm=100.0),
+        presetName=chamberName, tempoBpm=100.0, timeSigNum=4, timeSigDen=4,
+        keyMode="major", keyFifths=2, durationSec=16.0 * beat,
+        notes=_buildUnseenBachBars(chamberName, startBar=0, nBars=4, bpm=100.0),
     )
     pureModern = CandidateNoteGraph(
-        presetName=chamber.name,
-        tempoBpm=100.0,
-        timeSigNum=4,
-        timeSigDen=4,
-        keyTonic="F",
-        keyMode="major",
-        keyFifths=-1,
-        durationSec=16.0 * beat,
-        notes=_buildUnseenModernBars(chamber.name, startBar=0, nBars=4, bpm=100.0),
+        presetName=chamberName, tempoBpm=100.0, timeSigNum=4, timeSigDen=4,
+        keyMode="major", keyFifths=-1, durationSec=16.0 * beat,
+        notes=_buildUnseenModernBars(chamberName, startBar=0, nBars=4, bpm=100.0),
     )
     hybridSong = CandidateNoteGraph(
-        presetName=chamber.name,
-        tempoBpm=100.0,
-        timeSigNum=4,
-        timeSigDen=4,
-        keyTonic="D",
-        keyMode="major",
-        keyFifths=2,
-        durationSec=32.0 * beat,
+        presetName=chamberName, tempoBpm=100.0, timeSigNum=4, timeSigDen=4,
+        keyMode="major", keyFifths=2, durationSec=32.0 * beat,
         notes=(
-            _buildUnseenBachBars(chamber.name, startBar=0, nBars=4, bpm=100.0)
-            + _buildUnseenModernBars(chamber.name, startBar=4, nBars=4, bpm=100.0)
+            _buildUnseenBachBars(chamberName, startBar=0, nBars=4, bpm=100.0)
+            + _buildUnseenModernBars(chamberName, startBar=4, nBars=4, bpm=100.0)
         ),
     )
+    return pureBach, pureModern, hybridSong
 
-    xmlB = writeMusicxmlScore(pureBach, chamber, tmp_path / "unseen_bach.musicxml", title="Unseen Bach")
-    xmlM = writeMusicxmlScore(pureModern, chamber, tmp_path / "unseen_modern.musicxml", title="Unseen Modern")
-    xmlH = writeMusicxmlScore(hybridSong, chamber, tmp_path / "unseen_hybrid.musicxml", title="Unseen Hybrid")
-    wavB = tmp_path / "unseen_bach.wav"
-    wavM = tmp_path / "unseen_modern.wav"
-    wavH = tmp_path / "unseen_hybrid.wav"
 
-    runMusescoreBatch([(xmlB, wavB), (xmlM, wavM), (xmlH, wavH)], musescorePath=musescore_bin)
-
-    pcmB, sr = applyForwardCodecFile(wavB, "youtube_opus128", sampleRate=44100, ffmpegPath=ffmpeg_bin)
-    pcmM, _ = applyForwardCodecFile(wavM, "youtube_opus128", sampleRate=44100, ffmpegPath=ffmpeg_bin)
-    pcmH, _ = applyForwardCodecFile(wavH, "youtube_opus128", sampleRate=44100, ffmpegPath=ffmpeg_bin)
-
-    universe = DNAUniverseStore(dbPath)
-
-    t0 = time.perf_counter()
-    dnaBach = solveSongDna(pureBach, chamber, universe, audio=pcmB, sampleRate=sr, pieceId="unseen_bach")
-    dnaBachRep = solveSongDna(pureBach, chamber, universe, audio=pcmB, sampleRate=sr, pieceId="unseen_bach")
-    dnaModern = solveSongDna(pureModern, chamber, universe, audio=pcmM, sampleRate=sr, pieceId="unseen_modern")
-    dnaHybrid = solveSongDna(hybridSong, chamber, universe, audio=pcmH, sampleRate=sr, pieceId="unseen_hybrid")
-    solveMs = (time.perf_counter() - t0) * 1000.0 / 4.0
-
-    dnaDistBm = maskedHammingDistance(dnaBach.songDnaU64, dnaModern.songDnaU64, MASK_ALL)
-    hybridBarStyles = [b.dominantStyle for b in dnaHybrid.barDna]
-
-    print(
-        f"\n[Part C Live A+B+C Glue] avg_solve={solveMs:.1f} ms | "
-        f"DNA_Hamming(bach, modern)={dnaDistBm:.4f}"
-    )
-    print(
-        f"  Pure Bach   : dom={dnaBach.dominantStyle} | hex={dnaBach.songDnaHex} | "
-        f"chrom_tol={dnaBach.chromaticTolerance:.2f} | prot={dnaBach.dissonanceProtectionBars} | "
-        f"aff={dnaBach.composerAffinity}"
-    )
-    print(
-        f"  Pure Modern : dom={dnaModern.dominantStyle} | hex={dnaModern.songDnaHex} | "
-        f"chrom_tol={dnaModern.chromaticTolerance:.2f} | prot={dnaModern.dissonanceProtectionBars} | "
-        f"aff={dnaModern.composerAffinity}"
-    )
-    print(
-        f"  Hybrid 8-Bar: dom={dnaHybrid.dominantStyle} | hybrid={dnaHybrid.isHybridStyle} | "
-        f"hex={dnaHybrid.songDnaHex} | bars={hybridBarStyles} | "
-        f"transitions={[(t.measureNumber, t.fromStyle, t.toStyle) for t in dnaHybrid.styleTransitions]} | "
-        f"prot={dnaHybrid.dissonanceProtectionBars} | aff={dnaHybrid.composerAffinity}"
-    )
-
-    # 1. Determinism & invariant blackbox binding
+def _assertPartCGlueProfiles(
+    dnaBach: SongDNAProfile,
+    dnaBachRep: SongDNAProfile,
+    dnaModern: SongDNAProfile,
+    dnaHybrid: SongDNAProfile,
+    expectedDigest: str,
+    universe: DNAUniverseStore,
+    dnaDistBm: float,
+    hybridBarStyles: list[str],
+) -> None:
     _require(dnaBach.songDnaU64 == dnaBachRep.songDnaU64, "SongDNAProfile is non-deterministic")
     _require(dnaBach.universeDigest == expectedDigest, "Bach DNA universe_digest mismatch")
     _require(dnaModern.universeDigest == expectedDigest, "Modern DNA universe_digest mismatch")
     _require(dnaHybrid.universeDigest == expectedDigest, "Hybrid DNA universe_digest mismatch")
     _require(universe.verifyIntegrity(), "Invariant blackbox changed unexpectedly during dynamic solving")
 
-    # 2. Pure Bach checks
     _require(dnaBach.totalBarsAnalyzed == 4 and dnaBach.totalBarInstrumentPairs == 16, f"Unexpected Bach pair counts: {dnaBach.totalBarsAnalyzed}/{dnaBach.totalBarInstrumentPairs}")
     _require(dnaBach.dominantStyle == "bach", f"Expected Pure Bach dominant_style='bach', got '{dnaBach.dominantStyle}'")
     _require(dnaBach.chromaticTolerance < 0.45, f"Bach chromatic_tolerance too high: {dnaBach.chromaticTolerance}")
     _require(len(dnaBach.dissonanceProtectionBars) == 0, f"Pure Bach should not trigger dissonance protection: {dnaBach.dissonanceProtectionBars}")
 
-    # 3. Pure Extended-Modern checks
-    _require(dnaModern.totalBarsAnalyzed == 4 and dnaModern.totalBarInstrumentPairs == 16, f"Unexpected Modern pair counts")
+    _require(dnaModern.totalBarsAnalyzed == 4 and dnaModern.totalBarInstrumentPairs == 16, "Unexpected Modern pair counts")
     _require(dnaModern.dominantStyle == "extended_modern", f"Expected Pure Modern dominant_style='extended_modern', got '{dnaModern.dominantStyle}'")
     _require(dnaModern.chromaticTolerance >= 0.65, f"Modern chromatic_tolerance too low: {dnaModern.chromaticTolerance}")
     _require(len(dnaModern.dissonanceProtectionBars) >= 3, f"Expected >= 3 protected dissonance bars on Modern piece, got {dnaModern.dissonanceProtectionBars}")
 
-    # 4. Hybrid 8-bar (Bars 1-4 Bach -> Bars 5-8 Extended-Modern) checks
+    _assertPartCHybridProfile(dnaHybrid, hybridBarStyles, dnaDistBm)
+
+
+def _assertPartCHybridProfile(dnaHybrid: SongDNAProfile, hybridBarStyles: list[str], dnaDistBm: float) -> None:
     _require(dnaHybrid.totalBarsAnalyzed == 8 and dnaHybrid.totalBarInstrumentPairs == 32, "Expected 8 bars / 32 pairs on Hybrid song")
     _require(dnaHybrid.isHybridStyle is True, f"Hybrid song must set is_hybrid_style=True, aff={dnaHybrid.composerAffinity}")
     _require(
@@ -405,12 +333,46 @@ def test_part_c_full_abc_glue_live_musescore4_pure_and_hybrid_songs(
         all(b >= 4 for b in dnaHybrid.dissonanceProtectionBars) and len(dnaHybrid.dissonanceProtectionBars) >= 3,
         f"Dissonance protection should focus on modern half (bars 5-8), got {dnaHybrid.dissonanceProtectionBars}",
     )
-
-    # 5. Distinct measurable 64-bit Song DNA bitstrings
     _require(
         dnaDistBm >= 0.20,
         f"Expected measurable 64-bit DNA separation >= 0.20 between Bach and Modern, got {dnaDistBm:.4f}",
     )
+
+
+def test_part_c_full_abc_glue_live_musescore4_pure_and_hybrid_songs(
+    tmp_path: Path,
+    compiled_chamber_blackbox: tuple[Path, str],
+    musescore_bin: Path,
+    ffmpeg_bin: Path,
+) -> None:
+    """100% REAL Stage 3++ A + B + C End-to-End Glue Verification on Pure Bach, Pure Modern, and Hybrid songs."""
+    dbPath, expectedDigest = compiled_chamber_blackbox
+    chamber = loadPreset("chamber_strings")
+    beat = 60.0 / 100.0
+    pureBach, pureModern, hybridSong = _buildUnseenGlueGraphs(chamber.name, beat)
+
+    xmlB = writeMusicxmlScore(pureBach, chamber, tmp_path / "unseen_bach.musicxml", title="Unseen Bach")
+    xmlM = writeMusicxmlScore(pureModern, chamber, tmp_path / "unseen_modern.musicxml", title="Unseen Modern")
+    xmlH = writeMusicxmlScore(hybridSong, chamber, tmp_path / "unseen_hybrid.musicxml", title="Unseen Hybrid")
+    wavB, wavM, wavH = tmp_path / "unseen_bach.wav", tmp_path / "unseen_modern.wav", tmp_path / "unseen_hybrid.wav"
+    runMusescoreBatch([(xmlB, wavB), (xmlM, wavM), (xmlH, wavH)], musescorePath=musescore_bin)
+
+    pcmB, sr = applyForwardCodecFile(wavB, "youtube_opus128", sampleRate=44100, ffmpegPath=ffmpeg_bin)
+    pcmM, _ = applyForwardCodecFile(wavM, "youtube_opus128", sampleRate=44100, ffmpegPath=ffmpeg_bin)
+    pcmH, _ = applyForwardCodecFile(wavH, "youtube_opus128", sampleRate=44100, ffmpegPath=ffmpeg_bin)
+    universe = DNAUniverseStore(dbPath)
+
+    t0 = time.perf_counter()
+    dnaBach = solveSongDna(pureBach, chamber, universe, audio=pcmB, sampleRate=sr, pieceId="unseen_bach")
+    dnaBachRep = solveSongDna(pureBach, chamber, universe, audio=pcmB, sampleRate=sr, pieceId="unseen_bach")
+    dnaModern = solveSongDna(pureModern, chamber, universe, audio=pcmM, sampleRate=sr, pieceId="unseen_modern")
+    dnaHybrid = solveSongDna(hybridSong, chamber, universe, audio=pcmH, sampleRate=sr, pieceId="unseen_hybrid")
+    solveMs = (time.perf_counter() - t0) * 1000.0 / 4.0
+
+    dnaDistBm = maskedHammingDistance(dnaBach.songDnaU64, dnaModern.songDnaU64, MASK_ALL)
+    hybridBarStyles = [b.dominantStyle for b in dnaHybrid.barDna]
+    print(f"\n[Part C Live A+B+C Glue] avg_solve={solveMs:.1f} ms | DNA_Hamming(bach, modern)={dnaDistBm:.4f} | bars={hybridBarStyles}")
+    _assertPartCGlueProfiles(dnaBach, dnaBachRep, dnaModern, dnaHybrid, expectedDigest, universe, dnaDistBm, hybridBarStyles)
 
 
 def test_part_c_live_cli_analyze_dna_glue(
@@ -420,12 +382,9 @@ def test_part_c_live_cli_analyze_dna_glue(
     ffmpeg_bin: Path,
 ) -> None:
     """
-    100% REAL packaged CLI invocation of `savemymusic.exe analyze-dna` gluing Part A + B + C
+    100% REAL packaged CLI invocation of `python -m engine.CLI analyze-dna` gluing Part A + B + C
     on a live MuseScore 4 rendered + YouTube Opus 128k transcoded hybrid score.
     """
-    cli = Path(".venv/Scripts/savemymusic.exe").resolve()
-    _require(cli.exists(), f"Packaged CLI not found at {cli}")
-
     dbPath, expectedDigest = compiled_chamber_blackbox
     chamber = loadPreset("chamber_strings")
     beat = 60.0 / 100.0
@@ -434,7 +393,6 @@ def test_part_c_live_cli_analyze_dna_glue(
         tempoBpm=100.0,
         timeSigNum=4,
         timeSigDen=4,
-        keyTonic="D",
         keyMode="major",
         keyFifths=2,
         durationSec=32.0 * beat,
@@ -451,12 +409,15 @@ def test_part_c_live_cli_analyze_dna_glue(
     enc = subprocess.run(
         [str(ffmpeg_bin), "-y", "-nostdin", "-v", "error", "-i", str(wavPath), "-c:a", "libopus", "-b:a", "128k", str(webmPath)],
         capture_output=True,
+        timeout=60,
         check=False,
     )
     _require(enc.returncode == 0 and webmPath.exists(), "FFmpeg Opus encode failed for CLI hybrid test")
 
     cmd = [
-        str(cli),
+        sys.executable,
+        "-m",
+        "engine.CLI",
         "analyze-dna",
         str(xmlPath),
         "--audio",

@@ -7,6 +7,7 @@ from pydantic import Field
 from engine.dna.DNASolver import SongDNAProfile
 from engine.ropetree.OrchestrationPrior import OrchestrationPrior
 from engine.Schema import CamelModel, CandidateNoteGraph, ExpressionEvent, InstrumentationPreset
+from engine.structure.BarGridSSOT import canonicalBarBoundsFromGraph, resolveBeatStepForMeter
 
 
 def buildDnaPromptContext(
@@ -183,8 +184,11 @@ def isProtectedNoteOvercorrection(
 
     from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
-    bPos = mapTimeToFractionalBeat(noteOnsetSec, beatTimesSec, tempoBpm) if beatTimesSec and len(beatTimesSec) >= 2 else noteOnsetSec / (60.0 / max(20.0, float(tempoBpm)))
-    measureNumber = max(1, int(max(0.0, bPos + 0.045) // max(0.25, timeSigNum * (4.0 / timeSigDen))) + 1)
+    bts = list(beatTimesSec or ())
+    spb = 60.0 / max(20.0, float(tempoBpm))
+    stepBeats = resolveBeatStepForMeter(timeSigNum, timeSigDen, bts, spb, None)
+    bPos = mapTimeToFractionalBeat(noteOnsetSec, bts, tempoBpm) if len(bts) >= 2 else noteOnsetSec / spb
+    measureNumber = max(1, int(max(0.0, bPos + 0.045) // stepBeats) + 1)
     if measureNumber in set(dna.dissonanceProtectionBars):
         return True
     return dna.chromaticTolerance >= 0.60
@@ -225,20 +229,20 @@ def _localKeyScalePcs(fifths: int, mode: str) -> set[int]:
 def _barPitchClasses(
     graph: CandidateNoteGraph,
 ) -> tuple[dict[int, dict[int, int]], dict[int, set[int]]]:
-    """Bucket note pitch counts & pitch classes per 1-based measure using dynamic beats."""
-    import math
-    from engine.structure.BeatTracker import mapTimeToFractionalBeat
+    """Bucket note pitch counts & pitch classes per 1-based measure via BarGridSSOT."""
+    if not graph.notes:
+        return {}, {}
+    import numpy as np
 
-    bts = graph.beatTimesSec
-    useDyn = len(bts) >= 2
-    bpb = max(1.0, graph.timeSigNum * (4.0 / graph.timeSigDen))
+    maxOff = max(float(n.offsetSec) for n in graph.notes)
+    bounds = canonicalBarBoundsFromGraph(graph, minDurationSec=maxOff)
+    starts = np.fromiter((b[1] for b in bounds), dtype=np.float64, count=len(bounds))
     spb = 60.0 / max(20.0, float(graph.tempoBpm))
-
     barMidis: dict[int, dict[int, int]] = {}
     barPcs: dict[int, set[int]] = {}
     for n in graph.notes:
-        bp = mapTimeToFractionalBeat(n.onsetSec, bts, graph.tempoBpm) if useDyn else max(0.0, n.onsetSec / spb)
-        mNum = max(1, int(math.floor(max(0.0, bp + 0.045) / bpb)) + 1)
+        idx = max(0, min(len(bounds) - 1, int(np.searchsorted(starts, n.onsetSec + 0.045 * spb, side="right")) - 1))
+        mNum = bounds[idx][0]
         bm = barMidis.setdefault(mNum, {})
         bm[n.midiPitch] = bm.get(n.midiPitch, 0) + 1
         barPcs.setdefault(mNum, set()).add(n.midiPitch % 12)
@@ -310,7 +314,7 @@ def _swapVerdictAndReason(
             parts.append(f"resolves out-of-scale {pFrom} into local key ({lf:+d} {lm})")
         reason = "; ".join(parts) if parts else f"strong acoustic swap evidence (+{sw.get('surplus_db', 0)}dB / {sw.get('deficit_db', 0)}dB)"
         return "confirm_swap", reason
-    return "neutral", "Both pitches harmonically plausible; defer to DeepSeek motif reasoning"
+    return "neutral", "Both pitches harmonically plausible; defer to motif reasoning"
 
 
 def _judgePairedSwap(

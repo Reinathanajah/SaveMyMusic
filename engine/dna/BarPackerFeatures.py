@@ -302,6 +302,7 @@ def _buildBasis2(
         max(0.0, min(barEnd, x.offsetSec) - max(barStart, x.onsetSec)) for x in barNotes
     )
     duty = min(1.0, covered / barDur)
+    dutyRounded = max(1e-4, round(duty, 4)) if covered > 0.0 else 0.0
 
     return Basis2OrnamentVector(
         dynamicLevelNorm=round(dynMean, 4),
@@ -315,7 +316,7 @@ def _buildBasis2(
         appoggiaturaRatio=round(app, 4),
         tempoCurveNorm=tempoNorm,
         mixerGainNorm=round(gainLog, 4),
-        durationDutyCycle=round(duty, 4),
+        durationDutyCycle=dutyRounded,
     )
 
 
