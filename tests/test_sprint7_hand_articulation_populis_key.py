@@ -7,13 +7,7 @@ ZERO mocks, ZERO `assert` statements - verifies real `MuseScore4.exe` 4.7.8 outp
 from __future__ import annotations
 
 import sys
-import xml.etree.ElementTree as ET
-from collections import Counter
 from pathlib import Path
-
-import numpy as np
-import pretty_midi
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -21,7 +15,6 @@ if str(ROOT) not in sys.path:
 
 from engine.calibration.MuseScoreOracle import midiToStepAlterOctave
 from engine.conductor.GlobalController import _enforceScalarRunErgonomics, _runPopulisNodeConsensus
-from engine.Config import loadPreset
 from engine.Schema import NoteEvent
 from engine.spectral.NeuralPiano import RawPianoNote, splitPianoHandsDp
 from engine.structure.KeyDetector import detectLocalBarKeysViterbi
@@ -215,127 +208,3 @@ def test_s7_f19_populis_transposed_reprise_and_scalar_guard() -> None:
         f"Populis failed to propagate consensus '1/24' grid to reprise Bar 9: got {prefGrids.get(9)}",
     )
     print(f"[S7-4] F19 Populis Transposed Reprise (Bar 9 -> anchor Bar {descs[8].motifAnchorBar}, grid={prefGrids.get(9)}) + RH scale guard PASS")
-
-
-def test_s7_real_kissin_gates() -> None:
-    pytest.skip("historical snapshot replaced by test_live_kissin_truth_gate.py")
-
-    stepPc = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
-
-    def _parse(p: Path):
-        r = ET.parse(p).getroot()
-        ms = r.findall("part")[0].findall("measure")
-        barsStaff = []
-        barsSpell = []
-        attacks = 0
-        durErr = 0
-        tups = 0
-        slurs = 0
-        stacs = 0
-        n32 = 0
-        for m in ms:
-            sp = {1: Counter(), 2: Counter()}
-            spell: dict[int, Counter[tuple[str, int]]] = {}
-            vs: dict[str, int] = {}
-            for ch in m:
-                if ch.tag != "note":
-                    continue
-                if ch.find("chord") is None:
-                    v = ch.findtext("voice") or "1"
-                    vs[v] = vs.get(v, 0) + int(ch.findtext("duration") or "0")
-                nots = ch.find("notations")
-                if nots is not None:
-                    if any(tp.attrib.get("type") == "start" for tp in nots.findall("tuplet")):
-                        tups += 1
-                    if any(sl.attrib.get("type") == "start" for sl in nots.findall("slur")):
-                        slurs += 1
-                    arts = nots.find("articulations")
-                    if arts is not None and arts.find("staccato") is not None:
-                        stacs += 1
-                if ch.find("rest") is not None:
-                    continue
-                if ch.findtext("type") == "32nd":
-                    n32 += 1
-                if any(t.attrib.get("type") == "stop" for t in ch.findall("tie")):
-                    continue
-                attacks += 1
-                pe = ch.find("pitch")
-                if pe is not None:
-                    stT = pe.findtext("step") or "C"
-                    alt = int(pe.findtext("alter") or "0")
-                    octv = int(pe.findtext("octave") or "4")
-                    midi = (octv + 1) * 12 + stepPc[stT] + alt
-                    st = int(ch.findtext("staff") or "1")
-                    sp[st][midi] += 1
-                    if alt != 0:
-                        spell.setdefault(midi % 12, Counter())[(stT, alt)] += 1
-            for sv in vs.values():
-                if sv != 96:
-                    durErr += 1
-            barsStaff.append(sp)
-            barsSpell.append(spell)
-        return len(ms), attacks, durErr, tups, slurs, stacs, n32, barsStaff, barsSpell
-
-    _, _, _, _, _, _, _, gtSt, gtSp = _parse(gtXml)
-    nM, att, derr, tups, slurs, stacs, n32, rSt, rSp = _parse(s7Xml)
-
-    sameH = 0
-    swAll = 0
-    swNo95 = 0
-    accM = 0
-    accMm = 0
-    for i in range(min(len(gtSt), len(rSt))):
-        g1, g2 = gtSt[i][1].copy(), gtSt[i][2].copy()
-        r1, r2 = rSt[i][1].copy(), rSt[i][2].copy()
-        m1 = g1 & r1
-        m2 = g2 & r2
-        sameH += sum(m1.values()) + sum(m2.values())
-        g1 -= m1
-        r1 -= m1
-        g2 -= m2
-        r2 -= m2
-        swi = sum((g1 & r2).values()) + sum((g2 & r1).values())
-        swAll += swi
-        if i + 1 != 95:
-            swNo95 += swi
-        for pc in (1, 3, 6, 8, 10):
-            if pc in gtSp[i] and pc in rSp[i]:
-                nc = min(sum(gtSp[i][pc].values()), sum(rSp[i][pc].values()))
-                if gtSp[i][pc].most_common(1)[0][0] == rSp[i][pc].most_common(1)[0][0]:
-                    accM += nc
-                else:
-                    accMm += nc
-
-    pm = pretty_midi.PrettyMIDI(str(s7Mid))
-    p90 = float(np.percentile([(n.end - n.start) * 1000.0 for inst in pm.instruments for n in inst.notes], 90))
-    spellPct = 100.0 * accM / max(1, accM + accMm)
-    handAccNo95 = 100.0 * (sameH + (swAll - swNo95)) / max(1, sameH + swAll)
-
-    _require(nM == 96, f"Expected 96 bars, got {nM}")
-    _require(att == 3068, f"Zero-loss broken: attacks={att} != 3068")
-    _require(derr == 0, f"Duration errors={derr}")
-    _require(p90 <= 200.0, f"MIDI p90={p90:.1f} ms > 200 ms")
-    _require(tups >= 390, f"Tuplets={tups} < 390")
-    _require(n32 <= 30, f"32nds={n32} > 30")
-    _require(swNo95 <= 40, f"Physical hand swaps (excl Bar 95 cross-staff)={swNo95} > 40")
-    _require(100 <= slurs <= 140, f"Slurs={slurs} outside [100..140]")
-    _require(55 <= stacs <= 88, f"Staccatos={stacs} outside [55..88]")
-    _require(spellPct >= 88.0, f"Local key enharmonic spelling={spellPct:.1f}% < 88.0%")
-    print(
-        f"[S7-5] Real Kissin MS4.7.8 PASS: bars={nM}, attacks={att}, p90={p90:.1f}ms, tups={tups}, "
-        f"hand_swaps_phys={swNo95} ({handAccNo95:.2f}%), slurs={slurs}, stacs={stacs}, spell={spellPct:.1f}%"
-    )
-
-
-def main() -> int:
-    test_s7_f15_voice_stream_continuity_hand_split()
-    test_s7_f11_local_modulation_viterbi_and_spelling()
-    test_s7_f20_raw_duration_articulation_fsm()
-    test_s7_f19_populis_transposed_reprise_and_scalar_guard()
-    test_s7_real_kissin_gates()
-    print("\nALL SPRINT 7 ISOLATED TESTS PASSED (0 ERRORS)!")
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

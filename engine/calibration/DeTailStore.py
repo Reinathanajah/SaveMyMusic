@@ -2,425 +2,269 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
 import json
+import math
+import os
 import sqlite3
 from pathlib import Path
 
 import numpy as np
 
+from engine.calibration.DeTailBasis import (
+    _SCHEMA_SQL,
+    _SINGLE_DYNAMIC_FALLBACKS,
+    _UPSERT_TEMPLATE_SQL,
+    MultiDynamicBasis,
+    _blendMatchedLayers,
+    _buildBasisIndexMaps,
+    _codecFallbackOrder,
+    _codecWeightCandidates,
+    _decodeFloat32Blob,
+    _decodeTemplateRow,
+    _normalizeInstrumentIds,
+    _serializeTemplateRow,
+)
 from engine.calibration.VoiceAllocator import assignDuplicateTailVoices
 from engine.Config import CQTConfig
-from engine.Schema import DeTailRecord, NoteEvent
+from engine.Schema import DeTailRecord, ResidualBar
 
 
-@dataclass
-class MultiDynamicBasis:
-    """
-    F06/F07 3-Dynamic MuseSounds Core Basis (`p`, `mf`, `f`, with clean fallback to `pp/mf/ff`
-    or single `mf` when a preset only has 1 dynamic layer calibrated).
-    Supports continuous velocity interpolation across `[1..127]` so soft notes use warm felt
-    harmonics (`p`), medium notes use `mf`, and forte notes use bright metallic harmonics (`f`).
-    """
-
-    presetName: str
-    codecProfile: str
-    synTuningBins: float
-    layers: dict[str, tuple[np.ndarray, list[tuple[str, int]], list[DeTailRecord], np.ndarray]]
-    keyMaps: dict[str, dict[tuple[str, int], int]]
-    pitchMaps: dict[str, dict[int, int]]
-    dynAnchors: tuple[tuple[str, float], ...]  # Sorted (dyn_name, vel_center)
-
-    @property
-    def primaryLayer(self) -> tuple[np.ndarray, list[tuple[str, int]], list[DeTailRecord], np.ndarray]:
-        if "mf" in self.layers:
-            return self.layers["mf"]
-        return next(iter(self.layers.values()))
-
-    def velocityWeights(self, velocity: int) -> list[tuple[str, float]]:
-        """Compute continuous linear blend weights over available calibrated dynamic layers."""
-        anchors = self.dynAnchors
-        if len(anchors) == 1:
-            return [(anchors[0][0], 1.0)]
-        v = float(max(1, min(127, velocity)))
-        if v <= anchors[0][1]:
-            return [(anchors[0][0], 1.0)]
-        if v >= anchors[-1][1]:
-            return [(anchors[-1][0], 1.0)]
-        for i in range(len(anchors) - 1):
-            d0, v0 = anchors[i]
-            d1, v1 = anchors[i + 1]
-            if v0 <= v <= v1:
-                t = (v - v0) / max(1e-6, v1 - v0)
-                if t <= 1e-4:
-                    return [(d0, 1.0)]
-                if t >= 1.0 - 1e-4:
-                    return [(d1, 1.0)]
-                return [(d0, 1.0 - t), (d1, t)]
-        return [(anchors[-1][0], 1.0)]
-
-    def interpolateNoteTemplate(
-        self,
-        instrumentId: str,
-        midiPitch: int,
-        velocity: int = 84,
-    ) -> tuple[np.ndarray, np.ndarray, float, list[float]] | None:
-        """
-        Return velocity-interpolated `(sustain_cqt_unit, tail_cqt_unit, tail_decay_sec, harmonic_ratios)`
-        for a single `(instrument_id, midi_pitch, velocity)` on the canonical `A4=440 Hz` CQT grid.
-        """
-        vw = self.velocityWeights(velocity)
-        susAcc: np.ndarray | None = None
-        tailAcc: np.ndarray | None = None
-        decAcc = 0.0
-        harmAcc: np.ndarray | None = None
-        wSum = 0.0
-
-        for dName, w in vw:
-            wS, _, recs, wT = self.layers[dName]
-            idx = self.keyMaps[dName].get((instrumentId, midiPitch))
-            if idx is None:
-                idx = self.pitchMaps[dName].get(midiPitch)
-            if idx is None:
-                continue
-            sCol = wS[:, idx]
-            tCol = wT[:, idx]
-            rec = recs[idx]
-            if susAcc is None:
-                susAcc = w * sCol
-                tailAcc = w * tCol
-                harmAcc = w * np.asarray(rec.harmonicRatios, dtype=np.float64)
-            else:
-                susAcc = susAcc + w * sCol
-                tailAcc = tailAcc + w * tCol
-                if harmAcc is not None and len(rec.harmonicRatios) == len(harmAcc):
-                    harmAcc = harmAcc + w * np.asarray(rec.harmonicRatios, dtype=np.float64)
-            decAcc += w * float(rec.tailDecaySec)
-            wSum += w
-
-        if susAcc is None or tailAcc is None or wSum <= 1e-9:
-            return None
-        sn = float(np.linalg.norm(susAcc))
-        tn = float(np.linalg.norm(tailAcc))
-        sUnit = (susAcc / sn) if sn > 1e-12 else susAcc
-        tUnit = (tailAcc / tn) if tn > 1e-12 else tailAcc
-        hList = [round(float(x / wSum), 6) for x in harmAcc] if harmAcc is not None else []
-        return sUnit, tUnit, float(decAcc / wSum), hList
-
-
-_SCHEMA_SQL = """
-CREATE TABLE IF NOT EXISTS calibration_templates (
-    preset_name TEXT NOT NULL,
-    instrument_id TEXT NOT NULL,
-    midi_pitch INTEGER NOT NULL,
-    dynamic TEXT NOT NULL DEFAULT 'mf',
-    sample_rate INTEGER NOT NULL,
-    n_cqt_bins INTEGER NOT NULL,
-    spectral_centroid_hz REAL NOT NULL,
-    attack_rms REAL NOT NULL,
-    sustain_rms REAL NOT NULL,
-    sustain_cqt_norm REAL NOT NULL DEFAULT 0.0,
-    tail_decay_sec REAL NOT NULL,
-    harmonic_ratios_json TEXT NOT NULL,
-    sustain_cqt_blob BLOB NOT NULL,
-    tail_cqt_blob BLOB NOT NULL,
-    PRIMARY KEY (preset_name, instrument_id, midi_pitch, dynamic)
-);
-
-CREATE TABLE IF NOT EXISTS slice_residuals (
-    run_id TEXT NOT NULL,
-    measure_number INTEGER NOT NULL,
-    start_sec REAL NOT NULL,
-    end_sec REAL NOT NULL,
-    cqt_residual REAL NOT NULL,
-    confidence REAL NOT NULL,
-    PRIMARY KEY (run_id, measure_number)
-);
-
-CREATE TABLE IF NOT EXISTS codec_weights (
-    preset_name TEXT NOT NULL,
-    codec_profile TEXT NOT NULL,
-    n_cqt_bins INTEGER NOT NULL,
-    channels_json TEXT NOT NULL,
-    weights_blob BLOB NOT NULL,
-    PRIMARY KEY (preset_name, codec_profile)
-);
-
-CREATE TABLE IF NOT EXISTS calibration_meta (
-    preset_name TEXT NOT NULL,
-    meta_key TEXT NOT NULL,
-    meta_value TEXT NOT NULL,
-    PRIMARY KEY (preset_name, meta_key)
-);
-"""
-
-
-_UPSERT_TEMPLATE_SQL = """
-INSERT INTO calibration_templates (
-    preset_name, instrument_id, midi_pitch, dynamic,
-    sample_rate, n_cqt_bins, spectral_centroid_hz,
-    attack_rms, sustain_rms, sustain_cqt_norm, tail_decay_sec,
-    harmonic_ratios_json, sustain_cqt_blob, tail_cqt_blob
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(preset_name, instrument_id, midi_pitch, dynamic)
-DO UPDATE SET
-    sample_rate=excluded.sample_rate,
-    n_cqt_bins=excluded.n_cqt_bins,
-    spectral_centroid_hz=excluded.spectral_centroid_hz,
-    attack_rms=excluded.attack_rms,
-    sustain_rms=excluded.sustain_rms,
-    sustain_cqt_norm=excluded.sustain_cqt_norm,
-    tail_decay_sec=excluded.tail_decay_sec,
-    harmonic_ratios_json=excluded.harmonic_ratios_json,
-    sustain_cqt_blob=excluded.sustain_cqt_blob,
-    tail_cqt_blob=excluded.tail_cqt_blob
-"""
-
-
-def _codecFallbackOrder(codecProfile: str) -> tuple[str, ...]:
-    raw = (
-        ("none", "social_lossy_mix", "youtube_opus128")
-        if codecProfile == "none"
-        else (codecProfile, "social_lossy_mix", "youtube_opus128", "none")
-    )
-    return tuple(dict.fromkeys(raw))
-
-
-def _buildBasisIndexMaps(
-    layers: dict[str, tuple[np.ndarray, list[tuple[str, int]], list[DeTailRecord], np.ndarray]],
-) -> tuple[dict[str, dict[tuple[str, int], int]], dict[str, dict[int, int]]]:
-    keyMaps: dict[str, dict[tuple[str, int], int]] = {}
-    pitchMaps: dict[str, dict[int, int]] = {}
-    for dName, (_, keys, _, _) in layers.items():
-        keyMaps[dName] = {k: i for i, k in enumerate(keys)}
-        pmap: dict[int, int] = {}
-        for i, (_, p) in enumerate(keys):
-            pmap.setdefault(p, i)
-        pitchMaps[dName] = pmap
-    return keyMaps, pitchMaps
-
-
-def _serializeTemplateRow(
-    presetName: str,
-    record: DeTailRecord,
-    sustainCqt: np.ndarray,
-    tailCqt: np.ndarray,
-) -> tuple[object, ...]:
-    sVec = np.ascontiguousarray(sustainCqt, dtype=np.float32)
-    tVec = np.ascontiguousarray(tailCqt, dtype=np.float32)
-    return (
-        presetName,
-        record.instrumentId,
-        record.midiPitch,
-        record.dynamic,
-        record.sampleRate,
-        int(len(sVec)),
-        float(record.spectralCentroidHz),
-        float(record.attackRms),
-        float(record.sustainRms),
-        float(record.sustainCqtNorm),
-        float(record.tailDecaySec),
-        json.dumps([round(float(x), 6) for x in record.harmonicRatios]),
-        sqlite3.Binary(sVec.tobytes()),
-        sqlite3.Binary(tVec.tobytes()),
-    )
+def _configureDiskConnection(conn: sqlite3.Connection, readonly: bool) -> None:
+    conn.execute("PRAGMA busy_timeout=30000;")
+    if readonly:
+        conn.execute("PRAGMA query_only=ON;")
+        return
+    try:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+    except sqlite3.OperationalError as exc:
+        if "readonly" not in str(exc).lower():
+            raise
 
 
 class DeTailStore:
     """SQLite storage for MuseScore 4 timbre/de-tail spectral templates and slice residuals."""
 
     def __init__(self, dbPath: str | Path) -> None:
+        self._isMemory = str(dbPath).strip() == ":memory:"
         self.dbPath = Path(dbPath)
+        self._memConn: sqlite3.Connection | None = None
+        self._hasSustainNormCol = True
+        self._hasTailNormCol = True
+
+        if self._isMemory:
+            self._memConn = sqlite3.connect(":memory:", timeout=30.0)
+            with self._connect() as conn:
+                conn.executescript(_SCHEMA_SQL)
+            return
+
+        if self.dbPath.exists() and not os.access(self.dbPath, os.W_OK):
+            with self._connect(readonly=True) as conn:
+                cols = {row[1] for row in conn.execute("PRAGMA table_info(calibration_templates)").fetchall()}
+            self._hasSustainNormCol = "sustain_cqt_norm" in cols
+            self._hasTailNormCol = "tail_cqt_norm" in cols
+            return
+
         self.dbPath.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(_SCHEMA_SQL)
-            # Safe schema upgrade for any pre-existing calibration DB missing sustain_cqt_norm
             cols = {row[1] for row in conn.execute("PRAGMA table_info(calibration_templates)").fetchall()}
             if "sustain_cqt_norm" not in cols:
-                conn.execute(
-                    "ALTER TABLE calibration_templates ADD COLUMN sustain_cqt_norm REAL NOT NULL DEFAULT 0.0"
-                )
+                conn.execute("ALTER TABLE calibration_templates ADD COLUMN sustain_cqt_norm REAL NOT NULL DEFAULT 0.0")
+            if "tail_cqt_norm" not in cols:
+                conn.execute("ALTER TABLE calibration_templates ADD COLUMN tail_cqt_norm REAL NOT NULL DEFAULT 0.0")
+
+    def close(self) -> None:
+        if self._memConn is not None:
+            self._memConn.close()
+            self._memConn = None
 
     @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        conn = sqlite3.connect(str(self.dbPath))
+    def _connect(self, readonly: bool = False) -> Iterator[sqlite3.Connection]:
+        if self._isMemory:
+            if self._memConn is None:
+                raise RuntimeError("In-memory DeTailStore connection is closed.")
+            conn = self._memConn
+            conn.execute("PRAGMA query_only=ON;" if readonly else "PRAGMA query_only=OFF;")
+            closeAfter = False
+        else:
+            conn = sqlite3.connect(str(self.dbPath), timeout=30.0)
+            _configureDiskConnection(conn, readonly)
+            closeAfter = True
         try:
-            conn.execute("PRAGMA journal_mode=WAL;")
-            conn.execute("PRAGMA synchronous=NORMAL;")
             yield conn
-            conn.commit()
+            if not readonly and conn.in_transaction:
+                conn.commit()
         except Exception:
-            conn.rollback()
+            if not readonly and conn.in_transaction:
+                conn.rollback()
             raise
         finally:
-            conn.close()
+            if closeAfter:
+                conn.close()
+            else:
+                conn.execute("PRAGMA query_only=OFF;")
 
     def upsertTemplate(
-        self,
-        presetName: str,
-        record: DeTailRecord,
-        sustainCqt: np.ndarray,
-        tailCqt: np.ndarray,
+        self, presetName: str, record: DeTailRecord, sustainCqt: np.ndarray, tailCqt: np.ndarray
     ) -> None:
         row = _serializeTemplateRow(presetName, record, sustainCqt, tailCqt)
         with self._connect() as conn:
             conn.execute(_UPSERT_TEMPLATE_SQL, row)
 
     def upsertMany(
-        self,
-        presetName: str,
-        items: list[tuple[DeTailRecord, np.ndarray, np.ndarray]],
+        self, presetName: str, items: list[tuple[DeTailRecord, np.ndarray, np.ndarray]]
     ) -> int:
-        rows = [
-            _serializeTemplateRow(presetName, record, sustainCqt, tailCqt)
-            for record, sustainCqt, tailCqt in items
-        ]
+        rows = [_serializeTemplateRow(presetName, rec, sCqt, tCqt) for rec, sCqt, tCqt in items]
         with self._connect() as conn:
             conn.executemany(_UPSERT_TEMPLATE_SQL, rows)
         return len(rows)
 
-    def countTemplates(self, presetName: str, dynamic: str = "mf") -> int:
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT COUNT(*) FROM calibration_templates WHERE preset_name=? AND dynamic=?",
-                (presetName, dynamic),
-            ).fetchone()
+    def countTemplates(
+        self, presetName: str, dynamic: str = "mf", instrumentIds: list[str] | None = None
+    ) -> int:
+        reqInsts = _normalizeInstrumentIds(instrumentIds, presetName)
+        query = "SELECT COUNT(*) FROM calibration_templates WHERE preset_name=? AND dynamic=?"
+        params: list[object] = [presetName, dynamic]
+        if reqInsts is not None:
+            query += f" AND instrument_id IN ({','.join('?' for _ in reqInsts)})"
+            params.extend(reqInsts)
+        with self._connect(readonly=True) as conn:
+            row = conn.execute(query, params).fetchone()
         return int(row[0]) if row else 0
 
     def listInstruments(self, presetName: str, dynamic: str = "mf") -> list[str]:
-        with self._connect() as conn:
+        with self._connect(readonly=True) as conn:
             rows = conn.execute(
                 "SELECT DISTINCT instrument_id FROM calibration_templates WHERE preset_name=? AND dynamic=? ORDER BY instrument_id",
                 (presetName, dynamic),
             ).fetchall()
         return [r[0] for r in rows]
 
-    def loadBasisMatrix(
-        self,
-        presetName: str,
-        instrumentIds: list[str] | None = None,
-        dynamic: str = "mf",
-    ) -> tuple[np.ndarray, list[tuple[str, int]], list[DeTailRecord], np.ndarray]:
-        """Return (W_sustain [n_bins, K], keys [(inst, midi)], records, W_tail [n_bins, K])."""
+    def _queryTemplateRows(
+        self, presetName: str, dynamic: str, reqInsts: list[str] | None
+    ) -> list[tuple[object, ...]]:
+        susExpr = "sustain_cqt_norm" if self._hasSustainNormCol else "0.0"
+        tailExpr = "tail_cqt_norm" if self._hasTailNormCol else "0.0"
         query = (
             "SELECT instrument_id, midi_pitch, dynamic, sample_rate, n_cqt_bins, "
-            "spectral_centroid_hz, attack_rms, sustain_rms, sustain_cqt_norm, tail_decay_sec, "
+            f"spectral_centroid_hz, attack_rms, sustain_rms, {susExpr}, {tailExpr}, tail_decay_sec, "
             "harmonic_ratios_json, sustain_cqt_blob, tail_cqt_blob "
             "FROM calibration_templates WHERE preset_name=? AND dynamic=?"
         )
         params: list[object] = [presetName, dynamic]
-        if instrumentIds:
-            placeholders = ",".join("?" for _ in instrumentIds)
-            query += f" AND instrument_id IN ({placeholders})"
-            params.extend(instrumentIds)
+        if reqInsts is not None:
+            query += f" AND instrument_id IN ({','.join('?' for _ in reqInsts)})"
+            params.extend(reqInsts)
         query += " ORDER BY instrument_id, midi_pitch"
+        with self._connect(readonly=True) as conn:
+            return conn.execute(query, params).fetchall()
 
-        with self._connect() as conn:
-            rows = conn.execute(query, params).fetchall()
-
+    def loadBasisMatrix(
+        self, presetName: str, instrumentIds: list[str] | None = None,
+        dynamic: str = "mf", cqtCfg: CQTConfig | None = None,
+    ) -> tuple[np.ndarray, list[tuple[str, int]], list[DeTailRecord], np.ndarray]:
+        """Return (W_sustain [n_bins, K], keys [(inst, midi)], records, W_tail [n_bins, K])."""
+        reqInsts = _normalizeInstrumentIds(instrumentIds, presetName)
+        rows = self._queryTemplateRows(presetName, dynamic, reqInsts)
         if not rows:
-            raise RuntimeError(
-                f"No calibration templates found for preset='{presetName}', dynamic='{dynamic}' in '{self.dbPath}'. "
-                "Run calibration first."
-            )
+            raise RuntimeError(f"No calibration templates found for preset='{presetName}', dynamic='{dynamic}' in '{self.dbPath}'. Run calibration first.")
+        if reqInsts is not None:
+            missingInsts = sorted(set(reqInsts) - {str(r[0]) for r in rows})
+            if missingInsts:
+                raise RuntimeError(f"Partial calibration load for preset='{presetName}', dynamic='{dynamic}': missing instruments {missingInsts}.")
 
-        sustainCols: list[np.ndarray] = []
-        tailCols: list[np.ndarray] = []
-        keys: list[tuple[str, int]] = []
-        records: list[DeTailRecord] = []
-
-        expectedBins = CQTConfig().nBins
-        for row in rows:
-            instId, midiPitch, dyn, sr, nBins, centroid, atkRms, susRms, susCqtNorm, decayS, hJson, sBlob, tBlob = row
-            sVec = np.frombuffer(sBlob, dtype=np.float32).copy()
-            tVec = np.frombuffer(tBlob, dtype=np.float32).copy()
-            if len(sVec) != expectedBins or len(tVec) != expectedBins:
-                raise ValueError(
-                    f"Calibration template ({presetName}, {instId}, midi={midiPitch}, dyn={dyn}) has "
-                    f"{len(sVec)}/{len(tVec)} CQT bins (stored={nBins}), expected {expectedBins}. Recalibrate preset."
-                )
-            sustainCols.append(sVec)
-            tailCols.append(tVec)
-            keys.append((str(instId), int(midiPitch)))
-            records.append(
-                DeTailRecord(
-                    instrumentId=str(instId), midiPitch=int(midiPitch), dynamic=str(dyn),
-                    sampleRate=int(sr), nCqtBins=expectedBins, spectralCentroidHz=float(centroid),
-                    attackRms=float(atkRms), sustainRms=float(susRms), sustainCqtNorm=float(susCqtNorm),
-                    tailDecaySec=float(decayS), harmonicRatios=json.loads(hJson),
-                )
-            )
-
-        wSustain = np.column_stack(sustainCols).astype(np.float64)
-        wTail = np.column_stack(tailCols).astype(np.float64)
-        return wSustain, keys, records, wTail
+        cfg = cqtCfg if cqtCfg is not None else CQTConfig()
+        decoded = [_decodeTemplateRow(presetName, row, int(cfg.nBins), int(cfg.sampleRate)) for row in rows]
+        wSustain = np.column_stack([d[0] for d in decoded]).astype(np.float64)
+        wTail = np.column_stack([d[1] for d in decoded]).astype(np.float64)
+        return wSustain, [d[2] for d in decoded], [d[3] for d in decoded], wTail
 
     def saveResidualBar(
         self, runId: str, measureNumber: int, startSec: float, endSec: float, cqtResidual: float, confidence: float
     ) -> None:
+        cleanRun = runId.strip() if isinstance(runId, str) else ""
+        if not cleanRun:
+            raise ValueError("runId must be a non-empty string.")
+        bar = ResidualBar(
+            measureNumber=measureNumber, startSec=startSec, endSec=endSec,
+            cqtResidual=cqtResidual, confidence=confidence,
+        )
         with self._connect() as conn:
             conn.execute(
                 "INSERT INTO slice_residuals (run_id, measure_number, start_sec, end_sec, cqt_residual, confidence) "
                 "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(run_id, measure_number) DO UPDATE SET "
                 "start_sec=excluded.start_sec, end_sec=excluded.end_sec, "
                 "cqt_residual=excluded.cqt_residual, confidence=excluded.confidence",
-                (runId, measureNumber, startSec, endSec, cqtResidual, confidence),
+                (cleanRun, bar.measureNumber, bar.startSec, bar.endSec, bar.cqtResidual, bar.confidence),
             )
+
+    def loadResidualBars(self, runId: str) -> list[ResidualBar]:
+        """Load saved per-measure CQT residual bars for `runId`, ordered by measure number."""
+        with self._connect(readonly=True) as conn:
+            rows = conn.execute(
+                "SELECT measure_number, start_sec, end_sec, cqt_residual, confidence "
+                "FROM slice_residuals WHERE run_id=? ORDER BY measure_number",
+                (runId,),
+            ).fetchall()
+        return [
+            ResidualBar(measureNumber=int(m), startSec=float(s0), endSec=float(s1), cqtResidual=float(res), confidence=float(conf))
+            for m, s0, s1, res, conf in rows
+        ]
 
     def saveCodecWeights(
         self, presetName: str, codecProfile: str, weights: np.ndarray, channels: list[str]
     ) -> None:
+        cleanChannels = [c.strip() for c in channels if isinstance(c, str) and c.strip()]
+        if not cleanChannels:
+            raise ValueError(f"Codec weights channels for ({presetName}, {codecProfile}) must be non-empty.")
         wVec = np.ascontiguousarray(weights, dtype=np.float32)
+        if wVec.ndim != 1 or wVec.size == 0 or not np.all(np.isfinite(wVec)):
+            raise ValueError(f"Codec weights for ({presetName}, {codecProfile}) must be non-empty finite 1D array.")
+        if np.any(wVec < 0.0):
+            raise ValueError(f"Codec weights for ({presetName}, {codecProfile}) must be non-negative.")
         with self._connect() as conn:
             conn.execute(
                 "INSERT INTO codec_weights (preset_name, codec_profile, n_cqt_bins, channels_json, weights_blob) "
                 "VALUES (?, ?, ?, ?, ?) ON CONFLICT(preset_name, codec_profile) DO UPDATE SET "
                 "n_cqt_bins=excluded.n_cqt_bins, channels_json=excluded.channels_json, weights_blob=excluded.weights_blob",
-                (presetName, codecProfile, int(len(wVec)), json.dumps(list(channels)), sqlite3.Binary(wVec.tobytes())),
+                (presetName, codecProfile, int(len(wVec)), json.dumps(cleanChannels), sqlite3.Binary(wVec.tobytes())),
             )
 
     def loadCodecWeights(
-        self,
-        presetName: str,
-        codecProfile: str,
+        self, presetName: str, codecProfile: str, cqtCfg: CQTConfig | None = None
     ) -> tuple[np.ndarray, list[str]] | None:
-        candidates = (codecProfile,) if codecProfile == "none" else tuple(
-            dict.fromkeys((codecProfile, "social_lossy_mix", "youtube_opus128"))
-        )
+        candidates = _codecWeightCandidates(codecProfile)
         row = None
-        with self._connect() as conn:
+        with self._connect(readonly=True) as conn:
             for cProf in candidates:
                 row = conn.execute(
-                    "SELECT channels_json, weights_blob FROM codec_weights WHERE preset_name=? AND codec_profile=?",
+                    "SELECT n_cqt_bins, channels_json, weights_blob FROM codec_weights WHERE preset_name=? AND codec_profile=?",
                     (presetName, cProf),
                 ).fetchone()
                 if row:
                     break
         if not row:
             return None
-        channels = json.loads(row[0])
-        weights = np.frombuffer(row[1], dtype=np.float32).astype(np.float64).copy()
-        expectedBins = CQTConfig().nBins
-        if len(weights) != expectedBins:
-            raise ValueError(
-                f"Codec weights ({presetName}, {codecProfile}) have {len(weights)} CQT bins, "
-                f"expected {expectedBins}. Recalibrate preset."
-            )
+        storedBins, channels = int(row[0]), json.loads(row[1])
+        weights = _decodeFloat32Blob(row[2], f"codec_weights ({presetName}, {codecProfile})").astype(np.float64)
+        expectedBins = int((cqtCfg if cqtCfg is not None else CQTConfig()).nBins)
+        if storedBins != expectedBins or len(weights) != expectedBins:
+            raise ValueError(f"Codec weights ({presetName}, {codecProfile}) have {len(weights)} CQT bins (stored={storedBins}), expected {expectedBins}. Recalibrate preset.")
+        if not np.all(np.isfinite(weights)) or np.any(weights < 0.0):
+            raise ValueError(f"Codec weights ({presetName}, {codecProfile}) contain non-finite or negative values.")
         return weights, channels
 
     def saveMeta(self, presetName: str, metaKey: str, metaValue: str) -> None:
         with self._connect() as conn:
             conn.execute(
-                """
-                INSERT INTO calibration_meta (preset_name, meta_key, meta_value)
-                VALUES (?, ?, ?)
-                ON CONFLICT(preset_name, meta_key) DO UPDATE SET meta_value=excluded.meta_value
-                """,
+                "INSERT INTO calibration_meta (preset_name, meta_key, meta_value) VALUES (?, ?, ?) "
+                "ON CONFLICT(preset_name, meta_key) DO UPDATE SET meta_value=excluded.meta_value",
                 (presetName, metaKey, str(metaValue)),
             )
 
     def loadMeta(self, presetName: str, metaKey: str, default: str | None = None) -> str | None:
-        with self._connect() as conn:
+        with self._connect(readonly=True) as conn:
             row = conn.execute(
                 "SELECT meta_value FROM calibration_meta WHERE preset_name=? AND meta_key=?",
                 (presetName, metaKey),
@@ -432,23 +276,39 @@ class DeTailStore:
         if raw is None:
             return 0.0
         try:
-            return float(raw)
+            val = float(raw)
+            return val if math.isfinite(val) else 0.0
         except ValueError:
             return 0.0
 
-    def loadMultiDynamicBasis(
-        self,
-        presetName: str,
-        instrumentIds: list[str] | None = None,
-        codecProfile: str = "none",
-    ) -> MultiDynamicBasis:
-        """
-        Load available calibrated dynamic layers for `presetName` under `codecProfile`
-        (preferring `p/mf/f`, `pp/mf/ff`, then single `mf`, falling back across
-        `social_lossy_mix`, `youtube_opus128`, and lossless `none`).
-        """
+    def _hasTemplatesFor(self, presetName: str, dynamic: str, reqInsts: list[str] | None) -> bool:
+        if reqInsts is None:
+            return self.countTemplates(presetName, dynamic) > 0
+        q = f"SELECT COUNT(DISTINCT instrument_id) FROM calibration_templates WHERE preset_name=? AND dynamic=? AND instrument_id IN ({','.join('?' for _ in reqInsts)})"
+        with self._connect(readonly=True) as conn:
+            row = conn.execute(q, [presetName, dynamic, *reqInsts]).fetchone()
+        return bool(row and int(row[0]) == len(reqInsts))
+
+    def _loadSingleDynamicFallback(
+        self, presetName: str, reqInsts: list[str] | None, codecOrder: tuple[str, ...], cqtCfg: CQTConfig | None
+    ) -> tuple[dict[str, tuple[np.ndarray, list[tuple[str, int]], list[DeTailRecord], np.ndarray]], list[tuple[str, float]], str] | None:
         from engine.ingress.CodecProfile import dynamicStorageKey
 
+        for cProf in codecOrder:
+            for dName, vCenter in _SINGLE_DYNAMIC_FALLBACKS:
+                dKey = dynamicStorageKey(dName, cProf)  # type: ignore[arg-type]
+                if self._hasTemplatesFor(presetName, dKey, reqInsts):
+                    return {dName: self.loadBasisMatrix(presetName, reqInsts, dynamic=dKey, cqtCfg=cqtCfg)}, [(dName, vCenter)], cProf
+        return None
+
+    def loadMultiDynamicBasis(
+        self, presetName: str, instrumentIds: list[str] | None = None,
+        codecProfile: str = "none", cqtCfg: CQTConfig | None = None,
+    ) -> MultiDynamicBasis:
+        """Load calibrated dynamic layers for `presetName` under `codecProfile` (triples or single layer)."""
+        from engine.ingress.CodecProfile import dynamicStorageKey
+
+        reqInsts = _normalizeInstrumentIds(instrumentIds, presetName)
         codecOrder = _codecFallbackOrder(codecProfile)
         dynTriples = (
             (("p", 54.0), ("mf", 86.0), ("f", 112.0)),
@@ -460,12 +320,11 @@ class DeTailStore:
 
         for cProf in codecOrder:
             for dynSpecs in dynTriples:
-                foundAny = {}
-                foundAnchors = []
+                foundAny, foundAnchors = {}, []
                 for dName, vCenter in dynSpecs:
                     dKey = dynamicStorageKey(dName, cProf)  # type: ignore[arg-type]
-                    if self.countTemplates(presetName, dKey) > 0:
-                        foundAny[dName] = self.loadBasisMatrix(presetName, instrumentIds, dynamic=dKey)
+                    if self._hasTemplatesFor(presetName, dKey, reqInsts):
+                        foundAny[dName] = self.loadBasisMatrix(presetName, reqInsts, dynamic=dKey, cqtCfg=cqtCfg)
                         foundAnchors.append((dName, vCenter))
                 if len(foundAny) >= 2:
                     layers, anchors, usedCodec = foundAny, foundAnchors, cProf
@@ -474,27 +333,16 @@ class DeTailStore:
                 break
 
         if not layers:
-            for cProf in codecOrder:
-                dKey = dynamicStorageKey("mf", cProf)  # type: ignore[arg-type]
-                if self.countTemplates(presetName, dKey) > 0:
-                    layers["mf"] = self.loadBasisMatrix(presetName, instrumentIds, dynamic=dKey)
-                    anchors, usedCodec = [("mf", 86.0)], cProf
-                    break
-
+            single = self._loadSingleDynamicFallback(presetName, reqInsts, codecOrder, cqtCfg)
+            if single is not None:
+                layers, anchors, usedCodec = single
         if not layers:
-            raise RuntimeError(
-                f"No calibration templates found for preset='{presetName}' (codec='{codecProfile}') in '{self.dbPath}'."
-            )
+            raise RuntimeError(f"No calibration templates found for preset='{presetName}' (codec='{codecProfile}') in '{self.dbPath}'.")
 
         keyMaps, pitchMaps = _buildBasisIndexMaps(layers)
         return MultiDynamicBasis(
-            presetName=presetName,
-            codecProfile=usedCodec,
-            synTuningBins=self.loadSynTuningBins(presetName),
-            layers=layers,
-            keyMaps=keyMaps,
-            pitchMaps=pitchMaps,
-            dynAnchors=tuple(sorted(anchors, key=lambda x: x[1])),
+            presetName=presetName, codecProfile=usedCodec, synTuningBins=self.loadSynTuningBins(presetName),
+            layers=layers, keyMaps=keyMaps, pitchMaps=pitchMaps, dynAnchors=tuple(sorted(anchors, key=lambda x: x[1])),
         )
 
 
@@ -502,4 +350,9 @@ __all__ = [
     "DeTailStore",
     "MultiDynamicBasis",
     "assignDuplicateTailVoices",
+    "_blendMatchedLayers",
+    "_buildBasisIndexMaps",
+    "_codecFallbackOrder",
+    "_decodeTemplateRow",
+    "_serializeTemplateRow",
 ]

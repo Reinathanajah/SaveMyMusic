@@ -1,4 +1,4 @@
-from engine.calibration.DeTailStore import DeTailStore, assignDuplicateTailVoices
+from engine.calibration.DeTailBasis import MultiDynamicBasis
 from engine.calibration.MuseScoreOracle import (
     buildCalibrationProbeMusicxml,
     calibratePreset,
@@ -6,9 +6,10 @@ from engine.calibration.MuseScoreOracle import (
     convertMusicxmlToMscz,
     runMusescoreBatch,
 )
+from engine.calibration.VoiceAllocator import assignDuplicateTailVoices
 
 __all__ = [
-    "DeTailStore",
+    "MultiDynamicBasis",
     "assignDuplicateTailVoices",
     "buildCalibrationProbeMusicxml",
     "calibratePreset",
