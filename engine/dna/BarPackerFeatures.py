@@ -99,7 +99,7 @@ def _computeContourAndIntervals(
         rep / nTrans,
         stepwise / nTrans,
         leap / nTrans,
-        [round(c / nTrans, 4) for c in hist],
+        [round(c / nTrans, 6) for c in hist],
     )
 
 
@@ -221,11 +221,11 @@ def _buildBasis1(
         noteDensity=round(noteDensity, 4),
         pitchCenterNorm=round(pitchCenterNorm, 4),
         pitchSpanNorm=round(pitchSpanNorm, 4),
-        contourUpRatio=round(contourUp, 4),
-        contourDownRatio=round(contourDown, 4),
-        contourRepeatRatio=round(contourRep, 4),
-        stepwiseRatio=round(stepwiseRatio, 4),
-        leapRatio=round(leapRatio, 4),
+        contourUpRatio=round(contourUp, 6),
+        contourDownRatio=round(contourDown, 6),
+        contourRepeatRatio=round(contourRep, 6),
+        stepwiseRatio=round(stepwiseRatio, 6),
+        leapRatio=round(leapRatio, 6),
         chromaticRatio=round(chromaticRatio, 4),
         harmonicTension=round(harmonicTension, 4),
         syncopationRatio=round(syncopationRatio, 4),

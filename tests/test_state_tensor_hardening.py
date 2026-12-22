@@ -256,3 +256,19 @@ def test_rf15_r2_07_r2_08_r2_09_scratch_warning_nuisance_bounds_and_memmap_colli
         # Re-allocating the exact SAME original name remains allowed
         mmRe = z.allocateMemmap("seg/1", shape=(3, 3), dtype=np.float32)
         assert mmRe.shape == (3, 3)
+
+
+def test_rf4_02_sample_rate_16k_default_nyquist_bandwidth_and_explicit_guard(tmp_path: Path) -> None:
+    """[RF4-02] Default codecBandwidthHz resolves to 0.5*sampleRate (8000 Hz at 16 kHz) while explicit >Nyquist still raises."""
+    z16 = StateTensor(runId="sr16k", sampleRate=16000)
+    assert z16.codecBandwidthHz == pytest.approx(8000.0)
+
+    with StateTensor.openRun("sr16k_run", sampleRate=16000, durationSec=6.0, scratchRoot=tmp_path) as zRun:
+        assert zRun.codecBandwidthHz == pytest.approx(8000.0)
+
+    with pytest.raises(ValueError, match="codecBandwidthHz"):
+        StateTensor(runId="sr16k_bad", sampleRate=16000, codecBandwidthHz=8001.0)
+    with pytest.raises(ValueError, match="codecBandwidthHz"):
+        with StateTensor.openRun("sr16k_bad_run", sampleRate=16000, codecBandwidthHz=22050.0, scratchRoot=tmp_path):
+            pass
+

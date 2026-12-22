@@ -220,3 +220,72 @@ def test_rf12_r3_15_simplex_mean_sigma_and_extended_note_count_zero() -> None:
     ):
         with pytest.raises(ValidationError):
             _validNode(**overrides)
+
+
+def test_rf4_01_b2_18_bar_packer_interval_hist6_ntrans6_simplex() -> None:
+    """[RF4-01 / B2-18] 6-transition bar hitting all 6 interval buckets must not crash Basis1MelodicVector simplex 1.0001."""
+    from engine.dna.BarPackerFeatures import _buildBasis1
+    from engine.Schema import NoteEvent
+
+    pitches = [60, 60, 62, 65, 70, 77, 89]  # diffs: 0, 2, 3, 5, 7, 12 -> 1 hit in every bucket (6 * 1/6)
+    notes = [
+        NoteEvent(
+            instrumentId="piano_rh",
+            midiPitch=p,
+            onsetSec=round(0.2 * i, 4),
+            offsetSec=round(0.2 * i + 0.15, 4),
+            velocity=80,
+            voice=1,
+        )
+        for i, p in enumerate(pitches)
+    ]
+    b1 = _buildBasis1(
+        barNotes=notes,
+        allBarNotes=notes,
+        barStart=0.0,
+        secPerBeat=0.5,
+        beatsPerBar=4.0,
+        diatonicPcs={0, 2, 4, 5, 7, 9, 11},
+        tripletFraction=0.0,
+    )
+    assert len(b1.intervalHist6) == 6
+    assert sum(b1.intervalHist6) <= 1.0001
+    assert all(v == pytest.approx(1.0 / 6.0, abs=1e-5) for v in b1.intervalHist6)
+
+
+def test_rf4_03_bar_packer_contour_ratios_ntrans19_ieee754_simplex() -> None:
+    """[RF4-03] nTrans=19 (2 up, 12 down, 5 repeat) must not fail Basis1MelodicVector simplex 1.0001 via 4-decimal IEEE-754 sum."""
+    from engine.dna.BarPackerFeatures import _buildBasis1
+    from engine.Schema import NoteEvent
+
+    # 20 notes -> 19 transitions: 2 up (+1), 12 down (-1), 5 repeat (0)
+    deltas = [1] * 2 + [-1] * 12 + [0] * 5
+    pitches = [72]
+    for d in deltas:
+        pitches.append(pitches[-1] + d)
+    notes = [
+        NoteEvent(
+            instrumentId="piano_rh",
+            midiPitch=p,
+            onsetSec=round(0.1 * i, 4),
+            offsetSec=round(0.1 * i + 0.08, 4),
+            velocity=80,
+            voice=1,
+        )
+        for i, p in enumerate(pitches)
+    ]
+    b1 = _buildBasis1(
+        barNotes=notes,
+        allBarNotes=notes,
+        barStart=0.0,
+        secPerBeat=0.5,
+        beatsPerBar=4.0,
+        diatonicPcs={0, 2, 4, 5, 7, 9, 11},
+        tripletFraction=0.0,
+    )
+    assert (b1.contourUpRatio + b1.contourDownRatio + b1.contourRepeatRatio) <= 1.0001
+    assert b1.contourUpRatio == pytest.approx(2.0 / 19.0, abs=1e-5)
+    assert b1.contourDownRatio == pytest.approx(12.0 / 19.0, abs=1e-5)
+    assert b1.contourRepeatRatio == pytest.approx(5.0 / 19.0, abs=1e-5)
+
+

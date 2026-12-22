@@ -159,7 +159,7 @@ class StateTensor:
     durationSec: float = 0.0
     leadInSec: float = 0.0
     tuningCents: float = 0.0
-    codecBandwidthHz: float = 22050.0
+    codecBandwidthHz: float | None = None
     primaryArchetype: str = "hammered_plucked_poly"
     tempDir: Path | None = None
     transkunSegments: dict[int, TranskunSegmentCacheEntry] = field(default_factory=dict)
@@ -194,10 +194,12 @@ class StateTensor:
     def __post_init__(self) -> None:
         if isinstance(self.sampleRate, bool) or self.sampleRate <= 0:
             raise ValueError(f"sampleRate must be > 0, got {self.sampleRate}")
+        nyquistHz = 0.5 * float(self.sampleRate)
+        if self.codecBandwidthHz is None:
+            self.codecBandwidthHz = nyquistHz
         self._validateFloatFields()
         if self.durationSec < 0.0 or self.leadInSec < 0.0:
             raise ValueError("durationSec and leadInSec must be >= 0.0")
-        nyquistHz = 0.5 * float(self.sampleRate)
         if not (0.0 < float(self.codecBandwidthHz) <= nyquistHz):
             raise ValueError(
                 f"codecBandwidthHz must satisfy 0 < bw <= {nyquistHz} Hz, got {self.codecBandwidthHz}"
@@ -222,7 +224,7 @@ class StateTensor:
         durationSec: float = 0.0,
         leadInSec: float = 0.0,
         tuningCents: float = 0.0,
-        codecBandwidthHz: float = 22050.0,
+        codecBandwidthHz: float | None = None,
         primaryArchetype: str = "hammered_plucked_poly",
         scratchRoot: Path | None = None,
         transkunHopSamples: int = 1024,
@@ -236,7 +238,7 @@ class StateTensor:
             z = cls(
                 runId=runId, sampleRate=int(sampleRate), durationSec=float(durationSec),
                 leadInSec=float(leadInSec), tuningCents=float(tuningCents),
-                codecBandwidthHz=float(codecBandwidthHz), primaryArchetype=primaryArchetype,
+                codecBandwidthHz=codecBandwidthHz, primaryArchetype=primaryArchetype,
                 tempDir=Path(tmpHandle.name), transkunHopSamples=int(transkunHopSamples),
                 cqtHopLength=int(cqtHopLength), _tmpHandle=tmpHandle,
             )

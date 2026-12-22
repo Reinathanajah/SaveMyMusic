@@ -314,7 +314,8 @@ class YourMT3GrammarFsmController:
                 f"FSM shape mismatch: expected ({self.batchSize}, {self.numSlots}, 1, {vocab}), got {tuple(logits4.shape)}"
             )
 
-        mask = torch.full((bsz, nSlots, 1, vocab), _NEG_INF, dtype=logits4.dtype, device=logits4.device)
+        negInf = max(_NEG_INF, float(torch.finfo(logits4.dtype).min) * 0.5) if logits4.is_floating_point() else _NEG_INF
+        mask = torch.full((bsz, nSlots, 1, vocab), negInf, dtype=logits4.dtype, device=logits4.device)
         biasTensor = torch.zeros_like(mask) if self.acousticBias else None
         for b in range(bsz):
             for s in range(nSlots):
