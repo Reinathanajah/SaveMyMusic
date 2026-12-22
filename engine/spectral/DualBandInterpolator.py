@@ -7,9 +7,14 @@ import librosa
 import numpy as np
 
 from engine.Config import CQTConfig
-from engine.Schema import CandidateNoteGraph, NoteEvent
-from engine.spectral.EigenNewton import HotSpectralDB
-from engine.spectral.PedalCleaner import _debounceUnaCorda, _demudPedalsHarmonicHalfpedal  # noqa: F401
+from engine.Schema import CandidateNoteGraph, NoteEvent, PedalEvent
+from engine.spectral.HotSpectralDB import HotSpectralDB
+from engine.spectral.PedalCleaner import _demudPedalsHarmonicHalfpedal
+
+_BASS_INSTRUMENTS = frozenset({"piano_lh", "contrabass", "cello", "bassoon", "tuba", "timpani"})
+_CHORD_CLUSTER_GAP_SEC = 0.042
+_CHORD_CLUSTER_MAX_SPAN_SEC = 0.060
+_MIN_CLUSTER_SEPARATION_SEC = 0.016
 
 
 @dataclass
@@ -24,37 +29,68 @@ class DualBandInterpolationReport:
     pedalCoverageAfterPct: float
 
 
+def _resolveCqtGeom(hotDb: HotSpectralDB, cqtCfg: CQTConfig) -> tuple[int, float]:
+    fminMidi = int(getattr(hotDb, "fminMidi", cqtCfg.fminMidi))
+    bpo = float(getattr(hotDb, "binsPerOctave", cqtCfg.binsPerOctave))
+    return fminMidi, max(1.0, bpo)
+
+
+def _cqtH1WindowSec(midiPitch: int, binsPerOctave: float) -> float:
+    q = 1.0 / max(1e-6, (2.0 ** (1.0 / max(1.0, binsPerOctave))) - 1.0)
+    return q / max(1.0, float(librosa.midi_to_hz(midiPitch)))
+
+
+def _hallReverbTailFloor(ioi: float | None, hallRt60Sec: float) -> float:
+    """Mean exponential concert-hall decay `10^(-3*t/RT60)` over `[0.72*ioi, ioi]`."""
+    if ioi is None or ioi <= 0.0 or not math.isfinite(hallRt60Sec) or hallRt60Sec <= 0.05:
+        return 0.0
+    rt = float(hallRt60Sec)
+    e0 = 10.0 ** (-3.0 * (0.72 * ioi) / rt)
+    e1 = 10.0 ** (-3.0 * ioi / rt)
+    return min(0.75, 0.5 * (e0 + e1))
+
+
 def _harmonicEnergyProfile(
     vCqt: np.ndarray,
     midiPitch: int,
     f0: int,
     f1: int,
     cqtCfg: CQTConfig,
+    fminMidi: int | None = None,
+    binsPerOctave: float | None = None,
 ) -> np.ndarray:
-    """Extract 1D frame-by-frame harmonic energy (`0.65*H1 + 0.35*H2`) for one note in `[f0, f1)`."""
+    """Extract 1D frame-by-frame harmonic energy (`0.65*H1 + 0.35*H2`, renormalized if H2 > nBins)."""
+    if vCqt.ndim != 2 or vCqt.shape[0] == 0 or vCqt.shape[1] == 0:
+        return np.zeros(0, dtype=np.float64)
     nBins, nFrames = vCqt.shape
     a = max(0, min(nFrames - 1, f0))
     b = max(a + 1, min(nFrames, f1))
     fHz = float(librosa.midi_to_hz(midiPitch))
-    fmin = float(librosa.midi_to_hz(cqtCfg.fminMidi))
-    bpo = float(cqtCfg.binsPerOctave)
+    fmin = float(librosa.midi_to_hz(cqtCfg.fminMidi if fminMidi is None else fminMidi))
+    bpo = float(cqtCfg.binsPerOctave if binsPerOctave is None else binsPerOctave)
+    radH2 = max(1, int(math.ceil(bpo * 45.0 / 1200.0)))
 
     out = np.zeros(b - a, dtype=np.float64)
-    for k, w in ((1, 0.65), (2, 0.35)):
+    wSum = 0.0
+    for k, w, rad in ((1, 0.65, 1), (2, 0.35, radH2)):
         bk = int(round(bpo * math.log2(max((fHz * k) / fmin, 1e-6))))
         if 0 <= bk < nBins:
-            lo = max(0, bk - 1)
-            hi = min(nBins, bk + 2)
-            out += w * np.max(vCqt[lo:hi, a:b], axis=0)
-    return out
+            lo = max(0, bk - rad)
+            hi = min(nBins, bk + rad + 1)
+            band = np.nan_to_num(vCqt[lo:hi, a:b], nan=0.0, posinf=0.0, neginf=0.0)
+            out += w * np.max(band, axis=0)
+            wSum += w
+    return (out / wSum) if wSum > 0.0 else out
 
 
 def _clusterChordNotes(seq: list[NoteEvent]) -> list[list[NoteEvent]]:
-    """Group simultaneous chord notes (<= 16 ms) so inter-note interpolation acts on sequential events."""
+    """Group simultaneous/rolled chord notes (<= 42 ms neighbor gap, <= 60 ms span) matching ArticulationFSM."""
     clusters: list[list[NoteEvent]] = []
     cur: list[NoteEvent] = [seq[0]]
     for item in seq[1:]:
-        if item.onsetSec - cur[0].onsetSec <= 0.016:
+        gapPrev = item.onsetSec - cur[-1].onsetSec
+        span = item.onsetSec - cur[0].onsetSec
+        if gapPrev <= _CHORD_CLUSTER_GAP_SEC and span <= _CHORD_CLUSTER_MAX_SPAN_SEC:
             cur.append(item)
         else:
             clusters.append(cur)
@@ -64,12 +100,15 @@ def _clusterChordNotes(seq: list[NoteEvent]) -> list[list[NoteEvent]]:
 
 
 def _transientOnsetShift(flux: np.ndarray, fOn: int, nFrames: int, fluxP50: float, fsec: float) -> float:
-    """Band 1 (Fast 1024-pt Transient): gentle sub-frame onset snap (+-1 frame) onto a crisp isolated hammer peak."""
-    if not (1 <= fOn < nFrames - 1):
+    """Band 1 (Fast Transient): gentle sub-frame onset snap (+-0.65 frame) onto a crisp isolated peak."""
+    nFlux = min(int(flux.shape[0]), nFrames) if flux.ndim == 1 else 0
+    if not (1 <= fOn < nFlux - 1) or fsec <= 0.0:
         return 0.0
     flW = flux[fOn - 1 : fOn + 2]
+    if flW.size < 3 or not np.all(np.isfinite(flW)):
+        return 0.0
     bestK = int(np.argmax(flW))
-    if bestK != 1 and flW[bestK] >= 1.35 * max(1e-6, flW[1]) and flW[bestK] >= 1.1 * fluxP50:
+    if bestK != 1 and flW[bestK] >= 1.35 * max(1e-6, float(flW[1])) and flW[bestK] >= 1.1 * fluxP50:
         return (bestK - 1) * 0.65 * fsec
     return 0.0
 
@@ -83,12 +122,16 @@ def _gapBridgeRatio(
     fsec: float,
     nFrames: int,
     cqtCfg: CQTConfig,
+    fminMidi: int | None = None,
+    binsPerOctave: float | None = None,
 ) -> float:
-    """Band 2 (High-Freq 4096-pt / CQT Harmonic Sustain): dual-band bridge ratio across [n_i .. n_{i+1}]."""
-    if ioi is None or not (0.06 <= ioi <= 1.60):
+    """Band 2 (CQT Harmonic Sustain): dual-band bridge ratio across `[n_i .. n_{i+1}]`."""
+    if nFrames < 4 or fsec <= 0.0 or ioi is None or not (0.06 <= ioi <= 1.60):
         return 0.0
     fEnd = max(fOn + 3, min(nFrames, int(round((tOn + ioi) / fsec))))
-    hProf = _harmonicEnergyProfile(vCqt, lead.midiPitch, fOn, fEnd, cqtCfg)
+    hProf = _harmonicEnergyProfile(
+        vCqt, lead.midiPitch, fOn, fEnd, cqtCfg, fminMidi=fminMidi, binsPerOctave=binsPerOctave
+    )
     if len(hProf) < 4:
         return 0.0
     atkPeak = float(np.max(hProf[: max(2, len(hProf) // 3)])) + 1e-8
@@ -104,16 +147,20 @@ def _refineStaccato(
     gapBridgeRatio: float,
     attackSharpness: float,
     hallBias: float = 0.0,
+    cqtWinSec: float = 0.0,
 ) -> tuple[str, bool, bool]:
     """Returns `(new_articulation, slur_restored, fake_staccato_cleared)`."""
-    # A genuine staccato MUST drop cleanly in Band 2 harmonic energy OR be a sharp detached bass leap!
+    leadRawDur = float(lead.rawDurationSec) if lead.rawDurationSec is not None else float(lead.durationSec)
+    rawRatio = leadRawDur / max(0.05, ioi) if ioi is not None else 0.0
+    # Gabor CQT time-smearing guard: do not let wide low-register CQT windows flip detached notes
+    if ioi is not None and cqtWinSec > 0.70 * ioi and rawRatio < 0.55:
+        return lead.articulation, False, False
     isTrueBassStac = (
-        instId == "piano_lh" and lead.midiPitch <= 52 and dpNext >= 9 and attackSharpness >= 1.25
+        instId in _BASS_INSTRUMENTS and lead.midiPitch <= 52 and dpNext >= 9 and attackSharpness >= 1.25
     )
-    bridged = gapBridgeRatio >= (0.34 + hallBias) or (ioi is not None and ioi < 0.24)
+    bridged = gapBridgeRatio >= (0.34 + hallBias)
     if isTrueBassStac or not bridged:
         return lead.articulation, False, False
-    # Soft articulated note was NOT clipped staccato: restore smooth connection!
     if ioi is not None and 0.16 <= ioi <= 1.35 and 1 <= dpNext <= 12 and gapBridgeRatio >= (0.42 + hallBias):
         return "legato", True, True
     return "none", False, True
@@ -126,34 +173,77 @@ def _refineSoftConnection(
     gapBridgeRatio: float,
     leadRawDur: float,
     hallBias: float = 0.0,
+    cqtWinSec: float = 0.0,
 ) -> bool:
     """Restore cantabile/melodic legato slurs where Band 2 harmonic energy bridges across the boundary."""
-    minBridge = (0.42 if lead.articulation == "tenuto" else 0.38) + hallBias
-    rawRatio = leadRawDur / max(0.05, ioi)
     if not (0.155 <= ioi <= 1.50 and 1 <= dpNext <= 12):
         return False
-    return (gapBridgeRatio >= minBridge and rawRatio >= 0.37) or (gapBridgeRatio >= (0.48 + hallBias) and rawRatio >= 0.26)
+    rawRatio = leadRawDur / max(0.05, ioi)
+    if rawRatio < 0.45 or (cqtWinSec > 0.70 * ioi and rawRatio < 0.60):
+        return False
+    if lead.articulation == "tenuto":
+        return gapBridgeRatio >= (0.60 + hallBias) and rawRatio >= 0.72
+    return gapBridgeRatio >= (0.38 + hallBias)
 
 
 def _refineClusterArticulation(
     lead: NoteEvent,
     instId: str,
-    nxtGrp: list[NoteEvent] | None,
+    nxtLead: NoteEvent | None,
     ioi: float | None,
     gapBridgeRatio: float,
     attackSharpness: float,
     hallBias: float = 0.0,
+    cqtWinSec: float = 0.0,
 ) -> tuple[str, int, int]:
     """Dual-Band Articulation Refinement. Returns `(new_art, slurs_restored, fake_staccatos_cleared)`."""
-    dpNext = abs(nxtGrp[0].midiPitch - lead.midiPitch) if nxtGrp is not None else 99
+    dpNext = abs(nxtLead.midiPitch - lead.midiPitch) if nxtLead is not None else 99
     leadRawDur = float(lead.rawDurationSec) if lead.rawDurationSec is not None else float(lead.durationSec)
     if lead.articulation == "staccato":
-        art, slur, fake = _refineStaccato(lead, instId, ioi, dpNext, gapBridgeRatio, attackSharpness, hallBias)
+        art, slur, fake = _refineStaccato(
+            lead, instId, ioi, dpNext, gapBridgeRatio, attackSharpness, hallBias=hallBias, cqtWinSec=cqtWinSec
+        )
         return art, int(slur), int(fake)
     if lead.articulation in ("none", "tenuto") and ioi is not None:
-        if _refineSoftConnection(lead, ioi, dpNext, gapBridgeRatio, leadRawDur, hallBias):
+        if _refineSoftConnection(
+            lead, ioi, dpNext, gapBridgeRatio, leadRawDur, hallBias=hallBias, cqtWinSec=cqtWinSec
+        ):
             return "legato", 1, 0
     return lead.articulation, 0, 0
+
+
+def _liftSoftVelocity(vel: int, attackSharpness: float) -> int:
+    """Monotonically non-decreasing soft-stem clarity floor (`1..43 -> 38..44`, zero inversion at 44)."""
+    if vel < 44 and attackSharpness >= 0.55:
+        lifted = int(round(38.0 + 6.0 * (max(1, vel) - 1.0) / 43.0))
+        return max(vel, min(44, lifted))
+    return vel
+
+
+def _shiftAndClampNoteTimes(
+    note: NoteEvent,
+    onsetShift: float,
+    durationSec: float | None,
+) -> tuple[float, float]:
+    maxEnd = float(durationSec) if (durationSec is not None and durationSec > 0.0) else None
+    if onsetShift == 0.0:
+        newOn = note.onsetSec
+        newOff = min(maxEnd, note.offsetSec) if maxEnd is not None else note.offsetSec
+        if newOff <= newOn:
+            newOff = note.offsetSec
+        return round(newOn, 4), round(newOff, 4)
+    origDur = max(1e-4, note.offsetSec - note.onsetSec)
+    newOn = max(0.0, note.onsetSec + onsetShift)
+    minDur = min(origDur, 0.035)
+    newOff = max(newOn + minDur, note.offsetSec + onsetShift)
+    if maxEnd is not None:
+        newOff = min(maxEnd, newOff)
+        if newOff <= newOn:
+            newOn = note.onsetSec
+            newOff = min(maxEnd, note.offsetSec)
+            if newOff <= newOn:
+                newOff = note.offsetSec
+    return round(newOn, 4), round(newOff, 4)
 
 
 def _emitClusterNotes(
@@ -161,29 +251,74 @@ def _emitClusterNotes(
     onsetShift: float,
     newArt: str,
     attackSharpness: float,
+    leadIdx: int = 0,
+    durationSec: float | None = None,
 ) -> tuple[list[NoteEvent], int]:
-    """Soft-Stem Clarity & Attack Preservation (no muffled < 38 velocity wash on melodic notes!)."""
+    """Emit cluster notes preserving grace-note durations, durationSec bounds, non-lead accents & monotonic velocity."""
     out: list[NoteEvent] = []
     softClarified = 0
     for idxG, note in enumerate(grp):
-        newOn = max(0.0, note.onsetSec + onsetShift)
-        newOff = max(newOn + 0.035, note.offsetSec + onsetShift)
-        newVel = note.velocity
-        # Lift soft stems with clear Band 2 presence out of MuseSounds' muffled felt zone
-        if newVel < 44 and attackSharpness >= 0.55:
-            newVel = max(40, min(56, int(round(44 + 0.45 * (newVel - 20)))))
+        newOn, newOff = _shiftAndClampNoteTimes(note, onsetShift, durationSec)
+        newVel = _liftSoftVelocity(note.velocity, attackSharpness)
+        if newVel > note.velocity:
             softClarified += 1
         out.append(
             note.model_copy(
                 update={
-                    "onsetSec": round(newOn, 4),
-                    "offsetSec": round(newOff, 4),
+                    "onsetSec": newOn,
+                    "offsetSec": newOff,
                     "velocity": newVel,
-                    "articulation": newArt if idxG == 0 else "none",
+                    "articulation": newArt if idxG == leadIdx else note.articulation,
                 }
             )
         )
     return out, softClarified
+
+
+def _sustainCoveragePct(pedals: list[PedalEvent], durationSec: float) -> float:
+    if durationSec <= 0.0:
+        return 0.0
+    spans = sorted(
+        (max(0.0, float(p.startSec)), min(durationSec, float(p.endSec)))
+        for p in pedals
+        if p.pedalType == "sustain" and float(p.endSec) > float(p.startSec)
+    )
+    merged: list[list[float]] = []
+    for s, e in spans:
+        if e <= s:
+            continue
+        if merged and s <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+    total = sum(e - s for s, e in merged)
+    return float(min(100.0, max(0.0, (total / durationSec) * 100.0)))
+
+
+def _safeAttackSharpness(flux: np.ndarray, fOn: int, fluxP50: float) -> float:
+    if flux.ndim != 1 or not (0 <= fOn < flux.shape[0]):
+        return 0.0
+    val = float(flux[fOn])
+    return (val / fluxP50) if math.isfinite(val) else 0.0
+
+
+def _computeClusterShift(
+    tOnRaw: float,
+    prevEmittedOnset: float | None,
+    flux: np.ndarray,
+    nFrames: int,
+    fluxP50: float,
+    fsec: float,
+    skipOnsetShift: bool,
+) -> float:
+    if skipOnsetShift or nFrames <= 0 or fsec <= 0.0:
+        return 0.0
+    fOnRaw = max(0, min(nFrames - 1, int(round(tOnRaw / fsec))))
+    onsetShift = _transientOnsetShift(flux, fOnRaw, nFrames, fluxP50, fsec)
+    if onsetShift != 0.0 and prevEmittedOnset is not None:
+        if (max(0.0, tOnRaw + onsetShift) - prevEmittedOnset) < _MIN_CLUSTER_SEPARATION_SEC:
+            return 0.0
+    return onsetShift
 
 
 def _interpolateStream(
@@ -193,33 +328,54 @@ def _interpolateStream(
     fluxP50: float,
     cqtCfg: CQTConfig,
     counts: dict[str, int],
+    durationSec: float,
     hallRt60Sec: float = 0.0,
     skipOnsetShift: bool = False,
 ) -> list[NoteEvent]:
-    vCqt, flux, fsec = hotDb.vCqt, hotDb.transientFlux, hotDb.frameDurationSec
-    nFrames = vCqt.shape[1]
-    hallBias = min(0.06, 0.03 * max(0.0, float(hallRt60Sec) - 1.0))
+    vCqt, flux = hotDb.vCqt, hotDb.transientFlux
+    fsec = float(hotDb.frameDurationSec) if math.isfinite(float(hotDb.frameDurationSec)) else 0.0
+    nFrames = int(vCqt.shape[1]) if (vCqt.ndim == 2) else 0
+    hasFrames = nFrames > 0 and fsec > 0.0
+    fminMidi, bpo = _resolveCqtGeom(hotDb, cqtCfg)
     seq.sort(key=lambda x: (x.onsetSec, -x.midiPitch))
     clusters = _clusterChordNotes(seq)
+    leads = [max(range(len(g)), key=lambda idx: (g[idx].midiPitch, -g[idx].onsetSec)) for g in clusters]
+
     updated: list[NoteEvent] = []
+    prevEmittedOnset: float | None = None
     for i, grp in enumerate(clusters):
-        lead = grp[0]  # highest sounding pitch in cluster (melodic top voice!)
-        tOn = lead.onsetSec
-        fOn = max(0, min(nFrames - 1, int(round(tOn / fsec))))
-        onsetShift = 0.0 if skipOnsetShift else _transientOnsetShift(flux, fOn, nFrames, fluxP50, fsec)
-        if onsetShift != 0.0:
-            counts["interp"] += len(grp)
-        nxtGrp = clusters[i + 1] if i + 1 < len(clusters) else None
-        ioi = (nxtGrp[0].onsetSec - tOn) if nxtGrp is not None else None
-        bridge = _gapBridgeRatio(vCqt, lead, fOn, tOn, ioi, fsec, nFrames, cqtCfg)
-        attackSharpness = float(flux[fOn]) / fluxP50
+        leadIdx = leads[i]
+        lead = grp[leadIdx]
+        onsetShift = _computeClusterShift(lead.onsetSec, prevEmittedOnset, flux, nFrames, fluxP50, fsec, skipOnsetShift)
+        # Evaluate shifted tOn/fOn AFTER onsetShift so Band 1/2 align with the shifted attack
+        tOn = max(0.0, lead.onsetSec + onsetShift)
+        fOn = max(0, min(nFrames - 1, int(round(tOn / fsec)))) if hasFrames else 0
+        nxtLead = clusters[i + 1][leads[i + 1]] if i + 1 < len(clusters) else None
+        ioi = (nxtLead.onsetSec - tOn) if nxtLead is not None else None
+        bridge = (
+            _gapBridgeRatio(vCqt, lead, fOn, tOn, ioi, fsec, nFrames, cqtCfg, fminMidi=fminMidi, binsPerOctave=bpo)
+            if hasFrames
+            else 0.0
+        )
+        attackSharpness = _safeAttackSharpness(flux, fOn, fluxP50) if hasFrames else 0.0
         newArt, slurs, fakes = _refineClusterArticulation(
-            lead, instId, nxtGrp, ioi, bridge, attackSharpness, hallBias=hallBias
+            lead,
+            instId,
+            nxtLead,
+            ioi,
+            bridge,
+            attackSharpness,
+            hallBias=_hallReverbTailFloor(ioi, hallRt60Sec),
+            cqtWinSec=_cqtH1WindowSec(lead.midiPitch, bpo),
         )
         counts["slur"] += slurs
         counts["fake"] += fakes
-        clusterNotes, soft = _emitClusterNotes(grp, onsetShift, newArt, attackSharpness)
+        clusterNotes, soft = _emitClusterNotes(
+            grp, onsetShift, newArt, attackSharpness, leadIdx=leadIdx, durationSec=durationSec
+        )
+        counts["interp"] += sum(1 for orig, em in zip(grp, clusterNotes) if em.onsetSec != orig.onsetSec)
         counts["soft"] += soft
+        prevEmittedOnset = clusterNotes[leadIdx].onsetSec
         updated.extend(clusterNotes)
     return updated
 
@@ -235,56 +391,52 @@ def applyDualBandPerNoteInterpolation(
     skipOnsetShift: bool = False,
 ) -> tuple[CandidateNoteGraph, DualBandInterpolationReport]:
     """
-    Dual-Band Per-Note Interpolator (Fast-Time 1024-pt Transient Band + High-Freq 4096-pt
-    Harmonic Sustain Band) operating directly between neighboring note nodes `(n_{i-1}, n_i, n_{i+1})`:
-      1. Sub-frame onset refinement: snaps slightly early/late AMT note attacks onto the exact
-         local 1024-pt transient flux peak within +-20 ms (zero global timing drift!).
-      2. Dual-Band Articulation Clarification (stops soft-stem "mumbling" & fake staccato spam):
-         - Inspects Band 2 harmonic energy bridge in the exact gap `[n_i.onset .. n_{i+1}.onset]`.
-         - Clears false `staccato` whenever Band 2 harmonic sustain bridges cleanly into `n_{i+1}`
-           (true soft *leggiero* / *cantabile* touch!).
-         - Restores singing `legato` slurs on connected melodic motion (`1 <= |dp| <= 7`) where
-           Band 2 harmonic energy bridges smoothly across the inter-note boundary!
-      3. Soft-Stem Clarity Floor: prevents genuine melodic/inner soft notes from being crushed
-         into muffled `< 38` velocity mud while preserving true dynamic contrast.
-      4. Harmonic-Change Pedal De-Mudding: prevents MuseScore's binary full-damper `<pedal>`
-         from turning 90% of a dense Romantic piece into blurred wash.
+    Dual-Band Per-Note Interpolator (Fast Transient Band + CQT Harmonic Sustain Band):
+      1. Sub-frame onset refinement: snaps slightly early/late AMT note attacks onto local
+         transient peaks within +-0.65 frame without collapsing adjacent clusters or overflowing `durationSec`.
+      2. Dual-Band Articulation Clarification: clears false staccato when Band 2 harmonic sustain
+         bridges cleanly above exponential concert-hall decay & CQT window-smearing bounds, and
+         restores melodic legato slurs (`1 <= |dp| <= 12`).
+      3. Monotonic Soft-Stem Clarity Floor: gently lifts muffled `< 44` velocities into `38..44`
+         without non-monotonic velocity inversion.
+      4. Piano-Isolated RT60-Aware Pedal De-Mudding: cleans piano sustain pedals without interference
+         from orchestral instruments in concerto presets.
     """
-    if not graph.notes:
-        return graph, DualBandInterpolationReport(0, 0, 0, 0, len(graph.pedals), len(graph.pedals), 0.0, 0.0)
-
-    flux = hotDb.transientFlux
-    fluxP50 = max(1e-5, float(np.median(flux[flux > 0])) if np.any(flux > 0) else 0.1)
-
-    # Group notes into `(instrument_id, voice)` streams so we interpolate strictly along musical lines
-    streams: dict[tuple[str, int], list[NoteEvent]] = {}
-    for n in graph.notes:
-        streams.setdefault((n.instrumentId, n.voice), []).append(n.model_copy())
+    durEff = max(1e-6, float(graph.durationSec))
+    covBefore = _sustainCoveragePct(graph.pedals, durEff)
 
     counts = {"interp": 0, "fake": 0, "slur": 0, "soft": 0}
     updatedNotes: list[NoteEvent] = []
-    for (instId, _voice), seq in streams.items():
-        updatedNotes.extend(
-            _interpolateStream(
-                instId,
-                seq,
-                hotDb,
-                fluxP50,
-                cqtCfg,
-                counts,
-                hallRt60Sec=hallRt60Sec,
-                skipOnsetShift=skipOnsetShift,
-            )
-        )
-    updatedNotes.sort(key=lambda n: (n.onsetSec, n.instrumentId, n.voice, -n.midiPitch))
+    if graph.notes:
+        flux = hotDb.transientFlux
+        finitePos = flux[np.isfinite(flux) & (flux > 0)] if flux.ndim == 1 else np.zeros(0, dtype=np.float32)
+        fluxP50 = max(1e-5, float(np.median(finitePos)) if finitePos.size > 0 else 0.1)
 
-    # 4. RT60-Aware 1:1 Sustain Pedal Consolidator & Sub-Bass Clarity Cleaner (Tier-gated!)
-    durEff = max(1.0, graph.durationSec)
-    covBefore = sum(p.endSec - p.startSec for p in graph.pedals if p.pedalType == "sustain") / durEff * 100.0
+        streams: dict[tuple[str, int], list[NoteEvent]] = {}
+        for n in graph.notes:
+            streams.setdefault((n.instrumentId, n.voice), []).append(n.model_copy())
+
+        for (instId, _voice), seq in streams.items():
+            updatedNotes.extend(
+                _interpolateStream(
+                    instId,
+                    seq,
+                    hotDb,
+                    fluxP50,
+                    cqtCfg,
+                    counts,
+                    durationSec=durEff,
+                    hallRt60Sec=hallRt60Sec,
+                    skipOnsetShift=skipOnsetShift,
+                )
+            )
+        updatedNotes.sort(key=lambda n: (n.onsetSec, n.instrumentId, n.voice, -n.midiPitch))
+
     if enablePedalDemudder and graph.pedals:
+        pianoNotes = [n for n in updatedNotes if "piano" in n.instrumentId.lower()]
         cleanedPedals = _demudPedalsHarmonicHalfpedal(
             pedals=graph.pedals,
-            notes=updatedNotes,
+            notes=pianoNotes,
             audio=audio,
             sampleRate=sampleRate,
             durationSec=durEff,
@@ -292,7 +444,7 @@ def applyDualBandPerNoteInterpolation(
         )
     else:
         cleanedPedals = list(graph.pedals)
-    covAfter = sum(p.endSec - p.startSec for p in cleanedPedals if p.pedalType == "sustain") / durEff * 100.0
+    covAfter = _sustainCoveragePct(cleanedPedals, durEff)
 
     report = DualBandInterpolationReport(
         notesInterpolated=counts["interp"],

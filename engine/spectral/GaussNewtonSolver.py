@@ -4,27 +4,29 @@ import math
 
 import numpy as np
 from scipy.optimize import least_squares
+from scipy.signal import lfilter
 
 from engine.calibration.DeTailStore import MultiDynamicBasis
 from engine.Config import CQTConfig
-from engine.Schema import CamelModel, NoteEvent
+from engine.Schema import NoteEvent
+from engine.spectral.EigenModels import GaussNewtonAcousticSolution
 from engine.synthesis.SphereManifold import VirtualAcousticMixTarget
 
+_MIX_GAMMA_EPS = 1e-4
 
-class GaussNewtonAcousticSolution(CamelModel):
-    """Result of local Inner Continuous Gauss-Newton (TRF) acoustic alignment."""
 
-    alphaDry: float
-    betaWet: float
-    lowShelfDb: float
-    midGainDb: float
-    trebleShelfDb: float
-    velocityGamma: float
-    objectiveBefore: float
-    objectiveAfter: float
-    relativeImprovementPct: float
-    iterations: int
-    converged: bool
+def _mixPowerSafe(mix: np.ndarray, gamma: float) -> np.ndarray:
+    """Smooth eps-floored power `(max(0, mix) + eps)**gamma - eps**gamma` avoiding Jacobian singularity for gamma < 1."""
+    mixPos = np.maximum(0.0, mix)
+    return np.power(mixPos + _MIX_GAMMA_EPS, gamma) - (_MIX_GAMMA_EPS ** gamma)
+
+
+def _causalHallTail(vDry: np.ndarray, fsec: float, decaySec: float = 0.22) -> np.ndarray:
+    """Strictly causal 1-frame-delayed exponential hall reverberation tail (zero instantaneous dry feedthrough)."""
+    if vDry.size == 0 or vDry.shape[1] == 0:
+        return np.zeros_like(vDry, dtype=np.float64)
+    gamma = math.exp(-max(float(fsec), 1e-4) / max(float(decaySec), 1e-3))
+    return 0.35 * lfilter([0.0, 1.0 - gamma], [1.0, -gamma], vDry, axis=1).astype(np.float64, copy=False)
 
 
 def _cqt3bandEqCurve(
@@ -33,7 +35,7 @@ def _cqt3bandEqCurve(
     midDb: float,
     trebleDb: float,
 ) -> np.ndarray:
-    """Smooth differentiable 3-band EQ magnitude response across CQT frequency bins (264 bins, A0..C8)."""
+    """Smooth differentiable 3-band EQ magnitude response across CQT frequency bins."""
     # Smooth logistic crossover weights at 250 Hz and 2000 Hz
     logF = np.log2(np.maximum(cqtFreqsHz, 20.0))
     wLow = 1.0 / (1.0 + np.exp(4.5 * (logF - math.log2(250.0))))
@@ -41,6 +43,86 @@ def _cqt3bandEqCurve(
     wMid = np.clip(1.0 - wLow - wHi, 0.0, 1.0)
     dbCurve = wLow * lowDb + wMid * midDb + wHi * trebleDb
     return (10.0 ** (dbCurve / 20.0)).astype(np.float64)
+
+
+def _blockAverageTime(mat: np.ndarray, maxTimeSamples: int) -> np.ndarray:
+    """Downsample `[F, T]` along time into `<= maxTimeSamples` blocks while preserving trailing frames."""
+    nBins, T = mat.shape
+    stride = max(1, math.ceil(T / maxTimeSamples))
+    if stride == 1:
+        return mat.astype(np.float64, copy=False)
+    nFull = T // stride
+    fullEnd = nFull * stride
+    blocks = mat[:, :fullEnd].reshape(nBins, nFull, stride).mean(axis=2, dtype=np.float64)
+    if fullEnd < T:
+        tail = mat[:, fullEnd:].mean(axis=1, keepdims=True, dtype=np.float64)
+        return np.concatenate([blocks, tail], axis=1)
+    return blocks
+
+
+def _sanitizeNonNeg2d(mat: np.ndarray, nBins: int, tLen: int) -> np.ndarray:
+    """Slice `[nBins, tLen]`, replace NaN/Inf with 0.0, and clamp negative noise to 0.0."""
+    sliced = np.asarray(mat[:nBins, :tLen], dtype=np.float64)
+    return np.maximum(0.0, np.nan_to_num(sliced, nan=0.0, posinf=0.0, neginf=0.0))
+
+
+def _unconvergedSolution(objVal: float, alphaDry: float = 1.0) -> GaussNewtonAcousticSolution:
+    objClean = round(max(0.0, float(objVal)), 5)
+    return GaussNewtonAcousticSolution(
+        alphaDry=alphaDry,
+        betaWet=0.0,
+        lowShelfDb=0.0,
+        midGainDb=0.0,
+        trebleShelfDb=0.0,
+        velocityGamma=1.0,
+        objectiveBefore=objClean,
+        objectiveAfter=objClean,
+        relativeImprovementPct=0.0,
+        iterations=0,
+        converged=False,
+    )
+
+
+def _prepareGaussNewtonInputs(
+    vObs: np.ndarray,
+    vSynDry: np.ndarray,
+    vSynWet: np.ndarray,
+    cqtFreqsHz: np.ndarray,
+    codecWeights: np.ndarray | None,
+    maxTimeSamples: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, float, int, int] | GaussNewtonAcousticSolution:
+    if maxTimeSamples <= 0:
+        raise ValueError(f"maxTimeSamples must be > 0, got {maxTimeSamples}")
+    nBins = min(vObs.shape[0], vSynDry.shape[0], vSynWet.shape[0], len(cqtFreqsHz))
+    T = min(vObs.shape[1], vSynDry.shape[1], vSynWet.shape[1])
+    if nBins <= 0 or T <= 0:
+        return _unconvergedSolution(0.0, alphaDry=0.0)
+    if codecWeights is not None and len(codecWeights) < nBins:
+        raise ValueError(f"codecWeights length ({len(codecWeights)}) < nBins ({nBins})")
+
+    Vo = _blockAverageTime(_sanitizeNonNeg2d(vObs, nBins, T), maxTimeSamples)
+    Vd = _blockAverageTime(_sanitizeNonNeg2d(vSynDry, nBins, T), maxTimeSamples)
+    Vw = _blockAverageTime(_sanitizeNonNeg2d(vSynWet, nBins, T), maxTimeSamples)
+    freqs = np.nan_to_num(np.asarray(cqtFreqsHz[:nBins], dtype=np.float64), nan=440.0, posinf=440.0, neginf=20.0)
+    if float(np.sum(Vo)) <= 1e-12:
+        return _unconvergedSolution(0.0, alphaDry=0.0)
+    if float(np.sum(Vd)) <= 1e-12 and float(np.sum(Vw)) <= 1e-12:
+        return _unconvergedSolution(1.0, alphaDry=0.0)
+
+    voN = Vo / (float(np.mean(Vo)) + 1e-8)
+    vdN = Vd / (float(np.mean(Vd)) + 1e-8)
+    vwN = Vw / (float(np.mean(Vw)) + 1e-8)
+    wBin = (
+        np.maximum(0.0, np.nan_to_num(np.asarray(codecWeights[:nBins], dtype=np.float64), nan=1.0, posinf=1.0, neginf=0.0))
+        if codecWeights is not None
+        else np.ones(nBins, dtype=np.float64)
+    )
+    wCol = wBin[:, None]
+    targetLog = wCol * np.log1p(8.0 * voN)
+    targetNorm = float(np.linalg.norm(targetLog))
+    if targetNorm <= 1e-12:
+        return _unconvergedSolution(0.0, alphaDry=0.0)
+    return vdN, vwN, freqs, wCol, targetLog, targetNorm, nBins, T
 
 
 def optimizeContinuousAcousticsGaussNewton(
@@ -54,75 +136,47 @@ def optimizeContinuousAcousticsGaussNewton(
     """
     Inner Continuous Gauss-Newton (Trust-Region Reflective Nonlinear Least Squares) Optimizer:
       Jointly minimizes the weighted `float64` log-spectral residual over 6 physical parameters:
-        theta = [alpha_dry, beta_wet, low_shelf_db, mid_gain_db, treble_shelf_db, velocity_gamma]
+        theta = [alphaDry, betaWet, lowShelfDb, midGainDb, trebleShelfDb, velocityGamma]
       Runs locally in < 0.8s (0 LLM tokens!) and finds the exact least-error virtual hall reverb
-      ratio + 3-band EQ tilt matching MuseSounds Core to the live recording!
+      ratio + 3-band EQ tilt matching MuseSounds Core to the live recording.
     """
-    nBins = min(vObs.shape[0], vSynDry.shape[0], vSynWet.shape[0])
-    T = min(vObs.shape[1], vSynDry.shape[1], vSynWet.shape[1])
+    prep = _prepareGaussNewtonInputs(vObs, vSynDry, vSynWet, cqtFreqsHz, codecWeights, maxTimeSamples)
+    if isinstance(prep, GaussNewtonAcousticSolution):
+        return prep
+    vdN, vwN, freqs, wCol, targetLog, targetNorm, nBins, T = prep
+
     if T < 8 or nBins < 12:
-        return GaussNewtonAcousticSolution(
-            alphaDry=1.0,
-            betaWet=0.35,
-            lowShelfDb=0.0,
-            midGainDb=0.0,
-            trebleShelfDb=0.0,
-            velocityGamma=1.0,
-            objectiveBefore=0.5,
-            objectiveAfter=0.5,
-            relativeImprovementPct=0.0,
-            iterations=0,
-            converged=False,
-        )
-
-    # Downsample time axis smoothly by block-averaging into <= max_time_samples frames for fast TRF
-    stride = max(1, T // maxTimeSamples)
-    tUse = (T // stride) * stride
-    Vo = vObs[:nBins, :tUse].reshape(nBins, -1, stride).mean(axis=2).astype(np.float64)
-    Vd = vSynDry[:nBins, :tUse].reshape(nBins, -1, stride).mean(axis=2).astype(np.float64)
-    Vw = vSynWet[:nBins, :tUse].reshape(nBins, -1, stride).mean(axis=2).astype(np.float64)
-    freqs = cqtFreqsHz[:nBins]
-
-    # Normalize scale cleanly so log1p operates in well-conditioned [0, ~5] range
-    scaleRef = float(np.mean(Vo)) + 1e-8
-    voN = Vo / scaleRef
-    vdN = Vd / (float(np.mean(Vd)) + 1e-8)
-    vwN = Vw / (float(np.mean(Vw)) + 1e-8)
-
-    wBin = (
-        np.asarray(codecWeights[:nBins], dtype=np.float64)
-        if codecWeights is not None and len(codecWeights) >= nBins
-        else np.ones(nBins, dtype=np.float64)
-    )
-    wCol = wBin[:, None]
-    targetLog = wCol * np.log1p(8.0 * voN)
-    targetNorm = float(np.linalg.norm(targetLog)) + 1e-10
+        neutralLog = wCol * np.log1p(8.0 * vdN)
+        actualObj = float(np.linalg.norm(neutralLog - targetLog)) / targetNorm
+        return _unconvergedSolution(actualObj, alphaDry=1.0)
 
     def _residualVec(theta: np.ndarray) -> np.ndarray:
         aD, bW, lowDb, midDb, hiDb, gamma = theta
         eq = _cqt3bandEqCurve(freqs, lowDb, midDb, hiDb)[:, None]
-        mix = np.maximum(0.0, aD * vdN + bW * vwN)
-        predLin = eq * (mix ** gamma)
+        predLin = eq * _mixPowerSafe(aD * vdN + bW * vwN, float(gamma))
         predLog = wCol * np.log1p(8.0 * predLin)
         diff = (predLog - targetLog).ravel() / targetNorm
-        # Mild L2 regularization on EQ dB & gamma to prevent extreme unnatural boosts
+        # Mild L2 regularization on EQ dB, zero-mean EQ-vs-gain anchor, & gamma
+        eqMeanDb = (lowDb + midDb + hiDb) / 3.0
         reg = np.array(
             [
                 0.008 * lowDb,
                 0.010 * midDb,
                 0.008 * hiDb,
+                0.060 * eqMeanDb,
                 0.040 * (gamma - 1.0),
             ],
             dtype=np.float64,
         )
         return np.concatenate([diff, reg])
 
+    nReg = 5
     x0 = np.array([0.70, 0.30, 0.0, 0.0, 0.0, 1.0], dtype=np.float64)
     lb = np.array([0.05, 0.00, -6.5, -4.5, -8.5, 0.72], dtype=np.float64)
     ub = np.array([3.50, 3.50, 6.5, 4.5, 8.5, 1.35], dtype=np.float64)
 
     r0 = _residualVec(x0)
-    objBefore = float(np.linalg.norm(r0[:-4]))
+    objBefore = float(np.linalg.norm(r0[:-nReg]))
 
     res = least_squares(
         _residualVec,
@@ -135,20 +189,23 @@ def optimizeContinuousAcousticsGaussNewton(
     )
     opt = res.x
     r1 = _residualVec(opt)
-    objAfter = float(np.linalg.norm(r1[:-4]))
-    impPct = (objBefore - objAfter) / max(1e-9, objBefore) * 100.0
+    objAfter = float(np.linalg.norm(r1[:-nReg]))
+    impPct = ((objBefore - objAfter) / objBefore * 100.0) if objBefore > 1e-12 else 0.0
+    nIter = int(res.njev) if getattr(res, "njev", None) is not None else int(res.nfev)
+    if res.success and res.nfev > 0:
+        nIter = max(1, nIter)
 
     return GaussNewtonAcousticSolution(
-        alphaDry=round(float(opt[0]), 4),
-        betaWet=round(float(opt[1]), 4),
+        alphaDry=round(max(0.0, float(opt[0])), 4),
+        betaWet=round(max(0.0, float(opt[1])), 4),
         lowShelfDb=round(float(opt[2]), 2),
         midGainDb=round(float(opt[3]), 2),
         trebleShelfDb=round(float(opt[4]), 2),
         velocityGamma=round(float(opt[5]), 4),
-        objectiveBefore=round(objBefore, 5),
-        objectiveAfter=round(objAfter, 5),
+        objectiveBefore=round(max(0.0, objBefore), 5),
+        objectiveAfter=round(max(0.0, objAfter), 5),
         relativeImprovementPct=round(impPct, 2),
-        iterations=int(res.nfev),
+        iterations=nIter,
         converged=bool(res.success),
     )
 
@@ -157,20 +214,59 @@ def applyGaussNewtonToMixTarget(
     mix: VirtualAcousticMixTarget,
     gn: GaussNewtonAcousticSolution,
 ) -> VirtualAcousticMixTarget:
-    """Fuse continuous Gauss-Newton optimal EQ & wet/dry balance into the MuseScore Mix Target."""
-    wetFrac = gn.betaWet / max(1e-6, gn.alphaDry + gn.betaWet)
+    """Fuse converged Gauss-Newton optimal EQ & wet/dry balance into the MuseScore Mix Target."""
+    if not gn.converged or gn.iterations <= 0:
+        return mix
+    dry, wet = max(0.0, float(gn.alphaDry)), max(0.0, float(gn.betaWet))
+    wetFrac = (wet / (dry + wet)) if (dry + wet) > 1e-9 else 0.0
     # Blend 55% physical Hall RT60 prior + 45% Gauss-Newton fitted wet ratio for stability
     sendBlended = float(np.clip(0.55 * mix.reverbAuxSend + 0.45 * (0.12 + 0.78 * wetFrac), 0.08, 0.85))
     retBlended = float(np.clip(0.55 * mix.reverbAuxReturnDb + 0.45 * (-5.0 + 9.0 * wetFrac), -8.0, 4.5))
+    lowB = float(np.clip(0.45 * mix.lowShelfDb + 0.55 * gn.lowShelfDb, -10.0, 10.0))
+    midB = float(np.clip(0.45 * mix.midGainDb + 0.55 * gn.midGainDb, -8.0, 8.0))
+    hiB = float(np.clip(0.45 * mix.trebleShelfDb + 0.55 * gn.trebleShelfDb, -12.0, 12.0))
     return mix.model_copy(
         update={
             "reverbAuxSend": round(sendBlended, 3),
             "reverbAuxReturnDb": round(retBlended, 2),
-            "lowShelfDb": round(0.45 * mix.lowShelfDb + 0.55 * gn.lowShelfDb, 2),
-            "midGainDb": round(0.45 * mix.midGainDb + 0.55 * gn.midGainDb, 2),
-            "trebleShelfDb": round(0.45 * mix.trebleShelfDb + 0.55 * gn.trebleShelfDb, 2),
+            "lowShelfDb": round(lowB, 2),
+            "midGainDb": round(midB, 2),
+            "trebleShelfDb": round(hiB, 2),
         }
     )
+
+
+def _noteEffectiveVelocity(n: NoteEvent) -> float:
+    """Consistent positive velocity lookup across multi-basis and single-basis projections."""
+    vel = float(n.velocity)
+    return vel if (math.isfinite(vel) and vel > 0.0) else 0.0
+
+
+def _lookupStrictColumn(keyMap: dict[tuple[str, int], int], instId: str, pitch: int) -> int | None:
+    """Strict `(instrumentId, midiPitch)` lookup with piano LH/RH-only fallback (never hijacks orchestral timbres)."""
+    col = keyMap.get((instId, pitch))
+    if col is not None:
+        return col
+    if instId in ("piano_lh", "piano_rh", "piano"):
+        for alt in ("piano_rh", "piano_lh", "piano"):
+            if alt != instId and (alt, pitch) in keyMap:
+                return keyMap[(alt, pitch)]
+    return None
+
+
+def _buildCausalNoteEnvelopes(
+    vel: float, durF: int, tailF: int, fsec: float, tailDecaySec: float = 0.35
+) -> tuple[np.ndarray, np.ndarray | None]:
+    """Causal duration-independent sustain decay & continuous release tail (zero +36% release jump)."""
+    amp = (vel / 96.0) ** 1.25
+    sustainTauF = max(8.0, 0.50 / max(fsec, 1e-4))
+    env = amp * np.exp(-np.arange(durF, dtype=np.float64) / sustainTauF)
+    if tailF <= 0:
+        return env, None
+    tailTauF = max(4.0, max(float(tailDecaySec), 0.08) / max(fsec, 1e-4))
+    endAmp = float(env[-1])
+    tEnv = endAmp * np.exp(-np.arange(1, tailF + 1, dtype=np.float64) / tailTauF)
+    return env, tEnv
 
 
 def _paintNoteIntoMultiBasis(
@@ -181,27 +277,26 @@ def _paintNoteIntoMultiBasis(
     nFrames: int,
     fsec: float,
 ) -> None:
-    velEff = int(n.rawVelocity) if n.rawVelocity is not None else int(n.velocity)
-    f0 = max(0, min(nFrames - 1, int(round(n.onsetSec / fsec))))
+    velEff = _noteEffectiveVelocity(n)
+    if velEff <= 0.0 or nFrames <= 0:
+        return
+    f0 = int(round(n.onsetSec / fsec))
+    if f0 >= nFrames:
+        return
+    f0 = max(0, f0)
     f1 = max(f0 + 1, min(nFrames, int(round(n.offsetSec / fsec))))
-    amp = (float(velEff) / 96.0) ** 1.25
-    durF = f1 - f0
-    env = amp * np.exp(-np.arange(durF, dtype=np.float64) / max(14.0, durF * 0.9))
     tEnd = min(nFrames, f1 + int(round(0.55 / fsec)))
-    tEnv = (
-        (amp * 0.45) * np.exp(-np.arange(tEnd - f1, dtype=np.float64) / max(8.0, (tEnd - f1) * 0.45))
-        if tEnd > f1
-        else None
-    )
+    durF, tailF = f1 - f0, max(0, tEnd - f1)
     for dName, wD in multiBasis.velocityWeights(velEff):
-        col = multiBasis.keyMaps[dName].get((n.instrumentId, n.midiPitch))
-        if col is None:
-            col = multiBasis.pitchMaps[dName].get(n.midiPitch)
+        col = _lookupStrictColumn(multiBasis.keyMaps[dName], n.instrumentId, n.midiPitch)
         if col is None:
             continue
-        hDryByD[dName][col, f0:f1] = np.maximum(hDryByD[dName][col, f0:f1], wD * env)
+        recs = multiBasis.layers[dName][2]
+        tailDec = float(recs[col].tailDecaySec) if col < len(recs) else 0.35
+        env, tEnv = _buildCausalNoteEnvelopes(velEff, durF, tailF, fsec, tailDecaySec=tailDec)
+        hDryByD[dName][col, f0:f1] = np.hypot(hDryByD[dName][col, f0:f1], wD * env)
         if tEnv is not None:
-            hTailByD[dName][col, f1:tEnd] = np.maximum(hTailByD[dName][col, f1:tEnd], wD * tEnv)
+            hTailByD[dName][col, f1:tEnd] = np.hypot(hTailByD[dName][col, f1:tEnd], wD * tEnv)
 
 
 def _projectMultiDynamicBasis(
@@ -222,10 +317,15 @@ def _projectMultiDynamicBasis(
     }
     for n in notes:
         _paintNoteIntoMultiBasis(n, multiBasis, hDryByD, hTailByD, nFrames, fsec)
-    for dName, (wS, _, _, wT) in multiBasis.layers.items():
-        vDry += (wS.astype(np.float64) @ hDryByD[dName])[:nBins, :]
-        vTail += (wT.astype(np.float64) @ hTailByD[dName])[:nBins, :]
-    return vDry, vTail + 0.35 * vDry
+    for dName, (wS, _, recs, wT) in multiBasis.layers.items():
+        norms = np.array(
+            [float(r.sustainCqtNorm) if float(r.sustainCqtNorm) > 1e-5 else 1.0 for r in recs],
+            dtype=np.float64,
+        )
+        nB = min(nBins, wS.shape[0])
+        vDry[:nB, :] += (wS[:nB, :].astype(np.float64) * norms[None, :]) @ hDryByD[dName]
+        vTail[:nB, :] += (wT[:nB, :].astype(np.float64) * norms[None, :]) @ hTailByD[dName]
+    return vDry, vTail + _causalHallTail(vDry, fsec)
 
 
 def _projectSingleBasis(
@@ -239,35 +339,32 @@ def _projectSingleBasis(
     nBins, nFrames = vObs.shape
     fsec = cqtCfg.frameDurationSec
     keyToCol: dict[tuple[str, int], int] = {k: idx for idx, k in enumerate(keys)}
-    pitchToCol: dict[int, int] = {}
-    for (_, p), idx in keyToCol.items():
-        pitchToCol.setdefault(p, idx)
-
     hDry = np.zeros((len(keys), nFrames), dtype=np.float64)
     hTail = np.zeros((len(keys), nFrames), dtype=np.float64)
     for n in notes:
-        col = keyToCol.get((n.instrumentId, n.midiPitch))
-        if col is None:
-            col = pitchToCol.get(n.midiPitch)
+        velEff = _noteEffectiveVelocity(n)
+        if velEff <= 0.0 or nFrames <= 0:
+            continue
+        col = _lookupStrictColumn(keyToCol, n.instrumentId, n.midiPitch)
         if col is None:
             continue
-        f0 = max(0, min(nFrames - 1, int(round(n.onsetSec / fsec))))
+        f0 = int(round(n.onsetSec / fsec))
+        if f0 >= nFrames:
+            continue
+        f0 = max(0, f0)
         f1 = max(f0 + 1, min(nFrames, int(round(n.offsetSec / fsec))))
-        amp = (float(n.velocity) / 96.0) ** 1.25
-        # Exponential hammer decay envelope across sustain
-        durF = f1 - f0
-        env = amp * np.exp(-np.arange(durF, dtype=np.float64) / max(14.0, durF * 0.9))
-        hDry[col, f0:f1] = np.maximum(hDry[col, f0:f1], env)
-        # Release/reverb tail extension (+0.55s)
         tEnd = min(nFrames, f1 + int(round(0.55 / fsec)))
-        if tEnd > f1:
-            tLen = tEnd - f1
-            tEnv = (amp * 0.45) * np.exp(-np.arange(tLen, dtype=np.float64) / max(8.0, tLen * 0.45))
-            hTail[col, f1:tEnd] = np.maximum(hTail[col, f1:tEnd], tEnv)
+        env, tEnv = _buildCausalNoteEnvelopes(velEff, f1 - f0, max(0, tEnd - f1), fsec)
+        hDry[col, f0:f1] = np.hypot(hDry[col, f0:f1], env)
+        if tEnv is not None:
+            hTail[col, f1:tEnd] = np.hypot(hTail[col, f1:tEnd], tEnv)
 
-    vDry = (wSustain.astype(np.float64) @ hDry)[:nBins, :]
-    vWet = (wTail.astype(np.float64) @ hTail)[:nBins, :] + 0.35 * vDry
-    return vDry, vWet
+    vDry = np.zeros((nBins, nFrames), dtype=np.float64)
+    vTail = np.zeros((nBins, nFrames), dtype=np.float64)
+    nBS, nBT = min(nBins, wSustain.shape[0]), min(nBins, wTail.shape[0])
+    vDry[:nBS, :] = wSustain[:nBS, :].astype(np.float64) @ hDry
+    vTail[:nBT, :] = wTail[:nBT, :].astype(np.float64) @ hTail
+    return vDry, vTail + _causalHallTail(vDry, fsec)
 
 
 def _fastProjectGraphBasis(
@@ -283,6 +380,6 @@ def _fastProjectGraphBasis(
     Fast `float64` CQT forward projection using 3-dynamic (`p`, `mf`, `f`) velocity-interpolated
     calibrated MuseSounds De-Tail basis templates (falls back cleanly to single `mf` matrix).
     """
-    if multiBasis is not None and len(multiBasis.layers) >= 2:
+    if multiBasis is not None and len(multiBasis.layers) >= 1:
         return _projectMultiDynamicBasis(notes, vObs, multiBasis, cqtCfg)
     return _projectSingleBasis(notes, vObs, wSustain, wTail, keys, cqtCfg)

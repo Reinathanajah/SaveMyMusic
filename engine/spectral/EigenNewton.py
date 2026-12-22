@@ -6,7 +6,6 @@ from typing import Any
 
 import librosa
 import numpy as np
-from pydantic import BaseModel, Field
 
 from engine.calibration.DeTailStore import DeTailStore
 from engine.Config import CQTConfig
@@ -61,16 +60,25 @@ def _buildPitchEigenmodes(
     wSustain: np.ndarray,
     weights: np.ndarray,
     nBins: int,
+    recs: list | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Composite unit-L2 pitch eigenmode matrix W_pitch (n_bins x 88) across all preset instruments."""
-    wPitch = np.zeros((nBins, 88), dtype=np.float64)
+    """Composite unit-L2 pitch eigenmode matrix W_pitch (nBins x 88) scaled by sustainCqtNorm (no double weights^2)."""
+    wPitch = np.zeros((max(0, nBins), 88), dtype=np.float64)
     pitchHasCol = np.zeros(88, dtype=bool)
+    if nBins <= 0 or wSustain.size == 0:
+        return wPitch, pitchHasCol
+    nB = min(nBins, wSustain.shape[0])
     for colI, (_, p) in enumerate(keys):
-        if 21 <= p <= 108:
-            vec = wSustain[:nBins, colI].astype(np.float64) * weights[:nBins]
+        if 21 <= p <= 108 and colI < wSustain.shape[1]:
+            physNorm = (
+                float(recs[colI].sustainCqtNorm)
+                if (recs is not None and colI < len(recs) and float(recs[colI].sustainCqtNorm) > 1e-5)
+                else 1.0
+            )
+            vec = wSustain[:nB, colI].astype(np.float64) * physNorm
             nrm = float(np.linalg.norm(vec))
             if nrm > 1e-8:
-                wPitch[:, p - 21] += vec / nrm
+                wPitch[:nB, p - 21] += vec * (physNorm / nrm) if recs is not None else (vec / nrm)
                 pitchHasCol[p - 21] = True
     colNorms = np.linalg.norm(wPitch, axis=0)
     valid = colNorms > 1e-8
@@ -83,23 +91,28 @@ def _selectAuditBars(
     flaggedBars: list[ResidualBar] | None,
     maxBarsToAudit: int,
 ) -> list[ResidualBar]:
-    """Select top dirty bars (or canonical SSOT bar windows across the duration if none supplied)."""
+    """Select top flagged dirty bars (or stratified canonical SSOT bar windows across full duration)."""
+    if maxBarsToAudit <= 0:
+        return []
     barsSrc = flaggedBars if flaggedBars is not None else graph.residualBars
     if barsSrc:
-        auditBars = sorted(barsSrc, key=lambda b: -b.cqtResidual)[:maxBarsToAudit]
+        flaggedOnly = [b for b in barsSrc if b.flagged]
+        if not flaggedOnly:
+            return []
+        auditBars = sorted(flaggedOnly, key=lambda b: -b.cqtResidual)[:maxBarsToAudit]
         auditBars.sort(key=lambda b: b.measureNumber)
         return auditBars
     bounds = canonicalBarBoundsFromGraph(graph)
+    if not bounds:
+        return []
+    if len(bounds) > maxBarsToAudit:
+        idxs = sorted({int(i) for i in np.linspace(0, len(bounds) - 1, maxBarsToAudit, dtype=int)})
+        chosen = [bounds[i] for i in idxs]
+    else:
+        chosen = bounds
     return [
-        ResidualBar(
-            measureNumber=mNum,
-            startSec=t0,
-            endSec=t1,
-            cqtResidual=0.5,
-            confidence=0.5,
-            flagged=True,
-        )
-        for mNum, t0, t1 in bounds[:maxBarsToAudit]
+        ResidualBar(measureNumber=mNum, startSec=t0, endSec=t1, cqtResidual=0.5, confidence=0.5, flagged=True)
+        for mNum, t0, t1 in chosen
     ]
 
 
@@ -110,12 +123,11 @@ def _missingAlreadyProposed(
     barNotesIndexed: list[tuple[int, NoteEvent]],
     missingCands: list[MissingNoteEigenCandidate],
 ) -> bool:
-    """Skip if this pitch already exists within +-0.22s OR was already proposed in this bar."""
-    exists = any(abs(n.onsetSec - tOn) <= 0.22 and n.midiPitch == candPitch for _, n in barNotesIndexed)
-    if exists:
+    """Skip if this pitch already exists within +-0.12s OR was already proposed within +-0.14s in this bar."""
+    if any(abs(n.onsetSec - tOn) <= 0.12 and n.midiPitch == candPitch for _, n in barNotesIndexed):
         return True
     return any(
-        c.measureNumber == rb.measureNumber and c.midiPitch == candPitch and abs(c.onsetSec - tOn) <= 0.45
+        c.measureNumber == rb.measureNumber and c.midiPitch == candPitch and abs(c.onsetSec - tOn) <= 0.14
         for c in missingCands
     )
 
@@ -125,27 +137,29 @@ def _isSympatheticOvertone(
     candPitch: int,
     tOn: float,
 ) -> bool:
-    """Candidate sits +12/+19/+24/+28/+31 above a loud, still-sounding active note."""
+    """Candidate sits +12/+19/+24/+28/+31 above a loud (vel>=48), still-sounding active note."""
     return any(
-        n.onsetSec <= tOn + 0.04
-        and n.offsetSec + 0.8 >= tOn
+        (int(n.rawVelocity) if n.rawVelocity is not None else int(n.velocity)) >= 48
+        and n.onsetSec <= tOn + 0.04
+        and n.offsetSec + 0.5 >= tOn
         and (candPitch - n.midiPitch) in (12, 19, 24, 28, 31)
         for _, n in barNotesIndexed
     )
 
 
 def _harmonicCombHits(ctx: _EigenContext, candPitch: int, absF0: int, absF1: int, barPeak: float) -> float:
-    """Weighted H1 + H2 + H3 harmonic comb support."""
-    hHits = 0.0
+    """Weighted in-band H1+H2+H3 harmonic comb support normalized by available in-band weights (opens MIDI 105..108)."""
+    hHits, availW = 0.0, 0.0
     f0Hz = float(librosa.midi_to_hz(candPitch))
     for hk, hw in ((1, 0.55), (2, 0.28), (3, 0.17)):
         bk = ctx.hzBin(f0Hz * hk)
         if 0 <= bk < ctx.nBins:
+            availW += hw
             loB, hiB = max(0, bk - 1), min(ctx.nBins, bk + 2)
             valHk = float(np.mean(np.max(ctx.Vo[loB:hiB, absF0:absF1], axis=0)))
             if valHk > 0.14 * barPeak:
                 hHits += hw
-    return hHits
+    return (hHits / availW) if availW > 1e-6 else 0.0
 
 
 def _onsetSurplusDb(ctx: _EigenContext, candPitch: int, absF0: int, absF1: int, barPeak: float) -> float | None:
@@ -163,13 +177,42 @@ def _onsetSurplusDb(ctx: _EigenContext, candPitch: int, absF0: int, absF1: int, 
     return surplusDb if surplusDb >= 3.5 else None
 
 
-def _suggestInstrument(preset: InstrumentationPreset, candPitch: int) -> str:
-    """Assign best playable preset instrument by pitch range (RH vs LH for piano)."""
-    ids = {i.id for i in preset.instruments}
-    if "piano_rh" in ids and "piano_lh" in ids:
+_BOWED_STRING_TOKENS = ("violin", "viola", "cello", "contrabass", "double_bass", "strings")
+
+
+def _isBowedStringInst(instId: str, preset: InstrumentationPreset | None = None) -> bool:
+    if preset is not None and getattr(preset, "instruments", None):
+        for spec in preset.instruments:
+            if spec.id == instId:
+                return spec.family == "strings" and "harp" not in spec.id.lower()
+    low = instId.lower()
+    return any(tok in low for tok in _BOWED_STRING_TOKENS)
+
+
+def _queryPitchCoherence(
+    ctx: _EigenContext, pitch: int, f0: int, f1: int, instId: str, preset: InstrumentationPreset | None = None
+) -> float:
+    if _isBowedStringInst(instId, preset):
+        return float(ctx.hotDb.pitchPhaseCoherence(pitch, f0, f1, archetype="bowed_strings"))
+    return float(ctx.hotDb.pitchPhaseCoherence(pitch, f0, f1))
+
+
+def _suggestInstrument(
+    preset: InstrumentationPreset, candPitch: int, barNotesIndexed: list[tuple[int, NoteEvent]] | None = None
+) -> str:
+    """Assign best playable preset instrument by tessitura & active context (safe on empty presets)."""
+    insts = getattr(preset, "instruments", None) or []
+    if not insts:
+        return "unknown"
+    ids = {i.id for i in insts}
+    if ids == {"piano_rh", "piano_lh"}:
         return "piano_rh" if candPitch >= 60 else "piano_lh"
-    playable = [i for i in preset.instruments if i.midiMin <= candPitch <= i.midiMax]
-    return playable[0].id if playable else preset.instruments[0].id
+    playable = [i for i in insts if i.midiMin <= candPitch <= i.midiMax] or list(insts)
+    activeInsts = {n.instrumentId for _, n in (barNotesIndexed or []) if abs(n.midiPitch - candPitch) <= 12}
+    return min(
+        playable,
+        key=lambda i: abs(candPitch - 0.5 * (i.midiMin + i.midiMax)) - (4.0 if i.id in activeInsts else 0.0),
+    ).id
 
 
 def _missingPriorAdjust(
@@ -190,82 +233,76 @@ def _missingPriorAdjust(
     return float(np.clip((lpVl + 3.5) * 0.025, -0.05, 0.05))
 
 
-def _evaluateMissingWindow(
-    ctx: _EigenContext,
-    rb: ResidualBar,
-    eProj: np.ndarray,
-    relF: int,
-    winF: int,
-    bf0: int,
-    barPeak: float,
-    barNotesIndexed: list[tuple[int, NoteEvent]],
-    preset: InstrumentationPreset,
-    missingCands: list[MissingNoteEigenCandidate],
+def _evalMissingPitchCandidate(
+    ctx: _EigenContext, rb: ResidualBar, eProj: np.ndarray, bestPi: int, relF: int, winF: int,
+    bf0: int, barPeak: float, barNotesIndexed: list[tuple[int, NoteEvent]],
+    preset: InstrumentationPreset, missingCands: list[MissingNoteEigenCandidate],
     prior: OrchestrationPrior | None = None,
 ) -> MissingNoteEigenCandidate | None:
-    subE = np.mean(eProj[:, relF : relF + winF], axis=1)
-    bestPi = int(np.argmax(subE))
-    if float(subE[bestPi]) < 3.5 * ctx.noiseFloor or not ctx.pitchHasCol[bestPi]:
-        return None
+    """Evaluate one top-k pitch candidate inside `[relF, relF+winF)` aligned to its local attack onset."""
     candPitch = 21 + bestPi
-    absF0 = bf0 + relF
-    absF1 = min(ctx.T, absF0 + winF)
-    tOn = absF0 * ctx.fsec
-    tOff = min(rb.endSec, tOn + max(0.18, winF * ctx.fsec))
+    winSlice = eProj[bestPi, relF : relF + winF]
+    pkAmp = float(np.max(winSlice)) if winSlice.size > 0 else 0.0
+    pkOff = int(np.argmax(winSlice >= 0.70 * pkAmp)) if pkAmp > 0.0 else 0
+    absF0 = min(ctx.T - 1, bf0 + relF + pkOff)
+    absF1 = min(ctx.T, max(absF0 + 2, absF0 + winF))
+    tOn, tOff = absF0 * ctx.fsec, min(rb.endSec, absF0 * ctx.fsec + max(0.14, winF * ctx.fsec))
     if _missingAlreadyProposed(candPitch, tOn, rb, barNotesIndexed, missingCands):
         return None
-
-    # Sympathetic-overtone guard unless there is a sharp local transient flux jump >= 1.85x median
-    fluxPeak = float(np.max(ctx.hotDb.transientFlux[max(0, absF0 - 1) : min(ctx.T, absF0 + 3)]))
+    fluxPeak = float(np.max(ctx.hotDb.transientFlux[max(0, absF0 - 2) : min(ctx.T, absF0 + 3)]))
     fluxRatio = fluxPeak / ctx.fluxMed
     if _isSympatheticOvertone(barNotesIndexed, candPitch, tOn) and fluxRatio < 1.85:
         return None
-
-    # Require strong H1 + H2 + H3 harmonic comb support AND sinusoidal phase coherence!
+    suggInst = _suggestInstrument(preset, candPitch, barNotesIndexed)
     hHits = _harmonicCombHits(ctx, candPitch, absF0, absF1, barPeak)
-    coh = ctx.hotDb.pitchPhaseCoherence(candPitch, absF0, absF1)
-    if hHits < 0.65 or coh < 0.52 or fluxRatio < 1.15:
+    coh = _queryPitchCoherence(ctx, candPitch, absF0, absF1, suggInst, preset)
+    if not (math.isfinite(coh) and math.isfinite(fluxRatio)) or hHits < 0.65 or coh < 0.52 or fluxRatio < 1.15:
         return None
     surplusDb = _onsetSurplusDb(ctx, candPitch, absF0, absF1, barPeak)
     if surplusDb is None:
         return None
-
-    suggInst = _suggestInstrument(preset, candPitch)
     priorAdj = _missingPriorAdjust(prior, suggInst, candPitch, tOn, barNotesIndexed)
     conf = float(np.clip(0.35 * min(1.0, surplusDb / 12.0) + 0.35 * hHits + 0.30 * coh + priorAdj, 0.0, 0.99))
     return MissingNoteEigenCandidate(
-        measureNumber=rb.measureNumber,
-        onsetSec=round(tOn, 4),
-        offsetSec=round(max(tOn + 0.12, tOff), 4),
-        midiPitch=candPitch,
-        suggestedInstrumentId=suggInst,
-        surplusDb=round(surplusDb, 2),
-        harmonicCombScore=round(hHits, 3),
-        phaseCoherence=round(coh, 3),
-        transientFluxRatio=round(fluxRatio, 2),
-        confidence=round(conf, 3),
+        measureNumber=rb.measureNumber, onsetSec=round(tOn, 4), offsetSec=round(max(tOn + 0.10, tOff), 4),
+        midiPitch=candPitch, suggestedInstrumentId=suggInst, surplusDb=round(surplusDb, 2),
+        harmonicCombScore=round(hHits, 3), phaseCoherence=round(coh, 3),
+        transientFluxRatio=round(fluxRatio, 2), confidence=round(conf, 3),
     )
 
 
+def _evaluateMissingWindow(
+    ctx: _EigenContext, rb: ResidualBar, eProj: np.ndarray, relF: int, winF: int, bf0: int, barPeak: float,
+    barNotesIndexed: list[tuple[int, NoteEvent]], preset: InstrumentationPreset,
+    missingCands: list[MissingNoteEigenCandidate], prior: OrchestrationPrior | None = None,
+) -> MissingNoteEigenCandidate | None:
+    subE = np.mean(eProj[:, relF : relF + winF], axis=1)
+    topIdx = np.argsort(subE)[-3:][::-1]
+    for pi in topIdx:
+        bestPi = int(pi)
+        if float(subE[bestPi]) < 3.5 * ctx.noiseFloor or not ctx.pitchHasCol[bestPi]:
+            continue
+        cand = _evalMissingPitchCandidate(
+            ctx, rb, eProj, bestPi, relF, winF, bf0, barPeak, barNotesIndexed, preset, missingCands, prior=prior
+        )
+        if cand is not None:
+            return cand
+    return None
+
+
 def _detectMissingInBar(
-    ctx: _EigenContext,
-    rb: ResidualBar,
-    bf0: int,
-    bf1: int,
-    barNotesIndexed: list[tuple[int, NoteEvent]],
-    preset: InstrumentationPreset,
-    missingCands: list[MissingNoteEigenCandidate],
-    prior: OrchestrationPrior | None = None,
+    ctx: _EigenContext, rb: ResidualBar, bf0: int, bf1: int, barNotesIndexed: list[tuple[int, NoteEvent]],
+    preset: InstrumentationPreset, missingCands: list[MissingNoteEigenCandidate], prior: OrchestrationPrior | None = None,
 ) -> None:
-    """A. Positive eigenmode surplus (likely missing notes) via beat-scale sub-windows (~0.35s)."""
+    """A. Positive eigenmode surplus via compact ~140ms multi-windows (no 320ms smearing or single-argmax blindspot)."""
     rPos = np.maximum(ctx.rSigned[:, bf0:bf1], 0.0)
     eProj = ctx.wPitch.T @ rPos
     barPeak = float(np.max(ctx.Vo[:, bf0:bf1])) + 1e-8
-    winF = max(6, int(round(0.32 / ctx.fsec)))
-    stepF = max(4, winF // 2)
+    winF = max(4, int(round(0.14 / ctx.fsec)))
+    stepF = max(2, winF // 2)
     barMissingCount = 0
     for relF in range(0, max(1, rPos.shape[1] - winF + 1), stepF):
-        if barMissingCount >= 2:
+        if barMissingCount >= 4:
             break
         cand = _evaluateMissingWindow(
             ctx, rb, eProj, relF, winF, bf0, barPeak, barNotesIndexed, preset, missingCands, prior=prior
@@ -276,80 +313,67 @@ def _detectMissingInBar(
 
 
 def _observedNoteEnergy(ctx: _EigenContext, n: NoteEvent, nf0: int, nf1: int) -> tuple[float, float, int, int]:
-    """Fundamental H1 (and H2 for low bass notes <= 45 whose energy peaks at H2) observed energy."""
+    """Fundamental H1 (and matching H2 for bass <= 48) observed & predicted energy in the identical harmonic domain."""
     bFund = ctx.midiBin(n.midiPitch)
     loB, hiB = max(0, bFund - 1), min(ctx.nBins, bFund + 2)
     obsH1 = float(np.mean(ctx.Vo[loB:hiB, nf0:nf1])) + 1e-8
-    obsE = obsH1
+    predH1 = float(np.mean(ctx.vPred[loB:hiB, nf0:nf1])) + 1e-8
     if n.midiPitch <= 48:
         bH2 = ctx.hzBin(2.0 * float(librosa.midi_to_hz(n.midiPitch)))
         if 0 <= bH2 < ctx.nBins:
-            obsH2 = float(np.mean(ctx.Vo[max(0, bH2 - 1) : min(ctx.nBins, bH2 + 2), nf0:nf1])) + 1e-8
-            obsE = max(obsH1, 0.75 * obsH2)
-    return obsE, obsH1, loB, hiB
+            lo2, hi2 = max(0, bH2 - 1), min(ctx.nBins, bH2 + 2)
+            obsH2 = float(np.mean(ctx.Vo[lo2:hi2, nf0:nf1])) + 1e-8
+            predH2 = float(np.mean(ctx.vPred[lo2:hi2, nf0:nf1])) + 1e-8
+            return max(obsH1, 0.75 * obsH2), max(predH1, 0.75 * predH2), loB, hiB
+    return obsH1, predH1, loB, hiB
 
 
 def _evaluateSpuriousNote(
-    ctx: _EigenContext,
-    rb: ResidualBar,
-    nIdx: int,
-    n: NoteEvent,
-    barPeakObs: float,
-    codecProfile: CodecProfile,
+    ctx: _EigenContext, rb: ResidualBar, nIdx: int, n: NoteEvent, barPeakObs: float, codecProfile: CodecProfile,
 ) -> SpuriousNoteEigenCandidate | None:
-    # Use immutable `raw_velocity` anchor (NOT post-GlobalController shaped velocity!)
-    # so soft neural ghosts are never hidden by dynamic phrasing boosts. On lossy social/YouTube
-    # codecs, skip extreme treble (>= F#6 / MIDI 90) where codec HF rolloff attenuates piano fundamentals.
     if codecProfile != "none" and n.midiPitch >= 90:
         return None
     rawV = int(n.rawVelocity) if n.rawVelocity is not None else int(n.velocity)
     nf0 = max(0, min(ctx.T - 1, int(round(n.onsetSec / ctx.fsec))))
     nf1 = max(nf0 + 2, min(ctx.T, int(round(min(n.offsetSec, n.onsetSec + 0.18) / ctx.fsec))))
-    obsE, _, loB, hiB = _observedNoteEnergy(ctx, n, nf0, nf1)
-    predE = float(np.mean(ctx.vPred[loB:hiB, nf0:nf1])) + 1e-8
-    # Expected minimum acoustic floor for a genuinely struck note (works across all 88 keys)
+    obsE, predE, _, _ = _observedNoteEnergy(ctx, n, nf0, nf1)
     expectedFloor = max(predE, (float(rawV) / 90.0) * 0.14 * barPeakObs)
     h1Rel = obsE / barPeakObs
     deficitDb = float(np.clip(20.0 * math.log10(obsE / max(1e-8, expectedFloor)), -30.0, 12.0))
-    coh = ctx.hotDb.pitchPhaseCoherence(n.midiPitch, nf0, nf1)
-
-    # Strict physical ghost proof (B7 fix: do NOT skip loud rawV>=65 acoustic-vacuum ghosts!)
+    coh = _queryPitchCoherence(ctx, n.midiPitch, nf0, nf1, n.instrumentId)
+    if not (math.isfinite(coh) and math.isfinite(deficitDb) and math.isfinite(h1Rel)):
+        return None
     if rawV >= 65:
         isGhost = deficitDb <= -12.0 and h1Rel < 0.02 and coh < 0.48
     else:
         isGhost = (deficitDb <= -10.0 and h1Rel < 0.03) or (deficitDb <= -6.0 and h1Rel < 0.08 and coh < 0.58)
     if not isGhost:
         return None
-    conf = float(
-        np.clip(
-            0.45 * min(1.0, abs(deficitDb) / 18.0) + 0.30 * (1.0 - min(1.0, h1Rel / 0.12)) + 0.25 * (1.0 - coh),
-            0.0,
-            0.99,
-        )
-    )
+    conf = float(np.clip(
+        0.45 * min(1.0, abs(deficitDb) / 18.0) + 0.30 * (1.0 - min(1.0, h1Rel / 0.12)) + 0.25 * (1.0 - coh), 0.0, 0.99,
+    ))
     return SpuriousNoteEigenCandidate(
-        noteIndex=nIdx,
-        measureNumber=rb.measureNumber,
-        instrumentId=n.instrumentId,
-        midiPitch=n.midiPitch,
-        onsetSec=round(n.onsetSec, 4),
-        offsetSec=round(n.offsetSec, 4),
-        velocity=rawV,
-        deficitDb=round(deficitDb, 2),
-        h1SupportRatio=round(h1Rel, 4),
-        phaseCoherence=round(coh, 3),
-        confidence=round(conf, 3),
+        noteIndex=nIdx, measureNumber=rb.measureNumber, instrumentId=n.instrumentId, midiPitch=n.midiPitch,
+        onsetSec=round(n.onsetSec, 4), offsetSec=round(n.offsetSec, 4), velocity=rawV, deficitDb=round(deficitDb, 2),
+        h1SupportRatio=round(h1Rel, 4), phaseCoherence=round(coh, 3), confidence=round(conf, 3),
     )
+
+
+def _dedupSpuriousCandidates(cands: list[SpuriousNoteEigenCandidate]) -> list[SpuriousNoteEigenCandidate]:
+    """Deduplicate cross-bar `+-50ms` duplicate `noteIndex` hits keeping the strongest acoustic evidence."""
+    ordered = sorted(cands, key=lambda s: (-s.confidence, s.deficitDb, s.noteIndex))
+    seen: set[int] = set()
+    unique: list[SpuriousNoteEigenCandidate] = []
+    for s in ordered:
+        if s.noteIndex not in seen:
+            seen.add(s.noteIndex)
+            unique.append(s)
+    return unique
 
 
 def _detectSpuriousInBar(
-    ctx: _EigenContext,
-    rb: ResidualBar,
-    bf0: int,
-    bf1: int,
-    barNotesIndexed: list[tuple[int, NoteEvent]],
-    codecProfile: CodecProfile,
-    spuriousCands: list[SpuriousNoteEigenCandidate],
+    ctx: _EigenContext, rb: ResidualBar, bf0: int, bf1: int, barNotesIndexed: list[tuple[int, NoteEvent]],
+    codecProfile: CodecProfile, spuriousCands: list[SpuriousNoteEigenCandidate],
 ) -> None:
     """B. Negative eigenmode deficit (likely false-positive ghost notes)."""
     barPeakObs = float(np.max(ctx.Vo[:, bf0:bf1])) + 1e-8
@@ -363,48 +387,35 @@ def _pairSwapCandidates(
     spuriousCands: list[SpuriousNoteEigenCandidate],
     missingCands: list[MissingNoteEigenCandidate],
 ) -> list[PairedSwapEigenCandidate]:
-    """C. Pair simultaneous (spurious, missing) candidates at +-1 semitone or +-12 octave into swap diagnostics."""
+    """C. Pair simultaneous (spurious, missing) candidates at +-1 semitone or +-12 octave (1-to-1 per noteIndex)."""
     pairedSwaps: list[PairedSwapEigenCandidate] = []
     usedMiss: set[int] = set()
-    for sp in spuriousCands:
+    for sp in _dedupSpuriousCandidates(spuriousCands):
         bestMi: int | None = None
         bestDt = 0.095
         for mi, mc in enumerate(missingCands):
-            if mi in usedMiss or mc.measureNumber != sp.measureNumber:
-                continue
-            if abs(mc.midiPitch - sp.midiPitch) not in (1, 12):
+            if mi in usedMiss or abs(mc.measureNumber - sp.measureNumber) > 1 or abs(mc.midiPitch - sp.midiPitch) not in (1, 12):
                 continue
             dt = abs(mc.onsetSec - sp.onsetSec)
             if dt <= bestDt:
-                bestDt = dt
-                bestMi = mi
+                bestDt, bestMi = dt, mi
         if bestMi is None:
             continue
         usedMiss.add(bestMi)
         mc = missingCands[bestMi]
         dp = abs(mc.midiPitch - sp.midiPitch)
-        pairedSwaps.append(
-            PairedSwapEigenCandidate(
-                noteIndex=sp.noteIndex,
-                measureNumber=sp.measureNumber,
-                instrumentId=sp.instrumentId,
-                fromPitch=sp.midiPitch,
-                toPitch=mc.midiPitch,
-                swapKind="semitone" if dp == 1 else "octave",
-                onsetSec=sp.onsetSec,
-                offsetSec=sp.offsetSec,
-                surplusDb=mc.surplusDb,
-                deficitDb=sp.deficitDb,
-                coherenceDelta=round(mc.phaseCoherence - sp.phaseCoherence, 3),
-                confidence=round(min(0.99, 0.5 * (sp.confidence + mc.confidence) + 0.12), 3),
-            )
-        )
+        pairedSwaps.append(PairedSwapEigenCandidate(
+            noteIndex=sp.noteIndex, measureNumber=sp.measureNumber, instrumentId=sp.instrumentId,
+            fromPitch=sp.midiPitch, toPitch=mc.midiPitch, swapKind="semitone" if dp == 1 else "octave",
+            onsetSec=sp.onsetSec, offsetSec=sp.offsetSec, surplusDb=mc.surplusDb, deficitDb=sp.deficitDb,
+            coherenceDelta=round(mc.phaseCoherence - sp.phaseCoherence, 3),
+            confidence=round(min(0.99, 0.5 * (sp.confidence + mc.confidence) + 0.12), 3),
+        ))
     pairedSwaps.sort(key=lambda sw: (-sw.confidence, -sw.surplusDb))
     return pairedSwaps
 
 
 def _buildEigenContext(
-    graph: CandidateNoteGraph,
     hotDb: HotSpectralDB,
     cqtCfg: CQTConfig,
     gn: GaussNewtonAcousticSolution,
@@ -414,45 +425,52 @@ def _buildEigenContext(
     weights: np.ndarray,
     keys: list[tuple[str, int]],
     wSustain: np.ndarray,
+    recs: list | None = None,
 ) -> _EigenContext:
-    """Build EQ- and gain-aligned predicted spectrogram for clean physical residual extraction."""
-    nBins = min(vObs.shape[0], vDry.shape[0], vWet.shape[0])
+    """Build EQ- and gain-aligned predicted spectrogram with NaN/T==0 guards & robust active noiseFloor."""
+    nBins = min(vObs.shape[0], vDry.shape[0], vWet.shape[0], len(hotDb.cqtFreqsHz), len(weights))
     T = min(vObs.shape[1], vDry.shape[1], vWet.shape[1])
-    Vo = vObs[:nBins, :T]
+    wPitch, pitchHasCol = _buildPitchEigenmodes(keys, wSustain, weights, nBins, recs=recs)
+    fminHz = float(librosa.midi_to_hz(cqtCfg.fminMidi))
+    if nBins <= 0 or T <= 0:
+        empty = np.zeros((max(0, nBins), max(0, T)), dtype=np.float64)
+        return _EigenContext(
+            hotDb=hotDb, Vo=empty, vPred=empty, rSigned=empty, nBins=max(0, nBins), T=max(0, T),
+            wPitch=wPitch, pitchHasCol=pitchHasCol, fsec=hotDb.frameDurationSec, fluxMed=0.1,
+            noiseFloor=1e-5, bpo=float(cqtCfg.binsPerOctave), fminHz=fminHz,
+        )
+    Vo = np.maximum(0.0, np.nan_to_num(np.asarray(vObs[:nBins, :T], dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0))
+    Vd = np.maximum(0.0, np.nan_to_num(np.asarray(vDry[:nBins, :T], dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0))
+    Vw = np.maximum(0.0, np.nan_to_num(np.asarray(vWet[:nBins, :T], dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0))
     eq = _cqt3bandEqCurve(hotDb.cqtFreqsHz[:nBins], gn.lowShelfDb, gn.midGainDb, gn.trebleShelfDb)[:, None]
     scaleRef = float(np.mean(Vo)) + 1e-8
-    vdN = vDry[:nBins, :T] / (float(np.mean(vDry[:nBins, :T])) + 1e-8)
-    vwN = vWet[:nBins, :T] / (float(np.mean(vWet[:nBins, :T])) + 1e-8)
+    vdN = Vd / (float(np.mean(Vd)) + 1e-8)
+    vwN = Vw / (float(np.mean(Vw)) + 1e-8)
     vPred = scaleRef * eq * (np.maximum(0.0, gn.alphaDry * vdN + gn.betaWet * vwN) ** gn.velocityGamma)
     rSigned = (Vo - vPred) * weights[:nBins, None]
-    wPitch, pitchHasCol = _buildPitchEigenmodes(keys, wSustain, weights, nBins)
     flux = hotDb.transientFlux
-    fluxMed = max(1e-5, float(np.median(flux[flux > 0])) if np.any(flux > 0) else 0.1)
+    posFlux = flux[np.isfinite(flux) & (flux > 0)] if flux.size > 0 else np.empty(0)
+    fluxMed = max(1e-5, float(np.median(posFlux)) if posFlux.size > 0 else 0.1)
+    posVo = Vo[Vo > 1e-7]
+    noiseFloor = max(1e-5, 0.02 * float(np.median(posVo))) if posVo.size > 0 else 1e-5
     return _EigenContext(
-        hotDb=hotDb,
-        Vo=Vo,
-        vPred=vPred,
-        rSigned=rSigned,
-        nBins=nBins,
-        T=T,
-        wPitch=wPitch,
-        pitchHasCol=pitchHasCol,
-        fsec=hotDb.frameDurationSec,
-        fluxMed=fluxMed,
-        noiseFloor=float(np.percentile(Vo, 25)) + 1e-6,
-        bpo=float(cqtCfg.binsPerOctave),
-        fminHz=float(librosa.midi_to_hz(cqtCfg.fminMidi)),
+        hotDb=hotDb, Vo=Vo, vPred=vPred, rSigned=rSigned, nBins=nBins, T=T, wPitch=wPitch, pitchHasCol=pitchHasCol,
+        fsec=hotDb.frameDurationSec, fluxMed=fluxMed, noiseFloor=noiseFloor, bpo=float(cqtCfg.binsPerOctave), fminHz=fminHz,
     )
 
 
 def _captureEigenPitchEnergy(ctx: _EigenContext) -> np.ndarray:
-    """H-08: Compress `[nBins, T_cqt]` Vo & vPred into `float16[2, 88, T_cqt]` (~3.3 MB)."""
-    out = np.zeros((2, 88, ctx.T), dtype=np.float16)
+    """H-08: Compress `[nBins, T_cqt]` Vo & vPred into finite float16-safe `[2, 88, T_cqt]` (~3.3 MB)."""
+    out = np.zeros((2, 88, max(0, ctx.T)), dtype=np.float16)
+    if ctx.T <= 0 or ctx.nBins <= 0:
+        return out
     for pi in range(88):
         b = ctx.midiBin(21 + pi)
         lo, hi = max(0, b - 1), min(ctx.nBins, b + 2)
-        out[0, pi, :] = np.mean(ctx.Vo[lo:hi, :], axis=0).astype(np.float16)
-        out[1, pi, :] = np.mean(ctx.vPred[lo:hi, :], axis=0).astype(np.float16)
+        voM = np.nan_to_num(np.mean(ctx.Vo[lo:hi, :], axis=0), nan=0.0, posinf=65000.0, neginf=0.0)
+        vpM = np.nan_to_num(np.mean(ctx.vPred[lo:hi, :], axis=0), nan=0.0, posinf=65000.0, neginf=0.0)
+        out[0, pi, :] = np.clip(voM, 0.0, 65000.0).astype(np.float16)
+        out[1, pi, :] = np.clip(vpM, 0.0, 65000.0).astype(np.float16)
     return out
 
 
@@ -470,52 +488,31 @@ def analyzeEigenAnomaliesAndGaussNewton(
     vSynWetOverride: np.ndarray | None = None,
     stateTensor: Any | None = None,
 ) -> EigenAnomalyReport:
-    """
-    Unified Hot `float64` Reassigned-DFT Eigenmode + Inner Gauss-Newton Acoustic Analyzer:
-      1. Projects current graph onto calibrated MuseSounds Core `DeTailStore` basis (or uses
-         actual MuseSounds rendered dry/wet CQT if provided).
-      2. Runs Inner Continuous Gauss-Newton (TRF) optimizer to fit optimal
-         `(alpha_dry, beta_wet, low/mid/treble EQ, velocity_gamma)` with 0 LLM tokens.
-      3. Computes signed EQ-aligned spectral residual `R = V_obs - V_pred` across top dirty bars
-         and projects onto calibrated harmonic eigenmodes + `float64` phase coherence to emit:
-           - Ranked `missing_note_candidates` (surplus `+dB`, H1..H3 comb, transient jump, sympathetic guard)
-           - Ranked `spurious_note_candidates` (deficit `-dB`, absent H1, low phase coherence)
-      4. Ready for downstream DNA / Populis symbolic anomaly judgment.
-    """
+    """Unified Hot Spectral Eigenmode + Inner Gauss-Newton Acoustic Analyzer (Zero-Audio-Egress safe)."""
+    if (vSynDryOverride is None) != (vSynWetOverride is None):
+        raise ValueError("vSynDryOverride and vSynWetOverride must both be provided or both None")
     instIds = [i.id for i in preset.instruments]
     multiBasis = store.loadMultiDynamicBasis(
-        presetName=preset.name,
-        instrumentIds=instIds,
-        codecProfile=codecProfile,
-        cqtCfg=cqtCfg,
+        presetName=preset.name, instrumentIds=instIds, codecProfile=codecProfile, cqtCfg=cqtCfg,
     )
-    wSustain, keys, _, wTail = multiBasis.primaryLayer
+    wSustain, keys, recs, wTail = multiBasis.primaryLayer
     empLoaded = store.loadCodecWeights(preset.name, codecProfile, cqtCfg=cqtCfg) if codecProfile != "none" else None
-    empW = empLoaded[0] if empLoaded is not None else None
-    weights = computeCodecCqtWeights(cqtCfg, codecProfile, empiricalWeights=empW)
+    weights = computeCodecCqtWeights(cqtCfg, codecProfile, empiricalWeights=empLoaded[0] if empLoaded else None)
 
     vObs = hotDb.vCqt
     if vSynDryOverride is not None and vSynWetOverride is not None:
-        vDry = np.asarray(vSynDryOverride, dtype=np.float64)
-        vWet = np.asarray(vSynWetOverride, dtype=np.float64)
+        vDry, vWet = np.asarray(vSynDryOverride, dtype=np.float64), np.asarray(vSynWetOverride, dtype=np.float64)
     else:
-        vDry, vWet = _fastProjectGraphBasis(
-            graph.notes, vObs, wSustain, wTail, keys, cqtCfg, multiBasis=multiBasis
-        )
+        vDry, vWet = _fastProjectGraphBasis(graph.notes, vObs, wSustain, wTail, keys, cqtCfg, multiBasis=multiBasis)
 
-    # 1. Inner Continuous Gauss-Newton Optimizer
     gn = optimizeContinuousAcousticsGaussNewton(
-        vObs=vObs,
-        vSynDry=vDry,
-        vSynWet=vWet,
-        cqtFreqsHz=hotDb.cqtFreqsHz,
-        codecWeights=weights,
+        vObs=vObs, vSynDry=vDry, vSynWet=vWet, cqtFreqsHz=hotDb.cqtFreqsHz, codecWeights=weights,
     )
-    ctx = _buildEigenContext(graph, hotDb, cqtCfg, gn, vObs, vDry, vWet, weights, keys, wSustain)
+    ctx = _buildEigenContext(hotDb, cqtCfg, gn, vObs, vDry, vWet, weights, keys, wSustain, recs=recs)
     if stateTensor is not None:
         stateTensor.eigenPitchEnergy = _captureEigenPitchEnergy(ctx)
         stateTensor.eigenFrameSec = float(ctx.fsec)
-    auditBars = _selectAuditBars(graph, flaggedBars, maxBarsToAudit)
+    auditBars = _selectAuditBars(graph, flaggedBars, maxBarsToAudit) if (ctx.T > 0 and ctx.nBins > 0) else []
 
     missingCands: list[MissingNoteEigenCandidate] = []
     spuriousCands: list[SpuriousNoteEigenCandidate] = []
@@ -529,13 +526,10 @@ def analyzeEigenAnomaliesAndGaussNewton(
         _detectSpuriousInBar(ctx, rb, bf0, bf1, barNotesIndexed, codecProfile, spuriousCands)
 
     missingCands.sort(key=lambda c: (-c.confidence, -c.surplusDb))
-    spuriousCands.sort(key=lambda s: (-s.confidence, s.deficitDb))
+    spuriousCands = _dedupSpuriousCandidates(spuriousCands)
     pairedSwaps = _pairSwapCandidates(spuriousCands, missingCands)
 
     return EigenAnomalyReport(
-        gaussNewton=gn,
-        missingNoteCandidates=missingCands[:16],
-        spuriousNoteCandidates=spuriousCands[:16],
-        pairedSwapCandidates=pairedSwaps[:12],
-        barsAudited=len(auditBars),
+        gaussNewton=gn, missingNoteCandidates=missingCands[:16], spuriousNoteCandidates=spuriousCands[:16],
+        pairedSwapCandidates=pairedSwaps[:12], barsAudited=len(auditBars),
     )

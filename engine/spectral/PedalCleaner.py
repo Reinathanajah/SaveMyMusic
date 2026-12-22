@@ -1,56 +1,117 @@
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 from engine.Schema import NoteEvent, PedalEvent
 
 
-def _mergeTinySustainFragments(rawSustain: list[PedalEvent]) -> list[list[float]]:
-    """Keep real pianist foot lifts intact; only coalesce ultra-tiny (< 0.04s) duplicate fragments."""
-    merged: list[list[float]] = []
-    for p in rawSustain:
-        s0, e0 = float(p.startSec), float(p.endSec)
-        if merged and s0 <= merged[-1][1] + 0.04:
-            merged[-1][1] = max(merged[-1][1], e0)
-            merged[-1][2] = max(merged[-1][2], float(p.confidence))
+def _safeConf(conf: float) -> float:
+    c = float(conf)
+    return min(1.0, max(0.0, c)) if math.isfinite(c) else 0.5
+
+
+def _mergeTinySustainFragments(rawSustain: list[PedalEvent]) -> list[list[object]]:
+    """Coalesce ultra-tiny (< 0.04s) sustain fragments after sorting, preserving earliest start & provenance."""
+    ordered = sorted(rawSustain, key=lambda p: (float(p.startSec), float(p.endSec)))
+    merged: list[list[object]] = []
+    for p in ordered:
+        s0, e0, conf = float(p.startSec), float(p.endSec), _safeConf(p.confidence)
+        if merged and s0 <= float(merged[-1][1]) + 0.04:
+            merged[-1][1] = max(float(merged[-1][1]), e0)
+            merged[-1][2] = max(float(merged[-1][2]), conf)
         else:
-            merged.append([s0, e0, float(p.confidence)])
+            merged.append([s0, e0, conf, str(p.source)])
     return merged
 
 
+def _isSameHarmonyArpeggioNote(
+    bn: NoteEvent, lastRootMidi: int, lastArpT: float, chordPcs: set[int], trackA: list[NoteEvent]
+) -> bool:
+    if bn.midiPitch <= lastRootMidi + 2 or (bn.midiPitch % 12) not in chordPcs:
+        return False
+    if (float(bn.onsetSec) - lastArpT) > 0.75:
+        return False
+    tLo, tHi = float(bn.onsetSec) - 0.04, float(bn.onsetSec) + 0.15
+    return not any(
+        n.midiPitch > bn.midiPitch and tLo <= float(n.onsetSec) <= tHi and (n.midiPitch % 12) not in chordPcs
+        for n in trackA
+    )
+
+
 def _harmonicBassCuts(notes: list[NoteEvent]) -> list[float]:
-    """Harmonic bass change flutter cuts (`midi <= 54`, >= 0.35s) flush old harmony every half-bar/beat."""
+    """Harmonic bass change cuts (`midi <= 54`, `vel >= 20` incl. pp Nocturnes, skips same-harmony arpeggios)."""
+    trackA = [n for n in notes if not getattr(n, "isAdvisoryRedNote", False)]
     bassRoots = sorted(
-        [n for n in notes if n.midiPitch <= 54 and (n.rawVelocity or n.velocity) >= 48],
-        key=lambda x: x.onsetSec,
+        [n for n in trackA if n.midiPitch <= 54 and (n.rawVelocity if n.rawVelocity is not None else n.velocity) >= 20],
+        key=lambda x: (float(x.onsetSec), int(x.midiPitch)),
     )
     harmCuts: list[float] = []
-    lastPc = -1
-    lastT = -10.0
+    lastRootPc, lastRootMidi, lastT, lastArpT = -1, 128, -10.0, -10.0
     for bn in bassRoots:
         pc = bn.midiPitch % 12
-        if pc != lastPc and (bn.onsetSec - lastT) >= 0.35:
-            harmCuts.append(bn.onsetSec)
-            lastPc = pc
-            lastT = bn.onsetSec
+        chordPcs = {lastRootPc, (lastRootPc + 3) % 12, (lastRootPc + 4) % 12, (lastRootPc + 7) % 12} if lastRootPc >= 0 else set()
+        if lastRootPc >= 0 and _isSameHarmonyArpeggioNote(bn, lastRootMidi, lastArpT, chordPcs, trackA):
+            lastArpT = float(bn.onsetSec)
+            continue
+        if pc != lastRootPc and (bn.onsetSec - lastT) >= 0.35:
+            harmCuts.append(float(bn.onsetSec))
+            lastRootPc, lastRootMidi, lastT, lastArpT = pc, int(bn.midiPitch), float(bn.onsetSec), float(bn.onsetSec)
+        elif pc == lastRootPc:
+            lastArpT = float(bn.onsetSec)
     return harmCuts
 
 
-def _isRapidStepwiseRun(allPitches: np.ndarray, idxLo: int, idxHi: int, localRate: float) -> bool:
-    """Rapid stepwise scale detector (e.g. concert octave/monophonic scale run): lift pedal!"""
-    nIn = idxHi - idxLo
-    if nIn < 10 or localRate < 15.0:
+def _streamIsStepwiseScale(pSlice: np.ndarray, rate: float) -> bool:
+    """True only for genuine rapid multi-pitch scale runs (>=4 distinct pitches, >=4st range; excludes 2-note trills)."""
+    if len(pSlice) < 10 or rate < 15.0:
         return False
-    diffsP = np.abs(np.diff(allPitches[idxLo:idxHi]))
-    stepwiseFrac = float(np.mean(((diffsP >= 1) & (diffsP <= 2)) | (diffsP == 12)))
-    return stepwiseFrac >= 0.78
+    if len(set(int(p) for p in pSlice)) < 4 or (int(np.max(pSlice)) - int(np.min(pSlice))) < 4:
+        return False
+    diffsP = np.abs(np.diff(pSlice))
+    return float(np.mean(((diffsP >= 1) & (diffsP <= 2)) | (diffsP == 12))) >= 0.78
 
 
-def _applyHalfPedalDuty(a: float, segEnd: float, localRate: float) -> float:
-    """Concert half-pedal clarity duty-cycle on dense chromatic washes (62% duty, max 0.68s)."""
-    if localRate >= 10.0 and (segEnd - a) > 0.55:
+def _isRapidStepwiseRun(
+    allPitches: np.ndarray,
+    idxLo: int,
+    idxHi: int,
+    localRate: float,
+    instIds: list[str] | None = None,
+    spanSec: float = 0.0,
+) -> bool:
+    """Rapid stepwise scale detector evaluated per-staff when `instIds` provided (immune to LH interleaving & trills)."""
+    if idxHi - idxLo < 10:
+        return False
+    if instIds is not None and len(instIds) >= idxHi:
+        byInst: dict[str, list[int]] = {}
+        for k in range(idxLo, idxHi):
+            byInst.setdefault(instIds[k], []).append(int(allPitches[k]))
+        dur = max(0.25, spanSec) if spanSec > 0.0 else max(0.25, (idxHi - idxLo) / max(1e-6, localRate))
+        return any(_streamIsStepwiseScale(np.asarray(ps, dtype=np.int32), len(ps) / dur) for ps in byInst.values())
+    return _streamIsStepwiseScale(allPitches[idxLo:idxHi], localRate)
+
+
+def _countUniqueOnsetClusters(onsets: np.ndarray, idxLo: int, idxHi: int, windowSec: float = 0.030) -> int:
+    if idxHi <= idxLo:
+        return 0
+    cnt, lastT = 1, float(onsets[idxLo])
+    for k in range(idxLo + 1, idxHi):
+        t = float(onsets[k])
+        if t - lastT > windowSec:
+            cnt += 1
+            lastT = t
+    return cnt
+
+
+def _applyHalfPedalDuty(a: float, segEnd: float, clusterRate: float, uniquePcs: int = 12) -> float:
+    """Half-pedal clarity duty-cycle on dense chromatic washes (skips same-harmony arpeggios & slow chorales)."""
+    if uniquePcs <= 4:
+        return segEnd
+    if clusterRate >= 10.0 and (segEnd - a) > 0.55:
         return a + max(0.28, min(0.68, (segEnd - a) * 0.62))
-    if localRate >= 6.0 and (segEnd - a) > 1.20:
+    if clusterRate >= 6.0 and (segEnd - a) > 1.20:
         return a + max(0.45, (segEnd - a) * 0.76)
     return segEnd
 
@@ -64,32 +125,56 @@ def _splitSustainSpan(
     allPitches: np.ndarray,
     durationSec: float,
     flushGapSec: float = 0.055,
+    allInsts: list[str] | None = None,
+    source: str = "hybrid_acoustic",
 ) -> list[PedalEvent]:
+    """Split sustain span at harmonic cuts with strict post-clamp EOF guard (zero ValidationError)."""
+    durMax = max(0.0, float(durationSec))
+    sClamped, eClamped = max(0.0, float(s0)), min(durMax, float(e0))
+    if eClamped - sClamped < 0.14:
+        return []
+    gap = max(0.0, float(flushGapSec))
+    cuts = [t for t in harmCuts if sClamped + 0.25 < t < eClamped - 0.15]
+    pts = [sClamped] + cuts + [eClamped]
     out: list[PedalEvent] = []
-    cuts = [t for t in harmCuts if s0 + 0.25 < t < e0 - 0.15]
-    pts = [s0] + cuts + [e0]
     for a, b in zip(pts[:-1], pts[1:]):
-        segEnd = (b - flushGapSec) if b < e0 else b
+        segEnd = min(durMax, (b - gap) if b < eClamped else b)
         if segEnd - a < 0.16:
             continue
         idxLo = int(np.searchsorted(allOnsets, a, side="left"))
         idxHi = int(np.searchsorted(allOnsets, segEnd, side="right"))
-        localRate = (idxHi - idxLo) / max(0.25, segEnd - a)
-        if _isRapidStepwiseRun(allPitches, idxLo, idxHi, localRate):
+        spanSec = max(0.25, segEnd - a)
+        noteRate = (idxHi - idxLo) / spanSec
+        if _isRapidStepwiseRun(allPitches, idxLo, idxHi, noteRate, instIds=allInsts, spanSec=spanSec):
             continue
-        segEnd = _applyHalfPedalDuty(a, segEnd, localRate)
-        if segEnd - a >= 0.14:
+        clusterRate = _countUniqueOnsetClusters(allOnsets, idxLo, idxHi) / spanSec
+        uniquePcs = len({int(p) % 12 for p in allPitches[idxLo:idxHi]}) if idxHi > idxLo else 0
+        segEnd = min(durMax, _applyHalfPedalDuty(a, segEnd, clusterRate, uniquePcs=uniquePcs))
+        startR, endR = round(a, 4), round(segEnd, 4)
+        if endR - startR >= 0.14:
             out.append(
                 PedalEvent(
                     ccNumber=64,
                     pedalType="sustain",
-                    startSec=round(a, 4),
-                    endSec=round(min(durationSec, segEnd), 4),
-                    confidence=min(1.0, max(0.0, conf)),
-                    source="hybrid_acoustic",
+                    startSec=startR,
+                    endSec=endR,
+                    confidence=_safeConf(conf),
+                    source=source,  # type: ignore[arg-type]
                 )
             )
     return out
+
+
+def _audioToFiniteMono(audio: np.ndarray | None) -> np.ndarray:
+    if audio is None:
+        return np.empty(0, dtype=np.float64)
+    arr = np.asarray(audio, dtype=np.float64)
+    if arr.ndim == 2:
+        axis = 0 if (arr.shape[0] <= 8 and arr.shape[1] > arr.shape[0]) else 1
+        arr = np.mean(arr, axis=axis)
+    elif arr.ndim != 1:
+        return np.empty(0, dtype=np.float64)
+    return np.nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0)
 
 
 def _trimHallOverhangSpan(
@@ -99,21 +184,40 @@ def _trimHallOverhangSpan(
     sampleRate: int,
     hallRt60Sec: float,
 ) -> float:
-    """R8: Remove concert-hall tail overhang (`min(0.18, 0.08 * RT60)`) & silent tail fade on CC64 spans."""
-    if hallRt60Sec < 1.0 or (e0 - s0) <= 0.35:
+    """Smooth continuous RT60 overhang trim (no cliff at 1.0s) & local-RMS tail check safe on stereo/NaN."""
+    rt60 = float(hallRt60Sec)
+    if not math.isfinite(rt60) or rt60 <= 0.50 or (e0 - s0) <= 0.35:
         return e0
-    overhang = min(0.18, 0.08 * hallRt60Sec)
+    overhang = float(np.clip(0.08 * (rt60 - 0.50), 0.0, 0.18))
     eEff = max(s0 + 0.16, e0 - overhang)
-    nSamp = int(len(audio)) if audio is not None else 0
+    mono = _audioToFiniteMono(audio)
+    nSamp = int(mono.size)
     if sampleRate > 0 and nSamp >= sampleRate // 4 and (eEff - s0) > 0.65:
         i0 = max(0, min(nSamp - 1, int(round(s0 * sampleRate))))
         i1 = max(i0 + 1, min(nSamp, int(round(eEff * sampleRate))))
         iTail = max(i0, i1 - int(round(0.15 * sampleRate)))
-        midRms = float(np.sqrt(np.mean(np.square(audio[i0:i1], dtype=np.float64))))
-        tailRms = float(np.sqrt(np.mean(np.square(audio[iTail:i1], dtype=np.float64)))) if i1 > iTail else midRms
-        if midRms > 1e-4 and tailRms < 0.10 * midRms:
+        iLocal = max(i0, iTail - int(round(0.40 * sampleRate)))
+        localRms = float(np.sqrt(np.mean(np.square(mono[iLocal:iTail])))) if iTail > iLocal else 0.0
+        tailRms = float(np.sqrt(np.mean(np.square(mono[iTail:i1])))) if i1 > iTail else localRms
+        if localRms > 1e-4 and tailRms < 0.10 * localRms:
             eEff = max(s0 + 0.16, eEff - 0.10)
     return eEff
+
+
+def _isPianoNote(n: NoteEvent) -> bool:
+    low = n.instrumentId.lower()
+    return "piano" in low or "keyboard" in low
+
+
+def _unaCordaSpanVelocities(sF: float, eF: float, notes: list[NoteEvent]) -> list[float]:
+    trackA = [n for n in notes if not getattr(n, "isAdvisoryRedNote", False)]
+    pianoOnly = [n for n in trackA if _isPianoNote(n)]
+    pool = pianoOnly if pianoOnly else trackA
+    return [
+        float(n.rawVelocity if n.rawVelocity is not None else n.velocity)
+        for n in pool
+        if (sF - 0.05) <= float(n.onsetSec) <= (eF + 0.05)
+    ]
 
 
 def _unaCordaSpanVelocityOk(
@@ -123,20 +227,18 @@ def _unaCordaSpanVelocityOk(
     maxMedianVel: float,
     durationSec: float = 0.0,
 ) -> bool:
-    """Reject bogus loud una_corda spans (median vel > 78, or full-piece >=65% span with median >= 64)."""
+    """Reject loud una_corda spans using Track-A piano notes only (preserves soft full-piece Preludes)."""
     if not notes:
         return True
-    vels = [
-        float(n.rawVelocity if n.rawVelocity is not None else n.velocity)
-        for n in notes
-        if (sF - 0.05) <= float(n.onsetSec) <= (eF + 0.05)
-    ]
-    if len(vels) < 4:
+    vels = _unaCordaSpanVelocities(sF, eF, notes)
+    if not vels:
         return True
+    if len(vels) < 4:
+        return max(vels) <= 84.0
     medV = float(np.median(vels))
     if medV > maxMedianVel:
         return False
-    if durationSec > 0.0 and (eF - sF) >= 0.65 * durationSec and medV >= 64.0:
+    if durationSec > 0.0 and (eF - sF) >= 0.65 * durationSec and medV >= 72.0:
         return False
     return True
 
@@ -149,34 +251,69 @@ def _debounceUnaCorda(
     notes: list[NoteEvent] | None = None,
     maxMedianVel: float = 78.0,
 ) -> list[PedalEvent]:
-    """FIX-03b + H-06: Merge CC67 gaps < 1.5s, drop micro-chatter < 1.5s, and reject loud (vel > 78) spans."""
+    """FIX-03b + H-06: Merge CC67 gaps < 1.5s, drop micro-chatter < 1.5s, and reject loud spans."""
     if not rawUna:
         return []
     ordered = sorted(rawUna, key=lambda p: (float(p.startSec), float(p.endSec)))
     merged: list[list[object]] = []
     for p in ordered:
-        s0, e0 = float(p.startSec), float(p.endSec)
+        s0, e0 = max(0.0, float(p.startSec)), float(p.endSec)
         if merged and s0 <= float(merged[-1][1]) + minGapSec:
             merged[-1][1] = max(float(merged[-1][1]), e0)
-            merged[-1][2] = max(float(merged[-1][2]), float(p.confidence))
+            merged[-1][2] = max(float(merged[-1][2]), _safeConf(p.confidence))
         else:
-            merged.append([s0, e0, float(p.confidence), p.ccNumber, p.pedalType, p.source])
+            merged.append([s0, e0, _safeConf(p.confidence), p.ccNumber, p.pedalType, p.source])
     effMinSpan = minSpanSec if durationSec >= 10.0 else min(minSpanSec, 0.25 * max(1.0, durationSec))
     out: list[PedalEvent] = []
     for s0, e0, conf, ccNum, pType, src in merged:
-        sF, eF = float(s0), min(float(durationSec), float(e0))
-        if (eF - sF) >= effMinSpan and _unaCordaSpanVelocityOk(sF, eF, notes, maxMedianVel, durationSec=durationSec):
+        sF, eF = max(0.0, float(s0)), min(float(durationSec), float(e0))
+        startR, endR = round(sF, 4), round(eF, 4)
+        if (endR - startR) >= effMinSpan and _unaCordaSpanVelocityOk(startR, endR, notes, maxMedianVel, durationSec=durationSec):
             out.append(
                 PedalEvent(
                     ccNumber=int(ccNum),
                     pedalType=pType,  # type: ignore[arg-type]
-                    startSec=round(sF, 4),
-                    endSec=round(eF, 4),
-                    confidence=min(1.0, max(0.0, float(conf))),
+                    startSec=startR,
+                    endSec=endR,
+                    confidence=_safeConf(float(conf)),
                     source=str(src),  # type: ignore[arg-type]
                 )
             )
     return out
+
+
+def _cleanSostenutoSpans(rawSost: list[PedalEvent], durationSec: float) -> list[PedalEvent]:
+    """Preserve CC66 sostenuto spans cleanly clamped to `[0, durationSec]` without merging into CC67."""
+    durMax = max(0.0, float(durationSec))
+    out: list[PedalEvent] = []
+    for p in sorted(rawSost, key=lambda x: (float(x.startSec), float(x.endSec))):
+        startR, endR = round(max(0.0, float(p.startSec)), 4), round(min(durMax, float(p.endSec)), 4)
+        if endR > startR:
+            out.append(
+                PedalEvent(
+                    ccNumber=p.ccNumber,
+                    pedalType=p.pedalType,
+                    startSec=startR,
+                    endSec=endR,
+                    confidence=_safeConf(p.confidence),
+                    source=p.source,
+                )
+            )
+    return out
+
+
+def _partitionPedals(pedals: list[PedalEvent]) -> tuple[list[PedalEvent], list[PedalEvent], list[PedalEvent]]:
+    rawSustain: list[PedalEvent] = []
+    rawUna: list[PedalEvent] = []
+    rawSost: list[PedalEvent] = []
+    for p in pedals:
+        if p.pedalType == "sustain":
+            rawSustain.append(p)
+        elif p.pedalType == "una_corda":
+            rawUna.append(p)
+        else:
+            rawSost.append(p)
+    return rawSustain, rawUna, rawSost
 
 
 def _demudPedalsHarmonicHalfpedal(
@@ -187,38 +324,39 @@ def _demudPedalsHarmonicHalfpedal(
     durationSec: float,
     hallRt60Sec: float = 0.0,
 ) -> list[PedalEvent]:
-    """
-    Sprint 3 + R8 + FIX-03b RT60-Aware Sustain & Una Corda Pedal Cleaner:
-      1. Coalesces neural CC64 sustain micro-flutter gaps (< 0.04s) BEFORE splitting.
-      2. Removes concert-hall tail overhang (`min(0.18, 0.08 * RT60)` sec) when `hallRt60Sec >= 1.0s`.
-      3. Splits overly long sustain spans at genuine bass root changes with RT60-aware damper flush gap.
-      4. Lifts pedal on rapid stepwise scalar runs and applies half-pedal duty-cycle on dense washes.
-      5. Debounces `una_corda` (CC67) spans (merges gaps < 1.5s, drops micro-chatter < 1.5s).
-    """
+    """RT60-aware Sustain (CC64), Una Corda (CC67), & Sostenuto (CC66) cleaner filtering Track-B red notes."""
     if not pedals:
         return []
+    trackANotes = [n for n in notes if not getattr(n, "isAdvisoryRedNote", False)]
+    rawSustain, rawUna, rawSost = _partitionPedals(pedals)
 
-    rawSustain = sorted([p for p in pedals if p.pedalType == "sustain"], key=lambda x: (x.startSec, x.endSec))
-    rawUna = [p for p in pedals if p.pedalType != "sustain"]
-    unaCorda = _debounceUnaCorda(rawUna, durationSec=durationSec, notes=notes)
+    unaCorda = _debounceUnaCorda(rawUna, durationSec=durationSec, notes=trackANotes)
+    sostenuto = _cleanSostenutoSpans(rawSost, durationSec=durationSec)
     if not rawSustain:
-        return unaCorda
+        outOnly = unaCorda + sostenuto
+        outOnly.sort(key=lambda p: (p.startSec, p.ccNumber, p.endSec))
+        return outOnly
 
     merged = _mergeTinySustainFragments(rawSustain)
-    harmCuts = _harmonicBassCuts(notes)
-    flushGap = min(0.085, 0.055 + 0.015 * max(0.0, float(hallRt60Sec) - 1.0))
+    harmCuts = _harmonicBassCuts(trackANotes)
+    rt60Safe = float(hallRt60Sec) if math.isfinite(float(hallRt60Sec)) else 0.0
+    flushGap = min(0.085, 0.055 + 0.015 * max(0.0, rt60Safe - 1.0))
 
-    orderedNotes = sorted(notes, key=lambda n: n.onsetSec)
+    orderedNotes = sorted(trackANotes, key=lambda n: (float(n.onsetSec), int(n.midiPitch)))
     allOnsets = np.array([n.onsetSec for n in orderedNotes], dtype=np.float64)
     allPitches = np.array([n.midiPitch for n in orderedNotes], dtype=np.int32)
+    allInsts = [n.instrumentId for n in orderedNotes]
 
     cleanedSustain: list[PedalEvent] = []
-    for s0, e0, conf in merged:
-        eEff = _trimHallOverhangSpan(s0, e0, audio, sampleRate, float(hallRt60Sec))
+    for s0, e0, conf, src in merged:
+        eEff = _trimHallOverhangSpan(float(s0), float(e0), audio, sampleRate, rt60Safe)
         cleanedSustain.extend(
-            _splitSustainSpan(s0, eEff, conf, harmCuts, allOnsets, allPitches, durationSec, flushGapSec=flushGap)
+            _splitSustainSpan(
+                float(s0), eEff, float(conf), harmCuts, allOnsets, allPitches, durationSec,
+                flushGapSec=flushGap, allInsts=allInsts, source=str(src),
+            )
         )
 
-    out = cleanedSustain + unaCorda
-    out.sort(key=lambda p: (p.startSec, p.ccNumber))
+    out = cleanedSustain + unaCorda + sostenuto
+    out.sort(key=lambda p: (p.startSec, p.ccNumber, p.endSec))
     return out
