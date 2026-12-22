@@ -15,143 +15,271 @@ Event to NoteEvent:
 NoteEvent to Note:
 • note_event2note
 • merge_zipped_note_events_and_ties_to_notes
-
 """
-import warnings
-from collections import Counter
-from typing import List, Tuple, Optional, Dict, Counter
+from __future__ import annotations
 
-from engine.neural.yourmt3.utils.note_event_dataclasses import Note, NoteEvent
-from engine.neural.yourmt3.utils.note_event_dataclasses import Event
-from engine.neural.yourmt3.utils.note2event import validate_notes, trim_overlapping_notes
+import math
+from collections import Counter
+from typing import List, Optional, Tuple
+
+from engine.neural.yourmt3.utils.note2event import trim_overlapping_notes, validate_notes
+from engine.neural.yourmt3.utils.note_event_dataclasses import Event, Note, NoteEvent
 
 MINIMUM_OFFSET_SEC = 0.01
+_DRUM_PROGRAM = 128
+_MAX_SHIFT_TICKS = 1000
+_DEFAULT_TPS = 100
+_DEFAULT_MAX_NOTE_DURATION_SEC = 16.0
 
 DECODING_ERR_TYPES = [
-    'decoding_time', 'Err/Missing prg in tie', 'Err/Missing tie', 'Err/Shift out of range', 'Err/Missing prg',
-    'Err/Missing vel', 'Err/Multi-tie type 1', 'Err/Multi-tie type 2', 'Err/Unknown event', 'Err/onset not found',
-    'Err/active ne incomplete', 'Err/merging segment tie', 'Err/long note > 10s'
+    "decoding_time",
+    "Err/Missing prg in tie",
+    "Err/Missing tie",
+    "Err/Shift out of range",
+    "Err/Missing prg",
+    "Err/Missing vel",
+    "Err/Note off without note on",
+    "Err/Multi-tie type 1",
+    "Err/Multi-tie type 2",
+    "Err/Unknown event",
+    "Err/onset not found",
+    "Err/active ne incomplete",
+    "Err/merging segment tie",
+    "Err/long note > 10s",
 ]
 
 
-def event2note_event(events: List[Event],
-                     start_time: float = 0.0,
-                     sort: bool = True,
-                     tps: int = 100) -> Tuple[List[NoteEvent], List[NoteEvent], List[Tuple[int]], Counter[str]]:
-    """Convert events to note events.
+def _append_unique_activity(last_activity: List[Tuple[int, int]], key: Tuple[int, int]) -> None:
+    if key not in last_activity:
+        last_activity.append(key)
 
-    Args:
-        events: A list of events.
-        start_time: The start time of the segment.
-        sort: Whether to sort the note events.
-        tps: Ticks per second.
 
-    Returns:
-        List[NoteEvent]: A list of note events.
-        List[NoteEvent]: A list of tie note events.
-        List[Tuple[int]]: A list of last activity of segment. [(program, pitch), ...]. This is useful
-            for validating notes within a batch of segments extracted from a file.
-        Counter[str]: A dictionary of error counters.
-    """
-    assert (start_time >= 0.)
-
-    # Collect tie events
-    tie_index = program_state = None
-    tie_note_events = []
-    last_activity = []  # For activity check and last activity of segment. [(program, pitch), ...]
-    error_counter = {}  # Add a dictionary to count the errors by their types
+def _collect_tie_events(
+    events: List[Event],
+    error_counter: Counter[str],
+) -> Tuple[Optional[int], Optional[int], List[NoteEvent], List[Tuple[int, int]]]:
+    tie_index: Optional[int] = None
+    program_state: Optional[int] = None
+    tie_note_events: List[NoteEvent] = []
+    last_activity: List[Tuple[int, int]] = []
 
     for i, e in enumerate(events):
-        try:
-            if e.type == 'tie':
-                tie_index = i
-                break
-            if e.type == 'shift':
-                break
-            elif e.type == 'program':
-                program_state = e.value
-            elif e.type == 'pitch':
-                if program_state is None:
-                    raise ValueError('Err/Missing prg in tie')
-                tie_note_events.append(
-                    NoteEvent(is_drum=False, program=program_state, time=None, velocity=1, pitch=e.value))
-                last_activity.append((program_state, e.value))  # (program, pitch)
-        except ValueError as ve:
-            error_type = str(ve)
-            error_counter[error_type] = error_counter.get(error_type, 0.) + 1
+        if e.type == "tie":
+            tie_index = i
+            break
+        if e.type in ("shift", "EOS"):
+            break
+        if e.type == "program":
+            program_state = e.value
+        elif e.type == "pitch":
+            if program_state is None:
+                error_counter["Err/Missing prg in tie"] += 1
+                continue
+            tie_note_events.append(NoteEvent(is_drum=False, program=program_state, time=None, velocity=1, pitch=e.value))
+            _append_unique_activity(last_activity, (program_state, e.value))
+    return tie_index, program_state, tie_note_events, last_activity
 
-    try:
-        if tie_index is None:
-            raise ValueError('Err/Missing tie')
-        else:
-            events = events[tie_index + 1:]
-    except ValueError as ve:
-        error_type = str(ve)
-        error_counter[error_type] = error_counter.get(error_type, 0.) + 1
+
+def _handle_pitch_event(
+    pitch: int,
+    program_state: Optional[int],
+    velocity_state: Optional[int],
+    event_time: float,
+    note_events: List[NoteEvent],
+    last_activity: List[Tuple[int, int]],
+) -> None:
+    if program_state is None:
+        raise ValueError("Err/Missing prg")
+    if velocity_state is None or velocity_state < 0:
+        raise ValueError("Err/Missing vel")
+    key = (program_state, pitch)
+    if velocity_state > 0:
+        _append_unique_activity(last_activity, key)
+    elif velocity_state == 0 and key in last_activity:
+        last_activity.remove(key)
+    else:
+        raise ValueError("Err/Note off without note on")
+    note_events.append(
+        NoteEvent(is_drum=False, program=program_state, time=event_time, velocity=velocity_state, pitch=pitch)
+    )
+
+
+def _process_main_event(
+    e: Event,
+    state: dict,
+    start_tick: int,
+    tps: int,
+    note_events: List[NoteEvent],
+    last_activity: List[Tuple[int, int]],
+) -> bool:
+    """Process one post-tie event; returns True if EOS reached."""
+    ev_type = e.type
+    if ev_type == "EOS":
+        return True
+    if ev_type in ("PAD", "UNK"):
+        return False
+    if ev_type == "shift":
+        if e.value <= 0 or e.value > _MAX_SHIFT_TICKS or e.value < state["last_shift"]:
+            raise ValueError("Err/Shift out of range")
+        state["last_shift"] = e.value
+        state["tick_state"] = start_tick + e.value
+        return False
+    if ev_type == "drum":
+        note_events.append(
+            NoteEvent(is_drum=True, program=_DRUM_PROGRAM, time=state["tick_state"] / tps, velocity=1, pitch=e.value)
+        )
+        return False
+    if ev_type == "program":
+        state["program_state"] = e.value
+        return False
+    if ev_type == "velocity":
+        state["velocity_state"] = e.value
+        return False
+    if ev_type == "pitch":
+        _handle_pitch_event(
+            e.value, state["program_state"], state["velocity_state"], state["tick_state"] / tps, note_events, last_activity
+        )
+        return False
+    if ev_type == "tie":
+        raise ValueError("Err/Multi-tie type 1" if state["tick_state"] == start_tick else "Err/Multi-tie type 2")
+    raise ValueError("Err/Unknown event")
+
+
+def event2note_event(
+    events: List[Event],
+    start_time: float = 0.0,
+    sort: bool = True,
+    tps: int = _DEFAULT_TPS,
+) -> Tuple[List[NoteEvent], List[NoteEvent], List[Tuple[int, int]], Counter[str]]:
+    """Convert raw codec `Event` stream to `(note_events, tie_note_events, last_activity, error_counter)`."""
+    if not isinstance(start_time, (int, float)) or not math.isfinite(float(start_time)) or float(start_time) < 0.0:
+        raise ValueError(f"start_time must be a finite float >= 0, got {start_time!r}")
+    if not isinstance(tps, int) or isinstance(tps, bool) or tps <= 0:
+        raise ValueError(f"tps must be a positive int, got {tps!r}")
+
+    error_counter: Counter[str] = Counter()
+    tie_index, program_state, tie_note_events, last_activity = _collect_tie_events(events, error_counter)
+    if tie_index is None:
+        error_counter["Err/Missing tie"] += 1
         return [], [], [], error_counter
 
-    # Collect main events:
-    note_events = []
-    velocity_state = None
-    start_tick = round(start_time * tps)
-    tick_state = start_tick
-    # keep the program_state of last tie event...
+    note_events: List[NoteEvent] = []
+    start_tick = round(float(start_time) * tps)
+    state = {"program_state": program_state, "velocity_state": None, "tick_state": start_tick, "last_shift": 0}
 
-    for e in events:
+    for e in events[tie_index + 1 :]:
         try:
-            if e.type == 'shift':
-                if e.value <= 0 or e.value > 1000:
-                    raise ValueError('Err/Shift out of range')
-                # tick_state += e.value
-                tick_state = start_tick + e.value
-            elif e.type == 'drum':
-                note_events.append(
-                    NoteEvent(is_drum=True, program=128, time=tick_state / tps, velocity=1, pitch=e.value))
-            elif e.type == 'program':
-                program_state = e.value
-            elif e.type == 'velocity':
-                velocity_state = e.value
-            elif e.type == 'pitch':
-                if program_state is None:
-                    raise ValueError('Err/Missing prg')
-                elif velocity_state is None:
-                    raise ValueError('Err/Missing vel')
-                # Check activity
-                if velocity_state > 0:
-                    last_activity.append((program_state, e.value))  # (program, pitch)
-                elif velocity_state == 0 and (program_state, e.value) in last_activity:
-                    last_activity.remove((program_state, e.value))
-                else:
-                    # print(f'tick_state: {tick_state}') # <-- This displays unresolved offset errors!!
-                    raise ValueError('Err/Note off without note on')
-                note_events.append(
-                    NoteEvent(is_drum=False,
-                              program=program_state,
-                              time=tick_state / tps,
-                              velocity=velocity_state,
-                              pitch=e.value))
-            elif e.type == 'EOS':
+            if _process_main_event(e, state, start_tick, tps, note_events, last_activity):
                 break
-            elif e.type == 'PAD':
-                continue
-            elif e.type == 'UNK':
-                continue
-            elif e.type == 'tie':
-                if tick_state == start_tick:
-                    raise ValueError('Err/Multi-tie type 1')
-                else:
-                    raise ValueError('Err/Multi-tie type 2')
-            else:
-                raise ValueError(f'Err/Unknown event')
         except ValueError as ve:
-            error_type = str(ve)
-            error_counter[error_type] = error_counter.get(error_type, 0.) + 1
+            error_counter[str(ve)] += 1
 
+    note_events = _drop_zero_duration_glitches(note_events)
     if sort:
-        note_events.sort(key=lambda n_ev: (n_ev.time, n_ev.is_drum, n_ev.program, n_ev.velocity, n_ev.pitch))
-        tie_note_events.sort(key=lambda n_ev: (n_ev.is_drum, n_ev.program, n_ev.pitch))
+        note_events = sorted(note_events, key=lambda n_ev: (n_ev.time, n_ev.is_drum, n_ev.program, n_ev.velocity, n_ev.pitch))
+        tie_note_events = sorted(tie_note_events, key=lambda n_ev: (n_ev.is_drum, n_ev.program, n_ev.pitch))
 
     return note_events, tie_note_events, last_activity, error_counter
+
+
+def _drop_zero_duration_glitches(note_events: List[NoteEvent]) -> List[NoteEvent]:
+    """Drop same-tick ON->OFF 0ms glitches (when no prior note was open) while preserving true legato OFF->ON."""
+    open_onset: dict[Tuple[int, int], Tuple[int, float]] = {}
+    dropped_indices: set[int] = set()
+
+    for idx, ne in enumerate(note_events):
+        if ne.time is None or ne.is_drum:
+            continue
+        key = (ne.program, ne.pitch)
+        if ne.velocity > 0:
+            if key not in open_onset:
+                open_onset[key] = (idx, float(ne.time))
+        elif ne.velocity == 0:
+            prev = open_onset.pop(key, None)
+            if prev is not None and prev[1] == float(ne.time):
+                dropped_indices.add(prev[0])
+                dropped_indices.add(idx)
+
+    if not dropped_indices:
+        return [ne for ne in note_events if ne.time is not None]
+    return [ne for idx, ne in enumerate(note_events) if idx not in dropped_indices and ne.time is not None]
+
+
+def _apply_note_event(
+    ne: NoteEvent,
+    active_note_events: dict[Tuple[int, int], NoteEvent],
+    notes: List[Note],
+) -> None:
+    if ne.is_drum:
+        if ne.velocity > 0:
+            notes.append(
+                Note(
+                    is_drum=True,
+                    program=_DRUM_PROGRAM,
+                    onset=ne.time,
+                    offset=ne.time + MINIMUM_OFFSET_SEC,
+                    pitch=ne.pitch,
+                    velocity=ne.velocity,
+                )
+            )
+        return
+
+    key = (ne.pitch, ne.program)
+    if ne.velocity > 0:
+        active_ne = active_note_events.get(key)
+        if active_ne is not None:
+            active_note_events.pop(key)
+            if active_ne.time is not None:
+                notes.append(Note(False, active_ne.program, active_ne.time, ne.time, active_ne.pitch, active_ne.velocity))
+        active_note_events[key] = ne
+    elif ne.velocity == 0:
+        active_ne = active_note_events.pop(key, None)
+        if active_ne is None:
+            raise ValueError("Err/onset not found")
+        if active_ne.time is not None:
+            notes.append(Note(False, active_ne.program, active_ne.time, ne.time, active_ne.pitch, active_ne.velocity))
+
+
+def _close_active_notes(
+    active_note_events: dict[Tuple[int, int], NoteEvent],
+    notes: List[Note],
+    end_time: Optional[float],
+    max_note_duration_sec: float,
+    error_counter: Counter[str],
+) -> None:
+    end_lim = float(end_time) if end_time is not None else None
+    for ne in active_note_events.values():
+        if ne.velocity <= 0:
+            continue
+        if ne.program is None or ne.pitch is None:
+            error_counter["Err/active ne incomplete"] += 1
+            continue
+        if ne.time is None:
+            continue
+        if end_lim is not None:
+            if ne.time >= end_lim:
+                continue
+            eof_offset = min(end_lim, ne.time + max_note_duration_sec)
+        else:
+            eof_offset = ne.time + MINIMUM_OFFSET_SEC
+        notes.append(
+            Note(is_drum=False, program=ne.program, onset=ne.time, offset=eof_offset, pitch=ne.pitch, velocity=ne.velocity)
+        )
+
+
+def _clamp_notes_to_end_time(notes: List[Note], end_time: Optional[float]) -> List[Note]:
+    if end_time is None:
+        return notes
+    end_lim = float(end_time)
+    clamped: List[Note] = []
+    for n in notes:
+        if n.onset is None or n.offset is None or n.onset >= end_lim:
+            continue
+        if n.offset > end_lim:
+            n.offset = end_lim
+        if n.offset > n.onset:
+            clamped.append(n)
+    return clamped
 
 
 def note_event2note(
@@ -161,147 +289,94 @@ def note_event2note(
     fix_offset: bool = True,
     trim_overlap: bool = True,
     end_time: Optional[float] = None,
-    max_note_duration_sec: float = 16.0,
+    max_note_duration_sec: float = _DEFAULT_MAX_NOTE_DURATION_SEC,
 ) -> Tuple[List[Note], Counter[str]]:
-    """Convert note events to notes.
-
-    Returns:
-        List[Note]: A list of merged note events.
-        Counter[str]: A dictionary of error counters.
-    """
-
-    notes = []
-    active_note_events = {}
-
-    error_counter = {}  # Add a dictionary to count the errors by their types
+    """Convert `NoteEvent` sequence to validated `Note` objects without mutating caller's input list."""
+    notes: List[Note] = []
+    active_note_events: dict[Tuple[int, int], NoteEvent] = {}
+    error_counter: Counter[str] = Counter()
 
     if tie_note_events is not None:
         for ne in tie_note_events:
             active_note_events[(ne.pitch, ne.program)] = ne
 
-    if sort:
-        note_events.sort(key=lambda ne: (ne.time, ne.is_drum, ne.pitch, ne.velocity, ne.program))
+    cleaned = _drop_zero_duration_glitches(note_events)
+    ordered = (
+        sorted(cleaned, key=lambda ne: (ne.time, ne.is_drum, ne.pitch, ne.velocity, ne.program))
+        if sort
+        else cleaned
+    )
 
-    for ne in note_events:
+    for ne in ordered:
         try:
-            if ne.time == None:
-                continue
-            elif ne.is_drum:
-                if ne.velocity == 1:
-                    notes.append(
-                        Note(is_drum=True,
-                             program=128,
-                             onset=ne.time,
-                             offset=ne.time + MINIMUM_OFFSET_SEC,
-                             pitch=ne.pitch,
-                             velocity=1))
-                else:
-                    continue
-            elif ne.velocity == 1:
-                active_ne = active_note_events.get((ne.pitch, ne.program))
-                if active_ne is not None:
-                    active_note_events.pop((ne.pitch, ne.program))
-                    notes.append(
-                        Note(False, active_ne.program, active_ne.time, ne.time, active_ne.pitch, active_ne.velocity))
-                active_note_events[(ne.pitch, ne.program)] = ne
-
-            elif ne.velocity == 0:
-                active_ne = active_note_events.pop((ne.pitch, ne.program), None)
-                if active_ne is not None:
-                    notes.append(
-                        Note(False, active_ne.program, active_ne.time, ne.time, active_ne.pitch, active_ne.velocity))
-                else:
-                    raise ValueError('Err/onset not found')
+            _apply_note_event(ne, active_note_events, notes)
         except ValueError as ve:
-            error_type = str(ve)
-            error_counter[error_type] = error_counter.get(error_type, 0.) + 1
+            error_counter[str(ve)] += 1
 
-    for ne in active_note_events.values():
-        try:
-            if ne.velocity == 1:
-                if ne.program == None or ne.pitch == None:
-                    raise ValueError('Err/active ne incomplete')
-                elif ne.time == None:
-                    continue
-                else:
-                    eof_offset = (
-                        min(float(end_time), ne.time + max_note_duration_sec)
-                        if (end_time is not None and float(end_time) > ne.time + MINIMUM_OFFSET_SEC)
-                        else ne.time + MINIMUM_OFFSET_SEC
-                    )
-                    notes.append(
-                        Note(is_drum=False,
-                             program=ne.program,
-                             onset=ne.time,
-                             offset=eof_offset,
-                             pitch=ne.pitch,
-                             velocity=1))
-        except ValueError as ve:
-            error_type = str(ve)
-            error_counter[error_type] = error_counter.get(error_type, 0.) + 1
+    _close_active_notes(active_note_events, notes, end_time, max_note_duration_sec, error_counter)
 
     if fix_offset:
-        for n in list(notes):
-            try:
-                if n.offset - n.onset > max_note_duration_sec:
-                    n.offset = n.onset + max_note_duration_sec
-                    raise ValueError('Err/long note > 10s')
-            except ValueError as ve:
-                error_type = str(ve)
-                error_counter[error_type] = error_counter.get(error_type, 0.) + 1
+        for n in notes:
+            if n.offset - n.onset > max_note_duration_sec:
+                n.offset = n.onset + max_note_duration_sec
+                error_counter["Err/long note > 10s"] += 1
 
     if sort:
-        notes.sort(key=lambda note: (note.onset, note.is_drum, note.program, note.velocity, note.pitch))
-
+        notes = sorted(notes, key=lambda note: (note.onset, note.is_drum, note.program, note.velocity, note.pitch))
     if fix_offset:
         notes = validate_notes(notes, fix=True)
-
     if trim_overlap:
         notes = trim_overlapping_notes(notes, sort=True)
-
+    notes = _clamp_notes_to_end_time(notes, end_time)
     return notes, error_counter
 
 
-def merge_zipped_note_events_and_ties_to_notes(zipped_note_events_and_ties,
-                                               force_note_off_missing_tie=True,
-                                               fix_offset=True,
-                                               end_time: Optional[float] = None,
-                                               max_note_duration_sec: float = 16.0) -> Tuple[List[Note], Counter[str]]:
-    """Merge zipped note events and ties.
-    
-    Args:
-        zipped_note_events_and_ties: A list of tuples of (note events, tie note events, last_activity, start time).
-        force_note_off_missing_tie: Whether to force note off for missing tie note events.
-        fix_offset: Whether to fix the offset of notes.
+def _has_early_reonset(nes: List[NoteEvent], key: Tuple[int, int], off_time: float) -> bool:
+    return any(
+        (not ne.is_drum) and ne.velocity > 0 and ne.time is not None and (ne.program, ne.pitch) == key and float(ne.time) <= off_time
+        for ne in nes
+    )
 
-    Returns:
-        List[Note]: A list of merged note events.
-        Counter[str]: A dictionary of error counters.
-    """
-    merged_note_events = []
-    prev_last_activity = None
-    seg_merge_err_cnt = Counter()
+
+def merge_zipped_note_events_and_ties_to_notes(
+    zipped_note_events_and_ties,
+    force_note_off_missing_tie: bool = True,
+    fix_offset: bool = True,
+    end_time: Optional[float] = None,
+    max_note_duration_sec: float = _DEFAULT_MAX_NOTE_DURATION_SEC,
+) -> Tuple[List[Note], Counter[str]]:
+    """Merge multi-segment `(note_events, tie_note_events, last_activity, start_time)` tuples into `Note`s."""
+    merged_note_events: List[NoteEvent] = []
+    prev_last_activity: Optional[List[Tuple[int, int]]] = None
+    last_onset_time: dict[Tuple[int, int], float] = {}
+    seg_merge_err_cnt: Counter[str] = Counter()
+
     for nes, tie_nes, last_activity, start_time in zipped_note_events_and_ties:
         if prev_last_activity is not None and force_note_off_missing_tie:
-            # Check mismatch between prev_last_activity and current tie_note_events
-            prog_pitch_tie = set([(ne.program, ne.pitch) for ne in tie_nes])
-            for prog_pitch_pla in prev_last_activity:  # (program, pitch) of previous last active notes
+            prog_pitch_tie = {(ne.program, ne.pitch) for ne in tie_nes}
+            for prog_pitch_pla in dict.fromkeys(prev_last_activity):
                 if prog_pitch_pla not in prog_pitch_tie:
-                    # last acitve notes of previous segment is missing in tie information.
-                    # We create a note off event for these notes at the beginning of current note events.
-                    merged_note_events.append(
-                        NoteEvent(is_drum=False,
-                                  program=prog_pitch_pla[0],
-                                  time=start_time,
-                                  velocity=0,
-                                  pitch=prog_pitch_pla[1]))
-                    seg_merge_err_cnt['Err/merging segment tie'] += 1
-            else:
-                pass
-        merged_note_events += nes
+                    prev_onset = last_onset_time.pop(prog_pitch_pla, None)
+                    off_time = (
+                        max(float(start_time), prev_onset + MINIMUM_OFFSET_SEC)
+                        if prev_onset is not None
+                        else float(start_time)
+                    )
+                    if not _has_early_reonset(nes, prog_pitch_pla, off_time):
+                        merged_note_events.append(
+                            NoteEvent(is_drum=False, program=prog_pitch_pla[0], time=off_time, velocity=0, pitch=prog_pitch_pla[1])
+                        )
+                        seg_merge_err_cnt["Err/merging segment tie"] += 1
+        for ne in nes:
+            if not ne.is_drum and ne.time is not None:
+                key = (ne.program, ne.pitch)
+                if ne.velocity > 0:
+                    last_onset_time[key] = float(ne.time)
+                elif ne.velocity == 0:
+                    last_onset_time.pop(key, None)
+        merged_note_events.extend(nes)
         prev_last_activity = last_activity
 
-    # merged_note_events to notes
     notes, err_cnt = note_event2note(
         merged_note_events,
         tie_note_events=None,
@@ -309,7 +384,5 @@ def merge_zipped_note_events_and_ties_to_notes(zipped_note_events_and_ties,
         end_time=end_time,
         max_note_duration_sec=max_note_duration_sec,
     )
-
-    # gather error counts
     err_cnt.update(seg_merge_err_cnt)
     return notes, err_cnt

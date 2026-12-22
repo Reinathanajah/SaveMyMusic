@@ -1,18 +1,15 @@
 import math
 import copy
-import glob
 import numpy as np
 from pathlib import Path
-import time
 import os
 import wave
 
 import json
-import pretty_midi
 import pickle
 import torch
 import random
-from collections import defaultdict, deque
+from collections import defaultdict
 import csv
 
 
@@ -30,187 +27,147 @@ class Note:
         return str(self.__dict__)
 
 def parseControlChangeSwitch(ccSeq, controlNumber, onThreshold = 64, endT = None):
-
     runningStatus = False
-
     seqEvent = []
-
     currentEvent = None
     currentStatus = False
+    tCur = 0.0
 
-    time = 0
+    for c in sorted(ccSeq, key=lambda x: x.time):
+        if c.number != controlNumber:
+            continue
+        tCur = c.time
+        currentStatus = c.value >= onThreshold
 
-    for c in ccSeq:
-        if c.number == controlNumber:
-            time = c.time
-            if c.value>=onThreshold:
-                currentStatus = True
-            else:
-                currentStatus = False
-        
         if runningStatus != currentStatus:
-            if currentStatus == True:
-                #use negative number as pitch for the control change event
-                # the velocity of a pedal is normalized to 0-1, where values smaller than off is cut off
-                currentEvent = Note(time, None, -controlNumber, 127)
-            else:
-                currentEvent.end = time
-                seqEvent.append(currentEvent)
-
-
+            if currentStatus:
+                # Negative pitch encodes control change event
+                currentEvent = Note(tCur, None, -controlNumber, 127)
+            elif currentEvent is not None:
+                currentEvent.end = tCur
+                if currentEvent.end > currentEvent.start:
+                    seqEvent.append(currentEvent)
+                currentEvent = None
 
         runningStatus = currentStatus
 
-
-    if runningStatus and endT is not None:
-        # process the case where the state is not closed off at the end
-        # print("Warning: running status {} not closed at the end".format(controlNumber));
-        currentEvent.end = max(endT, time)
+    if runningStatus and endT is not None and currentEvent is not None:
+        currentEvent.end = max(endT, tCur)
         if currentEvent.end > currentEvent.start:
             seqEvent.append(currentEvent)
 
-            
-
     return seqEvent
 
-def parseEventAll(notesList, ccList, supportedCC = [64, 66, 67], extendSustainPedal = False, pedal_ext_offset = 0.0):
-    
-    # CC 64: sustain
-    # CC 66: sostenuto
-    # CC 67: una conda
-    # normalize all velocity of notes
-
-    notesList = [ Note(**n.__dict__) for n in notesList]
-    notesList.sort(key = lambda x: (x.start, x.end,x.pitch))
+def parseEventAll(notesList, ccList, supportedCC = (64, 66, 67), extendSustainPedal = False, pedal_ext_offset = 0.0):
+    # CC 64: sustain, CC 66: sostenuto, CC 67: una corda
+    notesList = [
+        Note(
+            n.start,
+            n.end,
+            n.pitch,
+            n.velocity,
+            getattr(n, "hasOnset", True),
+            getattr(n, "hasOffset", True),
+        )
+        for n in notesList
+    ]
+    notesList.sort(key = lambda x: (x.start, x.end, x.pitch))
 
     for n in notesList:
-        assert n.start < n.end
+        if not (n.start < n.end):
+            raise ValueError(f"Invalid note with start >= end: {n}")
 
+    lastT = max((n.end for n in notesList), default=0.0)
 
-    # get the ending time of the last note event for the missing off event at the boundary 
-    lastT = max([n.end for n in notesList])
-
-
-
-    
+    sustainEvents = None
     if extendSustainPedal:
-        # currently ignore cc 66
         sustainEvents = parseControlChangeSwitch(ccList, controlNumber = 64, endT = lastT)
-        sustainEvents.sort(key = lambda x: (x.start, x.end,x.pitch))
-
+        sustainEvents.sort(key = lambda x: (x.start, x.end, x.pitch))
         if pedal_ext_offset != 0.0:
+            shifted = []
             for n in sustainEvents:
-                n.start += pedal_ext_offset
-                n.end += pedal_ext_offset
-
+                sNew = max(0.0, n.start + pedal_ext_offset)
+                eNew = n.end + pedal_ext_offset
+                if eNew > sNew:
+                    shifted.append(Note(sNew, eNew, n.pitch, n.velocity))
+            sustainEvents = shifted
         notesList = extendPedal(notesList, sustainEvents)
-    
     else:
-    # remove overlappings, als remove n.start>=n.end
         notesList = resolveOverlapping(notesList)
     validateNotes(notesList)
 
-
     eventSeqs = [notesList]
-    # parse CC 64 for 
-
     for ccNum in supportedCC:
-        ccSeq = parseControlChangeSwitch(ccList, controlNumber = ccNum, endT=lastT)
+        if ccNum == 64 and sustainEvents is not None:
+            ccSeq = [Note(p.start, p.end, p.pitch, p.velocity) for p in sustainEvents]
+        else:
+            ccSeq = parseControlChangeSwitch(ccList, controlNumber = ccNum, endT = lastT)
         eventSeqs.append(ccSeq)
-    
+
     events = sum(eventSeqs, [])
-
-    # sort all events by the beginning
-    events.sort(key = lambda x: (x.start, x.end,x.pitch))
-
-
-
+    events.sort(key = lambda x: (x.start, x.end, x.pitch))
     return events
-     
+
 def extendPedal(note_events, pedal_events):
-        note_events.sort(key = lambda x: (x.start, x.end,x.pitch))
-        pedal_events.sort(key = lambda x: (x.start, x.end,x.pitch))
-        ex_note_events = []
+    cloned = [
+        Note(
+            n.start,
+            n.end,
+            n.pitch,
+            n.velocity,
+            getattr(n, "hasOnset", True),
+            getattr(n, "hasOffset", True),
+        )
+        for n in note_events
+    ]
+    cloned.sort(key = lambda x: (x.start, x.end, x.pitch))
+    peds = sorted(pedal_events, key = lambda x: (x.start, x.end, x.pitch))
 
-        idx = 0     
+    # Resolve same-pitch overlap before pedal extension
+    bufferDict = {}
+    for idx, noteEvent in enumerate(cloned):
+        midiNote = noteEvent.pitch
+        if midiNote in bufferDict:
+            prevIdx = bufferDict[midiNote]
+            if cloned[prevIdx].end > noteEvent.start:
+                cloned[prevIdx].end = noteEvent.start
+        bufferDict[midiNote] = idx
 
-        buffer_dict = {}
-        nIn = len(note_events)
-        
+    # O((N + P) log(N + P)) two-pointer sweep without multi-pedal chain extension
+    orderByEnd = sorted(range(len(cloned)), key = lambda i: cloned[i].end)
+    pIdx = 0
+    nPeds = len(peds)
+    for i in orderByEnd:
+        origEnd = cloned[i].end
+        while pIdx < nPeds and peds[pIdx].end <= origEnd:
+            pIdx += 1
+        if pIdx < nPeds and peds[pIdx].start <= origEnd < peds[pIdx].end:
+            cloned[i].end = peds[pIdx].end
 
-        
-        for note_event  in note_events:
+    cloned.sort(key = lambda x: (x.start, x.end, x.pitch))
+    if len(cloned) != len(note_events):
+        raise ValueError("extendPedal changed note count unexpectedly")
 
-            midi_note = note_event.pitch
-            if midi_note in buffer_dict.keys():
-                _idx = buffer_dict[midi_note]
-                if ex_note_events[_idx].end > note_event.start:
-                    ex_note_events[_idx].end = note_event.start
-
-
-            for curPedal in pedal_events:
-                if note_event.end< curPedal.end and note_event.end>curPedal.start:
-                    note_event.end = curPedal.end
-
-            
-            buffer_dict[midi_note] = idx
-            idx += 1
-            ex_note_events.append(note_event)
-
-        # print("haha")
-        ex_note_events.sort(key = lambda x: (x.start, x.end,x.pitch))
-
-        nOut = len(ex_note_events)
-        assert(nOut == nIn)
-
-        ex_note_events = resolveOverlapping(ex_note_events)
-        validateNotes(ex_note_events)
-        return ex_note_events
+    exNoteEvents = resolveOverlapping(cloned)
+    validateNotes(exNoteEvents)
+    return exNoteEvents
 
 def resolveOverlapping(note_events):
-    note_events.sort(key = lambda x: (x.start, x.end,x.pitch))
+    note_events.sort(key = lambda x: (x.start, x.end, x.pitch))
 
     ex_note_events = []
-
-    idx = 0     
-
     buffer_dict = {}
-    
-
-    
-    for note_event  in note_events:
-
+    for idx, note_event in enumerate(note_events):
         midi_note = note_event.pitch
-        # note_event.end = max(note_event.start+1e-5, note_event.end)
-        # note_event.end = max(note_event.start+1e-5, note_event.end)
-
-        if midi_note in buffer_dict.keys():
-            _idx = buffer_dict[midi_note]
-            if ex_note_events[_idx].end > note_event.start:
-                ex_note_events[_idx].end = note_event.start
-
-
-        
+        if midi_note in buffer_dict:
+            prevIdx = buffer_dict[midi_note]
+            if ex_note_events[prevIdx].end > note_event.start:
+                ex_note_events[prevIdx].end = note_event.start
         buffer_dict[midi_note] = idx
-        idx += 1
-
         ex_note_events.append(note_event)
 
-    ex_note_events.sort(key = lambda x: (x.start, x.end,x.pitch))
-
-    # else:
-        # print("overlappingOnsetOffset", note_event)
-
-    # remove all notes that has start == end
-    n1 = len(ex_note_events)
-    error_notes = [n for n in ex_note_events if not n.start<n.end]
-    ex_note_events = [n for n in ex_note_events if n.start<n.end]
-    n2 = len(ex_note_events)
-    if n1!=n2:
-        print("!!!!!!!!!!!!!!!!!!!!!!!!!")
-        print(error_notes)
-
-
+    ex_note_events.sort(key = lambda x: (x.start, x.end, x.pitch))
+    ex_note_events = [n for n in ex_note_events if n.start < n.end]
     validateNotes(ex_note_events)
     return ex_note_events
 
@@ -218,12 +175,12 @@ def resolveOverlapping(note_events):
 def validateNotes(notes):
     pitches = defaultdict(list)
     for n in notes:
-        if len(pitches[n.pitch])>0:
+        if len(pitches[n.pitch]) > 0:
             nPrev = pitches[n.pitch][-1]
-            assert n.start >= nPrev.end, str(n)+ str(nPrev)
-        
-        assert n.start < n.end, n
-
+            if n.start < nPrev.end:
+                raise ValueError(f"Overlapping or unsorted notes for pitch {n.pitch}: {nPrev} followed by {n}")
+        if not (n.start < n.end):
+            raise ValueError(f"Non-positive duration note: {n}")
         pitches[n.pitch].append(n)
 
 
@@ -248,32 +205,26 @@ def querySingleInterval(start, end, index):
     return r_loc
 
 
+def _normalizePcmArray(arr: np.ndarray) -> np.ndarray:
+    if arr.dtype == np.uint8:
+        return (arr.astype(np.float32) - 128.0) / 128.0
+    if np.issubdtype(arr.dtype, np.integer):
+        scale = float(-np.iinfo(arr.dtype).min)
+        return np.divide(arr, scale, dtype=np.float32)
+    return np.asarray(arr, dtype=np.float32)
+
+
 def createDataset(datasetPath, extendPedal = True):
-
-    # create dataset 
-
-
-    filenameAll = []
-
+    import pretty_midi
     samplesAll = []
-
     for path in Path(datasetPath).rglob('*/*.midi'):
-        t1 = time.time()
-        # also find the correspoding audio file
-
-        
         midiFile = pretty_midi.PrettyMIDI(str(path))
-        assert(len(midiFile.instruments) == 1)
+        if len(midiFile.instruments) != 1:
+            raise ValueError(f"Expected 1 MIDI instrument track in {path}, got {len(midiFile.instruments)}")
 
         inst = midiFile.instruments[0]
-        events = parseEventAll(inst.notes, inst.control_changes, extendPedal)
-
-        t2 = time.time()
-        # also read meta info from the wav file
-
+        events = parseEventAll(inst.notes, inst.control_changes, extendSustainPedal=extendPedal)
         relPath = path.relative_to(datasetPath)
-
-        # wavPath = stem.joinpath("wav")
         wavPath = path.with_suffix(".wav")
 
         with wave.open(str(wavPath)) as f:
@@ -281,287 +232,192 @@ def createDataset(datasetPath, extendPedal = True):
             nSamples = f.getnframes()
             nChannel = f.getnchannels()
 
-        
-
-        # read meta information about the wav file
-        print(relPath)
-        print("nSamples:{} fs:{} nChannel:{}".format(nSamples, fs, nChannel))
-        # print(events)
-
-        sample = {"relPath": relPath, "nSamples":nSamples, "fs": fs, "nChannel": nChannel, "notes":  events}
-        samplesAll.append(sample)
-
+        samplesAll.append({"relPath": relPath, "nSamples": nSamples, "fs": fs, "nChannel": nChannel, "notes": events})
     return samplesAll
 
+
 def parseMIDIFile(midiPath, extendSustainPedal=False, pedal_ext_offset = 0.0):
-    # hack for the maps dataset
-    pretty_midi.pretty_midi.MAX_TICK = 1e10
-    midiFile = pretty_midi.PrettyMIDI(midiPath)
-    assert(len(midiFile.instruments) == 1)
+    import pretty_midi
+    origMaxTick = pretty_midi.pretty_midi.MAX_TICK
+    try:
+        pretty_midi.pretty_midi.MAX_TICK = 1e10
+        midiFile = pretty_midi.PrettyMIDI(midiPath)
+    finally:
+        pretty_midi.pretty_midi.MAX_TICK = origMaxTick
+    if len(midiFile.instruments) != 1:
+        raise ValueError(f"Expected 1 MIDI instrument track in {midiPath}, got {len(midiFile.instruments)}")
 
     inst = midiFile.instruments[0]
-    events = parseEventAll(inst.notes, inst.control_changes, extendSustainPedal=extendSustainPedal, pedal_ext_offset = pedal_ext_offset)
-    return events
+    return parseEventAll(
+        inst.notes,
+        inst.control_changes,
+        extendSustainPedal=extendSustainPedal,
+        pedal_ext_offset=pedal_ext_offset,
+    )
+
+
+def _loadMaestroEntries(datasetPath, entries, extendSustainPedal):
+    import pretty_midi
+    samplesAll = []
+    for raw in entries:
+        e = dict(raw)
+        midiPath = os.path.join(datasetPath, e["midi_filename"])
+        audioPath = os.path.join(datasetPath, e["audio_filename"])
+        midiFile = pretty_midi.PrettyMIDI(midiPath)
+        if len(midiFile.instruments) != 1:
+            raise ValueError(f"Expected 1 MIDI instrument track in {midiPath}, got {len(midiFile.instruments)}")
+        inst = midiFile.instruments[0]
+        events = parseEventAll(inst.notes, inst.control_changes, extendSustainPedal=extendSustainPedal)
+        with wave.open(audioPath) as f:
+            fs = f.getframerate()
+            nSamples = f.getnframes()
+            nChannel = f.getnchannels()
+        e["notes"] = events
+        e["fs"] = fs
+        e["nSamples"] = nSamples
+        e["nChannel"] = nChannel
+        samplesAll.append(e)
+    return samplesAll
 
 
 def createDatasetMaestro(datasetPath, datasetMetaJsonPath, extendSustainPedal=False):
     datasetMetaJsonPath = Path(datasetMetaJsonPath)
-
-    samplesAll = []
-
     with datasetMetaJsonPath.open() as f:
-        metaInfo = json.load(f)
-        for e in metaInfo:
-            print(e)
-            e = dict(e)
-            midiPath = os.path.join(datasetPath, e["midi_filename"])
-            audioPath = os.path.join(datasetPath, e["audio_filename"])
-            
-            midiFile = pretty_midi.PrettyMIDI(midiPath)
-            assert(len(midiFile.instruments) == 1)
+        return _loadMaestroEntries(datasetPath, json.load(f), extendSustainPedal)
 
-            inst = midiFile.instruments[0]
-            if len(midiFile.instruments)>1:
-                raise Exception("contains more than one track")
-            events = parseEventAll(inst.notes, inst.control_changes, extendSustainPedal=extendSustainPedal)
-
-
-            with wave.open(audioPath) as f:
-                fs = f.getframerate()
-                nSamples = f.getnframes()
-                nChannel = f.getnchannels()
-
-
-            e["notes"] = events
-            e["fs"] = fs
-            e["nSamples"] = nSamples
-            e["nChannel"] = nChannel
-            samplesAll.append(e)
-
-    return samplesAll
 
 def createDatasetMaestroCSV(datasetPath, datasetMetaCSVPath, extendSustainPedal=False):
     datasetMetaCSVPath = Path(datasetMetaCSVPath)
-
-    samplesAll = []
-
     with datasetMetaCSVPath.open() as f:
-        # metaInfo = json.load(f)
-        metaInfo = csv.DictReader(f)
-        for e in metaInfo:
-            print(e)
-            midiPath = os.path.join(datasetPath, e["midi_filename"])
-            audioPath = os.path.join(datasetPath, e["audio_filename"])
-            
-            midiFile = pretty_midi.PrettyMIDI(midiPath)
-            assert(len(midiFile.instruments) == 1)
-
-            inst = midiFile.instruments[0]
-            if len(midiFile.instruments)>1:
-                raise Exception("contains more than one track")
-            events = parseEventAll(inst.notes, inst.control_changes, extendSustainPedal=extendSustainPedal)
-
-
-            with wave.open(audioPath) as f:
-                fs = f.getframerate()
-                nSamples = f.getnframes()
-                nChannel = f.getnchannels()
-
-
-            e["notes"] = events
-            e["fs"] = fs
-            e["nSamples"] = nSamples
-            e["nChannel"] = nChannel
-            samplesAll.append(e)
-
-    return samplesAll
+        return _loadMaestroEntries(datasetPath, csv.DictReader(f), extendSustainPedal)
 
 
 def readAudioSlice(audioPath, begin, end, normalize=True, targetFs=None):
+    if begin > end:
+        raise ValueError(f"readAudioSlice begin ({begin}) must be <= end ({end})")
     from scipy.io import wavfile
-    import scipy.io
     fs, data = wavfile.read(audioPath, mmap = True)
-        
-    b = math.floor((begin)*fs)
-    e = math.floor(end*fs)
-    dur = e - b 
-    e = b+ dur
+    try:
+        b = math.floor(begin * fs)
+        e = math.floor(end * fs)
+        dur = max(0, e - b)
+        l = data.shape[0]
+        nCh = 1 if data.ndim == 1 else data.shape[1]
 
-    l = data.shape[0]
+        lo = max(0, min(b, l))
+        hi = max(lo, min(e, l))
+        sliced = data[lo:hi]
+        if sliced.ndim == 1:
+            sliced = sliced[:, np.newaxis]
+        result = np.array(sliced, copy=True)
+    finally:
+        mm = getattr(data, "_mmap", None)
+        if mm is not None:
+            mm.close()
 
-    if len(data.shape) == 1:
-        data = data[:, np.newaxis]
-
-    result = (data[max(b,0): min(e,l), :])
-
-    lPad = max(-b, 0)
-    rPad = max(e-l, 0)
+    if hi == lo:
+        lPad, rPad = dur, 0
+    else:
+        lPad, rPad = max(0, -b), max(0, e - l)
 
     if normalize:
-        if np.issubdtype(result.dtype, np.integer):
-            tMax = (np.iinfo(result.dtype)).max
-            result = np.divide(result, tMax, dtype=np.float32)
-        else:
-            result = np.asarray(result, dtype=np.float32)
+        result = _normalizePcmArray(result)
 
-    if lPad >0 or rPad>0:
-        result = np.pad(result,  ((lPad, rPad),(0,0)), 'constant')
+    if lPad > 0 or rPad > 0:
+        result = np.pad(result, ((lPad, rPad), (0, 0)), 'constant')
+    elif result.shape[0] == 0:
+        result = result.reshape(0, nCh)
 
-    if targetFs is not None and fs != targetFs and result.shape[0] > 0:
-        import soxr
-        result = soxr.resample(np.asarray(result, dtype=np.float32), fs, int(targetFs)).astype(np.float32)
+    if targetFs is not None and fs != int(targetFs):
+        if result.shape[0] > 0:
+            import soxr
+            result = soxr.resample(np.asarray(result, dtype=np.float32), fs, int(targetFs)).astype(np.float32)
         fs = int(targetFs)
 
     return result, fs
 
 # resolution can be as high as 32767, however it may not be supported by certain DAW
-def writeMidi(notes, resolution = 960): 
+def writeMidi(notes, resolution = 960):
+    import pretty_midi
     validateNotes(notes)
-    # outputMidi = pretty_midi.PrettyMIDI(resolution=32767)
     outputMidi = pretty_midi.PrettyMIDI(resolution=resolution)
-
     piano_program = pretty_midi.instrument_name_to_program('Acoustic Grand Piano')
-    piano= pretty_midi.Instrument(program = piano_program)
-
+    piano = pretty_midi.Instrument(program = piano_program)
 
     for note in notes:
-        if note.pitch>0:
-            note = pretty_midi.Note(start = note.start,
-                                    end = note.end,
-                                    pitch = note.pitch,
-                                    velocity = note.velocity)
-            piano.notes.append(note)
+        vel = max(0, min(127, int(round(note.velocity))))
+        if note.pitch >= 0:
+            pVal = max(0, min(127, int(note.pitch)))
+            piano.notes.append(pretty_midi.Note(start=note.start, end=note.end, pitch=pVal, velocity=vel))
         else:
-            cc_on = pretty_midi.ControlChange(-note.pitch, note.velocity, note.start)
-            cc_off = pretty_midi.ControlChange(-note.pitch, 0, note.end)
-
-            piano.control_changes.append(cc_on)
-            piano.control_changes.append(cc_off)
-            
-            
-
+            ccNum = max(0, min(127, int(-note.pitch)))
+            piano.control_changes.append(pretty_midi.ControlChange(ccNum, vel, note.start))
+            piano.control_changes.append(pretty_midi.ControlChange(ccNum, 0, note.end))
 
     outputMidi.instruments.append(piano)
     return outputMidi
 
 
 class DatasetMaestro:
-    def __init__(self, datasetPath,  datasetAnnotationPicklePath):
+    def __init__(self, datasetPath, datasetAnnotationPicklePath):
         self.datasetPath = datasetPath
         self.datasetAnnotationPicklePath = datasetAnnotationPicklePath
 
-        t1 = time.time()
-        print("loading the annotation file...")
         with open(datasetAnnotationPicklePath, "rb") as f:
             self.data = pickle.load(f)
-        t2 = time.time()
-        
+
         self.durations = [float(_["duration"]) for _ in self.data]
-        totalTime = sum(self.durations)
-
-        print("n:", len(self.data), " totalDuration: ", totalTime,  " elapsed:", t2-t1)
-
-
-        print("creating index for notes in all pieces...")
-
-
-        t1 = time.time()
         for e in self.data:
             e["index"] = createIndexEvents(e["notes"])
-        
-        t2 = time.time()
-        print("elapsed:", t2-t1)
 
     def __getstate__(self):
-        return {"datasetPath":self.datasetPath,  "datasetAnnotationPicklePath": self.datasetAnnotationPicklePath}
+        return {"datasetPath": self.datasetPath, "datasetAnnotationPicklePath": self.datasetAnnotationPicklePath}
 
     def __setstate__(self, d):
-        datasetPath = d["datasetPath"]
-        datasetAnnotationPicklePath = d["datasetAnnotationPicklePath"]
-        self.__init__(datasetPath, datasetAnnotationPicklePath)
+        self.__init__(d["datasetPath"], d["datasetAnnotationPicklePath"])
 
     def getSample(self, idx, normalize=True):
-        # for evaluation
-        e=self.data[idx]
-
+        e = self.data[idx]
         notes = e["notes"]
         audioName = e["audio_filename"]
-
-        audioPath = e["audio_filename"]
-        audioPath = os.path.join(self.datasetPath, audioPath)
+        audioPath = os.path.join(self.datasetPath, audioName)
         from scipy.io import wavfile
-        fs, result= wavfile.read(audioPath, mmap = False)
-
+        fs, result = wavfile.read(audioPath, mmap = False)
         if normalize:
-            tMax = (np.iinfo(result.dtype)).max
-            result = np.divide(result, tMax, dtype=np.float32)
-
-
-        #  readAudio
-
+            result = _normalizePcmArray(result)
         return audioName, notes, result, fs
 
-
     def getPath(self, idx):
-        # for evaluation
-        e=self.data[idx]
-
-        notes = e["notes"]
-        audioName = e["audio_filename"]
-
-        audioPath = e["audio_filename"]
-        audioPath = os.path.join(self.datasetPath, audioPath)
-        return audioPath
-     
-
-
+        e = self.data[idx]
+        return os.path.join(self.datasetPath, e["audio_filename"])
 
     def fetchData(self, idx, begin, end, audioNormalize, notesStrictlyContained):
-        e= self.data[idx]
-        
-        # fetch the notes in this interval
-        if end <0 and begin<0:
+        e = self.data[idx]
+        if end < 0 and begin < 0:
             noteIndices = []
         else:
-            noteIndices = querySingleInterval(max(begin,0.0), max(end,0.0), e["index"])
+            noteIndices = querySingleInterval(max(begin, 0.0), max(end, 0.0), e["index"])
 
-        notes = [e["notes"][int(_)] for _ in noteIndices]
-        # print("be",begin,end)
-
-        # for handling notes that goes beyond the current window
-
+        rawNotes = [e["notes"][int(_)] for _ in noteIndices]
         if notesStrictlyContained:
-            # notes = [_ for _ in notes if _.start>= begin and _.end<end]
-            notes = [Note( _.start-begin,
-                           _.end-begin,
-                           _.pitch, _.velocity)
-                           for _ in notes if _.start>=begin and _.end<end]
-            
+            notes = [
+                Note(_.start - begin, _.end - begin, _.pitch, _.velocity)
+                for _ in rawNotes
+                if _.start >= begin and _.end < end and _.end > _.start
+            ]
         else:
-            # trim the notes by the boudnary, notes overlapping between segments will be merged during inference
-            notes = [Note(max(_.start,begin) - begin,
-                          min(_.end ,end) - begin, 
-                          _.pitch, 
-                          _.velocity,
-                          _.start>=begin,
-                          _.end<end)  for _ in notes]
+            notes = []
+            for _ in rawNotes:
+                s = max(_.start, begin) - begin
+                tEnd = min(_.end, end) - begin
+                if tEnd > s:
+                    notes.append(Note(s, tEnd, _.pitch, _.velocity, _.start >= begin, _.end < end))
 
+        # FNCLS does not guarantee chronological order; sort before downstream validateNotes/prepareIntervals
+        notes.sort(key=lambda x: (x.start, x.end, x.pitch))
 
-        # for n in notes:
-            # assert(n.start>=0), n
-            # assert(n.end<=end-begin), n
-
-        # fetch the corresponding audio chunk from the file
-
-        audioPath = e["audio_filename"]
-        audioPath = os.path.join(self.datasetPath, audioPath)
-
-        audioSlice, fs = readAudioSlice(audioPath, begin,end, audioNormalize)
-
-        # if self.transforms is not None:
-            # for t in self.transforms:
-                # notes, audioSlice = t(notes, audioSlice)
-
+        audioPath = os.path.join(self.datasetPath, e["audio_filename"])
+        audioSlice, fs = readAudioSlice(audioPath, begin, end, audioNormalize)
         return notes, audioSlice, fs
 
         
@@ -627,17 +483,13 @@ class AugmentatorPitchShiftOnly:
 
         y_out = tfm.build_array(input_array=x, sample_rate_in=self.sampleRate)
 
-        nSampleOut  = y_out.shape[0] 
-
-        if nSampleOut!= nSample:
-            print("size changed!!")
+        nSampleOut = y_out.shape[0]
+        if nSampleOut != nSample:
             if nSampleOut > nSample:
-                y_out = y_out[:nSample,:]
+                y_out = y_out[:nSample]
             else:
-                y_out = np.pad(y_out, ((0,nSample-nSampleOut), (0,0)), 'constant')
-            
-
-
+                padSpec = ((0, nSample - nSampleOut),) + ((0, 0),) * (y_out.ndim - 1)
+                y_out = np.pad(y_out, padSpec, 'constant')
         return y_out
 
 class Augmentator:
@@ -723,17 +575,13 @@ class Augmentator:
         if random.random()>self.byPassProb:
             y_out = np.clip(y_out, -1,1)
 
-        nSampleOut  = y_out.shape[0] 
-
-        if nSampleOut!= nSample:
-            print("size changed by sox!!")
+        nSampleOut = y_out.shape[0]
+        if nSampleOut != nSample:
             if nSampleOut > nSample:
-                y_out = y_out[:nSample,:]
+                y_out = y_out[:nSample]
             else:
-                y_out = np.pad(y_out, ((0,nSample-nSampleOut), (0,0)), 'constant')
-            
-
-
+                padSpec = ((0, nSample - nSampleOut),) + ((0, 0),) * (y_out.ndim - 1)
+                y_out = np.pad(y_out, padSpec, 'constant')
         return y_out
 
 class AugmentatorAudiomentations:
@@ -745,7 +593,7 @@ class AugmentatorAudiomentations:
                  convIRFolder = None,
                  noiseFolder = None,
                  ):
-        from audiomentations import AddGaussianSNR, Compose, PitchShift,AddShortNoises, ApplyImpulseResponse, AddBackgroundNoise, SevenBandParametricEQ, PolarityInversion, Reverse
+        from audiomentations import AddGaussianSNR, Compose, PitchShift, ApplyImpulseResponse, AddBackgroundNoise, SevenBandParametricEQ, PolarityInversion, Reverse
 
         transformList = [
                     PitchShift(*pitchShiftRange, p = 0.5),
@@ -758,8 +606,7 @@ class AugmentatorAudiomentations:
         if convIRFolder is not None:
             irPath = Path(convIRFolder)
             fileList = list(irPath.glob(os.path.join('**','*.wav')))
-            self.reverb = ApplyImpulseResponse(fileList, p = 0.5, lru_cache_size = 2000, leave_length_unchanged = True)
-            print("aug: convIR enabled")
+            self.reverb = ApplyImpulseResponse(fileList, p = 0.5, lru_cache_size = 2000, leave_length_unchanged = True) if fileList else None
         else:
             self.reverb = None
 
@@ -767,21 +614,18 @@ class AugmentatorAudiomentations:
         if noiseFolder is not None:
             noisePath = Path(noiseFolder)
             fileList = list(noisePath.glob(os.path.join('**','*.wav')))
-
-            noiseTrans = Compose([ 
-                    PolarityInversion(),
-                    Reverse(),
-                    ])
-
-            transformNoiseList.append( 
-                    AddBackgroundNoise(
-                        fileList,
-                        *snrRange,
-                        p = 0.5,
-                        lru_cache_size = 256,
-                        noise_transform = noiseTrans))
-
-            print("aug: noise enabled")
+            if fileList:
+                noiseTrans = Compose([
+                        PolarityInversion(),
+                        Reverse(),
+                        ])
+                transformNoiseList.append(
+                        AddBackgroundNoise(
+                            fileList,
+                            *snrRange,
+                            p = 0.5,
+                            lru_cache_size = 256,
+                            noise_transform = noiseTrans))
 
         transformNoiseList.append(
             AddGaussianSNR(
@@ -794,44 +638,25 @@ class AugmentatorAudiomentations:
         self.sampleRate = sampleRate
 
     def __call__(self, x):
-
-
-        x = copy.deepcopy(x)
-        x = x.T 
-
-        # randomly downmix channels
-        if len(x.shape) == 2:
+        was1D = (x.ndim == 1)
+        x = np.array(x, copy=True)
+        if x.ndim == 2:
+            x = x.T
             nChannel = x.shape[0]
-
-            weight = 2*np.random.rand(1, nChannel)-1
-            weight = (weight+1e-8)/(np.sum(np.abs(weight))+1e-8)
-
-            x = np.matmul(weight, x)
+            # Non-negative convex downmix weights prevent stereo phase cancellation
+            weight = np.random.rand(1, nChannel) + 1e-8
+            weight = weight / np.sum(weight)
+            x = np.matmul(weight, x).astype(np.float32).squeeze(0)
+        else:
             x = x.astype(np.float32)
 
-        # x = x[:]
-        x = x.squeeze(0)
-
         x = self.transform(x, sample_rate = self.sampleRate)
-
-        # apply transform before impulse response
         if self.reverb is not None:
             xReverb = self.reverb(x, sample_rate = self.sampleRate)
-            
-            # randomize the wet/dry ratio
             alpha = random.random()
-
-            x = alpha*x + (1-alpha)*xReverb
-
-
-
+            x = alpha * x + (1 - alpha) * xReverb
         x = self.transformNoise(x, sample_rate = self.sampleRate)
-
-        x = x[None, :]
-
-        x = x.T
-
-        return x
+        return x if was1D else x[:, None]
 
 
 class DatasetMaestroIterator(torch.utils.data.Dataset):
@@ -891,70 +716,59 @@ class DatasetMaestroIterator(torch.utils.data.Dataset):
         return len(self.chunksAll)
 
     def __getitem__(self, idx):
-        if idx>self.__len__():
-            raise IndexError()
+        if idx < 0 or idx >= self.__len__():
+            raise IndexError(f"Index {idx} out of range [0, {self.__len__()})")
 
-        idx, begin,end = self.chunksAll[idx]
-        # print(begin, end)
+        idx, begin, end = self.chunksAll[idx]
         notes, audioSlice, fs = self.dataset.fetchData(idx,
-                               begin, 
-                               end, 
+                               begin,
+                               end,
                                audioNormalize = self.audioNormalize,
                                notesStrictlyContained = self.notesStrictlyContained)
-
-        # shift all positions of notes to the begining
-        # print(notes[0])
-        # print(notes[-1])
         if self.augmentator is not None:
             audioSlice = self.augmentator(audioSlice)
 
-
-        sample = {"notes": notes,
-                  "audioSlice": audioSlice,
-                  "fs": fs,
-                  "begin": begin}
-
-
-        return sample
+        return {"notes": notes, "audioSlice": audioSlice, "fs": fs, "begin": begin}
 
 def collate_fn(batch):
     return batch
 
 def collate_fn_batching(batch):
+    if not batch:
+        raise ValueError("collate_fn_batching received an empty batch")
     notesBatch = [sample["notes"] for sample in batch]
     audioSlices = [torch.from_numpy(sample["audioSlice"]) for sample in batch]
 
-    nAudioSamplesMin = min( [_.shape[0] for _ in audioSlices])
-    nAudioSamplesMax = max( [_.shape[0] for _ in audioSlices])
+    nAudioSamplesMin = min(_.shape[0] for _ in audioSlices)
+    nAudioSamplesMax = max(_.shape[0] for _ in audioSlices)
+    if nAudioSamplesMax - nAudioSamplesMin >= 2:
+        raise ValueError(f"Audio slice lengths differ by >= 2 samples: min={nAudioSamplesMin}, max={nAudioSamplesMax}")
 
-    assert nAudioSamplesMax-nAudioSamplesMin < 2
-    
     audioSlices = [_[:nAudioSamplesMin] for _ in audioSlices]
-
-    audioSlices = torch.stack(
-            audioSlices, dim = 0)
-
-    return {"notes": notesBatch, "audioSlices":audioSlices} 
-    
+    audioSlices = torch.stack(audioSlices, dim = 0)
+    return {"notes": notesBatch, "audioSlices": audioSlices}
 
 
 def collate_fn_randmized_len(batch):
     batchNew = []
-    r = random.random()*0.5 + 0.5
+    r = random.random() * 0.5 + 0.5
 
     for sample in batch:
-        fs = sample["fs"]
-        nSample = sample["audioSlice"].shape[0]
-        sample["audioSlice"] = sample["audioSlice"][: math.ceil(nSample*r), :]
-
-        T = math.ceil(nSample*r)/fs
-
-        notes = [_ for _ in sample["notes"] if  _.end< T ]
-        sample["notes"] = notes
-        
-        batchNew.append(sample)
-
-
+        sampleCopy = dict(sample)
+        fs = sampleCopy["fs"]
+        nSample = sampleCopy["audioSlice"].shape[0]
+        cutLen = math.ceil(nSample * r)
+        sampleCopy["audioSlice"] = sampleCopy["audioSlice"][:cutLen, :]
+        T = cutLen / fs
+        trimmed = []
+        for n in sampleCopy["notes"]:
+            if n.start < T:
+                if n.end <= T:
+                    trimmed.append(n)
+                else:
+                    trimmed.append(Note(n.start, T, n.pitch, n.velocity, n.hasOnset, False))
+        sampleCopy["notes"] = trimmed
+        batchNew.append(sampleCopy)
 
     return batchNew
 
@@ -967,142 +781,94 @@ def midiToKeyNumber(midiNumber):
 
 def prepareIntervalsNoQuantize(notes, targetPitch):
     validateNotes(notes)
-
-
-    # tracks of intervals indexed by pitch
-    # for pedal event, use a negative number
     tracks = defaultdict(list)
-
-    # split notes into tracks and then snap to the grid
     for n in notes:
         tracks[n.pitch].append(n)
 
-
-     
-    # process pitch by pitch
     intervals_all = []
     velocity_all = []
     endPointRefine_all = []
-    
+
     for p in targetPitch:
         intervals = []
         endPointRefine = []
         velocity = []
-        # print("pitch:", p)
         for n in tracks[p]:
-            # print(n)
-            assert(n.start>=0),n.start
-            assert(n.end>=0),n.end
-
-
-
-
-            curVelocity = n.velocity
-
-
-            tmp = ( n.start , n.end)
-
-            intervals.append(tmp)
-            endPointRefine.append((0, 0) )
-            velocity.append(curVelocity)
-                
-
-        # print(intervals)
-        # print(endPointRefine)
-        # print(velocity)
-        
+            if n.start < 0 or n.end < 0:
+                raise ValueError(f"Negative note timestamp in prepareIntervalsNoQuantize: {n}")
+            intervals.append((n.start, n.end))
+            endPointRefine.append((0, 0))
+            velocity.append(n.velocity)
         intervals_all.append(intervals)
         endPointRefine_all.append(endPointRefine)
         velocity_all.append(velocity)
 
-        
-    result = {"intervals": intervals_all, "endPointRefine": endPointRefine_all, "velocity": velocity_all}
-    return result
+    return {"intervals": intervals_all, "endPointRefine": endPointRefine_all, "velocity": velocity_all}
+
 
 def prepareIntervals(notes, hopSizeInSecond, targetPitch, maxFrameIdx=None):
+    if hopSizeInSecond <= 0:
+        raise ValueError(f"hopSizeInSecond must be > 0, got {hopSizeInSecond}")
     validateNotes(notes)
-    # print("hopSizeInSecond:", hopSizeInSecond)
 
-
-    # tracks of intervals indexed by pitch
-    # for pedal event, use a negative number
     tracks = defaultdict(list)
-
-    # split notes into tracks and then snap to the grid
     for n in notes:
         tracks[n.pitch].append(n)
 
-
-     
-    # process pitch by pitch
     intervals_all = []
     velocity_all = []
     endPointRefine_all = []
     endPointPresence_all = []
-    
-    
+
     for p in targetPitch:
         intervals = []
         endPointRefine = []
         endPointPresence = []
         velocity = []
-        # print("pitch:", p)
         for n in tracks[p]:
-            # print(n)
-            assert(n.start>=0),n.start
-            assert(n.end>=0),n.end
+            if n.start < 0 or n.end < 0:
+                raise ValueError(f"Negative note timestamp in prepareIntervals: {n}")
 
-            start_quantized = int(round(n.start/hopSizeInSecond))
-            end_quantized = int(round(n.end/hopSizeInSecond))
+            start_quantized = int(round(n.start / hopSizeInSecond))
+            end_quantized = int(round(n.end / hopSizeInSecond))
             if maxFrameIdx is not None:
-                start_quantized = max(0, min(int(maxFrameIdx), start_quantized))
-                end_quantized = max(start_quantized, min(int(maxFrameIdx), end_quantized))
+                maxIdx = int(maxFrameIdx)
+                start_quantized = max(0, min(maxIdx, start_quantized))
+                end_quantized = max(start_quantized, min(maxIdx, end_quantized))
 
+            # Drop zero-duration quantized intervals (start == end) to prevent Semi-CRF degenerate spans
+            if end_quantized <= start_quantized:
+                continue
 
-            start_refine = n.start/hopSizeInSecond - start_quantized
-            end_refine = n.end/hopSizeInSecond - end_quantized
+            # Clamp sub-frame refine residuals to [-0.5, 0.5] so ContinuousBernoulli targets stay in (0, 1)
+            start_refine = max(-0.5, min(0.5, n.start / hopSizeInSecond - start_quantized))
+            end_refine = max(-0.5, min(0.5, n.end / hopSizeInSecond - end_quantized))
 
-            curVelocity = n.velocity
-
-
-            tmp = ( start_quantized, end_quantized)
+            tmp = (start_quantized, end_quantized)
             tmpPresence = (n.hasOnset, n.hasOffset)
-            # print(n)
 
-            # check if two consecutive notes can be seaprated by interval representation
-            if len(intervals)>0 and (start_quantized< intervals[-1][1] or (end_quantized == intervals[-1][1] and intervals[-1][0] == start_quantized) ):
-                # raise Exception("two notes quantized in the same frame that cannot be separated: {}, {}".format(tmp, intervals[-1]))
-                print("two notes quantized in the same frame that cannot be separated or they are overlapping: {}, {}. These two notes are merged".format(tmp, intervals[-1]))
-
-                # asd
-                # print(n)
-                # print(intervals[-1])
-                # print(start_quantized, end_quantized)
-
-                # two consecutive note on event, treat as the same note, use the same velocity
-                intervals[-1] = (intervals[-1][0], end_quantized)
-                endPointRefine[-1] = (endPointRefine[-1][0], end_refine)
-                endPointPresence[-1] = (endPointPresence[-1][0], n.hasOffset)
+            if len(intervals) > 0 and start_quantized < intervals[-1][1]:
+                newEnd = max(intervals[-1][1], end_quantized)
+                intervals[-1] = (intervals[-1][0], newEnd)
+                if newEnd == end_quantized:
+                    endPointRefine[-1] = (endPointRefine[-1][0], end_refine)
+                    endPointPresence[-1] = (endPointPresence[-1][0], n.hasOffset)
             else:
                 intervals.append(tmp)
-                endPointRefine.append((start_refine, end_refine) )
+                endPointRefine.append((start_refine, end_refine))
                 endPointPresence.append(tmpPresence)
-                velocity.append(curVelocity)
-                
+                velocity.append(n.velocity)
 
-        # print(intervals)
-        # print(endPointRefine)
-        # print(velocity)
-        
         intervals_all.append(intervals)
         endPointRefine_all.append(endPointRefine)
         endPointPresence_all.append(endPointPresence)
         velocity_all.append(velocity)
 
-    result = {"intervals": intervals_all,
-              "endPointRefine": endPointRefine_all, 
-              "endPointPresence": endPointPresence_all, 
-              "velocity": velocity_all}
-    return result
+    return {
+        "intervals": intervals_all,
+        "endPointRefine": endPointRefine_all,
+        "endPointPresence": endPointPresence_all,
+        "velocity": velocity_all,
+    }
 
     

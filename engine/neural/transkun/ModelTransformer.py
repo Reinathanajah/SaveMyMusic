@@ -1,938 +1,550 @@
-import torch
-import torch.nn.functional as F
-import torch.nn as nn
-import torch.utils.checkpoint
-import math
-from .Data import *
-from .Util import *
-import torch.distributed as dist
-from .Evaluation import *
-from .LayersTransformer import *
 from collections import defaultdict
+import math
 
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
 
 from . import CRF
+from .Data import Note, prepareIntervals, resolveOverlapping
+from .Evaluation import compareBracket, compareFramewise, compareTranscription
+from .LayersTransformer import Backbone, ScaledInnerProductIntervalScorer
+from .Util import MelSpectrum, listToIdx, makeFrame
+
+_MIN_NORM_STD = 1e-3
+_MIN_NOTE_DUR_SEC = 1e-3
 
 
 class ModelConfig:
     def __init__(self):
-
-        # self.f_min = 20
-        # self.f_max = 16000
-        # self.n_mels = 463
         self.f_min = 30
         self.f_max = 8000
         self.n_mels = 229
-
         self.segmentHopSizeInSecond = 8
         self.segmentSizeInSecond = 16
-
         self.hopSize = 1024
         self.windowSize = 4096
         self.fs = 44100
         self.nExtraWins = 5
-
-        # self.baseSize = 64
         self.baseSize = 40
         self.downsampleF = True
-
         self.posEmbedInitGamma = 1
-
         self.nHead = 4
         self.fourierSize = 64
-
         self.nLayers = 6
-        # self.enabledAttn =["F", "T", "All0", "0All"] 
-        self.enabledAttn =["F", "T"]
-        # self.enabledAttnCross =["F",  "All0", "0All"] 
-        self.hiddenFactorAttn= 1
+        self.enabledAttn = ["F", "T"]
+        self.hiddenFactorAttn = 1
         self.hiddenFactor = 4
-
         self.velocityPredictorHiddenSize = 512
         self.refinedOFPredictorHiddenSize = 512
-
         self.scoringExpansionFactor = 4
         self.useInnerProductScorer = True
-
-
         self.scoreDropoutProb = 0.1
         self.contextDropoutProb = 0.1
         self.velocityDropoutProb = 0.1
-        self.refinedOFDropoutProb= 0.1
+        self.refinedOFDropoutProb = 0.1
 
     def __repr__(self):
         return repr(self.__dict__)
 
+
 Config = ModelConfig
+
+
+def _decodeVelocityFromProbs(pVelocity: torch.Tensor, velocityCriteron: str, device: torch.device) -> torch.Tensor:
+    if velocityCriteron == "mse":
+        w = torch.arange(128, device=device, dtype=pVelocity.dtype)
+        return (pVelocity * w).sum(-1)
+    if velocityCriteron == "match":
+        w = torch.arange(128, device=device, dtype=pVelocity.dtype)
+        utility = ((w.unsqueeze(1) - w.unsqueeze(0)).abs() < (0.1 * 128)).to(dtype=pVelocity.dtype)
+        return torch.argmax(pVelocity @ utility, dim=-1)
+    if velocityCriteron == "hamming":
+        return torch.argmax(pVelocity, dim=-1)
+    if velocityCriteron == "mae":
+        tmp = (pVelocity.cumsum(-1) - 0.5) > 0
+        w2 = torch.arange(128, 0.0, -1, device=device)
+        return torch.argmax(tmp * w2, dim=-1)
+    raise ValueError(f"Unrecognized criterion: {velocityCriteron}")
+
+
+def _prepareBatchIntervals(notesBatch, hopSec: float, targetMIDIPitch: list[int], maxFrameIdx: int):
+    intervalsBatch, velocityBatch, ofRefinedGTBatch, ofPresenceGTBatch = [], [], [], []
+    for notes in notesBatch:
+        data = prepareIntervals(notes, hopSec, targetMIDIPitch, maxFrameIdx=maxFrameIdx)
+        intervalsBatch.append(data["intervals"])
+        velocityBatch.extend(v for track in data["velocity"] for v in track)
+        ofRefinedGTBatch.extend(r for track in data["endPointRefine"] for r in track)
+        ofPresenceGTBatch.extend(p for track in data["endPointPresence"] for p in track)
+    intervalsFlat = [track for sample in intervalsBatch for track in sample]
+    return intervalsBatch, intervalsFlat, velocityBatch, ofRefinedGTBatch, ofPresenceGTBatch
+
+
+def _applyPedalMask(logProb: torch.Tensor, targetMIDIPitch: list[int], pedalMask: torch.Tensor) -> torch.Tensor:
+    pedalIndices = [idx for idx, mp in enumerate(targetMIDIPitch) if int(mp) < 0]
+    if not pedalIndices:
+        return logProb
+    pm = pedalMask.to(device=logProb.device, dtype=logProb.dtype)
+    if pm.ndim == 1:
+        pm = pm.unsqueeze(-1)
+    if pm.ndim != 2 or (pm.shape[1] != 1 and pm.shape[1] < len(pedalIndices)):
+        raise ValueError(f"Invalid pedalMask shape {tuple(pm.shape)} for {len(pedalIndices)} pedals")
+    out = logProb.clone()
+    out[:, pedalIndices] = out[:, pedalIndices] * pm[:, : len(pedalIndices)]
+    return out
+
+
+def _stitchPedalEvent(e: Note, eventsList: list[Note], fromPrevSeg: bool) -> bool:
+    if not eventsList:
+        return False
+    if not fromPrevSeg:
+        return not e.hasOnset
+    lastE = eventsList[-1]
+    if not e.hasOnset:
+        if e.start <= lastE.end + 0.08:
+            lastE.hasOffset = e.hasOffset
+            lastE.end = max(lastE.end, e.end)
+        return True
+    if e.start <= lastE.end + 0.08:
+        if e.end >= lastE.end:
+            lastE.end = e.end
+            lastE.hasOffset = e.hasOffset
+        else:
+            lastE.hasOffset = bool(lastE.hasOffset or e.hasOffset)
+        return True
+    if not lastE.hasOffset:
+        lastE.hasOffset = True
+    return False
+
+
+def _stitchNoteEvent(e: Note, eventsList: list[Note], fromPrevSeg: bool) -> bool:
+    if not eventsList:
+        return False
+    lastE = eventsList[-1]
+    if not e.hasOnset:
+        if fromPrevSeg and e.start <= lastE.end + 0.050:
+            lastE.hasOffset = e.hasOffset
+            lastE.end = max(e.end, lastE.end)
+        return True
+    if not fromPrevSeg:
+        return False
+    if e.start < lastE.end:
+        if abs(e.start - lastE.start) <= 0.045:
+            if not e.hasOffset:
+                e.end = max(e.end, lastE.end)
+            eventsList[-1] = e
+        else:
+            lastE.end = max(lastE.start + 0.015, e.start)
+            lastE.hasOffset = True
+            eventsList.append(e)
+        return True
+    if not lastE.hasOffset:
+        lastE.hasOffset = True
+    return False
+
+
+def _mergeSegmentEvents(
+    curEvents: list[Note],
+    beginTime: float,
+    origDurationSec: float,
+    segIdx: int,
+    mergeIncompleteEvent: bool,
+    eventsByType: dict[int, list[Note]],
+    lastSegByType: dict[int, int],
+) -> None:
+    for e in curEvents:
+        e.start += beginTime
+        e.end += beginTime
+        # Discard hallucinations strictly inside left zero-padding (t < 0) or past original EOF
+        if e.end <= 0.0 or e.start >= origDurationSec:
+            continue
+        e.start = max(e.start, 0.0)
+        e.end = min(e.end, origDurationSec)
+        if e.end - e.start < _MIN_NOTE_DUR_SEC:
+            continue
+        if mergeIncompleteEvent:
+            fromPrevSeg = lastSegByType.get(e.pitch, -1) < segIdx
+            handled = (
+                _stitchPedalEvent(e, eventsByType[e.pitch], fromPrevSeg)
+                if e.pitch < 0
+                else _stitchNoteEvent(e, eventsByType[e.pitch], fromPrevSeg)
+            )
+            if handled:
+                lastSegByType[e.pitch] = segIdx
+                continue
+        if e.hasOnset:
+            eventsByType[e.pitch].append(e)
+            lastSegByType[e.pitch] = segIdx
+
+
+def _buildNotesFromDecoded(
+    intervalsBatch,
+    targetMIDIPitch: list[int],
+    velList: list,
+    ofValList: list,
+    ofPresList: list,
+    frameDur: float,
+    lastFrameIdx: int,
+) -> tuple[list[list[Note]], list[int]]:
+    notes: list[list[Note]] = [[] for _ in range(len(intervalsBatch))]
+    lastP: list[int] = []
+    nCount = 0
+    for idx, curIntervals in enumerate(intervalsBatch):
+        for j, eventType in enumerate(targetMIDIPitch):
+            lastEnd = 0.0
+            curLastP = 0
+            for aInterval in curIntervals[j]:
+                if aInterval[0] < 0:
+                    raise ValueError(f"Negative decoded interval start: {aInterval}")
+                curVel = int(max(1, min(127, int(round(float(velList[nCount]))))))
+                curOff = ofValList[nCount]
+                start = max((aInterval[0] + curOff[0]) * frameDur, lastEnd)
+                end = (aInterval[1] + curOff[1]) * frameDur
+                hasOnset = (aInterval[0] > 0) or bool(ofPresList[nCount][0])
+                hasOffset = (aInterval[1] < lastFrameIdx) or bool(ofPresList[nCount][1])
+                nCount += 1
+                if end - start < _MIN_NOTE_DUR_SEC:
+                    continue
+                lastEnd = end
+                notes[idx].append(
+                    Note(start=start, end=end, pitch=eventType, velocity=curVel, hasOnset=hasOnset, hasOffset=hasOffset)
+                )
+                if hasOffset:
+                    curLastP = aInterval[1]
+            lastP.append(curLastP)
+        notes[idx].sort(key=lambda x: (x.start, x.end, x.pitch))
+    return notes, lastP
+
+
+def _resolveTranscribeWindow(stepInSecond, segmentSizeInSecond, defaultStep, defaultSeg) -> tuple[float, float]:
+    stepSec = defaultStep if stepInSecond is None else stepInSecond
+    segSec = defaultSeg if segmentSizeInSecond is None else segmentSizeInSecond
+    if stepSec <= 0 or segSec <= 0 or stepSec > segSec:
+        raise ValueError(f"Invalid stepInSecond={stepSec} / segmentSizeInSecond={segSec}")
+    return stepSec, segSec
 
 
 class TransKun(torch.nn.Module):
     Config = ModelConfig
+
     def __init__(self, conf):
         super().__init__()
-
         self.conf = conf
         self.hopSize = conf.hopSize
-
         self.windowSize = conf.windowSize
         self.fs = conf.fs
-
         self.segmentSizeInSecond = conf.segmentSizeInSecond
         self.segmentHopSizeInSecond = conf.segmentHopSizeInSecond
 
+        self.framewiseFeatureExtractor = MelSpectrum(
+            conf.windowSize,
+            f_min=conf.f_min,
+            f_max=conf.f_max,
+            n_mels=conf.n_mels,
+            fs=conf.fs,
+            nExtraWins=conf.nExtraWins,
+            log=True,
+            toMono=True,
+        )
+        self.targetMIDIPitch = [-64, -67] + list(range(21, 108 + 1))
 
-
-
-        self.framewiseFeatureExtractor = MelSpectrum(conf.windowSize,
-                                                     f_min = conf.f_min,
-                                                     f_max = conf.f_max,
-                                                     n_mels = conf.n_mels,
-                                                     fs = conf.fs,
-                                                     nExtraWins = conf.nExtraWins,
-                                                     log=True,
-                                                     toMono=True
-                                                     )
-    
-
-        self.targetMIDIPitch= [-64, -67] + list(range(21, 108+1))
-
-        useInnerProductScorer = conf.useInnerProductScorer
-        self.useInnerProductScorer = useInnerProductScorer
-        if useInnerProductScorer:
+        self.useInnerProductScorer = conf.useInnerProductScorer
+        if self.useInnerProductScorer:
             self.scorer = ScaledInnerProductIntervalScorer(
-                    conf.baseSize*conf.scoringExpansionFactor,
-                    1,
-                    dropoutProb = conf.scoreDropoutProb)
+                conf.baseSize * conf.scoringExpansionFactor, 1, dropoutProb=conf.scoreDropoutProb
+            )
         else:
             from .Layers_ablation import PairwiseFeatureBatch
-            self.scorerProj = nn.Linear(len(self.targetMIDIPitch)*conf.baseSize, 512)
-            self.scorer = PairwiseFeatureBatch(512, outputSize= len(self.targetMIDIPitch) )
+            projIn = int(round(len(self.targetMIDIPitch) * conf.baseSize * conf.scoringExpansionFactor))
+            self.scorerProj = nn.Linear(projIn, 512)
+            self.scorer = PairwiseFeatureBatch(512, outputSize=len(self.targetMIDIPitch))
 
-
+        attrIn = conf.baseSize * 3 * conf.scoringExpansionFactor
         self.velocityPredictor = nn.Sequential(
-                                nn.Linear(conf.baseSize*3*conf.scoringExpansionFactor,
-                                    conf.velocityPredictorHiddenSize),
-                                nn.GELU(),
-                                nn.Dropout(conf.velocityDropoutProb),
-                                nn.Linear(conf.velocityPredictorHiddenSize, 128)
-                                )
-
-
-        # output dequantize offset + presence logits
+            nn.Linear(attrIn, conf.velocityPredictorHiddenSize),
+            nn.GELU(),
+            nn.Dropout(conf.velocityDropoutProb),
+            nn.Linear(conf.velocityPredictorHiddenSize, 128),
+        )
         self.refinedOFPredictor = nn.Sequential(
-                                nn.Linear(conf.baseSize*3*conf.scoringExpansionFactor,
-                                    conf.refinedOFPredictorHiddenSize),
-                                nn.GELU(),
-                                nn.Dropout(conf.refinedOFDropoutProb),
-                                nn.Linear(conf.refinedOFPredictorHiddenSize, 4)
-                                )
-
-        
+            nn.Linear(attrIn, conf.refinedOFPredictorHiddenSize),
+            nn.GELU(),
+            nn.Dropout(conf.refinedOFDropoutProb),
+            nn.Linear(conf.refinedOFPredictorHiddenSize, 4),
+        )
         self.backbone = Backbone(
-                            inputSize = self.framewiseFeatureExtractor.nChannel,
-                            baseSize = conf.baseSize,
-                            posEmbedInitGamma = conf.posEmbedInitGamma,
-                            nHead = conf.nHead,
-                            fourierSize = conf.fourierSize,
-                            hiddenFactor = conf.hiddenFactor,
-                            hiddenFactorAttn = conf.hiddenFactorAttn,
-                            expansionFactor = conf.scoringExpansionFactor,
-                            nLayers = conf.nLayers,
-                            dropoutProb = conf.contextDropoutProb,
-                            enabledAttn =conf.enabledAttn,
-                            downsampleF = conf.downsampleF)
+            inputSize=self.framewiseFeatureExtractor.nChannel,
+            baseSize=conf.baseSize,
+            posEmbedInitGamma=conf.posEmbedInitGamma,
+            nHead=conf.nHead,
+            fourierSize=conf.fourierSize,
+            hiddenFactor=conf.hiddenFactor,
+            hiddenFactorAttn=conf.hiddenFactorAttn,
+            expansionFactor=conf.scoringExpansionFactor,
+            nLayers=conf.nLayers,
+            dropoutProb=conf.contextDropoutProb,
+            enabledAttn=conf.enabledAttn,
+            downsampleF=conf.downsampleF,
+        )
 
-        
     def getDevice(self):
-        return next(self.parameters()).device
-
-                
+        param = next(self.parameters(), None)
+        return param.device if param is not None else torch.device("cpu")
 
     def processFramesBatch(self, framesBatch):
-        
-        nBatch = framesBatch.shape[0]
-        # nChannel = framesBatch.shape[1]
-        # print(framesBatch.shape)
-        
-        # gain normalization
-        # if self.training:
-        framesBatchMean = torch.mean(framesBatch, dim = [1,2,3], keepdim=True)
-        framesBatchStd = torch.std(framesBatch, dim = [1,2,3], keepdim=True)
-        framesBatch = (framesBatch - framesBatchMean)/(framesBatchStd+ 1e-8)
+        if framesBatch.ndim == 3:
+            framesBatch = framesBatch.unsqueeze(1)
+        if framesBatch.ndim != 4:
+            raise ValueError(f"Expected 3D or 4D framesBatch, got shape {tuple(framesBatch.shape)}")
 
+        nBatch = framesBatch.shape[0]
+        # Noise-floor clamp prevents +90 dB hiss amplification on silent/tacet segments
+        framesBatchMean = torch.mean(framesBatch, dim=[1, 2, 3], keepdim=True)
+        framesBatchStd = torch.std(framesBatch, dim=[1, 2, 3], keepdim=True)
+        framesBatch = (framesBatch - framesBatchMean) / torch.clamp(framesBatchStd, min=_MIN_NORM_STD)
 
         featuresBatch = self.framewiseFeatureExtractor(framesBatch).contiguous()
+        nChannel = featuresBatch.shape[1]
+        featuresBatch = featuresBatch.reshape(nBatch * nChannel, *featuresBatch.shape[-3:])
 
-        # print(featuresBatch.shape)
-
-        # now with shape [nBatch, nAudioChannel, nStep, NFreq, nChannel]
-        nChannel = 1
-
-
-        featuresBatch  = featuresBatch.view(nBatch*nChannel, *featuresBatch.shape[-3:])
-        # now with shape [nBatch* nAudioChannel, nStep, NFreq, nChannel]
-
-
-        ctx = self.backbone(featuresBatch, outputIndices = torch.tensor(self.targetMIDIPitch, device = featuresBatch.device))
-
-        # construct pairwise score matrix
-
-        # S = torch.einsum("iptd, iptd->"
-        # print(ctx.shape)
-
-        # obtain intervalic features
-        # print(ctx.shape)
-
-        # # onset:
-        # tmp1 = ctx.unsqueeze(-2)
-
-        # # offset
-        # tmp2 = ctx.unsqueeze(-3)
-
-
-        # tmp1, tmp2 = torch.broadcast_tensors(tmp1, tmp2)
-        # print(tmp1.shape,tmp2.shape)
-
-
-
+        targetIdx = torch.tensor(self.targetMIDIPitch, device=featuresBatch.device)
+        ctx = self.backbone(featuresBatch, outputIndices=targetIdx)
 
         if self.useInnerProductScorer:
             S_batch, S_skip_batch = self.scorer(ctx)
-
-            # now with shape [ nStep, nStep, nBatch, nSym ] 
-
-
-
-
         else:
-            # ctx = ctx.
-            ctxScore = ctx.permute(2, 0, 1,3).flatten(-2,-1)
+            ctxScore = ctx.permute(2, 0, 1, 3).flatten(-2, -1)
             S_batch, S_skip_batch = self.scorer(self.scorerProj(ctxScore), 10240)
 
-
-
-        # batch the CRF together 
-        S_batch = S_batch.flatten(-2,-1)
-        S_skip_batch= S_skip_batch.flatten(-2,-1)
-
-
-
-        # with shape [*, nBatch*nSym]
-
-        crf = CRF.NeuralSemiCRFInterval(S_batch, S_skip_batch)
-
-
+        crf = CRF.NeuralSemiCRFInterval(S_batch.flatten(-2, -1), S_skip_batch.flatten(-2, -1))
         return crf, ctx
-
 
     def log_prob(self, xBatch, notesBatch, pedalMask=None):
         nBatch = xBatch.shape[0]
-        xBatch = xBatch.transpose(-1,-2)
-        # now with shape[nbatch, nAudioChannel, nSample]
-
+        xBatch = xBatch.transpose(-1, -2)
         device = xBatch.device
 
-
-        #[nBatch, nChannel, nSample]
         framesBatch = makeFrame(xBatch, self.hopSize, self.windowSize)
         nFrame = framesBatch.shape[-2]
-
-        # crf returned would be nBatch*nChannel flattened for batch processing
         crfBatch, ctxBatch = self.processFramesBatch(framesBatch)
 
+        intervalsBatch, intervalsFlat, velocityBatch, ofRefinedGTBatch, ofPresenceGTBatch = _prepareBatchIntervals(
+            notesBatch, self.hopSize / self.fs, self.targetMIDIPitch, nFrame - 1
+        )
+        if len(intervalsFlat) != nBatch * len(self.targetMIDIPitch):
+            raise ValueError("intervalsBatch track count mismatch with nBatch * nSymbols")
 
-        # prepare groundtruth 
-        intervalsBatch= []
-        velocityBatch = []
-        ofRefinedGTBatch = []
-        ofPresenceGTBatch = []
-        for notes in notesBatch:
-            data = prepareIntervals(notes, self.hopSize/self.fs, self.targetMIDIPitch, maxFrameIdx=nFrame - 1)
-            intervalsBatch .append(data["intervals"])
-            velocityBatch.append(sum(data["velocity"], []))
-            ofRefinedGTBatch.append(sum(data["endPointRefine"], []))
-            ofPresenceGTBatch.append(sum(data["endPointPresence"], []))
+        logProb = (crfBatch.evalPath(intervalsFlat) - crfBatch.computeLogZ()).reshape(nBatch, -1)
 
+        if sum(len(t) for t in intervalsFlat) > 0:
+            ctxA, ctxB, symIdx, scatterIdx = self.fetchIntervalFeaturesBatch(ctxBatch, intervalsBatch)
+            attributeInput = torch.cat([ctxA, ctxB, ctxA * ctxB], dim=-1)
 
-        intervalsBatch_flatten = sum(intervalsBatch , [])
-        assert( len(intervalsBatch_flatten) == nBatch* len(self.targetMIDIPitch))
-
-        # tmp = torch.Tensor(sum(intervalsBatch_flatten, []))
-        # print(tmp.max())
-
-
-        pathScore = crfBatch.evalPath(intervalsBatch_flatten) 
-        logZ = crfBatch.computeLogZ()
-        logProb = pathScore - logZ
-        logProb = logProb.view(nBatch, -1)
-
-
-        # then fetch the attrbute features for all intervals
-
-        nIntervalsAll =  sum([len(_) for _ in intervalsBatch_flatten])
-
-        if nIntervalsAll>0:
-
-            ctx_a_all, ctx_b_all, symIdx_all, scatterIdx_all = self.fetchIntervalFeaturesBatch(ctxBatch, intervalsBatch)
-
-
-            attributeInput = torch.cat([ctx_a_all,
-                                       ctx_b_all,
-                                       ctx_a_all*ctx_b_all
-                                       ],dim = -1)
-
-            
-            # prepare groundtruth for velocity
-
-            velocityBatch = sum(velocityBatch, [] )
-            ofRefinedGTBatch = sum(ofRefinedGTBatch, [] )
-            ofPresenceGTBatch = sum(ofPresenceGTBatch, [])
-
-            logitsVelocity = self.velocityPredictor(attributeInput)
-            logitsVelocity = F.log_softmax(logitsVelocity, dim = -1)
-
-            velocityBatch= torch.tensor(velocityBatch, dtype =torch.long, device = device)
-
-            logProbVelocity = torch.gather(logitsVelocity, dim = -1, index = velocityBatch.unsqueeze(-1)).squeeze(-1)
+            logitsVelocity = F.log_softmax(self.velocityPredictor(attributeInput), dim=-1)
+            velT = torch.tensor(velocityBatch, dtype=torch.long, device=device).clamp(0, 127)
+            logProbVel = torch.gather(logitsVelocity, dim=-1, index=velT.unsqueeze(-1)).squeeze(-1)
             targetPitchesT = torch.tensor(self.targetMIDIPitch, dtype=torch.long, device=device)
-            isNoteMask = (targetPitchesT[symIdx_all] >= 0).to(dtype=logProbVelocity.dtype)
-            logProbVelocity = logProbVelocity * isNoteMask
+            logProbVel = logProbVel * (targetPitchesT[symIdx] >= 0).to(dtype=logProbVel.dtype)
 
-            ofRefinedGTBatch = torch.tensor(ofRefinedGTBatch, device = device, dtype = torch.float)
-            ofPresenceGTBatch = torch.tensor(ofPresenceGTBatch, device = device, dtype = torch.float)
-            
+            ofRefTarget = torch.tensor(ofRefinedGTBatch, device=device, dtype=torch.float).clamp(-0.5, 0.5) * 0.99 + 0.5
+            ofPresT = torch.tensor(ofPresenceGTBatch, device=device, dtype=torch.float)
+            ofValue, ofPresence = self.refinedOFPredictor(attributeInput).chunk(2, dim=-1)
+            logProbOF = torch.distributions.ContinuousBernoulli(logits=ofValue).log_prob(ofRefTarget).sum(-1)
+            logProbOFPres = torch.distributions.Bernoulli(logits=ofPresence).log_prob(ofPresT).sum(-1)
 
-            # shift it to [0,1]
-            # print("GT:", ofRefinedGTBatch)
+            logProb = logProb.reshape(-1).scatter_add(
+                -1, scatterIdx, (logProbVel + logProbOF + logProbOFPres).to(dtype=logProb.dtype)
+            )
 
-            ofRefinedGTBatch = ofRefinedGTBatch*0.99+0.5
-
-            ofValue, ofPresence = self.refinedOFPredictor(attributeInput).chunk(2, dim = -1)
-
-
-            # ofValue = F.logsigmoid(ofValue)
-
-            ofDist = torch.distributions.ContinuousBernoulli(logits=ofValue)
-
-            logProbOF = ofDist.log_prob(ofRefinedGTBatch).sum(-1)
-
-            ofPresenceDist = torch.distributions.Bernoulli(logits = ofPresence)
-
-            logProbOFPresence = ofPresenceDist.log_prob(ofPresenceGTBatch).sum(-1)
-
-
-
-
-
-
-            # scatter them back
-            logProb = logProb.view(-1)
-
-            
-            logProb = logProb.scatter_add(-1, scatterIdx_all, logProbVelocity+ logProbOF + logProbOFPresence)
-
-        logProb = logProb.view(nBatch, -1)
+        logProb = logProb.reshape(nBatch, -1)
         if pedalMask is not None:
-            pedalIndices = [idx for idx, mp in enumerate(self.targetMIDIPitch) if int(mp) < 0]
-            if pedalIndices:
-                pm = pedalMask.to(device=logProb.device, dtype=logProb.dtype)
-                if pm.ndim == 1:
-                    pm = pm.unsqueeze(-1)
-                logProb = logProb.clone()
-                logProb[:, pedalIndices] = logProb[:, pedalIndices] * pm[:, : len(pedalIndices)]
-
+            logProb = _applyPedalMask(logProb, self.targetMIDIPitch, pedalMask)
         return logProb
 
     def computeStatsMIREVAL(self, xBatch, notesBatch):
-        nBatch = xBatch.shape[0]
-        xBatch = xBatch.transpose(-1,-2)
-
-        device = xBatch.device
-
-
-        #[nBatch, nChannel, nSample]
-        framesBatch = makeFrame(xBatch, self.hopSize, self.windowSize)
-
-        # get the transcription from the frames
+        framesBatch = makeFrame(xBatch.transpose(-1, -2), self.hopSize, self.windowSize)
         notesEstBatch, _ = self.transcribeFrames(framesBatch)
+        if len(notesBatch) != len(notesEstBatch):
+            raise ValueError("notesBatch length mismatch with transcribed batch")
 
-
-        assert(len(notesBatch) == len(notesEstBatch))
-
-        # metricsBatch = [Evaluation.compareTranscription(est, gt) for est, gt in zip(notesEstBatch, notesBatch)  ]
-
-
-        # aggregate by  batch count
-        metricsBatch = []
-        
-        nEstTotal = 0
-        nGTTotal = 0 
-        nCorrectTotal = 0
-          
+        nEstTotal, nGTTotal, nCorrectTotal = 0, 0, 0.0
         for est, gt in zip(notesEstBatch, notesBatch):
-            metrics = compareTranscription(est, gt) 
-            p,r,f, _ = metrics["note+offset"]
-
-            nGT= metrics["nGT"]
-            nEst= metrics["nEst"]
-
-            nCorrect = r*nGT
-
-            nEstTotal+= nEst
-            nGTTotal+= nGT
-            nCorrectTotal += nCorrect
-
-
-        stats = {
-                "nGT": nGTTotal,
-                "nEst": nEstTotal, 
-                "nCorrect": nCorrectTotal,
-                }
-
-        return stats
-
-
-
-
-
-
+            metrics = compareTranscription(est, gt)
+            _, r, _, _ = metrics["note+offset"]
+            nEstTotal += metrics["nEst"]
+            nGTTotal += metrics["nGT"]
+            nCorrectTotal += r * metrics["nGT"]
+        return {"nGT": nGTTotal, "nEst": nEstTotal, "nCorrect": nCorrectTotal}
 
     def computeStats(self, xBatch, notesBatch):
-        # print(xBatch.shape)
-        # print(len(notesBatch))
         nBatch = xBatch.shape[0]
-        xBatch = xBatch.transpose(-1,-2)
-
+        xBatch = xBatch.transpose(-1, -2)
         device = xBatch.device
 
-
-        #[nBatch, nChannel, nSample]
         framesBatch = makeFrame(xBatch, self.hopSize, self.windowSize)
-        nFrame = framesBatch.shape[-2]
-
-        # crf returned would be nBatch*nChannel flattened for batch processing
         crfBatch, ctxBatch = self.processFramesBatch(framesBatch)
-
         path = crfBatch.decode()
 
-        # print(sum([len(p) for p in path]))
-        intervalsBatch= []
-        velocityBatch = []
-        ofRefinedGTBatch = []
-        for notes in notesBatch:
-            data = prepareIntervals(notes, self.hopSize/self.fs, self.targetMIDIPitch, maxFrameIdx=nFrame - 1)
-            intervalsBatch .append(data["intervals"])
-            velocityBatch.append(sum(data["velocity"], []))
-            ofRefinedGTBatch.append(sum(data["endPointRefine"], []))
+        intervalsBatch, intervalsFlat, velocityBatch, ofRefinedGTBatch, _ = _prepareBatchIntervals(
+            notesBatch, self.hopSize / self.fs, self.targetMIDIPitch, framesBatch.shape[-2] - 1
+        )
+        if len(intervalsFlat) != nBatch * len(self.targetMIDIPitch) or len(path) != len(intervalsFlat):
+            raise ValueError("Decoded path / ground-truth track count mismatch in computeStats")
 
-        intervalsBatch_flatten = sum(intervalsBatch , [])
-        assert( len(intervalsBatch_flatten) == nBatch* len(self.targetMIDIPitch))
+        statsAll = [compareBracket(l1, l2) for l1, l2 in zip(path, intervalsFlat)]
+        noteTrackMask = [int(mp) >= 0 for mp in self.targetMIDIPitch] * nBatch
+        statsFw = [compareFramewise(l1, l2) for l1, l2, isNote in zip(path, intervalsFlat, noteTrackMask) if isNote]
 
+        baseStats = {
+            "nGT": sum(s[0] for s in statsAll),
+            "nEst": sum(s[1] for s in statsAll),
+            "nCorrect": sum(s[2] for s in statsAll),
+            "nGTFramewise": sum(s[0] for s in statsFw),
+            "nEstFramewise": sum(s[1] for s in statsFw),
+            "nCorrectFramewise": sum(s[2] for s in statsFw),
+            "seVelocityForced": 0.0,
+            "seOFForced": 0.0,
+        }
+        if sum(len(t) for t in intervalsFlat) == 0:
+            return baseStats
 
+        ctxA, ctxB, symIdx, _ = self.fetchIntervalFeaturesBatch(ctxBatch, intervalsBatch)
+        attributeInput = torch.cat([ctxA, ctxB, ctxA * ctxB], dim=-1)
 
-        # then compare intervals and path
-        assert(len(path) == len(intervalsBatch_flatten))
-            
-        
-        # print(sum([len(p) for p in intervalsBatch_flatten]), "intervalsGT")
+        pVelocity = F.softmax(self.velocityPredictor(attributeInput), dim=-1)
+        velocity = (pVelocity * torch.arange(128, device=device, dtype=pVelocity.dtype)).sum(-1)
+        ofValue, _ = self.refinedOFPredictor(attributeInput).chunk(2, dim=-1)
+        ofValue = torch.clamp((torch.distributions.ContinuousBernoulli(logits=ofValue).mean - 0.5) / 0.99, -0.5, 0.5)
 
-        statsAll = [compareBracket(l1,l2) for l1, l2 in zip(path, intervalsBatch_flatten)]
-
-        nGT = sum([_[0] for _ in statsAll])
-        nEst = sum([_[1] for _ in statsAll])
-        nCorrect= sum([_[2] for _ in statsAll])
-
-        
-        # omit pedal
-        statsFramewiseAll = [compareFramewise(l1,l2) for l1, l2 in zip(path, intervalsBatch_flatten)]
-
-        nGTFramewise = sum([_[0] for _ in statsFramewiseAll])
-        nEstFramewise = sum([_[1] for _ in statsFramewiseAll])
-        nCorrectFramewise = sum([_[2] for _ in statsFramewiseAll])
-
-
-
-
-        # then make forced predictions about velocity and refined onset offset
-        nIntervalsAll = sum(len(_) for _ in intervalsBatch_flatten)
-        if nIntervalsAll == 0:
-            return {
-                "nGT": nGT,
-                "nEst": nEst,
-                "nCorrect": nCorrect,
-                "nGTFramewise": nGTFramewise,
-                "nEstFramewise": nEstFramewise,
-                "nCorrectFramewise": nCorrectFramewise,
-                "seVelocityForced": 0.0,
-                "seOFForced": 0.0,
-            }
-
-        ctx_a_all, ctx_b_all, symIdx_all, scatterIdx_all = self.fetchIntervalFeaturesBatch(ctxBatch, intervalsBatch)
-
-        attributeInput = torch.cat([ctx_a_all,
-                                   ctx_b_all,
-                                   ctx_a_all*ctx_b_all,
-                                   ],dim = -1)
-
-
-
-        logitsVelocity = self.velocityPredictor(attributeInput)
-        pVelocity = F.softmax(logitsVelocity, dim = -1)
-
-        
-        #MSE
-        w = torch.arange(128, device = device)
-        velocity = (pVelocity*w).sum(-1)
-
-
-        ofValue, _ = self.refinedOFPredictor(attributeInput).chunk(2, dim = -1)
-        # ofValue = torch.sigmoid(ofValue)-0.5
-        ofDist = torch.distributions.ContinuousBernoulli(logits=ofValue)
-
-        ofValue = (ofDist.mean-0.5)/0.99
-        ofValue = torch.clamp(ofValue, -0.5, 0.5)
-
-
-        velocityBatch = sum(velocityBatch, [] )
-        velocityBatch= torch.tensor(velocityBatch, dtype =torch.long, device = device)
-
-        ofRefinedGTBatch = sum(ofRefinedGTBatch, [] )
-        ofRefinedGTBatch = torch.tensor(ofRefinedGTBatch, device = device, dtype = torch.float)
-        # compare p velocity with ofValue
-
-
-        # ofValue-of
-        seOF = (ofValue-ofRefinedGTBatch).pow(2).sum()
-        seVelocity= (velocity-velocityBatch).pow(2).sum()
-
-        # print(ofValue[0], ofRefinedGTBatch[0])
-        # print(ofValue[-1], ofRefinedGTBatch[-1])
-
-        stats = {
-                "nGT": nGT,
-                "nEst": nEst, 
-                "nCorrect": nCorrect,
-                "nGTFramewise": nGTFramewise,
-                "nEstFramewise": nEstFramewise, 
-                "nCorrectFramewise": nCorrectFramewise,
-                "seVelocityForced": seVelocity.item(),
-                "seOFForced": seOF.item(),
-                }
-
-
-
-        return stats
+        velT = torch.tensor(velocityBatch, dtype=velocity.dtype, device=device)
+        ofRefT = torch.tensor(ofRefinedGTBatch, device=device, dtype=ofValue.dtype).clamp(-0.5, 0.5)
+        isNoteMask = (torch.tensor(self.targetMIDIPitch, dtype=torch.long, device=device)[symIdx] >= 0).to(velocity.dtype)
+        baseStats["seVelocityForced"] = ((velocity - velT).pow(2) * isNoteMask).sum().item()
+        baseStats["seOFForced"] = (ofValue - ofRefT).pow(2).sum().item()
+        return baseStats
 
     def fetchIntervalFeaturesBatch(self, ctxBatch, intervalsBatch):
-        # ctx: [N, SYM, T, D]
-        ctx_a_all = []
-        ctx_b_all = []
-        symIdx_all = []
-        scatterIdx_all = []
+        ctxAAll, ctxBAll, symIdxAll, scatterIdxAll = [], [], [], []
         device = ctxBatch.device
-        T = ctxBatch.shape[-2]
+        T, nSym = ctxBatch.shape[-2], len(self.targetMIDIPitch)
 
         for idx, curIntervals in enumerate(intervalsBatch):
-            nIntervals =len(sum(curIntervals, []))
-            if nIntervals>0:
-                symIdx = torch.tensor(listToIdx(curIntervals), dtype=torch.long, device = device)
-                symIdx_all.append(symIdx)
+            flatIntervals = [iv for track in curIntervals for iv in track]
+            if flatIntervals:
+                symIdx = torch.tensor(listToIdx(curIntervals), dtype=torch.long, device=device)
+                symIdxAll.append(symIdx)
+                scatterIdxAll.append(idx * nSym + symIdx)
+                indices = torch.tensor(flatIntervals, dtype=torch.long, device=device)
+                ctxFlat = ctxBatch[idx].reshape(-1, ctxBatch.shape[-1])
+                ctxAAll.append(ctxFlat.index_select(dim=0, index=indices[:, 0] + symIdx * T))
+                ctxBAll.append(ctxFlat.index_select(dim=0, index=indices[:, 1] + symIdx * T))
 
-                scatterIdx_all.append(idx*len(self.targetMIDIPitch)+ symIdx)
-
-                indices = torch.tensor(sum(curIntervals, []), dtype =torch.long, device = device)
-                # print(len(symIdx), len(indices[:,0]))
-
-                ctx_a = ctxBatch[idx].flatten(0,1).index_select(dim = 0, index = indices[:, 0]+ symIdx*T)
-                ctx_b = ctxBatch[idx].flatten(0,1).index_select(dim = 0, index = indices[:, 1]+ symIdx*T)
-
-                ctx_a_all.append(ctx_a)
-                ctx_b_all.append(ctx_b)
-
-        if not ctx_a_all:
-            dFeat = ctxBatch.shape[-1]
-            emptyFeat = ctxBatch.new_zeros((0, dFeat))
+        if not ctxAAll:
+            emptyFeat = ctxBatch.new_zeros((0, ctxBatch.shape[-1]))
             emptyIdx = torch.zeros(0, dtype=torch.long, device=device)
             return emptyFeat, emptyFeat, emptyIdx, emptyIdx
+        return torch.cat(ctxAAll, 0), torch.cat(ctxBAll, 0), torch.cat(symIdxAll, 0), torch.cat(scatterIdxAll, 0)
 
-        ctx_a_all = torch.cat(ctx_a_all, dim = 0)
-        ctx_b_all = torch.cat(ctx_b_all, dim = 0)
-        symIdx_all= torch.cat(symIdx_all, dim = 0)
-        scatterIdx_all= torch.cat(scatterIdx_all, dim = 0)
-
-        return ctx_a_all, ctx_b_all, symIdx_all, scatterIdx_all
-
-
-
-
-    def transcribeFrames(self,framesBatch, forcedStartPos= None, velocityCriteron = "hamming", onsetBound = None, lastFrameIdx = None):
+    @torch.no_grad()
+    def transcribeFrames(
+        self,
+        framesBatch,
+        forcedStartPos=None,
+        velocityCriteron="hamming",
+        onsetBound=None,
+        lastFrameIdx=None,
+    ):
         device = framesBatch.device
-        nBatch=  framesBatch.shape[0]
+        nBatch = framesBatch.shape[0]
         crfBatch, ctxBatch = self.processFramesBatch(framesBatch)
         nSymbols = len(self.targetMIDIPitch)
-        nFrame = framesBatch.shape[-2]
+        lastFrameIdx = (framesBatch.shape[-2] - 1) if lastFrameIdx is None else lastFrameIdx
 
-        if lastFrameIdx is None:
-            lastFrameIdx = nFrame-1
-
-
-
-        path = crfBatch.decode(forcedStartPos = forcedStartPos, forward=False)
-
-        assert(nSymbols*nBatch == len(path))
-
-        # also get the last position for each path for forced decoding
+        path = crfBatch.decode(forcedStartPos=forcedStartPos, forward=False)
+        if nSymbols * nBatch != len(path):
+            raise ValueError("Decoded path count mismatch with nSymbols * nBatch")
         if onsetBound is not None:
-            path = [[e for e in _ if e[0]<onsetBound] for _ in path]
-        
+            path = [[e for e in track if e[0] < onsetBound] for track in path]
 
-
-
-
-        # then predict attributes associated with frames
-
-        # obtain segment features
-
-        nIntervalsAll =  sum([len(_) for _ in path])
-        # print("#e:", nIntervalsAll)
-
-        intervalsBatch = []
-        for idx in range(nBatch):
-            curIntervals =  path[idx*nSymbols: (idx+1)*nSymbols]
-            intervalsBatch.append(curIntervals)
-       
+        nIntervalsAll = sum(len(track) for track in path)
+        intervalsBatch = [path[idx * nSymbols : (idx + 1) * nSymbols] for idx in range(nBatch)]
         if nIntervalsAll == 0:
-            # nothing detected, return empty
             return [[] for _ in range(nBatch)], [0 for _ in range(len(path))]
 
+        ctxA, ctxB, _, _ = self.fetchIntervalFeaturesBatch(ctxBatch, intervalsBatch)
+        attributeInput = torch.cat([ctxA, ctxB, ctxA * ctxB], dim=-1)
 
-        # then predict the attribute set
+        pVelocity = F.softmax(self.velocityPredictor(attributeInput), dim=-1)
+        velocity = _decodeVelocityFromProbs(pVelocity, velocityCriteron, device)
+        ofValue, ofPresence = self.refinedOFPredictor(attributeInput).chunk(2, dim=-1)
+        ofValue = torch.clamp((torch.distributions.ContinuousBernoulli(logits=ofValue).mean - 0.5) / 0.99, -0.5, 0.5)
 
-        ctx_a_all, ctx_b_all, symIdx_all, scatterIdx_all = self.fetchIntervalFeaturesBatch(ctxBatch, intervalsBatch)
+        velList = velocity.cpu().detach().tolist()
+        ofValList = ofValue.cpu().detach().tolist()
+        ofPresList = (ofPresence > 0).cpu().detach().tolist()
+        if len(velList) != nIntervalsAll or len(ofValList) != nIntervalsAll:
+            raise ValueError("Attribute prediction count mismatch with decoded intervals")
 
+        return _buildNotesFromDecoded(
+            intervalsBatch, self.targetMIDIPitch, velList, ofValList, ofPresList, self.hopSize / self.fs, lastFrameIdx
+        )
 
-        attributeInput = torch.cat([ctx_a_all,
-                                   ctx_b_all,
-                                   ctx_a_all*ctx_b_all,
-                                   ],dim = -1)
+    @torch.no_grad()
+    def transcribe(
+        self,
+        x,
+        stepInSecond=None,
+        segmentSizeInSecond=None,
+        discardSecondHalf=False,
+        mergeIncompleteEvent=True,
+    ):
+        stepSec, segSec = _resolveTranscribeWindow(
+            stepInSecond, segmentSizeInSecond, self.segmentHopSizeInSecond, self.segmentSizeInSecond
+        )
+        if x.ndim == 1:
+            x = x.unsqueeze(-1)
+        x = x.transpose(-1, -2)
+        origDurationSec = x.shape[-1] / float(self.fs)
+        if origDurationSec <= 0.0:
+            return []
 
-
-
-        logitsVelocity = self.velocityPredictor(attributeInput)
-        pVelocity = F.softmax(logitsVelocity, dim = -1)
-
-        
-        #MSE
-        if velocityCriteron == "mse":
-            w = torch.arange(128, device = device)
-            velocity = (pVelocity*w).sum(-1)
-        elif velocityCriteron == "match":
-            #TODO: Minimal risk 
-            # predict velocity, readout by minimizing the risk
-            # 0.1 is usually the tolerance for the velocity, so....
-            
-            # It will never make so extreme predictions
-
-            # create the risk matrix
-            w = torch.arange(128, device = device)
-
-            # [Predicted, Actual]
-
-            tolerance = 0.1* 128
-            utility = ((w.unsqueeze(1)- w.unsqueeze(0)).abs()<tolerance).float()
-
-            r = pVelocity@utility
-
-            velocity = torch.argmax(r, dim = -1)
-
-
-        elif velocityCriteron == "hamming":
-            # return the mode
-            velocity = torch.argmax(pVelocity, dim = -1)
-
-        elif velocityCriteron == "mae":
-            # then this time return the median
-            pCum = pVelocity.cumsum(-1)
-            tmp = (pCum-0.5)>0
-            w2 = torch.arange(128, 0. ,-1, device = device)
-
-            velocity = torch.argmax(tmp*w2, dim = -1)
-
-
-        else:
-            raise Exception("Unrecognized criterion: {}".format(velocityCriteron))
-
-        
-
-
-
-        ofValue, ofPresence = self.refinedOFPredictor(attributeInput).chunk(2, dim = -1)
-        # ofValue = torch.sigmoid(ofValue)-0.5
-        ofDist = torch.distributions.ContinuousBernoulli(logits=ofValue)
-
-        ofValue = (ofDist.mean-0.5)/0.99
-        ofValue = torch.clamp(ofValue, -0.5, 0.5)
-
-        ofPresence = ofPresence>0
-
-
-
-        # print(velocity)
-        # print(ofValue)
-
-        # generate the final result
-
-
-        # parse the list of path to (begin, end, midipitch, velocity) 
-
-
-        velocity = velocity.cpu().detach().tolist()
-        ofValue = ofValue.cpu().detach().tolist()
-        ofPresence = ofPresence.cpu().detach().tolist()
-
-        assert(len(velocity) == len(ofValue))
-        assert(len(velocity) == nIntervalsAll)
-         
-
-        nCount = 0 
-
-        notes = [[] for _ in range(nBatch)]
-
-        frameDur = self.hopSize/self.fs
-
-        # the last offset
-        lastP = []
-
-        for idx in range(nBatch):
-            curIntervals = intervalsBatch[idx]
-
-
-            for j, eventType in enumerate(self.targetMIDIPitch):
-                lastEnd = 0
-                curLastP = 0
-
-                for k, aInterval in enumerate(curIntervals[j]):
-                    # print(aInterval, eventType, velocity[nCount], ofValue[nCount])
-                    isLast = (k == (len(curIntervals[j])-1) )
-                    
-                    curVelocity = velocity[nCount]
-
-                    curOffset = ofValue[nCount]
-                    start = (aInterval[0]+ curOffset[0] )*frameDur
-                    end = (aInterval[1]+ curOffset[1])*frameDur
-
-                    # ofPresence prediction is only used to distinguish the corner case that either onset or offset happens exactly on the first/last frame.
-
-                    hasOnset = (aInterval[0]>0) or ofPresence[nCount][0]
-                    hasOffset = (aInterval[1]<lastFrameIdx) or ofPresence[nCount][1]
-
-                    assert(aInterval[0]>= 0)
-                    # print(aInterval[0], aInterval[1], nFrame)
-                    start = max(start, lastEnd)
-                    end = max(end, start+1e-8)
-                    lastEnd = end
-                    curNote = Note(
-                         start = start,
-                         end = end,
-                         pitch = eventType,
-                         velocity = curVelocity,
-                         hasOnset = hasOnset,
-                         hasOffset = hasOffset)
-                    
-                    notes[idx].append(curNote)
-
-                    if hasOffset:
-                        curLastP = aInterval[1]
-                    # if hasOnset and hasOffset:
-                        # curLastP = aInterval[1]
-
-
-                    nCount+= 1
-
-                lastP.append(curLastP)
-
-            notes[idx].sort(key = lambda x: (x.start, x.end,x.pitch))
-
-        return notes, lastP
-
-
-
-    def transcribe(self, x, stepInSecond = None, segmentSizeInSecond = None, discardSecondHalf=False, mergeIncompleteEvent = True):
-
-
-        if stepInSecond is None and segmentSizeInSecond is None:
-            stepInSecond = self.segmentHopSizeInSecond
-            segmentSizeInSecond = self.segmentSizeInSecond
-
-        x= x.transpose(-1,-2)
-
-        # gain normalization
-        # x = (x-x.mean())/(x.std()+1e-8)
-
-        padTimeBegin = (segmentSizeInSecond-stepInSecond)
-
-        x = F.pad(x, (math.ceil(padTimeBegin*self.fs), math.ceil(self.fs* (padTimeBegin))))
-
+        padTimeBegin = segSec - stepSec
+        padSamples = math.ceil(padTimeBegin * self.fs)
+        x = F.pad(x, (padSamples, padSamples))
         nSample = x.shape[-1]
-        
 
-        eventsAll= []
+        eventsByType: dict[int, list[Note]] = defaultdict(list)
+        lastSegByType: dict[int, int] = {}
+        startPos = [math.floor(padTimeBegin * self.fs / self.hopSize)] * len(self.targetMIDIPitch)
+        stepSize = math.ceil(stepSec * self.fs / self.hopSize) * self.hopSize
+        segmentSize = math.ceil(segSec * self.fs)
+        onsetBound = (stepSize // self.hopSize) if discardSecondHalf else None
+        lastFrameIdx = round(segmentSize / self.hopSize)
 
-        eventsByType= defaultdict(list)
-        startFrameIdx = math.floor(padTimeBegin*self.fs/self.hopSize)
-        startPos = [startFrameIdx]* len(self.targetMIDIPitch)
-        # startPos =None
-
-        stepSize = math.ceil(stepInSecond*self.fs/self.hopSize)*self.hopSize
-        segmentSize = math.ceil(segmentSizeInSecond*self.fs)
-
-        for i in range(0, nSample, stepSize):
-            # t1 = time.time()
-
-            j = min(i+ segmentSize, nSample)
-            # print(i, j)
-
-
-            beginTime = (i)/ self.fs -padTimeBegin
-            # print(beginTime)
-
-            curSlice = x[:, i:j]
-            if curSlice.shape[-1]< segmentSize:
-                # pad to the segmentSize
-                curSlice = F.pad(curSlice, (0, segmentSize- curSlice.shape[-1]))
-
+        for segIdx, i in enumerate(range(0, nSample, stepSize)):
+            beginTime = (i - padSamples) / float(self.fs)
+            if beginTime >= origDurationSec:
+                break
+            curSlice = x[:, i : min(i + segmentSize, nSample)]
+            if curSlice.shape[-1] < segmentSize:
+                curSlice = F.pad(curSlice, (0, segmentSize - curSlice.shape[-1]))
 
             curFrames = makeFrame(curSlice, self.hopSize, self.windowSize)
+            curEvents, lastP = self.transcribeFrames(
+                curFrames.unsqueeze(0),
+                forcedStartPos=startPos,
+                velocityCriteron="hamming",
+                onsetBound=onsetBound,
+                lastFrameIdx=lastFrameIdx,
+            )
+            startPos = [max(k - int(stepSize / self.hopSize), 0) for k in lastP]
+            _mergeSegmentEvents(
+                curEvents[0], beginTime, origDurationSec, segIdx, mergeIncompleteEvent, eventsByType, lastSegByType
+            )
 
-            lastFrameIdx = round(segmentSize/self.hopSize)
-            # # print(curSlice.shape)
-            # # print(startPos)
-            # startPos = None
-            if discardSecondHalf:
-                onsetBound = stepSize // self.hopSize
-            else:
-                onsetBound = None
+        for eventList in eventsByType.values():
+            if eventList:
+                eventList[-1].hasOffset = True
 
-            curEvents, lastP = self.transcribeFrames(curFrames.unsqueeze(0), forcedStartPos = startPos, velocityCriteron = "hamming", onsetBound= onsetBound, lastFrameIdx = lastFrameIdx)
-            curEvents = curEvents[0]
-
-
-            startPos = []
-            for k in lastP:
-                startPos.append(max(k-int(stepSize/self.hopSize), 0))
-
-            # # shift all notes by beginTime
-            for e in  curEvents:
-                e.start += beginTime
-                e.end  += beginTime 
-
-                e.start = max(e.start, 0)
-                e.end = max(e.end, e.start)
-                # print(e.start, e.end, e.pitch, e.hasOnset, e.hasOffset)
-
-
-            for e in curEvents:
-                if mergeIncompleteEvent:
-                    if e.pitch < 0:
-                        if len(eventsByType[e.pitch]) > 0:
-                            last_e = eventsByType[e.pitch][-1]
-                            if not e.hasOnset:
-                                if e.start <= last_e.end + 0.08:
-                                    last_e.hasOffset = e.hasOffset
-                                    last_e.end = max(last_e.end, e.end)
-                                continue
-                            if e.start <= last_e.end + 0.08:
-                                if e.end >= last_e.end:
-                                    last_e.end = e.end
-                                    last_e.hasOffset = e.hasOffset
-                                else:
-                                    last_e.hasOffset = bool(last_e.hasOffset or e.hasOffset)
-                                continue
-                        if e.hasOnset:
-                            eventsByType[e.pitch].append(e)
-                        continue
-                    if len(eventsByType[e.pitch])>0:
-                        last_e = eventsByType[e.pitch][-1]
-                        if not e.hasOnset:
-                            # Continuation tail across 8s seam (allow <=50ms sub-frame ofValue jitter)
-                            if e.start <= last_e.end + 0.050:
-                                last_e.hasOffset = e.hasOffset
-                                last_e.end = max(e.end, last_e.end)
-                            continue
-                        if e.start < last_e.end:
-                            if abs(e.start - last_e.start) <= 0.045:
-                                # Same event re-decoded across seam; preserve non-shrinking end if open
-                                if not e.hasOffset:
-                                    e.end = max(e.end, last_e.end)
-                                eventsByType[e.pitch][-1] = e
-                            else:
-                                # Distinct re-strike overlapping previous tail: truncate prev, NEVER delete!
-                                last_e.end = max(last_e.start + 0.015, e.start)
-                                last_e.hasOffset = True
-                                eventsByType[e.pitch].append(e)
-                            continue
-                        if not last_e.hasOffset:
-                            # Close unclosed earlier boundary event before appending a later re-strike
-                            last_e.hasOffset = True
-
-                if e.hasOnset:
-                    eventsByType[e.pitch].append(e)
-            
-
-
-            eventsAll.extend(curEvents)
-
-        # handling incomplete events in the last segment
-        for eventType in eventsByType:
-            if len(eventsByType[eventType])>0:
-                eventsByType[eventType][-1].hasOffset = True
-
-        # flatten all events
-        eventsAll = sum(eventsByType.values(), [])
-
-
-
-        # post filtering
-        eventsAll = [n for n in eventsAll if n.hasOffset]
-
-        eventsAll = resolveOverlapping(eventsAll)
-
-
-
-
-        return eventsAll
-
-
-
-if __name__ == "__main__":
-    device = "cuda"
-    model = TransKun(Config()).to(device)
-    print("#Param(M):", computeParamSize(model))
-    # frames = torch.randn(4, 2, 432, 4096).to(device)
-
-    
-    # for i in range(1000):
-        # model.processFramesBatch(frames)
-    
-    datasetPath = "/data/maestro/maestro-v2.0.0/"
-    datasetPicklePath = "data_v3/val.pickle"
-
-    dataset = DatasetMaestro(datasetPath, datasetPicklePath)
-
-    dataIter = DatasetMaestroIterator(dataset, 5, 10, notesStrictlyContained=False)
-
-    batchSize = 3
-    dataloader= torch.utils.data.DataLoader(dataIter, batch_size = batchSize, collate_fn = collate_fn , num_workers=0, shuffle=True)
-
-    for i in range(1000):
-        for j, batch in enumerate(dataloader):
-            model.zero_grad()
-            notesBatch = [sample["notes"] for sample in batch]
-            audioSlices = torch.stack(
-                    [torch.from_numpy(sample["audioSlice"]) for sample in batch], dim = 0) . to(device)
-
-            logp = model.log_prob(audioSlices, notesBatch)
-
-            logp.sum().backward()
-
-
+        eventsAll = [n for eventList in eventsByType.values() for n in eventList if n.hasOffset]
+        return resolveOverlapping(eventsAll)

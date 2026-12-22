@@ -11,136 +11,282 @@ that pre-refactor module path.
 
 Reads: model/ymt3.py, utils/task_manager.py.
 """
+from __future__ import annotations
 
 import contextlib
+import copy
+import hashlib
+import logging
+import math
 import sys
-import torch
+import threading
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Optional, Dict, Any, Iterator
+
+import torch
 
 from engine.neural.yourmt3.model.ymt3 import YourMT3
 from engine.neural.yourmt3.utils.task_manager import TaskManager
 
+_LOGGER = logging.getLogger(__name__)
+_UNPICKLE_ALIAS_LOCK = threading.Lock()
+_WRAPPER_PREFIXES = ("module.", "_orig_mod.")
+
 
 @contextlib.contextmanager
 def _checkpoint_unpickling_module_alias() -> Iterator[None]:
-    """Temporarily alias 'utils' -> engine.neural.yourmt3.utils for unpickling.
+    """Thread-safely alias 'utils' -> engine.neural.yourmt3.utils for unpickling and clean all `utils.*` leaks."""
+    with _UNPICKLE_ALIAS_LOCK:
+        import engine.neural.yourmt3.utils as _utils_pkg
 
-    YourMT3 checkpoints were saved by pytorch_lightning while this codebase's
-    layout was flat (top-level `utils/`, `model/`, `config/` packages, before
-    the `engine.neural.yourmt3` nesting). Their pickled
-    `hyper_parameters['task_manager']` is an instance of the (now relocated)
-    `utils.task_manager.TaskManager` class, so plain
-    `torch.load(..., weights_only=False)` needs `utils` resolvable as a
-    top-level module name purely for that one unpickling call.
+        prev_utils = {
+            name: mod
+            for name, mod in sys.modules.items()
+            if name == "utils" or name.startswith("utils.")
+        }
+        for name in prev_utils:
+            sys.modules.pop(name, None)
+        sys.modules["utils"] = _utils_pkg
+        try:
+            yield
+        finally:
+            current_utils = {name for name in list(sys.modules) if name == "utils" or name.startswith("utils.")}
+            for name in current_utils | set(prev_utils):
+                if name in prev_utils:
+                    sys.modules[name] = prev_utils[name]
+                else:
+                    sys.modules.pop(name, None)
 
-    Verified empirically against the real checkpoint (not a pickle-format
-    guess): `utils` is the *only* alias unpickling needs -- `model`, `config`,
-    `config.vocabulary`, and `utils.task_manager` (previously also aliased
-    globally, permanently, for the whole process) turned out to be
-    unnecessary once `utils` itself is resolvable, since Python's import
-    system walks the real `engine.neural.yourmt3.utils` package's
-    `__path__` to find `utils.task_manager` on its own. Scoped here (instead
-    of hijacked at module-import time for the process lifetime) so it can't
-    shadow an unrelated top-level `utils`/`model`/`config` package elsewhere
-    in the same interpreter.
-    """
-    import engine.neural.yourmt3.utils as _utils_pkg
 
-    previous = sys.modules.get('utils')
-    sys.modules['utils'] = _utils_pkg
-    try:
-        yield
-    finally:
-        if previous is None:
-            sys.modules.pop('utils', None)
-        else:
-            sys.modules['utils'] = previous
+def strip_training_state_dict_keys(state_dict: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """Strip DDP (`module.`), `torch.compile` (`_orig_mod.`), and training-only `pitchshift.*` keys."""
+    cleaned: dict[str, torch.Tensor] = {}
+    for raw_key, tensor in state_dict.items():
+        key = str(raw_key)
+        changed = True
+        while changed:
+            changed = False
+            for prefix in _WRAPPER_PREFIXES:
+                if key.startswith(prefix):
+                    key = key[len(prefix) :]
+                    changed = True
+        if key.startswith("pitchshift."):
+            continue
+        cleaned[key] = tensor
+    return cleaned
+
+
+def _verify_sha256(path: Path, expected_sha256: str) -> None:
+    hasher = hashlib.sha256()
+    with path.open("rb") as f:
+        while True:
+            chunk = f.read(1 << 20)
+            if not chunk:
+                break
+            hasher.update(chunk)
+    actual = hasher.hexdigest().lower()
+    expected = expected_sha256.strip().lower()
+    if actual != expected:
+        raise ValueError(f"Checkpoint SHA-256 mismatch for {path}: expected {expected}, got {actual}")
+
+
+def _validate_finite_weights(state_dict: dict[str, torch.Tensor]) -> None:
+    for key, tensor in state_dict.items():
+        if isinstance(tensor, torch.Tensor) and tensor.is_floating_point():
+            if not bool(torch.isfinite(tensor).all().item()):
+                raise ValueError(f"Checkpoint contains non-finite weight tensor: {key}")
+
+
+def _init_output_vocab(model: YourMT3, write_output_vocab: object) -> None:
+    if hasattr(model, "midi_output_inverse_vocab"):
+        return
+    from engine.neural.yourmt3.config.vocabulary import program_vocab_presets
+    from engine.neural.yourmt3.utils.utils import create_inverse_vocab
+
+    if isinstance(write_output_vocab, dict) and write_output_vocab:
+        vocab = copy.deepcopy(write_output_vocab)
+    elif isinstance(write_output_vocab, str) and write_output_vocab in program_vocab_presets:
+        vocab = program_vocab_presets[write_output_vocab]
+    else:
+        vocab = program_vocab_presets["mt3_full_plus"]
+    model.midi_output_vocab = vocab
+    model.midi_output_inverse_vocab = create_inverse_vocab(vocab)
+    _LOGGER.debug("Initialized MIDI output vocabulary (%d entries)", len(vocab))
+
+
+def _load_adapter_payload(adapter_path: Path, device: str) -> dict[str, object]:
+    if not adapter_path.is_file():
+        raise FileNotFoundError(f"YourMT3 adapter not found: {adapter_path}")
+    if adapter_path.suffix.lower() == ".safetensors":
+        from safetensors.torch import load_file
+
+        raw: object = load_file(str(adapter_path), device=str(device))
+    else:
+        raw = torch.load(adapter_path, map_location=device, weights_only=True)
+    if not isinstance(raw, dict):
+        raise ValueError(f"Adapter payload must be a dict in {adapter_path}, got {type(raw).__name__}")
+    if isinstance(raw.get("best_state_dict"), dict):
+        payload = raw["best_state_dict"]
+    elif isinstance(raw.get("state_dict"), dict):
+        payload = raw["state_dict"]
+    else:
+        payload = raw
+    if not payload:
+        raise ValueError(f"Adapter payload is empty in {adapter_path}")
+    return {str(k): v for k, v in payload.items()}
+
+
+def _extract_lora_alpha(raw_alpha: object, rank: int, pref: str) -> float:
+    if isinstance(raw_alpha, torch.Tensor):
+        if raw_alpha.numel() != 1:
+            raise ValueError(f"Invalid lora_alpha tensor shape for '{pref}': {tuple(raw_alpha.shape)}")
+        val = float(raw_alpha.item())
+    elif isinstance(raw_alpha, (int, float)) and not isinstance(raw_alpha, bool):
+        val = float(raw_alpha)
+    else:
+        raise ValueError(f"Invalid lora_alpha type for '{pref}': {type(raw_alpha).__name__}")
+    if not math.isfinite(val) or val < 0.0:
+        raise ValueError(f"Non-finite or negative lora_alpha for '{pref}': {val}")
+    return val
+
+
+def _resolve_lora_matrices(
+    pref: str,
+    payload: dict[str, object],
+    tgt: torch.Tensor,
+    adapter_path: Path,
+) -> tuple[torch.Tensor, torch.Tensor, str, str]:
+    k_a = f"{pref}.lora_A.weight" if f"{pref}.lora_A.weight" in payload else f"{pref}.lora_A"
+    k_b = f"{pref}.lora_B.weight" if f"{pref}.lora_B.weight" in payload else f"{pref}.lora_B"
+    mat_a_raw, mat_b_raw = payload.get(k_a), payload.get(k_b)
+    if not isinstance(mat_a_raw, torch.Tensor) or not isinstance(mat_b_raw, torch.Tensor):
+        raise ValueError(f"Incomplete LoRA pair for '{pref}' in {adapter_path}")
+    mat_a = mat_a_raw.to(device=tgt.device, dtype=tgt.dtype)
+    mat_b = mat_b_raw.to(device=tgt.device, dtype=tgt.dtype)
+    if mat_a.ndim != 2 or mat_b.ndim != 2 or mat_a.shape[0] != mat_b.shape[1] or mat_a.shape[0] <= 0:
+        raise ValueError(f"Invalid LoRA shapes for '{pref}': A={tuple(mat_a.shape)}, B={tuple(mat_b.shape)}")
+    if not (bool(torch.isfinite(mat_a).all()) and bool(torch.isfinite(mat_b).all())):
+        raise ValueError(f"Non-finite LoRA tensor for '{pref}' in {adapter_path}")
+    return mat_a, mat_b, k_a, k_b
+
+
+def _merge_one_lora_pair(
+    pref: str,
+    payload: dict[str, object],
+    model_state: dict[str, torch.Tensor],
+    adapter_path: Path,
+) -> tuple[set[str], str]:
+    k_alpha = f"{pref}.lora_alpha"
+    target_key = f"{pref}.weight"
+    if target_key not in model_state:
+        raise KeyError(f"Unknown YourMT3 LoRA target '{target_key}' in {adapter_path}")
+    tgt = model_state[target_key]
+    mat_a, mat_b, k_a, k_b = _resolve_lora_matrices(pref, payload, tgt, adapter_path)
+    rank = int(mat_a.shape[0])
+    alpha = _extract_lora_alpha(payload[k_alpha], rank, pref) if k_alpha in payload else float(rank)
+    delta = (alpha / float(rank)) * (mat_b @ mat_a)
+    if tgt.ndim > 2 and tuple(delta.shape) == (int(tgt.shape[0]), int(tgt[0].numel())):
+        delta = delta.reshape(tgt.shape)
+    if tuple(delta.shape) != tuple(tgt.shape) or not bool(torch.isfinite(delta).all()):
+        raise ValueError(f"LoRA shape/finiteness mismatch for '{target_key}' in {adapter_path}")
+    tgt.add_(delta)
+    return {k_a, k_b, k_alpha}, target_key
+
+
+def _apply_yourmt3_adapter(model: torch.nn.Module, adapter_path: str | Path, device: str) -> None:
+    resolved = Path(adapter_path)
+    payload = _load_adapter_payload(resolved, device)
+    model_state = model.state_dict()
+    sfx_list = (".lora_A.weight", ".lora_B.weight", ".lora_A", ".lora_B")
+    lora_prefixes = {k[: -len(sfx)] for k in payload for sfx in sfx_list if k.endswith(sfx)}
+    consumed: set[str] = set()
+    lora_targets: set[str] = set()
+
+    with torch.no_grad():
+        for pref in sorted(lora_prefixes):
+            keys_used, target_key = _merge_one_lora_pair(pref, payload, model_state, resolved)
+            consumed.update(keys_used)
+            lora_targets.add(target_key)
+        for k, tensor in payload.items():
+            if k in consumed:
+                continue
+            if k in lora_targets:
+                raise ValueError(f"Conflicting LoRA and direct weight override for '{k}' in {resolved}")
+            if k not in model_state:
+                raise KeyError(f"Unknown YourMT3 adapter key '{k}' in {resolved}")
+            if not isinstance(tensor, torch.Tensor) or tuple(tensor.shape) != tuple(model_state[k].shape):
+                raise ValueError(f"Adapter tensor shape mismatch for '{k}' in {resolved}")
+            if not bool(torch.isfinite(tensor).all()):
+                raise ValueError(f"Non-finite adapter tensor for '{k}' in {resolved}")
+            model_state[k].copy_(tensor.to(device=model_state[k].device, dtype=model_state[k].dtype))
 
 
 def load_model_for_inference(
-    checkpoint_path: str,
-    device: str = 'cpu',
-    task_name: str = 'mt3_full_plus'
+    checkpoint_path: str | Path,
+    device: str = "cpu",
+    task_name: str = "mt3_full_plus",
+    expected_sha256: str | None = None,
+    adapter_path: str | Path | None = None,
 ) -> YourMT3:
     """
     Load YourMT3 model from checkpoint for inference only.
 
-    This loader bypasses the training infrastructure and directly loads PyTorch Lightning
-    checkpoints for inference-only usage.
-
-    Args:
-        checkpoint_path: Path to .ckpt checkpoint file
-        device: Device to load model on ('cpu', 'cuda', or 'auto')
-        task_name: Task configuration name (default: 'mt3_full_plus')
-
-    Returns:
-        YourMT3 model loaded and ready for inference
+    Validates checkpoint file & optional SHA-256, deep-copies mutable configs,
+    strips training-only prefixes, checks finite weights under `strict=True`,
+    frees checkpoint RAM before device transfer, and freezes `eval()` mode.
     """
-    checkpoint_path = Path(checkpoint_path)
+    raw_str = str(checkpoint_path).strip()
+    if not raw_str:
+        raise FileNotFoundError("Checkpoint path must be a non-empty file path")
+    ckpt_path = Path(checkpoint_path)
+    if not ckpt_path.is_file():
+        raise FileNotFoundError(f"Checkpoint not found: {ckpt_path}")
+    if expected_sha256 is not None:
+        _verify_sha256(ckpt_path, expected_sha256)
 
-    if not checkpoint_path.exists():
-        raise FileNotFoundError(f"Checkpoint not found: {checkpoint_path}")
-
-    # Load checkpoint. weights_only=False is required: YourMT3 checkpoints are
-    # full pytorch_lightning checkpoints (hyper_parameters, callback/loop
-    # state, etc.), not a bare state_dict. The module alias is scoped to just
-    # this call -- see _checkpoint_unpickling_module_alias's docstring.
-    print(f"Loading checkpoint from {checkpoint_path}", file=sys.stderr)
+    _LOGGER.info("Loading checkpoint from %s", ckpt_path)
     with _checkpoint_unpickling_module_alias():
-        checkpoint = torch.load(checkpoint_path, map_location='cpu', weights_only=False)
+        checkpoint = torch.load(ckpt_path, map_location="cpu", weights_only=False)
 
-    # Extract hyperparameters from checkpoint
-    if 'hyper_parameters' in checkpoint:
-        hparams = checkpoint['hyper_parameters']
-        print("Loaded hyperparameters from checkpoint", file=sys.stderr)
-    else:
-        raise ValueError("Checkpoint does not contain 'hyper_parameters' field")
+    if not isinstance(checkpoint, dict):
+        raise ValueError(f"Checkpoint payload must be a dict, got {type(checkpoint).__name__}")
+    hparams = checkpoint.get("hyper_parameters")
+    if not isinstance(hparams, dict):
+        raise ValueError("Checkpoint does not contain a valid 'hyper_parameters' dict")
+    raw_state_dict = checkpoint.get("state_dict")
+    if not isinstance(raw_state_dict, dict):
+        raise ValueError("Checkpoint does not contain a valid 'state_dict' dict")
 
-    # Initialize task manager
     task_manager = TaskManager(task_name=task_name)
-
-    # Create model with hyperparameters from checkpoint
+    write_vocab = copy.deepcopy(hparams.get("write_output_vocab"))
     model = YourMT3(
-        audio_cfg=hparams.get('audio_cfg'),
-        model_cfg=hparams.get('model_cfg'),
-        shared_cfg=hparams.get('shared_cfg'),
+        audio_cfg=copy.deepcopy(hparams.get("audio_cfg")),
+        model_cfg=copy.deepcopy(hparams.get("model_cfg")),
+        shared_cfg=copy.deepcopy(hparams.get("shared_cfg")),
         task_manager=task_manager,
-        eval_vocab=hparams.get('eval_vocab'),
-        eval_drum_vocab=hparams.get('eval_drum_vocab'),
-        eval_subtask_key=hparams.get('eval_subtask_key', 'default'),
-        onset_tolerance=hparams.get('onset_tolerance', 0.05),
-        write_output_vocab=hparams.get('write_output_vocab'),  # For MIDI output
-        # Inference-only, so we don't need optimizer/scheduler params
+        eval_vocab=hparams.get("eval_vocab"),
+        eval_drum_vocab=hparams.get("eval_drum_vocab"),
+        eval_subtask_key=hparams.get("eval_subtask_key", "default"),
+        onset_tolerance=hparams.get("onset_tolerance", 0.05),
+        write_output_vocab=write_vocab,
     )
 
-    # Load state dict (drop training-only `pitchshift.*` augmentation buffers from ps2 checkpoints)
-    if 'state_dict' in checkpoint:
-        state_dict = {
-            k: v for k, v in checkpoint['state_dict'].items()
-            if not k.startswith('pitchshift.')
-        }
-        model.load_state_dict(state_dict, strict=True)
-        print("Loaded model state dict", file=sys.stderr)
-    else:
-        raise ValueError("Checkpoint does not contain 'state_dict' field")
+    state_dict = strip_training_state_dict_keys(raw_state_dict)
+    _validate_finite_weights(state_dict)
+    model.load_state_dict(state_dict, strict=True)
+    del state_dict, raw_state_dict
+    del checkpoint
+    _LOGGER.debug("Loaded model state dict cleanly")
+    if adapter_path is not None:
+        _apply_yourmt3_adapter(model, adapter_path, "cpu")
 
-    # Initialize MIDI output vocab if not already set (needed for inference)
-    if not hasattr(model, 'midi_output_inverse_vocab'):
-        from engine.neural.yourmt3.config.vocabulary import program_vocab_presets
-        from engine.neural.yourmt3.utils.utils import create_inverse_vocab
+    _init_output_vocab(model, write_vocab)
 
-        # Use default GM extended plus vocabulary
-        model.midi_output_vocab = program_vocab_presets["gm_ext_plus"]
-        model.midi_output_inverse_vocab = create_inverse_vocab(model.midi_output_vocab)
-        print("Initialized MIDI output vocabulary", file=sys.stderr)
-
-    # Move to device
-    if device == 'auto':
-        device = 'cuda' if torch.cuda.is_available() else 'cpu'
+    if device == "auto":
+        device = "cuda" if torch.cuda.is_available() else "cpu"
 
     model = model.to(device)
     model.eval()
-
-    print(f"Model loaded successfully on {device}", file=sys.stderr)
+    model.requires_grad_(False)
+    _LOGGER.info("Model loaded successfully on %s", device)
     return model
