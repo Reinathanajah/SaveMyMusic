@@ -1,33 +1,166 @@
 from __future__ import annotations
 
+import math
+
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
+from scipy.signal import butter, sosfilt, sosfilt_zi
+
+_MIN_FRAME_SAMPLES: int = 64
+_MIN_HOP_SAMPLES: int = 32
+_HPF_ORDER: int = 6
+_HPF_CUTOFF_HZ: float = 80.0
+_ADAPTIVE_DYNAMIC_RANGE_DB: float = 50.0
+_ADAPTIVE_FLOOR_DB: float = -72.0
+_RMS_EPS: float = 1e-12
+_CHUNK_FRAMES: int = 2048
+
+
+def _requireFiniteFloat(name: str, val: float, minVal: float | None = None, strict: bool = False) -> float:
+    if isinstance(val, bool) or not math.isfinite(float(val)):
+        raise ValueError(f"{name} must be finite, got {val!r}")
+    out = float(val)
+    if minVal is not None and (out <= minVal if strict else out < minVal):
+        op = ">" if strict else ">="
+        raise ValueError(f"{name} must be {op} {minVal}, got {val!r}")
+    return out
+
+
+def _validateParams(
+    sampleRate: int,
+    minSilenceSec: float,
+    thresholdDbfs: float,
+    minSegmentSec: float,
+    frameSec: float,
+    hopSec: float,
+) -> None:
+    if isinstance(sampleRate, bool) or not isinstance(sampleRate, (int, np.integer)) or int(sampleRate) <= 0:
+        raise ValueError(f"sampleRate must be a positive int, got {sampleRate!r}")
+    _requireFiniteFloat("minSilenceSec", minSilenceSec, minVal=0.0, strict=True)
+    fSec = _requireFiniteFloat("frameSec", frameSec, minVal=0.0, strict=True)
+    hSec = _requireFiniteFloat("hopSec", hopSec, minVal=0.0, strict=True)
+    _requireFiniteFloat("minSegmentSec", minSegmentSec, minVal=0.0, strict=False)
+    _requireFiniteFloat("thresholdDbfs", thresholdDbfs)
+    if hSec > fSec:
+        raise ValueError(f"hopSec ({hopSec}) must be <= frameSec ({frameSec}) to avoid blind gaps")
+
+
+def _toMonoFloat32(audio: np.ndarray) -> tuple[np.ndarray, bool]:
+    """Normalize 1D/2D (N, C) or (C, N) audio into 1D finite float32 mono without 2x float64 copies."""
+    arr = np.asarray(audio)
+    if arr.ndim == 0 or arr.ndim > 2:
+        raise ValueError(f"Expected 1D or 2D audio array, got shape {arr.shape}")
+    if arr.size == 0:
+        return np.empty(0, dtype=np.float32), False
+
+    if np.issubdtype(arr.dtype, np.signedinteger):
+        scale = np.float32(-np.iinfo(arr.dtype).min)
+        arr = arr.astype(np.float32) / scale
+    elif np.issubdtype(arr.dtype, np.unsignedinteger):
+        mid = np.float32(0.5 * float(np.iinfo(arr.dtype).max + 1))
+        arr = (arr.astype(np.float32) - mid) / mid
+    else:
+        arr = arr.astype(np.float32, copy=False)
+
+    if arr.ndim == 2:
+        chAxis = 0 if (arr.shape[0] <= 8 and arr.shape[0] < arr.shape[1]) else 1
+        mono = np.mean(arr, axis=chAxis, dtype=np.float32)
+    else:
+        mono = arr
+
+    if not bool(np.all(np.isfinite(mono))):
+        if not bool(np.any(np.isfinite(mono))):
+            return np.empty(0, dtype=np.float32), True
+        mono = np.nan_to_num(mono, nan=0.0, posinf=0.0, neginf=0.0, copy=True)
+    return mono, False
+
+
+def _frameStartSample(idx: int, hopLen: int, nMain: int, tailStart: int) -> int:
+    return tailStart if idx >= nMain else idx * hopLen
+
+
+def _frameEndSample(idx: int, hopLen: int, frameLen: int, nMain: int, nSamples: int) -> int:
+    return nSamples if idx >= nMain else min(nSamples, idx * hopLen + frameLen)
+
+
+def _computeFrameRmsDbfs(
+    mono: np.ndarray,
+    sampleRate: int,
+    frameLen: int,
+    hopLen: int,
+) -> tuple[np.ndarray, int]:
+    """Chunked sliding_window_view RMS (dBFS) with 80 Hz HPF & min(raw, hpf) zero-ringing gate."""
+    n = len(mono)
+    nMain = 1 + (n - frameLen) // hopLen
+    hasTail = ((nMain - 1) * hopLen + frameLen) < n
+    nTotal = nMain + (1 if hasTail else 0)
+    rmsOut = np.empty(nTotal, dtype=np.float64)
+
+    nyq = 0.5 * float(sampleRate)
+    useHpf = nyq > (_HPF_CUTOFF_HZ * 1.5)
+    sos = butter(_HPF_ORDER, _HPF_CUTOFF_HZ / nyq, btype="high", output="sos") if useHpf else None
+    zi = (sosfilt_zi(sos) * float(mono[0])) if sos is not None else None
+    dcOffset = np.float32(0.0 if useHpf else float(np.mean(mono, dtype=np.float64)))
+
+    filteredUpTo = 0
+    hpPrev = np.empty(0, dtype=np.float32)
+    hpPrevStart = 0
+
+    for fStart in range(0, nMain, _CHUNK_FRAMES):
+        fEnd = min(nMain, fStart + _CHUNK_FRAMES)
+        s0 = fStart * hopLen
+        s1 = (fEnd - 1) * hopLen + frameLen
+        rawSlice = mono[s0:s1]
+
+        if sos is not None:
+            prefix = hpPrev[s0 - hpPrevStart :] if filteredUpTo > s0 else np.empty(0, dtype=np.float32)
+            hpNew64, zi = sosfilt(sos, mono[filteredUpTo:s1].astype(np.float64), zi=zi)
+            hpNew = hpNew64.astype(np.float32)
+            hpBuf = np.concatenate((prefix, hpNew)) if prefix.size > 0 else hpNew
+            hpPrev, hpPrevStart, filteredUpTo = hpBuf, s0, s1
+        else:
+            hpBuf = rawSlice - dcOffset
+
+        rawFrames = sliding_window_view(rawSlice, frameLen)[::hopLen]
+        hpFrames = sliding_window_view(hpBuf, frameLen)[::hopLen]
+        rawMeanSq = np.einsum("ij,ij->i", rawFrames, rawFrames) / float(frameLen)
+        hpMeanSq = np.einsum("ij,ij->i", hpFrames, hpFrames) / float(frameLen)
+        # min(raw, hp) eliminates causal IIR ringing inside digital silence while preserving 80 Hz rumble rejection
+        rmsOut[fStart:fEnd] = np.sqrt(np.maximum(np.minimum(rawMeanSq, hpMeanSq), 0.0))
+
+    if hasTail:
+        s0 = n - frameLen
+        rawTail = mono[s0:n]
+        if sos is not None:
+            prefix = hpPrev[s0 - hpPrevStart :]
+            hpNew64, _ = sosfilt(sos, mono[filteredUpTo:n].astype(np.float64), zi=zi)
+            hpTail = np.concatenate((prefix, hpNew64.astype(np.float32)))
+        else:
+            hpTail = rawTail - dcOffset
+        rawSq = float(np.dot(rawTail, rawTail)) / float(frameLen)
+        hpSq = float(np.dot(hpTail, hpTail)) / float(frameLen)
+        rmsOut[nMain] = math.sqrt(max(min(rawSq, hpSq), 0.0))
+
+    return 20.0 * np.log10(np.maximum(rmsOut, _RMS_EPS)), nMain
 
 
 def _computeSilenceMask(
-    audio: np.ndarray,
-    frameLen: int,
-    hopLen: int,
+    dbfs: np.ndarray,
     thresholdDbfs: float,
 ) -> np.ndarray:
-    nFrames = 1 + (len(audio) - frameLen) // hopLen
-    stride = audio.strides[0]
-    frames = np.lib.stride_tricks.as_strided(
-        audio, shape=(nFrames, frameLen), strides=(hopLen * stride, stride)
-    )
-    rms = np.sqrt(np.mean(frames.astype(np.float64) ** 2, axis=1))
-    dbfs = 20.0 * np.log10(rms + 1e-12)
-    return dbfs <= thresholdDbfs
+    """Classify silent frames using an adaptive floor bounded above by thresholdDbfs."""
+    peakDb = float(np.percentile(dbfs, 95))
+    effThreshold = min(float(thresholdDbfs), max(peakDb - _ADAPTIVE_DYNAMIC_RANGE_DB, _ADAPTIVE_FLOOR_DB))
+    return dbfs <= effThreshold
 
 
-def _findSplitSilences(
+def _findSplitSilenceRuns(
     isSilent: np.ndarray,
     minSilentFrames: int,
-    hopSec: float,
-    frameSec: float,
-    duration: float,
-) -> list[tuple[float, float]]:
+) -> list[tuple[int, int]]:
+    """Return contiguous silent frame runs [i, j) meeting minSilentFrames."""
     nFrames = len(isSilent)
-    splitSilences: list[tuple[float, float]] = []
+    runs: list[tuple[int, int]] = []
     i = 0
     while i < nFrames:
         if not isSilent[i]:
@@ -37,48 +170,77 @@ def _findSplitSilences(
         while j < nFrames and isSilent[j]:
             j += 1
         if (j - i) >= minSilentFrames:
-            tStart = i * hopSec
-            tEnd = min(duration, j * hopSec + frameSec * 0.5)
-            splitSilences.append((tStart, tEnd))
+            runs.append((i, j))
         i = j
-    return splitSilences
+    return runs
 
 
-def _buildIntervalsFromSilences(
-    splitSilences: list[tuple[float, float]],
-    duration: float,
-    minSegmentSec: float,
-) -> list[tuple[float, float]]:
-    intervals: list[tuple[float, float]] = []
-    cursor = 0.0
-    for sStart, sEnd in splitSilences:
-        if sStart - cursor >= minSegmentSec:
-            intervals.append((cursor, sStart))
-        cursor = max(cursor, sEnd)
-    if duration - cursor >= minSegmentSec:
-        intervals.append((cursor, duration))
-    return intervals
-
-
-def _refineIntervalBoundaries(
-    intervals: list[tuple[float, float]],
+def _extractActiveSpans(
     isSilent: np.ndarray,
-    hopSec: float,
-    frameSec: float,
+    splitRuns: list[tuple[int, int]],
+    hopLen: int,
+    frameLen: int,
+    nMain: int,
+    nSamples: int,
+    sampleRate: int,
+) -> list[tuple[float, float]]:
+    """Partition frames by splitRuns into exact-sample active (t0, t1) spans with 0 <= t0 < t1 <= duration."""
+    nTotal = len(isSilent)
+    tailStart = nSamples - frameLen
+    srF = float(sampleRate)
+
+    chunks: list[tuple[int, int, int, int]] = []
+    cursor = 0
+    clampLo = 0
+    for sI, sJ in splitRuns:
+        sStart = _frameStartSample(sI, hopLen, nMain, tailStart)
+        sEnd = _frameEndSample(sJ - 1, hopLen, frameLen, nMain, nSamples)
+        if sI > cursor:
+            chunks.append((cursor, sI, clampLo, sStart))
+        cursor = sJ
+        clampLo = sEnd
+    if cursor < nTotal:
+        chunks.append((cursor, nTotal, clampLo, nSamples))
+
+    spans: list[tuple[float, float]] = []
+    for cStart, cEnd, cLo, cHi in chunks:
+        subActive = np.flatnonzero(~isSilent[cStart:cEnd])
+        if subActive.size == 0:
+            continue
+        firstF = cStart + int(subActive[0])
+        lastF = cStart + int(subActive[-1])
+        aSample = max(cLo, _frameStartSample(firstF, hopLen, nMain, tailStart))
+        bSample = min(cHi, _frameEndSample(lastF, hopLen, frameLen, nMain, nSamples))
+        if bSample > aSample:
+            spans.append((aSample / srF, bSample / srF))
+    return spans
+
+
+def _mergeShortSpans(
+    spans: list[tuple[float, float]],
     minSegmentSec: float,
 ) -> list[tuple[float, float]]:
-    nFrames = len(isSilent)
-    refined: list[tuple[float, float]] = []
-    for a, b in intervals:
-        f0 = max(0, int(np.floor(a / hopSec)))
-        f1 = min(nFrames, int(np.ceil(b / hopSec)))
-        subActive = np.where(~isSilent[f0:f1])[0]
-        if len(subActive) > 0:
-            ra = max(a, (f0 + int(subActive[0])) * hopSec)
-            rb = min(b, (f0 + int(subActive[-1])) * hopSec + frameSec)
-            if rb - ra >= minSegmentSec * 0.5:
-                refined.append((ra, rb))
-    return refined if refined else intervals
+    """Merge active spans shorter than minSegmentSec into their nearest neighbor instead of dropping motifs."""
+    if len(spans) <= 1 or minSegmentSec <= 0.0:
+        return spans
+    merged = list(spans)
+    while len(merged) > 1:
+        idx = min(range(len(merged)), key=lambda k: merged[k][1] - merged[k][0])
+        if (merged[idx][1] - merged[idx][0]) >= minSegmentSec:
+            break
+        if idx == 0:
+            mergeLeft = False
+        elif idx == len(merged) - 1:
+            mergeLeft = True
+        else:
+            gapLeft = merged[idx][0] - merged[idx - 1][1]
+            gapRight = merged[idx + 1][0] - merged[idx][1]
+            mergeLeft = gapLeft <= gapRight
+        if mergeLeft:
+            merged[idx - 1 : idx + 1] = [(merged[idx - 1][0], merged[idx][1])]
+        else:
+            merged[idx : idx + 2] = [(merged[idx][0], merged[idx + 1][1])]
+    return merged
 
 
 def segmentBySilence(
@@ -90,31 +252,30 @@ def segmentBySilence(
     frameSec: float = 0.05,
     hopSec: float = 0.025,
 ) -> list[tuple[float, float]]:
-    """Split movements/themes at long pauses (>= min_silence_sec and <= threshold_dbfs)."""
-    n = len(audio)
-    if n == 0:
+    """Split movements/themes at long pauses (>= minSilenceSec and <= adaptive thresholdDbfs)."""
+    _validateParams(sampleRate, minSilenceSec, thresholdDbfs, minSegmentSec, frameSec, hopSec)
+    sr = int(sampleRate)
+    mono, allNonFinite = _toMonoFloat32(audio)
+    n = len(mono)
+    if n == 0 or allNonFinite:
         return []
 
-    duration = n / float(sampleRate)
-    frameLen = max(64, int(round(frameSec * sampleRate)))
-    hopLen = max(32, int(round(hopSec * sampleRate)))
+    duration = n / float(sr)
+    frameLen = max(_MIN_FRAME_SAMPLES, int(round(frameSec * sr)))
+    hopLen = max(_MIN_HOP_SAMPLES, int(round(hopSec * sr)))
 
     if n < frameLen:
         return [(0.0, duration)]
 
-    isSilent = _computeSilenceMask(audio, frameLen, hopLen, thresholdDbfs)
-    minSilentFrames = max(1, int(np.ceil(minSilenceSec / hopSec)))
-    splitSilences = _findSplitSilences(isSilent, minSilentFrames, hopSec, frameSec, duration)
+    dbfs, nMain = _computeFrameRmsDbfs(mono, sr, frameLen, hopLen)
+    isSilent = _computeSilenceMask(dbfs, thresholdDbfs)
 
-    if not splitSilences:
-        active = np.where(~isSilent)[0]
-        if len(active) == 0:
-            return [(0.0, duration)]
-        t0 = max(0.0, active[0] * hopSec)
-        t1 = min(duration, active[-1] * hopSec + frameSec)
-        return [(t0, t1)]
+    # A true silence of length S guarantees at least floor((S*sr - frameLen) / hopLen) strictly interior frames
+    minSilenceSamples = int(round(minSilenceSec * sr))
+    minSilentFrames = max(1, (minSilenceSamples - frameLen) // hopLen)
+    splitRuns = _findSplitSilenceRuns(isSilent, minSilentFrames)
 
-    intervals = _buildIntervalsFromSilences(splitSilences, duration, minSegmentSec)
-    if not intervals:
-        return [(0.0, duration)]
-    return _refineIntervalBoundaries(intervals, isSilent, hopSec, frameSec, minSegmentSec)
+    spans = _extractActiveSpans(isSilent, splitRuns, hopLen, frameLen, nMain, n, sr)
+    if not spans:
+        return []
+    return _mergeShortSpans(spans, minSegmentSec)

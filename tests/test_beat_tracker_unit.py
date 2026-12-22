@@ -1,0 +1,238 @@
+from __future__ import annotations
+
+import ast
+import math
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from engine.Schema import NoteEvent, TempoChangeEvent
+from engine.structure.BeatTracker import (
+    DynamicBeatResult,
+    _alignRegimeBoundaryBeats,
+    _shiftBeatsForPickupDownbeat,
+    _trimTailApplauseGlitches,
+    mapTimeToFractionalBeat,
+    trackDynamicBeatsAndTempo,
+)
+
+SR = 44100
+
+
+def test_fx46_pickup_shift_preserves_barlines_and_cross_regime_phase() -> None:
+    """[FX46.1] _shiftBeatsForPickupDownbeat must not shift barlines when no lead beats fit, nor erase regime phase."""
+    # Case A: Anacrusis at t=0.05s (no room for 3 lead beats) -> downbeats [1, 5, 9, 13] MUST stay intact
+    beatsNoRoom = [0.05 + k * 0.5 for k in range(16)]
+    dbsIn = [1, 5, 9, 13]
+    outBeats, outDbs, outRb = _shiftBeatsForPickupDownbeat(beatsNoRoom, dbsIn, [], tsNum=4)
+    assert outBeats == beatsNoRoom
+    assert outDbs == dbsIn, f"Unconditionally shifted barlines despite 0 lead beats: {outDbs}"
+    assert outRb == []
+
+    # Case B: Room to prepend 3 lead beats WITH Regime 2 phase reset at beat 10 -> must preserve reset at 13!
+    beatsWithRoom = [2.0 + k * 0.5 for k in range(16)]
+    dbsRegime = [1, 5, 10, 14]
+    outBeats2, outDbs2, outRb2 = _shiftBeatsForPickupDownbeat(beatsWithRoom, dbsRegime, [10], tsNum=4)
+    assert len(outBeats2) == 19
+    assert outRb2 == [13]
+    assert outDbs2 == [0, 4, 8, 13, 17], f"Cross-regime phase reset wiped by range(0,N,4): {outDbs2}"
+
+
+def test_fx46_align_regime_boundary_respects_3_4_6_8_no_history_pop_no_neg_slice() -> None:
+    """[FX46.1] _alignRegimeBoundaryBeats must respect 3/4 & 6/8, never pop earlier regimes, and guard idx < 0."""
+    env = np.ones(2000, dtype=np.float64)
+
+    # 3/4 Waltz: 9 beats (3 complete bars of 3/4) must NOT be popped to 8 by hardcoded % 4
+    waltzBeats = [k * 0.5 for k in range(9)]
+    _alignRegimeBoundaryBeats(waltzBeats, newT0=4.5, envBeat=env, fps=100, beatsPerBar=3)
+    assert len(waltzBeats) == 9, f"3/4 waltz bar corrupted by hardcoded %4: len={len(waltzBeats)}"
+
+    # 6/8 meter: 12 beats (2 complete bars of 6/8) stays 12
+    meter68 = [k * 0.35 for k in range(12)]
+    _alignRegimeBoundaryBeats(meter68, newT0=4.2, envBeat=env, fps=100, beatsPerBar=6)
+    assert len(meter68) == 12
+
+    # Multi-regime history protection: Regime 1 is [0..8) (weak beat at idx 2), Regime 2 has 5 beats (rem=1 in 4/4)
+    envWeakBar1 = np.ones(2000, dtype=np.float64)
+    envWeakBar1[95:105] = 0.0  # idx 2 (t=1.0s) has 0 energy in Regime 1
+    multiBeats = [k * 0.5 for k in range(13)]
+    _alignRegimeBoundaryBeats(multiBeats, newT0=6.5, envBeat=envWeakBar1, fps=100, beatsPerBar=4, prevBoundaryIdx=8)
+    assert 1.0 in multiBeats, "Popped historical beat from Regime 1 instead of current regime tail!"
+    assert len(multiBeats) == 12
+
+    # Negative beat timestamp must not crash ValueError or negative-slice envBeat
+    negBeats = [-0.05, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0]
+    _alignRegimeBoundaryBeats(negBeats, newT0=4.5, envBeat=env, fps=100, beatsPerBar=4)
+    assert len(negBeats) in (8, 9)
+
+
+def test_fx46_trim_tail_applause_preserves_fermata_coda_pedal_and_empty() -> None:
+    """[FX46.2] Deterministic O(N) applause trim protects sustained pedal notes & fermata coda chords, trims 10-note applause."""
+    assert _trimTailApplauseGlitches([]) == []
+    assert _trimTailApplauseGlitches(None) == []
+
+    # Case A: Sustained bass pedal [20.0, 26.0] under short notes [20.5, 20.7] and final bell notes [23.5, 23.6]
+    pedalPiece = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=60 + (k % 8), onsetSec=float(k), offsetSec=float(k) + 0.5, velocity=80)
+        for k in range(20)
+    ]
+    pedalPiece.extend([
+        NoteEvent(instrumentId="piano_lh", midiPitch=36, onsetSec=20.0, offsetSec=26.0, velocity=90),
+        NoteEvent(instrumentId="piano_rh", midiPitch=67, onsetSec=20.5, offsetSec=20.7, velocity=75),
+        NoteEvent(instrumentId="piano_rh", midiPitch=72, onsetSec=23.5, offsetSec=23.6, velocity=70),
+        NoteEvent(instrumentId="piano_rh", midiPitch=76, onsetSec=23.55, offsetSec=23.65, velocity=70),
+    ])
+    keptPedal = _trimTailApplauseGlitches(pedalPiece, strictGap=False)
+    assert len(keptPedal) == len(pedalPiece), "Deleted final bell notes sounding over sustained bass pedal!"
+
+    # Case B: Legitimate sustained fermata final coda chord (dur=2.0s) after 4.0s Grand Pause past t=25s
+    codaPiece = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=60 + (k % 12), onsetSec=float(k), offsetSec=float(k) + 0.5, velocity=80)
+        for k in range(30)
+    ]
+    for p in (48, 52, 55, 60):
+        codaPiece.append(
+            NoteEvent(instrumentId="piano_lh" if p < 55 else "piano_rh", midiPitch=p, onsetSec=33.5, offsetSec=35.5, velocity=88)
+        )
+    keptCoda = _trimTailApplauseGlitches(codaPiece, strictGap=True)
+    assert len(keptCoda) == 34, f"Deleted legitimate final fermata coda chord: kept {len(keptCoda)}/34"
+
+    # Case C: Genuine 10-note applause burst (short 0.08s clicks) after 6.0s silence past t=25s MUST be trimmed
+    applausePiece = list(codaPiece[:30])
+    for k in range(10):
+        applausePiece.append(
+            NoteEvent(instrumentId="piano_rh", midiPitch=70 + (k % 5), onsetSec=36.0 + k * 0.09, offsetSec=36.08 + k * 0.09, velocity=40)
+        )
+    trimmedApp = _trimTailApplauseGlitches(applausePiece, strictGap=True)
+    assert len(trimmedApp) == 30, f"Failed to trim 10-note applause burst: len={len(trimmedApp)}"
+
+
+def test_fx46_map_time_to_fractional_beat_hardening() -> None:
+    """[FX46.3] mapTimeToFractionalBeat handles empty beats, t<bts[0], duplicates, non-monotonic, allargando tail, & NaN."""
+    # Empty beatTimesSec -> finite >= 0
+    assert abs(mapTimeToFractionalBeat(1.2, [], fallbackTempoBpm=120.0) - 2.4) < 1e-6
+
+    # t < bts[0] must preserve strictly increasing pre-beat-0 order (NOT collapse all pickup notes to 0.0!)
+    bts = [2.0, 2.5, 3.0, 3.5]
+    b05 = mapTimeToFractionalBeat(0.5, bts)
+    b10 = mapTimeToFractionalBeat(1.0, bts)
+    b15 = mapTimeToFractionalBeat(1.5, bts)
+    assert b05 < b10 < b15 < 0.0, f"Pre-beat-0 notes collapsed to 0.0: {(b05, b10, b15)}"
+    assert mapTimeToFractionalBeat(2.0, bts) == 0.0
+
+    # Duplicate timestamps & all-equal timestamps -> finite, no ZeroDivisionError
+    assert math.isfinite(mapTimeToFractionalBeat(1.0, [0.0, 1.0, 1.0, 2.0]))
+    assert math.isfinite(mapTimeToFractionalBeat(1.0, [1.0, 1.0, 1.0]))
+
+    # Non-monotonic timestamps -> handled cleanly & monotonically
+    assert 1.0 <= mapTimeToFractionalBeat(1.5, [0.0, 1.0, 0.8, 2.0]) <= 3.0
+
+    # Stretched final allargando beat (last interval 2.0s after 0.5s beats) extrapolates with median ~0.5s
+    btsAllarg = [0.0, 0.5, 1.0, 1.5, 3.5]
+    bAfter = mapTimeToFractionalBeat(4.5, btsAllarg)  # +1.0s past 3.5s -> +2.0 beats -> ~6.0 (not 4.5!)
+    assert bAfter >= 5.5, f"Allargando tail distorted post-end extrapolation: {bAfter:.3f}"
+
+    # NaN timeSec returns consistent 0.0 regardless of beat list length
+    assert mapTimeToFractionalBeat(float("nan"), bts) == 0.0
+    assert mapTimeToFractionalBeat(float("nan"), []) == 0.0
+
+
+def test_fx46_musical_end_offset_sec_guards_inf_nan_and_no_dead_import() -> None:
+    """[FX46.3] musicalEndSec uses max(offsetSec), +Inf/NaN never infinite-loops, DynamicBeatResult validates, no dead import."""
+    # Sustained final chord [4.0, 8.0] on 9.0s audio: beatTimesSec must cover up to >= 7.5s (not stop at 4.4s!)
+    notes = [
+        NoteEvent(instrumentId="piano_lh", midiPitch=48, onsetSec=float(k) * 0.5, offsetSec=float(k) * 0.5 + 0.4, velocity=85)
+        for k in range(8)
+    ]
+    notes.append(NoteEvent(instrumentId="piano_lh", midiPitch=48, onsetSec=4.0, offsetSec=8.0, velocity=90))
+    audio9s = np.zeros(9 * SR, dtype=np.float32)
+    res = trackDynamicBeatsAndTempo(audio9s, sampleRate=SR, notes=notes)
+    assert res.beatTimesSec[-1] >= 7.5, f"musicalEndSec truncated sustained final chord: lastBeat={res.beatTimesSec[-1]}"
+
+    # +Inf / NaN audio & empty audio never crash or infinite-loop
+    dirtyAudio = np.zeros(2 * SR, dtype=np.float32)
+    dirtyAudio[10] = np.nan
+    dirtyAudio[20] = np.inf
+    resDirty = trackDynamicBeatsAndTempo(dirtyAudio, sampleRate=SR, notes=None)
+    assert all(math.isfinite(t) for t in resDirty.beatTimesSec)
+    assert resDirty.globalTempoBpm > 0 and resDirty.timeSigDen > 0
+
+    resEmpty = trackDynamicBeatsAndTempo(np.zeros(0, dtype=np.float32), sampleRate=SR, notes=None)
+    assert len(resEmpty.beatTimesSec) >= 1 and resEmpty.globalTempoBpm > 0
+
+    # Bypassed Pydantic NoteEvent with +Inf offsetSec must NOT trigger infinite loop or OOM
+    infNotes = [
+        NoteEvent.model_construct(
+            instrumentId="piano_rh", midiPitch=60, onsetSec=0.5, offsetSec=float("inf"), velocity=80, isAdvisoryRedNote=False
+        )
+    ]
+    resInfNote = trackDynamicBeatsAndTempo(np.zeros(2 * SR, dtype=np.float32), sampleRate=SR, notes=infNotes)
+    assert all(math.isfinite(t) for t in resInfNote.beatTimesSec)
+
+    # DynamicBeatResult schema validation
+    with pytest.raises(ValueError):
+        DynamicBeatResult(
+            beatTimesSec=[0.0], downbeatBeatIndices=[0], timeSigNum=4, timeSigDen=0,
+            globalTempoBpm=100.0, tempoChanges=[TempoChangeEvent(measureNumber=1, timeSec=0.0, tempoBpm=100.0)],
+            tempoCurves=[], regimeBoundariesSec=[],
+        )
+    with pytest.raises(ValueError):
+        DynamicBeatResult(
+            beatTimesSec=[0.0], downbeatBeatIndices=[0], timeSigNum=4, timeSigDen=4,
+            globalTempoBpm=-10.0, tempoChanges=[], tempoCurves=[], regimeBoundariesSec=[],
+        )
+
+    # Dead import _clusterNoteOnsets must be removed from BeatTracker.py
+    srcPath = Path(__file__).resolve().parents[1] / "engine" / "structure" / "BeatTracker.py"
+    tree = ast.parse(srcPath.read_text(encoding="utf-8"))
+    importedNames = {
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+    }
+    assert "_clusterNoteOnsets" not in importedNames, "Dead import _clusterNoteOnsets still present in BeatTracker.py"
+
+
+def test_rf2b2_05_06_07_cache_mutation_anacrusis_non4_and_int_pcm(monkeypatch: pytest.MonkeyPatch) -> None:
+    """[RF2B2-05/06/07] Interior mutation invalidates beat cache, downbeats/timeSigDen forwarded, int/uint8 PCM normalized."""
+    import engine.structure.BeatTracker as btMod
+
+    # RF2B2-05: Mutating interior beat bts[1] (leaving first, mid, last unchanged!) must NOT hit stale cache
+    bts = [0.0, 0.5, 1.0, 1.5, 2.0]
+    assert mapTimeToFractionalBeat(0.5, bts) == pytest.approx(1.0)
+    bts[1] = 0.25
+    assert mapTimeToFractionalBeat(0.5, bts) == pytest.approx(1.0 + (0.25 / 0.75), abs=1e-4), (
+        f"Interior list mutation served stale cache: got {mapTimeToFractionalBeat(0.5, bts)}"
+    )
+    assert mapTimeToFractionalBeat(1.0, None, fallbackTempoBpm=120.0) == pytest.approx(2.0)  # type: ignore[arg-type]
+
+    # RF2B2-06: trackDynamicBeatsAndTempo must forward downbeats & timeSigDen into _buildPiecewiseTempoMap
+    captured: dict[str, object] = {}
+    origBuild = btMod._buildPiecewiseTempoMap
+
+    def _spyBuild(beatTimes, timeSigNum, regimeBoundaryBeats, downbeats=None, timeSigDen=4):
+        captured["downbeats"] = downbeats
+        captured["timeSigDen"] = timeSigDen
+        return origBuild(beatTimes, timeSigNum, regimeBoundaryBeats, downbeats=downbeats, timeSigDen=timeSigDen)
+
+    def _fakeAlign(beatTimes, envBass, audio, sampleRate, regimeBoundaryBeats, fps=100):
+        return 6, 8, list(range(2, len(beatTimes), 6))
+
+    monkeypatch.setattr(btMod, "_buildPiecewiseTempoMap", _spyBuild)
+    monkeypatch.setattr(btMod, "_alignMeterAndDownbeats", _fakeAlign)
+    notes68 = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=round(k * 0.25, 4), offsetSec=round(k * 0.25 + 0.20, 4), velocity=80)
+        for k in range(32)
+    ]
+    res68 = trackDynamicBeatsAndTempo(np.zeros(8 * SR, dtype=np.float32), sampleRate=SR, notes=notes68)
+    assert captured.get("timeSigDen") == 8, f"timeSigDen not forwarded to _buildPiecewiseTempoMap: {captured}"
+    assert captured.get("downbeats") is not None and len(captured["downbeats"]) > 0  # type: ignore[arg-type]
+    assert res68.timeSigNum == 6 and res68.timeSigDen == 8
+
+    # RF2B2-07: _sanitizeBeatAudio must normalize signed int16 and unsigned uint8 PCM to [-1, 1]
+    monoI16, _ = btMod._sanitizeBeatAudio(np.array([-32768, 0, 16384], dtype=np.int16), SR)
+    assert np.allclose(monoI16, [-1.0, 0.0, 0.5], atol=1e-4)
+    monoU8, _ = btMod._sanitizeBeatAudio(np.full(256, 128, dtype=np.uint8), SR)
+    assert np.allclose(monoU8, 0.0, atol=1e-6), f"uint8 silence (128) not normalized to 0.0: max={np.max(np.abs(monoU8))}"

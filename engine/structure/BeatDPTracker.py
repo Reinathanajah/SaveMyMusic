@@ -1,20 +1,66 @@
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 from engine.Schema import NoteEvent
+
+_MIN_BEAT_SPACING_SEC: float = 0.15
+_DP_NEG_INF: float = -1e9
+_DP_VALID_FLOOR: float = -1e8
+
+
+def _cleanSortedClusters(
+    clusters: list[tuple[float, list[NoteEvent]]],
+) -> list[tuple[float, list[NoteEvent]]]:
+    """Filter Track-B advisory red notes & non-finite timestamps and sort chronologically."""
+    cleaned: list[tuple[float, list[NoteEvent]]] = []
+    for tC, grp in clusters:
+        if not math.isfinite(float(tC)):
+            continue
+        realGrp = [n for n in grp if not getattr(n, "isAdvisoryRedNote", False)]
+        if realGrp:
+            cleaned.append((float(tC), realGrp))
+    cleaned.sort(key=lambda c: c[0])
+    return cleaned
+
+
+def _downsamplePair(
+    arr: np.ndarray,
+    nDp: int,
+    decim: int = 2,
+    mode: str = "max",
+    fillValue: float = 0.0,
+) -> np.ndarray:
+    """Safely sanitize, length-pad, and decimate a 1D envelope/curve to length nDp without broadcast errors."""
+    if nDp <= 0:
+        return np.empty(0, dtype=np.float64)
+    clean = np.nan_to_num(np.asarray(arr, dtype=np.float64).ravel(), nan=fillValue, posinf=fillValue, neginf=fillValue)
+    need = nDp * decim
+    if clean.size == 0:
+        padded = np.full(need, fillValue, dtype=np.float64)
+    elif clean.size < need:
+        padded = np.pad(clean, (0, need - clean.size), mode="edge")
+    else:
+        padded = clean[:need]
+    if decim <= 1:
+        return padded[:nDp]
+    blocks = padded.reshape(nDp, decim)
+    return np.mean(blocks, axis=1) if mode == "mean" else np.max(blocks, axis=1)
 
 
 def _applyCaesuraGuard(
     obs: np.ndarray,
     segClusters: list[tuple[float, list[NoteEvent]]],
     tOrigin: float,
-    dpFps: int,
+    dpFps: float,
 ) -> np.ndarray:
     """F12 Silent-Caesura Phantom-Beat Guard: discourage phantom beats in silent dramatic pauses."""
-    if not segClusters:
+    cleanCl = _cleanSortedClusters(segClusters)
+    if not cleanCl or len(obs) == 0:
         return obs
-    cTArr = np.array([c[0] for c in segClusters], dtype=np.float64)
+    cTArr = np.array([c[0] for c in cleanCl], dtype=np.float64)
     dpTimes = tOrigin + np.arange(len(obs), dtype=np.float64) / float(dpFps)
     insPos = np.searchsorted(cTArr, dpTimes)
     dRight = np.where(insPos < len(cTArr), np.abs(cTArr[np.minimum(insPos, len(cTArr) - 1)] - dpTimes), 9.9)
@@ -23,57 +69,82 @@ def _applyCaesuraGuard(
     return np.where(emptyAir, obs - 0.55, obs)
 
 
+def _buildPhaseBonuses(
+    segDb: np.ndarray,
+    nDp: int,
+    nPhases: int,
+    downbeatWeight: float,
+    decim: int,
+) -> np.ndarray:
+    dbDp = _downsamplePair(segDb, nDp, decim=decim, mode="max", fillValue=0.0)
+    dbStd = float(np.std(dbDp))
+    dbNorm = np.clip((dbDp - float(np.mean(dbDp))) / dbStd, -0.6, 2.6) if dbStd > 1e-6 else np.zeros(nDp, dtype=np.float64)
+    pBonus = np.full((nDp, nPhases), -0.24 * downbeatWeight, dtype=np.float64) * dbNorm[:, None]
+    pBonus[:, 0] = downbeatWeight * dbNorm
+    if nPhases >= 4 and (nPhases % 2 == 0):
+        pBonus[:, nPhases // 2] = 0.14 * downbeatWeight * dbNorm
+    return pBonus
+
+
 def _solve4stateBarPhaseDp(
     obs: np.ndarray,
     tau50: np.ndarray,
     segDb100: np.ndarray,
     tightness: float,
     downbeatWeight: float,
+    beatsPerBar: int = 4,
+    decim: int = 2,
 ) -> list[int]:
+    """Multi-phase (3/4, 4/4, etc.) bar-phase Viterbi DP supporting anacrusis initial phases."""
     nDp = len(obs)
-    db50 = np.maximum(segDb100[: 2 * nDp : 2], segDb100[1 : 2 * nDp : 2]).astype(np.float64)
-    dbStd = float(np.std(db50))
-    db50 = np.clip((db50 - float(np.mean(db50))) / dbStd, -0.6, 2.6) if dbStd > 1e-6 else np.zeros(nDp, dtype=np.float64)
+    if nDp == 0:
+        return []
+    nPhases = max(2, int(beatsPerBar))
+    obsClean = np.nan_to_num(np.asarray(obs, dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
+    tauClean = np.maximum(2.0, _downsamplePair(tau50, nDp, decim=1, mode="mean", fillValue=25.0))
+    pBonus = _buildPhaseBonuses(segDb100, nDp, nPhases, downbeatWeight, decim)
 
-    pBonus = np.zeros((nDp, 4), dtype=np.float64)
-    pBonus[:, 0] = downbeatWeight * db50
-    pBonus[:, 2] = 0.14 * downbeatWeight * db50
-    pBonus[:, 1] = -0.24 * downbeatWeight * db50
-    pBonus[:, 3] = -0.24 * downbeatWeight * db50
-
-    D4 = np.full((nDp, 4), -1e9, dtype=np.float64)
-    back4 = np.full((nDp, 4), -1, dtype=np.int32)
-    D4[0, 0] = obs[0] + pBonus[0, 0]
-    prevPhaseOrder = np.array([3, 0, 1, 2], dtype=np.int32)
+    D4 = np.full((nDp, nPhases), _DP_NEG_INF, dtype=np.float64)
+    back4 = np.full((nDp, nPhases), -1, dtype=np.int32)
+    # Initialize ALL phases 0..nPhases-1 at t=0 so anacrusis/pickups align naturally without dropping beats
+    D4[0, :] = obsClean[0] + pBonus[0, :]
+    prevPhaseOrder = np.roll(np.arange(nPhases, dtype=np.int32), 1)
     tightFast = float(tightness)
     tightSlowMid = max(6.0, 0.45 * tightFast)
     tightSlowBar = max(4.5, 0.30 * tightFast)
 
     for t in range(1, nDp):
-        tau = float(tau50[t])
+        tau = float(tauClean[t])
         sLo, sHi = max(0, int(round(t - 2.15 * tau))), min(t, int(round(t - 0.68 * tau)) + 1)
         if sHi <= sLo:
+            if t <= int(round(0.60 * tau)):
+                D4[t, :] = obsClean[t] + pBonus[t, :]
             continue
         deltas = (t - np.arange(sLo, sHi, dtype=np.float64)) / tau
         logD2 = np.log(deltas) ** 2
         penMid = np.where(deltas < 1.0, tightFast * logD2, tightSlowMid * logD2)
         penBar = np.where(deltas < 1.0, tightFast * logD2, tightSlowBar * logD2)
-        cands = D4[sLo:sHi, :][:, prevPhaseOrder] - np.column_stack([penBar, penMid, penMid, penMid])
+        penCols = np.column_stack([penBar] + [penMid] * (nPhases - 1))
+        cands = D4[sLo:sHi, :][:, prevPhaseOrder] - penCols
         bestRel = np.argmax(cands, axis=0)
-        bestVals = cands[bestRel, np.arange(4)]
-        valid = bestVals > -1e8
+        bestVals = cands[bestRel, np.arange(nPhases)]
+        valid = bestVals > _DP_VALID_FLOOR
         if np.any(valid):
-            D4[t, valid] = obs[t] + pBonus[t, valid] + bestVals[valid]
+            D4[t, valid] = obsClean[t] + pBonus[t, valid] + bestVals[valid]
             back4[t, valid] = sLo + bestRel[valid]
+        else:
+            # Smooth caesura restart prevents permanent -1e9 cliff across dramatic pauses
+            D4[t, :] = obsClean[t] + pBonus[t, :] - 2.0
 
-    tailStart = max(0, nDp - max(10, int(round(1.6 * int(round(float(tau50[-1])))))))
+    tailTau = float(np.median(tauClean[-min(nDp, 10) :]))
+    tailStart = max(0, nDp - max(10, int(round(1.6 * tailTau))))
     flatBest = int(np.argmax(D4[tailStart:, :]))
-    curT, curP = tailStart + (flatBest // 4), flatBest % 4
+    curT, curP = tailStart + (flatBest // nPhases), flatBest % nPhases
     frames: list[int] = []
     while curT >= 0:
         frames.append(curT)
         nxtT = int(back4[curT, curP])
-        curP = (curP - 1) % 4
+        curP = (curP - 1) % nPhases
         curT = nxtT
     frames.reverse()
     return frames
@@ -81,23 +152,30 @@ def _solve4stateBarPhaseDp(
 
 def _solve1stateEllisDp(obs: np.ndarray, tau50: np.ndarray, tightness: float) -> list[int]:
     nDp = len(obs)
-    D = np.full(nDp, -1e9, dtype=np.float64)
+    if nDp == 0:
+        return []
+    obsClean = np.nan_to_num(np.asarray(obs, dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
+    tauClean = np.maximum(2.0, _downsamplePair(tau50, nDp, decim=1, mode="mean", fillValue=25.0))
+    D = np.full(nDp, _DP_NEG_INF, dtype=np.float64)
     back = np.full(nDp, -1, dtype=np.int32)
-    D[0] = obs[0]
+    D[0] = obsClean[0]
     for t in range(1, nDp):
-        tau = float(tau50[t])
+        tau = float(tauClean[t])
         sLo, sHi = max(0, int(round(t - 1.75 * tau))), min(t, int(round(t - 0.60 * tau)) + 1)
         if sHi <= sLo:
-            if t <= int(round(0.6 * tau)):
-                D[t], back[t] = obs[t], -1
+            if t <= int(round(0.60 * tau)):
+                D[t], back[t] = obsClean[t], -1
             continue
         deltas = (t - np.arange(sLo, sHi, dtype=np.float64)) / tau
         cands = D[sLo:sHi] - tightness * (np.log(deltas) ** 2)
         relBest = int(np.argmax(cands))
-        if float(cands[relBest]) > -1e8:
-            D[t], back[t] = obs[t] + float(cands[relBest]), sLo + relBest
+        if float(cands[relBest]) > _DP_VALID_FLOOR:
+            D[t], back[t] = obsClean[t] + float(cands[relBest]), sLo + relBest
+        else:
+            D[t], back[t] = obsClean[t] - 2.0, -1
 
-    tailStart = max(0, nDp - max(10, int(round(1.6 * int(round(float(tau50[-1])))))))
+    tailTau = float(np.median(tauClean[-min(nDp, 10) :]))
+    tailStart = max(0, nDp - max(10, int(round(1.6 * tailTau))))
     cur = tailStart + int(np.argmax(D[tailStart:]))
     frames: list[int] = []
     while cur >= 0:
@@ -115,15 +193,16 @@ def _microSnapBeatsToClusters(
     beatsSec: list[float],
     segClusters: list[tuple[float, list[NoteEvent]]],
 ) -> list[float]:
-    if not segClusters:
+    cleanCl = _cleanSortedClusters(segClusters)
+    if not cleanCl:
         return beatsSec
-    cTimes = np.array([c[0] for c in segClusters], dtype=np.float64)
+    cTimes = np.array([c[0] for c in cleanCl], dtype=np.float64)
     cWeights = np.array(
         [
             float(np.mean([n.velocity for n in c[1]]))
             * (1.0 + 0.4 * min(4, len(c[1]) - 1))
             * (2.2 if any(_isBassSnapNote(n) for n in c[1]) else 1.0)
-            for c in segClusters
+            for c in cleanCl
         ],
         dtype=np.float64,
     )
@@ -132,21 +211,24 @@ def _microSnapBeatsToClusters(
         near = np.where(np.abs(cTimes - bt) <= 0.028)[0]
         if len(near) > 0:
             btNew = float(cTimes[near[int(np.argmax(cWeights[near]))]])
-            snapped.append(btNew if (not snapped or btNew > snapped[-1] + 0.16) else bt)
-        elif not snapped or bt > snapped[-1] + 0.16:
+            if not snapped or btNew > snapped[-1] + _MIN_BEAT_SPACING_SEC:
+                snapped.append(btNew)
+            elif bt > snapped[-1] + _MIN_BEAT_SPACING_SEC:
+                snapped.append(bt)
+        elif not snapped or bt > snapped[-1] + _MIN_BEAT_SPACING_SEC:
             snapped.append(bt)
     return snapped
 
 
 def _resolveRegimeAttackBounds(
-    segEnv100: np.ndarray,
+    segEnv: np.ndarray,
     segClusters: list[tuple[float, list[NoteEvent]]],
     regimeStartSec: float,
     fps: int,
 ) -> tuple[float, float] | None:
     if segClusters:
         return segClusters[0][0], segClusters[-1][0]
-    nz = np.where(segEnv100 > 0.15)[0]
+    nz = np.where(segEnv > 0.15)[0]
     if len(nz) == 0:
         return None
     return regimeStartSec + float(nz[0]) / float(fps), regimeStartSec + float(nz[-1]) / float(fps)
@@ -157,16 +239,74 @@ def _prepareDpObs(
     segClusters: list[tuple[float, list[NoteEvent]]],
     tOrigin: float,
     nDp: int,
-    dpFps: int,
+    dpFps: float,
     useGentleBase: bool,
+    decim: int = 2,
 ) -> np.ndarray:
-    obs = np.maximum(subEnv[: 2 * nDp : 2], subEnv[1 : 2 * nDp : 2]).astype(np.float64)
+    if nDp <= 0:
+        return np.empty(0, dtype=np.float64)
+    obs = _downsamplePair(subEnv, nDp, decim=decim, mode="max", fillValue=0.0)
     obsBase = float(np.percentile(obs, 58))
     if obsBase < 1e-4 and np.any(obs > 0):
         obsBase = 0.22 * float(np.percentile(obs[obs > 0], 40))
     obs = _applyCaesuraGuard(obs - (0.90 if useGentleBase else 1.05) * obsBase, segClusters, tOrigin, dpFps)
-    obs[0] += 2.5
+    obs[0] += 0.65
     return obs
+
+
+def _buildDpTauCurve(
+    bpmCurve: np.ndarray,
+    startRel: int,
+    endRel: int,
+    nDp: int,
+    decim: int,
+    dpFps: float,
+    bpmMin: float,
+    bpmMax: float,
+) -> np.ndarray:
+    loBpm = max(15.0, float(bpmMin))
+    hiBpm = max(loBpm, float(bpmMax))
+    bpmClean = np.nan_to_num(np.asarray(bpmCurve, dtype=np.float64), nan=100.0, posinf=hiBpm, neginf=loBpm)
+    subBpm = bpmClean[startRel:endRel] if len(bpmClean) > startRel else bpmClean
+    bpmDp = np.clip(_downsamplePair(subBpm, nDp, decim=decim, mode="mean", fillValue=100.0), loBpm, hiBpm)
+    tauLo = max(2.0, dpFps * 60.0 / hiBpm)
+    tauHi = dpFps * 60.0 / loBpm
+    return np.clip(dpFps * 60.0 / bpmDp, tauLo, tauHi)
+
+
+def _validateTrackingFps(fps: int) -> int:
+    if isinstance(fps, bool) or not isinstance(fps, (int, np.integer)) or int(fps) <= 0:
+        raise ValueError(f"fps must be a positive int, got {fps!r}")
+    return int(fps)
+
+
+def _filterMinBeatSpacing(beatsSec: list[float]) -> list[float]:
+    cleanBeats: list[float] = []
+    for bt in beatsSec:
+        if not cleanBeats or bt > cleanBeats[-1] + _MIN_BEAT_SPACING_SEC:
+            cleanBeats.append(bt)
+    return cleanBeats
+
+
+def _dispatchBeatDp(
+    obs: np.ndarray,
+    tauDp: np.ndarray,
+    downbeatEnv: np.ndarray | None,
+    i0: int,
+    i1: int,
+    startRel: int,
+    endRel: int,
+    enablePhaseLock: bool,
+    tightness: float,
+    downbeatWeight: float,
+    beatsPerBar: int,
+    decim: int,
+) -> list[int]:
+    if not enablePhaseLock or downbeatEnv is None or len(downbeatEnv) <= i0:
+        return _solve1stateEllisDp(obs, tauDp, tightness)
+    dbSeg = np.asarray(downbeatEnv, dtype=np.float64)[i0:i1]
+    subDb = dbSeg[startRel:endRel] if len(dbSeg) > startRel else np.zeros(0, dtype=np.float64)
+    return _solve4stateBarPhaseDp(obs, tauDp, subDb, tightness, downbeatWeight, beatsPerBar=beatsPerBar, decim=decim)
 
 
 def _trackBeatsTimeVaryingDp(
@@ -180,40 +320,41 @@ def _trackBeatsTimeVaryingDp(
     downbeatEnv: np.ndarray | None = None,
     enablePhaseLock: bool = False,
     downbeatWeight: float = 0.42,
+    bpmMin: float = 36.0,
+    bpmMax: float = 220.0,
+    beatsPerBar: int = 4,
 ) -> list[float]:
-    """Time-varying Ellis / 4-State Bar-Phase Viterbi DP beat tracker along local `bpm_curve`."""
-    i0, i1 = max(0, int(round(regimeStartSec * fps))), min(len(env), int(round(regimeEndSec * fps)))
-    segEnv100 = env[i0:i1]
-    if len(segEnv100) < 20:
+    """Time-varying Ellis / Multi-Phase Viterbi DP beat tracker along local `bpmCurve`."""
+    fpsInt = _validateTrackingFps(fps)
+    if not (math.isfinite(regimeStartSec) and math.isfinite(regimeEndSec)) or regimeEndSec <= regimeStartSec:
+        return []
+    envClean = np.nan_to_num(np.asarray(env, dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
+    i0, i1 = max(0, int(round(regimeStartSec * fpsInt))), min(len(envClean), int(round(regimeEndSec * fpsInt)))
+    segEnv = envClean[i0:i1]
+    if len(segEnv) < max(4, int(round(0.20 * fpsInt))):
         return []
 
-    segClusters = [c for c in clusters if regimeStartSec - 0.02 <= c[0] < regimeEndSec - 0.02]
-    bounds = _resolveRegimeAttackBounds(segEnv100, segClusters, regimeStartSec, fps)
+    segClusters = _cleanSortedClusters([c for c in clusters if regimeStartSec - 0.02 <= c[0] <= regimeEndSec + 1e-6])
+    bounds = _resolveRegimeAttackBounds(segEnv, segClusters, regimeStartSec, fpsInt)
     if bounds is None:
         return []
     firstAttackSec, lastAttackSec = bounds
 
-    dpFps = 50
-    startRel100 = max(0, int(round((firstAttackSec - regimeStartSec) * fps)))
-    endRel100 = min(len(segEnv100), int(round((lastAttackSec - regimeStartSec) * fps)) + 50)
-    subEnv, subBpm = segEnv100[startRel100:endRel100], bpmCurve[startRel100:endRel100]
-    nDp = len(subEnv) // 2
-    if nDp < 10:
-        return [firstAttackSec]
+    decim = 2 if fpsInt >= 40 else 1
+    dpFps = float(fpsInt) / float(decim)
+    startRel = max(0, int(round((firstAttackSec - regimeStartSec) * fpsInt)))
+    endRel = min(len(segEnv), int(round((lastAttackSec - regimeStartSec) * fpsInt)) + int(round(0.50 * fpsInt)))
+    subEnv = segEnv[startRel:endRel]
+    nDp = len(subEnv) // decim
+    if nDp < max(4, int(round(0.20 * dpFps))):
+        return [max(regimeStartSec, min(regimeEndSec, firstAttackSec))]
 
-    tOrigin = regimeStartSec + startRel100 / float(fps)
-    obs = _prepareDpObs(subEnv, segClusters, tOrigin, nDp, dpFps, enablePhaseLock and downbeatEnv is not None)
-    bpm50 = 0.5 * (subBpm[: 2 * nDp : 2] + subBpm[1 : 2 * nDp : 2])
-    tau50 = np.clip(dpFps * 60.0 / np.maximum(30.0, bpm50), 12.0, 110.0)
-    use4state = enablePhaseLock and (downbeatEnv is not None) and (len(downbeatEnv) >= i1)
-    beatFrames50 = (
-        _solve4stateBarPhaseDp(obs, tau50, downbeatEnv[i0:i1][startRel100:endRel100], tightness, downbeatWeight)
-        if (use4state and downbeatEnv is not None)
-        else _solve1stateEllisDp(obs, tau50, tightness)
+    tOrigin = regimeStartSec + startRel / float(fpsInt)
+    useGentleBase = bool(enablePhaseLock and downbeatEnv is not None)
+    obs = _prepareDpObs(subEnv, segClusters, tOrigin, nDp, dpFps, useGentleBase, decim=decim)
+    tauDp = _buildDpTauCurve(bpmCurve, startRel, endRel, nDp, decim, dpFps, bpmMin, bpmMax)
+    beatFrames = _dispatchBeatDp(
+        obs, tauDp, downbeatEnv, i0, i1, startRel, endRel, enablePhaseLock, tightness, downbeatWeight, beatsPerBar, decim
     )
-    beatsSec = _microSnapBeatsToClusters([tOrigin + (f / float(dpFps)) for f in beatFrames50], segClusters)
-    cleanBeats: list[float] = []
-    for bt in beatsSec:
-        if not cleanBeats or bt > cleanBeats[-1] + 0.15:
-            cleanBeats.append(bt)
-    return cleanBeats
+    rawBeats = [tOrigin + (f / dpFps) for f in beatFrames]
+    return _filterMinBeatSpacing(_microSnapBeatsToClusters(rawBeats, segClusters))

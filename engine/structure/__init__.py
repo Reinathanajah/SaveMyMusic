@@ -14,8 +14,45 @@ from engine.structure.BeatTracker import (
 )
 from engine.structure.FormAnalyzer import analyzeMusicalForm, detectOctaveShifts
 from engine.structure.KeyDetector import detectKey, detectKeyFromNotes, detectLocalBarKeysViterbi
-from engine.structure.MeterTempo import buildOverlappingWindows, estimateTempoAndMeter
+from engine.structure.MeterTempo import (
+    _prepareMonoFloatAudio,
+    buildOverlappingWindows,
+    estimateTempoAndMeter,
+)
 from engine.structure.SilenceSegmenter import segmentBySilence
+
+
+def _validateStructureSampleRate(sampleRate: int) -> int:
+    if isinstance(sampleRate, bool) or not isinstance(sampleRate, (int, np.integer)) or int(sampleRate) <= 0:
+        raise ValueError(f"sampleRate must be a positive int, got {sampleRate!r}")
+    return int(sampleRate)
+
+
+def _assembleStructureMap(
+    sourcePath: str | Path,
+    durationSec: float,
+    srInt: int,
+    scfg: StructureConfig,
+    segments: list[SegmentStructure],
+    leadInSec: float,
+) -> StructureMap:
+    primary = max(segments, key=lambda s: s.durationSec) if segments else None
+    allBeats = sorted(bt for s in segments for bt in s.beatTimesSec)
+    return StructureMap(
+        sourcePath=Path(sourcePath),
+        durationSec=round(durationSec, 4),
+        sampleRate=srInt,
+        globalTempoBpm=primary.tempoBpm if primary else scfg.defaultBpm,
+        globalTimeSigNum=primary.timeSigNum if primary else 4,
+        globalTimeSigDen=primary.timeSigDen if primary else 4,
+        globalKeyTonic=primary.keyTonic if primary else "C",
+        globalKeyMode=primary.keyMode if primary else "major",
+        globalKeyFifths=primary.keyFifths if primary else 0,
+        globalKeyConfidence=primary.keyConfidence if primary else 0.0,
+        beatTimesSec=allBeats,
+        leadInSec=round(float(leadInSec), 4),
+        segments=segments,
+    )
 
 
 def analyzeStructure(
@@ -25,12 +62,14 @@ def analyzeStructure(
     cfg: StructureConfig | None = None,
 ) -> StructureMap:
     """Run silence splitting, tempo/meter tracking, overlapping windows, and key detection."""
+    srInt = _validateStructureSampleRate(sampleRate)
     scfg = cfg or StructureConfig()
-    durationSec = float(len(audio)) / float(sampleRate) if len(audio) else 0.0
+    monoAudio = _prepareMonoFloatAudio(audio)
+    durationSec = float(len(monoAudio)) / float(srInt) if len(monoAudio) else 0.0
 
     rawIntervals = segmentBySilence(
-        audio=audio,
-        sampleRate=sampleRate,
+        audio=monoAudio,
+        sampleRate=srInt,
         minSilenceSec=scfg.silenceMinDurationSec,
         thresholdDbfs=scfg.silenceThresholdDbfs,
         minSegmentSec=scfg.minSegmentDurationSec,
@@ -38,18 +77,19 @@ def analyzeStructure(
 
     segments: list[SegmentStructure] = []
     for idx, (segStart, segEnd) in enumerate(rawIntervals):
-        s0 = max(0, int(round(segStart * sampleRate)))
-        s1 = min(len(audio), int(round(segEnd * sampleRate)))
-        segAudio = audio[s0:s1]
+        s0 = max(0, int(round(segStart * srInt)))
+        s1 = min(len(monoAudio), int(round(segEnd * srInt)))
+        segAudio = monoAudio[s0:s1]
 
         tempoBpm, timeSigNum, timeSigDen, beatTimesRel = estimateTempoAndMeter(
             audio=segAudio,
-            sampleRate=sampleRate,
+            sampleRate=srInt,
             defaultBpm=scfg.defaultBpm,
             bpmMin=scfg.bpmMin,
             bpmMax=scfg.bpmMax,
         )
         beatTimesAbs = [round(segStart + bt, 4) for bt in beatTimesRel]
+        anchorSec = beatTimesAbs[0] if beatTimesAbs else None
         windows = buildOverlappingWindows(
             segmentStartSec=segStart,
             segmentEndSec=segEnd,
@@ -57,8 +97,9 @@ def analyzeStructure(
             timeSigNum=timeSigNum,
             timeSigDen=timeSigDen,
             hopBeats=scfg.windowOverlapHopBeats,
+            anchorSec=anchorSec,
         )
-        tonic, mode, fifths, conf = detectKey(segAudio, sampleRate)
+        tonic, mode, fifths, conf = detectKey(segAudio, srInt)
 
         segments.append(
             SegmentStructure(
@@ -77,22 +118,8 @@ def analyzeStructure(
             )
         )
 
-    # Global summary weighted by longest segment
-    leadInSec = detectAudioLeadInSec(audio=audio, sampleRate=sampleRate)
-    primary = max(segments, key=lambda s: s.durationSec) if segments else None
-    return StructureMap(
-        sourcePath=Path(sourcePath),
-        durationSec=round(durationSec, 4),
-        sampleRate=sampleRate,
-        globalTempoBpm=primary.tempoBpm if primary else scfg.defaultBpm,
-        globalTimeSigNum=primary.timeSigNum if primary else 4,
-        globalTimeSigDen=primary.timeSigDen if primary else 4,
-        globalKeyTonic=primary.keyTonic if primary else "C",
-        globalKeyMode=primary.keyMode if primary else "major",
-        globalKeyFifths=primary.keyFifths if primary else 0,
-        leadInSec=round(float(leadInSec), 4),
-        segments=segments,
-    )
+    leadInSec = detectAudioLeadInSec(audio=monoAudio, sampleRate=srInt)
+    return _assembleStructureMap(sourcePath, durationSec, srInt, scfg, segments, leadInSec)
 
 
 __all__ = [

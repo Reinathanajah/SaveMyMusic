@@ -1,23 +1,17 @@
 """
-Sprint 5 Isolated Verification (`S5`: Structural `env_bass` Filter + Within-Hand Motor Clock +
+Sprint 5 Verification (`S5`: Structural `env_bass` Filter + Within-Hand Motor Clock +
 4-State Bar-Phase Harmonic-Bass Viterbi DP + Asymmetric Rubato).
-ZERO mocks, ZERO `assert` statements — verifies synthetic dotted-pickup/rapid-octave physics,
-exact 96-bar Evgeny Kissin lock, Edward Neeman improvement, and Grieg Mountain King 1.75x!
+Splits pure synthetic unit verification from `@pytest.mark.live_assets` real-concert gates.
 """
 from __future__ import annotations
 
+from bisect import bisect_right
 import json
-import math
-import sys
-import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
 
 import numpy as np
-
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+import pytest
 
 from engine.ingress.FFmpegLoader import decodeAudio
 from engine.Schema import NoteEvent
@@ -27,78 +21,108 @@ from engine.structure.BeatTracker import (
     mapTimeToFractionalBeat,
     trackDynamicBeatsAndTempo,
 )
+from tests._audio_helpers import SR, synthesizeHarmonicTone
+from tests._xml_helpers import _parseNoteMidi, parseXmlRootNoNs
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
-def _require(cond: bool, msg: str) -> None:
-    if not cond:
-        raise RuntimeError(f"SPRINT 5 VERIFICATION FAILED: {msg}")
+def _renderSynthAudio(notes: list[NoteEvent], durSec: float, sr: int = SR) -> np.ndarray:
+    """Render deterministic non-zero acoustic piano audio aligned to synthetic notes."""
+    nSamples = int(round(durSec * sr))
+    audio = np.zeros(nSamples, dtype=np.float32)
+    for n in notes:
+        dur = min(durSec - n.onsetSec, max(0.05, n.offsetSec - n.onsetSec))
+        if dur <= 0.02:
+            continue
+        amp = 0.08 * (n.velocity / 100.0)
+        tone = synthesizeHarmonicTone(n.midiPitch, durationSec=dur, sr=sr, amplitude=amp, attackSec=0.005, releaseSec=0.02)
+        i0 = int(round(n.onsetSec * sr))
+        i1 = min(nSamples, i0 + len(tone))
+        audio[i0:i1] += tone[: i1 - i0]
+    peak = float(np.max(np.abs(audio)))
+    if peak > 0.9:
+        audio = (audio * (0.9 / peak)).astype(np.float32)
+    return audio
 
 
 def test_structural_env_bass_filter_dotted_pickups_and_rapid_octaves() -> None:
-    sr = 44100
     dur = 8.0
-    silentAudio = np.zeros(int(dur * sr), dtype=np.float32)
-
-    notes: list[NoteEvent] = []
-    # Bar 1 (0..2s, 120 BPM = 0.50s/beat): Chopin-style dotted-16th upbeat at b2.75 (0.875s) -> b3.0 (1.000s)
-    notes.extend(
-        [
-            NoteEvent(instrumentId="piano_lh", midiPitch=33, onsetSec=0.000, offsetSec=0.45, velocity=95),
-            NoteEvent(instrumentId="piano_lh", midiPitch=45, onsetSec=0.500, offsetSec=0.82, velocity=85),
-            # Dotted-16th upbeat pickup 125ms before Beat 3:
-            NoteEvent(instrumentId="piano_lh", midiPitch=45, onsetSec=0.875, offsetSec=0.98, velocity=85),
-            # Beat 3 structural landing right after pickup (125ms gap!):
-            NoteEvent(instrumentId="piano_lh", midiPitch=36, onsetSec=1.000, offsetSec=1.45, velocity=92),
-            NoteEvent(instrumentId="piano_lh", midiPitch=43, onsetSec=1.500, offsetSec=1.95, velocity=85),
-        ]
-    )
-    # Bar 2-3 (2.0..6.0s): Rapid 2-note LH octaves every 0.14s (len(grp)==2, rapid ostinato!)
-    tCur = 2.0
-    while tCur < 5.9:
+    notes: list[NoteEvent] = [
+        # Bar 1 (0..2s, 120 BPM = 0.50s/beat): Chopin-style dotted-16th upbeat at b2.75 (0.875s) -> b3.0 (1.000s)
+        NoteEvent(instrumentId="piano_lh", midiPitch=33, onsetSec=0.000, offsetSec=0.45, velocity=95),
+        NoteEvent(instrumentId="piano_lh", midiPitch=45, onsetSec=0.500, offsetSec=0.82, velocity=85),
+        NoteEvent(instrumentId="piano_lh", midiPitch=45, onsetSec=0.875, offsetSec=0.98, velocity=85),
+        NoteEvent(instrumentId="piano_lh", midiPitch=36, onsetSec=1.000, offsetSec=1.45, velocity=92),
+        NoteEvent(instrumentId="piano_lh", midiPitch=43, onsetSec=1.500, offsetSec=1.95, velocity=85),
+    ]
+    # Bar 2-3 (2.0..5.92s): Rapid 2-note LH octaves at exact 2.0 + 0.14*k timestamps (zero float accumulation drift!)
+    for k in range(28):
+        tCur = 2.0 + 0.14 * k
         notes.append(NoteEvent(instrumentId="piano_lh", midiPitch=33, onsetSec=tCur, offsetSec=tCur + 0.11, velocity=90))
         notes.append(NoteEvent(instrumentId="piano_lh", midiPitch=45, onsetSec=tCur, offsetSec=tCur + 0.11, velocity=90))
-        tCur += 0.14
+
+    # Overlay rapid RH 16th-note figuration (MIDI 69..81) to verify RH never pollutes envBass while envAll captures it
+    rhPitches = [69, 72, 76, 79, 81, 79, 76, 72]
+    for rIdx in range(48):
+        tRh = 0.0625 + rIdx * 0.125
+        notes.append(
+            NoteEvent(
+                instrumentId="piano_rh",
+                midiPitch=rhPitches[rIdx % len(rhPitches)],
+                onsetSec=tRh,
+                offsetSec=tRh + 0.10,
+                velocity=82,
+            )
+        )
 
     fps = 100
-    _, envBass, envDeep, _, _ = _buildHybridEnvelopes(silentAudio, sr, notes=notes, fps=fps)
+    rapidIndices = [int(round((2.0 + 0.14 * k) * fps)) for k in range(3, 25)]
+    silentAudio = np.zeros(int(dur * SR), dtype=np.float32)
+    realAudio = _renderSynthAudio(notes, durSec=dur, sr=SR)
+    assert float(np.max(np.abs(realAudio))) > 0.05, "Rendered non-zero synthetic audio unexpectedly silent"
 
-    # Check 1a: Beat 3 landing (1.00s) MUST be much stronger than dotted-16th pickup (0.875s)!
-    pickupVal = float(envBass[int(round(0.875 * fps))])
-    beat3Val = float(envBass[int(round(1.000 * fps))])
-    _require(
-        beat3Val >= 1.8 * pickupVal,
-        f"Structural env_bass failed dotted-pickup test: beat3={beat3Val:.3f} vs pickup={pickupVal:.3f}",
-    )
+    for modeName, audioBuf in (("symbolic_only", silentAudio), ("hybrid_audio", realAudio)):
+        envAll, envBass, envDeep, _, _ = _buildHybridEnvelopes(audioBuf, SR, notes=notes, fps=fps)
+        assert float(np.max(envAll)) > 0.5, f"[{modeName}] envAll collapsed: max={float(np.max(envAll)):.4f}"
+        # Check RH onset activity is captured in envAll (e.g. t=0.1875s where no LH note starts)
+        rhProbe = float(np.max(envAll[17:21]))
+        assert rhProbe > 0.05, f"[{modeName}] envAll missed RH figuration around 0.1875s: {rhProbe:.4f}"
 
-    # Check 1b: Rapid interior LH 2-note octaves (t=2.42..5.5s) MUST be strongly attenuated vs Beat 1 anchor (0.0s)!
-    anchorVal = float(envBass[0])
-    rapidMid = float(np.median([envBass[int(round(t * fps))] for t in np.arange(2.42, 5.4, 0.14)]))
-    _require(
-        rapidMid <= 0.45 * anchorVal,
-        f"Rapid 2-note LH octaves escaped structural bass filter: rapid={rapidMid:.3f} vs anchor={anchorVal:.3f}",
-    )
+        # Check 1a: Beat 3 landing (1.00s) MUST be much stronger than dotted-16th pickup (0.875s)
+        pickupVal = float(envBass[int(round(0.875 * fps))])
+        beat3Val = float(envBass[int(round(1.000 * fps))])
+        assert beat3Val >= 1.8 * pickupVal, (
+            f"[{modeName}] Structural env_bass failed dotted-pickup test: beat3={beat3Val:.3f} vs pickup={pickupVal:.3f}"
+        )
 
-    # Check 1c: Deep bass downbeat salience peaks cleanly on A1 (0.0s) and C2 (1.0s)!
-    _require(float(envDeep[0]) > 0.5 and float(envDeep[100]) > 0.5, "env_deep missing deep root anchors")
+        # Check 1b: Rapid interior LH 2-note octaves (exact indices k=3..24) MUST be strongly attenuated vs Beat 1 anchor
+        anchorVal = float(envBass[0])
+        rapidMid = float(np.median([envBass[idx] for idx in rapidIndices]))
+        assert rapidMid <= 0.45 * anchorVal, (
+            f"[{modeName}] Rapid 2-note LH octaves escaped filter: rapid={rapidMid:.3f} vs anchor={anchorVal:.3f}"
+        )
 
-    print(
-        f"[PASS] Check 1 (F10 Structural env_bass): beat3={beat3Val:.3f} vs pickup={pickupVal:.3f} "
-        f"({beat3Val/max(1e-6,pickupVal):.2f}x), rapid_2note_octave={rapidMid:.3f} vs anchor={anchorVal:.3f}"
-    )
+        # Check 1c: Deep bass downbeat salience peaks cleanly on A1 (0.0s) and C2 (1.0s)
+        assert float(envDeep[0]) > 0.5 and float(envDeep[100]) > 0.5, (
+            f"[{modeName}] env_deep missing deep root anchors: t0={float(envDeep[0]):.3f}, t1={float(envDeep[100]):.3f}"
+        )
 
 
-def _loadGtBars() -> list[Counter[int]]:
-    gtPath = ROOT / "data" / "blind_benchmarks" / "chopin_winter_wind" / "hidden_ground_truth.musicxml"
-    stepPc = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+def _loadGtBars(gtPath: Path) -> list[Counter[int]]:
+    """Namespace-aware MusicXML measure pitch histogram loader delegating to tests._xml_helpers."""
+    assert gtPath.exists(), f"Missing ground truth MusicXML: {gtPath}"
+    root = parseXmlRootNoNs(gtPath)
+    part = root.find("part")
+    assert part is not None, f"No <part> element found in {gtPath}"
     bars: list[Counter[int]] = []
-    for m in ET.parse(gtPath).getroot().find("part").findall("measure"):
+    for measure in part.findall("measure"):
         c: Counter[int] = Counter()
-        for n in m.findall("note"):
-            pt = n.find("pitch")
-            if pt is None or any(t.get("type") == "stop" for t in n.findall("tie")):
+        for note in measure.findall("note"):
+            pt = note.find("pitch")
+            if pt is None or any(t.get("type") == "stop" for t in note.findall("tie")):
                 continue
-            midi = (int(pt.findtext("octave")) + 1) * 12 + stepPc[pt.findtext("step")] + int(pt.findtext("alter") or 0)
-            c[midi] += 1
+            c[_parseNoteMidi(pt)] += 1
         bars.append(c)
     return bars
 
@@ -109,54 +133,80 @@ def _barF1(a: Counter[int], b: Counter[int]) -> float:
     return 1.0 if (na == 0 and nb == 0) else 2.0 * inter / max(1, na + nb)
 
 
+def _mapNotesToDownbeatBars(notes: list[NoteEvent], beatTimesSec: list[float], downbeatIdx: list[int], globalBpm: float) -> list[Counter[int]]:
+    """Map note onsets into measures using `downbeatBeatIndices` (no hardcoded 4/4 `sDiv // 96` clamping)."""
+    dbSorted = sorted(set(int(i) for i in downbeatIdx)) if downbeatIdx else list(range(0, max(1, len(beatTimesSec)), 4))
+    nBars = max(1, len(dbSorted))
+    bars: list[Counter[int]] = [Counter() for _ in range(nBars)]
+    for n in notes:
+        b = mapTimeToFractionalBeat(n.onsetSec, beatTimesSec, globalBpm)
+        mi = max(0, min(nBars - 1, bisect_right(dbSorted, b + 1e-3) - 1))
+        bars[mi][n.midiPitch] += 1
+    return bars
+
+
+def _fullRangeMeanF1(gtBars: list[Counter[int]], recBars: list[Counter[int]]) -> float:
+    """Compute mean same-bar F1 across max(len(gtBars), len(recBars)) so extra bars 97+ are penalized."""
+    totalBars = max(len(gtBars), len(recBars))
+    f1s = [
+        _barF1(gtBars[i] if i < len(gtBars) else Counter(), recBars[i] if i < len(recBars) else Counter())
+        for i in range(totalBars)
+    ]
+    return float(np.mean(f1s)) if f1s else 0.0
+
+
+@pytest.mark.live_assets
 def test_real_kissin_exact_96_bars_and_phaselock() -> None:
-    gtBars = _loadGtBars()
+    gtPath = ROOT / "data" / "blind_benchmarks" / "chopin_winter_wind" / "hidden_ground_truth.musicxml"
     kAudio = ROOT / "data" / "blind_benchmarks" / "chopin_winter_wind_kissin" / "live_recording.m4a"
     kCache = ROOT / "data" / "blind_benchmarks" / "chopin_winter_wind_kissin" / ".transkun_raw_cache.json"
-    _require(kAudio.exists() and kCache.exists(), "Missing Kissin audio or cache")
+    assert gtPath.exists(), f"Missing Kissin ground truth: {gtPath}"
+    assert kAudio.exists(), f"Missing Kissin audio: {kAudio}"
+    assert kCache.exists(), f"Missing Kissin cache: {kCache}"
 
-    y, sr = decodeAudio(kAudio, sampleRate=44100)
+    gtBars = _loadGtBars(gtPath)
+    y, sr = decodeAudio(kAudio, sampleRate=SR)
     raw = json.loads(kCache.read_text(encoding="utf-8"))
     notes = [NoteEvent(**n) for n in raw["notes"]]
 
     res = trackDynamicBeatsAndTempo(y, sr, notes=notes)
-    nBars = int(math.ceil(len(res.beatTimesSec) / 4.0))
-    _require(nBars == 96, f"Kissin measure count must be EXACT 96, got {nBars}")
-
+    assert len(res.beatTimesSec) >= 380, f"Too few Kissin beats tracked: {len(res.beatTimesSec)}"
+    assert len(res.downbeatBeatIndices) == 96, f"Kissin downbeat bar count must be EXACT 96, got {len(res.downbeatBeatIndices)}"
+    assert len(res.tempoChanges) >= 2, f"Expected >= 2 tempo changes (Lento + Allegro), got {res.tempoChanges}"
+    assert 40.0 <= res.tempoChanges[0].tempoBpm <= 80.0, (
+        f"Expected Bar 1-4 Lento tempo in [40..80], got {res.tempoChanges[0].tempoBpm:.1f}"
+    )
     maxTcBpm = max(tc.tempoBpm for tc in res.tempoChanges)
-    _require(maxTcBpm <= 145.0, f"Coda 185 BPM explosion returned: max tempo_change={maxTcBpm:.1f}")
+    assert maxTcBpm <= 145.0, f"Coda 185 BPM explosion returned: max tempo_change={maxTcBpm:.1f}"
 
-    # Filter post-piece applause glitch (> 2.2s gap at tail, matching beat_tracker) for strict F1 eval
     musicalNotes = [n for n in notes if n.onsetSec <= res.beatTimesSec[-1] + 1.0]
-    recBars: list[Counter[int]] = [Counter() for _ in range(96)]
-    for n in musicalNotes:
-        b = mapTimeToFractionalBeat(n.onsetSec, res.beatTimesSec, res.globalTempoBpm)
-        sDiv = max(0, int(round(b * 24.0)))
-        mi = max(0, min(95, sDiv // 96))
-        recBars[mi][n.midiPitch] += 1
+    recBars = _mapNotesToDownbeatBars(musicalNotes, res.beatTimesSec, res.downbeatBeatIndices, res.globalTempoBpm)
+    meanSf1 = _fullRangeMeanF1(gtBars, recBars)
 
-    sf1s = [_barF1(gtBars[i], recBars[i]) for i in range(96)]
-    meanSf1 = float(np.mean(sf1s))
-    shift0 = sum(
-        1
-        for i in range(96)
-        if i == max(range(max(0, i - 6), min(96, i + 7)), key=lambda g: _barF1(recBars[i], gtBars[g]))
-    )
-    _require(shift0 >= 90, f"Kissin shift==0 bars must be >= 90/96, got {shift0}/96")
-    _require(meanSf1 >= 0.88, f"Kissin Strict Same-Bar Pitch F1 must be >= 0.88, got {meanSf1:.4f}")
+    shift0 = 0
+    for i in range(len(gtBars)):
+        selfF1 = _barF1(recBars[i], gtBars[i]) if i < len(recBars) else 0.0
+        neighMax = max(_barF1(recBars[i], gtBars[g]) for g in range(max(0, i - 6), min(len(gtBars), i + 7)))
+        if selfF1 >= 0.50 and selfF1 >= neighMax - 1e-6:
+            shift0 += 1
 
-    print(
-        f"[PASS] Check 2 (Kissin Exact 96 Bars): measures={nBars}/96, shift==0={shift0}/96, "
-        f"Strict Same-Bar F1={meanSf1:.4f}, max_tc_bpm={maxTcBpm:.1f}"
-    )
+    assert shift0 >= 90, f"Kissin shift==0 bars must be >= 90/96, got {shift0}/96"
+    assert meanSf1 >= 0.88, f"Kissin Strict Same-Bar Pitch F1 must be >= 0.88, got {meanSf1:.4f}"
 
 
+@pytest.mark.live_assets
 def test_anti_regression_neeman_and_mountain_king() -> None:
-    gtBars = _loadGtBars()
-    # 1. Neeman FLAC anti-regression & major improvement (111 -> <= 101 bars, Strict F1 >= 0.70)
+    gtPath = ROOT / "data" / "blind_benchmarks" / "chopin_winter_wind" / "hidden_ground_truth.musicxml"
     nAudio = ROOT / "data" / "blind_benchmarks" / "chopin_winter_wind" / "live_recording.flac"
     nCache = ROOT / "data" / "blind_benchmarks" / "chopin_winter_wind" / ".transkun_raw_cache.json"
-    yN, srN = decodeAudio(nAudio, sampleRate=44100)
+    mkAudio = ROOT / "data" / "blind_benchmarks" / "grieg_mountain_king" / "live_recording.ogg"
+    assert gtPath.exists(), f"Missing Neeman GT: {gtPath}"
+    assert nAudio.exists(), f"Missing Neeman audio: {nAudio}"
+    assert nCache.exists(), f"Missing Neeman cache: {nCache}"
+    assert mkAudio.exists(), f"Missing Mountain King audio: {mkAudio}"
+
+    gtBars = _loadGtBars(gtPath)
+    yN, srN = decodeAudio(nAudio, sampleRate=SR)
     nRaw = json.loads(nCache.read_text(encoding="utf-8"))
     nList = nRaw["notes"] if isinstance(nRaw, dict) else nRaw
     nNotes = splitPianoHandsDp(
@@ -171,38 +221,23 @@ def test_anti_regression_neeman_and_mountain_king() -> None:
         ]
     )
     resN = trackDynamicBeatsAndTempo(yN, srN, notes=nNotes)
-    nBars = int(math.ceil(len(resN.beatTimesSec) / 4.0))
-    recN: list[Counter[int]] = [Counter() for _ in range(max(96, nBars))]
-    for n in nNotes:
-        b = mapTimeToFractionalBeat(n.onsetSec, resN.beatTimesSec, resN.globalTempoBpm)
-        mi = max(0, min(len(recN) - 1, int(round(b * 24.0)) // 96))
-        recN[mi][n.midiPitch] += 1
-    nf1 = float(np.mean([_barF1(gtBars[i], recN[i]) for i in range(96)]))
-    _require(94 <= nBars <= 101, f"Neeman bars regressed outside [94..101]: got {nBars}")
-    _require(nf1 >= 0.70, f"Neeman Strict F1 too low: {nf1:.4f}")
+    nBars = len(resN.downbeatBeatIndices) if resN.downbeatBeatIndices else (len(resN.beatTimesSec) + 3) // 4
+    recN = _mapNotesToDownbeatBars(nNotes, resN.beatTimesSec, resN.downbeatBeatIndices, resN.globalTempoBpm)
+    nf1 = _fullRangeMeanF1(gtBars, recN)
+    assert 94 <= nBars <= 101, f"Neeman bars regressed outside [94..101]: got {nBars}"
+    assert nf1 >= 0.70, f"Neeman Strict F1 (over max(96, {nBars}) bars) too low: {nf1:.4f}"
 
-    # 2. Grieg Mountain King true orchestral accelerando anti-regression (>= 1.50x)
-    mkAudio = ROOT / "data" / "blind_benchmarks" / "grieg_mountain_king" / "live_recording.ogg"
-    yMk, srMk = decodeAudio(mkAudio, sampleRate=44100)
+    # Grieg Mountain King true orchestral accelerando anti-regression with empty-diff & absolute BPM guards
+    yMk, srMk = decodeAudio(mkAudio, sampleRate=SR)
     resMk = trackDynamicBeatsAndTempo(yMk, srMk, notes=None)
     bts = np.array(resMk.beatTimesSec, dtype=np.float64)
-    eb = 60.0 / float(np.median(np.diff(bts[(bts >= 10.0) & (bts <= 40.0)])))
-    lb = 60.0 / float(np.median(np.diff(bts[(bts >= 110.0) & (bts <= 145.0)])))
+    earlyBts = bts[(bts >= 10.0) & (bts <= 40.0)]
+    lateBts = bts[(bts >= 110.0) & (bts <= 145.0)]
+    assert len(earlyBts) >= 4, f"Too few early beats in [10..40s]: {len(earlyBts)}"
+    assert len(lateBts) >= 4, f"Too few late beats in [110..145s]: {len(lateBts)}"
+    eb = 60.0 / float(np.median(np.diff(earlyBts)))
+    lb = 60.0 / float(np.median(np.diff(lateBts)))
     ratio = lb / max(1e-6, eb)
-    _require(ratio >= 1.50, f"Mountain King accelerando regressed: {ratio:.2f}x ({eb:.1f} -> {lb:.1f})")
-
-    print(
-        f"[PASS] Check 3 (Anti-Regression): Neeman measures={nBars} (was 111), Strict F1={nf1:.4f} (was 0.47); "
-        f"Mountain King={eb:.1f}->{lb:.1f} BPM ({ratio:.2f}x)"
-    )
-
-
-def main() -> None:
-    test_structural_env_bass_filter_dotted_pickups_and_rapid_octaves()
-    test_real_kissin_exact_96_bars_and_phaselock()
-    test_anti_regression_neeman_and_mountain_king()
-    print("\nALL SPRINT 5 ISOLATED CHECKS PASSED!")
-
-
-if __name__ == "__main__":
-    main()
+    assert 90.0 <= eb <= 125.0, f"Mountain King early BPM out of [90..125]: {eb:.1f}"
+    assert lb >= 165.0, f"Mountain King late BPM below 165: {lb:.1f}"
+    assert ratio >= 1.50, f"Mountain King accelerando regressed: {ratio:.2f}x ({eb:.1f} -> {lb:.1f})"

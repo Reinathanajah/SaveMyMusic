@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass
+import math
 
 import numpy as np
 
@@ -14,9 +16,9 @@ from engine.structure.MeterTempoMap import (  # noqa: F401
 from engine.structure.OnsetEnvelopes import (  # noqa: F401
     _buildHarmonicChangeEnvelope,
     _buildHybridEnvelopes,
-    _clusterNoteOnsets,
     _coalesceSparseBeatAnchors,
     _detectMacroRegimes,
+    _sanitizeAudioMono,
 )
 from engine.structure.TempogramViterbi import _estimateRegimeTempoCurve  # noqa: F401
 
@@ -32,29 +34,63 @@ class DynamicBeatResult:
     tempoCurves: list[TempoCurveEvent]
     regimeBoundariesSec: list[float]
 
+    def __post_init__(self) -> None:
+        if self.timeSigNum <= 0 or self.timeSigDen <= 0:
+            raise ValueError(f"Invalid time signature: {self.timeSigNum}/{self.timeSigDen}")
+        if not math.isfinite(float(self.globalTempoBpm)) or float(self.globalTempoBpm) <= 0.0:
+            raise ValueError(f"globalTempoBpm must be finite and > 0, got {self.globalTempoBpm!r}")
 
-def _findTailCutPoint(orderedN: list[NoteEvent], tailCut: int, strictGap: bool) -> int | None:
-    kBack = max(1, tailCut - (8 if strictGap else 3))
+
+def _sanitizeBeatAudio(audio: np.ndarray, sampleRate: int) -> tuple[np.ndarray, int]:
+    if isinstance(sampleRate, bool) or not isinstance(sampleRate, (int, np.integer)) or int(sampleRate) <= 0:
+        raise ValueError(f"sampleRate must be a positive int, got {sampleRate!r}")
+    return _sanitizeAudioMono(audio), int(sampleRate)
+
+
+def _findTailCutPoint(
+    orderedN: list[NoteEvent],
+    prefixMaxEnd: list[float],
+    tailCut: int,
+    strictGap: bool,
+) -> int | None:
+    maxLookback = 32 if strictGap else 8
+    kBack = max(10, tailCut - maxLookback)
     for idxG in range(tailCut - 1, kBack - 1, -1):
-        prevEnd = max(n.offsetSec for n in orderedN[:idxG]) if strictGap else orderedN[idxG - 1].offsetSec
+        prevEnd = prefixMaxEnd[idxG - 1]
         gap = orderedN[idxG].onsetSec - prevEnd
         tailSeg = orderedN[idxG:tailCut]
-        shortTail = len(tailSeg) <= 3 and all((t.offsetSec - t.onsetSec) <= 0.14 for t in tailSeg)
-        if (strictGap and gap >= 3.5 and prevEnd >= 25.0) or (gap >= 2.2 and shortTail):
+        maxDur = max((t.offsetSec - t.onsetSec) for t in tailSeg)
+        shortTail = len(tailSeg) <= 3 and maxDur <= 0.14
+        isApplauseTail = maxDur <= 0.22
+        if (gap >= 2.2 and shortTail) or (strictGap and gap >= 3.5 and prevEnd >= 25.0 and isApplauseTail):
             return idxG
     return None
 
 
 def _trimTailApplauseGlitches(notes: list[NoteEvent] | None, strictGap: bool = False) -> list[NoteEvent]:
-    """Trim isolated post-piece concert applause / chair-noise glitches at the tail."""
+    """Deterministic O(N) tail applause / chair-noise trimmer that preserves sustained pedals and fermata codas."""
     if not notes:
         return []
-    orderedN = sorted(notes, key=lambda n: n.onsetSec)
+    finiteN = [
+        n for n in notes
+        if (not getattr(n, "isAdvisoryRedNote", False))
+        and math.isfinite(n.onsetSec)
+        and math.isfinite(n.offsetSec)
+        and n.onsetSec >= 0.0
+    ]
+    orderedN = sorted(finiteN, key=lambda n: (n.onsetSec, n.midiPitch, n.offsetSec))
     if len(orderedN) < 20:
         return orderedN
+    prefixMaxEnd: list[float] = []
+    runMax = 0.0
+    for n in orderedN:
+        if n.offsetSec > runMax:
+            runMax = n.offsetSec
+        prefixMaxEnd.append(runMax)
+
     tailCut = len(orderedN)
     while tailCut > 10:
-        nxt = _findTailCutPoint(orderedN, tailCut, strictGap)
+        nxt = _findTailCutPoint(orderedN, prefixMaxEnd, tailCut, strictGap)
         if nxt is None:
             break
         tailCut = nxt
@@ -73,17 +109,21 @@ def _trackSingleRegimeBeats(
     fps: int,
     bpmMin: float,
     bpmMax: float,
+    isFinalRegime: bool = False,
 ) -> list[float]:
-    bpmCurve = _estimateRegimeTempoCurve(
-        envMain=envBeat, envBass=envBass, regimeStartSec=rStart, regimeEndSec=rEnd,
-        clusterRateHz=rRate, clusters=clusters, fps=fps, bpmMin=bpmMin, bpmMax=bpmMax, envHarm=envHarm,
-    )
     if rRate < 2.2 and clusters:
-        segCl = [c for c in clusters if rStart - 0.05 <= c[0] < rEnd - 0.05]
+        hiBound = rEnd + 1e-6 if isFinalRegime else (rEnd - 0.05)
+        segCl = [c for c in clusters if rStart - 0.05 <= c[0] < hiBound]
         if len(segCl) >= 4:
             anchorsArr, _ = _coalesceSparseBeatAnchors(np.array([c[0] for c in segCl], dtype=np.float64))
             if len(anchorsArr) >= 4:
                 return [float(t) for t in anchorsArr]
+
+    bpmCurve = _estimateRegimeTempoCurve(
+        envMain=envBeat, envBass=envBass, regimeStartSec=rStart, regimeEndSec=rEnd,
+        clusterRateHz=rRate, clusters=clusters, fps=fps, bpmMin=bpmMin, bpmMax=bpmMax, envHarm=envHarm,
+    )
+    if rRate < 2.2:
         return _trackBeatsTimeVaryingDp(envBeat, bpmCurve, rStart, rEnd, clusters, fps=fps)
 
     useFastLock = (rRate >= 4.5) and bool(clusters)
@@ -100,22 +140,33 @@ def _alignRegimeBoundaryBeats(
     newT0: float,
     envBeat: np.ndarray,
     fps: int,
+    beatsPerBar: int = 4,
+    prevBoundaryIdx: int = 0,
 ) -> None:
-    while allBeats and (newT0 - allBeats[-1]) < 0.25:
+    floorIdx = max(0, min(prevBoundaryIdx, len(allBeats)))
+    while len(allBeats) > floorIdx and (newT0 - allBeats[-1]) < 0.25:
         allBeats.pop()
-    if len(allBeats) < 7:
+    segLen = len(allBeats) - floorIdx
+    if beatsPerBar < 2 or segLen < beatsPerBar + 1:
         return
-    rem = len(allBeats) % 4
-    if rem == 3 and (newT0 - allBeats[-1]) >= 1.35 * float(np.median(np.diff(allBeats[-4:]))):
-        allBeats.append(0.5 * (allBeats[-1] + newT0))
-    elif rem == 1 and len(allBeats) >= 5:
+    rem = segLen % beatsPerBar
+    if rem == beatsPerBar - 1:
+        tailDiffs = np.diff(allBeats[-min(segLen, beatsPerBar) :])
+        if tailDiffs.size > 0 and (newT0 - allBeats[-1]) >= 1.35 * float(np.median(tailDiffs)):
+            allBeats.append(0.5 * (allBeats[-1] + newT0))
+    elif rem == 1:
+        searchStart = max(floorIdx + 1, len(allBeats) - beatsPerBar - 2)
+        if searchStart >= len(allBeats):
+            return
+
         def _beatEnergy(bi: int) -> float:
             idx = int(round(allBeats[bi] * fps))
-            if idx >= len(envBeat):
+            if idx < 0 or idx >= len(envBeat):
                 return 0.0
-            return float(np.max(envBeat[max(0, idx - 4) : min(len(envBeat), idx + 5)]))
+            lo, hi = max(0, idx - 4), min(len(envBeat), idx + 5)
+            return float(np.max(envBeat[lo:hi])) if hi > lo else 0.0
 
-        allBeats.pop(min(range(1, len(allBeats)), key=_beatEnergy))
+        allBeats.pop(min(range(searchStart, len(allBeats)), key=_beatEnergy))
 
 
 def _shiftBeatsForPickupDownbeat(
@@ -124,16 +175,75 @@ def _shiftBeatsForPickupDownbeat(
     regimeBoundaryBeats: list[int],
     tsNum: int,
 ) -> tuple[list[float], list[int], list[int]]:
-    firstDb = downbeats[0] if downbeats else 0
-    if not (0 < firstDb < tsNum and firstDb in (1, tsNum - 1) and len(allBeats) >= 4):
+    if tsNum <= 0 or not downbeats or len(allBeats) < 4:
         return allBeats, downbeats, regimeBoundaryBeats
-    dt0 = max(0.3, min(1.5, allBeats[1] - allBeats[0]))
+    firstDb = downbeats[0]
+    if not (0 < firstDb < tsNum):
+        return allBeats, downbeats, regimeBoundaryBeats
+    dt0 = max(0.25, min(1.5, allBeats[1] - allBeats[0]))
     leadNeeded = tsNum - firstDb
     if allBeats[0] > leadNeeded * dt0 + 0.05:
         leadBeats = [max(0.0, allBeats[0] - (leadNeeded - k) * dt0) for k in range(leadNeeded)]
         allBeats = leadBeats + allBeats
+        shiftedDbs = [0] + [db + leadNeeded for db in downbeats if 0 <= db + leadNeeded < len(allBeats)]
         regimeBoundaryBeats = [rb + leadNeeded for rb in regimeBoundaryBeats]
-    return allBeats, list(range(0, len(allBeats), tsNum)), regimeBoundaryBeats
+        return allBeats, shiftedDbs, regimeBoundaryBeats
+    return allBeats, list(downbeats), regimeBoundaryBeats
+
+
+def _extendTailBeatsToMusicalEnd(
+    allBeats: list[float],
+    musicalNotes: list[NoteEvent],
+    durationSec: float,
+) -> None:
+    diffs = np.diff(allBeats[-min(6, len(allBeats)) :])
+    posDiffs = diffs[np.isfinite(diffs) & (diffs > 0.05)]
+    lastDt = max(0.25, min(1.5, float(np.median(posDiffs)))) if posDiffs.size > 0 else 0.6
+    musicalEndSec = min(durationSec, max(n.offsetSec for n in musicalNotes)) if musicalNotes else durationSec
+    if not math.isfinite(musicalEndSec):
+        musicalEndSec = durationSec
+    maxBeats = len(allBeats) + max(16, int(math.ceil(max(0.0, musicalEndSec - allBeats[-1]) / lastDt)) + 2)
+    while allBeats[-1] < musicalEndSec - 1e-6 and len(allBeats) < maxBeats:
+        allBeats.append(allBeats[-1] + lastDt)
+
+
+def _stitchRegimeBeats(
+    regimes: list[tuple[float, float, float]],
+    envBeat: np.ndarray,
+    envBass: np.ndarray,
+    envHarm: np.ndarray,
+    envDownbeat: np.ndarray,
+    clusters: list[tuple[float, list[NoteEvent]]],
+    mono: np.ndarray,
+    sr: int,
+    fps: int,
+    bpmMin: float,
+    bpmMax: float,
+) -> tuple[list[float], list[int], list[float]]:
+    allBeats: list[float] = []
+    regimeBoundaryBeats: list[int] = []
+    regimeBoundariesSec: list[float] = []
+    for rIdx, (rStart, rEnd, rRate) in enumerate(regimes):
+        rBeats = _trackSingleRegimeBeats(
+            rStart, rEnd, rRate, envBeat, envBass, envHarm, envDownbeat, clusters, fps, bpmMin, bpmMax,
+            isFinalRegime=(rIdx == len(regimes) - 1),
+        )
+        if not rBeats:
+            continue
+        if rIdx > 0 and allBeats:
+            prevBIdx = regimeBoundaryBeats[-1] if regimeBoundaryBeats else 0
+            preTsNum = 4
+            if len(allBeats) - prevBIdx >= 8:
+                preTsNum, _, _ = _alignMeterAndDownbeats(
+                    beatTimes=allBeats[prevBIdx:], envBass=envBass, audio=mono,
+                    sampleRate=sr, regimeBoundaryBeats=[], fps=fps,
+                )
+            _alignRegimeBoundaryBeats(allBeats, rBeats[0], envBeat, fps, beatsPerBar=preTsNum, prevBoundaryIdx=prevBIdx)
+            if len(allBeats) > prevBIdx:
+                regimeBoundaryBeats.append(len(allBeats))
+                regimeBoundariesSec.append(round(rBeats[0], 4))
+        allBeats.extend(rBeats)
+    return allBeats, regimeBoundaryBeats, regimeBoundariesSec
 
 
 def trackDynamicBeatsAndTempo(
@@ -144,58 +254,51 @@ def trackDynamicBeatsAndTempo(
     bpmMax: float = 220.0,
 ) -> DynamicBeatResult:
     """Gate 2 Hybrid Symbolic + Acoustic Dynamic Beat, Downbeat & Multi-Tempo Tracker."""
-    durationSec = len(audio) / float(sampleRate) if len(audio) else 0.0
-    if notes:
-        durationSec = max(durationSec, max(n.offsetSec for n in notes))
-    if durationSec < 1.0:
+    mono, sr = _sanitizeBeatAudio(audio, sampleRate)
+    if bpmMin <= 0.0 or bpmMin >= bpmMax or not (math.isfinite(bpmMin) and math.isfinite(bpmMax)):
+        raise ValueError(f"Expected finite 0 < bpmMin < bpmMax, got ({bpmMin}, {bpmMax})")
+
+    cleanNotes = _trimTailApplauseGlitches(notes, strictGap=False) if notes else None
+    durationSec = len(mono) / float(sr) if len(mono) else 0.0
+    if cleanNotes:
+        durationSec = max(durationSec, max(n.offsetSec for n in cleanNotes))
+    if not math.isfinite(durationSec) or durationSec < 1.0:
         return DynamicBeatResult(
             beatTimesSec=[0.0], downbeatBeatIndices=[0], timeSigNum=4, timeSigDen=4,
             globalTempoBpm=100.0, tempoChanges=[TempoChangeEvent(measureNumber=1, timeSec=0.0, tempoBpm=100.0)],
             tempoCurves=[], regimeBoundariesSec=[],
         )
 
-    cleanNotes = _trimTailApplauseGlitches(notes, strictGap=False) if notes else None
     fps = 100
     envBeat, envBass, envDeepBass, audioEnv, clusters = _buildHybridEnvelopes(
-        audio=audio, sampleRate=sampleRate, notes=cleanNotes, fps=fps
+        audio=mono, sampleRate=sr, notes=cleanNotes, fps=fps
     )
-    envHarm = _buildHarmonicChangeEnvelope(audio=audio, sampleRate=sampleRate, nFrames=len(envBeat), fps=fps)
+    envHarm = _buildHarmonicChangeEnvelope(audio=mono, sampleRate=sr, nFrames=len(envBeat), fps=fps)
     envDownbeat = 0.55 * envDeepBass + 0.45 * envHarm
     regimes = _detectMacroRegimes(durationSec, clusters, audioEnv, fps=fps)
 
-    allBeats: list[float] = []
-    regimeBoundaryBeats: list[int] = []
-    regimeBoundariesSec: list[float] = []
-    for rIdx, (rStart, rEnd, rRate) in enumerate(regimes):
-        rBeats = _trackSingleRegimeBeats(
-            rStart, rEnd, rRate, envBeat, envBass, envHarm, envDownbeat, clusters, fps, bpmMin, bpmMax
-        )
-        if not rBeats:
-            continue
-        if rIdx > 0 and allBeats:
-            _alignRegimeBoundaryBeats(allBeats, rBeats[0], envBeat, fps)
-            regimeBoundaryBeats.append(len(allBeats))
-            regimeBoundariesSec.append(round(rBeats[0], 4))
-        allBeats.extend(rBeats)
-
+    allBeats, regimeBoundaryBeats, regimeBoundariesSec = _stitchRegimeBeats(
+        regimes, envBeat, envBass, envHarm, envDownbeat, clusters, mono, sr, fps, bpmMin, bpmMax
+    )
     if len(allBeats) < 2:
         allBeats = list(np.arange(0.0, durationSec, 0.6))
+        regimeBoundaryBeats, regimeBoundariesSec = [], []
 
-    lastDt = max(0.25, min(1.5, float(np.median(np.diff(allBeats[-min(6, len(allBeats)) :])))))
     musicalNotes = _trimTailApplauseGlitches(cleanNotes, strictGap=True)
-    musicalEndSec = min(durationSec, max(n.onsetSec for n in musicalNotes) + 0.45 * lastDt) if musicalNotes else durationSec
-    while allBeats[-1] < musicalEndSec:
-        allBeats.append(allBeats[-1] + lastDt)
+    _extendTailBeatsToMusicalEnd(allBeats, musicalNotes, durationSec)
 
     tsNum, tsDen, downbeats = _alignMeterAndDownbeats(
-        beatTimes=allBeats, envBass=envBass, audio=audio,
-        sampleRate=sampleRate, regimeBoundaryBeats=regimeBoundaryBeats, fps=fps,
+        beatTimes=allBeats, envBass=envBass, audio=mono,
+        sampleRate=sr, regimeBoundaryBeats=regimeBoundaryBeats, fps=fps,
     )
     allBeats, downbeats, regimeBoundaryBeats = _shiftBeatsForPickupDownbeat(
         allBeats, downbeats, regimeBoundaryBeats, tsNum
     )
     allBeats, downbeats = _alignFinalCadenceAllargando(allBeats, downbeats, tsNum, musicalNotes)
-    globalBpm, tempoChanges, tempoCurves = _buildPiecewiseTempoMap(allBeats, tsNum, regimeBoundaryBeats)
+    regimeBoundaryBeats = [rb for rb in regimeBoundaryBeats if 0 < rb < len(allBeats)]
+    globalBpm, tempoChanges, tempoCurves = _buildPiecewiseTempoMap(
+        allBeats, tsNum, regimeBoundaryBeats, downbeats=downbeats, timeSigDen=tsDen
+    )
 
     return DynamicBeatResult(
         beatTimesSec=[round(float(t), 4) for t in allBeats],
@@ -209,24 +312,68 @@ def trackDynamicBeatsAndTempo(
     )
 
 
+_BEAT_GRID_CACHE: dict[int, tuple[object, list[float] | None, list[float]]] = {}
+_MAX_BEAT_GRID_CACHE = 32
+
+
+def _lookupCachedBeatGrid(beatTimesSec: list[float]) -> list[float] | None:
+    entry = _BEAT_GRID_CACHE.get(id(beatTimesSec))
+    if entry is None or entry[0] is not beatTimesSec:
+        return None
+    if entry[1] is None or beatTimesSec == entry[1]:
+        return entry[2]
+    return None
+
+
+def _sanitizeBeatGridCached(beatTimesSec: list[float] | None) -> list[float]:
+    if beatTimesSec is None or len(beatTimesSec) < 2:
+        return []
+    cached = _lookupCachedBeatGrid(beatTimesSec)
+    if cached is not None:
+        return cached
+    bts = [float(b) for b in beatTimesSec if math.isfinite(float(b))]
+    if len(bts) >= 2 and any(bts[i] > bts[i + 1] for i in range(len(bts) - 1)):
+        bts.sort()
+    if len(bts) >= 2 and isinstance(beatTimesSec, (list, tuple)):
+        if len(_BEAT_GRID_CACHE) >= _MAX_BEAT_GRID_CACHE:
+            _BEAT_GRID_CACHE.pop(next(iter(_BEAT_GRID_CACHE)), None)
+        snap = list(beatTimesSec) if isinstance(beatTimesSec, list) else None
+        _BEAT_GRID_CACHE[id(beatTimesSec)] = (beatTimesSec, snap, bts)
+    return bts
+
+
+def _medianPositiveInterval(bts: list[float], startIdx: int, endIdx: int, fallbackDt: float) -> float:
+    pos = [bts[k + 1] - bts[k] for k in range(startIdx, endIdx) if (bts[k + 1] - bts[k]) > 1e-5]
+    return max(0.15, float(np.median(pos))) if pos else max(0.15, fallbackDt)
+
+
 def mapTimeToFractionalBeat(
     timeSec: float,
     beatTimesSec: list[float],
     fallbackTempoBpm: float = 100.0,
 ) -> float:
-    """Map any continuous audio timestamp `time_sec` into musical beat coordinates via piecewise linear interp."""
-    if len(beatTimesSec) < 2:
-        return max(0.0, float(timeSec) / (60.0 / max(20.0, float(fallbackTempoBpm))))
-    bts = beatTimesSec
-    if timeSec <= bts[0]:
+    """Map any continuous audio timestamp `timeSec` into musical beat coordinates via piecewise linear interp."""
+    tF = float(timeSec)
+    if not math.isfinite(tF):
         return 0.0
-    if timeSec >= bts[-1]:
-        return float(len(bts) - 1) + (timeSec - bts[-1]) / max(0.15, bts[-1] - bts[-2])
-    lo, hi = 0, len(bts) - 1
-    while lo + 1 < hi:
-        mid = (lo + hi) // 2
-        if bts[mid] <= timeSec:
-            lo = mid
-        else:
-            hi = mid
-    return float(lo) + float(np.clip((timeSec - bts[lo]) / max(1e-5, bts[lo + 1] - bts[lo]), 0.0, 1.0))
+    fb = float(fallbackTempoBpm)
+    secPerBeat = 60.0 / max(20.0, fb if (math.isfinite(fb) and fb > 0.0) else 100.0)
+
+    bts = _sanitizeBeatGridCached(beatTimesSec)
+    if len(bts) < 2:
+        return max(0.0, tF / secPerBeat)
+
+    if tF < bts[0]:
+        dtStart = _medianPositiveInterval(bts, 0, min(4, len(bts) - 1), secPerBeat)
+        return (tF - bts[0]) / dtStart
+    if tF == bts[0]:
+        return 0.0
+    if tF >= bts[-1]:
+        dtEnd = _medianPositiveInterval(bts, max(0, len(bts) - 5), len(bts) - 1, secPerBeat)
+        return float(len(bts) - 1) + (tF - bts[-1]) / dtEnd
+
+    lo = bisect_right(bts, tF) - 1
+    span = bts[lo + 1] - bts[lo]
+    if span <= 1e-9:
+        return float(lo)
+    return float(lo) + float(np.clip((tF - bts[lo]) / span, 0.0, 1.0))

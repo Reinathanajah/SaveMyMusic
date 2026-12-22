@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import logging
+import math
 from typing import Literal, Sequence
 
 import librosa
 import numpy as np
 
 from engine.Schema import NoteEvent
+from engine.structure.MeterTempo import _prepareMonoFloatAudio
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -43,47 +45,109 @@ def _scorePitchClassProfile(
     bassProfile: np.ndarray | None = None,
     cadencePcs: list[int] | None = None,
 ) -> tuple[str, Literal["major", "minor"], int, float]:
-    bestScore = -1e9
-    bestPc = 0
-    bestMode: Literal["major", "minor"] = "major"
+    prof = np.maximum(0.0, np.nan_to_num(np.asarray(profile, dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0))
+    pSum = float(np.sum(prof))
+    pNorm = (prof / pSum) if pSum > 1e-9 else np.zeros(12, dtype=np.float64)
 
     bNorm = None
-    if bassProfile is not None and float(np.sum(bassProfile)) > 1e-9:
-        bNorm = bassProfile / float(np.sum(bassProfile))
+    if bassProfile is not None:
+        bArr = np.maximum(0.0, np.nan_to_num(np.asarray(bassProfile, dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0))
+        bSum = float(np.sum(bArr))
+        if bSum > 1e-9:
+            bNorm = bArr / bSum
     cadSet = set(cadencePcs or [])
 
+    candidates: list[tuple[float, int, Literal["major", "minor"]]] = []
     for pc in range(12):
-        majProf = np.roll(_KS_MAJOR, pc)
-        minProf = np.roll(_KS_MINOR, pc)
-        sMaj = _pearson(profile, majProf)
-        sMin = _pearson(profile, minProf)
+        sMaj = _pearson(prof, np.roll(_KS_MAJOR, pc))
+        sMin = _pearson(prof, np.roll(_KS_MINOR, pc))
 
-        # Bass tonic/dominant & final cadential anchor (breaks relative/dominant ties cleanly!)
         bassBonus = 0.0
         if bNorm is not None:
             bassBonus += 0.35 * float(bNorm[pc]) + 0.12 * float(bNorm[(pc + 7) % 12])
         if pc in cadSet:
             bassBonus += 0.14
 
-        # Check raised leading-tone presence for harmonic minor vs natural minor vs major
-        # In minor key `pc`, raised 7th (pc+11) + minor 3rd (pc+3) strongly confirms minor tonic `pc`!
-        pNorm = profile / max(1e-9, float(np.sum(profile)))
-        minor3rdVsMaj = float(pNorm[(pc + 3) % 12] - pNorm[(pc + 4) % 12])
-        sMin += bassBonus + 0.18 * max(-0.2, minor3rdVsMaj)
-        sMaj += bassBonus - 0.18 * max(-0.2, minor3rdVsMaj)
+        # Symmetric 3rd-degree contrast + true raised leading-tone (pc+11) check for harmonic minor
+        m3Sym = float(np.clip(pNorm[(pc + 3) % 12] - pNorm[(pc + 4) % 12], -0.25, 0.25))
+        leadToneBonus = 0.12 * min(0.25, float(pNorm[(pc + 11) % 12])) if m3Sym > 0.02 else 0.0
+        sMin += bassBonus + 0.18 * m3Sym + leadToneBonus
+        sMaj += bassBonus - 0.18 * m3Sym
 
-        if sMaj > bestScore:
-            bestScore = sMaj
-            bestPc = pc
-            bestMode = "major"
-        if sMin > bestScore:
-            bestScore = sMin
-            bestPc = pc
-            bestMode = "minor"
+        candidates.append((sMaj, pc, "major"))
+        candidates.append((sMin, pc, "minor"))
+
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    top1, bestPc, bestMode = candidates[0]
+    top2 = candidates[1][0]
+    margin = max(0.0, top1 - top2)
+    baseFit = max(0.0, min(1.0, top1))
+    confidence = float(baseFit * (1.0 - math.exp(-margin / 0.12))) if pSum > 1e-9 else 0.0
 
     if bestMode == "major":
-        return _MAJOR_NAMES[bestPc], "major", _MAJOR_FIFTHS[bestPc], max(0.0, min(1.0, bestScore))
-    return _MINOR_NAMES[bestPc], "minor", _MINOR_FIFTHS[bestPc], max(0.0, min(1.0, bestScore))
+        return _MAJOR_NAMES[bestPc], "major", _MAJOR_FIFTHS[bestPc], confidence
+    return _MINOR_NAMES[bestPc], "minor", _MINOR_FIFTHS[bestPc], confidence
+
+
+_BASS_INSTRUMENT_IDS = frozenset(
+    {
+        "piano_lh",
+        "cello",
+        "contrabass",
+        "double_bass",
+        "bassoon",
+        "contrabassoon",
+        "bass_clarinet",
+        "trombone",
+        "bass_trombone",
+        "tuba",
+        "euphonium",
+        "timpani",
+    }
+)
+
+
+def _validatePositiveInt(val: int, name: str) -> int:
+    if isinstance(val, bool) or not isinstance(val, (int, np.integer)) or int(val) <= 0:
+        raise ValueError(f"{name} must be a positive int, got {val!r}")
+    return int(val)
+
+
+def _noteKeyWeight(n: NoteEvent) -> tuple[float, float]:
+    rawD = float(n.rawDurationSec) if n.rawDurationSec is not None else float(n.durationSec)
+    rawV = int(n.rawVelocity) if n.rawVelocity is not None else int(n.velocity)
+    dur = max(0.05, min(2.0, rawD if math.isfinite(rawD) else 0.25))
+    w = dur * (0.5 + 0.5 * (max(0, min(127, rawV)) / 127.0))
+    isBass = n.midiPitch <= 55 or n.instrumentId in _BASS_INSTRUMENT_IDS
+    bassW = w * (1.5 if n.midiPitch <= 48 else 1.0) if isBass else 0.0
+    return w, bassW
+
+
+def _collectFinalChordPool(realNotes: list[NoteEvent], maxT: float) -> list[NoteEvent]:
+    finalNotes = [
+        n for n in realNotes if math.isfinite(n.offsetSec) and (n.offsetSec >= maxT - 0.75 or n.onsetSec >= maxT - 1.5)
+    ]
+    if not finalNotes:
+        return []
+    subst = [n for n in finalNotes if n.durationSec >= 0.10]
+    return subst or finalNotes
+
+
+def _extractFinalCadencePcs(realNotes: list[NoteEvent]) -> list[int]:
+    """Identify closing cadential bass pitch class by energy-weighted final chord (immune to 18s/ghost hijacks)."""
+    finiteOffsets = [n.offsetSec for n in realNotes if math.isfinite(n.offsetSec)]
+    if not finiteOffsets:
+        return []
+    maxT = max(finiteOffsets)
+    pool = _collectFinalChordPool(realNotes, maxT)
+    if not pool:
+        return []
+    pcScores = np.zeros(12, dtype=np.float64)
+    for n in pool:
+        w, bassW = _noteKeyWeight(n)
+        endBoost = 1.6 if n.offsetSec >= maxT - 0.35 else 0.7
+        pcScores[n.midiPitch % 12] += (bassW if bassW > 0.0 else 0.4 * w) * endBoost
+    return [int(np.argmax(pcScores))] if float(np.max(pcScores)) > 0.0 else []
 
 
 def detectKeyFromNotes(
@@ -91,33 +155,67 @@ def detectKeyFromNotes(
 ) -> tuple[str, Literal["major", "minor"], int, float]:
     """
     Gate 4 Symbolic Key Detector (100% immune to acoustic 3rd-harmonic overtone fifth-shift!).
-    Uses duration- & velocity-weighted transcribed MIDI pitch-class histogram combined with
-    bass-register tonic weighting and final cadential root anchoring.
+    Uses unified duration- & velocity-weighted transcribed MIDI pitch-class histogram combined with
+    bass-register tonic weighting and weighted final cadential root anchoring.
     """
-    if not notes:
+    realNotes = [
+        n
+        for n in notes
+        if not getattr(n, "isAdvisoryRedNote", False)
+        and n.midiPitch >= 0
+        and math.isfinite(n.onsetSec)
+        and math.isfinite(n.offsetSec)
+    ]
+    if not realNotes:
         return "C", "major", 0, 0.0
 
     profile = np.zeros(12, dtype=np.float64)
     bassProfile = np.zeros(12, dtype=np.float64)
-
-    for n in notes:
+    for n in realNotes:
         pc = n.midiPitch % 12
-        dur = max(0.05, min(2.0, n.durationSec))
-        w = dur * (0.5 + 0.5 * (n.velocity / 127.0))
+        w, bassW = _noteKeyWeight(n)
         profile[pc] += w
-        if n.midiPitch <= 55 or n.instrumentId in {"piano_lh", "cello", "contrabass", "bassoon", "tuba"}:
-            bassProfile[pc] += w * (1.5 if n.midiPitch <= 48 else 1.0)
+        if bassW > 0.0:
+            bassProfile[pc] += bassW
 
-    # Identify final cadential bass pitch class (lowest strong pitch in the final 4% / last 3s of the piece)
-    maxT = max(n.offsetSec for n in notes)
-    tailCut = max(0.0, maxT - max(2.5, 0.03 * maxT))
-    tailNotes = [n for n in notes if n.onsetSec >= tailCut or n.offsetSec >= maxT - 1.0]
-    cadencePcs: list[int] = []
-    if tailNotes:
-        lowestTail = min(tailNotes, key=lambda x: x.midiPitch)
-        cadencePcs.append(lowestTail.midiPitch % 12)
-
+    cadencePcs = _extractFinalCadencePcs(realNotes)
     return _scorePitchClassProfile(profile, bassProfile=bassProfile, cadencePcs=cadencePcs)
+
+
+def _extractBassKeyFeatures(
+    mono: np.ndarray,
+    srInt: int,
+    hopInt: int,
+) -> tuple[np.ndarray | None, list[int]]:
+    if len(mono) < max(4096, hopInt * 4):
+        return None, []
+    try:
+        cqtBass = np.abs(
+            librosa.cqt(
+                y=mono,
+                sr=srInt,
+                hop_length=hopInt,
+                fmin=float(librosa.midi_to_hz(24)),
+                n_bins=36,
+                bins_per_octave=12,
+            )
+        )
+        bassChroma = np.sum(cqtBass.reshape(3, 12, -1), axis=0)
+        bassE = np.sum(bassChroma, axis=0)
+        maxBassE = float(np.max(bassE)) if bassE.size else 0.0
+        if maxBassE <= 1e-9:
+            return None, []
+        activeBass = bassChroma[:, bassE > max(1e-7, 0.05 * maxBassE)]
+        if activeBass.shape[1] == 0:
+            return None, []
+        bassProf = np.mean(activeBass, axis=1).astype(np.float64)
+        nTail = max(4, int(round(3.0 * srInt / hopInt)))
+        tailBass = np.mean(activeBass[:, -min(activeBass.shape[1], nTail) :], axis=1)
+        cadPcs = [int(np.argmax(tailBass))] if float(np.max(tailBass)) > 1e-6 else []
+        return bassProf, cadPcs
+    except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
+        _LOGGER.warning("Bass chromagram extraction failed (%s); falling back to full-band key profile", exc)
+        return None, []
 
 
 def detectKey(
@@ -126,51 +224,32 @@ def detectKey(
     hopLength: int = 512,
 ) -> tuple[str, Literal["major", "minor"], int, float]:
     """
-    Estimate musical key via overtone-debiased CQT chromagram + low-register bass anchor.
-    Subtracts mild 3rd-harmonic (+7 semitone) acoustic overtone bleed from upper chroma
-    and weights the sub-250 Hz bass chromagram so minor keys do not shift +1 fifth!
+    Estimate musical key via energy-weighted overtone-debiased CQT chromagram + low-register bass anchor.
+    Uses `norm=None` with active-frame energy gating so silent/hiss frames cannot poison the key profile.
     """
-    if len(audio) < 1024 or float(np.max(np.abs(audio))) < 1e-6:
+    srInt = _validatePositiveInt(sampleRate, "sampleRate")
+    hopInt = _validatePositiveInt(hopLength, "hopLength")
+    mono = _prepareMonoFloatAudio(audio)
+    if len(mono) < max(2048, int(round(0.25 * srInt))) or float(np.max(np.abs(mono))) < 1e-6:
         return "C", "major", 0, 0.0
 
-    y = audio.astype(np.float32, copy=False)
-    chroma = librosa.feature.chroma_cqt(y=y, sr=sampleRate, hop_length=hopLength)
-    rawProf = np.mean(chroma, axis=1).astype(np.float64)
+    chroma = librosa.feature.chroma_cqt(y=mono, sr=srInt, hop_length=hopInt, norm=None)
+    frameE = np.sum(chroma, axis=0)
+    maxE = float(np.max(frameE)) if frameE.size else 0.0
+    if maxE <= 1e-9:
+        return "C", "major", 0, 0.0
+    activeMask = frameE > max(1e-7, 0.05 * maxE)
+    rawProf = np.mean(chroma[:, activeMask], axis=1).astype(np.float64)
     if float(np.sum(rawProf)) < 1e-9:
         return "C", "major", 0, 0.0
 
-    # Mild 3rd-harmonic (+7 semitone = perfect fifth) overtone bleed subtraction
-    debiased = np.maximum(0.0, rawProf - 0.18 * np.roll(rawProf, 7))
+    # Gentle 3rd-harmonic (+7 semitone = perfect fifth) overtone bleed subtraction
+    debiased = np.maximum(0.0, rawProf - 0.12 * np.roll(rawProf, 7))
     if float(np.sum(debiased)) < 1e-9:
         debiased = rawProf
 
-    # Extract bass-register chromagram (C1..C4, 3 octaves) for tonic & final cadence anchor
-    try:
-        cqtBass = np.abs(
-            librosa.cqt(
-                y=y,
-                sr=sampleRate,
-                hop_length=hopLength,
-                fmin=float(librosa.midi_to_hz(24)),
-                n_bins=36,
-                bins_per_octave=12,
-            )
-        )
-        bassChroma = np.sum(cqtBass.reshape(3, 12, -1), axis=0)
-        bassProf = np.mean(bassChroma, axis=1).astype(np.float64)
-        # Final 3s cadential bass peak
-        nTail = max(4, int(round(3.0 * sampleRate / hopLength)))
-        tailBass = np.mean(bassChroma[:, -min(bassChroma.shape[1], nTail) :], axis=1)
-        cadPcs = [int(np.argmax(tailBass))] if float(np.max(tailBass)) > 1e-6 else []
-    except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
-        _LOGGER.warning("Bass chromagram extraction failed (%s); falling back to full-band key profile", exc)
-        bassProf = None
-        cadPcs = []
-
+    bassProf, cadPcs = _extractBassKeyFeatures(mono, srInt, hopInt)
     return _scorePitchClassProfile(debiased, bassProfile=bassProf, cadencePcs=cadPcs)
-
-
-_BASS_INSTRUMENT_IDS = {"piano_lh", "cello", "contrabass", "bassoon", "tuba"}
 
 
 def _buildBarChromaAndBass(
@@ -182,26 +261,64 @@ def _buildBarChromaAndBass(
     bpb: float,
     nBars: int,
 ) -> tuple[np.ndarray, np.ndarray]:
-    import math
+    if nBars <= 0:
+        return np.zeros((0, 12), dtype=np.float64), np.zeros((0, 12), dtype=np.float64)
     from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
     barChroma = np.zeros((nBars, 12), dtype=np.float64)
     barBass = np.zeros((nBars, 12), dtype=np.float64)
     for n in notes:
-        bp = (
-            mapTimeToFractionalBeat(n.onsetSec, bts, tempoBpm)
-            if useDyn
-            else max(0.0, n.onsetSec / spb)
-        )
-        mI = min(nBars - 1, max(0, int(math.floor(max(0.0, bp + 0.045) / bpb))))
-        rawD = float(n.rawDurationSec) if n.rawDurationSec is not None else float(n.durationSec)
-        rawV = int(n.rawVelocity) if n.rawVelocity is not None else int(n.velocity)
-        w = max(0.05, min(1.5, rawD)) * (0.5 + 0.5 * (rawV / 127.0))
+        if getattr(n, "isAdvisoryRedNote", False) or n.midiPitch < 0 or not math.isfinite(n.onsetSec):
+            continue
+        bp = mapTimeToFractionalBeat(n.onsetSec, bts, tempoBpm) if useDyn else max(0.0, n.onsetSec / spb)
+        if not math.isfinite(bp):
+            continue
+        mI = int(math.floor(max(0.0, bp + 0.045) / bpb))
+        if mI < 0 or mI >= nBars:
+            continue
+        w, bassW = _noteKeyWeight(n)
         pc = n.midiPitch % 12
         barChroma[mI, pc] += w
-        if n.midiPitch <= 55 or n.instrumentId in _BASS_INSTRUMENT_IDS:
-            barBass[mI, pc] += w * (1.5 if n.midiPitch <= 48 else 1.0)
+        if bassW > 0.0:
+            barBass[mI, pc] += bassW
     return barChroma, barBass
+
+
+def _normBarVec(vec: np.ndarray) -> np.ndarray:
+    s = float(np.sum(vec))
+    return (vec / s) if s > 1e-9 else np.zeros_like(vec, dtype=np.float64)
+
+
+def _resolveGlobalStateIdx(globalFifths: int, globalMode: Literal["major", "minor"]) -> int:
+    """Map any fifths value (including enharmonic +-6/+-7 Gb/Cb/C#/D#m/A#m/Abm) to exact 24-state index."""
+    f = int(globalFifths)
+    pc = ((7 * f) if globalMode == "major" else (9 + 7 * f)) % 12
+    return pc if globalMode == "major" else (12 + pc)
+
+
+def _buildCircleOfFifthsTransMat(
+    states: list[tuple[int, Literal["major", "minor"], int]],
+    switchPenalty: float,
+) -> np.ndarray:
+    """Build 24x24 Circle-of-Fifths transition log-penalty matrix (favors relative/parallel/5th-adjacent keys)."""
+    pen = float(switchPenalty)
+    if not math.isfinite(pen) or pen < 0.0:
+        raise ValueError(f"switchPenalty must be finite and >= 0, got {switchPenalty!r}")
+    trans = np.zeros((24, 24), dtype=np.float64)
+    for i, (pcI, mdI, fI) in enumerate(states):
+        for j, (pcJ, mdJ, fJ) in enumerate(states):
+            if i == j:
+                continue
+            diff = abs(fI - fJ) % 12
+            d5 = min(diff, 12 - diff)
+            if d5 == 0 and mdI != mdJ:
+                dEff = 0.5
+            elif pcI == pcJ and mdI != mdJ:
+                dEff = 1.0
+            else:
+                dEff = float(max(1, d5))
+            trans[i, j] = -pen * (0.25 + 0.16 * dEff)
+    return trans
 
 
 def _computeBarKeyEmissions(
@@ -214,30 +331,35 @@ def _computeBarKeyEmissions(
     globalIdx: int,
     globalKeyPrior: float,
 ) -> np.ndarray:
-    prof = 0.60 * barChroma[mI]
-    bprof = 0.60 * barBass[mI]
+    # Per-bar L1 normalization before 0.20/0.60/0.20 context prevents fff neighbors from overwriting pp bars
+    prof = 0.60 * _normBarVec(barChroma[mI])
+    bprof = 0.60 * _normBarVec(barBass[mI])
     if mI > 0:
-        prof = prof + 0.20 * barChroma[mI - 1]
-        bprof = bprof + 0.20 * barBass[mI - 1]
+        prof = prof + 0.20 * _normBarVec(barChroma[mI - 1])
+        bprof = bprof + 0.20 * _normBarVec(barBass[mI - 1])
     if mI + 1 < nBars:
-        prof = prof + 0.20 * barChroma[mI + 1]
-        bprof = bprof + 0.20 * barBass[mI + 1]
+        prof = prof + 0.20 * _normBarVec(barChroma[mI + 1])
+        bprof = bprof + 0.20 * _normBarVec(barBass[mI + 1])
 
     psum = float(np.sum(prof))
+    if psum <= 1e-9:
+        # Silent/tacet bar: neutral zero emission (no fake snap-back to globalIdx!)
+        return np.zeros(24, dtype=np.float64)
+    pn = prof / psum
     bsum = float(np.sum(bprof))
-    pn = (prof / psum) if psum > 1e-9 else None
     bn = (bprof / bsum) if bsum > 1e-9 else None
+    barPrior = 0.20 * float(globalKeyPrior)
 
     em = np.zeros(24, dtype=np.float64)
     for sIdx, (pc, md, _) in enumerate(states):
-        sc = _pearson(prof, templates[sIdx]) if psum > 1e-9 else 0.0
+        sc = _pearson(prof, templates[sIdx])
         if bn is not None:
             sc += 0.25 * float(bn[pc]) + 0.08 * float(bn[(pc + 7) % 12])
-        if pn is not None:
-            m3 = float(pn[(pc + 3) % 12] - pn[(pc + 4) % 12])
-            sc += (0.12 * max(-0.2, m3)) if md == "minor" else (-0.12 * max(-0.2, m3))
+        m3 = float(np.clip(pn[(pc + 3) % 12] - pn[(pc + 4) % 12], -0.25, 0.25))
+        leadBonus = 0.08 * min(0.25, float(pn[(pc + 11) % 12])) if (md == "minor" and m3 > 0.02) else 0.0
+        sc += (0.32 * m3 + leadBonus) if md == "minor" else (-0.32 * m3)
         if sIdx == globalIdx:
-            sc += globalKeyPrior
+            sc += barPrior
         em[sIdx] = sc
     return em
 
@@ -252,6 +374,9 @@ def _viterbiDecodeBarKeys(
     switchPenalty: float,
     globalKeyPrior: float,
 ) -> list[int]:
+    if nBars <= 0:
+        return []
+    transMat = _buildCircleOfFifthsTransMat(states, switchPenalty)
     dp = np.full((nBars, 24), -1e9, dtype=np.float64)
     bptr = np.zeros((nBars, 24), dtype=np.int32)
     idxArr = np.arange(24)
@@ -261,14 +386,13 @@ def _viterbiDecodeBarKeys(
             barChroma, barBass, mI, nBars, states, templates, globalIdx, globalKeyPrior
         )
         if mI == 0:
+            em[globalIdx] += 0.80 * float(globalKeyPrior)
             dp[0] = em
         else:
-            for s in range(24):
-                trVec = np.where(idxArr == s, 0.0, -switchPenalty)
-                vals = dp[mI - 1] + trVec + em[s]
-                bpS = int(np.argmax(vals))
-                dp[mI, s] = vals[bpS]
-                bptr[mI, s] = bpS
+            vals = dp[mI - 1][:, None] + transMat + em[None, :]
+            bestPrev = np.argmax(vals, axis=0)
+            bptr[mI] = bestPrev
+            dp[mI] = vals[bestPrev, idxArr]
 
     seq = [0] * nBars
     seq[-1] = int(np.argmax(dp[-1]))
@@ -289,26 +413,27 @@ def detectLocalBarKeysViterbi(
 ) -> dict[int, tuple[int, Literal["major", "minor"]]]:
     """
     Sprint 7 (`F11`) Conservative 24-State Local Key / Modulation Viterbi HMM:
-      Tracks genuine multi-bar tonal modulations (e.g. A minor -> E minor -> Eb major / F minor)
-      while strongly resisting single-beat chromatic flicker via a 3-bar harmonic context window
-      (`0.20 / 0.60 / 0.20`), circle-of-fifths anchor, and high modulation hysteresis.
-      Returns `{1-based measure_number: (local_fifths, local_mode)}` for textbook enharmonic
-      accidental spelling inside `musicxml_writer.py` without cluttering printed key signatures.
+      Tracks genuine multi-bar tonal modulations (including Relative/Parallel Major and Circle-of-Fifths
+      neighbors) while strongly resisting single-beat chromatic flicker via normalized 3-bar context
+      (`0.20 / 0.60 / 0.20`), Circle-of-Fifths transition costs, and home-key anchoring.
+      Returns `{1-based measureNumber: (localFifths, localMode)}` for enharmonic accidental spelling
+      inside `ScoreXMLAssembler.py` without cluttering printed key signatures.
     """
     if not notes:
         return {}
-
-    import math
+    if not math.isfinite(switchPenalty) or switchPenalty < 0.0:
+        raise ValueError(f"switchPenalty must be finite and >= 0, got {switchPenalty!r}")
 
     bts = list(beatTimesSec or [])
     useDyn = len(bts) >= 2
-    spb = 60.0 / max(20.0, float(tempoBpm))
-    bpb = max(1.0, float(beatsPerMeasure))
+    spb = 60.0 / max(20.0, float(tempoBpm)) if math.isfinite(tempoBpm) else 0.6
+    bpb = max(1.0, float(beatsPerMeasure)) if math.isfinite(beatsPerMeasure) else 4.0
 
     if useDyn:
         nBars = max(1, int(math.ceil(len(bts) / bpb)))
     else:
-        maxT = max((n.offsetSec for n in notes), default=spb * bpb)
+        finiteOffsets = [n.offsetSec for n in notes if math.isfinite(n.offsetSec)]
+        maxT = max(finiteOffsets, default=spb * bpb)
         nBars = max(1, int(math.ceil((maxT / spb) / bpb)))
 
     states: list[tuple[int, Literal["major", "minor"], int]] = [
@@ -317,10 +442,9 @@ def detectLocalBarKeysViterbi(
         (pc, "minor", _MINOR_FIFTHS[pc]) for pc in range(12)
     ]
     templates = [np.roll(_KS_MAJOR, pc) for pc in range(12)] + [np.roll(_KS_MINOR, pc) for pc in range(12)]
-    globalIdx = next(
-        (i for i, (_, md, fth) in enumerate(states) if md == globalMode and fth == globalFifths),
-        0,
-    )
+    globalIdx = _resolveGlobalStateIdx(globalFifths, globalMode)
+    # Preserve exact enharmonic spelling for +-6/+-7 keys (Gb, Cb, C#, D#m, A#m, Abm)
+    states[globalIdx] = (states[globalIdx][0], globalMode, int(globalFifths))
 
     barChroma, barBass = _buildBarChromaAndBass(notes, bts, useDyn, tempoBpm, spb, bpb, nBars)
     seq = _viterbiDecodeBarKeys(
