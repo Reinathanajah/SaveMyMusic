@@ -10,7 +10,6 @@ from engine.conductor.GridViterbiDP import (
     _GRID_STEPS,
     _GRIDS,
     _clusterBeatNoteAttacks,
-    _clusterBeatOnsets,
     _snapBeatFractionError,
     _snapBeatPosToGrid,
     _snapDivToOwnBeatGrid,
@@ -25,6 +24,7 @@ from engine.conductor.VoiceSlotCleaner import (
 )
 from engine.Config import ConductorConfig
 from engine.Schema import CandidateNoteGraph, NoteEvent, QuantizedSlot
+from engine.structure.BarGridSSOT import interpBeatTime, resolveBeatStepForMeter
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
 __all__ = [
@@ -38,7 +38,6 @@ __all__ = [
     "_alignEqualCardinalityBeatClusters",
     "_cleanVoiceSlots",
     "_clusterBeatNoteAttacks",
-    "_clusterBeatOnsets",
     "_roundIsolatedDuration",
     "_shouldMergeIntoChord",
     "_snapBeatFractionError",
@@ -49,12 +48,16 @@ __all__ = [
     "splitSlotAcrossBarlines",
 ]
 
+_PEDALED_INST_TOKENS: tuple[str, ...] = (
+    "piano", "pno", "keyboard", "harp", "celesta", "harpsichord", "organ",
+)
+
 
 @dataclass(frozen=True)
 class BarlineSegment:
     measureIndex: int  # 0-based measure index
-    startDiv: int  # relative to measure start [0, measure_divs)
-    endDiv: int  # relative to measure start (0, measure_divs]
+    startDiv: int  # relative to measure start `[0, measureDivs)`
+    endDiv: int  # relative to measure start `(0, measureDivs]`
     midiPitch: int
     tiedFromPrev: bool
     tiedToNext: bool
@@ -65,24 +68,78 @@ class BarlineSegment:
     isAdvisoryRedNote: bool = False
 
 
+def _isPedaledInstrument(instrumentId: str) -> bool:
+    """Return True only for keyboard/harp instruments physically affected by CC64 sustain."""
+    low = instrumentId.lower()
+    return any(tok in low for tok in _PEDALED_INST_TOKENS)
+
+
+def _validateQuantizeInputs(graph: CandidateNoteGraph, divisionsPerQuarter: int) -> tuple[float, list[float]]:
+    """Fail-loud validation for meter, tempo, `divisionsPerQuarter`, and monotonic `beatTimesSec`."""
+    if int(graph.timeSigNum) <= 0 or int(graph.timeSigDen) <= 0:
+        raise ValueError(f"Invalid time signature: {graph.timeSigNum}/{graph.timeSigDen}")
+    if not math.isfinite(graph.tempoBpm) or float(graph.tempoBpm) <= 0.0:
+        raise ValueError(f"tempoBpm must be finite and > 0, got {graph.tempoBpm!r}")
+    if int(divisionsPerQuarter) <= 0:
+        raise ValueError(f"divisionsPerQuarter must be > 0, got {divisionsPerQuarter!r}")
+    bts = [float(t) for t in graph.beatTimesSec]
+    for idx, tVal in enumerate(bts):
+        if not math.isfinite(tVal):
+            raise ValueError(f"Non-finite beatTimesSec[{idx}] = {tVal!r}")
+        if idx > 0 and tVal < bts[idx - 1]:
+            raise ValueError(f"Non-monotonic beatTimesSec at idx {idx}: {tVal} < {bts[idx - 1]}")
+    return 60.0 / max(20.0, float(graph.tempoBpm)), bts
+
+
+def _normalizeBeatGridToQuarters(
+    bts: list[float],
+    timeSigNum: int,
+    timeSigDen: int,
+    secPerBeat: float,
+    downbeatBeatIndices: list[int] | None = None,
+) -> tuple[list[float], float, list[int] | None]:
+    """
+    Convert compound-meter beat grids (e.g., `6/8` dotted-quarter beats) into quarter-note
+    beat timestamps preserving rubato so `measureDivs = timeSigNum * (4/timeSigDen) * divisions`
+    aligns 1:1 with barlines.
+    """
+    quarterBeatsPerMeasure = float(timeSigNum) * (4.0 / float(timeSigDen))
+    rawDbs = list(downbeatBeatIndices) if downbeatBeatIndices else None
+    if len(bts) < 2:
+        return bts, quarterBeatsPerMeasure, rawDbs
+    stepBeats = resolveBeatStepForMeter(timeSigNum, timeSigDen, bts, secPerBeat, None)
+    scaleToQuarter = quarterBeatsPerMeasure / max(0.25, stepBeats)
+    if abs(scaleToQuarter - 1.0) <= 1e-4:
+        return bts, quarterBeatsPerMeasure, rawDbs
+    nQuarterSteps = max(2, int(math.floor((len(bts) - 1) * scaleToQuarter)) + 1)
+    qBts = [interpBeatTime(bts, k / scaleToQuarter, secPerBeat) for k in range(nQuarterSteps)]
+    scaledDbs = [int(round(db * scaleToQuarter)) for db in rawDbs] if rawDbs is not None else None
+    return qBts, quarterBeatsPerMeasure, scaledDbs
+
+
 def _computeTotalBeats(
     graph: CandidateNoteGraph,
     useDynamic: bool,
     secPerBeat: float,
+    quarterBeatTimes: list[float] | None = None,
 ) -> int:
-    if useDynamic:
-        return max(4, len(graph.beatTimesSec))
+    """Compute full piece beat span including trailing notes past `beatTimesSec[-1]`."""
+    bts = quarterBeatTimes if quarterBeatTimes is not None else list(graph.beatTimesSec)
     maxT = max(
-        graph.durationSec,
-        max((n.offsetSec for n in graph.notes), default=0.0),
+        float(graph.durationSec),
+        max((float(n.offsetSec) for n in graph.notes), default=0.0),
         secPerBeat,
     )
+    if useDynamic and len(bts) >= 2:
+        tailBeat = mapTimeToFractionalBeat(maxT, bts, graph.tempoBpm)
+        return max(4, len(bts), int(math.ceil(tailBeat)))
     return max(1, int(math.ceil(maxT / secPerBeat)))
 
 
 def _quantizeInstrumentStaff(
     instNotes: list[NoteEvent],
     graph: CandidateNoteGraph,
+    quarterBts: list[float],
     totalBeats: int,
     measureDivs: int,
     beatsPerMeasure: float,
@@ -90,32 +147,41 @@ def _quantizeInstrumentStaff(
     useDynamic: bool,
     sustainSpans: list[tuple[float, float]],
     ccfg: ConductorConfig,
+    scaledDownbeats: list[int] | None = None,
 ) -> tuple[list[tuple[QuantizedSlot, float]], list[GridName]]:
-    bts = graph.beatTimesSec
     beatGrids = selectOptimalBeatGridsDp(
         instNotes,
         graph.tempoBpm,
         totalBeats,
         cfg=ccfg,
-        beatTimesSec=bts if useDynamic else None,
+        beatTimesSec=quarterBts if useDynamic else None,
         populisPreferredGrids=graph.populisPreferredGrids or None,
         beatsPerMeasure=beatsPerMeasure,
+        downbeatBeatIndices=scaledDownbeats,
     )
+    redNoteKeys = {
+        (n.instrumentId, n.voice, n.midiPitch, round(float(n.onsetSec), 4))
+        for n in instNotes
+        if n.isAdvisoryRedNote
+    }
 
     byVoice: dict[int, list[tuple[float, float, NoteEvent, int, int, GridName]]] = {}
     for n in instNotes:
         b0 = (
-            mapTimeToFractionalBeat(n.onsetSec, bts, graph.tempoBpm)
+            max(0.0, mapTimeToFractionalBeat(n.onsetSec, quarterBts, graph.tempoBpm))
             if useDynamic
             else max(0.0, n.onsetSec / secPerBeat)
         )
-        b1 = (
-            mapTimeToFractionalBeat(n.offsetSec, bts, graph.tempoBpm)
+        b1Raw = (
+            mapTimeToFractionalBeat(n.offsetSec, quarterBts, graph.tempoBpm)
             if useDynamic
-            else max(b0 + 0.05, n.offsetSec / secPerBeat)
+            else (n.offsetSec / secPerBeat)
         )
+        b1 = max(b0 + 1e-4, b1Raw)
+        beatDur = b1 - b0
+        # Rubato-immune beat-relative run detection (< 0.35 quarter-beats covers 16ths/sextuplets/32nds at any BPM)
         sDiv, sGrid = _snapBeatPosToGrid(
-            b0, beatGrids, beatsPerMeasure=beatsPerMeasure, isRunNote=(n.durationSec < 0.16)
+            b0, beatGrids, beatsPerMeasure=beatsPerMeasure, isRunNote=(beatDur < 0.35)
         )
         eDiv, _ = _snapBeatPosToGrid(b1, beatGrids, beatsPerMeasure=beatsPerMeasure)
         minStep = _GRID_STEPS[sGrid]
@@ -125,16 +191,25 @@ def _quantizeInstrumentStaff(
 
     slotPairs: list[tuple[QuantizedSlot, float]] = []
     for vItems in byVoice.values():
-        slotPairs.extend(
-            _cleanVoiceSlots(
-                vItems,
-                measureDivs,
-                beatGrids,
-                beatTimesSec=bts if useDynamic else None,
-                tempoBpm=graph.tempoBpm,
-                sustainSpansSec=sustainSpans,
-            )
+        cleaned = _cleanVoiceSlots(
+            vItems,
+            measureDivs,
+            beatGrids,
+            beatTimesSec=quarterBts if useDynamic else None,
+            tempoBpm=graph.tempoBpm,
+            sustainSpansSec=sustainSpans,
         )
+        if redNoteKeys:
+            cleaned = [
+                (
+                    sl.model_copy(update={"isAdvisoryRedNote": True})
+                    if (sl.instrumentId, sl.voice, sl.midiPitch, round(rawOn, 4)) in redNoteKeys
+                    else sl,
+                    rawOn,
+                )
+                for sl, rawOn in cleaned
+            ]
+        slotPairs.extend(cleaned)
     return slotPairs, beatGrids
 
 
@@ -146,24 +221,36 @@ def _pianoHandPriority(sl: QuantizedSlot) -> int:
 def _dedupPianoCrossHandSlots(
     allSlotPairs: list[tuple[QuantizedSlot, float]],
 ) -> list[QuantizedSlot]:
-    """Drop ONLY true simultaneous cross-hand duplicate triggers (<= 25 ms apart)."""
-    seenPianoOnsets: dict[tuple[int, int], float] = {}
+    """
+    Drop ONLY true simultaneous CROSS-HAND duplicate triggers (`<= 25 ms` apart between
+    `piano_rh` and `piano_lh`), while preserving valid same-hand polyphonic voice unisons.
+    """
+    seenCrossHand: dict[tuple[int, int], list[tuple[str, float]]] = {}
     deduped: list[QuantizedSlot] = []
     ordered = sorted(
         allSlotPairs,
-        key=lambda pair: (pair[0].startDiv, pair[0].midiPitch, _pianoHandPriority(pair[0])),
+        key=lambda pair: (
+            pair[0].startDiv,
+            pair[0].midiPitch,
+            _pianoHandPriority(pair[0]),
+            pair[0].voice,
+            -pair[0].endDiv,
+            pair[1],
+        ),
     )
     for sl, rawOn in ordered:
         if sl.instrumentId in ("piano_rh", "piano_lh"):
             key = (sl.startDiv, sl.midiPitch)
-            if key in seenPianoOnsets and abs(rawOn - seenPianoOnsets[key]) <= 0.025:
+            prior = seenCrossHand.get(key, ())
+            if any(oInst != sl.instrumentId and abs(rawOn - oOn) <= 0.025 for oInst, oOn in prior):
                 continue
-            seenPianoOnsets[key] = rawOn
+            seenCrossHand.setdefault(key, []).append((sl.instrumentId, rawOn))
         deduped.append(sl)
     return deduped
 
 
 def _fixOneBarBoundaryDynamics(
+    orig: list[QuantizedSlot],
     out: list[QuantizedSlot],
     idxs: list[int],
     prevIdxs: list[int],
@@ -174,16 +261,16 @@ def _fixOneBarBoundaryDynamics(
     if len(idxs) < 2:
         return
     lateStart = measureDivs - earlyLim
-    midDyns = {out[i].dynamic for i in idxs if earlyLim <= (out[i].startDiv % measureDivs) < lateStart}
+    midDyns = {orig[i].dynamic for i in idxs if earlyLim <= (orig[i].startDiv % measureDivs) < lateStart}
     if len(midDyns) != 1:
         return
     barDyn = next(iter(midDyns))
-    prevDyn = out[prevIdxs[-1]].dynamic if prevIdxs else None
-    nextDyn = out[nextIdxs[0]].dynamic if nextIdxs else None
+    prevDyn = orig[prevIdxs[-1]].dynamic if prevIdxs else None
+    nextDyn = orig[nextIdxs[0]].dynamic if nextIdxs else None
     for i in idxs:
-        rel = out[i].startDiv % measureDivs
-        if (rel < earlyLim and prevDyn is not None and out[i].dynamic == prevDyn != barDyn) or (
-            rel >= lateStart and nextDyn is not None and out[i].dynamic == nextDyn != barDyn
+        rel = orig[i].startDiv % measureDivs
+        if (rel < earlyLim and prevDyn is not None and orig[i].dynamic == prevDyn != barDyn) or (
+            rel >= lateStart and nextDyn is not None and orig[i].dynamic == nextDyn != barDyn
         ):
             out[i] = out[i].model_copy(update={"dynamic": barDyn})
 
@@ -192,59 +279,73 @@ def _alignBarBoundarySlotDynamics(
     slots: list[QuantizedSlot],
     measureDivs: int,
 ) -> list[QuantizedSlot]:
-    """Snap quantization boundary-spill slots (<1/4 or >=3/4 bar carrying adjacent-bar dynamic) to bar dynamic."""
+    """
+    Snap ONLY tight quantization boundary-spill slots (`<= 4` divs from barline carrying an
+    adjacent bar's dynamic) using chronological bar ordering and an immutable snapshot so
+    genuine Beat-1/Beat-4 crescendos and subito markings are never erased.
+    """
     if not slots or measureDivs <= 0:
         return slots
     byBar: dict[tuple[str, int], list[int]] = {}
     for idx, sl in enumerate(slots):
         byBar.setdefault((sl.instrumentId, sl.startDiv // measureDivs), []).append(idx)
+    for idxs in byBar.values():
+        idxs.sort(key=lambda i: (slots[i].startDiv, slots[i].voice, -slots[i].midiPitch))
+
+    orig = list(slots)
     out = list(slots)
-    earlyLim = max(1, measureDivs // 4)
-    for (instId, mIdx), idxs in byBar.items():
+    earlyLim = min(4, max(1, measureDivs // 24))
+    for (instId, mIdx), idxs in sorted(byBar.items()):
         _fixOneBarBoundaryDynamics(
-            out, idxs, byBar.get((instId, mIdx - 1), []), byBar.get((instId, mIdx + 1), []), measureDivs, earlyLim
+            orig, out, idxs, byBar.get((instId, mIdx - 1), []), byBar.get((instId, mIdx + 1), []), measureDivs, earlyLim
         )
     return out
 
 
-def quantizeGraphDp(
-    graph: CandidateNoteGraph,
-    cfg: ConductorConfig | None = None,
-) -> tuple[CandidateNoteGraph, list[GridName]]:
-    """
-    Sprint 6 Zero-Loss Beat-Relative Per-Staff DP Rhythm Quantizer:
-      - Maps every onset/offset into exact beat coordinates using `graph.beat_times_sec`
-        (100% immune to rubato, accelerando, and sudden Lento -> Allegro tempo jumps!).
-      - Selects optimal per-beat grids independently per instrument staff (`1/16`, `1/12`,
-        `1/24` sextuplets, gated `1/32`) with early-downbeat wraparound protection and
-        isolated 3:2 triplet recognition.
-      - Applies zero-loss collision resolution, barline-tie guard, and pedal-aware strict
-        `raw_duration_sec` capping to eliminate 3x-7x duration inflation (`p90 <= 200 ms`).
-    """
-    ccfg = cfg or ConductorConfig()
-    useDynamic = len(graph.beatTimesSec) >= 2
-    secPerBeat = 60.0 / max(20.0, float(graph.tempoBpm))
-    beatsPerMeasure = graph.timeSigNum * (4.0 / graph.timeSigDen)
-    measureDivs = int(round(beatsPerMeasure * DIVISIONS_PER_QUARTER))
-    totalBeats = _computeTotalBeats(graph, useDynamic, secPerBeat)
+def _scaleSlotsToDivisions(slots: list[QuantizedSlot], divisionsPerQuarter: int) -> list[QuantizedSlot]:
+    if divisionsPerQuarter == DIVISIONS_PER_QUARTER:
+        return slots
+    ratio = float(divisionsPerQuarter) / float(DIVISIONS_PER_QUARTER)
+    scaled: list[QuantizedSlot] = []
+    for sl in slots:
+        sNew = max(0, int(round(sl.startDiv * ratio)))
+        eNew = max(sNew + 1, int(round(sl.endDiv * ratio)))
+        scaled.append(sl.model_copy(update={"startDiv": sNew, "endDiv": eNew}))
+    return scaled
 
-    if not ccfg.enableDpQuantizer or not graph.notes:
-        return graph, ["1/16"] * totalBeats
 
-    sustainSpans = sorted(
+def _extractSustainSpans(pedals: list) -> list[tuple[float, float]]:
+    return sorted(
         (float(p.startSec), float(p.endSec))
-        for p in graph.pedals
-        if p.pedalType == "sustain"
+        for p in pedals
+        if p.pedalType == "sustain" and math.isfinite(p.startSec) and math.isfinite(p.endSec) and p.endSec > p.startSec
     )
+
+
+def _quantizeAllStaves(
+    graph: CandidateNoteGraph,
+    quarterBts: list[float],
+    scaledDownbeats: list[int] | None,
+    totalBeats: int,
+    internalMeasureDivs: int,
+    beatsPerMeasure: float,
+    secPerBeat: float,
+    useDynamic: bool,
+    sustainSpans: list[tuple[float, float]],
+    ccfg: ConductorConfig,
+) -> tuple[list[QuantizedSlot], list[GridName]]:
     byInst: dict[str, list[NoteEvent]] = {}
     for n in graph.notes:
         byInst.setdefault(n.instrumentId, []).append(n)
 
     allSlotPairs: list[tuple[QuantizedSlot, float]] = []
     primaryGrids: list[GridName] = ["1/16"] * totalBeats
-    for idxI, instNotes in enumerate(byInst.values()):
+    for idxI, instId in enumerate(sorted(byInst.keys())):
+        instSpans = sustainSpans if _isPedaledInstrument(instId) else []
         staffPairs, beatGrids = _quantizeInstrumentStaff(
-            instNotes, graph, totalBeats, measureDivs, beatsPerMeasure, secPerBeat, useDynamic, sustainSpans, ccfg
+            byInst[instId], graph, quarterBts, totalBeats, internalMeasureDivs,
+            beatsPerMeasure, secPerBeat, useDynamic, instSpans, ccfg,
+            scaledDownbeats=scaledDownbeats,
         )
         if idxI == 0:
             primaryGrids = beatGrids
@@ -252,12 +353,42 @@ def quantizeGraphDp(
 
     instSet = set(byInst.keys())
     if "piano_rh" in instSet and "piano_lh" in instSet:
-        allSlots = _dedupPianoCrossHandSlots(allSlotPairs)
-    else:
-        allSlots = [sl for sl, _ in allSlotPairs]
+        return _dedupPianoCrossHandSlots(allSlotPairs), primaryGrids
+    return [sl for sl, _ in allSlotPairs], primaryGrids
 
-    allSlots = _alignBarBoundarySlotDynamics(allSlots, measureDivs)
-    allSlots.sort(key=lambda s: (s.instrumentId, s.voice, s.startDiv, -s.midiPitch))
+
+def quantizeGraphDp(
+    graph: CandidateNoteGraph,
+    cfg: ConductorConfig | None = None,
+    divisionsPerQuarter: int = DIVISIONS_PER_QUARTER,
+) -> tuple[CandidateNoteGraph, list[GridName]]:
+    """
+    Sprint 6 Zero-Loss Beat-Relative Per-Staff DP Rhythm Quantizer:
+      - Normalizes compound meters (`6/8`, `9/8`, `12/8`) and rubato `beatTimesSec` cleanly.
+      - Includes tail notes past `beatTimesSec[-1]`, isolates piano CC64 sustain pedals from
+        orchestral staves, preserves same-hand unisons & `isAdvisoryRedNote`, and uses
+        rubato-immune beat-relative run detection.
+    """
+    ccfg = cfg or ConductorConfig()
+    secPerBeat, rawBts = _validateQuantizeInputs(graph, divisionsPerQuarter)
+    useDynamic = len(rawBts) >= 2
+    quarterBts, beatsPerMeasure, scaledDownbeats = _normalizeBeatGridToQuarters(
+        rawBts, graph.timeSigNum, graph.timeSigDen, secPerBeat, graph.downbeatBeatIndices,
+    )
+    internalMeasureDivs = max(1, int(round(beatsPerMeasure * DIVISIONS_PER_QUARTER)))
+    totalBeats = _computeTotalBeats(graph, useDynamic, secPerBeat, quarterBeatTimes=quarterBts)
+
+    if not ccfg.enableDpQuantizer or not graph.notes:
+        return graph, ["1/16"] * totalBeats
+
+    sustainSpans = _extractSustainSpans(graph.pedals)
+    allSlots, primaryGrids = _quantizeAllStaves(
+        graph, quarterBts, scaledDownbeats, totalBeats, internalMeasureDivs,
+        beatsPerMeasure, secPerBeat, useDynamic, sustainSpans, ccfg,
+    )
+    allSlots.sort(key=lambda s: (s.instrumentId, s.voice, s.startDiv, -s.midiPitch, -s.endDiv, bool(s.isAdvisoryRedNote)))
+    allSlots = _alignBarBoundarySlotDynamics(allSlots, internalMeasureDivs)
+    allSlots = _scaleSlotsToDivisions(allSlots, divisionsPerQuarter)
     return graph.model_copy(update={"quantizedSlots": allSlots}), primaryGrids
 
 
@@ -267,9 +398,15 @@ def splitSlotAcrossBarlines(
     totalMeasures: int,
 ) -> list[BarlineSegment]:
     """Deterministically split any quantized note slot crossing barlines with exact tie flags."""
+    if measureDivs <= 0:
+        raise ValueError(f"measureDivs must be > 0, got {measureDivs!r}")
+    if totalMeasures <= 0:
+        return []
+
     segs: list[BarlineSegment] = []
-    cur = max(0, slot.startDiv)
-    end = max(cur + 3, slot.endDiv)
+    origStart = max(0, int(slot.startDiv))
+    cur = origStart
+    end = max(cur + 1, int(slot.endDiv))
 
     while cur < end:
         mIdx = cur // measureDivs
@@ -279,7 +416,7 @@ def splitSlotAcrossBarlines(
         segEnd = min(end, mEndAbs)
         sRel = cur - mIdx * measureDivs
         eRel = segEnd - mIdx * measureDivs
-        tiedFromPrev = cur > slot.startDiv
+        tiedFromPrev = cur > origStart
         tiedToNext = segEnd < end and (mIdx + 1) < totalMeasures
         segs.append(
             BarlineSegment(

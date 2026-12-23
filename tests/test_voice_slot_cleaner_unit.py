@@ -1,0 +1,347 @@
+from __future__ import annotations
+
+import pytest
+
+from engine.conductor.VoiceSlotCleaner import (
+    _canBridgeAlignedBeatGap,
+    _cleanSingleChordSlot,
+    _cleanVoiceSlots,
+    _computeChordRawDurDivs,
+    _computeRawDurationCapDivs,
+    _fillPedaledMetricDuration,
+    _isStaccatoFillBlocked,
+    _pedCoversSlot,
+    _pedaledFillAvailDivs,
+    _roundIsolatedDuration,
+)
+from engine.Schema import NoteEvent
+
+
+def test_fx113_1_no_backward_truncation_crossbar_halfbeat_and_54_64() -> None:
+    """
+    Audit #30 [F-01]:
+      (a) Cross-bar tied pedaled note (sDiv=0, eDiv=144 in 4/4) MUST NOT be truncated back to 96.
+      (b) Half-beat long pedaled note (sDiv=12, eDiv=60, dur=48) MUST NOT be truncated back to 36.
+      (c) Whole-bar pedaled notes in 5/4 (120 divs) and 6/4 (144 divs) MUST NOT be truncated to 96.
+    """
+    bts8 = [k * 0.5 for k in range(9)]  # 120 BPM, 8 beats = 192 divs
+
+    # (a) Cross-bar tie: 6 beats = 3.0s = 144 divs under sustain pedal
+    nTie = NoteEvent(
+        instrumentId="piano_lh", midiPitch=48, onsetSec=0.0, offsetSec=3.0,
+        rawDurationSec=3.0, velocity=80,
+    )
+    slotsTie = _cleanSingleChordSlot(
+        sDiv=0, eDiv=144, gName="1/16", notesU=[nTie], nxtS=None,
+        measureDivs=96, beatGrids=["1/16"] * 8, bts=bts8,
+        pedSpans=[(0.0, 3.0)], spbFallback=0.5,
+    )
+    assert len(slotsTie) == 1
+    assert slotsTie[0][0].startDiv == 0 and slotsTie[0][0].endDiv == 144
+
+    # (b) Half-beat syncopation: sDiv=12 (0.25s), dur=48 divs (1.0s -> eDiv=60) under pedal
+    nHalf = NoteEvent(
+        instrumentId="piano_lh", midiPitch=52, onsetSec=0.25, offsetSec=1.25,
+        rawDurationSec=1.0, velocity=80,
+    )
+    assert _fillPedaledMetricDuration(12, 96, 96, 72, 0.5, 1.0, [nHalf], curEndDiv=60) is None
+    slotsHalf = _cleanSingleChordSlot(
+        sDiv=12, eDiv=60, gName="1/16", notesU=[nHalf], nxtS=96,
+        measureDivs=96, beatGrids=["1/16"] * 8, bts=bts8,
+        pedSpans=[(0.0, 1.5)], spbFallback=0.5,
+    )
+    assert slotsHalf[0][0].startDiv == 12 and slotsHalf[0][0].endDiv == 60
+
+    # (c) 5/4 (120 divs) and 6/4 (144 divs) whole-bar pedaled notes
+    n54 = NoteEvent(
+        instrumentId="piano_lh", midiPitch=45, onsetSec=0.0, offsetSec=2.5,
+        rawDurationSec=2.5, velocity=80,
+    )
+    slots54 = _cleanSingleChordSlot(
+        sDiv=0, eDiv=120, gName="1/16", notesU=[n54], nxtS=None,
+        measureDivs=120, beatGrids=["1/16"] * 5, bts=[k * 0.5 for k in range(6)],
+        pedSpans=[(0.0, 2.5)], spbFallback=0.5,
+    )
+    assert slots54[0][0].endDiv == 120
+
+    n64 = NoteEvent(
+        instrumentId="piano_lh", midiPitch=45, onsetSec=0.0, offsetSec=3.0,
+        rawDurationSec=3.0, velocity=80,
+    )
+    slots64 = _cleanSingleChordSlot(
+        sDiv=0, eDiv=144, gName="1/16", notesU=[n64], nxtS=None,
+        measureDivs=144, beatGrids=["1/16"] * 6, bts=[k * 0.5 for k in range(7)],
+        pedSpans=[(0.0, 3.0)], spbFallback=0.5,
+    )
+    assert slots64[0][0].endDiv == 144
+
+
+def test_fx113_2_close_slow_unpedaled_15x_bypass_staccato_and_short_pedal() -> None:
+    """
+    Audit #30 [F-02, H-01]:
+      (a) Dry unpedaled 0.22s strike at slow 65 BPM (localSpb=0.923s) MUST NOT bypass
+          _applyPedaledDurationCap or inflate 15x into a 96-div whole note.
+      (b) piano_lh staccato note under sustain pedal MUST block metric fill (stay short).
+      (c) Short 10-div sustain pedal MUST NOT claim full coverage of a 48-div half-note slot.
+    """
+    # (a) 65 BPM dry unpedaled short note (0.22s ~= 5.72 divs)
+    spb65 = 60.0 / 65.0
+    bts65 = [k * spb65 for k in range(5)]
+    nDry = NoteEvent(
+        instrumentId="violin", midiPitch=69, onsetSec=0.0, offsetSec=0.22,
+        rawDurationSec=0.22, velocity=78,
+    )
+    assert _pedaledFillAvailDivs(0, None, 96, None, spb65, 0.22) == 0
+    slotsDry = _cleanSingleChordSlot(
+        sDiv=0, eDiv=96, gName="1/16", notesU=[nDry], nxtS=None,
+        measureDivs=96, beatGrids=["1/16"] * 4, bts=bts65,
+        pedSpans=[], spbFallback=spb65,
+    )
+    assert (slotsDry[0][0].endDiv - slotsDry[0][0].startDiv) <= 12
+
+    # (b) LH staccato under pedal must stay blocked from metric fill
+    nStac = NoteEvent(
+        instrumentId="piano_lh", midiPitch=48, onsetSec=0.0, offsetSec=0.08,
+        rawDurationSec=0.08, velocity=82, articulation="staccato",
+    )
+    assert _isStaccatoFillBlocked(0, 48, 96, 94, [nStac]) is True
+    assert _fillPedaledMetricDuration(0, 48, 96, 94, 0.5, 0.08, [nStac]) is None
+    slotsStac = _cleanSingleChordSlot(
+        sDiv=0, eDiv=48, gName="1/16", notesU=[nStac], nxtS=48,
+        measureDivs=96, beatGrids=["1/16"] * 8, bts=[k * 0.5 for k in range(9)],
+        pedSpans=[(0.0, 1.95)], spbFallback=0.5,
+    )
+    assert (slotsStac[0][0].endDiv - slotsStac[0][0].startDiv) <= 12
+
+    # (c) Short 10-div pedal cannot cover 48-div slot (no 4.8x inflation)
+    assert _pedCoversSlot(sDiv=0, slotCap=48, avail=48, pedEndDiv=10) is False
+    assert _pedaledFillAvailDivs(sDiv=0, nxtS=48, mEndStart=96, pedEndDiv=10, localSpb=0.5, rDurSec=0.08) <= 16
+
+
+def test_fx113_3_strict_overlap_and_eof_max_total_divs_invariant() -> None:
+    """
+    Audit #30 [F-03, H-03]:
+      (a) _cleanSingleChordSlot fails loud if given nxtS <= sDiv (never injects overlap).
+      (b) Final-bar note with rawCrossesBarline=True is strictly clamped to eDiv <= maxTotalDivs.
+      (c) _cleanVoiceSlots guarantees strict 0 <= sDiv < eDiv <= min(nxtS, maxTotalDivs).
+    """
+    bts8 = [k * 0.5 for k in range(9)]
+    n = NoteEvent(
+        instrumentId="piano_rh", midiPitch=72, onsetSec=1.0, offsetSec=1.5,
+        rawDurationSec=0.5, velocity=80,
+    )
+
+    # (a) Non-increasing nxtS <= sDiv MUST raise ValueError (not mutate nxtS = sDiv + step and overlap!)
+    with pytest.raises(ValueError, match="nxtS"):
+        _cleanSingleChordSlot(
+            sDiv=48, eDiv=72, gName="1/16", notesU=[n], nxtS=42,
+            measureDivs=96, beatGrids=["1/16"] * 8, bts=bts8,
+            pedSpans=[], spbFallback=0.5,
+        )
+    with pytest.raises(ValueError, match="nxtS"):
+        _cleanSingleChordSlot(
+            sDiv=48, eDiv=72, gName="1/16", notesU=[n], nxtS=48,
+            measureDivs=96, beatGrids=["1/16"] * 8, bts=bts8,
+            pedSpans=[], spbFallback=0.5,
+        )
+
+    # (b) EOF overflow guard: last beat sDiv=168 with 1.5s tail (rawCrossesBarline=True) clamped to maxTotalDivs=192
+    nEof = NoteEvent(
+        instrumentId="piano_rh", midiPitch=76, onsetSec=3.5, offsetSec=5.0,
+        rawDurationSec=1.5, velocity=80,
+    )
+    slotsEof = _cleanSingleChordSlot(
+        sDiv=168, eDiv=216, gName="1/16", notesU=[nEof], nxtS=None,
+        measureDivs=96, beatGrids=["1/16"] * 8, bts=bts8,
+        pedSpans=[], spbFallback=0.5,
+    )
+    assert slotsEof[0][0].startDiv == 168
+    assert slotsEof[0][0].endDiv <= 192
+    assert slotsEof[0][0].startDiv < slotsEof[0][0].endDiv
+
+    # (c) End-to-end _cleanVoiceSlots invariant: strictly monotonic, zero overlap, bounded <= maxTotalDivs
+    rawSlots = [
+        (0.0, 0.4, NoteEvent(instrumentId="piano_rh", midiPitch=72, onsetSec=0.0, offsetSec=0.4), 0, 18, "1/16"),
+        (0.04, 0.44, NoteEvent(instrumentId="piano_rh", midiPitch=76, onsetSec=0.04, offsetSec=0.44), 0, 24, "1/16"),
+        (0.5, 1.2, NoteEvent(instrumentId="piano_rh", midiPitch=79, onsetSec=0.5, offsetSec=1.2), 24, 54, "1/16"),
+        (3.5, 5.2, NoteEvent(instrumentId="piano_rh", midiPitch=84, onsetSec=3.5, offsetSec=5.2), 168, 228, "1/16"),
+    ]
+    cleaned = _cleanVoiceSlots(rawSlots, measureDivs=96, beatGrids=["1/16"] * 8, beatTimesSec=bts8, tempoBpm=120.0)
+    maxTotalDivs = 8 * 24
+    byStart: dict[int, list[int]] = {}
+    for sl, _ in cleaned:
+        assert 0 <= sl.startDiv < sl.endDiv <= maxTotalDivs
+        byStart.setdefault(sl.startDiv, []).append(sl.endDiv)
+    starts = sorted(byStart.keys())
+    for idx in range(len(starts) - 1):
+        assert max(byStart[starts[idx]]) <= starts[idx + 1]
+
+
+def test_fx114_1_dynamic_measure_divs_for_34_54_68_and_78() -> None:
+    """
+    Audit #30 [F-04]:
+      (a) 3/4 (72 divs): no cross-bar bridge at 48->96; bridges 24->72 cleanly.
+      (b) 5/4 (120 divs): bridges 72->120 cleanly to barline 120.
+      (c) 6/8 (72 divs): barline at 72 (not 96) allows 24->72 bridge.
+      (d) 7/8 (84 divs): Bar 2 downbeat sDiv=84 (84 % 24 == 12) is recognized as a beat downbeat
+          and fills beyond half-beat 24-div limit (e.g. 48/72 divs).
+    """
+    # (a) 3/4 (measureDivs=72)
+    assert _canBridgeAlignedBeatGap(
+        sDiv=48, eDiv=80, nxtS=96, gap=16, spanToNext=48, rawDivs=30.0, isPedaled=False,
+        measureDivs=72, bridgeCrossesBarline=True,
+    ) is False
+    assert _canBridgeAlignedBeatGap(
+        sDiv=24, eDiv=56, nxtS=72, gap=16, spanToNext=48, rawDivs=30.0, isPedaled=False,
+        measureDivs=72, bridgeCrossesBarline=False,
+    ) is True
+
+    # (b) 5/4 (measureDivs=120)
+    assert _canBridgeAlignedBeatGap(
+        sDiv=72, eDiv=104, nxtS=120, gap=16, spanToNext=48, rawDivs=30.0, isPedaled=False,
+        measureDivs=120, bridgeCrossesBarline=False,
+    ) is True
+
+    # (c) 6/8 (measureDivs=72)
+    assert _canBridgeAlignedBeatGap(
+        sDiv=24, eDiv=56, nxtS=72, gap=16, spanToNext=48, rawDivs=30.0, isPedaled=False,
+        measureDivs=72, bridgeCrossesBarline=False,
+    ) is True
+
+    # (d) 7/8 (measureDivs=84): Bar 2 downbeat sDiv=84, mEndStart=168 -> must fill > 24 divs (e.g. 72 -> 156)!
+    n78 = NoteEvent(instrumentId="piano_lh", midiPitch=48, onsetSec=1.75, offsetSec=1.83, velocity=80)
+    filled78 = _fillPedaledMetricDuration(
+        sDiv=84, nxtS=168, mEndStart=168, pedEndDiv=166, localSpb=0.5, rDurSec=0.08,
+        notesU=[n78], measureDivs=84,
+    )
+    assert filled78 is not None and (filled78 - 84) >= 72
+
+
+def test_fx114_2_no_triplet_binary_pollution_and_duration_source_alignment() -> None:
+    """
+    Audit #30 [F-05, F-06]:
+      (a) _roundIsolatedDuration never pollutes binary grids (3, 6) with tuplets (4, 8, 16)
+          or tuplet grids (4, 8) with binary (6, 18).
+      (b) _computeRawDurationCapDivs keeps cap divisible by step for triplet (8) & sextuplet (4).
+      (c) _computeChordRawDurDivs uses trimmed durationSec rather than stale pre-trim rawDurationSec.
+    """
+    # (a) Subdivision family purity
+    assert _roundIsolatedDuration(9, 6) % 6 == 0
+    assert _roundIsolatedDuration(15, 6) % 6 == 0
+    assert _roundIsolatedDuration(5, 3) % 3 == 0 and _roundIsolatedDuration(5, 3) != 4
+    assert _roundIsolatedDuration(9, 3) % 3 == 0 and _roundIsolatedDuration(9, 3) != 8
+    assert _roundIsolatedDuration(20, 4) % 4 == 0 and _roundIsolatedDuration(20, 4) != 18
+    assert _roundIsolatedDuration(12, 8) % 8 == 0
+
+    # (b) Cap purity on triplet/sextuplet grids
+    capTrip = _computeRawDurationCapDivs(sDiv=0, curDur=24, step=8, rawDivs=7.0, isPedaled=True)
+    assert capTrip % 8 == 0
+    capSext = _computeRawDurationCapDivs(sDiv=0, curDur=24, step=4, rawDivs=10.0, isPedaled=True)
+    assert capSext % 4 == 0
+
+    # (c) Trimmed durationSec (0.12s) respected over stale hall-tail rawDurationSec (0.60s)
+    nTrimmed = NoteEvent(
+        instrumentId="piano_rh", midiPitch=72, onsetSec=0.0, offsetSec=0.12,
+        rawDurationSec=0.60, velocity=80,
+    )
+    rDur, rawDivs, _ = _computeChordRawDurDivs([nTrimmed], sDiv=0, bts=[0.0, 0.5, 1.0], spbFallback=0.5)
+    assert rDur == pytest.approx(0.12, abs=1e-4)
+    assert rawDivs == pytest.approx(0.12 / 0.5 * 24.0, abs=0.05)
+
+
+def test_fx114_3_preserve_red_note_no_inplace_mutation_and_guards() -> None:
+    """
+    Audit #30 [F-07, H-05, M-02]:
+      (a) isAdvisoryRedNote preserved on QuantizedSlot (and NoteEvent advisory metadata untouched).
+      (b) _cleanVoiceSlots does NOT mutate caller's rawSlots list in-place.
+      (c) Empty notesU returns []; measureDivs <= 0 raises ValueError; staccato blocked across bass staves.
+    """
+    bts4 = [0.0, 0.5, 1.0, 1.5, 2.0]
+
+    # (a) Advisory red-note preservation
+    nRed = NoteEvent(
+        instrumentId="piano_rh", midiPitch=76, onsetSec=0.5, offsetSec=0.95, velocity=72,
+        source="advisory_red_imputation", isAdvisoryRedNote=True,
+        advisoryReason="gap_imputation", advisoryConfidence=0.81,
+    )
+    outRed = _cleanSingleChordSlot(
+        sDiv=24, eDiv=48, gName="1/16", notesU=[nRed], nxtS=None,
+        measureDivs=96, beatGrids=["1/16"] * 4, bts=bts4, pedSpans=[], spbFallback=0.5,
+    )
+    assert len(outRed) == 1 and outRed[0][0].isAdvisoryRedNote is True
+    assert nRed.advisoryReason == "gap_imputation" and nRed.advisoryConfidence == pytest.approx(0.81)
+
+    # (b) No in-place mutation of rawSlots
+    n1 = NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.5, offsetSec=0.9)
+    n2 = NoteEvent(instrumentId="piano_rh", midiPitch=64, onsetSec=0.0, offsetSec=0.4)
+    rawSlots = [(0.5, 0.9, n1, 24, 42, "1/16"), (0.0, 0.4, n2, 0, 18, "1/16")]
+    snapshot = list(rawSlots)
+    _cleanVoiceSlots(rawSlots, measureDivs=96, beatGrids=["1/16"] * 4, beatTimesSec=bts4, tempoBpm=120.0)
+    assert rawSlots == snapshot
+
+    # (c) Empty notesU, measureDivs <= 0, and generic bass-staff staccato guard
+    assert _cleanSingleChordSlot(
+        sDiv=0, eDiv=24, gName="1/16", notesU=[], nxtS=None,
+        measureDivs=96, beatGrids=["1/16"] * 4, bts=bts4, pedSpans=[], spbFallback=0.5,
+    ) == []
+    with pytest.raises(ValueError, match="measureDivs"):
+        _cleanVoiceSlots(rawSlots, measureDivs=0, beatGrids=["1/16"] * 4, beatTimesSec=bts4, tempoBpm=120.0)
+    with pytest.raises(ValueError, match="measureDivs"):
+        _cleanSingleChordSlot(
+            sDiv=0, eDiv=24, gName="1/16", notesU=[n2], nxtS=None,
+            measureDivs=0, beatGrids=["1/16"] * 4, bts=bts4, pedSpans=[], spbFallback=0.5,
+        )
+
+    for instId in ("piano_lh", "piano", "organ_lh"):
+        nSt = NoteEvent(instrumentId=instId, midiPitch=48, onsetSec=0.0, offsetSec=0.08, articulation="staccato")
+        assert _isStaccatoFillBlocked(0, 48, 96, 94, [nSt]) is True
+
+
+def test_rf2b3_30_odd_eighth_meter_barline_not_leaked_by_triplet_grid() -> None:
+    """[RF2B3-30] 5/8 (60 divs) & 7/8 (84 divs) barlines under 1/12 triplet beat grid must NOT leak +4 divs."""
+    bts6 = [k * 0.5 for k in range(6)]
+    n58 = NoteEvent(instrumentId="piano_rh", midiPitch=64, onsetSec=0.0, offsetSec=1.25, velocity=80)
+    slots58 = _cleanSingleChordSlot(
+        sDiv=0, eDiv=60, gName="1/16", notesU=[n58], nxtS=None,
+        measureDivs=60, beatGrids=["1/16", "1/16", "1/12", "1/16", "1/16"],
+        bts=bts6, pedSpans=[], spbFallback=0.5,
+    )
+    assert slots58[0][0].endDiv == 60
+
+    bts8 = [k * 0.5 for k in range(8)]
+    n78 = NoteEvent(instrumentId="piano_rh", midiPitch=67, onsetSec=0.0, offsetSec=1.75, velocity=80)
+    slots78 = _cleanSingleChordSlot(
+        sDiv=0, eDiv=84, gName="1/16", notesU=[n78], nxtS=None,
+        measureDivs=84, beatGrids=["1/16", "1/16", "1/16", "1/12", "1/16", "1/16", "1/16"],
+        bts=bts8, pedSpans=[], spbFallback=0.5,
+    )
+    assert slots78[0][0].endDiv == 84
+
+
+def test_rf2b3_31_clean_voice_slots_invalid_tempo_fails_loud() -> None:
+    """[RF2B3-31] _cleanVoiceSlots rejects tempoBpm <= 0, NaN, Inf, and bool with ValueError."""
+    n = NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.0, offsetSec=0.4)
+    raw = [(0.0, 0.4, n, 0, 18, "1/16")]
+    for badTempo in (0.0, -60.0, float("nan"), float("inf"), True):
+        with pytest.raises(ValueError, match="tempoBpm"):
+            _cleanVoiceSlots(raw, measureDivs=96, beatGrids=["1/16"] * 4, tempoBpm=badTempo)  # type: ignore[arg-type]
+
+
+def test_rf2b3_32_syncopated_legato_pedal_detected_via_offset_sec_while_released_staccato_excluded() -> None:
+    """[RF2B3-32] Syncopated legato pedal (+80ms after attack, while held) fills bar; pre-pedal released note stays dry."""
+    bts5 = [k * 0.5 for k in range(5)]
+    nLegato = NoteEvent(instrumentId="piano_lh", midiPitch=48, onsetSec=0.0, offsetSec=0.45, velocity=80)
+    slotsLegato = _cleanSingleChordSlot(
+        sDiv=0, eDiv=24, gName="1/16", notesU=[nLegato], nxtS=None,
+        measureDivs=96, beatGrids=["1/16"] * 4, bts=bts5,
+        pedSpans=[(0.08, 2.00)], spbFallback=0.5,
+    )
+    assert slotsLegato[0][0].endDiv == 96
+
+    nDryStac = NoteEvent(instrumentId="piano_lh", midiPitch=48, onsetSec=0.0, offsetSec=0.04, velocity=80)
+    slotsDry = _cleanSingleChordSlot(
+        sDiv=0, eDiv=6, gName="1/16", notesU=[nDryStac], nxtS=None,
+        measureDivs=96, beatGrids=["1/16"] * 4, bts=bts5,
+        pedSpans=[(0.12, 2.00)], spbFallback=0.5,
+    )
+    assert slotsDry[0][0].endDiv <= 12

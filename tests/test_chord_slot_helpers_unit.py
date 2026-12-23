@@ -1,0 +1,267 @@
+from __future__ import annotations
+
+import pytest
+
+from engine.conductor.ChordSlotHelpers import (
+    _activeSustainEndSec,
+    _alignEqualCardinalityBeatClusters,
+    _appendResolvedGroup,
+    _collapseClustersToChords,
+    _dedupClusterByPitch,
+    _groupOnsetClusters,
+    _guardBarlineScaleSpillover,
+    _isSequentialCollision,
+    _leftAlignLeadingSextupletBeat,
+    _localSpb,
+    _mergeSimultaneousCollision,
+    _packRunIntoBar,
+    _shouldMergeIntoChord,
+    _tryPackTrailing32ndRun,
+)
+from engine.Schema import NoteEvent
+
+
+def test_fx115_1_sextuplet_left_align_no_spillover_and_preserve_syncopation() -> None:
+    """
+    Audit #31 [F-01, F-04]:
+      (a) _leftAlignLeadingSextupletBeat on [0.27, 0.52, 0.68, 0.84, 0.93] MUST keep all 5 slots
+          inside Beat 0 [0, 8, 12, 16, 20] (fixing max(..., min(5, ...)) spillover to div 24!).
+      (b) _alignEqualCardinalityBeatClusters MUST NOT flatten genuine syncopated rhythms
+          ([0.0, 0.50, 0.75]) or leading-rest beats ([0.333, 0.667, 0.90]) into uniform [0, 8, 16],
+          while still aligning genuine uniform triplets and preserving 2*step held durations.
+    """
+    # (a) Exact Audit #31 F-01 reproducer
+    clBeats = [0.27, 0.52, 0.68, 0.84, 0.93]
+    aligned = [
+        [(b * 0.5, b * 0.5 + 0.08, NoteEvent(instrumentId="piano_rh", midiPitch=72 + k, onsetSec=b * 0.5, offsetSec=b * 0.5 + 0.08), int(round(b * 24)), int(round(b * 24)) + 4, "1/24")]
+        for k, b in enumerate(clBeats)
+    ]
+    _leftAlignLeadingSextupletBeat(aligned, [0, 1, 2, 3, 4], clBeats, bIdx=0)
+    starts = [cl[0][3] for cl in aligned]
+    assert starts == [0, 8, 12, 16, 20], f"Expected [0, 8, 12, 16, 20] without Beat-1 spillover, got {starts}"
+    assert all(s < 24 for s in starts)
+
+    # (b) Syncopated 3-note beat [0.0, 0.50, 0.75] in '1/12' grid must NOT be flattened to [0, 8, 16]
+    bts = [0.0, 0.5, 1.0]
+    syncFracs = [0.0, 0.50, 0.75]
+    syncOrigDivs = [0, 12, 18]
+    syncClusters = [
+        [(f * 0.5, f * 0.5 + 0.12, NoteEvent(instrumentId="piano_rh", midiPitch=60 + k, onsetSec=f * 0.5, offsetSec=f * 0.5 + 0.12), d, d + 6, "1/12")]
+        for k, (f, d) in enumerate(zip(syncFracs, syncOrigDivs))
+    ]
+    outSync = _alignEqualCardinalityBeatClusters(syncClusters, ["1/12", "1/16"], bts, tempoBpm=120.0)
+    assert [cl[0][3] for cl in outSync] == syncOrigDivs
+
+    # Leading-rest beat [0.333, 0.667, 0.90] in '1/12' grid must NOT crush the downbeat rest to 0
+    restFracs = [0.333, 0.667, 0.90]
+    restOrigDivs = [8, 16, 22]
+    restClusters = [
+        [(f * 0.5, f * 0.5 + 0.08, NoteEvent(instrumentId="piano_rh", midiPitch=64 + k, onsetSec=f * 0.5, offsetSec=f * 0.5 + 0.08), d, d + 6, "1/12")]
+        for k, (f, d) in enumerate(zip(restFracs, restOrigDivs))
+    ]
+    outRest = _alignEqualCardinalityBeatClusters(restClusters, ["1/12", "1/16"], bts, tempoBpm=120.0)
+    assert [cl[0][3] for cl in outRest] == restOrigDivs
+
+    # Genuine uniform triplet [0.0, 0.34, 0.66] STILL aligns to [0, 8, 16] and preserves 2*step (16-div) held end
+    tripFracs = [0.0, 0.34, 0.66]
+    tripClusters = [
+        [(f * 0.5, f * 0.5 + 0.33, NoteEvent(instrumentId="piano_rh", midiPitch=67 + k, onsetSec=f * 0.5, offsetSec=f * 0.5 + 0.33), int(round(f * 24)), int(round(f * 24)) + 16, "1/12")]
+        for k, f in enumerate(tripFracs)
+    ]
+    outTrip = _alignEqualCardinalityBeatClusters(tripClusters, ["1/12", "1/16"], bts, tempoBpm=120.0)
+    assert [cl[0][3] for cl in outTrip] == [0, 8, 16]
+    assert outTrip[2][0][4] == 32  # 2 * step (16 divs) held note preserved, not chopped to 16 + 8 = 24!
+
+
+def test_fx115_2_pack_run_no_inplace_beatgrids_mutation_and_preserve_duration() -> None:
+    """
+    Audit #31 [F-02, F-10]:
+      (a) _packRunIntoBar MUST NOT mutate caller's beatGrids in-place (zero cross-voice WAW hazard).
+      (b) _packRunIntoBar handles runStart==0 safely and preserves cadence duration curEndDiv on last note.
+    """
+    beatGrids = ["1/16", "1/16", "1/16", "1/32"]
+    snapshotGrids = list(beatGrids)
+    notes = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=72 + k, onsetSec=1.5 + k * 0.06, offsetSec=1.5 + k * 0.06 + 0.05)
+        for k in range(5)
+    ]
+    chords = [(72 + k * 3, 72 + (k + 1) * 3, "1/32", [notes[k]]) for k in range(4)]
+    lastNote = NoteEvent(instrumentId="piano_rh", midiPitch=80, onsetSec=1.90, offsetSec=2.40)
+
+    ok = _packRunIntoBar(
+        chords=chords,
+        runStart=0,
+        rawBarStart=0,
+        rawBarEnd=96,
+        notesU=[lastNote],
+        step=3,
+        gridName="1/32",
+        beatGrids=beatGrids,
+        curEndDiv=108,
+    )
+    assert ok is True
+    assert beatGrids == snapshotGrids, f"beatGrids was mutated in-place: {beatGrids}"
+    assert chords[-1][0] == 93
+    assert chords[-1][1] == 108, f"Trailing cadence duration wiped to {chords[-1][1]} instead of 108"
+
+
+def test_fx115_3_odd_eighth_meters_barline_spillover_and_pack_run() -> None:
+    """
+    Audit #31 [F-05]:
+      On odd-eighth meters 3/8 (36), 5/8 (60), 7/8 (84), 9/8 (108), both
+      _guardBarlineScaleSpillover and _tryPackTrailing32ndRun use exact measureDivs
+      (not floor measureDivs // 24!) so runs never teleport across barlines.
+    """
+    bts = [k * 0.5 for k in range(12)]  # 120 BPM (0.5s per quarter beat)
+
+    # 3/8 (measureDivs=36 -> 1.5 quarter-beats/bar): Bar 2 = [36..72] divs = [0.75s..1.50s]
+    # Note at 1.45s (50 ms before Bar 2 barline 1.50s) snapped to sDiv=72 MUST pull back to 69!
+    n38 = NoteEvent(instrumentId="piano_rh", midiPitch=76, onsetSec=1.45, offsetSec=1.51)
+    prev38 = (66, 69, "1/32", [NoteEvent(instrumentId="piano_rh", midiPitch=74, onsetSec=1.38, offsetSec=1.44)])
+    sGuarded, gGuarded = _guardBarlineScaleSpillover(
+        cl=[(1.45, 1.51, n38, 72, 75, "1/32")],
+        anchor=(1.45, 1.51, n38, 72, 75, "1/32"),
+        sDiv=72,
+        gName="1/32",
+        chords=[prev38],
+        measureDivs=36,
+        beatGrids=["1/16", "1/16", "1/32", "1/16", "1/16"],
+        bts=bts,
+        tempoBpm=120.0,
+    )
+    assert sGuarded == 69 and gGuarded == "1/32"
+
+    # _tryPackTrailing32ndRun on 3/8 (36), 5/8 (60), 7/8 (84), 9/8 (108) barlines
+    for measureDivs, barEndDiv, barEndSec in [(36, 72, 1.50), (60, 60, 1.25), (84, 84, 1.75), (108, 108, 2.25)]:
+        barStartDiv = barEndDiv - measureDivs
+        chordsPack = [
+            (barEndDiv - 9, barEndDiv - 6, "1/32", [NoteEvent(instrumentId="piano_rh", midiPitch=70, onsetSec=barEndSec - 0.16, offsetSec=barEndSec - 0.11)]),
+            (barEndDiv - 6, barEndDiv - 3, "1/32", [NoteEvent(instrumentId="piano_rh", midiPitch=72, onsetSec=barEndSec - 0.10, offsetSec=barEndSec - 0.05)]),
+            (barEndDiv - 3, barEndDiv, "1/32", [NoteEvent(instrumentId="piano_rh", midiPitch=74, onsetSec=barEndSec - 0.05, offsetSec=barEndSec)]),
+        ]
+        nTrail = NoteEvent(instrumentId="piano_rh", midiPitch=76, onsetSec=barEndSec - 0.02, offsetSec=barEndSec + 0.04)
+        grids = ["1/32"] * 8
+        snapGrids = list(grids)
+        packed = _tryPackTrailing32ndRun(
+            chords=chordsPack,
+            candS=barEndDiv,
+            prevS=barEndDiv - 3,
+            prevStep=3,
+            curTMin=barEndSec - 0.02,
+            notesU=[nTrail],
+            measureDivs=measureDivs,
+            beatGrids=grids,
+            bts=bts,
+            tempoBpm=120.0,
+            spbFallback=0.5,
+        )
+        assert packed is True, f"Failed to pack trailing 32nd inside bar for measureDivs={measureDivs}"
+        assert all(barStartDiv <= c[0] < barEndDiv for c in chordsPack), f"Teleported outside [{barStartDiv}, {barEndDiv}): {[c[0] for c in chordsPack]}"
+        assert grids == snapGrids
+
+
+def test_fx116_1_sustain_offset_guard_2nd_chord_and_sequential_collision() -> None:
+    """
+    Audit #31 [F-06, F-08, H-01]:
+      (a) _activeSustainEndSec rejects future pedal starting after note release (no +160ms lookahead bug)
+          and handles unsorted pedSpans & flutter pedals cleanly.
+      (b) _shouldMergeIntoChord preserves simultaneous 2nd/Maj7 chords (dt < 0.012s) and rolled
+          sustained multi-note Maj7/2nd chords.
+      (c) _isSequentialCollision detects two consecutive rolled chords ([1.000,1.035] -> [1.045,1.070]).
+    """
+    # (a) Short staccato note [1.00..1.05] released 100ms BEFORE pedal [1.15..2.00] MUST NOT be pedaled!
+    assert _activeSustainEndSec(1.00, [(1.15, 2.00)], offsetSec=1.05) is None
+    assert _activeSustainEndSec(1.00, [(1.15, 2.00)]) is None
+    # Active pedal & syncopated pedal within 30ms of release (even unsorted) ARE detected
+    assert _activeSustainEndSec(1.00, [(3.00, 4.00), (1.06, 2.00)], offsetSec=1.05) == pytest.approx(2.00)
+    assert _activeSustainEndSec(1.00, [(0.98, 1.05)], offsetSec=1.04) == pytest.approx(1.05)
+
+    # (b) Simultaneous 2nd/Maj7 chord with dt=0.009s (< 12ms) even with short 0.08s staccato duration
+    nC = NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.000, offsetSec=0.080)
+    nD = NoteEvent(instrumentId="piano_rh", midiPitch=62, onsetSec=0.009, offsetSec=0.089)
+    assert _shouldMergeIntoChord([(0.000, 0.080, nC, 0, 4, "1/16")], (0.009, 0.089, nD, 0, 4, "1/16")) is True
+
+    # Rolled sustained Maj7/added-2nd chord [C4, E4] + F4 at dt=0.022s stays merged
+    nE = NoteEvent(instrumentId="piano_rh", midiPitch=64, onsetSec=0.010, offsetSec=0.450)
+    nF = NoteEvent(instrumentId="piano_rh", midiPitch=65, onsetSec=0.022, offsetSec=0.460)
+    nC_long = NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.000, offsetSec=0.440)
+    curChord = [(0.000, 0.440, nC_long, 0, 18, "1/16"), (0.010, 0.450, nE, 0, 18, "1/16")]
+    assert _shouldMergeIntoChord(curChord, (0.022, 0.460, nF, 0, 18, "1/16")) is True
+
+    # (c) Two consecutive rolled chords MUST be detected as sequential (not merged into 1 chord!)
+    prevChord = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=1.000, offsetSec=1.300),
+        NoteEvent(instrumentId="piano_rh", midiPitch=64, onsetSec=1.035, offsetSec=1.335),
+    ]
+    nextChord = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=67, onsetSec=1.045, offsetSec=1.345),
+        NoteEvent(instrumentId="piano_rh", midiPitch=71, onsetSec=1.070, offsetSec=1.370),
+    ]
+    isSeq, _ = _isSequentialCollision(prevChord, nextChord)
+    assert isSeq is True
+
+
+def test_fx116_2_zero_loss_collision_max_offset_and_max_total_divs() -> None:
+    """
+    Audit #31 [F-07, F-09, H-03]:
+      (a) _mergeSimultaneousCollision enforces 100% zero-loss even for dt < 15ms same-pitch
+          and keeps colliding multi-note chords intact without splitting them.
+      (b) _appendResolvedGroup & _mergeSimultaneousCollision enforce sDiv < maxTotalDivs & eDiv <= maxTotalDivs.
+      (c) _dedupClusterByPitch preserves max endDiv (longest note in chord, not median truncation).
+    """
+    grids4 = ["1/16", "1/16", "1/16", "1/16"]  # maxTotalDivs = 96
+
+    # (a) Zero-loss same-pitch collision with dt=0.005s + intact multi-note chord [C5, E5]
+    nPrev = NoteEvent(instrumentId="piano_rh", midiPitch=72, onsetSec=0.500, offsetSec=0.700)
+    nDup = NoteEvent(instrumentId="piano_rh", midiPitch=72, onsetSec=0.505, offsetSec=0.750)
+    nPartner = NoteEvent(instrumentId="piano_rh", midiPitch=76, onsetSec=0.506, offsetSec=0.750)
+    chords = [(24, 36, "1/16", [nPrev])]
+    _mergeSimultaneousCollision(
+        chords, prevS=24, prevE=36, prevG="1/16", prevNotes=[nPrev],
+        prevStep=6, eDiv=42, notesU=[nDup, nPartner], beatGrids=grids4,
+    )
+    totalNotes = sum(len(c[3]) for c in chords)
+    assert totalNotes == 3, f"Zero-loss violated: expected 3 notes, got {totalNotes}"
+    # Colliding multi-note chord [C5, E5] must stay together in the second chord (not torn in half!)
+    assert len(chords) == 2 and {n.midiPitch for n in chords[1][3]} == {72, 76}
+    assert chords[1][1] == 42  # Preserves eDiv=42, not wiped to 30+6=36
+
+    # (b) EOF boundary: prevS=90, prevStep=6 near maxTotalDivs=96 MUST NOT overflow >= 96!
+    nLast1 = NoteEvent(instrumentId="piano_rh", midiPitch=72, onsetSec=1.88, offsetSec=1.95)
+    nLast2 = NoteEvent(instrumentId="piano_rh", midiPitch=74, onsetSec=1.94, offsetSec=2.05)
+    chordsEof = [(90, 96, "1/16", [nLast1])]
+    _appendResolvedGroup(
+        chordsEof, sDiv=90, eDiv=102, gName="1/16", notesU=[nLast2],
+        measureDivs=96, beatGrids=grids4, bts=[0.0, 0.5, 1.0, 1.5, 2.0], tempoBpm=120.0, spbFallback=0.5,
+    )
+    for sD, eD, _, _ in chordsEof:
+        assert 0 <= sD < eD <= 96
+
+    # (c) _dedupClusterByPitch preserves max endDiv (72) when mixing short (30) and long (72) notes
+    nShort1 = NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.0, offsetSec=0.12)
+    nShort2 = NoteEvent(instrumentId="piano_rh", midiPitch=64, onsetSec=0.0, offsetSec=0.12)
+    nLong = NoteEvent(instrumentId="piano_rh", midiPitch=72, onsetSec=0.0, offsetSec=1.50)
+    clMixed = [
+        (0.0, 0.12, nShort1, 0, 6, "1/16"),
+        (0.0, 0.12, nShort2, 0, 6, "1/16"),
+        (0.0, 1.50, nLong, 0, 72, "1/16"),
+    ]
+    deduped = _dedupClusterByPitch(clMixed, sDiv=0, gName="1/16", beatGrids=grids4)
+    assert len(deduped) == 1 and deduped[0][1] == 72
+
+
+def test_fx116_3_local_spb_012_monotonic_guard_and_empty_inputs() -> None:
+    """
+    Audit #31 [H-04, M-01, M-03]:
+      (a) _localSpb aligns floor to 0.12s (matching GridViterbiDP/VoiceSlotCleaner) and fails loud
+          on non-monotonic bts.
+      (b) Empty inputs ([], [[]]) never raise IndexError/ValueError.
+    """
+    assert _localSpb(0, [0.0, 0.13, 0.26], spbFallback=0.5) == pytest.approx(0.13)
+    with pytest.raises(ValueError, match="monotonic|Non-finite"):
+        _localSpb(0, [0.0, 1.0, 0.5], spbFallback=0.5)
+
+    assert _groupOnsetClusters([]) == []
+    assert _collapseClustersToChords([], 96, ["1/16"], [], 120.0, 0.5) == []
+    assert _collapseClustersToChords([[]], 96, ["1/16"], [], 120.0, 0.5) == []
+    assert _dedupClusterByPitch([], 0, "1/16", ["1/16"]) == []

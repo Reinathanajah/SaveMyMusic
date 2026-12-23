@@ -1,42 +1,106 @@
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import numpy as np
 
-from engine.Schema import NoteEvent
-from engine.synthesis.BusModels import _InnerSolveResult
+from engine.Config import CQTConfig
+from engine.Schema import InstrumentationPreset, NoteEvent
+from engine.synthesis.BusModels import _InnerSolveResult, resolveInstrumentPitchBounds
 from engine.synthesis.BusPhysics import _midiToCqtBin
+
+
+def _secToFrames(sec: float, fsec: float, minFrames: int = 1) -> int:
+    if not math.isfinite(fsec) or fsec <= 0.0:
+        raise ValueError(f"Frame duration fsec must be positive and finite, got {fsec!r}")
+    return max(minFrames, int(round(sec / fsec)))
+
+
+def _instrumentPitchBounds(instrumentId: str, preset: InstrumentationPreset | None) -> tuple[int, int]:
+    return resolveInstrumentPitchBounds(instrumentId, preset, rejectUnknownWithPreset=True)
 
 
 def _computePitchHarmonicComb(
     vSlice: np.ndarray,
     midiPitch: int,
-    cqtCfg,
+    cqtCfg: CQTConfig,
 ) -> float:
-    """Measure calibrated H1+H2+H3 harmonic-comb energy ratio `[0, 1]` on a CQT slice."""
+    """Measure Nyquist-normalized H1+H2+H3 harmonic-comb ratio `[0, 1]` on a `[F, T]` CQT slice."""
     F, T = vSlice.shape
-    if T == 0:
+    if T == 0 or F == 0:
+        return 0.0
+    if not np.all(np.isfinite(vSlice)):
         return 0.0
     prof = np.mean(vSlice, axis=1)
     peak = float(np.max(prof))
-    if peak < 1e-8:
+    if not math.isfinite(peak) or peak < 1e-8:
         return 0.0
+    nyquistHz = 0.5 * float(cqtCfg.sampleRate)
+    f0Hz = 440.0 * (2.0 ** ((float(midiPitch) - 69.0) / 12.0))
     b0 = _midiToCqtBin(midiPitch, cqtCfg)
-    score = 0.0
-    wTot = 0.0
+    halfOct = max(6, int(round(0.5 * float(cqtCfg.binsPerOctave))))
+    score, wTot = 0.0, 0.0
     for hIdx, hW in ((1, 0.55), (2, 0.30), (3, 0.15)):
-        hb = int(round(b0 + cqtCfg.binsPerOctave * math.log2(hIdx)))
+        if float(hIdx) * f0Hz > nyquistHz:
+            continue
+        hb = int(round(b0 + float(cqtCfg.binsPerOctave) * math.log2(hIdx)))
         if 0 <= hb < F:
-            lo = max(0, hb - 1)
-            hi = min(F, hb + 2)
-            score += hW * (float(np.max(prof[lo:hi])) / (peak + 1e-9))
+            hEnergy = float(np.max(prof[max(0, hb - 1) : min(F, hb + 2)]))
+            regPeak = float(np.max(prof[max(0, hb - halfOct) : min(F, hb + halfOct + 1)]))
+            ratio = (hEnergy / (regPeak + 1e-9)) if hEnergy >= 0.03 * peak else (hEnergy / (peak + 1e-9))
+            score += hW * min(1.0, ratio)
             wTot += hW
-    return float(np.clip(score / max(1e-6, wTot), 0.0, 1.0))
+    if wTot <= 1e-6:
+        return 0.0
+    return float(np.clip(score / wTot, 0.0, 1.0))
+
+
+def _passesEnergyJumpGate(
+    obsExtNorm: np.ndarray, eIdx: int, preWin: int, fluxT: float, addFluxMin: float,
+) -> bool:
+    if not (preWin <= eIdx < len(obsExtNorm)):
+        return True
+    preSlice = obsExtNorm[max(0, eIdx - preWin) : eIdx]
+    postSlice = obsExtNorm[eIdx : min(len(obsExtNorm), eIdx + preWin + 1)]
+    if len(preSlice) == 0 or len(postSlice) == 0:
+        return True
+    preMin = float(np.min(preSlice)) + 1e-9
+    preRef = float(obsExtNorm[eIdx - preWin]) + 1e-9
+    postPk = float(np.max(postSlice))
+    minJump = 0.98 if fluxT >= max(addFluxMin, 0.35) else 1.02
+    return postPk >= minJump * preMin and postPk >= 0.85 * preRef
+
+
+def _framePassesOnsetGate(
+    ctx: Any,
+    t: int,
+    barFlux: np.ndarray,
+    obsBarFrameNorm: np.ndarray,
+    obsExtNorm: np.ndarray,
+    prePad: int,
+    obsEnergyFloor: float,
+) -> bool:
+    fluxT = float(barFlux[t])
+    if not math.isfinite(fluxT) or fluxT < float(ctx.config.addFluxMin):
+        return False
+    leftFlux = float(barFlux[t - 1]) if t > 0 else 0.0
+    rightFlux = float(barFlux[t + 1]) if (t + 1) < len(barFlux) else 0.0
+    if not (fluxT >= leftFlux and fluxT >= rightFlux):
+        return False
+    bgHalf = _secToFrames(0.070, float(ctx.fsec), 2)
+    bgFlux = float(np.median(barFlux[max(0, t - bgHalf) : min(ctx.tBar, t + bgHalf + 1)])) + 1e-4
+    if fluxT / bgFlux < float(ctx.config.addFluxPeakRatioMin):
+        return False
+    preWin = _secToFrames(0.035, float(ctx.fsec), 1)
+    if not _passesEnergyJumpGate(obsExtNorm, prePad + t, preWin, fluxT, float(ctx.config.addFluxMin)):
+        return False
+    obsT = float(obsBarFrameNorm[t])
+    return math.isfinite(obsT) and obsT >= obsEnergyFloor
 
 
 def _findMissingOnsetFrames(
-    ctx,
+    ctx: Any,
     barFlux: np.ndarray,
     obsBarFrameNorm: np.ndarray,
     obsExtNorm: np.ndarray,
@@ -45,46 +109,40 @@ def _findMissingOnsetFrames(
     resFrameNorm: np.ndarray,
 ) -> list[tuple[float, int]]:
     candFrames: list[tuple[float, int]] = []
-    for t in range(1, ctx.tBar - 2):
+    for t in range(0, ctx.tBar):
         if not _framePassesOnsetGate(ctx, t, barFlux, obsBarFrameNorm, obsExtNorm, prePad, obsEnergyFloor):
             continue
         relRes = float(resFrameNorm[t]) / (float(obsBarFrameNorm[t]) + 1e-9)
-        if relRes >= 0.28:
+        if math.isfinite(relRes) and relRes >= 0.28:
             candFrames.append(((relRes * relRes) * math.sqrt(max(1e-6, float(barFlux[t]))), t))
     candFrames.sort(reverse=True)
+    nmsMin = _secToFrames(0.055, float(ctx.fsec), 3)
+    maxNms = max(3, int(ctx.config.maxAddsPerBar))
     nmsFrames: list[tuple[float, int]] = []
     for scF, tF in candFrames:
-        if all(abs(tF - prevT) >= 8 for _, prevT in nmsFrames):
+        if all(abs(tF - prevT) >= nmsMin for _, prevT in nmsFrames):
             nmsFrames.append((scF, tF))
-        if len(nmsFrames) >= 3:
+        if len(nmsFrames) >= maxNms:
             break
     return nmsFrames
 
 
-def _framePassesOnsetGate(
-    ctx,
-    t: int,
-    barFlux: np.ndarray,
-    obsBarFrameNorm: np.ndarray,
-    obsExtNorm: np.ndarray,
-    prePad: int,
-    obsEnergyFloor: float,
+def _hasReverbOrSympatheticBlock(
+    notes: list[NoteEvent], recentPrevNotes: list[NoteEvent], rt60GuardSec: float,
+    rProfNorm: float, colScore: float, pCand: int, onsetSec: float, obsJump: float, fluxVal: float,
 ) -> bool:
-    if barFlux[t] < float(ctx.config.addFluxMin):
-        return False
-    if not (barFlux[t] >= barFlux[t - 1] and barFlux[t] >= barFlux[t + 1]):
-        return False
-    bgFlux = float(np.median(barFlux[max(0, t - 6) : min(ctx.tBar, t + 7)])) + 1e-4
-    if float(barFlux[t]) / bgFlux < float(ctx.config.addFluxPeakRatioMin):
-        return False
-    eIdx = prePad + t
-    if eIdx >= 3:
-        preMin = float(np.min(obsExtNorm[max(0, eIdx - 3) : eIdx + 1])) + 1e-9
-        preRef = float(obsExtNorm[eIdx - 3]) + 1e-9
-        postPk = float(np.max(obsExtNorm[eIdx : min(len(obsExtNorm), eIdx + 4)]))
-        if postPk < 1.09 * preMin or postPk < 0.94 * preRef:
-            return False
-    return obsBarFrameNorm[t] >= obsEnergyFloor
+    inPrevReverb = any(
+        (m.midiPitch == pCand or (pCand - m.midiPitch) in (12, 19, 24))
+        and 0.0 < (onsetSec - m.offsetSec) <= rt60GuardSec
+        for m in recentPrevNotes
+    )
+    if inPrevReverb and (obsJump < 1.45 or fluxVal < 0.45):
+        return True
+    isSympathetic = any(
+        (pCand - m.midiPitch) in (12, 19, 24) and (m.onsetSec - 0.05) <= onsetSec <= (m.offsetSec + 0.60)
+        for m in notes
+    )
+    return isSympathetic and colScore < 0.38 * rProfNorm
 
 
 def _isBlockedByExistingOrReverb(
@@ -97,39 +155,60 @@ def _isBlockedByExistingOrReverb(
     onsetSec: float,
     obsJump: float,
     fluxVal: float,
+    instId: str | None = None,
+    preset: InstrumentationPreset | None = None,
 ) -> bool:
-    if not (21 <= pCand <= 108):
+    loMidi, hiMidi = _instrumentPitchBounds(instId, preset) if instId is not None else (21, 108)
+    if not (loMidi <= pCand <= hiMidi):
         return True
-    if any(m.midiPitch == pCand and abs(m.onsetSec - onsetSec) <= 0.095 for m in notes):
-        return True
-    inPrevReverb = any(
-        (m.midiPitch == pCand or (pCand - m.midiPitch) in (12, 19, 24))
-        and 0.0 < (onsetSec - m.offsetSec) <= rt60GuardSec
-        for m in recentPrevNotes
-    )
-    if inPrevReverb and (obsJump < 1.45 or fluxVal < 0.45):
-        return True
-    isSympathetic = any(
-        (pCand - m.midiPitch) in (12, 19, 24) and (m.onsetSec - 0.05) <= onsetSec <= (m.offsetSec + 0.60)
+    if any(
+        m.midiPitch == pCand
+        and (instId is None or m.instrumentId == instId)
+        and abs(m.onsetSec - onsetSec) <= 0.045
         for m in notes
+    ):
+        return True
+    return _hasReverbOrSympatheticBlock(
+        notes, recentPrevNotes, rt60GuardSec, rProfNorm, colScore, pCand, onsetSec, obsJump, fluxVal
     )
-    return isSympathetic and colScore < 0.55 * rProfNorm
 
 
-def _estimateMissingNoteDurationFrames(ctx, rPos: np.ndarray, pCand: int, tPk: int) -> int:
+def _estimateMissingNoteDurationFrames(ctx: Any, rPos: np.ndarray, pCand: int, tPk: int) -> int:
+    remFrames = max(1, ctx.tBar - tPk)
+    minDurFrames = min(remFrames, _secToFrames(0.046, float(ctx.fsec), 2))
     bP = int(np.clip(_midiToCqtBin(pCand, ctx.cqtCfg), 0, ctx.F - 1))
     pitchEnv = np.max(rPos[max(0, bP - 1) : min(ctx.F, bP + 2), tPk:], axis=0)
-    pkE = float(np.max(pitchEnv[: min(4, len(pitchEnv))])) if len(pitchEnv) else 0.0
-    if pkE <= 1e-8:
-        return max(4, int(round(0.18 / ctx.fsec)))
-    below = np.where(pitchEnv < 0.28 * pkE)[0]
+    if len(pitchEnv) == 0:
+        return min(remFrames, _secToFrames(0.18, float(ctx.fsec), 2))
+    atkWin = min(len(pitchEnv), _secToFrames(0.046, float(ctx.fsec), 2))
+    pkOff = int(np.argmax(pitchEnv[:atkWin]))
+    pkE = float(pitchEnv[pkOff])
+    if not math.isfinite(pkE) or pkE <= 1e-8:
+        return min(remFrames, _secToFrames(0.18, float(ctx.fsec), 2))
+    below = np.where(pitchEnv[pkOff:] < 0.28 * pkE)[0]
     if len(below) > 0:
-        return max(4, min(ctx.tBar - tPk, int(below[0]) + 1))
-    return min(ctx.tBar - tPk, max(4, int(round(0.45 / ctx.fsec))))
+        return min(remFrames, max(minDurFrames, pkOff + int(below[0]) + 1))
+    return min(remFrames, _secToFrames(0.45, float(ctx.fsec), minDurFrames))
+
+
+def _resolveCandidateInstrument(
+    instId: str,
+    pCand: int,
+    pitchToTpl: dict[int, tuple[str, int]],
+    preset: InstrumentationPreset | None,
+) -> str:
+    """Keep winning orchestral `instId`; only apply RH/LH hand split for solo piano."""
+    if instId in ("piano_rh", "piano_lh"):
+        return pitchToTpl.get(pCand, (instId, 0))[0]
+    if preset is not None:
+        lo, hi = _instrumentPitchBounds(instId, preset)
+        if lo <= pCand <= hi:
+            return instId
+    return instId
 
 
 def _buildMissingNoteCandidate(
-    ctx,
+    ctx: Any,
     notes: list[NoteEvent],
     recentPrevNotes: list[NoteEvent],
     rt60GuardSec: float,
@@ -144,46 +223,58 @@ def _buildMissingNoteCandidate(
     obsJump: float,
     fluxVal: float,
 ) -> tuple[NoteEvent, int] | None:
+    if not (math.isfinite(rProfNorm) and math.isfinite(colScore) and math.isfinite(obsJump) and math.isfinite(fluxVal)):
+        return None
+    preset = getattr(ctx, "preset", None)
+    targetInst = _resolveCandidateInstrument(instId, pCand, pitchToTpl, preset)
     if _isBlockedByExistingOrReverb(
-        notes, recentPrevNotes, rt60GuardSec, rProfNorm, colScore, pCand, onsetSec, obsJump, fluxVal
+        notes, recentPrevNotes, rt60GuardSec, rProfNorm, colScore, pCand, onsetSec, obsJump, fluxVal,
+        instId=targetInst, preset=preset,
     ):
         return None
     durFrames = _estimateMissingNoteDurationFrames(ctx, rPos, pCand, tPk)
     tEndLoc = min(ctx.tBar, tPk + durFrames)
-    coh = ctx.hotDb.pitchPhaseCoherence(pCand, ctx.barF0Global + tPk, ctx.barF0Global + tEndLoc)
-    if coh < float(ctx.config.addPolarCohMin):
+    coh = float(ctx.hotDb.pitchPhaseCoherence(pCand, ctx.barF0Global + tPk, ctx.barF0Global + tEndLoc))
+    if not math.isfinite(coh) or coh < float(ctx.config.addPolarCohMin):
         return None
-    if _computePitchHarmonicComb(ctx.vObsBar[:, tPk:tEndLoc], pCand, ctx.cqtCfg) < 0.25:
+    if _computePitchHarmonicComb(rPos[:, tPk:tEndLoc], pCand, ctx.cqtCfg) < 0.25:
         return None
-    offsetSec = round(min(ctx.barEndSec, onsetSec + max(0.08, durFrames * ctx.fsec)), 4)
+    maxEnd = (ctx.barEndSec + 0.25) if tPk >= ctx.tBar - 2 else ctx.barEndSec
+    offsetSec = round(min(maxEnd, onsetSec + max(0.08, durFrames * float(ctx.fsec))), 4)
     if offsetSec <= onsetSec + 0.03:
         return None
     velEst = int(np.clip(int(np.median([m.velocity for m in notes])) if notes else 80, 48, 108))
+    cohUnit = max(0.0, min(1.0, coh))
     note = NoteEvent(
-        instrumentId=pitchToTpl.get(pCand, (instId, 0))[0],
+        instrumentId=targetInst,
         midiPitch=pCand,
         onsetSec=onsetSec,
         offsetSec=offsetSec,
         velocity=velEst,
         rawVelocity=velEst,
-        confidence=round(min(0.95, 0.50 + 0.45 * coh), 4),
+        confidence=round(min(0.95, 0.50 + 0.45 * cohUnit), 4),
         source="hybrid_verified",
     )
     return note, tEndLoc
 
 
 def _tryAcceptMissingNote(
-    ctx,
+    ctx: Any,
     notes: list[NoteEvent],
     cur: _InnerSolveResult,
     newNote: NoteEvent,
     tPk: int,
     tEndLoc: int,
 ) -> tuple[list[NoteEvent], _InnerSolveResult] | None:
-    candList = sorted(notes + [newNote], key=lambda m: (m.onsetSec, m.midiPitch))
+    candList = sorted(
+        notes + [newNote],
+        key=lambda m: (float(m.onsetSec), int(m.midiPitch), m.instrumentId, int(m.voice)),
+    )
     trial = ctx.evalCandidate(candList)
     busDrop = cur.finalResidual - trial.finalResidual
     nomDrop = cur.nominalResidual - trial.nominalResidual
+    if not (math.isfinite(busDrop) and math.isfinite(nomDrop)) or busDrop <= 0.0:
+        return None
     strongBarAdd = busDrop >= float(ctx.config.addBusDropMin) and nomDrop >= float(ctx.config.addNominalDropMin)
     strongLocalAdd = False
     if not strongBarAdd and busDrop >= 0.0025 and nomDrop >= 0.0015:
@@ -191,7 +282,7 @@ def _tryAcceptMissingNote(
         locDrop = ctx.localWindowResidual(cur.vHatUnweighted, tPk, tEndLoc) - ctx.localWindowResidual(
             trialMat.vHatUnweighted, tPk, tEndLoc
         )
-        if locDrop >= 0.14:
+        if math.isfinite(locDrop) and locDrop >= 0.14:
             strongLocalAdd = True
             trial = trialMat
     if strongBarAdd or strongLocalAdd:
@@ -199,40 +290,65 @@ def _tryAcceptMissingNote(
     return None
 
 
-def _prepareAddSearchArrays(ctx):
-    fluxAll = ctx.hotDb.transientFlux
-    fluxPos = fluxAll[fluxAll > 0]
-    fluxRef = max(
-        1e-6,
-        float(np.percentile(fluxPos, 98)) if len(fluxPos) > 0 else 1.0,
-        0.35 * (float(np.max(fluxAll)) if len(fluxAll) > 0 else 1.0),
-    )
-    barFlux = fluxAll[ctx.barF0Global : min(len(fluxAll), ctx.barF0Global + ctx.tBar)] / fluxRef
-    if len(barFlux) < ctx.tBar:
-        barFlux = np.pad(barFlux, (0, ctx.tBar - len(barFlux)), mode="constant")
-    wCol = ctx.weights[:, None]
-    obsBarNorm = np.linalg.norm(wCol * ctx.vObsBar, axis=0)
-    preG0 = max(0, ctx.barF0Global - 6)
-    obsExtNorm = np.linalg.norm(
-        wCol * ctx.hotDb.vCqt[:, preG0 : min(ctx.hotDb.vCqt.shape[1], ctx.barF0Global + ctx.tBar)], axis=0
-    )
-    obsSub = np.linalg.norm(wCol * ctx.hotDb.vCqt[:, ::8], axis=0)
-    obsFloor = max(
-        0.16 * ((float(np.percentile(obsSub, 85)) if len(obsSub) else 0.0) + 1e-9),
-        0.12 * ((float(np.max(obsSub)) if len(obsSub) else 0.0) + 1e-9),
-    )
-    wSMf, keysMf, _, _ = ctx.multiBasis.primaryLayer
+def _buildPitchToTplMap(keysMf: list[tuple[str, int]]) -> dict[int, tuple[str, int]]:
     pitchToTpl: dict[int, tuple[str, int]] = {}
     for colI, (instId, pM) in enumerate(keysMf):
+        if instId not in ("piano_rh", "piano_lh"):
+            continue
         if pM not in pitchToTpl or (pM < 60 and instId == "piano_lh") or (pM >= 60 and instId == "piano_rh"):
             pitchToTpl[pM] = (instId, colI)
-    wW = wCol * wSMf
+    return pitchToTpl
+
+
+def _prepareAddSearchArrays(ctx: Any):
+    fluxAll = np.asarray(ctx.hotDb.transientFlux, dtype=np.float64)
+    fluxPos = fluxAll[np.isfinite(fluxAll) & (fluxAll > 0.0)]
+    globalFluxRef = max(
+        1e-6,
+        float(np.percentile(fluxPos, 98)) if len(fluxPos) > 0 else 1.0,
+        0.35 * (float(np.max(fluxPos)) if len(fluxPos) > 0 else 1.0),
+    )
+    fEnd = min(len(fluxAll), ctx.barF0Global + ctx.tBar)
+    barFluxRaw = fluxAll[min(len(fluxAll), ctx.barF0Global) : fEnd]
+    if len(barFluxRaw) < ctx.tBar:
+        barFluxRaw = np.pad(barFluxRaw, (0, ctx.tBar - len(barFluxRaw)), mode="constant")
+    barPos = barFluxRaw[np.isfinite(barFluxRaw) & (barFluxRaw > 0.0)]
+    localFluxRef = float(np.max(barPos)) if len(barPos) > 0 else globalFluxRef
+    fluxRef = max(1e-6, min(globalFluxRef, max(localFluxRef, 0.005 * globalFluxRef)))
+    barFlux = barFluxRaw / fluxRef
+
+    wCol = ctx.weights[:, None]
+    obsBarNorm = np.linalg.norm(wCol * ctx.vObsBar, axis=0)
+    prePadFrames = _secToFrames(0.070, float(ctx.fsec), 2)
+    nTotFrames = ctx.hotDb.vCqt.shape[1]
+    preG0 = max(0, min(nTotFrames, ctx.barF0Global - prePadFrames))
+    extEnd = min(nTotFrames, ctx.barF0Global + ctx.tBar)
+    obsExtNorm = (
+        np.linalg.norm(wCol * ctx.hotDb.vCqt[:, preG0:extEnd], axis=0)
+        if extEnd > preG0
+        else np.zeros(0, dtype=np.float64)
+    )
+    obsSubRaw = np.linalg.norm(wCol * ctx.hotDb.vCqt[:, ::8], axis=0) if nTotFrames > 0 else np.zeros(0)
+    obsSub = obsSubRaw[np.isfinite(obsSubRaw)]
+    globalMax = float(np.max(obsSub)) if len(obsSub) > 0 else 0.0
+    globalFloor = max(
+        0.16 * ((float(np.percentile(obsSub, 85)) if len(obsSub) else 0.0) + 1e-9),
+        0.12 * (globalMax + 1e-9),
+    )
+    obsBarFinite = obsBarNorm[np.isfinite(obsBarNorm)]
+    localP85 = float(np.percentile(obsBarFinite, 85)) if len(obsBarFinite) > 0 else 0.0
+    noiseFloor = 0.005 * max(globalMax, 1e-9)
+    obsFloor = max(noiseFloor, min(globalFloor, max(0.20 * localP85, noiseFloor)))
+
+    wSMf, keysMf, _, _ = ctx.multiBasis.primaryLayer
+    pitchToTpl = _buildPitchToTplMap(keysMf)
+    wW = (wCol * ctx.gainCurve[:, None]) * wSMf
     wWSqrt = np.sqrt(np.maximum(1e-10, np.sum(wW * wW, axis=0)))
     return barFlux, wCol, obsBarNorm, obsExtNorm, ctx.barF0Global - preG0, obsFloor, keysMf, pitchToTpl, wW, wWSqrt
 
 
 def _tryAddAtFrame(
-    ctx,
+    ctx: Any,
     notes: list[NoteEvent],
     cur: _InnerSolveResult,
     tPk: int,
@@ -248,22 +364,29 @@ def _tryAddAtFrame(
     recentPrevNotes: list[NoteEvent],
     rt60GuardSec: float,
     addTrials: int,
+    maxTrials: int = 6,
 ) -> tuple[list[NoteEvent], _InnerSolveResult, int, bool]:
-    tWinEnd = min(ctx.tBar, tPk + max(4, int(round(0.16 / ctx.fsec))))
+    tWinEnd = min(ctx.tBar, tPk + _secToFrames(0.16, float(ctx.fsec), 4))
     rProf = np.mean(rPosW[:, tPk:tWinEnd], axis=1)
     rProfNorm = float(np.linalg.norm(rProf))
     scores = (wW.T @ rProf) / wWSqrt
-    onsetSec = round(ctx.barStartSec + tPk * ctx.fsec, 4)
+    onsetSec = round(ctx.barStartSec + tPk * float(ctx.fsec), 4)
     eIdxPk = prePad + tPk
-    obsJump = (
-        float(obsExtNorm[eIdxPk]) / (float(np.min(obsExtNorm[max(0, eIdxPk - 4) : eIdxPk])) + 1e-9)
-        if eIdxPk >= 2
-        else 2.0
-    )
-    for colI in np.argsort(scores)[::-1][:3]:
-        if addTrials >= 3:
+    jumpWin = _secToFrames(0.046, float(ctx.fsec), 2)
+    if 0 < eIdxPk < len(obsExtNorm):
+        preSl = obsExtNorm[max(0, eIdxPk - jumpWin) : eIdxPk]
+        obsJump = float(obsExtNorm[eIdxPk]) / (float(np.min(preSl)) + 1e-9) if len(preSl) > 0 else 2.0
+    else:
+        obsJump = 2.0
+    triedKeys: set[tuple[str, int]] = set()
+    for colI in np.argsort(scores)[::-1][: max(3, min(6, len(keysMf)))]:
+        if addTrials >= maxTrials:
             break
         instId, pCand = keysMf[int(colI)]
+        candKey = (instId, int(pCand))
+        if candKey in triedKeys:
+            continue
+        triedKeys.add(candKey)
         built = _buildMissingNoteCandidate(
             ctx, notes, recentPrevNotes, rt60GuardSec, rPos, rProfNorm,
             float(scores[colI]), instId, pCand, pitchToTpl, tPk, onsetSec, obsJump, float(barFlux[tPk]),
@@ -279,7 +402,7 @@ def _tryAddAtFrame(
 
 
 def _stage3MissingNoteRecovery(
-    ctx,
+    ctx: Any,
     notes: list[NoteEvent],
     cur: _InnerSolveResult,
     prevBarNotes: list[NoteEvent] | None,
@@ -292,12 +415,14 @@ def _stage3MissingNoteRecovery(
     barFlux, wCol, obsBarNorm, obsExtNorm, prePad, obsFloor, keysMf, pitchToTpl, wW, wWSqrt = (
         _prepareAddSearchArrays(ctx)
     )
+    if len(keysMf) == 0:
+        return notes, cur, 0
     recentPrevNotes = list(prevBarNotes or [])
     rt60GuardSec = max(0.80, 0.90 * float(ctx.hallProfile.rt60Sec))
-    addTrials = 0
-    nAdded = 0
+    maxTrials = max(3, maxAdds * 2)
+    addTrials, nAdded = 0, 0
     for _ in range(maxAdds):
-        if addTrials >= 3 or cur.finalResidual < float(ctx.config.dirtyBarThreshold) * 0.75:
+        if addTrials >= maxTrials or cur.finalResidual < float(ctx.config.dirtyBarThreshold) * 0.75:
             break
         cur = ctx.ensureMaterialized(cur)
         rPos = np.maximum(0.0, ctx.vObsBar - cur.vHatUnweighted)
@@ -309,11 +434,11 @@ def _stage3MissingNoteRecovery(
             break
         addedThisRound = False
         for _, tPk in nmsFrames:
-            if addTrials >= 3:
+            if addTrials >= maxTrials:
                 break
             notes, cur, addTrials, addedThisRound = _tryAddAtFrame(
                 ctx, notes, cur, tPk, rPos, rPosW, barFlux, obsExtNorm, prePad,
-                keysMf, pitchToTpl, wW, wWSqrt, recentPrevNotes, rt60GuardSec, addTrials,
+                keysMf, pitchToTpl, wW, wWSqrt, recentPrevNotes, rt60GuardSec, addTrials, maxTrials=maxTrials,
             )
             if addedThisRound:
                 nAdded += 1

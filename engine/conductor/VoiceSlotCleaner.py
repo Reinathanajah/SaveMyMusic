@@ -21,24 +21,31 @@ from engine.conductor.GridViterbiDP import (
 from engine.Schema import NoteEvent, QuantizedSlot
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
-# Standard readable duration targets (in 24-per-quarter divisions) for phrase-end note rounding
-_CLEAN_DUR_DIVS: tuple[int, ...] = (4, 6, 8, 12, 16, 18, 24, 36, 48, 72, 96)
+# Standard readable duration targets (in 24-per-quarter divisions) split by subdivision family
+_BINARY_CLEAN_DUR_DIVS: tuple[int, ...] = (3, 6, 12, 18, 24, 36, 48, 72, 96, 120, 144)
+_TUPLET_CLEAN_DUR_DIVS: tuple[int, ...] = (4, 8, 12, 16, 20, 24, 36, 48, 72, 96, 120, 144)
+_CLEAN_DUR_DIVS: tuple[int, ...] = _BINARY_CLEAN_DUR_DIVS  # Compatibility alias for RhythmQuantizer re-export
 _BEAT_METRIC_FILL_DIVS: tuple[int, ...] = (96, 72, 48, 36, 24, 18, 12)
 _HALFBEAT_METRIC_FILL_DIVS: tuple[int, ...] = (24, 18, 12)
 
 
 def _roundIsolatedDuration(durDivs: int, gridStep: int) -> int:
-    """Round an isolated/phrase-end note duration to a clean readable standard value."""
+    """Round an isolated/phrase-end note duration to a clean standard value matching `gridStep`'s family."""
     if durDivs <= gridStep:
         return gridStep
-    if gridStep in (4, 8) and durDivs <= 16:
+    isTuplet = gridStep in (4, 8)
+    if isTuplet and durDivs <= 16:
         return max(gridStep, int(round(durDivs / float(gridStep))) * gridStep)
-    best = min(_CLEAN_DUR_DIVS, key=lambda d: abs(d - durDivs))
+    pool = _TUPLET_CLEAN_DUR_DIVS if isTuplet else _BINARY_CLEAN_DUR_DIVS
+    compat = [d for d in pool if d >= gridStep and d % gridStep == 0]
+    best = min(compat, key=lambda d: abs(d - durDivs))
     if abs(best - durDivs) <= 6:
         return best
-    step = 12 if durDivs >= 24 else 6
+    if isTuplet:
+        step = (12 if gridStep == 4 else 24) if durDivs >= 24 else gridStep
+    else:
+        step = 12 if durDivs >= 24 else 6
     return max(step, int(round(durDivs / float(step))) * step)
-
 
 
 def _computeChordRawDurDivs(
@@ -47,15 +54,22 @@ def _computeChordRawDurDivs(
     bts: list[float],
     spbFallback: float,
 ) -> tuple[float, float, float]:
-    rawDursSorted = sorted(
-        float(ne.rawDurationSec) if ne.rawDurationSec is not None else float(ne.durationSec)
-        for ne in notesU
-    )
-    p75Idx = min(len(rawDursSorted) - 1, int(round(0.75 * (len(rawDursSorted) - 1))))
-    rDurSec = max(0.025, rawDursSorted[p75Idx])
+    if not notesU:
+        raise ValueError("notesU must be non-empty")
+    durs: list[float] = []
+    onsets: list[float] = []
+    for ne in notesU:
+        dVal = float(ne.durationSec)
+        oVal = float(ne.onsetSec)
+        if not (math.isfinite(dVal) and math.isfinite(oVal)):
+            raise ValueError(f"Non-finite note timing in chord: onset={oVal!r}, dur={dVal!r}")
+        durs.append(dVal)
+        onsets.append(oVal)
+    durs.sort()
+    p75Idx = min(len(durs) - 1, int(round(0.75 * (len(durs) - 1))))
+    rDurSec = max(0.025, durs[p75Idx])
     rawDivs = (rDurSec / _localSpb(sDiv, bts, spbFallback)) * float(DIVISIONS_PER_QUARTER)
-    t0Rep = min(ne.onsetSec for ne in notesU)
-    return rDurSec, rawDivs, t0Rep
+    return rDurSec, rawDivs, min(onsets)
 
 
 def _isSextupletMicroBridge(
@@ -103,24 +117,42 @@ def _canBridgeAlignedBeatGap(
     spanToNext: int,
     rawDivs: float,
     isPedaled: bool,
+    measureDivs: int = 96,
+    bridgeCrossesBarline: bool = False,
 ) -> bool:
+    if bridgeCrossesBarline or measureDivs <= 0:
+        return False
+    relS = sDiv % measureDivs
+    relNxt = nxtS % measureDivs
     quarterBridge = (
         gap <= 18
-        and spanToNext <= 24
-        and (sDiv % 24 == 0)
-        and (nxtS % 24 == 0)
+        and spanToNext <= DIVISIONS_PER_QUARTER
+        and (relS % DIVISIONS_PER_QUARTER == 0)
+        and (relNxt % DIVISIONS_PER_QUARTER == 0)
         and (rawDivs >= 10.5 or (isPedaled and rawDivs >= 5.0))
     )
     if quarterBridge:
         return True
     return (
         gap <= 20
-        and spanToNext == 48
-        and (sDiv % 48 == 0)
-        and (nxtS % 96 == 0)
+        and spanToNext == 2 * DIVISIONS_PER_QUARTER
+        and (relS % DIVISIONS_PER_QUARTER == 0)
+        and (nxtS % measureDivs == 0)
         and (eDiv - sDiv) >= 28
-        and rawDivs >= 24.0
+        and rawDivs >= float(DIVISIONS_PER_QUARTER)
     )
+
+
+def _snapNonBarlineEndDiv(
+    eDiv: int,
+    mEndStart: int,
+    measureDivs: int,
+    beatGrids: list[GridName],
+) -> int:
+    if eDiv == mEndStart or (measureDivs > 0 and eDiv % measureDivs == 0):
+        return eDiv
+    snappedE, _ = _snapDivToOwnBeatGrid(eDiv, beatGrids)
+    return snappedE
 
 
 def _bridgeDurationToNext(
@@ -133,11 +165,11 @@ def _bridgeDurationToNext(
     mEndStart: int,
     rawCrossesBarline: bool,
     beatGrids: list[GridName],
+    measureDivs: int = 96,
 ) -> tuple[int, int | None]:
     if nxtS is None:
         dur = _roundIsolatedDuration(eDiv - sDiv, step)
-        snappedE, _ = _snapDivToOwnBeatGrid(sDiv + dur, beatGrids)
-        return snappedE, None
+        return _snapNonBarlineEndDiv(sDiv + dur, mEndStart, measureDivs, beatGrids), None
     if nxtS <= sDiv:
         nxtS = sDiv + step
     gap = nxtS - eDiv
@@ -145,16 +177,21 @@ def _bridgeDurationToNext(
     bridgeCrossesBarline = nxtS > mEndStart
     if _canBridgeMicroGap(
         eDiv, nxtS, gap, spanToNext, step, rawDivs, isPedaled, bridgeCrossesBarline, rawCrossesBarline
-    ) or _canBridgeAlignedBeatGap(sDiv, eDiv, nxtS, gap, spanToNext, rawDivs, isPedaled):
+    ) or _canBridgeAlignedBeatGap(
+        sDiv, eDiv, nxtS, gap, spanToNext, rawDivs, isPedaled,
+        measureDivs=measureDivs, bridgeCrossesBarline=bridgeCrossesBarline,
+    ):
         return nxtS, nxtS
     dur = _roundIsolatedDuration(eDiv - sDiv, step)
-    snappedE, _ = _snapDivToOwnBeatGrid(min(nxtS, sDiv + dur), beatGrids)
+    snappedE = _snapNonBarlineEndDiv(min(nxtS, sDiv + dur), mEndStart, measureDivs, beatGrids)
     if 0 < (nxtS - snappedE) <= 4 and (not bridgeCrossesBarline or rawCrossesBarline):
         snappedE = nxtS
     return snappedE, nxtS
 
 
 def _mapSecToAbsDiv(tSec: float, bts: list[float], spbFallback: float) -> int:
+    if not (math.isfinite(tSec) and math.isfinite(spbFallback)) or spbFallback <= 0.0:
+        raise ValueError(f"Non-finite or invalid timing in _mapSecToAbsDiv: tSec={tSec!r}, spb={spbFallback!r}")
     bp = (
         mapTimeToFractionalBeat(tSec, bts, 60.0 / max(0.12, spbFallback))
         if len(bts) >= 2
@@ -164,14 +201,12 @@ def _mapSecToAbsDiv(tSec: float, bts: list[float], spbFallback: float) -> int:
 
 
 def _pedCoversSlot(sDiv: int, slotCap: int, avail: int, pedEndDiv: int | None) -> bool:
-    if pedEndDiv is None:
+    if pedEndDiv is None or avail <= 0:
         return False
     pedDur = pedEndDiv - sDiv
-    return (
-        pedEndDiv >= slotCap - 10
-        or (avail <= 24 and pedDur >= 8)
-        or (avail == 48 and pedDur >= 10)
-    )
+    minCover = max(8, int(math.ceil(0.65 * float(avail))))
+    endTol = min(10, max(2, avail // 3))
+    return pedDur >= minCover and pedEndDiv >= (slotCap - endTol)
 
 
 def _pedaledFillAvailDivs(
@@ -182,13 +217,16 @@ def _pedaledFillAvailDivs(
     localSpb: float,
     rDurSec: float,
 ) -> int:
+    _ = localSpb, rDurSec
+    if pedEndDiv is None:
+        return 0
     slotCap = min(nxtS, mEndStart) if nxtS is not None else mEndStart
     avail = slotCap - sDiv
     if avail < 12:
         return 0
-    if _pedCoversSlot(sDiv, slotCap, avail, pedEndDiv) or (localSpb >= 0.85 and rDurSec >= 0.22):
+    if _pedCoversSlot(sDiv, slotCap, avail, pedEndDiv):
         return avail
-    return min(avail, max(0, pedEndDiv - sDiv + 6)) if pedEndDiv is not None else 0
+    return min(avail, max(0, pedEndDiv - sDiv + 6))
 
 
 def _isStaccatoFillBlocked(
@@ -198,11 +236,23 @@ def _isStaccatoFillBlocked(
     pedEndDiv: int | None,
     notesU: list[NoteEvent],
 ) -> bool:
-    if not any(ne.articulation == "staccato" for ne in notesU):
-        return False
-    slotCap = min(nxtS, mEndStart) if nxtS is not None else mEndStart
-    isLh = bool(notesU) and notesU[0].instrumentId == "piano_lh"
-    return not (isLh and _pedCoversSlot(sDiv, slotCap, slotCap - sDiv, pedEndDiv))
+    _ = sDiv, nxtS, mEndStart, pedEndDiv
+    return any(ne.articulation == "staccato" for ne in notesU)
+
+
+def _selectMetricFillTarget(
+    sDiv: int,
+    avail: int,
+    isBeat: bool,
+    curEndDiv: int | None,
+) -> int | None:
+    if avail < 12:
+        return None
+    targets = ((168, 144, 120) + _BEAT_METRIC_FILL_DIVS) if isBeat else _HALFBEAT_METRIC_FILL_DIVS
+    cand = next((sDiv + d for d in targets if d <= avail), None)
+    if cand is None or (curEndDiv is not None and cand <= curEndDiv):
+        return None
+    return cand
 
 
 def _fillPedaledMetricDuration(
@@ -213,17 +263,20 @@ def _fillPedaledMetricDuration(
     localSpb: float,
     rDurSec: float,
     notesU: list[NoteEvent],
+    curEndDiv: int | None = None,
+    rawCrossesBarline: bool = False,
+    measureDivs: int = 96,
 ) -> int | None:
-    """Fill pedaled or slow-Lento sustained slots strictly on QuantizedSlot.endDiv without crossing barlines."""
-    isBeat = (sDiv % 24) == 0
-    isHalfBeat = (not isBeat) and ((sDiv % 12) == 0)
+    """Extend short pedaled slots to readable metric durations without ever truncating longer notes."""
+    if measureDivs <= 0 or rawCrossesBarline or (curEndDiv is not None and curEndDiv > mEndStart):
+        return None
+    relS = sDiv % measureDivs
+    isBeat = (relS % DIVISIONS_PER_QUARTER) == 0
+    isHalfBeat = (not isBeat) and ((relS % (DIVISIONS_PER_QUARTER // 2)) == 0)
     if (not (isBeat or isHalfBeat)) or _isStaccatoFillBlocked(sDiv, nxtS, mEndStart, pedEndDiv, notesU):
         return None
     avail = _pedaledFillAvailDivs(sDiv, nxtS, mEndStart, pedEndDiv, localSpb, rDurSec)
-    if avail < 12:
-        return None
-    targets = _BEAT_METRIC_FILL_DIVS if isBeat else _HALFBEAT_METRIC_FILL_DIVS
-    return next((sDiv + d for d in targets if d <= avail), None)
+    return _selectMetricFillTarget(sDiv, avail, isBeat, curEndDiv)
 
 
 def _computeRawDurationCapDivs(
@@ -232,10 +285,14 @@ def _computeRawDurationCapDivs(
     step: int,
     rawDivs: float,
     isPedaled: bool,
+    measureDivs: int = 96,
 ) -> int:
     capF = max(float(step), rawDivs * 1.55)
-    if isPedaled and curDur >= 18 and (sDiv % 12 == 0) and rawDivs > 5.0:
-        return max(12, int(math.ceil(capF / 6.0)) * 6)
+    roundUnit = step if step in (4, 8) else 6
+    relS = sDiv % measureDivs if measureDivs > 0 else sDiv
+    if isPedaled and curDur >= 18 and (relS % (DIVISIONS_PER_QUARTER // 2) == 0) and rawDivs > 5.0:
+        minCap = 12 if roundUnit == 6 else max(roundUnit, ((12 + roundUnit - 1) // roundUnit) * roundUnit)
+        return max(minCap, int(math.ceil(capF / float(roundUnit))) * roundUnit)
     capD = max(step, int(math.ceil(capF / float(step))) * step)
     if step in (3, 6) and capD > 12:
         capD = ((capD + 5) // 6) * 6
@@ -249,17 +306,81 @@ def _applyPedaledDurationCap(
     rawDivs: float,
     rDurSec: float,
     isPedaled: bool,
+    measureDivs: int = 96,
 ) -> int:
     """Sprint 6 Raw-Duration Cap preventing unpedaled short strikes from stretching into drones."""
     curDur = eDiv - sDiv
-    if curDur >= 12 and curDur > rawDivs * 1.65 and rDurSec < 0.26:
-        capD = _computeRawDurationCapDivs(sDiv, curDur, step, rawDivs, isPedaled)
+    if curDur >= 12 and curDur > rawDivs * 1.65 and (rDurSec < 0.26 or (not isPedaled and rawDivs < 12.5)):
+        capD = _computeRawDurationCapDivs(sDiv, curDur, step, rawDivs, isPedaled, measureDivs=measureDivs)
         return sDiv + max(step, capD) if capD < curDur else eDiv
-    if curDur >= 36 and curDur > rawDivs * 2.0 and rDurSec < 0.48:
-        capD = max(24, int(math.ceil((rawDivs * 1.45) / 6.0)) * 6)
+    if (not isPedaled) and curDur >= 36 and curDur > rawDivs * 2.0 and (rDurSec < 0.48 or rawDivs < 23.0):
+        roundUnit = step if step in (4, 8) else 6
+        capD = max(DIVISIONS_PER_QUARTER, int(math.ceil((rawDivs * 1.45) / float(roundUnit))) * roundUnit)
         if capD < curDur:
             return sDiv + capD
     return eDiv
+
+
+def _normalizeMonotonicChords(chords: list[_ChordSlot]) -> list[_ChordSlot]:
+    """Guarantee strictly increasing chord start divisions with deduplicated pitches per chord."""
+    if len(chords) <= 1:
+        return chords
+    ordered = sorted(chords, key=lambda c: c[0])
+    merged: list[_ChordSlot] = [ordered[0]]
+    for sDiv, eDiv, gName, notesU in ordered[1:]:
+        pS, pE, pG, pNotes = merged[-1]
+        if sDiv <= pS:
+            byPitch = {ne.midiPitch: ne for ne in pNotes}
+            for ne in notesU:
+                prev = byPitch.get(ne.midiPitch)
+                if prev is None or ne.velocity > prev.velocity:
+                    byPitch[ne.midiPitch] = ne
+            merged[-1] = (pS, max(pE, eDiv), pG, list(byPitch.values()))
+        else:
+            merged.append((sDiv, eDiv, gName, notesU))
+    return merged
+
+
+def _clampSlotEndBound(
+    sDiv: int, eDiv: int, step: int, origNxtS: int | None, maxTotalDivs: int
+) -> int:
+    upperBound = min(origNxtS, maxTotalDivs) if origNxtS is not None else maxTotalDivs
+    if upperBound <= sDiv:
+        upperBound = origNxtS if (origNxtS is not None and origNxtS > sDiv) else (sDiv + step)
+    if eDiv <= sDiv:
+        eDiv = min(upperBound, sDiv + step)
+    return min(eDiv, upperBound)
+
+
+def _snapBarlineEndDiv(
+    sDiv: int, eDiv: int, measureDivs: int, origNxtS: int | None, maxTotalDivs: int, rawDivs: float
+) -> int:
+    mEnd = ((max(sDiv + 1, eDiv) - 1) // measureDivs + 1) * measureDivs
+    if (
+        0 < (mEnd - eDiv) <= 4
+        and mEnd <= maxTotalDivs
+        and (origNxtS is None or origNxtS >= mEnd)
+        and (mEnd - sDiv) <= max(12.0, rawDivs * 1.85)
+    ):
+        return mEnd
+    return eDiv
+
+
+def _snapAndBoundEndDiv(
+    sDiv: int,
+    eDiv: int,
+    step: int,
+    origNxtS: int | None,
+    mEndStart: int,
+    maxTotalDivs: int,
+    rawCrossesBarline: bool,
+    beatGrids: list[GridName],
+    measureDivs: int = 96,
+) -> int:
+    eDiv = _snapNonBarlineEndDiv(eDiv, mEndStart, measureDivs, beatGrids)
+    if not rawCrossesBarline and eDiv > mEndStart:
+        eDiv = mEndStart
+    return _clampSlotEndBound(sDiv, eDiv, step, origNxtS, maxTotalDivs)
 
 
 def _cleanSingleChordSlot(
@@ -274,35 +395,42 @@ def _cleanSingleChordSlot(
     pedSpans: list[tuple[float, float]],
     spbFallback: float,
 ) -> list[tuple[QuantizedSlot, float]]:
+    if measureDivs <= 0:
+        raise ValueError(f"measureDivs must be > 0, got {measureDivs!r}")
+    if not notesU:
+        return []
+    if nxtS is not None and nxtS <= sDiv:
+        raise ValueError(f"Non-increasing chord boundary: nxtS ({nxtS}) <= sDiv ({sDiv})")
+    origNxtS = nxtS
     step = _GRID_STEPS[gName]
     rDurSec, rawDivs, t0Rep = _computeChordRawDurDivs(notesU, sDiv, bts, spbFallback)
     localSpb = _localSpb(sDiv, bts, spbFallback)
-    pedEndSec = _activeSustainEndSec(t0Rep, pedSpans)
+    pedEndSec = _activeSustainEndSec(t0Rep, pedSpans, offsetSec=max(float(ne.offsetSec) for ne in notesU))
     isPedaled = pedEndSec is not None
     pedEndDiv = _mapSecToAbsDiv(pedEndSec, bts, spbFallback) if pedEndSec is not None else None
     mEndStart = ((sDiv // measureDivs) + 1) * measureDivs
+    maxTotalDivs = len(beatGrids) * DIVISIONS_PER_QUARTER if beatGrids else mEndStart
     rawCrossesBarline = (sDiv + rawDivs * 1.25) > (mEndStart + 2.0)
 
-    eDiv, nxtS = _bridgeDurationToNext(
-        sDiv, eDiv, nxtS, step, rawDivs, isPedaled, mEndStart, rawCrossesBarline, beatGrids
+    eDiv, _ = _bridgeDurationToNext(
+        sDiv, eDiv, origNxtS, step, rawDivs, isPedaled, mEndStart, rawCrossesBarline, beatGrids, measureDivs=measureDivs
     )
     if eDiv > mEndStart and not rawCrossesBarline:
         eDiv = max(sDiv + step, mEndStart)
+    eDiv = _snapBarlineEndDiv(sDiv, eDiv, measureDivs, origNxtS, maxTotalDivs, rawDivs)
 
-    mEnd = ((max(sDiv + 1, eDiv) - 1) // measureDivs + 1) * measureDivs
-    if 0 < (mEnd - eDiv) <= 4 and (nxtS is None or nxtS >= mEnd) and (mEnd - sDiv) <= max(12.0, rawDivs * 1.85):
-        eDiv = mEnd
-
-    filledEnd = _fillPedaledMetricDuration(sDiv, nxtS, mEndStart, pedEndDiv, localSpb, rDurSec, notesU)
-    if filledEnd is not None:
-        eDiv = filledEnd
-    else:
-        eDiv = _applyPedaledDurationCap(sDiv, eDiv, step, rawDivs, rDurSec, isPedaled)
-    eDiv, _ = _snapDivToOwnBeatGrid(eDiv, beatGrids)
-    if eDiv <= sDiv:
-        eDiv = sDiv + step
-    if nxtS is not None and eDiv > nxtS:
-        eDiv = nxtS
+    filledEnd = _fillPedaledMetricDuration(
+        sDiv, origNxtS, mEndStart, pedEndDiv, localSpb, rDurSec, notesU,
+        curEndDiv=eDiv, rawCrossesBarline=rawCrossesBarline, measureDivs=measureDivs,
+    )
+    eDiv = (
+        filledEnd
+        if filledEnd is not None
+        else _applyPedaledDurationCap(sDiv, eDiv, step, rawDivs, rDurSec, isPedaled, measureDivs=measureDivs)
+    )
+    eDiv = _snapAndBoundEndDiv(
+        sDiv, eDiv, step, origNxtS, mEndStart, maxTotalDivs, rawCrossesBarline, beatGrids, measureDivs=measureDivs
+    )
 
     return [
         (
@@ -316,6 +444,7 @@ def _cleanSingleChordSlot(
                 dynamic=ne.dynamic,
                 articulation=ne.articulation,
                 velocity=ne.velocity,
+                isAdvisoryRedNote=ne.isAdvisoryRedNote,
             ),
             float(ne.onsetSec),
         )
@@ -331,18 +460,24 @@ def _cleanVoiceSlots(
     tempoBpm: float = 100.0,
     sustainSpansSec: list[tuple[float, float]] | None = None,
 ) -> list[tuple[QuantizedSlot, float]]:
-    """Sprint 6 Zero-Loss Engraving & Strict Raw-Duration Cap Pass for one `(instrument_id, voice)`."""
+    """Sprint 6 Zero-Loss Engraving & Strict Raw-Duration Cap Pass for one `(instrumentId, voice)`."""
+    if measureDivs <= 0:
+        raise ValueError(f"measureDivs must be > 0, got {measureDivs!r}")
+    if isinstance(tempoBpm, bool) or not math.isfinite(float(tempoBpm)) or float(tempoBpm) <= 0.0:
+        raise ValueError(f"tempoBpm must be finite and > 0 (not bool), got {tempoBpm!r}")
     if not rawSlots:
         return []
-    rawSlots.sort(key=lambda x: (x[0], -x[2].midiPitch))
+    orderedSlots = sorted(rawSlots, key=lambda x: (x[0], -x[2].midiPitch))
     bts = beatTimesSec or []
     pedSpans = sustainSpansSec or []
     spbFallback = 60.0 / max(20.0, float(tempoBpm))
-    beatsPerMeasure = max(1, measureDivs // DIVISIONS_PER_QUARTER)
+    beatsPerMeasure = max(1, int(round(measureDivs / float(DIVISIONS_PER_QUARTER))))
 
-    clusters = _groupOnsetClusters(rawSlots)
+    clusters = _groupOnsetClusters(orderedSlots)
     clusters = _alignEqualCardinalityBeatClusters(clusters, beatGrids, bts, tempoBpm, beatsPerMeasure)
-    chords = _collapseClustersToChords(clusters, measureDivs, beatGrids, bts, tempoBpm, spbFallback)
+    chords = _normalizeMonotonicChords(
+        _collapseClustersToChords(clusters, measureDivs, beatGrids, bts, tempoBpm, spbFallback)
+    )
 
     cleanedSlots: list[tuple[QuantizedSlot, float]] = []
     nCh = len(chords)

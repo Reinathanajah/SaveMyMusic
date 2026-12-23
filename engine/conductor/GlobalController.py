@@ -6,80 +6,68 @@ import numpy as np
 from pydantic import Field
 
 from engine.conductor.PopulisConsensus import (  # noqa: F401
-    PopulisBarDescriptor,
-    _enforceScalarRunErgonomics,
-    _runPopulisNodeConsensus,
+    PopulisBarDescriptor, _enforceScalarRunErgonomics, _runPopulisNodeConsensus,
 )
 from engine.conductor.RMSGainCalibrator import (  # noqa: F401
-    ClosedLoopRMSCalibrationReport,
-    calibrateBeatDynamicsClosedLoopRms,
-    evaluateDryWavEnvelopeMetrics,
+    ClosedLoopRMSCalibrationReport, calibrateBeatDynamicsClosedLoopRms, evaluateDryWavEnvelopeMetrics,
 )
 from engine.conductor.RoutingPolicy import (  # noqa: F401
-    MUSESOUNDS_1NOTE_DBFS,
-    EnsembleTier,
-    FeatureRoutingPlan,
-    InstrumentArchetype,
-    PitchFrontendMode,
-    _DYN_LEVELS,
-    _MUSESOUNDS_DYN_ORDER,
-    _countLogicalPlayers,
-    _probeHfRolloffRatio,
-    classifyInstrumentArchetype,
-    planFeatureRouting,
+    MUSESOUNDS_1NOTE_DBFS, EnsembleTier, FeatureRoutingPlan, InstrumentArchetype, PitchFrontendMode,
+    _DYN_LEVELS, _MUSESOUNDS_DYN_ORDER, _countLogicalPlayers, _probeHfRolloffRatio,
+    classifyInstrumentArchetype, planFeatureRouting,
 )
 from engine.conductor.SphereHairpinBuilder import (  # noqa: F401
-    _measureBeatSpansAndRms,
-    buildDualEntitySphereHairpins,
-    reconcileHairpinsToCalibratedDynamics,
-    syncDualEntitySphereHairpins,
+    _measureBeatSpansAndRms, buildDualEntitySphereHairpins,
+    reconcileHairpinsToCalibratedDynamics, syncDualEntitySphereHairpins,
 )
 from engine.conductor.TempoWaveSmoother import (  # noqa: F401
-    _detectIntentionalBreakpoints,
-    _noteBarIndex,
-    _smoothConnectedEnergyWave,
-    _smoothConnectedTempoWave,
-    _smoothSegmentArray,
-    _solveGlobalPrintedDynamics,
+    _detectIntentionalBreakpoints, _noteBarIndex, _smoothConnectedEnergyWave,
+    _smoothConnectedTempoWave, _smoothSegmentArray, _solveGlobalPrintedDynamics,
     solveMusesoundsInverseBeatDynamics,
 )
-from engine.coupled.PosteriorAttributeFuser import (
-    fuseVelocityA9A20,
-    indexPosteriorsByPitch,
-    matchPosteriorRecord,
-)
+from engine.coupled.PosteriorAttributeFuser import fuseVelocityA9A20, indexPosteriorsByPitch, matchPosteriorRecord
 from engine.coupled.ScoreMotifGraph import buildScoreMotifGraph
 from engine.coupled.StateTensor import StateTensor
 from engine.ingress.HallReverb import HallAcousticProfile
-from engine.Schema import CamelModel, CandidateNoteGraph, HairpinEvent, InstrumentationPreset, MixerSolution, NoteEvent
-from engine.synthesis.SphereManifold import (
-    SphereBarNode,
-    SphereManifoldProfile,
-    buildSphereEmotionalManifold,
+from engine.Schema import (
+    CamelModel, CandidateNoteGraph, FormMarkerEvent, HairpinEvent,
+    InstrumentationPreset, MixerSolution, NoteEvent,
 )
+from engine.structure.BarGridSSOT import resolveBeatStepForMeter
+from engine.synthesis.SphereManifold import (
+    SphereBarNode, SphereManifoldProfile, _harmonicMeanBpm, buildSphereEmotionalManifold,
+)
+
+__all__ = [
+    "ClosedLoopRMSCalibrationReport", "EnsembleTier", "FeatureRoutingPlan", "GlobalControllerReport",
+    "InstrumentArchetype", "MUSESOUNDS_1NOTE_DBFS", "PitchFrontendMode", "PopulisBarDescriptor",
+    "buildDualEntitySphereHairpins", "calibrateBeatDynamicsClosedLoopRms", "classifyInstrumentArchetype",
+    "evaluateDryWavEnvelopeMetrics", "planFeatureRouting", "reconcileHairpinsToCalibratedDynamics",
+    "runGlobalController", "solveMusesoundsInverseBeatDynamics", "syncDualEntitySphereHairpins",
+]
 
 
 class GlobalControllerReport(CamelModel):
     """Centralized telemetry from `GlobalController` (unified conductor/captain)."""
 
-    totalBars: int = 0
-    totalBeats: int = 0
+    totalBars: int = Field(default=0, ge=0)
+    totalBeats: int = Field(default=0, ge=0)
     suddenTempoBreakpoints: list[int] = Field(default_factory=list)
     suddenDynamicBreakpoints: list[int] = Field(default_factory=list)
-    tempoJitterBeforeBpm: float = 0.0
-    tempoJitterAfterBpm: float = 0.0
-    timeIntegralDriftMs: float = 0.0
-    populisChainsCount: int = 0
-    populisPreferredBars: int = 0
-    scalarOctaveSplitsFixed: int = 0
-    scalarHandFlipsSmoothed: int = 0
-    populisArticulationGlitchesCleared: int = 0
-    printedDynamicChanges: int = 0
-    musesoundsHiddenDynTransitions: int = 0
-    spherePrintHairpins: int = 0
-    spherePerformHairpins: int = 0
-    spherePerformKnots: int = 0
-    velocitySpreadP90P10: float = 0.0
+    tempoJitterBeforeBpm: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
+    tempoJitterAfterBpm: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
+    timeIntegralDriftMs: float = Field(default=0.0, allow_inf_nan=False)
+    populisChainsCount: int = Field(default=0, ge=0)
+    populisPreferredBars: int = Field(default=0, ge=0)
+    scalarOctaveSplitsFixed: int = Field(default=0, ge=0)
+    scalarHandFlipsSmoothed: int = Field(default=0, ge=0)
+    populisArticulationGlitchesCleared: int = Field(default=0, ge=0)
+    printedDynamicChanges: int = Field(default=0, ge=0)
+    musesoundsHiddenDynTransitions: int = Field(default=0, ge=0)
+    spherePrintHairpins: int = Field(default=0, ge=0)
+    spherePerformHairpins: int = Field(default=0, ge=0)
+    spherePerformKnots: int = Field(default=0, ge=0)
+    velocitySpreadP90P10: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
 
 
 def _smoothSphereBarNodes(
@@ -89,13 +77,22 @@ def _smoothSphereBarNodes(
     nBars: int,
     beatsPerBar: int,
 ) -> tuple[list[SphereBarNode], np.ndarray]:
-    cutsBar = sorted({0, nBars} | {b for b in suddenBars if 0 < b < nBars})
-    thetasArr = _smoothSegmentArray(np.array([bn.thetaRad for bn in baseBars], dtype=np.float64), cutsBar, 1.0)
-    phisArr = _smoothSegmentArray(np.array([bn.phiRad for bn in baseBars], dtype=np.float64), cutsBar, 1.1)
-    radsArr = _smoothSegmentArray(np.array([bn.radius for bn in baseBars], dtype=np.float64), cutsBar, 1.0)
+    if not baseBars or nBars <= 0:
+        return [], np.zeros(0, dtype=np.float64)
+    nEff = len(baseBars)
+    rawTheta = np.array([bn.thetaRad for bn in baseBars], dtype=np.float64)
+    rawPhi = np.array([bn.phiRad for bn in baseBars], dtype=np.float64)
+    rawRad = np.array([bn.radius for bn in baseBars], dtype=np.float64)
+    if not (np.all(np.isfinite(rawTheta)) and np.all(np.isfinite(rawPhi)) and np.all(np.isfinite(rawRad))):
+        raise ValueError("Non-finite coordinate in SphereBarNode (thetaRad/phiRad/radius)")
+    cutsBar = sorted({0, nEff} | {b for b in suddenBars if 0 < b < nEff})
+    thetasArr = _smoothSegmentArray(rawTheta, cutsBar, 1.0)
+    phisArr = _smoothSegmentArray(rawPhi, cutsBar, 1.1)
+    radsArr = _smoothSegmentArray(rawRad, cutsBar, 1.0)
+    bpb = max(1, beatsPerBar)
     connected: list[SphereBarNode] = []
     for mI, bn in enumerate(baseBars):
-        b0, b1 = mI * beatsPerBar, min(len(smoothBeatBpms), (mI + 1) * beatsPerBar)
+        b0, b1 = mI * bpb, min(len(smoothBeatBpms), (mI + 1) * bpb)
         mBpms = smoothBeatBpms[b0:b1] if b0 < len(smoothBeatBpms) else [bn.meanBpm]
         connected.append(
             bn.model_copy(
@@ -103,7 +100,7 @@ def _smoothSphereBarNodes(
                     "thetaRad": round(float(thetasArr[mI]), 4),
                     "phiRad": round(float(phisArr[mI]), 4),
                     "radius": round(float(max(0.05, radsArr[mI])), 4),
-                    "meanBpm": round(float(np.mean(mBpms)), 2),
+                    "meanBpm": round(_harmonicMeanBpm(mBpms, bn.meanBpm), 2),
                     "beatBpms": mBpms,
                 }
             )
@@ -111,26 +108,42 @@ def _smoothSphereBarNodes(
     return connected, phisArr
 
 
-def _flagTopVoiceNotes(notes: list[NoteEvent]) -> list[bool]:
-    orderedIdx = sorted(range(len(notes)), key=lambda i: (notes[i].onsetSec, -notes[i].midiPitch))
-    isTopVoice = [False] * len(notes)
+def _flagGroupTopVoices(indices: list[int], notes: list[NoteEvent], out: list[bool]) -> None:
+    ordered = sorted(indices, key=lambda i: (notes[i].onsetSec, -notes[i].midiPitch))
     clS = 0
-    while clS < len(orderedIdx):
-        tR = notes[orderedIdx[clS]].onsetSec
+    while clS < len(ordered):
+        tR = notes[ordered[clS]].onsetSec
         clE = clS + 1
-        while clE < len(orderedIdx) and (notes[orderedIdx[clE]].onsetSec - tR) <= 0.032:
+        while clE < len(ordered) and (notes[ordered[clE]].onsetSec - tR) <= 0.032:
             clE += 1
-        bestI = max(orderedIdx[clS:clE], key=lambda idx_n: notes[idx_n].midiPitch)
-        isTopVoice[bestI] = True
+        cluster = ordered[clS:clE]
+        maxPitch = max(notes[i].midiPitch for i in cluster)
+        for i in cluster:
+            if notes[i].midiPitch == maxPitch:
+                out[i] = True
         clS = clE
+
+
+def _flagTopVoiceNotes(notes: list[NoteEvent], isMultiInst: bool = False) -> list[bool]:
+    isTopVoice = [False] * len(notes)
+    if not notes:
+        return isTopVoice
+    if isMultiInst:
+        byInst: dict[str, list[int]] = {}
+        for idx, n in enumerate(notes):
+            byInst.setdefault(n.instrumentId, []).append(idx)
+        for idxs in byInst.values():
+            _flagGroupTopVoices(idxs, notes, isTopVoice)
+    else:
+        _flagGroupTopVoices(list(range(len(notes))), notes, isTopVoice)
     return isTopVoice
 
 
 def _noteVoicingDelta(instrumentId: str, isTop: bool, isTwoHandPiano: bool) -> float:
     if isTwoHandPiano:
-        if instrumentId == "piano_rh":
-            return 3.0 if isTop else 1.0
-        return 0.0
+        if isTop:
+            return 3.0
+        return 1.0 if instrumentId.endswith("_rh") else 0.0
     return 2.0 if isTop else 0.0
 
 
@@ -140,17 +153,17 @@ def _resolveNoteDynamicWithMixer(
     isMultiInst: bool,
     mixerDynamics: dict[str, str] | None,
 ) -> str:
-    """R11: Blend per-instrument `MixerSolution.instrumentDynamics` on multi-instrument ensembles."""
+    """R11: Blend per-instrument `MixerSolution.instrumentDynamics` across full 8-level `ppp..fff`."""
     if not isMultiInst or not mixerDynamics:
         return baseDyn
     instDyn = mixerDynamics.get(instrumentId)
-    if instDyn not in _DYN_LEVELS or baseDyn not in _DYN_LEVELS:
+    if instDyn not in _MUSESOUNDS_DYN_ORDER or baseDyn not in _MUSESOUNDS_DYN_ORDER:
         return baseDyn
-    # Blend bar contour with instrument timbre-balance offset (+/- 1 dynamic step max)
-    baseRank = _DYN_LEVELS.index(baseDyn)
-    instRank = _DYN_LEVELS.index(instDyn)
-    adjRank = max(0, min(len(_DYN_LEVELS) - 1, baseRank + int(np.clip(instRank - 3, -1, 1))))
-    return _DYN_LEVELS[adjRank]
+    mfIdx = _MUSESOUNDS_DYN_ORDER.index("mf")
+    baseRank = _MUSESOUNDS_DYN_ORDER.index(baseDyn)
+    instRank = _MUSESOUNDS_DYN_ORDER.index(instDyn)
+    adjRank = max(0, min(len(_MUSESOUNDS_DYN_ORDER) - 1, baseRank + int(np.clip(instRank - mfIdx, -1, 1))))
+    return _MUSESOUNDS_DYN_ORDER[adjRank]
 
 
 def _noteBeatIndex(
@@ -160,6 +173,8 @@ def _noteBeatIndex(
     maxIdx: int,
 ) -> int:
     """Match GridViterbiDP's +0.045-beat early-downbeat wraparound guard so bar dynamics land on div 0."""
+    if not beatSpans or maxIdx < 0:
+        return 0
     kBeat = max(0, min(maxIdx, int(np.searchsorted(beatStarts, onsetSec, side="right")) - 1))
     if kBeat + 1 < len(beatSpans):
         bT0, bT1 = beatSpans[kBeat]
@@ -168,51 +183,77 @@ def _noteBeatIndex(
     return kBeat
 
 
-def _shapeConnectedNoteVelocities(
-    ergNotes: list[NoteEvent],
+def _validateBeatSpansAndRms(
     beatSpans: list[tuple[float, float]],
     smoothBeatRmsDb: np.ndarray,
     phisArr: np.ndarray,
-    printedBarDyns: list[str],
-    suddenBeats: set[int],
-    suddenBars: set[int],
-    nBars: int,
-    beatsPerBar: int,
-    isTwoHandPiano: bool,
-    stateTensor: StateTensor | None = None,
-    mixerSolution: MixerSolution | None = None,
-    nPresetInstruments: int = 1,
+) -> None:
+    if not np.all(np.isfinite(smoothBeatRmsDb)):
+        raise ValueError("Non-finite value in smoothBeatRmsDb")
+    if phisArr.size > 0 and not np.all(np.isfinite(phisArr)):
+        raise ValueError("Non-finite value in phisArr")
+    prevStart = -math.inf
+    for t0, t1 in beatSpans:
+        if not (math.isfinite(t0) and math.isfinite(t1)) or t1 < t0 or t0 < prevStart:
+            raise ValueError(f"beatSpans must be finite and monotonically non-decreasing, got ({t0}, {t1})")
+        prevStart = t0
+
+
+def _blendSingleNoteVelocity(
+    n: NoteEvent, eDb: float, bP06: float, relSpan: float, spanTrust: float,
+    phiDelta: float, voicingDelta: float, barDyn: str, isMultiInst: bool,
+    mixerDyns: dict[str, str] | None, postIdx: object | None,
+) -> NoteEvent:
+    absNorm = float(np.clip((eDb + 48.0) / 36.0, 0.0, 1.0))
+    relNorm = float(np.clip((eDb - bP06) / relSpan, 0.0, 1.0))
+    acousticTarget = 32.0 + 88.0 * ((1.0 - 0.5 * spanTrust) * absNorm + 0.5 * spanTrust * relNorm)
+    rawV = float(n.rawVelocity if n.rawVelocity is not None else n.velocity)
+    rec = matchPosteriorRecord(n.midiPitch, float(n.onsetSec), postIdx) if postIdx is not None else None
+    vFinal = fuseVelocityA9A20(rawV, acousticTarget, phiDelta, voicingDelta, rec)
+    dynLbl = _resolveNoteDynamicWithMixer(barDyn, n.instrumentId, isMultiInst, mixerDyns)
+    if dynLbl != barDyn and dynLbl in _MUSESOUNDS_DYN_ORDER and barDyn in _MUSESOUNDS_DYN_ORDER:
+        deltaRank = _MUSESOUNDS_DYN_ORDER.index(dynLbl) - _MUSESOUNDS_DYN_ORDER.index(barDyn)
+        vFinal = max(1, min(127, vFinal + 6 * deltaRank))
+    return n.model_copy(update={"velocity": vFinal, "dynamic": dynLbl})
+
+
+def _shapeConnectedNoteVelocities(
+    ergNotes: list[NoteEvent], beatSpans: list[tuple[float, float]], smoothBeatRmsDb: np.ndarray,
+    phisArr: np.ndarray, printedBarDyns: list[str], suddenBeats: set[int], suddenBars: set[int],
+    nBars: int, beatsPerBar: int, isTwoHandPiano: bool, stateTensor: StateTensor | None = None,
+    mixerSolution: MixerSolution | None = None, nPresetInstruments: int = 1,
 ) -> list[NoteEvent]:
+    if not ergNotes:
+        return []
+    if not beatSpans or smoothBeatRmsDb.size == 0:
+        return [n.model_copy() for n in ergNotes]
+    _validateBeatSpansAndRms(beatSpans, smoothBeatRmsDb, phisArr)
+    maxBeatIdx = min(len(beatSpans), int(smoothBeatRmsDb.size)) - 1
+    bpb, nBarsSafe = max(1, beatsPerBar), max(1, nBars)
     bP06 = float(np.percentile(smoothBeatRmsDb, 6))
-    bSpan = max(3.0, float(np.percentile(smoothBeatRmsDb, 95)) - bP06)
-    beatStarts = np.array([s[0] for s in beatSpans], dtype=np.float64) if beatSpans else np.array([0.0])
-    isTopVoice = _flagTopVoiceNotes(ergNotes)
-    breakBeats = set(suddenBeats) | {m * beatsPerBar for m in suddenBars}
-    postIdx = indexPosteriorsByPitch(stateTensor.posteriors) if (stateTensor is not None and stateTensor.posteriors) else None
+    rawSpan = float(np.percentile(smoothBeatRmsDb, 95)) - bP06
+    spanTrust, relSpan = float(np.clip(rawSpan / 18.0, 0.0, 1.0)), max(6.0, rawSpan)
+    beatStarts = np.array([s[0] for s in beatSpans[: maxBeatIdx + 1]], dtype=np.float64)
     isMultiInst = (not isTwoHandPiano) and nPresetInstruments > 1
+    isTopVoice = _flagTopVoiceNotes(ergNotes, isMultiInst=isMultiInst)
+    breakBeats = set(suddenBeats) | {m * bpb for m in suddenBars}
+    postIdx = indexPosteriorsByPitch(stateTensor.posteriors) if (stateTensor is not None and stateTensor.posteriors) else None
     mixerDyns = mixerSolution.instrumentDynamics if mixerSolution is not None else None
 
     finalNotes: list[NoteEvent] = []
     for idxN, n in enumerate(ergNotes):
-        kBeat = _noteBeatIndex(n.onsetSec, beatStarts, beatSpans, len(smoothBeatRmsDb) - 1)
-        mI = max(0, min(nBars - 1, kBeat // beatsPerBar))
+        kBeat = _noteBeatIndex(n.onsetSec, beatStarts, beatSpans, maxBeatIdx)
+        mI = max(0, min(nBarsSafe - 1, kBeat // bpb))
         bT0, bT1 = beatSpans[kBeat]
         frac = float(np.clip((n.onsetSec - bT0) / max(0.05, bT1 - bT0), 0.0, 1.0))
-        nxtK = min(len(smoothBeatRmsDb) - 1, kBeat + 1)
-        eDb = (
-            float(smoothBeatRmsDb[kBeat])
-            if nxtK in breakBeats
-            else float((1.0 - frac) * smoothBeatRmsDb[kBeat] + frac * smoothBeatRmsDb[nxtK])
-        )
-        acousticTarget = 50.0 + 58.0 * float(np.clip((eDb - bP06) / bSpan, 0.0, 1.0))
-        rawV = float(n.rawVelocity if n.rawVelocity is not None else n.velocity)
+        nxtK = min(maxBeatIdx, kBeat + 1)
+        eDb = float(smoothBeatRmsDb[kBeat]) if nxtK in breakBeats else float((1.0 - frac) * smoothBeatRmsDb[kBeat] + frac * smoothBeatRmsDb[nxtK])
         phiDelta = 2.5 * math.sin(float(phisArr[mI])) if mI < len(phisArr) else 0.0
         voicingDelta = _noteVoicingDelta(n.instrumentId, isTopVoice[idxN], isTwoHandPiano)
-        rec = matchPosteriorRecord(n.midiPitch, float(n.onsetSec), postIdx) if postIdx is not None else None
-        vFinal = fuseVelocityA9A20(rawV, acousticTarget, phiDelta, voicingDelta, rec)
         barDyn = printedBarDyns[mI] if mI < len(printedBarDyns) else n.dynamic
-        dynLbl = _resolveNoteDynamicWithMixer(barDyn, n.instrumentId, isMultiInst, mixerDyns)
-        finalNotes.append(n.model_copy(update={"velocity": vFinal, "dynamic": dynLbl}))
+        finalNotes.append(_blendSingleNoteVelocity(
+            n, eDb, bP06, relSpan, spanTrust, phiDelta, voicingDelta, barDyn, isMultiInst, mixerDyns, postIdx,
+        ))
     return finalNotes
 
 
@@ -223,13 +264,82 @@ def _collectBarVelocityStats(
     nBars: int,
     beatsPerBar: int,
 ) -> tuple[list[int], np.ndarray]:
+    if nBars <= 0:
+        return [], np.zeros(0, dtype=np.float64)
     barVels: list[list[int]] = [[] for _ in range(nBars)]
     for n in ergNotes:
-        mI = min(nBars - 1, _noteBarIndex(n.onsetSec, bts, tempoBpm, beatsPerBar) - 1)
+        mI = max(0, min(nBars - 1, _noteBarIndex(n.onsetSec, bts, tempoBpm, beatsPerBar) - 1))
         barVels[mI].append(n.velocity)
     barNoteCounts = [len(v) for v in barVels]
-    barPeakVel = np.array([float(np.percentile(v, 80)) if v else 64.0 for v in barVels], dtype=np.float64)
+    barPeakVel = np.array([float(np.percentile(v, 80)) if v else 0.0 for v in barVels], dtype=np.float64)
     return barNoteCounts, barPeakVel
+
+
+def _reintegrateBeatTimesFromBpms(bts: list[float], smoothBeatBpms: list[float]) -> list[float]:
+    """Re-integrate `beatTimesSec` from smoothed `beatTemposBpm` so quantizer & playback share 1 timeline."""
+    if len(bts) < 2 or not smoothBeatBpms:
+        return list(bts)
+    synced: list[float] = [float(bts[0])]
+    nBpms = len(smoothBeatBpms)
+    for k in range(len(bts) - 1):
+        bpmK = max(15.0, float(smoothBeatBpms[min(k, nBpms - 1)]))
+        synced.append(round(synced[-1] + 60.0 / bpmK, 6))
+    return synced
+
+
+def _twoStaffPairIds(preset: InstrumentationPreset) -> tuple[str, str] | None:
+    """Return `(rhId, lhId)` for any solo 2-staff keyboard/harp/organ preset, else None."""
+    if len(preset.instruments) != 2:
+        return None
+    ids = [inst.id for inst in preset.instruments]
+    rh = next((i for i in ids if i.endswith("_rh")), None)
+    lh = next((i for i in ids if i.endswith("_lh")), None)
+    if rh is None or lh is None or rh[:-3] != lh[:-3]:
+        return None
+    return rh, lh
+
+
+def _selectSphereLeadInstrument(preset: InstrumentationPreset, notes: list[NoteEvent]) -> str | None:
+    """Choose a non-empty staff for dual-entity sphere hairpins on solo 1- or 2-staff presets."""
+    pair = _twoStaffPairIds(preset)
+    if pair is not None:
+        rhId, lhId = pair
+        rhCount = sum(1 for n in notes if n.instrumentId == rhId)
+        lhCount = sum(1 for n in notes if n.instrumentId == lhId)
+        return lhId if (rhCount == 0 and lhCount > 0) else rhId
+    if len(preset.instruments) == 1:
+        return preset.instruments[0].id
+    return None
+
+
+def _buildAlignedPosteriorProxy(
+    origNotes: list[NoteEvent],
+    ergNotes: list[NoteEvent],
+    stateTensor: StateTensor | None,
+) -> StateTensor | None:
+    """Preserve posterior velocity matching after ergonomics octave shifts without mutating `stateTensor`."""
+    if stateTensor is None or not stateTensor.posteriors or not origNotes or not ergNotes:
+        return stateTensor
+    origByKey = {(n.midiPitch, round(float(n.onsetSec), 3)) for n in origNotes}
+    shifted = [n for n in ergNotes if (n.midiPitch, round(float(n.onsetSec), 3)) not in origByKey]
+    if not shifted:
+        return stateTensor
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    postIdx = indexPosteriorsByPitch(stateTensor.posteriors)
+    extra = []
+    for n in shifted:
+        if matchPosteriorRecord(n.midiPitch, float(n.onsetSec), postIdx) is not None:
+            continue
+        for delta in (-12, 12, -24, 24):
+            rec = matchPosteriorRecord(n.midiPitch + delta, float(n.onsetSec), postIdx)
+            if rec is not None:
+                extra.append(replace(rec, midiPitch=n.midiPitch, onsetSec=float(n.onsetSec)))
+                break
+    if not extra:
+        return stateTensor
+    return SimpleNamespace(posteriors=list(stateTensor.posteriors) + extra)  # type: ignore[return-value]
 
 
 def _buildSphereHairpinsForPreset(
@@ -243,11 +353,12 @@ def _buildSphereHairpinsForPreset(
     suddenBeats: set[int],
     suddenBars: set[int],
     beatsPerBar: int,
+    activeNotes: list[NoteEvent] | None = None,
 ) -> tuple[list[HairpinEvent], int, int, int]:
-    isGrand = len(preset.instruments) == 2 and {i.id for i in preset.instruments} == {"piano_rh", "piano_lh"}
-    if not (isGrand or len(preset.instruments) == 1):
-        return list(baseGraph.hairpins), 0, 0, hiddenDynTransitions
-    leadId = "piano_rh" if isGrand else preset.instruments[0].id
+    notesForLead = activeNotes if activeNotes is not None else baseGraph.notes
+    leadId = _selectSphereLeadInstrument(preset, notesForLead)
+    if leadId is None:
+        return list(baseGraph.hairpins), 0, 0, 0
     return buildDualEntitySphereHairpins(
         beatPlaybackDynamics=hiddenBeatDyns,
         beatSpans=beatSpans,
@@ -260,7 +371,23 @@ def _buildSphereHairpinsForPreset(
     )
 
 
-def _fermataBeatIndices(formMarkers: list, beatsPerBar: int, nBeats: int) -> set[int]:
+def _resolveDominantArchetype(preset: InstrumentationPreset, notes: list[NoteEvent]) -> InstrumentArchetype:
+    """Select dominant active instrument archetype so mixed ensembles do not lock onto `instruments[0]`."""
+    if not preset.instruments:
+        return "hammered_plucked_poly"
+    instById = {inst.id: inst for inst in preset.instruments}
+    archCounts: dict[InstrumentArchetype, int] = {}
+    for n in notes:
+        spec = instById.get(n.instrumentId)
+        if spec is not None:
+            arch = classifyInstrumentArchetype(spec)
+            archCounts[arch] = archCounts.get(arch, 0) + 1
+    if archCounts:
+        return max(archCounts.items(), key=lambda kv: kv[1])[0]
+    return classifyInstrumentArchetype(preset.instruments[0])
+
+
+def _fermataBeatIndices(formMarkers: list[FormMarkerEvent], beatsPerBar: int, nBeats: int) -> set[int]:
     return {
         fm.measureNumber * beatsPerBar - 1
         for fm in formMarkers
@@ -278,51 +405,34 @@ def _countNotesByInst(notes: list[NoteEvent], preset: InstrumentationPreset) -> 
 
 
 def _assembleGcOutput(
-    baseGraph: CandidateNoteGraph,
-    baseProfile: SphereManifoldProfile,
-    preset: InstrumentationPreset,
-    finalNotes: list[NoteEvent],
-    sphereHairpins: list[HairpinEvent],
-    smoothBeatBpms: list[float],
-    hiddenBeatDyns: list[str],
-    connectedBars: list[SphereBarNode],
-    preferredGrids: dict[int, str],
-    populisDescs: list[PopulisBarDescriptor],
-    suddenBeats: set[int],
-    suddenBars: set[int],
-    metrics: dict[str, float | int],
+    baseGraph: CandidateNoteGraph, baseProfile: SphereManifoldProfile, preset: InstrumentationPreset,
+    finalNotes: list[NoteEvent], sphereHairpins: list[HairpinEvent], smoothBeatBpms: list[float],
+    hiddenBeatDyns: list[str], connectedBars: list[SphereBarNode], preferredGrids: dict[int, str],
+    populisDescs: list[PopulisBarDescriptor], suddenBeats: set[int], suddenBars: set[int],
+    metrics: dict[str, float | int], syncedBeatTimes: list[float] | None = None,
 ) -> tuple[CandidateNoteGraph, SphereManifoldProfile, GlobalControllerReport]:
     counts, velSpread = _countNotesByInst(finalNotes, preset)
     connectedProfile = baseProfile.model_copy(update={"beatTemposBpm": smoothBeatBpms, "bars": connectedBars})
     gcReport = GlobalControllerReport(
-        totalBars=int(metrics["n_bars"]),
-        totalBeats=len(smoothBeatBpms),
-        suddenTempoBreakpoints=sorted(suddenBeats),
-        suddenDynamicBreakpoints=sorted(m + 1 for m in suddenBars),
-        tempoJitterBeforeBpm=float(metrics["jitter_before"]),
-        tempoJitterAfterBpm=float(metrics["jitter_after"]),
+        totalBars=int(metrics["n_bars"]), totalBeats=len(smoothBeatBpms),
+        suddenTempoBreakpoints=sorted(suddenBeats), suddenDynamicBreakpoints=sorted(m + 1 for m in suddenBars),
+        tempoJitterBeforeBpm=float(metrics["jitter_before"]), tempoJitterAfterBpm=float(metrics["jitter_after"]),
         timeIntegralDriftMs=float(metrics["drift_ms"]),
         populisChainsCount=len({d.chainId for d in populisDescs}) if populisDescs else 0,
-        populisPreferredBars=len(preferredGrids),
-        scalarOctaveSplitsFixed=int(metrics["oct_fixed"]),
+        populisPreferredBars=len(preferredGrids), scalarOctaveSplitsFixed=int(metrics["oct_fixed"]),
         scalarHandFlipsSmoothed=int(metrics["flips_fixed"]),
         populisArticulationGlitchesCleared=int(metrics["art_cleared"]),
         printedDynamicChanges=int(metrics["dyn_changes"]),
         musesoundsHiddenDynTransitions=int(metrics["hidden_dyn_transitions"]),
-        spherePrintHairpins=int(metrics["n_sp_print"]),
-        spherePerformHairpins=int(metrics["n_sp_perf"]),
-        spherePerformKnots=int(metrics["n_sp_knots"]),
-        velocitySpreadP90P10=velSpread,
+        spherePrintHairpins=int(metrics["n_sp_print"]), spherePerformHairpins=int(metrics["n_sp_perf"]),
+        spherePerformKnots=int(metrics["n_sp_knots"]), velocitySpreadP90P10=velSpread,
     )
     updatedGraph = baseGraph.model_copy(
         update={
-            "notes": finalNotes,
-            "notesPerInstrument": counts,
-            "hairpins": sphereHairpins,
-            "beatTemposBpm": smoothBeatBpms,
-            "beatPlaybackDynamics": hiddenBeatDyns,
-            "sphereProfile": connectedProfile.model_dump(),
-            "populisPreferredGrids": preferredGrids,
+            "notes": finalNotes, "notesPerInstrument": counts, "hairpins": sphereHairpins,
+            "beatTimesSec": syncedBeatTimes if syncedBeatTimes is not None else list(baseGraph.beatTimesSec),
+            "beatTemposBpm": smoothBeatBpms, "beatPlaybackDynamics": hiddenBeatDyns,
+            "sphereProfile": connectedProfile.model_dump(), "populisPreferredGrids": preferredGrids,
             "populisMotifAnchors": {
                 d.measureNumber: d.motifAnchorBar for d in populisDescs if d.motifAnchorBar is not None
             },
@@ -333,27 +443,45 @@ def _assembleGcOutput(
 
 
 def runGlobalController(
-    graph: CandidateNoteGraph,
-    audio: np.ndarray,
-    preset: InstrumentationPreset,
-    sampleRate: int = 44100,
-    hallProfile: HallAcousticProfile | None = None,
-    referenceDryAudio: np.ndarray | None = None,
-    stateTensor: StateTensor | None = None,
+    graph: CandidateNoteGraph, audio: np.ndarray, preset: InstrumentationPreset,
+    sampleRate: int = 44100, hallProfile: HallAcousticProfile | None = None,
+    referenceDryAudio: np.ndarray | None = None, stateTensor: StateTensor | None = None,
     mixerSolution: MixerSolution | None = None,
 ) -> tuple[CandidateNoteGraph, SphereManifoldProfile, GlobalControllerReport]:
     """Central Captain (`GlobalController`) coordinating expressive & structural internal features."""
+    if graph.timeSigDen <= 0 or graph.timeSigNum <= 0:
+        raise ValueError(f"Invalid time signature {graph.timeSigNum}/{graph.timeSigDen}")
+    twoStaffPair = _twoStaffPairIds(preset)
+    rawInsts = {n.instrumentId for n in graph.notes}
+    isSoloTwoStaff = twoStaffPair is not None
+    hasPianoTwoHands = isSoloTwoStaff or ("piano_rh" in rawInsts and "piano_lh" in rawInsts)
+    ergNotes, octFixed, flipsFixed = _enforceScalarRunErgonomics(graph.notes, isTwoHandPiano=hasPianoTwoHands)
+    ergGraph = graph.model_copy(update={"notes": ergNotes})
+
     baseGraph, baseProfile = buildSphereEmotionalManifold(
-        graph=graph, audio=audio, sampleRate=sampleRate,
+        graph=ergGraph, audio=audio, sampleRate=sampleRate,
         hallProfile=hallProfile, referenceDryAudio=referenceDryAudio,
     )
-    beatsPerBar = max(1, int(round(baseGraph.timeSigNum * (4.0 / baseGraph.timeSigDen))))
+    if baseGraph.timeSigDen <= 0 or baseGraph.timeSigNum <= 0:
+        raise ValueError(f"Invalid time signature {baseGraph.timeSigNum}/{baseGraph.timeSigDen}")
     bts = baseGraph.beatTimesSec
-    nBeats, nBars = len(baseProfile.beatTemposBpm), max(1, baseProfile.totalBars)
-    noteInsts = {n.instrumentId for n in baseGraph.notes}
-    isTwoHandPiano = "piano_rh" in noteInsts and "piano_lh" in noteInsts
+    beatsPerBar = max(
+        1,
+        int(
+            round(
+                resolveBeatStepForMeter(
+                    int(baseGraph.timeSigNum),
+                    int(baseGraph.timeSigDen),
+                    bts,
+                    60.0 / max(15.0, float(baseGraph.tempoBpm)),
+                    None,
+                )
+            )
+        ),
+    )
+    nBeats = len(baseProfile.beatTemposBpm)
+    nBars = max(1, len(baseProfile.bars) if baseProfile.bars else baseProfile.totalBars)
 
-    ergNotes, octFixed, flipsFixed = _enforceScalarRunErgonomics(baseGraph.notes, isTwoHandPiano=isTwoHandPiano)
     barRmsDb = np.array([bn.rmsDb for bn in baseProfile.bars], dtype=np.float64) if baseProfile.bars else np.full(nBars, -24.0)
     barNoteCounts, barPeakVel = _collectBarVelocityStats(ergNotes, bts, baseGraph.tempoBpm, nBars, beatsPerBar)
 
@@ -364,6 +492,7 @@ def runGlobalController(
     smoothBeatBpms, jitterBefore, jitterAfter, driftMs = _smoothConnectedTempoWave(
         baseProfile.beatTemposBpm, suddenBeats, _fermataBeatIndices(baseGraph.formMarkers, beatsPerBar, nBeats), 1.65
     )
+    syncedBts = _reintegrateBeatTimesFromBpms(bts, smoothBeatBpms)
 
     beatSpans, rawBeatRmsDb = _measureBeatSpansAndRms(
         audio, sampleRate, bts, baseGraph.durationSec, baseGraph.tempoBpm, max(1, nBeats)
@@ -376,30 +505,32 @@ def runGlobalController(
         nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars, minHoldBars=4
     )
 
-    primaryArch: InstrumentArchetype = (
-        classifyInstrumentArchetype(preset.instruments[0]) if preset.instruments else "hammered_plucked_poly"
+    posteriorView = _buildAlignedPosteriorProxy(graph.notes, ergNotes, stateTensor)
+    effPresetCount = 1 if isSoloTwoStaff else len(preset.instruments)
+    shapedNotes = _shapeConnectedNoteVelocities(
+        ergNotes, beatSpans, smoothBeatRmsDb, phisArr, printedBarDyns,
+        suddenBeats, suddenBars, nBars, beatsPerBar, isSoloTwoStaff,
+        stateTensor=posteriorView, mixerSolution=mixerSolution, nPresetInstruments=effPresetCount,
     )
-    hiddenBeatDyns, hiddenDynTransitions = solveMusesoundsInverseBeatDynamics(
-        ergNotes, baseGraph.pedals, beatSpans, smoothBeatRmsDb,
-        suddenBeats, suddenBars, beatsPerBar, primaryArch, hysteresisDb=2.0,
-        printedBarDyns=printedBarDyns,
-    )
+    primaryArch = _resolveDominantArchetype(preset, shapedNotes)
+    if nBeats > 0:
+        hiddenBeatDyns, hiddenDynTransitions = solveMusesoundsInverseBeatDynamics(
+            shapedNotes, baseGraph.pedals, beatSpans, smoothBeatRmsDb,
+            suddenBeats, suddenBars, beatsPerBar, primaryArch, hysteresisDb=2.0,
+            printedBarDyns=printedBarDyns,
+        )
+    else:
+        hiddenBeatDyns, hiddenDynTransitions = [], 0
     sphereHairpins, nSpPrint, nSpPerf, nSpKnots = _buildSphereHairpinsForPreset(
         baseGraph, preset, hiddenBeatDyns, hiddenDynTransitions,
         beatSpans, smoothBeatRmsDb, printedBarDyns, suddenBeats, suddenBars, beatsPerBar,
-    )
-    finalNotes = _shapeConnectedNoteVelocities(
-        ergNotes, beatSpans, smoothBeatRmsDb, phisArr, printedBarDyns,
-        suddenBeats, suddenBars, nBars, beatsPerBar, isTwoHandPiano,
-        stateTensor=stateTensor, mixerSolution=mixerSolution, nPresetInstruments=len(preset.instruments),
+        activeNotes=shapedNotes,
     )
     motifGraph = buildScoreMotifGraph(
-        notes=finalNotes, nBars=nBars, beatTimesSec=bts, tempoBpm=baseGraph.tempoBpm, beatsPerBar=beatsPerBar,
+        notes=shapedNotes, nBars=nBars, beatTimesSec=syncedBts, tempoBpm=baseGraph.tempoBpm, beatsPerBar=beatsPerBar,
     )
-    if stateTensor is not None and stateTensor.motifLedger is not None:
-        stateTensor.motifLedger.motifGraph = motifGraph
     finalNotes, preferredGrids, populisDescs, artCleared = _runPopulisNodeConsensus(
-        finalNotes, nBars, bts, baseGraph.tempoBpm, beatsPerBar, suddenBars, motifGraph=motifGraph,
+        shapedNotes, nBars, syncedBts, baseGraph.tempoBpm, beatsPerBar, suddenBars, motifGraph=motifGraph,
     )
     return _assembleGcOutput(
         baseGraph, baseProfile, preset, finalNotes, sphereHairpins, smoothBeatBpms,
@@ -409,4 +540,5 @@ def runGlobalController(
             oct_fixed=octFixed, flips_fixed=flipsFixed, art_cleared=artCleared, dyn_changes=dynChanges,
             hidden_dyn_transitions=hiddenDynTransitions, n_sp_print=nSpPrint, n_sp_perf=nSpPerf, n_sp_knots=nSpKnots,
         ),
+        syncedBeatTimes=syncedBts,
     )

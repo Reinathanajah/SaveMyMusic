@@ -17,7 +17,7 @@ from engine.dna.BarPacker import (
     packGraphToBarFootprints,
 )
 from engine.Schema import CandidateNoteGraph, NoteEvent, QuantizedSlot, StructureMap
-from engine.structure.BarGridSSOT import beatsPerBarForMeter, buildCanonicalBarWindows
+from engine.structure.BarGridSSOT import beatsPerBarForMeter, buildCanonicalBarWindows, resolveBeatStepForMeter
 
 
 def test_fx8_1_lead_in_does_not_corrupt_bar1_and_no_mega_bar_tail() -> None:
@@ -600,3 +600,23 @@ def test_rf3_04_all_seven_bar_grid_callers_match_ssot_compound_odd_and_lead_in()
     for fn in (_computeBarBounds, _barTimeBoundsFromGraph, computeBarBounds):
         gotLead = fn(gLead)
         assert gotLead[0][1] == pytest.approx(1.5, abs=1e-3), f"{fn.__module__} ignored leadInSec=1.5: {gotLead[0]}"
+
+
+def test_rf5_01_odd_eighth_meter_beat_step_and_compound_parity() -> None:
+    """[RF5-01] Odd /8 meters (5/8, 7/8, 11/8, 2/8, 3/8) with eighth-note beats must resolve to num steps."""
+    # Eighth-note beat grids (dt=0.25s at quarter tempoBpm=120 -> secPerBeat=0.50s)
+    for num, nBeats in ((5, 10), (7, 14), (11, 22), (2, 8), (3, 9)):
+        btsEighth = [round(0.25 * i, 4) for i in range(nBeats)]
+        assert resolveBeatStepForMeter(num, 8, btsEighth, 0.50, None) == pytest.approx(float(num), abs=1e-6), (
+            f"Odd {num}/8 with eighth-note beats failed to resolve step={float(num)}"
+        )
+
+    # Quarter-note beat grids (dt=0.50s) on odd /8 meters must preserve fractional quarter step (2.5, 3.5)
+    for num, expectedQ in ((5, 2.5), (7, 3.5)):
+        btsQuarter = [round(0.50 * i, 4) for i in range(12)]
+        assert resolveBeatStepForMeter(num, 8, btsQuarter, 0.50, None) == pytest.approx(expectedQ, abs=1e-6)
+
+    # Compound /8 meters (6/8, 9/8, 12/8) with dotted-quarter beats (dt=0.75s) must stay 2.0, 3.0, 4.0
+    for num, expectedCompound in ((6, 2.0), (9, 3.0), (12, 4.0)):
+        btsDotted = [round(0.75 * i, 4) for i in range(12)]
+        assert resolveBeatStepForMeter(num, 8, btsDotted, 0.50, None) == pytest.approx(expectedCompound, abs=1e-6)

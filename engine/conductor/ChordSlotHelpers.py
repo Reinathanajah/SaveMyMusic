@@ -22,7 +22,7 @@ def _isTightStepwiseScalePair(
     dt: float,
     minDp: int,
 ) -> bool:
-    if minDp not in (1, 2) or dt < 0.008:
+    if minDp not in (1, 2) or dt < 0.012:
         return False
     durNext = nextItem[1] - nextItem[0]
     durNear = min(x[1] - x[0] for x in curCluster if abs(pNext - x[2].midiPitch) in (1, 2))
@@ -43,7 +43,7 @@ def _isFastShortMelodicPair(
 
 
 def _shouldMergeIntoChord(curCluster: list[_RawSlot], nextItem: _RawSlot) -> bool:
-    """Adaptive pitch-motion-aware chord window preserving rapid stepwise runs and repeated pitches."""
+    """Adaptive pitch-motion-aware chord window preserving 2nd/Maj7 chords, rapid stepwise runs, and repeats."""
     dt = nextItem[0] - curCluster[0][0]
     if dt > 0.042:
         return False
@@ -54,7 +54,14 @@ def _shouldMergeIntoChord(curCluster: list[_RawSlot], nextItem: _RawSlot) -> boo
     if dt <= 0.016:
         return not _isTightStepwiseScalePair(curCluster, nextItem, pNext, dt, minDp)
     if minDp in (1, 2):
-        return False
+        # Preserve sustained rolled multi-note Maj7/added-2nd chords while keeping rapid scales separate
+        isSustainedChord = (
+            len(curCluster) >= 2
+            and dt <= 0.032
+            and (nextItem[1] - nextItem[0]) >= 0.14
+            and all((x[1] - x[0]) >= 0.14 for x in curCluster)
+        )
+        return isSustainedChord
     return not _isFastShortMelodicPair(curCluster, nextItem, dt, minDp)
 
 
@@ -63,23 +70,21 @@ def _bucketClustersByBeat(
     nBeats: int,
     beatTimesSec: list[float],
     tempoBpm: float,
-    beatsPerMeasure: int = 4,
 ) -> tuple[list[float], dict[int, list[int]]]:
     useDynamic = len(beatTimesSec) >= 2
     spb = 60.0 / max(20.0, float(tempoBpm))
     clBeats: list[float] = []
     byBeat: dict[int, list[int]] = {}
-    bpbI = max(1, int(beatsPerMeasure))
     for ci, cl in enumerate(clusters):
+        if not cl:
+            clBeats.append(0.0)
+            continue
         tRep = float(cl[0][0])
-        bp = (
-            mapTimeToFractionalBeat(tRep, beatTimesSec, tempoBpm)
-            if useDynamic
-            else max(0.0, tRep / spb)
-        )
+        bp = mapTimeToFractionalBeat(tRep, beatTimesSec, tempoBpm) if useDynamic else (tRep / spb)
         clBeats.append(bp)
-        bIdx = max(0, min(nBeats - 1, int(math.floor(bp + 0.045))))
-        byBeat.setdefault(bIdx, []).append(ci)
+        rawIdx = int(math.floor(bp + 0.045))
+        if 0 <= rawIdx < nBeats:
+            byBeat.setdefault(rawIdx, []).append(ci)
     return clBeats, byBeat
 
 
@@ -89,14 +94,15 @@ def _leftAlignLeadingSextupletBeat(
     clBeats: list[float],
     bIdx: int,
 ) -> None:
-    """Left-align 5-attack 1/24 beats when slot @0 is empty and first attack is <= 0.22 beat late."""
+    """Left-align 4-5 attack 1/24 beats when slot @0 is empty and first attack is <= 0.28 beat late."""
     baseDiv = bIdx * DIVISIONS_PER_QUARTER
     firstCl = aligned[cIndices[0]]
     if firstCl[0][3] <= baseDiv or (clBeats[cIndices[0]] - bIdx) > 0.28:
         return
     usedSlots: list[int] = [0]
     for ci in cIndices[1:]:
-        rawK = max(usedSlots[-1] + 1, min(5, int(round((clBeats[ci] - bIdx) * 6.0))))
+        targetK = int(round((clBeats[ci] - bIdx) * 6.0))
+        rawK = min(5, max(usedSlots[-1] + 1, targetK))
         usedSlots.append(rawK)
     for kIdx in range(len(usedSlots) - 2, -1, -1):
         if usedSlots[kIdx] >= usedSlots[kIdx + 1]:
@@ -105,9 +111,24 @@ def _leftAlignLeadingSextupletBeat(
         sNew = baseDiv + slotK * 4
         eMin = sNew + 4
         aligned[ci] = [
-            (t0, t1, ne, sNew, max(eMin, oldE) if (oldE - sNew) >= 12 else eMin, "1/24")
+            (t0, t1, ne, sNew, max(eMin, oldE) if (oldE - sNew) >= 8 else eMin, "1/24")
             for t0, t1, ne, _oldS, oldE, _oldG in aligned[ci]
         ]
+
+
+def _isUniformSubdivisionBeat(
+    cIndices: list[int],
+    clBeats: list[float],
+    bIdx: int,
+    kReq: int,
+) -> bool:
+    """Verify attacks genuinely approximate uniform `[0, 1/kReq, ..., (kReq-1)/kReq]` (protect syncopation/rests)."""
+    fracs = [clBeats[ci] - bIdx for ci in cIndices]
+    idealStep = 1.0 / float(kReq)
+    if fracs[0] > min(0.18, 0.90 * idealStep):
+        return False
+    maxDev = max(abs(fracs[k] - k * idealStep) for k in range(kReq))
+    return maxDev <= min(0.11, 0.42 * idealStep)
 
 
 def _alignEqualCardinalityBeatClusters(
@@ -117,10 +138,11 @@ def _alignEqualCardinalityBeatClusters(
     tempoBpm: float,
     beatsPerMeasure: int = 4,
 ) -> list[list[_RawSlot]]:
-    """Snap exact-cardinality sextuplet/triplet/32nd beats onto exact equal slots."""
+    """Snap exact-cardinality sextuplet/triplet/32nd beats onto exact equal slots without flattening syncopation."""
+    _ = beatsPerMeasure
     if not clusters or not beatGrids:
         return clusters
-    clBeats, byBeat = _bucketClustersByBeat(clusters, len(beatGrids), beatTimesSec, tempoBpm, beatsPerMeasure)
+    clBeats, byBeat = _bucketClustersByBeat(clusters, len(beatGrids), beatTimesSec, tempoBpm)
     expectedCard: dict[GridName, tuple[int, int]] = {"1/24": (6, 4), "1/12": (3, 8), "1/32": (8, 3)}
     aligned = [list(cl) for cl in clusters]
     for bIdx, cIndices in byBeat.items():
@@ -133,12 +155,14 @@ def _alignEqualCardinalityBeatClusters(
             continue
         if len(cIndices) != kReq or (clBeats[cIndices[-1]] - clBeats[cIndices[0]]) < 0.42:
             continue
+        if not _isUniformSubdivisionBeat(cIndices, clBeats, bIdx, kReq):
+            continue
         baseDiv = bIdx * DIVISIONS_PER_QUARTER
         for slotK, ci in enumerate(cIndices):
             sNew = baseDiv + slotK * step
             eMin = sNew + step
             aligned[ci] = [
-                (t0, t1, ne, sNew, max(eMin, oldE) if (oldE - sNew) >= 3 * step else eMin, gName)
+                (t0, t1, ne, sNew, max(eMin, oldE) if (oldE - sNew) >= 2 * step else eMin, gName)
                 for t0, t1, ne, _oldS, oldE, _oldG in aligned[ci]
             ]
     return aligned
@@ -146,22 +170,33 @@ def _alignEqualCardinalityBeatClusters(
 
 def _localSpb(absDiv: int, bts: list[float], spbFallback: float) -> float:
     if len(bts) >= 2:
+        for idx, tVal in enumerate(bts):
+            if not math.isfinite(tVal):
+                raise ValueError(f"Non-finite beatTimesSec[{idx}] = {tVal!r}")
+            if idx > 0 and float(tVal) <= float(bts[idx - 1]):
+                raise ValueError(f"Non-monotonic beatTimesSec at idx {idx}: {tVal} <= {bts[idx - 1]}")
         b = min(len(bts) - 2, max(0, absDiv // DIVISIONS_PER_QUARTER))
-        return max(0.18, float(bts[b + 1] - bts[b]))
-    return spbFallback
+        return max(0.12, float(bts[b + 1] - bts[b]))
+    return max(0.12, float(spbFallback))
 
 
-def _activeSustainEndSec(t0: float, pedSpans: list[tuple[float, float]]) -> float | None:
+def _activeSustainEndSec(
+    t0: float,
+    pedSpans: list[tuple[float, float]],
+    offsetSec: float | None = None,
+) -> float | None:
+    """Return latest sustain pedal release active before/at note release (no +160ms future lookahead)."""
+    maxStart = min(offsetSec + 0.03, t0 + 0.16) if offsetSec is not None else (t0 + 0.03)
     bestEnd: float | None = None
     for ps, pe in pedSpans:
-        if ps > t0 + 0.16:
-            break
-        if ps <= t0 + 0.16 and pe >= t0 + 0.08:
+        if ps <= maxStart and pe >= t0 + 0.02:
             bestEnd = pe if bestEnd is None else max(bestEnd, pe)
     return bestEnd
 
 
 def _groupOnsetClusters(rawSlots: list[_RawSlot]) -> list[list[_RawSlot]]:
+    if not rawSlots:
+        return []
     clusters: list[list[_RawSlot]] = []
     cur = [rawSlots[0]]
     for item in rawSlots[1:]:
@@ -172,6 +207,18 @@ def _groupOnsetClusters(rawSlots: list[_RawSlot]) -> list[list[_RawSlot]]:
             cur = [item]
     clusters.append(cur)
     return clusters
+
+
+def _interpBarTimeSec(bts: list[float], beatPos: float) -> float | None:
+    lo = int(math.floor(beatPos))
+    frac = beatPos - lo
+    if lo < 0 or lo >= len(bts):
+        return None
+    if frac <= 1e-9:
+        return float(bts[lo])
+    if lo + 1 >= len(bts):
+        return None
+    return float(bts[lo]) + frac * float(bts[lo + 1] - bts[lo])
 
 
 def _guardBarlineScaleSpillover(
@@ -185,18 +232,18 @@ def _guardBarlineScaleSpillover(
     bts: list[float],
     tempoBpm: float,
 ) -> tuple[int, GridName]:
-    """Keep rapid stepwise scale notes whose true raw onset precedes a barline inside their measure."""
-    if len(cl) != 1 or anchor[2].durationSec >= 0.14 or len(bts) < 2:
+    """Keep rapid stepwise scale notes whose true raw onset precedes a barline inside their exact measure."""
+    if len(cl) != 1 or anchor[2].durationSec >= 0.14 or len(bts) < 2 or measureDivs <= 0:
         return sDiv, gName
-    bpbI = max(1, measureDivs // DIVISIONS_PER_QUARTER)
+    beatsPerBar = float(measureDivs) / float(DIVISIONS_PER_QUARTER)
     rawBpA = mapTimeToFractionalBeat(anchor[0], bts, tempoBpm)
-    rawBarA = int(math.floor(max(0.0, rawBpA) / float(bpbI)))
+    rawBarA = int(math.floor(max(0.0, rawBpA) / beatsPerBar))
     barEndA = (rawBarA + 1) * measureDivs
-    lastBIdx = (rawBarA + 1) * bpbI - 1
+    lastBIdx = max(0, (barEndA - 1) // DIVISIONS_PER_QUARTER)
     lastBeatIs32nd = (0 <= lastBIdx < len(beatGrids)) and (beatGrids[lastBIdx] == "1/32")
-    if not (lastBeatIs32nd and sDiv == barEndA and (rawBarA + 1) * bpbI < len(bts)):
+    barTNext = _interpBarTimeSec(bts, float(rawBarA + 1) * beatsPerBar)
+    if not (lastBeatIs32nd and sDiv == barEndA and barTNext is not None):
         return sDiv, gName
-    barTNext = bts[(rawBarA + 1) * bpbI]
     hasRapidPrev = (
         bool(chords) and chords[-1][0] >= rawBarA * measureDivs and _GRID_STEPS[chords[-1][2]] <= 4
     )
@@ -211,27 +258,21 @@ def _dedupClusterByPitch(
     gName: GridName,
     beatGrids: list[GridName],
 ) -> list[_ChordSlot]:
+    if not cl:
+        return []
     step = _GRID_STEPS[gName]
     byPitch: dict[int, tuple[int, NoteEvent]] = {}
-    overflowSamePitch: list[tuple[int, NoteEvent]] = []
     for _, _, ne, _, eD, _ in cl:
         eClamped = max(sDiv + step, eD)
-        if ne.midiPitch not in byPitch:
-            byPitch[ne.midiPitch] = (eClamped, ne)
-        elif abs(ne.onsetSec - byPitch[ne.midiPitch][1].onsetSec) >= 0.020:
-            overflowSamePitch.append((eClamped, ne))
-        elif eClamped > byPitch[ne.midiPitch][0]:
+        if ne.midiPitch not in byPitch or eClamped > byPitch[ne.midiPitch][0]:
             byPitch[ne.midiPitch] = (eClamped, ne)
 
-    endDivs = sorted(v[0] for v in byPitch.values())
-    eDiv, _ = _snapDivToOwnBeatGrid(max(sDiv + step, endDivs[len(endDivs) // 2]), beatGrids)
+    maxEnd = max(v[0] for v in byPitch.values())
+    eDiv, _ = _snapDivToOwnBeatGrid(max(sDiv + step, maxEnd), beatGrids)
     if eDiv <= sDiv:
         eDiv = sDiv + step
     notesU = [byPitch[p][1] for p in sorted(byPitch.keys(), reverse=True)]
-    pending: list[_ChordSlot] = [(sDiv, eDiv, gName, notesU)]
-    for ovE, ovN in overflowSamePitch:
-        pending.append((sDiv + step, max(sDiv + 2 * step, ovE), gName, [ovN]))
-    return pending
+    return [(sDiv, eDiv, gName, notesU)]
 
 
 def _isFastStepwisePair(prevNotes: list[NoteEvent], notesU: list[NoteEvent], dtSep: float) -> bool:
@@ -250,10 +291,12 @@ def _isFastStepwisePair(prevNotes: list[NoteEvent], notesU: list[NoteEvent], dtS
 
 
 def _isSequentialCollision(prevNotes: list[NoteEvent], notesU: list[NoteEvent]) -> tuple[bool, float]:
-    prevTMax = max(n.onsetSec for n in prevNotes)
+    prevTMin = min(n.onsetSec for n in prevNotes)
+    prevTMean = sum(n.onsetSec for n in prevNotes) / float(len(prevNotes))
     curTMin = min(n.onsetSec for n in notesU)
-    dtSep = curTMin - prevTMax
-    if dtSep >= 0.045:
+    curTMean = sum(n.onsetSec for n in notesU) / float(len(notesU))
+    dtSep = curTMin - prevTMin
+    if dtSep >= 0.045 or (curTMean - prevTMean) >= 0.038:
         return True, curTMin
     prevByP = {n.midiPitch: n for n in prevNotes}
     samePDts = [
@@ -263,7 +306,7 @@ def _isSequentialCollision(prevNotes: list[NoteEvent], notesU: list[NoteEvent]) 
     ]
     if samePDts and max(samePDts) >= 0.020:
         return True, curTMin
-    return _isFastStepwisePair(prevNotes, notesU, dtSep), curTMin
+    return _isFastStepwisePair(prevNotes, notesU, curTMin - max(n.onsetSec for n in prevNotes)), curTMin
 
 
 def _findRapidRunStart(chords: list[_ChordSlot], rawBarStart: int) -> int:
@@ -278,9 +321,8 @@ def _findRapidRunStart(chords: list[_ChordSlot], rawBarStart: int) -> int:
     return runStart
 
 
-def _isBar124Consensus(beatGrids: list[GridName], rawBarIdx: int, bpbInt: int, lastBiBar: int) -> bool:
-    barStartBi = rawBarIdx * bpbInt
-    return sum(1 for bi in range(barStartBi, min(lastBiBar, len(beatGrids))) if beatGrids[bi] == "1/24") >= 2
+def _isBar124Consensus(beatGrids: list[GridName], barStartBi: int, lastBiBar: int) -> bool:
+    return sum(1 for bi in range(max(0, barStartBi), min(lastBiBar, len(beatGrids))) if beatGrids[bi] == "1/24") >= 2
 
 
 def _packRunIntoBar(
@@ -292,8 +334,10 @@ def _packRunIntoBar(
     step: int,
     gridName: GridName,
     beatGrids: list[GridName],
+    curEndDiv: int | None = None,
 ) -> bool:
-    prevStepFloor = max(step, _GRID_STEPS[chords[runStart - 1][2]]) if step == 3 else step
+    _ = beatGrids  # Never mutate shared beatGrids in-place (prevents cross-voice WAW/WAR hazard)
+    prevStepFloor = max(step, _GRID_STEPS[chords[runStart - 1][2]]) if runStart > 0 else step
     floorDiv = (
         chords[runStart - 1][0] + prevStepFloor
         if (runStart > 0 and chords[runStart - 1][0] >= rawBarStart)
@@ -309,13 +353,14 @@ def _packRunIntoBar(
     if packStart + neededSpan > rawBarEnd:
         return False
     for rk in range(nRun):
-        _oldS, _oldE, _og, oldNs = chords[runStart + rk]
+        oldS, oldE, _og, oldNs = chords[runStart + rk]
         nsP = packStart + rk * step
-        chords[runStart + rk] = (nsP, nsP + step, gridName, oldNs)
+        nextSlotStart = packStart + (rk + 1) * step
+        preservedE = min(nextSlotStart, nsP + max(step, oldE - oldS))
+        chords[runStart + rk] = (nsP, max(nsP + step, preservedE), gridName, oldNs)
     sDiv = packStart + nRun * step
-    chords.append((sDiv, sDiv + step, gridName, notesU))
-    for bi in range(packStart // DIVISIONS_PER_QUARTER, min(len(beatGrids), rawBarEnd // DIVISIONS_PER_QUARTER)):
-        beatGrids[bi] = gridName
+    lastEnd = max(sDiv + step, curEndDiv) if curEndDiv is not None else (sDiv + step)
+    chords.append((sDiv, lastEnd, gridName, notesU))
     return True
 
 
@@ -331,30 +376,53 @@ def _tryPackTrailing32ndRun(
     bts: list[float],
     tempoBpm: float,
     spbFallback: float,
+    curEndDiv: int | None = None,
 ) -> bool:
-    """In-Bar Cadenza/Scale Anti-Spillover Guard: pack trailing rapid runs cleanly inside their bar."""
+    """In-Bar Cadenza/Scale Anti-Spillover Guard: pack trailing rapid runs cleanly inside their exact bar."""
+    if measureDivs <= 0:
+        return False
     curBp = (
         mapTimeToFractionalBeat(curTMin, bts, tempoBpm)
         if len(bts) >= 2
         else max(0.0, curTMin / spbFallback)
     )
-    bpbInt = max(1, measureDivs // DIVISIONS_PER_QUARTER)
-    rawBarIdx = int(math.floor(max(0.0, curBp) / float(bpbInt)))
-    rawBarEnd = (rawBarIdx + 1) * measureDivs
+    beatsPerBar = float(measureDivs) / float(DIVISIONS_PER_QUARTER)
+    rawBarIdx = int(math.floor(max(0.0, curBp) / beatsPerBar))
     rawBarStart = rawBarIdx * measureDivs
-    lastBiBar = (rawBarIdx + 1) * bpbInt - 1
+    rawBarEnd = (rawBarIdx + 1) * measureDivs
+    barStartBi = rawBarStart // DIVISIONS_PER_QUARTER
+    lastBiBar = max(0, (rawBarEnd - 1) // DIVISIONS_PER_QUARTER)
     if not (0 <= lastBiBar < len(beatGrids) and candS >= rawBarEnd and prevS >= rawBarStart and prevStep <= 4):
         return False
     lastGrid = beatGrids[lastBiBar]
     runStart = _findRapidRunStart(chords, rawBarStart)
     nRun = len(chords) - runStart
     if lastGrid == "1/24":
-        return _packRunIntoBar(chords, runStart, rawBarStart, rawBarEnd, notesU, 4, "1/24", beatGrids)
+        return _packRunIntoBar(chords, runStart, rawBarStart, rawBarEnd, notesU, 4, "1/24", beatGrids, curEndDiv=curEndDiv)
     if lastGrid != "1/32":
         return False
-    if _isBar124Consensus(beatGrids, rawBarIdx, bpbInt, lastBiBar) and (nRun + 1) < 8:
+    if _isBar124Consensus(beatGrids, barStartBi, lastBiBar) and (nRun + 1) < 8:
         return False
-    return _packRunIntoBar(chords, runStart, rawBarStart, rawBarEnd, notesU, 3, "1/32", beatGrids)
+    return _packRunIntoBar(chords, runStart, rawBarStart, rawBarEnd, notesU, 3, "1/32", beatGrids, curEndDiv=curEndDiv)
+
+
+def _clampAdvanceStart(
+    prevS: int, prevStep: int, eDiv: int, beatGrids: list[GridName]
+) -> tuple[int, int, GridName]:
+    """Advance a colliding chord strictly past `prevS` while staying within `[0, maxTotalDivs)`."""
+    maxTotalDivs = len(beatGrids) * DIVISIONS_PER_QUARTER if beatGrids else (prevS + prevStep + 1)
+    candS = prevS + prevStep
+    nsDiv, _ = _snapDivToOwnBeatGrid(candS, beatGrids)
+    if nsDiv <= prevS:
+        nsDiv = candS
+    if nsDiv >= maxTotalDivs:
+        nsDiv = min(maxTotalDivs - 1, prevS + 1) if prevS < maxTotalDivs - 1 else max(0, maxTotalDivs - 1)
+    destBeat = min(len(beatGrids) - 1, nsDiv // DIVISIONS_PER_QUARTER)
+    ngName = beatGrids[destBeat]
+    nstep = _GRID_STEPS[ngName]
+    neDiv, _ = _snapDivToOwnBeatGrid(max(nsDiv + nstep, eDiv), beatGrids)
+    neDiv = min(maxTotalDivs, max(nsDiv + 1, neDiv))
+    return nsDiv, neDiv, ngName
 
 
 def _mergeSimultaneousCollision(
@@ -368,25 +436,26 @@ def _mergeSimultaneousCollision(
     notesU: list[NoteEvent],
     beatGrids: list[GridName],
 ) -> None:
+    """Zero-loss collision resolver: keeps colliding multi-note chords intact and bounded <= maxTotalDivs."""
+    maxTotalDivs = len(beatGrids) * DIVISIONS_PER_QUARTER if beatGrids else max(prevE, eDiv)
     mergedMap = {n.midiPitch: n for n in prevNotes}
-    extraSameP: list[NoteEvent] = []
-    for n in notesU:
-        if n.midiPitch not in mergedMap:
+    hasPitchConflict = any(n.midiPitch in mergedMap for n in notesU)
+    if not hasPitchConflict:
+        for n in notesU:
             mergedMap[n.midiPitch] = n
-        elif abs(n.onsetSec - mergedMap[n.midiPitch].onsetSec) >= 0.015:
-            extraSameP.append(n)
-    chords[-1] = (
-        prevS,
-        max(prevE, eDiv),
-        prevG,
-        [mergedMap[p] for p in sorted(mergedMap.keys(), reverse=True)],
-    )
-    if extraSameP:
-        nsDiv, ngName = _snapDivToOwnBeatGrid(prevS + prevStep, beatGrids)
-        if nsDiv <= prevS:
-            nsDiv = prevS + prevStep
-        nstep = _GRID_STEPS[ngName]
-        chords.append((nsDiv, nsDiv + nstep, ngName, extraSameP))
+        chords[-1] = (
+            prevS,
+            min(maxTotalDivs, max(prevE, eDiv)),
+            prevG,
+            [mergedMap[p] for p in sorted(mergedMap.keys(), reverse=True)],
+        )
+        return
+    nsDiv, neDiv, ngName = _clampAdvanceStart(prevS, prevStep, eDiv, beatGrids)
+    orderedU = sorted(notesU, key=lambda n: -n.midiPitch)
+    if nsDiv > prevS:
+        chords.append((nsDiv, neDiv, ngName, orderedU))
+    else:
+        chords[-1] = (prevS, min(maxTotalDivs, max(prevE, neDiv)), prevG, prevNotes + orderedU)
 
 
 def _appendResolvedGroup(
@@ -401,8 +470,11 @@ def _appendResolvedGroup(
     tempoBpm: float,
     spbFallback: float,
 ) -> None:
+    maxTotalDivs = len(beatGrids) * DIVISIONS_PER_QUARTER if beatGrids else max(eDiv, sDiv + 1)
     if not chords or sDiv > chords[-1][0]:
-        chords.append((sDiv, eDiv, gName, notesU))
+        clampedS = min(sDiv, max(0, maxTotalDivs - 1))
+        clampedE = min(maxTotalDivs, max(clampedS + 1, eDiv))
+        chords.append((clampedS, clampedE, gName, notesU))
         return
     prevS, prevE, prevG, prevNotes = chords[-1]
     prevStep = _GRID_STEPS[prevG]
@@ -414,17 +486,11 @@ def _appendResolvedGroup(
         return
     candS = prevS + prevStep
     if _tryPackTrailing32ndRun(
-        chords, candS, prevS, prevStep, curTMin, notesU, measureDivs, beatGrids, bts, tempoBpm, spbFallback
+        chords, candS, prevS, prevStep, curTMin, notesU, measureDivs, beatGrids, bts, tempoBpm, spbFallback, curEndDiv=eDiv
     ):
         return
-    sDiv, gName = _snapDivToOwnBeatGrid(candS, beatGrids)
-    step = _GRID_STEPS[gName]
-    if sDiv <= prevS:
-        sDiv = prevS + prevStep
-    eDiv, _ = _snapDivToOwnBeatGrid(max(sDiv + step, eDiv), beatGrids)
-    if eDiv <= sDiv:
-        eDiv = sDiv + step
-    chords.append((sDiv, eDiv, gName, notesU))
+    nsDiv, neDiv, ngName = _clampAdvanceStart(prevS, prevStep, eDiv, beatGrids)
+    chords.append((nsDiv, neDiv, ngName, notesU))
 
 
 def _collapseClustersToChords(
@@ -435,8 +501,12 @@ def _collapseClustersToChords(
     tempoBpm: float,
     spbFallback: float,
 ) -> list[_ChordSlot]:
+    if not clusters:
+        return []
     chords: list[_ChordSlot] = []
     for cl in clusters:
+        if not cl:
+            continue
         anchor = max(cl, key=lambda x: x[2].velocity)
         sDiv, gName = _snapDivToOwnBeatGrid(anchor[3], beatGrids)
         sDiv, gName = _guardBarlineScaleSpillover(

@@ -38,18 +38,17 @@ def resolveBeatStepForMeter(
     beatsPerBarOverride: float | None = None,
 ) -> float:
     bpb = float(beatsPerBarOverride) if beatsPerBarOverride is not None else beatsPerBarForMeter(timeSigNum, timeSigDen)
-    if beatsPerBarOverride is None and int(timeSigDen) == 8 and int(timeSigNum) >= 6 and int(timeSigNum) % 3 == 0:
-        if len(beats) >= 2:
-            diffs = np.diff(np.asarray(beats, dtype=np.float64))
-            posDiffs = diffs[diffs > 1e-4]
-            if len(posDiffs) > 0:
-                medDt = float(np.median(posDiffs))
-                dottedQuarterDt = 1.5 * secPerBeat
-                eighthDt = 0.5 * secPerBeat
-                if abs(medDt - dottedQuarterDt) < abs(medDt - secPerBeat) * 0.7:
-                    return float(int(timeSigNum) // 3)
-                if abs(medDt - eighthDt) < abs(medDt - secPerBeat) * 0.7:
-                    return float(int(timeSigNum))
+    num = int(timeSigNum)
+    if beatsPerBarOverride is None and int(timeSigDen) == 8 and num >= 2 and len(beats) >= 2:
+        diffs = np.diff(np.asarray(beats, dtype=np.float64))
+        posDiffs = diffs[diffs > 1e-4]
+        if len(posDiffs) > 0:
+            medDt = float(np.median(posDiffs))
+            quarterErr = abs(medDt - secPerBeat) * 0.7
+            if num >= 6 and num % 3 == 0 and abs(medDt - 1.5 * secPerBeat) < quarterErr:
+                return float(num // 3)
+            if abs(medDt - 0.5 * secPerBeat) < quarterErr:
+                return float(num)
     return max(0.25, bpb)
 
 
