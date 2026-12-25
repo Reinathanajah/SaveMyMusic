@@ -423,8 +423,9 @@ def test_live_kissin_truth_gate() -> None:
     # === Track-A Recovered Mandatory Hard Gates ===
     assert rec["bars"] == 96, f"Expected 96 exact bars (no ghost Bar 97), got {rec['bars']}"
     assert rec["durErr"] == 0, f"MusicXML duration conservation errors: {rec['durErr']}"
-    assert int(rec["attacks"]) >= 3065, f"Note recall floor broken: {rec['attacks']} < 3065"
-    assert barF1 >= 0.922, f"Sounding BarF1 {barF1:.5f} < 0.922"
+    assert tp >= 2885, f"True-positive GT recall floor broken: tp={tp} < 2885"
+    assert int(rec["attacks"]) >= 3055, f"Note recall sanity floor broken: {rec['attacks']} < 3055"
+    assert barF1 >= 0.924, f"Sounding BarF1 {barF1:.5f} < 0.924"
     assert polar.dtw88KeyF1 >= 0.770, f"PolarEvaluator dtw88KeyF1 {polar.dtw88KeyF1:.4f} < 0.770"
     assert int(rec["totalRests"]) <= 135, f"Total rests {rec['totalRests']} > 135"
     assert int(rec["lhRests"]) <= 90, f"LH rests {rec['lhRests']} > 90"

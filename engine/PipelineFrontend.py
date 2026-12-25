@@ -28,6 +28,7 @@ from engine.Schema import (
     BeatWindow, CandidateNoteGraph, InstrumentationPreset, NoteEvent,
     PedalEvent, ResidualBar, RopeSlice, StructureMap,
 )
+from engine.spectral.AcousticBleedAndEchoSanitizer import sanitizeAcousticBleedAndEchoes
 from engine.spectral.CQTNMF import transcribeAudioNmf
 from engine.spectral.MIDISeed import fuseSeedMidi
 from engine.spectral.NeuralOrchestra import DEFAULT_YOURMT3_CKPT, transcribeOrchestraNeural
@@ -410,6 +411,11 @@ def runFrontendStage(
             stateTensor=stateTensor, adapterPath=cfg.transkunAdapterPath,
             yourmt3AdapterPath=cfg.yourmt3AdapterPath,
         )
+        if soloPianoMode:
+            graph, _ = sanitizeAcousticBleedAndEchoes(
+                graph=graph, audio=audio, sampleRate=sr,
+                tuningCents=float(hallProf.tuningCents), stateTensor=stateTensor,
+            )
         if soloPianoMode and hotDb is not None and stateTensor is not None:
             graph, _ = applyT5OnsetAndDualOffsetFusion(
                 graph=graph, hotDb=hotDb, stateTensor=stateTensor, hallRt60Sec=float(hallProf.rt60Sec),

@@ -1,0 +1,397 @@
+"""Wave 2b physics-verified sanitizer for same-pitch echoes, post-chord sympathetic ghosts, and sub-contra bass bleeds."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+from typing import Any
+
+import numpy as np
+
+from engine.Schema import CandidateNoteGraph, NoteEvent, PedalEvent
+
+_REFRACTORY_HARD_SEC = 0.045
+_FRACTURE_MAX_DT_SEC = 0.250
+_FRACTURE_MAX_GAP_SEC = 0.015
+_FRACTURE_SHORT_DT_SEC = 0.075
+_FRACTURE_HF_DB_MAX = 4.5
+_TREMOLO_MAX_DT_SEC = 0.145
+_TREMOLO_RATIO_MAX = 1.85
+
+_POST_CHORD_DT_MIN_SEC = 0.015
+_POST_CHORD_DT_MAX_SEC = 0.075
+_POST_CHORD_DUR_MAX_SEC = 0.065
+_POST_CHORD_ANCHOR_VEL_MIN = 72
+_POST_CHORD_VEL_DROP_MIN = 25
+_POST_CHORD_CHORD_SPREAD_SEC = 0.025
+_POST_CHORD_CHORD_SPAN_ST = 14
+_POST_CHORD_S0_MAX = 1.5
+_POST_CHORD_CONF_MAX = 0.78
+_POST_CHORD_HF_DB_MAX = 8.0
+
+_SUB_CONTRA_MAX_MIDI = 35
+_SUB_CONTRA_PEER_MAX_MIDI = 37
+_SUB_CONTRA_DT_MAX_SEC = 0.018
+_SUB_CONTRA_DUR_MAX_SEC = 0.065
+_SUB_CONTRA_VEL_GAP_MIN = 5
+
+_PARTIAL_SNR_DB_MIN = 5.0
+
+
+@dataclass(frozen=True)
+class AcousticSanitizeReport:
+    mergedEchoes: int
+    prunedPostChordGhosts: int
+    prunedSubContraBleeds: int
+    notesBefore: int
+    notesAfter: int
+
+
+def _toFiniteMono(audio: np.ndarray | None) -> np.ndarray:
+    """Convert audio tensor `[N]` or `[C, N]` / `[N, C]` to finite float64 mono `[N]`."""
+    if audio is None:
+        return np.empty(0, dtype=np.float64)
+    arr = np.asarray(audio, dtype=np.float64)
+    if arr.ndim == 2:
+        axis = 0 if (arr.shape[0] <= 8 and arr.shape[1] > arr.shape[0]) else 1
+        arr = np.mean(arr, axis=axis)
+    elif arr.ndim != 1:
+        return np.empty(0, dtype=np.float64)
+    return np.nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0)
+
+
+def _noteRawVel(n: NoteEvent) -> int:
+    return int(n.rawVelocity) if n.rawVelocity is not None else int(n.velocity)
+
+
+def _midiHz(midiPitch: int, tuningCents: float) -> float:
+    return 440.0 * (2.0 ** ((float(midiPitch) - 69.0 + float(tuningCents) / 100.0) / 12.0))
+
+
+def _bandRms(mono: np.ndarray, sr: int, ta: float, tb: float, fLo: float, fHi: float) -> float:
+    ia = max(0, int(round(ta * sr)))
+    ib = min(int(mono.size), int(round(tb * sr)))
+    n = ib - ia
+    if n < 64:
+        return 1e-12
+    seg = mono[ia:ib]
+    spec = np.abs(np.fft.rfft(seg * np.hanning(n))) / float(n)
+    freqs = np.fft.rfftfreq(n, 1.0 / float(sr))
+    mask = (freqs >= fLo) & (freqs <= fHi)
+    if not np.any(mask):
+        return 1e-12
+    return float(np.sqrt(np.mean(spec[mask] ** 2))) + 1e-12
+
+
+def _hfHammerTransientDb(mono: np.ndarray, sr: int, onsetSec: float) -> float:
+    """Measure 2-8 kHz percussive felt-hammer transient surge (dB) across equal 30ms windows `[t-5ms, t+25ms]` vs `[t-40ms, t-10ms]`."""
+    if mono.size < 256 or sr <= 0:
+        return 0.0
+    atk = _bandRms(mono, sr, onsetSec - 0.005, onsetSec + 0.025, 2000.0, 8000.0)
+    pre = _bandRms(mono, sr, onsetSec - 0.040, onsetSec - 0.010, 2000.0, 8000.0)
+    ia = max(0, int(round((onsetSec - 0.040) * sr)))
+    ib = min(int(mono.size), int(round((onsetSec + 0.025) * sr)))
+    broadFloor = (1e-4 * float(np.sqrt(np.mean(mono[ia:ib] ** 2)))) if ib > ia else 1e-12
+    return float(20.0 * math.log10((atk + broadFloor) / max(1e-12, pre + broadFloor)))
+
+
+def _countDisjointPartialHits(
+    mono: np.ndarray,
+    sr: int,
+    midiPitch: int,
+    onsetSec: float,
+    peerPitches: list[int],
+    tuningCents: float,
+    winLen: int,
+    hMin: int,
+    hMax: int,
+) -> int:
+    """Count harmonics `hMin..hMax` disjoint from all peer harmonics `H1..H15` with bilateral trough prominence >= 6 dB."""
+    if mono.size < 256 or sr <= 0:
+        return hMax - hMin + 1
+    i0 = max(0, int(round((onsetSec + 0.012) * sr)))
+    seg = mono[i0 : i0 + winLen]
+    if seg.size < winLen:
+        seg = np.pad(seg, (0, winLen - seg.size))
+    nFft = winLen * 2
+    spec = np.abs(np.fft.rfft(seg * np.hanning(winLen), n=nFft)) + 1e-12
+    df = float(sr) / float(nFft)
+    peerFreqs = [
+        float(k) * _midiHz(pp, tuningCents)
+        for pp in peerPitches
+        for k in range(1, 16)
+    ]
+    peerArr = np.asarray(peerFreqs, dtype=np.float64) if peerFreqs else np.empty(0, dtype=np.float64)
+    f0 = _midiHz(midiPitch, tuningCents)
+    fMax = min(6500.0, 0.45 * float(sr))
+    hits = 0
+    for k in range(hMin, hMax + 1):
+        fk = float(k) * f0
+        if fk > fMax:
+            break
+        if peerArr.size and float(np.min(np.abs(peerArr - fk))) < max(3.5 * df, 0.018 * fk):
+            continue
+        b = int(round(fk / df))
+        if b < 5 or b >= spec.size - 5:
+            continue
+        pk = float(np.max(spec[b - 1 : b + 2]))
+        lTrough = float(np.min(spec[b - 4 : b - 1])) + 1e-12
+        rTrough = float(np.min(spec[b + 2 : b + 5])) + 1e-12
+        if 20.0 * math.log10(pk / max(lTrough, rTrough)) >= _PARTIAL_SNR_DB_MIN:
+            hits += 1
+    return hits
+
+
+def _isPartOfRepeatedRun(onsets: list[float], idx: int) -> bool:
+    """Protect genuine >=3-note rapid repeated-note runs / tremolos from refractory merging."""
+    dt = onsets[idx] - onsets[idx - 1]
+    if idx >= 2:
+        dtPrev = onsets[idx - 1] - onsets[idx - 2]
+        if dt <= _TREMOLO_MAX_DT_SEC and dtPrev <= _TREMOLO_MAX_DT_SEC:
+            if max(dt, dtPrev) / max(1e-4, min(dt, dtPrev)) <= _TREMOLO_RATIO_MAX:
+                return True
+    if idx + 1 < len(onsets):
+        dtNext = onsets[idx + 1] - onsets[idx]
+        if dt <= _TREMOLO_MAX_DT_SEC and dtNext <= _TREMOLO_MAX_DT_SEC:
+            if max(dt, dtNext) / max(1e-4, min(dt, dtNext)) <= _TREMOLO_RATIO_MAX:
+                return True
+    return False
+
+
+def _isUnderSustainPedal(tSec: float, pedals: list[PedalEvent]) -> bool:
+    return any(
+        p.ccNumber == 64 and float(p.startSec) - 0.01 <= tSec <= float(p.endSec) + 0.03
+        for p in pedals
+    )
+
+
+def _shouldMergeSamePitchNote(
+    pitch: int,
+    prevN: NoteEvent,
+    curN: NoteEvent,
+    mono: np.ndarray,
+    sr: int,
+    pedals: list[PedalEvent],
+) -> bool:
+    dt = float(curN.onsetSec) - float(prevN.onsetSec)
+    if dt < _REFRACTORY_HARD_SEC:
+        return True
+    gap = float(curN.onsetSec) - float(prevN.offsetSec)
+    prevV, curV = _noteRawVel(prevN), _noteRawVel(curN)
+    if dt > _FRACTURE_MAX_DT_SEC or gap > _FRACTURE_MAX_GAP_SEC or curV > prevV + 2:
+        return False
+    if dt > _FRACTURE_SHORT_DT_SEC:
+        if curV >= prevV or (pitch > 52 and not _isUnderSustainPedal(float(curN.onsetSec), pedals)):
+            return False
+    return _hfHammerTransientDb(mono, sr, float(curN.onsetSec)) < _FRACTURE_HF_DB_MAX
+
+
+def _mergeRefractoryAndFractureEchoes(
+    notes: list[NoteEvent],
+    mono: np.ndarray,
+    sr: int,
+    pedals: list[PedalEvent],
+) -> tuple[list[NoteEvent], list[tuple[int, float]], int]:
+    """Pass 1: Merge mechanical <45ms key-return echoes and zero-gap sustained-tail fractures lacking hammer impact."""
+    byPitch: dict[int, list[int]] = {}
+    for idx, n in enumerate(notes):
+        byPitch.setdefault(int(n.midiPitch), []).append(idx)
+
+    updated: list[NoteEvent | None] = list(notes)
+    removedKeys: list[tuple[int, float]] = []
+    merged = 0
+    for pitch, idxs in byPitch.items():
+        if len(idxs) < 2:
+            continue
+        idxs.sort(key=lambda i: (float(notes[i].onsetSec), float(notes[i].offsetSec)))
+        onsets = [float(notes[i].onsetSec) for i in idxs]
+        keepPtr = idxs[0]
+        for pos in range(1, len(idxs)):
+            curIdx = idxs[pos]
+            prevN, curN = updated[keepPtr], updated[curIdx]
+            if prevN is None or curN is None or _isPartOfRepeatedRun(onsets, pos):
+                keepPtr = curIdx
+                continue
+            if _shouldMergeSamePitchNote(pitch, prevN, curN, mono, sr, pedals):
+                newOff = max(float(prevN.offsetSec), float(curN.offsetSec))
+                updated[keepPtr] = prevN.model_copy(update={"offsetSec": round(newOff, 4)})
+                updated[curIdx] = None
+                removedKeys.append((pitch, float(curN.onsetSec)))
+                merged += 1
+            else:
+                keepPtr = curIdx
+    return [n for n in updated if n is not None], removedKeys, merged
+
+
+def _buildPosteriorLookup(stateTensor: Any | None) -> dict[int, list[tuple[float, float]]]:
+    lookup: dict[int, list[tuple[float, float]]] = {}
+    if stateTensor is None:
+        return lookup
+    posteriors = getattr(stateTensor, "posteriors", None) or []
+    for rec in posteriors:
+        lookup.setdefault(int(rec.midiPitch), []).append((float(rec.onsetSec), float(rec.s0Nat)))
+    return lookup
+
+
+def _lookupS0Nat(note: NoteEvent, lookup: dict[int, list[tuple[float, float]]]) -> float | None:
+    cands = lookup.get(int(note.midiPitch))
+    if not cands:
+        return None
+    t = float(note.onsetSec)
+    bestDt, bestS0 = 0.035, None
+    for ot, s0 in cands:
+        d = abs(ot - t)
+        if d <= bestDt:
+            bestDt, bestS0 = d, s0
+    return bestS0
+
+
+def _anchorHasLocalChordPeer(anchor: NoteEvent, notes: list[NoteEvent]) -> bool:
+    aOn, aP = float(anchor.onsetSec), int(anchor.midiPitch)
+    return any(
+        m is not anchor
+        and abs(float(m.onsetSec) - aOn) <= _POST_CHORD_CHORD_SPREAD_SEC
+        and 1 <= abs(int(m.midiPitch) - aP) <= _POST_CHORD_CHORD_SPAN_ST
+        for m in notes
+    )
+
+
+def _simultaneousPeerPitches(note: NoteEvent, notes: list[NoteEvent], windowSec: float = 0.12) -> list[int]:
+    t = float(note.onsetSec)
+    return [
+        int(m.midiPitch)
+        for m in notes
+        if m is not note
+        and (abs(float(m.onsetSec) - t) <= windowSec or (float(m.onsetSec) <= t <= float(m.offsetSec)))
+    ]
+
+
+def _isPostChordSympatheticGhost(
+    note: NoteEvent,
+    notes: list[NoteEvent],
+    mono: np.ndarray,
+    sr: int,
+    tuningCents: float,
+    s0Lookup: dict[int, list[tuple[float, float]]],
+) -> bool:
+    """Pass 2: Strict conjunction pruner for fleeting post-chord +-1..2st sympathetic ghosts."""
+    dur = float(note.offsetSec) - float(note.onsetSec)
+    if int(note.midiPitch) < 36 or dur > _POST_CHORD_DUR_MAX_SEC:
+        return False
+    curV = _noteRawVel(note)
+    t = float(note.onsetSec)
+    anchors = [
+        o for o in notes
+        if o is not note
+        and _POST_CHORD_DT_MIN_SEC <= (t - float(o.onsetSec)) <= _POST_CHORD_DT_MAX_SEC
+        and 1 <= abs(int(o.midiPitch) - int(note.midiPitch)) <= 2
+        and _noteRawVel(o) >= _POST_CHORD_ANCHOR_VEL_MIN
+        and curV <= _noteRawVel(o) - _POST_CHORD_VEL_DROP_MIN
+    ]
+    if not any(_anchorHasLocalChordPeer(a, notes) for a in anchors):
+        return False
+    s0 = _lookupS0Nat(note, s0Lookup)
+    lowCertainty = (s0 < _POST_CHORD_S0_MAX) if s0 is not None else (float(note.confidence) < _POST_CHORD_CONF_MAX)
+    if not lowCertainty:
+        return False
+    peers = _simultaneousPeerPitches(note, notes)
+    hits = _countDisjointPartialHits(mono, sr, int(note.midiPitch), t, peers, tuningCents, winLen=2048, hMin=2, hMax=5)
+    if hits >= 2:
+        return False
+    return hits == 0 or _hfHammerTransientDb(mono, sr, t) < _POST_CHORD_HF_DB_MAX
+
+
+def _isSubContraBassBleed(
+    note: NoteEvent,
+    notes: list[NoteEvent],
+    mono: np.ndarray,
+    sr: int,
+    tuningCents: float,
+) -> bool:
+    """Pass 3: Strict conjunction pruner for sub-contra (MIDI <= 35, f0 <= 61.7 Hz) +-1..2st bleed ghosts."""
+    p = int(note.midiPitch)
+    dur = float(note.offsetSec) - float(note.onsetSec)
+    if p > _SUB_CONTRA_MAX_MIDI or dur > _SUB_CONTRA_DUR_MAX_SEC:
+        return False
+    t, curV = float(note.onsetSec), _noteRawVel(note)
+    hasLouderNeighbor = any(
+        o is not note
+        and int(o.midiPitch) <= _SUB_CONTRA_PEER_MAX_MIDI
+        and 1 <= abs(int(o.midiPitch) - p) <= 2
+        and abs(float(o.onsetSec) - t) <= _SUB_CONTRA_DT_MAX_SEC
+        and _noteRawVel(o) >= curV + _SUB_CONTRA_VEL_GAP_MIN
+        for o in notes
+    )
+    if not hasLouderNeighbor:
+        return False
+    peers = _simultaneousPeerPitches(note, notes)
+    hits = _countDisjointPartialHits(mono, sr, p, t, peers, tuningCents, winLen=4096, hMin=4, hMax=10)
+    return hits <= 1
+
+
+def _syncRemovedPosteriors(stateTensor: Any | None, removedKeys: list[tuple[int, float]]) -> None:
+    if stateTensor is None or not removedKeys or not getattr(stateTensor, "posteriors", None):
+        return
+    remainingKeys = list(removedKeys)
+    kept = []
+    for rec in stateTensor.posteriors:
+        matchedIdx = -1
+        for kIdx, (rp, rt) in enumerate(remainingKeys):
+            if int(rec.midiPitch) == rp and abs(float(rec.onsetSec) - rt) <= 0.004:
+                matchedIdx = kIdx
+                break
+        if matchedIdx >= 0:
+            remainingKeys.pop(matchedIdx)
+        else:
+            kept.append(rec)
+    stateTensor.posteriors = kept
+
+
+def sanitizeAcousticBleedAndEchoes(
+    graph: CandidateNoteGraph,
+    audio: np.ndarray,
+    sampleRate: int,
+    tuningCents: float = 0.0,
+    stateTensor: Any | None = None,
+) -> tuple[CandidateNoteGraph, AcousticSanitizeReport]:
+    """Wave 2b physics-verified cleaner for same-pitch echoes, post-chord ghosts, and sub-contra bass bleeds."""
+    origNotes = list(graph.notes)
+    if len(origNotes) < 2:
+        return graph, AcousticSanitizeReport(0, 0, 0, len(origNotes), len(origNotes))
+    mono = _toFiniteMono(audio)
+    if mono.size < 256 or sampleRate <= 0:
+        return graph, AcousticSanitizeReport(0, 0, 0, len(origNotes), len(origNotes))
+
+    afterPass1, removedKeys, mergedCount = _mergeRefractoryAndFractureEchoes(
+        origNotes, mono, int(sampleRate), list(graph.pedals or []),
+    )
+    s0Lookup = _buildPosteriorLookup(stateTensor)
+    keptNotes: list[NoteEvent] = []
+    postChordPruned = 0
+    subContraPruned = 0
+    for n in afterPass1:
+        if _isPostChordSympatheticGhost(n, afterPass1, mono, int(sampleRate), tuningCents, s0Lookup):
+            removedKeys.append((int(n.midiPitch), float(n.onsetSec)))
+            postChordPruned += 1
+            continue
+        if _isSubContraBassBleed(n, afterPass1, mono, int(sampleRate), tuningCents):
+            removedKeys.append((int(n.midiPitch), float(n.onsetSec)))
+            subContraPruned += 1
+            continue
+        keptNotes.append(n)
+
+    if mergedCount == 0 and postChordPruned == 0 and subContraPruned == 0:
+        return graph, AcousticSanitizeReport(0, 0, 0, len(origNotes), len(origNotes))
+
+    _syncRemovedPosteriors(stateTensor, removedKeys)
+    counts: dict[str, int] = {k: 0 for k in graph.notesPerInstrument}
+    for n in keptNotes:
+        counts[n.instrumentId] = counts.get(n.instrumentId, 0) + 1
+    cleanGraph = graph.model_copy(update={"notes": keptNotes, "notesPerInstrument": counts})
+    report = AcousticSanitizeReport(
+        mergedEchoes=mergedCount,
+        prunedPostChordGhosts=postChordPruned,
+        prunedSubContraBleeds=subContraPruned,
+        notesBefore=len(origNotes),
+        notesAfter=len(keptNotes),
+    )
+    return cleanGraph, report
