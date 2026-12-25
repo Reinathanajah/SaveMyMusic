@@ -12,51 +12,6 @@ from engine.SchemaBase import SoftDnaSummary
 from engine.structure.BarGridSSOT import buildCanonicalBarWindows, canonicalBarBoundsFromGraph
 
 
-def buildDnaPromptContext(
-    dna: SongDNAProfile,
-    flaggedMeasures: list[int] | None = None,
-) -> dict[str, Any]:
-    """Serialize compact, strictly symbolic Song DNA + Viterbi-Lattice + Corpus Neighbor context for BYOK."""
-    flaggedSet = set(flaggedMeasures or [])
-    perBar: list[dict[str, Any]] = []
-    corpusBarNeighbors: list[dict[str, Any]] = []
-    for b in dna.barDna:
-        topMatches = [
-            {"style": pm.matchedStyle, "hint": pm.exemplarHint, "norm": round(pm.internalNorm, 4)}
-            for pm in b.pairMatches[:2]
-        ]
-        entry = {
-            "measure": b.measureNumber,
-            "style": b.dominantStyle,
-            "era": b.eraGroup,
-            "viterbi_conf": round(b.recursiveConfidence, 3),
-            "viterbi_locked": b.recursiveConfidence >= 0.72,
-            "internal_norm": round(b.meanInternalNorm, 4),
-            "recommended_expr": b.recommendedExpression,
-            "protect_dissonance": b.protectChromaticHarmony,
-            "corpus_neighbors": topMatches,
-        }
-        perBar.append(entry)
-        if b.measureNumber in flaggedSet:
-            corpusBarNeighbors.append(entry)
-
-    return {
-        "dominant_style": dna.dominantStyle,
-        "is_hybrid_style": dna.isHybridStyle,
-        "song_dna_hex": dna.songDnaHex,
-        "composer_affinity": dict(list(dna.composerAffinity.items())[:6]),
-        "alpha_bar": round(float(getattr(dna, "alphaBar", 1.0)), 4),
-        "chromatic_tolerance": round(effectiveChromaticTolerance(dna), 3),
-        "dissonance_protection_bars": list(dna.dissonanceProtectionBars),
-        "style_transitions": [
-            {"measure": t.measureNumber, "from": t.fromStyle, "to": t.toStyle, "confidence": round(t.confidence, 3)}
-            for t in dna.styleTransitions
-        ],
-        "flagged_bar_viterbi_corpus": corpusBarNeighbors[:12],
-        "per_bar_guidance": perBar[:24],
-    }
-
-
 def effectiveChromaticTolerance(dna: SongDNAProfile | SoftDnaSummary) -> float:
     effAlpha = math.tanh(float(min(1.0, max(0.0, getattr(dna, "alphaBar", 1.0)))) / 0.15)
     return round(float(min(1.0, max(0.0, 0.35 + effAlpha * (float(dna.chromaticTolerance) - 0.35)))), 4)
