@@ -266,3 +266,35 @@ def test_rf2b2_16_add2_chord_25ms_spread_and_5ms_dup_jitter() -> None:
     assert len(_clusterPianoOnsets(dupRestrike, 0.035)) == 2
 
 
+def test_rf3b2_08_fast_parallel_run_with_narrow_mid_cluster_and_025s_dt_stays_two_hand() -> None:
+    """[RF3B2-08] Fast two-hand cascade at dt=0.25s with 1 narrow mid-run convergence stays masked as two-hand."""
+    from engine.spectral.PianoHandSplitter import _clusterPianoOnsets, _fastDualVoiceMask, _handAnatomyCost
+
+    # 1) Non-octave stretch span=14 (M9th) has stronger 1.8x stretch cost while M10th stays < 25.0
+    assert _handAnatomyCost([48, 62]) >= 9.0, f"M9th stretch penalty too weak: {_handAnatomyCost([48, 62]):.2f}"
+    assert _handAnatomyCost([48, 64]) < 25.0
+
+    # 2) Winter Wind-like two-hand cascade at dt=0.25s with 1 momentary narrow span=10 in the middle
+    pairs = [(59, 75), (60, 76), (62, 72), (61, 76), (59, 75), (57, 72)]
+    raw = [
+        RawPianoNote(midiPitch=p, onsetSec=round(i * 0.25, 4), offsetSec=round(i * 0.25 + 0.18, 4), velocity=86)
+        for i, (lo, hi) in enumerate(pairs)
+        for p in (lo, hi)
+    ]
+    cls = _clusterPianoOnsets(sorted(raw, key=lambda n: (n.onsetSec, n.midiPitch)), 0.035)
+    clTimes = [float(sum(n.onsetSec for n in c) / len(c)) for c in cls]
+    mask = _fastDualVoiceMask(cls, clTimes)
+    assert all(mask), f"Narrow mid-run cluster or dt=0.25s broke two-hand fastDualVoiceMask: {mask}"
+
+
+def test_ghp11_dual_streaming_seven_semitone_span_incentivizes_two_hand_split() -> None:
+    """[GHP-11] When both RH and LH are actively streaming, spans >=7 semitones stay split rather than collapsing to RH."""
+    from engine.spectral.PianoHandSplitter import _streamContinuityCost
+
+    cSplit = _streamContinuityCost([55], [62], prevLh=53.0, prevRh=64.0, flags=(True, True, False, False))
+    cCollapse = _streamContinuityCost([], [55, 62], prevLh=53.0, prevRh=64.0, flags=(True, True, False, False))
+    assert cSplit < 0.0 and cCollapse > 0.0, f"Dual-streaming 7-st span lost split incentive: split={cSplit}, collapse={cCollapse}"
+
+
+
+

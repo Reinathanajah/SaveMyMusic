@@ -207,8 +207,11 @@ def runSupervisedNmf(
             W[:, K:] = np.where(wNSum > eps, W[:, K:] / np.maximum(wNSum, eps), 1.0 / float(max(1, F)))
 
     vHatNotes = wNorm @ H[:K, :]
+    vHatFull = W @ H
     vNorm = float(np.linalg.norm(vArr))
-    relError = float(np.linalg.norm(vArr - vHatNotes) / vNorm) if vNorm > eps else 0.0
+    notesShare = float(np.linalg.norm(vHatNotes)) / (float(np.linalg.norm(vHatFull)) + eps)
+    vHatEval = vHatFull if notesShare >= 0.50 else vHatNotes
+    relError = float(np.linalg.norm(vArr - vHatEval) / vNorm) if vNorm > eps else 0.0
     return H[:K, :], relError
 
 
@@ -231,17 +234,17 @@ def _peelHarmonicOvertones(hOut: np.ndarray, keys: list[tuple[str, int]]) -> Non
             pLo = int(pHi) - interval
             if pLo in byPitch:
                 loS = np.max(hSnap[byPitch[pLo], :], axis=0)
-                ghost |= (loS > 0.0) & (row < 0.18 * loS)
+                ghost |= (loS > 0.0) & (row < 0.30 * loS)
             kSame = byInstPitch.get((instId, pLo))
             if kSame is not None:
                 loSame = hSnap[kSame, :]
-                ghost |= (loSame > 0.0) & (row < 0.22 * loSame)
+                ghost |= (loSame > 0.0) & (row < 0.42 * loSame)
         for interval in (24, 28):
             pLo = int(pHi) - interval
             if pLo in byPitch:
                 loHi = np.max(hSnap[byPitch[pLo], :], axis=0)
                 ghost |= (loHi > 0.0) & (row < 0.09 * loHi)
-        hOut[kHi, ghost] = row[ghost] * 0.15
+        hOut[kHi, ghost] = row[ghost] * 0.12
 
 
 def _applyLowAnchorAndHarmonicPeeling(H: np.ndarray, V: np.ndarray, keys: list[tuple[str, int]], cqtCfg: CQTConfig, nmfCfg: NMFConfig) -> np.ndarray:
@@ -263,7 +266,7 @@ def _applyLowAnchorAndHarmonicPeeling(H: np.ndarray, V: np.ndarray, keys: list[t
 
 
 def _suppressCrossInstrumentBleed(hSmooth: np.ndarray, keys: list[tuple[str, int]]) -> None:
-    """Suppress weak cross-instrument same-pitch bleed (< 20% of dominant) while preserving orchestral unisons."""
+    """Suppress weak cross-instrument same-pitch bleed (< 40% of dominant) while preserving orchestral unisons."""
     hSnap = hSmooth.copy()
     byPitch: dict[int, list[int]] = {}
     for k, (_, p) in enumerate(keys):
@@ -273,11 +276,11 @@ def _suppressCrossInstrumentBleed(hSmooth: np.ndarray, keys: list[tuple[str, int
             continue
         domP = np.max(hSnap[pRows, :], axis=0)
         for rIdx in pRows:
-            hSmooth[rIdx, (domP > 0.0) & (hSnap[rIdx, :] < 0.20 * domP)] = 0.0
+            hSmooth[rIdx, (domP > 0.0) & (hSnap[rIdx, :] < 0.40 * domP)] = 0.0
 
 
 def _suppressVibratoSidebands(hSmooth: np.ndarray, keys: list[tuple[str, int]]) -> None:
-    """Prune weak +-1 semitone vibrato skirts (< 18% of neighbor) on vibrato-capable instruments only."""
+    """Prune weak +-1 semitone vibrato skirts (< 50% of neighbor) on vibrato-capable instruments only."""
     instPitchRow: dict[tuple[str, int], int] = {k: idx for idx, k in enumerate(keys)}
     hPreVib = hSmooth.copy()
     for k, (instId, p) in enumerate(keys):
@@ -287,11 +290,11 @@ def _suppressVibratoSidebands(hSmooth: np.ndarray, keys: list[tuple[str, int]]) 
         if not nbrRows:
             continue
         nbrMax = np.max(hPreVib[nbrRows, :], axis=0)
-        hSmooth[k, (nbrMax > 0.0) & (hPreVib[k, :] < 0.18 * nbrMax)] = 0.0
+        hSmooth[k, (nbrMax > 0.0) & (hPreVib[k, :] < 0.50 * nbrMax)] = 0.0
 
 
 def _enforcePolyphonyCap(hSmooth: np.ndarray, keys: list[tuple[str, int]], cfg: NMFConfig, T: int) -> None:
-    """Vectorized per-instrument polyphony cap preserving voiced chords within `maxPolyphonyPerInstrument`."""
+    """Vectorized per-instrument polyphony cap with weak-bleed pruning for sparse/melodic voices."""
     if cfg.maxPolyphonyPerInstrument <= 0 or T <= 0:
         return
     instRows: dict[str, list[int]] = {}
@@ -299,6 +302,10 @@ def _enforcePolyphonyCap(hSmooth: np.ndarray, keys: list[tuple[str, int]], cfg: 
         instRows.setdefault(instId, []).append(k)
     cols = np.arange(T)[None, :]
     for rows in instRows.values():
+        if len(rows) > 1 and cfg.maxPolyphonyPerInstrument <= 2:
+            top = np.max(hSmooth[rows, :], axis=0)
+            for rIdx in rows:
+                hSmooth[rIdx, (top > 0.0) & (hSmooth[rIdx, :] < 0.48 * top)] = 0.0
         dropCount = len(rows) - cfg.maxPolyphonyPerInstrument
         if dropCount <= 0:
             continue
@@ -308,23 +315,34 @@ def _enforcePolyphonyCap(hSmooth: np.ndarray, keys: list[tuple[str, int]], cfg: 
         hSmooth[rows, :] = sub
 
 
-def _backtrackAttackRamps(row: np.ndarray, spans: list[tuple[int, int]], threshOn: float) -> list[tuple[int, int]]:
-    """Backtrack confirmed onsets leftward along monotonically rising attack ramps without merging prior decay tails."""
+def _backtrackAttackRamps(
+    row: np.ndarray, spans: list[tuple[int, int]], threshOn: float,
+    strictMonotone: bool = True, rawRow: np.ndarray | None = None,
+) -> list[tuple[int, int]]:
+    """Backtrack confirmed onsets leftward along attack ramps without merging percussive re-strikes."""
     atkFloor = 0.25 * threshOn
     out: list[tuple[int, int]] = []
     prevEnd = 0
     for s0, s1 in spans:
-        minCur = (prevEnd + 1) if prevEnd > 0 else 0
+        minCur = (prevEnd + 1) if (strictMonotone and prevEnd > 0) else prevEnd
         cur = s0
-        while cur > minCur and float(row[cur - 1]) >= atkFloor and float(row[cur - 1]) <= float(row[cur]):
+        while cur > minCur and float(row[cur - 1]) >= atkFloor and (not strictMonotone or prevEnd == 0 or float(row[cur - 1]) <= float(row[cur])):
             cur -= 1
+        if not strictMonotone and rawRow is not None and (s1 - s0) >= 4:
+            lookLo = max(minCur, cur - 14)
+            hits = np.flatnonzero(rawRow[lookLo:cur] >= atkFloor)
+            if hits.size > 0:
+                cur = lookLo + int(hits[0])
         out.append((cur, s1))
         prevEnd = s1
     return out
 
 
-def _hysteresisSpans(row: np.ndarray, threshOn: float, threshOff: float, T: int) -> list[tuple[int, int]]:
-    """Dual-threshold hysteresis state machine with valley re-onset splitting and monotone attack backtracking."""
+def _hysteresisSpans(
+    row: np.ndarray, threshOn: float, threshOff: float, T: int,
+    allowValleySplit: bool = True, rawRow: np.ndarray | None = None,
+) -> list[tuple[int, int]]:
+    """Dual-threshold hysteresis state machine with percussive valley re-onset splitting and attack backtracking."""
     spans: list[tuple[int, int]] = []
     active, startF, runPeak, dipped, prevVal = False, 0, 0.0, False, 0.0
     for t in range(T):
@@ -335,7 +353,7 @@ def _hysteresisSpans(row: np.ndarray, threshOn: float, threshOff: float, T: int)
             if val < threshOff:
                 spans.append((startF, t))
                 active = False
-            elif dipped and val >= max(threshOn, 1.8 * prevVal):
+            elif allowValleySplit and dipped and val >= max(threshOn, 1.8 * prevVal):
                 spans.append((startF, t))
                 startF, runPeak, dipped = t, val, False
             else:
@@ -345,13 +363,14 @@ def _hysteresisSpans(row: np.ndarray, threshOn: float, threshOff: float, T: int)
         prevVal = val
     if active:
         spans.append((startF, T))
-    return _backtrackAttackRamps(row, spans, threshOn)
+    return _backtrackAttackRamps(row, spans, threshOn, strictMonotone=allowValleySplit, rawRow=rawRow)
 
 
-def _mergeMicroGaps(spans: list[tuple[int, int]], mergeFrames: int) -> list[tuple[int, int]]:
+def _mergeMicroGaps(spans: list[tuple[int, int]], mergeFrames: int, allowZeroGap: bool = False) -> list[tuple[int, int]]:
     merged: list[tuple[int, int]] = []
+    loGap = 0 if allowZeroGap else 1
     for s0, s1 in spans:
-        if merged and 0 < (s0 - merged[-1][1]) <= mergeFrames:
+        if merged and loGap <= (s0 - merged[-1][1]) <= mergeFrames:
             merged[-1] = (merged[-1][0], s1)
         else:
             merged.append((s0, s1))
@@ -360,7 +379,7 @@ def _mergeMicroGaps(spans: list[tuple[int, int]], mergeFrames: int) -> list[tupl
 
 def _spansToNoteEvents(
     row: np.ndarray, merged: list[tuple[int, int]], instId: str, midiPitch: int,
-    instPeak: float, frameSec: float, minFrames: int, maxTime: float,
+    instPeak: float, frameSec: float, minFrames: int, maxTime: float, minMean: float = 0.0,
 ) -> list[NoteEvent]:
     out: list[NoteEvent] = []
     if maxTime <= 0.0:
@@ -376,6 +395,8 @@ def _spansToNoteEvents(
             continue
         seg = row[s0:s1]
         peakVal, meanVal = float(np.max(seg)), float(np.mean(seg))
+        if minMean > 0.0 and meanVal < minMean:
+            continue
         conf = float(np.clip(meanVal / (instPeak + 1e-10), 0.05, 1.0))
         vel = int(np.clip(round(45 + 75 * (peakVal / (instPeak + 1e-10))), 32, 120))
         out.append(NoteEvent(
@@ -395,37 +416,35 @@ def _effectiveInstrumentPeaks(hSmooth: np.ndarray, keys: list[tuple[str, int]], 
     ipEff: dict[str, float] = {}
     for ins, rows in instRows.items():
         instMax = np.max(hSmooth[rows, :], axis=0)
-        ipRaw[ins] = float(np.max(instMax)) if instMax.size else 0.0
+        pk = float(np.max(instMax)) if instMax.size else 0.0
+        ipRaw[ins] = pk
         sus = minimum_filter1d(instMax, size=win, mode="constant", cval=0.0) if instMax.size >= win else instMax
-        activeSus = sus[sus > 1e-8]
-        ipEff[ins] = float(np.percentile(activeSus, 98)) if activeSus.size else 0.0
+        maxSus = float(np.max(sus)) if sus.size else 0.0
+        ipEff[ins] = min(pk, 2.0 * maxSus) if maxSus > 1e-8 else 0.0
     return ipRaw, ipEff
 
 
+def _resolveInstMinFrames(isPerc: bool, minFrames: int, minDurSec: float, frameSec: float) -> int:
+    return minFrames if (isPerc or minDurSec < 0.035) else max(minFrames, int(round(0.065 / frameSec)))
+
+
 def decodeActivationsToNotes(
-    H: np.ndarray,
-    keys: list[tuple[str, int]],
-    cqtCfg: CQTConfig,
-    nmfCfg: NMFConfig | None = None,
-    durationSec: float | None = None,
+    H: np.ndarray, keys: list[tuple[str, int]], cqtCfg: CQTConfig,
+    nmfCfg: NMFConfig | None = None, durationSec: float | None = None,
 ) -> list[NoteEvent]:
     """Decode continuous NMF activations `H [K, T]` into pruned, hysteresis-gated `NoteEvent`s."""
     cfg = nmfCfg or NMFConfig()
     K, T = H.shape
     if K == 0 or T == 0:
         return []
-
     frameSec = cqtCfg.frameDurationSec
     maxTime = durationSec if durationSec is not None else T * frameSec
-    hSmooth = median_filter(H, size=(1, 3)) if T >= 3 else H.copy()
-
+    hSmooth = median_filter(H, size=(1, 5)) if T >= 5 else H.copy()
     _suppressCrossInstrumentBleed(hSmooth, keys)
     _suppressVibratoSidebands(hSmooth, keys)
     _enforcePolyphonyCap(hSmooth, keys, cfg, T)
-
     if float(np.max(hSmooth)) < 1e-8:
         return []
-
     minFrames = max(1, int(round(cfg.minNoteDurationSec / frameSec)))
     mergeFrames = max(0, int(round(cfg.mergeGapSec / frameSec)))
     _, ipEff = _effectiveInstrumentPeaks(hSmooth, keys, minFrames)
@@ -433,7 +452,6 @@ def decodeActivationsToNotes(
     if gpEff < 1e-8:
         return []
     globalFloor = cfg.activationRelThreshold * cfg.instrumentActivityRatio * gpEff
-
     rawNotes: list[NoteEvent] = []
     for k, (instId, midiPitch) in enumerate(keys):
         instPeak = ipEff.get(instId, 0.0)
@@ -443,19 +461,20 @@ def decodeActivationsToNotes(
         row = hSmooth[k, :]
         if float(np.max(row)) < threshOn:
             continue
-        spans = _hysteresisSpans(row, threshOn, 0.40 * threshOn, T)
-        merged = _mergeMicroGaps(spans, mergeFrames)
-        rawNotes.extend(_spansToNoteEvents(row, merged, instId, midiPitch, instPeak, frameSec, minFrames, maxTime))
-
+        isPerc = instId.lower().startswith(_NON_VIBRATO_PREFIXES)
+        spans = _hysteresisSpans(row, threshOn, 0.40 * threshOn, T, allowValleySplit=isPerc, rawRow=None if isPerc else H[k, :])
+        effMerge = mergeFrames if isPerc else max(mergeFrames, int(round(0.14 / frameSec)))
+        effMinF = _resolveInstMinFrames(isPerc, minFrames, cfg.minNoteDurationSec, frameSec)
+        merged = _mergeMicroGaps(spans, effMerge, allowZeroGap=not isPerc)
+        rawNotes.extend(
+            _spansToNoteEvents(row, merged, instId, midiPitch, instPeak, frameSec, effMinF, maxTime, minMean=0.50 * threshOn)
+        )
     rawNotes.sort(key=lambda n: (n.onsetSec, n.instrumentId, -n.midiPitch))
     return rawNotes
 
 
 def _buildSeedPriorH(
-    seedNotes: list[NoteEvent] | None,
-    keys: list[tuple[str, int]],
-    nFrames: int,
-    frameSec: float,
+    seedNotes: list[NoteEvent] | None, keys: list[tuple[str, int]], nFrames: int, frameSec: float,
 ) -> np.ndarray | None:
     if not seedNotes or nFrames <= 0:
         return None
@@ -470,16 +489,20 @@ def _buildSeedPriorH(
     return prior
 
 
+def _consistentStructureBeats(structure: StructureMap) -> list[float]:
+    beats = list(structure.beatTimesSec)
+    if len(beats) >= 4 and structure.globalTempoBpm > 0.0:
+        dts = np.diff(np.asarray(beats, dtype=np.float64))
+        pos = dts[dts > 1e-3]
+        if pos.size > 0 and abs((60.0 / float(np.median(pos))) - float(structure.globalTempoBpm)) / float(structure.globalTempoBpm) > 0.04:
+            return []
+    return beats
+
+
 def transcribeAudioNmf(
-    audio: np.ndarray,
-    structure: StructureMap,
-    preset: InstrumentationPreset,
-    store: DeTailStore,
-    cqtCfg: CQTConfig | None = None,
-    nmfCfg: NMFConfig | None = None,
-    dynamic: str = "mf",
-    seedNotes: list[NoteEvent] | None = None,
-    vObsPrecomputed: np.ndarray | None = None,
+    audio: np.ndarray, structure: StructureMap, preset: InstrumentationPreset, store: DeTailStore,
+    cqtCfg: CQTConfig | None = None, nmfCfg: NMFConfig | None = None, dynamic: str = "mf",
+    seedNotes: list[NoteEvent] | None = None, vObsPrecomputed: np.ndarray | None = None,
 ) -> CandidateNoteGraph:
     """Full Stage 1 phase-invariant CQT + BLAS Supervised NMF transcription preserving StructureMap."""
     from engine.calibration.VoiceAllocator import assignDuplicateTailVoices
@@ -516,7 +539,7 @@ def transcribeAudioNmf(
         timeSigDen=structure.globalTimeSigDen,
         keyFifths=structure.globalKeyFifths,
         keyMode=structure.globalKeyMode,
-        beatTimesSec=list(structure.beatTimesSec),
+        beatTimesSec=_consistentStructureBeats(structure),
         downbeatBeatIndices=list(structure.downbeatBeatIndices),
         tempoChanges=list(structure.tempoChanges),
         regimeBoundariesSec=list(structure.regimeBoundariesSec),

@@ -21,11 +21,12 @@ def _mixPowerSafe(mix: np.ndarray, gamma: float) -> np.ndarray:
     return np.power(mixPos + _MIX_GAMMA_EPS, gamma) - (_MIX_GAMMA_EPS ** gamma)
 
 
-def _causalHallTail(vDry: np.ndarray, fsec: float, decaySec: float = 0.22) -> np.ndarray:
-    """Strictly causal 1-frame-delayed exponential hall reverberation tail (zero instantaneous dry feedthrough)."""
+def _causalHallTail(vDry: np.ndarray, fsec: float, rt60Sec: float = 1.2) -> np.ndarray:
+    """Strictly causal 1-frame-delayed exponential hall reverberation tail parameterized by RT60."""
     if vDry.size == 0 or vDry.shape[1] == 0:
         return np.zeros_like(vDry, dtype=np.float64)
-    gamma = math.exp(-max(float(fsec), 1e-4) / max(float(decaySec), 1e-3))
+    decaySec = max(0.15, float(rt60Sec) / 6.9078)
+    gamma = math.exp(-max(float(fsec), 1e-4) / decaySec)
     return 0.35 * lfilter([0.0, 1.0 - gamma], [1.0, -gamma], vDry, axis=1).astype(np.float64, copy=False)
 
 
@@ -237,8 +238,9 @@ def applyGaussNewtonToMixTarget(
 
 
 def _noteEffectiveVelocity(n: NoteEvent) -> float:
-    """Consistent positive velocity lookup across multi-basis and single-basis projections."""
-    vel = float(n.velocity)
+    """Consistent positive raw-velocity lookup across multi-basis and single-basis projections."""
+    raw = n.rawVelocity if n.rawVelocity is not None else n.velocity
+    vel = float(raw)
     return vel if (math.isfinite(vel) and vel > 0.0) else 0.0
 
 
@@ -257,9 +259,9 @@ def _lookupStrictColumn(keyMap: dict[tuple[str, int], int], instId: str, pitch: 
 def _buildCausalNoteEnvelopes(
     vel: float, durF: int, tailF: int, fsec: float, tailDecaySec: float = 0.35
 ) -> tuple[np.ndarray, np.ndarray | None]:
-    """Causal duration-independent sustain decay & continuous release tail (zero +36% release jump)."""
+    """Duration-scaled sustain decay & continuous release tail (zero release jump)."""
     amp = (vel / 96.0) ** 1.25
-    sustainTauF = max(8.0, 0.50 / max(fsec, 1e-4))
+    sustainTauF = max(14.0, 0.90 * float(durF))
     env = amp * np.exp(-np.arange(durF, dtype=np.float64) / sustainTauF)
     if tailF <= 0:
         return env, None
@@ -294,9 +296,9 @@ def _paintNoteIntoMultiBasis(
         recs = multiBasis.layers[dName][2]
         tailDec = float(recs[col].tailDecaySec) if col < len(recs) else 0.35
         env, tEnv = _buildCausalNoteEnvelopes(velEff, durF, tailF, fsec, tailDecaySec=tailDec)
-        hDryByD[dName][col, f0:f1] = np.hypot(hDryByD[dName][col, f0:f1], wD * env)
+        hDryByD[dName][col, f0:f1] = np.maximum(hDryByD[dName][col, f0:f1], wD * env)
         if tEnv is not None:
-            hTailByD[dName][col, f1:tEnd] = np.hypot(hTailByD[dName][col, f1:tEnd], wD * tEnv)
+            hTailByD[dName][col, f1:tEnd] = np.maximum(hTailByD[dName][col, f1:tEnd], wD * tEnv)
 
 
 def _projectMultiDynamicBasis(

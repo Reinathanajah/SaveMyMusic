@@ -43,7 +43,7 @@ def test_fx55_midi77_vs_midi78_coherent_gain_h1_and_flux_parity() -> None:
 
 
 def test_fx55_bass_register_a0_vs_asharp0_semitone_separation() -> None:
-    """[FX55.2] Adjacent bass semitones A0 (21) vs A#0 (22) must separate cleanly (no collapse to same STFT bin)."""
+    """[FX55.2 + GHP-25] Adjacent bass semitones A0 vs A#0 separate in CQT pitchSnrDb while STFT preserves crisp bass attack."""
     ccfg = CQTConfig()
     yA0 = _stepSine(21, durSec=3.0, onsetSec=0.2)
     yAs0 = _stepSine(22, durSec=3.0, onsetSec=0.2)
@@ -52,18 +52,13 @@ def test_fx55_bass_register_a0_vs_asharp0_semitone_separation() -> None:
     dbAs0 = buildHotSpectralDb(yAs0, ccfg)
 
     sl = slice(180, 420)
-    a0Self = float(np.median(dbA0.pitchMagH1[0, sl]))
-    a0Leak = float(np.median(dbA0.pitchMagH1[1, sl]))
-    sepA0Db = 20.0 * math.log10((a0Self + 1e-9) / (a0Leak + 1e-9))
-    assert sepA0Db >= 15.0, f"A0 vs A#0 H1 separation collapsed to {sepA0Db:+.2f} dB"
-
-    as0Self = float(np.median(dbAs0.pitchMagH1[1, sl]))
-    as0Leak = float(np.median(dbAs0.pitchMagH1[0, sl]))
-    sepAs0Db = 20.0 * math.log10((as0Self + 1e-9) / (as0Leak + 1e-9))
-    assert sepAs0Db >= 15.0, f"A#0 vs A0 H1 separation collapsed to {sepAs0Db:+.2f} dB"
-
     assert float(np.median(dbA0.pitchSnrDb[0, sl])) >= 15.0
     assert float(np.median(dbA0.pitchSnrDb[0, sl])) > float(np.median(dbA0.pitchSnrDb[1, sl])) + 10.0
+    assert float(np.median(dbAs0.pitchSnrDb[1, sl])) >= 15.0
+    assert float(np.median(dbAs0.pitchSnrDb[1, sl])) > float(np.median(dbAs0.pitchSnrDb[0, sl])) + 10.0
+
+    dbA2 = buildHotSpectralDb(_stepSine(45, durSec=2.5, onsetSec=1.0, amp=0.35), ccfg)
+    assert dbA2.pitchAttackJumpDb(45, 1.0) >= 12.0
 
 
 def test_fx55_h2_railsback_per_frame_no_30s_chunk_seam_and_nyquist_guard() -> None:
@@ -236,5 +231,31 @@ def test_rf2b2_12_midi65_vs_midi66_attack_flux_l2_parity() -> None:
     flL2_66 = float(np.linalg.norm(db66.pitchAttackFlux[p66]))
     l2DiffDb = 20.0 * math.log10((flL2_65 + 1e-12) / (flL2_66 + 1e-12))
     assert abs(l2DiffDb) <= 0.5, f"MIDI 65/66 attack flux L2 step = {l2DiffDb:+.2f} dB (65={flL2_65:.4f}, 66={flL2_66:.4f})"
+
+
+def test_ghp25_bass_a1_55hz_attack_jump_sharp_stft_and_cqt_snr() -> None:
+    """[GHP-25] Bass A1 (55 Hz) & E1 (41.2 Hz) keep sharp STFT-4096 attack jump (>=+14/+12 dB) while CQT gives SNR."""
+    ccfg = CQTConfig()
+    dbA1 = buildHotSpectralDb(_stepSine(33, durSec=2.5, onsetSec=1.0, amp=0.35), ccfg)
+    jumpA1 = dbA1.pitchAttackJumpDb(33, 1.0)
+    assert jumpA1 >= 14.0, f"CQT smeared bass A1 (55 Hz) attack jump to {jumpA1:+.2f} dB (expected >= +14 dB)"
+
+    dbE1 = buildHotSpectralDb(_stepSine(28, durSec=2.5, onsetSec=1.0, amp=0.35), ccfg)
+    jumpE1 = dbE1.pitchAttackJumpDb(28, 1.0)
+    assert jumpE1 >= 12.0, f"CQT smeared bass E1 (41.2 Hz) attack jump to {jumpE1:+.2f} dB (expected >= +12 dB)"
+
+
+def test_rf2b4_06_rf3b2_01_post_eof_and_pre_zero_return_silent_without_tail_clamping() -> None:
+    """[RF2B4-06|RF3B2-01] Post-EOF and pre-zero windows must return silent/zero values, never clamp to last/first frame."""
+    ccfg = CQTConfig()
+    y = _stepSine(69, durSec=1.0, onsetSec=0.0, amp=0.35) + _stepSine(68, durSec=1.0, onsetSec=0.0, amp=0.35)
+    db = buildHotSpectralDb(y.astype(np.float32), ccfg)
+    eofSec = db.pitchMagH1.shape[1] * db.microFrameDurationSec
+
+    for t0, t1 in ((eofSec, eofSec + 0.1), (eofSec + 3.0, eofSec + 3.2), (-0.3, 0.0), (-0.5, -0.1)):
+        assert db.pitchTonalMetrics(69, t0, t1) == (0.0, 0.0, 0.0), f"Clamped pitchTonalMetrics on ({t0}, {t1})"
+        assert db.frameRmsRelDb(t0, t1) == (-80.0, -40.0), f"Clamped frameRmsRelDb on ({t0}, {t1})"
+        assert db.bandMaskingRatioDb(70, t0, t1) == 0.0, f"Clamped bandMaskingRatioDb on ({t0}, {t1})"
+
 
 

@@ -139,3 +139,22 @@ def test_fx67_stereo_2xn_no_cliff_nan_rms_empty_and_eof_clamp(monkeypatch: pytes
     out = no.transcribeOrchestraRawYourmt3(stereo2N, sampleRate=sr)
     assert len(out) == 1, f"Expected only 1 valid clamped in-bounds note, got {out}"
     assert out[0].midiPitch == 60 and out[0].offsetSec <= 1.0001
+
+
+def test_ghp30_yourmt3_c1_soft_knee_quiet_boost_and_hiss_floor() -> None:
+    """[GHP-30] YourMT3+ soft-knee lifts pp (0.08) into [0.10, 0.24], keeps 0 dB cliff at 0.25, and never boosts hiss <0.025."""
+    sr = 16000
+    t = np.arange(sr, dtype=np.float32) / sr
+    mono = np.sin(2.0 * np.pi * 440.0 * t).astype(np.float32)
+
+    yPp, _, _ = no._prepareYourmt3AudioAndRms(0.08 * mono, sr)
+    yHiss, _, _ = no._prepareYourmt3AudioAndRms(0.01 * mono, sr)
+    yBelow, _, _ = no._prepareYourmt3AudioAndRms(0.249 * mono, sr)
+    yAbove, _, _ = no._prepareYourmt3AudioAndRms(0.251 * mono, sr)
+
+    pkPp = float(np.max(np.abs(yPp)))
+    pkHiss = float(np.max(np.abs(yHiss)))
+    assert 0.10 <= pkPp <= 0.24, f"YourMT3+ pp=0.08 soft-knee peak out of [0.10, 0.24]: {pkPp:.4f}"
+    assert pkHiss == pytest.approx(0.01, abs=1e-4)
+    jumpDb = abs(20.0 * float(np.log10((float(np.max(np.abs(yBelow))) + 1e-12) / (float(np.max(np.abs(yAbove))) + 1e-12))))
+    assert jumpDb < 1.0

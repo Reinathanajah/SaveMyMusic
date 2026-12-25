@@ -189,15 +189,15 @@ def test_fx58_peel_harmonic_overtones_snapshot_no_double_peel_and_order_invarian
     """[FX58.1] _peelHarmonicOvertones must use pre-peel snapshot (order-invariant) and not 0.01x-kill octave/fifth chords."""
     from engine.spectral.CQTNMF import _peelHarmonicOvertones
 
-    # Octave C4(60)+C5(72) & compound fifth G5(79) at 0.35x amplitude must survive (not crushed 0.01x!)
+    # Octave C4(60)+C5(72) & compound fifth G5(79) at 0.45x amplitude survive peeling (> 0.42 same-inst threshold)
     keys = [("piano_rh", 60), ("piano_rh", 72), ("piano_rh", 79)]
     H = np.zeros((3, 10), dtype=np.float64)
     H[0, :] = 1.0
-    H[1, :] = 0.35
-    H[2, :] = 0.35
+    H[1, :] = 0.45
+    H[2, :] = 0.45
     _peelHarmonicOvertones(H, keys)
-    assert float(np.mean(H[1])) >= 0.30, f"Octave C5 chord note was crushed to {np.mean(H[1]):.4f}"
-    assert float(np.mean(H[2])) >= 0.30, f"Fifth G5 chord note was crushed to {np.mean(H[2]):.4f}"
+    assert float(np.mean(H[1])) >= 0.40, f"Octave C5 chord note was crushed to {np.mean(H[1]):.4f}"
+    assert float(np.mean(H[2])) >= 0.40, f"Fifth G5 chord note was crushed to {np.mean(H[2]):.4f}"
 
     # Order-invariance check: weak cascade C2(36)=1.0 -> C3(48)=0.15 -> C4(60)=0.05 must yield identical results regardless of key order
     keysA = [("cello", 36), ("cello", 48), ("cello", 60)]
@@ -323,5 +323,40 @@ def test_rf2b2_13_repeated_note_valley_reonset_preserved_in_decode() -> None:
         durationSec=T * ccfg.frameDurationSec,
     )
     assert len(mergedNotes) == 1, f"Genuine micro-gap failed to merge: {mergedNotes}"
+
+
+def test_ghp29_nmf_defaults_peeling_bleed_and_median5() -> None:
+    """[GHP-29] NMFConfig percussive 40ms / bowed 65ms floor, stronger peeling (0.30/0.42/*0.12), bleed 0.40, & median(1,5)."""
+    from engine.spectral.CQTNMF import (
+        _peelHarmonicOvertones,
+        _resolveInstMinFrames,
+        _suppressCrossInstrumentBleed,
+        decodeActivationsToNotes,
+    )
+
+    assert NMFConfig().minNoteDurationSec == pytest.approx(0.04)
+    assert _resolveInstMinFrames(False, 3, 0.04, CQTConfig().frameDurationSec) >= 6
+    assert _resolveInstMinFrames(True, 3, 0.04, CQTConfig().frameDurationSec) == 3
+
+    hCross = np.array([[1.0] * 8, [0.25] * 8], dtype=np.float64)
+    _peelHarmonicOvertones(hCross, [("cello", 48), ("violin", 60)])
+    assert float(np.mean(hCross[1])) == pytest.approx(0.25 * 0.12, abs=1e-6)
+
+    hSame = np.array([[1.0] * 8, [0.35] * 8], dtype=np.float64)
+    _peelHarmonicOvertones(hSame, [("piano_rh", 60), ("piano_rh", 72)])
+    assert float(np.mean(hSame[1])) == pytest.approx(0.35 * 0.12, abs=1e-6)
+
+    hBleed = np.array([[1.0] * 8, [0.32] * 8], dtype=np.float64)
+    _suppressCrossInstrumentBleed(hBleed, [("violin", 69), ("flute", 69)])
+    assert float(np.max(hBleed[1])) == pytest.approx(0.0)
+
+    ccfg = CQTConfig()
+    hSpike2 = np.zeros((1, 40), dtype=np.float64)
+    hSpike2[0, 15:17] = 1.0
+    notesSpike2 = decodeActivationsToNotes(
+        hSpike2, [("piano_rh", 69)], ccfg, NMFConfig(minNoteDurationSec=0.01, activationRelThreshold=0.2),
+        durationSec=40 * ccfg.frameDurationSec,
+    )
+    assert notesSpike2 == [], f"2-frame spike survived median(1,5): {notesSpike2}"
 
 

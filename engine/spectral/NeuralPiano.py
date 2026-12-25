@@ -375,14 +375,13 @@ def transcribePianoRawTranskun(
     peak = float(np.max(np.abs(y)))
     if peak > 1.0:
         y = (y / peak * 0.95).astype(np.float32)
+    elif 0.025 <= peak < 0.25:
+        y = (y * (1.0 + 1.8 * ((0.25 - peak) / 0.225) ** 2)).astype(np.float32)
 
     x = torch.from_numpy(y[:, None]).to(device)
     with torch.no_grad():
         rawEvents, rawPosteriors = transcribeWithCacheAndPosteriors(
-            model=model,
-            x=x,
-            stateTensor=stateTensor,
-            computeMarginals=computeMarginals,
+            model=model, x=x, stateTensor=stateTensor, computeMarginals=computeMarginals,
         )
     return _syncFilteredPosteriors(rawEvents, rawPosteriors, minDurationSec, minVelocity, stateTensor)
 

@@ -30,7 +30,8 @@ def _handAnatomyCost(pitches: list[int]) -> float:
     span = max(pitches) - min(pitches)
     cost = 0.0
     if span > 12:
-        cost += 0.9 * float((span - 12) ** 2)
+        stretch = 1.8 * float((span - 12) ** 2)
+        cost += min(20.5, stretch) if span <= 16 else stretch
     if span > 16:
         cost += 40.0 * float(span - 16)
     if len(pitches) > 5:
@@ -121,7 +122,7 @@ def _streamContinuityCost(
     if lhDominantFast:
         pen = _dominantStreamCost(lhPitches, allP, prevLh, m, 0)
         return pen + _fastStreamChordPenalty(lhPitches, rhPitches, lhStreaming, True)
-    if rhStreaming and lhStreaming and m >= 2 and (isFastParallelOctave or (allP[-1] - allP[0]) > 12):
+    if rhStreaming and lhStreaming and m >= 2 and (isFastParallelOctave or allP[-1] > 60 or (allP[-1] - allP[0]) > 12):
         return -4.5 if (lhPitches and rhPitches) else 5.5
     return 0.0
 
@@ -143,14 +144,14 @@ def _dualVoiceTiebreakCost(
     """Rapid two-hand dual-voice split vs compact single-hand chord/6th/octave tie-breaker."""
     both = bool(lhPitches and rhPitches)
     if isFastParallelOctave:
-        return -7.0 if both else 8.0
+        return -14.0 if both else 16.0
     if not both:
         return 0.0
     fullSpan = rhPitches[-1] - lhPitches[0]
-    if fullSpan <= 12 and lhPitches[0] >= 57 and not lhStreaming:
-        return 2.6
-    if fullSpan <= 12 and rhPitches[-1] <= 60 and not rhStreaming:
-        return 2.6
+    if fullSpan <= 9 and lhPitches[0] >= 57 and not lhStreaming:
+        return 2.2
+    if fullSpan <= 9 and rhPitches[-1] <= 55 and not rhStreaming:
+        return 2.2
     return 0.0
 
 
@@ -205,11 +206,7 @@ def _handPartitionCost(
 
 
 def _canJoinCluster(
-    cur: list["RawPianoNote"],
-    n: "RawPianoNote",
-    curT0: float,
-    prevT0: float | None,
-    clusterWindowSec: float,
+    cur: list["RawPianoNote"], n: "RawPianoNote", curT0: float, prevT0: float | None, clusterWindowSec: float,
 ) -> bool:
     dt = n.onsetSec - curT0
     minDp = min(abs(n.midiPitch - x.midiPitch) for x in cur)
@@ -247,32 +244,69 @@ def _clusterPianoOnsets(ordered: list["RawPianoNote"], clusterWindowSec: float) 
     return clusters
 
 
-def _isTrueTwoHandRun(clusters: list[list["RawPianoNote"]], spans: list[int], i: int, j: int) -> bool:
+def _isTrueTwoHandRun(
+    clusters: list[list["RawPianoNote"]], spans: list[int], runIdx: list[int], clTimes: list[float],
+) -> bool:
     """Distinguish genuine two-hand wide/parallel-octave runs from single-hand triads, 6ths, and bass octaves."""
-    runIdx = range(i, j + 1)
-    if all(spans[r] >= 14 for r in runIdx):
+    nRun = float(len(runIdx))
+    wideCnt = octCnt = dyadCnt = 0
+    loMin, loMax, hiMax, straddlesMidC = 128, -1, -1, False
+    for r in runIdx:
+        sp = spans[r]
+        wideCnt += int(sp >= 14)
+        octCnt += int(sp >= 12)
+        dyadCnt += int(len(clusters[r]) == 2)
+        loP, hiP = clusters[r][0].midiPitch, clusters[r][-1].midiPitch
+        loMin, loMax, hiMax = min(loMin, loP), max(loMax, loP), max(hiMax, hiP)
+        if loP < 60 < hiP:
+            straddlesMidC = True
+    octFrac = octCnt / nRun
+    if (wideCnt / nRun) >= 0.50 and octFrac >= 0.70:
         return True
-    loPitches = [clusters[r][0].midiPitch for r in runIdx]
-    straddlesMidC = any(clusters[r][0].midiPitch < 60 < clusters[r][-1].midiPitch for r in runIdx)
-    return (max(loPitches) - min(loPitches)) >= 5 and straddlesMidC and all(len(clusters[r]) == 2 for r in runIdx)
+    loSpan = loMax - loMin
+    if octFrac < 0.70 or (dyadCnt / nRun) < 0.75:
+        return False
+    if straddlesMidC and loSpan >= 1:
+        return True
+    if loSpan < 5:
+        return False
+    dts = sorted(clTimes[runIdx[k + 1]] - clTimes[runIdx[k]] for k in range(len(runIdx) - 1))
+    medDt = dts[len(dts) // 2] if dts else 1.0
+    return hiMax > 60 or medDt <= 0.12 or (runIdx[-1] - runIdx[0] + 1) > len(runIdx)
+
+
+def _nextTwoHandRunIdx(
+    clusters: list[list["RawPianoNote"]], cand: list[bool], clTimes: list[float], j: int,
+) -> int | None:
+    nCl = len(clusters)
+    tJ = clTimes[j]
+    steps = ((1, 0.28), (2, 0.52), (3, 0.56)) if len(clusters[j]) == 2 else ((1, 0.28), (2, 0.52))
+    for step, hiDt in steps:
+        nxt = j + step
+        if nxt < nCl and cand[nxt] and 0.036 <= (clTimes[nxt] - tJ) <= hiDt:
+            return nxt
+    return None
 
 
 def _fastDualVoiceMask(clusters: list[list["RawPianoNote"]], clTimes: list[float]) -> list[bool]:
-    """True fast two-hand dual-voice run mask (wide >1-octave spans OR moving Middle-C-straddling parallel octaves)."""
+    """True fast two-hand dual-voice run mask (wide >1-octave spans OR moving parallel-octave runs)."""
     nCl = len(clusters)
     spans = [cl[-1].midiPitch - cl[0].midiPitch for cl in clusters]
-    cand = [len(clusters[i]) >= 2 and 12 <= spans[i] <= 38 for i in range(nCl)]
+    cand = [len(clusters[i]) >= 2 and 8 <= spans[i] <= 38 for i in range(nCl)]
     mask = [False] * nCl
     i = 0
     while i < nCl:
         if not cand[i]:
             i += 1
             continue
+        runIdx = [i]
         j = i
-        while j + 1 < nCl and cand[j + 1] and 0.048 <= (clTimes[j + 1] - clTimes[j]) <= 0.22:
-            j += 1
-        if j > i and _isTrueTwoHandRun(clusters, spans, i, j):
-            mask[i : j + 1] = [True] * (j - i + 1)
+        while (nxt := _nextTwoHandRunIdx(clusters, cand, clTimes, j)) is not None:
+            j = nxt
+            runIdx.append(j)
+        if len(runIdx) >= 2 and _isTrueTwoHandRun(clusters, spans, runIdx, clTimes):
+            for r in runIdx:
+                mask[r] = True
         i = j + 1
     return mask
 
@@ -407,11 +441,7 @@ def _backtrackSplits(trellis: list[list[BeamState]], nCl: int) -> list[int]:
 
 
 def _emitSplitEvents(
-    clusters: list[list["RawPianoNote"]],
-    splits: list[int],
-    lhId: str,
-    rhId: str,
-    durationSec: float | None = None,
+    clusters: list[list["RawPianoNote"]], splits: list[int], lhId: str, rhId: str, durationSec: float | None = None,
 ) -> list[NoteEvent]:
     """Emit NoteEvents cleanly (1-to-1 bijection with valid raw_notes, clamped to `durationSec`)."""
     events: list[NoteEvent] = []

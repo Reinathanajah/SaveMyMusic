@@ -77,7 +77,7 @@ def test_fx59_stereo_channels_first_downmix_no_norm_cliff_and_nan_audio(monkeypa
     assert jumpDb < 1.0, f"Normalization cliff at peak=0.25: {jumpDb:.2f} dB (below={pkBelow:.4f}, above={pkAbove:.4f})"
 
     pkPp = float(captured[2].abs().max().item())
-    assert pkPp < 0.20, f"Pianissimo nocturne (0.08) was artificially boosted to {pkPp:.4f}"
+    assert 0.10 <= pkPp <= 0.24, f"Pianissimo nocturne (0.08) soft-knee peak out of [0.10, 0.24]: {pkPp:.4f}"
     assert float(captured[3].abs().max().item()) <= 1.0
 
     badAudio = mono.copy()
@@ -352,5 +352,26 @@ def test_rf4w_02_transcribe_solo_piano_returns_clamped_raw_pedals(monkeypatch: p
     assert len(graph.pedals) == 1 and graph.pedals[0].endSec == pytest.approx(1.0)
     assert len(outPedals) == 1, f"Post-EOF or sub-40ms rawPedals leaked out: {outPedals}"
     assert outPedals[0].startSec == pytest.approx(0.15) and outPedals[0].endSec == pytest.approx(1.0)
+
+
+def test_ghp30_transkun_c1_soft_knee_quiet_boost_and_hiss_floor(monkeypatch: pytest.MonkeyPatch) -> None:
+    """[GHP-30] Soft-knee boost lifts pp (0.08) into [0.10, 0.24], keeps 0 dB cliff at 0.25, and never boosts hiss <0.025."""
+    captured: list[torch.Tensor] = []
+    monkeypatch.setattr(npMod, "_loadTranskunModel", lambda **k: (object(), 44100))
+    monkeypatch.setattr(npMod, "transcribeWithCacheAndPosteriors", lambda model, x, **k: (captured.append(x.detach().cpu().clone()) or [], []))
+
+    t = np.arange(44100, dtype=np.float32) / 44100.0
+    mono = np.sin(2.0 * np.pi * 440.0 * t).astype(np.float32)
+    for amp in (0.08, 0.01, 0.249, 0.251):
+        transcribePianoRawTranskun((amp * mono).astype(np.float32), sampleRate=44100)
+
+    pkPp = float(captured[0].abs().max().item())
+    pkHiss = float(captured[1].abs().max().item())
+    pkBelow = float(captured[2].abs().max().item())
+    pkAbove = float(captured[3].abs().max().item())
+    assert 0.10 <= pkPp <= 0.24, f"pp=0.08 soft-knee peak out of [0.10, 0.24]: {pkPp:.4f}"
+    assert pkHiss == pytest.approx(0.01, abs=1e-4), f"Hiss <0.025 was boosted: {pkHiss:.4f}"
+    jumpDb = abs(20.0 * math.log10((pkBelow + 1e-12) / (pkAbove + 1e-12)))
+    assert jumpDb < 1.0, f"Cliff at 0.25: {jumpDb:.2f} dB"
 
 

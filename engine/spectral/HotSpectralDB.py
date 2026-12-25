@@ -90,7 +90,7 @@ class HotSpectralDB:
         if not (math.isfinite(t0Sec) and math.isfinite(t1Sec)):
             raise ValueError(f"Non-finite window bounds: t0Sec={t0Sec}, t1Sec={t1Sec}")
         nMicro = self.pitchD2PhiS4.shape[1]
-        if nMicro < 2:
+        if nMicro < 2 or t0Sec >= nMicro * self.microFrameDurationSec or t1Sec <= 0.0:
             return 0.0, 0.0, 0.0
         m0 = max(0, min(nMicro - 1, int(round(t0Sec / self.microFrameDurationSec))))
         m1 = max(m0 + 1, min(nMicro, int(round(t1Sec / self.microFrameDurationSec))))
@@ -116,7 +116,7 @@ class HotSpectralDB:
         if not math.isfinite(tSec):
             raise ValueError(f"Non-finite tSec={tSec}")
         nMicro = self.pitchMagH1.shape[1]
-        if nMicro < 2:
+        if nMicro < 2 or tSec >= nMicro * self.microFrameDurationSec or tSec < 0.0:
             return 0.0
         mMid = max(0, min(nMicro - 1, int(round(tSec / self.microFrameDurationSec))))
         nPre, nAtk = max(1, int(round(preWinSec / self.microFrameDurationSec))), max(1, int(round(atkWinSec / self.microFrameDurationSec)))
@@ -133,6 +133,8 @@ class HotSpectralDB:
         if self.frameRmsDb is None or self.frameRmsDb.size == 0:
             return -25.0, 0.0
         nMicro = int(self.frameRmsDb.shape[0])
+        if t0Sec >= nMicro * self.microFrameDurationSec or t1Sec <= 0.0:
+            return -80.0, -40.0
         m0 = max(0, min(nMicro - 1, int(round(t0Sec / self.microFrameDurationSec))))
         m1 = max(m0 + 1, min(nMicro, int(round(t1Sec / self.microFrameDurationSec))))
         locDb = float(np.percentile(self.frameRmsDb[m0:m1], 75))
@@ -144,7 +146,7 @@ class HotSpectralDB:
         if not (math.isfinite(t0Sec) and math.isfinite(t1Sec)):
             raise ValueError(f"Non-finite window bounds: t0Sec={t0Sec}, t1Sec={t1Sec}")
         nMicro = self.pitchMagH1.shape[1]
-        if nMicro < 2:
+        if nMicro < 2 or t0Sec >= nMicro * self.microFrameDurationSec or t1Sec <= 0.0:
             return 0.0
         m0 = max(0, min(nMicro - 1, int(round(t0Sec / self.microFrameDurationSec))))
         m1 = max(m0 + 1, min(nMicro, int(round(t1Sec / self.microFrameDurationSec))))
@@ -342,14 +344,12 @@ def _applyCqtBassFeatures(
     cqtFreqs: np.ndarray,
     sr: int,
     microHop: int,
-    outH1: np.ndarray,
     outH2: np.ndarray,
     outSnr: np.ndarray,
-    outFlux: np.ndarray,
 ) -> None:
-    """Populate semitone-resolved bass register `MIDI 21..53` from coherent-gain calibrated `vCqt`."""
+    """Populate semitone-resolved steady-state bass SNR & H2 (`MIDI 21..53`) from calibrated `vCqt`."""
     nCqtBins, nCqtT = vCqt.shape
-    nMicro = outH1.shape[1]
+    nMicro = outSnr.shape[1]
     if nCqtBins == 0 or nCqtT == 0 or nMicro == 0:
         return
 
@@ -400,13 +400,8 @@ def _applyCqtBassFeatures(
         else:
             h2Cqt = np.zeros(nCqtT, dtype=np.float32)
 
-        h1Mic = w0 * h1Cqt[i0] + w1 * h1Cqt[i1]
-        outH1[pIdx] = h1Mic
         outH2[pIdx] = w0 * h2Cqt[i0] + w1 * h2Cqt[i1]
         outSnr[pIdx] = w0 * snrCqt[i0] + w1 * snrCqt[i1]
-        outFlux[pIdx, 0] = np.float32(0.0)
-        if nMicro >= 2:
-            outFlux[pIdx, 1:] = np.maximum(0.0, h1Mic[1:] - h1Mic[:-1])
 
 
 def _prepareMonoAudioF32(audio: np.ndarray, sr: int, hop: int) -> np.ndarray:
@@ -486,7 +481,7 @@ def buildHotSpectralDb(
     tuneScale = 2.0 ** (tuning / max(1.0, bpo))
 
     pH1, pH2, pSnr, pD2, pFlux = _computeMicroPitchBank(yF32, sr, microHop, tuneScale)
-    _applyCqtBassFeatures(vCqt, cqtCfg, cqtFreqs, sr, microHop, pH1, pH2, pSnr, pFlux)
+    _applyCqtBassFeatures(vCqt, cqtCfg, cqtFreqs, sr, microHop, pH2, pSnr)
 
     yRms = _padShortSegment(yF32, 512)
     rmsMicro = librosa.feature.rms(y=yRms, frame_length=512, hop_length=microHop, center=True)[0].astype(np.float32)

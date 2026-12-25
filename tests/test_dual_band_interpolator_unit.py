@@ -238,3 +238,58 @@ def test_fx72_grace_note_duration_clamp_hotdb_guards_cqt_metadata_and_piano_peda
     )
     assert len(outConc.pedals) == 1
     assert repConc.pedalCoverageBeforePct <= 100.0
+
+
+def test_rf3b2_04_pedaled_bass_clears_spurious_staccato_and_restores_legato() -> None:
+    """[RF3B2-04] Under active CC64 sustain pedal, bass notes bypass dry Gabor guard, dampen hallBias (0.30x), & allow rawRatio>=0.30."""
+    cqtCfg = CQTConfig()
+    sr = cqtCfg.sampleRate
+    fsec = cqtCfg.hopLength / sr
+    nFrames = int(round(3.0 / fsec))
+    fmin = float(librosa.midi_to_hz(cqtCfg.fminMidi))
+
+    # 1) Pedaled bass E1 (M28, short trimmed dur=0.14s, ioi=0.45s -> rawRatio=0.31 < 0.55) with bridged CQT under sustain
+    cqtPed = np.zeros((cqtCfg.nBins, nFrames), dtype=np.float32)
+    bE1 = int(round(cqtCfg.binsPerOctave * math.log2(float(librosa.midi_to_hz(28)) / fmin)))
+    cqtPed[bE1, :] = 0.85
+    hotDbPed = _makeStubHotDb(cqtPed, np.ones(nFrames, dtype=np.float32), fsec=fsec)
+    peds = [PedalEvent(ccNumber=64, pedalType="sustain", startSec=0.40, endSec=1.50)]
+    gPedStac = CandidateNoteGraph(
+        presetName="solo_piano",
+        durationSec=3.0,
+        tempoBpm=120.0,
+        notes=[
+            NoteEvent(instrumentId="piano_lh", midiPitch=28, onsetSec=0.50, offsetSec=0.64, velocity=80, articulation="staccato"),
+            NoteEvent(instrumentId="piano_lh", midiPitch=30, onsetSec=0.95, offsetSec=1.10, velocity=80, articulation="staccato"),
+        ],
+        pedals=peds,
+    )
+    outPedStac, _ = applyDualBandPerNoteInterpolation(
+        gPedStac, hotDbPed, np.zeros(sr * 3, dtype=np.float32), sr, cqtCfg, hallRt60Sec=1.8, enablePedalDemudder=False, skipOnsetShift=True
+    )
+    assert outPedStac.notes[0].articulation == "legato", (
+        f"Pedaled bass staccato stayed '{outPedStac.notes[0].articulation}' instead of clearing to legato"
+    )
+
+    # 2) Pedaled soft connection with rawRatio=0.33 (>= 0.30, < 0.45) restores legato under sustain
+    bC4 = int(round(cqtCfg.binsPerOctave * math.log2(float(librosa.midi_to_hz(60)) / fmin)))
+    cqtMid = np.zeros((cqtCfg.nBins, nFrames), dtype=np.float32)
+    cqtMid[bC4, :] = 0.80
+    hotDbMid = _makeStubHotDb(cqtMid, np.ones(nFrames, dtype=np.float32), fsec=fsec)
+    gPedLeg = CandidateNoteGraph(
+        presetName="solo_piano",
+        durationSec=3.0,
+        tempoBpm=120.0,
+        notes=[
+            NoteEvent(instrumentId="piano_lh", midiPitch=60, onsetSec=0.50, offsetSec=0.65, velocity=78, articulation="none"),
+            NoteEvent(instrumentId="piano_lh", midiPitch=62, onsetSec=0.95, offsetSec=1.20, velocity=78, articulation="none"),
+        ],
+        pedals=peds,
+    )
+    outPedLeg, _ = applyDualBandPerNoteInterpolation(
+        gPedLeg, hotDbMid, np.zeros(sr * 3, dtype=np.float32), sr, cqtCfg, hallRt60Sec=1.8, enablePedalDemudder=False, skipOnsetShift=True
+    )
+    assert outPedLeg.notes[0].articulation == "legato", (
+        f"Pedaled LH rawRatio=0.33 did not restore legato: got '{outPedLeg.notes[0].articulation}'"
+    )
+

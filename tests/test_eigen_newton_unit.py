@@ -387,3 +387,30 @@ def test_rf2b2_19_20_cross_barline_swap_and_piano_trio_instrument_suggestion() -
     assert _isBowedStringInst("violin", trio) is True
 
 
+def test_ghp27_unit_l2_eigenmodes_no_register_bias_and_unflagged_residual_fallback() -> None:
+    """[GHP-27] _buildPitchEigenmodes uses equal unit-L2 (no sustainCqtNorm 9x bias) & unflagged >=0.45 fallback."""
+    from types import SimpleNamespace
+    from engine.Schema import CandidateNoteGraph
+    from engine.spectral.EigenNewton import _buildPitchEigenmodes, _selectAuditBars
+
+    nBins = 120
+    wS = np.zeros((nBins, 2), dtype=np.float32)
+    wS[20, 0] = 1.0
+    wS[80, 1] = 1.0
+    recs = [SimpleNamespace(sustainCqtNorm=2.24), SimpleNamespace(sustainCqtNorm=0.24)]
+    wPitch, _ = _buildPitchEigenmodes(
+        [("piano_lh", 60), ("piano_rh", 60)], wS, np.ones(nBins, dtype=np.float64), nBins, recs=recs,
+    )
+    assert abs(float(wPitch[20, 60 - 21]) - float(wPitch[80, 60 - 21])) < 1e-6, (
+        f"sustainCqtNorm biased eigenmodes: {wPitch[20, 39]:.4f} vs {wPitch[80, 39]:.4f}"
+    )
+
+    g = CandidateNoteGraph(presetName="solo_piano", tempoBpm=120.0, timeSigNum=4, timeSigDen=4, durationSec=10.0, notes=[])
+    unflaggedHigh = [
+        ResidualBar(measureNumber=i + 1, startSec=float(i * 2), endSec=float((i + 1) * 2), cqtResidual=r, confidence=0.5, flagged=False)
+        for i, r in enumerate([0.30, 0.52, 0.46, 0.68, 0.59])
+    ]
+    picked = _selectAuditBars(g, flaggedBars=unflaggedHigh, maxBarsToAudit=6)
+    assert [b.measureNumber for b in picked] == [2, 4, 5], f"Expected top-3 unflagged >=0.45 bars [2,4,5], got {picked}"
+
+

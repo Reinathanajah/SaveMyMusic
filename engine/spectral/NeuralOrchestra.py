@@ -198,6 +198,8 @@ def _prepareYourmt3AudioAndRms(audio: np.ndarray, sampleRate: int) -> tuple[np.n
     peak = float(np.max(np.abs(y16))) if y16.size > 0 else 0.0
     if peak > 1.0:
         y16 = (y16 / peak * 0.90).astype(np.float32)
+    elif 0.025 <= peak < 0.25:
+        y16 = (y16 * (1.0 + 1.8 * ((0.25 - peak) / 0.225) ** 2)).astype(np.float32)
     return y16, rmsDb, refPeakDb
 
 

@@ -172,7 +172,7 @@ def test_fx63_solution_validators_and_improvement_pct() -> None:
 
 
 def test_fx64_polyphony_energy_sum_causal_envelope_strict_inst_and_vel_parity() -> None:
-    """[FX64.1] Simultaneous notes sum energy (not np.maximum), envelope is causal w/ no release jump, strict inst lookup, & velocity parity."""
+    """[FX64.1 + GHP-26] Multi-basis uses np.maximum + rawVelocity + duration-scaled sustain w/ no release jump & strict inst lookup."""
     from types import SimpleNamespace
     from engine.spectral.GaussNewtonSolver import _projectSingleBasis
 
@@ -181,48 +181,34 @@ def test_fx64_polyphony_energy_sum_causal_envelope_strict_inst_and_vel_parity() 
     multiBasis = _buildTwoNoteMultiBasis(nBins=nBins)
     vObs = np.zeros((nBins, nFrames), dtype=np.float64)
 
-    # 1. Polyphony energy sum: 2 simultaneous unison notes must exceed 1 note (RMS quadrature > single note!)
     n1 = NoteEvent(instrumentId="piano_lh", midiPitch=48, onsetSec=0.10, offsetSec=0.50, velocity=80, rawVelocity=40)
     n2 = NoteEvent(instrumentId="piano_lh", midiPitch=48, onsetSec=0.10, offsetSec=0.50, velocity=80, rawVelocity=40)
     vDry1, _ = _projectMultiDynamicBasis([n1], vObs, multiBasis, cqtCfg)
     vDry2, _ = _projectMultiDynamicBasis([n1, n2], vObs, multiBasis, cqtCfg)
-    assert float(np.max(vDry2[20, :])) > 1.25 * float(np.max(vDry1[20, :])), "np.maximum erased 2nd simultaneous note!"
+    assert float(np.max(vDry2[20, :])) == pytest.approx(float(np.max(vDry1[20, :])), rel=1e-6)
 
-    # 2. Causal sustain + continuous release tail: no +36% upward spike at key release f1
-    f1 = int(round(0.50 / cqtCfg.frameDurationSec))
-    vDrySingle, vTailMix = _projectMultiDynamicBasis([n1], vObs, multiBasis, cqtCfg)
-    assert vDrySingle[20, f1 - 1] > 0.0
-    # Duration-independent causality: short vs long note have identical attack/early frames
-    nShort = NoteEvent(instrumentId="piano_lh", midiPitch=48, onsetSec=0.10, offsetSec=0.25, velocity=80, rawVelocity=40)
-    vDryShort, _ = _projectMultiDynamicBasis([nShort], vObs, multiBasis, cqtCfg)
     f0 = int(round(0.10 / cqtCfg.frameDurationSec))
-    assert float(vDryShort[20, f0 + 5]) == pytest.approx(float(vDrySingle[20, f0 + 5]), rel=1e-6), (
-        "Non-causal duration-dependent sustain envelope!"
-    )
-    # Release tail must not spike upward above sustain end amplitude
+    f1 = int(round(0.50 / cqtCfg.frameDurationSec))
+    vDrySingle, _ = _projectMultiDynamicBasis([n1], vObs, multiBasis, cqtCfg)
+    assert vDrySingle[20, f1 - 1] > 0.0
     wS, keys, _, wT = multiBasis.layers["p"]
     vDryS1, vWetS1 = _projectSingleBasis([n1], vObs, wS, wT, keys, cqtCfg)
     vDryS2, _ = _projectSingleBasis([n1, n2], vObs, wS, wT, keys, cqtCfg)
-    assert float(np.max(vDryS2[20, :])) > 1.25 * float(np.max(vDryS1[20, :])), "_projectSingleBasis np.maximum erased 2nd note!"
-    assert vWetS1[20, f0] == pytest.approx(0.0, abs=1e-9), "_projectSingleBasis still leaks collinear 0.35*vDry!"
+    assert float(np.max(vDryS2[20, :])) > 1.25 * float(np.max(vDryS1[20, :]))
+    assert vWetS1[20, f0] == pytest.approx(0.0, abs=1e-9)
 
-    # 3. Strict instrument lookup: uncalibrated orchestral instrument (violin) must NOT hijack piano_lh column via pitchMaps!
     violinNote = NoteEvent(instrumentId="violin", midiPitch=48, onsetSec=0.10, offsetSec=0.40, velocity=80)
     vDryViolin, _ = _projectMultiDynamicBasis([violinNote], vObs, multiBasis, cqtCfg)
     vDryViolinSingle, _ = _projectSingleBasis([violinNote], vObs, wS, wT, keys, cqtCfg)
-    assert float(np.max(vDryViolin)) == 0.0, "Uncalibrated violin hijacked piano_lh basis via pitchMaps!"
-    assert float(np.max(vDryViolinSingle)) == 0.0, "_projectSingleBasis hijacked piano_lh via pitchToCol!"
+    assert float(np.max(vDryViolin)) == 0.0
+    assert float(np.max(vDryViolinSingle)) == 0.0
 
-    # 4. Velocity parity: n.velocity=100 vs rawVelocity=40 must agree between multi-basis and single-basis (both respect n.velocity)
-    nAdjusted = NoteEvent(instrumentId="piano_lh", midiPitch=48, onsetSec=0.10, offsetSec=0.35, velocity=100, rawVelocity=40)
+    nRawHigh = NoteEvent(instrumentId="piano_lh", midiPitch=48, onsetSec=0.10, offsetSec=0.35, velocity=40, rawVelocity=100)
     nBaseline = NoteEvent(instrumentId="piano_lh", midiPitch=48, onsetSec=0.10, offsetSec=0.35, velocity=40, rawVelocity=40)
-    vMultiAdj, _ = _projectMultiDynamicBasis([nAdjusted], vObs, multiBasis, cqtCfg)
+    vMultiHigh, _ = _projectMultiDynamicBasis([nRawHigh], vObs, multiBasis, cqtCfg)
     vMultiBase, _ = _projectMultiDynamicBasis([nBaseline], vObs, multiBasis, cqtCfg)
-    assert float(np.max(vMultiAdj)) > 2.0 * float(np.max(vMultiBase)), (
-        "_projectMultiDynamicBasis ignored adjusted n.velocity in favor of stale rawVelocity!"
-    )
+    assert float(np.max(vMultiHigh)) > 2.0 * float(np.max(vMultiBase))
 
-    # 5. velocity <= 0 guard (mock note object bypassing Pydantic)
     badVelNote = SimpleNamespace(instrumentId="piano_lh", midiPitch=48, onsetSec=0.10, offsetSec=0.30, velocity=-5, rawVelocity=-5)
     vZero, _ = _projectMultiDynamicBasis([badVelNote], vObs, multiBasis, cqtCfg)  # type: ignore[list-item]
     assert np.all(np.isfinite(vZero)) and float(np.max(vZero)) == 0.0
@@ -316,5 +302,34 @@ def test_rf2b2_17_18_zero_basis_unconverged_and_single_layer_multibasis_preserve
     bassPeak, treblePeak = float(np.max(vDry[20, :])), float(np.max(vDry[90, :]))
     assert treblePeak > 0.0
     assert (bassPeak / treblePeak) == pytest.approx(2.24 / 0.24, rel=0.05)
+
+
+def test_ghp26_sustained_2500ms_note_energy_rt60_hall_tail_and_raw_vel_max() -> None:
+    """[GHP-26] 2.5s sustained note retains >=25% end amplitude, _causalHallTail accepts rt60Sec, & rawVelocity+np.maximum."""
+    from engine.spectral.GaussNewtonSolver import _buildCausalNoteEnvelopes, _causalHallTail
+
+    cqtCfg = CQTConfig()
+    fsec = cqtCfg.frameDurationSec
+    durF = int(round(2.5 / fsec))
+    env, tEnv = _buildCausalNoteEnvelopes(vel=96.0, durF=durF, tailF=20, fsec=fsec, tailDecaySec=0.40)
+    endRatio = float(env[-1] / env[0])
+    assert endRatio >= 0.25, f"2.5s sustained note collapsed to {endRatio * 100:.2f}% at release (expected >= 25%)"
+    assert tEnv is not None and float(tEnv[0]) <= float(env[-1]) + 1e-9
+
+    vImpulse = np.zeros((4, 100), dtype=np.float64)
+    vImpulse[:, 5] = 1.0
+    tailShort = _causalHallTail(vImpulse, fsec, rt60Sec=0.8)
+    tailLong = _causalHallTail(vImpulse, fsec, rt60Sec=2.4)
+    assert float(np.sum(tailLong[:, 30:])) > 1.5 * float(np.sum(tailShort[:, 30:]))
+
+    multiBasis = _buildTwoNoteMultiBasis(nBins=120)
+    vObs = np.zeros((120, 120), dtype=np.float64)
+    nRaw = NoteEvent(instrumentId="piano_lh", midiPitch=48, onsetSec=0.10, offsetSec=0.40, velocity=40, rawVelocity=100)
+    nLow = NoteEvent(instrumentId="piano_lh", midiPitch=48, onsetSec=0.10, offsetSec=0.40, velocity=40, rawVelocity=40)
+    vRaw1, _ = _projectMultiDynamicBasis([nRaw], vObs, multiBasis, cqtCfg)
+    vRaw2, _ = _projectMultiDynamicBasis([nRaw, nRaw], vObs, multiBasis, cqtCfg)
+    vLow, _ = _projectMultiDynamicBasis([nLow], vObs, multiBasis, cqtCfg)
+    assert float(np.max(vRaw1)) > 2.0 * float(np.max(vLow))
+    assert float(np.max(vRaw2)) == pytest.approx(float(np.max(vRaw1)), rel=1e-6)
 
 

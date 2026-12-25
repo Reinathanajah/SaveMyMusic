@@ -190,3 +190,19 @@ def test_rf2b2_23_harmonic_bass_cuts_progressions_major_and_minor() -> None:
     cutsMin = _harmonicBassCuts(progMin)
     assert cutsMin == pytest.approx([0.0, 1.0, 2.0, 3.0], abs=1e-4), f"Missed cuts on i->III->v->i: {cutsMin}"
 
+
+def test_ghp23_rt60_full_144ms_overhang_at_18s_and_bass_cut_vel32_floor() -> None:
+    """[GHP-23] Full 144ms overhang trim at RT60=1.8s (zero cliff at 1.0s) & ghost bass vel<32 ignored."""
+    sr = 16000
+    t = np.arange(sr * 3, dtype=np.float32) / sr
+    sig = 0.5 * np.sin(2.0 * np.pi * 440.0 * t).astype(np.float32)
+    e18 = _trimHallOverhangSpan(0.0, 2.0, sig, sr, hallRt60Sec=1.8)
+    assert e18 == pytest.approx(2.0 - 0.144, abs=0.005), f"Expected 144ms trim at RT60=1.8s, got {2.0 - e18:.4f}s"
+
+    ghostBass = [
+        NoteEvent(instrumentId="piano_lh", midiPitch=36, onsetSec=0.0, offsetSec=0.5, velocity=25, rawVelocity=25),
+        NoteEvent(instrumentId="piano_lh", midiPitch=41, onsetSec=0.8, offsetSec=1.3, velocity=25, rawVelocity=25),
+        NoteEvent(instrumentId="piano_lh", midiPitch=43, onsetSec=1.6, offsetSec=2.1, velocity=25, rawVelocity=25),
+    ]
+    assert _harmonicBassCuts(ghostBass) == [], f"Ghost bass vel=25 triggered harmonic cuts: {_harmonicBassCuts(ghostBass)}"
+

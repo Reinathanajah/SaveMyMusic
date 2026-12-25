@@ -12,6 +12,7 @@ from engine.spectral.HotSpectralDB import HotSpectralDB
 from engine.spectral.PedalCleaner import _demudPedalsHarmonicHalfpedal
 
 _BASS_INSTRUMENTS = frozenset({"piano_lh", "contrabass", "cello", "bassoon", "tuba", "timpani"})
+_PEDALED_INST_TOKENS: tuple[str, ...] = ("piano", "pno", "keyboard", "harp", "celesta", "harpsichord", "organ")
 _CHORD_CLUSTER_GAP_SEC = 0.042
 _CHORD_CLUSTER_MAX_SPAN_SEC = 0.060
 _MIN_CLUSTER_SEPARATION_SEC = 0.016
@@ -139,6 +140,27 @@ def _gapBridgeRatio(
     return float(np.clip(tailMean / atkPeak, 0.0, 1.5))
 
 
+def _isPedaledInstrument(instrumentId: str) -> bool:
+    low = instrumentId.lower()
+    return any(tok in low for tok in _PEDALED_INST_TOKENS)
+
+
+def _isUnderSustain(tOn: float, durSec: float, sustainSpans: list[tuple[float, float]]) -> bool:
+    if not sustainSpans:
+        return False
+    tRel = tOn + durSec
+    for s0, e0 in sustainSpans:
+        if s0 > tRel:
+            break
+        if s0 <= tRel <= e0:
+            return True
+    return False
+
+
+def _isTrueBassStaccato(instId: str, midiPitch: int, dpNext: int, attackSharpness: float) -> bool:
+    return instId in _BASS_INSTRUMENTS and midiPitch <= 52 and dpNext >= 9 and attackSharpness >= 1.25
+
+
 def _refineStaccato(
     lead: NoteEvent,
     instId: str,
@@ -148,20 +170,19 @@ def _refineStaccato(
     attackSharpness: float,
     hallBias: float = 0.0,
     cqtWinSec: float = 0.0,
+    underSustain: bool = False,
 ) -> tuple[str, bool, bool]:
     """Returns `(new_articulation, slur_restored, fake_staccato_cleared)`."""
     leadRawDur = float(lead.rawDurationSec) if lead.rawDurationSec is not None else float(lead.durationSec)
     rawRatio = leadRawDur / max(0.05, ioi) if ioi is not None else 0.0
-    # Gabor CQT time-smearing guard: do not let wide low-register CQT windows flip detached notes
-    if ioi is not None and cqtWinSec > 0.70 * ioi and rawRatio < 0.55:
+    if not underSustain and ioi is not None and cqtWinSec > 0.70 * ioi and rawRatio < 0.55:
         return lead.articulation, False, False
-    isTrueBassStac = (
-        instId in _BASS_INSTRUMENTS and lead.midiPitch <= 52 and dpNext >= 9 and attackSharpness >= 1.25
-    )
-    bridged = gapBridgeRatio >= (0.34 + hallBias)
-    if isTrueBassStac or not bridged:
+    effHallBias = (0.30 * hallBias) if underSustain else hallBias
+    clearThresh = max(0.34, effHallBias + 0.08)
+    slurThresh = max(0.42, effHallBias + 0.10)
+    if ((not underSustain) and _isTrueBassStaccato(instId, lead.midiPitch, dpNext, attackSharpness)) or gapBridgeRatio < clearThresh:
         return lead.articulation, False, False
-    if ioi is not None and 0.16 <= ioi <= 1.35 and 1 <= dpNext <= 12 and gapBridgeRatio >= (0.42 + hallBias):
+    if ioi is not None and 0.16 <= ioi <= 1.35 and 1 <= dpNext <= 12 and gapBridgeRatio >= slurThresh:
         return "legato", True, True
     return "none", False, True
 
@@ -174,16 +195,23 @@ def _refineSoftConnection(
     leadRawDur: float,
     hallBias: float = 0.0,
     cqtWinSec: float = 0.0,
+    underSustain: bool = False,
 ) -> bool:
     """Restore cantabile/melodic legato slurs where Band 2 harmonic energy bridges across the boundary."""
     if not (0.155 <= ioi <= 1.50 and 1 <= dpNext <= 12):
         return False
     rawRatio = leadRawDur / max(0.05, ioi)
-    if rawRatio < 0.45 or (cqtWinSec > 0.70 * ioi and rawRatio < 0.60):
-        return False
+    effHallBias = (0.30 * hallBias) if underSustain else hallBias
     if lead.articulation == "tenuto":
-        return gapBridgeRatio >= (0.60 + hallBias) and rawRatio >= 0.72
-    return gapBridgeRatio >= (0.38 + hallBias)
+        return gapBridgeRatio >= max(0.60, effHallBias + 0.16) and rawRatio >= 0.72
+    if (not underSustain) and cqtWinSec > 0.70 * ioi and rawRatio < 0.45:
+        return False
+    minRaw = 0.30 if underSustain else 0.37
+    minBridge = max(0.38, effHallBias + 0.06)
+    strongBridge = max(0.48, effHallBias + 0.14)
+    return (gapBridgeRatio >= minBridge and rawRatio >= minRaw) or (
+        gapBridgeRatio >= strongBridge and rawRatio >= 0.28
+    )
 
 
 def _refineClusterArticulation(
@@ -195,18 +223,21 @@ def _refineClusterArticulation(
     attackSharpness: float,
     hallBias: float = 0.0,
     cqtWinSec: float = 0.0,
+    underSustain: bool = False,
 ) -> tuple[str, int, int]:
     """Dual-Band Articulation Refinement. Returns `(new_art, slurs_restored, fake_staccatos_cleared)`."""
     dpNext = abs(nxtLead.midiPitch - lead.midiPitch) if nxtLead is not None else 99
     leadRawDur = float(lead.rawDurationSec) if lead.rawDurationSec is not None else float(lead.durationSec)
     if lead.articulation == "staccato":
         art, slur, fake = _refineStaccato(
-            lead, instId, ioi, dpNext, gapBridgeRatio, attackSharpness, hallBias=hallBias, cqtWinSec=cqtWinSec
+            lead, instId, ioi, dpNext, gapBridgeRatio, attackSharpness,
+            hallBias=hallBias, cqtWinSec=cqtWinSec, underSustain=underSustain,
         )
         return art, int(slur), int(fake)
     if lead.articulation in ("none", "tenuto") and ioi is not None:
         if _refineSoftConnection(
-            lead, ioi, dpNext, gapBridgeRatio, leadRawDur, hallBias=hallBias, cqtWinSec=cqtWinSec
+            lead, ioi, dpNext, gapBridgeRatio, leadRawDur,
+            hallBias=hallBias, cqtWinSec=cqtWinSec, underSustain=underSustain,
         ):
             return "legato", 1, 0
     return lead.articulation, 0, 0
@@ -331,12 +362,14 @@ def _interpolateStream(
     durationSec: float,
     hallRt60Sec: float = 0.0,
     skipOnsetShift: bool = False,
+    sustainSpans: list[tuple[float, float]] | None = None,
 ) -> list[NoteEvent]:
     vCqt, flux = hotDb.vCqt, hotDb.transientFlux
     fsec = float(hotDb.frameDurationSec) if math.isfinite(float(hotDb.frameDurationSec)) else 0.0
     nFrames = int(vCqt.shape[1]) if (vCqt.ndim == 2) else 0
     hasFrames = nFrames > 0 and fsec > 0.0
     fminMidi, bpo = _resolveCqtGeom(hotDb, cqtCfg)
+    spans = sustainSpans or []
     seq.sort(key=lambda x: (x.onsetSec, -x.midiPitch))
     clusters = _clusterChordNotes(seq)
     leads = [max(range(len(g)), key=lambda idx: (g[idx].midiPitch, -g[idx].onsetSec)) for g in clusters]
@@ -347,7 +380,6 @@ def _interpolateStream(
         leadIdx = leads[i]
         lead = grp[leadIdx]
         onsetShift = _computeClusterShift(lead.onsetSec, prevEmittedOnset, flux, nFrames, fluxP50, fsec, skipOnsetShift)
-        # Evaluate shifted tOn/fOn AFTER onsetShift so Band 1/2 align with the shifted attack
         tOn = max(0.0, lead.onsetSec + onsetShift)
         fOn = max(0, min(nFrames - 1, int(round(tOn / fsec)))) if hasFrames else 0
         nxtLead = clusters[i + 1][leads[i + 1]] if i + 1 < len(clusters) else None
@@ -358,6 +390,7 @@ def _interpolateStream(
             else 0.0
         )
         attackSharpness = _safeAttackSharpness(flux, fOn, fluxP50) if hasFrames else 0.0
+        leadRawDur = float(lead.rawDurationSec) if lead.rawDurationSec is not None else float(lead.durationSec)
         newArt, slurs, fakes = _refineClusterArticulation(
             lead,
             instId,
@@ -367,6 +400,7 @@ def _interpolateStream(
             attackSharpness,
             hallBias=_hallReverbTailFloor(ioi, hallRt60Sec),
             cqtWinSec=_cqtH1WindowSec(lead.midiPitch, bpo),
+            underSustain=_isUnderSustain(tOn, leadRawDur, spans),
         )
         counts["slur"] += slurs
         counts["fake"] += fakes
@@ -407,6 +441,11 @@ def applyDualBandPerNoteInterpolation(
 
     counts = {"interp": 0, "fake": 0, "slur": 0, "soft": 0}
     updatedNotes: list[NoteEvent] = []
+    sustainSpans = sorted(
+        (float(p.startSec), float(p.endSec))
+        for p in graph.pedals
+        if p.pedalType == "sustain" and p.endSec > p.startSec
+    )
     if graph.notes:
         flux = hotDb.transientFlux
         finitePos = flux[np.isfinite(flux) & (flux > 0)] if flux.ndim == 1 else np.zeros(0, dtype=np.float32)
@@ -428,6 +467,7 @@ def applyDualBandPerNoteInterpolation(
                     durationSec=durEff,
                     hallRt60Sec=hallRt60Sec,
                     skipOnsetShift=skipOnsetShift,
+                    sustainSpans=sustainSpans if _isPedaledInstrument(instId) else None,
                 )
             )
         updatedNotes.sort(key=lambda n: (n.onsetSec, n.instrumentId, n.voice, -n.midiPitch))

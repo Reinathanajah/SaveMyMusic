@@ -41,10 +41,10 @@ def _isSameHarmonyArpeggioNote(
 
 
 def _harmonicBassCuts(notes: list[NoteEvent]) -> list[float]:
-    """Harmonic bass change cuts (`midi <= 54`, `vel >= 20` incl. pp Nocturnes, skips same-harmony arpeggios)."""
+    """Harmonic bass change cuts (`midi <= 54`, `vel >= 32` incl. pp Nocturnes, skips same-harmony arpeggios)."""
     trackA = [n for n in notes if not getattr(n, "isAdvisoryRedNote", False)]
     bassRoots = sorted(
-        [n for n in trackA if n.midiPitch <= 54 and (n.rawVelocity if n.rawVelocity is not None else n.velocity) >= 20],
+        [n for n in trackA if n.midiPitch <= 54 and (n.rawVelocity if n.rawVelocity is not None else n.velocity) >= 32],
         key=lambda x: (float(x.onsetSec), int(x.midiPitch)),
     )
     harmCuts: list[float] = []
@@ -188,7 +188,7 @@ def _trimHallOverhangSpan(
     rt60 = float(hallRt60Sec)
     if not math.isfinite(rt60) or rt60 <= 0.50 or (e0 - s0) <= 0.35:
         return e0
-    overhang = float(np.clip(0.08 * (rt60 - 0.50), 0.0, 0.18))
+    overhang = min(0.18, 0.08 * rt60) * min(1.0, (rt60 - 0.50) / 0.50)
     eEff = max(s0 + 0.16, e0 - overhang)
     mono = _audioToFiniteMono(audio)
     nSamp = int(mono.size)

@@ -62,7 +62,8 @@ def _buildPitchEigenmodes(
     nBins: int,
     recs: list | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Composite unit-L2 pitch eigenmode matrix W_pitch (nBins x 88) scaled by sustainCqtNorm (no double weights^2)."""
+    """Composite unit-L2 pitch eigenmode matrix W_pitch (nBins x 88) without register bias or double weights^2."""
+    del weights, recs
     wPitch = np.zeros((max(0, nBins), 88), dtype=np.float64)
     pitchHasCol = np.zeros(88, dtype=bool)
     if nBins <= 0 or wSustain.size == 0:
@@ -70,15 +71,10 @@ def _buildPitchEigenmodes(
     nB = min(nBins, wSustain.shape[0])
     for colI, (_, p) in enumerate(keys):
         if 21 <= p <= 108 and colI < wSustain.shape[1]:
-            physNorm = (
-                float(recs[colI].sustainCqtNorm)
-                if (recs is not None and colI < len(recs) and float(recs[colI].sustainCqtNorm) > 1e-5)
-                else 1.0
-            )
-            vec = wSustain[:nB, colI].astype(np.float64) * physNorm
+            vec = wSustain[:nB, colI].astype(np.float64)
             nrm = float(np.linalg.norm(vec))
             if nrm > 1e-8:
-                wPitch[:nB, p - 21] += vec * (physNorm / nrm) if recs is not None else (vec / nrm)
+                wPitch[:nB, p - 21] += vec / nrm
                 pitchHasCol[p - 21] = True
     colNorms = np.linalg.norm(wPitch, axis=0)
     valid = colNorms > 1e-8
@@ -97,9 +93,13 @@ def _selectAuditBars(
     barsSrc = flaggedBars if flaggedBars is not None else graph.residualBars
     if barsSrc:
         flaggedOnly = [b for b in barsSrc if b.flagged]
-        if not flaggedOnly:
-            return []
-        auditBars = sorted(flaggedOnly, key=lambda b: -b.cqtResidual)[:maxBarsToAudit]
+        if flaggedOnly:
+            auditBars = sorted(flaggedOnly, key=lambda b: -b.cqtResidual)[:maxBarsToAudit]
+        else:
+            elevated = [b for b in barsSrc if b.cqtResidual >= 0.45]
+            if not elevated:
+                return []
+            auditBars = sorted(elevated, key=lambda b: -b.cqtResidual)[: min(3, maxBarsToAudit)]
         auditBars.sort(key=lambda b: b.measureNumber)
         return auditBars
     bounds = canonicalBarBoundsFromGraph(graph)
