@@ -12,6 +12,7 @@ from engine.Config import CQTConfig
 from engine.ingress.HallReverb import HallAcousticProfile
 from engine.Schema import InstrumentationPreset, NoteEvent
 from engine.spectral.HotSpectralDB import HotSpectralDB
+from engine.synthesis.BusGramSolver import _solveFactorsLocal  # noqa: F401  (re-exported)
 from engine.synthesis.BusMissingNoteRecovery import (  # noqa: F401  (re-exported)
     _computePitchHarmonicComb,
     _stage3MissingNoteRecovery,
@@ -37,72 +38,6 @@ from engine.synthesis.BusPhysics import (
 
 def _instrumentPitchBounds(instrumentId: str, preset: InstrumentationPreset | None) -> tuple[int, int]:
     return resolveInstrumentPitchBounds(instrumentId, preset, rejectUnknownWithPreset=True)
-
-
-def _solveFactorsLocal(
-    fac: _BarAcousticFactors, yW: np.ndarray, vCarryW: np.ndarray, vCarryRaw: np.ndarray,
-    gainCurve: np.ndarray, gammaF: np.ndarray, config: DualClockBusConfig, eqTiltDb: float = 0.0,
-) -> _InnerSolveResult:
-    """Self-contained pure-BusPhysics Gram-domain KM solver (breaks BusInnerSolver cycle)."""
-    nB = len(fac.sNominal)
-    if nB == 0:
-        _, _, gamma0, res0, _, _ = _evaluateBarState(np.zeros(0, dtype=np.float64), fac, yW, vCarryW)
-        return _InnerSolveResult(
-            sFinal=np.zeros(0, dtype=np.float64), sNominal=np.zeros(0, dtype=np.float64),
-            residualHistory=[round(res0, 6)], nominalResidual=res0, finalResidual=res0,
-            alphaDry=0.0, betaHall=0.0, betaCarry=gamma0, eqTiltDb=eqTiltDb,
-            itersExecuted=0, stopReason="empty_bar_carryover", stateSignFlips=0,
-            vHatUnweighted=np.empty((0, 0)), vSurrDryTail=np.empty((0, 0)), carryOut=np.empty(0), fac=fac,
-        )
-    yNorm2, carryNorm2 = float(np.sum(yW * yW)), float(np.sum(vCarryW * vCarryW))
-    carryDotY = float(np.sum(vCarryW * yW))
-    g11M, g12M = fac.gDd, 0.5 * ((fac.gDt + fac.gDh) + (fac.gDt + fac.gDh).T)
-    g22M = fac.gTt + fac.gHh + fac.gTh + fac.gTh.T
-    c1, c2 = fac.cD, fac.cT + fac.cH
-    cC1 = np.sum((fac.uDry.T @ vCarryW) * fac.eDry, axis=1) if carryNorm2 > 1e-12 else np.zeros(nB)
-    cC2 = (np.sum((fac.uTail.T @ vCarryW) * fac.eTail, axis=1) + np.sum((fac.uHall.T @ vCarryW) * fac.eHall, axis=1)) if carryNorm2 > 1e-12 else np.zeros(nB)
-
-    def _evalS(sVec: np.ndarray) -> tuple[float, float, float, float]:
-        g3 = np.array([
-            [float(sVec @ (g11M @ sVec)), float(sVec @ (g12M @ sVec)), float(sVec @ cC1)],
-            [float(sVec @ (g12M @ sVec)), float(sVec @ (g22M @ sVec)), float(sVec @ cC2)],
-            [float(sVec @ cC1), float(sVec @ cC2), carryNorm2],
-        ], dtype=np.float64)
-        return _solveGramNnls3x3(g3, np.array([float(sVec @ c1), float(sVec @ c2), carryDotY]), yNorm2)
-
-    sNom = fac.sNominal.copy()
-    sK = sNom.copy()
-    alpha, beta, gamma, res0 = _evalS(sK)
-    hist, resCur, iters, stopReason = [round(res0, 6)], res0, 0, "max_iters"
-    lam, opG = float(config.dampingLambda), float(config.operatorStepGamma)
-    sMin, sMax = float(config.minStateScale), float(config.maxStateScale)
-    for it in range(1, int(config.maxInnerIters) + 1):
-        qM = (alpha * alpha) * g11M + (beta * beta) * g22M + (2.0 * alpha * beta) * g12M
-        diag = np.diag(qM)
-        if float(np.max(diag)) < 1e-12:
-            stopReason = "zero_curvature"
-            break
-        sProp = np.clip(sK - (opG / np.maximum(diag, 1e-10)) * (qM @ sK - (alpha * (c1 - gamma * cC1) + beta * (c2 - gamma * cC2))), sMin, sMax)
-        sNext = (1.0 - lam) * sK + lam * sProp
-        aN, bN, gN, resN = _evalS(sNext)
-        if lam <= 0.55 and resN > resCur + 1e-7:
-            sNext = 0.5 * (sK + sNext)
-            aN, bN, gN, resN = _evalS(sNext)
-            if resN > resCur:
-                stopReason = "monotonic_floor"
-                break
-        sK, alpha, beta, gamma, iters = sNext, aN, bN, gN, it
-        hist.append(round(resN, 6))
-        imp, resCur = resCur - resN, resN
-        if lam <= 0.55 and 0.0 <= imp < float(config.hysteresisEps):
-            stopReason = "hysteresis_converged"
-            break
-    return _InnerSolveResult(
-        sFinal=sK, sNominal=sNom, residualHistory=hist, nominalResidual=res0, finalResidual=resCur,
-        alphaDry=alpha, betaHall=beta, betaCarry=gamma, eqTiltDb=eqTiltDb, itersExecuted=iters,
-        stopReason=stopReason, stateSignFlips=0, vHatUnweighted=np.empty((0, 0)),
-        vSurrDryTail=np.empty((0, 0)), carryOut=np.empty(0), fac=fac,
-    )
 
 
 @dataclass
