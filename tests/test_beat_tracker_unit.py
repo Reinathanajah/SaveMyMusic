@@ -236,3 +236,27 @@ def test_rf2b2_05_06_07_cache_mutation_anacrusis_non4_and_int_pcm(monkeypatch: p
     assert np.allclose(monoI16, [-1.0, 0.0, 0.5], atol=1e-4)
     monoU8, _ = btMod._sanitizeBeatAudio(np.full(256, 128, dtype=np.uint8), SR)
     assert np.allclose(monoU8, 0.0, atol=1e-6), f"uint8 silence (128) not normalized to 0.0: max={np.max(np.abs(monoU8))}"
+
+
+def test_rf3b2_02_align_regime_boundary_trims_rem2_weak_tail_beats() -> None:
+    """[RF3B2-02] When beatsPerBar==4 and segLen % 4 == 2, trim 2 weak/virtual tail beats so regime aligns to barline."""
+    fps = 100
+    beats18 = [0.5 + k * 0.9 for k in range(18)]
+    env = np.zeros(2500, dtype=np.float64)
+    weakIdxs = {14, 16}
+    for idx, t in enumerate(beats18):
+        env[int(round(t * fps))] = 0.05 if idx in weakIdxs else 1.0
+    weakTimes = {beats18[14], beats18[16]}
+
+    _alignRegimeBoundaryBeats(beats18, newT0=18.5, envBeat=env, fps=fps, beatsPerBar=4, prevBoundaryIdx=0)
+    assert len(beats18) == 16, f"rem==2 in 4/4 not aligned to multiple of 4: len={len(beats18)}"
+    assert all(wt not in beats18 for wt in weakTimes), f"Weak virtual tail beats survived: {beats18}"
+
+    multiBeats = [k * 0.5 for k in range(18)]
+    envMulti = np.ones(1500, dtype=np.float64)
+    envMulti[int(round(multiBeats[2] * fps)) - 4 : int(round(multiBeats[2] * fps)) + 5] = 0.0
+    envMulti[int(round(multiBeats[15] * fps)) - 4 : int(round(multiBeats[15] * fps)) + 5] = 0.0
+    envMulti[int(round(multiBeats[17] * fps)) - 4 : int(round(multiBeats[17] * fps)) + 5] = 0.0
+    _alignRegimeBoundaryBeats(multiBeats, newT0=9.5, envBeat=envMulti, fps=fps, beatsPerBar=4, prevBoundaryIdx=8)
+    assert (len(multiBeats) - 8) == 8, f"Multi-regime rem==2 did not trim to 8 beats: len={len(multiBeats)}"
+    assert 1.0 in multiBeats, "rem==2 trimming touched earlier regime history!"

@@ -409,3 +409,76 @@ def test_rf2b2_03_04_audio_only_low_rate_tempogram_and_motor_clock_red_note_filt
     assert hasClock is True
     sparseMed = float(np.median(motorCenter[36:44]))
     assert 95.0 <= sparseMed <= 105.0, f"Red-only clusters leaked into allCtReg cadence BPM: {sparseMed:.2f} BPM"
+
+
+def test_rf3b2_06_sparse_cadence_ritardando_preserved_against_gaussian_smoothing() -> None:
+    """[RF3B2-06] Sparse-cadence ritardando dip must NOT be lifted upward by Gaussian smoothing in motor clock or Viterbi."""
+    notes: list[NoteEvent] = []
+    t = 0.0
+    while t < 6.0 - 1e-4:
+        notes.append(NoteEvent(instrumentId="piano_rh", midiPitch=67, onsetSec=round(t, 4), offsetSec=round(t + 0.09, 4), velocity=82))
+        t += 0.115
+    # 4.2s sparse cadence ritardando at ~92 BPM (beat ioi = 0.65s) surrounded by 130 BPM motor runs
+    for k in range(7):
+        tCad = round(6.0 + k * 0.65, 4)
+        notes.append(NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=tCad, offsetSec=round(tCad + 0.45, 4), velocity=80))
+    t = 10.55
+    while t < 16.5 - 1e-4:
+        notes.append(NoteEvent(instrumentId="piano_rh", midiPitch=67, onsetSec=round(t, 4), offsetSec=round(t + 0.09, 4), velocity=82))
+        t += 0.115
+
+    clusters = _clusterNoteOnsets(notes)
+    fps, hopTg = 100, 25
+    nSteps = int(round(16.5 * fps)) // hopTg
+    motorCenter, isSparse, hasClock = _estimateMotorSubdivisionClock(
+        clusters, 0.0, 16.5, nSteps=nSteps, hopTg=hopTg, fps=fps, priorCenterBpm=130.0
+    )
+    assert hasClock is True and bool(np.any(isSparse))
+    dipMin = float(np.min(motorCenter[isSparse]))
+    assert dipMin <= 96.0, f"Motor clock smoothing erased sparse ritardando dip: min={dipMin:.2f} BPM"
+
+    # Viterbi path with a reachable sparse-cadence ritardando dip must preserve minimum <= 96 BPM
+    bpms = np.geomspace(60.0, 160.0, 41)
+    logBpms = np.log2(bpms)
+    scoreMat = np.zeros((24, len(bpms)), dtype=np.float64)
+    sparseMask = np.zeros(24, dtype=bool)
+    dipBpm = {9: 112.0, 10: 96.0, 11: 92.0, 12: 92.0, 13: 92.0, 14: 96.0, 15: 112.0}
+    for k in range(24):
+        tgt = dipBpm.get(k, 130.0)
+        if k in dipBpm:
+            sparseMask[k] = True
+        scoreMat[k] = np.exp(-0.5 * ((logBpms - np.log2(tgt)) / 0.11) ** 2)
+    vPath = _viterbiTempoPath(scoreMat, bpms, logBpms, sparseMask, False, True)
+    assert float(np.min(vPath[sparseMask])) <= 96.0, (
+        f"Viterbi smoothing lifted sparse ritardando dip: min={float(np.min(vPath[sparseMask])):.2f} BPM"
+    )
+
+
+def test_ghp01_sparse_cadence_ritardando_not_folded_and_rubato_caps() -> None:
+    """[GHP-01] Ritardando 1.72*refBeat must not fold to double-tempo; sparse cap=1.05 & motor/rubato hi=1.24."""
+    refBeat = 0.50
+    ritPts = np.array([0.0, 0.86, 1.72, 2.58, 3.44], dtype=np.float64)
+    ritBpm = _sparseCadenceLocalBpm(ritPts, 1.72, refBeat, 120.0)
+    assert 64.0 <= ritBpm <= 75.0, f"1.72x ritardando folded to double-tempo: got {ritBpm:.2f} BPM"
+
+    fastSparsePts = np.arange(0.0, 4.0, 0.40, dtype=np.float64)
+    cappedBpm = _sparseCadenceLocalBpm(fastSparsePts, 2.0, refBeat, 120.0)
+    assert cappedBpm <= 126.5, f"Sparse cadence overshot 1.05x cap (126 BPM): got {cappedBpm:.2f} BPM"
+
+    notes: list[NoteEvent] = []
+    t = 0.0
+    while t < 8.0 - 1e-4:
+        notes.append(NoteEvent(instrumentId="piano_rh", midiPitch=67, onsetSec=round(t, 4), offsetSec=round(t + 0.12, 4), velocity=82))
+        t += 0.15
+    t = 8.0
+    while t < 16.0 - 1e-4:
+        notes.append(NoteEvent(instrumentId="piano_rh", midiPitch=69, onsetSec=round(t, 4), offsetSec=round(t + 0.09, 4), velocity=86))
+        t += 0.115
+    clusters = _clusterNoteOnsets(notes)
+    motorCenter, _, hasClock = _estimateMotorSubdivisionClock(
+        clusters, 0.0, 16.0, nSteps=64, hopTg=25, fps=100, priorCenterBpm=100.0
+    )
+    assert hasClock is True
+    assert float(np.max(motorCenter[36:])) <= 124.5, f"hiM exceeded 1.24x prior: max={float(np.max(motorCenter[36:])):.2f}"
+
+

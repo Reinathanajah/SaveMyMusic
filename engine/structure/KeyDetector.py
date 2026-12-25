@@ -386,7 +386,7 @@ def _viterbiDecodeBarKeys(
             barChroma, barBass, mI, nBars, states, templates, globalIdx, globalKeyPrior
         )
         if mI == 0:
-            em[globalIdx] += 0.80 * float(globalKeyPrior)
+            em[globalIdx] += max(0.35, 1.2 * float(globalKeyPrior))
             dp[0] = em
         else:
             vals = dp[mI - 1][:, None] + transMat + em[None, :]

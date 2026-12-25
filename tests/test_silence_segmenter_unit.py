@@ -75,10 +75,11 @@ def test_fx41_preserves_ppp_before_climax_and_segments_40hz_hall_rumble() -> Non
     assert len(segsA) == 1
     assert segsA[0][0] < 0.10 and segsA[0][1] > 6.90
 
-    # Case B: Audit #77 TEST 3 — mf (-18) + ppp (-52 dBFS, 3s) + ff (-6) -> must NOT cut 3s ppp
+    # Case B: GHP-24 concert dynamic range (42 dB) preserves ppp (-52 dBFS) against f (-12 dBFS) climax
     mf = _sine(261.63, 3.0, dbfs=-18.0)
     ppp52 = _sine(329.63, 3.0, dbfs=-52.0)
-    audioB = np.concatenate([mf, ppp52, climax])
+    climaxConcert = _sine(440.0, 4.0, dbfs=-12.0)
+    audioB = np.concatenate([mf, ppp52, climaxConcert])
     segsB = segmentBySilence(audioB, SR, minSilenceSec=1.5, thresholdDbfs=-50.0)
     assert len(segsB) == 1, f"ppp (-52 dBFS) passage erroneously split/erased: {segsB}"
     assert segsB[0][0] < 0.10 and segsB[0][1] > 9.90
@@ -229,3 +230,16 @@ def test_fx41_uses_sliding_window_view_not_as_strided() -> None:
                 calledNames.add(node.func.attr)
     assert "as_strided" not in calledNames
     assert "sliding_window_view" in calledNames
+
+
+def test_ghp24_concert_hall_floor_splits_minus54dbfs_pause() -> None:
+    """[GHP-24] Adaptive floor -58 dBFS / DR 42 dB splits a -54 dBFS concert-hall pause between movements."""
+    import engine.structure.SilenceSegmenter as ss
+
+    assert ss._ADAPTIVE_FLOOR_DB == pytest.approx(-58.0)
+    assert ss._ADAPTIVE_DYNAMIC_RANGE_DB == pytest.approx(42.0)
+    mvt1 = _sine(261.63, 2.5, dbfs=-10.0)
+    hallPause = _sine(330.0, 2.0, dbfs=-54.0)
+    mvt2 = _sine(329.63, 2.5, dbfs=-10.0)
+    segs = segmentBySilence(np.concatenate([mvt1, hallPause, mvt2]), SR, minSilenceSec=1.5, thresholdDbfs=-50.0)
+    assert len(segs) == 2, f"Concert-hall -54 dBFS pause failed to split: {segs}"

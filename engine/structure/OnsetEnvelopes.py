@@ -401,8 +401,10 @@ def _computeDensityJumpScores(cTimes: np.ndarray, tGrid: np.ndarray, win: float 
     if len(cTimes) < 2 or len(tGrid) == 0:
         return np.zeros(len(tGrid), dtype=np.float64)
     activeStart, activeEnd = float(cTimes[0]), float(cTimes[-1])
-    edgeMargin = min(win, max(2.5, 0.15 * (activeEnd - activeStart)))
-    valid = (tGrid >= activeStart + edgeMargin) & (tGrid <= activeEnd - edgeMargin)
+    span = activeEnd - activeStart
+    headMargin = min(win, max(2.5, 0.15 * span))
+    tailMargin = min(12.0, 0.15 * span) if span >= 30.0 else headMargin
+    valid = (tGrid >= activeStart + headMargin) & (tGrid <= activeEnd - tailMargin)
 
     cLeft = np.searchsorted(cTimes, tGrid - win, side="left")
     cMid = np.searchsorted(cTimes, tGrid, side="left")
@@ -529,8 +531,8 @@ def _coalesceSparseBeatAnchors(cT: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     for k in range(len(prim) - 1):
         t0, t1 = prim[k], prim[k + 1]
         dt = t1 - t0
-        localRef = 0.5 * (medBeat + min(prevBeatDt, 1.25 * medBeat))
-        if 1.65 * localRef <= dt <= 6.5 * localRef:
+        localRef = max(medBeat, min(prevBeatDt, 1.35 * medBeat)) if medBeat >= 0.70 else 0.5 * (medBeat + min(prevBeatDt, 1.25 * medBeat))
+        if (k < len(prim) - 2) and (1.65 * localRef <= dt <= 6.5 * localRef):
             nSub = max(2, min(8, int(round(dt / localRef))))
             step = dt / float(nSub)
             for s in range(1, nSub):

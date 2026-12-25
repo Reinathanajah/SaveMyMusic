@@ -158,3 +158,22 @@ def test_fx47_micro_snap_filters_red_notes_sorts_clusters_and_015s_guard() -> No
     gUnsorted = _applyCaesuraGuard(obs, unsortedClusters, tOrigin=0.0, dpFps=50)
     gSorted = _applyCaesuraGuard(obs, sortedCl, tOrigin=0.0, dpFps=50)
     assert np.allclose(gUnsorted, gSorted)
+
+
+def test_ghp04_bar_phase_dp_soft_opening_phase_zero_tiebreaker() -> None:
+    """[GHP-04] Mild +0.25*downbeatWeight tie-breaker at D4[0, 0] stabilizes soft non-anacrusis openings."""
+    nDp = 120
+    tau50 = np.full(nDp, 25.0, dtype=np.float64)
+    obs = np.full(nDp, -0.3, dtype=np.float64)
+    for f in (0, 25, 50, 75):
+        obs[f] = 1.5
+    obs[100] = 1.0
+    obs[115] = 2.62
+    db100 = np.zeros(2 * nDp, dtype=np.float64)
+    db100[20] = 5.0
+    for f in (0, 50, 75, 100, 115):
+        db100[2 * f] = 0.045
+    db100[50] = 0.09
+    frames = _solve4stateBarPhaseDp(obs, tau50, db100, tightness=24.0, downbeatWeight=0.85, beatsPerBar=4)
+    assert 115 in frames, f"Soft non-anacrusis intro drifted off phase 0 (missed rubato downbeat f=115): {frames}"
+

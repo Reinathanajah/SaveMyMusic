@@ -108,6 +108,7 @@ def _solve4stateBarPhaseDp(
     back4 = np.full((nDp, nPhases), -1, dtype=np.int32)
     # Initialize ALL phases 0..nPhases-1 at t=0 so anacrusis/pickups align naturally without dropping beats
     D4[0, :] = obsClean[0] + pBonus[0, :]
+    D4[0, 0] += 0.25 * downbeatWeight
     prevPhaseOrder = np.roll(np.arange(nPhases, dtype=np.int32), 1)
     tightFast = float(tightness)
     tightSlowMid = max(6.0, 0.45 * tightFast)

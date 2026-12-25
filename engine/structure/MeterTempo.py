@@ -138,9 +138,11 @@ def _estimateMeterFromBeats(
     if len(beatStrengths) < 9:
         return 4, 4
     detrended = _detrendLinear(beatStrengths)
+    corr1 = _unbiasedAutocorr(detrended, 1)
+    corr2 = _unbiasedAutocorr(detrended, 2)
     corr3 = _unbiasedAutocorr(detrended, 3)
     corr4 = _unbiasedAutocorr(detrended, 4)
-    if corr3 > corr4 + 0.15 and corr3 > 0.25:
+    if corr3 > corr4 + 0.15 and corr3 > 0.25 and corr3 > max(corr1, corr2) + 0.10:
         if len(detrended) >= 12:
             corr6 = _unbiasedAutocorr(detrended, 6)
             if corr6 > corr3 + 0.08 and corr6 > 0.35:

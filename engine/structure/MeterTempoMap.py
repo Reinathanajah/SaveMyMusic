@@ -75,7 +75,7 @@ def _beatSyncHarmonicChange(beatTimes: list[float], audio: np.ndarray, sampleRat
             beatHarm[k] = max(0.0, 1.0 - float(np.dot(bChroma[:, k - 1], bChroma[:, k])))
         else:
             beatHarm[k] = 0.0
-    beatHarm[0] = float(np.median(beatHarm[1:])) if (nBeats > 1 and isActive[0]) else 0.0
+    beatHarm[0] = float(np.percentile(beatHarm[1:], 85)) if (nBeats > 2 and isActive[0]) else 0.0
     std = float(np.std(beatHarm))
     return (beatHarm - float(np.mean(beatHarm))) / std if std > 1e-6 else np.zeros(nBeats, dtype=np.float64)
 
@@ -119,7 +119,7 @@ def _buildPerRegimeDownbeats(
     out: list[int] = []
     for a, b in zip([0] + validRbs, validRbs + [nBeats]):
         if a == 0:
-            pLoc = bestPhase
+            pLoc = 0 if (validRbs[0] % bestMeter == 0) else bestPhase
         else:
             _, pLoc = _bestPhaseForMeter(combined[a:b], bestMeter, [])
         out.extend(range(a + pLoc, b, bestMeter))
@@ -265,12 +265,14 @@ def _filterConflictingChangesInCurves(
 ) -> list[TempoChangeEvent]:
     if not curves:
         return changes
-    return [
-        tc
-        for tc in changes
-        if tc.measureNumber <= 1
-        or not any((c.startSec - 1e-3) <= tc.timeSec < (c.endSec - 1e-3) for c in curves)
-    ]
+    kept: list[TempoChangeEvent] = []
+    for idx, tc in enumerate(changes):
+        inCurve = tc.measureNumber > 1 and any((c.startSec - 1e-3) <= tc.timeSec < (c.endSec - 1e-3) for c in curves)
+        prevBpm = float(changes[idx - 1].tempoBpm) if idx > 0 else float(tc.tempoBpm)
+        relStep = abs(float(tc.tempoBpm) - prevBpm) / max(20.0, prevBpm, float(tc.tempoBpm))
+        if (not inCurve) or relStep >= 0.20:
+            kept.append(tc)
+    return kept
 
 
 def _emitTempoChangeEvents(
@@ -362,17 +364,30 @@ def _extendTempoCurveEnd(smoothBpms: np.ndarray, m: int, direction: int, regimeB
     return endM
 
 
+def _buildCurveEvent(
+    smoothBpms: np.ndarray, barStarts: list[float], startM: int, endM: int,
+    direction: int, timeSigNum: int, unitScale: float,
+) -> TempoCurveEvent | None:
+    if startM + 3 > endM or not _isLinearMonotonicCurve(smoothBpms[startM:endM], direction):
+        return None
+    sBpm, eBpm = round(float(smoothBpms[startM]), 1), round(float(smoothBpms[endM - 1]), 1)
+    if direction * (eBpm - sBpm) <= 0.0 or direction * (eBpm - sBpm) / max(20.0, sBpm) < 0.10:
+        return None
+    nMeasures, t0 = len(smoothBpms), barStarts[startM]
+    t1 = barStarts[endM] if endM < nMeasures else (barStarts[nMeasures - 1] + (60.0 * timeSigNum * unitScale / max(30.0, eBpm)))
+    return TempoCurveEvent(
+        label="accel." if direction > 0 else "rit.",
+        startSec=round(t0, 4), endSec=round(max(t0 + 0.5, t1), 4), startBpm=sBpm, endBpm=eBpm,
+    )
+
+
 def _detectTempoCurves(
-    smoothBpms: np.ndarray,
-    barStarts: list[float],
-    timeSigNum: int,
-    regimeBarSet: set[int],
-    tempoChanges: list[TempoChangeEvent] | None = None,
-    timeSigDen: int = 4,
+    smoothBpms: np.ndarray, barStarts: list[float], timeSigNum: int,
+    regimeBarSet: set[int], tempoChanges: list[TempoChangeEvent] | None = None, timeSigDen: int = 4,
 ) -> list[TempoCurveEvent]:
-    nMeasures = len(smoothBpms)
-    curves: list[TempoCurveEvent] = []
+    nMeasures, curves = len(smoothBpms), []
     changeDir = _tempoChangeDirectionByBar(tempoChanges)
+    hasBar1Opening = any(tc.measureNumber == 1 for tc in (tempoChanges or ()))
     unitScale = 4.0 / float(max(1, int(timeSigDen)))
     m = 0
     while m + 4 <= nMeasures:
@@ -385,37 +400,19 @@ def _detectTempoCurves(
             continue
         direction = 1 if rel > 0 else -1
         endM = _extendTempoCurveEnd(smoothBpms, m, direction, regimeBarSet)
-        startM = m + (1 if direction * changeDir.get(m, 0) < 0 else 0)
-        if startM + 3 <= endM and _isLinearMonotonicCurve(smoothBpms[startM:endM], direction):
-            sBpm, eBpm = round(float(smoothBpms[startM]), 1), round(float(smoothBpms[endM - 1]), 1)
-            if direction * (eBpm - sBpm) > 0.0 and direction * (eBpm - sBpm) / max(20.0, sBpm) >= 0.10:
-                t0 = barStarts[startM]
-                t1 = (
-                    barStarts[endM]
-                    if endM < nMeasures
-                    else barStarts[nMeasures - 1] + (60.0 * timeSigNum * unitScale / max(30.0, eBpm))
-                )
-                curves.append(
-                    TempoCurveEvent(
-                        label="accel." if direction > 0 else "rit.",
-                        startSec=round(t0, 4),
-                        endSec=round(max(t0 + 0.5, t1), 4),
-                        startBpm=sBpm,
-                        endBpm=eBpm,
-                    )
-                )
-                m = endM
-                continue
+        startM = m + int(direction * changeDir.get(m, 0) < 0 or (m == 0 and direction < 0 and hasBar1Opening))
+        evt = _buildCurveEvent(smoothBpms, barStarts, startM, endM, direction, timeSigNum, unitScale)
+        if evt is not None:
+            curves.append(evt)
+            m = endM
+            continue
         m += 1
     return curves
 
 
 def _buildPiecewiseTempoMap(
-    beatTimes: list[float],
-    timeSigNum: int,
-    regimeBoundaryBeats: list[int],
-    downbeats: list[int] | None = None,
-    timeSigDen: int = 4,
+    beatTimes: list[float], timeSigNum: int, regimeBoundaryBeats: list[int],
+    downbeats: list[int] | None = None, timeSigDen: int = 4,
 ) -> tuple[float, list[TempoChangeEvent], list[TempoCurveEvent]]:
     """Build clean human-readable MusicXML measure-level `TempoChangeEvent`s and `TempoCurveEvent`s."""
     tsNum = _validatePositiveInt(timeSigNum, "timeSigNum")
@@ -427,16 +424,12 @@ def _buildPiecewiseTempoMap(
     unitScale = 4.0 / float(tsDen)
     validDts = dts[np.isfinite(dts) & (dts >= 0.10) & (dts <= 2.50)]
     globalBpm = float(np.clip(60.0 * unitScale / float(np.median(validDts)), _BPM_MIN, _BPM_MAX)) if len(validDts) else 100.0
-
     smoothBpms, barStarts, regimeBarBounds = _computeSmoothBarBpms(
         bts, tsNum, globalBpm, regimeBoundaryBeats, downbeats=downbeats, timeSigDen=tsDen
     )
     changes = _emitTempoChangeEvents(smoothBpms, barStarts, regimeBarBounds)
-    curves = _detectTempoCurves(
-        smoothBpms, barStarts, tsNum, set(regimeBarBounds), tempoChanges=changes, timeSigDen=tsDen
-    )
-    changes = _filterConflictingChangesInCurves(changes, curves)
-    return round(globalBpm, 2), changes, curves
+    curves = _detectTempoCurves(smoothBpms, barStarts, tsNum, set(regimeBarBounds), tempoChanges=changes, timeSigDen=tsDen)
+    return round(globalBpm, 2), _filterConflictingChangesInCurves(changes, curves), curves
 
 
 def _extractClosingCadenceCluster(ordered: list[NoteEvent]) -> list[NoteEvent]:

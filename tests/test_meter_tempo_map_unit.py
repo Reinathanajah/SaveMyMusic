@@ -16,6 +16,7 @@ from engine.structure.MeterTempoMap import (
     _detectClosingCadenceRun,
     _detectTempoCurves,
     _emitTempoChangeEvents,
+    _filterConflictingChangesInCurves,
     _rescalePenultimateBar,
     _tempoJumpLabel,
 )
@@ -316,3 +317,82 @@ def test_rf2b2_09_10_nan_eof_beat_chroma_and_plateau_trimmed_tempo_curves() -> N
     cRit = _detectTempoCurves(bpmsRitSteady, starts13, timeSigNum=4, regimeBarSet=set())
     assert len(cRit) == 1 and cRit[0].label == "rit.", f"rit + 8 steady failed: {cRit}"
     assert math.isclose(cRit[0].endSec, starts13[5], abs_tol=1e-4), f"rit swallowed steady tail: {cRit[0]}"
+
+
+def test_rf3b2_03_preserve_substantial_tempo_change_in_curve_and_no_bar1_rit() -> None:
+    """[RF3B2-03] Keep >=20% tempo changes inside curves (e.g. 55->42 BPM pre-fermata) & do not start rit. at Bar 1."""
+    # 1. _filterConflictingChangesInCurves must preserve substantial >=20% tempo drop (55 -> 42 BPM) inside rit.
+    changes = [
+        TempoChangeEvent(measureNumber=1, timeSec=0.8, tempoBpm=55.0, label="Lento"),
+        TempoChangeEvent(measureNumber=3, timeSec=9.0, tempoBpm=42.0, label=""),
+        TempoChangeEvent(measureNumber=5, timeSec=18.8, tempoBpm=128.0, label="Allegro"),
+    ]
+    curves = [TempoCurveEvent(label="rit.", startSec=4.1, endSec=18.8, startBpm=55.0, endBpm=39.0)]
+    kept = _filterConflictingChangesInCurves(changes, curves)
+    assert any(tc.measureNumber == 3 and abs(tc.tempoBpm - 42.0) < 0.1 for tc in kept), (
+        f"Substantial >=20% pre-fermata tempo change (55->42) dropped inside rit.: {kept}"
+    )
+
+    # Minor <20% intermediate step (100 -> 115) inside accel. must still be filtered
+    minorChanges = [
+        TempoChangeEvent(measureNumber=1, timeSec=0.0, tempoBpm=100.0, label=""),
+        TempoChangeEvent(measureNumber=3, timeSec=4.8, tempoBpm=115.0, label=""),
+    ]
+    minorCurves = [TempoCurveEvent(label="accel.", startSec=2.4, endSec=12.0, startBpm=100.0, endBpm=130.0)]
+    keptMinor = _filterConflictingChangesInCurves(minorChanges, minorCurves)
+    assert all(tc.measureNumber != 3 for tc in keptMinor), f"Minor <20% change not filtered: {keptMinor}"
+
+    # 2. _detectTempoCurves must NOT start rit. right at Bar 1 (m==0) when Bar 1 already has opening tempo/expression
+    kissinBpms = np.array([72.33, 63.83, 50.25, 39.31, 123.71, 123.71], dtype=np.float64)
+    kissinStarts = [0.817, 4.135, 8.911, 12.671, 18.776, 20.716]
+    openChanges = [TempoChangeEvent(measureNumber=1, timeSec=0.817, tempoBpm=72.3, label="Lento")]
+    kissinCurves = _detectTempoCurves(
+        kissinBpms, kissinStarts, timeSigNum=4, regimeBarSet={4}, tempoChanges=openChanges
+    )
+    assert all(c.startSec >= kissinStarts[1] - 1e-4 for c in kissinCurves if c.label == "rit."), (
+        f"rit. started on Bar 1 with opening Lento+mesto: {kissinCurves}"
+    )
+
+    # 3. End-to-end _buildPiecewiseTempoMap on Kissin Lento Bar 1-4 + Allegro Bar 5-8
+    kissinBeats = [
+        0.817, 1.638, 2.431, 3.279, 4.135, 5.102, 6.295, 7.603,
+        8.911, 9.852, 10.779, 11.643, 12.671, 13.655, 15.081, 16.762,
+    ] + [18.776 + k * 0.485 for k in range(20)]
+    _, e2eChanges, e2eCurves = _buildPiecewiseTempoMap(
+        kissinBeats, timeSigNum=4, regimeBoundaryBeats=[16], downbeats=[0, 4, 8, 12, 16, 20, 24, 28, 32]
+    )
+    assert all(c.startSec > kissinBeats[0] + 1.0 for c in e2eCurves if c.label == "rit."), (
+        f"E2E rit. collided with Bar 1 opening tempo: {e2eCurves}"
+    )
+    assert any(tc.measureNumber in (3, 4) and tc.tempoBpm <= 55.0 for tc in e2eChanges), (
+        f"E2E substantial pre-fermata tempo change missing in Bar 3-4: {e2eChanges}"
+    )
+
+
+def test_rf3b2_05_lock_opening_regime_phase_zero_when_exact_meter_multiple() -> None:
+    """[RF3B2-05] When validRbs[0] % bestMeter == 0 (e.g. 16 % 4 == 0), lock opening phase pLoc=0 (no stub bar)."""
+    from engine.structure.MeterTempoMap import _buildPerRegimeDownbeats
+
+    combined = np.zeros(32, dtype=np.float64)
+    for k in (3, 7, 11, 15, 16, 20, 24, 28):
+        combined[k] = 1.0
+    dbs = _buildPerRegimeDownbeats(combined, bestMeter=4, bestPhase=3, regimeBoundaryBeats=[16])
+    assert dbs[:5] == [0, 4, 8, 12, 16], f"Opening regime emitted stub bar instead of locking pLoc=0: {dbs}"
+
+    # Non-multiple boundary (16 % 3 != 0) must still honor bestPhase=2
+    dbs3 = _buildPerRegimeDownbeats(combined, bestMeter=3, bestPhase=2, regimeBoundaryBeats=[16])
+    assert dbs3[0] == 2, f"Non-multiple opening regime should keep bestPhase=2, got {dbs3}"
+
+
+def test_ghp03_beat_sync_harmonic_change_uses_p85_on_opening_beat() -> None:
+    """[GHP-03] Active Beat 0 in nBeats>2 must use 85th percentile of beatHarm[1:] for intro phase stability."""
+    cMaj = (48, 52, 55, 60)
+    gMaj = (43, 47, 50, 55)
+    fMaj = (41, 45, 48, 53)
+    chords = [cMaj, cMaj, cMaj, cMaj, gMaj, gMaj, gMaj, fMaj]
+    audio = _makeChordAudio(chords, beatDurSec=0.5, sr=SR)
+    beatTimes = [k * 0.5 for k in range(len(chords))]
+    harm = _beatSyncHarmonicChange(beatTimes, audio, SR)
+    assert harm[0] > 0.5, f"Opening beatHarm[0] collapsed to median instead of p85: harm={harm.tolist()}"
+
+

@@ -378,3 +378,41 @@ def test_rf2b2_01_02_detect_macro_regimes_guards_short_audio_and_narrow_reject_s
     regNar = _detectMacroRegimes(28.0, _cl(seg1 + seg2 + seg3), np.zeros(2801, dtype=np.float64), fps=100)
     assert len(regNar) >= 2, f"Rejected +-10s suppression blinded real transition at t=16s: {regNar}"
     assert any(14.5 <= r[1] <= 17.5 for r in regNar[:-1]), f"Expected boundary near 16s, got {regNar}"
+
+
+def test_rf3b2_02_coalesce_sparse_preserves_final_fermata_without_virtual_split() -> None:
+    """[RF3B2-02] Do not split the final fermata/ritardando span at the end of a sparse regime into extra virtual beats."""
+    kissinLento = np.array(
+        [
+            0.817, 1.638, 2.220, 2.431, 3.279,
+            4.135, 5.102, 6.295, 8.911,
+            9.852, 10.477, 10.757, 10.779, 11.643,
+            12.635, 12.671, 13.655, 15.081, 16.762,
+        ],
+        dtype=np.float64,
+    )
+    anc, _ = _coalesceSparseBeatAnchors(kissinLento)
+    assert len(anc) == 16, f"Final fermata span split into extra virtual beat(s): len={len(anc)}, anc={anc.tolist()}"
+    assert any(7.2 <= float(t) <= 8.0 for t in anc), f"Interior Bar-2 half-note subdivision lost: {anc.tolist()}"
+    assert not any(15.2 < float(t) < 16.6 for t in anc), f"Spurious virtual beat inside final span: {anc.tolist()}"
+
+    longFermata = np.array(list(kissinLento[:-1]) + [18.581], dtype=np.float64)
+    ancLong, _ = _coalesceSparseBeatAnchors(longFermata)
+    assert len(ancLong) == 16, f"Stretched 3.5s final fermata inflated beat count to {len(ancLong)}: {ancLong.tolist()}"
+
+
+def test_ghp02_long_piece_tail_margin_and_lento_local_ref() -> None:
+    """[GHP-02] Long pieces (span>=30s) keep 12s coda tail margin; Lento medBeat>=0.70s preserves rubato localRef."""
+    from engine.structure.OnsetEnvelopes import _computeDensityJumpScores
+
+    allegro = np.arange(0.0, 72.0, 1.0 / 6.0, dtype=np.float64)
+    coda = np.arange(72.0, 80.5, 1.0, dtype=np.float64)
+    cTimes = np.concatenate([allegro, coda])
+    tGrid = np.arange(0.0, 80.5, 0.25, dtype=np.float64)
+    scores = _computeDensityJumpScores(cTimes, tGrid, win=4.0)
+    tailScores = scores[tGrid >= 68.5]
+    assert float(np.max(tailScores)) == 0.0, f"Coda allargando triggered false tail jump: max={float(np.max(tailScores)):.2f}"
+
+    lentoRubato = np.array([0.0, 1.0, 2.0, 3.0, 4.30, 6.18, 7.18], dtype=np.float64)
+    anc, _ = _coalesceSparseBeatAnchors(lentoRubato)
+    assert len(anc) == len(lentoRubato), f"Lento expressive 1.88s beat after 1.30s rubato falsely split: {anc.tolist()}"

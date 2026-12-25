@@ -135,6 +135,30 @@ def _trackSingleRegimeBeats(
     )
 
 
+def _popWeakTailBeats(
+    allBeats: list[float],
+    floorIdx: int,
+    beatsPerBar: int,
+    nPop: int,
+    envBeat: np.ndarray,
+    fps: int,
+) -> None:
+    searchStart = max(floorIdx + 1, len(allBeats) - beatsPerBar - 2)
+    if len(allBeats) - searchStart < nPop:
+        return
+
+    def _beatEnergy(bi: int) -> float:
+        idx = int(round(allBeats[bi] * fps))
+        if idx < 0 or idx >= len(envBeat):
+            return 0.0
+        lo, hi = max(0, idx - 4), min(len(envBeat), idx + 5)
+        return float(np.max(envBeat[lo:hi])) if hi > lo else 0.0
+
+    ranked = sorted(range(searchStart, len(allBeats)), key=lambda bi: (_beatEnergy(bi), -bi))
+    for bi in sorted(ranked[:nPop], reverse=True):
+        allBeats.pop(bi)
+
+
 def _alignRegimeBoundaryBeats(
     allBeats: list[float],
     newT0: float,
@@ -154,19 +178,8 @@ def _alignRegimeBoundaryBeats(
         tailDiffs = np.diff(allBeats[-min(segLen, beatsPerBar) :])
         if tailDiffs.size > 0 and (newT0 - allBeats[-1]) >= 1.35 * float(np.median(tailDiffs)):
             allBeats.append(0.5 * (allBeats[-1] + newT0))
-    elif rem == 1:
-        searchStart = max(floorIdx + 1, len(allBeats) - beatsPerBar - 2)
-        if searchStart >= len(allBeats):
-            return
-
-        def _beatEnergy(bi: int) -> float:
-            idx = int(round(allBeats[bi] * fps))
-            if idx < 0 or idx >= len(envBeat):
-                return 0.0
-            lo, hi = max(0, idx - 4), min(len(envBeat), idx + 5)
-            return float(np.max(envBeat[lo:hi])) if hi > lo else 0.0
-
-        allBeats.pop(min(range(searchStart, len(allBeats)), key=_beatEnergy))
+    elif rem == 1 or (beatsPerBar == 4 and rem == 2):
+        _popWeakTailBeats(allBeats, floorIdx, beatsPerBar, rem, envBeat, fps)
 
 
 def _shiftBeatsForPickupDownbeat(
