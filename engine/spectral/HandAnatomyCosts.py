@@ -1,0 +1,197 @@
+"""Biomechanical piano hand anatomy & stream-continuity cost helpers for `PianoHandSplitter`."""
+from __future__ import annotations
+
+import math
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from engine.ropetree.OrchestrationPrior import OrchestrationPrior
+
+
+def _velocityToInitialDynamic(vel: int) -> str:
+    for cutoff, mark in ((24, "ppp"), (40, "pp"), (56, "p"), (72, "mp"), (88, "mf"), (104, "f"), (118, "ff")):
+        if vel < cutoff:
+            return mark
+    return "fff"
+
+
+def _handAnatomyCost(pitches: list[int]) -> float:
+    """Physical hand span limits (playable <=10th stretch, extreme >10th) and finger limits (<= 5)."""
+    if len(pitches) <= 1:
+        return 0.0
+    span = max(pitches) - min(pitches)
+    cost = 0.0
+    if span > 12:
+        stretch = 1.8 * float((span - 12) ** 2)
+        cost += min(20.5, stretch) if span <= 16 else stretch
+    if span > 16:
+        cost += 40.0 * float(span - 16)
+    if len(pitches) > 5:
+        cost += 60.0 * float(len(pitches) - 5)
+    if span >= 11:
+        cost += 0.6 * float(span - 10)
+    return cost
+
+
+def _leftHandCost(
+    lhPitches: list[int], hasRh: bool, prevLh: float, dtLh: float,
+    lhStreaming: bool, isFastParallelOctave: bool, rhDominantFast: bool,
+) -> float:
+    """Left hand anatomy & stream-modulated register prior (resting center ~ 48 = C3)."""
+    if not lhPitches:
+        return 0.0
+    cost = _handAnatomyCost(lhPitches)
+    regScale = 0.08 if (lhStreaming or (isFastParallelOctave and hasRh)) else 1.0
+    for p in lhPitches:
+        if p >= 60:
+            cost += regScale * 0.40 * float(p - 59)
+        if p >= 67:
+            cost += regScale * 0.90 * float(p - 66)
+        if p <= 52 and not rhDominantFast and abs(float(p) - prevLh) < 10.0:
+            cost -= 0.25
+    cLh = 0.5 * (lhPitches[0] + lhPitches[-1])
+    effPrev = prevLh if dtLh < 2.5 else (0.5 * prevLh + 0.5 * 48.0)
+    motionW = 0.20 if lhStreaming else 0.30
+    cost += motionW * abs(cLh - effPrev) / (0.25 + min(dtLh, 2.0))
+    return cost
+
+
+def _rightHandCost(
+    rhPitches: list[int], hasLh: bool, prevRh: float, dtRh: float,
+    rhStreaming: bool, isFastParallelOctave: bool, lhDominantFast: bool,
+) -> float:
+    """Right hand anatomy & stream-modulated register prior (resting center ~ 68 = G#4)."""
+    if not rhPitches:
+        return 0.0
+    cost = _handAnatomyCost(rhPitches)
+    regScale = 0.08 if (rhStreaming or (isFastParallelOctave and hasLh)) else 1.0
+    for p in rhPitches:
+        if p <= 55:
+            cost += regScale * 0.45 * float(56 - p)
+        if p <= 48:
+            cost += regScale * 0.90 * float(49 - p)
+        if p >= 60 and not lhDominantFast:
+            cost -= 0.25
+    cRh = 0.5 * (rhPitches[0] + rhPitches[-1])
+    effPrev = prevRh if dtRh < 2.5 else (0.5 * prevRh + 0.5 * 68.0)
+    motionW = 0.20 if rhStreaming else 0.30
+    cost += motionW * abs(cRh - effPrev) / (0.25 + min(dtRh, 2.0))
+    return cost
+
+
+def _dominantStreamCost(own: list[int], allPitches: list[int], prev: float, m: int, edge: int) -> float:
+    """Protects an active fast motor stream: `edge` is -1 for the right hand, 0 for the left hand."""
+    if not own:
+        if allPitches and abs(allPitches[edge] - prev) <= 14:
+            return 6.2 if m == 1 else 8.8
+        return 0.0
+    return -5.0 if abs(own[edge] - prev) <= 14 else 0.0
+
+
+def _fastStreamChordPenalty(
+    lhPitches: list[int], rhPitches: list[int], lhStreaming: bool, lhDominantFast: bool,
+) -> float:
+    if len(lhPitches) < 2 or not rhPitches or (rhPitches[-1] - lhPitches[-1]) > 12:
+        return 0.0
+    if lhDominantFast and len(rhPitches) < 5 and lhPitches[-1] >= 68:
+        return 4.8 + 0.5 * float(lhPitches[-1] - lhPitches[0])
+    if (not lhDominantFast) and (not lhStreaming) and lhPitches[-1] >= 64:
+        return 3.0
+    return 0.0
+
+
+def _streamContinuityCost(
+    lhPitches: list[int], rhPitches: list[int], prevLh: float, prevRh: float,
+    flags: tuple[bool, bool, bool, bool], isFastParallelOctave: bool = False,
+) -> float:
+    """Voice-Stream Continuity (protects active fast motor streams without tearing compact <=12-semitone chords)."""
+    lhStreaming, rhStreaming, lhDominantFast, rhDominantFast = flags
+    allP = lhPitches + rhPitches
+    m = len(allP)
+    if rhDominantFast:
+        pen = _dominantStreamCost(rhPitches, allP, prevRh, m, -1)
+        return pen + _fastStreamChordPenalty(lhPitches, rhPitches, lhStreaming, False)
+    if lhDominantFast:
+        pen = _dominantStreamCost(lhPitches, allP, prevLh, m, 0)
+        return pen + _fastStreamChordPenalty(lhPitches, rhPitches, lhStreaming, True)
+    if rhStreaming and lhStreaming and m >= 2 and (isFastParallelOctave or allP[-1] > 60 or (allP[-1] - allP[0]) > 12):
+        return -4.5 if (lhPitches and rhPitches) else 5.5
+    return 0.0
+
+
+def _handCrossingCost(
+    lhPitches: list[int], rhPitches: list[int], prevLh: float, prevRh: float, dtLh: float, dtRh: float,
+) -> float:
+    cost = 0.0
+    if lhPitches and not rhPitches and lhPitches[-1] > prevRh + 5 and dtRh < 0.7:
+        cost += 2.2 * float(lhPitches[-1] - prevRh - 5)
+    if rhPitches and not lhPitches and rhPitches[0] < prevLh - 5 and dtLh < 0.7:
+        cost += 2.2 * float(prevLh - 5 - rhPitches[0])
+    return cost
+
+
+def _dualVoiceTiebreakCost(
+    lhPitches: list[int], rhPitches: list[int], isFastParallelOctave: bool, lhStreaming: bool, rhStreaming: bool,
+) -> float:
+    """Rapid two-hand dual-voice split vs compact single-hand chord/6th/octave tie-breaker."""
+    both = bool(lhPitches and rhPitches)
+    if isFastParallelOctave:
+        return -14.0 if both else 16.0
+    if not both:
+        return 0.0
+    fullSpan = rhPitches[-1] - lhPitches[0]
+    if fullSpan <= 9 and lhPitches[0] >= 57 and not lhStreaming:
+        return 2.2
+    if fullSpan <= 9 and rhPitches[-1] <= 55 and not rhStreaming:
+        return 2.2
+    return 0.0
+
+
+def _safeNegLogProb(val: float) -> float:
+    f = float(val)
+    return (-f) if math.isfinite(f) else 0.0
+
+
+def _priorCost(
+    prior: "OrchestrationPrior | None", priorWeight: float, lhPitches: list[int], rhPitches: list[int],
+    prevLh: float, prevRh: float, dtLh: float, dtRh: float, lhId: str = "piano_lh", rhId: str = "piano_rh",
+) -> float:
+    """Empirical Bayesian OrchestrationPrior voice-leading & RH|LH harmonic co-occurrence."""
+    if prior is None or priorWeight <= 0.0:
+        return 0.0
+    cost = 0.0
+    if lhPitches and dtLh < 1.5:
+        dl = abs(int(round(0.5 * (lhPitches[0] + lhPitches[-1]) - prevLh)))
+        cost += priorWeight * _safeNegLogProb(prior.logProbVoiceLeading(lhId, dl))
+    if rhPitches and dtRh < 1.5:
+        dr = abs(int(round(0.5 * (rhPitches[0] + rhPitches[-1]) - prevRh)))
+        cost += priorWeight * _safeNegLogProb(prior.logProbVoiceLeading(rhId, dr))
+    if lhPitches and rhPitches:
+        icOuter = abs(rhPitches[-1] - lhPitches[0])
+        cost += (0.5 * priorWeight) * _safeNegLogProb(prior.logProbCooccurrence(lhId, rhId, icOuter))
+    return cost
+
+
+def _handPartitionCost(
+    lhPitches: list[int], rhPitches: list[int], prevLh: float, prevRh: float, dtLh: float, dtRh: float,
+    prior: "OrchestrationPrior | None" = None, priorWeight: float = 0.08, isFastParallelOctave: bool = False,
+    lhStreaming: bool = False, rhStreaming: bool = False, lhDominantFast: bool = False, rhDominantFast: bool = False,
+    lhId: str = "piano_lh", rhId: str = "piano_rh",
+) -> float:
+    """Voice-Stream Continuity & Ergonomic Piano Hand-Assignment Cost."""
+    m = len(lhPitches) + len(rhPitches)
+    cost = _leftHandCost(
+        lhPitches, bool(rhPitches), prevLh, dtLh, lhStreaming, isFastParallelOctave, rhDominantFast
+    )
+    cost += _rightHandCost(
+        rhPitches, bool(lhPitches), prevRh, dtRh, rhStreaming, isFastParallelOctave, lhDominantFast
+    )
+    cost += _streamContinuityCost(
+        lhPitches, rhPitches, prevLh, prevRh, (lhStreaming, rhStreaming, lhDominantFast, rhDominantFast), isFastParallelOctave
+    )
+    if m >= 3 and lhPitches and rhPitches:
+        cost -= 0.22 * float(min(14, max(0, rhPitches[0] - lhPitches[-1])))
+    cost += _handCrossingCost(lhPitches, rhPitches, prevLh, prevRh, dtLh, dtRh)
+    cost += _dualVoiceTiebreakCost(lhPitches, rhPitches, isFastParallelOctave, lhStreaming, rhStreaming)
+    cost += _priorCost(prior, priorWeight, lhPitches, rhPitches, prevLh, prevRh, dtLh, dtRh, lhId=lhId, rhId=rhId)
+    return cost
