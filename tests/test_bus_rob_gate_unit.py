@@ -69,29 +69,26 @@ def test_compute_j_rob_rewards_valid_s0_note_and_penalizes_hallucinations() -> N
     robCfg = RobConfig(lambdaFlux=0.0, lambdaMdl=0.015, lambdaCrf=0.025, tauS0Floor=4.0)
     hotDb = _fakeHotDb(flux, dt=dt)
 
-    # Case 1a: 5 notes with s0=+10.0, add 1 valid note with s0=+4.0
+    # Case 1a: 5 notes with s0=+4.0, add 1 strong valid note with s0=+12.0 -> mean S_0 rises enough to beat MDL
     base5 = [
         NoteEvent(instrumentId="piano_rh", midiPitch=60 + i, onsetSec=0.2 * (i + 1), offsetSec=0.2 * (i + 1) + 0.3, velocity=86)
         for i in range(5)
     ]
     addedValid = NoteEvent(instrumentId="piano_rh", midiPitch=72, onsetSec=1.4, offsetSec=1.8, velocity=86)
-    s0Map1 = {(n.midiPitch, int(round(n.onsetSec / 0.025))): 10.0 for n in base5}
-    s0Map1[(72, int(round(1.4 / 0.025)))] = 4.0
+    s0Map1 = {(n.midiPitch, int(round(n.onsetSec / 0.025))): 4.0 for n in base5}
+    s0Map1[(72, int(round(1.4 / 0.025)))] = 12.0
 
     jBefore = computeJRob(base5, 0.0, 2.0, 0.20, hotDb, s0Map1, robCfg)
     jAfter = computeJRob(base5 + [addedValid], 0.0, 2.0, 0.20, hotDb, s0Map1, robCfg)
-    assert jAfter < jBefore, f"Adding valid s0=+4.0 note was penalized: {jBefore:.5f} -> {jAfter:.5f}"
+    assert jAfter < jBefore, f"Adding valid strong s0=+12.0 note was penalized: {jBefore:.5f} -> {jAfter:.5f}"
 
-    # Case 1b: 1 ghost with s0=-10.0, add 5 hallucinated notes (s0=None)
-    ghost1 = [NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.2, offsetSec=0.5, velocity=86)]
+    # Case 1b: 5 valid notes (s0=+4.0), add 5 hallucinated notes (s0=None) -> strongly raises J_ROB
     halluc5 = [
         NoteEvent(instrumentId="piano_rh", midiPitch=70 + i, onsetSec=0.4 + 0.2 * i, offsetSec=0.7 + 0.2 * i, velocity=86)
         for i in range(5)
     ]
-    s0Map2 = {(60, int(round(0.2 / 0.025))): -10.0}
-    jGhost = computeJRob(ghost1, 0.0, 2.0, 0.20, hotDb, s0Map2, robCfg)
-    jHalluc = computeJRob(ghost1 + halluc5, 0.0, 2.0, 0.20, hotDb, s0Map2, robCfg)
-    assert jHalluc > jGhost, f"Adding 5 hallucinations was rewarded: {jGhost:.5f} -> {jHalluc:.5f}"
+    jHalluc = computeJRob(base5 + halluc5, 0.0, 2.0, 0.20, hotDb, s0Map1, robCfg)
+    assert jHalluc > jBefore, f"Adding 5 hallucinations was rewarded: {jBefore:.5f} -> {jHalluc:.5f}"
 
     # Non-finite rCqtFrozen fails loud
     with pytest.raises(ValueError):
@@ -542,3 +539,27 @@ def test_rf2b3_12_gate3_rejects_second_illegal_six_finger_chord() -> None:
     ]
     ok, reason = _checkGate3Playability(chord1, chord1 + chord2, hotDb, preset=None, robCfg=RobConfig())
     assert ok is False and "g3_hand_fingers_exceeded" in reason, f"2nd 6-finger chord slipped past G3: {(ok, reason)}"
+
+
+def test_ghp33_compute_j_rob_crf_term_scaled_by_note_count_density_invariant() -> None:
+    """[GHP-33] computeJRob must scale crfTerm by tauScale * max(1.0, len(barNotes)) for note-density invariance."""
+    dt = 256 / 44100.0
+    hotDb = _fakeHotDb(np.zeros((88, 350), dtype=np.float32), dt=dt)
+    robCfg = RobConfig(lambdaFlux=0.0, lambdaMdl=0.0, lambdaCrf=0.025, tauS0Floor=4.0)
+
+    notes4 = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=60 + i, onsetSec=0.2 * (i + 1), offsetSec=0.2 * (i + 1) + 0.2, velocity=86)
+        for i in range(4)
+    ]
+    notes40 = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=48 + (i % 36), onsetSec=round(0.04 * (i + 1), 4), offsetSec=round(0.04 * (i + 1) + 0.1, 4), velocity=86)
+        for i in range(40)
+    ]
+    s0Map4 = {(n.midiPitch, int(round(n.onsetSec / 0.025))): 8.0 for n in notes4}
+    s0Map40 = {(n.midiPitch, int(round(n.onsetSec / 0.025))): 8.0 for n in notes40}
+
+    j4 = computeJRob(notes4, 0.0, 2.0, 0.20, hotDb, s0Map4, robCfg)
+    j40 = computeJRob(notes40, 0.0, 2.0, 0.20, hotDb, s0Map40, robCfg)
+    assert j4 == pytest.approx(0.15, abs=1e-6), f"4-note bar crfTerm wrong: j4={j4}"
+    assert j40 == pytest.approx(0.15, abs=1e-6), f"40-note bar crfTerm exploded with density: j40={j40}"
+

@@ -365,3 +365,15 @@ def test_rf2b3_18_pickup_end_of_bar_and_nan_in_other_bar_obs_floor() -> None:
     ctxBar1 = _mkCtx(vLong[:, :40].copy(), hotNan, _mkBasis([("piano_rh", 60, 1.0)], cqtCfg), cqtCfg, barF0Global=0)
     _, _, _, _, _, obsFloor, _, _, _, _ = _prepareAddSearchArrays(ctxBar1)
     assert math.isfinite(obsFloor) and obsFloor > 0.0, f"Bar 3 NaN poisoned Bar 1 obsFloor={obsFloor!r}"
+
+
+def test_ghp33_reverb_dedup_blocks_same_pitch_within_075s() -> None:
+    """[GHP-33] Reverb double-trigger dedup window must block same-pitch onsets within 0.075s (up from 0.045s)."""
+    existing = [NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.200, offsetSec=0.600, velocity=80)]
+    assert _isBlockedByExistingOrReverb(
+        existing, [], 0.8, rProfNorm=1.0, colScore=0.9, pCand=60, onsetSec=0.260, obsJump=2.5, fluxVal=0.8, instId="piano_rh"
+    ) is True
+    assert _isBlockedByExistingOrReverb(
+        existing, [], 0.8, rProfNorm=1.0, colScore=0.9, pCand=60, onsetSec=0.285, obsJump=2.5, fluxVal=0.8, instId="piano_rh"
+    ) is False
+

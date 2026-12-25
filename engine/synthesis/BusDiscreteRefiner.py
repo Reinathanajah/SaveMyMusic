@@ -313,11 +313,11 @@ def _evaluateSwapTrial(
     trial = ctx.evalCandidate(candList)
     busDrop = cur.finalResidual - trial.finalResidual
     nomDrop = cur.nominalResidual - trial.nominalResidual
-    if not (math.isfinite(busDrop) and math.isfinite(nomDrop)) or busDrop <= 0.0:
+    if not math.isfinite(busDrop + nomDrop):
         return None
     if busDrop >= float(ctx.config.swapBusDropMin) and nomDrop >= float(ctx.config.swapNominalDropMin):
         return (busDrop + nomDrop, trial)
-    if nomDrop < 0.002 or cohC < 0.70:
+    if nomDrop < 0.002 or trial.finalResidual > cur.finalResidual + 0.004 or cohC < 0.70:
         return None
     trialRatioI = float(trial.sFinal[idx] / max(1e-6, float(trial.sNominal[idx])))
     localBandDrop = _localSwapBandDrop(ctx, cur, trial, n.midiPitch, pCand, nf0L, nf1L) if obsBoost >= 1.8 else 0.0

@@ -123,7 +123,7 @@ def computeJRob(
     """
     Frozen-Nuisance ROB objective anchored strictly to un-gated `S_0`:
         J_ROB(Y_m) = r_CQT_frozen(Y_m) + lam_flux * r_5.8ms_flux(Y_m)
-                     + lam_MDL * |Y_m| / T_m - lam_CRF * sum(S_0(Y_m)) / (tau_S0 * T_m)
+                     + lam_MDL * |Y_m| / T_m - lam_CRF * sum(S_0(Y_m)) / (tau_S0 * max(1, |Y_m|))
     """
     if not math.isfinite(float(rCqtFrozen)):
         raise ValueError(f"rCqtFrozen must be finite, got {rCqtFrozen!r}")
@@ -139,7 +139,7 @@ def computeJRob(
                     raise ValueError(f"Non-finite S_0 score {sVal!r} for midi={n.midiPitch}")
                 s0Sum += float(np.clip(sVal, -12.0, 12.0))
     tauScale = max(1.0, float(robCfg.tauS0Floor))
-    crfTerm = float(robCfg.lambdaCrf) * (s0Sum / (tauScale * tDur))
+    crfTerm = float(robCfg.lambdaCrf) * (s0Sum / (tauScale * max(1.0, float(len(barNotes)))))
     return float(rCqtFrozen) + float(robCfg.lambdaFlux) * rFlux + mdlTerm - crfTerm
 
 

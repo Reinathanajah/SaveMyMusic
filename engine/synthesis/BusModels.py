@@ -39,15 +39,15 @@ _MIN_ROB_BANDWIDTH_HZ: float = 1500.0
 _MAX_ROB_BANDWIDTH_HZ: float = 24000.0
 
 
-_SSOT_INSTRUMENT_PITCH_BOUNDS: tuple[tuple[str, tuple[int, int]], ...] = (
+_AUX_INSTRUMENT_PITCH_BOUNDS: tuple[tuple[str, tuple[int, int]], ...] = (
     ("contrabassoon", (22, 58)), ("english_horn", (52, 81)), ("cor_anglais", (52, 81)),
-    ("bass_clarinet", (38, 84)), ("double_bass", (28, 58)), ("contrabass", (28, 58)),
-    ("piccolo", (74, 108)), ("unpitched_percussion", (35, 81)), ("pitched_percussion", (48, 108)),
-    ("violin", (55, 93)), ("viola", (48, 81)), ("cello", (36, 72)), ("flute", (60, 96)),
-    ("oboe", (58, 88)), ("clarinet", (50, 86)), ("bassoon", (34, 72)), ("saxophone", (44, 87)),
-    ("horn", (41, 77)), ("trumpet", (52, 82)), ("trombone", (40, 72)), ("tuba", (28, 58)),
-    ("timpani", (38, 57)), ("harp", (24, 103)), ("piano", (21, 108)),
+    ("bass_clarinet", (38, 84)), ("double_bass", (28, 67)), ("piccolo", (74, 108)),
 )
+
+_ROB_CODEC_BANDWIDTH_HZ: dict[str, float] = {
+    "youtube_opus128": 2600.0, "youtube_aac128": 2450.0, "social_lossy_mix": 2350.0,
+    "repost_mp3_128": 2150.0, "tiktok_aac96": 1900.0,
+}
 
 
 def resolveInstrumentPitchBounds(
@@ -63,19 +63,26 @@ def resolveInstrumentPitchBounds(
         if rejectUnknownWithPreset:
             return (1, 0)
     low = instId.lower()
-    for tok, bounds in _SSOT_INSTRUMENT_PITCH_BOUNDS:
+    for tok, bounds in _AUX_INSTRUMENT_PITCH_BOUNDS:
         if tok in low:
             return bounds
+    from engine.dna.InstrumentTaxonomy import CANONICAL_INSTRUMENTS
+
+    for spec in sorted(CANONICAL_INSTRUMENTS, key=lambda s: len(s.canonicalName), reverse=True):
+        if spec.canonicalName in low:
+            return (int(spec.midiMin), int(spec.midiMax))
     return (21, 108)
 
 
 def resolveRobCodecBandwidthHz(codecProfile: str = "youtube_opus128", sampleRate: int = 44100) -> float:
-    """Resolve G2 `codecBandwidthHz` from `CodecProfile` rolloff corner clamped to Nyquist."""
+    """Resolve G2 `codecBandwidthHz` for lossy profiles clamped to Nyquist."""
     if isinstance(sampleRate, bool) or not isinstance(sampleRate, (int, np.integer)) or int(sampleRate) <= 0:
         raise ValueError(f"sampleRate must be a positive int, got {sampleRate!r}")
     nyquistHz = 0.5 * float(int(sampleRate))
     if codecProfile == "none":
         bw = min(_MAX_ROB_BANDWIDTH_HZ, nyquistHz)
+    elif codecProfile in _ROB_CODEC_BANDWIDTH_HZ:
+        bw = min(nyquistHz, _ROB_CODEC_BANDWIDTH_HZ[codecProfile])
     else:
         from engine.ingress.CodecProfile import _CODEC_CURVE_PARAMS
 

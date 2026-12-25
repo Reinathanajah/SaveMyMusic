@@ -172,3 +172,29 @@ def test_tempo_scaled_thresholds_empty_cluster_grace_chord_nan_and_direct_import
     src = Path("engine/synthesis/ArticulationFSM.py").read_text(encoding="utf-8")
     assert "from engine.calibration.VoiceAllocator import assignDuplicateTailVoices" in src
     assert "type: ignore" not in src
+
+
+def test_rf3b2_07_pedaled_staccato_suppression_at_allegro_ioi() -> None:
+    """[RF3B2-07] Pedaled Allegro LH notes with ioi in [0.22, 0.35) must suppress spurious staccato."""
+    from engine.synthesis.ArticulationFSM import _isPedalSuppressedStaccato
+
+    # At 128 BPM (secPerBeat ~ 0.46875s): min(0.22, 0.45 * 0.46875) = 0.2109s; ioi=0.25s MUST be suppressed!
+    assert _isPedalSuppressedStaccato(
+        cDur=0.09, cVel=80, ioi=0.25, effAccentVel=115, underSustain=True, secPerBeat=60.0 / 128.0
+    ) is True
+    # Dry (no sustain) or martellato must still remain False
+    assert _isPedalSuppressedStaccato(
+        cDur=0.09, cVel=80, ioi=0.25, effAccentVel=115, underSustain=False, secPerBeat=60.0 / 128.0
+    ) is False
+    assert _isPedalSuppressedStaccato(
+        cDur=0.08, cVel=112, ioi=0.25, effAccentVel=115, underSustain=True, secPerBeat=60.0 / 128.0
+    ) is False
+
+
+def test_ghp08_syncopated_keydown_pedal_sustain_preserves_pre_pedal_causality() -> None:
+    """[GHP-08] Syncopated pedal pressed at key-down (s0<=cOnset+0.10, e0>tRel+0.05) catches release without breaking FX108."""
+    assert _isReleaseUnderSustain(0.80, 0.08, [(0.895, 1.60)]) is True
+    assert _isReleaseUnderSustain(0.80, 0.185, [(1.00, 2.00)]) is False
+    assert _isReleaseUnderSustain(0.80, 0.04, [(0.895, 1.60)]) is False
+
+

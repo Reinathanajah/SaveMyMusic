@@ -297,12 +297,12 @@ def test_strict_monotonicity_stage1_and_stage2_rejects_uphill_regression() -> No
     mb = _mkBasis([("piano_rh", 60, 1.0), ("piano_rh", 61, 1.0), ("piano_lh", 30, 1.0)], cqtCfg)
     ctx = _mkCtx(vObs, _mkHotDb(vObs, cqtCfg), mb, cqtCfg)
 
-    # (a) Stage 1 MUST reject uphill finalResidual regression (0.3000 -> 0.3039)
+    # (a) Stage 1 MUST reject uphill finalResidual regression beyond +0.004 masked swap tolerance (0.3000 -> 0.3050)
     n60 = [NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.0, offsetSec=0.4, velocity=86)]
     solCur = ctx.evalCandidate(n60)
     solCur.finalResidual, solCur.nominalResidual, solCur.sFinal = 0.3000, 0.4000, np.array([0.2])
     solWorse = ctx.evalCandidate(n60)
-    solWorse.finalResidual, solWorse.nominalResidual, solWorse.sFinal = 0.3039, 0.3800, np.array([0.9])
+    solWorse.finalResidual, solWorse.nominalResidual, solWorse.sFinal = 0.3050, 0.3800, np.array([0.9])
     ctx.solveCandidateFn = lambda cand: solWorse
     assert _evaluateSwapTrial(ctx, n60, 0, solCur, 0.2, 61, cohC=0.80, obsBoost=2.5, nf0L=0, nf1L=35) is None
 
@@ -609,3 +609,28 @@ def test_rf2b3_05_refine_dirty_bar_carryover_no_double_gain_curve() -> None:
     assert matSolve.betaCarry == pytest.approx(1.0, abs=1e-4), f"Double EQ gain corrupted gamma={matSolve.betaCarry:.4f}"
     matRes = float(np.linalg.norm(vObs - matSolve.vHatUnweighted) / (np.linalg.norm(vObs) + 1e-9))
     assert matRes < 1e-6, f"Double EQ gain on vCarryW caused materialized_res={matRes:.6f}"
+
+
+def test_ghp33_masked_swap_tolerance_accepts_within_004_and_rejects_above() -> None:
+    """[GHP-33] Stage 1 restores +0.004 masked swap tolerance on nomDrop>=0.018 while still rejecting >+0.004."""
+    from engine.synthesis.BusDiscreteRefiner import _evaluateSwapTrial
+
+    cqtCfg = CQTConfig()
+    F, tBar = cqtCfg.nBins, 50
+    vObs = _mkTpl(60, cqtCfg)[:, None] * np.ones((1, tBar))
+    mb = _mkBasis([("piano_rh", 60, 1.0), ("piano_rh", 61, 1.0)], cqtCfg)
+    ctx = _mkCtx(vObs, _mkHotDb(vObs, cqtCfg), mb, cqtCfg)
+    n60 = [NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.0, offsetSec=0.4, velocity=86)]
+    solCur = ctx.evalCandidate(n60)
+    solCur.finalResidual, solCur.nominalResidual, solCur.sFinal = 0.3000, 0.4000, np.array([0.2])
+
+    solTol = ctx.evalCandidate(n60)
+    solTol.finalResidual, solTol.nominalResidual, solTol.sFinal = 0.3039, 0.3800, np.array([0.9])
+    ctx.solveCandidateFn = lambda cand: solTol
+    assert _evaluateSwapTrial(ctx, n60, 0, solCur, 0.2, 61, cohC=0.80, obsBoost=2.5, nf0L=0, nf1L=35) is not None
+
+    solOver = ctx.evalCandidate(n60)
+    solOver.finalResidual, solOver.nominalResidual, solOver.sFinal = 0.3050, 0.3800, np.array([0.9])
+    ctx.solveCandidateFn = lambda cand: solOver
+    assert _evaluateSwapTrial(ctx, n60, 0, solCur, 0.2, 61, cohC=0.80, obsBoost=2.5, nf0L=0, nf1L=35) is None
+

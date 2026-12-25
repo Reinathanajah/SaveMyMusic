@@ -164,7 +164,7 @@ def _isBlockedByExistingOrReverb(
     if any(
         m.midiPitch == pCand
         and (instId is None or m.instrumentId == instId)
-        and abs(m.onsetSec - onsetSec) <= 0.045
+        and abs(m.onsetSec - onsetSec) <= 0.075
         for m in notes
     ):
         return True

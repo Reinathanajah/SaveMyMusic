@@ -28,10 +28,12 @@ def _isReleaseUnderSustain(cOnset: float, cDur: float, sustainSpans: list[tuple[
     if not math.isfinite(tRel):
         return False
     for s0, e0 in sustainSpans:
-        if s0 > tRel:
+        if s0 > tRel + 0.025:
             break
         upper = e0 if (e0 - s0) < 0.05 else (e0 - 0.02)
         if s0 <= tRel <= upper:
+            return True
+        if s0 <= cOnset + 0.10 and s0 <= tRel + 0.025 and e0 > tRel + 0.05:
             return True
     return False
 
@@ -84,9 +86,9 @@ def _isPedalSuppressedStaccato(
     cDur: float, cVel: int, ioi: float, effAccentVel: int, underSustain: bool, secPerBeat: float
 ) -> bool:
     """Suppress spurious staccato on pedaled legatissimo unless sharp martellato."""
-    if not underSustain or ioi < min(0.35, 0.70 * secPerBeat):
+    if not underSustain or ioi < min(0.22, 0.45 * secPerBeat):
         return False
-    return not (cDur <= 0.10 and cVel >= effAccentVel - 10)
+    return not (cDur <= 0.10 and cVel >= effAccentVel - 4)
 
 
 def _classifyMeasuredIoi(
@@ -103,8 +105,8 @@ def _classifyMeasuredIoi(
         return "none"
     ratio = cDur / ioi
     stacMaxDur = max(0.26, 0.55 * secPerBeat)
-    stacMinIoi = min(0.16, 0.35 * secPerBeat)
-    if ratio <= min(0.45, cfg.staccatoRatioMax) and cDur <= stacMaxDur and ioi >= stacMinIoi:
+    stacMinIoi = min(0.20, 0.45 * secPerBeat)
+    if ratio <= min(0.42, cfg.staccatoRatioMax) and cDur <= stacMaxDur and ioi >= stacMinIoi:
         return "none" if _isPedalSuppressedStaccato(cDur, cVel, ioi, effAccentVel, underSustain, secPerBeat) else "staccato"
     if prevVel is not None and cVel >= effAccentVel and cVel >= prevVel + 18:
         return "accent"
@@ -180,6 +182,14 @@ def _leadIndex(grp: list[NoteEvent]) -> int:
     return max(range(len(grp)), key=lambda idx: (grp[idx].midiPitch, -grp[idx].onsetSec))
 
 
+def _clusterRawOnsetAndDur(grp: list[NoteEvent], lead: NoteEvent) -> tuple[float, float]:
+    cOnset = min(float(x.onsetSec) for x in grp)
+    leadDur = _rawDuration(lead)
+    maxDur = max(_rawDuration(x) for x in grp)
+    cDurRaw = leadDur if (maxDur - leadDur >= 0.25 and leadDur <= 0.40 * maxDur) else maxDur
+    return cOnset, cDurRaw
+
+
 def _articulateCluster(
     grp: list[NoteEvent],
     nxtGrp: list[NoteEvent] | None,
@@ -193,18 +203,14 @@ def _articulateCluster(
 ) -> tuple[list[NoteEvent], int | None]:
     leadIdx = _leadIndex(grp)
     lead = grp[leadIdx]
-    cOnset = float(lead.onsetSec)
-    cDurRaw = _rawDuration(lead)
+    cOnset, cDurRaw = _clusterRawOnsetAndDur(grp, lead)
     cDur, underSustain = _effectiveClusterDuration(cOnset, cDurRaw, hallPad, spans)
     cVel = max(_rawVelocity(x) for x in grp)
-    nxtLead = nxtGrp[_leadIndex(nxtGrp)] if nxtGrp is not None else None
-    nxtOnset = float(nxtLead.onsetSec) if nxtLead is not None else None
-    nxtDurRaw = _rawDuration(nxtLead) if nxtLead is not None else None
-    nxtDur = (
-        _effectiveClusterDuration(nxtOnset, nxtDurRaw, hallPad, spans)[0]
-        if (nxtOnset is not None and nxtDurRaw is not None)
-        else None
-    )
+    nxtOnset: float | None = None
+    nxtDur: float | None = None
+    if nxtGrp is not None:
+        nxtOnset, nxtDurRaw = _clusterRawOnsetAndDur(nxtGrp, nxtGrp[_leadIndex(nxtGrp)])
+        nxtDur = _effectiveClusterDuration(nxtOnset, nxtDurRaw, hallPad, spans)[0]
     ioi = (nxtOnset - cOnset) if nxtOnset is not None else None
     articulation = _classifyClusterArticulation(
         lead, len(grp), nxtGrp, cDur, cVel, prevVel, ioi, nxtDur,
@@ -249,22 +255,32 @@ def _articulateStream(
     return out
 
 
+def _physicalInstrumentKey(instrumentId: str) -> str:
+    low = instrumentId.lower()
+    for suf in ("_lh", "_rh"):
+        if low.endswith(suf):
+            return low[: -len(suf)]
+    return low
+
+
 def _perInstrumentAccentThresholds(voiced: list[NoteEvent], cfg: SynthesisConfig) -> dict[str, int]:
     """Calibrate per-instrument p92 velocity accent threshold (prevents brass ff blinding woodwinds)."""
-    velsByInst: dict[str, list[int]] = {}
+    velsByPhys: dict[str, list[int]] = {}
+    instIds: set[str] = set()
     for n in voiced:
-        velsByInst.setdefault(n.instrumentId, []).append(_rawVelocity(n))
-    thresholds: dict[str, int] = {}
-    for instId, vels in velsByInst.items():
+        instIds.add(n.instrumentId)
+        velsByPhys.setdefault(_physicalInstrumentKey(n.instrumentId), []).append(_rawVelocity(n))
+    physThresholds: dict[str, int] = {}
+    for physKey, vels in velsByPhys.items():
         vels.sort()
         if len(vels) >= 2 and (vels[-1] - vels[0]) < 16:
-            thresholds[instId] = 128
+            physThresholds[physKey] = 128
         elif len(vels) >= 12:
             p92 = vels[int(0.92 * (len(vels) - 1))]
-            thresholds[instId] = max(cfg.accentVelocityMin, p92)
+            physThresholds[physKey] = max(cfg.accentVelocityMin, p92)
         else:
-            thresholds[instId] = cfg.accentVelocityMin
-    return thresholds
+            physThresholds[physKey] = cfg.accentVelocityMin
+    return {instId: physThresholds[_physicalInstrumentKey(instId)] for instId in instIds}
 
 
 def _extractValidSustainSpans(pedals: list[PedalEvent] | None) -> list[tuple[float, float]]:
