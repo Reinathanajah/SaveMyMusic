@@ -126,7 +126,8 @@ class _MeasureEmitContext:
     ) -> None:
         for d in sorted(evts):
             if d <= posDiv and d not in used:
-                offDiv = (d - cursorDiv) if d < cursorDiv else 0
+                suppressNeg = self.fermataEnd and (not isPedal) and cursorDiv >= self.measureDivs
+                offDiv = 0 if (suppressNeg or d >= cursorDiv) else (d - cursorDiv)
                 if isPedal:
                     for pAct in _reducePedalActionsAtDiv(evts[d]):
                         _appendPedalDirection(self.measureEl, pAct, staffNum=self.staffNum, offsetDivs=offDiv)
@@ -206,6 +207,7 @@ def _emitVisibleDyn(ctx: _MeasureEmitContext, emitDyn: str) -> None:
 
 def _emitWedgeAndDynGroup(
     ctx: _MeasureEmitContext, posDiv: int, wedges: list[tuple[int, int, object]], emitDyn: str | None,
+    emitHiddenDyn: bool = True,
 ) -> None:
     """Emit wedges and visible/hidden dynamics in strict chronological order (0 stop/start inversion)."""
     stoppedAny = False
@@ -220,7 +222,8 @@ def _emitWedgeAndDynGroup(
         if emitDyn is not None and not dynEmitted:
             _emitVisibleDyn(ctx, emitDyn)
             dynEmitted = True
-        _maybeEmitHiddenPlaybackDyn(ctx, wDiv, emitDyn if dynEmitted else None, stoppedAny)
+        if emitHiddenDyn:
+            _maybeEmitHiddenPlaybackDyn(ctx, wDiv, emitDyn if dynEmitted else None, stoppedAny)
         stoppedAny = False
         if ctx.activeWedgeState is not None and ctx.activeWedgeState[0]:
             continue
@@ -230,7 +233,8 @@ def _emitWedgeAndDynGroup(
             ctx.activeWedgeState[0] = True
     if emitDyn is not None and not dynEmitted:
         _emitVisibleDyn(ctx, emitDyn)
-    _maybeEmitHiddenPlaybackDyn(ctx, posDiv, emitDyn, stoppedAny)
+    if emitHiddenDyn:
+        _maybeEmitHiddenPlaybackDyn(ctx, posDiv, emitDyn, stoppedAny)
 
 
 def _collectEmptyMeasureCutDivs(ctx: _MeasureEmitContext) -> list[int]:
@@ -286,7 +290,10 @@ def _emitEmptyVoiceMeasure(ctx: _MeasureEmitContext) -> None:
     else:
         _emitSplitEmptyMeasure(ctx, midCuts)
     ctx.emitInlineDirectionsUpTo(ctx.measureDivs + 1, curCursorDiv=ctx.measureDivs)
-    _emitWedgeAndDynGroup(ctx, ctx.measureDivs, ctx.collectChronologicalWedgesUpTo(ctx.measureDivs + 1, collectStarts=True), None)
+    _emitWedgeAndDynGroup(
+        ctx, ctx.measureDivs, ctx.collectChronologicalWedgesUpTo(ctx.measureDivs + 1, collectStarts=True), None,
+        emitHiddenDyn=False,
+    )
 
 
 def _appendRestGap(
@@ -530,4 +537,7 @@ def _emitVoiceMeasure(
         _emitPlannedToken(ctx, plan, tokIdx, beamMap, tupletMarks, tupletNormTypes, tupletRatios, lastNoteTokIdx)
 
     ctx.emitInlineDirectionsUpTo(measureDivs + 1, curCursorDiv=measureDivs)
-    _emitWedgeAndDynGroup(ctx, measureDivs, ctx.collectChronologicalWedgesUpTo(measureDivs + 1, collectStarts=True), None)
+    _emitWedgeAndDynGroup(
+        ctx, measureDivs, ctx.collectChronologicalWedgesUpTo(measureDivs + 1, collectStarts=True), None,
+        emitHiddenDyn=False,
+    )

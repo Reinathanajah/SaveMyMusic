@@ -428,7 +428,7 @@ def _cleanSingleChordSlot(
     mEndStart = ((sDiv // measureDivs) + 1) * measureDivs
     maxTotalDivs = len(beatGrids) * DIVISIONS_PER_QUARTER if beatGrids else mEndStart
     effDurSec, effRawDivs = _effectivePedaledRawDur(notesU, rDurSec, rawDivs, localSpb, isPedaled)
-    rawCrossesBarline = (sDiv + rawDivs * 1.25) > (mEndStart + 2.0)
+    rawCrossesBarline = (sDiv + effRawDivs * 1.25) > (mEndStart + 2.0)
 
     eDiv, _ = _bridgeDurationToNext(
         sDiv, eDiv, origNxtS, step, effRawDivs, isPedaled, mEndStart, rawCrossesBarline, beatGrids, measureDivs=measureDivs

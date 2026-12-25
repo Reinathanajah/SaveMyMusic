@@ -368,3 +368,21 @@ def test_ghp06_pedaled_non_staccato_uses_raw_duration_p75_while_dry_respects_tri
     )
     assert slotsDry[0][0].endDiv <= 18, f"Dry chord failed raw-duration cap: {slotsDry[0][0]}"
 
+
+def test_b5_10_pedaled_crossbar_uses_eff_raw_divs_and_keeps_raw_dur_immutable() -> None:
+    """[B5-10] Pedaled chord starting near barline uses effRawDivs for rawCrossesBarline without mutating rawDurationSec."""
+    bts8 = [k * 0.5 for k in range(9)]
+    # Beat 4 of Bar 1 (sDiv=72, mEndStart=96): trimmed durationSec=0.20s (9.6 divs), rawDurationSec=0.75s (36 divs -> crosses barline!)
+    nCross = NoteEvent(
+        instrumentId="piano_lh", midiPitch=45, onsetSec=1.50, offsetSec=1.70,
+        rawDurationSec=0.75, velocity=82,
+    )
+    slotsPed = _cleanSingleChordSlot(
+        sDiv=72, eDiv=108, gName="1/16", notesU=[nCross], nxtS=120,
+        measureDivs=96, beatGrids=["1/16"] * 8, bts=bts8,
+        pedSpans=[(1.45, 2.30)], spbFallback=0.5,
+    )
+    assert nCross.rawDurationSec == pytest.approx(0.75, abs=1e-9)
+    assert slotsPed[0][0].endDiv > 96, f"Pedaled cross-bar chord was truncated at barline 96: {slotsPed[0][0]}"
+
+

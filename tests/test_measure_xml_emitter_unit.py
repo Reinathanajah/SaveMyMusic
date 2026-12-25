@@ -307,3 +307,46 @@ def test_rf2b4_59_mid_note_and_empty_bar_pedals_emit_negative_offset_and_whole_r
     assert emptyPedOffsets == ["-72", "-24"]
     assert emptyUnaOffsets == ["-72"]
 
+
+def test_b5_11_fermata_bar_boundary_tre_corde_zero_negative_offset() -> None:
+    """[B5-11] Fermata bar final chord (48..96) with boundary tre corde emits NO negative <offset> (0 ms shift) and 0 post-barline hidDyn."""
+    mFerm = ET.Element("measure", number="4")
+    _emitVoiceMeasure(
+        mFerm,
+        events=[_ev(0, 48, 45), _ev(48, 96, 52)],
+        measureDivs=96,
+        voice=5,
+        divisions=24,
+        unaCordaEvents={90: ["tre corde"]},
+        fermataEnd=True,
+        staffNum=2,
+    )
+    treDirs = [d for d in mFerm.findall("direction") if d.findtext(".//words") == "tre corde"]
+    assert len(treDirs) == 1
+    assert treDirs[0].find("offset") is None, (
+        f"Fermata bar emitted negative <offset> on tre corde: {ET.tostring(treDirs[0], 'unicode')}"
+    )
+
+    mWedgeEnd = ET.Element("measure", number="7")
+    activeWedge = [False]
+    lastPlaybackDyn: list[str | None] = [None]
+    _emitVoiceMeasure(
+        mWedgeEnd,
+        events=[_ev(0, 48, 64, dyn="mf"), _ev(48, 96, 67, dyn="mf")],
+        measureDivs=96,
+        voice=1,
+        divisions=24,
+        wedgeStarts={48: ("diminuendo", False)},
+        wedgeStops={96: False},
+        activeWedgeState=activeWedge,
+        hiddenBeatDynamics={0: "f"},
+        lastPlaybackDyn=lastPlaybackDyn,
+        staffNum=1,
+    )
+    endHidDyns = [
+        d for d in list(mWedgeEnd)[-2:]
+        if d.tag == "direction" and d.find(".//dynamics[@print-object='no']") is not None
+    ]
+    assert not endHidDyns, f"Bogus post-barline hidden dynamic emitted at @96 after wedge stop: {ET.tostring(mWedgeEnd, 'unicode')}"
+
+

@@ -192,9 +192,21 @@ def test_rf3b2_07_pedaled_staccato_suppression_at_allegro_ioi() -> None:
 
 
 def test_ghp08_syncopated_keydown_pedal_sustain_preserves_pre_pedal_causality() -> None:
-    """[GHP-08] Syncopated pedal pressed at key-down (s0<=cOnset+0.10, e0>tRel+0.05) catches release without breaking FX108."""
+    """[GHP-08 / B5-09] Syncopated pedal pressed at key-down (s0<=cOnset+0.10, e0>tRel+0.05) catches release while dry staccato survives."""
     assert _isReleaseUnderSustain(0.80, 0.08, [(0.895, 1.60)]) is True
     assert _isReleaseUnderSustain(0.80, 0.185, [(1.00, 2.00)]) is False
     assert _isReleaseUnderSustain(0.80, 0.04, [(0.895, 1.60)]) is False
+    assert _isReleaseUnderSustain(0.80, 0.07, [(0.91, 1.60)]) is False
+
+    cfg = SynthesisConfig()
+    dryStacNotes = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=64, onsetSec=0.80, offsetSec=0.87, velocity=80),
+        NoteEvent(instrumentId="piano_rh", midiPitch=67, onsetSec=1.30, offsetSec=1.70, velocity=80),
+    ]
+    outDry = _articulateStream(
+        dryStacNotes, effAccentVel=115, secPerBeat=0.50, maxPhraseIoi=2.0, cfg=cfg, sustainSpans=[(0.91, 1.60)]
+    )
+    assert outDry[0].articulation == "staccato", f"Dry 0.07s staccato masked by future pedal: {outDry[0].articulation}"
+
 
 

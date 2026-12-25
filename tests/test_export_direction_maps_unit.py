@@ -273,3 +273,31 @@ def test_rf2b4_36_37_meter_scaled_time_to_abs_div_and_oob_expression_drop() -> N
     assert exprMap.get(("piano_rh", 0)) == ["dolce"]
     assert ("piano_rh", 3) not in exprMap, f"Out-of-range measureNumber=99 teleported to last bar: {exprMap}"
     assert ("piano_lh", 0) not in exprMap, f"Out-of-range measureNumber=0 teleported to bar 1: {exprMap}"
+
+
+def test_b5_08_b5_11_urtext_pedal_isolated_blip_drop_and_boundary_tre_corde_advance() -> None:
+    """[B5-08 & B5-11] Track B drops isolated 24-div blip separated by >12 divs, chains 30-div harmonic lift, & advances @96 tre corde."""
+    # (a) B5-08: 24-div blip separated by 18 divs (>12) from neighbor is dropped in Track B, while 30-div lift chains
+    gIso = _baseGraph(
+        durationSec=8.0,
+        pedals=[
+            PedalEvent(ccNumber=64, pedalType="sustain", startSec=0.0, endSec=0.5),     # [0..24] isolated blip (right gap=18 > 12)
+            PedalEvent(ccNumber=64, pedalType="sustain", startSec=0.875, endSec=1.625),  # [42..78] dur=36 >= 28
+            PedalEvent(ccNumber=64, pedalType="sustain", startSec=2.25, endSec=3.50),    # [108..168] gap=30 <= 30 -> chains!
+        ],
+    )
+    pedB, _ = _buildPedalMaps(gIso, measureDivs=96, totalMeasures=4, divisions=24, editorialUrtext=True)
+    assert 0 not in pedB.get(0, {}), f"Isolated 24-div blip survived in Track B: {pedB}"
+    assert "start" in pedB.get(0, {}).get(42, [])
+    assert "change" in pedB.get(1, {}).get(12, []), f"30-div harmonic lift split instead of chaining in Track B: {pedB}"
+
+    # (b) B5-11: Non-empty Bar 4 (mIdx=3) ending una_corda at exact barline @96 advances tre corde to Bar 5 @0
+    gUna = _baseGraph(
+        durationSec=12.0,
+        pedals=[PedalEvent(ccNumber=67, pedalType="una_corda", startSec=0.0, endSec=8.0)],  # Bar 1..4 exact [0..384]
+    )
+    nonEmptyBuckets = {("piano_lh", 1, 3): [(48, 96, 45)]}
+    _, unaMap = _buildPedalMaps(gUna, measureDivs=96, totalMeasures=6, divisions=24, buckets=nonEmptyBuckets)
+    assert "tre corde" not in unaMap.get(3, {}).get(96, []), f"Boundary tre corde stayed at Bar 4 @96: {unaMap}"
+    assert "tre corde" in unaMap.get(4, {}).get(0, []), f"Boundary tre corde did not advance to Bar 5 @0: {unaMap}"
+

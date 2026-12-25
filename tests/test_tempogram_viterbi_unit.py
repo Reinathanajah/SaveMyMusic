@@ -482,3 +482,32 @@ def test_ghp01_sparse_cadence_ritardando_not_folded_and_rubato_caps() -> None:
     assert float(np.max(motorCenter[36:])) <= 124.5, f"hiM exceeded 1.24x prior: max={float(np.max(motorCenter[36:])):.2f}"
 
 
+def test_b5_07_rolled_cadence_no_bpm_spike_and_tight_harmonic_fold() -> None:
+    """[B5-07] Rolled cadence chords preserve start-to-start IOI, fast bursts do not decimate, & 2.56x ritardando folds by 2 (never 3)."""
+    refBeat = 0.50  # 120 BPM
+    rolledPts = np.array([
+        0.00, 0.05, 0.10,
+        0.50, 0.55, 0.60,
+        1.00, 1.05, 1.10,
+        1.50, 1.55, 1.60,
+        2.00, 2.05, 2.10,
+    ], dtype=np.float64)
+    cadBpm = _sparseCadenceLocalBpm(rolledPts, 1.00, refBeat, 120.0)
+    assert 115.0 <= cadBpm <= 122.5, f"Rolled cadence chord stripped roll duration into BPM spike: {cadBpm:.2f}"
+
+    # Slowed 2-beat ritardando (2.56*refBeat = 1.28s): must fold by 2 (~93.8 BPM), NOT by 3 into a 140 BPM phantom speedup!
+    rit2BeatPts = np.array([0.0, 1.28, 2.56, 3.84], dtype=np.float64)
+    bpmRit2 = _sparseCadenceLocalBpm(rit2BeatPts, 1.92, refBeat, 120.0)
+    assert 88.0 <= bpmRit2 <= 99.0, f"Slow 2-beat cadence (2.56x) falsely folded by 3 into speedup: {bpmRit2:.2f}"
+
+    # Slightly brisk 2-beat cadence (1.88*refBeat = 0.94s) folds cleanly by 2
+    slowPts = np.array([0.0, 0.94, 1.88, 2.82, 3.76], dtype=np.float64)
+    assert 115.0 <= _sparseCadenceLocalBpm(slowPts, 1.88, refBeat, 120.0) <= 125.0
+
+    # Fast motor resumption burst inside sparse window must NOT fabricate fake 0.31s (190 BPM) cadence intervals
+    burstMix = np.array([0.00, 1.20, 2.40, 2.75, 2.83, 2.91, 2.99, 3.07, 3.15, 3.23, 3.31, 3.39], dtype=np.float64)
+    bpmMix = _sparseCadenceLocalBpm(burstMix, 1.80, refBeat, 120.0)
+    assert bpmMix <= 105.0, f"Fast motor burst decimated into fake fast cadence intervals: {bpmMix:.2f}"
+
+
+

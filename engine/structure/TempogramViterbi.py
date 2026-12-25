@@ -6,11 +6,13 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d, median_filter
 
 from engine.Schema import NoteEvent
-from engine.structure.OnsetEnvelopes import _clusterNoteOnsets, _coalesceSparseBeatAnchors
-
-
-def _nonRedNotes(grp: list[NoteEvent]) -> list[NoteEvent]:
-    return [n for n in grp if not getattr(n, "isAdvisoryRedNote", False)]
+from engine.structure.MotorTempoClock import (  # noqa: F401
+    _collectWithinHandIois,
+    _estimateMotorSubdivisionClock,
+    _nonRedNotes,
+    _sparseCadenceLocalBpm,
+)
+from engine.structure.OnsetEnvelopes import _coalesceSparseBeatAnchors
 
 
 def _estimateSparseRegimeCurve(
@@ -79,16 +81,11 @@ def _detectSustainedAccelerando(
     return _isContinuousRateRamp(counts.astype(np.float64) / max(1.0, span / 6.0))
 
 
-def _estimateBassPriorAndAccelerando(
+def _extractBassOnsetTimes(
     clusters: list[tuple[float, list[NoteEvent]]],
     regimeStartSec: float,
     regimeEndSec: float,
-    bpmMin: float = 36.0,
-    bpmMax: float = 220.0,
-) -> tuple[float, float, bool]:
-    if not clusters:
-        return 110.0, 0.65, False
-    priorCenterBpm, priorSigmaOct = 110.0, 0.65
+) -> np.ndarray:
     bassList: list[float] = []
     for tC, grp in clusters:
         if not (regimeStartSec <= tC < regimeEndSec):
@@ -100,7 +97,20 @@ def _estimateBassPriorAndAccelerando(
             n.midiPitch for n in cleanGrp
         ) <= 52:
             bassList.append(tC)
-    bassT = np.sort(np.array(bassList, dtype=np.float64))
+    return np.sort(np.array(bassList, dtype=np.float64))
+
+
+def _estimateBassPriorAndAccelerando(
+    clusters: list[tuple[float, list[NoteEvent]]],
+    regimeStartSec: float,
+    regimeEndSec: float,
+    bpmMin: float = 36.0,
+    bpmMax: float = 220.0,
+) -> tuple[float, float, bool]:
+    if not clusters:
+        return 110.0, 0.65, False
+    priorCenterBpm, priorSigmaOct = 110.0, 0.65
+    bassT = _extractBassOnsetTimes(clusters, regimeStartSec, regimeEndSec)
     if len(bassT) >= 8:
         validB = np.diff(bassT)
         ioiLo = max(0.28, 60.0 / bpmMax)
@@ -253,127 +263,6 @@ def _detectAudioTempogramAccelerando(rawMat: np.ndarray, bpms: np.ndarray) -> tu
     return _isContinuousRateRamp(sliceBpms / 60.0), float(sliceBpms[0])
 
 
-def _collectWithinHandIois(
-    clusters: list[tuple[float, list[NoteEvent]]],
-    regimeStartSec: float,
-    regimeEndSec: float,
-) -> tuple[np.ndarray, np.ndarray] | None:
-    byInst: dict[str, list[NoteEvent]] = {}
-    for tC, grp in clusters:
-        if regimeStartSec <= tC < regimeEndSec:
-            for n in _nonRedNotes(grp):
-                byInst.setdefault(n.instrumentId, []).append(n)
-    pairsT: list[np.ndarray] = []
-    pairsDt: list[np.ndarray] = []
-    for ins in byInst.values():
-        clI = _clusterNoteOnsets(ins, windowSec=0.032)
-        if len(clI) >= 4:
-            tsI = np.array([c[0] for c in clI], dtype=np.float64)
-            pairsDt.append(np.diff(tsI))
-            pairsT.append(0.5 * (tsI[:-1] + tsI[1:]))
-    if not pairsT:
-        return None
-    return np.concatenate(pairsT), np.concatenate(pairsDt)
-
-
-def _sparseCadenceLocalBpm(
-    allCtReg: np.ndarray, tC: float, refBeatSec: float, priorCenterBpm: float,
-) -> float:
-    winHalf = max(1.9, 3.2 * refBeatSec)
-    lo = int(np.searchsorted(allCtReg, tC - winHalf, side="left"))
-    hi = int(np.searchsorted(allCtReg, tC + winHalf, side="right"))
-    winCt = allCtReg[lo:hi]
-    if len(winCt) < 2:
-        return priorCenterBpm
-    minGap = max(0.28, min(0.30, 0.65 * refBeatSec))
-    rawDts = np.diff(winCt)
-    sparseDts = rawDts[rawDts >= minGap]
-    if len(sparseDts) >= 2:
-        cadDts = sparseDts
-    else:
-        cadPts = [float(winCt[0])]
-        for xT in winCt[1:]:
-            if float(xT) - cadPts[-1] >= minGap:
-                cadPts.append(float(xT))
-        if len(cadPts) < 2:
-            return priorCenterBpm
-        cadDts = np.diff(np.array(cadPts, dtype=np.float64))
-    folded = [
-        (float(dV) / bestD)
-        if (dV >= 1.85 * refBeatSec and abs((float(dV) / bestD) - refBeatSec) <= 0.22 * refBeatSec)
-        else float(dV)
-        for dV in cadDts
-        for bestD in (float(min((2, 3, 4), key=lambda d: abs((dV / float(d)) - refBeatSec))),)
-    ]
-    return float(np.clip(60.0 / float(np.median(folded)), priorCenterBpm * 0.54, priorCenterBpm * 1.02))
-
-
-def _estimateMotorSubdivisionClock(
-    clusters: list[tuple[float, list[NoteEvent]]],
-    regimeStartSec: float,
-    regimeEndSec: float,
-    nSteps: int,
-    hopTg: int,
-    fps: int,
-    priorCenterBpm: float,
-) -> tuple[np.ndarray, np.ndarray, bool]:
-    """Pillar A (Sprint 5): Self-calibrating within-hand motor subdivision clock (O(S log N))."""
-    defaultCenter = np.full(nSteps, priorCenterBpm, dtype=np.float64)
-    isSparseCadence = np.zeros(nSteps, dtype=bool)
-    collected = _collectWithinHandIois(clusters, regimeStartSec, regimeEndSec)
-    if collected is None:
-        return defaultCenter, isSparseCadence, False
-    pt, pd = collected
-    fastPd = pd[(pd >= 0.045) & (pd <= 0.220)]
-    if len(fastPd) < 40 or (len(fastPd) / max(1, len(pd))) < 0.45:
-        return defaultCenter, isSparseCadence, False
-    medFast = float(np.median(fastPd))
-    rawM = (60.0 / max(30.0, priorCenterBpm)) / max(1e-4, medFast)
-    bestM = min((2, 3, 4, 6, 8), key=lambda m_v: abs(rawM - m_v))
-    if abs(rawM - bestM) / float(bestM) > 0.22:
-        return defaultCenter, isSparseCadence, False
-
-    refBeatSec = 60.0 / max(30.0, priorCenterBpm)
-    halfBarW = max(0.75, min(1.15, 2.0 * refBeatSec))
-    tSteps = regimeStartSec + (np.arange(nSteps, dtype=np.float64) * hopTg) / float(fps)
-    fastMask = (pd >= 0.55 * medFast) & (pd <= 1.55 * medFast)
-    order = np.argsort(pt[fastMask])
-    ptFast, pdFast = pt[fastMask][order], pd[fastMask][order]
-    fastCounts1bar = (
-        np.searchsorted(ptFast, tSteps + halfBarW, side="right")
-        - np.searchsorted(ptFast, tSteps - halfBarW, side="left")
-    ).astype(np.int32)
-    nzFc = fastCounts1bar[fastCounts1bar > 0]
-    sparseFcThr = max(4, int(round(0.32 * (float(np.percentile(nzFc, 65)) if len(nzFc) else 12.0))))
-
-    allCtReg = np.sort(
-        np.array([c[0] for c in clusters if regimeStartSec <= c[0] < regimeEndSec and _nonRedNotes(c[1])], dtype=np.float64)
-    )
-    rawMotor = np.full(nSteps, np.nan, dtype=np.float64)
-    loM, hiM = priorCenterBpm * 0.72, priorCenterBpm * 1.24
-    sStarts = np.searchsorted(ptFast, tSteps - 1.50, side="left")
-    sEnds = np.searchsorted(ptFast, tSteps + 1.50, side="right")
-    for sIdx, tC in enumerate(tSteps):
-        if fastCounts1bar[sIdx] >= sparseFcThr:
-            sf = pdFast[sStarts[sIdx] : sEnds[sIdx]]
-            if len(sf) >= 6:
-                locMed = float(np.median(sf))
-                if locMed >= 0.74 * medFast:
-                    rawMotor[sIdx] = float(np.clip(60.0 / (float(bestM) * locMed), loM, hiM))
-                continue
-        isSparseCadence[sIdx] = True
-        rawMotor[sIdx] = _sparseCadenceLocalBpm(allCtReg, float(tC), refBeatSec, priorCenterBpm)
-
-    validIdx = np.where(np.isfinite(rawMotor))[0]
-    if len(validIdx) < max(4, int(0.35 * nSteps)):
-        return defaultCenter, isSparseCadence, False
-    interpM = np.interp(np.arange(nSteps, dtype=np.float64), validIdx, rawMotor[validIdx])
-    if len(interpM) >= 5:
-        smM = gaussian_filter1d(interpM, sigma=1.8, mode="nearest")
-        interpM = np.where(isSparseCadence, np.minimum(interpM, smM), smM)
-    return interpM, isSparseCadence, True
-
-
 def _buildTempogramScoreMatrix(
     rawMat: np.ndarray,
     bpms: np.ndarray,
@@ -415,6 +304,17 @@ def _buildTempogramScoreMatrix(
     return scoreMat
 
 
+def _buildTempoTransitionPenalties(
+    logBpms: np.ndarray, nBins: int, hasSustainedAccelerando: bool,
+) -> tuple[np.ndarray, np.ndarray]:
+    diffOct = logBpms[:, None] - logBpms[None, :]
+    maxBinStep = float(np.max(np.diff(logBpms))) if nBins >= 2 else 0.05
+    stepCap = max(0.085 if hasSustainedAccelerando else 0.065, 1.5 * maxBinStep)
+    transPen = np.where(np.abs(diffOct) > stepCap, 1e6, (450.0 if hasSustainedAccelerando else 200.0) * (diffOct**2))
+    cadTransPen = np.where(np.abs(diffOct) > max(0.25, stepCap), 1e6, 32.0 * (diffOct**2))
+    return transPen, cadTransPen
+
+
 def _viterbiTempoPath(
     scoreMat: np.ndarray,
     bpms: np.ndarray,
@@ -430,12 +330,7 @@ def _viterbiTempoPath(
     dp = np.zeros((nSteps, nBins), dtype=np.float64)
     back = np.zeros((nSteps, nBins), dtype=np.int32)
     dp[0] = cleanScore[0]
-
-    diffOct = logBpms[:, None] - logBpms[None, :]
-    maxBinStep = float(np.max(np.diff(logBpms))) if nBins >= 2 else 0.05
-    stepCap = max(0.085 if hasSustainedAccelerando else 0.065, 1.5 * maxBinStep)
-    transPen = np.where(np.abs(diffOct) > stepCap, 1e6, (450.0 if hasSustainedAccelerando else 200.0) * (diffOct**2))
-    cadTransPen = np.where(np.abs(diffOct) > max(0.25, stepCap), 1e6, 32.0 * (diffOct**2))
+    transPen, cadTransPen = _buildTempoTransitionPenalties(logBpms, nBins, hasSustainedAccelerando)
 
     for sIdx in range(1, nSteps):
         useCad = hasMotorClock and (bool(isSparseCadence[sIdx]) or bool(isSparseCadence[sIdx - 1]))

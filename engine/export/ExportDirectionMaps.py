@@ -160,7 +160,7 @@ def _dedupUnaCordaSpans(
         sd = sQ - sm * measureDivs
         em = min(totalMeasures - 1, max(0, eQ - 1) // measureDivs)
         ed = eQ - em * measureDivs
-        if ed == measureDivs and em + 1 < totalMeasures and _isLhMeasureEmpty(buckets, em):
+        if ed == measureDivs and em + 1 < totalMeasures:
             em, ed = em + 1, 0
         unaMap.setdefault(sm, {}).setdefault(sd, []).append("una corda")
         if not (em == sm and ed == sd):
@@ -241,7 +241,7 @@ def _buildPedalMaps(
     maxTotal = totalMeasures * measureDivs
     qStep = max(1, divisions // 4)
     minDur = divisions
-    chainGap = divisions if editorialUrtext else max(1, divisions // 2)
+    chainGap = int(round(divisions * 5 / 4)) if editorialUrtext else max(1, divisions // 2)
     sustainSpans: list[tuple[int, int]] = []
     unaSpans: list[tuple[int, int]] = []
     for ped in sorted(graph.pedals, key=lambda p: (p.startSec, p.endSec)):
@@ -262,7 +262,7 @@ def _buildPedalMaps(
 
     dedup = _dedupSustainSpans(sustainSpans, minDur)
     if editorialUrtext and dedup:
-        dedup = _dropIsolatedShortPedals(dedup, divisions, chainGap)
+        dedup = _dropIsolatedShortPedals(dedup, divisions, max(1, divisions // 2))
     _chainSustainPedalEvents(dedup, pedalMap, measureDivs, totalMeasures, minPedalDurDivs=minDur, chainGapDivs=chainGap)
     unaMap = _dedupUnaCordaSpans(
         unaSpans, measureDivs, totalMeasures, buckets=buckets, minDurDivs=2 * divisions, minGapDivs=2 * divisions
