@@ -6,44 +6,50 @@ import io
 import json
 import logging
 import math
+import os
+import shutil
+import threading
 import time
+import uuid
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote, urlparse
 
 import httpx
 import librosa
 import numpy as np
 
-_LOGGER = logging.getLogger(__name__)
-
 from engine.Config import CQTConfig
 from engine.dna.CorpusCatalog import (
-    BLIND_BENCHMARK_SPECS,
-    DEFAULT_BLIND_BENCHMARK_DIR,
-    DEFAULT_EXTERNAL_CORPUS_DIR,
-    DEFAULT_SCALED_CORPUS_DIR,
-    HOLD_OUT_PATTERNS,
-    REAL_EXTERNAL_CORPUS_SPECS,
-    SCALED_LIVE_AUDIO_MAP,
-    DownloadedExternalItem,
-    ExternalScoreSpec,
-    _ASAP_RAW,
-    _HTTP_HEADERS,
-    _mapAsapComposerToStyle,
-    _mapOpenscoreComposerToStyle,
-    _matchScaledLiveAudio,
-    _slugifyPieceId,
-    isHeldOutPath,
+    BLIND_BENCHMARK_SPECS, DEFAULT_BLIND_BENCHMARK_DIR, DEFAULT_EXTERNAL_CORPUS_DIR,
+    DEFAULT_SCALED_CORPUS_DIR, HOLD_OUT_PATTERNS, REAL_EXTERNAL_CORPUS_SPECS,
+    SCALED_LIVE_AUDIO_MAP, DownloadedExternalItem, ExternalScoreSpec, _ASAP_RAW,
+    _HTTP_HEADERS, _mapAsapComposerToStyle, _mapOpenscoreComposerToStyle,
+    _matchScaledLiveAudio, _slugifyPieceId, isHeldOutPath,
 )
 from engine.ingress.FFmpegLoader import decodeAudio
 from engine.Schema import CandidateNoteGraph
+from engine.structure.BarGridSSOT import canonicalBarBoundsFromGraph
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def _isHeldOutAny(*fields: str | None) -> bool:
+    """Check raw and URL-decoded values against the blind-benchmark holdout firewall."""
+    return any(f and (isHeldOutPath(f) or isHeldOutPath(unquote(f))) for f in fields)
+
+
+def _writeJsonAtomic(path: Path, payload: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+    tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def _extFromMedia(url: str, mime: str) -> str:
-    if "flac" in mime or ".flac" in url.lower():
-        return ".flac"
-    if "mpeg" in mime or ".mp3" in url.lower():
-        return ".mp3"
+    urlPath = urlparse(url).path.lower()
+    for token, ext in (("flac", ".flac"), ("wav", ".wav"), ("opus", ".opus"), ("mp4", ".m4a"), ("aac", ".m4a"), ("mpeg", ".mp3")):
+        if token in mime or urlPath.endswith(ext):
+            return ext
     return ".ogg"
 
 
@@ -54,7 +60,7 @@ def resolveWikimediaAudioUrl(wikiTitle: str, client: httpx.Client | None = None)
     try:
         resp = c.get(
             "https://commons.wikimedia.org/w/api.php",
-            params={"action": "query", "titles": wikiTitle, "prop": "imageinfo", "iiprop": "url|size|mime", "format": "json"},
+            params={"action": "query", "titles": wikiTitle, "prop": "imageinfo", "iiprop": "url|size|mime", "redirects": 1, "format": "json"},
         )
         if resp.status_code != 200:
             return None, ".ogg"
@@ -64,34 +70,56 @@ def resolveWikimediaAudioUrl(wikiTitle: str, client: httpx.Client | None = None)
                 url = str(infos[0]["url"])
                 return url, _extFromMedia(url, str(infos[0].get("mime", "")).lower())
         return None, ".ogg"
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        _LOGGER.warning("Wikimedia audio resolution failed for %s: %s", wikiTitle, exc)
+        return None, ".ogg"
     finally:
         if ownClient:
             c.close()
+
+
+def _isHtmlPayload(dst: Path, contentType: str, firstChunk: bytes) -> bool:
+    if dst.suffix.lower() in (".html", ".htm"):
+        return False
+    if "text/html" in contentType.lower():
+        return True
+    head = firstChunk.lstrip()[:20].lower()
+    return head.startswith(b"<!doctype html") or head.startswith(b"<html")
+
+
+def _streamToTempFile(resp: httpx.Response, dst: Path, tmp: Path, ctype: str, maxBytes: int) -> int:
+    total, first = 0, True
+    with tmp.open("wb") as fh:
+        for chunk in resp.iter_bytes(chunk_size=65536):
+            if first and chunk:
+                first = False
+                if _isHtmlPayload(dst, ctype, chunk):
+                    return -1
+            total += len(chunk)
+            if total > maxBytes:
+                return -1
+            fh.write(chunk)
+    return total
 
 
 def _downloadFileCached(url: str, dst: Path, client: httpx.Client, maxBytes: int = 40_000_000) -> bool:
     if dst.exists() and dst.stat().st_size > 256:
         return True
     dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f"{dst.name}.{uuid.uuid4().hex[:8]}.part")
     try:
         with client.stream("GET", url) as resp:
-            if resp.status_code != 200:
+            ctype = str((getattr(resp, "headers", None) or {}).get("content-type", ""))
+            if resp.status_code != 200 or _isHtmlPayload(dst, ctype, b""):
                 return False
-            total, tmp = 0, dst.with_suffix(dst.suffix + ".part")
-            with tmp.open("wb") as fh:
-                for chunk in resp.iter_bytes(chunk_size=65536):
-                    total += len(chunk)
-                    if total > maxBytes:
-                        fh.close()
-                        tmp.unlink(missing_ok=True)
-                        return False
-                    fh.write(chunk)
+            total = _streamToTempFile(resp, dst, tmp, ctype, maxBytes)
             if total < 128:
                 tmp.unlink(missing_ok=True)
                 return False
-            tmp.replace(dst)
+            os.replace(tmp, dst)
             return True
     except (httpx.HTTPError, OSError, ValueError) as exc:
+        tmp.unlink(missing_ok=True)
         _LOGGER.warning("External download failed for %s: %s", url, exc)
         return False
 
@@ -102,23 +130,22 @@ def _discoverOpenscoreMahlerMxl(folderApiUrl: str, client: httpx.Client) -> str 
         if r.status_code != 200:
             return None
         for entry in r.json():
-            if isinstance(entry, dict) and str(entry.get("name", "")).lower().endswith(".mxl"):
-                return str(entry.get("download_url"))
+            if not isinstance(entry, dict) or not str(entry.get("name", "")).lower().endswith(".mxl"):
+                continue
+            dlUrl = entry.get("download_url")
+            if isinstance(dlUrl, str) and dlUrl.startswith(("http://", "https://")):
+                return dlUrl
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
         _LOGGER.warning("OpenScore Mahler MXL discovery failed for %s: %s", folderApiUrl, exc)
-        return None
     return None
 
 
 def _resolveLiveAudioForItem(
-    spec: ExternalScoreSpec,
-    styleDir: Path,
-    downloadLiveAudio: bool,
-    client: httpx.Client,
+    spec: ExternalScoreSpec, styleDir: Path, downloadLiveAudio: bool, client: httpx.Client,
 ) -> Path | None:
-    if not (downloadLiveAudio and spec.liveAudioWikiTitle):
+    if not (downloadLiveAudio and spec.liveAudioWikiTitle) or _isHeldOutAny(spec.liveAudioWikiTitle):
         return None
-    existing = [p for p in styleDir.glob(f"{spec.pieceId}_live.*") if not p.name.endswith(".part") and p.stat().st_size > 4096]
+    existing = sorted(p for p in styleDir.glob(f"{spec.pieceId}_live.*") if p.is_file() and not p.name.endswith(".part") and p.stat().st_size > 4096)
     if existing:
         return existing[0]
     aUrl, aExt = resolveWikimediaAudioUrl(spec.liveAudioWikiTitle, client=client)
@@ -130,10 +157,8 @@ def _resolveLiveAudioForItem(
 
 
 def fetchRealExternalCorpus(
-    corpusDir: str | Path = DEFAULT_EXTERNAL_CORPUS_DIR,
-    piecesPerStyle: int = 4,
-    downloadLiveAudio: bool = True,
-    timeoutSec: float = 40.0,
+    corpusDir: str | Path = DEFAULT_EXTERNAL_CORPUS_DIR, piecesPerStyle: int = 4,
+    downloadLiveAudio: bool = True, timeoutSec: float = 40.0,
 ) -> list[DownloadedExternalItem]:
     """Download and cache real open-source classical & modern scores + live recordings."""
     root = Path(corpusDir).resolve()
@@ -143,7 +168,7 @@ def fetchRealExternalCorpus(
 
     with httpx.Client(timeout=timeoutSec, follow_redirects=True, headers=_HTTP_HEADERS) as client:
         for spec in REAL_EXTERNAL_CORPUS_SPECS:
-            if isHeldOutPath(spec.scoreUrl) or isHeldOutPath(spec.pieceId):
+            if _isHeldOutAny(spec.scoreUrl, spec.pieceId, spec.title, spec.composer, spec.liveAudioWikiTitle):
                 continue
             curN = pickedCounts.get(spec.styleLabel, 0)
             if curN >= max(1, int(piecesPerStyle)):
@@ -151,48 +176,57 @@ def fetchRealExternalCorpus(
             styleDir = root / spec.styleLabel
             scoreDst = styleDir / f"{spec.pieceId}{spec.scoreExt}"
             ok = _downloadFileCached(spec.scoreUrl, scoreDst, client)
-            if not ok and spec.styleLabel == "mahler":
+            if not ok and spec.styleLabel == "mahler" and "/scores/" in spec.scoreUrl:
                 folderPart = spec.scoreUrl.split("/scores/", 1)[-1].rsplit("/", 1)[0]
                 alt = _discoverOpenscoreMahlerMxl(f"https://api.github.com/repos/OpenScore/Lieder/contents/scores/{folderPart}", client)
-                ok = _downloadFileCached(alt, scoreDst, client) if alt else False
+                if alt:
+                    scoreDst = scoreDst.with_suffix(".mxl") if alt.lower().endswith(".mxl") else scoreDst
+                    ok = _downloadFileCached(alt, scoreDst, client)
             if not ok:
                 continue
             livePath = _resolveLiveAudioForItem(spec, styleDir, downloadLiveAudio, client)
             pickedCounts[spec.styleLabel] = curN + 1
             downloaded.append(DownloadedExternalItem(pieceId=spec.pieceId, styleLabel=spec.styleLabel, scorePath=scoreDst, liveAudioPath=livePath))
 
-    (root / "external_corpus_manifest.json").write_text(json.dumps([i.model_dump(mode="json") for i in downloaded], indent=2), encoding="utf-8")
+    if downloaded:
+        _writeJsonAtomic(root / "external_corpus_manifest.json", [i.model_dump(mode="json") for i in downloaded])
     return downloaded
 
 
+def _registerWikiAliases(data: dict, out: dict[str, tuple[str, str]]) -> None:
+    aliasMap: dict[str, list[str]] = {}
+    for key in ("normalized", "redirects"):
+        for m in data.get(key, []):
+            aliasMap.setdefault(m["to"], []).append(m["from"])
+    for page in data.get("pages", {}).values():
+        infos = page.get("imageinfo")
+        if not infos or not infos[0].get("url"):
+            continue
+        tNorm, url = str(page.get("title", "")), str(infos[0]["url"])
+        pair = (url, _extFromMedia(url, str(infos[0].get("mime", "")).lower()))
+        out[tNorm] = pair
+        for alias in aliasMap.get(tNorm, []):
+            out[alias] = pair
+            for orig in aliasMap.get(alias, []):
+                out[orig] = pair
+
+
 def _resolveWikimediaBatch(titles: list[str], client: httpx.Client) -> dict[str, tuple[str, str]]:
-    """Resolve Wikimedia Commons file titles in batches of 25 API calls."""
+    """Resolve Wikimedia Commons file titles in batches of 25 API calls (with normalization & redirects)."""
     out: dict[str, tuple[str, str]] = {}
-    unique = sorted({t for t in titles if t})
+    unique = sorted({t for t in titles if t and not _isHeldOutAny(t)})
     for i in range(0, len(unique), 25):
         if i > 0:
             time.sleep(0.4)
         try:
             resp = client.get(
                 "https://commons.wikimedia.org/w/api.php",
-                params={"action": "query", "titles": "|".join(unique[i : i + 25]), "prop": "imageinfo", "iiprop": "url|size|mime", "format": "json"},
+                params={"action": "query", "titles": "|".join(unique[i : i + 25]), "redirects": 1, "prop": "imageinfo", "iiprop": "url|size|mime", "format": "json"},
             )
-            if resp.status_code != 200:
-                continue
-            data = resp.json().get("query", {})
-            normMap = {n["to"]: n["from"] for n in data.get("normalized", [])}
-            for page in data.get("pages", {}).values():
-                infos = page.get("imageinfo")
-                if not infos or not infos[0].get("url"):
-                    continue
-                tNorm, url = str(page.get("title", "")), str(infos[0]["url"])
-                pair = (url, _extFromMedia(url, str(infos[0].get("mime", "")).lower()))
-                out[tNorm] = pair
-                if tNorm in normMap:
-                    out[normMap[tNorm]] = pair
+            if resp.status_code == 200:
+                _registerWikiAliases(resp.json().get("query", {}), out)
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
             _LOGGER.warning("Wikimedia batch resolution failed: %s", exc)
-            continue
     return out
 
 
@@ -200,13 +234,14 @@ def _appendScaledSpec(
     specs: list[ExternalScoreSpec], seenIds: set[str], perStyle: dict[str, int], maxPerStyle: int,
     pieceId: str, styleLabel: str, composer: str, title: str, scoreUrl: str, scoreExt: str, matchKey: str,
 ) -> bool:
-    if isHeldOutPath(scoreUrl) or isHeldOutPath(pieceId) or isHeldOutPath(title):
+    wikiTitle = _matchScaledLiveAudio(matchKey)
+    if _isHeldOutAny(scoreUrl, pieceId, title, composer, matchKey, wikiTitle):
         return False
     if pieceId in seenIds or perStyle.get(styleLabel, 0) >= maxPerStyle:
         return False
     seenIds.add(pieceId)
     perStyle[styleLabel] = perStyle.get(styleLabel, 0) + 1
-    specs.append(ExternalScoreSpec(pieceId=pieceId, styleLabel=styleLabel, composer=composer, title=title, scoreUrl=scoreUrl, scoreExt=scoreExt, liveAudioWikiTitle=_matchScaledLiveAudio(matchKey)))
+    specs.append(ExternalScoreSpec(pieceId=pieceId, styleLabel=styleLabel, composer=composer, title=title, scoreUrl=scoreUrl, scoreExt=scoreExt, liveAudioWikiTitle=wikiTitle))
     return True
 
 
@@ -281,18 +316,36 @@ def _collectLiederSpecs(client: httpx.Client, specs: list[ExternalScoreSpec], se
         _LOGGER.warning("OpenScore Lieder catalog fetch failed: %s", exc)
 
 
+def _legacyTokensMatch(lst: str, pidLow: str) -> bool:
+    """Exact work-ID or exact significant-token matching (prevents vacuous all([]) & op1->op10 leaks)."""
+    if lst == pidLow:
+        return True
+    pidToks = {t for t in pidLow.split("_") if t}
+    sigToks = [t for t in lst.split("_") if t and (len(t) >= 3 or any(ch.isdigit() for ch in t))]
+    return bool(sigToks and pidToks) and all(t in pidToks for t in sigToks)
+
+
 def _legacyLiveMatch(spec: ExternalScoreSpec, styleDir: Path, legacyCache: dict[str, Path]) -> Path | None:
     pidLow = spec.pieceId.lower()
-    for lst, lfp in legacyCache.items():
-        if lst in pidLow or all(tok in pidLow for tok in lst.split("_") if len(tok) >= 3):
-            target = styleDir / f"{spec.pieceId}_live{lfp.suffix}"
-            target.write_bytes(lfp.read_bytes())
+    for lst, lfp in sorted(legacyCache.items()):
+        if _isHeldOutAny(str(lfp), lst) or not _legacyTokensMatch(lst, pidLow):
+            continue
+        target = styleDir / f"{spec.pieceId}_live{lfp.suffix}"
+        tmp = target.with_name(f"{target.name}.{uuid.uuid4().hex[:8]}.part")
+        try:
+            styleDir.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(lfp, tmp)
+            os.replace(tmp, target)
             return target
+        except OSError as exc:
+            tmp.unlink(missing_ok=True)
+            _LOGGER.warning("Legacy live audio copy failed %s -> %s: %s", lfp, target, exc)
+            return None
     return None
 
 
 def _downloadWikiLive(spec: ExternalScoreSpec, styleDir: Path, wikiResolved: dict[str, tuple[str, str]], wClient: httpx.Client) -> Path | None:
-    if spec.liveAudioWikiTitle not in wikiResolved:
+    if spec.liveAudioWikiTitle not in wikiResolved or _isHeldOutAny(spec.liveAudioWikiTitle):
         return None
     aUrl, aExt = wikiResolved[spec.liveAudioWikiTitle]
     candDst = styleDir / f"{spec.pieceId}_live{aExt}"
@@ -304,79 +357,91 @@ def _downloadWikiLive(spec: ExternalScoreSpec, styleDir: Path, wikiResolved: dic
 
 
 def _resolveScaledLivePath(
-    spec: ExternalScoreSpec,
-    styleDir: Path,
-    legacyCache: dict[str, Path],
-    wikiResolved: dict[str, tuple[str, str]],
-    wClient: httpx.Client,
+    spec: ExternalScoreSpec, styleDir: Path, legacyCache: dict[str, Path],
+    wikiResolved: dict[str, tuple[str, str]], wClient: httpx.Client,
 ) -> Path | None:
-    existing = [p for p in styleDir.glob(f"{spec.pieceId}_live.*") if not p.name.endswith(".part") and p.stat().st_size > 4096]
+    existing = sorted(p for p in styleDir.glob(f"{spec.pieceId}_live.*") if p.is_file() and not p.name.endswith(".part") and p.stat().st_size > 4096)
     livePath = existing[0] if existing else _legacyLiveMatch(spec, styleDir, legacyCache)
-    if livePath is None:
-        livePath = _downloadWikiLive(spec, styleDir, wikiResolved, wClient)
-    return livePath
+    return livePath if livePath is not None else _downloadWikiLive(spec, styleDir, wikiResolved, wClient)
+
+
+def _scanLegacyLiveCache() -> dict[str, Path]:
+    cache: dict[str, Path] = {}
+    if not DEFAULT_EXTERNAL_CORPUS_DIR.exists():
+        return cache
+    for lp in sorted(DEFAULT_EXTERNAL_CORPUS_DIR.rglob("*_live.*")):
+        if not lp.is_file() or lp.name.endswith(".part") or lp.stat().st_size <= 4096 or _isHeldOutAny(str(lp), lp.stem):
+            continue
+        stemLow = lp.stem.lower()
+        cache.setdefault(stemLow[:-5] if stemLow.endswith("_live") else stemLow, lp)
+    return cache
 
 
 def _downloadScaledLiveAudios(
-    fetchedScores: list[tuple[ExternalScoreSpec, Path]],
-    wikiResolved: dict[str, tuple[str, str]],
-    downloadLiveAudio: bool,
-    timeoutSec: float,
+    fetchedScores: list[tuple[ExternalScoreSpec, Path]], wikiResolved: dict[str, tuple[str, str]],
+    downloadLiveAudio: bool, timeoutSec: float,
 ) -> list[DownloadedExternalItem]:
-    legacyCache = {
-        lp.stem.replace("_live", "").lower(): lp
-        for lp in (DEFAULT_EXTERNAL_CORPUS_DIR.rglob("*_live.*") if DEFAULT_EXTERNAL_CORPUS_DIR.exists() else [])
-        if lp.is_file() and not lp.name.endswith(".part") and lp.stat().st_size > 4096
-    }
+    legacyCache = _scanLegacyLiveCache()
     downloaded: list[DownloadedExternalItem] = []
     with httpx.Client(timeout=max(60.0, timeoutSec), follow_redirects=True, headers=_HTTP_HEADERS) as wClient:
         for spec, scoreDst in sorted(fetchedScores, key=lambda kv: (kv[0].styleLabel, kv[0].pieceId)):
-            livePath = None
-            if downloadLiveAudio and spec.liveAudioWikiTitle:
-                livePath = _resolveScaledLivePath(spec, scoreDst.parent, legacyCache, wikiResolved, wClient)
+            if _isHeldOutAny(spec.scoreUrl, spec.pieceId, spec.title, spec.composer, spec.liveAudioWikiTitle, str(scoreDst)):
+                continue
+            livePath = _resolveScaledLivePath(spec, scoreDst.parent, legacyCache, wikiResolved, wClient) if (downloadLiveAudio and spec.liveAudioWikiTitle) else None
             downloaded.append(DownloadedExternalItem(pieceId=spec.pieceId, styleLabel=spec.styleLabel, scorePath=scoreDst, liveAudioPath=livePath))
     downloaded.sort(key=lambda d: (d.styleLabel, d.pieceId))
     return downloaded
 
 
-def fetchScaledExternalCorpus(
-    corpusDir: str | Path = DEFAULT_SCALED_CORPUS_DIR,
-    maxPerStyle: int = 75,
-    downloadLiveAudio: bool = True,
-    maxWorkers: int = 12,
-    timeoutSec: float = 40.0,
-) -> list[DownloadedExternalItem]:
-    """Gate 6 Scaled Real Open-Source Corpus Fetcher (ASAP + OpenScore StringQuartets + Lieder)."""
-    root = Path(corpusDir).resolve()
-    root.mkdir(parents=True, exist_ok=True)
-    specs: list[ExternalScoreSpec] = []
-    seenIds: set[str] = set()
-    perStyle: dict[str, int] = {}
-
-    with httpx.Client(timeout=timeoutSec, follow_redirects=True, headers=_HTTP_HEADERS) as client:
-        _collectAsapSpecs(client, specs, seenIds, perStyle, maxPerStyle)
-        _collectStringQuartetSpecs(client, specs, seenIds, perStyle, maxPerStyle)
-        _collectLiederSpecs(client, specs, seenIds, perStyle, maxPerStyle)
-        wikiTitles = [s.liveAudioWikiTitle for s in specs if s.liveAudioWikiTitle] if downloadLiveAudio else []
-        wikiResolved = _resolveWikimediaBatch(wikiTitles, client=client) if wikiTitles else {}
+def _downloadScaledSpecsPool(
+    specs: list[ExternalScoreSpec], root: Path, client: httpx.Client, maxPerStyle: int, maxWorkers: int,
+) -> list[tuple[ExternalScoreSpec, Path]]:
+    okPerStyle: dict[str, int] = {}
+    quotaLock = threading.Lock()
 
     def _fetchOne(spec: ExternalScoreSpec) -> tuple[ExternalScoreSpec, Path] | None:
+        with quotaLock:
+            if okPerStyle.get(spec.styleLabel, 0) >= maxPerStyle:
+                return None
         dst = (root / spec.styleLabel) / f"{spec.pieceId}{spec.scoreExt}"
-        with httpx.Client(timeout=timeoutSec, follow_redirects=True, headers=_HTTP_HEADERS) as c:
-            return (spec, dst) if _downloadFileCached(spec.scoreUrl, dst, c) else None
+        if not _downloadFileCached(spec.scoreUrl, dst, client):
+            return None
+        with quotaLock:
+            if okPerStyle.get(spec.styleLabel, 0) >= maxPerStyle:
+                return None
+            okPerStyle[spec.styleLabel] = okPerStyle.get(spec.styleLabel, 0) + 1
+        return (spec, dst)
 
     with ThreadPoolExecutor(max_workers=max(1, int(maxWorkers))) as pool:
-        fetched = [res for res in (f.result() for f in as_completed([pool.submit(_fetchOne, s) for s in specs])) if res is not None]
+        return [res for res in (f.result() for f in as_completed([pool.submit(_fetchOne, s) for s in specs])) if res is not None]
+
+
+def fetchScaledExternalCorpus(
+    corpusDir: str | Path = DEFAULT_SCALED_CORPUS_DIR, maxPerStyle: int = 75,
+    downloadLiveAudio: bool = True, maxWorkers: int = 12, timeoutSec: float = 40.0,
+) -> list[DownloadedExternalItem]:
+    """Gate 6 Scaled Real Open-Source Corpus Fetcher (shared httpx.Client + post-download quota backfill)."""
+    root = Path(corpusDir).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    specs, seenIds, perStyleCand = [], set(), {}
+    candCap = max(maxPerStyle * 2, maxPerStyle + 10)
+
+    with httpx.Client(timeout=timeoutSec, follow_redirects=True, headers=_HTTP_HEADERS) as client:
+        _collectAsapSpecs(client, specs, seenIds, perStyleCand, candCap)
+        _collectStringQuartetSpecs(client, specs, seenIds, perStyleCand, candCap)
+        _collectLiederSpecs(client, specs, seenIds, perStyleCand, candCap)
+        wikiTitles = [s.liveAudioWikiTitle for s in specs if s.liveAudioWikiTitle] if downloadLiveAudio else []
+        wikiResolved = _resolveWikimediaBatch(wikiTitles, client=client) if wikiTitles else {}
+        fetched = _downloadScaledSpecsPool(specs, root, client, maxPerStyle, maxWorkers)
 
     downloaded = _downloadScaledLiveAudios(fetched, wikiResolved, downloadLiveAudio, timeoutSec)
-    (root / "scaled_corpus_manifest.json").write_text(json.dumps([i.model_dump(mode="json") for i in downloaded], indent=2), encoding="utf-8")
+    if downloaded:
+        _writeJsonAtomic(root / "scaled_corpus_manifest.json", [i.model_dump(mode="json") for i in downloaded])
     return downloaded
 
 
 def fetchBlindBenchmarkAssets(
-    benchmarkKey: str,
-    outDir: str | Path = DEFAULT_BLIND_BENCHMARK_DIR,
-    timeoutSec: float = 60.0,
+    benchmarkKey: str, outDir: str | Path = DEFAULT_BLIND_BENCHMARK_DIR, timeoutSec: float = 60.0,
 ) -> tuple[Path, Path]:
     """Download a strictly held-out real benchmark pair into `data/blind_benchmarks/`."""
     if benchmarkKey not in BLIND_BENCHMARK_SPECS:
@@ -385,7 +450,7 @@ def fetchBlindBenchmarkAssets(
     bdir = Path(outDir).resolve() / benchmarkKey
     bdir.mkdir(parents=True, exist_ok=True)
     scoreDst = bdir / f"hidden_ground_truth{spec['score_ext']}"
-    existing = [p for p in bdir.glob("live_recording.*") if not p.name.endswith(".part") and p.stat().st_size > 8192]
+    existing = sorted(p for p in bdir.glob("live_recording.*") if p.is_file() and not p.name.endswith(".part") and p.stat().st_size > 8192)
 
     with httpx.Client(timeout=timeoutSec, follow_redirects=True, headers=_HTTP_HEADERS) as client:
         if not _downloadFileCached(spec["score_url"], scoreDst, client):
@@ -403,75 +468,71 @@ def fetchBlindBenchmarkAssets(
         raise RuntimeError(f"Failed to download real live concert recording for {benchmarkKey}")
 
 
+def _normalizeChromaSafe(chroma: np.ndarray) -> np.ndarray:
+    """Unit-normalize chroma columns, replacing silent zero columns with uniform unit vectors (0 cosine NaN)."""
+    clean = np.nan_to_num(chroma.astype(np.float64, copy=False), nan=0.0, posinf=0.0, neginf=0.0)
+    norms = np.linalg.norm(clean, axis=0, keepdims=True)
+    silent = norms < 1e-6
+    if np.any(silent):
+        uniform = np.full((clean.shape[0], 1), 1.0 / math.sqrt(max(1, clean.shape[0])), dtype=np.float64)
+        clean = np.where(silent, uniform, clean)
+        norms = np.linalg.norm(clean, axis=0, keepdims=True)
+    return (clean / np.maximum(norms, 1e-12)).astype(np.float32)
+
+
+def _buildMonotonicWarpMap(refF: np.ndarray, liveF: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Collapse duplicate DTW `refF` indices into (uniqueRef, firstLive, lastLive) so rubato bars are not clipped."""
+    uniqRef, firstIdx = np.unique(refF, return_index=True)
+    revIdx = len(refF) - 1 - np.unique(refF[::-1], return_index=True)[1]
+    return uniqRef.astype(np.float64), liveF[firstIdx].astype(np.float64), liveF[revIdx].astype(np.float64)
+
+
 def alignLiveAudioToScoreBarSpans(
-    graph: CandidateNoteGraph,
-    scoreRefPcm: np.ndarray,
-    liveAudioPath: str | Path,
-    sampleRate: int = 44100,
-    ffmpegPath: Path | None = None,
-    cqtCfg: CQTConfig | None = None,
+    graph: CandidateNoteGraph, scoreRefPcm: np.ndarray, liveAudioPath: str | Path,
+    sampleRate: int = 44100, ffmpegPath: Path | None = None, cqtCfg: CQTConfig | None = None,
 ) -> tuple[dict[int, np.ndarray], dict[int, tuple[float, float]], int]:
-    """Align a real live recording to a maestro score's bar grid using Chroma-CQT DTW, returning true timestamps."""
-    _ = cqtCfg
+    """Align a real live recording to a score's BarGridSSOT bars using NaN-safe Chroma-CQT DTW."""
     livePcm, sr = decodeAudio(liveAudioPath, sampleRate=sampleRate, ffmpegPath=ffmpegPath)
     if len(livePcm) < sr or len(scoreRefPcm) < sr:
         return {}, {}, sr
-    liveSub = livePcm[: int(round(min(len(livePcm) / float(sr), max(25.0, graph.durationSec * 1.85 + 10.0)) * sr))]
-    hop = 2048
-    chRef = librosa.feature.chroma_cqt(y=scoreRefPcm.astype(np.float32), sr=sr, hop_length=hop)
-    chLive = librosa.feature.chroma_cqt(y=liveSub.astype(np.float32), sr=sr, hop_length=hop)
-    chRef /= np.linalg.norm(chRef, axis=0, keepdims=True) + 1e-6
-    chLive /= np.linalg.norm(chLive, axis=0, keepdims=True) + 1e-6
-    _, wp = librosa.sequence.dtw(X=chRef, Y=chLive, metric="cosine", subseq=True)
+    maxLiveSec = max(60.0, graph.durationSec * 2.5 + 30.0)
+    liveSub = livePcm[: int(round(min(len(livePcm) / float(sr), maxLiveSec) * sr))]
+    hop = int(cqtCfg.hopLength) * 4 if cqtCfg is not None else 2048
+    chRef = _normalizeChromaSafe(librosa.feature.chroma_cqt(y=scoreRefPcm.astype(np.float32), sr=sr, hop_length=hop))
+    chLive = _normalizeChromaSafe(librosa.feature.chroma_cqt(y=liveSub.astype(np.float32), sr=sr, hop_length=hop))
+    _, wp = librosa.sequence.dtw(X=chRef, Y=chLive, metric="cosine", subseq=(chRef.shape[1] <= chLive.shape[1]))
     wpAsc = wp[::-1]
-    refF, liveF = wpAsc[:, 0], wpAsc[:, 1]
-    barSec = graph.timeSigNum * (4.0 / graph.timeSigDen) * (60.0 / max(20.0, float(graph.tempoBpm)))
-    frameSec = hop / float(sr)
-    barSlices: dict[int, np.ndarray] = {}
-    barSpansSec: dict[int, tuple[float, float]] = {}
-    for bIdx in range(max(1, int(math.ceil(graph.durationSec / max(1e-4, barSec))))):
-        lf0 = int(round(float(np.interp(int(round((bIdx * barSec) / frameSec)), refF, liveF))))
-        lf1 = int(round(float(np.interp(int(round(((bIdx + 1) * barSec) / frameSec)), refF, liveF))))
-        s0 = max(0, min(len(liveSub) - 1, lf0 * hop))
-        s1 = max(s0 + 1024, min(len(liveSub), lf1 * hop))
-        if s1 - s0 >= 1024:
-            barSlices[bIdx + 1] = liveSub[s0:s1]
-            barSpansSec[bIdx + 1] = (round(s0 / float(sr), 4), round(s1 / float(sr), 4))
+    uniqRef, firstLive, lastLive = _buildMonotonicWarpMap(wpAsc[:, 0], wpAsc[:, 1])
+    frameSec, nLive = hop / float(sr), len(liveSub)
+    barSlices, barSpansSec = {}, {}
+    for mNum, t0Bar, t1Bar in canonicalBarBoundsFromGraph(graph):
+        refF0, refF1 = t0Bar / frameSec, t1Bar / frameSec
+        if refF0 >= float(uniqRef[-1]) - 1e-6 or refF1 <= float(uniqRef[0]) + 1e-6:
+            continue
+        lf0 = int(round(float(np.interp(refF0, uniqRef, firstLive))))
+        lf1 = int(round(float(np.interp(refF1, uniqRef, lastLive))))
+        s0, s1 = max(0, min(nLive, lf0 * hop)), max(0, min(nLive, lf1 * hop))
+        seg = liveSub[s0:s1]
+        if len(seg) >= 1024:
+            barSlices[mNum] = seg
+            barSpansSec[mNum] = (round(s0 / float(sr), 4), round(s1 / float(sr), 4))
     return barSlices, barSpansSec, sr
 
 
 def alignLiveAudioToScoreBars(
-    graph: CandidateNoteGraph,
-    scoreRefPcm: np.ndarray,
-    liveAudioPath: str | Path,
-    sampleRate: int = 44100,
-    ffmpegPath: Path | None = None,
-    cqtCfg: CQTConfig | None = None,
+    graph: CandidateNoteGraph, scoreRefPcm: np.ndarray, liveAudioPath: str | Path,
+    sampleRate: int = 44100, ffmpegPath: Path | None = None, cqtCfg: CQTConfig | None = None,
 ) -> dict[int, np.ndarray]:
     """Align a real live recording to a maestro score's bar grid using Chroma-CQT DTW."""
-    barSlices, _, _ = alignLiveAudioToScoreBarSpans(
-        graph=graph, scoreRefPcm=scoreRefPcm, liveAudioPath=liveAudioPath,
-        sampleRate=sampleRate, ffmpegPath=ffmpegPath, cqtCfg=cqtCfg,
-    )
+    barSlices, _, _ = alignLiveAudioToScoreBarSpans(graph, scoreRefPcm, liveAudioPath, sampleRate, ffmpegPath, cqtCfg)
     return barSlices
 
 
 __all__ = [
-    "BLIND_BENCHMARK_SPECS",
-    "DEFAULT_BLIND_BENCHMARK_DIR",
-    "DEFAULT_EXTERNAL_CORPUS_DIR",
-    "DEFAULT_SCALED_CORPUS_DIR",
-    "HOLD_OUT_PATTERNS",
-    "REAL_EXTERNAL_CORPUS_SPECS",
-    "SCALED_LIVE_AUDIO_MAP",
-    "DownloadedExternalItem",
-    "ExternalScoreSpec",
-    "_resolveWikimediaBatch",
-    "alignLiveAudioToScoreBarSpans",
-    "alignLiveAudioToScoreBars",
-    "fetchBlindBenchmarkAssets",
-    "fetchRealExternalCorpus",
-    "fetchScaledExternalCorpus",
-    "isHeldOutPath",
-    "resolveWikimediaAudioUrl",
+    "BLIND_BENCHMARK_SPECS", "DEFAULT_BLIND_BENCHMARK_DIR", "DEFAULT_EXTERNAL_CORPUS_DIR",
+    "DEFAULT_SCALED_CORPUS_DIR", "HOLD_OUT_PATTERNS", "REAL_EXTERNAL_CORPUS_SPECS",
+    "SCALED_LIVE_AUDIO_MAP", "DownloadedExternalItem", "ExternalScoreSpec",
+    "_resolveWikimediaBatch", "alignLiveAudioToScoreBarSpans", "alignLiveAudioToScoreBars",
+    "fetchBlindBenchmarkAssets", "fetchRealExternalCorpus", "fetchScaledExternalCorpus",
+    "isHeldOutPath", "resolveWikimediaAudioUrl",
 ]

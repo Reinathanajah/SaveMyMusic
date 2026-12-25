@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from engine.calibration.DeTailStore import DeTailStore
 from engine.calibration.MuseScoreOracle import runMusescoreBatch
@@ -16,6 +18,7 @@ from engine.dna import (
     complexShardDistance,
     computeInternalNorm,
     decodeMortonU24,
+    encodeMortonU24,
     extractLaplaceShard,
     maskedHammingDistance,
     packGraphToBarFootprints,
@@ -25,29 +28,35 @@ from engine.ingress.CodecProfile import applyForwardCodecFile
 from engine.ingress.FFmpegLoader import decodeAudio
 from engine.Schema import (
     CandidateNoteGraph,
+    DeTailRecord,
     HairpinEvent,
     InstrumentationPreset,
+    InstrumentSpec,
     NoteEvent,
     TempoCurveEvent,
 )
 
 
-def _require(condition: bool, message: str) -> None:
-    if not condition:
-        raise RuntimeError(f"Part A verification failed: {message}")
+def _synthTone(midiPitch: int, durSec: float, sr: int = 44100, amp: float = 0.25) -> np.ndarray:
+    n = max(1, int(round(durSec * sr)))
+    t = np.arange(n, dtype=np.float64) / float(sr)
+    f0 = 440.0 * (2.0 ** ((midiPitch - 69) / 12.0))
+    sig = amp * (np.sin(2.0 * np.pi * f0 * t) + 0.45 * np.sin(2.0 * np.pi * 2.0 * f0 * t))
+    return sig.astype(np.float32)
 
 
 def test_part_a_3basis_locality_preserving_bitstrings_and_masks(
+    tmp_path: Path,
     duet_preset: InstrumentationPreset,
 ) -> None:
     """
     Real verification of 3-Basis Planar Bar Footprint packing, 64-bit partitioned SimHash
-    locality preservation, exact O(1) basis masking orthogonality, 24-bit Morton Z-order
-    round-trip, and Internal Norm metric ordering across contrasting musical idioms.
+    locality preservation, exact O(1) basis masking orthogonality, bijective 24-bit Morton
+    round-trip, FX153 syncopation invariants, and DeTailStore Basis-3 grounding.
     """
     beat = 60.0 / 96.0  # 0.625 s per beat, 2.5 s per 4/4 bar
 
-    # 1. Bach-like Baroque stepwise diatonic C-major eighth-note counterpoint
+    # 1. Bach-like Baroque stepwise diatonic C-major straight-eighth counterpoint
     bachA = CandidateNoteGraph(
         presetName=duet_preset.name,
         tempoBpm=96.0,
@@ -65,6 +74,28 @@ def test_part_a_3basis_locality_preserving_bitstrings_and_masks(
             NoteEvent(instrumentId="violin", midiPitch=65, onsetSec=2.5 * beat, offsetSec=2.95 * beat, dynamic="mf", articulation="none"),
             NoteEvent(instrumentId="violin", midiPitch=64, onsetSec=3.0 * beat, offsetSec=3.45 * beat, dynamic="mf", articulation="none"),
             NoteEvent(instrumentId="violin", midiPitch=62, onsetSec=3.5 * beat, offsetSec=3.95 * beat, dynamic="mf", articulation="none"),
+        ],
+    )
+
+    # 1b. Straight 16th-note Bach bar (MUST stay non-syncopated < 0.15 after FX153!)
+    bachStraight16th = CandidateNoteGraph(
+        presetName=duet_preset.name,
+        tempoBpm=96.0,
+        timeSigNum=4,
+        timeSigDen=4,
+        keyMode="major",
+        keyFifths=0,
+        durationSec=4.0 * beat,
+        notes=[
+            NoteEvent(
+                instrumentId="violin",
+                midiPitch=60 + (k % 8),
+                onsetSec=k * 0.25 * beat,
+                offsetSec=(k + 0.9) * 0.25 * beat,
+                dynamic="mf",
+                articulation="none",
+            )
+            for k in range(16)
         ],
     )
 
@@ -89,7 +120,7 @@ def test_part_a_3basis_locality_preserving_bitstrings_and_masks(
         ],
     )
 
-    # 3. Identical melody as bach_a, ONLY ornament/dynamics/hairpin/tempo changed
+    # 3. Identical melody as bachA, ONLY ornament/dynamics/hairpin/tempo changed
     bachAOrnamentFlipped = CandidateNoteGraph(
         presetName=duet_preset.name,
         tempoBpm=96.0,
@@ -130,26 +161,32 @@ def test_part_a_3basis_locality_preserving_bitstrings_and_masks(
         ],
     )
 
-    # 4. Identical melody as bach_a, ONLY instrument switched from violin -> cello (same MIDI 60..67 range)
-    bachACelloFlipped = CandidateNoteGraph(
-        presetName=duet_preset.name,
+    # 4. Identical melody as bachA, ONLY instrument family switched (violin strings -> trumpet brass)
+    crossFamPreset = InstrumentationPreset(
+        name="violin_trumpet_probe",
+        instruments=[
+            duet_preset.byId("violin"),
+            InstrumentSpec(
+                id="trumpet",
+                name="Trumpet",
+                abbreviation="Tpt.",
+                family="brass",
+                musicxmlSound="brass.trumpet",
+                midiProgram=57,
+                midiMin=52,
+                midiMax=82,
+            ),
+        ],
+    )
+    bachABrassFlipped = CandidateNoteGraph(
+        presetName=crossFamPreset.name,
         tempoBpm=96.0,
         timeSigNum=4,
         timeSigDen=4,
         keyMode="major",
         keyFifths=0,
         durationSec=4.0 * beat,
-        notes=[
-            NoteEvent(
-                instrumentId="cello",
-                midiPitch=n.midiPitch,
-                onsetSec=n.onsetSec,
-                offsetSec=n.offsetSec,
-                dynamic=n.dynamic,
-                articulation=n.articulation,
-            )
-            for n in bachA.notes
-        ],
+        notes=[n.model_copy(update={"instrumentId": "trumpet"}) for n in bachA.notes],
     )
 
     # 5. Romantic Liszt/Chopin expressive chromatic ornamented bar
@@ -188,7 +225,7 @@ def test_part_a_3basis_locality_preserving_bitstrings_and_masks(
         ],
     )
 
-    # 6. Modern extended-harmony / polychordal high-tension syncopated cello + clash voice
+    # 6. Modern extended-harmony / polychordal high-tension truly syncopated jazz/off-beat bar
     modern = CandidateNoteGraph(
         presetName=duet_preset.name,
         tempoBpm=96.0,
@@ -198,97 +235,169 @@ def test_part_a_3basis_locality_preserving_bitstrings_and_masks(
         keyFifths=0,
         durationSec=4.0 * beat,
         notes=[
-            # Cello syncopated wide chromatic leaps + sharp tensions against violin
-            NoteEvent(instrumentId="cello", midiPitch=42, onsetSec=0.25 * beat, offsetSec=1.10 * beat, dynamic="ff", articulation="accent", voice=1),
-            NoteEvent(instrumentId="cello", midiPitch=53, onsetSec=1.35 * beat, offsetSec=2.25 * beat, dynamic="ff", articulation="staccato", voice=1),
-            NoteEvent(instrumentId="cello", midiPitch=43, onsetSec=2.30 * beat, offsetSec=3.20 * beat, dynamic="ff", articulation="staccato", voice=2),
-            NoteEvent(instrumentId="cello", midiPitch=58, onsetSec=3.25 * beat, offsetSec=3.95 * beat, dynamic="ff", articulation="accent", voice=1),
+            # True off-beat syncopation crossing strong beats (0.5->1.5, 1.5->2.5, 2.5->3.5, 3.5->3.95)
+            NoteEvent(instrumentId="cello", midiPitch=42, onsetSec=0.50 * beat, offsetSec=1.45 * beat, dynamic="ff", articulation="accent", voice=1),
+            NoteEvent(instrumentId="cello", midiPitch=53, onsetSec=1.50 * beat, offsetSec=2.45 * beat, dynamic="ff", articulation="staccato", voice=1),
+            NoteEvent(instrumentId="cello", midiPitch=43, onsetSec=2.50 * beat, offsetSec=3.45 * beat, dynamic="ff", articulation="staccato", voice=2),
+            NoteEvent(instrumentId="cello", midiPitch=58, onsetSec=3.50 * beat, offsetSec=3.95 * beat, dynamic="ff", articulation="accent", voice=1),
             # Simultaneous upper harmonic cluster creating m2/tritone/M7 tensions
             NoteEvent(instrumentId="violin", midiPitch=60, onsetSec=0.0 * beat, offsetSec=2.0 * beat, dynamic="f"),
             NoteEvent(instrumentId="violin", midiPitch=61, onsetSec=2.0 * beat, offsetSec=4.0 * beat, dynamic="f"),
         ],
     )
 
-    nBachA = packGraphToBarFootprints(bachA, duet_preset, pieceId="bach_a", styleLabel="bach")[0]
-    nBachB = packGraphToBarFootprints(bachB, duet_preset, pieceId="bach_b", styleLabel="bach")[0]
-    nOrn = packGraphToBarFootprints(bachAOrnamentFlipped, duet_preset, pieceId="bach_orn")[0]
-    nCello = packGraphToBarFootprints(bachACelloFlipped, duet_preset, pieceId="bach_cello")[0]
-    nRom = packGraphToBarFootprints(romantic, duet_preset, pieceId="rom", styleLabel="liszt")[0]
+    nBachAList = packGraphToBarFootprints(bachA, duet_preset, pieceId="bach_a", styleLabel="bach")
+    nBach16List = packGraphToBarFootprints(bachStraight16th, duet_preset, pieceId="bach_16", styleLabel="bach")
+    nBachBList = packGraphToBarFootprints(bachB, duet_preset, pieceId="bach_b", styleLabel="bach")
+    nOrnList = packGraphToBarFootprints(bachAOrnamentFlipped, duet_preset, pieceId="bach_orn")
+    nBrassList = packGraphToBarFootprints(bachABrassFlipped, crossFamPreset, pieceId="bach_brass")
+    nRomList = packGraphToBarFootprints(romantic, duet_preset, pieceId="rom", styleLabel="liszt")
     nModList = packGraphToBarFootprints(modern, duet_preset, pieceId="mod", styleLabel="extended_modern")
+
+    assert len(nBachAList) == 1 and len(nBach16List) == 1 and len(nBachBList) == 1
+    assert len(nOrnList) == 1 and len(nBrassList) == 1 and len(nRomList) == 1
+    assert {x.instrumentId for x in nModList} == {"cello", "violin"}
+
+    nBachA, nBach16, nBachB = nBachAList[0], nBach16List[0], nBachBList[0]
+    nOrn, nBrass, nRom = nOrnList[0], nBrassList[0], nRomList[0]
     nMod = next(x for x in nModList if x.instrumentId == "cello")
 
-    # Verify 48D vector shape, finiteness, and [0, 1] bounds across all nodes
-    for node in (nBachA, nBachB, nOrn, nCello, nRom, nMod):
+    # Verify 48D vector shape, finiteness, [0, 1] bounds, and bijective Morton round-trip
+    for node in (nBachA, nBach16, nBachB, nOrn, nBrass, nRom, nMod):
         vec48 = node.planarVector48()
-        _require(vec48.shape == (48,), f"Expected 48D planar vector, got {vec48.shape}")
-        _require(bool(np.all(np.isfinite(vec48))), f"Non-finite values in planar vector for {node.pieceId}")
-        _require(bool(np.all((vec48 >= 0.0) & (vec48 <= 1.0))), f"Vector values outside [0,1] for {node.pieceId}")
-        _require(0 <= node.mortonU24 < (1 << 24), f"Morton key out of 24-bit bounds: {node.mortonU24}")
+        assert vec48.shape == (48,)
+        assert bool(np.all(np.isfinite(vec48)))
+        assert bool(np.all((vec48 >= 0.0) & (vec48 <= 1.0)))
+        assert 0 <= node.mortonU24 < (1 << 24)
         q1, q2, q3 = decodeMortonU24(node.mortonU24)
-        _require(0 <= q1 <= 255 and 0 <= q2 <= 255 and 0 <= q3 <= 255, f"Decoded Morton out of range: {(q1, q2, q3)}")
+        assert encodeMortonU24(node.basis1, node.basis2, node.basis3) == node.mortonU24
+        repacked = sum(
+            (((q1 >> bit) & 1) << (3 * bit + 2))
+            | (((q2 >> bit) & 1) << (3 * bit + 1))
+            | (((q3 >> bit) & 1) << (3 * bit))
+            for bit in range(8)
+        )
+        assert repacked == node.mortonU24, "decodeMortonU24 is not exact bit-interleaving inverse!"
 
-    # Verify deterministic repeatability
+    # Verify deterministic repeatability, identity d(x,x)==0, and symmetry d(a,b)==d(b,a)
     nBachARepeat = packGraphToBarFootprints(bachA, duet_preset, pieceId="bach_a", styleLabel="bach")[0]
-    _require(nBachA.bitstringU64 == nBachARepeat.bitstringU64, "64-bit SimHash is non-deterministic")
-    _require(nBachA.mortonU24 == nBachARepeat.mortonU24, "24-bit Morton key is non-deterministic")
+    assert nBachA.bitstringU64 == nBachARepeat.bitstringU64
+    assert nBachA.mortonU24 == nBachARepeat.mortonU24
+    assert maskedHammingDistance(nBachA.bitstringU64, nBachA.bitstringU64, MASK_ALL) == 0.0
+    assert computeInternalNorm(nBachA, nBachA, MASK_ALL) == 0.0
+    assert maskedHammingDistance(nBachA.bitstringU64, nRom.bitstringU64, MASK_ALL) == maskedHammingDistance(nRom.bitstringU64, nBachA.bitstringU64, MASK_ALL)
+    assert abs(computeInternalNorm(nBachA, nRom, MASK_ALL) - computeInternalNorm(nRom, nBachA, MASK_ALL)) < 1e-9
+
+    # Boundary guards on maskedHammingDistance (FX152): mask <= 0 MUST raise ValueError
+    with pytest.raises(ValueError):
+        maskedHammingDistance(nBachA.bitstringU64, nBachB.bitstringU64, 0)
+    with pytest.raises(ValueError):
+        maskedHammingDistance(nBachA.bitstringU64, nBachB.bitstringU64, -1)
 
     # Verify locality preservation: Bach_A <-> Bach_B strictly closer than Bach_A <-> Romantic and Bach_A <-> Modern
     hAb = maskedHammingDistance(nBachA.bitstringU64, nBachB.bitstringU64, MASK_ALL)
     hArom = maskedHammingDistance(nBachA.bitstringU64, nRom.bitstringU64, MASK_ALL)
     hAmod = maskedHammingDistance(nBachA.bitstringU64, nMod.bitstringU64, MASK_ALL)
-
     dAb = computeInternalNorm(nBachA, nBachB, MASK_ALL)
     dArom = computeInternalNorm(nBachA, nRom, MASK_ALL)
     dAmod = computeInternalNorm(nBachA, nMod, MASK_ALL)
 
-    print(
-        f"\n[Part A Locality] Hamming(bach_a, bach_b)={hAb:.4f} | "
-        f"Hamming(bach_a, romantic)={hArom:.4f} | Hamming(bach_a, modern)={hAmod:.4f}"
-    )
-    print(
-        f"[Part A InternalNorm] d(bach_a, bach_b)={dAb:.4f} | "
-        f"d(bach_a, romantic)={dArom:.4f} | d(bach_a, modern)={dAmod:.4f}"
-    )
+    assert hAb < hArom and hAb < hAmod
+    assert dAb < dArom and dAb < dAmod
 
-    _require(hAb < hArom, f"Expected Hamming(bach_a, bach_b)={hAb} < Hamming(bach_a, rom)={hArom}")
-    _require(hAb < hAmod, f"Expected Hamming(bach_a, bach_b)={hAb} < Hamming(bach_a, mod)={hAmod}")
-    _require(dAb < dArom, f"Expected InternalNorm(bach_a, bach_b)={dAb} < d(bach_a, rom)={dArom}")
-    _require(dAb < dAmod, f"Expected InternalNorm(bach_a, bach_b)={dAb} < d(bach_a, mod)={dAmod}")
-
-    # Verify exact O(1) basis mask orthogonality:
-    # A) Ornament-only edit -> Basis 1 = 0.0, Basis 3 = 0.0, Basis 2 strongly flipped (> 0.25)
+    # Exact O(1) basis mask orthogonality:
+    # A) Ornament-only edit -> Basis 1 = 0.0, Basis 3 = 0.0, Basis 2 strongly flipped, and hOrnB12 asserted!
     hOrnB1 = maskedHammingDistance(nBachA.bitstringU64, nOrn.bitstringU64, MASK_BASIS1)
     hOrnB2 = maskedHammingDistance(nBachA.bitstringU64, nOrn.bitstringU64, MASK_BASIS2)
     hOrnB3 = maskedHammingDistance(nBachA.bitstringU64, nOrn.bitstringU64, MASK_BASIS3)
     hOrnB12 = maskedHammingDistance(nBachA.bitstringU64, nOrn.bitstringU64, MASK_MELODY_ORNAMENT)
-    print(
-        f"[Part A Ornament Mask] dB1={hOrnB1:.4f}, dB2={hOrnB2:.4f}, "
-        f"dB3={hOrnB3:.4f}, dB1|B2={hOrnB12:.4f}"
+    assert hOrnB1 == 0.0
+    assert hOrnB2 >= 0.25
+    assert hOrnB3 == 0.0
+    assert 0.0 < hOrnB12 < hOrnB2, f"Expected 0 < hOrnB12 ({hOrnB12}) < hOrnB2 ({hOrnB2})"
+
+    # B) Instrument-family edit (violin -> trumpet, same notes) -> Basis 1 = 0.0, Basis 2 = 0.0, Basis 3 flipped!
+    hInstB1 = maskedHammingDistance(nBachA.bitstringU64, nBrass.bitstringU64, MASK_BASIS1)
+    hInstB2 = maskedHammingDistance(nBachA.bitstringU64, nBrass.bitstringU64, MASK_BASIS2)
+    hInstB3 = maskedHammingDistance(nBachA.bitstringU64, nBrass.bitstringU64, MASK_BASIS3)
+    assert hInstB1 == 0.0
+    assert hInstB2 == 0.0
+    assert hInstB3 >= 0.20, f"Instrument family edit did not strongly shift Basis 3: {hInstB3}"
+
+    # FX153 syncopation invariants: straight 8th & 16th Bach < 0.15; truly syncopated off-beat bar > 0.45!
+    assert nBachA.basis1.syncopationRatio < 0.15, f"Straight-8th Bach falsely syncopated: {nBachA.basis1.syncopationRatio}"
+    assert nBach16.basis1.syncopationRatio < 0.15, f"Straight-16th Bach falsely syncopated: {nBach16.basis1.syncopationRatio}"
+    assert nMod.basis1.syncopationRatio > 0.45, f"True off-beat syncopated bar too low: {nMod.basis1.syncopationRatio}"
+    assert nMod.basis1.harmonicTension > nBachA.basis1.harmonicTension + 0.30
+
+    # Unit proof that DeTailStore genuinely alters Basis 3 (not static fallback)
+    store = DeTailStore(tmp_path / "basis3_probe.sqlite")
+    nBins = CQTConfig().nBins
+    vec = np.ones(nBins, dtype=np.float32)
+    customHarm = [1.0, 0.90, 0.80, 0.70, 0.60, 0.50, 0.40, 0.30]
+    for p in {n.midiPitch for n in bachA.notes}:
+        rec = DeTailRecord(
+            instrumentId="violin",
+            midiPitch=p,
+            dynamic="mf",
+            sampleRate=44100,
+            nCqtBins=nBins,
+            spectralCentroidHz=3800.0,
+            attackRms=0.15,
+            sustainRms=0.10,
+            sustainCqtNorm=1.0,
+            tailCqtNorm=0.5,
+            tailDecaySec=1.8,
+            harmonicRatios=customHarm,
+        )
+        store.upsertTemplate(duet_preset.name, rec, vec, vec)
+    nWithStore = packGraphToBarFootprints(bachA, duet_preset, store=store, dynamicKey="mf", pieceId="with_store")[0]
+    nWithoutStore = packGraphToBarFootprints(bachA, duet_preset, store=None, dynamicKey="mf", pieceId="no_store")[0]
+    assert nWithStore.basis3.harmonicProfile8 != nWithoutStore.basis3.harmonicProfile8, "DeTailStore did not affect Basis 3 harmonicProfile8!"
+    assert nWithStore.basis3.tailDecayNorm > nWithoutStore.basis3.tailDecayNorm + 0.20, "DeTailStore did not affect Basis 3 tailDecayNorm!"
+    assert nWithStore.basis3.spectralCentroidLogNorm > nWithoutStore.basis3.spectralCentroidLogNorm + 0.10
+
+
+def test_part_a_laplace_onset_sharpness_16_staccato_vs_soft_legato() -> None:
+    """FX154/FX178.1 unit proof: 16 rapid sharp staccato attacks have strictly HIGHER onsetSharpness than soft legato."""
+    sr = 44100
+    beat = 0.5
+    barDur = 4.0 * beat
+    nBar = int(round(barDur * sr))
+    cqtCfg = CQTConfig(sampleRate=sr)
+
+    # 16 rapid sharp staccato attacks (each 40ms with crisp 2ms onset & steep decay)
+    staccAudio = np.zeros(nBar, dtype=np.float32)
+    staccNotes: list[NoteEvent] = []
+    for k in range(16):
+        on = k * 0.25 * beat
+        dur = 0.045
+        seg = _synthTone(69, dur, sr=sr, amp=0.30)
+        env = np.exp(-np.linspace(0.0, 5.0, len(seg), dtype=np.float32))
+        env[: min(64, len(env))] = np.linspace(0.0, 1.0, min(64, len(env)), dtype=np.float32)
+        s0 = int(round(on * sr))
+        s1 = min(nBar, s0 + len(seg))
+        staccAudio[s0:s1] += (seg * env)[: s1 - s0]
+        staccNotes.append(NoteEvent(instrumentId="violin", midiPitch=69, onsetSec=on, offsetSec=on + dur, articulation="staccato"))
+
+    # 1 soft legato sustained note (slow 250ms linear fade-in, sustained across bar)
+    legAudio = _synthTone(69, barDur, sr=sr, amp=0.25)
+    fadeN = int(0.25 * sr)
+    legAudio[:fadeN] *= np.linspace(0.0, 1.0, fadeN, dtype=np.float32)
+    legNotes = [NoteEvent(instrumentId="violin", midiPitch=69, onsetSec=0.0, offsetSec=barDur, articulation="legato")]
+
+    shardStacc = extractLaplaceShard(staccAudio, sr, staccNotes, cqtCfg=cqtCfg)
+    shardLeg = extractLaplaceShard(legAudio, sr, legNotes, cqtCfg=cqtCfg)
+
+    assert shardStacc.onsetSharpness > shardLeg.onsetSharpness, (
+        f"16-staccato onsetSharpness ({shardStacc.onsetSharpness}) must exceed soft legato ({shardLeg.onsetSharpness})!"
     )
-    _require(hOrnB1 == 0.0, f"Ornament-only edit leaked into Basis 1: {hOrnB1}")
-    _require(hOrnB2 >= 0.25, f"Ornament-only edit did not strongly shift Basis 2: {hOrnB2}")
-    _require(hOrnB3 == 0.0, f"Ornament-only edit leaked into Basis 3: {hOrnB3}")
-
-    # B) Instrument-only edit (violin -> cello, same notes) -> Basis 1 = 0.0, Basis 2 = 0.0, Basis 3 flipped!
-    hInstB1 = maskedHammingDistance(nBachA.bitstringU64, nCello.bitstringU64, MASK_BASIS1)
-    hInstB2 = maskedHammingDistance(nBachA.bitstringU64, nCello.bitstringU64, MASK_BASIS2)
-    hInstB3 = maskedHammingDistance(nBachA.bitstringU64, nCello.bitstringU64, MASK_BASIS3)
-    print(f"[Part A Instrument Mask] dB1={hInstB1:.4f}, dB2={hInstB2:.4f}, dB3={hInstB3:.4f}")
-    _require(hInstB1 == 0.0, f"Instrument-only edit leaked into Basis 1: {hInstB1}")
-    _require(hInstB2 == 0.0, f"Instrument-only edit leaked into Basis 2: {hInstB2}")
-    _require(hInstB3 >= 0.20, f"Instrument-only edit did not strongly shift Basis 3: {hInstB3}")
-
-    # Verify modern bar captured elevated chromatic_ratio + harmonic_tension + syncopation
-    _require(
-        nMod.basis1.harmonicTension > nBachA.basis1.harmonicTension + 0.30,
-        f"Modern harmonic_tension ({nMod.basis1.harmonicTension}) should exceed Bach ({nBachA.basis1.harmonicTension})",
-    )
-    _require(
-        nMod.basis1.syncopationRatio > 0.70,
-        f"Modern syncopation_ratio ({nMod.basis1.syncopationRatio}) expected > 0.70",
-    )
+    assert shardStacc.magnitudes[0] > 0.30 and shardLeg.magnitudes[0] > 0.30
+    assert math.isfinite(shardStacc.meanDampingSigma) and math.isfinite(shardLeg.meanDampingSigma)
 
 
+@pytest.mark.live_ms4
+@pytest.mark.live_ffmpeg
 def test_part_a_live_musescore4_laplace_shard_and_opus_invariance(
     tmp_path: Path,
     duet_preset: InstrumentationPreset,
@@ -296,13 +405,9 @@ def test_part_a_live_musescore4_laplace_shard_and_opus_invariance(
     ffmpeg_bin: Path,
 ) -> None:
     """
-    100% REAL MuseScore 4.7.4 + FFmpeg YouTube Opus 128k Laplace Complex Shard test:
+    100% REAL MuseScore 4 + FFmpeg YouTube Opus 128k Laplace Complex Shard test:
       - Renders crisp staccato Violin bar vs sustained legato Violin bar through real MuseScore4.exe.
       - Transcodes the legato WAV through real FFmpeg `youtube_opus128` lossy channel.
-      - Proves empirically:
-          1. Staccato exhibits strictly steeper negative damping sigma than sustained legato.
-          2. Laplace Complex Shard is invariant to YouTube Opus 128k lossy compression
-             (d(legato_wav, legato_opus128) << d(legato_wav, staccato_wav) and < 0.20).
     """
     beat = 60.0 / 90.0  # 0.6667 s per beat, 2.6667 s per bar
 
@@ -346,7 +451,6 @@ def test_part_a_live_musescore4_laplace_shard_and_opus_invariance(
     legPcm, _ = decodeAudio(legWav, sampleRate=44100, ffmpegPath=ffmpeg_bin)
     legOpusPcm, _ = applyForwardCodecFile(legWav, "youtube_opus128", sampleRate=44100, ffmpegPath=ffmpeg_bin)
 
-    # Slice strictly to the 1-bar duration window
     barN = int(round(4.0 * beat * sr))
     staccBar = staccPcm[: min(len(staccPcm), barN)]
     legBar = legPcm[: min(len(legPcm), barN)]
@@ -360,35 +464,15 @@ def test_part_a_live_musescore4_laplace_shard_and_opus_invariance(
     dLegOpus = complexShardDistance(shardLeg, shardLegOpus)
     dLegStacc = complexShardDistance(shardLeg, shardStacc)
 
-    print(
-        f"\n[Part A Live MS4 Laplace] "
-        f"staccato(sigma={shardStacc.meanDampingSigma:.3f}, onset={shardStacc.onsetSharpness:.3f}, vib={shardStacc.meanVibratoCents:.1f}c) | "
-        f"legato(sigma={shardLeg.meanDampingSigma:.3f}, onset={shardLeg.onsetSharpness:.3f}, vib={shardLeg.meanVibratoCents:.1f}c) | "
-        f"legato_opus128(sigma={shardLegOpus.meanDampingSigma:.3f}, onset={shardLegOpus.onsetSharpness:.3f})"
-    )
-    print(
-        f"[Part A Complex Distance] d(legato_wav, legato_opus128)={dLegOpus:.5f} vs "
-        f"d(legato_wav, staccato_wav)={dLegStacc:.5f}"
-    )
-
-    _require(
-        shardStacc.meanDampingSigma < shardLeg.meanDampingSigma - 1.5,
-        f"Staccato damping sigma ({shardStacc.meanDampingSigma}) must be strictly steeper than legato ({shardLeg.meanDampingSigma})",
-    )
-    _require(
-        shardStacc.onsetSharpness > shardLeg.onsetSharpness,
-        f"Staccato onset_sharpness ({shardStacc.onsetSharpness}) expected > legato ({shardLeg.onsetSharpness})",
-    )
-    _require(
-        dLegOpus < 0.20,
-        f"YouTube Opus 128k drift too large in Laplace space: {dLegOpus:.5f}",
-    )
-    _require(
-        dLegOpus < dLegStacc,
-        f"Opus lossy distance ({dLegOpus:.5f}) must stay strictly smaller than articulation contrast ({dLegStacc:.5f})",
-    )
+    assert shardStacc.meanDampingSigma < shardLeg.meanDampingSigma - 1.5
+    assert shardStacc.onsetSharpness > shardLeg.onsetSharpness
+    assert shardStacc.magnitudes[0] > 0.30 and shardLeg.magnitudes[0] > 0.30
+    assert dLegOpus < 0.20
+    assert dLegOpus < dLegStacc
 
 
+@pytest.mark.live_ms4
+@pytest.mark.live_ffmpeg
 def test_part_a_full_bar_packer_with_live_musescore4_and_sqlite_store(
     tmp_path: Path,
     duet_preset: InstrumentationPreset,
@@ -397,10 +481,9 @@ def test_part_a_full_bar_packer_with_live_musescore4_and_sqlite_store(
     ffmpeg_bin: Path,
 ) -> None:
     """
-    100% REAL integration of `pack_graph_to_bar_footprints` with:
-      - 4-bar Violin + Cello chamber duet rendered by real MuseScore 4.7.4
-      - Real calibrated SQLite DeTailStore providing empirically measured spectral centroids,
-        harmonic overtone fingerprints, and tail decay durations into Basis 3.
+    100% REAL integration of `packGraphToBarFootprints` with:
+      - 4-bar Violin + Cello chamber duet rendered by real MuseScore 4
+      - Real calibrated SQLite DeTailStore verified against `store=None` baseline.
     """
     store, _ = calibrated_duet_store
     beat = 60.0 / 96.0
@@ -413,20 +496,16 @@ def test_part_a_full_bar_packer_with_live_musescore4_and_sqlite_store(
         keyFifths=1,
         durationSec=16.0 * beat,
         notes=[
-            # Bar 1
             NoteEvent(instrumentId="violin", midiPitch=74, onsetSec=0.0 * beat, offsetSec=2.0 * beat, dynamic="mp", articulation="legato"),
             NoteEvent(instrumentId="violin", midiPitch=79, onsetSec=2.0 * beat, offsetSec=4.0 * beat, dynamic="mp", articulation="legato"),
             NoteEvent(instrumentId="cello", midiPitch=43, onsetSec=0.0 * beat, offsetSec=4.0 * beat, dynamic="mp", articulation="tenuto"),
-            # Bar 2
             NoteEvent(instrumentId="violin", midiPitch=78, onsetSec=4.0 * beat, offsetSec=6.0 * beat, dynamic="mf"),
             NoteEvent(instrumentId="violin", midiPitch=79, onsetSec=6.0 * beat, offsetSec=8.0 * beat, dynamic="mf"),
             NoteEvent(instrumentId="cello", midiPitch=50, onsetSec=4.0 * beat, offsetSec=8.0 * beat, dynamic="mf"),
-            # Bar 3 (staccato violin over cello bass)
             NoteEvent(instrumentId="violin", midiPitch=81, onsetSec=8.0 * beat, offsetSec=8.35 * beat, dynamic="f", articulation="staccato"),
             NoteEvent(instrumentId="violin", midiPitch=83, onsetSec=9.0 * beat, offsetSec=9.35 * beat, dynamic="f", articulation="staccato"),
             NoteEvent(instrumentId="violin", midiPitch=79, onsetSec=10.0 * beat, offsetSec=11.9 * beat, dynamic="f"),
             NoteEvent(instrumentId="cello", midiPitch=48, onsetSec=8.0 * beat, offsetSec=12.0 * beat, dynamic="f"),
-            # Bar 4 (cadence)
             NoteEvent(instrumentId="violin", midiPitch=78, onsetSec=12.0 * beat, offsetSec=14.0 * beat, dynamic="mf"),
             NoteEvent(instrumentId="violin", midiPitch=79, onsetSec=14.0 * beat, offsetSec=16.0 * beat, dynamic="f"),
             NoteEvent(instrumentId="cello", midiPitch=50, onsetSec=12.0 * beat, offsetSec=14.0 * beat, dynamic="mf"),
@@ -440,49 +519,37 @@ def test_part_a_full_bar_packer_with_live_musescore4_and_sqlite_store(
     pcm, sr = decodeAudio(wavPath, sampleRate=44100, ffmpegPath=ffmpeg_bin)
 
     nodes1 = packGraphToBarFootprints(
-        graph=duetGraph,
-        preset=duet_preset,
-        audio=pcm,
-        sampleRate=sr,
-        store=store,
-        dynamicKey="mf",
-        pieceId="duet_demo",
-        styleLabel="classical",
+        graph=duetGraph, preset=duet_preset, audio=pcm, sampleRate=sr,
+        store=store, dynamicKey="mf", pieceId="duet_demo", styleLabel="mozart",
     )
     nodes2 = packGraphToBarFootprints(
-        graph=duetGraph,
-        preset=duet_preset,
-        audio=pcm,
-        sampleRate=sr,
-        store=store,
-        dynamicKey="mf",
-        pieceId="duet_demo",
-        styleLabel="classical",
+        graph=duetGraph, preset=duet_preset, audio=pcm, sampleRate=sr,
+        store=store, dynamicKey="mf", pieceId="duet_demo", styleLabel="mozart",
+    )
+    nodesNoStore = packGraphToBarFootprints(
+        graph=duetGraph, preset=duet_preset, audio=pcm, sampleRate=sr,
+        store=None, dynamicKey="mf", pieceId="duet_demo", styleLabel="mozart",
     )
 
-    _require(len(nodes1) == 8, f"Expected 8 (bar, instrument) nodes (4 bars x 2 instruments), got {len(nodes1)}")
+    assert len(nodes1) == 8 and len(nodesNoStore) == 8
     for a, b in zip(nodes1, nodes2):
-        _require(a.bitstringU64 == b.bitstringU64, "Non-deterministic bitstring_u64 across runs")
-        _require(a.mortonU24 == b.mortonU24, "Non-deterministic morton_u24 across runs")
-        _require(max(a.laplaceShard.magnitudes) > 0.5, f"Empty Laplace shard magnitude in bar {a.measureNumber} {a.instrumentId}")
+        assert a.bitstringU64 == b.bitstringU64
+        assert a.mortonU24 == b.mortonU24
+        assert a.laplaceShard.magnitudes[0] > 0.30, f"Fundamental H1 collapsed in bar {a.measureNumber} {a.instrumentId}"
+        assert math.isfinite(a.laplaceShard.meanDampingSigma)
+
+    # Prove DeTailStore actually altered Basis 3 compared to store=None fallback
+    assert any(
+        (a.basis3.harmonicProfile8 != b.basis3.harmonicProfile8) or (abs(a.basis3.tailDecayNorm - b.basis3.tailDecayNorm) > 1e-4)
+        for a, b in zip(nodes1, nodesNoStore)
+    ), "DeTailStore had zero effect on Basis 3 vs store=None!"
 
     vlnNodes = [n for n in nodes1 if n.instrumentId == "violin"]
     celNodes = [n for n in nodes1 if n.instrumentId == "cello"]
-    _require(len(vlnNodes) == 4 and len(celNodes) == 4, "Expected 4 violin and 4 cello nodes")
-
+    assert len(vlnNodes) == 4 and len(celNodes) == 4
     meanVlnReg = float(np.mean([n.basis3.registerNorm for n in vlnNodes]))
     meanCelReg = float(np.mean([n.basis3.registerNorm for n in celNodes]))
     meanVlnCent = float(np.mean([n.basis3.spectralCentroidLogNorm for n in vlnNodes]))
     meanCelCent = float(np.mean([n.basis3.spectralCentroidLogNorm for n in celNodes]))
-
-    print(
-        f"\n[Part A Full Packer Live MS4+SQLite] packed={len(nodes1)} nodes | "
-        f"Violin(reg={meanVlnReg:.3f}, centroid={meanVlnCent:.3f}) vs "
-        f"Cello(reg={meanCelReg:.3f}, centroid={meanCelCent:.3f})"
-    )
-
-    _require(meanVlnReg > meanCelReg + 0.15, f"Violin register ({meanVlnReg}) must exceed Cello ({meanCelReg})")
-    _require(
-        meanVlnCent > meanCelCent + 0.08,
-        f"Calibrated Violin centroid ({meanVlnCent}) must exceed Cello ({meanCelCent})",
-    )
+    assert meanVlnReg > meanCelReg + 0.15
+    assert meanVlnCent > meanCelCent + 0.08

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import json
 import os
 from pathlib import Path
 import struct
 import tempfile
+import uuid
 
 import numpy as np
 
@@ -18,8 +21,8 @@ from engine.dna.BitstringCodec import (
     _W_NORM_BASIS3,
 )
 
-CSR_CACHE_MAGIC = b"SMMCSR01"
-CSR_CACHE_VERSION = 1
+CSR_CACHE_MAGIC = b"SMMCSR02"
+CSR_CACHE_VERSION = 2
 _DIM_FULL = 48
 _DIM_IVF = 32  # Symbolic Basis1 (20D) + Basis2 (12D) for audio-invariant IVF routing
 
@@ -28,8 +31,9 @@ _SQRT_W_48 = np.sqrt(_W_NORM_48).astype(np.float32)
 _W_SUM_B1 = float(np.sum(_W_NORM_BASIS1))
 _W_SUM_B2 = float(np.sum(_W_NORM_BASIS2))
 _W_SUM_B3 = float(np.sum(_W_NORM_BASIS3))
+_WEIGHT_HASH_BYTES = hashlib.sha256(_W_NORM_48.tobytes() + struct.pack("<II", _DIM_FULL, _DIM_IVF)).digest()[:16]
 _POPCOUNT_LUT = np.array([bin(i).count("1") for i in range(256)], dtype=np.uint8)
-_HEADER_STRUCT = struct.Struct("<8sI64sIIII")
+_HEADER_STRUCT = struct.Struct("<8sI64s16s32sIIII")
 
 
 def resolveCsrCacheDir() -> Path:
@@ -50,10 +54,30 @@ def csrCachePathForDigest(digest: str) -> Path:
     return resolveCsrCacheDir() / f"{clean}_v{CSR_CACHE_VERSION}.smmcsr"
 
 
+def _validateBasisMask(basisMask: int) -> int:
+    if isinstance(basisMask, bool) or not isinstance(basisMask, (int, np.integer)):
+        raise ValueError(f"basisMask must be an integer, got {type(basisMask).__name__}")
+    maskInt = int(basisMask)
+    if maskInt <= 0 or maskInt > MASK_ALL:
+        raise ValueError(f"basisMask must be in [1, {MASK_ALL:#x}], got {maskInt}")
+    return maskInt
+
+
+def _validateTopK(topK: int | None, *, allowNone: bool) -> int | None:
+    if topK is None:
+        if allowNone:
+            return None
+        raise ValueError("topK must be a positive integer, got None")
+    if isinstance(topK, bool) or not isinstance(topK, (int, np.integer)) or int(topK) <= 0:
+        raise ValueError(f"topK must be a positive integer, got {topK}")
+    return int(topK)
+
+
 def _maskSlicesAndWeightSum(basisMask: int) -> tuple[np.ndarray, float, tuple[bool, bool, bool]]:
-    useB1 = bool(basisMask & MASK_BASIS1)
-    useB2 = bool(basisMask & MASK_BASIS2)
-    useB3 = bool(basisMask & MASK_BASIS3)
+    maskInt = _validateBasisMask(basisMask)
+    useB1 = bool(maskInt & MASK_BASIS1)
+    useB2 = bool(maskInt & MASK_BASIS2)
+    useB3 = bool(maskInt & MASK_BASIS3)
     cols: list[np.ndarray] = []
     wSum = 0.0
     if useB1:
@@ -66,12 +90,14 @@ def _maskSlicesAndWeightSum(basisMask: int) -> tuple[np.ndarray, float, tuple[bo
         cols.append(np.arange(32, 48, dtype=np.intp))
         wSum += _W_SUM_B3
     if not cols:
-        return np.empty(0, dtype=np.intp), 1.0, (False, False, False)
+        raise ValueError(f"basisMask={maskInt:#x} activates no basis dimensions")
     return np.concatenate(cols), max(1e-12, wSum), (useB1, useB2, useB3)
 
 
 def _fitIvfCentroids(xIvf: np.ndarray, nClusters: int, nIters: int = 5) -> tuple[np.ndarray, np.ndarray]:
     """Deterministic vectorized NumPy Lloyd k-means over [N, 32] float32 symbolic vectors."""
+    if not bool(np.all(np.isfinite(xIvf))):
+        raise ValueError("_fitIvfCentroids received non-finite values in xIvf")
     n = xIvf.shape[0]
     if nClusters <= 1 or n <= nClusters:
         c0 = np.mean(xIvf, axis=0, keepdims=True).astype(np.float32) if n > 0 else np.zeros((1, _DIM_IVF), dtype=np.float32)
@@ -80,7 +106,7 @@ def _fitIvfCentroids(xIvf: np.ndarray, nClusters: int, nIters: int = 5) -> tuple
     centroids = xIvf[initIdx].astype(np.float32, copy=True)
     xNormSq = np.sum(xIvf * xIvf, axis=1, keepdims=True)
     labels = np.zeros(n, dtype=np.int32)
-    for _ in range(nIters):
+    for _ in range(max(1, nIters)):
         cNormSq = np.sum(centroids * centroids, axis=1)[None, :]
         dSq = xNormSq + cNormSq - 2.0 * (xIvf @ centroids.T)
         labels = np.argmin(dSq, axis=1).astype(np.int32)
@@ -89,6 +115,9 @@ def _fitIvfCentroids(xIvf: np.ndarray, nClusters: int, nIters: int = 5) -> tuple
         np.add.at(sums, labels, xIvf)
         nonEmpty = counts > 0
         centroids[nonEmpty] = sums[nonEmpty] / counts[nonEmpty, None]
+    # Final re-assignment guarantees 0% stale bucket mismatch against returned centroids
+    cNormSq = np.sum(centroids * centroids, axis=1)[None, :]
+    labels = np.argmin(xNormSq + cNormSq - 2.0 * (xIvf @ centroids.T), axis=1).astype(np.int32)
     return centroids, labels
 
 
@@ -121,32 +150,61 @@ class CSRHotIndex:
     def nStyles(self) -> int:
         return len(self.styleNames)
 
-    def _selectCandidatePool(self, qWeighted: np.ndarray, basisMask: int, nprobe: int) -> np.ndarray:
-        n = self.nNodes
+    def _shouldUseIvf(self, basisMask: int, nprobe: int) -> bool:
         kc = self.centroids.shape[0]
-        if n <= 4096 or kc <= 1 or nprobe >= kc or not (basisMask & MASK_BASIS1):
-            return np.arange(n, dtype=np.int32)
+        # IVF centroids span 32D (Basis1+Basis2): require BOTH B1 & B2 active so MASK_BASIS1 uses exact full-scan
+        return (
+            self.nNodes > 4096
+            and kc > 1
+            and nprobe < kc
+            and bool(basisMask & MASK_BASIS1)
+            and bool(basisMask & MASK_BASIS2)
+        )
+
+    def _buildRowPool(self, dRow: np.ndarray, nonEmpty: np.ndarray, kEff: int, minPoolSize: int) -> np.ndarray:
+        kc = self.centroids.shape[0]
+        topC = np.argpartition(dRow, kEff - 1)[:kEff] if kEff < kc else np.flatnonzero(nonEmpty)
+        chosen = np.sort(topC).tolist()
+        slices = [np.arange(int(self.indptr[c]), int(self.indptr[c + 1]), dtype=np.int32) for c in chosen if self.indptr[c + 1] > self.indptr[c]]
+        pool = np.concatenate(slices) if slices else np.arange(self.nNodes, dtype=np.int32)
+        if minPoolSize <= 0 or pool.size >= minPoolSize:
+            return pool
+        used = set(chosen)
+        extra: list[np.ndarray] = [pool]
+        total = int(pool.size)
+        for c in np.argsort(dRow).tolist():
+            if not nonEmpty[c] or c in used:
+                continue
+            s0, s1 = int(self.indptr[c]), int(self.indptr[c + 1])
+            if s1 > s0:
+                extra.append(np.arange(s0, s1, dtype=np.int32))
+                total += s1 - s0
+                if total >= minPoolSize:
+                    break
+        return np.sort(np.concatenate(extra)) if total >= minPoolSize else np.arange(self.nNodes, dtype=np.int32)
+
+    def _selectPerQueryPools(self, qWeighted: np.ndarray, nprobe: int, minPoolSize: int = 0) -> list[np.ndarray]:
+        """Select deterministic per-query candidate pools from non-empty clusters (0 cross-query leakage)."""
+        n = self.nNodes
+        nonEmpty = self.indptr[1:] > self.indptr[:-1]
+        nNonEmpty = int(np.sum(nonEmpty))
+        if nNonEmpty == 0:
+            full = np.arange(n, dtype=np.int32)
+            return [full for _ in range(qWeighted.shape[0])]
         qIvf = qWeighted[:, :_DIM_IVF]
         cNormSq = np.sum(self.centroids * self.centroids, axis=1)[None, :]
         qNormSq = np.sum(qIvf * qIvf, axis=1, keepdims=True)
         dSq = qNormSq + cNormSq - 2.0 * (qIvf @ self.centroids.T)
-        kEff = min(kc, max(1, nprobe))
-        topClusters = np.argpartition(dSq, kEff - 1, axis=1)[:, :kEff]
-        chosen = np.unique(topClusters)
-        slices = [np.arange(int(self.indptr[c]), int(self.indptr[c + 1]), dtype=np.int32) for c in chosen.tolist()]
-        return np.concatenate(slices) if slices else np.arange(n, dtype=np.int32)
+        dSq[:, ~nonEmpty] = np.inf
+        kEff = min(nNonEmpty, max(1, int(nprobe)))
+        return [self._buildRowPool(dSq[b], nonEmpty, kEff, minPoolSize) for b in range(qWeighted.shape[0])]
 
-    def _computeMaskedDistMatrix(
-        self,
-        qRaw48: np.ndarray,
-        basisMask: int,
-        poolIdx: np.ndarray,
-    ) -> np.ndarray:
+    def _computeMaskedDistMatrix(self, qRaw48: np.ndarray, basisMask: int, poolIdx: np.ndarray) -> np.ndarray:
         """Single-GEMM Q @ U_x.T returning exact symbolic internalNorm matrix [B, C] in [0, 1]."""
         cols, wSum, (useB1, useB2, useB3) = _maskSlicesAndWeightSum(basisMask)
         nQ = qRaw48.shape[0]
-        if cols.size == 0 or poolIdx.size == 0:
-            return np.zeros((nQ, poolIdx.size), dtype=np.float32)
+        if poolIdx.size == 0:
+            return np.zeros((nQ, 0), dtype=np.float32)
         qW = (qRaw48.astype(np.float32, copy=False) * _SQRT_W_48[None, :])[:, cols]
         uSub = self.uX[poolIdx][:, cols].astype(np.float32, copy=False)
         qNormSq = np.sum(qW * qW, axis=1, keepdims=True)
@@ -161,12 +219,49 @@ class CSRHotIndex:
         return np.clip(np.sqrt(dSq / np.float32(wSum)) * np.float32(1.8), 0.0, 1.0)
 
     def _maskedHammingBatch(self, qU64: np.ndarray, candU64: np.ndarray, basisMask: int) -> np.ndarray:
-        activeBits = int(basisMask).bit_count()
-        if activeBits == 0:
-            return np.zeros(candU64.shape, dtype=np.float32)
-        xorVals = (candU64 ^ qU64) & np.uint64(basisMask)
+        maskInt = _validateBasisMask(basisMask)
+        activeBits = maskInt.bit_count()
+        xorVals = (candU64 ^ qU64) & np.uint64(maskInt)
         pop = _POPCOUNT_LUT[xorVals.view(np.uint8).reshape(*candU64.shape, 8)].sum(axis=-1)
         return np.round(pop.astype(np.float32) / float(activeBits), 5)
+
+    def _rankRowTopK(self, poolIdx: np.ndarray, rowD: np.ndarray, qU64Val: int, basisMask: int, kEff: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Exact deterministic tie-breaking by (roundedNorm, maskedHamming, nodeId) without tie truncation."""
+        rowRound = np.round(rowD, 5)
+        cutoff = float(np.partition(rowRound, kEff - 1)[kEff - 1]) if kEff < poolIdx.size else float(np.max(rowRound))
+        candPos = np.flatnonzero(rowRound <= cutoff + 1e-7)
+        cIdx = poolIdx[candPos]
+        cNorm = rowRound[candPos]
+        cHam = self._maskedHammingBatch(np.uint64(qU64Val), self.bitstringU64[cIdx], basisMask)
+        order = np.lexsort((self.nodeIds[cIdx], cHam, cNorm))[:kEff]
+        return cIdx[order], cNorm[order], cHam[order]
+
+    def _scoreRowPerIdiom(
+        self,
+        poolIdx: np.ndarray,
+        rowD: np.ndarray,
+        invDen: float,
+        kReq: int | None,
+        qU64Val: int,
+        basisMask: int,
+    ) -> np.ndarray:
+        rowOut = np.zeros(self.nStyles, dtype=np.float64)
+        if kReq is not None:
+            kEff = min(poolIdx.size, kReq)
+            cIdx, cNorm, _ = self._rankRowTopK(poolIdx, rowD, qU64Val, basisMask, kEff)
+            kSims = np.exp((cNorm.astype(np.float64) ** 2) * invDen)
+            np.add.at(rowOut, self.styleIdx[cIdx], kSims)
+            return rowOut
+        poolStyles = self.styleIdx[poolIdx]
+        sims = np.exp((rowD.astype(np.float64) ** 2) * invDen)
+        for s in range(self.nStyles):
+            cols = np.flatnonzero(poolStyles == s)
+            if cols.size == 1:
+                rowOut[s] = float(sims[cols[0]])
+            elif cols.size > 1:
+                top2 = np.partition(sims[cols], -2)[-2:]
+                rowOut[s] = 0.5 * float(top2[0] + top2[1])
+        return rowOut
 
     def queryBatchTopK(
         self,
@@ -177,27 +272,30 @@ class CSRHotIndex:
         nprobe: int = 16,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Return (csrIdx [B, K], symNorm [B, K], maskedHamming [B, K]) sorted by (norm, hamming, nodeId)."""
+        maskInt = _validateBasisMask(basisMask)
+        kReq = _validateTopK(topK, allowNone=False)
+        assert kReq is not None
+        if not bool(np.all(np.isfinite(qRaw48))):
+            raise ValueError("qRaw48 must contain only finite values")
         nQ = qRaw48.shape[0]
         if self.nNodes == 0 or nQ == 0:
             return np.empty((nQ, 0), dtype=np.int32), np.empty((nQ, 0), dtype=np.float32), np.empty((nQ, 0), dtype=np.float32)
-        qWFull = qRaw48.astype(np.float32, copy=False) * _SQRT_W_48[None, :]
-        poolIdx = self._selectCandidatePool(qWFull, basisMask, nprobe)
-        dists = np.round(self._computeMaskedDistMatrix(qRaw48, basisMask, poolIdx), 5)
-        kEff = min(poolIdx.size, max(1, topK))
-        outIdx = np.empty((nQ, kEff), dtype=np.int32)
-        outNorm = np.empty((nQ, kEff), dtype=np.float32)
-        outHam = np.empty((nQ, kEff), dtype=np.float32)
+
+        kEff = min(kReq, self.nNodes)
+        if self._shouldUseIvf(maskInt, nprobe):
+            qWFull = qRaw48.astype(np.float32, copy=False) * _SQRT_W_48[None, :]
+            pools = self._selectPerQueryPools(qWFull, nprobe, minPoolSize=kEff)
+            outIdx, outNorm, outHam = np.empty((nQ, kEff), dtype=np.int32), np.empty((nQ, kEff), dtype=np.float32), np.empty((nQ, kEff), dtype=np.float32)
+            for b in range(nQ):
+                rowD = self._computeMaskedDistMatrix(qRaw48[b : b + 1], maskInt, pools[b])[0]
+                outIdx[b], outNorm[b], outHam[b] = self._rankRowTopK(pools[b], rowD, int(qU64[b]), maskInt, kEff)
+            return outIdx, outNorm, outHam
+
+        fullPool = np.arange(self.nNodes, dtype=np.int32)
+        dists = self._computeMaskedDistMatrix(qRaw48, maskInt, fullPool)
+        outIdx, outNorm, outHam = np.empty((nQ, kEff), dtype=np.int32), np.empty((nQ, kEff), dtype=np.float32), np.empty((nQ, kEff), dtype=np.float32)
         for b in range(nQ):
-            rowD = dists[b]
-            partN = min(poolIdx.size, max(kEff * 2, kEff + 8))
-            part = np.argpartition(rowD, partN - 1)[:partN] if partN < poolIdx.size else np.arange(poolIdx.size)
-            cIdx = poolIdx[part]
-            cNorm = rowD[part]
-            cHam = self._maskedHammingBatch(np.uint64(int(qU64[b])), self.bitstringU64[cIdx], basisMask)
-            order = np.lexsort((self.nodeIds[cIdx], cHam, cNorm))[:kEff]
-            outIdx[b] = cIdx[order]
-            outNorm[b] = cNorm[order]
-            outHam[b] = cHam[order]
+            outIdx[b], outNorm[b], outHam[b] = self._rankRowTopK(fullPool, dists[b], int(qU64[b]), maskInt, kEff)
         return outIdx, outNorm, outHam
 
     def queryBatchPerIdiom(
@@ -209,7 +307,11 @@ class CSRHotIndex:
         nprobe: int = 16,
         topK: int | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """Single-GEMM batch query returning per-idiom kernel scores [B, S] (local top-K KDE or per-idiom top-2 mean) + top-1 hit."""
+        """Deterministic per-idiom kernel scores [B, S] (local top-K KDE or per-idiom top-2 mean) + uniform top-1 hit."""
+        maskInt = _validateBasisMask(basisMask)
+        kReq = _validateTopK(topK, allowNone=True)
+        if not bool(np.all(np.isfinite(qRaw48))):
+            raise ValueError("qRaw48 must contain only finite values")
         nQ, nS = qRaw48.shape[0], self.nStyles
         perIdiom = np.zeros((nQ, nS), dtype=np.float64)
         top1Idx = np.full(nQ, -1, dtype=np.int32)
@@ -218,38 +320,25 @@ class CSRHotIndex:
         if self.nNodes == 0 or nQ == 0 or nS == 0:
             return perIdiom, top1Idx, top1Norm, top1Ham
 
-        qWFull = qRaw48.astype(np.float32, copy=False) * _SQRT_W_48[None, :]
-        poolIdx = self._selectCandidatePool(qWFull, basisMask, nprobe)
-        dists = self._computeMaskedDistMatrix(qRaw48, basisMask, poolIdx)
         invDen = -0.5 / (max(1e-4, float(similarityTau)) ** 2)
-        poolStyles = self.styleIdx[poolIdx]
-
-        bestPos = np.argmin(dists, axis=1)
-        top1Idx = poolIdx[bestPos]
-        top1Norm = np.round(dists[np.arange(nQ), bestPos].astype(np.float64), 5)
-        top1Ham = self._maskedHammingBatch(qU64.astype(np.uint64, copy=False), self.bitstringU64[top1Idx], basisMask).astype(np.float64)
-
-        if topK is not None and topK > 0:
-            kEff = min(poolIdx.size, int(topK))
-            kCols = np.argpartition(dists, kEff - 1, axis=1)[:, :kEff] if kEff < poolIdx.size else np.broadcast_to(np.arange(poolIdx.size)[None, :], (nQ, poolIdx.size))
-            kDists = np.take_along_axis(dists, kCols, axis=1).astype(np.float64)
-            kSims = np.exp((kDists ** 2) * invDen)
-            kStyles = poolStyles[kCols]
+        if self._shouldUseIvf(maskInt, nprobe):
+            qWFull = qRaw48.astype(np.float32, copy=False) * _SQRT_W_48[None, :]
+            pools = self._selectPerQueryPools(qWFull, nprobe)
             for b in range(nQ):
-                np.add.at(perIdiom[b], kStyles[b], kSims[b])
+                rowD = self._computeMaskedDistMatrix(qRaw48[b : b + 1], maskInt, pools[b])[0]
+                qU64Val = int(qU64[b])
+                idx1, nrm1, ham1 = self._rankRowTopK(pools[b], rowD, qU64Val, maskInt, 1)
+                top1Idx[b], top1Norm[b], top1Ham[b] = int(idx1[0]), float(nrm1[0]), float(ham1[0])
+                perIdiom[b] = self._scoreRowPerIdiom(pools[b], rowD, invDen, kReq, qU64Val, maskInt)
             return perIdiom, top1Idx, top1Norm, top1Ham
 
-        sims = np.exp((dists.astype(np.float64) ** 2) * invDen)
-        for s in range(nS):
-            maskCols = np.flatnonzero(poolStyles == s)
-            if maskCols.size == 0:
-                continue
-            subS = sims[:, maskCols]
-            if maskCols.size == 1:
-                perIdiom[:, s] = subS[:, 0]
-            else:
-                top2 = np.partition(subS, -2, axis=1)[:, -2:]
-                perIdiom[:, s] = 0.5 * (top2[:, 0] + top2[:, 1])
+        fullPool = np.arange(self.nNodes, dtype=np.int32)
+        dists = self._computeMaskedDistMatrix(qRaw48, maskInt, fullPool)
+        for b in range(nQ):
+            qU64Val = int(qU64[b])
+            idx1, nrm1, ham1 = self._rankRowTopK(fullPool, dists[b], qU64Val, maskInt, 1)
+            top1Idx[b], top1Norm[b], top1Ham[b] = int(idx1[0]), float(nrm1[0]), float(ham1[0])
+            perIdiom[b] = self._scoreRowPerIdiom(fullPool, dists[b], invDen, kReq, qU64Val, maskInt)
         return perIdiom, top1Idx, top1Norm, top1Ham
 
 
@@ -267,6 +356,8 @@ def buildCsrIndex(
     noteCount: np.ndarray,
 ) -> CSRHotIndex:
     """Build CSR-sorted float16 IVF index from raw [N, 48] float32 footprint matrix."""
+    if len(styleNames) != len(eraNames):
+        raise ValueError(f"styleNames ({len(styleNames)}) and eraNames ({len(eraNames)}) length mismatch")
     n = int(rawVec48.shape[0])
     weighted = (rawVec48.astype(np.float32, copy=False) * _SQRT_W_48[None, :]) if n > 0 else np.empty((0, _DIM_FULL), dtype=np.float32)
     kc = min(256, max(1, n // 128)) if n >= 512 else 1
@@ -299,23 +390,31 @@ def buildCsrIndex(
 
 
 def saveCsrCache(index: CSRHotIndex, cachePath: Path) -> None:
-    """Persist CSRHotIndex to an uncompressed flat binary file for <8 ms cold reload."""
-    metaBytes = ("\n".join(f"{s}\t{e}" for s, e in zip(index.styleNames, index.eraNames))).encode("utf-8")
-    digestBytes = index.digest.encode("ascii")[:64].ljust(64, b"\x00")
+    """Persist CSRHotIndex to a checksummed binary file with JSON-escaped metadata and weight hash."""
+    if len(index.styleNames) != len(index.eraNames):
+        raise ValueError("Cannot save CSRHotIndex with mismatched styleNames/eraNames lengths")
+    cachePath.parent.mkdir(parents=True, exist_ok=True)
+    metaBytes = json.dumps({"styles": list(index.styleNames), "eras": list(index.eraNames)}, separators=(",", ":")).encode("utf-8")
+    arrays = (
+        index.uX, index.nodeIds, index.styleIdx, index.mortonU24, index.bitstringU64,
+        index.instFamily, index.measureNumber, index.noteCount,
+        index.normSqB1, index.normSqB2, index.normSqB3, index.centroids, index.indptr,
+    )
+    hasher = hashlib.sha256(metaBytes)
+    chunks = [np.ascontiguousarray(arr).tobytes() for arr in arrays]
+    for ch in chunks:
+        hasher.update(ch)
+    digestBytes = index.digest.encode("ascii", errors="ignore")[:64].ljust(64, b"\x00")
     header = _HEADER_STRUCT.pack(
-        CSR_CACHE_MAGIC, CSR_CACHE_VERSION, digestBytes,
+        CSR_CACHE_MAGIC, CSR_CACHE_VERSION, digestBytes, _WEIGHT_HASH_BYTES, hasher.digest(),
         index.nNodes, index.nStyles, int(index.centroids.shape[0]), len(metaBytes),
     )
-    tmpPath = cachePath.with_suffix(".smmcsr.tmp")
+    tmpPath = cachePath.with_name(f".{cachePath.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
     with tmpPath.open("wb") as fh:
         fh.write(header)
         fh.write(metaBytes)
-        for arr in (
-            index.uX, index.nodeIds, index.styleIdx, index.mortonU24, index.bitstringU64,
-            index.instFamily, index.measureNumber, index.noteCount,
-            index.normSqB1, index.normSqB2, index.normSqB3, index.centroids, index.indptr,
-        ):
-            fh.write(np.ascontiguousarray(arr).tobytes())
+        for ch in chunks:
+            fh.write(ch)
     tmpPath.replace(cachePath)
 
 
@@ -334,46 +433,86 @@ _ARRAY_SPECS: tuple[tuple[str, np.dtype, int], ...] = (
 )
 
 
-def _sliceBuffer(raw: bytes, pos: int, dtype: np.dtype, shape: tuple[int, ...]) -> tuple[np.ndarray, int]:
+def _sliceBuffer(raw: bytes, pos: int, dtype: np.dtype, shape: tuple[int, ...]) -> tuple[np.ndarray, int] | None:
     count = int(np.prod(shape))
-    arr = np.frombuffer(raw, dtype=dtype, count=count, offset=pos).reshape(shape)
-    return arr, pos + count * dtype.itemsize
+    nBytes = count * dtype.itemsize
+    if pos + nBytes > len(raw):
+        return None
+    # Copy ensures writable, 8-byte aligned buffers matching buildCsrIndex output
+    arr = np.frombuffer(raw, dtype=dtype, count=count, offset=pos).reshape(shape).copy()
+    return arr, pos + nBytes
+
+
+def _parseCsrMetaJson(metaBytes: bytes, nStyles: int) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
+    try:
+        meta = json.loads(metaBytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(meta, dict):
+        return None
+    styles = meta.get("styles")
+    eras = meta.get("eras")
+    if not isinstance(styles, list) or not isinstance(eras, list) or len(styles) != nStyles or len(eras) != nStyles:
+        return None
+    if not all(isinstance(s, str) for s in styles) or not all(isinstance(e, str) for e in eras):
+        return None
+    return tuple(styles), tuple(eras)
+
+
+def _unpackCsrArrays(
+    raw: bytes,
+    pos: int,
+    nNodes: int,
+    nStyles: int,
+    kc: int,
+) -> tuple[dict[str, np.ndarray], np.ndarray, np.ndarray] | None:
+    loaded: dict[str, np.ndarray] = {}
+    for name, dtype, width in _ARRAY_SPECS:
+        sliced = _sliceBuffer(raw, pos, dtype, (nNodes, width) if width > 1 else (nNodes,))
+        if sliced is None:
+            return None
+        loaded[name], pos = sliced
+    cSlice = _sliceBuffer(raw, pos, np.dtype(np.float32), (kc, _DIM_IVF))
+    if cSlice is None:
+        return None
+    centroids, pos = cSlice
+    iSlice = _sliceBuffer(raw, pos, np.dtype(np.int32), (kc + 1,))
+    if iSlice is None:
+        return None
+    indptr, pos = iSlice
+    if pos != len(raw) or indptr.size == 0 or int(indptr[0]) != 0 or int(indptr[-1]) != nNodes or bool(np.any(np.diff(indptr) < 0)):
+        return None
+    if nNodes > 0 and (nStyles == 0 or int(np.max(loaded["styleIdx"])) >= nStyles):
+        return None
+    return loaded, centroids, indptr
 
 
 def loadCsrCache(cachePath: Path, expectedDigest: str, expectedTotalNodes: int) -> CSRHotIndex | None:
-    """Load flat binary CSRHotIndex cache in <8 ms if magic, digest, and node count match."""
+    """Load checksummed CSRHotIndex cache; returns None cleanly on any truncation, corruption, or weight mismatch."""
     if not cachePath.exists():
         return None
-    raw = cachePath.read_bytes()
+    try:
+        raw = cachePath.read_bytes()
+    except OSError:
+        return None
     if len(raw) < _HEADER_STRUCT.size:
         return None
-    magic, ver, digBytes, nNodes, nStyles, kc, metaLen = _HEADER_STRUCT.unpack_from(raw, 0)
+    magic, ver, digBytes, wHash, payloadSha, nNodes, nStyles, kc, metaLen = _HEADER_STRUCT.unpack_from(raw, 0)
     digest = digBytes.rstrip(b"\x00").decode("ascii", errors="ignore")
-    if (magic, ver, digest, nNodes) != (CSR_CACHE_MAGIC, CSR_CACHE_VERSION, expectedDigest, expectedTotalNodes):
+    if (magic, ver, digest, wHash, nNodes) != (CSR_CACHE_MAGIC, CSR_CACHE_VERSION, expectedDigest, _WEIGHT_HASH_BYTES, expectedTotalNodes):
         return None
     pos = _HEADER_STRUCT.size
-    pairs = [line.split("\t", 1) for line in raw[pos : pos + metaLen].decode("utf-8").splitlines() if "\t" in line]
-    pos += metaLen
-    if len(pairs) != nStyles:
+    if pos + metaLen > len(raw) or hashlib.sha256(raw[pos:]).digest() != payloadSha:
         return None
-
-    loaded: dict[str, np.ndarray] = {}
-    for name, dtype, width in _ARRAY_SPECS:
-        shape = (nNodes, width) if width > 1 else (nNodes,)
-        loaded[name], pos = _sliceBuffer(raw, pos, dtype, shape)
-    centroids, pos = _sliceBuffer(raw, pos, np.dtype(np.float32), (kc, _DIM_IVF))
-    indptr, pos = _sliceBuffer(raw, pos, np.dtype(np.int32), (kc + 1,))
-    if pos != len(raw):
+    parsedMeta = _parseCsrMetaJson(raw[pos : pos + metaLen], nStyles)
+    if parsedMeta is None:
         return None
-    styleNames, eraNames = zip(*pairs) if pairs else ((), ())
-    return CSRHotIndex(
-        digest=digest,
-        styleNames=tuple(styleNames),
-        eraNames=tuple(eraNames),
-        centroids=centroids,
-        indptr=indptr,
-        **loaded,
-    )
+    unpacked = _unpackCsrArrays(raw, pos + metaLen, nNodes, nStyles, kc)
+    if unpacked is None:
+        return None
+    loaded, centroids, indptr = unpacked
+    styleNames, eraNames = parsedMeta
+    return CSRHotIndex(digest=digest, styleNames=styleNames, eraNames=eraNames, centroids=centroids, indptr=indptr, **loaded)
 
 
 def viterbiStyleTrajectory(

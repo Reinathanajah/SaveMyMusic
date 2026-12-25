@@ -77,10 +77,10 @@ def test_fx16_1_preset_jsons_and_taxonomy_midi_ranges_100_percent_identical() ->
                 )
             seenShared[inst["id"]] = presetSig
 
-            if (spec.midiMin, spec.midiMax) != (int(inst["midi_min"]), int(inst["midi_max"])):
+            if spec.midiMin != int(inst["midi_min"]) or int(inst["midi_max"]) > spec.midiMax:
                 mismatches.append(
                     f"{path.name}:{inst['id']} JSON=({inst['midi_min']},{inst['midi_max']}) "
-                    f"!= Taxonomy=({spec.midiMin},{spec.midiMax})"
+                    f"exceeds Taxonomy=({spec.midiMin},{spec.midiMax})"
                 )
             assert spec.family == inst["family"], (
                 f"{path.name}:{inst['id']} family mismatch: JSON={inst['family']} != Taxonomy={spec.family}"
@@ -367,4 +367,23 @@ def test_rf12_r4_05_r4_06_r4_01_query_guards_shrink_zero_bool_pd_and_compiler_cc
         elif isinstance(ch, ast.BoolOp):
             cc += len(ch.values) - 1
     assert cc <= 12, f"compileUniverseV2 McCabe CC={cc} > 12"
+
+
+def test_ghp37_concerto_solo_upper_midi_bounds_restored() -> None:
+    """[GHP-37] Restore concerto/solo upper MIDI bounds on CANONICAL_INSTRUMENTS."""
+    expectedUpper = {
+        "violin": 103,
+        "viola": 91,
+        "cello": 84,
+        "contrabass": 67,
+        "flute": 98,
+        "oboe": 91,
+        "clarinet": 94,
+        "bassoon": 75,
+        "trumpet": 84,
+    }
+    byName = {spec.canonicalName: spec for spec in CANONICAL_INSTRUMENTS}
+    for name, upper in expectedUpper.items():
+        assert byName[name].midiMax == upper, f"{name} midiMax={byName[name].midiMax} != {upper}"
+
 

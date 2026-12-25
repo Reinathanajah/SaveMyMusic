@@ -7,38 +7,28 @@ from pydantic import Field
 from engine.dna.DNASolver import SongDNAProfile
 from engine.ropetree.OrchestrationPrior import OrchestrationPrior
 from engine.Schema import CamelModel, CandidateNoteGraph, ExpressionEvent, InstrumentationPreset
-from engine.structure.BarGridSSOT import canonicalBarBoundsFromGraph, resolveBeatStepForMeter
+from engine.structure.BarGridSSOT import buildCanonicalBarWindows, canonicalBarBoundsFromGraph
 
 
 def buildDnaPromptContext(
     dna: SongDNAProfile,
     flaggedMeasures: list[int] | None = None,
 ) -> dict[str, Any]:
-    """
-    Serialize compact, strictly symbolic Song DNA + Viterbi-Lattice + Corpus Neighbor context
-    for the non-destructive BYOK musicologist refiner.
-    Contains ZERO raw audio, ZERO spectrograms, and ZERO raw external score notes.
-    """
+    """Serialize compact, strictly symbolic Song DNA + Viterbi-Lattice + Corpus Neighbor context for BYOK."""
     flaggedSet = set(flaggedMeasures or [])
     perBar: list[dict[str, Any]] = []
     corpusBarNeighbors: list[dict[str, Any]] = []
     for b in dna.barDna:
         topMatches = [
-            {
-                "style": pm.matchedStyle,
-                "hint": pm.exemplarHint,
-                "norm": round(pm.internalNorm, 4),
-            }
+            {"style": pm.matchedStyle, "hint": pm.exemplarHint, "norm": round(pm.internalNorm, 4)}
             for pm in b.pairMatches[:2]
         ]
-        # Viterbi spine lock: high recursive confidence bars are read-only against destructive edits
-        viterbiLocked = b.recursiveConfidence >= 0.72
         entry = {
             "measure": b.measureNumber,
             "style": b.dominantStyle,
             "era": b.eraGroup,
             "viterbi_conf": round(b.recursiveConfidence, 3),
-            "viterbi_locked": viterbiLocked,
+            "viterbi_locked": b.recursiveConfidence >= 0.72,
             "internal_norm": round(b.meanInternalNorm, 4),
             "recommended_expr": b.recommendedExpression,
             "protect_dissonance": b.protectChromaticHarmony,
@@ -56,12 +46,7 @@ def buildDnaPromptContext(
         "chromatic_tolerance": round(dna.chromaticTolerance, 3),
         "dissonance_protection_bars": list(dna.dissonanceProtectionBars),
         "style_transitions": [
-            {
-                "measure": t.measureNumber,
-                "from": t.fromStyle,
-                "to": t.toStyle,
-                "confidence": round(t.confidence, 3),
-            }
+            {"measure": t.measureNumber, "from": t.fromStyle, "to": t.toStyle, "confidence": round(t.confidence, 3)}
             for t in dna.styleTransitions
         ],
         "flagged_bar_viterbi_corpus": corpusBarNeighbors[:12],
@@ -69,17 +54,8 @@ def buildDnaPromptContext(
     }
 
 
-def adaptPriorToDna(
-    prior: OrchestrationPrior,
-    dna: SongDNAProfile,
-) -> OrchestrationPrior:
-    """
-    Create a non-destructive copy of `OrchestrationPrior` whose harmonic interval and
-    voice-leading smoothness weights adapt to the song's Dynamic DNA `chromatic_tolerance`.
-    - Classical/Baroque DNA (low tolerance ~0.2): keeps tight diatonic consonance weights.
-    - Extended-Modern/Liszt/Mahler DNA (high tolerance ~0.7-0.95): relaxes m2/tritone/M7
-      and wide-leap penalties so intentional polychords & chromatic lines are preserved.
-    """
+def adaptPriorToDna(prior: OrchestrationPrior, dna: SongDNAProfile) -> OrchestrationPrior:
+    """Create a non-destructive copy of `OrchestrationPrior` adapted to the song's `chromaticTolerance`."""
     return OrchestrationPrior(
         presetName=prior.presetName,
         cooccurrence={k: dict(v) for k, v in prior.cooccurrence.items()},
@@ -92,17 +68,9 @@ def adaptPriorToDna(
 
 
 def _selectCandidateExpression(
-    mNum: int,
-    exprWord: str,
-    barByM: dict,
-    dna: SongDNAProfile,
-    leadInstId: str,
-    minConf: float,
-    effectiveGap: int,
-    lastAddedBar: int,
-    lastAddedWord: str,
-    existingMeasures: set[tuple[str, int]],
-    existingTexts: set[tuple[int, str]],
+    mNum: int, exprWord: str, barByM: dict, dna: SongDNAProfile, leadInstId: str,
+    minConf: float, effectiveGap: int, lastAddedBar: int, lastAddedWord: str,
+    existingMeasures: set[tuple[str, int]], existingTexts: set[tuple[int, str]],
 ) -> str | None:
     barInfo = barByM.get(mNum)
     if barInfo is None or barInfo.recursiveConfidence < (0.30 if (mNum == 1 or exprWord.strip().lower() == "con fuoco") else minConf):
@@ -168,40 +136,32 @@ def isProtectedNoteOvercorrection(
     timeSigDen: int,
     dna: SongDNAProfile | None,
     beatTimesSec: list[float] | None = None,
+    downbeatBeatIndices: list[int] | None = None,
+    leadInSec: float = 0.0,
 ) -> bool:
-    """
-    Hard anti-over-correction guardrail for Stage 3++ Part D:
-    Returns True if a proposed pitch edit attempts to alter a note that is ALREADY strictly
-    within its instrument's playable MIDI bounds inside a DNA-protected chromatic/extended bar
-    (or whenever the song carries elevated chromatic_tolerance >= 0.60).
-    """
-    if dna is None:
+    """True if editing an already-playable note in a DNA-protected bar (aligned via BarGridSSOT)."""
+    if dna is None or not (allowedMin <= oldMidiPitch <= allowedMax):
         return False
-    alreadyPlayable = allowedMin <= oldMidiPitch <= allowedMax
-    if not alreadyPlayable:
-        # True physical range violation (e.g. Violin below G3) is always eligible for range fix
-        return False
-
-    from engine.structure.BeatTracker import mapTimeToFractionalBeat
-
     bts = list(beatTimesSec or ())
     spb = 60.0 / max(20.0, float(tempoBpm))
-    stepBeats = resolveBeatStepForMeter(timeSigNum, timeSigDen, bts, spb, None)
-    bPos = mapTimeToFractionalBeat(noteOnsetSec, bts, tempoBpm) if len(bts) >= 2 else noteOnsetSec / spb
-    measureNumber = max(1, int(max(0.0, bPos + 0.045) // stepBeats) + 1)
-    if measureNumber in set(dna.dissonanceProtectionBars):
-        return True
-    return dna.chromaticTolerance >= 0.60
+    durSec = max(float(noteOnsetSec) + 2.0, float(bts[-1]) + spb if bts else 0.0, float(leadInSec) + 2.0)
+    windows = buildCanonicalBarWindows(
+        beatTimesSec=bts, downbeatBeatIndices=downbeatBeatIndices,
+        timeSigNum=int(timeSigNum), timeSigDen=int(timeSigDen),
+        tempoBpm=float(tempoBpm), durationSec=durSec, leadInSec=float(leadInSec),
+    )
+    measureNumber = windows[0].measureNumber
+    probeSec = float(noteOnsetSec) + 0.045 * spb
+    for w in windows:
+        if w.startSec <= probeSec:
+            measureNumber = w.measureNumber
+        else:
+            break
+    return (measureNumber in set(dna.dissonanceProtectionBars)) or (dna.chromaticTolerance >= 0.60)
 
 
 class DNAHarmonicJudgment(CamelModel):
-    """
-    Sprint 10 (`F29`) DNA + Populis Motif-Anchor Harmonic Verdict for a single acoustic anomaly.
-    100% symbolic (Zero-Audio-Egress safe), fusing:
-      1. vEB DNA bar style, recursive confidence, and chromatic dissonance protection.
-      2. Local bar key diatonic + harmonic-minor membership.
-      3. Populis Exposition -> Reprise motif-anchor comparison (exact or cyclic-transposed).
-    """
+    """Sprint 10 (`F29`) DNA + Populis Motif-Anchor Harmonic Verdict for a single acoustic anomaly."""
 
     anomalyType: str  # "paired_swap", "missing_note", "spurious_note"
     measureNumber: int = Field(ge=1)
@@ -220,7 +180,6 @@ def _localKeyScalePcs(fifths: int, mode: str) -> set[int]:
     """Return allowed diatonic + harmonic/melodic-minor pitch classes for `(fifths, mode)`."""
     if mode == "minor":
         tonic = (9 + 7 * fifths) % 12
-        # Natural minor + raised 6th/7th (harmonic & melodic minor)
         return {(tonic + d) % 12 for d in (0, 2, 3, 5, 7, 8, 9, 10, 11)}
     tonic = (0 + 7 * fifths) % 12
     return {(tonic + d) % 12 for d in (0, 2, 4, 5, 7, 9, 11)}
@@ -253,25 +212,35 @@ def _bestTranspositionShift(curPcs: set[int], anchorPcs: set[int]) -> tuple[int,
     """Find cyclic pitch-class transposition `sh` in 0..11 maximizing overlap with anchor bar."""
     if not curPcs or not anchorPcs:
         return 0, 0.0
-    bestSh = 0
-    bestJ = -1.0
+    bestSh, bestJ = 0, -1.0
     for sh in range(12):
         shifted = {(p + sh) % 12 for p in anchorPcs}
-        inter = len(curPcs & shifted)
-        union = max(1, len(curPcs | shifted))
-        j = inter / float(union)
-        # Prefer exact 0-shift on tie
+        j = len(curPcs & shifted) / float(max(1, len(curPcs | shifted)))
         if j > bestJ + 1e-9 or (abs(j - bestJ) <= 1e-9 and sh == 0):
-            bestJ = j
-            bestSh = sh
+            bestJ, bestSh = j, sh
     return bestSh, bestJ
 
 
+def _pickBestOctaveTransposition(sh: int, curMidis: set[int], ancMidis: set[int]) -> int:
+    """Choose signed semitone shift `sh + 12*k` maximizing exact MIDI overlap (supports +12 octave & +7 dominant)."""
+    defaultSigned = sh if sh <= 6 else sh - 12
+    if not curMidis or not ancMidis:
+        return defaultSigned
+    curMean = sum(curMidis) / float(len(curMidis))
+    ancMean = sum(ancMidis) / float(len(ancMidis))
+    bestKey: tuple[int, float, int] | None = None
+    bestSh = defaultSigned
+    for k in (-2, -1, 0, 1, 2):
+        cand = sh + 12 * k
+        overlap = len({m + cand for m in ancMidis} & curMidis)
+        key = (overlap, -abs((ancMean + cand) - curMean), -abs(cand))
+        if bestKey is None or key > bestKey:
+            bestKey, bestSh = key, cand
+    return bestSh
+
+
 def _resolveAnchorInfo(
-    mNum: int,
-    anchors: dict[int, int],
-    barPcs: dict[int, set[int]],
-    barMidis: dict[int, dict[int, int]],
+    mNum: int, anchors: dict[int, int], barPcs: dict[int, set[int]], barMidis: dict[int, dict[int, int]],
 ) -> tuple[int | None, int, set[int], set[int]]:
     anc = anchors.get(mNum)
     if anc is None or anc not in barPcs:
@@ -279,8 +248,9 @@ def _resolveAnchorInfo(
     sh, jac = _bestTranspositionShift(barPcs.get(mNum, set()), barPcs[anc])
     if jac < 0.45:
         return None, 0, set(), set()
-    signedSh = sh if sh <= 6 else sh - 12
-    return anc, signedSh, {(p + sh) % 12 for p in barPcs[anc]}, {m + signedSh for m in barMidis.get(anc, {})}
+    ancSet = set(barMidis.get(anc, {}).keys())
+    signedSh = _pickBestOctaveTransposition(sh, set(barMidis.get(mNum, {}).keys()), ancSet)
+    return anc, signedSh, {(p + sh) % 12 for p in barPcs[anc]}, {m + signedSh for m in ancSet}
 
 
 def _swapAcousticStrong(sw: dict[str, Any]) -> bool:
@@ -292,19 +262,15 @@ def _swapAcousticStrong(sw: dict[str, Any]) -> bool:
 
 
 def _swapVerdictAndReason(
-    sw: dict[str, Any],
-    mNum: int,
-    pFrom: int,
-    pTo: int,
-    keyLabel: tuple[int, str],
-    inScale: tuple[bool, bool],
-    anchor: tuple[int | None, int, bool],
-    protected: bool,
+    sw: dict[str, Any], mNum: int, pFrom: int, pTo: int,
+    keyLabel: tuple[int, str], inScale: tuple[bool, bool],
+    anchor: tuple[int | None, int, bool], protected: bool,
 ) -> tuple[str, str]:
     lf, lm = keyLabel
     fromIn, toIn = inScale
     anc, sh, ancSupports = anchor
-    if protected and fromIn and not ancSupports:
+    # Protect genuine chromatic / out-of-scale pitches (`not fromIn`) inside DNA-protected bars
+    if protected and (not fromIn) and not ancSupports:
         return "protect_chromatic", f"Bar {mNum} DNA-protected chromatic harmony; keep pitch {pFrom}"
     if ancSupports or (toIn and not fromIn) or _swapAcousticStrong(sw):
         parts = []
@@ -318,12 +284,8 @@ def _swapVerdictAndReason(
 
 
 def _judgePairedSwap(
-    sw: dict[str, Any],
-    graph: CandidateNoteGraph,
-    protectedBars: set[int],
-    anchors: dict[int, int],
-    barPcs: dict[int, set[int]],
-    barMidis: dict[int, dict[int, int]],
+    sw: dict[str, Any], graph: CandidateNoteGraph, protectedBars: set[int],
+    anchors: dict[int, int], barPcs: dict[int, set[int]], barMidis: dict[int, dict[int, int]],
 ) -> DNAHarmonicJudgment:
     mNum = int(sw.get("measure", sw.get("bar", 1)))
     pFrom, pTo = int(sw["from_pitch"]), int(sw["to_pitch"])
@@ -335,7 +297,6 @@ def _judgePairedSwap(
     verdict, reason = _swapVerdictAndReason(
         sw, mNum, pFrom, pTo, (lf, lm), (fromIn, toIn), (anc, sh, ancSupports), mNum in protectedBars,
     )
-
     return DNAHarmonicJudgment(
         anomalyType="paired_swap", measureNumber=mNum, noteIndex=int(sw["note_index"]),
         midiPitch=pFrom, targetMidiPitch=pTo, verdict=verdict, motifAnchorBar=anc,
@@ -344,24 +305,37 @@ def _judgePairedSwap(
     )
 
 
+def _anchorMissingSupport(
+    anc: int | None, p: int, ancPcs: set[int], ancMidis: set[int], surplusDb: float, coh: float,
+) -> tuple[bool, bool]:
+    if anc is None:
+        return False, False
+    if p in ancMidis:
+        return True, surplusDb >= 3.0 and coh >= 0.45
+    if (p % 12) in ancPcs and surplusDb >= 4.0 and coh >= 0.55:
+        return True, True
+    return False, False
+
+
 def _judgeMissingNote(
-    mc: dict[str, Any],
-    graph: CandidateNoteGraph,
-    anchors: dict[int, int],
-    barPcs: dict[int, set[int]],
-    barMidis: dict[int, dict[int, int]],
+    mc: dict[str, Any], graph: CandidateNoteGraph, anchors: dict[int, int],
+    barPcs: dict[int, set[int]], barMidis: dict[int, dict[int, int]],
 ) -> DNAHarmonicJudgment:
     mNum, p = int(mc.get("measure", mc.get("bar", 1))), int(mc["midi"])
     lf, lm = graph.barLocalKeys.get(mNum, (graph.keyFifths, graph.keyMode))
     inSc = (p % 12) in _localKeyScalePcs(lf, lm)
     anc, sh, ancPcs, ancMidis = _resolveAnchorInfo(mNum, anchors, barPcs, barMidis)
-    ancSupports = (anc is not None) and ((p in ancMidis) or ((p % 12) in ancPcs))
-    inKeyStrong = inSc and float(mc.get("surplus_db", 0.0)) >= 5.0 and float(mc.get("phase_coherence", 0.0)) >= 0.65
-    if ancSupports or inKeyStrong:
+    surplusDb, coh = float(mc.get("surplus_db", 0.0)), float(mc.get("phase_coherence", 0.0))
+    ancSupports, ancStrong = _anchorMissingSupport(anc, p, ancPcs, ancMidis, surplusDb, coh)
+    inKeyStrong = inSc and surplusDb >= 5.0 and coh >= 0.65
+    if ancStrong or inKeyStrong:
         verdict = "confirm_inpaint"
-        reason = f"Populis anchor Bar {anc} confirms missing pitch {p}" if ancSupports else f"In-key ({lf:+d} {lm}) with +{mc.get('surplus_db', 0)}dB surplus & coh={mc.get('phase_coherence', 0)}"
+        reason = (
+            f"Populis anchor Bar {anc} confirms missing pitch {p} (+{surplusDb}dB, coh={coh})"
+            if ancStrong else f"In-key ({lf:+d} {lm}) with +{surplusDb}dB surplus & coh={coh}"
+        )
     else:
-        verdict, reason = "neutral", "Out-of-scale or unconfirmed by anchor; require strong motif match"
+        verdict, reason = "neutral", "Unconfirmed by anchor or insufficient acoustic surplus/coherence"
     return DNAHarmonicJudgment(
         anomalyType="missing_note", measureNumber=mNum, midiPitch=p, verdict=verdict,
         motifAnchorBar=anc, motifTranspositionSemitones=sh if anc is not None else None,
@@ -370,39 +344,30 @@ def _judgeMissingNote(
 
 
 def _spuriousVerdictAndReason(
-    sc: dict[str, Any],
-    mNum: int,
-    p: int,
-    inSc: bool,
-    anc: int | None,
-    ancAbsent: bool,
-    isProt: bool,
+    sc: dict[str, Any], mNum: int, p: int, inSc: bool,
+    anc: int | None, ancAbsent: bool, isProt: bool,
 ) -> tuple[str, str]:
     deficit, h1Sup = float(sc.get("deficit_db", 0.0)), float(sc.get("h1_support", 1.0))
     if isProt:
         return "protect_chromatic", f"DNA chromatic bar {mNum} protects soft tension pitch {p}"
-    if ancAbsent:
-        return "confirm_delete", f"Absent in Populis anchor Bar {anc} + {sc.get('deficit_db')}dB acoustic deficit"
+    if ancAbsent and deficit <= -6.0 and h1Sup < 0.05:
+        return "confirm_delete", f"Absent in Populis anchor Bar {anc} + {deficit}dB acoustic deficit"
     if (not inSc and deficit <= -7.0 and h1Sup < 0.05) or (deficit <= -11.0 and h1Sup < 0.025):
-        return "confirm_delete", f"Acoustic vacuum ({sc.get('deficit_db')}dB, H1={sc.get('h1_support')}) & non-scale"
-    return "neutral", "In-scale soft note; preserve unless motif contradicts"
+        suffix = " & non-scale" if not inSc else ""
+        return "confirm_delete", f"Acoustic vacuum ({deficit}dB, H1={h1Sup}){suffix}"
+    return "neutral", "Preserved: insufficient acoustic deficit or in-scale support"
 
 
 def _judgeSpuriousNote(
-    sc: dict[str, Any],
-    graph: CandidateNoteGraph,
-    protectedBars: set[int],
-    chromTol: float,
-    anchors: dict[int, int],
-    barPcs: dict[int, set[int]],
-    barMidis: dict[int, dict[int, int]],
+    sc: dict[str, Any], graph: CandidateNoteGraph, protectedBars: set[int],
+    anchors: dict[int, int], barPcs: dict[int, set[int]], barMidis: dict[int, dict[int, int]],
 ) -> DNAHarmonicJudgment:
     mNum, p = int(sc.get("measure", sc.get("bar", 1))), int(sc["midi"])
     lf, lm = graph.barLocalKeys.get(mNum, (graph.keyFifths, graph.keyMode))
     inSc = (p % 12) in _localKeyScalePcs(lf, lm)
     anc, sh, ancPcs, ancMidis = _resolveAnchorInfo(mNum, anchors, barPcs, barMidis)
     ancAbsent = (anc is not None) and (p not in ancMidis) and ((p % 12) not in ancPcs)
-    isProt = (mNum in protectedBars and chromTol >= 0.55) and not ancAbsent and float(sc.get("h1_support", 0.0)) >= 0.02
+    isProt = (mNum in protectedBars) and not ancAbsent and float(sc.get("h1_support", 0.0)) >= 0.02
     verdict, reason = _spuriousVerdictAndReason(sc, mNum, p, inSc, anc, ancAbsent, isProt)
     return DNAHarmonicJudgment(
         anomalyType="spurious_note", measureNumber=mNum, noteIndex=int(sc["note_index"]),
@@ -423,7 +388,6 @@ def judgeAnomaliesWithDnaAndPopulis(
         return [], []
     barMidis, barPcs = _barPitchClasses(graph)
     protectedBars = set(songDna.dissonanceProtectionBars) if songDna is not None else set()
-    chromTol = float(songDna.chromaticTolerance) if songDna is not None else 0.35
     anchors = graph.populisMotifAnchors or {}
 
     judgments: list[DNAHarmonicJudgment] = []
@@ -432,17 +396,15 @@ def judgeAnomaliesWithDnaAndPopulis(
     for mc in eigenByokCtx.get("missing_note_candidates") or []:
         judgments.append(_judgeMissingNote(mc, graph, anchors, barPcs, barMidis))
     for sc in eigenByokCtx.get("spurious_note_candidates") or []:
-        judgments.append(_judgeSpuriousNote(sc, graph, protectedBars, chromTol, anchors, barPcs, barMidis))
+        judgments.append(_judgeSpuriousNote(sc, graph, protectedBars, anchors, barPcs, barMidis))
 
     targetBars = set(flaggedMeasures or []) | {j.measureNumber for j in judgments}
     return judgments, _buildMotifComparisons(targetBars, anchors, barPcs, barMidis)
 
 
 def _buildMotifComparisons(
-    targetBars: set[int],
-    anchors: dict[int, int],
-    barPcs: dict[int, set[int]],
-    barMidis: dict[int, dict[int, int]],
+    targetBars: set[int], anchors: dict[int, int],
+    barPcs: dict[int, set[int]], barMidis: dict[int, dict[int, int]],
 ) -> list[dict[str, Any]]:
     motifComps: list[dict[str, Any]] = []
     for mNum in sorted(targetBars):
@@ -473,12 +435,17 @@ def _canApplyTripleSwap(j: DNAHarmonicJudgment, n, sw: dict | None, spec) -> boo
     )
 
 
-def _canApplyTripleDelete(j: DNAHarmonicJudgment, n, sc: dict | None) -> bool:
-    if sc is None or n.midiPitch != j.midiPitch:
+def _isB7LoudVacuumGhost(deficit: float, h1: float, sc: dict[str, Any]) -> bool:
+    cohRaw = sc.get("phase_coherence")
+    return deficit <= -12.0 and h1 < 0.02 and cohRaw is not None and float(cohRaw) < 0.48
+
+
+def _canApplyTripleDelete(j: DNAHarmonicJudgment, n, sc: dict | None, isProt: bool = False) -> bool:
+    if sc is None or n.midiPitch != j.midiPitch or isProt or j.verdict == "protect_chromatic":
         return False
     rawV = int(n.rawVelocity) if n.rawVelocity is not None else int(n.velocity)
     deficit, h1 = float(sc.get("deficit_db", 0.0)), float(sc.get("h1_support", 1.0))
-    if deficit <= -12.0 and h1 < 0.02 and float(sc.get("phase_coherence", 1.0)) < 0.48:
+    if _isB7LoudVacuumGhost(deficit, h1, sc):
         return True
     if rawV >= 52 or float(n.confidence) >= 0.50 or h1 >= 0.035:
         return False
@@ -486,7 +453,52 @@ def _canApplyTripleDelete(j: DNAHarmonicJudgment, n, sc: dict | None) -> bool:
 
 
 def _indexCandidatesByNote(ctx: dict[str, Any], key: str) -> dict[int, dict[str, Any]]:
-    return {int(c["note_index"]): c for c in (ctx.get(key) or []) if "note_index" in c}
+    out: dict[int, dict[str, Any]] = {}
+    for c in ctx.get(key) or []:
+        if "note_index" in c:
+            idx = int(c["note_index"])
+            if idx not in out:
+                out[idx] = c
+    return out
+
+
+def _hasSimultaneousUnison(notes: list, skipIdx: int, instId: str, targetPitch: int, onsetSec: float) -> bool:
+    return any(
+        idx != skipIdx and o.instrumentId == instId and o.midiPitch == targetPitch and abs(o.onsetSec - onsetSec) <= 0.045
+        for idx, o in enumerate(notes)
+    )
+
+
+def _applySwapJudgments(
+    judgments: list[DNAHarmonicJudgment], notes: list, swapByIdx: dict[int, dict[str, Any]], instMap: dict,
+) -> set[int]:
+    swappedIndices: set[int] = set()
+    for j in judgments:
+        if j.anomalyType != "paired_swap" or j.verdict != "confirm_swap":
+            continue
+        if j.noteIndex is None or not (0 <= j.noteIndex < len(notes)) or j.noteIndex in swappedIndices:
+            continue
+        n = notes[j.noteIndex]
+        if _canApplyTripleSwap(j, n, swapByIdx.get(j.noteIndex), instMap.get(n.instrumentId)):
+            tgt = int(j.targetMidiPitch)  # type: ignore[arg-type]
+            if not _hasSimultaneousUnison(notes, j.noteIndex, n.instrumentId, tgt, n.onsetSec):
+                notes[j.noteIndex] = n.model_copy(update={"midiPitch": tgt, "source": "hybrid_verified"})
+                swappedIndices.add(j.noteIndex)
+    return swappedIndices
+
+
+def _applyDeleteJudgments(
+    judgments: list[DNAHarmonicJudgment], notes: list, spuriousByIdx: dict[int, dict[str, Any]], swappedIndices: set[int],
+) -> set[int]:
+    deleteIndices: set[int] = set()
+    for j in judgments:
+        if j.anomalyType != "spurious_note" or j.verdict != "confirm_delete":
+            continue
+        if j.noteIndex is None or not (0 <= j.noteIndex < len(notes)) or j.noteIndex in swappedIndices:
+            continue
+        if _canApplyTripleDelete(j, notes[j.noteIndex], spuriousByIdx.get(j.noteIndex)):
+            deleteIndices.add(j.noteIndex)
+    return deleteIndices
 
 
 def applyDnaHarmonicPruning(
@@ -495,41 +507,18 @@ def applyDnaHarmonicPruning(
     judgments: list[DNAHarmonicJudgment],
     eigenByokCtx: dict[str, Any] | None,
 ) -> tuple[CandidateNoteGraph, int, int]:
-    """Deterministic Triple-Judge Harmonic Repair (0 LLM tokens, ultra-conservative)."""
+    """Deterministic Triple-Judge Harmonic Repair (0 LLM tokens, ultra-conservative, swap-before-delete)."""
     if not judgments or not eigenByokCtx or not graph.notes:
         return graph, 0, 0
     spuriousByIdx = _indexCandidatesByNote(eigenByokCtx, "spurious_note_candidates")
     swapByIdx = _indexCandidatesByNote(eigenByokCtx, "paired_swap_candidates")
     instMap = {i.id: i for i in preset.instruments}
     notes = [n.model_copy() for n in graph.notes]
-    swapsApplied, deleteIndices = _applyJudgmentsToNotes(judgments, notes, swapByIdx, spuriousByIdx, instMap)
-
-    if swapsApplied == 0 and not deleteIndices:
+    swappedIndices = _applySwapJudgments(judgments, notes, swapByIdx, instMap)
+    deleteIndices = _applyDeleteJudgments(judgments, notes, spuriousByIdx, swappedIndices)
+    if not swappedIndices and not deleteIndices:
         return graph, 0, 0
-    return _rebuildPrunedGraph(graph, preset, notes, deleteIndices), swapsApplied, len(deleteIndices)
-
-
-def _applyJudgmentsToNotes(
-    judgments: list[DNAHarmonicJudgment],
-    notes: list,
-    swapByIdx: dict[int, dict[str, Any]],
-    spuriousByIdx: dict[int, dict[str, Any]],
-    instMap: dict,
-) -> tuple[int, set[int]]:
-    swapsApplied = 0
-    deleteIndices: set[int] = set()
-    for j in judgments:
-        if j.noteIndex is None or not (0 <= j.noteIndex < len(notes)):
-            continue
-        n = notes[j.noteIndex]
-        if j.anomalyType == "paired_swap" and j.verdict == "confirm_swap":
-            if _canApplyTripleSwap(j, n, swapByIdx.get(j.noteIndex), instMap.get(n.instrumentId)):
-                notes[j.noteIndex] = n.model_copy(update={"midiPitch": int(j.targetMidiPitch), "source": "hybrid_verified"})
-                swapsApplied += 1
-        elif j.anomalyType == "spurious_note" and j.verdict == "confirm_delete":
-            if _canApplyTripleDelete(j, n, spuriousByIdx.get(j.noteIndex)):
-                deleteIndices.add(j.noteIndex)
-    return swapsApplied, deleteIndices
+    return _rebuildPrunedGraph(graph, preset, notes, deleteIndices), len(swappedIndices), len(deleteIndices)
 
 
 def _rebuildPrunedGraph(
@@ -544,4 +533,5 @@ def _rebuildPrunedGraph(
     counts: dict[str, int] = {i.id: 0 for i in preset.instruments}
     for n in notes:
         counts[n.instrumentId] = counts.get(n.instrumentId, 0) + 1
-    return graph.model_copy(update={"notes": notes, "notesPerInstrument": counts})
+    # Invalidate stale quantizedSlots so downstream stages re-quantize from the repaired notes
+    return graph.model_copy(update={"notes": notes, "notesPerInstrument": counts, "quantizedSlots": []})

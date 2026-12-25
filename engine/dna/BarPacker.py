@@ -302,6 +302,7 @@ def _packInstrumentBarNode(
     shard = extractLaplaceShard(
         barAudio, sampleRate, instNotes, cqtCfg=ccfg,
         precomputedCqt=barCqt, recMap=recMap, instrumentId=spec.id,
+        barStartSec=t0, barEndSec=t1,
     )
     b3 = _buildBasis3(spec, instNotes, recMap)
     relReg = computeRelRegisterNorm([n.midiPitch for n in instNotes], spec)
