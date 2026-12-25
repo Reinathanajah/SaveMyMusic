@@ -120,7 +120,7 @@ def slice_padded_array(x: np.ndarray, slice_length: int, slice_hop: int, pad: bo
     remaining = (x.shape[1] - slice_length) % slice_hop
 
     if pad and remaining > 0:
-        padding = np.zeros((x.shape[0], slice_length - remaining))
+        padding = np.zeros((x.shape[0], slice_length - remaining), dtype=np.float32)
         x = np.hstack((x, padding))
         num_slices += 1
 

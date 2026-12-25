@@ -658,3 +658,57 @@ def test_ghp05_neural_frontend_fuses_seed_midi_before_sync_beats_and_keys(
     )
     assert callOrder == ["fuseSeedMidi", "_syncNeuralBeatsAndKeys"]
 
+
+def test_b5_02_run_frontend_stage_forwards_yourmt3_adapter_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """[B5-02] runFrontendStage forwards cfg.yourmt3AdapterPath through _runNeuralFrontend to transcribeOrchestraNeural."""
+    adapterFile = tmp_path / "custom_yourmt3_lora.pt"
+    adapterFile.write_bytes(b"stub-yourmt3-adapter")
+    captured: dict[str, Any] = {}
+
+    def _spyOrch(**kwargs: Any) -> CandidateNoteGraph:
+        captured["adapterPath"] = kwargs.get("adapterPath")
+        return CandidateNoteGraph(
+            presetName="chamber_strings",
+            tempoBpm=100.0,
+            timeSigNum=4,
+            timeSigDen=4,
+            durationSec=20.0,
+            notes=[NoteEvent(instrumentId="violin_1", midiPitch=69, onsetSec=0.2, offsetSec=0.8, velocity=80)],
+        )
+
+    fakeCkpt = tmp_path / "model.ckpt"
+    fakeCkpt.write_bytes(b"stub-ckpt")
+    monkeypatch.setattr(fe_mod, "DEFAULT_YOURMT3_CKPT", fakeCkpt)
+    monkeypatch.setattr(fe_mod, "transcribeOrchestraNeural", _spyOrch)
+    monkeypatch.setattr(fe_mod, "_syncNeuralBeatsAndKeys", lambda **k: (k["graph"], k["structure"]))
+
+    preset = loadPreset("chamber_strings")
+    cfg = EngineConfig(preset="chamber_strings", yourmt3AdapterPath=adapterFile)
+    routing = FeatureRoutingPlan(
+        presetName="chamber_strings",
+        ensembleTier="tier_2_chamber",
+        presetInstrumentCount=len(preset.instruments),
+        logicalPlayerCount=len(preset.instruments),
+        primaryArchetype="bowed_strings",
+        pitchFrontend="yourmt3_orchestra",
+    )
+    out = runFrontendStage(
+        audio=np.zeros(44100 * 2, dtype=np.float32),
+        sr=44100,
+        structure=_makeStructureWithSegment(20.0),
+        preset=preset,
+        store=SimpleNamespace(),  # type: ignore[arg-type]
+        prior=SimpleNamespace(),  # type: ignore[arg-type]
+        hallProf=_makeHall(),
+        routingPlan=routing,
+        cfg=cfg,
+        codecProfile="none",
+        effectiveDynKey="mf",
+        effectiveRunId="b5_02_yourmt3_test",
+        seedNotes=None,
+    )
+    assert out.neuralOrchMode is True
+    assert captured["adapterPath"] == adapterFile
+

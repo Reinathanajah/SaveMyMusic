@@ -291,3 +291,56 @@ def test_rf2b3_19_residual_tuning_shift_prevents_double_shift_on_tuned_hotdb() -
         hallProfile=_mkHall(tuningCents=50.0), cqtCfg=cqtCfg,
     )
     assert featsRaw[0, 0] > -5.0, f"Untuned HotSpectralDB failed residual +1.5 bin shift: surp={featsRaw[0,0]:.2f}"
+
+
+def test_b5_01_archetype_forwarding_and_cross_bar_sustain_carryover() -> None:
+    """[B5-01] Forward archetype to pitchPhaseCoherence & include cross-bar sustained notes in activeBarMap."""
+    from engine.synthesis.BusFeatureExtract import _mapNoteIndicesToBars
+
+    cqtCfg = CQTConfig()
+    F, nT = cqtCfg.nBins, 400
+    tpl60 = _mkTpl(60, cqtCfg)
+    tpl64 = _mkTpl(64, cqtCfg)
+    vCqt = np.zeros((F, nT), dtype=np.float64)
+    fsec = cqtCfg.frameDurationSec
+    fStart1, fEnd1 = int(round(0.2 / fsec)), min(nT, int(round(3.8 / fsec)))
+    fStart2, fEnd2 = int(round(2.2 / fsec)), min(nT, int(round(3.5 / fsec)))
+    vCqt[:, fStart1:fEnd1] += tpl60[:, None] * 1.5
+    vCqt[:, fStart2:fEnd2] += tpl64[:, None] * 1.0
+    hot = _mkHotDb(vCqt, cqtCfg)
+    mb = _mkBasis([60, 64], cqtCfg)
+    hall = _mkHall()
+
+    seenArchetypes: list[str] = []
+    origCoh = hot.pitchPhaseCoherence
+
+    def _spyCoh(midiPitch: int, f0Idx: int, f1Idx: int, archetype: str = "hammered_plucked_poly") -> float:
+        seenArchetypes.append(archetype)
+        return origCoh(midiPitch, f0Idx, f1Idx, archetype=archetype)
+
+    hot.pitchPhaseCoherence = _spyCoh  # type: ignore[method-assign]
+    nSust = NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.2, offsetSec=3.8, velocity=84)
+    nBar2 = NoteEvent(instrumentId="piano_rh", midiPitch=64, onsetSec=2.2, offsetSec=3.5, velocity=80)
+    bounds = [(1, 0.0, 2.0), (2, 2.0, 4.0)]
+
+    mapped = _mapNoteIndicesToBars([nSust, nBar2], bounds)
+    assert len(mapped) == 3, f"Expected (onsetBarMap, activeBarMap, validMask), got len={len(mapped)}"
+    onsetMap, activeMap, validMask = mapped
+    assert onsetMap[1] == [0] and onsetMap[2] == [1]
+    assert activeMap[1] == [0] and activeMap[2] == [0, 1]
+    assert bool(validMask.all())
+
+    feats, rep, maskOut = extractBusNoteFeatures(
+        notes=[nSust, nBar2], hotDb=hot, multiBasis=mb, barBounds=bounds,
+        hallProfile=hall, cqtCfg=cqtCfg, archetype="bowed_strings", returnValidMask=True,
+    )
+    assert seenArchetypes and all(a == "bowed_strings" for a in seenArchetypes)
+    assert bool(maskOut.all())
+    assert rep.barTraces[1].finalResidual < 0.45, f"Bar 2 missed cross-bar carryover sustain: res={rep.barTraces[1].finalResidual}"
+
+    ss = computeBusSelfSupervisedTargets(
+        notes=[nSust, nBar2], hotDb=hot, multiBasis=mb, barBounds=bounds,
+        hallProfile=hall, cqtCfg=cqtCfg, archetype="bowed_strings",
+    )
+    assert bool(ss["note_valid_mask"].all())
+    assert feats.shape == (2, BUS_NOTE_FEAT_DIM)

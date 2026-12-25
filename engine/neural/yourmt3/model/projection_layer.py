@@ -122,6 +122,15 @@ class MultiChannelLinearProjection(nn.Module):
             self.linear = nn.Identity()
         else:
             self.linear = nn.Linear(in_features=self.linear_in_dim, out_features=out_dim, bias=False)
+        self.channel_residual: nn.Linear | None = None
+
+    def attach_channel_residual(self) -> nn.Linear:
+        if self.channel_residual is None:
+            layer = nn.Linear(in_features=self.out_dim, out_features=self.out_dim, bias=True)
+            nn.init.zeros_(layer.weight)
+            nn.init.zeros_(layer.bias)
+            self.channel_residual = layer
+        return self.channel_residual
 
     def forward(self, x):
         """
@@ -132,7 +141,10 @@ class MultiChannelLinearProjection(nn.Module):
             x: (B, C_target, T, D_target)
         """
         x = rearrange(x, 'b t (c1 c2) d -> b c1 t (c2 d)', c1=self.linear_in_ch, c2=self.in_ch_per_group)
-        return self.linear(x)
+        out = self.linear(x)
+        if getattr(self, "channel_residual", None) is not None:
+            out = out + self.channel_residual(out)
+        return out
 
 
 def get_multi_channel_projection_layer(input_shape: Tuple[int], output_shape: Tuple[int], proj_type: str) -> nn.Module:

@@ -18,7 +18,7 @@ from engine.conductor.GlobalController import runGlobalController
 from engine.conductor.RhythmQuantizer import quantizeGraphDp
 from engine.Config import EngineConfig, loadPreset
 from engine.coupled.ScoreMotifGraph import _noteWeight, buildScoreMotifGraph, buildScoreMotifGraphFromArrays
-from engine.coupled.StateTensor import SINGLE_WRITER_OWNERS, BeatClockLedger, StateTensor
+from engine.coupled.StateTensor import SINGLE_WRITER_OWNERS, BeatClockLedger, StateTensor, T5FusionSummary
 from engine.ingress.CodecProfile import _CODEC_CURVE_PARAMS, resolveEffectiveCodecProfile
 from engine.ingress.FFmpegLoader import decodeAudio
 from engine.ingress.HallReverb import estimateHallAcoustics
@@ -100,10 +100,10 @@ class DagAuditSummary:
 
 TWELVE_WAVE_SPECS: tuple[WaveSpec, ...] = (
     WaveSpec(1, "ingress_acoustics", ("A1", "A2", "A21", "A22", "A23"), (), ("audioMeta", "hotSpectralDb", "structurePre", "routingPlan"), ("R15",)),
-    WaveSpec(2, "frontend_decode_and_cache", ("A3", "A4", "A8", "A14", "A17"), ("audioMeta", "hotSpectralDb", "structurePre", "routingPlan"), ("transkunCache", "yourmt3Cache", "posteriors"), ("R2", "R3", "R12", "R14", "R15")),
+    WaveSpec(2, "frontend_decode_and_cache", ("A3", "A4", "A8", "A14", "A17"), ("audioMeta", "hotSpectralDb", "structurePre", "routingPlan"), ("transkunCache", "yourmt3Cache", "posteriors", "t5Fusion"), ("R2", "R3", "R12", "R14", "R15")),
     WaveSpec(3, "beat_clock_and_bus_baseline", ("A5", "A6", "A24", "A25"), ("audioMeta", "hotSpectralDb", "structurePre", "posteriors"), ("beatClockLedger", "busBaseline"), ("R1", "R15", "R16")),
     WaveSpec(4, "articulation_mixer_form", ("A7", "A10", "A11", "A15", "A16", "A20"), ("audioMeta", "hotSpectralDb", "routingPlan", "beatClockLedger", "busBaseline"), ("mixerSolution", "motifLedger"), ("R6", "R15")),
-    WaveSpec(5, "dual_band_and_global_controller", ("A9", "A12", "A13", "A26"), ("hotSpectralDb", "routingPlan", "beatClockLedger", "mixerSolution", "motifLedger"), ("t5Fusion",), ("R8", "R11", "R14", "R15")),
+    WaveSpec(5, "dual_band_and_global_controller", ("A9", "A12", "A13", "A26"), ("hotSpectralDb", "routingPlan", "beatClockLedger", "mixerSolution", "motifLedger", "t5Fusion"), (), ("R8", "R11", "R14", "R15")),
     WaveSpec(6, "conductor_rtree_and_dna_bridge", ("A18", "A19", "A27"), ("routingPlan", "beatClockLedger", "motifLedger", "mixerSolution"), ("dnaPrior",), ("R7", "R15")),
     WaveSpec(7, "hybrid_ropetree_ms4_residuals", ("A28", "A29"), ("hotSpectralDb", "beatClockLedger", "dnaPrior", "busBaseline"), ("ropeResidualOverrides",), ("R4", "R5", "R15", "R16")),
     WaveSpec(8, "eigen_newton_and_dna_judge", ("A30",), ("hotSpectralDb", "routingPlan", "dnaPrior", "ropeResidualOverrides"), ("eigenReport",), ("R4", "R5", "R15")),
@@ -266,7 +266,8 @@ def _runWave4And5(
         graph=graph, audio=audio, preset=preset, sampleRate=sr, hallProfile=hallProf,
         stateTensor=stateTensor, mixerSolution=mixerSol,
     )
-    _commitSlotIfUnwritten(stateTensor, "t5Fusion", "PosteriorAttributeFuser", {"soloPianoMode": fe.soloPianoMode})
+    if "t5Fusion" in stateTensor.slots:
+        stateTensor.readSlot("t5Fusion", "GlobalController")
     return graph, mixerSol, sphereProf, residualBars
 
 
@@ -428,6 +429,12 @@ def runCoupled12WaveGraph(
             _commitSlotIfUnwritten(stateTensor, "transkunCache", "TranskunCacheBridge", len(stateTensor.transkunSegments))
             _commitSlotIfUnwritten(stateTensor, "yourmt3Cache", "YourMT3CacheBridge", len(stateTensor.yourmt3Segments))
             _commitSlotIfUnwritten(stateTensor, "posteriors", "NeuralFrontend", len(stateTensor.posteriors))
+            _commitSlotIfUnwritten(
+                stateTensor,
+                "t5Fusion",
+                "PosteriorAttributeFuser",
+                T5FusionSummary(applied=False, soloPianoMode=fe.soloPianoMode, notesProcessed=len(fe.graph.notes)),
+            )
             graph, structure = fe.graph, fe.structure
             itersDone, meanSliceRes = fe.itersDone, fe.meanSliceRes
 

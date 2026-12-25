@@ -293,3 +293,103 @@ def test_rf2b4_05_resolve_meter_beat_step_rejects_invalid_tempo_bpm() -> None:
         with pytest.raises(ValueError, match="tempoBpm"):
             _resolveMeterBeatStep(badG)
 
+
+def test_b5_05b_acoustic_uncertainty_bell_vacuum_firewall_and_bounded_dna_bias(tmp_path: Path) -> None:
+    """[B5-05b] g_ac vacuum==0, loud S0=+8.5 <0.10, gray S0=-1.34 >0.95, |d_ell|<=1.20, 0 engine.dna imports."""
+    import ast
+    from engine.coupled.DampedBeliefReinforcement import (
+        DNA_LOG_ODDS_CAP,
+        acousticUncertaintyBell,
+        computeBoundedDnaBias,
+    )
+
+    # 1. Zero engine.dna.* imports in DampedBeliefReinforcement.py (no circular import)
+    src = Path("engine/coupled/DampedBeliefReinforcement.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    dnaImports = [
+        node.module for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("engine.dna")
+    ]
+    assert dnaImports == [], f"Forbidden engine.dna import in DampedBeliefReinforcement: {dnaImports}"
+
+    # 2. Acoustic uncertainty bell calibration & Hallucination Firewall
+    acVac = AcousticGrayZoneResult(
+        midiPitch=64, tSec=2.1, durSec=0.12, channel="veto_silence", passesAcoustic=False,
+        zScore=0.0, marginS0=-12.0, bmrDb=0.0, cohS4=0.0, medSnrDb=0.0, atkJumpDb=0.0,
+        eigenDeltaDb=0.0, frameRmsRelDb=-40.0, reason="vacuum",
+    )
+    acLoud = AcousticGrayZoneResult(
+        midiPitch=64, tSec=2.1, durSec=0.12, channel="A1_signal", passesAcoustic=True,
+        zScore=3.5, marginS0=8.5, bmrDb=0.0, cohS4=0.9, medSnrDb=14.0, atkJumpDb=8.0,
+        eigenDeltaDb=2.0, frameRmsRelDb=-1.0, reason="loud",
+    )
+    acGray = AcousticGrayZoneResult(
+        midiPitch=64, tSec=2.1, durSec=0.12, channel="A1_signal", passesAcoustic=True,
+        zScore=0.65, marginS0=-1.34, bmrDb=0.0, cohS4=0.65, medSnrDb=7.0, atkJumpDb=4.0,
+        eigenDeltaDb=0.8, frameRmsRelDb=-4.0, reason="gray",
+    )
+    assert acousticUncertaintyBell(acVac) == 0.0
+    assert acousticUncertaintyBell(acLoud) < 0.10
+    assert acousticUncertaintyBell(acGray) > 0.95
+
+    # 3. DNA bias strictly clipped to [-1.20, +1.20] and == 0.0 in vacuum
+    assert DNA_LOG_ODDS_CAP == pytest.approx(1.20, abs=1e-9)
+    assert computeBoundedDnaBias(acVac, 1.0, 99.0) == 0.0
+    assert computeBoundedDnaBias(acGray, 1.0, 50.0) == pytest.approx(1.20, abs=1e-9)
+    assert computeBoundedDnaBias(acGray, 1.0, -50.0) == pytest.approx(-1.20, abs=1e-9)
+
+    # 4. Run end-to-end BP with DNA bias: vacuum still invents 0 notes, gray-zone gets bounded lift, contraction < 1.0
+    g = _makeGraph(nBars=4, notesPerBar=25)
+    arb = _makeArb()
+    propGray = GapWitnessProposal(2, 0, 1, "piano_rh", 64, 2.10, 0.12, "S1_subset4", 3, 0, (1, 3, 4), 0, 0.72, "gray")
+    with StateTensor.openRun("b5_05b_bp", scratchRoot=tmp_path) as z:
+        with patch("engine.coupled.DampedBeliefReinforcement.queryAcousticGrayZone", return_value=acVac):
+            outVac = runDampedBeliefReinforcement(
+                g, arb, stateTensor=z, totalMeasures=4, proposalsOverride=[propGray],
+                dnaAlphaBar=1.0, dnaBarAlphas={2: 1.0}, dnaPitchLogPriors={(2, 64): 50.0},
+            )
+        assert outVac.decisions == []
+
+        with patch("engine.coupled.DampedBeliefReinforcement.queryAcousticGrayZone", return_value=acGray):
+            outNoDna = runDampedBeliefReinforcement(
+                g, arb, stateTensor=z, totalMeasures=4, proposalsOverride=[propGray],
+            )
+            outWithDna = runDampedBeliefReinforcement(
+                g, arb, stateTensor=z, totalMeasures=4, proposalsOverride=[propGray],
+                dnaAlphaBar=0.80, dnaBarAlphas={2: 0.80}, dnaPitchLogPriors={(2, 64): 1.50},
+            )
+        assert outWithDna.maxContractionRatio < 1.0
+        assert len(outWithDna.decisions) == 1
+        if outNoDna.decisions:
+            assert outWithDna.decisions[0].finalLogOdds > outNoDna.decisions[0].finalLogOdds
+
+
+def test_b5b_03_soft_dna_summary_leaf_wiring_zero_dna_imports(tmp_path: Path) -> None:
+    """[B5B-03] runDampedBeliefReinforcement reads SoftDnaSummary from SchemaBase (0 engine.dna imports)."""
+    from engine.SchemaBase import SoftDnaSummary
+
+    g = _makeGraph(nBars=4, notesPerBar=25)
+    arb = _makeArb()
+    propGray = GapWitnessProposal(2, 0, 1, "piano_rh", 64, 2.10, 0.12, "S1_subset4", 3, 0, (1, 3, 4), 0, 0.72, "gray")
+    acGray = AcousticGrayZoneResult(
+        midiPitch=64, tSec=2.1, durSec=0.12, channel="A1_signal", passesAcoustic=True,
+        zScore=0.65, marginS0=-1.34, bmrDb=0.0, cohS4=0.65, medSnrDb=7.0, atkJumpDb=4.0,
+        eigenDeltaDb=0.8, frameRmsRelDb=-4.0, reason="gray",
+    )
+    soft = SoftDnaSummary(dominantStyle="chopin", alphaBar=0.80, chromaticTolerance=0.52, barAlphas={2: 0.80}, barStyles={2: "chopin"})
+    with StateTensor.openRun("b5b_03_soft", scratchRoot=tmp_path) as z:
+        with patch("engine.coupled.DampedBeliefReinforcement.queryAcousticGrayZone", return_value=acGray):
+            outScalar = runDampedBeliefReinforcement(
+                g, arb, stateTensor=z, totalMeasures=4, proposalsOverride=[propGray],
+                dnaAlphaBar=0.80, dnaBarAlphas={2: 0.80}, dnaPitchLogPriors={(2, 64): 1.50},
+            )
+            outSoft = runDampedBeliefReinforcement(
+                g, arb, stateTensor=z, totalMeasures=4, proposalsOverride=[propGray],
+                softDna=soft, dnaPitchLogPriors={(2, 64): 1.50},
+            )
+    assert len(outSoft.decisions) == 1
+    assert outSoft.decisions[0].finalLogOdds == pytest.approx(outScalar.decisions[0].finalLogOdds, abs=1e-9)
+    assert outSoft.maxContractionRatio < 1.0
+
+
+

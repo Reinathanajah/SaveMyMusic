@@ -518,3 +518,38 @@ def test_rf2_01_reject_bool_in_numeric_fields() -> None:
     # Real bool fields (e.g. isAdvisoryRedNote, mixerBypassed) remain valid
     okNote = NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.0, offsetSec=1.0, isAdvisoryRedNote=True, source="advisory_red_imputation")
     assert okNote.isAdvisoryRedNote is True
+
+
+def test_b5b_02_soft_dna_summary_leaf_frozen_and_graph_carrier() -> None:
+    """[B5B-02] SoftDnaSummary(FrozenCamelModel) in SchemaBase & re-exported in Schema + CandidateNoteGraph.softDnaSummary."""
+    from engine.Schema import SoftDnaSummary as SchemaSoftDnaSummary
+    from engine.SchemaBase import SoftDnaSummary
+
+    assert SchemaSoftDnaSummary is SoftDnaSummary
+    defaultS = SoftDnaSummary()
+    assert defaultS.dominantStyle == "unknown"
+    assert defaultS.alphaBar == 0.0
+    assert defaultS.chromaticTolerance == 0.35
+    assert defaultS.barAlphas == {} and defaultS.barStyles == {}
+
+    s = SoftDnaSummary(
+        dominantStyle="chopin", alphaBar=0.353, chromaticTolerance=0.52,
+        barAlphas={1: 0.30, 2: 0.40}, barStyles={1: "chopin", 2: "chopin"},
+    )
+    with pytest.raises(ValidationError):
+        s.alphaBar = 0.9  # type: ignore[misc]
+    with pytest.raises(ValidationError):
+        SoftDnaSummary(barAlphas={1: 1.5})
+    with pytest.raises(ValidationError):
+        SoftDnaSummary(barAlphas={1: float("nan")})
+    with pytest.raises(ValidationError):
+        SoftDnaSummary(alphaBar=-0.1)
+
+    dumped = s.model_dump()
+    assert dumped["dominant_style"] == "chopin" and dumped["alpha_bar"] == pytest.approx(0.353)
+    assert SoftDnaSummary.model_validate(dumped) == s
+
+    g = CandidateNoteGraph(presetName="solo_piano", durationSec=4.0, tempoBpm=120.0, softDnaSummary=s)
+    assert g.softDnaSummary == s
+    assert CandidateNoteGraph.model_validate(g.model_dump()).softDnaSummary == s
+

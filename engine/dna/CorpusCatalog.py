@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import csv
+import hashlib
+import json
 import re
 import unicodedata
+from collections.abc import Iterable, Sequence
 from pathlib import Path
+from typing import Any
 from urllib.parse import unquote
 
 from engine.Config import DATA_DIR
@@ -24,6 +29,8 @@ HOLD_OUT_PATTERNS: tuple[str, ...] = (
     "peer_gynt",
     "don_juan",
     "donjuan",
+    "strauss_op_20",
+    "strauss_op20",
     "bwv_1007",
     "bwv1007",
     "bwv_1011",
@@ -35,6 +42,13 @@ HOLD_OUT_PATTERNS: tuple[str, ...] = (
     "bach10",
     "urmp_test",
     "urmp-test",
+    "musicnet_test",
+    "musicnet-test",
+    "maestro_v3_test",
+    "maestro_test",
+    "smd_holdout",
+    "maps_holdout",
+    "trios_holdout",
     "volodos",
     "yuja",
     "bumblebee",
@@ -194,6 +208,8 @@ _EXTRA_HOLDOUT_REGEXES: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?<![a-z0-9])op(?:us)?\s+25(?:\s+no)?\s+11(?![0-9])"),
     re.compile(r"(?<![a-z0-9])grieg(?:\s+[a-z0-9]+){0,4}\s+op(?:us)?\s+46(?:\s+no)?\s+(?:4|iv)(?![a-z0-9])"),
     re.compile(r"(?<![a-z0-9])bach\s+10(?![0-9])"),
+    re.compile(r"(?<![a-z0-9])strauss(?:\s+[a-z0-9]+){0,4}\s+op(?:us)?\s+20(?![0-9])"),
+    re.compile(r"(?<![a-z0-9])(?:urmp|music\s*net|maestro)(?:\s+v\s*3)?\s+test(?![a-z])"),
 )
 
 _HOLD_OUT_NORM_REGEXES: tuple[re.Pattern[str], ...] = (
@@ -205,6 +221,80 @@ _HOLD_OUT_NORM_REGEXES: tuple[re.Pattern[str], ...] = (
 def isHeldOutPath(pathOrUrl: str) -> bool:
     norm = _normalizeHoldoutText(str(pathOrUrl))
     return any(rx.search(norm) for rx in _HOLD_OUT_NORM_REGEXES)
+
+
+def _sha256File(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        while chunk := fh.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest().lower()
+
+
+def _filterDictRows(items: Any) -> list[dict[str, Any]]:
+    return [r for r in items if isinstance(r, dict)]
+
+
+def _loadManifestRecords(manifestPath: Path) -> list[dict[str, Any]]:
+    suf = manifestPath.suffix.lower()
+    if suf == ".jsonl":
+        lines = manifestPath.read_text(encoding="utf-8").splitlines()
+        return _filterDictRows(json.loads(ln) for ln in lines if ln.strip())
+    if suf == ".csv":
+        with manifestPath.open("r", encoding="utf-8", newline="") as fh:
+            return [dict(row) for row in csv.DictReader(fh)]
+    raw = json.loads(manifestPath.read_text(encoding="utf-8"))
+    if isinstance(raw, list):
+        return _filterDictRows(raw)
+    if isinstance(raw, dict):
+        for key in ("items", "entries", "records"):
+            if isinstance(raw.get(key), list):
+                return _filterDictRows(raw[key])
+    raise ValueError(f"Unsupported dataset manifest structure in {manifestPath}")
+
+
+def _collectBlockedHashes(
+    holdoutHashes: Iterable[str] | dict[str, str] | None,
+    holdoutAudioDirs: Sequence[Path] | None,
+) -> set[str]:
+    blocked: set[str] = set()
+    if isinstance(holdoutHashes, dict):
+        blocked.update(str(v).strip().lower() for v in holdoutHashes.values() if str(v).strip())
+    elif holdoutHashes is not None:
+        blocked.update(str(v).strip().lower() for v in holdoutHashes if str(v).strip())
+    for d in holdoutAudioDirs or ():
+        root = Path(d)
+        if root.is_dir():
+            for p in root.rglob("*"):
+                if p.is_file():
+                    blocked.add(_sha256File(p))
+    return blocked
+
+
+def verifyDatasetHoldoutFirewall(
+    datasetManifestPath: Path | str,
+    holdoutHashes: Iterable[str] | dict[str, str] | None = None,
+    holdoutAudioDirs: Sequence[Path] | None = None,
+) -> dict[str, int]:
+    """Fail-loud holdout firewall verifying normalized work keys/paths AND audio SHA-256 digests."""
+    mPath = Path(datasetManifestPath)
+    if not mPath.is_file():
+        raise FileNotFoundError(f"Dataset manifest not found: {mPath}")
+    records = _loadManifestRecords(mPath)
+    blocked = _collectBlockedHashes(holdoutHashes, holdoutAudioDirs)
+    leaks: list[str] = []
+    for idx, rec in enumerate(records):
+        for keyField in ("work_key", "workKey", "piece_id", "pieceId", "path", "audio_path", "score_path"):
+            val = rec.get(keyField)
+            if val and isHeldOutPath(str(val)):
+                leaks.append(f"row[{idx}].{keyField}={val!r}")
+        for hashField in ("audio_sha256", "audioSha256", "sha256"):
+            hVal = str(rec.get(hashField) or "").strip().lower()
+            if hVal and hVal in blocked:
+                leaks.append(f"row[{idx}].{hashField}={hVal[:12]} (sha256 holdout match)")
+    if leaks:
+        raise ValueError(f"Holdout firewall violation ({len(leaks)} leaks): " + "; ".join(leaks[:8]))
+    return {"checked": len(records), "leaks": 0, "blockedHashesCount": len(blocked)}
 
 
 def _slugifyPieceId(raw: str) -> str:

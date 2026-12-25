@@ -16,6 +16,7 @@ from engine.Schema import (
     _DYNAMICS_RANK, CandidateNoteGraph, HairpinEvent, InstrumentationPreset, InstrumentSpec,
     NoteEvent, TempoChangeEvent, TempoCurveEvent,
 )
+from engine.SchemaBase import DYNAMICS_ORDER_8
 from engine.structure.KeyDetector import detectKeyFromNotes
 
 STYLE_CATALOG: dict[str, tuple[str, str]] = {
@@ -32,8 +33,7 @@ _STYLE_EXPRESSION_WORD: dict[str, str] = {
 }
 _STEP_TO_PC = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 _BEAT_UNIT_Q = {"whole": 4.0, "half": 2.0, "quarter": 1.0, "eighth": 0.5, "16th": 0.25}
-_VALID_DYNS = frozenset(("ppp", "pp", "p", "mp", "mf", "f", "ff", "fff"))
-_DYN_NORM_MAP = {"ppp": "pp", "fff": "ff"}
+_VALID_DYNS = frozenset(DYNAMICS_ORDER_8)
 _RIT_PAT = re.compile(r"\b(?:rit(?:ardando|enuto)?|rall(?:entando)?)\b\.?", re.IGNORECASE)
 _ACCEL_PAT = re.compile(r"\b(?:accel(?:erando)?|stringendo)\b\.?", re.IGNORECASE)
 _BPM_MIN, _BPM_MAX, _MIN_NOTE_DUR_SEC = 20.0, 360.0, 0.015
@@ -49,10 +49,10 @@ def _foldPitchToSpec(pitch: int, spec: InstrumentSpec) -> int:
 
 
 def _dynFromVelocity(vel: int) -> str:
-    for thresh, dyn in ((42, "pp"), (60, "p"), (76, "mp"), (92, "mf"), (110, "f")):
+    for thresh, dyn in ((28, "ppp"), (44, "pp"), (60, "p"), (74, "mp"), (88, "mf"), (104, "f"), (118, "ff")):
         if vel < thresh:
             return dyn
-    return "ff"
+    return "fff"
 
 
 def _velFromDyn(dyn: str) -> int:
@@ -224,7 +224,7 @@ def _handleXmlDirection(child: ET.Element, pid: str, cursorSec: float, mBpm: flo
     if dynParent is not None and len(list(dynParent)) > 0:
         cand = list(dynParent)[0].tag.lower()
         if cand in _VALID_DYNS:
-            curDyn = _DYN_NORM_MAP.get(cand, cand)
+            curDyn = cand
             staffDyns[sNum] = curDyn
     _updateOpenWedge(child, pid, cursorSec, staffDyns.get(sNum, curDyn), openWedges, rawHairpins)
     _appendTempoWordCurve(child, cursorSec, mBpm, barQuarters, tempoCurves)

@@ -458,7 +458,7 @@ def test_wp3_5_virtuoso_volodos_yuja_feature_export(
 ) -> None:
     """[WP3-5] Real virtuoso Bus feature export on Volodos & Yuja Wang strict blind holdout shards."""
     holdoutDir = PROJECT_ROOT / "data/training_shards/piano/strict_blind_holdout"
-    audioDir = PROJECT_ROOT / "data/training_audio/virtuoso_unaligned"
+    audioDir = PROJECT_ROOT / "data/blind_benchmarks/virtuoso_holdout"
     cases = [
         ("volodos_turkish_march", audioDir / "volodos_turkish_march.m4a", holdoutDir / "volodos_turkish_march.npz", 24.0),
         ("yuja_wang_bumblebee", audioDir / "yuja_wang_bumblebee.m4a", holdoutDir / "yuja_wang_bumblebee.npz", 24.0),

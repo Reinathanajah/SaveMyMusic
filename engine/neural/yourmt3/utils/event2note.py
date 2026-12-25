@@ -27,7 +27,6 @@ from engine.neural.yourmt3.utils.note_event_dataclasses import Event, Note, Note
 
 MINIMUM_OFFSET_SEC = 0.01
 _DRUM_PROGRAM = 128
-_MAX_SHIFT_TICKS = 1000
 _DEFAULT_TPS = 100
 _DEFAULT_MAX_NOTE_DURATION_SEC = 16.0
 
@@ -111,6 +110,7 @@ def _process_main_event(
     tps: int,
     note_events: List[NoteEvent],
     last_activity: List[Tuple[int, int]],
+    max_shift_ticks: Optional[int] = None,
 ) -> bool:
     """Process one post-tie event; returns True if EOS reached."""
     ev_type = e.type
@@ -119,7 +119,7 @@ def _process_main_event(
     if ev_type in ("PAD", "UNK"):
         return False
     if ev_type == "shift":
-        if e.value <= 0 or e.value > _MAX_SHIFT_TICKS or e.value < state["last_shift"]:
+        if e.value <= 0 or e.value < state["last_shift"] or (max_shift_ticks is not None and e.value > max_shift_ticks):
             raise ValueError("Err/Shift out of range")
         state["last_shift"] = e.value
         state["tick_state"] = start_tick + e.value
@@ -150,6 +150,7 @@ def event2note_event(
     start_time: float = 0.0,
     sort: bool = True,
     tps: int = _DEFAULT_TPS,
+    max_shift_ticks: Optional[int] = None,
 ) -> Tuple[List[NoteEvent], List[NoteEvent], List[Tuple[int, int]], Counter[str]]:
     """Convert raw codec `Event` stream to `(note_events, tie_note_events, last_activity, error_counter)`."""
     if not isinstance(start_time, (int, float)) or not math.isfinite(float(start_time)) or float(start_time) < 0.0:
@@ -169,7 +170,7 @@ def event2note_event(
 
     for e in events[tie_index + 1 :]:
         try:
-            if _process_main_event(e, state, start_tick, tps, note_events, last_activity):
+            if _process_main_event(e, state, start_tick, tps, note_events, last_activity, max_shift_ticks=max_shift_ticks):
                 break
         except ValueError as ve:
             error_counter[str(ve)] += 1

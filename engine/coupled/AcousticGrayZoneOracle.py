@@ -7,7 +7,7 @@ from typing import Literal
 import librosa
 import numpy as np
 
-from engine.coupled.StateTensor import StateTensor
+from engine.coupled.StateTensor import StateTensor, normalizeCalibratedS0
 from engine.spectral.HotSpectralDB import HotSpectralDB, MIDI_MAX_88, MIDI_MIN_88
 
 AcousticChannel = Literal["A1_signal", "A2_masked", "veto_silence", "veto_vacuum", "abstain"]
@@ -62,6 +62,19 @@ def _tuningTimeScale(tuningCents: float) -> float:
     return 2.0 ** (effCents / 1200.0)
 
 
+def _resolveTranskunTimeScale(stateTensor: StateTensor | None) -> float:
+    """Resolve authoritative Transkun frame-clock timeScale from `StateTensor` (with legacy tuning fallback)."""
+    if stateTensor is None:
+        return 1.0
+    explicit = bool(getattr(stateTensor, "_transkunTimeScaleExplicit", False))
+    ts = getattr(stateTensor, "transkunTimeScale", None)
+    if ts is not None and math.isfinite(float(ts)) and float(ts) > 0.0:
+        if explicit or abs(float(ts) - 1.0) > 1e-9:
+            return float(ts)
+    tc = getattr(stateTensor, "tuningCents", 0.0)
+    return _tuningTimeScale(0.0 if tc is None else float(tc))
+
+
 def _finiteOrZero(val: float) -> float:
     f = float(val)
     return f if math.isfinite(f) else 0.0
@@ -93,7 +106,7 @@ def _queryTranskunMarginS0(stateTensor: StateTensor | None, midiPitch: int, tSec
     if not (0 <= pIdx < s0Arr.shape[0]) or s0Arr.shape[1] == 0:
         return None
     hop = max(1e-4, float(stateTensor.transkunHopSec))
-    rho = _tuningTimeScale(float(stateTensor.tuningCents))
+    rho = _resolveTranskunTimeScale(stateTensor)
     tTk = float(tSec) * rho
     postSec = min(max(float(durSec), _S0_POST_MIN_SEC), _S0_POST_MAX_SEC) * rho
     rawF0 = int(math.floor((tTk - _S0_PRE_WIN_SEC * rho) / hop))
@@ -103,7 +116,7 @@ def _queryTranskunMarginS0(stateTensor: StateTensor | None, midiPitch: int, tSec
     f1 = max(f0 + 1, min(s0Arr.shape[1], int(math.ceil((tTk + postSec) / hop))))
     vals = s0Arr[pIdx, f0:f1].astype(np.float32)
     finite = vals[np.isfinite(vals)]
-    return float(np.max(finite)) if finite.size > 0 else None
+    return normalizeCalibratedS0(float(np.max(finite)), stateTensor) if finite.size > 0 else None
 
 
 def _queryEigenDeltaDb(stateTensor: StateTensor | None, midiPitch: int, tSec: float, durSec: float) -> float | None:

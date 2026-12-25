@@ -265,3 +265,68 @@ def test_ghp36_missing_note_octave_pc_support_and_spurious_anc_absent_unprotects
     assert missingJ[1].verdict == "neutral"
     assert spuriousJ[0].verdict == "confirm_delete"
 
+
+def test_b5_05b_smooth_chromatic_tolerance_no_cliff_and_cc_cap() -> None:
+    """[B5-05b] Remove binary cliff at chromaticTolerance==0.60; smooth alphaBar shrinkage; DNABridge CC <= 14."""
+    import ast
+    from pathlib import Path
+    from engine.dna.DNABridge import chromaticProtectionScore, effectiveChromaticTolerance
+
+    # 1. Smooth monotonic effectiveChromaticTolerance & chromaticProtectionScore across 0.59..0.61 (0 cliff!)
+    vals = [
+        chromaticProtectionScore(
+            SongDNAProfile(pieceId="cliff", chromaticTolerance=ct, alphaBar=0.50, dissonanceProtectionBars=[]),
+            measureNumber=1,
+        )
+        for ct in (0.59, 0.60, 0.61)
+    ]
+    assert vals[0] < vals[1] < vals[2]
+    assert (vals[1] - vals[0]) < 0.02 and (vals[2] - vals[1]) < 0.02
+
+    dnaZeroAlpha = SongDNAProfile(pieceId="ood", chromaticTolerance=0.95, alphaBar=0.0, dissonanceProtectionBars=[])
+    assert effectiveChromaticTolerance(dnaZeroAlpha) == pytest.approx(0.35, abs=1e-4)
+
+    # 2. Non-protected bar MUST NOT abruptly flip True solely due to chromaticTolerance=0.61 cliff
+    dnaUnprot = SongDNAProfile(pieceId="no_cliff", chromaticTolerance=0.61, alphaBar=0.50, dissonanceProtectionBars=[2])
+    assert isProtectedNoteOvercorrection(0.1, 66, 21, 108, 120.0, 4, 4, dnaUnprot) is False
+    assert isProtectedNoteOvercorrection(2.1, 66, 21, 108, 120.0, 4, 4, dnaUnprot) is True
+
+    # 3. Strict CI gate: DNABridge.py LOC <= 550 and max McCabe CC <= 14
+    src = Path("engine/dna/DNABridge.py").read_text(encoding="utf-8")
+    assert len(src.splitlines()) <= 550
+    tree = ast.parse(src)
+    branchTypes = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.With, ast.AsyncWith, ast.IfExp)
+    maxCc = 0
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            cc = 1
+            for sub in ast.walk(node):
+                if isinstance(sub, branchTypes):
+                    cc += 1
+                elif isinstance(sub, ast.BoolOp):
+                    cc += len(sub.values) - 1
+                elif isinstance(sub, ast.comprehension):
+                    cc += 1 + len(sub.ifs)
+            maxCc = max(maxCc, cc)
+    assert maxCc <= 14, f"DNABridge.py violated strict CC <= 14 cap: maxCC={maxCc}"
+
+
+def test_b5b_03_soft_dna_summary_compatible_with_bridge() -> None:
+    """[B5B-03] DNABridge effectiveChromaticTolerance & adaptPriorToDna accept SoftDnaSummary smoothly."""
+    from engine.dna.DNABridge import adaptPriorToDna, effectiveChromaticTolerance
+    from engine.ropetree.OrchestrationPrior import OrchestrationPrior
+    from engine.SchemaBase import SoftDnaSummary
+
+    oodSum = SoftDnaSummary(dominantStyle="unknown", alphaBar=0.0, chromaticTolerance=0.95)
+    assert effectiveChromaticTolerance(oodSum) == pytest.approx(0.35, abs=1e-4)
+    vals = [
+        effectiveChromaticTolerance(SoftDnaSummary(dominantStyle="chopin", alphaBar=0.50, chromaticTolerance=ct))
+        for ct in (0.59, 0.60, 0.61)
+    ]
+    assert vals[0] < vals[1] < vals[2]
+    assert (vals[1] - vals[0]) < 0.02 and (vals[2] - vals[1]) < 0.02
+    prior = adaptPriorToDna(OrchestrationPrior(presetName="solo_piano"), oodSum)
+    assert prior.chromaticTolerance == pytest.approx(0.35, abs=1e-4)
+
+
+

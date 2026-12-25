@@ -28,6 +28,13 @@ _MAX_SHA256_CACHE = 256
 _NON_PIANO_KEYS = ("harpsichord", "organ", "celesta", "accordion", "synth", "clav")
 _HAND_HINTS = ("rh", "lh", "right", "left", "treble", "bass", "upper", "lower")
 _CC_TO_PEDAL: dict[int, Literal["sustain", "sostenuto", "una_corda"]] = {64: "sustain", 66: "sostenuto", 67: "una_corda"}
+_CAL_SCALAR_KEYS: dict[str, str] = {"s0_temperature": "s0Temperature", "s0Temperature": "s0Temperature", "s0_bias": "s0Bias", "s0Bias": "s0Bias"}
+_ADAPTER_META_KEYS: frozenset[str] = frozenset({"arch_meta", "adapter_meta", "upsample_mode", "use_pixel_unshuffle", "usePixelUnshuffleSkip"})
+
+
+def _normalizeDeviceKey(device: str) -> str:
+    devStr = str(device).strip()
+    return "cuda:0" if devStr == "cuda" else devStr
 
 
 class RawPianoNote(FrozenCamelModel):
@@ -74,10 +81,7 @@ def _computeFileSha256(path: Path | None) -> str:
         return cached
     h = hashlib.sha256()
     with resolved.open("rb") as fh:
-        while True:
-            chunk = fh.read(1 << 20)
-            if not chunk:
-                break
+        while chunk := fh.read(1 << 20):
             h.update(chunk)
     digest = h.hexdigest()
     if len(_FILE_SHA256_CACHE) >= _MAX_SHA256_CACHE:
@@ -99,7 +103,6 @@ def _resolveTranskunWeightPath(pkgDir: Path) -> Path:
             return cand
     try:
         import transkun as _extTranskun
-
         extWeight = Path(_extTranskun.__file__).resolve().parent / "pretrained" / "2.0.pt"
         if extWeight.exists():
             return extWeight
@@ -113,16 +116,10 @@ def _loadAdapterPayload(adapterPath: Path, device: str) -> dict[str, Any]:
 
     if adapterPath.suffix.lower() == ".safetensors":
         from safetensors.torch import load_file
-
         payload = load_file(str(adapterPath), device=str(device))
     else:
         raw = torch.load(str(adapterPath), map_location=device, weights_only=True)
-        if isinstance(raw, dict) and isinstance(raw.get("best_state_dict"), dict):
-            payload = raw["best_state_dict"]
-        elif isinstance(raw, dict) and isinstance(raw.get("state_dict"), dict):
-            payload = raw["state_dict"]
-        else:
-            payload = raw
+        payload = raw["best_state_dict"] if isinstance(raw, dict) and isinstance(raw.get("best_state_dict"), dict) else (raw["state_dict"] if isinstance(raw, dict) and isinstance(raw.get("state_dict"), dict) else raw)
     if not isinstance(payload, dict) or not payload:
         raise ValueError(f"Transkun adapter at {adapterPath} must be a non-empty tensor dict")
     return payload
@@ -144,9 +141,17 @@ def _extractLoraAlpha(val: Any, rank: int, pref: str) -> float:
     return alpha
 
 
+def _validateLoraMatrices(pref: str, matA: Any, matB: Any, adapterPath: Path) -> int:
+    import torch
+    if matA.ndim != 2 or matB.ndim != 2 or int(matA.shape[0]) <= 0 or int(matB.shape[1]) != int(matA.shape[0]):
+        raise ValueError(f"Invalid LoRA matrix shapes for '{pref}': A={tuple(matA.shape)}, B={tuple(matB.shape)}")
+    if not (bool(torch.isfinite(matA).all()) and bool(torch.isfinite(matB).all())):
+        raise ValueError(f"Non-finite LoRA tensor for '{pref}' in {adapterPath}")
+    return int(matA.shape[0])
+
+
 def _mergeOneLoraPair(pref: str, payload: dict[str, Any], modelState: dict[str, Any], adapterPath: Path) -> tuple[set[str], str]:
     import torch
-
     kA, kB, kAlpha = _resolveLoraKeys(pref, payload)
     if kA not in payload or kB not in payload:
         raise ValueError(f"Incomplete LoRA pair for '{pref}' in {adapterPath}")
@@ -154,13 +159,8 @@ def _mergeOneLoraPair(pref: str, payload: dict[str, Any], modelState: dict[str, 
     if targetKey not in modelState:
         raise KeyError(f"LoRA target '{targetKey}' not found in Transkun model")
     tgt = modelState[targetKey]
-    matA = payload[kA].to(device=tgt.device, dtype=tgt.dtype)
-    matB = payload[kB].to(device=tgt.device, dtype=tgt.dtype)
-    if matA.ndim != 2 or matB.ndim != 2 or int(matA.shape[0]) <= 0 or int(matB.shape[1]) != int(matA.shape[0]):
-        raise ValueError(f"Invalid LoRA matrix shapes for '{pref}': A={tuple(matA.shape)}, B={tuple(matB.shape)}")
-    if not (bool(torch.isfinite(matA).all()) and bool(torch.isfinite(matB).all())):
-        raise ValueError(f"Non-finite LoRA tensor for '{pref}' in {adapterPath}")
-    rank = int(matA.shape[0])
+    matA, matB = payload[kA].to(device=tgt.device, dtype=tgt.dtype), payload[kB].to(device=tgt.device, dtype=tgt.dtype)
+    rank = _validateLoraMatrices(pref, matA, matB, adapterPath)
     alpha = _extractLoraAlpha(payload[kAlpha], rank, pref) if kAlpha in payload else float(rank)
     delta = (alpha / float(rank)) * (matB @ matA)
     if tgt.ndim > 2 and tuple(delta.shape) == (int(tgt.shape[0]), int(tgt[0].numel())):
@@ -171,44 +171,102 @@ def _mergeOneLoraPair(pref: str, payload: dict[str, Any], modelState: dict[str, 
     return {kA, kB, kAlpha}, targetKey
 
 
-def _applyTranskunAdapter(model: Any, adapterPath: Path, device: str) -> None:
-    """H-11: Fail-loud Transkun adapter loader supporting LoRA (2D/Conv, PEFT/raw) & direct weight deltas."""
+def _applyCalScalarKey(model: Any, key: str, tensor: Any, adapterPath: Path) -> bool:
     import torch
+    calAttr = _CAL_SCALAR_KEYS.get(key)
+    if calAttr is None:
+        return False
+    val = float(tensor.item()) if isinstance(tensor, torch.Tensor) else float(tensor)
+    if not math.isfinite(val) or (calAttr == "s0Temperature" and val <= 0.0):
+        raise ValueError(f"Invalid Transkun calibration '{key}'={val} in {adapterPath}")
+    setattr(model, calAttr, val)
+    return True
 
-    payload = _loadAdapterPayload(adapterPath, device)
+
+def _wantsPixelUnshuffle(payload: dict[str, Any]) -> bool:
+    if any(str(k).startswith("backbone.upConv1dPixelShuffle.") for k in payload):
+        return True
+    meta = payload.get("arch_meta") or payload.get("adapter_meta")
+    sources = (meta, payload) if isinstance(meta, dict) else (payload,)
+    for src in sources:
+        if src.get("use_pixel_unshuffle") or src.get("usePixelUnshuffleSkip") or src.get("upsample_mode") == "pixel_unshuffle":
+            return True
+    return False
+
+
+def _configurePixelUnshuffleSkip(model: Any, payload: dict[str, Any], device: str) -> None:
+    import torch.nn as nn
+    if not _wantsPixelUnshuffle(payload) or not hasattr(model, "backbone"):
+        return
+    bb = model.backbone
+    bb.usePixelUnshuffleSkip = True
+    if hasattr(bb, "upConv1dPixelShuffle"):
+        return
+    w = payload.get("backbone.upConv1dPixelShuffle.weight")
+    if hasattr(w, "shape") and len(w.shape) == 3:
+        bb.upConv1dPixelShuffle = nn.Conv1d(
+            int(w.shape[1]), int(w.shape[0]), kernel_size=int(w.shape[2]), bias=("backbone.upConv1dPixelShuffle.bias" in payload)
+        ).to(device)
+    elif hasattr(bb, "upConv1dSkip"):
+        sk = bb.upConv1dSkip
+        bb.upConv1dPixelShuffle = nn.Conv1d(sk.in_channels, sk.out_channels, kernel_size=sk.kernel_size, bias=sk.bias is not None).to(device)
+
+
+def _copyDirectAdapterTensor(k: str, tensor: Any, modelState: dict[str, Any], loraTargets: set[str], adapterPath: Path) -> None:
+    import torch
+    if k in loraTargets:
+        raise ValueError(f"Conflicting LoRA and direct weight override for '{k}' in {adapterPath}")
+    if k not in modelState:
+        raise KeyError(f"Unknown Transkun adapter key '{k}' in {adapterPath}")
+    if not isinstance(tensor, torch.Tensor) or tuple(tensor.shape) != tuple(modelState[k].shape):
+        raise ValueError(f"Adapter tensor shape mismatch for '{k}' in {adapterPath}")
+    if not bool(torch.isfinite(tensor).all()):
+        raise ValueError(f"Non-finite adapter tensor for '{k}' in {adapterPath}")
+    modelState[k].copy_(tensor.to(device=modelState[k].device, dtype=modelState[k].dtype))
+
+
+def _applyTranskunAdapter(model: Any, adapterPath: Path, device: str, payload: dict[str, Any] | None = None) -> None:
+    """H-11: Fail-loud Transkun adapter loader supporting LoRA (2D/Conv, PEFT/raw), PixelUnshuffle & direct deltas."""
+    import torch
+    data = _loadAdapterPayload(adapterPath, device) if payload is None else payload
+    _configurePixelUnshuffleSkip(model, data, device)
     modelState = model.state_dict()
     sfxList = (".lora_A.weight", ".lora_B.weight", ".lora_A", ".lora_B")
-    loraPrefixes = {k[: -len(sfx)] for k in payload for sfx in sfxList if k.endswith(sfx)}
-    consumed: set[str] = set()
+    loraPrefixes = {k[: -len(sfx)] for k in data for sfx in sfxList if k.endswith(sfx)}
+    consumed: set[str] = set(_ADAPTER_META_KEYS)
     loraTargets: set[str] = set()
-
     with torch.no_grad():
         for pref in sorted(loraPrefixes):
-            keysUsed, targetKey = _mergeOneLoraPair(pref, payload, modelState, adapterPath)
+            keysUsed, targetKey = _mergeOneLoraPair(pref, data, modelState, adapterPath)
             consumed.update(keysUsed)
             loraTargets.add(targetKey)
-        for k, tensor in payload.items():
-            if k in consumed:
-                continue
-            if k in loraTargets:
-                raise ValueError(f"Conflicting LoRA and direct weight override for '{k}' in {adapterPath}")
-            if k not in modelState:
-                raise KeyError(f"Unknown Transkun adapter key '{k}' in {adapterPath}")
-            if not isinstance(tensor, torch.Tensor) or tuple(tensor.shape) != tuple(modelState[k].shape):
-                raise ValueError(f"Adapter tensor shape mismatch for '{k}' in {adapterPath}")
-            if not bool(torch.isfinite(tensor).all()):
-                raise ValueError(f"Non-finite adapter tensor for '{k}' in {adapterPath}")
-            modelState[k].copy_(tensor.to(device=modelState[k].device, dtype=modelState[k].dtype))
+        for k, tensor in data.items():
+            if k not in consumed and not _applyCalScalarKey(model, k, tensor, adapterPath):
+                _copyDirectAdapterTensor(k, tensor, modelState, loraTargets, adapterPath)
 
 
-def _loadTranskunModel(
-    device: str = "cpu",
-    weightPath: Path | None = None,
-    adapterPath: Path | None = None,
-) -> tuple[Any, int]:
-    """Load and cache in-repo Transkun 2.0 keyed by `(ckptSha256, adapterSha256, device)`."""
+def _instantiateTranskunFromMeta(confPath: Path, weightPath: Path, adapterPath: Path | None, device: str) -> Any:
+    import moduleconf
+    import torch
+    confMgr = moduleconf.parseFromFile(str(confPath))
+    model = confMgr["Model"].module.TransKun(conf=confMgr["Model"].config).to(device)
+    checkpoint = torch.load(str(weightPath), map_location=device, weights_only=False)
+    state = (
+        checkpoint["best_state_dict"] if isinstance(checkpoint, dict) and "best_state_dict" in checkpoint
+        else (checkpoint["state_dict"] if isinstance(checkpoint, dict) and "state_dict" in checkpoint else checkpoint)
+    )
+    model.load_state_dict(state, strict=True)
+    if adapterPath is not None:
+        _applyTranskunAdapter(model, adapterPath, device)
+    model.eval()
+    if hasattr(model, "backbone") and hasattr(model.backbone, "useGradientCheckpoint"):
+        model.backbone.useGradientCheckpoint = False
+    return model
+
+
+def _loadTranskunModel(device: str = "cpu", weightPath: Path | None = None, adapterPath: Path | None = None) -> tuple[Any, int]:
+    """Load and cache in-repo Transkun 2.0 keyed by `(ckptSha256, adapterSha256, normalizedDevice)`."""
     global _CACHED_TRANSKUN, _CACHED_TRANSKUN_KEY
-
     pkgDir = Path(__file__).resolve().parents[1] / "neural" / "transkun"
     confPath = pkgDir / "pretrained" / "2.0.conf"
     if not confPath.exists():
@@ -218,34 +276,12 @@ def _loadTranskunModel(
         raise FileNotFoundError(f"Transkun 2.0 weight missing at {resolvedWeight}")
     if adapterPath is not None and not adapterPath.exists():
         raise FileNotFoundError(f"Transkun adapter weight missing at {adapterPath}")
-
-    cacheKey = (_computeFileSha256(resolvedWeight), _computeFileSha256(adapterPath), str(device))
+    cacheKey = (_computeFileSha256(resolvedWeight), _computeFileSha256(adapterPath), _normalizeDeviceKey(device))
     if _CACHED_TRANSKUN is not None and _CACHED_TRANSKUN_KEY == cacheKey:
         return _CACHED_TRANSKUN
-
-    _CACHED_TRANSKUN = None
-    _CACHED_TRANSKUN_KEY = None
-
-    import moduleconf
-    import torch
-
-    confMgr = moduleconf.parseFromFile(str(confPath))
-    model = confMgr["Model"].module.TransKun(conf=confMgr["Model"].config).to(device)
-    checkpoint = torch.load(str(resolvedWeight), map_location=device, weights_only=False)
-    state = (
-        checkpoint["best_state_dict"]
-        if isinstance(checkpoint, dict) and "best_state_dict" in checkpoint
-        else (checkpoint["state_dict"] if isinstance(checkpoint, dict) and "state_dict" in checkpoint else checkpoint)
-    )
-    model.load_state_dict(state, strict=True)
-    if adapterPath is not None:
-        _applyTranskunAdapter(model, adapterPath, device)
-    model.eval()
-    if hasattr(model, "backbone") and hasattr(model.backbone, "useGradientCheckpoint"):
-        model.backbone.useGradientCheckpoint = False
-
-    _CACHED_TRANSKUN = (model, int(model.fs))
-    _CACHED_TRANSKUN_KEY = cacheKey
+    _CACHED_TRANSKUN, _CACHED_TRANSKUN_KEY = None, None
+    model = _instantiateTranskunFromMeta(confPath, resolvedWeight, adapterPath, device)
+    _CACHED_TRANSKUN, _CACHED_TRANSKUN_KEY = (model, int(model.fs)), cacheKey
     return _CACHED_TRANSKUN
 
 
@@ -349,39 +385,30 @@ def _syncFilteredPosteriors(
 
 
 def transcribePianoRawTranskun(
-    audio: np.ndarray,
-    sampleRate: int = 44100,
-    minDurationSec: float = 0.025,
-    minVelocity: int = 8,
-    device: str = "cpu",
-    stateTensor: "StateTensor | None" = None,
-    adapterPath: Path | None = None,
-    computeMarginals: bool = True,
+    audio: np.ndarray, sampleRate: int = 44100, minDurationSec: float = 0.025, minVelocity: int = 8,
+    device: str = "cpu", stateTensor: "StateTensor | None" = None, adapterPath: Path | None = None,
+    computeMarginals: bool = True, timeScale: float = 1.0,
 ) -> tuple[list[RawPianoNote], list[PedalSpan]]:
     """Transcribe unified 88-key piano using Transkun 2.0 with clean stereo downmix, clip-only norm & synced posteriors."""
     y = _prepareMonoPianoAudio(audio, sampleRate)
     minSamples = max(256, int(round(0.023 * sampleRate)))
     if len(y) < minSamples or float(np.max(np.abs(y))) < 1e-6:
         return [], []
-
     import torch
-
     model, targetFs = _loadTranskunModel(device=device, adapterPath=adapterPath)
     if sampleRate != targetFs:
         import soxr
-
         y = soxr.resample(y, sampleRate, targetFs).astype(np.float32)
-
     peak = float(np.max(np.abs(y)))
     if peak > 1.0:
         y = (y / peak * 0.95).astype(np.float32)
     elif 0.025 <= peak < 0.25:
         y = (y * (1.0 + 1.8 * ((0.25 - peak) / 0.225) ** 2)).astype(np.float32)
-
     x = torch.from_numpy(y[:, None]).to(device)
+    bridgeKw = {"timeScale": timeScale} if abs(float(timeScale) - 1.0) > 1e-9 else {}
     with torch.no_grad():
         rawEvents, rawPosteriors = transcribeWithCacheAndPosteriors(
-            model=model, x=x, stateTensor=stateTensor, computeMarginals=computeMarginals,
+            model=model, x=x, stateTensor=stateTensor, computeMarginals=computeMarginals, **bridgeKw,
         )
     return _syncFilteredPosteriors(rawEvents, rawPosteriors, minDurationSec, minVelocity, stateTensor)
 
@@ -399,15 +426,10 @@ def _rescaleViewNotes(notes: list[RawPianoNote], invRatio: float) -> list[RawPia
 
 
 def transcribePianoPhysicsMultiview(
-    audio: np.ndarray,
-    sampleRate: int = 44100,
-    tuningCents: float = 0.0,
-    hallRt60Sec: float = 0.0,
-    device: str = "cpu",
-    enableMultiview: bool = True,
+    audio: np.ndarray, sampleRate: int = 44100, tuningCents: float = 0.0, hallRt60Sec: float = 0.0,
+    device: str = "cpu", enableMultiview: bool = True,
     precomputedViews: dict[int, tuple[list[RawPianoNote], list[PedalSpan]]] | None = None,
-    stateTensor: "StateTensor | None" = None,
-    adapterPath: Path | None = None,
+    stateTensor: "StateTensor | None" = None, adapterPath: Path | None = None,
 ) -> tuple[dict[int, list[RawPianoNote]], list[PedalSpan]]:
     """Sprint 9 physics-guided multi-view frontend (1=raw, 2=440Hz, 3=dereverb) forwarding adapter & posteriors."""
     if precomputedViews is not None:
@@ -416,7 +438,6 @@ def transcribePianoPhysicsMultiview(
         vNotes = {int(k): list(v[0]) for k, v in precomputedViews.items()}
         primKey = 2 if 2 in precomputedViews else (1 if 1 in precomputedViews else next(iter(precomputedViews)))
         return vNotes, list(precomputedViews[primKey][1])
-
     yF32 = _prepareMonoPianoAudio(audio, sampleRate)
     notesV1, pedalsV1 = transcribePianoRawTranskun(
         audio=yF32, sampleRate=sampleRate, device=device, stateTensor=stateTensor, adapterPath=adapterPath
@@ -424,25 +445,19 @@ def transcribePianoPhysicsMultiview(
     views: dict[int, list[RawPianoNote]] = {1: notesV1}
     if not enableMultiview or len(yF32) < sampleRate * 4:
         return views, pedalsV1
-
     ratio, yWork = 1.0, yF32
     if abs(float(tuningCents)) >= 6.0:
         import soxr
-
         ratio = float(2.0 ** (float(tuningCents) / 1200.0))
         y440 = soxr.resample(yF32, float(sampleRate) / ratio, float(sampleRate)).astype(np.float32)
-        notesV2St, _ = transcribePianoRawTranskun(audio=y440, sampleRate=sampleRate, device=device, adapterPath=adapterPath)
-        views[2] = _rescaleViewNotes(notesV2St, 1.0 / ratio)
-        yWork = y440
-
+        notesV2St, _ = transcribePianoRawTranskun(audio=y440, sampleRate=sampleRate, device=device, adapterPath=adapterPath, timeScale=ratio)
+        views[2], yWork = _rescaleViewNotes(notesV2St, 1.0 / ratio), y440
     if float(hallRt60Sec) >= 1.25:
         from engine.ingress.HallReverb import HallAcousticProfile, applyCausalHallDereverb
-
         hpTmp = HallAcousticProfile(rt60Sec=min(4.5, max(0.15, float(hallRt60Sec))))
         yDerev = applyCausalHallDereverb(yWork, hpTmp, sampleRate=sampleRate)
-        notesV3St, _ = transcribePianoRawTranskun(audio=yDerev, sampleRate=sampleRate, device=device, adapterPath=adapterPath)
+        notesV3St, _ = transcribePianoRawTranskun(audio=yDerev, sampleRate=sampleRate, device=device, adapterPath=adapterPath, timeScale=ratio)
         views[3] = _rescaleViewNotes(notesV3St, 1.0 / ratio)
-
     return views, pedalsV1
 
 
@@ -483,32 +498,24 @@ def _pedalSpansToEvents(pedals: list[PedalSpan], maxDur: float | None = None) ->
 
 
 def transcribeSoloPianoNeural(
-    audio: np.ndarray,
-    structure: StructureMap,
-    preset: InstrumentationPreset,
-    sampleRate: int = 44100,
-    device: str = "cpu",
-    prior: "OrchestrationPrior | None" = None,
-    stateTensor: "StateTensor | None" = None,
-    adapterPath: Path | None = None,
+    audio: np.ndarray, structure: StructureMap, preset: InstrumentationPreset,
+    sampleRate: int = 44100, device: str = "cpu", prior: "OrchestrationPrior | None" = None,
+    stateTensor: "StateTensor | None" = None, adapterPath: Path | None = None,
 ) -> tuple[CandidateNoteGraph, list[PedalSpan]]:
     """Gate 1 Solo Piano Neural AMT Frontend preserving full `StructureMap` timing & pedal events."""
     if not preset.instruments:
         raise ValueError("preset.instruments must be non-empty")
-
     rawNotes, pedals = transcribePianoRawTranskun(
         audio=audio, sampleRate=sampleRate, device=device, stateTensor=stateTensor, adapterPath=adapterPath
     )
-    instIds = [i.id for i in preset.instruments]
-    maxDur = float(structure.durationSec)
+    instIds, maxDur = [i.id for i in preset.instruments], float(structure.durationSec)
     if "piano_rh" in instIds and "piano_lh" in instIds:
         notes = splitPianoHandsDp(rawNotes, rhId="piano_rh", lhId="piano_lh", prior=prior, durationSec=maxDur)
     elif len(instIds) == 2:
         sortedInsts = sorted(preset.instruments, key=lambda i: (i.midiMax, i.midiMin, i.id))
         notes = splitPianoHandsDp(rawNotes, rhId=sortedInsts[1].id, lhId=sortedInsts[0].id, prior=prior, durationSec=maxDur)
     else:
-        singleId = instIds[0]
-        notes = []
+        singleId, notes = instIds[0], []
         for rn in rawNotes:
             t0 = round(rn.onsetSec, 4)
             if t0 >= maxDur - 1e-4:
@@ -521,28 +528,17 @@ def transcribeSoloPianoNeural(
                 confidence=round(float(np.clip(rn.confidence, 0.0, 1.0)), 4) if rn.confidence is not None else 0.5,
                 voice=1, dynamic=_velocityToInitialDynamic(rn.velocity), articulation="none", source="neural_piano",
             ))
-
     counts: dict[str, int] = {i.id: 0 for i in preset.instruments}
     for n in notes:
         counts[n.instrumentId] = counts.get(n.instrumentId, 0) + 1
-
     clampedPedals = _clampPedalSpans(pedals, maxDur)
     graph = CandidateNoteGraph(
-        presetName=preset.name,
-        durationSec=structure.durationSec,
-        tempoBpm=structure.globalTempoBpm,
-        timeSigNum=structure.globalTimeSigNum,
-        timeSigDen=structure.globalTimeSigDen,
-        keyFifths=structure.globalKeyFifths,
-        keyMode=structure.globalKeyMode,
-        beatTimesSec=list(structure.beatTimesSec),
-        downbeatBeatIndices=list(structure.downbeatBeatIndices),
-        tempoChanges=list(structure.tempoChanges),
-        regimeBoundariesSec=list(structure.regimeBoundariesSec),
-        leadInSec=float(structure.leadInSec),
-        pedals=_pedalSpansToEvents(clampedPedals),
-        notes=notes,
-        nmfReconstructionError=0.0,
-        notesPerInstrument=counts,
+        presetName=preset.name, durationSec=structure.durationSec, tempoBpm=structure.globalTempoBpm,
+        timeSigNum=structure.globalTimeSigNum, timeSigDen=structure.globalTimeSigDen,
+        keyFifths=structure.globalKeyFifths, keyMode=structure.globalKeyMode,
+        beatTimesSec=list(structure.beatTimesSec), downbeatBeatIndices=list(structure.downbeatBeatIndices),
+        tempoChanges=list(structure.tempoChanges), regimeBoundariesSec=list(structure.regimeBoundariesSec),
+        leadInSec=float(structure.leadInSec), pedals=_pedalSpansToEvents(clampedPedals),
+        notes=notes, nmfReconstructionError=0.0, notesPerInstrument=counts,
     )
     return graph, clampedPedals

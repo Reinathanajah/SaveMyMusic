@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from engine.coupled.StateTensor import NotePosteriorRecord, StateTensor
+from engine.coupled.StateTensor import NotePosteriorRecord, StateTensor, normalizeCalibratedS0
 from engine.Schema import CandidateNoteGraph, NoteEvent
 from engine.spectral.HotSpectralDB import HotSpectralDB, MIDI_MAX_88, MIDI_MIN_88
 
@@ -424,13 +424,9 @@ def _buildPostShiftOnsetLookup(
 
 
 def _fuseNoteOffsetsT5(
-    note: NoteEvent,
-    rec: NotePosteriorRecord | None,
-    newOn: float,
-    sustainSpans: list[tuple[float, float]],
-    nextSamePitchOnset: float | None,
-    hotDb: HotSpectralDB,
-    hallRt60Sec: float,
+    note: NoteEvent, rec: NotePosteriorRecord | None, newOn: float, sustainSpans: list[tuple[float, float]],
+    nextSamePitchOnset: float | None, hotDb: HotSpectralDB, hallRt60Sec: float,
+    s0Temp: float = 1.0, s0Bias: float = 0.0,
 ) -> tuple[NoteEvent, NotePosteriorRecord | None, float, bool, bool]:
     baseOff = float(note.offsetSec) if float(note.offsetSec) > newOn + 1e-4 else (newOn + _MIN_NOTE_DUR_SEC)
     notatedOff, acousticOff, trimmed = computeDualOffsetsA7(
@@ -438,8 +434,7 @@ def _fuseNoteOffsetsT5(
         nextSamePitchOnset=nextSamePitchOnset, hotDb=hotDb, hallRt60Sec=hallRt60Sec,
     )
     payload = note.model_dump(by_alias=False)
-    payload["onsetSec"] = newOn
-    payload["offsetSec"] = notatedOff
+    payload["onsetSec"], payload["offsetSec"] = newOn, notatedOff
     if note.rawDurationSec is None:
         payload["rawDurationSec"] = max(1e-6, round(notatedOff - newOn, 6))
     updatedNote = NoteEvent.model_validate(payload)
@@ -448,7 +443,8 @@ def _fuseNoteOffsetsT5(
             midiPitch=rec.midiPitch, onsetSec=newOn, offsetSec=notatedOff,
             acousticOffsetSec=acousticOff, notatedOffsetSec=notatedOff,
             pOnset=rec.pOnset, pActive=rec.pActive, hBound=rec.hBound,
-            s0Nat=rec.s0Nat, velocityMean=rec.velocityMean, velocityEntropy=rec.velocityEntropy,
+            s0Nat=normalizeCalibratedS0(rec.s0Nat, s0Temperature=s0Temp, s0Bias=s0Bias),
+            velocityMean=rec.velocityMean, velocityEntropy=rec.velocityEntropy,
         )
         if rec is not None
         else None
@@ -457,10 +453,7 @@ def _fuseNoteOffsetsT5(
 
 
 def _runOnsetRefinementPass(
-    notes: list[NoteEvent],
-    origPosteriors: list[NotePosteriorRecord],
-    hotDb: HotSpectralDB,
-    archetype: str,
+    notes: list[NoteEvent], origPosteriors: list[NotePosteriorRecord], hotDb: HotSpectralDB, archetype: str,
 ) -> list[tuple[NoteEvent, int | None, NotePosteriorRecord | None, float, float]]:
     indexed = _indexPosteriorsWithIds(origPosteriors)
     usedIds: set[int] = set()
@@ -474,9 +467,8 @@ def _runOnsetRefinementPass(
 
 def _runDualOffsetPass(
     entries: list[tuple[NoteEvent, int | None, NotePosteriorRecord | None, float, float]],
-    sustainSpans: list[tuple[float, float]],
-    hotDb: HotSpectralDB,
-    hallRt60Sec: float,
+    sustainSpans: list[tuple[float, float]], hotDb: HotSpectralDB, hallRt60Sec: float,
+    s0Temp: float = 1.0, s0Bias: float = 0.0,
 ) -> tuple[list[tuple[NoteEvent, float]], dict[int, NotePosteriorRecord], int, float, int, int]:
     onsetsByKey = _buildPostShiftOnsetLookup(entries)
     noteAcousticPairs: list[tuple[NoteEvent, float]] = []
@@ -488,7 +480,7 @@ def _runDualOffsetPass(
         nxtIdx = bisect.bisect_right(pList, newOn + 1e-4)
         nxtOn = pList[nxtIdx] if nxtIdx < len(pList) else None
         updNote, updRec, acousticOff, isSplit, trimmed = _fuseNoteOffsetsT5(
-            n, rec, newOn, sustainSpans, nxtOn, hotDb, hallRt60Sec
+            n, rec, newOn, sustainSpans, nxtOn, hotDb, hallRt60Sec, s0Temp=s0Temp, s0Bias=s0Bias,
         )
         if shiftMs >= 0.05:
             onsetsRefined += 1
@@ -502,16 +494,9 @@ def _runDualOffsetPass(
 
 
 def applyT5OnsetAndDualOffsetFusion(
-    graph: CandidateNoteGraph,
-    hotDb: HotSpectralDB | None,
-    stateTensor: StateTensor | None,
-    hallRt60Sec: float = 0.0,
+    graph: CandidateNoteGraph, hotDb: HotSpectralDB | None, stateTensor: StateTensor | None, hallRt60Sec: float = 0.0,
 ) -> tuple[CandidateNoteGraph, T5FusionReport]:
-    """
-    Execute `T5` sub-frame onset refinement (`A9+A3`) and `A7` dual `acousticOffsetSec`/`notatedOffsetSec`
-    in two synchronized sub-passes (onset refinement -> post-shift per-instrument lookup -> dual offsets),
-    respecting `StateTensor` SSA ownership without in-place mutation of `stateTensor.posteriors`.
-    """
+    """Execute `T5` sub-frame onset refinement (`A9+A3`) and `A7` dual offsets with calibrated `s0Nat`."""
     if not graph.notes or hotDb is None or stateTensor is None or not stateTensor.posteriors:
         return graph, T5FusionReport(notesProcessed=len(graph.notes))
 
@@ -520,9 +505,11 @@ def applyT5OnsetAndDualOffsetFusion(
         [(float(p.startSec), float(p.endSec)) for p in graph.pedals if p.pedalType == "sustain"]
     )
     archetype = str(getattr(stateTensor, "primaryArchetype", "hammered_plucked_poly") or "hammered_plucked_poly")
+    s0Temp = float(getattr(stateTensor, "s0Temperature", 1.0))
+    s0Bias = float(getattr(stateTensor, "s0Bias", 0.0))
     entries = _runOnsetRefinementPass(graph.notes, origPosteriors, hotDb, archetype)
     pairs, fusedByOrigIdx, onsetsRefined, totalShiftMs, dualSplit, hallTrimmedCnt = _runDualOffsetPass(
-        entries, sustainSpans, hotDb, float(hallRt60Sec)
+        entries, sustainSpans, hotDb, float(hallRt60Sec), s0Temp=s0Temp, s0Bias=s0Bias,
     )
     pairs.sort(key=lambda pair: (pair[0].onsetSec, pair[0].instrumentId, pair[0].voice, -pair[0].midiPitch))
     updatedNotes = [pair[0] for pair in pairs]

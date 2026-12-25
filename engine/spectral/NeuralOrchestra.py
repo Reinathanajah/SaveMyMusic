@@ -16,6 +16,7 @@ from pydantic import Field, model_validator
 
 from engine.Config import DATA_DIR
 from engine.coupled.YourMT3CacheBridge import buildYourmt3CacheKey, transcribeYourmt3WithCache
+from engine.ingress.FFmpegLoader import prepareAudio16kForYourmt3
 from engine.Schema import CandidateNoteGraph, FrozenCamelModel, InstrumentationPreset, StructureMap
 from engine.spectral.NeuralOrchestraRouting import (  # noqa: F401
     _TESSITURA_CENTERS,
@@ -133,6 +134,11 @@ def ensureYourmt3Checkpoint(
     return _downloadCheckpointAtomic(ckptPath, expectedSha256)
 
 
+def _requireAdapterFile(adapterPath: Path | None) -> None:
+    if adapterPath is not None and not Path(adapterPath).is_file():
+        raise FileNotFoundError(f"YourMT3+ adapter weight missing at {adapterPath}")
+
+
 def _loadYourmt3Model(
     device: str = "cpu",
     ckptPath: Path = DEFAULT_YOURMT3_CKPT,
@@ -140,6 +146,7 @@ def _loadYourmt3Model(
 ) -> Any:
     """Thread-safe load & cache of YourMT3+ MoE keyed by immutable `(ckptSha256, adapterSha256, device)`."""
     global _CACHED_YOURMT3, _CACHED_YOURMT3_KEY
+    _requireAdapterFile(adapterPath)
     path = ensureYourmt3Checkpoint(ckptPath)
     cacheKey = buildYourmt3CacheKey(path, device=device, adapterPath=adapterPath)
     with _YOURMT3_CACHE_LOCK:
@@ -175,7 +182,7 @@ def _toMonoFiniteFloat32(audio: np.ndarray) -> np.ndarray:
 
 
 def _prepareYourmt3AudioAndRms(audio: np.ndarray, sampleRate: int) -> tuple[np.ndarray, np.ndarray, float]:
-    """Resample mono audio to 16 kHz for YourMT3+ without +11.2 dB cliffs or +45 dB noise boosts."""
+    """Resample mono audio to 16 kHz for YourMT3+ via shared `prepareAudio16kForYourmt3` parity helper."""
     if sampleRate <= 0:
         raise ValueError(f"sampleRate must be > 0, got {sampleRate}")
     y = _toMonoFiniteFloat32(audio)
@@ -187,19 +194,7 @@ def _prepareYourmt3AudioAndRms(audio: np.ndarray, sampleRate: int) -> tuple[np.n
         if len(activeDb) >= 8
         else (float(np.max(rmsDb)) if rmsDb.size > 0 else -60.0)
     )
-
-    targetSr = 16000
-    if sampleRate != targetSr:
-        import soxr
-
-        y16 = soxr.resample(y, sampleRate, targetSr).astype(np.float32)
-    else:
-        y16 = y
-    peak = float(np.max(np.abs(y16))) if y16.size > 0 else 0.0
-    if peak > 1.0:
-        y16 = (y16 / peak * 0.90).astype(np.float32)
-    elif 0.025 <= peak < 0.25:
-        y16 = (y16 * (1.0 + 1.8 * ((0.25 - peak) / 0.225) ** 2)).astype(np.float32)
+    y16 = prepareAudio16kForYourmt3(y, sampleRate=sampleRate, targetSr=16000, applyQuietGain=True)
     return y16, rmsDb, refPeakDb
 
 
@@ -229,6 +224,7 @@ def transcribeOrchestraRawYourmt3(
     adapterPath: Path | None = None,
 ) -> list[RawMT3Note]:
     """Transcribe multi-instrument audio using Gate 0-B `b80_ps2` YourMT3+ MoE with NaN & EOF guards."""
+    _requireAdapterFile(adapterPath)
     mono = _toMonoFiniteFloat32(audio)
     if mono.size < 2048 or float(np.max(np.abs(mono))) < 1e-6:
         return []
@@ -236,6 +232,8 @@ def transcribeOrchestraRawYourmt3(
     y16, rmsDb, refPeakDb = _prepareYourmt3AudioAndRms(mono, sampleRate)
     audioEndSec = float(len(y16)) / 16000.0
     runner = _loadYourmt3Model(device=device, ckptPath=ckptPath, adapterPath=adapterPath)
+    cacheSig = inspect.signature(transcribeYourmt3WithCache).parameters
+    extraKw = {"preNormalized": True} if "preNormalized" in cacheSig else {}
     decoded = transcribeYourmt3WithCache(
         runner=runner,
         audio16k=y16,
@@ -244,6 +242,7 @@ def transcribeOrchestraRawYourmt3(
         stateTensor=stateTensor,
         useFsm=useFsm,
         soloOverlapStride=soloOverlapStride,
+        **extraKw,
     )
 
     rawNotes: list[RawMT3Note] = []

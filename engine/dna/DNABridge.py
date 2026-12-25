@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from pydantic import Field
@@ -7,6 +8,7 @@ from pydantic import Field
 from engine.dna.DNASolver import SongDNAProfile
 from engine.ropetree.OrchestrationPrior import OrchestrationPrior
 from engine.Schema import CamelModel, CandidateNoteGraph, ExpressionEvent, InstrumentationPreset
+from engine.SchemaBase import SoftDnaSummary
 from engine.structure.BarGridSSOT import buildCanonicalBarWindows, canonicalBarBoundsFromGraph
 
 
@@ -43,7 +45,8 @@ def buildDnaPromptContext(
         "is_hybrid_style": dna.isHybridStyle,
         "song_dna_hex": dna.songDnaHex,
         "composer_affinity": dict(list(dna.composerAffinity.items())[:6]),
-        "chromatic_tolerance": round(dna.chromaticTolerance, 3),
+        "alpha_bar": round(float(getattr(dna, "alphaBar", 1.0)), 4),
+        "chromatic_tolerance": round(effectiveChromaticTolerance(dna), 3),
         "dissonance_protection_bars": list(dna.dissonanceProtectionBars),
         "style_transitions": [
             {"measure": t.measureNumber, "from": t.fromStyle, "to": t.toStyle, "confidence": round(t.confidence, 3)}
@@ -54,7 +57,20 @@ def buildDnaPromptContext(
     }
 
 
-def adaptPriorToDna(prior: OrchestrationPrior, dna: SongDNAProfile) -> OrchestrationPrior:
+def effectiveChromaticTolerance(dna: SongDNAProfile | SoftDnaSummary) -> float:
+    effAlpha = math.tanh(float(min(1.0, max(0.0, getattr(dna, "alphaBar", 1.0)))) / 0.15)
+    return round(float(min(1.0, max(0.0, 0.35 + effAlpha * (float(dna.chromaticTolerance) - 0.35)))), 4)
+
+
+def chromaticProtectionScore(dna: SongDNAProfile | SoftDnaSummary | None, measureNumber: int) -> float:
+    if dna is None:
+        return 0.0
+    if measureNumber in set(getattr(dna, "dissonanceProtectionBars", ())):
+        return 1.0
+    return effectiveChromaticTolerance(dna)
+
+
+def adaptPriorToDna(prior: OrchestrationPrior, dna: SongDNAProfile | SoftDnaSummary) -> OrchestrationPrior:
     """Create a non-destructive copy of `OrchestrationPrior` adapted to the song's `chromaticTolerance`."""
     return OrchestrationPrior(
         presetName=prior.presetName,
@@ -63,7 +79,7 @@ def adaptPriorToDna(prior: OrchestrationPrior, dna: SongDNAProfile) -> Orchestra
         familyCooccurrence=dict(prior.familyCooccurrence),
         scoresParsed=prior.scoresParsed,
         smoothingAlpha=prior.smoothingAlpha,
-        chromaticTolerance=float(dna.chromaticTolerance),
+        chromaticTolerance=effectiveChromaticTolerance(dna),
     )
 
 
@@ -88,12 +104,8 @@ def _selectCandidateExpression(
 
 
 def applyDnaConductorReinforcement(
-    graph: CandidateNoteGraph,
-    preset: InstrumentationPreset,
-    dna: SongDNAProfile,
-    minRecursiveConfidence: float = 0.45,
-    minBarGap: int = 8,
-    maxExpressions: int = 4,
+    graph: CandidateNoteGraph, preset: InstrumentationPreset, dna: SongDNAProfile,
+    minRecursiveConfidence: float = 0.45, minBarGap: int = 8, maxExpressions: int = 4,
 ) -> tuple[CandidateNoteGraph, int]:
     """Reinforce Stage 3A engraving with idiom-authentic MusicXML expression markings."""
     if not dna.barDna or not preset.instruments:
@@ -127,17 +139,9 @@ def applyDnaConductorReinforcement(
 
 
 def isProtectedNoteOvercorrection(
-    noteOnsetSec: float,
-    oldMidiPitch: int,
-    allowedMin: int,
-    allowedMax: int,
-    tempoBpm: float,
-    timeSigNum: int,
-    timeSigDen: int,
-    dna: SongDNAProfile | None,
-    beatTimesSec: list[float] | None = None,
-    downbeatBeatIndices: list[int] | None = None,
-    leadInSec: float = 0.0,
+    noteOnsetSec: float, oldMidiPitch: int, allowedMin: int, allowedMax: int,
+    tempoBpm: float, timeSigNum: int, timeSigDen: int, dna: SongDNAProfile | None,
+    beatTimesSec: list[float] | None = None, downbeatBeatIndices: list[int] | None = None, leadInSec: float = 0.0,
 ) -> bool:
     """True if editing an already-playable note in a DNA-protected bar (aligned via BarGridSSOT)."""
     if dna is None or not (allowedMin <= oldMidiPitch <= allowedMax):
@@ -157,7 +161,7 @@ def isProtectedNoteOvercorrection(
             measureNumber = w.measureNumber
         else:
             break
-    return (measureNumber in set(dna.dissonanceProtectionBars)) or (dna.chromaticTolerance >= 0.60)
+    return measureNumber in set(dna.dissonanceProtectionBars)
 
 
 class DNAHarmonicJudgment(CamelModel):

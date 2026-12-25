@@ -339,6 +339,36 @@ def _sanitizeDecodedPcm(pcm: np.ndarray, src: Path) -> np.ndarray:
     return np.clip(arr, -1.0, 1.0, out=arr)
 
 
+def prepareAudio16kForYourmt3(
+    audio: np.ndarray,
+    sampleRate: int,
+    targetSr: int = 16000,
+    applyQuietGain: bool = True,
+) -> np.ndarray:
+    """Shared deterministic mono finite float32 + soxr 16k resampling + soft-knee quiet-peak scaling."""
+    sr = _requirePositiveSampleRate(sampleRate)
+    tSr = _requirePositiveSampleRate(targetSr)
+    y = np.asarray(audio, dtype=np.float32)
+    if y.ndim == 2:
+        axis = 0 if (y.shape[0] <= 8 and y.shape[1] > y.shape[0]) else 1
+        y = np.mean(y, axis=axis, dtype=np.float32)
+    elif y.ndim != 1:
+        raise ValueError(f"Expected 1D or 2D audio array, got shape {y.shape}")
+    if y.size == 0:
+        return np.zeros(0, dtype=np.float32)
+    if not np.all(np.isfinite(y)):
+        y = np.nan_to_num(y, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float32)
+    if sr != tSr:
+        import soxr
+        y = soxr.resample(y, sr, tSr).astype(np.float32)
+    peak = float(np.max(np.abs(y))) if y.size > 0 else 0.0
+    if peak > 1.0:
+        y = (y / peak * 0.90).astype(np.float32)
+    elif applyQuietGain and 0.025 <= peak < 0.25:
+        y = (y * (1.0 + 1.8 * ((0.25 - peak) / 0.225) ** 2)).astype(np.float32)
+    return np.ascontiguousarray(y, dtype=np.float32)
+
+
 def alignAudioToLeadIn(
     audio: np.ndarray,
     sampleRate: int,
@@ -450,22 +480,8 @@ def decodeAudio(
 
     ffmpeg = resolveFfmpegPath(ffmpegPath)
     cmd = [
-        str(ffmpeg),
-        "-nostdin",
-        "-v",
-        "error",
-        "-i",
-        _safeFfmpegPath(src),
-        "-vn",
-        "-ac",
-        "1",
-        "-ar",
-        str(targetSr),
-        "-f",
-        "f32le",
-        "-acodec",
-        "pcm_f32le",
-        "pipe:1",
+        str(ffmpeg), "-nostdin", "-v", "error", "-i", _safeFfmpegPath(src),
+        "-vn", "-ac", "1", "-ar", str(targetSr), "-f", "f32le", "-acodec", "pcm_f32le", "pipe:1",
     ]
     res = _runSubprocess(cmd, timeoutSec=_FFMPEG_TIMEOUT_SEC, text=False, context=f"FFmpeg decode '{src}'")
     if res.returncode != 0:

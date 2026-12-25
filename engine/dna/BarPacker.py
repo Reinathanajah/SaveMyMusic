@@ -18,7 +18,7 @@ from engine.dna.BarPackerFeatures import (
 )
 from engine.dna.BitstringCodec import encodeBitstringU64, encodeMortonU24
 from engine.dna.LaplaceShard import extractLaplaceShard
-from engine.dna.Schema import BarFootprintNode
+from engine.dna.Schema import BarFootprintNode, Basis3SoundVector, LaplaceComplexShard
 from engine.Schema import (
     CandidateNoteGraph,
     DeTailRecord,
@@ -26,6 +26,7 @@ from engine.Schema import (
     InstrumentSpec,
     NoteEvent,
 )
+from engine.SchemaBase import isAdvisoryNote
 from engine.spectral.CQTNMF import computePhaseInvariantCqt
 from engine.structure.BarGridSSOT import (
     CanonicalBarWindow,
@@ -285,6 +286,7 @@ def _packInstrumentBarNode(
     pieceId: str,
     styleLabel: str,
     instOnsetNotes: list[NoteEvent] | None = None,
+    symbolicOnly: bool = False,
 ) -> BarFootprintNode:
     onsetSeq = instNotes if instOnsetNotes is None else instOnsetNotes
     tc = tripletCounts.get((mNum, spec.id))
@@ -299,12 +301,16 @@ def _packInstrumentBarNode(
         barNotes=instNotes, barStart=t0, barEnd=t1, instId=spec.id,
         hairpins=graph.hairpins, tempoCurves=graph.tempoCurves, mixerGain=gain,
     )
-    shard = extractLaplaceShard(
-        barAudio, sampleRate, instNotes, cqtCfg=ccfg,
-        precomputedCqt=barCqt, recMap=recMap, instrumentId=spec.id,
-        barStartSec=t0, barEndSec=t1,
-    )
-    b3 = _buildBasis3(spec, instNotes, recMap)
+    if symbolicOnly:
+        shard = LaplaceComplexShard()
+        b3 = Basis3SoundVector()
+    else:
+        shard = extractLaplaceShard(
+            barAudio, sampleRate, instNotes, cqtCfg=ccfg,
+            precomputedCqt=barCqt, recMap=recMap, instrumentId=spec.id,
+            barStartSec=t0, barEndSec=t1,
+        )
+        b3 = _buildBasis3(spec, instNotes, recMap)
     relReg = computeRelRegisterNorm([n.midiPitch for n in instNotes], spec)
     return BarFootprintNode(
         pieceId=pieceId,
@@ -342,6 +348,7 @@ def _packBarWindowFootprints(
     pieceId: str,
     styleLabel: str,
     includeEmptyBars: bool,
+    symbolicOnly: bool = False,
 ) -> list[BarFootprintNode]:
     mNum, t0, t1, barSpb, barBeats = win
     allBarNotes = _sliceBarNotes(sortedNotes, noteStarts, t0, t1, maxNoteDurSec=maxNoteDurSec)
@@ -349,7 +356,7 @@ def _packBarWindowFootprints(
         return []
     localKey = graph.barLocalKeys.get(mNum)
     diatonicPcs = _diatonicPcsForKey(localKey[0], localKey[1]) if localKey is not None else globalDiatonicPcs
-    barAudio, barCqt = _extractBarAudioAndCqt(
+    barAudio, barCqt = (None, None) if symbolicOnly else _extractBarAudioAndCqt(
         mNum, t0, t1, audio, sampleRate, ccfg, barAudioSlices, vObsPrecomputed=vObsPrecomputed
     )
     barNodes: list[BarFootprintNode] = []
@@ -365,7 +372,7 @@ def _packBarWindowFootprints(
                 diatonicPcs=diatonicPcs, tripletCounts=tripletCounts, graph=graph,
                 barAudio=barAudio, barCqt=barCqt, sampleRate=sampleRate, ccfg=ccfg,
                 recMap=recMap, pieceId=pieceId, styleLabel=styleLabel,
-                instOnsetNotes=instOnsets,
+                instOnsetNotes=instOnsets, symbolicOnly=symbolicOnly,
             )
         )
     return barNodes
@@ -384,21 +391,26 @@ def packGraphToBarFootprints(
     includeEmptyBars: bool = False,
     barAudioSlices: dict[int, np.ndarray] | None = None,
     vObsPrecomputed: np.ndarray | None = None,
+    symbolicOnly: bool = False,
 ) -> list[BarFootprintNode]:
     """Pack every active (measure, instrument) into a 3-Basis + Laplace BarFootprintNode."""
     ccfg = cqtCfg or CQTConfig(sampleRate=sampleRate)
     secPerBeat = 60.0 / max(20.0, float(graph.tempoBpm))
     beatsPerBar = beatsPerBarForMeter(graph.timeSigNum, graph.timeSigDen)
     barSec = beatsPerBar * secPerBeat
-    totalSec = max(graph.durationSec, max((n.offsetSec for n in graph.notes), default=barSec))
+    activeNotes = [n for n in graph.notes if not isAdvisoryNote(n)]
+    totalSec = max(graph.durationSec, max((n.offsetSec for n in activeNotes), default=barSec))
     totalBars = max(1, int(math.ceil(totalSec / max(1e-4, barSec))))
     globalDiatonicPcs = _diatonicPcsForKey(graph.keyFifths, graph.keyMode)
-    recMap = _loadDetailRecordMap(store, preset.name, dynamicKey, cqtCfg=ccfg)
+    recMap = {} if symbolicOnly else _loadDetailRecordMap(store, preset.name, dynamicKey, cqtCfg=ccfg)
     barWindows = _buildBarWindows(graph, beatsPerBar, barSec, secPerBeat, totalSec, totalBars)
     tripletCounts = _buildTripletCounts(graph, beatsPerBar, barWindows=barWindows)
-    sortedNotes = sorted(graph.notes, key=lambda n: n.onsetSec)
+    sortedNotes = sorted(activeNotes, key=lambda n: n.onsetSec)
     noteStarts = np.array([n.onsetSec for n in sortedNotes], dtype=np.float64) if sortedNotes else np.zeros(0)
     maxNoteDurSec = max((n.offsetSec - n.onsetSec for n in sortedNotes), default=0.0)
+    effAudio = None if symbolicOnly else audio
+    effSlices = None if symbolicOnly else barAudioSlices
+    effPreCqt = None if symbolicOnly else vObsPrecomputed
 
     footprints: list[BarFootprintNode] = []
     for win in barWindows:
@@ -406,9 +418,10 @@ def packGraphToBarFootprints(
             _packBarWindowFootprints(
                 win=win, sortedNotes=sortedNotes, noteStarts=noteStarts, maxNoteDurSec=maxNoteDurSec,
                 globalDiatonicPcs=globalDiatonicPcs, tripletCounts=tripletCounts, graph=graph,
-                preset=preset, audio=audio, sampleRate=sampleRate, ccfg=ccfg,
-                barAudioSlices=barAudioSlices, vObsPrecomputed=vObsPrecomputed, recMap=recMap,
+                preset=preset, audio=effAudio, sampleRate=sampleRate, ccfg=ccfg,
+                barAudioSlices=effSlices, vObsPrecomputed=effPreCqt, recMap=recMap,
                 pieceId=pieceId, styleLabel=styleLabel, includeEmptyBars=includeEmptyBars,
+                symbolicOnly=symbolicOnly,
             )
         )
     return footprints

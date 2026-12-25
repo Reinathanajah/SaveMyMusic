@@ -244,3 +244,94 @@ def test_rf2b2_29_30_pop_best_logprob_exact_time_and_unmocked_adapter_path(
         f"adapterPath was silently dropped by loadYourmt3Native: {runner.model.proj.weight}"
     )
 
+
+def test_b5b_01b_codec_meta_version_hyperparam_task_and_13ch_residual(tmp_path: Path) -> None:
+    """[B5B-01b] Hyperparam task resolution, CodecMetadataVersion fail-loud, no _MAX_SHIFT_TICKS=1000, 13-ch residual."""
+    from engine.coupled.YourMT3LogitController import buildCodecMetadataVersion, validateCodecMetadataVersion
+    from engine.ingress.CodecProfile import codecBandwidthCeilingHz
+    from engine.neural.yourmt3.model.projection_layer import MultiChannelLinearProjection
+    from engine.neural.yourmt3.utils.event2note import event2note_event
+    from engine.neural.yourmt3.utils.note_event_dataclasses import Event
+    from engine.neural.yourmt3.YourMT3Runner import resolveYourmt3TaskName
+    from engine.SchemaBase import CodecMetadataVersion
+
+    renamedCkpt = tmp_path / "bowed_v1.ckpt"
+    torch.save(
+        {
+            "hyper_parameters": {
+                "model_cfg": {
+                    "decoder_type": "multi-t5",
+                    "decoder": {"multi-t5": {"num_channels": 13}},
+                }
+            }
+        },
+        renamedCkpt,
+    )
+    assert resolveYourmt3TaskName(renamedCkpt) == "mc13_full_plus_256"
+
+    stubCodec = SimpleNamespace(
+        num_classes=596,
+        event_type_range=lambda name: {
+            "PAD": (0, 0), "EOS": (1, 1), "UNK": (2, 2), "shift": (3, 1503),
+            "pitch": (1504, 1631), "velocity": (1632, 1633), "tie": (1634, 1634),
+            "program": (1635, 1762), "drum": (1763, 1890),
+        }[name],
+    )
+    stubCodec.num_classes = 1891
+    stubTm = SimpleNamespace(
+        task_name="mc13_full_plus_256",
+        tokenizer=SimpleNamespace(codec=stubCodec),
+        program2channel_vocab={40: {"channel": 5}, 42: {"channel": 5}},
+    )
+    meta = buildCodecMetadataVersion(stubTm)
+    assert isinstance(meta, CodecMetadataVersion) and meta.maxShiftTicks == 1500
+    badMeta = meta.model_copy(update={"programVocabHash": "deadbeef00000000"})
+    with pytest.raises(ValueError):
+        validateCodecMetadataVersion(meta, badMeta)
+
+    longShiftEvs = [
+        Event("tie", 0), Event("shift", 1200), Event("program", 40),
+        Event("velocity", 1), Event("pitch", 60), Event("shift", 1250),
+        Event("velocity", 0), Event("pitch", 60), Event("EOS", 0),
+    ]
+    nes, _, _, err = event2note_event(longShiftEvs, start_time=0.0)
+    assert len(nes) == 2 and err.get("Err/Shift out of range", 0) == 0
+
+    mclp = MultiChannelLinearProjection(in_ch=26, in_dim=128, out_ch=13, out_dim=256)
+    baseKeys = set(mclp.state_dict().keys())
+    assert baseKeys == set()
+    xIn = torch.ones((1, 4, 26, 128), dtype=torch.float32)
+    yBase = mclp(xIn)
+    mclp.attach_channel_residual()
+    with torch.no_grad():
+        mclp.channel_residual.weight.fill_(0.0)
+        mclp.channel_residual.bias.fill_(1.0)
+    yRes = mclp(xIn)
+    assert torch.allclose(yRes, yBase + 1.0, atol=1e-5)
+    assert codecBandwidthCeilingHz("youtube_opus128", 44100) == pytest.approx(15000.0)
+    assert codecBandwidthCeilingHz("none", 44100) == pytest.approx(22050.0)
+
+
+def test_b5b_01c_16k_44k_preprocessing_parity_and_audio_float32() -> None:
+    """[B5B-01c] NeuralOrchestra & YourMT3Runner share identical 16k quiet/loud scaling; slice_padded_array is float32."""
+    from engine.neural.yourmt3.utils.audio import slice_padded_array
+    from engine.spectral.NeuralOrchestra import _prepareYourmt3AudioAndRms
+
+    t = np.arange(44100, dtype=np.float32) / 44100.0
+    baseSine = np.sin(2.0 * np.pi * 440.0 * t).astype(np.float32)
+    runner = _makeStubRunner(inputFrames=16000, sampleRate=16000)
+
+    for peakAmp in (0.04, 0.70):
+        wav = (peakAmp * baseSine).astype(np.float32)
+        yOrch, _, _ = _prepareYourmt3AudioAndRms(wav, 44100)
+        featsRun, _ = runner.preprocessWithStride(wav, sr=44100, hopFraction=1.0)
+        yRun = featsRun[0, 0, : len(yOrch)].numpy()
+        assert yOrch.dtype == np.float32 and yRun.dtype == np.float32
+        maxDiff = float(np.max(np.abs(yOrch - yRun)))
+        assert maxDiff <= 1e-5, f"16k parity drift at peak={peakAmp}: maxDiff={maxDiff}"
+
+    arr = np.ones((1, 100), dtype=np.float32)
+    sliced = slice_padded_array(arr, slice_length=64, slice_hop=64, pad=True)
+    assert sliced.dtype == np.float32, f"slice_padded_array promoted to {sliced.dtype}"
+
+

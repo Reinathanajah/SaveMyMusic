@@ -348,3 +348,23 @@ def test_ghp09_syncopated_sustain_tolerance_and_natural_velocity_bounds() -> Non
     vMaxEnt = fuseVelocityA9A20(100.0, 40.0, 0.0, 0.0, maxEntPost)
     assert 65 <= vMaxEnt <= 67, f"Expected wA20=0.56 -> 66, got {vMaxEnt}"
 
+
+def test_b5b_01_posterior_fuser_normalizes_calibrated_s0(tmp_path: Path) -> None:
+    """[B5B-01] PosteriorAttributeFuser normalizes fused posterior s0Nat via StateTensor s0Temperature/s0Bias."""
+    cqtCfg = CQTConfig()
+    audio = _synthTone([(60, 0.50, 1.10, 0.5)], durationSec=1.8, sr=cqtCfg.sampleRate)
+    hotDb = buildHotSpectralDb(audio, cqtCfg, hallProfile=HallAcousticProfile(rt60Sec=0.3))
+    note = NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.50, offsetSec=1.10, velocity=85, confidence=0.98)
+    graph = CandidateNoteGraph(presetName="solo_piano", durationSec=1.8, tempoBpm=120.0, notes=[note])
+    temp, bias = 1.5, -0.25
+    rawS0 = 3.0 * temp + bias
+
+    with StateTensor.openRun("b5b_01_t5", scratchRoot=tmp_path) as z:
+        z.s0Temperature = temp
+        z.s0Bias = bias
+        z.posteriors = [NotePosteriorRecord(60, 0.50, 1.10, 1.10, 1.10, 0.98, 0.95, 0.10, rawS0, 85.0, 0.2)]
+        _, rep = applyT5OnsetAndDualOffsetFusion(graph, hotDb, z, hallRt60Sec=0.3)
+        assert len(rep.fusedPosteriors) == 1
+        assert rep.fusedPosteriors[0].s0Nat == pytest.approx(3.0, abs=1e-5)
+
+

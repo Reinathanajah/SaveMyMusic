@@ -136,3 +136,38 @@ def test_rf2_09_deep_url_encoding_and_boundary_negative_controls() -> None:
     )
     fps = [p for p in mustAllow if isHeldOutPath(p)]
     assert not fps, f"False positives on RF2-09 legitimate controls: {fps}"
+
+
+def test_b5b_01d_physical_holdout_firewall_and_sha256_manifest_gate(tmp_path) -> None:
+    """[B5B-01d] 0 holdouts under data/training_audio/, strauss_op_20/URMP/MusicNet-test blocked, SHA256 verifier fails loud."""
+    import hashlib
+    import json
+    from pathlib import Path
+    from engine.dna.CorpusCatalog import verifyDatasetHoldoutFirewall
+
+    for blocked in ("strauss_op_20.mid", "Richard_Strauss_Op20.mxl", "URMP-test/01.wav", "MusicNet_test/2382.wav", "MAESTRO_v3_test_01.wav"):
+        assert isHeldOutPath(blocked), f"B5B-01d holdout pattern leaked: {blocked}"
+
+    trainAudioDir = Path("data/training_audio")
+    if trainAudioDir.is_dir():
+        leakedPhys = [str(p) for p in trainAudioDir.rglob("*") if p.is_file() and isHeldOutPath(str(p))]
+        assert not leakedPhys, f"Physical holdout files found inside data/training_audio/: {leakedPhys}"
+
+    secretBytes = b"holdout-concert-recording-bytes"
+    secretSha = hashlib.sha256(secretBytes).hexdigest()
+    cleanManifest = tmp_path / "clean.json"
+    cleanManifest.write_text(
+        json.dumps([{"work_key": "bach_bwv_846_prelude", "audio_sha256": "0" * 64}]),
+        encoding="utf-8",
+    )
+    res = verifyDatasetHoldoutFirewall(cleanManifest, holdoutHashes={secretSha})
+    assert res["leaks"] == 0 and res["checked"] == 1
+
+    renamedLeak = tmp_path / "renamed_leak.json"
+    renamedLeak.write_text(
+        json.dumps([{"work_key": "innocent_piece_01", "audio_sha256": secretSha}]),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="holdout|sha256|firewall"):
+        verifyDatasetHoldoutFirewall(renamedLeak, holdoutHashes={secretSha})
+

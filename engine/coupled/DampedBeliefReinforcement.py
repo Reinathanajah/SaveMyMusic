@@ -13,6 +13,7 @@ from engine.coupled.GapMotifWitness import GapWitnessProposal, findGapMotifWitne
 from engine.coupled.StateTensor import StateTensor
 from engine.coupled.UrtextArbitrator import UrtextArbitrationResult
 from engine.Schema import CandidateNoteGraph
+from engine.SchemaBase import SoftDnaSummary
 from engine.spectral.HotSpectralDB import HotSpectralDB
 from engine.structure.BarGridSSOT import beatsPerBarForMeter, buildCanonicalBarWindows, resolveBeatStepForMeter
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
@@ -25,6 +26,7 @@ KM_LAMBDA, MAX_BP_ITERS, MU_MAX, MU_TOT = 0.5, 3, 1.5, 2.5
 TAU_RED_PROB = 0.80
 TAU_RED_LOG_ODDS = math.log(0.80 / 0.20)
 Z_ABSTAIN_FLOOR, SYM_PRIOR_CAP, BASE_GAP_LOG_PRIOR = 0.0, 2.8, -1.60
+DNA_LOG_ODDS_CAP, _AC_BELL_CENTER_S0, _AC_BELL_SCALE_S0 = 1.20, -1.34, 0.40
 MAX_SOLO_RED_FRAC, MAX_TUTTI_RED_FRAC = 0.015, 0.050
 MAX_SOLO_RED_PER_BAR, MAX_TUTTI_RED_PER_BAR = 0.30, 0.60
 CIRCUIT_BREAKER_SOLO_FRAC, CIRCUIT_BREAKER_TUTTI_FRAC = 0.050, 0.120
@@ -235,8 +237,30 @@ def _restVetoReason(
     return None
 
 
+def acousticUncertaintyBell(ac: AcousticGrayZoneResult) -> float:
+    if (not ac.passesAcoustic) or ac.channel in ("veto_silence", "veto_vacuum", "abstain"):
+        return 0.0
+    if (not math.isfinite(float(ac.zScore))) or float(ac.zScore) <= Z_ABSTAIN_FLOOR:
+        return 0.0
+    if math.isfinite(float(ac.marginS0)) and abs(float(ac.marginS0)) < 1e6:
+        logit = float(np.clip(_AC_BELL_SCALE_S0 * (float(ac.marginS0) - _AC_BELL_CENTER_S0), -40.0, 40.0))
+    else:
+        logit = float(np.clip(0.85 * float(ac.zScore), -40.0, 40.0))
+    pAc = 1.0 / (1.0 + math.exp(-logit))
+    return float(np.clip(4.0 * pAc * (1.0 - pAc), 0.0, 1.0))
+
+
+def computeBoundedDnaBias(ac: AcousticGrayZoneResult, barAlpha: float, rawDnaLogOdds: float) -> float:
+    if (not math.isfinite(float(barAlpha))) or (not math.isfinite(float(rawDnaLogOdds))):
+        raise ValueError(f"DNA bias inputs must be finite, got alpha={barAlpha!r}, raw={rawDnaLogOdds!r}")
+    alpha = float(np.clip(float(barAlpha), 0.0, 1.0))
+    return float(np.clip(acousticUncertaintyBell(ac) * alpha * float(rawDnaLogOdds), -DNA_LOG_ODDS_CAP, DNA_LOG_ODDS_CAP))
+
+
 def _computeCandidatePhi(
-    proposals: list[GapWitnessProposal], acResults: list[AcousticGrayZoneResult], vetoes: list[str | None], nAnchors: int = 0,
+    proposals: list[GapWitnessProposal], acResults: list[AcousticGrayZoneResult], vetoes: list[str | None],
+    nAnchors: int = 0, dnaAlphaBar: float = 0.0, dnaBarAlphas: dict[int, float] | None = None,
+    dnaPitchLogPriors: dict[tuple[int, int], float] | None = None,
 ) -> np.ndarray:
     phi = np.full(len(proposals) + max(0, int(nAnchors)), -np.inf, dtype=np.float64)
     for idx, (prop, ac, veto) in enumerate(zip(proposals, acResults, vetoes)):
@@ -246,7 +270,10 @@ def _computeCandidatePhi(
         else:
             rawSym = 1.15 + 0.45 * min(prop.witnessCount, 4) + 0.60 * (float(prop.structuralConfidence) - 0.70)
             phiSym = min(SYM_PRIOR_CAP, rawSym)
-            phi[idx] = BASE_GAP_LOG_PRIOR + phiSym + 0.85 * float(ac.zScore)
+            rawDna = dnaPitchLogPriors.get((prop.measureNumber, prop.midiPitch), 0.0) if dnaPitchLogPriors else 0.0
+            barAlpha = dnaBarAlphas.get(prop.measureNumber, dnaAlphaBar) if dnaBarAlphas else dnaAlphaBar
+            dnaBias = computeBoundedDnaBias(ac, barAlpha, rawDna) if rawDna != 0.0 else 0.0
+            phi[idx] = BASE_GAP_LOG_PRIOR + phiSym + 0.85 * float(ac.zScore) + dnaBias
     return phi
 
 
@@ -280,10 +307,12 @@ def _selectVerticalFactorMembers(
 def _buildCandidateFactorGraph(
     proposals: list[GapWitnessProposal], acResults: list[AcousticGrayZoneResult],
     vetoes: list[str | None], cleanedAnchorBars: set[int],
+    dnaAlphaBar: float = 0.0, dnaBarAlphas: dict[int, float] | None = None,
+    dnaPitchLogPriors: dict[tuple[int, int], float] | None = None,
 ) -> tuple[np.ndarray, list[tuple[str, list[int], list[float]]]]:
     """Build peer-only cavity-excluded factor graph without motif double-counting or vetoed-node dilution."""
     _ = cleanedAnchorBars
-    phi = _computeCandidatePhi(proposals, acResults, vetoes, 0)
+    phi = _computeCandidatePhi(proposals, acResults, vetoes, 0, dnaAlphaBar, dnaBarAlphas, dnaPitchLogPriors)
     motG: dict[tuple[str, str, int], list[int]] = defaultdict(list)
     tempG: dict[tuple[str, int], list[int]] = defaultdict(list)
     vertG: dict[tuple[int, int, int], list[int]] = defaultdict(list)
@@ -441,6 +470,8 @@ def runDampedBeliefReinforcement(
     graphCleaned: CandidateNoteGraph, arb: UrtextArbitrationResult, *, hotDb: HotSpectralDB | None = None,
     stateTensor: StateTensor | None = None, totalMeasures: int | None = None, isTutti: bool = False,
     codecBandwidthHz: float | None = None, proposalsOverride: list[GapWitnessProposal] | None = None,
+    dnaAlphaBar: float = 0.0, dnaBarAlphas: dict[int, float] | None = None,
+    dnaPitchLogPriors: dict[tuple[int, int], float] | None = None, softDna: SoftDnaSummary | None = None,
 ) -> BeliefReinforcementOutput:
     """Run WP-E2 Dual-Evidence KM-damped CSR SpMM BP (zero `.smmdna` mutation, deterministic ledger)."""
     nBlack = len(graphCleaned.notes)
@@ -458,7 +489,11 @@ def runDampedBeliefReinforcement(
     vetoCounts = dict(Counter(v for v in vetoes if v is not None))
     if _shouldTripPostOracleBreaker(nBlack, proposals, vetoes, cbLimit):
         return _earlyOutput("red_note_circuit_breaker_tripped", True, cleanedAnchors, len(proposals), vetoCounts)
-    phi, factors = _buildCandidateFactorGraph(proposals, acResults, vetoes, cleanedAnchors)
+    effAlphaBar = softDna.alphaBar if (softDna is not None and dnaAlphaBar == 0.0) else dnaAlphaBar
+    effBarAlphas = softDna.barAlphas if (softDna is not None and dnaBarAlphas is None) else dnaBarAlphas
+    phi, factors = _buildCandidateFactorGraph(
+        proposals, acResults, vetoes, cleanedAnchors, effAlphaBar, effBarAlphas, dnaPitchLogPriors,
+    )
     finalQ, bpDelta, maxContraction = runDampedFactorBp(phi, factors, nIters=MAX_BP_ITERS, dampingLambda=KM_LAMBDA)
     accepted = _collectAcceptedDecisions(proposals, acResults, vetoes, finalQ, bpDelta)
     chosen = _applyFatigueCaps(accepted, nBlack, nBars, isTutti)

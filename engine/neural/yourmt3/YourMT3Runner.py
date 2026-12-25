@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import tempfile
+import zipfile
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,8 +18,9 @@ import mido
 import numpy as np
 import torch
 
+from engine.ingress.FFmpegLoader import prepareAudio16kForYourmt3
 from engine.neural.yourmt3.config.vocabulary import program_vocab_presets
-from engine.neural.yourmt3.inference_loader import load_model_for_inference
+from engine.neural.yourmt3.inference_loader import _checkpoint_unpickling_module_alias, load_model_for_inference
 from engine.neural.yourmt3.utils.audio import slice_padded_array
 from engine.neural.yourmt3.utils.event2note import merge_zipped_note_events_and_ties_to_notes
 from engine.neural.yourmt3.utils.note2event import mix_notes
@@ -40,11 +42,44 @@ class DecodedMT3Note:
     tokenLogProb: float | None = None
 
 
-def resolveYourmt3TaskName(checkpointPath: Path) -> str:
-    """Infer YourMT3+ task configuration name directly from checkpoint path."""
-    pathStr = str(checkpointPath).lower()
-    if "mc13_256" in pathStr or "mc13_full_plus_256" in pathStr:
+def _taskNameFromHyperParams(hparams: dict[str, Any]) -> str | None:
+    explicit = hparams.get("task_name")
+    if isinstance(explicit, str) and explicit.strip():
+        return explicit.strip()
+    mcfg = hparams.get("model_cfg")
+    if not isinstance(mcfg, dict):
+        return None
+    decType = str(mcfg.get("decoder_type") or "").strip().lower()
+    decMap = mcfg.get("decoder") if isinstance(mcfg.get("decoder"), dict) else {}
+    mt5 = decMap.get("multi-t5") if isinstance(decMap.get("multi-t5"), dict) else {}
+    numCh = int(mt5.get("num_channels", 0) or 0)
+    if decType == "multi-t5" or numCh == 13:
         return "mc13_full_plus_256"
+    if decType == "t5":
+        return "mt3_full_plus"
+    return None
+
+
+def _isTorchArchiveFile(ckpt: Path) -> bool:
+    if not ckpt.is_file() or ckpt.stat().st_size < 16:
+        return False
+    if zipfile.is_zipfile(ckpt):
+        return True
+    with ckpt.open("rb") as fh:
+        head = fh.read(2)
+    return len(head) == 2 and head[0] == 0x80 and 2 <= head[1] <= 5
+
+
+def resolveYourmt3TaskName(checkpointPath: Path) -> str:
+    """Resolve YourMT3+ task configuration directly from `.ckpt` `hyper_parameters`."""
+    ckpt = Path(checkpointPath)
+    if _isTorchArchiveFile(ckpt):
+        with _checkpoint_unpickling_module_alias():
+            payload = torch.load(ckpt, map_location="cpu", weights_only=False)
+        if isinstance(payload, dict) and isinstance(payload.get("hyper_parameters"), dict):
+            resolved = _taskNameFromHyperParams(payload["hyper_parameters"])
+            if resolved is not None:
+                return resolved
     return "mt3_full_plus"
 
 
@@ -80,6 +115,18 @@ def _recordOnsetLogProb(
         out[(False, progState, int(ev.value), tick)] = (curSec, lp)
 
 
+def _codecMaxShiftTicks(codec: Any) -> int | None:
+    rangeFn = getattr(codec, "event_type_range", None)
+    if not callable(rangeFn):
+        return None
+    lo, hi = rangeFn("shift")
+    return max(1, int(hi) - int(lo))
+
+
+def _isValidShiftTick(val: int, maxShift: int | None) -> bool:
+    return val > 0 and (maxShift is None or val <= maxShift)
+
+
 def _extractOnsetLogProbs(
     tokens: np.ndarray,
     logProbs: np.ndarray,
@@ -95,6 +142,7 @@ def _extractOnsetLogProbs(
     if bodyIdx < 0:
         return {}
 
+    maxShift = _codecMaxShiftTicks(codec)
     out: dict[_LogProbKey, tuple[float, float]] = {}
     curSec = float(startSec)
     velState: int | None = None
@@ -102,7 +150,7 @@ def _extractOnsetLogProbs(
         ev = codec.decode_event_index(int(tokens[i]))
         if ev.type == "EOS":
             break
-        if ev.type == "shift" and 0 < int(ev.value) <= 1000:
+        if ev.type == "shift" and _isValidShiftTick(int(ev.value), maxShift):
             curSec = float(startSec) + int(ev.value) / float(tps)
         elif ev.type == "program":
             progState = int(ev.value)
@@ -248,8 +296,9 @@ class YourMT3NativeRunner:
         audio: np.ndarray,
         sr: int,
         hopFraction: float = 1.0,
+        applyQuietGain: bool = True,
     ) -> tuple[torch.Tensor, list[float]]:
-        """Resample mono/stereo audio to model `sample_rate` and slice at `hopFraction * input_frames`."""
+        """Resample mono/stereo audio to model `sample_rate` via shared parity helper and slice at `hopFraction * input_frames`."""
         if int(sr) <= 0:
             raise ValueError(f"Sample rate sr must be > 0, got {sr}")
         hf = float(hopFraction)
@@ -261,14 +310,9 @@ class YourMT3NativeRunner:
         if targetSr <= 0 or inputFrames <= 0:
             raise ValueError(f"Invalid model audio_cfg: sample_rate={targetSr}, input_frames={inputFrames}")
 
-        mono = _toMonoContiguousFloat32(audio)
+        mono = prepareAudio16kForYourmt3(audio, sampleRate=int(sr), targetSr=targetSr, applyQuietGain=applyQuietGain)
         if mono.size == 0:
             return torch.zeros((0, 1, inputFrames), dtype=torch.float32), []
-
-        if int(sr) != targetSr:
-            import soxr
-
-            mono = np.ascontiguousarray(soxr.resample(mono, int(sr), targetSr), dtype=np.float32)
 
         hopFrames = int(round(inputFrames * hf))
         if hopFrames < 1:

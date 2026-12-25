@@ -1,6 +1,7 @@
 """Per-(b, c) YourMT3+ Token Grammar FSM, preset constraints, and safe `gm_plus` channel selection."""
 from __future__ import annotations
 
+import hashlib
 import math
 from dataclasses import dataclass, field
 from typing import Any
@@ -8,13 +9,12 @@ from typing import Any
 import torch
 
 from engine.Schema import InstrumentationPreset
+from engine.SchemaBase import CodecMetadataVersion
 
-# Canonical 35 trained MT3_FULL_PLUS GM programs (excludes untrained GM 101 chorus; Blueprint 05 B-F4).
 _FALLBACK_TRAINED_MT3_PROGRAMS: tuple[int, ...] = (
     0, 2, 8, 16, 24, 26, 29, 32, 33, 40, 41, 42, 43, 46, 47, 48, 50,
     52, 55, 56, 57, 58, 60, 61, 64, 66, 67, 68, 69, 70, 71, 73, 80, 88, 100,
 )
-_MAX_SHIFT_TICKS = 1000
 
 
 def _loadTrainedMt3Programs() -> frozenset[int]:
@@ -107,6 +107,56 @@ class CodecTokenLayout:
             velOffId=int(velStart), velOnId=int(velEnd), tieId=int(tieId),
             progStart=int(progStart), progEnd=int(progEnd), drumStart=int(drumStart), drumEnd=int(drumEnd),
         )
+
+
+def _programVocabDigest(taskManager: Any) -> tuple[str, int]:
+    p2c = getattr(taskManager, "program2channel_vocab", None)
+    if isinstance(p2c, dict) and p2c:
+        items = sorted((int(p), int(info["channel"])) for p, info in p2c.items())
+        payload = "|".join(f"{p}:{c}" for p, c in items)
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16], len(items)
+    items2 = sorted(TRAINED_MT3_FULL_PLUS_PROGRAMS)
+    payload2 = "|".join(str(p) for p in items2)
+    return hashlib.sha256(payload2.encode("utf-8")).hexdigest()[:16], len(items2)
+
+
+def buildCodecMetadataVersion(
+    taskManager: Any,
+    *,
+    taskName: str | None = None,
+    logitTemp: float = 1.0,
+    metadataVersion: int = 1,
+) -> CodecMetadataVersion:
+    """Build deterministic `CodecMetadataVersion` from a loaded YourMT3+ `TaskManager`."""
+    lay = CodecTokenLayout.fromTaskManager(taskManager)
+    digest, progCount = _programVocabDigest(taskManager)
+    resolvedTask = str(taskName or getattr(taskManager, "task_name", "") or "mc13_full_plus_256")
+    return CodecMetadataVersion(
+        metadataVersion=int(metadataVersion),
+        taskName=resolvedTask,
+        vocabSize=int(lay.vocabSize),
+        programVocabHash=digest,
+        trainedProgramsCount=max(1, int(progCount)),
+        maxShiftTicks=max(1, int(lay.shiftEnd - lay.shiftStart)),
+        logitTemp=float(logitTemp),
+    )
+
+
+def validateCodecMetadataVersion(
+    actual: CodecMetadataVersion,
+    expected: CodecMetadataVersion | dict[str, Any] | None,
+) -> CodecMetadataVersion:
+    """Fail-loud version & program-vocab hash check against expected checkpoint/adapter metadata."""
+    if expected is None:
+        return actual
+    exp = expected if isinstance(expected, CodecMetadataVersion) else CodecMetadataVersion.model_validate(expected)
+    for fieldName in ("metadataVersion", "taskName", "vocabSize", "programVocabHash", "trainedProgramsCount"):
+        if getattr(actual, fieldName) != getattr(exp, fieldName):
+            raise ValueError(
+                f"YourMT3 CodecMetadataVersion mismatch on {fieldName}: "
+                f"actual={getattr(actual, fieldName)!r} vs expected={getattr(exp, fieldName)!r}"
+            )
+    return actual
 
 
 @dataclass(frozen=True)
@@ -291,7 +341,7 @@ def _allowedMelodicBodyIds(st: _SeqFsmState, slot: SlotConstraint, lay: CodecTok
 def _allowedBodyTokenIds(st: _SeqFsmState, slot: SlotConstraint, lay: CodecTokenLayout) -> list[int]:
     allowed: list[int] = [lay.eosId]
     minShift = max(1, st.shiftTick + 1)
-    maxShift = min(lay.shiftEnd - lay.shiftStart, _MAX_SHIFT_TICKS)
+    maxShift = lay.shiftEnd - lay.shiftStart
     if minShift <= maxShift:
         allowed.extend(range(lay.shiftStart + minShift, lay.shiftStart + maxShift + 1))
     if slot.allowDrum:
@@ -369,6 +419,7 @@ class YourMT3GrammarFsmController:
         batchSize: int,
         maxLength: int = 256,
         acousticBias: dict[tuple[int, int, int], float] | None = None,
+        logitTemp: float = 1.0,
     ) -> None:
         if int(batchSize) < 1:
             raise ValueError(f"batchSize must be >= 1, got {batchSize}")
@@ -376,12 +427,15 @@ class YourMT3GrammarFsmController:
             raise ValueError("slotConstraints must be non-empty")
         if int(maxLength) < 2:
             raise ValueError(f"maxLength must be >= 2 to guarantee tieId before EOS, got {maxLength}")
+        if not math.isfinite(float(logitTemp)) or float(logitTemp) <= 0.0:
+            raise ValueError(f"logitTemp must be finite and > 0, got {logitTemp}")
         self.layout = layout
         self.slotConstraints = list(slotConstraints)
         self.batchSize = int(batchSize)
         self.numSlots = len(slotConstraints)
         self.maxLength = int(maxLength)
         self.acousticBias = acousticBias or {}
+        self.logitTemp = float(logitTemp)
         self.states: list[list[_SeqFsmState]] = []
         self.reset()
 
@@ -421,7 +475,8 @@ class YourMT3GrammarFsmController:
                     _applyAcousticBiasRow(biasTensor, b, s, st, slot, self.layout, self.acousticBias, stepIdx, self.maxLength)
 
         negInfTensor = torch.full((bsz, nSlots, 1, vocab), negInf, dtype=logits4.dtype, device=logits4.device)
-        lastSlice = torch.where(allowedMask, logits4[:, :, -1:, :], negInfTensor)
+        activeLogits = logits4[:, :, -1:, :] / self.logitTemp if abs(self.logitTemp - 1.0) > 1e-6 else logits4[:, :, -1:, :]
+        lastSlice = torch.where(allowedMask, activeLogits, negInfTensor)
         if biasTensor is not None:
             lastSlice = lastSlice + biasTensor
         out = torch.cat([logits4[:, :, :-1, :], lastSlice], dim=2) if tStep > 1 else lastSlice

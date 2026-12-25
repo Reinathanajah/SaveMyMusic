@@ -16,11 +16,8 @@ import torch.nn.functional as F
 
 from engine.coupled.StateTensor import NotePosteriorRecord, StateTensor
 from engine.coupled.YourMT3LogitController import (
-    CodecTokenLayout,
-    SlotConstraint,
-    YourMT3GrammarFsmController,
-    buildPresetSlotConstraints,
-    selectActiveChannelsForPreset,
+    CodecTokenLayout, SlotConstraint, YourMT3GrammarFsmController,
+    buildCodecMetadataVersion, buildPresetSlotConstraints, selectActiveChannelsForPreset, validateCodecMetadataVersion,
 )
 from engine.neural.yourmt3.YourMT3Runner import DecodedMT3Note, YourMT3NativeRunner
 from engine.Schema import InstrumentationPreset
@@ -290,6 +287,7 @@ def decodeFromCachedEncRaw(
             fsm = YourMT3GrammarFsmController(
                 layout=layout, slotConstraints=resolvedSlots, batchSize=int(encHs.shape[0]),
                 maxLength=int(model.max_total_token_length), acousticBias=acousticBias,
+                logitTemp=float(getattr(model, "logitTemp", 1.0)),
             )
             logitProc, onStep = fsm.processLogits, fsm.updateState
 
@@ -469,35 +467,53 @@ def _decodeBatchSegments(
     return tokOut, lpOut
 
 
+def _commitYourmt3State(
+    stateTensor: StateTensor | None, decodedNotes: list[DecodedMT3Note],
+    activeChannels: list[int], startSecs: list[float], hopFraction: float, moeEntropy: np.ndarray,
+) -> None:
+    if stateTensor is None:
+        return
+    _recordYourmt3Posteriors(stateTensor, decodedNotes)
+    if "yourmt3Cache" not in stateTensor.slots:
+        cachePayload = {"activeChannels": activeChannels, "startSecs": startSecs, "hopFraction": hopFraction, "moeEntropyShape": tuple(int(d) for d in moeEntropy.shape), "moeEntropy": moeEntropy}
+        stateTensor.commitSlot("yourmt3Cache", "YourMT3CacheBridge", cachePayload)
+
+
+def _syncAndValidateCodecMeta(model: Any, stateTensor: StateTensor | None) -> None:
+    tok = getattr(getattr(model, "task_manager", None), "tokenizer", None)
+    if tok is None or not hasattr(tok, "codec"):
+        return
+    codecMeta = validateCodecMetadataVersion(
+        buildCodecMetadataVersion(model.task_manager, logitTemp=float(getattr(model, "logitTemp", 1.0))),
+        getattr(model, "adapterCodecMeta", None),
+    )
+    if stateTensor is not None:
+        stateTensor.yourmt3CodecMeta = codecMeta
+
+
 def transcribeYourmt3WithCache(
-    runner: YourMT3NativeRunner,
-    audio16k: np.ndarray,
-    sr: int = 16000,
-    preset: InstrumentationPreset | None = None,
-    stateTensor: StateTensor | None = None,
-    useFsm: bool = True,
-    soloOverlapStride: bool | None = None,
-    activeChannelsOverride: list[int] | None = None,
-    customSlots: list[SlotConstraint] | None = None,
-    acousticBias: dict[tuple[int, int, int], float] | None = None,
+    runner: YourMT3NativeRunner, audio16k: np.ndarray, sr: int = 16000,
+    preset: InstrumentationPreset | None = None, stateTensor: StateTensor | None = None,
+    useFsm: bool = True, soloOverlapStride: bool | None = None,
+    activeChannelsOverride: list[int] | None = None, customSlots: list[SlotConstraint] | None = None,
+    acousticBias: dict[tuple[int, int, int], float] | None = None, preNormalized: bool = False,
 ) -> YourMT3DecodeResult:
     """Full WP-N4 YourMT3+ transcription with solo stride, fp16 `encRaw` cache, MoE entropy, and FSM decoding."""
     if int(sr) <= 0:
         raise ValueError(f"Sample rate sr must be > 0, got {sr}")
     model = runner.model
+    _syncAndValidateCodecMeta(model, stateTensor)
     numCh = int(model.task_manager.num_decoding_channels)
     useSoloStride = _isSoloPreset(preset) if soloOverlapStride is None else bool(soloOverlapStride)
     hopFraction = 0.5 if useSoloStride else 1.0
-    activeChannels = (
-        list(activeChannelsOverride) if activeChannelsOverride is not None else selectActiveChannelsForPreset(preset, numChannels=numCh)
-    )
+    activeChannels = list(activeChannelsOverride) if activeChannelsOverride is not None else selectActiveChannelsForPreset(preset, numChannels=numCh)
     nSamples = _audioSampleLength(audio16k)
     if nSamples == 0:
         return YourMT3DecodeResult([], Counter(), activeChannels, [], hopFraction, np.zeros((0, 110), dtype=np.float32), [])
-
     slotConstraints = buildPresetSlotConstraints(preset, model.task_manager, activeChannels, customSlots=customSlots)
     slotChannelIds = [int(sc.channelId) for sc in slotConstraints]
-    feats, startSecs = runner.preprocessWithStride(audio16k, sr=sr, hopFraction=hopFraction)
+    prepKw = {"applyQuietGain": False} if preNormalized else {}
+    feats, startSecs = runner.preprocessWithStride(audio16k, sr=sr, hopFraction=hopFraction, **prepKw)
     audioEndSec = float(nSamples) / float(sr)
     segDurSec = _resolveSegDurSec(model)
     nItems, bsz = int(feats.shape[0]), max(1, int(runner.batchSize))
@@ -521,23 +537,9 @@ def transcribeYourmt3WithCache(
 
     moeEntropy = np.concatenate(entBatches, axis=0) if entBatches else np.zeros((0, 110), dtype=np.float32)
     if hopFraction < 1.0:
-        decodedNotes, errCounter = _decodeEvenOddOverlapGrids(
-            runner, predTokenBatches, predLpBatches, startSecs, slotChannelIds, audioEndSec, hopFraction=hopFraction
-        )
+        decodedNotes, errCounter = _decodeEvenOddOverlapGrids(runner, predTokenBatches, predLpBatches, startSecs, slotChannelIds, audioEndSec, hopFraction=hopFraction)
     else:
-        decodedNotes, errCounter = runner.decodeDirect(
-            predTokenArr=predTokenBatches, startSecs=startSecs, channelIds=slotChannelIds,
-            tokenLogProbs=predLpBatches, audioEndSec=audioEndSec,
-        )
+        decodedNotes, errCounter = runner.decodeDirect(predTokenArr=predTokenBatches, startSecs=startSecs, channelIds=slotChannelIds, tokenLogProbs=predLpBatches, audioEndSec=audioEndSec)
 
-    if stateTensor is not None:
-        _recordYourmt3Posteriors(stateTensor, decodedNotes)
-        if "yourmt3Cache" not in stateTensor.slots:
-            stateTensor.commitSlot(
-                "yourmt3Cache", "YourMT3CacheBridge",
-                {
-                    "activeChannels": activeChannels, "startSecs": startSecs, "hopFraction": hopFraction,
-                    "moeEntropyShape": tuple(int(d) for d in moeEntropy.shape), "moeEntropy": moeEntropy,
-                },
-            )
+    _commitYourmt3State(stateTensor, decodedNotes, activeChannels, startSecs, hopFraction, moeEntropy)
     return YourMT3DecodeResult(decodedNotes, errCounter, activeChannels, startSecs, hopFraction, moeEntropy, encRawKept)

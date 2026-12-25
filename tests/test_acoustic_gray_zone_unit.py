@@ -233,3 +233,66 @@ def test_ghp31_is_vacuum_veto_skips_s0_vac_when_bmr_masked_above_hard_floor(monk
     assert ch == "A2_masked" and ok is True and z > 0.0
 
 
+def test_b5_03_transkun_time_scale_ssot_in_oracle_and_arbitrator(tmp_path: Path) -> None:
+    """[B5-03] StateTensor.transkunTimeScale is SSOT: raw audio uses 1.0 (not stretched) even at +45c."""
+    from engine.coupled.UrtextArbitrator import _queryFrameS0AtPitch
+
+    rho = 2.0 ** (45.0 / 1200.0)
+    hop = 1024.0 / 44100.0
+    rawFrame = int(round(100.0 / hop))
+    stretchedFrame = int(round((100.0 * rho) / hop))
+    assert abs(stretchedFrame - rawFrame) > 100
+
+    with StateTensor.openRun("b5_03_raw", tuningCents=45.0, transkunTimeScale=1.0, scratchRoot=tmp_path) as zRaw:
+        assert zRaw.transkunTimeScale == pytest.approx(1.0)
+        s0 = np.full((88, stretchedFrame + 30), -12.0, dtype=np.float16)
+        s0[69 - MIDI_MIN_88, rawFrame : rawFrame + 2] = np.float16(4.5)
+        zRaw.transkunFrameS0 = s0
+        s0Oracle = _queryTranskunMarginS0(zRaw, 69, 100.0, 0.05)
+        s0Arb = _queryFrameS0AtPitch(zRaw, 69, 100.0)
+    assert s0Oracle is not None and s0Oracle > 4.0, f"Oracle wrongly stretched raw audio clock at +45c: {s0Oracle}"
+    assert s0Arb is not None and s0Arb > 4.0, f"UrtextArbitrator wrongly stretched raw audio clock at +45c: {s0Arb}"
+
+    with StateTensor.openRun("b5_03_resamp", tuningCents=45.0, transkunTimeScale=rho, scratchRoot=tmp_path) as zRes:
+        assert zRes.transkunTimeScale == pytest.approx(rho)
+        s0 = np.full((88, stretchedFrame + 30), -12.0, dtype=np.float16)
+        s0[69 - MIDI_MIN_88, stretchedFrame : stretchedFrame + 2] = np.float16(4.2)
+        zRes.transkunFrameS0 = s0
+        s0OracleR = _queryTranskunMarginS0(zRes, 69, 100.0, 0.05)
+        s0ArbR = _queryFrameS0AtPitch(zRes, 69, 100.0)
+    assert s0OracleR is not None and s0OracleR > 4.0
+    assert s0ArbR is not None and s0ArbR > 4.0
+
+
+def test_b5b_01_s0_calibration_parity_across_oracle_and_arbitrator(tmp_path: Path) -> None:
+    """[B5B-01] (rawS0 - s0Bias)/max(1e-3, s0Temperature) gives identical verdicts on scaled logits in Oracle & Arbitrator."""
+    from engine.coupled.UrtextArbitrator import _queryFrameS0AtPitch
+
+    hop = 1024.0 / 44100.0
+    fIdx = int(round(1.0 / hop))
+    baseS0 = 3.0
+    temp, bias = 1.5, -0.25
+    scaledS0 = baseS0 * temp + bias
+
+    with StateTensor.openRun("b5b_01_base", scratchRoot=tmp_path) as zBase:
+        s0Arr = np.full((88, fIdx + 20), -12.0, dtype=np.float16)
+        s0Arr[69 - MIDI_MIN_88, fIdx] = np.float16(baseS0)
+        zBase.transkunFrameS0 = s0Arr
+        resBase = queryAcousticGrayZone(69, 1.0, 0.05, hotDb=None, stateTensor=zBase)
+        arbBase = _queryFrameS0AtPitch(zBase, 69, 1.0)
+
+    with StateTensor.openRun("b5b_01_cal", scratchRoot=tmp_path) as zCal:
+        zCal.s0Temperature = temp
+        zCal.s0Bias = bias
+        s0Scaled = np.full((88, fIdx + 20), -12.0 * temp + bias, dtype=np.float16)
+        s0Scaled[69 - MIDI_MIN_88, fIdx] = np.float16(scaledS0)
+        zCal.transkunFrameS0 = s0Scaled
+        resCal = queryAcousticGrayZone(69, 1.0, 0.05, hotDb=None, stateTensor=zCal)
+        arbCal = _queryFrameS0AtPitch(zCal, 69, 1.0)
+
+    assert resCal.marginS0 == pytest.approx(resBase.marginS0, abs=0.05)
+    assert resCal.channel == resBase.channel and resCal.zScore == pytest.approx(resBase.zScore, abs=0.02)
+    assert arbCal == pytest.approx(arbBase, abs=0.05)
+
+
+

@@ -10,6 +10,7 @@ from engine.Config import CQTConfig
 from engine.ingress.CodecProfile import CodecProfile, computeCodecCqtWeights
 from engine.ingress.HallReverb import HallAcousticProfile
 from engine.Schema import NoteEvent
+from engine.SchemaBase import isAdvisoryNote
 from engine.spectral.HotSpectralDB import HotSpectralDB
 from engine.synthesis.BusInnerSolver import runInnerFastBusBar
 from engine.synthesis.BusMissingNoteRecovery import _computePitchHarmonicComb
@@ -32,18 +33,26 @@ from engine.synthesis.BusPhysics import (
 def _mapNoteIndicesToBars(
     notes: list[NoteEvent],
     barBounds: list[tuple[int, float, float]],
-) -> tuple[dict[int, list[int]], np.ndarray]:
-    """Map note indices to normalized chronological bars and return `(barMap, noteValidMask)`."""
-    barNoteIndices: dict[int, list[int]] = {m: [] for m, _, _ in barBounds}
+) -> tuple[dict[int, list[int]], dict[int, list[int]], np.ndarray]:
+    """Map non-advisory note indices to onset bars and cross-bar active bars."""
+    onsetBarMap: dict[int, list[int]] = {m: [] for m, _, _ in barBounds}
+    activeBarMap: dict[int, list[int]] = {m: [] for m, _, _ in barBounds}
     validMask = np.zeros(len(notes), dtype=bool)
     for origIdx, n in enumerate(notes):
+        if isAdvisoryNote(n):
+            continue
+        placedOnset = False
         for idxB, (mNum, bS, bE) in enumerate(barBounds):
             isLast = idxB == len(barBounds) - 1
-            if (bS - 1e-6 <= n.onsetSec < bE) or (isLast and bS - 1e-6 <= n.onsetSec <= bE + 0.25):
-                barNoteIndices[mNum].append(origIdx)
+            inOnset = (bS - 1e-6 <= n.onsetSec < bE) or (isLast and bS - 1e-6 <= n.onsetSec <= bE + 0.25)
+            if inOnset and not placedOnset:
+                onsetBarMap[mNum].append(origIdx)
+                activeBarMap[mNum].append(origIdx)
                 validMask[origIdx] = True
-                break
-    return barNoteIndices, validMask
+                placedOnset = True
+            elif n.onsetSec < bE - 1e-6 and n.offsetSec > bS + 1e-6:
+                activeBarMap[mNum].append(origIdx)
+    return onsetBarMap, activeBarMap, validMask
 
 
 def _computeGaugeScale(solve: _InnerSolveResult, yW: np.ndarray, vCarryW: np.ndarray) -> float:
@@ -71,6 +80,8 @@ def _fillBarNoteFeatures(
     tuningCents: float = 0.0,
     maxStateScale: float = 2.8,
     vCarryW: np.ndarray | None = None,
+    activeIdxs: list[int] | None = None,
+    archetype: str = "hammered_plucked_poly",
 ) -> None:
     """Populate `[N, 6]` codec-weighted, tuning-aligned, gauge-invariant Bus note features for one bar."""
     F, tBar = vObsBar.shape
@@ -88,8 +99,10 @@ def _fillBarNoteFeatures(
     fsec = float(cqtCfg.frameDurationSec)
     residualCents = float(tuningCents) - float(getattr(hotDb, "tuningCents", 0.0))
     binShift = (residualCents / 100.0) * (float(cqtCfg.binsPerOctave) / 12.0)
+    posMap = {origIdx: locI for locI, origIdx in enumerate(idxs if activeIdxs is None else activeIdxs)}
 
-    for locI, origIdx in enumerate(idxs):
+    for origIdx in idxs:
+        locI = posMap[origIdx]
         n = notes[origIdx]
         nf0L = max(0, min(tBar - 1, int(round((n.onsetSec - bS) / fsec))))
         nf1L = max(nf0L + 1, min(tBar, int(round((n.offsetSec - bS) / fsec))))
@@ -107,7 +120,7 @@ def _fillBarNoteFeatures(
             surpDb = float(np.clip(20.0 * math.log10(max(1e-6, surp / refE)), -30.0, 12.0))
             defiDb = float(np.clip(20.0 * math.log10(max(1e-6, defi / refE)), -30.0, 12.0))
 
-        coh = float(hotDb.pitchPhaseCoherence(n.midiPitch, f0G + nf0L, f0G + nf1L))
+        coh = float(hotDb.pitchPhaseCoherence(n.midiPitch, f0G + nf0L, f0G + nf1L, archetype=archetype))
         if not math.isfinite(coh):
             raise ValueError(f"Non-finite pitchPhaseCoherence ({coh!r}) for midi={n.midiPitch}")
         sRatioRaw = gGauge * (float(solve.sFinal[locI]) / max(1e-6, float(solve.sNominal[locI])))
@@ -134,6 +147,7 @@ def extractBusNoteFeatures(
     empiricalWeights: np.ndarray | None = None,
     config: DualClockBusConfig | None = None,
     returnValidMask: Literal[False] = False,
+    archetype: str = "hammered_plucked_poly",
 ) -> tuple[np.ndarray, DualClockBusReport]: ...
 
 
@@ -150,6 +164,7 @@ def extractBusNoteFeatures(
     config: DualClockBusConfig | None = None,
     *,
     returnValidMask: Literal[True],
+    archetype: str = "hammered_plucked_poly",
 ) -> tuple[np.ndarray, DualClockBusReport, np.ndarray]: ...
 
 
@@ -164,6 +179,7 @@ def extractBusNoteFeatures(
     empiricalWeights: np.ndarray | None = None,
     config: DualClockBusConfig | None = None,
     returnValidMask: bool = False,
+    archetype: str = "hammered_plucked_poly",
 ) -> tuple[np.ndarray, DualClockBusReport] | tuple[np.ndarray, DualClockBusReport, np.ndarray]:
     """
     Stateless Bus feature extractor returning `(busFeats [N, 6] float32, report[, noteValidMask])`:
@@ -187,15 +203,16 @@ def extractBusNoteFeatures(
     )
     fsec = float(cqtCfg.frameDurationSec)
     normBounds = _normalizeBarBounds(barBounds)
-    barNoteIndices, noteValidMask = _mapNoteIndicesToBars(notes, normBounds)
+    onsetBarMap, activeBarMap, noteValidMask = _mapNoteIndicesToBars(notes, normBounds)
     gammaF, _ = _hallDecayPerBin(F, fsec, hallProfile.rt60Sec, hallProfile.hfDampingRatio)
 
     carryVec = np.zeros(F, dtype=np.float64)
     traces: list[BusBarTrace] = []
     for mNum, bS, bE in normBounds:
-        idxs = barNoteIndices[mNum]
+        onsetIdxs = onsetBarMap[mNum]
+        activeIdxs = activeBarMap[mNum]
         _, trace, solve = runInnerFastBusBar(
-            barNotes=[notes[i] for i in idxs], measureNumber=mNum, barStartSec=bS, barEndSec=bE,
+            barNotes=[notes[i] for i in activeIdxs], measureNumber=mNum, barStartSec=bS, barEndSec=bE,
             hotDb=hotDb, multiBasis=multiBasis, cqtCfg=cqtCfg, hallProfile=hallProfile,
             weights=weights, carryVecIn=carryVec, calGainCurve=None, config=baseCfg,
         )
@@ -205,10 +222,11 @@ def extractBusNoteFeatures(
         vObsBar = hotDb.vCqt[:, f0G:f1G]
         vCarryW = weights[:, None] * _buildCarryoverMatrix(carryVec, gammaF, vObsBar.shape[1])
         _fillBarNoteFeatures(
-            feats, notes, idxs, bS, f0G, vObsBar, solve,
+            feats, notes, onsetIdxs, bS, f0G, vObsBar, solve,
             max(0.0, trace.initialResidual - trace.finalResidual), hotDb, cqtCfg,
             weights=weights, tuningCents=hallProfile.tuningCents,
             maxStateScale=float(baseCfg.maxStateScale), vCarryW=vCarryW,
+            activeIdxs=activeIdxs, archetype=archetype,
         )
         carryVec = solve.carryOut
 
@@ -230,12 +248,14 @@ def computeBusSelfSupervisedTargets(
     codecProfile: CodecProfile = "none",
     empiricalWeights: np.ndarray | None = None,
     config: DualClockBusConfig | None = None,
+    archetype: str = "hammered_plucked_poly",
 ) -> dict[str, np.ndarray]:
     """Physics-derived self-supervised acoustic consistency targets with explicit `note_valid_mask`."""
     feats, report, noteValidMask = extractBusNoteFeatures(
         notes=notes, hotDb=hotDb, multiBasis=multiBasis, barBounds=barBounds,
         hallProfile=hallProfile, cqtCfg=cqtCfg, codecProfile=codecProfile,
         empiricalWeights=empiricalWeights, config=config, returnValidMask=True,
+        archetype=archetype,
     )
     sRatio, polar, hComb = feats[:, 5], feats[:, 2], feats[:, 3]
     logitKeep = 3.2 * (sRatio - 0.30) + 1.8 * (polar - 0.35) + 1.2 * (hComb - 0.25)

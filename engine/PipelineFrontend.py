@@ -268,6 +268,7 @@ def _runNeuralFrontend(
     prior: OrchestrationPrior | None = None,
     stateTensor: "StateTensor | None" = None,
     adapterPath: Path | None = None,
+    yourmt3AdapterPath: Path | None = None,
 ) -> tuple[CandidateNoteGraph, StructureMap, str]:
     if soloPianoMode:
         graph, rawPedals = transcribeSoloPianoNeural(
@@ -297,7 +298,8 @@ def _runNeuralFrontend(
         frontendMode = "neural_piano_transkun"
     else:
         graph = transcribeOrchestraNeural(
-            audio=audio, structure=structure, preset=preset, sampleRate=sr, stateTensor=stateTensor,
+            audio=audio, structure=structure, preset=preset, sampleRate=sr,
+            stateTensor=stateTensor, adapterPath=yourmt3AdapterPath,
         )
         graph = graph.model_copy(update={"hallProfile": hallProf.model_dump()})
         frontendMode = "neural_orchestra_yourmt3_moe"
@@ -406,6 +408,7 @@ def runFrontendStage(
             audio=audio, sr=sr, structure=structure, preset=preset, hallProf=hallProf,
             soloPianoMode=soloPianoMode, seedNotes=seedNotes, prior=prior,
             stateTensor=stateTensor, adapterPath=cfg.transkunAdapterPath,
+            yourmt3AdapterPath=cfg.yourmt3AdapterPath,
         )
         if soloPianoMode and hotDb is not None and stateTensor is not None:
             graph, _ = applyT5OnsetAndDualOffsetFusion(

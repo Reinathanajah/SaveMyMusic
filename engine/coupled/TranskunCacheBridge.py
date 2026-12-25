@@ -68,12 +68,14 @@ def _validateDirtySyms(dirtySyms: list[int], nSym: int) -> list[int]:
     return out
 
 
+def _resolveUpSkipModule(model: Any) -> Any:
+    bb = model.backbone
+    return bb.upConv1dPixelShuffle if (getattr(bb, "usePixelUnshuffleSkip", False) or hasattr(bb, "upConv1dPixelShuffle")) else bb.upConv1dSkip
+
+
 def reconstructScoresFromPreUp(
-    model: Any,
-    hPreUp: np.ndarray | torch.Tensor,
-    nFrames: int,
-    dirtySyms: list[int] | None = None,
-    deltaScore: torch.Tensor | None = None,
+    model: Any, hPreUp: np.ndarray | torch.Tensor, nFrames: int,
+    dirtySyms: list[int] | None = None, deltaScore: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Reconstruct `(sSub, sSkipSub, ctxSub)` from cached `float32` `hPreUp` (`< 1e-5` parity when `deltaScore=0`)."""
     if int(nFrames) < 1:
@@ -90,8 +92,9 @@ def reconstructScoresFromPreUp(
 
     nBatch, nSel = int(hTensor.shape[0]), int(hTensor.shape[1])
     hFlat = hTensor.flatten(0, 1)
+    upSkip = _resolveUpSkipModule(model)
     with torch.no_grad():
-        up = model.backbone.upConv1dSkip(hFlat) if model.backbone.upsampleProjOnly else (model.backbone.upConv1d(hFlat) + model.backbone.upConv1dSkip(hFlat))
+        up = upSkip(hFlat) if model.backbone.upsampleProjOnly else (model.backbone.upConv1d(hFlat) + upSkip(hFlat))
         if int(up.shape[-1]) < int(nFrames):
             raise ValueError(f"Upsampled length {int(up.shape[-1])} < requested nFrames {int(nFrames)}")
         ctxSub = up.unflatten(0, (nBatch, nSel))[..., : int(nFrames)].permute(0, 1, 3, 2)
@@ -317,14 +320,14 @@ def extractSegmentWithPreUpCache(
         if inputs and isinstance(inputs[0], torch.Tensor):
             captured.append(inputs[0].detach().to(dtype=torch.float32).cpu())
 
-    hook = model.backbone.upConv1dSkip.register_forward_pre_hook(_preUpHook)
+    hook = _resolveUpSkipModule(model).register_forward_pre_hook(_preUpHook)
     try:
         with torch.no_grad():
             crfBatch, ctxBatch = model.processFramesBatch(framesBatch)
     finally:
         hook.remove()
     if not captured:
-        raise RuntimeError("Transkun upConv1dSkip forward_pre_hook failed to capture hTarget_pre_up")
+        raise RuntimeError("Transkun upsample skip forward_pre_hook failed to capture hTarget_pre_up")
 
     rawPre = captured[0]
     nSym = len(model.targetMIDIPitch)
@@ -485,8 +488,7 @@ def _closeAndClampTrackEvents(eventsByType: dict[int, list[Note]], audioDuration
 
 
 def _recordSegmentState(
-    stateTensor: StateTensor | None, fullFrameS0: np.ndarray | None, segIdx: int,
-    bundle: SegmentDecodeBundle, beginTime: float, startPos: list[int], hopSec: float,
+    stateTensor: StateTensor | None, fullFrameS0: np.ndarray | None, segIdx: int, bundle: SegmentDecodeBundle, beginTime: float, startPos: list[int], hopSec: float,
 ) -> None:
     if stateTensor is None:
         return
@@ -498,7 +500,7 @@ def _recordSegmentState(
 def transcribeWithCacheAndPosteriors(
     model: Any, x: torch.Tensor, stateTensor: StateTensor | None = None,
     computeMarginals: bool = True, deltaScoreBySeg: dict[int, torch.Tensor] | None = None,
-    velocityCriterion: str = "hamming",
+    velocityCriterion: str = "hamming", timeScale: float = 1.0,
 ) -> tuple[list[Note], list[NotePosteriorRecord]]:
     """First-End-Read Transkun V2 transcription with `< 1e-5` parity, `hPreUp` caching, and calibrated posteriors."""
     if x.ndim != 2 or int(x.shape[1]) < 1 or not bool(torch.all(torch.isfinite(x))):
@@ -542,4 +544,5 @@ def transcribeWithCacheAndPosteriors(
     records = _eventsToPosteriorRecords(eventsAll)
     if stateTensor is not None:
         stateTensor.posteriors, stateTensor.transkunFrameS0, stateTensor.transkunHopSec = records, fullFrameS0, hopSec
+        stateTensor.transkunTimeScale, stateTensor.s0Temperature, stateTensor.s0Bias = float(timeScale), float(getattr(model, "s0Temperature", 1.0)), float(getattr(model, "s0Bias", 0.0))
     return eventsAll, records

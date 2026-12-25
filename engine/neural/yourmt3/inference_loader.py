@@ -193,13 +193,38 @@ def _merge_one_lora_pair(
     return {k_a, k_b, k_alpha}, target_key
 
 
+def _apply_yourmt3_adapter_meta(model: torch.nn.Module, payload: dict[str, object], device: str) -> set[str]:
+    consumed: set[str] = set()
+    for meta_key in ("codec_meta", "adapter_codec_meta"):
+        if meta_key in payload:
+            setattr(model, "adapterCodecMeta", payload[meta_key])
+            consumed.add(meta_key)
+    for temp_key in ("logit_temp", "logitTemp"):
+        if temp_key in payload:
+            raw_t = payload[temp_key]
+            t_val = float(raw_t.item()) if isinstance(raw_t, torch.Tensor) else float(raw_t)
+            if not math.isfinite(t_val) or t_val <= 0.0:
+                raise ValueError(f"Invalid YourMT3 adapter {temp_key}={t_val}")
+            setattr(model, "logitTemp", t_val)
+            consumed.add(temp_key)
+    if "enable_channel_residual" in payload:
+        consumed.add("enable_channel_residual")
+    wants_res = bool(payload.get("enable_channel_residual")) or any(
+        str(k).startswith("pre_decoder.0.channel_residual.") for k in payload
+    )
+    pre_dec = getattr(model, "pre_decoder", None)
+    if wants_res and pre_dec is not None and len(pre_dec) > 0 and hasattr(pre_dec[0], "attach_channel_residual"):
+        pre_dec[0].attach_channel_residual().to(device)
+    return consumed
+
+
 def _apply_yourmt3_adapter(model: torch.nn.Module, adapter_path: str | Path, device: str) -> None:
     resolved = Path(adapter_path)
     payload = _load_adapter_payload(resolved, device)
+    consumed: set[str] = _apply_yourmt3_adapter_meta(model, payload, device)
     model_state = model.state_dict()
     sfx_list = (".lora_A.weight", ".lora_B.weight", ".lora_A", ".lora_B")
     lora_prefixes = {k[: -len(sfx)] for k in payload for sfx in sfx_list if k.endswith(sfx)}
-    consumed: set[str] = set()
     lora_targets: set[str] = set()
 
     with torch.no_grad():

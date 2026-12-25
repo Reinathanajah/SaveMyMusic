@@ -411,3 +411,56 @@ def test_rf2b4_23_24_25_anacrusis_beats_midbar_tempo_propagation_and_backup_orde
     _recordSegTempo(seg, 1.5, 90.0)
     assert seg == [(0.0, 60.0), (1.5, 90.0), (3.0, 120.0)], f"_recordSegTempo dropped post-backup qPos: {seg}"
 
+
+def test_b5_06_eight_level_ppp_fff_dynamics_lossless_xml_and_midi(tmp_path: Path) -> None:
+    """[B5-06] Preserve full 8-level ppp..fff dynamics losslessly in MusicXML & MIDI without ppp->pp / fff->ff collapse."""
+    from engine.dna.ScoreParsers import _dynFromVelocity, _velFromDyn
+    from engine.SchemaBase import DYNAMICS_ORDER_8
+
+    piano = loadPreset("solo_piano")
+
+    # 1. Round-trip velocity <-> dynamic across all 8 canonical levels
+    for dyn in DYNAMICS_ORDER_8:
+        assert _dynFromVelocity(_velFromDyn(dyn)) == dyn, f"Lost 8-level dynamic {dyn!r} via vel={_velFromDyn(dyn)}"
+
+    # 2. MusicXML containing all 8 dynamics ppp..fff must survive verbatim on parsed NoteEvents
+    steps = [("C", 4), ("D", 4), ("E", 4), ("F", 4), ("G", 4), ("A", 4), ("B", 4), ("C", 5)]
+    bodyParts: list[str] = []
+    for dyn, (st, oc) in zip(DYNAMICS_ORDER_8, steps):
+        bodyParts.append(
+            f'<direction><direction-type><dynamics><{dyn}/></dynamics></direction-type></direction>'
+            f'<note><pitch><step>{st}</step><octave>{oc}</octave></pitch><duration>12</duration></note>'
+        )
+    xmlAll8 = (
+        '<score-partwise version="3.1">'
+        '<part-list><score-part id="P1"><part-name>Piano</part-name>'
+        '<midi-instrument id="P1-I1"><midi-program>1</midi-program></midi-instrument></score-part></part-list>'
+        '<part id="P1"><measure number="1">'
+        '<attributes><divisions>24</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>'
+        '<direction><sound tempo="120"/></direction>'
+        + "".join(bodyParts)
+        + "</measure></part></score-partwise>"
+    )
+    pXml = tmp_path / "all_8_dyns.musicxml"
+    pXml.write_text(xmlAll8, encoding="utf-8")
+    gXml = parseExternalMusicxmlToGraph(pXml, piano, maxBars=4)
+    assert gXml is not None
+    assert [n.dynamic for n in gXml.notes] == list(DYNAMICS_ORDER_8), f"XML collapsed 8-level dyns: {[n.dynamic for n in gXml.notes]}"
+
+    # 3. MIDI containing 8 velocities spanning ppp(24)..fff(124) must preserve all 8 dynamic levels
+    midPath = tmp_path / "all_8_vel.mid"
+    mid = mido.MidiFile(type=1, ticks_per_beat=480)
+    tr = mido.MidiTrack()
+    tr.append(mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(120), time=0))
+    tr.append(mido.MetaMessage("time_signature", numerator=4, denominator=4, time=0))
+    tr.append(mido.Message("program_change", channel=0, program=0, time=0))
+    for idx, vel in enumerate((24, 36, 52, 68, 84, 100, 116, 124)):
+        tr.append(mido.Message("note_on", channel=0, note=60 + idx, velocity=vel, time=0))
+        tr.append(mido.Message("note_off", channel=0, note=60 + idx, velocity=0, time=240))
+    mid.tracks.append(tr)
+    mid.save(str(midPath))
+    gMid = parseExternalMidiToGraph(midPath, piano, maxBars=4)
+    assert gMid is not None
+    assert [n.dynamic for n in gMid.notes] == list(DYNAMICS_ORDER_8), f"MIDI collapsed 8-level dyns: {[n.dynamic for n in gMid.notes]}"
+
+

@@ -63,6 +63,15 @@ _CODEC_CURVE_PARAMS: dict[str, tuple[float, float, float, float]] = {
     "tiktok_aac96": (4200.0, 11500.0, 0.12, 0.62),
 }
 
+
+def codecBandwidthCeilingHz(codecProfile: str, sampleRate: int = 44100) -> float:
+    """Return canonical upper acoustic bandwidth ceiling (Hz) for `codecProfile` bounded by Nyquist."""
+    nyquistHz = 0.5 * float(sampleRate)
+    if codecProfile == "none":
+        return nyquistHz
+    ceilingHz = _CODEC_CURVE_PARAMS.get(codecProfile, (2350.0, 13500.0, 0.16, 0.68))[1]
+    return min(nyquistHz, float(ceilingHz))
+
 # 4-platform social media lossy channel bank (noisy Kraus-like channel ensemble):
 #   (channel_id, container_ext, ffmpeg_encoder_args)
 SOCIAL_CODEC_CHANNELS: tuple[tuple[str, str, tuple[str, ...]], ...] = (

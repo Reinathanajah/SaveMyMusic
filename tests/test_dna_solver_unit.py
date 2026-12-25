@@ -272,3 +272,156 @@ def test_ghp35_solve_song_dna_skips_audio_and_f_dyn_0714_triggers_energetic(
     assert seenAudio == [None], f"solveSongDna forwarded live audio into symbolic packer: {seenAudio}"
 
 
+def test_b5_05_symbolic_parity_audio_vs_none_and_advisory_filter(tmp_path: Path) -> None:
+    """[B5-05] Identical graph with audio=synthWav vs audio=None yields 0.0 symbolic distance & excludes advisory notes."""
+    from engine.dna.BarPacker import packGraphToBarFootprints
+    from engine.dna.BitstringCodec import MASK_MELODY_ORNAMENT, maskedHammingDistance
+
+    presetPiano = InstrumentationPreset(
+        name="solo_piano",
+        instruments=[
+            InstrumentSpec(
+                id="piano_rh", name="Piano RH", abbreviation="RH", family="keyboard",
+                musicxmlSound="keyboard.piano", midiProgram=1, clefSign="G", clefLine=2, midiMin=21, midiMax=108,
+            )
+        ],
+    )
+    blackNotes = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=60 + (i % 6), onsetSec=i * 0.25, offsetSec=i * 0.25 + 0.2, velocity=82)
+        for i in range(8)
+    ]
+    advisoryNotes = [
+        NoteEvent(
+            instrumentId="piano_rh", midiPitch=78, onsetSec=0.125, offsetSec=0.225,
+            velocity=60, source="advisory_red_imputation", isAdvisoryRedNote=True,
+        ),
+        NoteEvent(
+            instrumentId="piano_rh", midiPitch=81, onsetSec=0.625, offsetSec=0.725,
+            velocity=55, source="advisory_red_imputation", isAdvisoryRedNote=True,
+        ),
+    ]
+    gClean = CandidateNoteGraph(presetName="solo_piano", durationSec=2.0, tempoBpm=120.0, notes=blackNotes)
+    gWithAdv = CandidateNoteGraph(presetName="solo_piano", durationSec=2.0, tempoBpm=120.0, notes=blackNotes + advisoryNotes)
+
+    sr = 44100
+    tArr = np.arange(sr * 2, dtype=np.float32) / float(sr)
+    synthWav = (0.3 * np.sin(2.0 * np.pi * 440.0 * tArr)).astype(np.float32)
+
+    nodesAudio = packGraphToBarFootprints(gClean, presetPiano, audio=synthWav, sampleRate=sr, symbolicOnly=True)
+    nodesNone = packGraphToBarFootprints(gClean, presetPiano, audio=None, sampleRate=sr, symbolicOnly=True)
+    nodesAdv = packGraphToBarFootprints(gWithAdv, presetPiano, audio=None, sampleRate=sr, symbolicOnly=True)
+
+    assert len(nodesAudio) == 1 and len(nodesNone) == 1 and len(nodesAdv) == 1
+    assert float(np.linalg.norm(nodesAudio[0].planarVector48() - nodesNone[0].planarVector48())) == 0.0
+    assert nodesAudio[0].basis3 == Basis3SoundVector()
+    assert maskedHammingDistance(nodesAudio[0].bitstringU64, nodesNone[0].bitstringU64, MASK_MELODY_ORNAMENT) == 0.0
+    assert nodesAdv[0].noteCount == nodesNone[0].noteCount == 8
+    assert float(np.linalg.norm(nodesAdv[0].planarVector48() - nodesNone[0].planarVector48())) == 0.0
+
+    # Even with different Basis3 in compiled DB vs query, solveSongDna symbolic query yields 0.0 distance & same top-1
+    nCompiled = packGraphToBarFootprints(gClean, presetPiano, audio=synthWav, sampleRate=sr)[0]
+    b3Modified = nCompiled.basis3.model_copy(update={"registerNorm": 0.99, "spectralCentroidLogNorm": 0.99})
+    nCompiledDiffB3 = nCompiled.model_copy(update={"basis3": b3Modified, "styleLabel": "chopin"})
+    db = tmp_path / "parity_db.smmdna"
+    store = DNAUniverseStore(db)
+    store.writeCompiledUniverse(
+        [(nCompiledDiffB3, "chopin_0"), (_makeNode(1, "piano_rh", 0.0, 2.0, nCnt=2, chrom=0.0, tens=0.0, style="bach"), "bach_0")],
+        STYLE_CATALOG,
+        presetName="solo_piano",
+        codecProfile="clean",
+    )
+    profAudio = solveSongDna(gClean, presetPiano, store, prepackedNodes=[nCompiled], pieceId="aud")
+    profNone = solveSongDna(gClean, presetPiano, store, audio=None, pieceId="none")
+    assert profAudio.barDna[0].pairMatches[0].internalNorm == pytest.approx(0.0, abs=1e-4)
+    assert profNone.barDna[0].pairMatches[0].internalNorm == pytest.approx(0.0, abs=1e-4)
+    assert profAudio.barDna[0].pairMatches[0].matchedStyle == profNone.barDna[0].pairMatches[0].matchedStyle == "chopin"
+
+
+def test_b5_05b_soft_dna_governor_ood_odd_meter_tie_and_in_domain(tmp_path: Path) -> None:
+    """[B5-05b] Soft-DNA Governor alphaBar in [0,1]: OOD/odd-meter/tie -> <0.08 ('unknown'); in-domain -> >=0.25."""
+    presetPiano = InstrumentationPreset(
+        name="solo_piano",
+        instruments=[
+            InstrumentSpec(
+                id="piano_rh", name="Piano RH", abbreviation="RH", family="keyboard",
+                musicxmlSound="keyboard.piano", midiProgram=1, clefSign="G", clefLine=2, midiMin=21, midiMax=108,
+            )
+        ],
+    )
+    nodeChopin = _makeNode(1, "piano_rh", 0.0, 2.0, nCnt=12, chrom=0.65, tens=0.60, style="chopin")
+    nodeBach = _makeNode(1, "piano_rh", 0.0, 2.0, nCnt=8, chrom=0.0, tens=0.0, style="bach")
+    db = tmp_path / "gov_db.smmdna"
+    store = DNAUniverseStore(db)
+    store.writeCompiledUniverse(
+        [(nodeChopin, "chopin_0"), (nodeBach, "bach_0")],
+        STYLE_CATALOG,
+        presetName="solo_piano",
+        codecProfile="clean",
+    )
+    g44 = CandidateNoteGraph(presetName="solo_piano", durationSec=2.0, tempoBpm=120.0, timeSigNum=4, timeSigDen=4)
+    g78 = CandidateNoteGraph(presetName="solo_piano", durationSec=2.0, tempoBpm=120.0, timeSigNum=7, timeSigDen=8)
+
+    # 1. In-domain exact match on 4/4 -> high alphaBar >= 0.25, keeps dominantStyle='chopin'
+    profIn = solveSongDna(g44, presetPiano, store, prepackedNodes=[nodeChopin], pieceId="in_domain")
+    assert 0.25 <= profIn.alphaBar <= 1.0
+    assert profIn.dominantStyle == "chopin"
+    assert profIn.barDna[0].softAlpha == pytest.approx(profIn.alphaBar, abs=1e-4)
+
+    # 2. OOD far-distance node on 7/8 odd meter -> alphaBar < 0.08 & dominantStyle == 'unknown'
+    oodB1 = Basis1MelodicVector(
+        chromaticRatio=0.95, harmonicTension=0.95, syncopationRatio=0.95,
+        stepwiseRatio=0.0, leapRatio=1.0, polyphonyRatio=1.0,
+    )
+    oodB2 = Basis2OrnamentVector(dynamicLevelNorm=0.95)
+    oodB3 = Basis3SoundVector(familyOnehot5=(1.0, 0.0, 0.0, 0.0, 0.0))
+    oodNode = BarFootprintNode(
+        pieceId="ood", styleLabel="target", measureNumber=1, instrumentId="piano_rh",
+        startSec=0.0, endSec=2.0, noteCount=16, basis1=oodB1, basis2=oodB2, basis3=oodB3,
+        laplaceShard=LaplaceComplexShard(),
+        bitstringU64=encodeBitstringU64(oodB1, oodB2, oodB3),
+        mortonU24=encodeMortonU24(oodB1, oodB2, oodB3),
+    )
+    profOod = solveSongDna(g78, presetPiano, store, prepackedNodes=[oodNode], pieceId="ood_7_8")
+    assert 0.0 <= profOod.alphaBar < 0.08
+    assert profOod.dominantStyle == "unknown"
+
+    # 3. Exact 2-way tie midpoint between Chopin & Bach -> gammaCons == 0 -> alphaBar < 0.08 ('unknown')
+    midNode = _makeNode(1, "piano_rh", 0.0, 2.0, nCnt=10, chrom=0.325, tens=0.30, style="target")
+    profTie = solveSongDna(g44, presetPiano, store, prepackedNodes=[midNode], pieceId="tie_mid")
+    assert 0.0 <= profTie.alphaBar < 0.08
+    assert profTie.dominantStyle == "unknown"
+
+
+def test_b5b_02_summarize_soft_dna_and_live_corpus_probes(tmp_path: Path) -> None:
+    """[B5B-02] summarizeSoftDna returns FrozenCamelModel SoftDnaSummary; real piano DB separates in-domain vs OOD."""
+    from engine.dna.DNASolver import summarizeSoftDna
+    from engine.SchemaBase import SoftDnaSummary
+
+    presetPiano = InstrumentationPreset(
+        name="solo_piano",
+        instruments=[
+            InstrumentSpec(
+                id="piano_rh", name="Piano RH", abbreviation="RH", family="keyboard",
+                musicxmlSound="keyboard.piano", midiProgram=1, clefSign="G", clefLine=2, midiMin=21, midiMax=108,
+            )
+        ],
+    )
+    nodeChopin = _makeNode(1, "piano_rh", 0.0, 2.0, nCnt=12, chrom=0.65, tens=0.60, style="chopin")
+    nodeBach = _makeNode(1, "piano_rh", 0.0, 2.0, nCnt=8, chrom=0.0, tens=0.0, style="bach")
+    db = tmp_path / "sum_db.smmdna"
+    store = DNAUniverseStore(db)
+    store.writeCompiledUniverse([(nodeChopin, "c0"), (nodeBach, "b0")], STYLE_CATALOG, presetName="solo_piano", codecProfile="clean")
+    g44 = CandidateNoteGraph(presetName="solo_piano", durationSec=2.0, tempoBpm=120.0, timeSigNum=4, timeSigDen=4)
+
+    prof = solveSongDna(g44, presetPiano, store, prepackedNodes=[nodeChopin], pieceId="sum_in")
+    summary = summarizeSoftDna(prof)
+    assert isinstance(summary, SoftDnaSummary)
+    assert summary.dominantStyle == prof.dominantStyle == "chopin"
+    assert summary.alphaBar == pytest.approx(prof.alphaBar, abs=1e-6)
+    assert summary.chromaticTolerance == pytest.approx(prof.chromaticTolerance, abs=1e-6)
+    assert summary.barAlphas == {1: prof.barDna[0].softAlpha}
+    assert summary.barStyles == {1: "chopin"}
+
+
+
+

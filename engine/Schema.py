@@ -1,103 +1,31 @@
 from __future__ import annotations
 
-import math
-import numbers
-import re
-import types
 from pathlib import Path
-from typing import Annotated, Any, Literal, Union, get_args, get_origin
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationInfo, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
-_SNAKE_ALIAS_EXCEPTIONS: dict[str, str] = {
-    "familyOnehot5": "family_onehot_5", "harmonicProfile8": "harmonic_profile_8",
-    "intervalHist6": "interval_hist_6", "raw20msEnvCorr": "raw_20ms_env_corr",
-}
-
-
-def _camelToSnakeAlias(fieldName: str) -> str:
-    if fieldName in _SNAKE_ALIAS_EXCEPTIONS:
-        return _SNAKE_ALIAS_EXCEPTIONS[fieldName]
-    s1 = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", fieldName)
-    return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", s1).lower()
-
-
-def _validateNoNonFiniteAny(val: Any) -> Any:
-    if isinstance(val, numbers.Real) and not isinstance(val, (bool, int)):
-        if not math.isfinite(float(val)):
-            raise ValueError(f"Non-finite float not allowed in schema payload: {val!r}")
-    elif isinstance(val, dict):
-        for k, v in val.items():
-            _validateNoNonFiniteAny(k)
-            _validateNoNonFiniteAny(v)
-    elif isinstance(val, (list, tuple, set)):
-        for item in val:
-            _validateNoNonFiniteAny(item)
-    return val
-
-
-def _isNumericAnnotation(ann: Any) -> bool:
-    if ann in (int, float):
-        return True
-    if get_origin(ann) in (Union, types.UnionType):
-        args = set(get_args(ann))
-        return bool(args & {int, float}) and args <= {int, float, type(None)}
-    return False
-
-
-class CamelModel(BaseModel):
-    """Transkun-style camelCase Pydantic base preserving snake_case JSON wire compatibility."""
-
-    model_config = ConfigDict(
-        alias_generator=_camelToSnakeAlias, populate_by_name=True,
-        allow_inf_nan=False, extra="forbid", validate_assignment=True,
-    )
-
-    @field_validator("*", mode="before")
-    @classmethod
-    def _rejectBoolOnNumericFields(cls, val: Any, info: ValidationInfo) -> Any:
-        if isinstance(val, bool) and info.field_name is not None:
-            fi = cls.model_fields.get(info.field_name)
-            if fi is not None and _isNumericAnnotation(fi.annotation):
-                raise ValueError(f"Boolean value {val!r} is not allowed for numeric field {info.field_name!r}")
-        return val
-
-    def __setattr__(self, name: str, value: Any) -> None:
-        if name not in self.__class__.model_fields or self.model_config.get("frozen"):
-            super().__setattr__(name, value)
-            return
-        prevDict, prevSet = self.__dict__.copy(), set(self.__pydantic_fields_set__)
-        try:
-            super().__setattr__(name, value)
-        except Exception:
-            self.__dict__.clear(); self.__dict__.update(prevDict)
-            self.__pydantic_fields_set__.clear(); self.__pydantic_fields_set__.update(prevSet)
-            raise
-
-    def model_dump(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        kwargs.setdefault("by_alias", True)
-        return super().model_dump(*args, **kwargs)
-
-    def model_dump_json(self, *args: Any, **kwargs: Any) -> str:
-        kwargs.setdefault("by_alias", True)
-        return super().model_dump_json(*args, **kwargs)
-
-
-class FrozenCamelModel(CamelModel):
-    """Shallow-immutable CamelModel inheriting all CamelModel validation contracts with frozen=True."""
-    model_config = ConfigDict(frozen=True)
-
-
-NonEmptyStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-ExpressionText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=48)]
-DYNAMICS_ORDER_8: tuple[str, ...] = ("ppp", "pp", "p", "mp", "mf", "f", "ff", "fff")
-_DYNAMICS_RANK: dict[str, int] = {d: i for i, d in enumerate(DYNAMICS_ORDER_8)}
-DynamicLevel = Literal["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff"]
-ArticulationType = Literal["none", "staccato", "legato", "accent", "tenuto", "appoggiatura"]
-
-_PEDAL_CC_TO_TYPE: dict[int, Literal["sustain", "sostenuto", "una_corda"]] = {64: "sustain", 66: "sostenuto", 67: "una_corda"}
-_PEDAL_TYPE_TO_CC: dict[str, Literal[64, 66, 67]] = {v: k for k, v in _PEDAL_CC_TO_TYPE.items()}
-_RIGHT_DEFAULT_MARKERS = frozenset({"double_barline", "final_barline", "fermata", "repeat_end"})
+from engine.SchemaBase import (  # noqa: F401
+    _DYNAMICS_RANK,
+    _PEDAL_CC_TO_TYPE,
+    _PEDAL_TYPE_TO_CC,
+    _RIGHT_DEFAULT_MARKERS,
+    _SNAKE_ALIAS_EXCEPTIONS,
+    ArticulationType,
+    AudioMetadata,
+    BeatWindow,
+    CamelModel,
+    DYNAMICS_ORDER_8,
+    DynamicLevel,
+    ExpressionText,
+    FrozenCamelModel,
+    NonEmptyStr,
+    SoftDnaSummary,
+    _camelToSnakeAlias,
+    _isNumericAnnotation,
+    _validateNoNonFiniteAny,
+    isAdvisoryNote,
+)
 
 
 class InstrumentSpec(CamelModel):
@@ -140,32 +68,6 @@ class InstrumentationPreset(CamelModel):
             if inst.id == instrumentId:
                 return inst
         raise KeyError(f"Instrument '{instrumentId}' not found in preset '{self.name}'")
-
-
-class AudioMetadata(CamelModel):
-    sourcePath: Path
-    durationSec: float = Field(gt=0.0)
-    sampleRate: int = Field(gt=0)
-    channels: int = Field(gt=0)
-    codec: str = "unknown"
-    bitRate: int | None = Field(default=None, ge=0)
-
-
-class BeatWindow(CamelModel):
-    windowIndex: int = Field(ge=0)
-    startBeat: float
-    endBeat: float
-    startSec: float = Field(ge=0.0)
-    endSec: float = Field(gt=0.0)
-    label: str  # e.g. "1/4-4/4", "2/4-5/4"
-
-    @model_validator(mode="after")
-    def _validateWindowTimes(self) -> "BeatWindow":
-        if self.endBeat <= self.startBeat:
-            raise ValueError(f"BeatWindow endBeat ({self.endBeat}) must exceed startBeat ({self.startBeat})")
-        if self.endSec <= self.startSec:
-            raise ValueError(f"BeatWindow endSec ({self.endSec}) must exceed startSec ({self.startSec})")
-        return self
 
 
 class SegmentStructure(CamelModel):
@@ -424,6 +326,7 @@ class CandidateNoteGraph(CamelModel):
     barLocalKeys: dict[int, tuple[int, str]] = Field(default_factory=dict)
     globalControllerReport: dict[str, Any] | None = None
     featureRoutingPlan: dict[str, Any] | None = None
+    softDnaSummary: SoftDnaSummary | None = None
 
     @field_validator("hallProfile", "sphereProfile", "globalControllerReport", "featureRoutingPlan")
     @classmethod

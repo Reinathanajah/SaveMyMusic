@@ -2,15 +2,35 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from pydantic import Field
 
-from engine.coupled.AcousticGrayZoneOracle import _queryTargetMagnitude, _tuningTimeScale
+from engine.coupled.AcousticGrayZoneOracle import _queryTargetMagnitude, _resolveTranskunTimeScale
+from engine.coupled.StateTensor import normalizeCalibratedS0
 from engine.coupled.ScoreMotifGraph import ScoreMotifGraph, buildScoreMotifGraph
-from engine.Schema import CamelModel, CandidateNoteGraph, FrozenCamelModel, NoteEvent
-from engine.structure.BarGridSSOT import beatsPerBarForMeter, canonicalBarBoundsFromGraph, resolveBeatStepForMeter
+from engine.coupled.UrtextIdiomPriors import (  # noqa: F401
+    IDIOM_PRIOR_TABLE,
+    _BARLINE_ANTICIPATION_SEC,
+    _RAW_PRIORS,
+    IdiomPriorTuple,
+    UrtextArbitrationResult,
+    UrtextEditRecord,
+    _accompanimentChroma,
+    _BarIndex,
+    _blendSequentialityIntoPriors,
+    _clusterBarHandSlots,
+    _computeSequentialityWithCache,
+    _groupValidNotesByBar,
+    _indexBarHands,
+    _isOddMeter,
+    _resolveBaseIdiomPrior,
+    _resolveMotifBeatsPerBar,
+    computeBarBounds,
+    computeSequentialityPrior,
+    resolveIdiomPriors,
+)
+from engine.Schema import CandidateNoteGraph, NoteEvent
 
 if TYPE_CHECKING:
     from engine.conductor.RoutingPolicy import FeatureRoutingPlan
@@ -21,207 +41,7 @@ MIN_LOG_ODDS_NATS, MIN_MONO_FRAC, MIN_SEQ_SIM, MIN_ACC_CHROMA_COS = 3.89, 0.88, 
 MAX_DT_ON_SEC, MAX_IOI_ON_FRAC, MAX_DT_OFF_SEC = 0.012, 0.22, 0.025
 MIN_WITNESSES, MAX_PIECE_CLUSTER_RATE, MAX_GLOBAL_EDIT_FRAC = 2, 0.015, 0.02
 MAX_IDIOM_RHO_VERT, MAX_IDIOM_RHO_IMP, MAX_IDIOM_RHO_ODD = 0.30, 0.40, 0.50
-_MAX_TRANSPOSE_ST, _BARLINE_ANTICIPATION_SEC, _TRANSKUN_HOP_SEC = 36, 0.025, 1024.0 / 44100.0
-
-
-class IdiomPriorTuple(FrozenCamelModel):
-    """4 decoupled idiomatic priors (`rhoVert`, `rhoMel`, `rhoImp`, `rhoOdd`) in `[0, 1]^4`."""
-    rhoVert: float = Field(ge=0.0, le=1.0)
-    rhoMel: float = Field(ge=0.0, le=1.0)
-    rhoImp: float = Field(ge=0.0, le=1.0)
-    rhoOdd: float = Field(ge=0.0, le=1.0)
-
-
-_RAW_PRIORS: dict[str, tuple[float, float, float, float]] = {
-    "bach": (0.04, 0.18, 0.02, 0.02), "mozart": (0.03, 0.15, 0.02, 0.02), "chopin": (0.06, 0.45, 0.04, 0.04),
-    "liszt": (0.08, 0.55, 0.05, 0.05), "mahler": (0.12, 0.58, 0.05, 0.08), "extended_modern": (0.38, 0.72, 0.15, 0.30),
-    "jazz_bebop": (0.35, 0.75, 0.85, 0.12), "jazz_modal": (0.42, 0.68, 0.82, 0.20), "jazz_free": (0.65, 0.88, 0.95, 0.45),
-    "prog_metal": (0.35, 0.65, 0.25, 0.85), "bartok_cluster": (0.58, 0.70, 0.10, 0.45), "atonal_serial": (0.62, 0.90, 0.12, 0.35),
-    "unknown": (0.10, 0.35, 0.10, 0.10),
-}
-IDIOM_PRIOR_TABLE: dict[str, IdiomPriorTuple] = {
-    k: IdiomPriorTuple(rhoVert=v[0], rhoMel=v[1], rhoImp=v[2], rhoOdd=v[3]) for k, v in _RAW_PRIORS.items()
-}
-
-
-class UrtextEditRecord(CamelModel):
-    """Single verified Stage-1A Urtext edit emitted into deterministic `UrtextDiff.json`."""
-    measure: int = Field(ge=1)
-    slotIndex: int = Field(ge=0)
-    instrumentId: str
-    action: Literal["delete_split_key"] = "delete_split_key"
-    droppedPitch: int = Field(ge=21, le=108)
-    keptPitch: int = Field(ge=21, le=108)
-    onsetSec: float = Field(ge=0.0)
-    offsetSec: float = Field(gt=0.0)
-    dtOnMs: float = Field(ge=0.0)
-    dtOffMs: float = Field(ge=0.0)
-    localMonophony: float = Field(ge=0.0, le=1.0)
-    witnessCount: int = Field(ge=0)
-    witnessBars: list[int] = Field(default_factory=list)
-    contraCount: int = Field(default=0, ge=0)
-    pieceClusterRate: float = Field(ge=0.0, le=1.0)
-    logOddsNats: float
-    posteriorProb: float = Field(ge=0.0, le=1.0)
-
-
-class UrtextArbitrationResult(CamelModel):
-    """Complete Stage-1A 6-Gate Urtext Arbitration decision ledger."""
-    applied: bool = False
-    archetype: str = "hammered_plucked_poly"
-    mode: str = "off"
-    idiomPriors: IdiomPriorTuple = Field(default_factory=lambda: IDIOM_PRIOR_TABLE["unknown"])
-    pieceClusterRate: float = 0.0
-    edits: list[UrtextEditRecord] = Field(default_factory=list)
-    removedNoteIndices: list[int] = Field(default_factory=list)
-    keptNoteIndices: list[int] = Field(default_factory=list)
-
-
-_BarIndex = tuple[dict[tuple[int, str], list[list[int]]], dict[tuple[int, str], float], dict[tuple[int, str], np.ndarray], int, int]
-
-
-def _isOddMeter(timeSigNum: int, timeSigDen: int) -> bool:
-    """Return True for irregular/additive meters (5/4, 7/8, 15/8, 5/16) and False for standard binary/compound meters."""
-    beatsPerBarForMeter(timeSigNum, timeSigDen)
-    num, den = int(timeSigNum), int(timeSigDen)
-    if num in (1, 2, 3, 4) or (num == 8 and den == 8):
-        return False
-    return not (den in (4, 8, 16) and num in (6, 9, 12))
-
-
-def _resolveMotifBeatsPerBar(graph: CandidateNoteGraph) -> int:
-    spb = 60.0 / max(20.0, float(graph.tempoBpm))
-    step = resolveBeatStepForMeter(int(graph.timeSigNum), int(graph.timeSigDen), graph.beatTimesSec, spb, None)
-    return max(1, int(round(step)))
-
-
-def computeBarBounds(graph: CandidateNoteGraph) -> list[tuple[int, float, float]]:
-    """Compute exact 1-based `(measureNumber, startSec, endSec)` spans via `BarGridSSOT`."""
-    maxNoteEnd = max((float(n.offsetSec) for n in graph.notes if math.isfinite(float(n.offsetSec))), default=0.0)
-    return canonicalBarBoundsFromGraph(graph, minDurationSec=maxNoteEnd)
-
-
-def _computeSequentialityWithCache(
-    graph: CandidateNoteGraph,
-    motifGraph: ScoreMotifGraph | None = None,
-    bounds: list[tuple[int, float, float]] | None = None,
-    barIndex: _BarIndex | None = None,
-) -> dict[str, float]:
-    oddMeter = 1.0 if _isOddMeter(graph.timeSigNum, graph.timeSigDen) else 0.0
-    if not graph.notes:
-        return {"motifRepeatFrac": 0.0, "oddMeterFrac": oddMeter, "verticalClusterRate": 0.0, "pcEntropy": 0.0}
-    pcs = np.bincount([n.midiPitch % 12 for n in graph.notes], minlength=12).astype(np.float64)
-    probs = pcs / max(1.0, float(pcs.sum()))
-    nz = probs[probs > 0.0]
-    pcEntropy = float(-np.sum(nz * np.log2(nz)) / math.log2(12.0))
-    effBounds = bounds if bounds is not None else computeBarBounds(graph)
-    bpb = _resolveMotifBeatsPerBar(graph)
-    mg = (
-        motifGraph
-        if (motifGraph is not None and motifGraph.nMeasures == len(effBounds))
-        else buildScoreMotifGraph(graph.notes, len(effBounds), graph.beatTimesSec, graph.tempoBpm, bpb)
-    )
-    repBars = sum(1 for m in range(1, len(effBounds) + 1) if mg.candidateBarsForMeasure(m))
-    motifRepeatFrac = repBars / float(max(1, len(effBounds)))
-    _, _, _, totSlots, totM2 = barIndex if barIndex is not None else _indexBarHands(graph.notes, effBounds)
-    vertRate = totM2 / float(max(1, totSlots))
-    return {
-        "motifRepeatFrac": round(motifRepeatFrac, 4), "oddMeterFrac": oddMeter,
-        "verticalClusterRate": round(vertRate, 4), "pcEntropy": round(pcEntropy, 4),
-    }
-
-
-def computeSequentialityPrior(graph: CandidateNoteGraph, motifGraph: ScoreMotifGraph | None = None) -> dict[str, float]:
-    """H-05: Zero-shot sequentiality features separating sequential classical from Jazz/Prog/Modern."""
-    return _computeSequentialityWithCache(graph, motifGraph=motifGraph)
-
-
-def _blendSequentialityIntoPriors(
-    base: IdiomPriorTuple,
-    graph: CandidateNoteGraph,
-    motifGraph: ScoreMotifGraph | None,
-    bounds: list[tuple[int, float, float]] | None = None,
-    barIndex: _BarIndex | None = None,
-) -> IdiomPriorTuple:
-    seq = _computeSequentialityWithCache(graph, motifGraph=motifGraph, bounds=bounds, barIndex=barIndex)
-    rhoOdd = max(base.rhoOdd, 0.85 if seq["oddMeterFrac"] > 0.0 else base.rhoOdd)
-    rhoVert = max(base.rhoVert, min(0.75, seq["verticalClusterRate"] * 6.0))
-    if seq["motifRepeatFrac"] < 0.20 and seq["pcEntropy"] >= 0.88:
-        impBoost = 0.45
-    elif seq["oddMeterFrac"] > 0.0 and seq["motifRepeatFrac"] < 0.45:
-        impBoost = 0.25
-    else:
-        impBoost = 0.0
-    rhoImp = min(0.95, max(base.rhoImp, impBoost))
-    return IdiomPriorTuple(rhoVert=round(rhoVert, 4), rhoMel=base.rhoMel, rhoImp=round(rhoImp, 4), rhoOdd=round(rhoOdd, 4))
-
-
-def _resolveBaseIdiomPrior(songDna: "SongDNAProfile | None", styleOverride: str | None) -> IdiomPriorTuple:
-    if styleOverride is not None and styleOverride != "":
-        key = str(styleOverride).strip().lower()
-        if key not in IDIOM_PRIOR_TABLE:
-            raise ValueError(f"Unknown styleOverride {styleOverride!r}; expected one of {sorted(IDIOM_PRIOR_TABLE)}")
-        return IDIOM_PRIOR_TABLE[key]
-    if songDna is not None and songDna.composerAffinity:
-        acc, totW = np.zeros(4, dtype=np.float64), 0.0
-        for label, weight in songDna.composerAffinity.items():
-            w = max(0.0, float(weight))
-            normLabel = str(label).strip().lower()
-            if w > 0.0 and normLabel in _RAW_PRIORS:
-                acc += w * np.array(_RAW_PRIORS[normLabel], dtype=np.float64)
-                totW += w
-        if totW > 1e-6:
-            v = acc / totW
-            return IdiomPriorTuple(rhoVert=round(v[0], 4), rhoMel=round(v[1], 4), rhoImp=round(v[2], 4), rhoOdd=round(v[3], 4))
-    if songDna is not None and songDna.dominantStyle:
-        domKey = str(songDna.dominantStyle).strip().lower()
-        if domKey in IDIOM_PRIOR_TABLE:
-            return IDIOM_PRIOR_TABLE[domKey]
-    return IDIOM_PRIOR_TABLE["unknown"]
-
-
-def resolveIdiomPriors(
-    songDna: "SongDNAProfile | None" = None,
-    styleOverride: str | None = None,
-    graph: CandidateNoteGraph | None = None,
-    motifGraph: ScoreMotifGraph | None = None,
-) -> IdiomPriorTuple:
-    """Resolve 4 decoupled idiomatic priors (`rhoVert`, `rhoMel`, `rhoImp`, `rhoOdd`) from DNA + sequentiality."""
-    base = _resolveBaseIdiomPrior(songDna, styleOverride)
-    return _blendSequentialityIntoPriors(base, graph, motifGraph) if graph is not None else base
-
-
-def _clusterBarHandSlots(noteIndices: list[int], notes: list[NoteEvent]) -> tuple[list[list[int]], float]:
-    if not noteIndices:
-        return [], 0.15
-    ordered = sorted(noteIndices, key=lambda i: (notes[i].onsetSec, notes[i].midiPitch))
-    sepDts: list[float] = []
-    anchorT = notes[ordered[0]].onsetSec
-    for i in ordered[1:]:
-        dt = notes[i].onsetSec - anchorT
-        if dt > 0.015:
-            sepDts.append(dt)
-            anchorT = notes[i].onsetSec
-    localIoi = float(np.median(sepDts)) if sepDts else 0.15
-    tol = min(0.015, max(0.004, 0.28 * localIoi))
-    slots: list[list[int]] = [[ordered[0]]]
-    slotT = notes[ordered[0]].onsetSec
-    for i in ordered[1:]:
-        if (notes[i].onsetSec - slotT) <= tol:
-            slots[-1].append(i)
-        else:
-            slots.append([i])
-            slotT = notes[i].onsetSec
-    return slots, localIoi
-
-
-def _accompanimentChroma(barIndices: list[int], handId: str, notes: list[NoteEvent]) -> np.ndarray:
-    vec = np.zeros(12, dtype=np.float64)
-    for idx in barIndices:
-        if notes[idx].instrumentId != handId:
-            vec[notes[idx].midiPitch % 12] += max(0.02, float(notes[idx].offsetSec - notes[idx].onsetSec))
-    norm = float(np.linalg.norm(vec))
-    return vec / norm if norm > 1e-9 else vec
+_MAX_TRANSPOSE_ST, _TRANSKUN_HOP_SEC = 36, 1024.0 / 44100.0
 
 
 def _accompanimentMatches(accM: np.ndarray, accPeer: np.ndarray, deltaP: int) -> bool:
@@ -231,6 +51,24 @@ def _accompanimentMatches(accM: np.ndarray, accPeer: np.ndarray, deltaP: int) ->
     if hasM != hasP:
         return False
     return float(np.dot(np.roll(accM, deltaP % 12), accPeer)) >= MIN_ACC_CHROMA_COS
+
+
+def _backtrackSlotMapping(choice: list[list[int]], lSrc: int, lDst: int, candIdx: int) -> tuple[list[tuple[int, int]], int] | None:
+    mapping, dstCandIdx, r, j = [], -1, lSrc, lDst
+    while r > 0 and j > 0:
+        ch = choice[r][j]
+        if ch == 3:
+            mapping.append((r - 1, j - 1))
+            if r - 1 == candIdx:
+                dstCandIdx = j - 1
+            r -= 1
+            j -= 1
+        elif ch == 1:
+            r -= 1
+        else:
+            j -= 1
+    mapping.reverse()
+    return (mapping, dstCandIdx) if dstCandIdx >= 0 else None
 
 
 def _dpNearestTimeMapping(
@@ -250,21 +88,7 @@ def _dpNearestTimeMapping(
                 if cand > best:
                     best, ch = cand, 3
             dp[r][j], choice[r][j] = best, ch
-    mapping, dstCandIdx, r, j = [], -1, lSrc, lDst
-    while r > 0 and j > 0:
-        ch = choice[r][j]
-        if ch == 3:
-            mapping.append((r - 1, j - 1))
-            if r - 1 == candIdx:
-                dstCandIdx = j - 1
-            r -= 1
-            j -= 1
-        elif ch == 1:
-            r -= 1
-        else:
-            j -= 1
-    mapping.reverse()
-    return (mapping, dstCandIdx) if dstCandIdx >= 0 else None
+    return _backtrackSlotMapping(choice, lSrc, lDst, candIdx)
 
 
 def _buildSlotMapping(
@@ -371,13 +195,12 @@ def _queryFrameS0AtPitch(stateTensor: Any, midiPitch: int, onsetSec: float) -> f
         return None
     rawHop = float(getattr(stateTensor, "transkunHopSec", _TRANSKUN_HOP_SEC) or _TRANSKUN_HOP_SEC)
     hop = rawHop if (math.isfinite(rawHop) and rawHop > 0.0) else _TRANSKUN_HOP_SEC
-    tc = getattr(stateTensor, "tuningCents", 0.0)
-    fCenter = int(round((float(onsetSec) * _tuningTimeScale(0.0 if tc is None else float(tc))) / hop))
+    fCenter = int(round((float(onsetSec) * _resolveTranskunTimeScale(stateTensor)) / hop))
     lo, hi = max(0, fCenter - 2), min(int(s0.shape[1]), fCenter + 3)
     if lo >= hi:
         return None
     val = float(np.max(s0[pIdx, lo:hi]))
-    return val if math.isfinite(val) else None
+    return normalizeCalibratedS0(val, stateTensor) if math.isfinite(val) else None
 
 
 def _passesHotDbGuard(nDrop: NoteEvent, nKeep: NoteEvent, hotDb: Any) -> bool:
@@ -397,11 +220,15 @@ def _passesHotDbGuard(nDrop: NoteEvent, nKeep: NoteEvent, hotDb: Any) -> bool:
     return not (dropSnr >= 6.0 and dropCoh >= 0.45 and dropMag > 0.0 and dropMag >= 0.70 * keepMag)
 
 
+def _isStronglyConfirmedDropNote(nDrop: NoteEvent, nKeep: NoteEvent) -> bool:
+    if nDrop.velocity >= 105 and nDrop.velocity >= nKeep.velocity + 15 and nDrop.confidence >= 0.95:
+        return True
+    return nDrop.confidence >= 0.99 and nKeep.confidence < 0.70
+
+
 def _passesAcousticDeleteGuard(nDrop: NoteEvent, nKeep: NoteEvent, stateTensor: Any = None, hotDb: Any = None) -> bool:
     """Veto deletion of acoustically prominent/confirmed notes (Dual-Evidence protection)."""
-    if nDrop.velocity >= 105 and nDrop.velocity >= nKeep.velocity + 15 and nDrop.confidence >= 0.95:
-        return False
-    if nDrop.confidence >= 0.99 and nKeep.confidence < 0.70:
+    if _isStronglyConfirmedDropNote(nDrop, nKeep):
         return False
     s0Drop = _queryFrameS0AtPitch(stateTensor, nDrop.midiPitch, nDrop.onsetSec)
     s0Keep = _queryFrameS0AtPitch(stateTensor, nKeep.midiPitch, nKeep.onsetSec) if s0Drop is not None else None
@@ -417,6 +244,20 @@ def _idiomAllowsSplitKeyDelete(priors: IdiomPriorTuple) -> bool:
     return priors.rhoVert < MAX_IDIOM_RHO_VERT and priors.rhoImp < MAX_IDIOM_RHO_IMP and priors.rhoOdd < MAX_IDIOM_RHO_ODD
 
 
+def _computeSplitKeyLogOdds(
+    witnessCount: int, absDp: int, dtOn: float, dtOff: float, priors: IdiomPriorTuple,
+) -> float:
+    phiPhys = 1.25 * max(0.0, 1.0 - dtOn / MAX_DT_ON_SEC) + 0.95 * max(0.0, 1.0 - dtOff / MAX_DT_OFF_SEC) + (0.25 if absDp == 1 else 0.10)
+    rv = max(1e-4, min(0.999, priors.rhoVert))
+    return LOG_PRIOR_ODDS + min(witnessCount, WITNESS_BF_CAP_BARS) * WITNESS_LOG_BF_PER_BAR + phiPhys + min(2.5, math.log((1.0 - rv) / rv)) - 4.5 * priors.rhoImp - 4.0 * priors.rhoOdd - 4.0 * max(0.0, rv - 0.18)
+
+
+def _passesSplitKeyPairTiming(absDp: int, dtOn: float, dtOff: float, localIoi: float) -> bool:
+    if not (math.isfinite(dtOn) and math.isfinite(dtOff)):
+        return False
+    return absDp in (1, 2) and dtOn <= min(MAX_DT_ON_SEC, MAX_IOI_ON_FRAC * localIoi) and dtOff <= MAX_DT_OFF_SEC
+
+
 def _evaluateCandidateSlot(
     mNum: int, slotIdx: int, handId: str, pairIdxs: list[int], monoFrac: float, localIoi: float,
     handSlotsByBar: dict[tuple[int, str], list[list[int]]], accByBarHand: dict[tuple[int, str], np.ndarray],
@@ -426,9 +267,7 @@ def _evaluateCandidateSlot(
     iA, iB = pairIdxs
     nA, nB = notes[iA], notes[iB]
     absDp, dtOn, dtOff = abs(nA.midiPitch - nB.midiPitch), abs(nA.onsetSec - nB.onsetSec), abs(nA.offsetSec - nB.offsetSec)
-    if not (math.isfinite(dtOn) and math.isfinite(dtOff)):
-        return None
-    if absDp not in (1, 2) or dtOn > min(MAX_DT_ON_SEC, MAX_IOI_ON_FRAC * localIoi) or dtOff > MAX_DT_OFF_SEC:
+    if not _passesSplitKeyPairTiming(absDp, dtOn, dtOff, localIoi):
         return None
     votes, nContra = _collectPeerVotes(
         mNum, slotIdx, handId, nA.midiPitch, nB.midiPitch, peerBars, handSlotsByBar, accByBarHand, notes, boundsByBar=boundsByBar,
@@ -441,9 +280,7 @@ def _evaluateCandidateSlot(
     nDrop, nKeep = notes[dropIdx], notes[keepIdx]
     if not _passesAcousticDeleteGuard(nDrop, nKeep, stateTensor=stateTensor, hotDb=hotDb):
         return None
-    phiPhys = 1.25 * max(0.0, 1.0 - dtOn / MAX_DT_ON_SEC) + 0.95 * max(0.0, 1.0 - dtOff / MAX_DT_OFF_SEC) + (0.25 if absDp == 1 else 0.10)
-    rv = max(1e-4, min(0.999, priors.rhoVert))
-    logOdds = LOG_PRIOR_ODDS + min(len(witnessBars), WITNESS_BF_CAP_BARS) * WITNESS_LOG_BF_PER_BAR + phiPhys + min(2.5, math.log((1.0 - rv) / rv)) - 4.5 * priors.rhoImp - 4.0 * priors.rhoOdd - 4.0 * max(0.0, rv - 0.18)
+    logOdds = _computeSplitKeyLogOdds(len(witnessBars), absDp, dtOn, dtOff, priors)
     if logOdds < MIN_LOG_ODDS_NATS:
         return None
     safeOn = round(max(0.0, float(nDrop.onsetSec)), 4)
@@ -456,36 +293,6 @@ def _evaluateCandidateSlot(
         posteriorProb=round(1.0 / (1.0 + math.exp(-min(40.0, logOdds))), 5),
     )
     return rec, dropIdx, keepIdx
-
-
-def _groupValidNotesByBar(notes: list[NoteEvent], bounds: list[tuple[int, float, float]]) -> dict[int, list[int]]:
-    nBars = len(bounds)
-    byBar: dict[int, list[int]] = {m: [] for m in range(1, nBars + 1)}
-    validIdxs = [i for i, n in enumerate(notes) if math.isfinite(float(n.onsetSec)) and math.isfinite(float(n.offsetSec))]
-    if not validIdxs or nBars <= 0:
-        return byBar
-    starts = np.array([b[1] for b in bounds], dtype=np.float64)
-    onsets = np.fromiter((notes[i].onsetSec for i in validIdxs), dtype=np.float64, count=len(validIdxs))
-    meas = np.clip(np.searchsorted(starts, onsets + _BARLINE_ANTICIPATION_SEC, side="right"), 1, nBars)
-    for idx, mNum in zip(validIdxs, meas.tolist()):
-        byBar[mNum].append(idx)
-    return byBar
-
-
-def _indexBarHands(notes: list[NoteEvent], bounds: list[tuple[int, float, float]]) -> _BarIndex:
-    byBar = _groupValidNotesByBar(notes, bounds)
-    handSlots, handIoi, accByBarHand, totSlots, totM2 = {}, {}, {}, 0, 0
-    for mNum, barIdxs in byBar.items():
-        hands: dict[str, list[int]] = {}
-        for idx in barIdxs:
-            hands.setdefault(notes[idx].instrumentId, []).append(idx)
-        for handId, hIdxs in hands.items():
-            slots, localIoi = _clusterBarHandSlots(hIdxs, notes)
-            handSlots[(mNum, handId)], handIoi[(mNum, handId)] = slots, localIoi
-            accByBarHand[(mNum, handId)] = _accompanimentChroma(barIdxs, handId, notes)
-            totSlots += len(slots)
-            totM2 += sum(1 for sl in slots if len(sl) == 2 and abs(notes[sl[0]].midiPitch - notes[sl[1]].midiPitch) in (1, 2))
-    return handSlots, handIoi, accByBarHand, totSlots, totM2
 
 
 def _scanCandidateEdits(

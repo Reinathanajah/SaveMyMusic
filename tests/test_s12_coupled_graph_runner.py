@@ -262,3 +262,23 @@ def test_r11_mixer_gain_and_r14_regime_breakpoints() -> None:
         regimeBoundariesSec=[6.05], beatTimesSec=rubatoBeats, tempoBpm=120.0,
     )
     assert rBeats == {8} and rBars == {2}, f"Expected non-uniform rubato breakpoints {{8}}/{{2}}, got {rBeats}, {rBars}"
+
+
+def test_b5_04_t5_fusion_single_writer_wave2_and_frozen_summary(tmp_path: Path) -> None:
+    """[B5-04] t5Fusion is written in Wave 2 as frozen T5FusionSummary with 0 dict fallback and 0 DAG hazards."""
+    from engine.coupled.StateTensor import T5FusionSummary
+
+    w2 = TWELVE_WAVE_SPECS[1]
+    w5 = TWELVE_WAVE_SPECS[4]
+    assert "t5Fusion" in w2.writesSlots, f"Wave 2 must own t5Fusion write: {w2}"
+    assert "t5Fusion" not in w5.writesSlots and "t5Fusion" in w5.readsSlots, f"Wave 5 must read (not write) t5Fusion: {w5}"
+    dag = validateTwelveWaveDag(TWELVE_WAVE_SPECS)
+    assert dag.rawHazards == 0 and dag.warHazards == 0 and dag.wawHazards == 0
+
+    with StateTensor.openRun("b5_04_ssa", scratchRoot=tmp_path) as z:
+        with pytest.raises(TypeError):
+            z.commitSlot("t5Fusion", "PosteriorAttributeFuser", {"soloPianoMode": False})
+        summary = T5FusionSummary(applied=False, soloPianoMode=False, notesProcessed=12)
+        z.commitSlot("t5Fusion", "PosteriorAttributeFuser", summary)
+        assert isinstance(z.readSlot("t5Fusion", "GlobalController"), T5FusionSummary)
+        assert z.slots["t5Fusion"] == summary

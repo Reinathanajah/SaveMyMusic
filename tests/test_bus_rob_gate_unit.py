@@ -563,3 +563,21 @@ def test_ghp33_compute_j_rob_crf_term_scaled_by_note_count_density_invariant() -
     assert j4 == pytest.approx(0.15, abs=1e-6), f"4-note bar crfTerm wrong: j4={j4}"
     assert j40 == pytest.approx(0.15, abs=1e-6), f"40-note bar crfTerm exploded with density: j40={j40}"
 
+
+def test_b5b_01_bus_rob_gate_s0_calibration_invariance() -> None:
+    """[B5B-01] BusRobGate normalizes S0 via (rawS0 - s0Bias)/max(1e-3, s0Temperature) in J_ROB and Gate G2."""
+    dt = 256 / 44100.0
+    hotDb = _fakeHotDb(np.zeros((88, 350), dtype=np.float32), dt=dt)
+    robCfg = RobConfig(lambdaFlux=0.0, lambdaMdl=0.0, lambdaCrf=0.025, tauS0Floor=4.0)
+    note = NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.2, offsetSec=0.5, velocity=86)
+    bucket = int(round(0.2 / 0.025))
+    temp, bias = 1.5, -0.25
+
+    jBase = computeJRob([note], 0.0, 2.0, 0.20, hotDb, {(60, bucket): 4.0}, robCfg)
+    jCal = computeJRob(
+        [note], 0.0, 2.0, 0.20, hotDb, {(60, bucket): 4.0 * temp + bias}, robCfg,
+        s0Temperature=temp, s0Bias=bias,
+    )
+    assert jCal == pytest.approx(jBase, abs=1e-6)
+
+

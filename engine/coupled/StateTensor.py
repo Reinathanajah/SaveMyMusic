@@ -13,6 +13,8 @@ from typing import Any
 
 import numpy as np
 
+from engine.SchemaBase import CodecMetadataVersion
+
 logger = logging.getLogger(__name__)
 
 # Canonical Single-Writer SSA ownership contract (0 RAW/WAR/WAW hazards across the 12-wave graph).
@@ -62,6 +64,53 @@ class NotePosteriorRecord:
     s0Nat: float
     velocityMean: float
     velocityEntropy: float = 0.0
+
+
+@dataclass(frozen=True)
+class T5FusionSummary:
+    applied: bool = False
+    soloPianoMode: bool = False
+    notesProcessed: int = 0
+    onsetsRefined: int = 0
+    meanAbsOnsetShiftMs: float = 0.0
+    dualOffsetsSplit: int = 0
+    hallTailsTrimmed: int = 0
+    velocitiesFused: int = 0
+    fusedPosteriors: tuple[NotePosteriorRecord, ...] = ()
+    acousticOffsetsSec: tuple[float, ...] = ()
+
+
+def _coerceT5FusionSummary(value: Any) -> T5FusionSummary:
+    if isinstance(value, T5FusionSummary):
+        return value
+    if isinstance(value, dict) or not (hasattr(value, "notesProcessed") and hasattr(value, "onsetsRefined")):
+        raise TypeError(f"Slot 't5Fusion' requires T5FusionSummary, got {type(value).__name__}")
+    return T5FusionSummary(
+        applied=True,
+        soloPianoMode=True,
+        notesProcessed=int(value.notesProcessed),
+        onsetsRefined=int(value.onsetsRefined),
+        meanAbsOnsetShiftMs=float(getattr(value, "meanAbsOnsetShiftMs", 0.0)),
+        dualOffsetsSplit=int(getattr(value, "dualOffsetsSplit", 0)),
+        hallTailsTrimmed=int(getattr(value, "hallTailsTrimmed", 0)),
+        velocitiesFused=int(getattr(value, "velocitiesFused", 0)),
+        fusedPosteriors=tuple(getattr(value, "fusedPosteriors", ()) or ()),
+        acousticOffsetsSec=tuple(float(v) for v in (getattr(value, "acousticOffsetsSec", ()) or ())),
+    )
+
+
+def normalizeCalibratedS0(
+    rawS0: float,
+    stateTensor: Any = None,
+    *,
+    s0Temperature: float | None = None,
+    s0Bias: float | None = None,
+) -> float:
+    temp = float(s0Temperature) if s0Temperature is not None else float(getattr(stateTensor, "s0Temperature", 1.0))
+    bias = float(s0Bias) if s0Bias is not None else float(getattr(stateTensor, "s0Bias", 0.0))
+    if not (math.isfinite(float(rawS0)) and math.isfinite(temp) and math.isfinite(bias)):
+        raise ValueError(f"Non-finite S0 calibration inputs: rawS0={rawS0}, temp={temp}, bias={bias}")
+    return (float(rawS0) - bias) / max(1e-3, temp)
 
 
 def _freezeFiniteArray(arr: np.ndarray, name: str) -> np.ndarray:
@@ -168,13 +217,18 @@ class StateTensor:
     beatClock: BeatClockLedger | None = None
     motifLedger: MotifLedger | None = None
     busBaseline: dict[int, FrozenBarNuisance] = field(default_factory=dict)
-    transkunFrameS0: np.ndarray | None = None  # float16[88, T_tk] (MIDI 21..108, exact p2sym map)
+    transkunFrameS0: np.ndarray | None = None
     transkunHopSamples: int = 1024
     transkunHopSec: float = 0.0
-    eigenPitchEnergy: np.ndarray | None = None  # float16[2, 88, T_cqt] ([0]=obs, [1]=pred)
+    transkunTimeScale: float = 1.0
+    s0Temperature: float = 1.0
+    s0Bias: float = 0.0
+    yourmt3CodecMeta: CodecMetadataVersion | None = None
+    eigenPitchEnergy: np.ndarray | None = None
     cqtHopLength: int = 512
     eigenFrameSec: float = 0.0
     slots: dict[str, Any] = field(default_factory=dict)
+    _transkunTimeScaleExplicit: bool = field(default=False, repr=False)
     _writtenSlots: dict[str, str] = field(default_factory=dict, repr=False)
     _readSlots: dict[str, set[str]] = field(default_factory=dict, repr=False)
     _memmaps: dict[str, np.memmap] = field(default_factory=dict, repr=False)
@@ -182,11 +236,36 @@ class StateTensor:
     _tmpHandle: tempfile.TemporaryDirectory[str] | None = field(default=None, repr=False)
     _closed: bool = field(default=False, repr=False)
 
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name == "transkunTimeScale":
+            v = float(value)
+            if not math.isfinite(v) or v <= 0.0:
+                raise ValueError(f"StateTensor.transkunTimeScale must be finite and > 0, got {value}")
+            object.__setattr__(self, name, v)
+            if "_closed" in self.__dict__:
+                object.__setattr__(self, "_transkunTimeScaleExplicit", True)
+            return
+        if name == "s0Temperature":
+            v = float(value)
+            if not math.isfinite(v) or v <= 0.0:
+                raise ValueError(f"StateTensor.s0Temperature must be finite and > 0, got {value}")
+            object.__setattr__(self, name, v)
+            return
+        if name == "s0Bias":
+            v = float(value)
+            if not math.isfinite(v):
+                raise ValueError(f"StateTensor.s0Bias must be finite, got {value}")
+            object.__setattr__(self, name, v)
+            return
+        object.__setattr__(self, name, value)
+
     def _validateFloatFields(self) -> None:
         for fname, val in (
             ("durationSec", self.durationSec), ("leadInSec", self.leadInSec),
             ("tuningCents", self.tuningCents), ("codecBandwidthHz", self.codecBandwidthHz),
             ("transkunHopSec", self.transkunHopSec), ("eigenFrameSec", self.eigenFrameSec),
+            ("transkunTimeScale", self.transkunTimeScale),
+            ("s0Temperature", self.s0Temperature), ("s0Bias", self.s0Bias),
         ):
             if not math.isfinite(float(val)):
                 raise ValueError(f"StateTensor.{fname} must be finite, got {val}")
@@ -229,6 +308,7 @@ class StateTensor:
         scratchRoot: Path | None = None,
         transkunHopSamples: int = 1024,
         cqtHopLength: int = 512,
+        transkunTimeScale: float | None = None,
     ) -> Iterator[StateTensor]:
         """Open run-local StateTensor backed by an auto-cleaned portable memmap directory."""
         safeId = re.sub(r"[^A-Za-z0-9_.-]+", "_", runId)[:40] or "run"
@@ -240,7 +320,10 @@ class StateTensor:
                 leadInSec=float(leadInSec), tuningCents=float(tuningCents),
                 codecBandwidthHz=codecBandwidthHz, primaryArchetype=primaryArchetype,
                 tempDir=Path(tmpHandle.name), transkunHopSamples=int(transkunHopSamples),
-                cqtHopLength=int(cqtHopLength), _tmpHandle=tmpHandle,
+                cqtHopLength=int(cqtHopLength),
+                transkunTimeScale=1.0 if transkunTimeScale is None else float(transkunTimeScale),
+                _transkunTimeScaleExplicit=transkunTimeScale is not None,
+                _tmpHandle=tmpHandle,
             )
         except Exception:
             tmpHandle.cleanup()
@@ -260,6 +343,8 @@ class StateTensor:
             raise PermissionError(f"Slot {slot!r} owned by {expected!r}, not {writer!r}")
         if slot in self._writtenSlots:
             raise RuntimeError(f"SSA single-writer violation: slot {slot!r} already committed by {writer!r}")
+        if slot == "t5Fusion":
+            value = _coerceT5FusionSummary(value)
         self._writtenSlots[slot] = writer
         self.slots[slot] = value
 
