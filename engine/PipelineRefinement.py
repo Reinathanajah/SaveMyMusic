@@ -29,8 +29,8 @@ from engine.synthesis.SphereManifold import SphereManifoldProfile
 
 _MIN_AUDIO_SAMPLES_FOR_HOT_DB = 4096
 _EIGEN_MODE_MAX_BARS: dict[str, int] = {
-    "light": 6,
-    "targeted_swap": 10,
+    "light": 8,
+    "targeted_swap": 12,
     "medium": 12,
     "full": 24,
 }
@@ -262,7 +262,7 @@ def runEigenAndDnaJudgeStage(
     )
     dnaJudgmentsDicts: list[dict] = []
     motifAnchorComps: list[dict] = []
-    if eigenByokCtx is not None and songDna is not None:
+    if eigenByokCtx is not None:
         flaggedNums = [b.measureNumber for b in residualBars if b.flagged]
         dnaJudgments, motifAnchorComps = judgeAnomaliesWithDnaAndPopulis(
             graph=graph,
@@ -271,35 +271,36 @@ def runEigenAndDnaJudgeStage(
             flaggedMeasures=flaggedNums,
         )
         dnaJudgmentsDicts = [j.model_dump() for j in dnaJudgments]
-        prunedGraph, dnaSwaps, dnaGhosts = applyDnaHarmonicPruning(
-            graph=graph, preset=preset, judgments=dnaJudgments, eigenByokCtx=eigenByokCtx
-        )
-        prevEigen = eigenReport
-        effCodec = _resolveCodecForDynKey(effectiveDynKey, codecProfile)
-        graph, eigenReport, eigenByokCtx, dnaJudgmentsDicts, motifAnchorComps = _tryCommitDnaPruning(
-            graph=graph,
-            prunedGraph=prunedGraph,
-            dnaSwaps=dnaSwaps,
-            dnaGhosts=dnaGhosts,
-            hotDb=hotDb,
-            eigenReport=eigenReport,
-            preset=preset,
-            store=store,
-            prior=prior,
-            songDna=songDna,
-            residualBars=residualBars,
-            flaggedNums=flaggedNums,
-            cfg=cfg,
-            codecProfile=effCodec,
-            eigenByokCtx=eigenByokCtx,
-            dnaJudgmentsDicts=dnaJudgmentsDicts,
-            motifAnchorComps=motifAnchorComps,
-            usedMs4Override=useMs4,
-            stateTensor=stateTensor,
-            maxBarsToAudit=maxBarsToAudit,
-        )
-        if eigenReport is not prevEigen:
-            graph, sphereProf = _fuseSphereWithEigen(graph, baseSphereProf, eigenReport)
+        if songDna is not None:
+            prunedGraph, dnaSwaps, dnaGhosts = applyDnaHarmonicPruning(
+                graph=graph, preset=preset, judgments=dnaJudgments, eigenByokCtx=eigenByokCtx
+            )
+            prevEigen = eigenReport
+            effCodec = _resolveCodecForDynKey(effectiveDynKey, codecProfile)
+            graph, eigenReport, eigenByokCtx, dnaJudgmentsDicts, motifAnchorComps = _tryCommitDnaPruning(
+                graph=graph,
+                prunedGraph=prunedGraph,
+                dnaSwaps=dnaSwaps,
+                dnaGhosts=dnaGhosts,
+                hotDb=hotDb,
+                eigenReport=eigenReport,
+                preset=preset,
+                store=store,
+                prior=prior,
+                songDna=songDna,
+                residualBars=residualBars,
+                flaggedNums=flaggedNums,
+                cfg=cfg,
+                codecProfile=effCodec,
+                eigenByokCtx=eigenByokCtx,
+                dnaJudgmentsDicts=dnaJudgmentsDicts,
+                motifAnchorComps=motifAnchorComps,
+                usedMs4Override=useMs4,
+                stateTensor=stateTensor,
+                maxBarsToAudit=maxBarsToAudit,
+            )
+            if eigenReport is not prevEigen:
+                graph, sphereProf = _fuseSphereWithEigen(graph, baseSphereProf, eigenReport)
 
     return EigenJudgeStageOutput(
         graph=graph,

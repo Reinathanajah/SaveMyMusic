@@ -5,35 +5,20 @@ from dataclasses import dataclass, field
 
 from engine.conductor.BeamingRules import BeamableToken, computeMeasureBeams
 from engine.export.DurationDecomposer import (
-    MUSESCORE_FERMATA_STRETCH,
-    _VALID_DYNAMICS,
-    _MeasureEvent,
-    _computeTupletMarks,
-    _decomposeWithMidpoint,
-    computeTokenEffectiveTempo,
+    MUSESCORE_FERMATA_STRETCH, _VALID_DYNAMICS, _MeasureEvent,
+    _computeTupletMarks, _decomposeWithMidpoint, computeTokenEffectiveTempo,
 )
 from engine.export.NoteXMLBuilder import (
-    _appendDynamicDirection,
-    _appendNoteElement,
-    _appendOctaveShiftDirection,
-    _appendPedalDirection,
-    _appendTempoChangeDirection,
-    _appendTempoWordDirection,
+    _appendDynamicDirection, _appendNoteElement, _appendOctaveShiftDirection,
+    _appendPedalDirection, _appendTempoChangeDirection, _appendTempoWordDirection,
     _appendWedgeDirection,
 )
 from engine.Schema import TempoChangeEvent
 
-
 _PEDAL_PAIR_REDUCE: dict[tuple[str, str], str | None] = {
-    ("start", "stop"): None,
-    ("change", "stop"): "stop",
-    ("stop", "start"): "change",
-    ("start", "change"): "start",
-    ("change", "change"): "change",
-    ("start", "start"): "start",
-    ("stop", "stop"): "stop",
-    ("stop", "change"): "change",
-    ("change", "start"): "change",
+    ("start", "stop"): None, ("change", "stop"): "stop", ("stop", "start"): "change",
+    ("start", "change"): "start", ("change", "change"): "change", ("start", "start"): "start",
+    ("stop", "stop"): "stop", ("stop", "change"): "change", ("change", "start"): "change",
 }
 
 
@@ -41,10 +26,7 @@ def _reducePedalActionsAtDiv(actions: list[str]) -> list[str]:
     """Atomically collapse multiple pedal actions at the same `posDiv` (0 stacked `| ^` marks)."""
     cur: str | None = None
     for act in actions:
-        if cur is None:
-            cur = act
-        else:
-            cur = _PEDAL_PAIR_REDUCE.get((cur, act), act)
+        cur = act if cur is None else _PEDAL_PAIR_REDUCE.get((cur, act), act)
     return [cur] if cur is not None else []
 
 
@@ -60,10 +42,12 @@ def _findSlurAttackChunkIdx(plan: list[tuple], lastIdx: int) -> int:
 
 
 def _closeOpenSlurBeforeRest(ctx: _MeasureEmitContext, plan: list[tuple]) -> None:
-    """R10 hard rest-barrier & EOF slur closer: close on last pitched note or cancel 1-note orphan start."""
+    """R10 hard rest-barrier & EOF slur closer: close on last black pitched note (never on rests)."""
     if ctx.slurState is None or not ctx.slurState[0]:
         return
-    lastIdx = next((k for k in range(len(plan) - 1, -1, -1) if not plan[k][0] and plan[k][10]), -1)
+    lastIdx = next(
+        (k for k in range(len(plan) - 1, -1, -1) if not plan[k][0] and plan[k][10] and not plan[k][10][0][8]), -1
+    )
     if lastIdx >= 0:
         atkIdx = _findSlurAttackChunkIdx(plan, lastIdx)
         atkSpec = plan[atkIdx][10][0]
@@ -115,17 +99,13 @@ class _MeasureEmitContext:
 
     def emitTokenTempo(self, tokIdxCur: int, posDiv: int, durDivs: int, isFerm: bool) -> None:
         if tokIdxCur == 0 and self.tempoChangeEvent is not None:
-            effBpm = (
-                computeTokenEffectiveTempo(
-                    posDiv, durDivs, self.tEvts, self.divisions,
-                    float(self.tempoChangeEvent.tempoBpm), isFerm, self.fermataStretch,
-                )
-                if self.tEvts
-                else float(self.tempoChangeEvent.tempoBpm)
+            effBpm = computeTokenEffectiveTempo(
+                posDiv, durDivs, self.tEvts, self.divisions,
+                float(self.tempoChangeEvent.tempoBpm), isFerm, self.fermataStretch,
             )
             _appendTempoChangeDirection(
-                self.measureEl, float(self.tempoChangeEvent.tempoBpm),
-                label=self.tempoChangeEvent.label, staffNum=self.staffNum, playbackTempoBpm=effBpm,
+                self.measureEl, float(self.tempoChangeEvent.tempoBpm), label=self.tempoChangeEvent.label,
+                staffNum=self.staffNum, playbackTempoBpm=effBpm, timeSigNum=self.timeSigNum, timeSigDen=self.timeSigDen,
             )
             if self.lastSoundTempo is not None:
                 self.lastSoundTempo[0] = None if isFerm else effBpm
@@ -141,188 +121,47 @@ class _MeasureEmitContext:
             if self.lastSoundTempo is not None:
                 self.lastSoundTempo[0] = None if isFerm else effBpm
 
-    def emitInlineDirectionsUpTo(self, posDiv: int) -> None:
+    def _emitOffsetDirections(
+        self, evts: dict[int, list[str]], used: set[int], posDiv: int, cursorDiv: int, isPedal: bool,
+    ) -> None:
+        for d in sorted(evts):
+            if d <= posDiv and d not in used:
+                offDiv = (d - cursorDiv) if d < cursorDiv else 0
+                if isPedal:
+                    for pAct in _reducePedalActionsAtDiv(evts[d]):
+                        _appendPedalDirection(self.measureEl, pAct, staffNum=self.staffNum, offsetDivs=offDiv)
+                else:
+                    for uTxt in evts[d]:
+                        _appendTempoWordDirection(
+                            self.measureEl, uTxt, staffNum=self.staffNum, placement="below", offsetDivs=offDiv
+                        )
+                used.add(d)
+
+    def emitInlineDirectionsUpTo(self, posDiv: int, curCursorDiv: int | None = None) -> None:
+        """Emit octave-shifts, pedals, and una-corda per timestamp with negative offset for mid-note/tail events."""
+        cursorDiv = posDiv if curCursorDiv is None else curCursorDiv
         for d in sorted(self.oEvts):
             if d <= posDiv and d not in self.usedODivs:
                 for act in self.oEvts[d]:
                     _appendOctaveShiftDirection(self.measureEl, act, staffNum=self.staffNum)
                 self.usedODivs.add(d)
-        pendingPeds: list[str] = []
-        for d in sorted(self.pEvts):
-            if d <= posDiv and d not in self.usedPDivs:
-                pendingPeds.extend(self.pEvts[d])
-                self.usedPDivs.add(d)
-        for pAct in _reducePedalActionsAtDiv(pendingPeds):
-            _appendPedalDirection(self.measureEl, pAct, staffNum=self.staffNum)
-        for d in sorted(self.uEvts):
-            if d <= posDiv and d not in self.usedUDivs:
-                for uTxt in self.uEvts[d]:
-                    _appendTempoWordDirection(self.measureEl, uTxt, staffNum=self.staffNum, placement="below")
-                self.usedUDivs.add(d)
+        self._emitOffsetDirections(self.pEvts, self.usedPDivs, posDiv, cursorDiv, isPedal=True)
+        self._emitOffsetDirections(self.uEvts, self.usedUDivs, posDiv, cursorDiv, isPedal=False)
 
-    def collectWedgesUpTo(self, posDiv: int, collectStarts: bool = True) -> tuple[list[tuple[str, bool]], list[bool]]:
-        startsNow: list[tuple[str, bool]] = []
+    def collectChronologicalWedgesUpTo(self, posDiv: int, collectStarts: bool = True) -> list[tuple[int, int, object]]:
+        """Collect `(div, kind, payload)` where `kind=0` is stop and `kind=1` is start, sorted chronologically."""
+        items: list[tuple[int, int, object]] = []
+        for sDiv in sorted(self.wStops):
+            if sDiv <= posDiv and sDiv not in self.usedWedgeStops:
+                items.append((sDiv, 0, self.wStops[sDiv]))
+                self.usedWedgeStops.add(sDiv)
         if collectStarts:
             for wDiv in sorted(self.wStarts):
                 if wDiv <= posDiv and wDiv not in self.usedWedgeStarts:
-                    startsNow.append(self.wStarts[wDiv])
+                    items.append((wDiv, 1, self.wStarts[wDiv]))
                     self.usedWedgeStarts.add(wDiv)
-        stopsNow: list[bool] = []
-        for sDiv in sorted(self.wStops):
-            if sDiv <= posDiv and sDiv not in self.usedWedgeStops:
-                stopsNow.append(self.wStops[sDiv])
-                self.usedWedgeStops.add(sDiv)
-        return startsNow, stopsNow
-
-    def emitWedgeStops(self, stops: list[bool]) -> None:
-        for stopHid in stops:
-            _appendWedgeDirection(self.measureEl, "stop", staffNum=self.staffNum, hidden=stopHid)
-            if self.activeWedgeState is not None:
-                self.activeWedgeState[0] = False
-
-    def emitWedgeStarts(self, starts: list[tuple[str, bool]], skipIfActive: bool = True) -> None:
-        for wt, wHid in starts:
-            if skipIfActive and self.activeWedgeState is not None and self.activeWedgeState[0]:
-                continue
-            _appendWedgeDirection(self.measureEl, wt, staffNum=self.staffNum, hidden=wHid)
-            if self.activeWedgeState is not None:
-                self.activeWedgeState[0] = True
-
-
-def _emitEmptyVoiceMeasure(ctx: _MeasureEmitContext) -> None:
-    if ctx.slurState is not None and ctx.slurState[0]:
-        ctx.slurState[0] = False
-    ctx.emitTokenTempo(0, 0, ctx.measureDivs, isFerm=False)
-    ctx.emitInlineDirectionsUpTo(0)
-    ctx.emitWedgeStops([ctx.wStops[d] for d in sorted(ctx.wStops) if d <= 0])
-    ctx.emitWedgeStarts([ctx.wStarts[d] for d in sorted(ctx.wStarts)], skipIfActive=False)
-    _appendNoteElement(ctx.measureEl, None, ctx.measureDivs, "whole", 0, ctx.voice, staffNum=ctx.staffNum, measureRest=True)
-    ctx.emitInlineDirectionsUpTo(ctx.measureDivs + 1)
-    ctx.emitWedgeStops([ctx.wStops[d] for d in sorted(ctx.wStops) if d > 0])
-
-
-def _appendRestGap(
-    ctx: _MeasureEmitContext,
-    cursor: int,
-    gapDivs: int,
-    collectStarts: bool,
-    emittedTokens: list[BeamableToken],
-    plan: list[tuple],
-) -> int:
-    _closeOpenSlurBeforeRest(ctx, plan)
-    for d, nt, dots, isTrip, tNorm in _decomposeWithMidpoint(
-        cursor, gapDivs, ctx.measureDivs, ctx.timeSigNum, ctx.timeSigDen, isRest=True
-    ):
-        rPreW, rPreStops = ctx.collectWedgesUpTo(cursor, collectStarts=collectStarts)
-        emittedTokens.append(BeamableToken(cursor, d, nt, isRest=True))
-        plan.append((True, cursor, d, nt, dots, isTrip, tNorm, None, rPreW, rPreStops, []))
-        cursor += d
-    return cursor
-
-
-def _resolveLeadDynAndSlur(ctx: _MeasureEmitContext, lead: _MeasureEvent) -> tuple[str | None, bool, bool]:
-    if lead[8]:
-        return None, False, False
-    emitDyn: str | None = None
-    if ctx.emitDynamics and ctx.dynState is not None and not lead[3] and lead[5] in _VALID_DYNAMICS and ctx.dynState[0] != lead[5]:
-        emitDyn = lead[5]
-        ctx.dynState[0] = lead[5]
-    slurStart = slurStop = False
-    if ctx.slurState is not None and not lead[3]:
-        if lead[6] == "legato" and not ctx.slurState[0]:
-            slurStart, ctx.slurState[0] = True, True
-        elif lead[6] != "legato" and ctx.slurState[0]:
-            slurStop, ctx.slurState[0] = True, False
-    return emitDyn, slurStart, slurStop
-
-
-def _buildChunkChordSpecs(
-    chordGroup: list[_MeasureEvent],
-    cIdx: int,
-    nChunks: int,
-    emitNoteVelocity: bool,
-    slurStartFlag: bool,
-    slurStopFlag: bool,
-) -> list[tuple]:
-    specs: list[tuple] = []
-    for nIdx, (_, _, cPitch, cTStop, cTStart, _, cArt, cVel, cRed) in enumerate(chordGroup):
-        tsStop = (cIdx == 0 and cTStop) or (cIdx > 0)
-        tsStart = (cIdx < nChunks - 1) or (cIdx == nChunks - 1 and cTStart)
-        dynPct = (
-            round(max(24.0, min(142.0, (float(cVel) / 90.0) * 100.0)), 1)
-            if (emitNoteVelocity and cIdx == 0 and not tsStop)
-            else None
-        )
-        specs.append(
-            (
-                cPitch, tsStart, tsStop, nIdx > 0, cArt if cIdx == 0 else "none",
-                slurStartFlag and cIdx == 0 and nIdx == 0,
-                slurStopFlag and cIdx == 0 and nIdx == 0,
-                dynPct, bool(cRed),
-            )
-        )
-    return specs
-
-
-def _collectSimultaneousChordGroup(
-    events: list[_MeasureEvent],
-    idx: int,
-    cursor: int,
-    s: int,
-    measureDivs: int,
-) -> tuple[list[_MeasureEvent], int]:
-    j = idx + 1
-    byPitch: dict[int, _MeasureEvent] = {events[idx][2]: events[idx]}
-    while j < len(events) and max(cursor, min(measureDivs, events[j][0])) == s:
-        ev = events[j]
-        if ev[2] not in byPitch or ev[1] > byPitch[ev[2]][1]:
-            byPitch[ev[2]] = ev
-        j += 1
-    return sorted(byPitch.values(), key=lambda x: (bool(x[8]), -x[2])), j
-
-
-def _buildVoicePlan(
-    ctx: _MeasureEmitContext,
-    events: list[_MeasureEvent],
-) -> tuple[list[BeamableToken], list[tuple]]:
-    events.sort(key=lambda e: (e[0], bool(e[8]), -e[2]))
-    emittedTokens: list[BeamableToken] = []
-    plan: list[tuple] = []
-    cursor, idx, seenUntied = 0, 0, False
-
-    while idx < len(events) and cursor < ctx.measureDivs:
-        s = max(cursor, min(ctx.measureDivs, events[idx][0]))
-        if s >= ctx.measureDivs:
-            break
-        if s > cursor:
-            cursor = _appendRestGap(ctx, cursor, s - cursor, seenUntied, emittedTokens, plan)
-
-        chordGroup, j = _collectSimultaneousChordGroup(events, idx, cursor, s, ctx.measureDivs)
-        nextStart = max(cursor, min(ctx.measureDivs, events[j][0])) if j < len(events) else ctx.measureDivs
-        endSlot = min(ctx.measureDivs, nextStart, max(c[1] for c in chordGroup))
-        dur = min(ctx.measureDivs - cursor, max(3, endSlot - cursor))
-        if dur < 3:
-            idx = j
-            continue
-
-        lead = chordGroup[0]
-        emitDyn, slStart, slStop = _resolveLeadDynAndSlur(ctx, lead)
-        if not lead[3]:
-            seenUntied = True
-        chunks = _decomposeWithMidpoint(cursor, dur, ctx.measureDivs, ctx.timeSigNum, ctx.timeSigDen, isRest=False)
-        for cIdx, (cDivs, cType, cDots, isTrip, tNorm) in enumerate(chunks):
-            preW, preStops = ctx.collectWedgesUpTo(cursor, collectStarts=seenUntied) if cIdx == 0 else ([], [])
-            specs = _buildChunkChordSpecs(chordGroup, cIdx, len(chunks), ctx.emitNoteVelocity, slStart, slStop)
-            emittedTokens.append(BeamableToken(cursor, cDivs, cType, isRest=False))
-            plan.append((False, cursor, cDivs, cType, cDots, isTrip, tNorm, emitDyn if cIdx == 0 else None, preW, preStops, specs))
-            cursor += cDivs
-        idx = j
-
-    if cursor < ctx.measureDivs:
-        _appendRestGap(ctx, cursor, ctx.measureDivs - cursor, True, emittedTokens, plan)
-    if ctx.closeSlurAtMeasureEnd:
-        _closeOpenSlurBeforeRest(ctx, plan)
-    return emittedTokens, plan
+        items.sort(key=lambda x: (x[0], x[1]))
+        return items
 
 
 def _popHiddenDynUpTo(ctx: _MeasureEmitContext, tokPosDiv: int) -> str | None:
@@ -345,26 +184,243 @@ def _latestHiddenDyn(hdEvts: dict[int, str], tokPosDiv: int) -> str | None:
 
 
 def _maybeEmitHiddenPlaybackDyn(
-    ctx: _MeasureEmitContext,
-    tokPosDiv: int,
-    emitDyn: str | None,
-    wedgeJustStopped: bool,
+    ctx: _MeasureEmitContext, tokPosDiv: int, emitDyn: str | None, wedgeJustStopped: bool,
 ) -> None:
-    if not ctx.hdEvts or ctx.lastPlaybackDyn is None:
+    if not ctx.hdEvts or ctx.lastPlaybackDyn is None or (ctx.activeWedgeState is not None and ctx.activeWedgeState[0]):
         return
     targetHd = _popHiddenDynUpTo(ctx, tokPosDiv)
     if targetHd is None and (emitDyn is not None or wedgeJustStopped):
         targetHd = _latestHiddenDyn(ctx.hdEvts, tokPosDiv)
     if targetHd is None:
         return
-    if ctx.activeWedgeState is not None and ctx.activeWedgeState[0]:
-        return
-    needsEmit = targetHd != ctx.lastPlaybackDyn[0]
-    if not needsEmit and wedgeJustStopped:
-        needsEmit = emitDyn != targetHd
-    if needsEmit:
+    if targetHd != ctx.lastPlaybackDyn[0] or (wedgeJustStopped and emitDyn != targetHd):
         _appendDynamicDirection(ctx.measureEl, targetHd, staffNum=ctx.staffNum, hidden=True)
         ctx.lastPlaybackDyn[0] = targetHd
+
+
+def _emitVisibleDyn(ctx: _MeasureEmitContext, emitDyn: str) -> None:
+    _appendDynamicDirection(ctx.measureEl, emitDyn, staffNum=ctx.staffNum)
+    if ctx.lastPlaybackDyn is not None:
+        ctx.lastPlaybackDyn[0] = emitDyn
+
+
+def _emitWedgeAndDynGroup(
+    ctx: _MeasureEmitContext, posDiv: int, wedges: list[tuple[int, int, object]], emitDyn: str | None,
+) -> None:
+    """Emit wedges and visible/hidden dynamics in strict chronological order (0 stop/start inversion)."""
+    stoppedAny = False
+    dynEmitted = False
+    for wDiv, kind, payload in wedges:
+        if kind == 0:
+            _appendWedgeDirection(ctx.measureEl, "stop", staffNum=ctx.staffNum, hidden=bool(payload))
+            if ctx.activeWedgeState is not None:
+                ctx.activeWedgeState[0] = False
+            stoppedAny = True
+            continue
+        if emitDyn is not None and not dynEmitted:
+            _emitVisibleDyn(ctx, emitDyn)
+            dynEmitted = True
+        _maybeEmitHiddenPlaybackDyn(ctx, wDiv, emitDyn if dynEmitted else None, stoppedAny)
+        stoppedAny = False
+        if ctx.activeWedgeState is not None and ctx.activeWedgeState[0]:
+            continue
+        wt, wHid = payload  # type: ignore[misc]
+        _appendWedgeDirection(ctx.measureEl, str(wt), staffNum=ctx.staffNum, hidden=bool(wHid))
+        if ctx.activeWedgeState is not None:
+            ctx.activeWedgeState[0] = True
+    if emitDyn is not None and not dynEmitted:
+        _emitVisibleDyn(ctx, emitDyn)
+    _maybeEmitHiddenPlaybackDyn(ctx, posDiv, emitDyn, stoppedAny)
+
+
+def _collectEmptyMeasureCutDivs(ctx: _MeasureEmitContext) -> list[int]:
+    cuts = {
+        d for m in (ctx.oEvts, ctx.hdEvts, ctx.wStarts, ctx.wStops)
+        for d in m if 0 < d < ctx.measureDivs
+    }
+    if len(set(ctx.tEvts.values())) > 1:
+        cuts.update(d for d in ctx.tEvts if 0 < d < ctx.measureDivs)
+    return sorted(cuts)
+
+
+def _emitSplitEmptyMeasure(ctx: _MeasureEmitContext, midCuts: list[int]) -> None:
+    bounds = [0, *midCuts, ctx.measureDivs]
+    restPlan: list[tuple] = []
+    for a, b in zip(bounds[:-1], bounds[1:]):
+        cur = a
+        for d, nt, dots, isTrip, tNorm in _decomposeWithMidpoint(
+            a, b - a, ctx.measureDivs, ctx.timeSigNum, ctx.timeSigDen, isRest=True
+        ):
+            restPlan.append((True, cur, d, nt, dots, isTrip, tNorm, None, [], [], []))
+            cur += d
+    tupletMarks, tupletNormTypes, tupletRatios = _computeTupletMarks(
+        restPlan, timeSigNum=ctx.timeSigNum, timeSigDen=ctx.timeSigDen
+    )
+    lastIdx = len(restPlan) - 1
+    for tokIdx, tok in enumerate(restPlan):
+        _, posDiv, d, nt, dots, isTrip, _, _, _, _, _ = tok
+        tAct, tNor = tupletRatios[tokIdx]
+        isFerm = ctx.fermataEnd and (tokIdx == lastIdx)
+        ctx.emitTokenTempo(tokIdx, posDiv, d, isFerm=isFerm)
+        ctx.emitInlineDirectionsUpTo(posDiv)
+        _emitWedgeAndDynGroup(ctx, posDiv, ctx.collectChronologicalWedgesUpTo(posDiv, collectStarts=True), None)
+        _appendNoteElement(
+            ctx.measureEl, None, d, nt, dots, ctx.voice, isTriplet=isTrip,
+            tripletNormalType=tupletNormTypes[tokIdx], tupletMark=tupletMarks[tokIdx],
+            tupletActual=tAct, tupletNormal=tNor, fermata=isFerm, staffNum=ctx.staffNum,
+        )
+
+
+def _emitEmptyVoiceMeasure(ctx: _MeasureEmitContext) -> None:
+    if ctx.slurState is not None and ctx.slurState[0]:
+        ctx.slurState[0] = False
+    midCuts = _collectEmptyMeasureCutDivs(ctx)
+    if not midCuts:
+        ctx.emitTokenTempo(0, 0, ctx.measureDivs, isFerm=ctx.fermataEnd)
+        ctx.emitInlineDirectionsUpTo(0)
+        _emitWedgeAndDynGroup(ctx, 0, ctx.collectChronologicalWedgesUpTo(0, collectStarts=True), None)
+        _appendNoteElement(
+            ctx.measureEl, None, ctx.measureDivs, "whole", 0, ctx.voice,
+            fermata=ctx.fermataEnd, staffNum=ctx.staffNum, measureRest=True,
+        )
+    else:
+        _emitSplitEmptyMeasure(ctx, midCuts)
+    ctx.emitInlineDirectionsUpTo(ctx.measureDivs + 1, curCursorDiv=ctx.measureDivs)
+    _emitWedgeAndDynGroup(ctx, ctx.measureDivs, ctx.collectChronologicalWedgesUpTo(ctx.measureDivs + 1, collectStarts=True), None)
+
+
+def _appendRestGap(
+    ctx: _MeasureEmitContext, cursor: int, gapDivs: int, collectStarts: bool,
+    emittedTokens: list[BeamableToken], plan: list[tuple],
+) -> int:
+    _closeOpenSlurBeforeRest(ctx, plan)
+    for d, nt, dots, isTrip, tNorm in _decomposeWithMidpoint(
+        cursor, gapDivs, ctx.measureDivs, ctx.timeSigNum, ctx.timeSigDen, isRest=True
+    ):
+        wEvents = ctx.collectChronologicalWedgesUpTo(cursor, collectStarts=collectStarts)
+        emittedTokens.append(BeamableToken(cursor, d, nt, isRest=True))
+        plan.append((True, cursor, d, nt, dots, isTrip, tNorm, None, wEvents, [], []))
+        cursor += d
+    return cursor
+
+
+def _resolveSlurTransition(ctx: _MeasureEmitContext, art: str, plan: list[tuple]) -> tuple[bool, bool]:
+    if ctx.slurState is None:
+        return False, False
+    isOpen = ctx.slurState[0]
+    if art == "legato" and not isOpen:
+        ctx.slurState[0] = True
+        return True, False
+    if not isOpen or art == "legato":
+        return False, False
+    if art == "staccato" and any(not p[0] and p[10] and not p[10][0][8] for p in plan):
+        _closeOpenSlurBeforeRest(ctx, plan)
+        return False, False
+    ctx.slurState[0] = False
+    return False, True
+
+
+def _resolveLeadDynAndSlur(
+    ctx: _MeasureEmitContext, lead: _MeasureEvent, plan: list[tuple],
+) -> tuple[str | None, bool, bool]:
+    if lead[8] or lead[3]:
+        return None, False, False
+    emitDyn: str | None = None
+    if ctx.emitDynamics and ctx.dynState is not None and lead[5] in _VALID_DYNAMICS and ctx.dynState[0] != lead[5]:
+        emitDyn = lead[5]
+        ctx.dynState[0] = lead[5]
+    slurStart, slurStop = _resolveSlurTransition(ctx, lead[6], plan)
+    return emitDyn, slurStart, slurStop
+
+
+def _computeNoteDynPct(cVel: int, emitNoteVelocity: bool, isFirstChunk: bool, tsStop: bool) -> float | None:
+    if not (emitNoteVelocity and isFirstChunk and not tsStop):
+        return None
+    return round(max(24.0, min(142.0, (float(cVel) / 90.0) * 100.0)), 1)
+
+
+def _buildSingleNoteSpec(
+    ev: _MeasureEvent, nIdx: int, cIdx: int, nChunks: int, emitNoteVelocity: bool,
+    slurStartFlag: bool, slurStopFlag: bool, allowTieFromPrev: bool, allowTieToNext: bool,
+) -> tuple:
+    _, _, cPitch, cTStop, cTStart, _, cArt, cVel, cRed = ev
+    isFirst, isLast, isLead = (cIdx == 0), (cIdx == nChunks - 1), (nIdx == 0)
+    tsStop = (not isFirst) or (cTStop and allowTieFromPrev)
+    tsStart = (not isLast) or (cTStart and allowTieToNext)
+    dynPct = _computeNoteDynPct(cVel, emitNoteVelocity, isFirst, tsStop)
+    effArt = cArt if (isFirst and not (cArt == "staccato" and tsStart)) else "none"
+    return (
+        cPitch, tsStart, tsStop, not isLead, effArt,
+        slurStartFlag and isFirst and isLead,
+        slurStopFlag and isLast and isLead,
+        dynPct, bool(cRed),
+    )
+
+
+def _buildChunkChordSpecs(
+    chordGroup: list[_MeasureEvent], cIdx: int, nChunks: int, emitNoteVelocity: bool,
+    slurStartFlag: bool, slurStopFlag: bool, allowTieFromPrev: bool, allowTieToNext: bool,
+) -> list[tuple]:
+    return [
+        _buildSingleNoteSpec(ev, i, cIdx, nChunks, emitNoteVelocity, slurStartFlag, slurStopFlag, allowTieFromPrev, allowTieToNext)
+        for i, ev in enumerate(chordGroup)
+    ]
+
+
+def _collectSimultaneousChordGroup(
+    events: list[_MeasureEvent], idx: int, cursor: int, s: int, measureDivs: int,
+) -> tuple[list[_MeasureEvent], int]:
+    j = idx + 1
+    byPitch: dict[int, _MeasureEvent] = {events[idx][2]: events[idx]}
+    while j < len(events) and max(cursor, min(measureDivs, events[j][0])) == s:
+        ev = events[j]
+        prev = byPitch.get(ev[2])
+        if prev is None or (bool(prev[8]) and not bool(ev[8])) or (bool(prev[8]) == bool(ev[8]) and ev[1] > prev[1]):
+            byPitch[ev[2]] = ev
+        j += 1
+    return sorted(byPitch.values(), key=lambda x: (bool(x[8]), -x[2])), j
+
+
+def _buildVoicePlan(ctx: _MeasureEmitContext, events: list[_MeasureEvent]) -> tuple[list[BeamableToken], list[tuple]]:
+    ordered = sorted(events, key=lambda e: (e[0], bool(e[8]), -e[2]))
+    emittedTokens: list[BeamableToken] = []
+    plan: list[tuple] = []
+    cursor, idx, seenSound = 0, 0, False
+
+    while idx < len(ordered) and cursor < ctx.measureDivs:
+        s = max(cursor, min(ctx.measureDivs, ordered[idx][0]))
+        if s >= ctx.measureDivs:
+            break
+        if s > cursor:
+            cursor = _appendRestGap(ctx, cursor, s - cursor, seenSound, emittedTokens, plan)
+
+        chordGroup, j = _collectSimultaneousChordGroup(ordered, idx, cursor, s, ctx.measureDivs)
+        nextStart = max(cursor, min(ctx.measureDivs, ordered[j][0])) if j < len(ordered) else ctx.measureDivs
+        endSlot = min(ctx.measureDivs, nextStart, max(c[1] for c in chordGroup))
+        dur = min(ctx.measureDivs - cursor, max(1, endSlot - cursor))
+        if dur <= 0:
+            idx = j
+            continue
+
+        emitDyn, slStart, slStop = _resolveLeadDynAndSlur(ctx, chordGroup[0], plan)
+        seenSound = True
+        allowFromPrev, allowToNext = (cursor == 0), ((cursor + dur) >= ctx.measureDivs)
+        chunks = _decomposeWithMidpoint(cursor, dur, ctx.measureDivs, ctx.timeSigNum, ctx.timeSigDen, isRest=False)
+        for cIdx, (cDivs, cType, cDots, isTrip, tNorm) in enumerate(chunks):
+            wEvents = ctx.collectChronologicalWedgesUpTo(cursor, collectStarts=True) if cIdx == 0 else []
+            specs = _buildChunkChordSpecs(
+                chordGroup, cIdx, len(chunks), ctx.emitNoteVelocity, slStart, slStop, allowFromPrev, allowToNext
+            )
+            emittedTokens.append(BeamableToken(cursor, cDivs, cType, isRest=False))
+            plan.append((False, cursor, cDivs, cType, cDots, isTrip, tNorm, emitDyn if cIdx == 0 else None, wEvents, [], specs))
+            cursor += cDivs
+        idx = j
+
+    if cursor < ctx.measureDivs:
+        _appendRestGap(ctx, cursor, ctx.measureDivs - cursor, True, emittedTokens, plan)
+    if ctx.closeSlurAtMeasureEnd:
+        _closeOpenSlurBeforeRest(ctx, plan)
+    return emittedTokens, plan
 
 
 def _neighborNotePitches(plan: list[tuple], tokIdx: int) -> tuple[list[int], list[int]]:
@@ -384,34 +440,22 @@ def _passingToneMelodicDir(cPitch: int, isChord: bool, nChord: int, prevP: list[
 
 
 def _emitPlannedToken(
-    ctx: _MeasureEmitContext,
-    plan: list[tuple],
-    tokIdx: int,
-    beamMap: list[list[tuple[int, str]]],
-    tupletMarks: list[str | None],
-    tupletNormTypes: list[str | None],
-    tupletRatios: list[tuple[int, int]],
-    lastNoteTokIdx: int,
+    ctx: _MeasureEmitContext, plan: list[tuple], tokIdx: int, beamMap: list[list[tuple[int, str]]],
+    tupletMarks: list[str | None], tupletNormTypes: list[str | None],
+    tupletRatios: list[tuple[int, int]], lastNoteTokIdx: int,
 ) -> None:
-    isRest, tokPosDiv, cDivs, cType, cDots, isTrip, _, emitDyn, preWedges, preWStops, chordSpecs = plan[tokIdx]
-    isFermTok = (not isRest) and ctx.fermataEnd and (tokIdx == lastNoteTokIdx)
+    isRest, tokPosDiv, cDivs, cType, cDots, isTrip, _, emitDyn, wEvents, _, chordSpecs = plan[tokIdx]
+    isFermTok = ctx.fermataEnd and (tokIdx == lastNoteTokIdx)
     ctx.emitTokenTempo(tokIdx, tokPosDiv, cDivs, isFerm=isFermTok)
     ctx.emitInlineDirectionsUpTo(tokPosDiv)
-    ctx.emitWedgeStops(preWStops)
-    if emitDyn is not None:
-        _appendDynamicDirection(ctx.measureEl, emitDyn, staffNum=ctx.staffNum)
-        if ctx.lastPlaybackDyn is not None:
-            ctx.lastPlaybackDyn[0] = emitDyn
-    _maybeEmitHiddenPlaybackDyn(ctx, tokPosDiv, emitDyn, bool(preWStops))
-    ctx.emitWedgeStarts(preWedges, skipIfActive=True)
+    _emitWedgeAndDynGroup(ctx, tokPosDiv, wEvents, emitDyn)
 
     tMark, tNorm = tupletMarks[tokIdx], tupletNormTypes[tokIdx]
     tAct, tNor = tupletRatios[tokIdx]
     if isRest:
         _appendNoteElement(
-            ctx.measureEl, None, cDivs, cType, cDots, ctx.voice,
-            isTriplet=isTrip, tripletNormalType=tNorm, tupletMark=tMark,
-            tupletActual=tAct, tupletNormal=tNor, staffNum=ctx.staffNum,
+            ctx.measureEl, None, cDivs, cType, cDots, ctx.voice, isTriplet=isTrip, tripletNormalType=tNorm,
+            tupletMark=tMark, tupletActual=tAct, tupletNormal=tNor, fermata=isFermTok, staffNum=ctx.staffNum,
         )
         return
 
@@ -431,51 +475,48 @@ def _emitPlannedToken(
         )
 
 
+def _validateMeasureGrid(measureDivs: int, divisions: int) -> None:
+    if isinstance(measureDivs, bool) or int(measureDivs) <= 0:
+        raise ValueError(f"measureDivs must be positive, got {measureDivs!r}")
+    if isinstance(divisions, bool) or int(divisions) <= 0:
+        raise ValueError(f"divisions must be positive, got {divisions!r}")
+
+
+def _resolveFermataTokenIdx(plan: list[tuple], fermataEnd: bool) -> int:
+    if not fermataEnd or not plan:
+        return -1
+    idx = next((ti for ti in range(len(plan) - 1, -1, -1) if not plan[ti][0]), -1)
+    return (len(plan) - 1) if idx == -1 else idx
+
+
 def _emitVoiceMeasure(
-    measureEl: ET.Element,
-    events: list[_MeasureEvent],
-    measureDivs: int,
-    voice: int,
-    timeSigNum: int = 4,
-    timeSigDen: int = 4,
-    divisions: int = 24,
-    dynState: list[str | None] | None = None,
-    slurState: list[bool] | None = None,
-    wedgeStarts: dict[int, tuple[str, bool]] | None = None,
-    wedgeStops: dict[int, bool] | None = None,
-    activeWedgeState: list[bool] | None = None,
-    pedalEvents: dict[int, list[str]] | None = None,
-    octaveEvents: dict[int, list[str]] | None = None,
-    unaCordaEvents: dict[int, list[str]] | None = None,
-    fermataEnd: bool = False,
-    staffNum: int | None = None,
-    keyFifths: int = 0,
-    keyMode: str = "major",
-    emitDynamics: bool = True,
-    slurNumber: int = 1,
-    hiddenBeatTempos: dict[int, float] | None = None,
-    lastSoundTempo: list[float | None] | None = None,
-    hiddenBeatDynamics: dict[int, str] | None = None,
-    lastPlaybackDyn: list[str | None] | None = None,
-    emitNoteVelocity: bool = True,
-    tempoChangeEvent: TempoChangeEvent | None = None,
-    fallbackMeasureBpm: float = 100.0,
-    fermataStretch: float = MUSESCORE_FERMATA_STRETCH,
-    closeSlurAtMeasureEnd: bool = False,
+    measureEl: ET.Element, events: list[_MeasureEvent], measureDivs: int, voice: int,
+    timeSigNum: int = 4, timeSigDen: int = 4, divisions: int = 24,
+    dynState: list[str | None] | None = None, slurState: list[bool] | None = None,
+    wedgeStarts: dict[int, tuple[str, bool]] | None = None, wedgeStops: dict[int, bool] | None = None,
+    activeWedgeState: list[bool] | None = None, pedalEvents: dict[int, list[str]] | None = None,
+    octaveEvents: dict[int, list[str]] | None = None, unaCordaEvents: dict[int, list[str]] | None = None,
+    fermataEnd: bool = False, staffNum: int | None = None, keyFifths: int = 0, keyMode: str = "major",
+    emitDynamics: bool = True, slurNumber: int = 1, hiddenBeatTempos: dict[int, float] | None = None,
+    lastSoundTempo: list[float | None] | None = None, hiddenBeatDynamics: dict[int, str] | None = None,
+    lastPlaybackDyn: list[str | None] | None = None, emitNoteVelocity: bool = True,
+    tempoChangeEvent: TempoChangeEvent | None = None, fallbackMeasureBpm: float = 100.0,
+    fermataStretch: float = MUSESCORE_FERMATA_STRETCH, closeSlurAtMeasureEnd: bool = False,
 ) -> None:
     """Emit a strictly sequential, gap-filled MusicXML voice stream for one measure."""
+    _validateMeasureGrid(measureDivs, divisions)
+    dMap: tuple[dict, ...] = tuple(
+        d if d is not None else {}
+        for d in (pedalEvents, octaveEvents, unaCordaEvents, hiddenBeatTempos, hiddenBeatDynamics, wedgeStarts, wedgeStops)
+    )
     ctx = _MeasureEmitContext(
-        measureEl=measureEl, measureDivs=measureDivs, voice=voice, timeSigNum=timeSigNum,
-        timeSigDen=timeSigDen, divisions=divisions, staffNum=staffNum, keyFifths=keyFifths,
-        keyMode=keyMode, emitDynamics=emitDynamics, slurNumber=slurNumber,
-        emitNoteVelocity=emitNoteVelocity, fermataEnd=fermataEnd,
-        tempoChangeEvent=tempoChangeEvent, fallbackMeasureBpm=fallbackMeasureBpm,
-        fermataStretch=fermataStretch, dynState=dynState, slurState=slurState,
-        activeWedgeState=activeWedgeState, lastSoundTempo=lastSoundTempo,
-        lastPlaybackDyn=lastPlaybackDyn, pEvts=pedalEvents or {}, oEvts=octaveEvents or {},
-        uEvts=unaCordaEvents or {}, tEvts=hiddenBeatTempos or {}, hdEvts=hiddenBeatDynamics or {},
-        wStarts=wedgeStarts or {}, wStops=wedgeStops or {},
-        closeSlurAtMeasureEnd=closeSlurAtMeasureEnd,
+        measureEl=measureEl, measureDivs=measureDivs, voice=voice, timeSigNum=timeSigNum, timeSigDen=timeSigDen,
+        divisions=divisions, staffNum=staffNum, keyFifths=keyFifths, keyMode=keyMode, emitDynamics=emitDynamics,
+        slurNumber=slurNumber, emitNoteVelocity=emitNoteVelocity, fermataEnd=fermataEnd,
+        tempoChangeEvent=tempoChangeEvent, fallbackMeasureBpm=fallbackMeasureBpm, fermataStretch=fermataStretch,
+        dynState=dynState, slurState=slurState, activeWedgeState=activeWedgeState, lastSoundTempo=lastSoundTempo,
+        lastPlaybackDyn=lastPlaybackDyn, pEvts=dMap[0], oEvts=dMap[1], uEvts=dMap[2], tEvts=dMap[3],
+        hdEvts=dMap[4], wStarts=dMap[5], wStops=dMap[6], closeSlurAtMeasureEnd=closeSlurAtMeasureEnd,
     )
     if not events:
         _emitEmptyVoiceMeasure(ctx)
@@ -483,14 +524,10 @@ def _emitVoiceMeasure(
 
     emittedTokens, plan = _buildVoicePlan(ctx, events)
     beamMap = computeMeasureBeams(emittedTokens, timeSigNum=timeSigNum, timeSigDen=timeSigDen, divisions=divisions)
-    tupletMarks, tupletNormTypes, tupletRatios = _computeTupletMarks(plan)
-    lastNoteTokIdx = (
-        next((ti for ti in range(len(plan) - 1, -1, -1) if not plan[ti][0]), -1) if fermataEnd else -1
-    )
+    tupletMarks, tupletNormTypes, tupletRatios = _computeTupletMarks(plan, timeSigNum=timeSigNum, timeSigDen=timeSigDen)
+    lastNoteTokIdx = _resolveFermataTokenIdx(plan, fermataEnd)
     for tokIdx in range(len(plan)):
         _emitPlannedToken(ctx, plan, tokIdx, beamMap, tupletMarks, tupletNormTypes, tupletRatios, lastNoteTokIdx)
 
-    ctx.emitInlineDirectionsUpTo(measureDivs + 1)
-    remStarts, remStops = ctx.collectWedgesUpTo(measureDivs + 1)
-    ctx.emitWedgeStops(remStops)
-    ctx.emitWedgeStarts(remStarts, skipIfActive=False)
+    ctx.emitInlineDirectionsUpTo(measureDivs + 1, curCursorDiv=measureDivs)
+    _emitWedgeAndDynGroup(ctx, measureDivs, ctx.collectChronologicalWedgesUpTo(measureDivs + 1, collectStarts=True), None)

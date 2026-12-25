@@ -369,3 +369,35 @@ def test_rf3_05_eigen_anomaly_context_serializes_phase_coherence_for_loud_ghost_
     )
     assert swaps == 0 and dels == 1
     assert len(pruned.notes) == 1 and pruned.notes[0].midiPitch == 60
+
+
+def test_ghp38_eigen_max_bars_and_populis_judging_without_song_dna(monkeypatch: pytest.MonkeyPatch) -> None:
+    """[GHP-38] _EIGEN_MODE_MAX_BARS light=8/targeted_swap=12 and Populis judging runs even when songDna is None."""
+    assert ref_mod._EIGEN_MODE_MAX_BARS["light"] == 8
+    assert ref_mod._EIGEN_MODE_MAX_BARS["targeted_swap"] == 12
+
+    judgeCalls = {"count": 0}
+    monkeypatch.setattr(ref_mod, "analyzeEigenAnomaliesAndGaussNewton", lambda **k: _makeFakeEigen(objAfter=0.20, converged=True))
+
+    def _spyJudge(**kwargs: Any):
+        judgeCalls["count"] += 1
+        return [], [{"reprise_bar": 2, "anchor_bar": 1}]
+
+    monkeypatch.setattr(ref_mod, "judgeAnomaliesWithDnaAndPopulis", _spyJudge)
+    monkeypatch.setattr(ref_mod, "applyDnaHarmonicPruning", lambda **k: (_makeGraph(4), 0, 0))
+
+    rp = FeatureRoutingPlan(
+        presetName="solo_piano", ensembleTier="tier_1b_solo_polyphonic", presetInstrumentCount=2,
+        logicalPlayerCount=1, primaryArchetype="hammered_plucked_poly", pitchFrontend="transkun_piano",
+        eigenNewtonMode="targeted_swap",
+    )
+    out = runEigenAndDnaJudgeStage(
+        graph=_makeGraph(5), hotDb=SimpleNamespace(), sphereProf=None,  # type: ignore[arg-type]
+        audio=np.zeros(44100, dtype=np.float32),
+        hallProf=HallAcousticProfile(rt60Sec=0.2, referenceA4Hz=440.0),
+        preset=loadPreset("solo_piano"), store=SimpleNamespace(countTemplates=lambda p, d: 88),  # type: ignore[arg-type]
+        prior=SimpleNamespace(), songDna=None, residualBars=[], routingPlan=rp,  # type: ignore[arg-type]
+        cfg=EngineConfig(preset="solo_piano"), codecProfile="none", effectiveDynKey="mf",
+    )
+    assert judgeCalls["count"] == 1 and len(out.motifAnchorComps) == 1
+

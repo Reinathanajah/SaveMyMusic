@@ -53,8 +53,8 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 _MIN_VALID_WAV_BYTES = 44
 _POLISH_PASS_SCHEDULE: tuple[tuple[float, float, float, float, float], ...] = (
-    (0.78, 0.85, 0.85, 0.65, 0.90),
-    (0.65, 0.55, 0.60, 0.45, 0.75),
+    (0.78, 2.8, 3.4, 0.65, 0.90),
+    (0.65, 2.8, 3.4, 0.45, 0.75),
 )
 
 
@@ -257,7 +257,8 @@ def runClosedLoopRmsCalibration(
                 writeXml=False,
             )
             candGraph, clRep = calibrateBeatDynamicsClosedLoopRms(
-                graph=graph, liveAudio=audio, synAudio=yP1, preset=preset, sampleRate=sr
+                graph=graph, liveAudio=audio, synAudio=yP1, preset=preset, sampleRate=sr,
+                deadbandDb=2.8, hysteresisDb=3.4,
             )
             if clRep.dynamicLevelsChanged <= 0:
                 return graph, 0

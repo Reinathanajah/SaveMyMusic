@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import xml.etree.ElementTree as ET
 
 from engine.calibration.MuseScoreOracle import midiToStepAlterOctave
@@ -7,20 +8,161 @@ from engine.export.DurationDecomposer import _VALID_DYNAMICS
 from engine.Schema import FormMarkerEvent
 
 _BARLINE_TYPES = {"double_barline", "final_barline", "repeat_start", "repeat_end", "ending_1", "ending_2"}
-ADVISORY_RED_HEX = "#CC0000"
+ADVISORY_RED_RGB: tuple[int, int, int] = (204, 0, 0)
+ADVISORY_RED_HEX: str = f"#{ADVISORY_RED_RGB[0]:02X}{ADVISORY_RED_RGB[1]:02X}{ADVISORY_RED_RGB[2]:02X}"
 _BAR_STYLE_PRIORITY: tuple[tuple[str, str], ...] = (
     ("final_barline", "light-heavy"),
     ("repeat_start", "heavy-light"),
     ("repeat_end", "light-heavy"),
     ("double_barline", "light-light"),
 )
+_VALID_WEDGE_TYPES = frozenset({"crescendo", "diminuendo", "stop", "continue"})
+_VALID_PEDAL_TYPES = frozenset({"start", "stop", "change", "continue", "sostenuto", "resume"})
+_VALID_OCTAVE_ACTIONS = frozenset({"up", "down", "stop", "continue"})
+_NON_BEAMABLE_TYPES = frozenset({"whole", "half", "quarter", "breve", "long"})
+_SHARP_ORDER: tuple[str, ...] = ("F", "C", "G", "D", "A", "E", "B")
+_FLAT_ORDER: tuple[str, ...] = ("B", "E", "A", "D", "G", "C", "F")
+_ALTER_TO_ACCIDENTAL: dict[int, str] = {-2: "flat-flat", -1: "flat", 0: "natural", 1: "sharp", 2: "double-sharp"}
+_ENDING_BARLINE_ATTRS: dict[tuple[str, str], tuple[str, str]] = {
+    ("ending_1", "left"): ("1", "start"), ("ending_1", "right"): ("1", "stop"),
+    ("ending_2", "left"): ("2", "start"), ("ending_2", "right"): ("2", "discontinue"),
+}
+_REPEAT_BARLINE_DIR: dict[tuple[str, str], str] = {
+    ("repeat_start", "left"): "forward", ("repeat_end", "right"): "backward",
+}
+
+
+def _sanitizeXmlText(text: str) -> str:
+    """Strip illegal XML 1.0 control characters while preserving tab/newline/CR."""
+    return "".join(
+        ch for ch in str(text)
+        if (ord(ch) >= 0x20 or ch in ("\t", "\n", "\r")) and ord(ch) not in (0x7F, 0xFFFE, 0xFFFF)
+    )
+
+
+def _requirePositiveFinite(name: str, val: float) -> float:
+    fVal = float(val)
+    if not math.isfinite(fVal) or fVal <= 0.0:
+        raise ValueError(f"{name} must be finite and > 0, got {val!r}")
+    return fVal
+
+
+def _keySignatureAlter(step: str, fifths: int) -> int:
+    f = max(-7, min(7, int(fifths)))
+    if f > 0 and step in _SHARP_ORDER[:f]:
+        return 1
+    if f < 0 and step in _FLAT_ORDER[:-f]:
+        return -1
+    return 0
+
+
+def _activeMeasureAlter(
+    measureEl: ET.Element, step: str, octave: int, refFifths: int, staffNum: int | None,
+) -> int:
+    active = _keySignatureAlter(step, refFifths)
+    octStr = str(octave)
+    staffStr = str(staffNum) if staffNum is not None else None
+    for nEl in measureEl.findall("note")[:-1]:
+        if staffStr is not None and nEl.findtext("staff") != staffStr:
+            continue
+        pEl = nEl.find("pitch")
+        if pEl is not None and pEl.findtext("step") == step and pEl.findtext("octave") == octStr:
+            active = int(pEl.findtext("alter") or "0")
+    return active
+
+
+def _resolveAccidentalText(
+    measureEl: ET.Element, pitchInfo: tuple[str, int, int] | None, refFifths: int, tieStop: bool, staffNum: int | None,
+) -> str | None:
+    if tieStop or pitchInfo is None:
+        return None
+    step, alter, octave = pitchInfo
+    if alter == _activeMeasureAlter(measureEl, step, octave, refFifths, staffNum):
+        return None
+    return _ALTER_TO_ACCIDENTAL.get(alter)
+
+
+def _canonicalBarlineSide(marker: FormMarkerEvent) -> str:
+    if marker.markerType in {"final_barline", "double_barline", "repeat_end"}:
+        return "right"
+    if marker.markerType == "repeat_start":
+        return "left"
+    return marker.placement
+
+
+def _metronomeBeatUnit(timeSigNum: int, timeSigDen: int) -> tuple[str, bool, float]:
+    if timeSigDen == 8 and timeSigNum >= 6 and timeSigNum % 3 == 0:
+        return "quarter", True, 1.5
+    if timeSigDen == 2:
+        return "half", False, 2.0
+    if timeSigDen == 8:
+        return "eighth", False, 0.5
+    return "quarter", False, 1.0
+
+
+def _findOpenOctaveShift(measureEl: ET.Element, staffNum: int | None) -> tuple[str, int] | None:
+    staffStr = str(staffNum) if staffNum is not None else None
+    openStack: list[tuple[str, int]] = []
+    for dEl in measureEl.findall("direction"):
+        if staffStr is not None and dEl.findtext("staff") != staffStr:
+            continue
+        osEl = dEl.find("./direction-type/octave-shift")
+        if osEl is None:
+            continue
+        act = osEl.attrib.get("type", "")
+        num = int(osEl.attrib.get("number", "1"))
+        if act in ("down", "up"):
+            openStack.append(("above" if act == "down" else "below", num))
+        elif act == "stop" and openStack:
+            openStack.pop()
+    return openStack[-1] if openStack else None
+
+
+def _resolveOctavePlacementAndNumber(
+    measureEl: ET.Element, shiftAction: str, staffNum: int | None, number: int | None,
+    placement: str | None, shiftType: str | None,
+    openOctaveByStaff: dict[int | None, tuple[str, int]] | None = None,
+) -> tuple[str, int]:
+    resolvedNum = 1 if number is None else number
+    if shiftAction in ("down", "up"):
+        resolvedPlace = placement or ("above" if shiftAction == "down" else "below")
+        if openOctaveByStaff is not None:
+            openOctaveByStaff[staffNum] = (resolvedPlace, resolvedNum)
+        return resolvedPlace, resolvedNum
+    openInfo = openOctaveByStaff.pop(staffNum, None) if openOctaveByStaff is not None else None
+    if openInfo is None:
+        openInfo = _findOpenOctaveShift(measureEl, staffNum)
+    fallbackPlace = "below" if shiftType == "8vb" else (openInfo[0] if openInfo is not None else "above")
+    if number is None and openInfo is not None:
+        resolvedNum = openInfo[1]
+    return placement or fallbackPlace, resolvedNum
+
+
+def _hasOpenTupletInMeasure(measureEl: ET.Element, voice: int) -> bool:
+    vStr = str(voice)
+    openCnt = 0
+    for nEl in measureEl.findall("note"):
+        if nEl.findtext("voice") != vStr:
+            continue
+        for tup in nEl.findall("./notations/tuplet"):
+            tType = tup.attrib.get("type", "")
+            if tType == "start":
+                openCnt += 1
+            elif tType == "stop":
+                openCnt = max(0, openCnt - 1)
+    return openCnt > 0
+
+
+def _prevNoteHasTimeMod(measureEl: ET.Element, voice: int) -> bool:
+    vStr = str(voice)
+    for nEl in reversed(measureEl.findall("note")):
+        if nEl.findtext("voice") == vStr and nEl.find("chord") is None:
+            return nEl.find("time-modification") is not None
+    return False
 
 
 def _appendDynamicDirection(
-    measureEl: ET.Element,
-    dynamic: str,
-    staffNum: int | None = None,
-    hidden: bool = False,
+    measureEl: ET.Element, dynamic: str, staffNum: int | None = None, hidden: bool = False,
 ) -> None:
     dyn = dynamic if dynamic in _VALID_DYNAMICS else "mf"
     direction = ET.SubElement(measureEl, "direction", placement="below")
@@ -34,14 +176,13 @@ def _appendDynamicDirection(
 
 
 def _appendWedgeDirection(
-    measureEl: ET.Element,
-    wedgeType: str,
-    staffNum: int | None = None,
-    hidden: bool = False,
+    measureEl: ET.Element, wedgeType: str, staffNum: int | None = None, hidden: bool = False, number: int = 1,
 ) -> None:
+    if wedgeType not in _VALID_WEDGE_TYPES:
+        raise ValueError(f"Invalid wedgeType {wedgeType!r}")
     direction = ET.SubElement(measureEl, "direction", placement="below")
     dt = ET.SubElement(direction, "direction-type")
-    wEl = ET.SubElement(dt, "wedge", type=wedgeType)
+    wEl = ET.SubElement(dt, "wedge", type=wedgeType, number=str(number))
     if hidden:
         wEl.set("print-object", "no")
     if staffNum is not None:
@@ -49,73 +190,79 @@ def _appendWedgeDirection(
 
 
 def _appendTempoWordDirection(
-    measureEl: ET.Element,
-    word: str,
-    staffNum: int | None = None,
-    placement: str = "above",
+    measureEl: ET.Element, word: str, staffNum: int | None = None, placement: str = "above", offsetDivs: int = 0,
 ) -> None:
+    cleanWord = _sanitizeXmlText(word).strip()
+    if not cleanWord:
+        return
     direction = ET.SubElement(measureEl, "direction", placement=placement)
     dt = ET.SubElement(direction, "direction-type")
     wEl = ET.SubElement(dt, "words")
     wEl.set("font-style", "italic")
-    wEl.text = word
+    wEl.text = cleanWord
+    if offsetDivs != 0:
+        ET.SubElement(direction, "offset").text = str(int(offsetDivs))
     if staffNum is not None:
         ET.SubElement(direction, "staff").text = str(staffNum)
 
 
 def _appendPedalDirection(
-    measureEl: ET.Element,
-    pedalType: str,
-    staffNum: int | None = None,
+    measureEl: ET.Element, pedalType: str, staffNum: int | None = None, offsetDivs: int = 0,
 ) -> None:
+    if pedalType not in _VALID_PEDAL_TYPES:
+        raise ValueError(f"Invalid pedalType {pedalType!r}")
     direction = ET.SubElement(measureEl, "direction", placement="below")
     dt = ET.SubElement(direction, "direction-type")
     attrs: dict[str, str] = {"type": pedalType, "line": "yes"}
     if pedalType == "start":
         attrs["sign"] = "yes"
+    elif pedalType in ("change", "stop"):
+        attrs["sign"] = "no"
     ET.SubElement(dt, "pedal", **attrs)
+    if offsetDivs != 0:
+        ET.SubElement(direction, "offset").text = str(int(offsetDivs))
     if staffNum is not None:
         ET.SubElement(direction, "staff").text = str(staffNum)
 
 
 def _appendOctaveShiftDirection(
-    measureEl: ET.Element,
-    shiftAction: str,
-    staffNum: int | None = None,
-    number: int = 1,
+    measureEl: ET.Element, shiftAction: str, staffNum: int | None = None, number: int | None = None,
+    placement: str | None = None, shiftType: str | None = None,
+    openOctaveByStaff: dict[int | None, tuple[str, int]] | None = None,
 ) -> None:
-    placement = "above" if shiftAction in ("down", "stop") else "below"
-    direction = ET.SubElement(measureEl, "direction", placement=placement)
+    if shiftAction not in _VALID_OCTAVE_ACTIONS:
+        raise ValueError(f"Invalid octave-shift action {shiftAction!r}")
+    resolvedPlace, resolvedNum = _resolveOctavePlacementAndNumber(
+        measureEl, shiftAction, staffNum, number, placement, shiftType, openOctaveByStaff=openOctaveByStaff
+    )
+    direction = ET.SubElement(measureEl, "direction", placement=resolvedPlace)
     dt = ET.SubElement(direction, "direction-type")
-    ET.SubElement(dt, "octave-shift", type=shiftAction, size="8", number=str(number))
+    ET.SubElement(dt, "octave-shift", type=shiftAction, size="8", number=str(resolvedNum))
     if staffNum is not None:
         ET.SubElement(direction, "staff").text = str(staffNum)
 
 
-def _appendFormDirection(
-    measureEl: ET.Element,
-    marker: FormMarkerEvent,
-    staffNum: int | None = None,
-) -> None:
+def _appendFormDirection(measureEl: ET.Element, marker: FormMarkerEvent, staffNum: int | None = None) -> None:
+    if marker.markerType not in {"segno", "coda", "rehearsal"}:
+        return
     direction = ET.SubElement(measureEl, "direction", placement="above")
     dt = ET.SubElement(direction, "direction-type")
     if marker.markerType == "segno":
         ET.SubElement(dt, "segno")
     elif marker.markerType == "coda":
         ET.SubElement(dt, "coda")
-    elif marker.markerType == "rehearsal":
+    else:
         reh = ET.SubElement(dt, "rehearsal", enclosure="square")
-        reh.text = marker.label or "A"
+        reh.text = _sanitizeXmlText(marker.label or "").strip() or "A"
     if staffNum is not None:
         ET.SubElement(direction, "staff").text = str(staffNum)
 
 
-def _appendBarlineElements(
-    measureEl: ET.Element,
-    markers: list[FormMarkerEvent],
-    location: str,
-) -> None:
-    barlineTypes = {m.markerType for m in markers if m.placement == location} & _BARLINE_TYPES
+def _appendBarlineElements(measureEl: ET.Element, markers: list[FormMarkerEvent], location: str) -> None:
+    barlineTypes = {
+        m.markerType for m in markers
+        if m.markerType in _BARLINE_TYPES and _canonicalBarlineSide(m) == location
+    }
     if not barlineTypes:
         return
     bl = ET.SubElement(measureEl, "barline", location=location)
@@ -123,50 +270,45 @@ def _appendBarlineElements(
         if key in barlineTypes:
             ET.SubElement(bl, "bar-style").text = style
             break
-    if "ending_1" in barlineTypes:
-        ET.SubElement(bl, "ending", number="1", type="start" if location == "left" else "stop")
-    if "ending_2" in barlineTypes:
-        ET.SubElement(bl, "ending", number="2", type="start" if location == "left" else "discontinue")
-    if "repeat_start" in barlineTypes:
-        ET.SubElement(bl, "repeat", direction="forward")
-    if "repeat_end" in barlineTypes:
-        ET.SubElement(bl, "repeat", direction="backward")
+    endKey = "ending_1" if "ending_1" in barlineTypes else ("ending_2" if "ending_2" in barlineTypes else "")
+    ending = _ENDING_BARLINE_ATTRS.get((endKey, location))
+    if ending is not None:
+        ET.SubElement(bl, "ending", number=ending[0], type=ending[1])
+    repKey = "repeat_start" if location == "left" else "repeat_end"
+    repDir = _REPEAT_BARLINE_DIR.get((repKey, location)) if repKey in barlineTypes else None
+    if repDir is not None:
+        ET.SubElement(bl, "repeat", direction=repDir)
 
 
 def _appendTempoChangeDirection(
-    measureEl: ET.Element,
-    tempoBpm: float,
-    label: str = "",
-    staffNum: int | None = None,
-    playbackTempoBpm: float | None = None,
+    measureEl: ET.Element, tempoBpm: float, label: str = "", staffNum: int | None = None,
+    playbackTempoBpm: float | None = None, timeSigNum: int = 4, timeSigDen: int = 4,
 ) -> None:
+    bpm = _requirePositiveFinite("tempoBpm", tempoBpm)
+    sndBpm = _requirePositiveFinite("playbackTempoBpm", playbackTempoBpm) if playbackTempoBpm is not None else bpm
     direction = ET.SubElement(measureEl, "direction", placement="above")
-    if label:
-        dtW = ET.SubElement(direction, "direction-type")
-        wEl = ET.SubElement(dtW, "words")
+    cleanLabel = _sanitizeXmlText(label).strip()
+    if cleanLabel:
+        wEl = ET.SubElement(ET.SubElement(direction, "direction-type"), "words")
         wEl.set("font-weight", "bold")
-        wEl.text = f"{label}  "
-    dt = ET.SubElement(direction, "direction-type")
-    met = ET.SubElement(dt, "metronome")
-    ET.SubElement(met, "beat-unit").text = "quarter"
-    ET.SubElement(met, "per-minute").text = str(int(round(tempoBpm)))
+        wEl.text = f"{cleanLabel}  "
+    met = ET.SubElement(ET.SubElement(direction, "direction-type"), "metronome")
+    beatUnit, hasDot, unitQuarters = _metronomeBeatUnit(timeSigNum, timeSigDen)
+    ET.SubElement(met, "beat-unit").text = beatUnit
+    if hasDot:
+        ET.SubElement(met, "beat-unit-dot")
+    ET.SubElement(met, "per-minute").text = str(max(1, int(round(bpm / unitQuarters))))
     if staffNum is not None:
         ET.SubElement(direction, "staff").text = str(staffNum)
-    sndBpm = float(playbackTempoBpm) if playbackTempoBpm is not None else float(tempoBpm)
     ET.SubElement(direction, "sound", tempo=f"{sndBpm:.2f}")
 
 
 def _appendPitchOrRest(
-    noteEl: ET.Element,
-    midiPitch: int | None,
-    measureRest: bool,
-    keyFifths: int,
-    keyMode: str,
-    melodicDir: int,
-) -> None:
+    noteEl: ET.Element, midiPitch: int | None, measureRest: bool, keyFifths: int, keyMode: str, melodicDir: int,
+) -> tuple[str, int, int] | None:
     if midiPitch is None:
         ET.SubElement(noteEl, "rest", measure="yes") if measureRest else ET.SubElement(noteEl, "rest")
-        return
+        return None
     step, alter, octave = midiToStepAlterOctave(
         midiPitch, keyFifths=keyFifths, keyMode=keyMode, melodicDir=melodicDir
     )
@@ -175,6 +317,7 @@ def _appendPitchOrRest(
     if alter != 0:
         ET.SubElement(pitchEl, "alter").text = str(alter)
     ET.SubElement(pitchEl, "octave").text = str(octave)
+    return step, alter, octave
 
 
 def _appendPitchedNotations(
@@ -186,8 +329,6 @@ def _appendPitchedNotations(
     slurStop: bool,
     slurNumber: int,
     hasArt: bool,
-    hasOrn: bool,
-    hasFermata: bool,
     isAdvisoryRedNote: bool = False,
 ) -> None:
     tieColor = {"color": ADVISORY_RED_HEX} if isAdvisoryRedNote else {}
@@ -201,83 +342,57 @@ def _appendPitchedNotations(
         ET.SubElement(notations, "slur", type="start", number=str(slurNumber))
     if hasArt:
         ET.SubElement(ET.SubElement(notations, "articulations"), articulation)
-    if hasOrn:
-        ET.SubElement(ET.SubElement(notations, "ornaments"), "inverted-mordent")
-    if hasFermata:
-        ET.SubElement(notations, "fermata", type="upright")
 
 
 def _resolveNotationFlags(
-    isPitched: bool,
-    chord: bool,
-    tieStop: bool,
-    articulation: str,
-    slurStart: bool,
-    slurStop: bool,
-    tupletMark: str | None,
-    fermata: bool,
-    measureRest: bool,
-) -> tuple[bool, bool, bool, bool, bool]:
+    isPitched: bool, chord: bool, tieStop: bool, articulation: str,
+    slurStart: bool, slurStop: bool, tupletMark: str | None, fermata: bool,
+    measureRest: bool, emitTimeMod: bool = False,
+) -> tuple[bool, bool, bool, bool]:
     leadPitched = isPitched and not chord
-    untiedLead = leadPitched and not tieStop
-    hasArt = untiedLead and articulation in {"staccato", "accent", "tenuto"}
-    hasOrn = untiedLead and articulation == "appoggiatura"
+    hasArt = isPitched and (not tieStop) and articulation in {"staccato", "accent", "tenuto"}
     hasSlur = leadPitched and (slurStart or slurStop)
-    hasTuplet = (not chord) and (not measureRest) and (tupletMark in {"start", "stop"})
-    return hasArt, hasOrn, hasSlur, hasTuplet, (leadPitched and fermata)
+    hasTuplet = emitTimeMod and (not chord) and (not measureRest) and (tupletMark in {"start", "stop"})
+    return hasArt, hasSlur, hasTuplet, ((not chord) and fermata)
 
 
 def _appendNoteNotations(
-    noteEl: ET.Element,
-    isPitched: bool,
-    chord: bool,
-    tieStart: bool,
-    tieStop: bool,
-    articulation: str,
-    slurStart: bool,
-    slurStop: bool,
-    slurNumber: int,
-    tupletMark: str | None,
-    fermata: bool,
-    measureRest: bool,
-    isAdvisoryRedNote: bool = False,
+    noteEl: ET.Element, isPitched: bool, chord: bool, tieStart: bool, tieStop: bool,
+    articulation: str, slurStart: bool, slurStop: bool, slurNumber: int, tupletMark: str | None,
+    fermata: bool, measureRest: bool, isAdvisoryRedNote: bool = False,
+    emitTimeMod: bool = False, bracketTuplet: bool = False,
 ) -> None:
-    hasArt, hasOrn, hasSlur, hasTuplet, hasFermata = _resolveNotationFlags(
-        isPitched, chord, tieStop, articulation, slurStart, slurStop, tupletMark, fermata, measureRest
+    hasArt, hasSlur, hasTuplet, hasFermata = _resolveNotationFlags(
+        isPitched, chord, tieStop, articulation, slurStart, slurStop, tupletMark, fermata, measureRest, emitTimeMod
     )
-    if not any((tieStart, tieStop, hasArt, hasOrn, hasSlur, hasTuplet, hasFermata)):
+    if not any((isPitched and (tieStart or tieStop), hasArt, hasSlur, hasTuplet, hasFermata)):
         return
     notations = ET.SubElement(noteEl, "notations")
     if isPitched:
         _appendPitchedNotations(
             notations, tieStart, tieStop, articulation,
             hasSlur and slurStart, hasSlur and slurStop,
-            slurNumber, hasArt, hasOrn, hasFermata,
-            isAdvisoryRedNote=isAdvisoryRedNote,
+            slurNumber, hasArt, isAdvisoryRedNote=isAdvisoryRedNote,
         )
     if hasTuplet and tupletMark is not None:
-        ET.SubElement(notations, "tuplet", type=tupletMark, bracket="no")
+        ET.SubElement(notations, "tuplet", type=tupletMark, bracket="yes" if bracketTuplet else "no")
+    if hasFermata:
+        ET.SubElement(notations, "fermata", type="upright")
 
 
 def _appendNoteTimingAndBeams(
-    noteEl: ET.Element,
-    isPitched: bool,
-    chord: bool,
-    nType: str,
-    dots: int,
-    isTriplet: bool,
-    tripletNormalType: str | None,
-    tupletActual: int,
-    tupletNormal: int,
-    staffNum: int | None,
-    beams: list[tuple[int, str]] | None,
-    measureRest: bool,
+    noteEl: ET.Element, isPitched: bool, chord: bool, nType: str, dots: int,
+    emitTimeMod: bool, tripletNormalType: str | None, tupletActual: int, tupletNormal: int,
+    staffNum: int | None, beams: list[tuple[int, str]] | None, measureRest: bool,
+    accidentalText: str | None = None,
 ) -> None:
     if not measureRest:
         ET.SubElement(noteEl, "type").text = nType
-        for _ in range(dots):
+        for _ in range(max(0, int(dots))):
             ET.SubElement(noteEl, "dot")
-    if isTriplet and not measureRest:
+    if accidentalText is not None:
+        ET.SubElement(noteEl, "accidental").text = accidentalText
+    if emitTimeMod and not measureRest:
         tm = ET.SubElement(noteEl, "time-modification")
         ET.SubElement(tm, "actual-notes").text = str(tupletActual)
         ET.SubElement(tm, "normal-notes").text = str(tupletNormal)
@@ -285,63 +400,147 @@ def _appendNoteTimingAndBeams(
             ET.SubElement(tm, "normal-type").text = tripletNormalType
     if staffNum is not None:
         ET.SubElement(noteEl, "staff").text = str(staffNum)
-    if isPitched and not chord and beams:
+    if isPitched and not chord and beams and nType not in _NON_BEAMABLE_TYPES:
         for bNum, bVal in beams:
             ET.SubElement(noteEl, "beam", number=str(bNum)).text = bVal
 
 
-def _appendNoteElement(
-    measureEl: ET.Element,
-    midiPitch: int | None,
-    divs: int,
-    nType: str,
-    dots: int,
-    voice: int,
-    tieStart: bool = False,
-    tieStop: bool = False,
-    chord: bool = False,
-    articulation: str = "none",
-    slurStart: bool = False,
-    slurStop: bool = False,
-    slurNumber: int = 1,
-    isTriplet: bool = False,
-    tripletNormalType: str | None = None,
-    tupletMark: str | None = None,
-    tupletActual: int = 3,
-    tupletNormal: int = 2,
-    fermata: bool = False,
-    beams: list[tuple[int, str]] | None = None,
-    staffNum: int | None = None,
-    measureRest: bool = False,
-    keyFifths: int = 0,
-    keyMode: str = "major",
-    playbackDynamicsPct: float | None = None,
-    melodicDir: int = 0,
-    isAdvisoryRedNote: bool = False,
-) -> None:
-    noteAttrs: dict[str, str] = {}
-    if midiPitch is not None and isAdvisoryRedNote:
-        noteAttrs["color"] = ADVISORY_RED_HEX
-    elif midiPitch is not None and not tieStop and playbackDynamicsPct is not None:
-        noteAttrs["dynamics"] = f"{playbackDynamicsPct:.1f}"
-    noteEl = ET.SubElement(measureEl, "note", **noteAttrs)
+def _resolveTupletEmission(
+    measureEl: ET.Element, voice: int, chord: bool, measureRest: bool, isGrace: bool,
+    isTriplet: bool, tupletMark: str | None, tupletActual: int, tupletNormal: int,
+) -> tuple[bool, str | None]:
+    if isGrace or measureRest or (not isTriplet) or tupletActual == tupletNormal:
+        return False, None
     if chord:
-        ET.SubElement(noteEl, "chord")
-    _appendPitchOrRest(noteEl, midiPitch, measureRest, keyFifths, keyMode, melodicDir)
+        return _prevNoteHasTimeMod(measureEl, voice), None
+    if tupletMark == "start":
+        return True, "start"
+    if tupletMark == "stop":
+        return (True, "stop") if _hasOpenTupletInMeasure(measureEl, voice) else (False, None)
+    return _hasOpenTupletInMeasure(measureEl, voice), None
 
+
+def _buildNoteAttributes(
+    isPitched: bool, tieStop: bool, playbackDynamicsPct: float | None, isAdvisoryRedNote: bool,
+) -> dict[str, str]:
+    noteAttrs: dict[str, str] = {}
+    if isPitched and isAdvisoryRedNote:
+        noteAttrs["color"] = ADVISORY_RED_HEX
+    if isPitched and not tieStop and playbackDynamicsPct is not None:
+        pct = _requirePositiveFinite("playbackDynamicsPct", playbackDynamicsPct)
+        noteAttrs["dynamics"] = f"{pct:.1f}"
+    return noteAttrs
+
+
+def _validateNoteTiming(divs: int, voice: int, tupletActual: int, tupletNormal: int, isGrace: bool) -> None:
+    if int(voice) <= 0 or int(tupletActual) <= 0 or int(tupletNormal) <= 0 or int(divs) < 0:
+        raise ValueError(f"Invalid note timing params: divs={divs}, voice={voice}, tuplet={tupletActual}:{tupletNormal}")
+    if not isGrace and int(divs) <= 0:
+        raise ValueError(f"Non-grace note duration divs must be > 0, got {divs!r}")
+
+
+def _appendDurationAndTies(noteEl: ET.Element, divs: int, isPitched: bool, tieStart: bool, tieStop: bool) -> None:
     ET.SubElement(noteEl, "duration").text = str(divs)
-    if midiPitch is not None:
-        if tieStop:
-            ET.SubElement(noteEl, "tie", type="stop")
-        if tieStart:
-            ET.SubElement(noteEl, "tie", type="start")
+    if not isPitched:
+        return
+    if tieStop:
+        ET.SubElement(noteEl, "tie", type="stop")
+    if tieStart:
+        ET.SubElement(noteEl, "tie", type="start")
+
+
+def _promoteGraceLeadBeforeChord(measureEl: ET.Element, voice: int) -> None:
+    vStr = str(voice)
+    if len(measureEl) < 2 or measureEl[-1].tag != "forward" or measureEl[-1].findtext("voice") != vStr:
+        return
+    leadEl = measureEl[-2]
+    graceEl = leadEl.find("grace") if leadEl.tag == "note" else None
+    if graceEl is None or leadEl.findtext("voice") != vStr:
+        return
+    fwdEl = measureEl[-1]
+    fwdDur = fwdEl.findtext("duration")
+    measureEl.remove(fwdEl)
+    leadEl.remove(graceEl)
+    if fwdDur:
+        durEl = ET.Element("duration")
+        durEl.text = fwdDur
+        insertIdx = 1 if len(leadEl) > 0 and leadEl[0].tag == "pitch" else 0
+        leadEl.insert(insertIdx, durEl)
+
+
+def _appendGraceForward(measureEl: ET.Element, divs: int, voice: int, staffNum: int | None) -> None:
+    if int(divs) <= 0:
+        return
+    fwd = ET.SubElement(measureEl, "forward")
+    ET.SubElement(fwd, "duration").text = str(divs)
+    ET.SubElement(fwd, "voice").text = str(voice)
+    if staffNum is not None:
+        ET.SubElement(fwd, "staff").text = str(staffNum)
+
+
+def _appendGraceNoteElement(
+    measureEl: ET.Element, midiPitch: int, divs: int, nType: str, dots: int, voice: int,
+    slurStart: bool, slurStop: bool, slurNumber: int, fermata: bool, staffNum: int | None,
+    keyFifths: int, keyMode: str, playbackDynamicsPct: float | None, melodicDir: int,
+    isAdvisoryRedNote: bool, scoreKeyFifths: int | None,
+) -> None:
+    noteEl = ET.SubElement(measureEl, "note", **_buildNoteAttributes(True, False, playbackDynamicsPct, isAdvisoryRedNote))
+    ET.SubElement(noteEl, "grace", slash="no")
+    pitchInfo = _appendPitchOrRest(noteEl, midiPitch, False, keyFifths, keyMode, melodicDir)
     ET.SubElement(noteEl, "voice").text = str(voice)
+    refFifths = scoreKeyFifths if scoreKeyFifths is not None else keyFifths
+    accText = _resolveAccidentalText(measureEl, pitchInfo, refFifths, False, staffNum)
     _appendNoteTimingAndBeams(
-        noteEl, midiPitch is not None, chord, nType, dots, isTriplet,
-        tripletNormalType, tupletActual, tupletNormal, staffNum, beams, measureRest,
+        noteEl, True, False, nType, dots, False, None, 1, 1, staffNum, None, False, accidentalText=accText
     )
     _appendNoteNotations(
-        noteEl, midiPitch is not None, chord, tieStart, tieStop, articulation,
-        slurStart, slurStop, slurNumber, tupletMark, fermata, measureRest,
-        isAdvisoryRedNote=isAdvisoryRedNote,
+        noteEl, True, False, False, False, "none", slurStart, slurStop, slurNumber, None, fermata, False,
+        isAdvisoryRedNote=isAdvisoryRedNote, emitTimeMod=False, bracketTuplet=False,
+    )
+    _appendGraceForward(measureEl, divs, voice, staffNum)
+
+
+def _appendNoteElement(
+    measureEl: ET.Element, midiPitch: int | None, divs: int, nType: str, dots: int, voice: int,
+    tieStart: bool = False, tieStop: bool = False, chord: bool = False, articulation: str = "none",
+    slurStart: bool = False, slurStop: bool = False, slurNumber: int = 1, isTriplet: bool = False,
+    tripletNormalType: str | None = None, tupletMark: str | None = None, tupletActual: int = 3,
+    tupletNormal: int = 2, fermata: bool = False, beams: list[tuple[int, str]] | None = None,
+    staffNum: int | None = None, measureRest: bool = False, keyFifths: int = 0, keyMode: str = "major",
+    playbackDynamicsPct: float | None = None, melodicDir: int = 0, isAdvisoryRedNote: bool = False,
+    scoreKeyFifths: int | None = None, hasChordFollowers: bool = False,
+) -> None:
+    isPitched = midiPitch is not None
+    isGrace = isPitched and (not chord) and (not hasChordFollowers) and (not tieStart) and (not tieStop) and (articulation == "appoggiatura")
+    _validateNoteTiming(divs, voice, tupletActual, tupletNormal, isGrace)
+    if isGrace and midiPitch is not None:
+        _appendGraceNoteElement(
+            measureEl, midiPitch, divs, nType, dots, voice, slurStart, slurStop, slurNumber,
+            fermata, staffNum, keyFifths, keyMode, playbackDynamicsPct, melodicDir,
+            isAdvisoryRedNote, scoreKeyFifths,
+        )
+        return
+    if chord:
+        _promoteGraceLeadBeforeChord(measureEl, voice)
+
+    noteEl = ET.SubElement(measureEl, "note", **_buildNoteAttributes(isPitched, tieStop, playbackDynamicsPct, isAdvisoryRedNote))
+    if chord:
+        ET.SubElement(noteEl, "chord")
+    pitchInfo = _appendPitchOrRest(noteEl, midiPitch, measureRest, keyFifths, keyMode, melodicDir)
+    _appendDurationAndTies(noteEl, divs, isPitched, tieStart, tieStop)
+    ET.SubElement(noteEl, "voice").text = str(voice)
+
+    emitTimeMod, effTupletMark = _resolveTupletEmission(
+        measureEl, voice, chord, measureRest, False, isTriplet, tupletMark, tupletActual, tupletNormal
+    )
+    refFifths = scoreKeyFifths if scoreKeyFifths is not None else keyFifths
+    accText = _resolveAccidentalText(measureEl, pitchInfo, refFifths, tieStop, staffNum)
+    _appendNoteTimingAndBeams(
+        noteEl, isPitched, chord, nType, dots, emitTimeMod, tripletNormalType, tupletActual, tupletNormal,
+        staffNum, beams, measureRest, accidentalText=accText,
+    )
+    bracketTuplet = (nType in _NON_BEAMABLE_TYPES) or (not isPitched) or (not beams)
+    _appendNoteNotations(
+        noteEl, isPitched, chord, tieStart, tieStop, articulation, slurStart, slurStop, slurNumber, effTupletMark,
+        fermata, measureRest, isAdvisoryRedNote=isAdvisoryRedNote, emitTimeMod=emitTimeMod, bracketTuplet=bracketTuplet,
     )

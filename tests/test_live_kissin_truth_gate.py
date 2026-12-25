@@ -93,6 +93,8 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
                 dts = ch.findall("direction-type")
                 snd = ch.find("sound")
                 dirStaff = ch.findtext("staff") or "1"
+                offsetDiv = int(round(float(ch.findtext("offset") or "0")))
+                effDiv = curDiv + offsetDiv
                 hasMetro = any(d.find("metronome") is not None for d in dts)
                 if snd is not None and "tempo" in snd.attrib and not hasMetro:
                     microTempoAll += 1
@@ -118,14 +120,14 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
                         wl = words.strip().lower()
                         wordsByBar.setdefault(mNum, []).append(wl)
                         if wl in ("una corda", "tre corde"):
-                            unaAtDiv.setdefault(curDiv, []).append(wl)
+                            unaAtDiv.setdefault(effDiv, []).append(wl)
                     ped = dt.find("pedal")
                     if ped is not None:
                         pedTags += 1
                         pType = ped.attrib.get("type", "")
-                        pedAtDiv.setdefault(curDiv, []).append(pType)
+                        pedAtDiv.setdefault(effDiv, []).append(pType)
                         if mNum == 53:
-                            bar53Pedals.append((curDiv, pType))
+                            bar53Pedals.append((effDiv, pType))
                     wdg = dt.find("wedge")
                     if wdg is not None and wdg.attrib.get("type") in ("crescendo", "diminuendo"):
                         hpTotal += 1
@@ -506,3 +508,24 @@ def test_live_kissin_truth_gate() -> None:
     assert urtMsczRed == urtMsczMuted, f"Unmuted red notes in KissinUrtext.mscz: {urtMsczMuted}/{urtMsczRed} have <play>0</play>"
     assert "belief_ledger" in diffData, "Missing deterministic belief_ledger in KissinUrtextDiff.json"
     print(f"[LIVE-KISSIN-S14b] recRed={rec['redNotes']}(mscz={recMsczRed}) urtRed={urt['redNotes']}(mscz={urtMsczRed}, muted={urtMsczMuted}) redBars={urt['redNoteBars']}")
+
+
+def test_ghp40_stacked_pedal_auditor_respects_musicxml_offset(tmp_path: Path) -> None:
+    """[GHP-40] _auditMusicxml adds <offset> to effDiv = curDiv + offsetDiv before counting stackedPed."""
+    xmlDistinct = """<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+<part id="P1"><measure number="1">
+  <attributes><divisions>24</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+  <direction><direction-type><pedal type="start" line="yes"/></direction-type><staff>2</staff></direction>
+  <direction><direction-type><pedal type="stop" line="yes"/></direction-type><offset>12</offset><staff>2</staff></direction>
+  <note><pitch><step>C</step><octave>4</octave></pitch><duration>96</duration><voice>1</voice><staff>2</staff></note>
+</measure></part></score-partwise>"""
+    pDistinct = tmp_path / "ped_offset.musicxml"
+    pDistinct.write_text(xmlDistinct, encoding="utf-8")
+    assert _auditMusicxml(pDistinct)["stackedPed"] == 0
+
+    xmlSame = xmlDistinct.replace("<offset>12</offset>", "<offset>0</offset>")
+    pSame = tmp_path / "ped_same.musicxml"
+    pSame.write_text(xmlSame, encoding="utf-8")
+    assert _auditMusicxml(pSame)["stackedPed"] == 1
+

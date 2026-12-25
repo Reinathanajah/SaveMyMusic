@@ -1,7 +1,9 @@
 from __future__ import annotations
 
-# Exact binary duration table in units of `divisions_per_quarter = 24`
-# (duration_divs, note_type, dots)
+import math
+
+# Exact binary duration table in units of `divisionsPerQuarter = 24`
+# (durationDivs, noteType, dots)
 _DURATION_TABLE: list[tuple[int, str, int]] = [
     (96, "whole", 0),
     (72, "half", 1),
@@ -15,16 +17,29 @@ _DURATION_TABLE: list[tuple[int, str, int]] = [
     (3, "32nd", 0),
 ]
 
+# Sub-32nd exact remainder chunks (`rem in {1, 2}`) preserving strict sum(cDivs) == dur without orphan tuplets
+_SUB_32ND_TABLE: list[tuple[int, str, int]] = [
+    (2, "32nd", 0),
+    (1, "64th", 0),
+]
+
 _VALID_DYNAMICS = {"ppp", "pp", "p", "mp", "mf", "f", "ff", "fff"}
 
 # Empirically measured MuseScore 4.7.8 `<fermata/>` playback timeStretch factor
 MUSESCORE_FERMATA_STRETCH: float = 2.0
 
-# (duration_divs, note_type, dots, is_triplet, triplet_normal_type)
+# (durationDivs, noteType, dots, isTriplet, tripletNormalType)
 _DurationChunk = tuple[int, str, int, bool, str | None]
 
-# Event tuple: (start_div, end_div, midi_pitch, tied_from_prev, tied_to_next, dynamic, articulation, velocity, is_advisory_red)
+# Event tuple: (startDiv, endDiv, midiPitch, tiedFromPrev, tiedToNext, dynamic, articulation, velocity, isAdvisoryRed)
 _MeasureEvent = tuple[int, int, int, bool, bool, str, str, int, bool]
+
+
+def _validatePositiveFinite(name: str, val: float) -> float:
+    fVal = float(val)
+    if not math.isfinite(fVal) or fVal <= 0.0:
+        raise ValueError(f"{name} must be finite and > 0, got {val!r}")
+    return fVal
 
 
 def computeTokenEffectiveTempo(
@@ -36,65 +51,47 @@ def computeTokenEffectiveTempo(
     isFermata: bool = False,
     fermataStretch: float = MUSESCORE_FERMATA_STRETCH,
 ) -> float:
-    """F14 Exact Duration-Aware Token Tempo & Fermata Compensator."""
+    """F14 Exact Duration-Aware Token Tempo & Fermata Compensator (NaN/Inf/<=0 fail-loud)."""
+    if isinstance(divisions, bool) or int(divisions) <= 0:
+        raise ValueError(f"divisions must be a positive int, got {divisions!r}")
+    divs = int(divisions)
+    fb = max(12.0, min(480.0, _validatePositiveFinite("fallbackBpm", fallbackBpm)))
+    stretch = _validatePositiveFinite("fermataStretch", fermataStretch)
     if durDivs <= 0:
-        return round(float(max(12.0, min(480.0, fallbackBpm))), 2)
+        return round(fb, 2)
 
     endDiv = posDiv + durDivs
-    bStart = posDiv // divisions
-    bEnd = (endDiv - 1) // divisions
+    bStart = posDiv // divs
+    bEnd = (endDiv - 1) // divs
     targetSec = 0.0
     for bIdx in range(bStart, bEnd + 1):
-        ov = max(0, min(endDiv, (bIdx + 1) * divisions) - max(posDiv, bIdx * divisions))
+        ov = max(0, min(endDiv, (bIdx + 1) * divs) - max(posDiv, bIdx * divs))
         if ov <= 0:
             continue
-        bpmB = max(12.0, min(480.0, float(measureBeatTempos.get(bIdx * divisions, fallbackBpm))))
-        targetSec += (ov / float(divisions)) * (60.0 / bpmB)
+        rawBpm = measureBeatTempos.get(bIdx * divs, fb)
+        bpmB = max(12.0, min(480.0, _validatePositiveFinite(f"beatTempo[{bIdx * divs}]", rawBpm)))
+        targetSec += (ov / float(divs)) * (60.0 / bpmB)
 
     if targetSec <= 1e-6:
-        return round(float(max(12.0, min(480.0, fallbackBpm))), 2)
-
-    msBeats = (durDivs / float(divisions)) * (float(fermataStretch) if isFermata else 1.0)
-    return round(float(max(12.0, min(480.0, 60.0 * msBeats / targetSec))), 2)
-
-
-def _peelTripletRemainder(rem: int, tripletBase: str | None) -> tuple[int, list[_DurationChunk], bool]:
-    """Peel a leading tuplet chunk when `rem % 3 != 0`; returns `(new_rem, prefix, early_return)`."""
-    if rem % 3 == 2:
-        if rem >= 8:
-            base = tripletBase if tripletBase in ("16th", "eighth") else "eighth"
-            return rem - 8, [(8, "eighth", 0, True, base)], False
-        return 0, [(3, "32nd", 0, False, None)], True
-    if rem % 3 == 1:
-        if rem >= 16 and (rem - 16) % 6 == 0 and tripletBase != "16th":
-            return rem - 16, [(16, "quarter", 0, True, "eighth")], False
-        if rem >= 4:
-            return rem - 4, [(4, "16th", 0, True, "16th")], False
-        return 0, [(3, "32nd", 0, False, None)], True
-    return rem, [], False
+        return round(fb, 2)
+    msBeats = (durDivs / float(divs)) * (stretch if isFermata else 1.0)
+    return round(max(12.0, min(480.0, 60.0 * msBeats / targetSec)), 2)
 
 
-def _absorbRest32ndTail(parts: list[_DurationChunk], rem: int) -> int:
-    if rem != 3 or not parts:
-        return rem
-    lastD, _, _, lastTr, _ = parts[-1]
-    if lastD == 6 and not lastTr:
-        parts[-1] = (9, "16th", 1, False, None)
-        return 0
-    if lastD == 12 and not lastTr:
-        parts[-1] = (9, "16th", 1, False, None)
-        parts.append((6, "16th", 0, False, None))
-        return 0
-    return rem
-
-
-def _appendBinaryChunks(parts: list[_DurationChunk], rem: int, skip32nd: bool) -> int:
+def _appendBinaryChunks(parts: list[_DurationChunk], rem: int) -> int:
     for dVal, nType, dots in _DURATION_TABLE:
-        if skip32nd and dVal == 3:
-            continue
         while rem >= dVal:
             parts.append((dVal, nType, dots, False, None))
             rem -= dVal
+    for dVal, nType, dots in _SUB_32ND_TABLE:
+        while rem >= dVal:
+            parts.append((dVal, nType, dots, False, None))
+            rem -= dVal
+    return rem
+
+
+def _absorbRest32ndTail(parts: list[_DurationChunk], rem: int) -> int:
+    """Preserve exact metrical boundaries (never rewrite clean 12+3 into off-grid 9+6)."""
     return rem
 
 
@@ -103,7 +100,8 @@ def _decomposeDuration(
     isRest: bool = False,
     tripletBase: str | None = None,
 ) -> list[_DurationChunk]:
-    """Decompose any positive integer duration (24/quarter divs) into valid MusicXML note types."""
+    """Decompose any positive integer duration (24/quarter divs) with exact `sum(cDivs) == divs`."""
+    _ = isRest
     rem = int(divs)
     if rem <= 0:
         return []
@@ -112,26 +110,56 @@ def _decomposeDuration(
     if rem == 8:
         base = tripletBase if tripletBase in ("16th", "eighth") else "eighth"
         return [(8, "eighth", 0, True, base)]
-    if rem == 16:
+    if rem == 16 and tripletBase != "16th":
         return [(16, "quarter", 0, True, "eighth")]
 
-    rem, parts, early = _peelTripletRemainder(rem, tripletBase)
-    if early:
-        return parts
-    rem = _appendBinaryChunks(parts, rem, skip32nd=isRest)
-    if isRest:
-        rem = _absorbRest32ndTail(parts, rem)
-    if rem > 0:
-        _appendBinaryChunks(parts, rem, skip32nd=False)
-    return parts or [(6, "16th", 0, False, None)]
+    parts: list[_DurationChunk] = []
+    _appendBinaryChunks(parts, rem)
+    return parts
 
 
-def _isHalfBeatTripletSpan(startDiv: int, endDiv: int, dur: int) -> bool:
+def _tupletOrigin(pos: int, timeSigNum: int, timeSigDen: int) -> int:
+    if timeSigDen == 8 and timeSigNum >= 6 and timeSigNum % 3 == 0:
+        return (pos // 36) * 36
+    if timeSigDen == 8:
+        return (pos // 12) * 12
+    return (pos // 24) * 24
+
+
+def _isHalfBeatTripletSpan(
+    startDiv: int, endDiv: int, dur: int, timeSigNum: int = 4, timeSigDen: int = 4,
+) -> bool:
     if dur == 4:
         return True
-    if startDiv % 12 in (4, 8) and (startDiv % 24 in (4, 12, 20) or endDiv % 24 in (4, 12, 20)):
+    if timeSigDen == 8 and not (timeSigNum >= 6 and timeSigNum % 3 == 0):
         return True
-    return endDiv % 12 in (4, 8) and (endDiv % 24 in (4, 12, 20))
+    origS = _tupletOrigin(startDiv, timeSigNum, timeSigDen)
+    origE = _tupletOrigin(endDiv, timeSigNum, timeSigDen)
+    relS, relE = startDiv - origS, endDiv - origE
+    if relS in (4, 20) or relE in (4, 20):
+        return True
+    if relS in (8, 16) and relE in (8, 16) and origS == origE:
+        return False
+    return (relS == 8 and endDiv <= origS + 12) or (relE == 16 and startDiv >= origE + 12)
+
+
+def _cellEndAfter(pos: int, timeSigNum: int, timeSigDen: int, halfBeat: bool) -> tuple[int, str]:
+    orig = _tupletOrigin(pos, timeSigNum, timeSigDen)
+    if halfBeat:
+        step = 12
+        return orig + (((pos - orig) // step) + 1) * step, "16th"
+    rel = pos - orig
+    if rel < 24:
+        return orig + 24, "eighth"
+    return orig + (((rel // 12) + 1) * 12), "16th"
+
+
+def _cellStartBefore(pos: int, timeSigNum: int, timeSigDen: int, halfBeat: bool) -> tuple[int, str]:
+    orig = _tupletOrigin(pos, timeSigNum, timeSigDen)
+    rel = pos - orig
+    if halfBeat or rel >= 24:
+        return orig + (rel // 12) * 12, "16th"
+    return orig, "eighth"
 
 
 def _decomposeTupletContained(
@@ -143,24 +171,61 @@ def _decomposeTupletContained(
     timeSigDen: int,
     isRest: bool,
 ) -> list[_DurationChunk]:
-    boundStep = 12 if _isHalfBeatTripletSpan(startDiv, endDiv, dur) else 24
-    tBase = "16th" if boundStep == 12 else "eighth"
-    cuts: list[int] = [startDiv]
-    nxtB = ((startDiv // boundStep) + 1) * boundStep
-    while nxtB < endDiv:
-        cuts.append(nxtB)
-        nxtB += boundStep
-    cuts.append(endDiv)
-    if len(cuts) <= 2:
-        return _decomposeDuration(dur, isRest=isRest, tripletBase=tBase)
-
+    """Isolate only off-grid head/tail tuplet cells; keep binary interior unshattered."""
+    halfBeat = _isHalfBeatTripletSpan(startDiv, endDiv, dur, timeSigNum, timeSigDen)
     out: list[_DurationChunk] = []
-    for a, b in zip(cuts[:-1], cuts[1:]):
-        if (a % 3 != 0) or (b % 3 != 0) or ((b - a) % 3 != 0):
-            out.extend(_decomposeDuration(b - a, isRest=isRest, tripletBase=tBase))
-        else:
-            out.extend(_decomposeWithMidpoint(a, b - a, measureDivs, timeSigNum, timeSigDen, isRest=isRest))
+    midStart, midEnd = startDiv, endDiv
+
+    if startDiv % 3 != 0:
+        headEnd, headBase = _cellEndAfter(startDiv, timeSigNum, timeSigDen, halfBeat)
+        if headEnd >= endDiv:
+            return _decomposeDuration(dur, isRest=isRest, tripletBase=headBase)
+        out.extend(_decomposeDuration(headEnd - startDiv, isRest=isRest, tripletBase=headBase))
+        midStart = headEnd
+
+    tailChunks: list[_DurationChunk] = []
+    if endDiv % 3 != 0 and endDiv > midStart:
+        tailStart, tailBase = _cellStartBefore(endDiv, timeSigNum, timeSigDen, halfBeat)
+        if tailStart <= midStart:
+            out.extend(_decomposeDuration(endDiv - midStart, isRest=isRest, tripletBase=tailBase))
+            return out
+        tailChunks = _decomposeDuration(endDiv - tailStart, isRest=isRest, tripletBase=tailBase)
+        midEnd = tailStart
+
+    if midEnd > midStart:
+        out.extend(_decomposeWithMidpoint(midStart, midEnd - midStart, measureDivs, timeSigNum, timeSigDen, isRest=isRest))
+    out.extend(tailChunks)
     return out
+
+
+# (timeSigNum, timeSigDen, measureDivs) -> (splitDivs, allowedNoteCrossingSpans)
+_METER_SPLIT_RULES: dict[tuple[int, int, int], tuple[tuple[int, ...], frozenset[tuple[int, int]]]] = {
+    (4, 4, 96): ((48,), frozenset({(0, 96), (0, 72), (24, 72)})),
+    (2, 2, 96): ((48,), frozenset({(0, 96), (0, 72), (24, 72)})),
+    (6, 8, 72): ((36,), frozenset({(0, 72)})),
+    (12, 8, 144): ((72,), frozenset({(0, 144), (0, 108), (36, 108)})),
+    (9, 8, 108): ((36, 72), frozenset({(0, 108), (0, 72), (36, 108)})),
+    (5, 4, 120): ((72,), frozenset({(0, 120)})),
+    (7, 8, 84): ((48,), frozenset({(0, 84)})),
+}
+
+
+def _meterSplitPoints(
+    startDiv: int, endDiv: int, measureDivs: int, timeSigNum: int, timeSigDen: int, isRest: bool,
+) -> int | None:
+    """Return a single metrical midpoint/beat split inside `(startDiv, endDiv)`, or None if valid unsplit."""
+    if (timeSigNum, timeSigDen, measureDivs) == (3, 4, 72) and isRest and (startDiv, endDiv) == (24, 72):
+        return 48
+    rule = _METER_SPLIT_RULES.get((timeSigNum, timeSigDen, measureDivs))
+    if rule is None:
+        return None
+    splits, allowedNotes = rule
+    if not isRest and (startDiv, endDiv) in allowedNotes:
+        return None
+    for b in splits:
+        if startDiv < b < endDiv:
+            return b
+    return None
 
 
 def _decomposeWithMidpoint(
@@ -171,22 +236,27 @@ def _decomposeWithMidpoint(
     timeSigDen: int,
     isRest: bool = False,
 ) -> list[_DurationChunk]:
-    """Decompose `(start_div, dur)` respecting strict tuplet-boundary containment and 4/4 midpoint."""
+    """Decompose `(startDiv, dur)` respecting tuplet containment, non-4/4 midpoints, and exact conservation."""
+    if dur <= 0:
+        return []
     endDiv = startDiv + dur
     if (startDiv % 3 != 0) or (endDiv % 3 != 0) or (dur % 3 != 0):
         return _decomposeTupletContained(startDiv, endDiv, dur, measureDivs, timeSigNum, timeSigDen, isRest)
 
-    if timeSigNum == 4 and timeSigDen == 4 and measureDivs == 96 and startDiv < 48 < endDiv:
-        allowedCross = (not isRest) and (startDiv, endDiv) in {(0, 96), (0, 72), (24, 72)}
-        if not allowedCross:
-            return _decomposeDuration(48 - startDiv, isRest=isRest) + _decomposeDuration(endDiv - 48, isRest=isRest)
+    splitAt = _meterSplitPoints(startDiv, endDiv, measureDivs, timeSigNum, timeSigDen, isRest)
+    if splitAt is not None:
+        return (
+            _decomposeWithMidpoint(startDiv, splitAt - startDiv, measureDivs, timeSigNum, timeSigDen, isRest=isRest)
+            + _decomposeWithMidpoint(splitAt, endDiv - splitAt, measureDivs, timeSigNum, timeSigDen, isRest=isRest)
+        )
     return _decomposeDuration(dur, isRest=isRest)
 
 
 def _matchTupletSpan(plan: list[tuple], i: int, groupSpan: int) -> tuple[int, int]:
-    j, acc = i, 0
-    while j < len(plan) and plan[j][5] and acc < groupSpan:
+    j, acc, expectedPos = i, 0, plan[i][1]
+    while j < len(plan) and plan[j][5] and plan[j][1] == expectedPos and acc < groupSpan:
         acc += plan[j][2]
+        expectedPos += plan[j][2]
         j += 1
     return j, acc
 
@@ -195,6 +265,7 @@ def _applyTupletRange(
     marks: list[str | None],
     normTypes: list[str | None],
     ratios: list[tuple[int, int]],
+    covered: list[bool],
     i: int,
     j: int,
     ntype: str,
@@ -204,6 +275,61 @@ def _applyTupletRange(
     for k in range(i, j):
         normTypes[k] = ntype
         ratios[k] = ratio
+        covered[k] = True
+
+
+def _isValidBeat24Origin(startPos: int, timeSigNum: int | None, timeSigDen: int | None) -> bool:
+    if timeSigDen == 8 and timeSigNum is not None and timeSigNum >= 6 and timeSigNum % 3 == 0:
+        return startPos % 36 == 0
+    return startPos % 24 == 0
+
+
+def _matchBeat24Tuplet(
+    plan: list[tuple],
+    i: int,
+    marks: list[str | None],
+    normTypes: list[str | None],
+    ratios: list[tuple[int, int]],
+    covered: list[bool],
+    timeSigNum: int | None = None,
+    timeSigDen: int | None = None,
+) -> int | None:
+    if not _isValidBeat24Origin(plan[i][1], timeSigNum, timeSigDen):
+        return None
+    j24, acc24 = _matchTupletSpan(plan, i, 24)
+    if acc24 != 24:
+        return None
+    durs24 = [plan[k][2] for k in range(i, j24)]
+    cnt = j24 - i
+    if 2 <= cnt <= 3 and all(d in (8, 16) for d in durs24):
+        _applyTupletRange(marks, normTypes, ratios, covered, i, j24, "eighth", (3, 2))
+        return j24
+    if 4 <= cnt <= 6 and max(durs24) <= 8 and any(d == 4 for d in durs24):
+        _applyTupletRange(marks, normTypes, ratios, covered, i, j24, "16th", (6, 4))
+        return j24
+    return None
+
+
+def _matchSpanTuplet(
+    plan: list[tuple],
+    i: int,
+    groupSpan: int,
+    ntype: str,
+    maxAllowed: int,
+    marks: list[str | None],
+    normTypes: list[str | None],
+    ratios: list[tuple[int, int]],
+    covered: list[bool],
+    strictEighthOnly: bool = False,
+) -> int | None:
+    j, acc = _matchTupletSpan(plan, i, groupSpan)
+    cnt = j - i
+    if acc != groupSpan or cnt < 2 or max(plan[k][2] for k in range(i, j)) > maxAllowed:
+        return None
+    if strictEighthOnly and not (cnt <= 3 and all(plan[k][2] in (8, 16) for k in range(i, j))):
+        return None
+    _applyTupletRange(marks, normTypes, ratios, covered, i, j, ntype, (3, 2))
+    return j
 
 
 def _tryMatchTupletAt(
@@ -212,35 +338,48 @@ def _tryMatchTupletAt(
     marks: list[str | None],
     normTypes: list[str | None],
     ratios: list[tuple[int, int]],
+    covered: list[bool],
+    timeSigNum: int | None = None,
+    timeSigDen: int | None = None,
 ) -> int:
     startPos = plan[i][1]
-    if startPos % 24 == 0:
-        j, acc = _matchTupletSpan(plan, i, 24)
-        if acc == 24 and 4 <= (j - i) <= 6:
-            durs = [plan[k][2] for k in range(i, j)]
-            if max(durs) <= 8 and any(d == 4 for d in durs):
-                _applyTupletRange(marks, normTypes, ratios, i, j, "16th", (6, 4))
-                return j
-
-    for groupSpan, ntype, maxAllowed in ((12, "16th", 8), (24, "eighth", 16)):
-        if startPos % groupSpan != 0:
-            continue
-        j, acc = _matchTupletSpan(plan, i, groupSpan)
-        if acc == groupSpan and (j - i) >= 2 and max(plan[k][2] for k in range(i, j)) <= maxAllowed:
-            _applyTupletRange(marks, normTypes, ratios, i, j, ntype, (3, 2))
-            return j
+    if startPos % 12 != 0:
+        return i + 1
+    allow24 = _isValidBeat24Origin(startPos, timeSigNum, timeSigDen)
+    if allow24:
+        nxt24 = _matchBeat24Tuplet(plan, i, marks, normTypes, ratios, covered, timeSigNum, timeSigDen)
+        if nxt24 is not None:
+            return nxt24
+    nxt12 = _matchSpanTuplet(plan, i, 12, "16th", 8, marks, normTypes, ratios, covered)
+    if nxt12 is not None:
+        return nxt12
+    legacyCompound = timeSigNum is None and timeSigDen is None and startPos % 36 == 0
+    if allow24 or legacyCompound:
+        nxtFallback = _matchSpanTuplet(
+            plan, i, 24, "eighth", 16, marks, normTypes, ratios, covered, strictEighthOnly=(not allow24)
+        )
+        if nxtFallback is not None:
+            return nxtFallback
     return i + 1
 
 
 def _computeTupletMarks(
     plan: list[tuple],
+    timeSigNum: int | None = None,
+    timeSigDen: int | None = None,
 ) -> tuple[list[str | None], list[str | None], list[tuple[int, int]]]:
-    """Assign strictly valid `<tuplet type="start|stop"/>`, `normal_type`, and `(actual, normal)` ratios."""
+    """Assign valid `<tuplet type="start|stop"/>`, `normal_type`, and ratios; strip any orphan tuplet flags."""
     n = len(plan)
     marks: list[str | None] = [None] * n
     normTypes: list[str | None] = [entry[6] for entry in plan]
-    ratios: list[tuple[int, int]] = [(3, 2)] * n
+    ratios: list[tuple[int, int]] = [(1, 1)] * n
+    covered: list[bool] = [False] * n
     i = 0
     while i < n:
-        i = _tryMatchTupletAt(plan, i, marks, normTypes, ratios) if plan[i][5] else i + 1
+        i = _tryMatchTupletAt(plan, i, marks, normTypes, ratios, covered, timeSigNum, timeSigDen) if plan[i][5] else i + 1
+    for k in range(n):
+        if plan[k][5] and not covered[k]:
+            plan[k] = (*plan[k][:5], False, None, *plan[k][7:])
+            normTypes[k] = None
+            ratios[k] = (1, 1)
     return marks, normTypes, ratios

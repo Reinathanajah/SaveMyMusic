@@ -2,6 +2,10 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+import os
+import re
+import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass
@@ -9,37 +13,57 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from scipy.signal import sosfiltfilt, butter
 
 from engine.ingress.HallReverb import HallAcousticProfile
 from engine.Schema import CandidateNoteGraph, InstrumentationPreset
+from engine.spectral.GaussNewtonSolver import _cqt3bandEqCurve
 from engine.synthesis.SphereManifold import VirtualAcousticMixTarget
 
 _LOGGER = logging.getLogger(__name__)
+_DETERMINISTIC_ZIP_DATE: tuple[int, int, int, int, int, int] = (2020, 1, 1, 0, 0, 0)
+_ROMAN_SUFFIX_MAP: dict[str, str] = {"i": "1", "ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6"}
 
-
-# Concert stage stereo pan positions [-1.0 left .. +1.0 right] for solo & orchestral presets
+# Concert stage stereo pan positions [-1.0 left .. +1.0 right] for solo & numbered orchestral desks
 _CONCERT_STAGE_BALANCE: dict[str, float] = {
     "piano_rh": 0.0,
     "piano_lh": 0.0,
     "piano": 0.0,
+    "violin_solo": -0.35,
     "violin_1": -0.45,
     "violin": -0.42,
     "violin_2": -0.22,
     "viola": 0.12,
     "cello": 0.36,
+    "cello_1": 0.32,
+    "cello_2": 0.40,
     "contrabass": 0.48,
     "flute": -0.14,
+    "flute_1": -0.16,
+    "flute_2": -0.12,
     "piccolo": -0.18,
     "oboe": 0.08,
+    "oboe_1": 0.06,
+    "oboe_2": 0.10,
     "english_horn": 0.14,
     "clarinet": -0.08,
+    "clarinet_1": -0.10,
+    "clarinet_2": -0.06,
     "bass_clarinet": -0.04,
     "bassoon": 0.18,
+    "bassoon_1": 0.16,
+    "bassoon_2": 0.20,
     "contrabassoon": 0.24,
     "horn": -0.28,
+    "horn_1": -0.32,
+    "horn_2": -0.26,
+    "horn_3": -0.22,
+    "horn_4": -0.18,
     "trumpet": 0.15,
+    "trumpet_1": 0.12,
+    "trumpet_2": 0.18,
     "trombone": 0.30,
+    "trombone_1": 0.28,
+    "trombone_2": 0.32,
     "bass_trombone": 0.36,
     "tuba": 0.42,
     "timpani": -0.05,
@@ -48,7 +72,7 @@ _CONCERT_STAGE_BALANCE: dict[str, float] = {
 }
 
 
-@dataclass
+@dataclass(frozen=True)
 class MuseScoreAdapterReport:
     msczPath: Path
     partsConfigured: int
@@ -62,28 +86,73 @@ class MuseScoreAdapterReport:
     musefxEqAttached: bool
 
 
-def _extractPartsFromMscx(mscxXml: bytes) -> list[tuple[str, str, str]]:
-    """
-    Parse native MuseScore 4 `.mscx` XML to recover exact `(part_id, instrument_id, track_name)`
-    pairs required by MuseScore 4.7.8's `ProjectAudioSettings::read`.
-    """
-    root = ET.fromstring(mscxXml)
+def _rejectNonFiniteJson(token: str) -> Any:
+    raise ValueError(f"Non-standard JSON float constant {token!r} is forbidden in audiosettings.json")
+
+
+def _requireFiniteFloat(name: str, val: Any) -> float:
+    if isinstance(val, bool):
+        raise ValueError(f"{name} must be a finite number (not bool), got {val!r}")
+    fVal = float(val)
+    if not math.isfinite(fVal):
+        raise ValueError(f"{name} must be finite, got {val!r}")
+    return fVal
+
+
+def _hallValuesToMixTarget(rt60: float, wet: float, hf: float) -> VirtualAcousticMixTarget:
+    r = float(np.clip(_requireFiniteFloat("rt60Sec", rt60), 0.0, 15.0))
+    w = float(np.clip(_requireFiniteFloat("wetDryRatio", wet), 0.0, 1.0))
+    h = float(np.clip(_requireFiniteFloat("hfDampingRatio", hf), 0.0, 1.0))
+    rtF = float(np.clip((r - 0.30) / 2.20, 0.0, 1.0))
+    wetF = float(np.clip(w / 0.65, 0.0, 1.0))
+    return VirtualAcousticMixTarget(
+        hallRt60Sec=r,
+        wetDryRatio=w,
+        hfDampingRatio=h,
+        reverbAuxSend=round(float(np.clip(0.14 + 0.34 * rtF + 0.32 * wetF, 0.08, 0.85)), 3),
+        reverbAuxReturnDb=round(float(np.clip(-5.0 + 4.8 * rtF + 3.2 * wetF, -8.0, 4.5)), 2),
+    )
+
+
+def _selectRootMscxBytes(entries: list[tuple[zipfile.ZipInfo, bytes]], dst: Path) -> bytes:
+    """Pick the archive-root `.mscx` score (strictly preferring root over `Excerpts/*.mscx`)."""
+    rootHits: list[bytes] = []
+    subHits: list[bytes] = []
+    for info, data in entries:
+        fn = info.filename.replace("\\", "/")
+        if not fn.lower().endswith(".mscx"):
+            continue
+        if "/" not in fn:
+            rootHits.append(data)
+        elif not fn.lower().startswith("excerpts/"):
+            subHits.append(data)
+    if rootHits:
+        return rootHits[0]
+    if subHits:
+        return subHits[0]
+    raise ValueError(f"Corrupt .mscz archive {dst}: missing root .mscx score entry")
+
+
+def _extractPartsFromMscx(mscxXml: bytes, msczPath: Path | None = None) -> list[tuple[str, str, str]]:
+    """Parse native MuseScore 4 `.mscx` XML to recover exact `(partId, instrumentId, trackName)` pairs."""
+    try:
+        root = ET.fromstring(mscxXml)
+    except ET.ParseError as exc:
+        raise ValueError(f"Corrupt .mscx XML in {msczPath}: {exc}") from exc
     score = root.find("Score")
     if score is None:
-        return [("1", "keyboard.piano", "Piano")]
+        raise ValueError(f"Corrupt .mscx XML in {msczPath}: missing <Score> root element")
 
     parts: list[tuple[str, str, str]] = []
     for idx, partEl in enumerate(score.findall("Part"), start=1):
-        pid = partEl.get("id") or str(idx)
+        pid = (partEl.get("id") or partEl.findtext("id") or str(idx)).strip()
         instEl = partEl.find("Instrument")
-        instId = ""
-        if instEl is not None:
-            instId = (instEl.findtext("instrumentId") or "").strip()
-        if not instId:
-            instId = "keyboard.piano"
+        instId = (instEl.findtext("instrumentId") or "").strip() if instEl is not None else ""
         tname = (partEl.findtext("trackName") or "").strip()
-        parts.append((pid, instId, tname))
-    return parts or [("1", "keyboard.piano", "Piano")]
+        parts.append((pid, instId or "keyboard.piano", tname))
+    if not parts:
+        raise ValueError(f"Corrupt .mscx XML in {msczPath}: <Score> contains no <Part> elements")
+    return parts
 
 
 def _extractMixTarget(
@@ -92,33 +161,66 @@ def _extractMixTarget(
     mixTarget: VirtualAcousticMixTarget | None = None,
 ) -> VirtualAcousticMixTarget:
     if mixTarget is not None:
+        _requireFiniteFloat("reverbAuxSend", mixTarget.reverbAuxSend)
+        _requireFiniteFloat("reverbAuxReturnDb", mixTarget.reverbAuxReturnDb)
+        _requireFiniteFloat("masterVolumeDb", mixTarget.masterVolumeDb)
         return mixTarget
-    if graph.sphereProfile and isinstance(graph.sphereProfile.get("acoustic_mix"), dict):
-        return VirtualAcousticMixTarget.model_validate(graph.sphereProfile["acoustic_mix"])
+    if graph.sphereProfile and isinstance(graph.sphereProfile, dict):
+        rawMix = graph.sphereProfile.get("acoustic_mix") or graph.sphereProfile.get("acousticMix")
+        if isinstance(rawMix, dict):
+            return VirtualAcousticMixTarget.model_validate(rawMix)
     if hallProfile is not None:
-        rtF = float(np.clip((hallProfile.rt60Sec - 0.30) / 2.20, 0.0, 1.0))
-        wetF = float(np.clip(hallProfile.wetDryRatio / 0.65, 0.0, 1.0))
-        return VirtualAcousticMixTarget(
-            hallRt60Sec=hallProfile.rt60Sec,
-            wetDryRatio=hallProfile.wetDryRatio,
-            hfDampingRatio=hallProfile.hfDampingRatio,
-            reverbAuxSend=round(float(np.clip(0.14 + 0.34 * rtF + 0.32 * wetF, 0.08, 0.85)), 3),
-            reverbAuxReturnDb=round(float(np.clip(-5.0 + 4.8 * rtF + 3.2 * wetF, -8.0, 4.5)), 2),
-        )
-    if graph.hallProfile:
-        rt60 = float(graph.hallProfile.get("rt60_sec", 1.2))
-        wet = float(graph.hallProfile.get("wet_dry_ratio", 0.30))
-        hf = float(graph.hallProfile.get("hf_damping_ratio", 0.75))
-        rtF = float(np.clip((rt60 - 0.30) / 2.20, 0.0, 1.0))
-        wetF = float(np.clip(wet / 0.65, 0.0, 1.0))
-        return VirtualAcousticMixTarget(
-            hallRt60Sec=rt60,
-            wetDryRatio=wet,
-            hfDampingRatio=hf,
-            reverbAuxSend=round(float(np.clip(0.14 + 0.34 * rtF + 0.32 * wetF, 0.08, 0.85)), 3),
-            reverbAuxReturnDb=round(float(np.clip(-5.0 + 4.8 * rtF + 3.2 * wetF, -8.0, 4.5)), 2),
-        )
+        return _hallValuesToMixTarget(hallProfile.rt60Sec, hallProfile.wetDryRatio, hallProfile.hfDampingRatio)
+    if graph.hallProfile and isinstance(graph.hallProfile, dict):
+        hp = HallAcousticProfile.model_validate(graph.hallProfile)
+        return _hallValuesToMixTarget(hp.rt60Sec, hp.wetDryRatio, hp.hfDampingRatio)
     return VirtualAcousticMixTarget()
+
+
+def _normalizeDeskToken(text: str) -> str:
+    tokens = [t for t in re.split(r"[^a-z0-9]+", text.strip().lower()) if t]
+    if len(tokens) >= 2 and tokens[-1] in _ROMAN_SUFFIX_MAP:
+        tokens[-1] = _ROMAN_SUFFIX_MAP[tokens[-1]]
+    return "_".join(tokens)
+
+
+def _resolveStagePan(matchedId: str | None) -> float:
+    if not matchedId:
+        return 0.0
+    low = matchedId.lower()
+    if low in _CONCERT_STAGE_BALANCE:
+        return _CONCERT_STAGE_BALANCE[low]
+    base = re.sub(r"_\d+$", "", low)
+    return _CONCERT_STAGE_BALANCE.get(base, 0.0)
+
+
+def _matchByNameOrToken(trackName: str, preset: InstrumentationPreset) -> str | None:
+    lowT = trackName.strip().lower()
+    if not lowT:
+        return None
+    for spec in preset.instruments:
+        if lowT in (spec.id.lower(), spec.name.lower(), spec.abbreviation.lower()):
+            return spec.id
+    normT = _normalizeDeskToken(trackName)
+    for spec in preset.instruments:
+        if normT in (_normalizeDeskToken(spec.id), _normalizeDeskToken(spec.name)):
+            return spec.id
+    return None
+
+
+def _matchPresetInstrumentId(trackName: str, instId: str, preset: InstrumentationPreset) -> str | None:
+    lowT, lowI = trackName.strip().lower(), instId.strip().lower()
+    if {s.id for s in preset.instruments} == {"piano_rh", "piano_lh"} and (lowT == "piano" or "piano" in lowI):
+        return "piano"
+    byName = _matchByNameOrToken(trackName, preset)
+    if byName is not None:
+        return byName
+    soundMatches = [s.id for s in preset.instruments if s.musicxmlSound.lower() == lowI]
+    if len(soundMatches) == 1:
+        return soundMatches[0]
+    if "piano" in lowI:
+        return "piano"
+    return soundMatches[0] if soundMatches else None
 
 
 def _matchTrackGainAndPan(
@@ -128,28 +230,22 @@ def _matchTrackGainAndPan(
     preset: InstrumentationPreset,
 ) -> tuple[float, float]:
     """Compute calibrated track `volumeDb` and stereo stage `balance` for one `.mscx` Part."""
-    lowT = trackName.lower()
-    lowI = instId.lower()
-    matchedPresetId: str | None = None
-    for spec in preset.instruments:
-        if spec.id.lower() == lowT or spec.name.lower() == lowT or spec.musicxmlSound.lower() == lowI:
-            matchedPresetId = spec.id
-            break
-    if matchedPresetId is None and "piano" in lowI:
-        matchedPresetId = "piano"
-
-    # Compute gain dB from graph.instrument_gains (when mixer wasn't bypassed)
+    matchedPresetId = _matchPresetInstrumentId(trackName, instId, preset)
     gainLin = 1.0
     if not graph.mixerBypassed and graph.instrumentGains:
-        if matchedPresetId == "piano":
-            rhG = float(graph.instrumentGains.get("piano_rh", 1.0))
-            lhG = float(graph.instrumentGains.get("piano_lh", 1.0))
+        if matchedPresetId is not None and matchedPresetId in graph.instrumentGains:
+            gainLin = _requireFiniteFloat(f"instrumentGains[{matchedPresetId!r}]", graph.instrumentGains[matchedPresetId])
+        elif matchedPresetId == "piano":
+            rhG = _requireFiniteFloat("instrumentGains['piano_rh']", graph.instrumentGains.get("piano_rh", 1.0))
+            lhG = _requireFiniteFloat("instrumentGains['piano_lh']", graph.instrumentGains.get("piano_lh", 1.0))
+            if rhG <= 0.0 or lhG <= 0.0:
+                raise ValueError(f"Piano RH/LH gains must be > 0, got rh={rhG!r}, lh={lhG!r}")
             gainLin = 0.5 * (rhG + lhG)
-        elif matchedPresetId is not None and matchedPresetId in graph.instrumentGains:
-            gainLin = float(graph.instrumentGains[matchedPresetId])
 
-    volDb = float(np.clip(20.0 * np.log10(max(0.25, gainLin)), -9.0, 6.0))
-    pan = _CONCERT_STAGE_BALANCE.get(matchedPresetId or "", 0.0)
+    if not math.isfinite(gainLin) or gainLin <= 0.0:
+        raise ValueError(f"Instrument gain must be finite and > 0, got {gainLin!r}")
+    volDb = float(np.clip(20.0 * math.log10(max(0.25, gainLin)), -9.0, 6.0))
+    pan = _resolveStagePan(matchedPresetId)
     return round(volDb, 2), round(pan, 3)
 
 
@@ -161,35 +257,149 @@ def apply3bandEqTiltPcm(
     trebleShelfDb: float = 0.0,
 ) -> np.ndarray:
     """
-    Zero-phase 3-band Linkwitz-style acoustic EQ filter (Low < 250 Hz, Mid 250..2000 Hz,
-    Treble > 2000 Hz) used by the continuous Gauss-Newton acoustic verifier & virtual-hall
-    render comparator so spectral tilt (bass warmth & treble air) matches the live venue!
+    Zero-phase 3-band acoustic EQ matching `GaussNewtonSolver._cqt3bandEqCurve` (Low < 250 Hz,
+    Mid 250..2000 Hz, Treble > 2000 Hz) across mono `(N,)` and stereo `(N, C)` / `(C, N)` PCM.
     """
-    if len(audio) < 512 or (
-        abs(lowShelfDb) < 0.05 and abs(midGainDb) < 0.05 and abs(trebleShelfDb) < 0.05
-    ):
-        return audio.astype(np.float32, copy=False)
+    sr = _requireFiniteFloat("sampleRate", sampleRate)
+    if sr <= 0.0:
+        raise ValueError(f"sampleRate must be > 0, got {sampleRate!r}")
+    loDb = _requireFiniteFloat("lowShelfDb", lowShelfDb)
+    miDb = _requireFiniteFloat("midGainDb", midGainDb)
+    hiDb = _requireFiniteFloat("trebleShelfDb", trebleShelfDb)
 
-    x = audio.astype(np.float64, copy=False)
-    nyq = 0.5 * float(sampleRate)
-    f1 = min(0.45, 250.0 / nyq)
-    f2 = min(0.85, 2000.0 / nyq)
+    arr = np.asarray(audio, dtype=np.float64)
+    if arr.size > 0 and not np.all(np.isfinite(arr)):
+        raise ValueError("audio contains non-finite values (NaN or Inf)")
+    if arr.ndim not in (1, 2):
+        raise ValueError(f"audio must be 1D or 2D, got shape {arr.shape}")
 
-    sosLow = butter(2, f1, btype="lowpass", output="sos")
-    sosHi = butter(2, f2, btype="highpass", output="sos")
-    yLow = sosfiltfilt(sosLow, x)
-    yHi = sosfiltfilt(sosHi, x)
-    yMid = x - yLow - yHi
+    timeAxis = 0 if (arr.ndim == 1 or (arr.shape[1] <= 8 and arr.shape[0] >= arr.shape[1])) else 1
+    nSamples = arr.shape[timeAxis]
+    if nSamples == 0 or (abs(loDb) < 0.05 and abs(miDb) < 0.05 and abs(hiDb) < 0.05):
+        return arr.astype(np.float32, copy=False)
 
-    gLow = float(10.0 ** (float(np.clip(lowShelfDb, -10.0, 10.0)) / 20.0))
-    gMid = float(10.0 ** (float(np.clip(midGainDb, -8.0, 8.0)) / 20.0))
-    gHi = float(10.0 ** (float(np.clip(trebleShelfDb, -12.0, 12.0)) / 20.0))
+    freqs = np.fft.rfftfreq(nSamples, d=1.0 / sr)
+    eqGain = _cqt3bandEqCurve(
+        freqs,
+        float(np.clip(loDb, -10.0, 10.0)),
+        float(np.clip(miDb, -8.0, 8.0)),
+        float(np.clip(hiDb, -12.0, 12.0)),
+    )
+    spec = np.fft.rfft(arr, axis=timeAxis)
+    gainView = eqGain if arr.ndim == 1 else (eqGain[:, None] if timeAxis == 0 else eqGain[None, :])
+    y = np.fft.irfft(spec * gainView, n=nSamples, axis=timeAxis)
 
-    y = gLow * yLow + gMid * yMid + gHi * yHi
     peak = float(np.max(np.abs(y)))
     if peak > 0.98:
         y = y * (0.98 / peak)
     return y.astype(np.float32)
+
+
+def _copyDeterministicZipInfo(info: zipfile.ZipInfo) -> zipfile.ZipInfo:
+    zi = zipfile.ZipInfo(filename=info.filename, date_time=_DETERMINISTIC_ZIP_DATE)
+    zi.compress_type = info.compress_type
+    zi.external_attr = info.external_attr
+    zi.create_system = info.create_system
+    zi.extra = info.extra
+    zi.comment = info.comment
+    zi.flag_bits = info.flag_bits
+    return zi
+
+
+def _buildAuxList(existingAudioCfg: dict[str, Any], mix: VirtualAcousticMixTarget) -> list[dict[str, Any]]:
+    rawAux = existingAudioCfg.get("aux")
+    auxList = [dict(a) for a in rawAux if isinstance(a, dict)] if isinstance(rawAux, list) and rawAux else [{}]
+    aux0 = dict(auxList[0])
+    aux0Out = dict(aux0.get("out") or {})
+    fxChain = dict(aux0Out.get("fxChain") or {}) if isinstance(aux0Out.get("fxChain"), dict) else {}
+    fxChain["0"] = {
+        "active": True,
+        "chainOrder": 0,
+        "resourceMeta": {
+            "attributes": {"hasNativeEditorSupport": "true"},
+            "id": "Muse Reverb",
+            "type": "muse_plugin",
+            "vendor": "Muse",
+        },
+        "unitConfiguration": {
+            "rt60Sec": float(mix.hallRt60Sec),
+            "hfDampingRatio": float(mix.hfDampingRatio),
+            "wetDryRatio": float(mix.wetDryRatio),
+        },
+    }
+    aux0Out["balance"] = float(aux0Out.get("balance", 0.0))
+    aux0Out["fxChain"] = fxChain
+    aux0Out["volumeDb"] = float(mix.reverbAuxReturnDb)
+    aux0["out"] = aux0Out
+    aux0.setdefault("soloMuteState", {"mute": False, "solo": False})
+    auxList[0] = aux0
+    return auxList
+
+
+def _buildMergedTrackEntry(
+    pid: str,
+    instId: str,
+    tname: str,
+    existingTrack: dict[str, Any] | None,
+    auxCount: int,
+    mix: VirtualAcousticMixTarget,
+    graph: CandidateNoteGraph,
+    preset: InstrumentationPreset,
+    isGrandPiano: bool,
+) -> dict[str, Any]:
+    volDb, pan = _matchTrackGainAndPan(tname, instId, graph, preset)
+    merged = dict(existingTrack) if isinstance(existingTrack, dict) else {}
+    outObj = dict(merged.get("out") or {}) if isinstance(merged.get("out"), dict) else {}
+    # Avoid double-applying instrumentGains when ScoreXMLAssembler already baked non-zero <volume> on ensemble
+    existingVol = outObj.get("volumeDb")
+    hasBakedVol = isinstance(existingVol, (int, float)) and not isinstance(existingVol, bool) and abs(float(existingVol)) > 1e-6
+    finalVol = float(existingVol) if (not isGrandPiano and hasBakedVol) else float(volDb)
+
+    rawSends = outObj.get("auxSends")
+    sends: list[dict[str, Any]] = [
+        dict(s) for s in rawSends if isinstance(s, dict)
+    ] if isinstance(rawSends, list) else []
+    while len(sends) < auxCount:
+        sends.append({"active": True, "signalAmount": 0.0})
+    sends = sends[:auxCount]
+    sends[0] = {"active": True, "signalAmount": float(mix.reverbAuxSend)}
+
+    outObj["auxSends"] = sends
+    outObj["balance"] = float(pan)
+    outObj.setdefault("fxChain", {})
+    outObj["volumeDb"] = finalVol
+    merged["instrumentId"] = instId
+    merged["partId"] = str(pid)
+    merged["out"] = outObj
+    merged.setdefault("soloMuteState", {"mute": False, "solo": False})
+    return merged
+
+
+def _atomicWriteAdaptedZip(
+    dst: Path, entries: list[tuple[zipfile.ZipInfo, bytes]], newAudioBytes: bytes,
+) -> None:
+    fd, tmpStr = tempfile.mkstemp(dir=dst.parent, prefix=f".{dst.stem}.", suffix=".mscz.adptmp")
+    os.close(fd)
+    tmpPath = Path(tmpStr)
+    try:
+        wroteAudio = False
+        with zipfile.ZipFile(tmpPath, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+            for info, data in entries:
+                zi = _copyDeterministicZipInfo(info)
+                if info.filename.lower() == "audiosettings.json":
+                    zout.writestr(zi, newAudioBytes)
+                    wroteAudio = True
+                else:
+                    zout.writestr(zi, data)
+            if not wroteAudio:
+                ziNew = zipfile.ZipInfo("audiosettings.json", date_time=_DETERMINISTIC_ZIP_DATE)
+                ziNew.compress_type = zipfile.ZIP_DEFLATED
+                zout.writestr(ziNew, newAudioBytes)
+        os.replace(tmpPath, dst)
+    except Exception:
+        if tmpPath.exists():
+            tmpPath.unlink()
+        raise
 
 
 def adaptMsczVirtualAcoustics(
@@ -200,117 +410,57 @@ def adaptMsczVirtualAcoustics(
     mixTarget: VirtualAcousticMixTarget | None = None,
     soundProfile: str = "MuseSounds",
 ) -> MuseScoreAdapterReport:
-    """
-    Native MuseScore 4.7.8 Virtual Acoustic & Mixer Adapter:
-      Surgically updates `audiosettings.json` inside a generated `.mscz` archive using
-      100% official MuseScore 4.7.x `ProjectAudioSettings` schema:
-        - `activeSoundProfile`: `"MuseSounds"`
-        - `aux[0]`: Native built-in `"Muse Reverb"` (`muse_plugin`) with calibrated concert hall
-          return gain (`reverb_aux_return_db`)
-        - `tracks[]`: Per-part `partId` + `instrumentId` parsed directly from `.mscx` with
-          calibrated `volumeDb`, concert stage `balance`, and `auxSends[0].signalAmount`
-          matched to live `HallAcousticProfile` (`rt60_sec`, `wet_dry_ratio`, `hf_damping_ratio`)
-        - `master`: Calibrated `volumeDb` aligned with live concert loudness!
-      Preserves all other `.mscz` members untouched so MuseScore 4.7.8 opens and renders natively
-      with ZERO corruption and audible concert-hall parity!
-    """
+    """Surgically update `audiosettings.json` inside `.mscz`, preserving MuseSounds patches & deterministic ZIP."""
     dst = Path(msczPath)
     if not dst.exists():
         raise FileNotFoundError(f"MSCZ archive not found for virtual acoustic adaptation: {dst}")
 
     mix = _extractMixTarget(graph, hallProfile=hallProfile, mixTarget=mixTarget)
-
-    # Read existing archive contents
     with zipfile.ZipFile(dst, "r") as zin:
-        entries: list[tuple[zipfile.ZipInfo, bytes]] = [
-            (info, zin.read(info.filename)) for info in zin.infolist()
-        ]
+        entries = [(info, zin.read(info.filename)) for info in zin.infolist()]
 
-    mscxBytes: bytes | None = None
+    mscxBytes = _selectRootMscxBytes(entries, dst)
     existingAudioCfg: dict[str, Any] = {}
     for info, data in entries:
-        if info.filename.endswith(".mscx"):
-            mscxBytes = data
-        elif info.filename == "audiosettings.json":
+        if info.filename.lower() == "audiosettings.json":
             try:
-                existingAudioCfg = json.loads(data.decode("utf-8"))
+                parsed = json.loads(data.decode("utf-8"), parse_constant=_rejectNonFiniteJson)
             except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-                _LOGGER.warning("Malformed audiosettings.json in %s (%s); rebuilding defaults", dst, exc)
-                existingAudioCfg = {}
+                raise ValueError(f"Corrupt audiosettings.json in {dst}: {exc}") from exc
+            if isinstance(parsed, dict):
+                existingAudioCfg = parsed
+            break
 
-    parts = _extractPartsFromMscx(mscxBytes) if mscxBytes is not None else [("1", "keyboard.piano", "Piano")]
+    parts = _extractPartsFromMscx(mscxBytes, dst)
+    auxList = _buildAuxList(existingAudioCfg, mix)
+    existingTracksByPid: dict[str, dict[str, Any]] = {}
+    if isinstance(existingAudioCfg.get("tracks"), list):
+        for tr in existingAudioCfg["tracks"]:
+            if isinstance(tr, dict) and tr.get("partId") is not None:
+                existingTracksByPid[str(tr["partId"])] = tr
 
-    # Build official MuseScore 4.7.x `audiosettings.json` payload
-    auxList = [
-        {
-            "out": {
-                "balance": 0.0,
-                "fxChain": {
-                    "0": {
-                        "active": True,
-                        "chainOrder": 0,
-                        "resourceMeta": {
-                            "attributes": {"hasNativeEditorSupport": "true"},
-                            "id": "Muse Reverb",
-                            "type": "muse_plugin",
-                            "vendor": "Muse",
-                        },
-                        "unitConfiguration": {},
-                    }
-                },
-                "volumeDb": float(mix.reverbAuxReturnDb),
-            },
-            "soloMuteState": {"mute": False, "solo": False},
-        }
+    isGrandPiano = {s.id for s in preset.instruments} == {"piano_rh", "piano_lh"}
+    tracksList = [
+        _buildMergedTrackEntry(
+            pid, instId, tname, existingTracksByPid.get(str(pid)),
+            len(auxList), mix, graph, preset, isGrandPiano,
+        )
+        for pid, instId, tname in parts
     ]
 
-    tracksList: list[dict[str, Any]] = []
-    for pid, instId, tname in parts:
-        volDb, pan = _matchTrackGainAndPan(tname, instId, graph, preset)
-        tracksList.append(
-            {
-                "instrumentId": instId,
-                "out": {
-                    "auxSends": [
-                        {"active": True, "signalAmount": float(mix.reverbAuxSend)},
-                        {"active": True, "signalAmount": 0.0},
-                    ],
-                    "balance": float(pan),
-                    "fxChain": {},
-                    "volumeDb": float(volDb),
-                },
-                "partId": str(pid),
-                "soloMuteState": {"mute": False, "solo": False},
-            }
-        )
-
     masterObj = dict(existingAudioCfg.get("master") or {})
-    masterObj["balance"] = 0.0
+    masterObj.setdefault("balance", 0.0)
     masterObj["volumeDb"] = float(mix.masterVolumeDb)
     masterObj.setdefault("fxChain", {})
 
-    newAudioCfg = {
-        "activeSoundProfile": soundProfile,
-        "aux": auxList,
-        "master": masterObj,
-        "tracks": tracksList,
-    }
-    newAudioBytes = (json.dumps(newAudioCfg, indent=4) + "\n").encode("utf-8")
+    newAudioCfg = dict(existingAudioCfg)
+    newAudioCfg["activeSoundProfile"] = soundProfile
+    newAudioCfg["aux"] = auxList
+    newAudioCfg["master"] = masterObj
+    newAudioCfg["tracks"] = tracksList
+    newAudioBytes = (json.dumps(newAudioCfg, indent=4, allow_nan=False) + "\n").encode("utf-8")
 
-    # Atomically rewrite the `.mscz` archive
-    tmpPath = dst.with_suffix(".mscz.tmp")
-    wroteAudio = False
-    with zipfile.ZipFile(tmpPath, "w", compression=zipfile.ZIP_DEFLATED) as zout:
-        for info, data in entries:
-            if info.filename == "audiosettings.json":
-                zout.writestr("audiosettings.json", newAudioBytes)
-                wroteAudio = True
-            else:
-                zout.writestr(info, data)
-        if not wroteAudio:
-            zout.writestr("audiosettings.json", newAudioBytes)
-
-    tmpPath.replace(dst)
+    _atomicWriteAdaptedZip(dst, entries, newAudioBytes)
 
     return MuseScoreAdapterReport(
         msczPath=dst,

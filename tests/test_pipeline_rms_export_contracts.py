@@ -306,3 +306,30 @@ def test_rf17_r3_11_r3_12_r3_13_pass4_continue_sr_2d_3_8_zero_note_and_cc(tmp_pa
                 elif isinstance(ch, ast.BoolOp):
                     cc += len(ch.values) - 1
             assert cc <= 12, f"PipelineRMSExport.{fn.name} McCabe CC={cc} > 12"
+
+
+def test_ghp15_closed_loop_rms_uses_28_34_db_anti_chatter_thresholds(tmp_path: Path) -> None:
+    """[GHP-15] Pass 1 & polish schedule pass explicit deadbandDb=2.8, hysteresisDb=3.4 to prevent hiddenDyn bloat."""
+    preset = loadPreset("solo_piano")
+    graph, rp, cfg = _soloPianoFixtures()
+    audio = np.zeros(44100 * 10, dtype=np.float32)
+    mP1 = {"bar_rms_mae_db": 1.60, "bar_db_corr": 0.60, "raw_20ms_env_corr": 0.60, "bar_rms_corr": 0.60}
+    seenKw: list[dict[str, float]] = []
+
+    def _spyCal(**kwargs):
+        seenKw.append({"deadbandDb": kwargs.get("deadbandDb"), "hysteresisDb": kwargs.get("hysteresisDb")})
+        return graph, SimpleNamespace(dynamicLevelsChanged=0)
+
+    with (
+        patch("engine.PipelineRMSExport.exportCandidateGraph", return_value=(tmp_path / "p1.musicxml", None)),
+        patch("engine.PipelineRMSExport._renderAndMeasureDryWav", return_value=(audio, mP1)),
+        patch("engine.PipelineRMSExport.calibrateBeatDynamicsClosedLoopRms", side_effect=_spyCal),
+    ):
+        rms_mod.runClosedLoopRmsCalibration(
+            graph=graph, audio=audio, sr=44100, preset=preset, routingPlan=rp,
+            xmlOut=tmp_path / "p1.musicxml", title="Test", cfg=cfg,
+        )
+    assert seenKw == [{"deadbandDb": 2.8, "hysteresisDb": 3.4}], f"Pass 1 missed explicit 2.8/3.4 dB thresholds: {seenKw}"
+    for row in rms_mod._POLISH_PASS_SCHEDULE:
+        assert row[1] >= 2.8 and row[2] >= 3.4, f"Polish pass deadband/hysteresis too low: {row}"
+

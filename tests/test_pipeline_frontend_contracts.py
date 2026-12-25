@@ -621,3 +621,40 @@ def test_rf2_11_rebuild_segment_windows_compound_meters() -> None:
     assert [w.label for w in fe_mod._rebuildSegmentWindows(beats6, 4, 4)] == ["1/4", "2/4", "3/4", "4/4", "1/4"]
     # Backward-compatible 2-arg call defaults timeSigDen=4
     assert [w.label for w in fe_mod._rebuildSegmentWindows(beats6, 4)] == ["1/4", "2/4", "3/4", "4/4", "1/4"]
+
+
+def test_ghp05_neural_frontend_fuses_seed_midi_before_sync_beats_and_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """[GHP-05] _runNeuralFrontend must fuse seedNotes BEFORE _syncNeuralBeatsAndKeys so seeds guide beat/key sync."""
+    callOrder: list[str] = []
+    baseGraph = CandidateNoteGraph(
+        presetName="solo_piano", tempoBpm=120.0, timeSigNum=4, timeSigDen=4, durationSec=4.0,
+        notes=[NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.2, offsetSec=0.8, velocity=80)],
+    )
+    seedNotes = [NoteEvent(instrumentId="piano_lh", midiPitch=48, onsetSec=0.2, offsetSec=1.0, velocity=88)]
+
+    def _spyFuse(graph: CandidateNoteGraph, seeds: list[NoteEvent]) -> CandidateNoteGraph:
+        callOrder.append("fuseSeedMidi")
+        return graph.model_copy(update={"notes": list(graph.notes) + list(seeds)})
+
+    def _spySync(**kwargs: Any) -> tuple[CandidateNoteGraph, StructureMap]:
+        callOrder.append("_syncNeuralBeatsAndKeys")
+        assert len(kwargs["graph"].notes) == 2
+        return kwargs["graph"], kwargs["structure"]
+
+    monkeypatch.setattr(fe_mod, "transcribeSoloPianoNeural", lambda **k: (baseGraph, []))
+    monkeypatch.setattr(fe_mod, "fuseSeedMidi", _spyFuse)
+    monkeypatch.setattr(fe_mod, "_syncNeuralBeatsAndKeys", _spySync)
+
+    _runNeuralFrontend(
+        audio=np.zeros(44100 * 4, dtype=np.float32),
+        sr=44100,
+        structure=_makeStructureWithSegment(4.0),
+        preset=loadPreset("solo_piano"),
+        hallProf=_makeHall(),
+        soloPianoMode=True,
+        seedNotes=seedNotes,
+    )
+    assert callOrder == ["fuseSeedMidi", "_syncNeuralBeatsAndKeys"]
+

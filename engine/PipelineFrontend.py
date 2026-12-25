@@ -302,12 +302,12 @@ def _runNeuralFrontend(
         graph = graph.model_copy(update={"hallProfile": hallProf.model_dump()})
         frontendMode = "neural_orchestra_yourmt3_moe"
 
+    if seedNotes:
+        graph = fuseSeedMidi(graph, seedNotes)
     graph, structure = _syncNeuralBeatsAndKeys(
         graph=graph, structure=structure, audio=audio, sr=sr,
         soloPianoMode=soloPianoMode, hallProf=hallProf, stateTensor=stateTensor,
     )
-    if seedNotes:
-        graph = fuseSeedMidi(graph, seedNotes)
     return graph, structure, frontendMode
 
 
