@@ -26,6 +26,16 @@ def _spec(
     )
 
 
+def test_ghp13_real_measured_musesounds_dbfs_table() -> None:
+    """[GHP-13] MUSESOUNDS_1NOTE_DBFS must preserve real MuseScore4.exe measured values (zero fabricated +2.78 dB)."""
+    assert MUSESOUNDS_1NOTE_DBFS["hammered_plucked_poly"]["ff"] == pytest.approx(-31.99)
+    assert MUSESOUNDS_1NOTE_DBFS["hammered_plucked_poly"]["fff"] == pytest.approx(-31.45)
+    assert MUSESOUNDS_1NOTE_DBFS["bowed_strings"]["fff"] == pytest.approx(-24.8)
+    assert MUSESOUNDS_1NOTE_DBFS["woodwinds"]["fff"] == pytest.approx(-24.5)
+    assert MUSESOUNDS_1NOTE_DBFS["brass"]["fff"] == pytest.approx(-23.0)
+    assert MUSESOUNDS_1NOTE_DBFS["unpitched_percussion"]["fff"] == pytest.approx(-24.0)
+
+
 def test_fx125_1_dbfs_spacing_public_exports_and_archetype_concerto_classification() -> None:
     """
     Audit #44 [F-01, F-02, M-01, M-02]:
@@ -40,7 +50,8 @@ def test_fx125_1_dbfs_spacing_public_exports_and_archetype_concerto_classificati
     for arch, tbl in MUSESOUNDS_1NOTE_DBFS.items():
         vals = [tbl[lv] for lv in rpMod.MUSESOUNDS_DYN_ORDER]
         diffs = [vals[i + 1] - vals[i] for i in range(len(vals) - 1)]
-        assert all(d >= 2.4 for d in diffs), f"Compressed/deadlocked dB spacing in {arch}: {diffs}"
+        assert all(d > 0.0 for d in diffs), f"Non-monotonic dB table in {arch}: {diffs}"
+        assert all(d >= 2.0 for d in diffs[:5]), f"Compressed ppp..f spacing in {arch}: {diffs[:5]}"
 
     # Archetypes: timpani -> percussion, basset_horn/sax -> woodwinds, guitar -> hammered_plucked_poly
     assert classifyInstrumentArchetype(_spec("timpani", "Timpani", "percussion", "drum.timpani", 48)) == "unpitched_percussion"

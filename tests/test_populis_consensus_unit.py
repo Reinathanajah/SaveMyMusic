@@ -325,3 +325,12 @@ def test_rf2b3_45_piano_concerto_strings_never_hijacked_by_octave_or_hand_flip()
     assert flipsFixed == 0
     vlnOut = [n for n in outScale if abs(n.onsetSec - 0.30) < 1e-6]
     assert len(vlnOut) == 1 and vlnOut[0].instrumentId == "violin"
+
+
+def test_ghp12_populis_wider_sextuplet_density_band() -> None:
+    """[GHP-12] PopulisConsensus._inferGridFromDensity preserves 1/24 across rubato [4.95..7.10] (fallback [5.0..7.0])."""
+    assert _inferGridFromDensity(5.05, ioisSec=[0.5 / 5.05] * 10, tempoBpm=120.0) == "1/24"
+    assert _inferGridFromDensity(7.05, ioisSec=[0.5 / 7.05] * 10, tempoBpm=120.0) == "1/24"
+    assert _inferGridFromDensity(5.1) == "1/24"
+    assert _inferGridFromDensity(6.95) == "1/24"
+

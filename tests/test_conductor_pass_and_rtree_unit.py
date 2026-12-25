@@ -314,3 +314,37 @@ def test_fx128_3_builds_rtree_once_and_supports_voice2_and_chordal_hairpins(tmp_
     nanGraph = graph.model_copy(update={"tempoBpm": float("nan")})
     with pytest.raises(ValueError):
         runConductorPass(nanGraph, piano, cfg=cfg)
+
+
+def test_ghp17_circle2_two_instrument_family_and_opening_rit_defers_beat0(tmp_path) -> None:
+    """[GHP-17] Family span guard skips only single-instrument families (rHi-rLo<1); opening rit. starts at idx=1."""
+    soloPreset = SimpleNamespace(instruments=[_inst("flute_1", "woodwinds")])
+    soloNotes = [_note("flute_1", 0.0, 1.5, 76, dyn="f")]
+    rtSolo = RTree2D(soloNotes, soloPreset)  # type: ignore[arg-type]
+    with patch.object(rtSolo, "queryFamilyRange", wraps=rtSolo.queryFamilyRange) as spySolo:
+        _promoteFamilyDynamics(soloNotes, rtSolo, soloPreset, 0.5, 4.0, ConductorConfig())  # type: ignore[arg-type]
+        assert spySolo.call_count == 0
+
+    duoPreset = SimpleNamespace(instruments=[_inst("flute_1", "woodwinds"), _inst("oboe_1", "woodwinds")])
+    duoNotes = [
+        _note("flute_1", 0.0, 0.9, 76, dyn="f"),
+        _note("oboe_1", 0.0, 0.9, 69, dyn="p"),
+    ]
+    rtDuo = RTree2D(duoNotes, duoPreset)  # type: ignore[arg-type]
+    with patch.object(rtDuo, "queryFamilyRange", wraps=rtDuo.queryFamilyRange) as spyDuo:
+        _, promosDuo = _promoteFamilyDynamics(duoNotes, rtDuo, duoPreset, 0.5, 4.0, ConductorConfig())  # type: ignore[arg-type]
+        assert spyDuo.call_count >= 1, "Off-by-one rHi-rLo<2 skipped 2-instrument family sweep entirely"
+        assert promosDuo == 0
+
+    dtsRit = [0.50, 0.58, 0.66, 0.74, 0.82]
+    beatsRit = [0.0]
+    for dt in dtsRit:
+        beatsRit.append(round(beatsRit[-1] + dt, 4))
+    structRit = StructureMap(
+        sourcePath=tmp_path / "open_rit.wav", durationSec=beatsRit[-1] + 0.5, sampleRate=44100, globalTempoBpm=100.0,
+        segments=[SegmentStructure(segmentIndex=0, startSec=0.0, endSec=beatsRit[-1] + 0.5, tempoBpm=100.0, beatTimesSec=beatsRit)],
+    )
+    curvesRit = _detectTempoCurves(structRit, [], ConductorConfig())
+    assert len(curvesRit) == 1 and curvesRit[0].label == "rit."
+    assert curvesRit[0].startSec >= beatsRit[1] - 1e-4, f"Opening rit. collided with Beat 0: {curvesRit[0]}"
+

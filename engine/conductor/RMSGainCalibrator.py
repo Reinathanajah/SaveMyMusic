@@ -324,6 +324,16 @@ def _stepCalibratedBeatRank(
     return anchorIdx
 
 
+def _resolveNeutralPass1Idx(
+    k: int, p1Lv: str, p1Dyns: list[str], p1Idx: int, prevIdx: int,
+    loB: int, hiB: int, isBreak: bool, lastChgBeat: int,
+) -> int:
+    p1Changed = k > 0 and p1Lv != p1Dyns[k - 1]
+    if isBreak or p1Changed or (k - lastChgBeat) >= 8:
+        return p1Idx
+    return max(loB, min(hiB, prevIdx))
+
+
 def _quantizeCalibratedLadder(
     graph: CandidateNoteGraph,
     targets: np.ndarray,
@@ -347,7 +357,9 @@ def _quantizeCalibratedLadder(
         p1Idx = max(loB, min(hiB, levels.index(p1Lv) if p1Lv in levels else mfIdx))
         isBreak = (k == 0) or (k in breakBeats)
         if not active[k] or (abs(float(effErr[k])) < 1e-6 and abs(cShift) < 1e-6):
-            curIdx = p1Idx
+            curIdx = _resolveNeutralPass1Idx(
+                k, p1Lv, graph.beatPlaybackDynamics, p1Idx, prevIdx, loB, hiB, isBreak, lastChgBeat
+            )
         else:
             curIdx = _stepCalibratedBeatRank(
                 k, p1Idx, prevIdx, float(targets[k]), float(effErr[k]), float(cShift), loB, hiB,

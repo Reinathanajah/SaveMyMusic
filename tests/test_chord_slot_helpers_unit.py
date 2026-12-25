@@ -265,3 +265,16 @@ def test_fx116_3_local_spb_012_monotonic_guard_and_empty_inputs() -> None:
     assert _collapseClustersToChords([], 96, ["1/16"], [], 120.0, 0.5) == []
     assert _collapseClustersToChords([[]], 96, ["1/16"], [], 120.0, 0.5) == []
     assert _dedupClusterByPitch([], 0, "1/16", ["1/16"]) == []
+
+
+def test_ghp07_syncopated_pedaling_window_and_rubato_sextuplet_uniformity() -> None:
+    """[GHP-07] Allow syncopated pedal for dur>=0.08s up to min(off+0.06, t0+0.14); relax sextuplet rubato tol to 0.52*step."""
+    from engine.conductor.ChordSlotHelpers import _isUniformSubdivisionBeat
+
+    assert _activeSustainEndSec(1.00, [(1.135, 2.00)], offsetSec=1.09) == pytest.approx(2.00)
+    assert _activeSustainEndSec(1.00, [(1.135, 2.00)], offsetSec=1.05) is None
+    assert _activeSustainEndSec(1.00, [(1.16, 2.00)], offsetSec=1.09) is None
+
+    rubatoSext = [0.0, 0.16, 0.33, 0.58, 0.67, 0.83]
+    assert _isUniformSubdivisionBeat([0, 1, 2, 3, 4, 5], rubatoSext, bIdx=0, kReq=6) is True
+

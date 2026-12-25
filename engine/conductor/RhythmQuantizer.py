@@ -294,7 +294,7 @@ def _alignBarBoundarySlotDynamics(
 
     orig = list(slots)
     out = list(slots)
-    earlyLim = min(4, max(1, measureDivs // 24))
+    earlyLim = min(8, max(1, measureDivs // 12))
     for (instId, mIdx), idxs in sorted(byBar.items()):
         _fixOneBarBoundaryDynamics(
             orig, out, idxs, byBar.get((instId, mIdx - 1), []), byBar.get((instId, mIdx + 1), []), measureDivs, earlyLim

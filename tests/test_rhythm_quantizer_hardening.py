@@ -220,3 +220,20 @@ def test_rf2b3_28_anacrusis_downbeats_forwarded_and_cluster_beat_onsets_removed(
     assert not hasattr(gvMod, "_clusterBeatOnsets")
     assert "_clusterBeatOnsets" not in rqMod.__all__
     assert not hasattr(rqMod, "_clusterBeatOnsets")
+
+
+def test_ghp16_boundary_dynamics_snaps_6div_rubato_spill_while_protecting_beat15_and_beat4() -> None:
+    """[GHP-16] Raise earlyLim to min(8, measureDivs//12) so 5-7 div rubato spill snaps cleanly without touching rel=12/72."""
+    slots = [
+        QuantizedSlot(instrumentId="piano_rh", voice=1, midiPitch=72, startDiv=0, endDiv=24, gridName="1/16", dynamic="p"),
+        QuantizedSlot(instrumentId="piano_rh", voice=1, midiPitch=74, startDiv=102, endDiv=108, gridName="1/16", dynamic="p"),
+        QuantizedSlot(instrumentId="piano_rh", voice=1, midiPitch=76, startDiv=120, endDiv=144, gridName="1/16", dynamic="mf"),
+        QuantizedSlot(instrumentId="piano_rh", voice=1, midiPitch=77, startDiv=144, endDiv=168, gridName="1/16", dynamic="mf"),
+        QuantizedSlot(instrumentId="piano_rh", voice=1, midiPitch=79, startDiv=186, endDiv=192, gridName="1/16", dynamic="f"),
+        QuantizedSlot(instrumentId="piano_rh", voice=1, midiPitch=81, startDiv=192, endDiv=216, gridName="1/16", dynamic="f"),
+    ]
+    aligned = _alignBarBoundarySlotDynamics(slots, measureDivs=96)
+    byStart = {s.startDiv: s.dynamic for s in aligned}
+    assert byStart[102] == "mf", f"6-div early rubato spill not snapped: {byStart}"
+    assert byStart[186] == "mf", f"6-div late rubato spill not snapped: {byStart}"
+

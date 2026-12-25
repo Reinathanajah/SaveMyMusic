@@ -17,29 +17,26 @@ MUSESOUNDS_DYN_ORDER: tuple[str, ...] = ("ppp", "pp", "p", "mp", "mf", "f", "ff"
 _DYN_LEVELS: tuple[str, ...] = DYN_LEVELS
 _MUSESOUNDS_DYN_ORDER: tuple[str, ...] = MUSESOUNDS_DYN_ORDER
 
-# Empirically calibrated MuseScore 4.7.8 + MuseSounds Core single-note RMS transfer table (dBFS).
-# All 5 archetypes maintain strictly monotonic >= 2.5 dB adjacent spacing across ppp..fff
-# so upper dynamic rungs (f/ff/fff) never deadlock under inverse/RMS hysteresis.
 MUSESOUNDS_1NOTE_DBFS: dict[str, dict[str, float]] = {
     "hammered_plucked_poly": {
         "ppp": -60.35, "pp": -55.19, "p": -49.64, "mp": -43.30,
-        "mf": -37.09, "f": -33.67, "ff": -31.17, "fff": -28.67,
+        "mf": -37.09, "f": -33.67, "ff": -31.99, "fff": -31.45,
     },
     "bowed_strings": {
         "ppp": -56.0, "pp": -50.0, "p": -44.5, "mp": -39.0,
-        "mf": -34.0, "f": -29.8, "ff": -26.8, "fff": -24.2,
+        "mf": -34.0, "f": -29.8, "ff": -26.8, "fff": -24.8,
     },
     "woodwinds": {
         "ppp": -54.0, "pp": -48.5, "p": -43.0, "mp": -38.0,
-        "mf": -33.5, "f": -29.5, "ff": -26.5, "fff": -23.9,
+        "mf": -33.5, "f": -29.5, "ff": -26.5, "fff": -24.5,
     },
     "brass": {
         "ppp": -58.0, "pp": -51.5, "p": -45.0, "mp": -39.0,
-        "mf": -33.5, "f": -28.5, "ff": -25.0, "fff": -22.4,
+        "mf": -33.5, "f": -28.5, "ff": -25.0, "fff": -23.0,
     },
     "unpitched_percussion": {
         "ppp": -58.0, "pp": -52.0, "p": -46.0, "mp": -40.0,
-        "mf": -34.5, "f": -30.0, "ff": -26.5, "fff": -23.9,
+        "mf": -34.5, "f": -30.0, "ff": -26.5, "fff": -24.0,
     },
 }
 

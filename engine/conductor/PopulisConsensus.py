@@ -231,16 +231,16 @@ def _inferGridFromDensity(
         if not subIois:
             return "1/16"
         subdivRatio = spb / float(np.median(subIois))
-        if subdivRatio > 6.85:
+        if subdivRatio > 7.10:
             return "1/32"
-        if 5.20 <= subdivRatio <= 6.85:
+        if 4.95 <= subdivRatio <= 7.10:
             return "1/24"
         if 2.60 <= subdivRatio <= 3.35:
             return "1/12"
         return "1/16"
     if maxInstPerBeat > 7.2:
         return "1/32"
-    if 5.3 <= maxInstPerBeat <= 6.7:
+    if 5.0 <= maxInstPerBeat <= 7.0:
         return "1/24"
     if 2.75 <= maxInstPerBeat <= 3.25:
         return "1/12"
@@ -462,7 +462,9 @@ def _indexNotesByBarAndFeatures(
     barStats: dict[int, tuple[int, float, float]] = {}
     for mNum in range(1, nBars + 1):
         bNotes = [notes[i] for i in barNotesIdx.get(mNum, [])]
-        fv, ch, tv, g, st = _computeBarThematicFeatures(bNotes, beatsPerBar, tempoBpm=tempoBpm)
+        b0, b1 = (mNum - 1) * beatsPerBar, mNum * beatsPerBar
+        barBpm = (60.0 * beatsPerBar) / (beatTimesSec[b1] - beatTimesSec[b0]) if (b1 < len(beatTimesSec) and (beatTimesSec[b1] - beatTimesSec[b0]) >= 0.25) else tempoBpm
+        fv, ch, tv, g, st = _computeBarThematicFeatures(bNotes, beatsPerBar, tempoBpm=barBpm)
         barVecs[mNum], barChromas[mNum], barTexVecs[mNum] = fv, ch, tv
         barInferredGrid[mNum], barStats[mNum] = g, st
     return barNotesIdx, barVecs, barChromas, barTexVecs, barInferredGrid, barStats

@@ -120,7 +120,7 @@ def _promoteFamilyDynamics(
     promotedIndices: set[int] = set()
 
     for fam, (rLo, rHi) in rtree.familySpans.items():
-        if rHi - rLo < 2:
+        if rHi - rLo < 1:
             continue
         for bIdx in range(nBars):
             tStart, tEnd = bIdx * barSec, (bIdx + 1) * barSec
@@ -373,15 +373,27 @@ def _extendTempoCurve(
     return endK
 
 
+def _buildDetectedTempoCurve(
+    bt: np.ndarray, dts: np.ndarray, idx: int, endK: int, direction: int,
+) -> TempoCurveEvent | None:
+    startIdx = 1 if (direction > 0 and idx == 0 and endK - idx >= 4) else idx
+    startBpm = round(60.0 / max(0.15, float(np.mean(dts[startIdx : startIdx + 2]))), 2)
+    endBpm = round(60.0 / max(0.15, float(np.mean(dts[endK - 2 : endK]))), 2)
+    if (direction > 0 and endBpm >= startBpm) or (direction < 0 and endBpm <= startBpm):
+        return None
+    return TempoCurveEvent(
+        label="rit." if direction > 0 else "accel.",
+        startSec=round(float(bt[startIdx]), 4),
+        endSec=round(float(bt[endK]), 4),
+        startBpm=startBpm,
+        endBpm=endBpm,
+    )
+
+
 def _detectTempoCurves(
-    structure: StructureMap | None,
-    notes: list[NoteEvent],
-    cfg: ConductorConfig,
+    structure: StructureMap | None, notes: list[NoteEvent], cfg: ConductorConfig,
 ) -> list[TempoCurveEvent]:
-    """
-    Detect sustained gradual ritardando (`rit.`) and accelerando (`accel.`) tempo curves
-    from StructureMap beat trajectories, rejecting subito step changes and inverted directions.
-    """
+    """Detect sustained gradual rit./accel. curves from StructureMap beat trajectories."""
     beatTimes = _collectTempoBeatTimes(structure, notes)
     if len(beatTimes) < 5:
         return []
@@ -415,18 +427,9 @@ def _detectTempoCurves(
             and _isGradualNotSubito(segDt, direction, meanDt)
         ):
             endK = _extendTempoCurve(dts, valid, idx + win, direction, meanDt)
-            startBpm = round(60.0 / max(0.15, float(np.mean(dts[idx : idx + 2]))), 2)
-            endBpm = round(60.0 / max(0.15, float(np.mean(dts[endK - 2 : endK]))), 2)
-            if (direction > 0 and endBpm < startBpm) or (direction < 0 and endBpm > startBpm):
-                curves.append(
-                    TempoCurveEvent(
-                        label="rit." if direction > 0 else "accel.",
-                        startSec=round(float(bt[idx]), 4),
-                        endSec=round(float(bt[endK]), 4),
-                        startBpm=startBpm,
-                        endBpm=endBpm,
-                    )
-                )
+            curve = _buildDetectedTempoCurve(bt, dts, idx, endK, direction)
+            if curve is not None:
+                curves.append(curve)
                 idx = endK
                 continue
         idx += 1

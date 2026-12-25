@@ -492,7 +492,6 @@ def runGlobalController(
     smoothBeatBpms, jitterBefore, jitterAfter, driftMs = _smoothConnectedTempoWave(
         baseProfile.beatTemposBpm, suddenBeats, _fermataBeatIndices(baseGraph.formMarkers, beatsPerBar, nBeats), 1.65
     )
-    syncedBts = _reintegrateBeatTimesFromBpms(bts, smoothBeatBpms)
 
     beatSpans, rawBeatRmsDb = _measureBeatSpansAndRms(
         audio, sampleRate, bts, baseGraph.durationSec, baseGraph.tempoBpm, max(1, nBeats)
@@ -516,7 +515,7 @@ def runGlobalController(
     if nBeats > 0:
         hiddenBeatDyns, hiddenDynTransitions = solveMusesoundsInverseBeatDynamics(
             shapedNotes, baseGraph.pedals, beatSpans, smoothBeatRmsDb,
-            suddenBeats, suddenBars, beatsPerBar, primaryArch, hysteresisDb=2.0,
+            suddenBeats, suddenBars, beatsPerBar, primaryArch, hysteresisDb=3.4,
             printedBarDyns=printedBarDyns,
         )
     else:
@@ -527,10 +526,10 @@ def runGlobalController(
         activeNotes=shapedNotes,
     )
     motifGraph = buildScoreMotifGraph(
-        notes=shapedNotes, nBars=nBars, beatTimesSec=syncedBts, tempoBpm=baseGraph.tempoBpm, beatsPerBar=beatsPerBar,
+        notes=shapedNotes, nBars=nBars, beatTimesSec=bts, tempoBpm=baseGraph.tempoBpm, beatsPerBar=beatsPerBar,
     )
     finalNotes, preferredGrids, populisDescs, artCleared = _runPopulisNodeConsensus(
-        shapedNotes, nBars, syncedBts, baseGraph.tempoBpm, beatsPerBar, suddenBars, motifGraph=motifGraph,
+        shapedNotes, nBars, bts, baseGraph.tempoBpm, beatsPerBar, suddenBars, motifGraph=motifGraph,
     )
     return _assembleGcOutput(
         baseGraph, baseProfile, preset, finalNotes, sphereHairpins, smoothBeatBpms,
@@ -540,5 +539,4 @@ def runGlobalController(
             oct_fixed=octFixed, flips_fixed=flipsFixed, art_cleared=artCleared, dyn_changes=dynChanges,
             hidden_dyn_transitions=hiddenDynTransitions, n_sp_print=nSpPrint, n_sp_perf=nSpPerf, n_sp_knots=nSpKnots,
         ),
-        syncedBeatTimes=syncedBts,
     )

@@ -51,7 +51,8 @@ def _addFormMarkerBreakpoints(
         if fm.markerType in ("rehearsal", "coda", "segno"):
             _addBarCut(mIdx, bpb, nBeats, nBars, suddenBeats, suddenBars)
         elif fm.markerType in ("double_barline", "final_barline"):
-            _addBarCut(mIdx + 1, bpb, nBeats, nBars, suddenBeats, suddenBars)
+            cutIdx = mIdx if getattr(fm, "placement", "right") == "left" else (mIdx + 1)
+            _addBarCut(cutIdx, bpb, nBeats, nBars, suddenBeats, suddenBars)
         elif fm.markerType == "fermata":
             for bK in ((mIdx + 1) * bpb - 1, (mIdx + 1) * bpb):
                 if 0 < bK < nBeats:
@@ -80,7 +81,8 @@ def _addTempoCliffBreakpoints(
         stepRatio = abs(math.log2(max(20.0, nextMed) / max(20.0, prevMed)))
         localStep = abs(math.log2(max(20.0, bpmArr[k]) / max(20.0, bpmArr[k - 1])))
         twoStep = abs(math.log2(max(20.0, bpmArr[min(nBeats - 1, k + 1)]) / max(20.0, bpmArr[k - 1])))
-        isCliff = stepRatio >= 0.36 and (localStep >= 0.28 or (k + 1 < nBeats and twoStep >= 0.36 and localStep >= 0.16))
+        sameDir = k + 1 < nBeats and (bpmArr[k] - bpmArr[k - 1]) * (bpmArr[k + 1] - bpmArr[k]) > 0.0
+        isCliff = stepRatio >= 0.36 and (localStep >= 0.28 or (sameDir and twoStep >= 0.44 and localStep >= 0.22))
         if isCliff:
             suddenBeats.add(k)
             mIdx = k // bpb
@@ -406,7 +408,7 @@ def solveMusesoundsInverseBeatDynamics(
     suddenBars: set[int],
     beatsPerBar: int,
     primaryArchetype: InstrumentArchetype = "hammered_plucked_poly",
-    hysteresisDb: float = 2.0,
+    hysteresisDb: float = 2.8,
     printedBarDyns: list[str] | None = None,
 ) -> tuple[list[str], int]:
     """Sprint 2 + FIX-05 Empirical MuseSounds Inverse Transfer Solver (`<dynamics print-object="no">`)."""
@@ -445,12 +447,14 @@ def solveMusesoundsInverseBeatDynamics(
 def _blendAnchoredNorm(val: float, pLo: float, span: float, trust: float, absLo: float, absSpan: float) -> float:
     rel = float(np.clip((val - pLo) / span, 0.0, 1.0))
     ab = float(np.clip((val - absLo) / absSpan, 0.0, 1.0))
-    return (1.0 - 0.5 * trust) * ab + 0.5 * trust * rel
+    return (1.0 - trust) * ab + trust * rel
 
 
 def _barCombinedRank(rmsN: float, velN: float, noteCount: int, mI: int, nBars: int, maxRank: float) -> float:
     isPeak = noteCount > 0 and (mI == nBars - 1 or (mI >= 1 and rmsN < velN - 0.25))
     comb = (0.35 * rmsN + 0.65 * velN) if isPeak else (0.58 * rmsN + 0.42 * velN)
+    if maxRank >= 7.0:
+        return float(np.interp(comb, (0.0, 0.06, 0.50, 0.90, 1.0), (0.0, 1.0, 3.45, 6.10, maxRank)))
     return float(np.clip(comb * maxRank, 0.0, maxRank))
 
 
@@ -465,7 +469,7 @@ def _computeRawPrintedRanks(
     activeRms = barRmsDb[:nBars][activeMask]
     rmsSrc = activeRms if len(activeRms) >= 2 else barRmsDb[:nBars]
     rmsP10, rmsP95 = float(np.percentile(rmsSrc, 10)), float(np.percentile(rmsSrc, 95))
-    rmsTrust, rmsSpan = float(np.clip((rmsP95 - rmsP10) / 18.0, 0.0, 1.0)), max(6.0, rmsP95 - rmsP10)
+    rmsTrust, rmsSpan = float(np.clip((rmsP95 - rmsP10 - 1.5) / 3.5, 0.0, 1.0)), max(3.0, rmsP95 - rmsP10)
 
     activeVels = barPeakVel[:nBars][activeMask]
     velP03, velP95 = (
@@ -473,7 +477,7 @@ def _computeRawPrintedRanks(
         if len(activeVels) >= 4
         else (42.0, 112.0)
     )
-    velTrust, velSpan = float(np.clip((velP95 - velP03) / 48.0, 0.0, 1.0)), max(12.0, velP95 - velP03)
+    velTrust, velSpan = float(np.clip((velP95 - velP03 - 10.0) / 20.0, 0.0, 1.0)), max(12.0, velP95 - velP03)
 
     rawRanks = np.zeros(nBars, dtype=np.float64)
     for mI in range(nBars):

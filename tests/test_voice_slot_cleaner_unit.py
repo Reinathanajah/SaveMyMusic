@@ -345,3 +345,26 @@ def test_rf2b3_32_syncopated_legato_pedal_detected_via_offset_sec_while_released
         pedSpans=[(0.12, 2.00)], spbFallback=0.5,
     )
     assert slotsDry[0][0].endDiv <= 12
+
+
+def test_ghp06_pedaled_non_staccato_uses_raw_duration_p75_while_dry_respects_trimmed() -> None:
+    """[GHP-06] Pedaled non-staccato chord uses rawDurationSec p75 to avoid rest inflation; dry chord still uses durationSec."""
+    bts5 = [k * 0.5 for k in range(5)]
+    nPed = NoteEvent(
+        instrumentId="piano_lh", midiPitch=48, onsetSec=0.125, offsetSec=0.220,
+        rawDurationSec=0.50, velocity=80,
+    )
+    slotsPed = _cleanSingleChordSlot(
+        sDiv=6, eDiv=24, gName="1/16", notesU=[nPed], nxtS=30,
+        measureDivs=96, beatGrids=["1/16"] * 4, bts=bts5,
+        pedSpans=[(0.0, 0.70)], spbFallback=0.5,
+    )
+    assert slotsPed[0][0].endDiv >= 24, f"Pedaled chord chopped despite rawDurationSec=0.50: {slotsPed[0][0]}"
+
+    slotsDry = _cleanSingleChordSlot(
+        sDiv=6, eDiv=24, gName="1/16", notesU=[nPed], nxtS=30,
+        measureDivs=96, beatGrids=["1/16"] * 4, bts=bts5,
+        pedSpans=[], spbFallback=0.5,
+    )
+    assert slotsDry[0][0].endDiv <= 18, f"Dry chord failed raw-duration cap: {slotsDry[0][0]}"
+

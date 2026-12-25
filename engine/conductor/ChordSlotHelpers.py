@@ -128,7 +128,7 @@ def _isUniformSubdivisionBeat(
     if fracs[0] > min(0.18, 0.90 * idealStep):
         return False
     maxDev = max(abs(fracs[k] - k * idealStep) for k in range(kReq))
-    return maxDev <= min(0.11, 0.42 * idealStep)
+    return maxDev <= min(0.14, 0.52 * idealStep)
 
 
 def _alignEqualCardinalityBeatClusters(
@@ -186,7 +186,12 @@ def _activeSustainEndSec(
     offsetSec: float | None = None,
 ) -> float | None:
     """Return latest sustain pedal release active before/at note release (no +160ms future lookahead)."""
-    maxStart = min(offsetSec + 0.03, t0 + 0.16) if offsetSec is not None else (t0 + 0.03)
+    if offsetSec is None:
+        maxStart = t0 + 0.03
+    elif offsetSec >= t0 + 0.08:
+        maxStart = max(offsetSec, min(offsetSec + 0.06, t0 + 0.14))
+    else:
+        maxStart = min(offsetSec + 0.03, t0 + 0.14)
     bestEnd: float | None = None
     for ps, pe in pedSpans:
         if ps <= maxStart and pe >= t0 + 0.02:

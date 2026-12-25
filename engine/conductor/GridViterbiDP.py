@@ -180,6 +180,21 @@ def _localMedianBeatDur(beatDurs: list[float], bIdx: int, fallback: float) -> fl
     return max(0.12, float(med))
 
 
+def _hasBothDenseNeighbors(bIdx: int, nAttacks: list[int], minCnt: int = 7) -> bool:
+    return bIdx > 0 and nAttacks[bIdx - 1] >= minCnt and bIdx + 1 < len(nAttacks) and nAttacks[bIdx + 1] >= minCnt
+
+
+def _hasAnyDenseNeighbor(bIdx: int, nAttacks: list[int], minCnt: int = 7) -> bool:
+    return (bIdx > 0 and nAttacks[bIdx - 1] >= minCnt) or (bIdx + 1 < len(nAttacks) and nAttacks[bIdx + 1] >= minCnt)
+
+
+def _isMetronomic32ndAttacks(attacks: list[float] | None) -> bool:
+    if not attacks:
+        return True
+    e32 = sum(_snapBeatFractionError(f, 3) for f in attacks) / float(len(attacks))
+    return e32 <= 0.015
+
+
 def _isGenuine32ndBeat(
     bIdx: int,
     cnt: int,
@@ -188,14 +203,18 @@ def _isGenuine32ndBeat(
     beatDurs: list[float],
     medianSpb: float,
     inSextupletCtx: bool,
+    pop124: bool = False,
+    attacks: list[float] | None = None,
 ) -> bool:
     localSpb = _localMedianBeatDur(beatDurs, bIdx, medianSpb)
-    if beatDurs and beatDurs[bIdx] > 1.12 * localSpb:
+    limitSpb = min(localSpb, medianSpb) if pop124 else localSpb
+    if beatDurs and beatDurs[bIdx] > 1.12 * limitSpb:
         return False
     if inSextupletCtx:
-        nBeats = len(nAttacks)
-        nbr7 = (bIdx > 0 and nAttacks[bIdx - 1] >= 7) or (bIdx + 1 < nBeats and nAttacks[bIdx + 1] >= 7)
-        return (cnt >= 8 and mdt <= 0.132) or (cnt >= 7 and mdt <= 0.125 and nbr7)
+        bothNbr7 = _hasBothDenseNeighbors(bIdx, nAttacks, 7)
+        nbr7 = _hasAnyDenseNeighbor(bIdx, nAttacks, 7)
+        cand = (cnt >= 8 and (mdt <= 0.1255 or (mdt <= 0.128 and nbr7))) or (cnt == 7 and mdt <= 0.115 and bothNbr7)
+        return cand and _isMetronomic32ndAttacks(attacks)
     return (cnt >= 8 and mdt <= 0.142) or (cnt >= 7 and mdt <= 0.128)
 
 
@@ -302,6 +321,15 @@ def _computePopulisGridBonus(
     return 0.0
 
 
+def _isPopulisSextupletBar(populisPreferredGrids: dict[int, str] | None, mNum: int) -> bool:
+    if not populisPreferredGrids:
+        return False
+    if populisPreferredGrids.get(mNum) == "1/24" or populisPreferredGrids.get(mNum - 1) == "1/24":
+        return True
+    sextCnt = sum(1 for g in populisPreferredGrids.values() if g == "1/24")
+    return sextCnt >= max(4, len(populisPreferredGrids) // 3)
+
+
 def _beatGridEmissionCost(
     bIdx: int,
     gName: GridName,
@@ -320,10 +348,10 @@ def _beatGridEmissionCost(
     step = _GRID_STEPS[gName]
     nbrDense, bothNbrDense = _neighborDensityFlags(bIdx, nAttacks)
     mNum = _resolveMeasureNumber(bIdx, beatsPerMeasure, attacks=attacks, downbeatBeatIndices=downbeatBeatIndices)
-    pop124 = bool(populisPreferredGrids and populisPreferredGrids.get(mNum) == "1/24")
+    pop124 = _isPopulisSextupletBar(populisPreferredGrids, mNum)
     inSextupletCtx = pop124 or (nbrDense and bothNbrDense)
     isGenuine32nd = _isGenuine32ndBeat(
-        bIdx, cnt, medDts[bIdx], nAttacks, beatDurs, medianSpb, inSextupletCtx
+        bIdx, cnt, medDts[bIdx], nAttacks, beatDurs, medianSpb, inSextupletCtx, pop124=pop124, attacks=attacks
     )
     isGrace16th = _isBinary16thWithGrace(attacks)
 

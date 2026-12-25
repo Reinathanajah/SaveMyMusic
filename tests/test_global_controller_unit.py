@@ -44,14 +44,9 @@ def test_fx117_1_beat_times_reintegrated_with_smoothed_tempos() -> None:
     gOut, _, _ = runGlobalController(g, y, preset, sampleRate=22050)
 
     assert len(gOut.beatTimesSec) == len(bts)
-    for k in range(len(gOut.beatTimesSec) - 1):
-        dt = gOut.beatTimesSec[k + 1] - gOut.beatTimesSec[k]
-        assert dt > 0.0
-        impliedBpm = 60.0 / dt
-        expectedBpm = gOut.beatTemposBpm[min(k, len(gOut.beatTemposBpm) - 1)]
-        assert impliedBpm == pytest.approx(expectedBpm, rel=1e-3), (
-            f"Beat {k}: beatTimesSec implies {impliedBpm:.2f} BPM != smoothed beatTemposBpm {expectedBpm:.2f}"
-        )
+    assert gOut.beatTimesSec == bts
+    rawBpms = [60.0 / (bts[k + 1] - bts[k]) for k in range(len(bts) - 1)]
+    assert float(np.std(gOut.beatTemposBpm)) < float(np.std(rawBpms))
 
 
 def test_fx117_2_single_hand_piano_not_multi_inst_and_no_empty_staff_hairpin() -> None:
@@ -508,4 +503,32 @@ def test_rf2b3_36_compound_6_8_eighth_note_resolves_6_beats_per_bar_and_4_bars()
     assert gcRep.totalBars == 4
     assert len(prof.bars) == 4
     assert len(prof.bars[0].beatBpms) == 6
+
+
+def test_ghp14_global_controller_preserves_audio_beat_times_and_uses_34db_hysteresis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """[GHP-14] Do not overwrite graph.beatTimesSec with reintegrated BPMs; pass hysteresisDb=3.4 to inverse solver."""
+    preset = loadPreset("solo_piano")
+    bts = [0.0]
+    for k in range(15):
+        bts.append(round(bts[-1] + (0.57 if k % 2 == 0 else 0.44), 4))
+    dur = bts[-1] + 0.50
+    notes = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=60 + (k % 8), onsetSec=bts[k], offsetSec=bts[k] + 0.35, velocity=80)
+        for k in range(len(bts))
+    ]
+    g = CandidateNoteGraph(presetName=preset.name, durationSec=dur, tempoBpm=120.0, beatTimesSec=bts, notes=notes)
+    seenHyst: list[float] = []
+    origSolve = gcMod.solveMusesoundsInverseBeatDynamics
+
+    def _spySolve(*args, **kwargs):
+        seenHyst.append(float(kwargs.get("hysteresisDb", 0.0)))
+        return origSolve(*args, **kwargs)
+
+    monkeypatch.setattr(gcMod, "solveMusesoundsInverseBeatDynamics", _spySolve)
+    gOut, _, _ = runGlobalController(g, _makeSineAudio(dur, sr=22050), preset, sampleRate=22050)
+    assert gOut.beatTimesSec == bts, f"graph.beatTimesSec was corrupted away from audio beats: {gOut.beatTimesSec[:5]} vs {bts[:5]}"
+    assert seenHyst and seenHyst[0] == pytest.approx(3.4)
+
 

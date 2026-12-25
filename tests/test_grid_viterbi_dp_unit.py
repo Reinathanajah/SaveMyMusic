@@ -408,3 +408,44 @@ def test_rf2b3_27_binary_16th_with_single_7note_32nd_beat_not_hijacked_to_sextup
             )
     sextGrids = selectOptimalBeatGridsDp(sextNotes, tempoBpm=120.0, totalBeats=5, beatTimesSec=bts)
     assert sextGrids == ["1/24", "1/24", "1/24", "1/24", "1/24"]
+
+
+def test_rf3b2_09_sextuplet_context_blocks_7note_32nd_leak_and_inherits_prev_bar_pop124() -> None:
+    """[RF3B2-09] In sextuplet context, 7-attack beat with only 1 nbr>=7 (or mdt=0.120) must NOT flip to 1/32, & mNum-1 pop124 protects bar boundary."""
+    from engine.conductor.GridViterbiDP import _isGenuine32ndBeat
+
+    # (a) One-sided neighbor >= 7 with cnt=7, mdt=0.120 inside sextuplet context must return False
+    assert _isGenuine32ndBeat(
+        bIdx=1, cnt=7, mdt=0.120, nAttacks=[6, 7, 7, 6], beatDurs=[0.46] * 4, medianSpb=0.46, inSextupletCtx=True
+    ) is False
+    # Genuine both-sided >=7 with crisp mdt=0.110 still returns True
+    assert _isGenuine32ndBeat(
+        bIdx=1, cnt=7, mdt=0.110, nAttacks=[7, 7, 7, 6], beatDurs=[0.46] * 4, medianSpb=0.46, inSextupletCtx=True
+    ) is True
+
+    # (b) Bar 2 Beat 0 inheriting pop124 from Bar 1 ({1: "1/24"}) rejects 7-attack 1/32 leak (mdt=0.125)
+    cBar2 = _beatGridEmissionCost(
+        bIdx=4,
+        gName="1/32",
+        beatAttacks=[[0.0, 0.16, 0.33, 0.50, 0.66, 0.83]] * 4 + [[k * 0.125 for k in range(7)]],
+        nAttacks=[6, 6, 6, 6, 7],
+        medDts=[0.166, 0.166, 0.166, 0.166, 0.125],
+        isClearTriplet=[False] * 5,
+        populisPreferredGrids={1: "1/24"},
+        beatsPerMeasure=4.0,
+        beatDurs=[0.46] * 5,
+        medianSpb=0.46,
+    )
+    assert cBar2 >= 4.0, f"Bar 2 Beat 0 failed to inherit Bar 1 pop124 sextuplet protection: cost={cBar2}"
+
+
+def test_ghp12_sextuplet_ctx_blocks_isolated_sloppy_8attack_32nd_leak() -> None:
+    """[GHP-12] In sextuplet ctx, cnt=8 with mdt=0.127 (>0.1255) & no nbr>=7 must NOT flip to 1/32, while nbr7=True still passes."""
+    assert _isGenuine32ndBeat(
+        bIdx=1, cnt=8, mdt=0.127, nAttacks=[6, 8, 6, 6], beatDurs=[0.46] * 4, medianSpb=0.46, inSextupletCtx=True
+    ) is False
+    assert _isGenuine32ndBeat(
+        bIdx=1, cnt=8, mdt=0.127, nAttacks=[6, 8, 7, 6], beatDurs=[0.46] * 4, medianSpb=0.46, inSextupletCtx=True
+    ) is True
+
+
