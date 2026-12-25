@@ -56,11 +56,11 @@ MIN_CODEC_WEIGHT: float = 0.12
 
 # Per-codec analytical raised-cosine parameters: (cornerHz, ceilingHz, hfFloor, subBassFloor)
 _CODEC_CURVE_PARAMS: dict[str, tuple[float, float, float, float]] = {
-    "youtube_opus128": (2600.0, 15000.0, 0.24, 0.74),
-    "youtube_aac128": (2450.0, 14000.0, 0.18, 0.70),
-    "social_lossy_mix": (2350.0, 13500.0, 0.16, 0.68),
-    "repost_mp3_128": (2150.0, 12800.0, 0.14, 0.66),
-    "tiktok_aac96": (1900.0, 11500.0, 0.12, 0.62),
+    "youtube_opus128": (5500.0, 15000.0, 0.24, 0.74),
+    "youtube_aac128": (5200.0, 14000.0, 0.18, 0.70),
+    "social_lossy_mix": (5000.0, 13500.0, 0.16, 0.68),
+    "repost_mp3_128": (4600.0, 12800.0, 0.14, 0.66),
+    "tiktok_aac96": (4200.0, 11500.0, 0.12, 0.62),
 }
 
 # 4-platform social media lossy channel bank (noisy Kraus-like channel ensemble):

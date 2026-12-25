@@ -300,7 +300,7 @@ class NMFConfig(CamelModel):
     activationRelThreshold: float = Field(default=0.28, gt=0.0, le=1.0)
     activationAbsFloor: float = Field(default=0.015, ge=0.0)
     instrumentActivityRatio: float = Field(default=0.09, ge=0.0, le=1.0)
-    minNoteDurationSec: float = Field(default=0.04, gt=0.0)  # <= appoggiaturaMaxSec (0.080s) & < 1/32 @ 180 BPM
+    minNoteDurationSec: float = Field(default=0.04, gt=0.0)
     mergeGapSec: float = Field(default=0.08, ge=0.0)
     maxPolyphonyPerInstrument: int = Field(default=2, ge=1)
     enableLowRegisterAnchor: bool = True

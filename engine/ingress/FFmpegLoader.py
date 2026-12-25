@@ -20,7 +20,7 @@ _FFPROBE_TIMEOUT_SEC: float = 30.0
 _FFMPEG_TIMEOUT_SEC: float = 300.0
 _SOUNDFILE_FAST_EXTS: frozenset[str] = frozenset({".wav", ".flac", ".ogg", ".aiff", ".aif"})
 
-_LEAD_IN_HPF_HZ: float = 35.0
+_LEAD_IN_HPF_HZ: float = 65.0
 _IMMEDIATE_TONAL_MIN_HZ: float = 65.0
 _TONAL_LOCAL_SNR_MIN_DB: float = 24.0
 _IMPULSIVE_CREST_MIN_DB: float = 14.0

@@ -548,3 +548,16 @@ def test_rf2_03_reject_bool_sample_rate_and_lead_in(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="sampleRate"):
         fl.exportSlice(dummy, tmp_path / "out.wav", 0.0, 1.0, sampleRate=True)  # type: ignore[arg-type]
 
+
+def test_ghp24_lead_in_hpf_65hz_rejects_50hz_stage_hum() -> None:
+    """[GHP-24] _LEAD_IN_HPF_HZ is 65.0 Hz so 50 Hz concert-stage hum does not trigger false 0.0s lead-in."""
+    assert fl._LEAD_IN_HPF_HZ == pytest.approx(65.0)
+    sr = 44100
+    t = np.arange(sr * 2, dtype=np.float64) / float(sr)
+    n0 = int(round(0.500 * sr))
+    aHum = (10.0 ** (-40.0 / 20.0)) * np.sqrt(2.0)
+    sig = aHum * np.sin(2.0 * np.pi * 50.0 * t)
+    sig[n0:] += 0.30 * np.sin(2.0 * np.pi * 330.0 * t[: len(t) - n0])
+    li = fl.detectAudioLeadInSec(sig.astype(np.float32), sr)
+    assert abs(li - 0.500) <= 0.015, f"50 Hz stage hum broke lead-in: got {li:.4f}s"
+

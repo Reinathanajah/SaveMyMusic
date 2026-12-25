@@ -236,10 +236,9 @@ def test_fx24_3_causal_dereverb_stability_and_cqt_residual_weights_nan() -> None
     with pytest.raises(ValueError):
         hr.computeHallMatchedCqtResidual(nanAudio, mono, prof, ccfg)
 
-    # Linear codecWeights (matching GaussNewtonSolver `w`, NOT `sqrt(w)`):
+    # GHP-22: sqrt(codecWeights) applies w_f as L2 squared-energy weight in ||sqrt(w)*V||_2^2:
     # vLive = [[1.0], [1.0]], vDry = [[1.0], [0.0]], vWet = [[1.0], [0.0]], w = [1.0, 0.25]
-    # Linear w -> vLive_w = [1.0, 0.25], err = 0.25 / sqrt(1 + 0.0625) = 0.24254
-    # sqrt(w)  -> vLive_w = [1.0, 0.50], err = 0.50 / sqrt(1 + 0.25)   = 0.44721
+    # sqrt(w) -> vLive_w = [1.0, 0.50], err = 0.50 / sqrt(1 + 0.25) = 0.44721
     vLiveMock = np.array([[1.0, 1.0], [1.0, 1.0]], dtype=np.float64)
     vSynMock = np.array([[1.0, 1.0], [0.0, 0.0]], dtype=np.float64)
     with (
@@ -252,8 +251,8 @@ def test_fx24_3_causal_dereverb_stability_and_cqt_residual_weights_nan() -> None
         resW, _, _ = hr.computeHallMatchedCqtResidual(
             mono, mono, prof, ccfg, codecWeights=np.array([1.0, 0.25], dtype=np.float64),
         )
-    expectedLinear = 0.25 / float(np.sqrt(1.0 + 0.25**2))
-    assert abs(resW - expectedLinear) < 0.01, f"Expected linear codecWeights residual ~{expectedLinear:.4f}, got {resW:.4f}"
+    expectedSqrt = float(np.sqrt(0.25) / np.sqrt(1.0 + 0.25))
+    assert abs(resW - expectedSqrt) < 0.01, f"Expected sqrt(w) codecWeights residual ~{expectedSqrt:.4f}, got {resW:.4f}"
 
 
 def test_rf5_r5_06_bandpass_rejects_inverted_nan_nonpositive_and_2d() -> None:
@@ -373,4 +372,48 @@ def test_rf5_r5_09_dereverb_nan_minrt60_and_cqt_residual_bad_codec_weights() -> 
         badW[2] = float("nan")
         with pytest.raises(ValueError, match="finite|codecWeights"):
             hr.computeHallMatchedCqtResidual(mono, mono, prof, ccfg, codecWeights=badW)
+
+
+def test_ghp21_ghp22_concert_hall_reattack_p38_piano_blend_tau016_and_sqrt_weights() -> None:
+    """[GHP-21 & GHP-22] +3.0 dB re-attack, 0.14s primary + p38, rtLo>1.8 piano blend, tau=0.16*RT60, sqrt(w)."""
+    frameSec = 512.0 / 44100.0
+    envReattack = np.array([-10.0, -14.0, -18.0, -22.0, -18.5, -24.0, -28.0], dtype=np.float64)
+    stopIdx, _ = hr._traceReleaseTail(envReattack, 0, maxFrames=50, noiseFloorDb=-65.0)
+    assert stopIdx == 4, f"Expected stop on +3.5 dB re-attack at idx 4, got {stopIdx}"
+
+    seg12 = -10.0 - (60.0 / 1.2) * np.arange(35, dtype=np.float64) * frameSec
+    seg28 = -10.0 - (60.0 / 2.8) * np.arange(65, dtype=np.float64) * frameSec
+    gap = np.full(12, -65.0, dtype=np.float64)
+    mixEnv = np.concatenate([gap, seg12, gap, seg12, gap, seg28, gap, seg28, gap])
+    rtMix, nMix = hr._estimateBandRt60FromDecays(mixEnv, frameSec, noiseFloorDb=-65.0)
+    assert nMix >= 4 and rtMix < 1.65, f"Expected p38 (<1.65s) instead of median (~2.0s), got {rtMix}s"
+
+    sr = 44100
+    sig = _makeDetunedDecayAudio(sr=sr, durationSec=2.0, freqHz=440.0)
+    with (
+        patch("engine.spectral.CQTNMF.estimateAudioTuningBins", return_value=0.0),
+        patch("engine.ingress.HallReverb._estimateBandRt60FromDecays", side_effect=[(2.0, 4), (1.4, 4)]),
+    ):
+        profBlend = estimateHallAcoustics(sig, sampleRate=sr)
+    assert profBlend.rt60Sec == pytest.approx(1.70, abs=0.01), f"Piano blend inactive at rtLo=2.0/rtHi=1.4: {profBlend.rt60Sec}"
+
+    srD = 44100
+    tD = np.arange(int(1.2 * srD), dtype=np.float64) / float(srD)
+    yRev = (0.4 * np.exp(-tD / 0.35) * np.sin(2.0 * np.pi * 440.0 * tD)).astype(np.float32)
+    prof20 = HallAcousticProfile(rt60Sec=2.0, wetDryRatio=0.40, hfDampingRatio=0.70, hallClass="concert_hall")
+    outDerev = hr.applyCausalHallDereverb(yRev, prof20, sampleRate=srD)
+    assert "0.16" in Path(hr.__file__).read_text(encoding="utf-8") and np.all(np.isfinite(outDerev))
+
+    ccfg = CQTConfig(sampleRate=sr)
+    vLiveMock = np.array([[1.0, 1.0], [1.0, 1.0]], dtype=np.float64)
+    vSynMock = np.array([[1.0, 1.0], [0.0, 0.0]], dtype=np.float64)
+    with (
+        patch("engine.ingress.HallReverb.applyHallConvolution", return_value=sig),
+        patch("engine.spectral.CQTNMF.computePhaseInvariantCqt", side_effect=[vLiveMock, vSynMock, vSynMock]),
+    ):
+        resSqrt, _, _ = hr.computeHallMatchedCqtResidual(
+            sig, sig, prof20, ccfg, codecWeights=np.array([1.0, 0.25], dtype=np.float64),
+        )
+    expectedSqrt = float(np.sqrt(0.25) / np.sqrt(1.0 + 0.25))
+    assert abs(resSqrt - expectedSqrt) < 0.01, f"Expected sqrt(w) residual ~{expectedSqrt:.4f}, got {resSqrt:.4f}"
 

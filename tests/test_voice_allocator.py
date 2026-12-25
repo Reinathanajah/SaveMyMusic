@@ -395,3 +395,43 @@ def test_rf2_05_case_a_contiguous_bottom_up_prevents_pitch_crossing() -> None:
     # 5. Case B regression: [E5 (2.0s), C4 (0.25s), C2 (2.0s)] -> {76:1, 60:2, 36:2}
     resCaseB = assignDuplicateTailVoices([_note(76, 0.0, 2.0), _note(60, 0.0, 0.25), _note(36, 0.0, 2.0)])
     assert {n.midiPitch: n.voice for n in resCaseB} == {76: 1, 60: 2, 36: 2}
+
+
+def test_rf3b2_10_piano_lh_case_b_blocked_without_two_moving_lower_attacks() -> None:
+    """[RF3B2-10] piano_lh Case B (upper longer than lower) must stay Voice 1 unless >=2 lower attacks move beneath it."""
+    # (a) Isolated LH chord where upper note holds longer (0 moving lower attacks) -> NO spurious Voice 2 (XML Voice 6)!
+    lhChord = [
+        _note(55, 0.0, 1.2, inst="piano_lh"),
+        _note(43, 0.0, 0.25, inst="piano_lh"),
+    ]
+    resSingle = assignDuplicateTailVoices(lhChord, tempoBpm=128.0)
+    assert all(n.voice == 1 for n in resSingle), f"Spurious LH Voice 2 created without moving lower voice: {resSingle}"
+
+    # (b) True LH counterpoint: sustained upper note (1.5s) over >=2 moving lower bass attacks -> splits cleanly into V1/V2
+    lhContra = [
+        _note(60, 0.0, 1.5, inst="piano_lh"),
+        _note(48, 0.0, 0.35, inst="piano_lh"),
+        _note(45, 0.45, 0.85, inst="piano_lh"),
+        _note(43, 0.90, 1.30, inst="piano_lh"),
+    ]
+    resContra = assignDuplicateTailVoices(lhContra, tempoBpm=120.0)
+    assert {n.midiPitch: n.voice for n in resContra} == {60: 1, 48: 2, 45: 2, 43: 2}
+
+
+def test_ghp10_no_false_lh_counterpoint_voice6_and_rh_fermata_case_b_guard() -> None:
+    """[GHP-10] Block non-simultaneous LH Voice 6 when no LH Voice 2 is active, and require >=0.90s & >=3.0x for non-moving RH Case B."""
+    lhArp = [
+        _note(52, 0.0, 1.2, inst="piano_lh"),
+        _note(45, 0.4, 0.9, inst="piano_lh"),
+    ]
+    resLh = assignDuplicateTailVoices(lhArp, tempoBpm=128.0)
+    assert all(n.voice == 1 for n in resLh), f"Non-simultaneous LH entry spawned false Voice 6: {resLh}"
+
+    rhFermata = [
+        _note(76, 0.0, 1.15, inst="piano_rh"),
+        _note(72, 0.0, 0.50, inst="piano_rh"),
+    ]
+    resRh = assignDuplicateTailVoices(rhFermata, tempoBpm=58.0)
+    assert all(n.voice == 1 for n in resRh), f"RH Bar-4 fermata chord split into Voice 2 without moving lower voice: {resRh}"
+
+

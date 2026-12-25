@@ -192,7 +192,7 @@ def _noiseFloorStopIndex(postRms: np.ndarray, peak: float) -> int:
 
 
 def _estimateTailDecaySec(tailAudio: np.ndarray, sr: int) -> float:
-    """Estimate exponential amplitude decay time constant tau (a(t) ~ exp(-t/tau)) via vectorized NumPy RMS."""
+    """Estimate t_10% (-20 dB amplitude decay time = tau * ln(10)) via vectorized NumPy RMS."""
     if sr <= 0:
         raise ValueError(f"sr must be > 0, got {sr}")
     x = np.asarray(tailAudio, dtype=np.float64)
@@ -202,7 +202,6 @@ def _estimateTailDecaySec(tailAudio: np.ndarray, sr: int) -> float:
         raise ValueError("_estimateTailDecaySec tailAudio contains NaN or Inf values")
     if x.size < 512:
         return 0.05
-    # 50 ms window spans > 1.37 cycles of A0 (27.5 Hz), preventing bass zero-crossing collapse
     win = max(256, min(x.size, int(round(0.050 * sr))))
     hop = max(128, win // 2)
     frames = sliding_window_view(x, win)[::hop]
@@ -216,18 +215,19 @@ def _estimateTailDecaySec(tailAudio: np.ndarray, sr: int) -> float:
     times = (np.arange(postRms.size, dtype=np.float64) * hop) / float(sr)
     stopIdx = _noiseFloorStopIndex(postRms, peak)
     tFit, yFit = times[:stopIdx], np.log(np.maximum(postRms[:stopIdx], 1e-12))
-    maxTau = max(10.0, (x.size / float(sr)) * 3.0)
+    maxT10 = max(10.0, (x.size / float(sr)) * 3.0)
+    ln10 = math.log(10.0)
     if tFit.size >= 3:
         tMean, yMean = float(np.mean(tFit)), float(np.mean(yFit))
         tVar = float(np.sum((tFit - tMean) ** 2))
         if tVar > 1e-9:
             slope = float(np.sum((tFit - tMean) * (yFit - yMean)) / tVar)
             if slope < -1e-4:
-                return float(np.clip(-1.0 / slope, 0.02, maxTau))
-    below = np.where(postRms <= peak * math.exp(-1.0))[0]
+                return float(np.clip((-1.0 / slope) * ln10, 0.02, maxT10))
+    below = np.where(postRms <= peak * 0.10)[0]
     if below.size > 0:
-        return float(np.clip(times[int(below[0])], 0.02, maxTau))
-    return float(np.clip(x.size / float(sr), 0.02, maxTau))
+        return float(np.clip(times[int(below[0])], 0.02, maxT10))
+    return float(np.clip(x.size / float(sr), 0.02, maxT10))
 
 
 def _sliceSinglePitchTemplate(

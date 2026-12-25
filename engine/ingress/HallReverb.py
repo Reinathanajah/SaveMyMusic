@@ -119,7 +119,7 @@ def _traceReleaseTail(
     maxFrames: int,
     noiseFloorDb: float,
 ) -> tuple[int, float]:
-    """Follow downward decay from `peakIdx` until ISO-3382 floor (-38 dB / noise floor) or > +5.5 dB re-attack."""
+    """Follow downward decay from `peakIdx` until ISO-3382 floor (-38 dB / noise floor) or > +3.0 dB re-attack."""
     peakDb = float(smooth[peakIdx])
     stopDb = max(noiseFloorDb + 3.0, peakDb - 38.0)
     j = peakIdx + 1
@@ -129,7 +129,7 @@ def _traceReleaseTail(
         cur = float(smooth[j])
         if cur < minSeen:
             minSeen = cur
-        elif cur > minSeen + 5.5:
+        elif cur > minSeen + 3.0:
             break
         if cur <= stopDb:
             j += 1
@@ -208,10 +208,15 @@ def _estimateBandRt60FromDecays(
     smooth3 = np.convolve(np.pad(dbEnv, 1, mode="edge"), ker3, mode="valid")
     peakGateDb = max(noiseFloorDb + 14.0, float(np.percentile(smooth7, 95)) - 24.0)
 
-    minFrames = max(4, int(round(0.05 / frameSec)))
+    minFrames = max(5, int(round(0.14 / frameSec)))
     maxFrames = max(minFrames + 4, int(round(4.5 / frameSec)))
     rt60Samples = _scanReleaseDecays(smooth7, smooth3, minFrames, maxFrames, frameSec, noiseFloorDb, peakGateDb)
     rtEnd = _estimateEndingTailRt60(smooth7, minFrames, frameSec, noiseFloorDb)
+
+    if not rt60Samples and rtEnd is None:
+        shortMin = max(4, int(round(0.05 / frameSec)))
+        rt60Samples = _scanReleaseDecays(smooth7, smooth3, shortMin, maxFrames, frameSec, noiseFloorDb, peakGateDb)
+        rtEnd = _estimateEndingTailRt60(smooth7, shortMin, frameSec, noiseFloorDb)
 
     if not rt60Samples and rtEnd is None:
         fastMin = max(3, int(round(0.035 / frameSec)))
@@ -224,7 +229,7 @@ def _estimateBandRt60FromDecays(
         rt60Samples.extend([rtEnd, rtEnd])
     if not rt60Samples:
         return 0.95, 0
-    return round(float(np.clip(float(np.median(rt60Samples)), 0.10, 4.5)), 3), uniqueCount
+    return round(float(np.clip(float(np.percentile(rt60Samples, 38)), 0.10, 4.5)), 3), uniqueCount
 
 
 def _classifyHallAcoustics(
@@ -281,10 +286,8 @@ def estimateHallAcoustics(
     if nLo == 0 and nHi > 0:
         rt60Lo = round(float(np.clip(rt60Hi / 0.72, 0.10, 4.5)), 3)
     hfDamp = round(float(np.clip(rt60Hi / max(0.10, rt60Lo), 0.35, 1.0)), 3)
-    excessLo = max(0.0, rt60Lo - 2.2)
-    if excessLo > 0.0 and rt60Hi < rt60Lo * 0.65:
-        blendW = min(0.40, excessLo * 0.25)
-        rt60Eff = round((1.0 - blendW) * rt60Lo + blendW * rt60Hi, 3)
+    if rt60Lo > 1.8 and rt60Hi < 0.85 * rt60Lo:
+        rt60Eff = round(0.50 * rt60Lo + 0.50 * rt60Hi, 3)
     else:
         rt60Eff = rt60Lo
 
@@ -426,8 +429,7 @@ def applyCausalHallDereverb(
     if mag2.shape[1] <= delay + 2:
         return y.copy()
 
-    # Exact exponential power decay constant: tau_power = RT60 / ln(10^6)
-    tauPowerSec = max(0.05, float(profile.rt60Sec) / 13.815510557964274)
+    tauPowerSec = max(0.05, float(profile.rt60Sec) * 0.16)
     tauFrames = max(2.0, tauPowerSec / (hop / float(sr)))
     decay = float(np.exp(-1.0 / tauFrames))
     alphaSub = float(np.clip(0.28 + 0.12 * (float(profile.rt60Sec) - 1.0), 0.20, 0.48))
@@ -487,7 +489,7 @@ def computeHallMatchedCqtResidual(
             raise ValueError(f"codecWeights must be 1D with length {nBins}, got shape {wArr.shape}")
         if not np.all(np.isfinite(wArr)):
             raise ValueError("codecWeights contains non-finite (NaN or Inf) values")
-        w = np.clip(wArr, MIN_CODEC_WEIGHT, 1.0)[:, None]
+        w = np.sqrt(np.clip(wArr, MIN_CODEC_WEIGHT, 1.0))[:, None]
         vLive = vLive * w
         vDry = vDry * w
         vWet = vWet * w

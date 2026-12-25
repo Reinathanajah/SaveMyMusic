@@ -110,31 +110,30 @@ def test_fx32_1_silent_tail_no_1e5x_amplification_tailCqtNorm_and_no_nan_short_a
 
 
 def test_fx32_2_estimate_tail_decay_physics_bass_and_vectorized() -> None:
-    """FX32.2: _estimateTailDecaySec accurately recovers tau=0.3s vs 1.2s (including 27.5 Hz bass & pre-peak swell) using vectorized NumPy."""
+    """FX32.2 + GHP-28: _estimateTailDecaySec recovers t_10% = tau*ln(10) on mid/27.5 Hz bass & pre-peak swell."""
     import inspect
+    import math
     import numpy as np
 
     sr = 44100
+    ln10 = math.log(10.0)
     t = np.arange(int(2.0 * sr), dtype=np.float64) / sr
 
-    # Synthetic exponential decays: tau=0.3s and tau=1.2s on both mid (440 Hz) and bass A0 (27.5 Hz)
     for freqHz in (440.0, 27.5):
         sigFast = (0.5 * np.sin(2.0 * np.pi * freqHz * t) * np.exp(-t / 0.30)).astype(np.float32)
         sigSlow = (0.5 * np.sin(2.0 * np.pi * freqHz * t) * np.exp(-t / 1.20)).astype(np.float32)
-        tauFast = ot._estimateTailDecaySec(sigFast, sr)
-        tauSlow = ot._estimateTailDecaySec(sigSlow, sr)
-        assert abs(tauFast - 0.30) < 0.08, f"freq={freqHz}Hz tau=0.30s misestimated as {tauFast:.4f}s"
-        assert abs(tauSlow - 1.20) < 0.20, f"freq={freqHz}Hz tau=1.20s misestimated as {tauSlow:.4f}s"
+        t10Fast = ot._estimateTailDecaySec(sigFast, sr)
+        t10Slow = ot._estimateTailDecaySec(sigSlow, sr)
+        assert abs(t10Fast - 0.30 * ln10) < 0.16, f"freq={freqHz}Hz t_10%(tau=0.30s) misestimated as {t10Fast:.4f}s"
+        assert abs(t10Slow - 1.20 * ln10) < 0.45, f"freq={freqHz}Hz t_10%(tau=1.20s) misestimated as {t10Slow:.4f}s"
 
-    # Pre-peak swell (quiet first 100ms, then decay with tau=0.5s) must NOT collapse to 0.02s
     swell = np.zeros(int(2.0 * sr), dtype=np.float32)
     nPre = int(0.10 * sr)
     tDec = np.arange(len(swell) - nPre, dtype=np.float64) / sr
     swell[nPre:] = (0.5 * np.sin(2.0 * np.pi * 440.0 * tDec) * np.exp(-tDec / 0.50)).astype(np.float32)
-    tauSwell = ot._estimateTailDecaySec(swell, sr)
-    assert abs(tauSwell - 0.50) < 0.12, f"Pre-peak trigger collapsed tau to {tauSwell:.4f}s"
+    t10Swell = ot._estimateTailDecaySec(swell, sr)
+    assert abs(t10Swell - 0.50 * ln10) < 0.25, f"Pre-peak trigger collapsed t_10% to {t10Swell:.4f}s"
 
-    # Must be vectorized NumPy (no Python list comprehension loop over frames)
     src = inspect.getsource(ot._estimateTailDecaySec)
     assert "for i in range" not in src, "_estimateTailDecaySec still uses Python frame loop"
 
@@ -208,10 +207,10 @@ def test_rf9_r7_02_r7_03_tail_decay_noise_floor_and_nan_guards() -> None:
     sr = 44100
     rng = np.random.default_rng(123)
     t = np.arange(int(2.0 * sr), dtype=np.float64) / sr
-    # tau=0.25s + 6% (-24 dB) broadband noise floor over 2.0s (previously inflated to 1.0437s = +317.5%!)
+    # tau=0.25s -> t_10% = 0.5756s + 6% (-24 dB) broadband noise floor over 2.0s
     sigNoisy = 0.5 * np.sin(2.0 * np.pi * 440.0 * t) * np.exp(-t / 0.25) + 0.021 * rng.standard_normal(len(t))
-    tauEst = ot._estimateTailDecaySec(sigNoisy.astype(np.float32), sr)
-    assert 0.17 <= tauEst <= 0.34, f"Noise floor biased tau=0.25s: got {tauEst:.4f}s"
+    t10Est = ot._estimateTailDecaySec(sigNoisy.astype(np.float32), sr)
+    assert 0.39 <= t10Est <= 0.78, f"Noise floor biased t_10%(tau=0.25s): got {t10Est:.4f}s"
 
     # R7-03: tuning=NaN/Inf, probeTuningBins=NaN, and 2D/NaN tailAudio fail loud
     ccfg = CQTConfig()
@@ -274,3 +273,16 @@ def test_rf9_r7_04_r7_05_truncated_wav_warning_silent_tail_decay_and_channel_mer
     )
     _, _, mergedTail = merged[60]
     assert mergedTail[50] > 0.99 and mergedTail[120] < 1e-6
+
+
+def test_ghp28_estimate_tail_decay_sec_returns_t10_minus20db_units() -> None:
+    """[GHP-28] _estimateTailDecaySec outputs t_10% (-20 dB = tau * ln(10)) consistent with calibration.sqlite."""
+    import math
+    import numpy as np
+
+    sr = 44100
+    t = np.arange(int(2.0 * sr), dtype=np.float64) / sr
+    sig = (0.5 * np.sin(2.0 * np.pi * 440.0 * t) * np.exp(-t / 0.30)).astype(np.float32)
+    t10Est = ot._estimateTailDecaySec(sig, sr)
+    expectedT10 = 0.30 * math.log(10.0)
+    assert abs(t10Est - expectedT10) < 0.12, f"Expected t_10% ~{expectedT10:.4f}s, got {t10Est:.4f}s"

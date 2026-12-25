@@ -138,21 +138,49 @@ def _pianoLhPedalHasMovingUpperVoice(
     tempoBpm: float | None = None,
 ) -> bool:
     """Split a left-hand pedal into Voice 2 when it holds under >= 2 moving upper attacks (Waltz 3/4 & 4/4)."""
-    minPedDur = 0.90 if tempoBpm is None else min(0.90, 1.8 * (60.0 / float(tempoBpm)))
-    maxPedDur = max(float(n.durationSec) for n in pedalNotes)
-    if maxPedDur < minPedDur:
+    spb = (60.0 / float(tempoBpm)) if tempoBpm is not None else None
+    minPedDur = 1.20 if spb is None else max(1.20, 2.5 * spb)
+    pedOnset, pedEnd, _, pedTopPitch = _clusterBounds(pedalNotes)
+    if (pedEnd - pedOnset) < minPedDur:
         return False
-    pedOnset = min(float(n.onsetSec) for n in pedalNotes)
-    pedEnd = max(float(n.offsetSec) for n in pedalNotes)
-    pedTopPitch = max(int(n.midiPitch) for n in pedalNotes)
-    movingUpper = 0
+    maxFirstGap = 0.90 if spb is None else 1.6 * spb
+    wideUpper = 0
     for nxt in clusters[cIdx + 1 :]:
-        nxtOn = float(nxt[0].onsetSec)
+        nxtOn, _, nxtMinP, _ = _clusterBounds(nxt)
         if nxtOn >= pedEnd - 0.12:
             break
-        if nxtOn > pedOnset + 0.08 and min(int(n.midiPitch) for n in nxt) > pedTopPitch + 2:
-            movingUpper += 1
-            if movingUpper >= 2:
+        if nxtOn <= pedOnset + 0.08 or nxtMinP < pedTopPitch + 12:
+            continue
+        if wideUpper == 0 and (nxtOn - pedOnset) > maxFirstGap:
+            return False
+        wideUpper += 1
+        if wideUpper >= 2:
+            return True
+    return False
+
+
+def _pianoLhUpperHasMovingLowerVoice(
+    clusters: list[list[NoteEvent]],
+    cIdx: int,
+    upperNotes: list[NoteEvent],
+    tempoBpm: float | None = None,
+) -> bool:
+    """Split a left-hand upper held note only when >= 2 independent lower attacks move beneath it."""
+    minHeldDur = 0.90 if tempoBpm is None else min(0.90, 1.8 * (60.0 / float(tempoBpm)))
+    maxUpperDur = max(float(n.durationSec) for n in upperNotes)
+    if maxUpperDur < minHeldDur:
+        return False
+    upOnset = min(float(n.onsetSec) for n in upperNotes)
+    upEnd = max(float(n.offsetSec) for n in upperNotes)
+    upBotPitch = min(int(n.midiPitch) for n in upperNotes)
+    movingLower = 0
+    for nxt in clusters[cIdx + 1 :]:
+        nxtOn = float(nxt[0].onsetSec)
+        if nxtOn >= upEnd - 0.12:
+            break
+        if nxtOn > upOnset + 0.08 and max(int(n.midiPitch) for n in nxt) < upBotPitch - 2:
+            movingLower += 1
+            if movingLower >= 2:
                 return True
     return False
 
@@ -216,10 +244,16 @@ def _canSplitCluster(
     if pedalSplit is None:
         return None
     upperCand, lowerCand = pedalSplit
+    maxLowerDur = max(float(n.durationSec) for n in lowerCand)
+    maxUpperDur = max(float(n.durationSec) for n in upperCand)
     if _isLeftHandStaff(instrumentId):
-        maxLowerDur = max(float(n.durationSec) for n in lowerCand)
-        maxUpperDur = max(float(n.durationSec) for n in upperCand)
         if maxLowerDur > maxUpperDur and not _pianoLhPedalHasMovingUpperVoice(clusters, cIdx, lowerCand, tempoBpm):
+            return None
+        if maxUpperDur > maxLowerDur and not _pianoLhUpperHasMovingLowerVoice(clusters, cIdx, upperCand, tempoBpm):
+            return None
+    elif maxUpperDur > maxLowerDur and not _pianoLhUpperHasMovingLowerVoice(clusters, cIdx, upperCand, tempoBpm):
+        minLowerDur = min(float(n.durationSec) for n in lowerCand)
+        if (maxUpperDur - minLowerDur) < 0.90 or maxUpperDur < 3.0 * max(0.03, minLowerDur):
             return None
     lowerOn, _, _, _ = _clusterBounds(lowerCand)
     if lowerOn < v2Offset - overlapToleranceSec:
@@ -262,6 +296,7 @@ def _assignValidatedInstrumentVoices(
     assigned: list[NoteEvent] = []
     v1Onset, v1Offset, v1MinPitch = -10.0, -10.0, 128
     v2Offset = -10.0
+    v2OpenedForV1 = False
 
     for cIdx, cluster in enumerate(clusters):
         splitPair = _canSplitCluster(
@@ -275,12 +310,14 @@ def _assignValidatedInstrumentVoices(
             _, lOff, _, _ = _clusterBounds(lowerNotes)
             v1Onset, v1Offset, v1MinPitch = _updateV1State(uOn, uOff, uMinP, v1Onset, v1Offset, v1MinPitch)
             v2Offset = max(v2Offset, lOff)
+            v2OpenedForV1 = True
             continue
 
         cOnset, cOffset, cMinPitch, cMaxPitch = _clusterBounds(cluster)
         v2Free = cOnset >= v2Offset - overlapToleranceSec
         isHeldBassPedal = v2Free and isLhStaff and _pianoLhPedalHasMovingUpperVoice(clusters, cIdx, cluster, tempoBpm)
-        isCounterpoint = v2Free and _isTrueCounterpointEntry(
+        allowCounterpoint = (not isLhStaff) or v2OpenedForV1
+        isCounterpoint = v2Free and allowCounterpoint and _isTrueCounterpointEntry(
             cOnset, cMaxPitch, v1Onset, v1Offset, v1MinPitch
         )
         targetVoice = 2 if (isHeldBassPedal or isCounterpoint) else 1
@@ -289,9 +326,12 @@ def _assignValidatedInstrumentVoices(
         if targetVoice == 2:
             v2Offset = max(v2Offset, cOffset)
         else:
+            prevV1On = v1Onset
             v1Onset, v1Offset, v1MinPitch = _updateV1State(
                 cOnset, cOffset, cMinPitch, v1Onset, v1Offset, v1MinPitch
             )
+            if v1Onset != prevV1On:
+                v2OpenedForV1 = False
 
     assigned.extend(redNotes)
     return assigned

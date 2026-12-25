@@ -25,23 +25,12 @@ def test_fx25_1_no_double_application_analytical_squared() -> None:
 
 
 def test_fx25_2_smooth_hf_curve_no_12khz_cliff_and_active_piano_upper_band() -> None:
-    """FX25.2: Analytical curve is active on piano upper band (2.5-4.2 kHz) and smooth across 12 kHz (no -57.3% cliff)."""
-    # 1. Default piano CQT (27.5 Hz .. 4.35 kHz): upper band 2.5-4.2 kHz must be actively attenuated (< 1.0)
+    """FX25.2 + GHP-22: Piano fundamentals (<=4.18 kHz) preserved; HF rolloff (>5.5 kHz) active and smooth across 12 kHz."""
     ccfgPiano = CQTConfig()
-    freqsPiano = librosa.cqt_frequencies(
-        n_bins=ccfgPiano.nBins,
-        fmin=float(librosa.midi_to_hz(ccfgPiano.fminMidi)),
-        bins_per_octave=ccfgPiano.binsPerOctave,
-    )
     wPiano = computeCodecCqtWeights(ccfgPiano, "youtube_opus128")
     assert float(np.min(wPiano)) >= 0.12 and float(np.max(wPiano)) <= 1.0
-    hiPianoMask = freqsPiano >= 3000.0
-    assert np.any(hiPianoMask)
-    assert float(np.mean(wPiano[hiPianoMask])) < 0.96, (
-        f"Upper piano CQT band (3-4.2 kHz) is flat 1.0 (dead curve): mean={float(np.mean(wPiano[hiPianoMask])):.4f}"
-    )
+    assert float(wPiano[-1]) >= 0.99, f"Piano C8 attenuated below 5.5 kHz corner: {wPiano[-1]:.4f}"
 
-    # 2. Wide CQT spanning past 12 kHz (up to MIDI 127 = 12543 Hz): no -57.3% cliff across 12 kHz
     ccfgWide = CQTConfig(sampleRate=44100, fminMidi=21, fmaxMidi=127, binsPerOctave=36)
     freqsWide = librosa.cqt_frequencies(
         n_bins=ccfgWide.nBins,
@@ -49,6 +38,10 @@ def test_fx25_2_smooth_hf_curve_no_12khz_cliff_and_active_piano_upper_band() -> 
         bins_per_octave=ccfgWide.binsPerOctave,
     )
     wWide = computeCodecCqtWeights(ccfgWide, "youtube_opus128")
+    hiMask = freqsWide >= 6000.0
+    assert np.any(hiMask) and float(np.mean(wWide[hiMask])) < 0.90, (
+        f"HF lossy band (>=6 kHz) not attenuated: mean={float(np.mean(wWide[hiMask])):.4f}"
+    )
     idxAround12k = np.where((freqsWide >= 11000.0) & (freqsWide <= 13000.0))[0]
     assert idxAround12k.size >= 3
     maxAdjacentDrop = float(np.max(np.abs(np.diff(wWide[idxAround12k]))))
@@ -263,13 +256,12 @@ def test_rf6_r5_10_no_module_shadowing_on_ingress_codec_profile() -> None:
 
 
 def test_rf6_r5_11_distinct_per_codec_psychoacoustic_curves() -> None:
-    """[RF6/R5-11] All 5 lossy codec profiles yield distinct analytical curves in [0.12, 1.0] ordered by HF fidelity."""
-    ccfg = CQTConfig()
+    """[RF6/R5-11 + GHP-22] All 5 lossy codec profiles yield distinct HF rolloff curves in [0.12, 1.0] ordered by fidelity."""
+    ccfg = CQTConfig(sampleRate=44100, fminMidi=21, fmaxMidi=120, binsPerOctave=36)
     profiles = ("youtube_opus128", "youtube_aac128", "social_lossy_mix", "repost_mp3_128", "tiktok_aac96")
     curves = {p: computeCodecCqtWeights(ccfg, p) for p in profiles}
     for p, w in curves.items():
         assert float(np.min(w)) >= 0.12 and float(np.max(w)) <= 1.0, f"{p} out of [0.12, 1.0]"
-    # Pairwise distinct & monotonically ordered at top CQT bin (C8 = 4186 Hz)
     topVals = [float(curves[p][-1]) for p in profiles]
     assert all(topVals[i] > topVals[i + 1] for i in range(len(topVals) - 1)), f"Curves not strictly ordered: {dict(zip(profiles, topVals))}"
 
@@ -327,3 +319,27 @@ def test_rf6_r6_01_timeout_validation_in_none_mode_and_zero_byte_transcode(
         CP._transcodeSingleChannel(
             wav, tmp_path, "youtube_opus128", ".webm", ("-c:a", "libopus"), 44100, Path("ffmpeg")
         )
+
+
+def test_ghp22_lossy_corner_hz_protects_piano_c8_and_rolls_off_above_5khz() -> None:
+    """[GHP-22] Lossy cornerHz restored to 4200-5500 Hz so piano C8 (4186 Hz) is preserved while >6 kHz rolls off."""
+    import engine.ingress.CodecProfile as CP
+
+    expectedCorners = {
+        "youtube_opus128": 5500.0,
+        "youtube_aac128": 5200.0,
+        "social_lossy_mix": 5000.0,
+        "repost_mp3_128": 4600.0,
+        "tiktok_aac96": 4200.0,
+    }
+    for prof, corner in expectedCorners.items():
+        assert CP._CODEC_CURVE_PARAMS[prof][0] == pytest.approx(corner)
+
+    ccfgPiano = CQTConfig()
+    wMixPiano = computeCodecCqtWeights(ccfgPiano, "social_lossy_mix")
+    assert float(wMixPiano[-1]) >= 0.99, f"Piano C8 attenuated below 5 kHz corner: {wMixPiano[-1]:.4f}"
+
+    ccfgWide = CQTConfig(sampleRate=44100, fminMidi=21, fmaxMidi=120, binsPerOctave=36)
+    profiles = ("youtube_opus128", "youtube_aac128", "social_lossy_mix", "repost_mp3_128", "tiktok_aac96")
+    topVals = [float(computeCodecCqtWeights(ccfgWide, p)[-1]) for p in profiles]
+    assert all(topVals[i] > topVals[i + 1] for i in range(len(topVals) - 1))
