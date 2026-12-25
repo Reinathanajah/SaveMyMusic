@@ -634,3 +634,32 @@ def test_ghp33_masked_swap_tolerance_accepts_within_004_and_rejects_above() -> N
     ctx.solveCandidateFn = lambda cand: solOver
     assert _evaluateSwapTrial(ctx, n60, 0, solCur, 0.2, 61, cohC=0.80, obsBoost=2.5, nf0L=0, nf1L=35) is None
 
+
+def test_cp1a_r01_solve_factors_local_enforces_lnorm_banach_contraction() -> None:
+    """[CP1A R-01] _solveFactorsLocal delegates to _solveFromFactors with lNorm spectral bound (identical parity)."""
+    from engine.synthesis.BusGramSolver import _solveFactorsLocal, _solveFromFactors
+
+    cqtCfg = CQTConfig()
+    F, tBar = cqtCfg.nBins, 60
+    vObs = (_mkTpl(60, cqtCfg) + _mkTpl(72, cqtCfg))[:, None] * np.ones((1, tBar))
+    mb = _mkBasis([("piano_rh", 60, 1.0), ("piano_rh", 72, 1.0)], cqtCfg)
+    ctx = _mkCtx(vObs, _mkHotDb(vObs, cqtCfg), mb, cqtCfg)
+    notes = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.0, offsetSec=0.6, velocity=86),
+        NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.0, offsetSec=0.6, velocity=86),
+        NoteEvent(instrumentId="piano_rh", midiPitch=72, onsetSec=0.0, offsetSec=0.6, velocity=86),
+    ]
+    fac = _buildBarFactors(
+        notes, 0.0, tBar, ctx.yW, ctx.weights, ctx.gainCurve, mb, cqtCfg,
+        hallProfile=ctx.hallProfile, gammaF=ctx.gammaF,
+    )
+    cfg = DualClockBusConfig(dampingLambda=0.5, operatorStepGamma=1.5, maxInnerIters=12)
+    resLocal = _solveFactorsLocal(fac, ctx.yW, ctx.vCarryW, ctx.vCarryRaw, ctx.gainCurve, ctx.gammaF, cfg, 0.0)
+    resCanon = _solveFromFactors(
+        fac, ctx.yW, ctx.vCarryW, ctx.vCarryRaw, ctx.gainCurve, ctx.gammaF, cfg, 0.0, materializeSpec=False,
+    )
+    assert np.allclose(resLocal.sFinal, resCanon.sFinal, atol=1e-9)
+    assert resLocal.finalResidual <= resLocal.nominalResidual + 1e-7
+    assert resLocal.stateSignFlips == resCanon.stateSignFlips
+
+
