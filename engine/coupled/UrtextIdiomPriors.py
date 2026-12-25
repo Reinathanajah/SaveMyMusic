@@ -8,7 +8,12 @@ from pydantic import Field
 
 from engine.coupled.ScoreMotifGraph import ScoreMotifGraph, buildScoreMotifGraph
 from engine.Schema import CamelModel, CandidateNoteGraph, FrozenCamelModel, NoteEvent
-from engine.structure.BarGridSSOT import beatsPerBarForMeter, canonicalBarBoundsFromGraph, resolveBeatStepForMeter
+from engine.structure.BarGridSSOT import (
+    beatsPerBarForMeter,
+    canonicalBarBoundsFromGraph,
+    isOddAsymmetricMeter,
+    resolveBeatStepForMeter,
+)
 
 if TYPE_CHECKING:
     from engine.dna.DNASolver import SongDNAProfile
@@ -73,12 +78,8 @@ _BarIndex = tuple[dict[tuple[int, str], list[list[int]]], dict[tuple[int, str], 
 
 
 def _isOddMeter(timeSigNum: int, timeSigDen: int) -> bool:
-    """Return True for irregular/additive meters (5/4, 7/8, 15/8, 5/16) and False for standard binary/compound meters."""
-    beatsPerBarForMeter(timeSigNum, timeSigDen)
-    num, den = int(timeSigNum), int(timeSigDen)
-    if num in (1, 2, 3, 4) or (num == 8 and den == 8):
-        return False
-    return not (den in (4, 8, 16) and num in (6, 9, 12))
+    """Delegate to canonical `BarGridSSOT.isOddAsymmetricMeter` SSOT."""
+    return isOddAsymmetricMeter(timeSigNum, timeSigDen)
 
 
 def _resolveMotifBeatsPerBar(graph: CandidateNoteGraph) -> int:

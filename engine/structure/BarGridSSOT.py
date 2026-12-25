@@ -30,6 +30,15 @@ def beatsPerBarForMeter(timeSigNum: int, timeSigDen: int) -> float:
     return float(num) * (4.0 / float(den))
 
 
+def isOddAsymmetricMeter(timeSigNum: int, timeSigDen: int = 4) -> bool:
+    """Canonical SSOT: True for irregular/additive meters (5/4, 7/8, 10/8, 14/8, 15/8, 5/16), False for standard binary/compound."""
+    beatsPerBarForMeter(timeSigNum, timeSigDen)
+    num, den = int(timeSigNum), int(timeSigDen)
+    if num in (1, 2, 3, 4) or (num == 8 and den == 8):
+        return False
+    return not (den in (4, 8, 16) and num in (6, 9, 12))
+
+
 def resolveBeatStepForMeter(
     timeSigNum: int,
     timeSigDen: int,

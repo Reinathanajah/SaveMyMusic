@@ -620,3 +620,29 @@ def test_rf5_01_odd_eighth_meter_beat_step_and_compound_parity() -> None:
     for num, expectedCompound in ((6, 2.0), (9, 3.0), (12, 4.0)):
         btsDotted = [round(0.75 * i, 4) for i in range(12)]
         assert resolveBeatStepForMeter(num, 8, btsDotted, 0.50, None) == pytest.approx(expectedCompound, abs=1e-6)
+
+
+def test_cp1b_r11_odd_asymmetric_meter_ssot_and_6_8_divs36() -> None:
+    """[CP1B R-11] BarGridSSOT.isOddAsymmetricMeter SSOT covers 5/4, 7/8, 10/8, 14/8, 15/8; DNASolver uses it; 6/8 uses 36-div groups."""
+    from engine.conductor.BeamingRules import meterBeatGroupsDivs
+    from engine.coupled.UrtextIdiomPriors import _isOddMeter
+    from engine.dna.DNASolver import _computeBarSoftAlpha
+    from engine.structure.BarGridSSOT import isOddAsymmetricMeter
+
+    for num, den in ((5, 4), (7, 8), (10, 8), (14, 8), (15, 8), (5, 8), (11, 8), (5, 16), (7, 4)):
+        assert isOddAsymmetricMeter(num, den) is True, f"Expected odd/asymmetric=True for {num}/{den}"
+        assert _isOddMeter(num, den) is True
+    for num, den in ((2, 4), (3, 4), (4, 4), (2, 2), (3, 8), (6, 8), (9, 8), (12, 8), (8, 8), (6, 4)):
+        assert isOddAsymmetricMeter(num, den) is False, f"Expected odd/asymmetric=False for {num}/{den}"
+        assert _isOddMeter(num, den) is False
+
+    # DNASolver soft alpha must apply the 0.15x OOD gate for 10/8, 14/8, 15/8 (previously missed when den was ignored!)
+    kde = {"chopin": 0.9, "bach": 0.05}
+    b44, _, _ = _computeBarSoftAlpha(0.10, kde, ["chopin", "bach"], timeSigNum=4, totalNodes=2000, timeSigDen=4)
+    for num, den in ((5, 4), (7, 8), (10, 8), (14, 8), (15, 8)):
+        bOdd, _, _ = _computeBarSoftAlpha(0.10, kde, ["chopin", "bach"], timeSigNum=num, totalNodes=2000, timeSigDen=den)
+        assert bOdd == pytest.approx(0.15 * b44, abs=1e-3), f"DNASolver missed odd-meter OOD penalty on {num}/{den}: {bOdd}"
+
+    # 6/8 compound duple beaming groups at DIVISIONS_PER_QUARTER=24 -> 2 dotted-quarter beats of 36 divs (total 72)
+    assert meterBeatGroupsDivs(6, 8, divisions=24) == [(0, 36), (36, 72)]
+

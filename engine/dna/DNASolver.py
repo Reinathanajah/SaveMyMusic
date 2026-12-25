@@ -16,6 +16,7 @@ from engine.dna.Schema import BarFootprintNode
 from engine.dna.VEBUniverse import DNAUniverseStore, UniverseManifest
 from engine.Schema import CamelModel, CandidateNoteGraph, InstrumentationPreset
 from engine.SchemaBase import SoftDnaSummary
+from engine.structure.BarGridSSOT import isOddAsymmetricMeter as _isOddAsymmetricMeter
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -200,17 +201,13 @@ def _blendTop2AndKde(perTop2: np.ndarray, perKde: np.ndarray, priorVec: np.ndarr
     return 0.55 * pTop2 + 0.45 * pKde
 
 
-def _isOddAsymmetricMeter(timeSigNum: int) -> bool:
-    return timeSigNum >= 5 and (timeSigNum % 2 == 1) and (timeSigNum % 3 != 0)
-
-
 def _computeBarSoftAlpha(
-    dIntB1: float, rawKde: dict[str, float], availableStyles: list[str], timeSigNum: int, totalNodes: int = 2000,
+    dIntB1: float, rawKde: dict[str, float], availableStyles: list[str], timeSigNum: int, totalNodes: int = 2000, timeSigDen: int = 4,
 ) -> tuple[float, float, float]:
     nScale = (float(max(totalNodes, 2000)) / float(max(totalNodes, 64))) ** (1.0 / 6.0)
     excess = max(0.0, float(dIntB1) - 0.14 * nScale)
     sigma = 0.07 * nScale
-    betaOod = math.exp(-(excess * excess) / (2.0 * sigma * sigma)) * (0.15 if _isOddAsymmetricMeter(timeSigNum) else 1.0)
+    betaOod = math.exp(-(excess * excess) / (2.0 * sigma * sigma)) * (0.15 if _isOddAsymmetricMeter(timeSigNum, timeSigDen) else 1.0)
     nStyles = len(availableStyles)
     if nStyles <= 1:
         gammaCons = 1.0
@@ -233,13 +230,13 @@ def _computeBarSoftAlpha(
 
 def _computeAllBarSoftMetrics(
     measureNumbers: list[int], b1NormsByBar: dict[int, list[float]],
-    rawB1KdeByBar: dict[int, dict[str, float]], availableStyles: list[str], timeSigNum: int, totalNodes: int = 2000,
+    rawB1KdeByBar: dict[int, dict[str, float]], availableStyles: list[str], timeSigNum: int, totalNodes: int = 2000, timeSigDen: int = 4,
 ) -> tuple[dict[int, tuple[float, float, float]], float]:
     metrics: dict[int, tuple[float, float, float]] = {}
     for m in measureNumbers:
         norms = b1NormsByBar.get(m)
         dInt = float(np.median(norms)) if norms else 1.0
-        metrics[m] = _computeBarSoftAlpha(dInt, rawB1KdeByBar.get(m, {}), availableStyles, timeSigNum, totalNodes)
+        metrics[m] = _computeBarSoftAlpha(dInt, rawB1KdeByBar.get(m, {}), availableStyles, timeSigNum, totalNodes, timeSigDen)
     alphaBar = float(np.mean([metrics[m][2] for m in measureNumbers])) if measureNumbers else 0.0
     return metrics, alphaBar
 
@@ -525,7 +522,7 @@ def solveSongDna(
     chosenStyles, recursiveConfs, totalDijkstraCost = _dijkstraStyleTrajectory(barPosteriors, availableStyles, switchPenalty)
     barTempos, barModes = _buildBarLocalContext(graph, measureNumbers)
     barSoftMetrics, alphaBar = _computeAllBarSoftMetrics(
-        measureNumbers, b1NormsByBar, rawB1KdeByBar, availableStyles, int(graph.timeSigNum), manifest.totalNodes,
+        measureNumbers, b1NormsByBar, rawB1KdeByBar, availableStyles, int(graph.timeSigNum), manifest.totalNodes, int(graph.timeSigDen),
     )
     assembled = _assemblePiecewiseDnaBars(
         measureNumbers, chosenStyles, recursiveConfs, barPosteriors, matchesByBar, nodesByBar, availableStyles,
