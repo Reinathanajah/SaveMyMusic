@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import math
 from collections.abc import Callable
 from typing import Literal
@@ -7,18 +8,50 @@ from typing import Literal
 import librosa
 import numpy as np
 
-from engine.calibration.DeTailStore import DeTailStore, assignDuplicateTailVoices
+from engine.calibration.DeTailStore import DeTailStore
+from engine.calibration.VoiceAllocator import assignDuplicateTailVoices
 from engine.Config import CQTConfig, NMFConfig, RopeTreeConfig
+from engine.ingress.CodecProfile import dynamicStorageKey
 from engine.ropetree.OrchestrationPrior import OrchestrationPrior
 from engine.ropetree.RopeTree import RopeTree
 from engine.Schema import CandidateNoteGraph, InstrumentationPreset, NoteEvent, RopeSlice
-from engine.structure.BarGridSSOT import canonicalBarBoundsFromGraph
 from engine.spectral.CQTNMF import (
     _applyLowAnchorAndHarmonicPeeling,
     computePhaseInvariantCqt,
     decodeActivationsToNotes,
     runSupervisedNmf,
 )
+from engine.structure.BarGridSSOT import canonicalBarBoundsFromGraph
+
+_LOGGER = logging.getLogger(__name__)
+_NOISE_FLOOR_RMS: float = 3.16e-3  # -50 dBFS: excludes -80 dBFS room hiss from spectral tutti inflation
+
+
+def _toMonoAudioSlice(audio: np.ndarray, sampleRate: int) -> np.ndarray:
+    if isinstance(sampleRate, bool) or not math.isfinite(float(sampleRate)) or int(sampleRate) <= 0:
+        raise ValueError(f"sampleRate must be positive, got {sampleRate!r}")
+    arr = np.asarray(audio, dtype=np.float32)
+    if arr.ndim == 2:
+        arr = np.mean(arr, axis=1, dtype=np.float32) if (arr.shape[1] <= 8 and arr.shape[0] >= arr.shape[1]) else np.mean(arr, axis=0, dtype=np.float32)
+    elif arr.ndim != 1:
+        raise ValueError(f"Expected 1D/2D audio array, got shape {arr.shape}")
+    if arr.size > 0 and not bool(np.all(np.isfinite(arr))):
+        raise ValueError("audio contains non-finite values (NaN or Inf)")
+    return arr
+
+
+def _computeMaxPolyphony(notes: list[NoteEvent]) -> int:
+    events: list[tuple[float, int]] = []
+    for n in notes:
+        events.append((n.onsetSec, 1))
+        events.append((n.offsetSec, -1))
+    events.sort(key=lambda x: (x[0], x[1]))
+    curPoly = maxPoly = 0
+    for _, delta in events:
+        curPoly += delta
+        if curPoly > maxPoly:
+            maxPoly = curPoly
+    return maxPoly
 
 
 def computeSliceTuttiDensity(
@@ -27,29 +60,34 @@ def computeSliceTuttiDensity(
     sampleRate: int,
     preset: InstrumentationPreset,
 ) -> tuple[float, list[str]]:
-    """Score local tutti density in [0.0, 1.0] and active instrument families."""
-    nInst = max(1, len(preset.instruments))
-    famMap = {i.id: i.family for i in preset.instruments}
-    activeInsts = {n.instrumentId for n in sliceNotes}
-    activeFamilies = sorted({famMap[i] for i in activeInsts if i in famMap})
-    instRatio = len(activeInsts) / float(nInst)
+    """Score local tutti density in `[0.0, 1.0]` and active families (calibrated for solo piano & -50 dBFS floor)."""
+    mono = _toMonoAudioSlice(audioSlice, sampleRate)
+    if not preset.instruments:
+        raise ValueError("InstrumentationPreset must contain at least one instrument")
 
-    events: list[tuple[float, int]] = []
-    for n in sliceNotes:
-        events.append((n.onsetSec, 1))
-        events.append((n.offsetSec, -1))
-    events.sort(key=lambda x: (x[0], x[1]))
-    curPoly = maxPoly = 0
-    for _, delta in events:
-        curPoly += delta
-        maxPoly = max(maxPoly, curPoly)
-    polyRatio = min(1.0, maxPoly / float(max(2, nInst)))
+    famMap = {i.id: i.family for i in preset.instruments}
+    realNotes = [n for n in sliceNotes if not n.isAdvisoryRedNote]
+    activeInsts = {n.instrumentId for n in realNotes if n.instrumentId in famMap}
+    activeFamilies = sorted({famMap[i] for i in activeInsts})
+    maxPoly = _computeMaxPolyphony(realNotes)
+
+    isGrandPiano = {i.id for i in preset.instruments} == {"piano_rh", "piano_lh"}
+    if isGrandPiano:
+        instRatio = 0.45 * (len(activeInsts) / 2.0)
+        polyRatio = min(1.0, maxPoly / 6.0)
+    else:
+        nInst = len(preset.instruments)
+        instRatio = len(activeInsts) / float(nInst)
+        polyRatio = min(1.0, maxPoly / float(max(2, nInst)))
 
     spectralScore = 0.0
-    if len(audioSlice) >= 1024 and float(np.max(np.abs(audioSlice))) > 1e-5:
-        flatness = librosa.feature.spectral_flatness(y=audioSlice.astype(np.float32))[0]
-        bw = librosa.feature.spectral_bandwidth(y=audioSlice.astype(np.float32), sr=sampleRate)[0]
-        spectralScore = 0.65 * min(1.0, float(np.mean(bw)) / 4000.0) + 0.35 * min(1.0, float(np.mean(flatness)) * 8.0)
+    if len(mono) >= 1024:
+        rms = float(np.sqrt(np.mean(mono.astype(np.float64) ** 2)))
+        if rms > _NOISE_FLOOR_RMS:
+            flatness = librosa.feature.spectral_flatness(y=mono)[0]
+            bw = librosa.feature.spectral_bandwidth(y=mono, sr=int(sampleRate))[0]
+            bwNorm = max(1000.0, 0.20 * float(sampleRate))
+            spectralScore = 0.65 * min(1.0, float(np.mean(bw)) / bwNorm) + 0.35 * min(1.0, float(np.mean(flatness)) * 8.0)
 
     density = float(np.clip(0.45 * instRatio + 0.35 * polyRatio + 0.20 * spectralScore, 0.0, 1.0))
     return round(density, 4), activeFamilies
@@ -57,15 +95,41 @@ def computeSliceTuttiDensity(
 
 def chooseAdaptiveDepth(tuttiDensity: float, cfg: RopeTreeConfig) -> Literal[1, 2, 3]:
     """Contract depth on solo passages; expand depth on dense tutti passages."""
-    if tuttiDensity <= cfg.soloDensityThreshold:
+    d = float(tuttiDensity)
+    if not math.isfinite(d):
+        raise ValueError(f"tuttiDensity must be finite, got {tuttiDensity!r}")
+    if cfg.soloDensityThreshold > cfg.tuttiDensityThreshold:
+        raise ValueError(
+            f"soloDensityThreshold ({cfg.soloDensityThreshold}) exceeds tuttiDensityThreshold ({cfg.tuttiDensityThreshold})"
+        )
+    if d <= cfg.soloDensityThreshold:
         return 1
-    if tuttiDensity >= cfg.tuttiDensityThreshold:
+    if d >= cfg.tuttiDensityThreshold:
         return 3
     return 2
 
 
 def _computeBarBounds(graph: CandidateNoteGraph) -> list[tuple[int, float, float]]:
     return canonicalBarBoundsFromGraph(graph)
+
+
+def _groupBarBoundsIntoSpans(
+    barBounds: list[tuple[int, float, float]], barsPerSlice: int,
+) -> list[tuple[int, int, float, float]]:
+    spans: list[tuple[int, int, float, float]] = []
+    totalBars = len(barBounds)
+    pos = 0
+    while pos < totalBars:
+        endPos = min(totalBars, pos + barsPerSlice)
+        t0, t1 = round(barBounds[pos][1], 4), round(barBounds[endPos - 1][2], 4)
+        if t1 > t0 + 1e-4:
+            spans.append((barBounds[pos][0], barBounds[endPos - 1][0], t0, t1))
+        pos = endPos
+    if not spans and barBounds:
+        t0 = round(barBounds[0][1], 4)
+        t1 = round(max(t0 + 0.25, barBounds[-1][2]), 4)
+        spans.append((barBounds[0][0], barBounds[-1][0], t0, t1))
+    return spans
 
 
 def partitionGraphIntoRopeTree(
@@ -75,35 +139,38 @@ def partitionGraphIntoRopeTree(
     preset: InstrumentationPreset,
     ropeCfg: RopeTreeConfig | None = None,
 ) -> RopeTree:
-    """Partition a CandidateNoteGraph into 2-4 bar RopeSlices aligned to dynamic beats."""
+    """Partition a CandidateNoteGraph into 2-4 bar RopeSlices aligned to BarGridSSOT with zero dropped notes."""
+    mono = _toMonoAudioSlice(audio, sampleRate)
+    if not preset.instruments:
+        raise ValueError("InstrumentationPreset must contain at least one instrument")
     cfg = ropeCfg or RopeTreeConfig()
     barsPerSlice = max(1, int(cfg.barsPerSlice))
-    barBounds = _computeBarBounds(graph)
-    totalBars = len(barBounds)
+    spans = _groupBarBoundsIntoSpans(_computeBarBounds(graph), barsPerSlice)
+
+    notesBySlice: list[list[NoteEvent]] = [[] for _ in spans]
+    for n in graph.notes:
+        if not (math.isfinite(n.onsetSec) and math.isfinite(n.offsetSec)):
+            raise ValueError(f"Non-finite note timing in partitionGraphIntoRopeTree: {n}")
+        targetIdx = len(spans) - 1
+        for sIdx, (_, _, t0, t1) in enumerate(spans):
+            if n.onsetSec < t1 - 1e-4:
+                targetIdx = sIdx
+                break
+        notesBySlice[targetIdx].append(n.model_copy())
+
     slices: list[RopeSlice] = []
-    idx, pos = 0, 0
-    while pos < totalBars:
-        endPos = min(totalBars, pos + barsPerSlice)
-        t0, t1 = barBounds[pos][1], barBounds[endPos - 1][2]
-        if t1 <= t0 + 1e-4:
-            pos = endPos
-            continue
-        sNotes = [
-            n.model_copy() for n in graph.notes
-            if (t0 - 1e-4 <= n.onsetSec < t1 - 1e-4) or (endPos == totalBars and n.onsetSec >= t1 - 1e-4)
-        ]
-        a0, a1 = max(0, int(round(t0 * sampleRate))), min(len(audio), int(round(t1 * sampleRate)))
-        density, activeFams = computeSliceTuttiDensity(sNotes, audio[a0:a1], sampleRate, preset)
+    for idx, (mStart, mEnd, t0, t1) in enumerate(spans):
+        sNotes = notesBySlice[idx]
+        a0, a1 = max(0, int(round(t0 * sampleRate))), min(len(mono), int(round(t1 * sampleRate)))
+        density, activeFams = computeSliceTuttiDensity(sNotes, mono[a0:a1], sampleRate, preset)
         slices.append(
             RopeSlice(
-                sliceIndex=idx, startMeasure=barBounds[pos][0], endMeasure=barBounds[endPos - 1][0],
-                startSec=round(t0, 4), endSec=round(t1, 4), tuttiDensity=density,
+                sliceIndex=idx, startMeasure=mStart, endMeasure=mEnd,
+                startSec=t0, endSec=t1, tuttiDensity=density,
                 depthLevel=chooseAdaptiveDepth(density, cfg), activeFamilies=activeFams,
                 cqtResidual=1.0, dirty=True, iterations=0, notes=sNotes,
             )
         )
-        idx += 1
-        pos = endPos
     tree = RopeTree.fromSlices(slices, preset)
     tree.tempoBpm = float(graph.tempoBpm)
     return tree
@@ -114,6 +181,15 @@ def _resolveLoopTempo(tree: RopeTree, tempoBpm: float | None) -> float | None:
         return tempoBpm
     treeTempo = getattr(tree, "tempoBpm", None)
     return float(treeTempo) if treeTempo is not None else None
+
+
+def _buildBeamThreshGrid(baseThresh: float, beamWidth: int) -> list[float]:
+    raw = [round(max(0.05, min(0.95, float(baseThresh) * f)), 5) for f in (1.0, 0.90, 0.78, 1.15)]
+    dedup: list[float] = []
+    for th in raw:
+        if th not in dedup:
+            dedup.append(th)
+    return dedup[: max(1, int(beamWidth))]
 
 
 def _beamSearchTuttiSlice(
@@ -133,7 +209,7 @@ def _beamSearchTuttiSlice(
 ) -> list[NoteEvent]:
     wL1 = wSustain / np.maximum(np.sum(wSustain, axis=0, keepdims=True), 1e-10)
     keyToRow = {k: r for r, k in enumerate(keys)}
-    fsec = cqtCfg.frameDurationSec
+    fsec = max(1e-6, float(cqtCfg.frameDurationSec))
     vNorm = float(np.linalg.norm(V)) + 1e-10
 
     def _score(candNotes: list[NoteEvent]) -> float:
@@ -150,11 +226,10 @@ def _beamSearchTuttiSlice(
         return -candErr + ropeCfg.priorWeight * prior.scoreNotes(candNotes)
 
     baseline = [n.model_copy() for n in sliceObj.notes]
-    baseInsts = {n.instrumentId for n in baseline}
     beam: list[tuple[float, list[NoteEvent]]] = [(_score(baseline) + 0.01, baseline)] if baseline else []
-    threshGrid = [max(0.10, nmfCfg.activationRelThreshold * f) for f in (0.78, 0.90, 1.0, 1.15)][: max(1, ropeCfg.beamWidth)]
-    for th in threshGrid:
-        candCfg = localNmfCfg.model_copy(update={"activationRelThreshold": th, "maxPolyphonyPerInstrument": min(3, nmfCfg.maxPolyphonyPerInstrument + 1)})
+    maxPoly = max(nmfCfg.maxPolyphonyPerInstrument, min(4, nmfCfg.maxPolyphonyPerInstrument + 1))
+    for th in _buildBeamThreshGrid(nmfCfg.activationRelThreshold, ropeCfg.beamWidth):
+        candCfg = localNmfCfg.model_copy(update={"activationRelThreshold": th, "maxPolyphonyPerInstrument": maxPoly})
         decoded = decodeActivationsToNotes(hClean, keys, cqtCfg=cqtCfg, nmfCfg=candCfg, durationSec=sliceObj.durationSec)
         shifted = assignDuplicateTailVoices(
             _shiftNotesToSlice(decoded, sliceObj.startSec, sliceObj.endSec),
@@ -162,8 +237,10 @@ def _beamSearchTuttiSlice(
             presetName=preset.name,
             tempoBpm=tempoBpm,
         )
-        if shifted and (not baseInsts or baseInsts.issubset({n.instrumentId for n in shifted})):
+        if shifted:
             beam.append((_score(shifted), shifted))
+    if not beam:
+        return []
     beam.sort(key=lambda item: item[0], reverse=True)
     return beam[0][1]
 
@@ -181,14 +258,50 @@ def _sliceObsCqt(
     sliceObj: RopeSlice,
     cqtCfg: CQTConfig,
     vObsPrecomputed: np.ndarray | None,
+    tuningBins: float = 0.0,
 ) -> np.ndarray:
-    """R15: Slice precomputed tuning-aligned HotSpectralDB.vCqt when available."""
-    if vObsPrecomputed is not None and vObsPrecomputed.shape[1] >= 4:
-        fsec = cqtCfg.frameDurationSec
+    """R15: Slice precomputed tuning-aligned `HotSpectralDB.vCqt` when valid; else compute tuning-aligned CQT."""
+    fsec = float(cqtCfg.frameDurationSec)
+    if fsec <= 0.0:
+        raise ValueError(f"cqtCfg.frameDurationSec must be > 0, got {fsec!r}")
+    if (
+        vObsPrecomputed is not None
+        and vObsPrecomputed.ndim == 2
+        and vObsPrecomputed.shape[0] == cqtCfg.nBins
+        and vObsPrecomputed.shape[1] >= 4
+    ):
         f0 = max(0, min(vObsPrecomputed.shape[1] - 2, int(round(sliceObj.startSec / fsec))))
         f1 = max(f0 + 2, min(vObsPrecomputed.shape[1], int(round(sliceObj.endSec / fsec))))
-        return np.asarray(vObsPrecomputed[:, f0:f1], dtype=np.float64)
-    return computePhaseInvariantCqt(segAudio, cqtCfg)
+        sub = np.asarray(vObsPrecomputed[:, f0:f1], dtype=np.float64)
+        if not bool(np.all(np.isfinite(sub))):
+            raise ValueError("vObsPrecomputed slice contains non-finite values (NaN or Inf)")
+        return sub
+    return computePhaseInvariantCqt(segAudio, cqtCfg, tuning=tuningBins)
+
+
+def _loadBasisWithCodecFallback(
+    store: DeTailStore,
+    presetName: str,
+    instIds: list[str],
+    dynamic: str,
+    codecProfile: str | None,
+    cqtCfg: CQTConfig,
+) -> tuple[np.ndarray, list[tuple[str, int]]]:
+    if codecProfile:
+        dynKey = dynamicStorageKey(dynamic, codecProfile)
+        try:
+            wSustain, keys, _, _ = store.loadBasisMatrix(presetName, instIds, dynamic=dynKey, cqtCfg=cqtCfg)
+            return wSustain, keys
+        except (KeyError, ValueError, RuntimeError) as exc:
+            _LOGGER.debug(
+                "Codec-keyed basis %r unavailable for %s; falling back to %r (%s)",
+                dynKey,
+                presetName,
+                dynamic,
+                exc,
+            )
+    wSustain, keys, _, _ = store.loadBasisMatrix(presetName, instIds, dynamic=dynamic, cqtCfg=cqtCfg)
+    return wSustain, keys
 
 
 def refineDirtySlice(
@@ -204,23 +317,30 @@ def refineDirtySlice(
     dynamic: str = "mf",
     vObsPrecomputed: np.ndarray | None = None,
     tempoBpm: float | None = None,
+    codecProfile: str | None = None,
+    tuningBins: float = 0.0,
 ) -> list[NoteEvent]:
-    """Adaptive slice refiner governed by `slice_obj.depth_level` (1=solo, 2=family, 3=tutti beam)."""
+    """Adaptive slice refiner governed by `sliceObj.depthLevel` (1=solo, 2=family, 3=tutti beam)."""
     if sliceObj.depthLevel == 1 and sliceObj.notes:
         return [n.model_copy() for n in sliceObj.notes]
+    mono = _toMonoAudioSlice(fullAudio, sampleRate)
     a0 = max(0, int(round(sliceObj.startSec * sampleRate)))
-    a1 = min(len(fullAudio), int(round(sliceObj.endSec * sampleRate)))
-    segAudio = fullAudio[a0:a1]
+    a1 = min(len(mono), int(round(sliceObj.endSec * sampleRate)))
+    segAudio = mono[a0:a1]
     if len(segAudio) < 1024 or float(np.max(np.abs(segAudio))) < 1e-5:
         return [n.model_copy() for n in sliceObj.notes]
 
     instIds = _selectSliceInstIds(sliceObj, preset)
-    wSustain, keys, _, _ = store.loadBasisMatrix(preset.name, instIds, dynamic=dynamic, cqtCfg=cqtCfg)
-    V = _sliceObsCqt(segAudio, sliceObj, cqtCfg, vObsPrecomputed)
+    wSustain, keys = _loadBasisWithCodecFallback(store, preset.name, instIds, dynamic, codecProfile, cqtCfg)
+    V = _sliceObsCqt(segAudio, sliceObj, cqtCfg, vObsPrecomputed, tuningBins=tuningBins)
+    multiInst = len({n.instrumentId for n in sliceObj.notes}) >= 2
     localNmfCfg = nmfCfg.model_copy(
         update={
             "nIter": nmfCfg.nIter + (30 if sliceObj.depthLevel == 2 else 60),
             "sparsityL1": max(0.015, nmfCfg.sparsityL1 * (0.85 if sliceObj.depthLevel == 2 else 0.70)),
+            "instrumentActivityRatio": (
+                min(nmfCfg.instrumentActivityRatio, 0.045) if multiInst else nmfCfg.instrumentActivityRatio
+            ),
         }
     )
     hRaw, _ = runSupervisedNmf(V, wSustain, nmfCfg=localNmfCfg)
@@ -242,12 +362,37 @@ def refineDirtySlice(
 
 def _shiftNotesToSlice(localNotes: list[NoteEvent], sliceStartSec: float, sliceEndSec: float) -> list[NoteEvent]:
     out: list[NoteEvent] = []
+    minStart = max(0.0, float(sliceStartSec))
     for n in localNotes:
-        on = round(sliceStartSec + n.onsetSec, 4)
+        on = max(minStart, round(sliceStartSec + n.onsetSec, 4))
         off = round(min(sliceEndSec, sliceStartSec + n.offsetSec), 4)
-        if off > on + 0.02:
-            out.append(n.model_copy(update={"onsetSec": on, "offsetSec": off}))
+        if off > on + 0.005:
+            out.append(
+                n.model_copy(
+                    update={
+                        "onsetSec": on,
+                        "offsetSec": off,
+                        "rawDurationSec": max(1e-6, round(off - on, 6)),
+                    }
+                )
+            )
     return out
+
+
+def _notesCanonicalSignature(notes: list[NoteEvent]) -> list[tuple[str, int, int, float, float, int, str, bool]]:
+    return sorted(
+        (
+            n.instrumentId,
+            int(n.midiPitch),
+            int(n.voice),
+            round(float(n.onsetSec), 3),
+            round(float(n.offsetSec), 3),
+            int(n.velocity),
+            str(n.articulation),
+            bool(n.isAdvisoryRedNote),
+        )
+        for n in notes
+    )
 
 
 ResidualEvalFn = Callable[[list[RopeSlice]], dict[int, float]]
@@ -259,15 +404,29 @@ def _commitSliceResiduals(
     residuals: dict[int, float],
     bestBySlice: dict[int, tuple[float, list[NoteEvent]]],
     dirtyThreshold: float,
-) -> None:
+) -> list[RopeSlice]:
+    stillDirty: list[RopeSlice] = []
     for s in dirtySlices:
         resVal = float(residuals.get(s.sliceIndex, s.cqtResidual))
+        if not math.isfinite(resVal) or resVal < 0.0:
+            raise ValueError(f"Residual for slice {s.sliceIndex} must be finite and >= 0.0, got {resVal!r}")
         prevBest = bestBySlice.get(s.sliceIndex)
         if prevBest is not None and resVal > prevBest[0] + 1e-4:
-            tree.updateSlice(s.sliceIndex, notes=[n.model_copy() for n in prevBest[1]], cqtResidual=prevBest[0], dirty=False, incrementIter=True)
+            keepDirty = s.depthLevel < tree.maxDepth and prevBest[0] > dirtyThreshold
+            updated = tree.updateSlice(
+                s.sliceIndex, notes=[n.model_copy() for n in prevBest[1]],
+                cqtResidual=prevBest[0], dirty=keepDirty, incrementIter=True,
+            )
         else:
-            bestBySlice[s.sliceIndex] = (resVal, [n.model_copy() for n in s.notes])
-            tree.updateSlice(s.sliceIndex, cqtResidual=resVal, dirty=(resVal > dirtyThreshold), incrementIter=True)
+            if prevBest is None or resVal < prevBest[0]:
+                bestBySlice[s.sliceIndex] = (resVal, [n.model_copy() for n in s.notes])
+            updated = tree.updateSlice(
+                s.sliceIndex, cqtResidual=resVal, dirty=(resVal > dirtyThreshold), incrementIter=True,
+            )
+        if updated.dirty:
+            stillDirty.append(updated)
+    stillDirty.sort(key=lambda s: (-s.cqtResidual, s.sliceIndex))
+    return stillDirty
 
 
 def runAdaptiveRefinementLoop(
@@ -284,6 +443,8 @@ def runAdaptiveRefinementLoop(
     dynamic: str = "mf",
     vObsPrecomputed: np.ndarray | None = None,
     tempoBpm: float | None = None,
+    codecProfile: str | None = None,
+    tuningBins: float = 0.0,
 ) -> tuple[RopeTree, int, list[float]]:
     """Bounded closed-loop refinement over dirty slices in `RopeTree`."""
     maxIters = max(1, int(ropeCfg.maxLoopIterations))
@@ -297,29 +458,28 @@ def runAdaptiveRefinementLoop(
         if not dirtySlices:
             break
         residuals = residualEvalFn(dirtySlices)
-        _commitSliceResiduals(tree, dirtySlices, residuals, bestBySlice, ropeCfg.residualDirtyThreshold)
+        postDirty = _commitSliceResiduals(tree, dirtySlices, residuals, bestBySlice, ropeCfg.residualDirtyThreshold)
 
         allS = tree.allSlices()
         history.append(round(float(np.mean([s.cqtResidual for s in allS])) if allS else 0.0, 5))
         itersDone = it
-        if tree.dirtyCount == 0 or it == maxIters:
+        if not postDirty or it == maxIters:
             break
-        if len(history) >= 2 and (history[-2] - history[-1]) < ropeCfg.minResidualImprovement:
+        hasExpandable = any(s.depthLevel < tree.maxDepth for s in postDirty)
+        if not hasExpandable and len(history) >= 2 and (history[-2] - history[-1]) < ropeCfg.minResidualImprovement:
             break
 
-        for s in tree.getDirtySlicesPrioritized():
-            if s.depthLevel < 3:
+        for s in postDirty:
+            if s.depthLevel < tree.maxDepth:
                 tree.expandDepth(s.sliceIndex)
             refreshed, _ = tree.getSlice(s.sliceIndex)
-            prevNotes = [n.model_copy() for n in refreshed.notes]
+            prevSig = _notesCanonicalSignature(refreshed.notes)
             newNotes = refineDirtySlice(
                 refreshed, fullAudio, sampleRate, preset, store, prior, cqtCfg, nmfCfg, ropeCfg,
                 dynamic=dynamic, vObsPrecomputed=vObsPrecomputed, tempoBpm=effTempo,
+                codecProfile=codecProfile, tuningBins=tuningBins,
             )
-            changed = len(newNotes) != len(prevNotes) or any(
-                (a.instrumentId, a.midiPitch, round(a.onsetSec, 2)) != (b.instrumentId, b.midiPitch, round(b.onsetSec, 2))
-                for a, b in zip(newNotes, prevNotes)
-            )
+            changed = _notesCanonicalSignature(newNotes) != prevSig
             tree.updateSlice(s.sliceIndex, notes=newNotes, dirty=changed)
 
     return tree, itersDone, history

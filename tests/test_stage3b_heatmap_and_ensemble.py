@@ -189,7 +189,7 @@ def test_live_musescore4_cross_platform_social_lossy_generalization(
         musescorePath=musescore_bin,
         ffmpegPath=ffmpeg_bin,
     )
-    assert nCal == (88 - 55 + 1) + (67 - 36 + 1)
+    assert nCal == sum(inst.midiMax - inst.midiMin + 1 for inst in duet_preset.instruments)
     assert store.countTemplates(duet_preset.name, dynamicStorageKey("mf", "social_lossy_mix")) == nCal
     assert store.loadCodecWeights(duet_preset.name, "social_lossy_mix") is not None
 
