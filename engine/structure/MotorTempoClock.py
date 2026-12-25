@@ -1,10 +1,37 @@
 from __future__ import annotations
 
+import math
+
 import numpy as np
-from scipy.ndimage import gaussian_filter1d
 
 from engine.Schema import NoteEvent
 from engine.structure.OnsetEnvelopes import _clusterNoteOnsets
+
+
+def bilateralSmoothTempo1d(
+    arr: np.ndarray,
+    sigmaTime: float = 1.8,
+    sigmaLogBpm: float = 0.08,
+    radius: int = 6,
+) -> np.ndarray:
+    """Row-stochastic edge-preserving bilateral smoother in log-BPM space (||W||_inf = 1, zero overshoot)."""
+    vals = np.asarray(arr, dtype=np.float64)
+    n = int(vals.size)
+    if n < 3:
+        return vals.copy()
+    logV = np.log(np.maximum(1e-6, vals))
+    out = np.empty(n, dtype=np.float64)
+    inv2st = 1.0 / (2.0 * max(1e-6, float(sigmaTime)) ** 2)
+    inv2sv = 1.0 / (2.0 * max(1e-6, float(sigmaLogBpm)) ** 2)
+    rad = max(1, int(radius))
+    for i in range(n):
+        lo, hi = max(0, i - rad), min(n, i + rad + 1)
+        dt = np.arange(lo, hi, dtype=np.float64) - float(i)
+        dv = logV[lo:hi] - logV[i]
+        w = np.exp(-(dt * dt) * inv2st - (dv * dv) * inv2sv)
+        wSum = float(np.sum(w))
+        out[i] = math.exp(float(np.dot(w, logV[lo:hi])) / wSum) if wSum > 1e-12 else float(vals[i])
+    return out
 
 
 def _nonRedNotes(grp: list[NoteEvent]) -> list[NoteEvent]:
@@ -142,6 +169,6 @@ def _estimateMotorSubdivisionClock(
         return defaultCenter, isSparseCadence, False
     interpM = np.interp(np.arange(nSteps, dtype=np.float64), validIdx, rawMotor[validIdx])
     if len(interpM) >= 5:
-        smM = gaussian_filter1d(interpM, sigma=1.8, mode="nearest")
+        smM = bilateralSmoothTempo1d(interpM, sigmaTime=1.8, sigmaLogBpm=0.08, radius=6)
         interpM = np.where(isSparseCadence, np.minimum(interpM, smM), smM)
     return interpM, isSparseCadence, True

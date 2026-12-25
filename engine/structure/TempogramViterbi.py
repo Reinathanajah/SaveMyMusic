@@ -11,6 +11,7 @@ from engine.structure.MotorTempoClock import (  # noqa: F401
     _estimateMotorSubdivisionClock,
     _nonRedNotes,
     _sparseCadenceLocalBpm,
+    bilateralSmoothTempo1d,
 )
 from engine.structure.OnsetEnvelopes import _coalesceSparseBeatAnchors
 
@@ -346,7 +347,7 @@ def _viterbiTempoPath(
 
     bpmSteps = bpms[path]
     if len(bpmSteps) >= 5:
-        smSteps = gaussian_filter1d(bpmSteps, sigma=2.5, mode="nearest")
+        smSteps = bilateralSmoothTempo1d(bpmSteps, sigmaTime=2.2, sigmaLogBpm=0.08, radius=7)
         bpmSteps = np.where(isSparseCadence, np.minimum(bpmSteps, smSteps), smSteps) if (hasMotorClock and np.any(isSparseCadence)) else smSteps
     return np.nan_to_num(bpmSteps, nan=float(np.median(bpms)))
 

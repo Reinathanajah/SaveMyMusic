@@ -352,18 +352,28 @@ def test_fx45_unique_integer_lags_fps_scaling_and_centered_edges() -> None:
 
 
 def test_fx45_viterbi_gaussian_nearest_preserves_accelerando_edge_slope() -> None:
-    """[FX45.2] _viterbiTempoPath must use mode='nearest' so edge accelerando gradient is not flattened."""
+    """[FX45.2 / CP1B R-02] _viterbiTempoPath uses edge-preserving bilateral smoother (never mode='reflect') and preserves accelerando edge slope."""
+    from scipy.ndimage import gaussian_filter1d
+    from engine.structure.MotorTempoClock import bilateralSmoothTempo1d
+
     srcPath = Path(__file__).resolve().parents[1] / "engine" / "structure" / "TempogramViterbi.py"
     tree = ast.parse(srcPath.read_text(encoding="utf-8"))
     target = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_viterbiTempoPath")
-    gfCalls = [
+    smCalls = [
         n
         for n in ast.walk(target)
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "gaussian_filter1d"
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("gaussian_filter1d", "bilateralSmoothTempo1d")
     ]
-    assert len(gfCalls) == 1
-    modeKw = {kw.arg: getattr(kw.value, "value", None) for kw in gfCalls[0].keywords}
-    assert modeKw.get("mode") == "nearest", f"_viterbiTempoPath gaussian_filter1d mode={modeKw.get('mode')!r} != 'nearest'"
+    assert len(smCalls) == 1
+    if smCalls[0].func.id == "gaussian_filter1d":  # type: ignore[attr-defined]
+        modeKw = {kw.arg: getattr(kw.value, "value", None) for kw in smCalls[0].keywords}
+        assert modeKw.get("mode") == "nearest", f"_viterbiTempoPath gaussian_filter1d mode={modeKw.get('mode')!r} != 'nearest'"
+    else:
+        ramp = np.linspace(80.0, 140.0, 20, dtype=np.float64)
+        smBilat = bilateralSmoothTempo1d(ramp, sigmaTime=2.2, sigmaLogBpm=0.08, radius=7)
+        smReflect = gaussian_filter1d(ramp, sigma=2.5, mode="reflect")
+        assert abs(float(smBilat[-1] - ramp[-1])) < abs(float(smReflect[-1] - ramp[-1]))
+        assert (smBilat[-1] - smBilat[-2]) > (smReflect[-1] - smReflect[-2])
 
 
 def test_rf2b2_03_04_audio_only_low_rate_tempogram_and_motor_clock_red_note_filter() -> None:
@@ -508,6 +518,28 @@ def test_b5_07_rolled_cadence_no_bpm_spike_and_tight_harmonic_fold() -> None:
     burstMix = np.array([0.00, 1.20, 2.40, 2.75, 2.83, 2.91, 2.99, 3.07, 3.15, 3.23, 3.31, 3.39], dtype=np.float64)
     bpmMix = _sparseCadenceLocalBpm(burstMix, 1.80, refBeat, 120.0)
     assert bpmMix <= 105.0, f"Fast motor burst decimated into fake fast cadence intervals: {bpmMix:.2f}"
+
+
+def test_cp1b_r02_bilateral_tempo_smoother_zero_overshoot_and_preserves_rit_edge() -> None:
+    """[CP1B R-02] Row-stochastic bilateral smoother has zero overshoot and stops Allegro tempo bleeding across a rit. step."""
+    from scipy.ndimage import gaussian_filter1d
+    from engine.structure.MotorTempoClock import bilateralSmoothTempo1d
+
+    # Sharp changepoint: 10 steps at 128 BPM followed by 10 steps at 92 BPM
+    stepCurve = np.array([128.0] * 10 + [92.0] * 10, dtype=np.float64)
+    bilat = bilateralSmoothTempo1d(stepCurve, sigmaTime=2.2, sigmaLogBpm=0.08, radius=7)
+    gauss = gaussian_filter1d(stepCurve, sigma=2.5, mode="nearest")
+
+    # Zero overshoot invariant (||W||_inf = 1, convex combination in log space)
+    assert float(np.min(bilat)) >= 92.0 - 1e-9 and float(np.max(bilat)) <= 128.0 + 1e-9
+    # Edge preservation: right after the changepoint (index 10), bilateral stays sharply closer to 92 BPM than isotropic Gaussian!
+    assert abs(float(bilat[10]) - 92.0) < 3.0, f"Bilateral smeared across rit. edge: {bilat[10]:.2f}"
+    assert abs(float(bilat[10]) - 92.0) < 0.25 * abs(float(gauss[10]) - 92.0)
+    # Still smooths small within-regime jitter (+/- 2 BPM)
+    noisy = np.array([120.0, 123.0, 118.0, 122.0, 119.0, 121.0, 120.0], dtype=np.float64)
+    smNoisy = bilateralSmoothTempo1d(noisy, sigmaTime=1.8, sigmaLogBpm=0.08, radius=6)
+    assert float(np.std(smNoisy)) < 0.55 * float(np.std(noisy))
+
 
 
 
