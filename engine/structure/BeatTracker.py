@@ -271,7 +271,7 @@ def trackDynamicBeatsAndTempo(
     if bpmMin <= 0.0 or bpmMin >= bpmMax or not (math.isfinite(bpmMin) and math.isfinite(bpmMax)):
         raise ValueError(f"Expected finite 0 < bpmMin < bpmMax, got ({bpmMin}, {bpmMax})")
 
-    cleanNotes = _trimTailApplauseGlitches(notes, strictGap=False) if notes else None
+    cleanNotes = _trimTailApplauseGlitches(notes, strictGap=True) if notes else None
     durationSec = len(mono) / float(sr) if len(mono) else 0.0
     if cleanNotes:
         durationSec = max(durationSec, max(n.offsetSec for n in cleanNotes))

@@ -396,3 +396,62 @@ def test_ghp03_beat_sync_harmonic_change_uses_p85_on_opening_beat() -> None:
     assert harm[0] > 0.5, f"Opening beatHarm[0] collapsed to median instead of p85: harm={harm.tolist()}"
 
 
+def test_cp1b_r02_no_accel_on_slowing_bar_applause_cadence_and_interior_fermata() -> None:
+    """[CP1B R-02] No accel. on raw-slowing bar, applause spike ignored in ClosingCadenceAligner, & sparse Bar 2 fermata detected."""
+    from engine.Config import loadPreset
+    from engine.Schema import CandidateNoteGraph, NoteEvent, TempoChangeEvent
+    from engine.structure.ClosingCadenceAligner import _extractClosingCadenceCluster
+    from engine.structure.FormAnalyzer import analyzeMusicalForm
+    from engine.structure.MeterTempoMap import _detectTempoCurves
+
+    # 1. Median-smoothed bars show 113->113->123->134 accel., but Bar 2 (idx=1) raw BPM dipped 122->101 (-17%!) -> accel. must start at Bar 3 (idx=2)!
+    smoothBpms = np.array([115.0, 113.0, 116.0, 124.0, 134.0, 136.0], dtype=np.float64)
+    rawBpms = np.array([122.0, 101.0, 114.0, 124.0, 135.0, 136.0], dtype=np.float64)
+    barStarts = [0.0, 2.0, 4.3, 6.4, 8.3, 10.1]
+    curves = _detectTempoCurves(smoothBpms, barStarts, timeSigNum=4, regimeBarSet=set(), rawBarBpms=rawBpms)
+    assert len(curves) == 1 and curves[0].label == "accel."
+    assert curves[0].startSec == pytest.approx(4.3, abs=1e-3), f"accel. started on raw-slowing bar: {curves[0]}"
+
+    # 1b. Fermata bar (41.5 BPM) followed by +28.7% a-tempo recovery (53.4 BPM) must NOT emit median-smeared rit. on Bar 2
+    fermSmooth = np.array([57.2, 53.4, 41.5, 31.6], dtype=np.float64)
+    fermRaw = np.array([57.2, 41.5, 53.4, 31.6], dtype=np.float64)
+    fermStarts = [0.7, 4.9, 10.7, 15.2]
+    fermChanges = [TempoChangeEvent(measureNumber=1, timeSec=0.7, tempoBpm=57.2, label="Lento")]
+    fermCurves = _detectTempoCurves(fermSmooth, fermStarts, timeSigNum=4, regimeBarSet=set(), tempoChanges=fermChanges, rawBarBpms=fermRaw)
+    assert fermCurves == [], f"False rit. emitted on fermata-then-a-tempo opening: {fermCurves}"
+
+    # 2. Isolated short applause/cough spike #84 (+4.6s after final chord) must be ignored by _extractClosingCadenceCluster
+    ordered = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=10.0, offsetSec=10.5, velocity=90),
+        NoteEvent(instrumentId="piano_rh", midiPitch=81, onsetSec=203.97, offsetSec=204.05, velocity=100),
+        NoteEvent(instrumentId="piano_rh", midiPitch=93, onsetSec=203.97, offsetSec=204.05, velocity=105),
+        NoteEvent(instrumentId="piano_rh", midiPitch=76, onsetSec=208.60, offsetSec=208.64, velocity=95),
+    ]
+    cad = _extractClosingCadenceCluster(ordered)
+    assert len(cad) == 2 and all(n.onsetSec < 204.1 for n in cad), f"Applause spike hijacked cadence cluster: {cad}"
+
+    # 3. Sparse Bar 2 phrase-end fermata (1.60s final beat snapping back to 1.08s on Bar 3) detected cleanly
+    bts = [
+        0.7, 1.73, 2.77, 3.80,
+        4.90, 6.02, 7.47, 9.08,
+        10.69, 11.79, 12.87, 13.99,
+        15.19, 16.54, 18.24, 20.52, 22.78,
+    ]
+    notes = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=64, onsetSec=t, offsetSec=t + 0.8, velocity=70)
+        for t in (0.7, 4.9, 7.47, 10.69, 15.19, 18.24)
+    ]
+    g = CandidateNoteGraph(
+        presetName="solo_piano", tempoBpm=57.0, timeSigNum=4, timeSigDen=4, durationSec=23.0,
+        beatTimesSec=bts, notes=notes,
+        tempoChanges=[
+            TempoChangeEvent(measureNumber=1, timeSec=0.7, tempoBpm=57.0, label="Lento"),
+            TempoChangeEvent(measureNumber=5, timeSec=22.78, tempoBpm=128.0, label="Allegro"),
+        ],
+    )
+    markers, _ = analyzeMusicalForm(g, loadPreset("solo_piano"))
+    fermataBars = sorted(fm.measureNumber for fm in markers if fm.markerType == "fermata")
+    assert 2 in fermataBars and 4 in fermataBars, f"Expected Bar 2 & Bar 4 fermatas, got {fermataBars}"
+
+
+

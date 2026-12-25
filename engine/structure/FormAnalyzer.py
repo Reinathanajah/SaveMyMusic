@@ -425,21 +425,40 @@ def _hasPreTransitionFermata(graph: CandidateNoteGraph, prevM: int, beatsPerBar:
     return lastBeatDt >= 1.45 * medPrevDt and lastBeatDt >= 1.20
 
 
+def _detectInteriorPhraseFermatas(
+    graph: CandidateNoteGraph, beatsPerBar: int, markers: list[FormMarkerEvent], seenKeys: set[tuple[int, str, str]], totalMeasures: int,
+) -> None:
+    bts = graph.beatTimesSec
+    if len(bts) < 2 * beatsPerBar + 1:
+        return
+    realOnsets = [n.onsetSec for n in graph.notes if not getattr(n, "isAdvisoryRedNote", False)]
+    for mNum in range(2, totalMeasures):
+        bEnd = mNum * beatsPerBar
+        if bEnd + 1 >= len(bts):
+            break
+        lastDt, nextDt = float(bts[bEnd] - bts[bEnd - 1]), float(bts[bEnd + 1] - bts[bEnd])
+        if lastDt < 1.25 or nextDt > 0.78 * lastDt or not _hasPreTransitionFermata(graph, mNum, beatsPerBar):
+            continue
+        t0, t1 = float(bts[(mNum - 1) * beatsPerBar]), float(bts[bEnd])
+        bOn = sorted(t for t in realOnsets if t0 - 0.05 <= t < t1)
+        if sum(1 for k, t in enumerate(bOn) if k == 0 or (t - bOn[k - 1]) > 0.04) <= 8:
+            _addFormMarker(markers, seenKeys, totalMeasures, mNum, "fermata", placement="right")
+
+
 def _detectTempoBoundaryMarkers(
     graph: CandidateNoteGraph, markers: list[FormMarkerEvent], seenKeys: set[tuple[int, str, str]], totalMeasures: int,
 ) -> None:
     tcs = sorted(graph.tempoChanges, key=lambda t: t.measureNumber)
     tsNum, tsDen, bpm = _safeMeterAndTempo(graph)
-    spb = 60.0 / max(20.0, bpm)
-    beatsPerBar = max(1, int(round(resolveBeatStepForMeter(tsNum, tsDen, graph.beatTimesSec, spb, None))))
+    beatsPerBar = max(1, int(round(resolveBeatStepForMeter(tsNum, tsDen, graph.beatTimesSec, 60.0 / max(20.0, bpm), None))))
     for idx in range(1, len(tcs)):
         prevTc, curTc = tcs[idx - 1], tcs[idx]
         relJump = abs(curTc.tempoBpm - prevTc.tempoBpm) / max(20.0, prevTc.tempoBpm)
         if curTc.measureNumber > 1 and (bool(curTc.label.strip()) or relJump >= 0.45):
             _addFormMarker(markers, seenKeys, totalMeasures, curTc.measureNumber, "double_barline", label=curTc.label, placement="left")
-            prevM = curTc.measureNumber - 1
-            if _hasPreTransitionFermata(graph, prevM, beatsPerBar):
-                _addFormMarker(markers, seenKeys, totalMeasures, prevM, "fermata", placement="right")
+            if _hasPreTransitionFermata(graph, curTc.measureNumber - 1, beatsPerBar):
+                _addFormMarker(markers, seenKeys, totalMeasures, curTc.measureNumber - 1, "fermata", placement="right")
+    _detectInteriorPhraseFermatas(graph, beatsPerBar, markers, seenKeys, totalMeasures)
 
 
 def _detectSsmRepeatMarkers(

@@ -9,9 +9,18 @@ from engine.Schema import NoteEvent
 def _extractClosingCadenceCluster(ordered: list[NoteEvent]) -> list[NoteEvent]:
     if not ordered:
         return []
-    lastOnset = ordered[-1].onsetSec
-    cadCluster: list[NoteEvent] = [ordered[-1]]
-    for n in reversed(ordered[:-1]):
+    endIdx = len(ordered)
+    while endIdx >= 2:
+        tail = ordered[endIdx - 1]
+        prevEnd = max(n.offsetSec for n in ordered[: endIdx - 1])
+        if (tail.onsetSec - prevEnd) > 1.50 and (tail.offsetSec - tail.onsetSec) <= 0.14:
+            endIdx -= 1
+            continue
+        break
+    trimmed = ordered[:endIdx]
+    lastOnset = trimmed[-1].onsetSec
+    cadCluster: list[NoteEvent] = [trimmed[-1]]
+    for n in reversed(trimmed[:-1]):
         dtLast = lastOnset - n.onsetSec
         if dtLast > 0.040:
             break

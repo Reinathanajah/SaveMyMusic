@@ -208,6 +208,28 @@ def _smoothRegimeBarBpms(barBpms: list[float], regimeBarBounds: list[int]) -> np
     return smoothBpms
 
 
+def _computeRawBarBpms(
+    bts: np.ndarray,
+    barBeatStarts: list[int],
+    unitScale: float,
+    fallbackBpm: float,
+) -> tuple[list[float], list[float]]:
+    nBeats, nMeasures = len(bts), len(barBeatStarts)
+    barBpms: list[float] = []
+    barStarts: list[float] = []
+    for mIdx, b0 in enumerate(barBeatStarts):
+        b1 = barBeatStarts[mIdx + 1] if (mIdx + 1 < nMeasures) else (nBeats - 1)
+        t0Raw = float(bts[min(b0, nBeats - 1)])
+        barStarts.append(t0Raw if math.isfinite(t0Raw) else (barStarts[-1] if barStarts else 0.0))
+        t1Raw = float(bts[min(b1, nBeats - 1)])
+        dt = (t1Raw - t0Raw) if (b1 > b0 and math.isfinite(t0Raw) and math.isfinite(t1Raw)) else 0.0
+        if b1 > b0 and math.isfinite(dt) and dt > 1e-4:
+            barBpms.append(float(np.clip(60.0 * (b1 - b0) * unitScale / dt, _BPM_MIN, _BPM_MAX)))
+        else:
+            barBpms.append(barBpms[-1] if barBpms else fallbackBpm)
+    return barBpms, barStarts
+
+
 def _computeSmoothBarBpms(
     bts: np.ndarray,
     timeSigNum: int,
@@ -226,19 +248,7 @@ def _computeSmoothBarBpms(
     barBeatStarts = _resolveMeasureBeatStarts(nBeats, tsNum, downbeats)
     nMeasures = len(barBeatStarts)
     fallbackBpm = float(np.clip(globalBpm, _BPM_MIN, _BPM_MAX))
-    barBpms: list[float] = []
-    barStarts: list[float] = []
-    for mIdx, b0 in enumerate(barBeatStarts):
-        b1 = barBeatStarts[mIdx + 1] if (mIdx + 1 < nMeasures) else (nBeats - 1)
-        t0Raw = float(bts[min(b0, nBeats - 1)])
-        barStarts.append(t0Raw if math.isfinite(t0Raw) else (barStarts[-1] if barStarts else 0.0))
-        t1Raw = float(bts[min(b1, nBeats - 1)])
-        dt = (t1Raw - t0Raw) if (b1 > b0 and math.isfinite(t0Raw) and math.isfinite(t1Raw)) else 0.0
-        if b1 > b0 and math.isfinite(dt) and dt > 1e-4:
-            barBpms.append(float(np.clip(60.0 * (b1 - b0) * unitScale / dt, _BPM_MIN, _BPM_MAX)))
-        else:
-            barBpms.append(barBpms[-1] if barBpms else fallbackBpm)
-
+    barBpms, barStarts = _computeRawBarBpms(bts, barBeatStarts, unitScale, fallbackBpm)
     regimeBarBounds = _mapRegimeBarBounds(regimeBoundaryBeats, barBeatStarts, nMeasures)
     return _smoothRegimeBarBpms(barBpms, regimeBarBounds), barStarts, regimeBarBounds
 
@@ -367,9 +377,14 @@ def _extendTempoCurveEnd(smoothBpms: np.ndarray, m: int, direction: int, regimeB
 def _buildCurveEvent(
     smoothBpms: np.ndarray, barStarts: list[float], startM: int, endM: int,
     direction: int, timeSigNum: int, unitScale: float,
+    rawBarBpms: np.ndarray | None = None,
 ) -> TempoCurveEvent | None:
     if startM + 3 > endM or not _isLinearMonotonicCurve(smoothBpms[startM:endM], direction):
         return None
+    if rawBarBpms is not None and startM + 1 < len(rawBarBpms):
+        r0, r1 = float(rawBarBpms[startM]), float(rawBarBpms[startM + 1])
+        if direction * (r1 - r0) < -0.15 * max(20.0, r0):
+            return None
     sBpm, eBpm = round(float(smoothBpms[startM]), 1), round(float(smoothBpms[endM - 1]), 1)
     if direction * (eBpm - sBpm) <= 0.0 or direction * (eBpm - sBpm) / max(20.0, sBpm) < 0.10:
         return None
@@ -381,9 +396,22 @@ def _buildCurveEvent(
     )
 
 
+def _skipRawOppositeCurveStart(
+    rawBarBpms: np.ndarray | None, startM: int, endM: int, direction: int,
+) -> int:
+    """Never open an `accel.`/`rit.` on a bar whose raw unsmoothed tempo moves strongly opposite."""
+    if rawBarBpms is None or startM <= 0 or startM + 3 >= endM or startM >= len(rawBarBpms):
+        return startM
+    prevRaw, curRaw = float(rawBarBpms[startM - 1]), float(rawBarBpms[startM])
+    if direction * (curRaw - prevRaw) < -0.07 * max(20.0, prevRaw):
+        return startM + 1
+    return startM
+
+
 def _detectTempoCurves(
     smoothBpms: np.ndarray, barStarts: list[float], timeSigNum: int,
     regimeBarSet: set[int], tempoChanges: list[TempoChangeEvent] | None = None, timeSigDen: int = 4,
+    rawBarBpms: np.ndarray | None = None,
 ) -> list[TempoCurveEvent]:
     nMeasures, curves = len(smoothBpms), []
     changeDir = _tempoChangeDirectionByBar(tempoChanges)
@@ -401,7 +429,8 @@ def _detectTempoCurves(
         direction = 1 if rel > 0 else -1
         endM = _extendTempoCurveEnd(smoothBpms, m, direction, regimeBarSet)
         startM = m + int(direction * changeDir.get(m, 0) < 0 or (m == 0 and direction < 0 and hasBar1Opening))
-        evt = _buildCurveEvent(smoothBpms, barStarts, startM, endM, direction, timeSigNum, unitScale)
+        startM = _skipRawOppositeCurveStart(rawBarBpms, startM, endM, direction)
+        evt = _buildCurveEvent(smoothBpms, barStarts, startM, endM, direction, timeSigNum, unitScale, rawBarBpms=rawBarBpms)
         if evt is not None:
             curves.append(evt)
             m = endM
@@ -424,11 +453,16 @@ def _buildPiecewiseTempoMap(
     unitScale = 4.0 / float(tsDen)
     validDts = dts[np.isfinite(dts) & (dts >= 0.10) & (dts <= 2.50)]
     globalBpm = float(np.clip(60.0 * unitScale / float(np.median(validDts)), _BPM_MIN, _BPM_MAX)) if len(validDts) else 100.0
+    barBeatStarts = _resolveMeasureBeatStarts(len(bts), tsNum, downbeats)
+    rawBpmsList, _ = _computeRawBarBpms(bts, barBeatStarts, unitScale, globalBpm)
     smoothBpms, barStarts, regimeBarBounds = _computeSmoothBarBpms(
         bts, tsNum, globalBpm, regimeBoundaryBeats, downbeats=downbeats, timeSigDen=tsDen
     )
     changes = _emitTempoChangeEvents(smoothBpms, barStarts, regimeBarBounds)
-    curves = _detectTempoCurves(smoothBpms, barStarts, tsNum, set(regimeBarBounds), tempoChanges=changes, timeSigDen=tsDen)
+    curves = _detectTempoCurves(
+        smoothBpms, barStarts, tsNum, set(regimeBarBounds),
+        tempoChanges=changes, timeSigDen=tsDen, rawBarBpms=np.asarray(rawBpmsList, dtype=np.float64),
+    )
     return round(globalBpm, 2), _filterConflictingChangesInCurves(changes, curves), curves
 
 
