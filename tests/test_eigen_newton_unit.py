@@ -414,3 +414,49 @@ def test_ghp27_unit_l2_eigenmodes_no_register_bias_and_unflagged_residual_fallba
     assert [b.measureNumber for b in picked] == [2, 4, 5], f"Expected top-3 unflagged >=0.45 bars [2,4,5], got {picked}"
 
 
+def test_cp1a_r01_treble_register_ref_peak_and_strict_gov3r_dna_monotonicity() -> None:
+    """[CP1A R-01] Real treble F6(89) beside a +25 dB louder bass chord is preserved, true vacuum ghost still flagged, and Gov 3R rejects postObj > preObj."""
+    from types import SimpleNamespace
+    from engine.PipelineRefinement import _isDnaPruningRejected
+    from engine.spectral.EigenNewton import _detectSpuriousInBar
+
+    nBins, T, fsec = 288, 40, 0.02
+    Vo = np.full((nBins, T), 1e-4, dtype=np.float64)
+    vPred = np.full((nBins, T), 1e-4, dtype=np.float64)
+    ctx = _makeCtx(Vo, vPred, pitches=[45, 76, 89], fsec=fsec, coherence=0.32)
+
+    # Loud bass chord A2(45) at 5.5 + mid treble E5(76) at 2.5 + real fast F6(89) at 0.13 (trebleRel=0.052 > 0.02!)
+    b45, b76, b89 = ctx.midiBin(45), ctx.midiBin(76), ctx.midiBin(89)
+    Vo[max(0, b45 - 1) : min(nBins, b45 + 2), 4:30] = 5.5
+    Vo[max(0, b76 - 1) : min(nBins, b76 + 2), 4:30] = 2.5
+    Vo[max(0, b89 - 1) : min(nBins, b89 + 2), 4:10] = 0.13
+    vPred[max(0, b89 - 1) : min(nBins, b89 + 2), 4:10] = 0.25
+    ctx.rSigned = Vo - vPred
+
+    rb = ResidualBar(measureNumber=6, startSec=0.0, endSec=0.8, cqtResidual=0.65, confidence=0.35, flagged=True)
+    realF6 = NoteEvent(instrumentId="piano_rh", midiPitch=89, onsetSec=0.08, offsetSec=0.18, velocity=95, rawVelocity=95)
+    spuriousReal: list[SpuriousNoteEigenCandidate] = []
+    _detectSpuriousInBar(ctx, rb, 0, T, [(0, realF6)], codecProfile="none", spuriousCands=spuriousReal)
+    assert spuriousReal == [], f"Real F6(89) beside louder bass chord falsely flagged as spurious: {spuriousReal}"
+
+    # True treble acoustic-vacuum ghost (Vo[b89] == 1e-5) MUST STILL be flagged on lossless codec!
+    Vo[max(0, b89 - 1) : min(nBins, b89 + 2), :] = 1e-5
+    ctx.rSigned = Vo - vPred
+    spuriousVac: list[SpuriousNoteEigenCandidate] = []
+    _detectSpuriousInBar(ctx, rb, 0, T, [(0, realF6)], codecProfile="none", spuriousCands=spuriousVac)
+    assert len(spuriousVac) == 1 and spuriousVac[0].midiPitch == 89
+
+    # Lossy codec (social_lossy_mix, 2350 Hz knee) protects MIDI 86..89 whose H2 >= 2349 Hz
+    spuriousCodec: list[SpuriousNoteEigenCandidate] = []
+    _detectSpuriousInBar(ctx, rb, 0, T, [(0, realF6)], codecProfile="social_lossy_mix", spuriousCands=spuriousCodec)
+    assert spuriousCodec == []
+
+    # Gov 3R strict monotonicity: +0.002 objective increase MUST be rejected (no +0.004 slack!)
+    preRep = SimpleNamespace(gaussNewton=SimpleNamespace(objectiveAfter=0.2500, converged=True))
+    postWorse = SimpleNamespace(gaussNewton=SimpleNamespace(objectiveAfter=0.2520, converged=True))
+    postBetter = SimpleNamespace(gaussNewton=SimpleNamespace(objectiveAfter=0.2495, converged=True))
+    assert _isDnaPruningRejected(preRep, postWorse) is True  # type: ignore[arg-type]
+    assert _isDnaPruningRejected(preRep, postBetter) is False  # type: ignore[arg-type]
+
+
+

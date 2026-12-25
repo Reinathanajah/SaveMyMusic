@@ -328,10 +328,23 @@ def _observedNoteEnergy(ctx: _EigenContext, n: NoteEvent, nf0: int, nf1: int) ->
     return obsH1, predH1, loB, hiB
 
 
+def _spuriousRefPeak(
+    ctx: _EigenContext, midiPitch: int, bf0: int, bf1: int, barPeakObs: float,
+) -> float:
+    """Register-aware reference peak: avoids comparing treble strings against +25 dB louder bass chords."""
+    if midiPitch < 76:
+        return barPeakObs
+    bTreble = ctx.midiBin(72)
+    if bTreble >= ctx.nBins:
+        return barPeakObs
+    treblePeak = float(np.max(ctx.Vo[bTreble:, bf0:bf1])) + 1e-8
+    return min(barPeakObs, max(treblePeak, 0.15 * barPeakObs))
+
+
 def _evaluateSpuriousNote(
     ctx: _EigenContext, rb: ResidualBar, nIdx: int, n: NoteEvent, barPeakObs: float, codecProfile: CodecProfile,
 ) -> SpuriousNoteEigenCandidate | None:
-    if codecProfile != "none" and n.midiPitch >= 90:
+    if codecProfile != "none" and n.midiPitch >= 86:
         return None
     rawV = int(n.rawVelocity) if n.rawVelocity is not None else int(n.velocity)
     nf0 = max(0, min(ctx.T - 1, int(round(n.onsetSec / ctx.fsec))))
@@ -378,7 +391,8 @@ def _detectSpuriousInBar(
     """B. Negative eigenmode deficit (likely false-positive ghost notes)."""
     barPeakObs = float(np.max(ctx.Vo[:, bf0:bf1])) + 1e-8
     for nIdx, n in barNotesIndexed:
-        cand = _evaluateSpuriousNote(ctx, rb, nIdx, n, barPeakObs, codecProfile)
+        refPeak = _spuriousRefPeak(ctx, n.midiPitch, bf0, bf1, barPeakObs)
+        cand = _evaluateSpuriousNote(ctx, rb, nIdx, n, refPeak, codecProfile)
         if cand is not None:
             spuriousCands.append(cand)
 

@@ -166,7 +166,7 @@ def _isDnaPruningRejected(preEigen: EigenAnomalyReport, postDnaEigen: EigenAnoma
         or not math.isfinite(postObj)
         or not bool(preEigen.gaussNewton.converged)
         or not bool(postDnaEigen.gaussNewton.converged)
-        or postObj > preObj + 0.004
+        or postObj > preObj
     )
 
 
