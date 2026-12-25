@@ -5,6 +5,13 @@ import math
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
 
+from engine.conductor.ExcitationCurve import (  # noqa: F401  (re-exported)
+    _estimateBeatEffectivePolyphony,
+    _extendOffsetBySustain,
+    _extractSustainSpans,
+    _smoothSegmentArray,
+    _validateBeatSpans,
+)
 from engine.conductor.RoutingPolicy import (
     MUSESOUNDS_1NOTE_DBFS,
     InstrumentArchetype,
@@ -245,98 +252,6 @@ def _smoothConnectedEnergyWave(
         seg = arr[a:b]
         sm = gaussian_filter1d(seg, sigma=min(sigmaBeats, max(0.75, 0.30 * (b - a))), mode="nearest")
         out[a:b] = 0.75 * sm + 0.25 * seg
-    return out
-
-
-def _extractSustainSpans(pedals: list[PedalEvent]) -> tuple[np.ndarray, np.ndarray]:
-    spans = sorted(
-        (float(p.startSec), float(p.endSec))
-        for p in (pedals or [])
-        if (getattr(p, "pedalType", None) == "sustain" or getattr(p, "ccNumber", None) == 64)
-        and float(p.endSec) > float(p.startSec)
-    )
-    if not spans:
-        empty = np.zeros(0, dtype=np.float64)
-        return empty, empty
-    merged: list[tuple[float, float]] = [spans[0]]
-    for ps, pe in spans[1:]:
-        if ps <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(merged[-1][1], pe))
-        else:
-            merged.append((ps, pe))
-    return np.array([s[0] for s in merged], dtype=np.float64), np.array([s[1] for s in merged], dtype=np.float64)
-
-
-def _validateBeatSpans(beatSpans: list[tuple[float, float]]) -> tuple[np.ndarray, np.ndarray]:
-    beatStarts = np.array([float(s[0]) for s in beatSpans], dtype=np.float64)
-    beatEnds = np.array([float(s[1]) for s in beatSpans], dtype=np.float64)
-    if not (np.all(np.isfinite(beatStarts)) and np.all(np.isfinite(beatEnds))):
-        raise ValueError("beatSpans must contain finite timestamps in _estimateBeatEffectivePolyphony")
-    if len(beatStarts) >= 2 and bool(np.any(np.diff(beatStarts) < 0.0)):
-        raise ValueError("beatSpans must be monotonically non-decreasing in _estimateBeatEffectivePolyphony")
-    return beatStarts, beatEnds
-
-
-def _extendOffsetBySustain(onT: float, offT: float, pedStarts: np.ndarray, pedEnds: np.ndarray) -> float:
-    if pedStarts.size == 0:
-        return offT
-    pIdx = int(np.searchsorted(pedStarts, offT, side="right")) - 1
-    if pIdx >= 0 and pedStarts[pIdx] <= offT < pedEnds[pIdx]:
-        return max(offT, min(float(pedEnds[pIdx]), onT + 4.0))
-    return offT
-
-
-def _estimateBeatEffectivePolyphony(
-    notes: list[NoteEvent], pedals: list[PedalEvent], beatSpans: list[tuple[float, float]],
-) -> tuple[np.ndarray, np.ndarray]:
-    nBeats = len(beatSpans)
-    nEff = np.zeros(nBeats, dtype=np.float64)
-    hasNotes = np.zeros(nBeats, dtype=bool)
-    if nBeats == 0:
-        return nEff, hasNotes
-    beatStarts, beatEnds = _validateBeatSpans(beatSpans)
-
-    pedStarts, pedEnds = _extractSustainSpans(pedals)
-    for n in notes:
-        onT = float(n.onsetSec)
-        offT = _extendOffsetBySustain(onT, float(n.offsetSec), pedStarts, pedEnds)
-        if offT <= beatStarts[0] or onT >= beatEnds[-1]:
-            continue
-        k0 = max(0, int(np.searchsorted(beatEnds, onT, side="right")))
-        k1 = min(nBeats, int(np.searchsorted(beatStarts, offT, side="left")))
-        for k in range(k0, k1):
-            bt0, bt1 = beatStarts[k], beatEnds[k]
-            ov = min(bt1, offT) - max(bt0, onT)
-            if ov <= 0.0:
-                continue
-            ovFrac = min(1.0, ov / max(0.05, bt1 - bt0))
-            nEff[k] += max(0.18, ovFrac) if onT >= bt0 - 1e-6 else ovFrac
-            hasNotes[k] = True
-
-    if pedStarts.size > 0:
-        pedActive = np.zeros(nBeats, dtype=bool)
-        for ps, pe in zip(pedStarts, pedEnds):
-            k0 = max(0, int(np.searchsorted(beatEnds, ps, side="right")))
-            k1 = min(nBeats, int(np.searchsorted(beatStarts, pe, side="left")))
-            if k1 > k0:
-                pedActive[k0:k1] = True
-        nEff = np.where(hasNotes & pedActive & (nEff > 0.0), nEff * 1.25, nEff)
-    return nEff, hasNotes
-
-
-def _smoothSegmentArray(arr: np.ndarray, cuts: list[int], sigma: float) -> np.ndarray:
-    if sigma <= 0.0 or not math.isfinite(sigma):
-        raise ValueError(f"sigma must be finite and > 0, got {sigma}")
-    out = np.asarray(arr, dtype=np.float64).copy()
-    if out.size > 0 and not np.all(np.isfinite(out)):
-        raise ValueError("Non-finite value in _smoothSegmentArray")
-    n = len(out)
-    if any(c < 0 or c > n for c in cuts) or any(cuts[i] > cuts[i + 1] for i in range(len(cuts) - 1)):
-        raise ValueError(f"Invalid or out-of-bounds cuts {cuts} for array length {n}")
-    for idxC in range(len(cuts) - 1):
-        a, b = cuts[idxC], cuts[idxC + 1]
-        if b - a >= 3:
-            out[a:b] = gaussian_filter1d(out[a:b], sigma=sigma, mode="nearest")
     return out
 
 

@@ -4,6 +4,10 @@ import math
 
 import numpy as np
 
+from engine.conductor.ExcitationCurve import (  # noqa: F401  (re-exported)
+    _measureBeatSpansAndRms,
+    _toMonoAudio,
+)
 from engine.conductor.RoutingPolicy import _MUSESOUNDS_DYN_ORDER
 from engine.conductor.TempoWaveSmoother import _noteBarIndex, _smoothConnectedEnergyWave
 from engine.Schema import CandidateNoteGraph, HairpinEvent, InstrumentationPreset
@@ -247,56 +251,6 @@ def buildDualEntitySphereHairpins(
     return _materializeSphereHairpins(
         rawRamps, chosenVis, beatPlaybackDynamics, beatSpans, leadInstrumentId, nBeats
     )
-
-
-def _toMonoAudio(audio: np.ndarray) -> np.ndarray:
-    arr = np.asarray(audio, dtype=np.float64)
-    if arr.ndim == 2:
-        if arr.shape[0] == 0 or arr.shape[1] == 0:
-            return np.zeros(0, dtype=np.float64)
-        arr = np.mean(arr, axis=0) if arr.shape[0] <= arr.shape[1] else np.mean(arr, axis=1)
-    elif arr.ndim > 2:
-        raise ValueError(f"Expected 1D or 2D audio array, got shape {arr.shape}")
-    if arr.size > 0 and not np.all(np.isfinite(arr)):
-        raise ValueError("Non-finite audio sample (NaN/Inf) in _measureBeatSpansAndRms")
-    return arr
-
-
-def _measureBeatSpansAndRms(
-    audio: np.ndarray,
-    sampleRate: int,
-    bts: list[float],
-    durationSec: float,
-    tempoBpm: float,
-    nBeats: int,
-) -> tuple[list[tuple[float, float]], np.ndarray]:
-    if sampleRate <= 0:
-        raise ValueError(f"sampleRate must be > 0, got {sampleRate}")
-    if nBeats <= 0:
-        return [], np.zeros(0, dtype=np.float64)
-    mono = _toMonoAudio(audio)
-    nS = len(mono)
-    tailDt = max(0.20, float(bts[-1] - bts[-2])) if len(bts) >= 2 else (60.0 / max(20.0, float(tempoBpm)))
-    beatSpans: list[tuple[float, float]] = []
-    beatRmsVals: list[float] = []
-    for k in range(nBeats):
-        if k == 0 and (not bts or bts[0] < 0.05):
-            t0 = 0.0
-        elif k < len(bts):
-            t0 = float(bts[k])
-        else:
-            t0 = beatSpans[-1][1] if beatSpans else 0.0
-        t1 = max(t0 + 0.06, float(bts[k + 1]) if (k + 1) < len(bts) else min(durationSec, t0 + tailDt))
-        beatSpans.append((t0, t1))
-        if nS == 0 or t0 >= float(nS) / float(sampleRate):
-            beatRmsVals.append(1e-5)
-            continue
-        s0 = max(0, int(round(t0 * sampleRate)))
-        s1 = min(nS, int(round(t1 * sampleRate)))
-        seg = mono[s0:s1]
-        rmsB = float(np.sqrt(np.mean(seg * seg))) if seg.size > 0 else 1e-5
-        beatRmsVals.append(max(1e-5, rmsB))
-    return beatSpans, 20.0 * np.log10(np.maximum(np.asarray(beatRmsVals, dtype=np.float64), 1e-5))
 
 
 def _updateEarliestBarDyn(
