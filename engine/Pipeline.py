@@ -12,7 +12,7 @@ from engine.calibration.DeTailStore import DeTailStore
 from engine.calibration.MuseScoreOracle import calibratePreset
 from engine.Config import REFERENCE_SCORES_DIR, EngineConfig, loadPreset
 from engine.coupled.CoupledGraphRunner import runCoupled12WaveGraph
-from engine.coupled.UrtextTrackBuilder import toPascalStem
+from engine.SchemaBase import toPascalStem
 from engine.dna.CorpusBuilder import compileDnaUniverse
 from engine.dna.DNASolver import SongDNAProfile, solveSongDna
 from engine.dna.ExternalFetcher import DEFAULT_EXTERNAL_CORPUS_DIR

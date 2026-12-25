@@ -185,6 +185,8 @@ def test_fx125_3_duration_from_audio_empty_preset_sleeping_sync_and_camel_case()
     ])
     pMix = planFeatureRouting(mixedCasePiano)
     assert pMix.enableBeamViterbiHandSplit is True
+    assert pMix.urtextArbitratorMode == "off"
+    assert "F31_urtext_arbitrator" in pMix.featuresSleeping
 
     # Solo harp (no piano ID) -> F05_transkun_piano & F15_beam_viterbi_hand_split MUST appear in featuresSleeping!
     soloHarp = InstrumentationPreset(name="solo_harp", instruments=[

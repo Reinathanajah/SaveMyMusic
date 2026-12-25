@@ -333,3 +333,40 @@ def test_ghp15_closed_loop_rms_uses_28_34_db_anti_chatter_thresholds(tmp_path: P
     for row in rms_mod._POLISH_PASS_SCHEDULE:
         assert row[1] >= 2.8 and row[2] >= 3.4, f"Polish pass deadband/hysteresis too low: {row}"
 
+
+def test_urtext_deactivated_recovered_only_export_and_zero_dormant_imports(tmp_path: Path) -> None:
+    """Recovered-only contract: finalizeAndExportDualTracks never emits Urtext, and live imports load 0 Urtext modules."""
+    import json
+    import subprocess
+    import sys
+
+    preset = loadPreset("solo_piano")
+    graph, rp, cfg = _soloPianoFixtures()
+    cfg.synthesis.renderDirtySlices = False
+    cfg.export.enableDualUrtextOutput = True
+    rpActive = rp.model_copy(update={"urtextArbitratorMode": "single_instrument"})
+    audio = np.zeros(44100 * 2, dtype=np.float32)
+
+    with patch(
+        "engine.PipelineRMSExport.exportCandidateGraphBatch",
+        side_effect=lambda specs, **kw: [(Path(specs[0].outMusicxml), None)],
+    ) as mockBatch:
+        dualOut = rms_mod.finalizeAndExportDualTracks(
+            trackAPreQuant=graph, outRoot=tmp_path, stem="rec_only", scoreTitle="RecOnly",
+            preset=preset, routingPlan=rpActive, cfg=cfg, audio=audio, sr=44100, exportMscz=False,
+        )
+    assert len(mockBatch.call_args.args[0]) == 1
+    assert dualOut.urtextXmlPath is None and dualOut.urtextMsczPath is None and dualOut.urtextDiffPath is None
+    assert dualOut.urtextEditsApplied == 0 and dualOut.urtextNoteCount is None
+
+    probe = (
+        "import json, sys, engine.Pipeline, engine.PipelineRMSExport, engine.coupled.CoupledGraphRunner; "
+        "dormant = ['engine.coupled.UrtextTrackBuilder', 'engine.coupled.UrtextDiffIO', 'engine.coupled.UrtextArbitrator', "
+        "'engine.coupled.UrtextIdiomPriors', 'engine.coupled.DampedBeliefReinforcement', 'engine.coupled.RedNoteSlotOverlay', "
+        "'engine.coupled.GapMotifWitness', 'engine.coupled.AcousticGrayZoneOracle']; "
+        "print(json.dumps([m for m in dormant if m in sys.modules]))"
+    )
+    proc = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True)
+    loadedDormant = json.loads(proc.stdout.strip())
+    assert loadedDormant == [], f"Dormant Urtext/Red-Note modules loaded on live import: {loadedDormant}"
+

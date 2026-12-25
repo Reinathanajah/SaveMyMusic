@@ -310,3 +310,72 @@ def test_rf3_r1_19_verify_catches_oserror_and_permission_error(
     assert rc == 1
     assert payload["status"] == "error"
     assert any("access denied" in err for err in payload["errors"])
+
+
+def test_b5_02_cli_yourmt3_adapter_and_config_wiring(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """[B5-02] EngineConfig.yourmt3AdapterPath & CLI --yourmt3-adapter wire cleanly and NeuralOrchestra fails loud."""
+    from engine.Config import EngineConfig
+    from engine.spectral.NeuralOrchestra import transcribeOrchestraRawYourmt3
+
+    adapterFile = tmp_path / "yourmt3_lora.pt"
+    adapterFile.write_bytes(b"mock-yourmt3-adapter")
+    assert EngineConfig().yourmt3AdapterPath is None
+    assert EngineConfig(yourmt3AdapterPath=adapterFile).yourmt3AdapterPath == adapterFile
+
+    captured: dict[str, object] = {}
+
+    def _fakeStage2(**kwargs: object) -> SimpleNamespace:
+        captured["cfg"] = kwargs["cfg"]
+        return SimpleNamespace(model_dump_json=lambda indent=2: json.dumps({"ok": True}))
+
+    monkeypatch.setattr(cli_mod, "runRecoveryStage2", _fakeStage2)
+    rc = cli_mod.main(
+        [
+            "recover",
+            str(tmp_path / "in.wav"),
+            "-o",
+            str(tmp_path / "out"),
+            "--yourmt3-adapter",
+            str(adapterFile),
+        ]
+    )
+    assert rc == 0
+    assert captured["cfg"].yourmt3AdapterPath == adapterFile
+    _ = capsys.readouterr()
+
+    missingAdapter = tmp_path / "nonexistent_yourmt3_lora.pt"
+    with pytest.raises(FileNotFoundError):
+        transcribeOrchestraRawYourmt3(
+            audio=np.sin(np.linspace(0, 100, 44100)).astype(np.float32),
+            sampleRate=44100,
+            adapterPath=missingAdapter,
+        )
+
+
+def test_urtext_and_red_notes_deactivated_in_cli_and_export_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Recovered-only contract: ExportConfig defaults and CLI recover always keep Urtext & Red-Note OFF."""
+    from engine.Config import ExportConfig
+
+    defaultExp = ExportConfig()
+    assert defaultExp.enableDualUrtextOutput is False
+    assert defaultExp.enableRedNoteImputation is False
+    assert defaultExp.redNotePlayback == "off"
+
+    captured: dict[str, object] = {}
+
+    def _fakeStage2(**kwargs: object) -> SimpleNamespace:
+        captured["cfg"] = kwargs["cfg"]
+        return SimpleNamespace(model_dump_json=lambda indent=2: json.dumps({"ok": True}))
+
+    monkeypatch.setattr(cli_mod, "runRecoveryStage2", _fakeStage2)
+    rc = cli_mod.main(["recover", str(tmp_path / "in.wav"), "--red-note-playback", "on"])
+    assert rc == 0
+    exp = captured["cfg"].export
+    assert exp.enableDualUrtextOutput is False
+    assert exp.enableRedNoteImputation is False
+    assert exp.redNotePlayback == "off"
+    _ = capsys.readouterr()

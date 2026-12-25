@@ -294,7 +294,7 @@ def _tierRoutingSwitches(
             enableRtreeCircle2FamilyPromotion=False,
             ropetreeMaxDepth=1,
             eigenNewtonMode="light",
-            urtextArbitratorMode="single_instrument",
+            urtextArbitratorMode="off",  # Deactivated (preserved: was "single_instrument")
         )
     if tier == "tier_1b_solo_polyphonic":
         return dict(
@@ -307,7 +307,7 @@ def _tierRoutingSwitches(
             enableRtreeCircle2FamilyPromotion=False,
             ropetreeMaxDepth=2,
             eigenNewtonMode="targeted_swap",
-            urtextArbitratorMode="single_instrument",
+            urtextArbitratorMode="off",  # Deactivated (preserved: was "single_instrument")
         )
     return _ensembleTierSwitches(
         tier == "tier_2_chamber", hasPiano, hasPianoOrHarp, hasPianoSplit,

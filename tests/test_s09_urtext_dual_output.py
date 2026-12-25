@@ -273,20 +273,25 @@ def test_s09_real_kissin_dual_mscz_batch_bar5_d7_and_bar69_g7(tmp_path: Path) ->
     plan = planFeatureRouting(preset, audio, sr, cfg, hallProf.rt60Sec, hallProf.tuningCents, False, struct.durationSec)
     mGraph = buildScoreMotifGraph(kGraph.notes, len(computeBarBounds(kGraph)), kGraph.beatTimesSec, kGraph.tempoBpm, 4)
 
-    # Verify Track-B Phase-3 tail latency < 80 ms on full 3,069-note Kissin score
+    # Verify preserved dormant Track-B Phase-3 tail latency < 80 ms on full 3,069-note Kissin score (explicit opt-in plan)
+    planActive = plan.model_copy(update={"urtextArbitratorMode": "single_instrument"})
     kQuant, _ = quantizeGraphDp(kGraph, cfg=cfg.conductor)
-    _ = buildUrtextTrackB(kGraph, kQuant, preset, cfg, plan, "kissin", hallProf=hallProf, motifGraph=mGraph, styleOverride="chopin")
-    tbBench = buildUrtextTrackB(kGraph, kQuant, preset, cfg, plan, "kissin", hallProf=hallProf, motifGraph=mGraph, styleOverride="chopin")
+    _ = buildUrtextTrackB(kGraph, kQuant, preset, cfg, planActive, "kissin", hallProf=hallProf, motifGraph=mGraph, styleOverride="chopin")
+    tbBench = buildUrtextTrackB(kGraph, kQuant, preset, cfg, planActive, "kissin", hallProf=hallProf, motifGraph=mGraph, styleOverride="chopin")
     print(f"\n[S09 Kissin Timing] tailElapsedMs={tbBench.tailElapsedMs:.2f} ms (<80 ms), totalElapsedMs={tbBench.elapsedMs:.2f} ms")
     assert tbBench.tailElapsedMs < 80.0, f"Full 96-bar Kissin Track-B Phase-3 tail took {tbBench.tailElapsedMs:.2f} ms >= 80 ms"
+    assert len(tbBench.arbitration.edits) == 2, f"Expected exact 2 preserved Kissin slips, got {len(tbBench.arbitration.edits)}"
 
+    # Verify live export contract is strictly Recovered-only (Urtext & Red-Note deactivated non-destructively)
+    assert plan.urtextArbitratorMode == "off"
+    cfg.export.enableDualUrtextOutput = True
     dualOut = finalizeAndExportDualTracks(
         trackAPreQuant=kGraph,
         outRoot=tmp_path,
         stem="kissin",
         scoreTitle="Chopin Etude Op. 25 No. 11",
         preset=preset,
-        routingPlan=plan,
+        routingPlan=planActive,
         cfg=cfg,
         audio=audio,
         sr=sr,
@@ -297,32 +302,12 @@ def test_s09_real_kissin_dual_mscz_batch_bar5_d7_and_bar69_g7(tmp_path: Path) ->
 
     assert dualOut.xmlPathA.name == "KissinRecovered.musicxml" and dualOut.xmlPathA.exists()
     assert dualOut.msczPathA is not None and dualOut.msczPathA.name == "KissinRecovered.mscz" and dualOut.msczPathA.exists()
-    assert dualOut.urtextXmlPath is not None and dualOut.urtextXmlPath.name == "KissinUrtext.musicxml" and dualOut.urtextXmlPath.exists()
-    assert dualOut.urtextMsczPath is not None and dualOut.urtextMsczPath.name == "KissinUrtext.mscz" and dualOut.urtextMsczPath.exists()
-    assert dualOut.urtextDiffPath is not None and dualOut.urtextDiffPath.name == "KissinUrtextDiff.json" and dualOut.urtextDiffPath.exists()
-    assert dualOut.urtextEditsApplied == 2, f"Expected exact 2 Kissin live slips (Bar 5 D7 + Bar 69 G7), got {dualOut.urtextEditsApplied}"
+    assert dualOut.urtextXmlPath is None and dualOut.urtextMsczPath is None and dualOut.urtextDiffPath is None
+    assert dualOut.urtextEditsApplied == 0 and dualOut.urtextNoteCount is None
+    assert not list(tmp_path.glob("*Urtext*")), f"Unexpected Urtext artifact emitted: {list(tmp_path.glob('*Urtext*'))}"
 
-    # Verify directly inside REAL MuseScore 4.7.8 `.mscz` archives (concert sounding pitches + totalMeasures lock)!
     recBar5, recMeasures = _extractMsczBarSoundingPitches(dualOut.msczPathA, 5)
-    urtBar5, urtMeasures = _extractMsczBarSoundingPitches(dualOut.urtextMsczPath, 5)
     recBar69, _ = _extractMsczBarSoundingPitches(dualOut.msczPathA, 69)
-    urtBar69, _ = _extractMsczBarSoundingPitches(dualOut.urtextMsczPath, 69)
-
-    assert recMeasures == urtMeasures and recMeasures >= 96, f"Measure count drift: rec={recMeasures} vs urt={urtMeasures}"
-    # Bar 5: D7(98) appears twice in KissinRecovered (slot 1 slip + slot 6 genuine D7), once in KissinUrtext!
-    assert recBar5.count(98) == urtBar5.count(98) + 1, f"Bar 5 D7(98) count mismatch: rec={recBar5.count(98)} vs urt={urtBar5.count(98)}"
-    assert 96 in urtBar5, "Bar 5 genuine C7(96) must be preserved in KissinUrtext.mscz!"
-    # Bar 69: G7(103) present in KissinRecovered.mscz and cleanly GONE (0) in KissinUrtext.mscz!
-    assert 103 in recBar69 and 103 not in urtBar69, f"Bar 69 G7(103) failed: rec={recBar69.count(103)} vs urt={urtBar69.count(103)}"
-    assert 101 in urtBar69, "Bar 69 genuine F7(101) must be preserved in KissinUrtext.mscz!"
-
-    # Verify --no-urtext opt-out produces Track A ONLY!
-    cfg.export.enableDualUrtextOutput = False
-    noUrtDir = tmp_path / "no_urtext"
-    singleOut = finalizeAndExportDualTracks(
-        trackAPreQuant=kGraph, outRoot=noUrtDir, stem="kissin", scoreTitle="Chopin",
-        preset=preset, routingPlan=plan, cfg=cfg, audio=audio, sr=sr, exportMscz=False,
-        hallProf=hallProf, motifGraph=mGraph,
-    )
-    assert singleOut.xmlPathA.name == "KissinRecovered.musicxml"
-    assert singleOut.urtextXmlPath is None and singleOut.urtextMsczPath is None and singleOut.urtextDiffPath is None
+    assert recMeasures >= 96, f"Measure count drift: rec={recMeasures}"
+    assert 96 in recBar5 and 98 in recBar5
+    assert 101 in recBar69 and 103 in recBar69

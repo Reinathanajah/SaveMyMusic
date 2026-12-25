@@ -198,16 +198,17 @@ def buildParser() -> argparse.ArgumentParser:
         help="Compiled .smmdna vEB blackbox store for Stage 3++ Bidirectional Song DNA Bridge.",
     )
     pRec.add_argument("--no-dna", action="store_true", help="Disable Stage 3++ Dynamic Song DNA reinforcement bridge.")
-    pRec.add_argument("--no-urtext", action="store_true", help="Disable Track-B Urtext dual output (<PascalStem>Urtext.{musicxml,mscz} + UrtextDiff.json).")
-    pRec.add_argument("--no-red-notes", action="store_true", help="Disable Track-B WP-E2 advisory red-note (#CC0000) imputation.")
+    pRec.add_argument("--no-urtext", action="store_true", help="[DEACTIVATED/NO-OP] Track-B Urtext output is disabled (Recovered-only).")
+    pRec.add_argument("--no-red-notes", action="store_true", help="[DEACTIVATED/NO-OP] Track-B red-note imputation is disabled.")
     pRec.add_argument(
         "--red-note-playback",
         choices=["off", "on"],
         default="off",
-        help="Playback policy for Track-B advisory red notes in .mscz (default: off -> muted via <play>0</play>).",
+        help="[DEACTIVATED/NO-OP] Preserved dormant flag; red-note imputation is disabled.",
     )
     pRec.add_argument("--no-mscz", action="store_true", help="Write MusicXML 4.0 only (skip .mscz conversion).")
     pRec.add_argument("--title", default=None, help="Score title metadata.")
+    pRec.add_argument("--yourmt3-adapter", type=Path, default=None, help="Optional YourMT3+ LoRA/MoE adapter path.")
     pRec.add_argument("--musescore", type=Path, default=None, help="Explicit path to MuseScore4.exe.")
     pRec.add_argument("--ffmpeg", type=Path, default=None, help="Explicit path to ffmpeg.exe.")
 
@@ -427,12 +428,17 @@ def _cmdRecover(args: argparse.Namespace, rawTokens: list[str]) -> int:
             enableDnaBridge=not args.no_dna,
         ),
         export=ExportConfig(
-            enableDualUrtextOutput=not args.no_urtext,
-            enableRedNoteImputation=not args.no_red_notes,
-            redNotePlayback=args.red_note_playback,
+            # Urtext & Red-Note deactivated non-destructively (Recovered-only output):
+            # enableDualUrtextOutput=not args.no_urtext,
+            # enableRedNoteImputation=not args.no_red_notes,
+            # redNotePlayback=args.red_note_playback,
+            enableDualUrtextOutput=False,
+            enableRedNoteImputation=False,
+            redNotePlayback="off",
         ),
         musescorePath=args.musescore,
         ffmpegPath=args.ffmpeg,
+        yourmt3AdapterPath=args.yourmt3_adapter,
     )
     runner = (
         _lazyAttr("runRecoveryStage1", "engine.Pipeline")

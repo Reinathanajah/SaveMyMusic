@@ -236,6 +236,7 @@ def test_fx141_2a_preserves_track_a_rms_calibration_on_untouched_bars_and_intrab
 def test_fx141_2b_resync_octave_shifts_and_hairpins_post_wp_e2_red_note_overlay() -> None:
     """[FX141.2|FATAL] Post-WP-E2 red notes must trigger octaveShifts, Populis, notesPerInstrument & hairpin re-sync."""
     cfg = EngineConfig(preset="solo_piano")
+    cfg.export.enableRedNoteImputation = True
     preset = loadPreset("solo_piano")
     plan = _pianoPlan()
 
@@ -489,6 +490,7 @@ def test_rf2b4_01_build_urtext_track_b_forwards_state_tensor_and_hot_db() -> Non
     import engine.coupled.UrtextTrackBuilder as utb
 
     cfg = EngineConfig(preset="solo_piano")
+    cfg.export.enableRedNoteImputation = True
     preset = loadPreset("solo_piano")
     plan = _pianoPlan()
     gPre = _makeRepriseGraph(nBars=8, slipOnBar=2)

@@ -349,18 +349,22 @@ def _midiToNoteEvents(midPath: Path, source: str) -> tuple[list[NoteEvent], floa
 
 
 def test_live_kissin_truth_gate() -> None:
-    """Enforce live HEAD Kissin full-score truth gates (FAIL-LOUD on missing artifacts)."""
+    """Enforce live HEAD Kissin full-score Recovered-only truth gates (FAIL-LOUD on missing artifacts)."""
     recXml = LIVE_DIR / "KissinRecovered.musicxml"
+    recMscz = LIVE_DIR / "KissinRecovered.mscz"
     urtXml = LIVE_DIR / "KissinUrtext.musicxml"
+    urtMscz = LIVE_DIR / "KissinUrtext.mscz"
     diffJsonPath = LIVE_DIR / "KissinUrtextDiff.json"
     dryMid = LIVE_DIR / "KissinRecoveredDry.mid"
     hmJsonPath = LIVE_DIR / "kissin_residual_heatmap.json"
 
-    for req in (recXml, urtXml, diffJsonPath, dryMid, GT_XML, GT_MID):
+    for req in (recXml, recMscz, dryMid, GT_XML, GT_MID):
         assert req.exists(), f"Missing mandatory live HEAD artifact (never skip silently!): {req}"
+    # Recovered-only non-emission contract (Urtext & Red-Note deactivated non-destructively):
+    for forbidden in (urtXml, urtMscz, diffJsonPath):
+        assert not forbidden.exists(), f"Deactivated Urtext artifact must NOT be emitted: {forbidden}"
 
     rec = _auditMusicxml(recXml)
-    urt = _auditMusicxml(urtXml)
     gt = _auditMusicxml(GT_XML)
 
     # Bar-aligned sounding BarF1 and physical hand swaps
@@ -394,8 +398,6 @@ def test_live_kissin_truth_gate() -> None:
     gtNotes, _ = _midiToNoteEvents(GT_MID, "midi_seed")
     polar = evaluatePolarTranscription(recNotes, gtNotes, dtwAlignForMirEval=True)
 
-    diffData = json.loads(diffJsonPath.read_text(encoding="utf-8"))
-    urtextEdits = len(diffData.get("edits", []))
     hmFlagged = None
     hmMeanRes = None
     if hmJsonPath.exists():
@@ -405,29 +407,23 @@ def test_live_kissin_truth_gate() -> None:
         hmMeanRes = hmSum.get("mean_cqt_residual", hmData.get("mean_cqt_residual"))
 
     print(
-        f"[LIVE-KISSIN-TRUTH] bars={rec['bars']}/{urt['bars']} durErr={rec['durErr']} "
-        f"attacks={rec['attacks']}/{urt['attacks']} BarF1={barF1:.5f} dtw88={polar.dtw88KeyF1:.4f} "
+        f"[LIVE-KISSIN-TRUTH] bars={rec['bars']} durErr={rec['durErr']} "
+        f"attacks={rec['attacks']} BarF1={barF1:.5f} dtw88={polar.dtw88KeyF1:.4f} "
         f"mirOn={polar.mirEvalOnsetF1:.4f} mirOff={polar.mirEvalOffsetF1:.4f} "
         f"rests={rec['totalRests']}(LH={rec['lhRests']},B4={rec['bar4Rests']},RHstray={allegroRhStray}) "
         f"lhP75={rec['lhP75Beats']:.2f}b rhP90={rhP90Ms:.1f}ms "
         f"32nd={rec['n32']}({rec['n32ByBar']}) tups={rec['tups']} "
         f"swaps={swapsAll}(no95={swapsNo95}) B4_G3={rec['bar4G3Staff']} "
-        f"stacs={rec['stacs']} slurs={rec['slurs']}/{urt['slurs']} floatSlurs={rec['floatingCrossRestSlurs']} "
-        f"hidFff14={rec['hiddenFffBars14']} hidDyn={rec['hiddenDynAll']}/{urt['hiddenDynAll']} "
-        f"hp={rec['hpTotal']}/{urt['hpTotal']} ped={rec['pedTags']}/{urt['pedTags']} "
-        f"stackedPed={rec['stackedPed']}/{urt['stackedPed']} unaColl={rec['unaTreCollisions']} "
-        f"urtEdits={urtextEdits} urtMicroBpm={urt['microTempoAll']} "
-        f"slurB5Lh={urt['slurB5Lh']} tenB69Lh={urt['tenutosB69Lh']} "
-        f"hmFlagged={hmFlagged} hmMeanRes={hmMeanRes}"
+        f"stacs={rec['stacs']} slurs={rec['slurs']} floatSlurs={rec['floatingCrossRestSlurs']} "
+        f"hidFff14={rec['hiddenFffBars14']} hidDyn={rec['hiddenDynAll']} "
+        f"hp={rec['hpTotal']} ped={rec['pedTags']} stackedPed={rec['stackedPed']} "
+        f"unaColl={rec['unaTreCollisions']} hmFlagged={hmFlagged} hmMeanRes={hmMeanRes}"
     )
 
-    # === S09.5A Mandatory Hard Gates ===
+    # === Track-A Recovered Mandatory Hard Gates ===
     assert rec["bars"] == 96, f"Expected 96 exact bars (no ghost Bar 97), got {rec['bars']}"
-    assert urt["bars"] == 96, f"Expected 96 exact Urtext bars, got {urt['bars']}"
     assert rec["durErr"] == 0, f"MusicXML duration conservation errors: {rec['durErr']}"
-    assert urt["durErr"] == 0, f"Urtext MusicXML duration conservation errors: {urt['durErr']}"
     assert int(rec["attacks"]) >= 3065, f"Note recall floor broken: {rec['attacks']} < 3065"
-    # Note: 440Hz pre-norm was rejected due to -0.066/-0.031 ASAP mirOffF1 regression; lock live S09.5A floor >= 0.922
     assert barF1 >= 0.922, f"Sounding BarF1 {barF1:.5f} < 0.922"
     assert polar.dtw88KeyF1 >= 0.770, f"PolarEvaluator dtw88KeyF1 {polar.dtw88KeyF1:.4f} < 0.770"
     assert int(rec["totalRests"]) <= 135, f"Total rests {rec['totalRests']} > 135"
@@ -440,31 +436,19 @@ def test_live_kissin_truth_gate() -> None:
     for forbiddenBar in (21, 53, 89):
         assert rec["n32ByBar"].get(forbiddenBar, 0) == 0, f"32nd leak in Bar {forbiddenBar}: {rec['n32ByBar']}"  # type: ignore[union-attr]
     assert int(rec["tups"]) >= 385, f"Tuplets {rec['tups']} < 385"
-    # Bar 95 parallel-octave split accounts for 15 GT-staff diffs; S14a tightens non-95 <= 30 and total <= 46
     assert swapsAll <= 46, f"Hand swaps {swapsAll} > 46"
     assert swapsNo95 <= 30, f"Hand swaps (no Bar 95) {swapsNo95} > 30"
     assert rec["bar4G3Staff"] and all(st == 1 for st in rec["bar4G3Staff"]), f"Bar 4 G3 strayed to LH: {rec['bar4G3Staff']}"  # type: ignore[union-attr]
     assert int(rec["unaTreCollisions"]) == 0, f"una corda / tre corde collision detected: {rec['unaTreCollisions']}"
-    assert urtextEdits == 2, f"Expected exact 2 surgical Urtext edits (Bar 5 D7, Bar 69 G7), got {urtextEdits}"
 
-    # === S09.5B Mandatory Hard Gates (Unconditionally Active) ===
     assert int(rec["floatingCrossRestSlurs"]) == 0, f"Floating cross-rest slurs: {rec['floatingCrossRestSlurs']}"
-    assert int(urt["floatingCrossRestSlurs"]) == 0, f"Urtext floating cross-rest slurs: {urt['floatingCrossRestSlurs']}"
     assert int(rec["hiddenFffBars14"]) == 0, f"Hidden ff/fff in Bars 1-4: {rec['hiddenFffBars14']}"
     assert int(rec["hiddenDynAll"]) <= 50, f"Track A hidden dynamics {rec['hiddenDynAll']} > 50"
     assert int(rec["hpTotal"]) <= 34, f"Track A hairpins {rec['hpTotal']} > 34"
     assert int(rec["pedTags"]) <= 220, f"Track A pedal tags {rec['pedTags']} > 220"
-    assert int(urt["pedTags"]) <= 160, f"Track B pedal tags {urt['pedTags']} > 160"
     assert int(rec["stackedPed"]) == 0, f"Track A stacked pedals: {rec['stackedPed']}"
-    assert int(urt["stackedPed"]) == 0, f"Track B stacked pedals: {urt['stackedPed']}"
     assert int(rec["stacs"]) <= 85, f"Staccatos {rec['stacs']} > 85"
-    # S14a removed 5 spurious short slurs (Bars 79/80 Voice-6 & Bars 19/92 hand swaps: 107 -> 102); preserve floor >= 100
     assert 100 <= int(rec["slurs"]) <= 140, f"Slurs {rec['slurs']} outside [100, 140]"
-    assert int(urt["slurs"]) == int(rec["slurs"]), f"Urtext slur count mismatch: {urt['slurs']} != {rec['slurs']}"
-    assert int(urt["slurB5Lh"]) >= 1, f"Collateral Bar 5 LH slur drop in Track B: {urt['slurB5Lh']}"
-    assert int(urt["tenutosB69Lh"]) >= 1, f"Collateral Bar 69 LH tenuto drop in Track B: {urt['tenutosB69Lh']}"
-    assert int(urt["hiddenDynAll"]) == 0, f"Track B hidden dynamics {urt['hiddenDynAll']} != 0"
-    assert int(urt["microTempoAll"]) == 0, f"Track B micro-BPM jitter {urt['microTempoAll']} != 0"
     visDyn = rec["visDynByBar"]  # type: ignore[assignment]
     assert "ff" in visDyn.get(5, []), f"Bar 5 expected ff, got {visDyn.get(5)}"
     assert "mf" in visDyn.get(7, []), f"Bar 7 expected mf, got {visDyn.get(7)}"
@@ -478,36 +462,25 @@ def test_live_kissin_truth_gate() -> None:
     for expectedBassBar in (8, 26, 72):
         assert expectedBassBar in rhBass, f"Expected RH Bass Clef in Bar {expectedBassBar}, got {sorted(rhBass)}"
 
-    # === S12 / S13 Anti-Regression Gates (8va bounds, 0 Allegro semplice, 0 metro+accel conflicts, Bar 53 pedal) ===
-    for tag, aud in (("TrackA", rec), ("TrackB", urt)):
-        assert int(aud["octSpanCount"]) <= 22, f"{tag} fragmented octave spans: {aud['octSpanCount']} > 22"
-        assert int(aud["unclosedOctSpans"]) == 0, f"{tag} unclosed octave spans: {aud['unclosedOctSpans']}"
-        assert not aud["unsafe8va"], f"{tag} unsafe 8va span below G4(67): {aud['unsafe8va']}"
-        assert not aud["unsafe8vb"], f"{tag} unsafe 8vb span above A2(45): {aud['unsafe8vb']}"
-        assert not any(m == 55 for m, _ in aud["octStarts"]), f"{tag} Bar 55 broken 8va returned: {aud['octStarts']}"  # type: ignore[union-attr]
-        assert not aud["allegroSemplice"], f"{tag} Allegro 'semplice' leaked: {aud['allegroSemplice']}"
-        assert not aud["metroWordConflicts"], f"{tag} metronome+accel/rit conflict: {aud['metroWordConflicts']}"
-        assert not aud["bar53Pedals"], f"{tag} Bar 53 LH pedal collision: {aud['bar53Pedals']}"
+    assert int(rec["octSpanCount"]) <= 22, f"TrackA fragmented octave spans: {rec['octSpanCount']} > 22"
+    assert int(rec["unclosedOctSpans"]) == 0, f"TrackA unclosed octave spans: {rec['unclosedOctSpans']}"
+    assert not rec["unsafe8va"], f"TrackA unsafe 8va span below G4(67): {rec['unsafe8va']}"
+    assert not rec["unsafe8vb"], f"TrackA unsafe 8vb span above A2(45): {rec['unsafe8vb']}"
+    assert not any(m == 55 for m, _ in rec["octStarts"]), f"TrackA Bar 55 broken 8va returned: {rec['octStarts']}"  # type: ignore[union-attr]
+    assert not rec["allegroSemplice"], f"TrackA Allegro 'semplice' leaked: {rec['allegroSemplice']}"
+    assert not rec["metroWordConflicts"], f"TrackA metronome+accel/rit conflict: {rec['metroWordConflicts']}"
+    assert not rec["bar53Pedals"], f"TrackA Bar 53 LH pedal collision: {rec['bar53Pedals']}"
 
-    # === S14a Anti-Regression Gates (H-01 mid-bar dynamics, H-05 Bar 94 cantabile, H-06 Voice-6 & Bar 65 B3) ===
     assert len(rec["midBarVisDyns"]) <= 2, f"TrackA mid-bar visible dynamics {rec['midBarVisDyns']}"  # type: ignore[arg-type]
     assert not rec["v6Bars"], f"TrackA Voice-6 colliding rest bars returned: {rec['v6Bars']}"
     assert not rec["bar65B3Rests"], f"TrackA Bar 65 Beat 3 extra rest returned: {rec['bar65B3Rests']}"
     assert not any("cantabile" in w for w in wordsByBar.get(94, [])), f"Bar 94 ff coda 'cantabile' leaked: {wordsByBar.get(94)}"
 
-    # === S14b WP-E2 Track-A Firewall, Track-B Red-Note Sanity, durErr==0 & <play>0</play> Gates ===
+    # === Track-A Firewall (0 red notes in Recovered XML & MSCZ) ===
     assert int(rec["redNotes"]) == 0, f"Track-A Firewall violated in KissinRecovered.musicxml: {rec['redNotes']} red notes"
-    assert bool(urt["redTiedColorOk"]), "Track-B tied red note missing color=#CC0000 on <tied>"
-    assert 0 <= int(urt["redNotes"]) <= 28, f"Track-B red notes {urt['redNotes']} exceeded solo fatigue cap (<= 28)"
-    recMscz = LIVE_DIR / "KissinRecovered.mscz"
-    urtMscz = LIVE_DIR / "KissinUrtext.mscz"
-    assert recMscz.exists() and urtMscz.exists(), f"Missing live HEAD .mscz files: {recMscz}, {urtMscz}"
     recMsczRed, _ = _auditMsczRedPlayback(recMscz)
-    urtMsczRed, urtMsczMuted = _auditMsczRedPlayback(urtMscz)
     assert recMsczRed == 0, f"Track-A Firewall violated in KissinRecovered.mscz: {recMsczRed} red notes"
-    assert urtMsczRed == urtMsczMuted, f"Unmuted red notes in KissinUrtext.mscz: {urtMsczMuted}/{urtMsczRed} have <play>0</play>"
-    assert "belief_ledger" in diffData, "Missing deterministic belief_ledger in KissinUrtextDiff.json"
-    print(f"[LIVE-KISSIN-S14b] recRed={rec['redNotes']}(mscz={recMsczRed}) urtRed={urt['redNotes']}(mscz={urtMsczRed}, muted={urtMsczMuted}) redBars={urt['redNoteBars']}")
+    print(f"[LIVE-KISSIN-RECOVERED-ONLY] recRed={rec['redNotes']}(mscz={recMsczRed}) urtextEmitted=0")
 
 
 def test_ghp40_stacked_pedal_auditor_respects_musicxml_offset(tmp_path: Path) -> None:

@@ -390,9 +390,9 @@ class ExportConfig(CamelModel):
     divisionsPerQuarter: int = Field(default=24, ge=1)  # Exact integer arithmetic for 1/4, 1/8, 1/12, 1/16, 1/32
     gridSubdivision: int = Field(default=4, ge=1)  # 4 = 16th-note fallback grid per quarter note
     minQuantizedBeats: float = Field(default=0.125, gt=0.0)  # 1/32 note = 0.125 beats (preserves 1/24 & 1/32 grids)
-    enableDualUrtextOutput: bool = True  # Dual-output <PascalStem>Recovered + <PascalStem>Urtext + UrtextDiff.json
-    enableRedNoteImputation: bool = True  # WP-E2 Track-B advisory red-note (#CC0000) imputation
-    redNotePlayback: Literal["off", "on"] = "off"  # Default "off" injects <play>0</play> on red notes in Track B
+    enableDualUrtextOutput: bool = False  # DEACTIVATED (preserved non-destructively; recovered-only output)
+    enableRedNoteImputation: bool = False  # DEACTIVATED (preserved non-destructively; 0 red notes)
+    redNotePlayback: Literal["off", "on"] = "off"  # Preserved dormant (red-note imputation disabled)
     applyMusescoreMixerAdapter: bool = False  # LOCKED OFF until S1-S10 dry baseline passes Layer 2 Unlock Gate
     acousticStageBaseline: Literal["berlin_philharmonie", "live_matched"] = "berlin_philharmonie"
     externalVst3PluginPath: Path | None = None  # Optional separate-layer VST3 FX hook
@@ -412,6 +412,7 @@ class EngineConfig(CamelModel):
     musescorePath: Path | None = None
     ffmpegPath: Path | None = None
     transkunAdapterPath: Path | None = None
+    yourmt3AdapterPath: Path | None = None
 
     @model_validator(mode="after")
     def _validateCrossConfig(self) -> EngineConfig:
