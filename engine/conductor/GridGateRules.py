@@ -136,6 +136,12 @@ def _isBinaryAlignedTriple(att: list[float]) -> bool:
     return e16Abs <= 0.048 and maxE16 <= 0.065
 
 
+def _isBriskIsolatedTriplet3(f0: float, loD: float, span: float, ratio: float, anyBinNbr: bool, att: list[float]) -> bool:
+    if anyBinNbr or _isBinaryAlignedTriple(att):
+        return False
+    return f0 <= 0.18 and loD >= 0.235 and span >= 0.52 and ratio <= 1.38
+
+
 def _isShiftInvariantTriplet3(att: list[float], anyBinNbr: bool) -> bool:
     f0 = att[0]
     if f0 > 0.20 or (anyBinNbr and _isBinaryAlignedTriple(att)):
@@ -148,34 +154,57 @@ def _isShiftInvariantTriplet3(att: list[float], anyBinNbr: bool) -> bool:
     ratio = hiD / max(1e-4, loD)
     if ratio > 1.55:
         return False
-    if (not anyBinNbr) and f0 <= 0.18 and loD >= 0.255 and span >= 0.54 and ratio <= 1.40:
+    if _isBriskIsolatedTriplet3(f0, loD, span, ratio, anyBinNbr, att):
         return True
     relErr12 = (abs(d1 - (1.0 / 3.0)) + abs(span - (2.0 / 3.0))) / 3.0
     relErr16 = min((abs(d1 - p1) + abs(span - p2)) / 3.0 for p1, p2 in _BINARY_3SUBSETS)
     return relErr12 <= 0.048 and (relErr16 - relErr12) >= 0.014
 
 
-def _isContextualTriplet2(att: list[float], bothBinNbr: bool) -> bool:
+def _isContextualTriplet2(att: list[float], bothBinNbr: bool, hasTripletNbr: bool = False) -> bool:
     e16 = sum(_snapBeatFractionError(f, 6) for f in att) / 2.0
     e12 = sum(_snapBeatFractionError(f, 8) for f in att) / 2.0
     if bothBinNbr and e16 <= 0.045:
         return False
-    span = att[1] - att[0]
-    hasInterior = any((0.26 <= f <= 0.41) or (0.59 <= f <= 0.74) for f in att)
-    return hasInterior and e12 <= 0.025 and (e16 - e12) >= 0.028 and span >= 0.25
+    maxE12 = max(_snapBeatFractionError(f, 8) for f in att)
+    if maxE12 > 0.035 or (att[1] - att[0]) < 0.25:
+        return False
+    hasInterior = any((0.30 <= f <= 0.40) or (0.60 <= f <= 0.70) for f in att)
+    if not hasInterior:
+        return False
+    if hasTripletNbr:
+        return e12 <= 0.025 and (e16 - e12) >= 0.028
+    return e12 <= 0.016 and e16 >= 0.038
+
+
+def _isCompactSextupletCell(att: list[float]) -> bool:
+    cnt = len(att)
+    if cnt not in (3, 4) or att[0] > 0.12:
+        return False
+    dts = sorted(att[k + 1] - att[k] for k in range(cnt - 1))
+    mid = len(dts) // 2
+    med = float(dts[mid]) if len(dts) % 2 == 1 else 0.5 * (dts[mid - 1] + dts[mid])
+    span = att[-1] - att[0]
+    if not (0.115 <= med <= 0.200 and dts[-1] <= 0.230 and span <= (cnt - 1) * 0.195):
+        return False
+    e24 = sum(_snapBeatFractionError(f, 4) for f in att) / float(cnt)
+    e16 = sum(_snapBeatFractionError(f, 6) for f in att) / float(cnt)
+    return e24 <= 0.032 and e24 < 0.65 * e16
 
 
 def _detectClearTripletBeats(beatAttacks: list[list[float]]) -> list[bool]:
     """Shift-invariant relative-IOI triple-subdivision (`1/12`) detector with neighbor-binary guard."""
     nBeats = len(beatAttacks)
-    isClearTriplet: list[bool] = [False] * nBeats
+    trimmed = [_trimLateAnticipationForTriplet(beatAttacks[bi]) for bi in range(nBeats)]
+    binCtx = [_hasBinaryNeighborContext(bi, beatAttacks) for bi in range(nBeats)]
+    isClearTriplet: list[bool] = [
+        _isShiftInvariantTriplet3(trimmed[bi], binCtx[bi][0]) if len(trimmed[bi]) == 3 else False
+        for bi in range(nBeats)
+    ]
     for bi in range(nBeats):
-        att = _trimLateAnticipationForTriplet(beatAttacks[bi])
-        anyBinNbr, bothBinNbr = _hasBinaryNeighborContext(bi, beatAttacks)
-        if len(att) == 3:
-            isClearTriplet[bi] = _isShiftInvariantTriplet3(att, anyBinNbr)
-        elif len(att) == 2:
-            isClearTriplet[bi] = _isContextualTriplet2(att, bothBinNbr)
+        if len(trimmed[bi]) == 2:
+            hasTripNbr = (bi > 0 and isClearTriplet[bi - 1]) or (bi + 1 < nBeats and isClearTriplet[bi + 1])
+            isClearTriplet[bi] = _isContextualTriplet2(trimmed[bi], binCtx[bi][1], hasTripletNbr=hasTripNbr)
     return isClearTriplet
 
 

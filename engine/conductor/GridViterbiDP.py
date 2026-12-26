@@ -19,6 +19,7 @@ from engine.conductor.GridGateRules import (  # noqa: F401
     _hasAnyDenseNeighbor,
     _hasBothDenseNeighbors,
     _isBinary16thWithGrace,
+    _isCompactSextupletCell,
     _isGenuine32ndBeat,
     _isMetronomic32ndAttacks,
     _localMedianBeatDur,
@@ -72,7 +73,7 @@ def _computeCrossHandSyncBonus(
     pAtt = partnerBeatAttacks[bIdx]
     if pGrid != gName or pGrid not in ("1/24", "1/12", "1/16"):
         return 0.0, False
-    minPartner = max(3, len(attacks)) if pGrid == "1/12" else max(4, len(attacks) + 1)
+    minPartner = max(3, len(attacks)) if pGrid == "1/12" else (max(4, len(attacks)) if pGrid == "1/24" else max(4, len(attacks) + 1))
     if len(pAtt) < minPartner:
         return 0.0, False
     slotDur = 1.0 / float(_GRID_SUBDIVS[pGrid])
@@ -91,8 +92,9 @@ def _gateSextupletPenalty(
     basePen: float,
     isGrace16th: bool = False,
     partnerSyncActive: bool = False,
+    isCompactSextuplet: bool = False,
 ) -> tuple[float | None, float]:
-    hasSupport = nbrDense or bothNbrDense or partnerSyncActive
+    hasSupport = nbrDense or bothNbrDense or partnerSyncActive or isCompactSextuplet
     if cnt < 5 and not (cnt >= 3 and hasSupport):
         return 2.5, basePen
     if cnt >= 5:
@@ -114,6 +116,7 @@ def _gateGridBasePenalty(
     isTriplet: bool,
     isGrace16th: bool = False,
     partnerSyncActive: bool = False,
+    isCompactSextuplet: bool = False,
 ) -> tuple[float | None, float]:
     """Strict density + cadence gating separating 1/32, 1/24 sextuplets, 1/12 triplets, and 1/16."""
     basePen = _GRID_BASE_PENALTY[gName]
@@ -122,11 +125,13 @@ def _gateGridBasePenalty(
     if gName == "1/24":
         return _gateSextupletPenalty(
             cnt, isGenuine32nd, nbrDense, bothNbrDense, basePen,
-            isGrace16th=isGrace16th, partnerSyncActive=partnerSyncActive,
+            isGrace16th=isGrace16th, partnerSyncActive=partnerSyncActive, isCompactSextuplet=isCompactSextuplet,
         )
     if gName == "1/12":
         if cnt < 2 or cnt > 4:
             return 1.2, basePen
+        if isTriplet and cnt == 3:
+            return None, -0.045
         return None, (0.000 if (isTriplet or partnerSyncActive) else basePen)
     if gName == "1/16" and cnt >= 5:
         return (None, basePen) if isGrace16th else (0.35 + 0.08 * (cnt - 4), basePen)
@@ -212,11 +217,12 @@ def _beatGridEmissionCost(
         bIdx, cnt, medDts[bIdx], nAttacks, beatDurs, medianSpb, inSextupletCtx, pop124=pop124, attacks=attacks
     )
     isGrace16th = _isBinary16thWithGrace(attacks)
+    isCompactSext = _isCompactSextupletCell(attacks)
     syncBonus, syncActive = _computeCrossHandSyncBonus(bIdx, gName, attacks, partnerBeatGrids, partnerBeatAttacks)
 
     earlyCost, basePen = _gateGridBasePenalty(
         gName, cnt, isGenuine32nd, nbrDense, bothNbrDense, isClearTriplet[bIdx],
-        isGrace16th=isGrace16th, partnerSyncActive=syncActive,
+        isGrace16th=isGrace16th, partnerSyncActive=syncActive, isCompactSextuplet=isCompactSext,
     )
     if earlyCost is not None:
         return earlyCost

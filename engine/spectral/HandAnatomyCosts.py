@@ -101,11 +101,28 @@ def _fastStreamChordPenalty(
     return 0.0
 
 
+def _fastRhStreamChordPenalty(
+    lhPitches: list[int], rhPitches: list[int], prevRh: float, rhDominantFast: bool,
+) -> float:
+    if not rhDominantFast or lhPitches or len(rhPitches) < 2:
+        return 0.0
+    span = rhPitches[-1] - rhPitches[0]
+    if span < 7 or span == 12 or rhPitches[0] > 61:
+        return 0.0
+    if abs(float(rhPitches[-1]) - prevRh) <= 10.0 and abs(float(rhPitches[0]) - prevRh) >= 5.0:
+        return 5.5 + 0.45 * float(span - 6)
+    return 0.0
+
+
 def _isOppositeStreamCloser(p: int, ownPrev: float, otherPrev: float, otherStreaming: bool) -> bool:
     if not otherStreaming:
         return False
     dOther = abs(float(p) - otherPrev)
     return dOther <= 5.0 and abs(float(p) - ownPrev) >= dOther + 6.0
+
+
+def _isSingleHandBassOctave(allP: list[int], isFastParallelOctave: bool) -> bool:
+    return len(allP) == 2 and (not isFastParallelOctave) and max(allP) <= 60 and (max(allP) - min(allP)) == 12
 
 
 def _streamContinuityCost(
@@ -120,13 +137,15 @@ def _streamContinuityCost(
         if m == 1 and _isOppositeStreamCloser(allP[0], prevRh, prevLh, lhStreaming):
             return 0.0
         pen = _dominantStreamCost(rhPitches, allP, prevRh, m, -1)
-        return pen + _fastStreamChordPenalty(lhPitches, rhPitches, lhStreaming, False)
+        return pen + _fastStreamChordPenalty(lhPitches, rhPitches, lhStreaming, False) + _fastRhStreamChordPenalty(lhPitches, rhPitches, prevRh, True)
     if lhDominantFast:
         if m == 1 and _isOppositeStreamCloser(allP[0], prevLh, prevRh, rhStreaming):
             return 0.0
         pen = _dominantStreamCost(lhPitches, allP, prevLh, m, 0)
         return pen + _fastStreamChordPenalty(lhPitches, rhPitches, lhStreaming, True)
     if rhStreaming and lhStreaming and m >= 2:
+        if _isSingleHandBassOctave(allP, isFastParallelOctave):
+            return 0.0
         return -4.5 if (lhPitches and rhPitches) else 5.5
     return 0.0
 

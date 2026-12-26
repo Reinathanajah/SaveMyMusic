@@ -192,8 +192,9 @@ def _gouldTargetForBeatStartGroup(
     beatCap = min(((sDiv // measureDivs) + 1) * measureDivs, maxTotalDivs)
     if relBeat == 0:
         return _gouldTargetAtBeatOrigin(sDiv, curDur, nxtS, beatCap, isBinaryGroup)
-    if relBeat == 12 and isBinaryGroup and curDur == 6 and (sDiv + 12) <= beatCap and (nxtS is None or nxtS >= sDiv + 12):
-        return sDiv + 12, True
+    if relBeat == 12 and (sDiv + 12) <= beatCap and (nxtS is None or nxtS >= sDiv + 12):
+        if (isBinaryGroup and curDur == 6) or ((not isBinaryGroup) and curDur in (4, 8)):
+            return sDiv + 12, True
     return None
 
 

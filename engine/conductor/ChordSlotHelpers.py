@@ -321,6 +321,55 @@ def _mergeSimultaneousCollision(
         chords[-1] = (prevS, min(maxTotalDivs, max(prevE, neDiv)), prevG, prevNotes + orderedU)
 
 
+def _mergeNotesByPitchKeepLoudest(baseNotes: list[NoteEvent], extraNotes: list[NoteEvent]) -> list[NoteEvent]:
+    byPitch = {n.midiPitch: n for n in baseNotes}
+    for n in extraNotes:
+        prev = byPitch.get(n.midiPitch)
+        if prev is None or n.velocity > prev.velocity:
+            byPitch[n.midiPitch] = n
+    return [byPitch[p] for p in sorted(byPitch.keys(), reverse=True)]
+
+
+def _isSpilledRunningTail(
+    chords: list[_ChordSlot], prevS: int, prevNotes: list[NoteEvent], notesU: list[NoteEvent],
+    bts: list[float], tempoBpm: float, spbFallback: float,
+) -> bool:
+    if prevS <= 0 or (prevS % DIVISIONS_PER_QUARTER) != 0 or len(prevNotes) != 1 or len(chords) < 2:
+        return False
+    targetBeat = prevS // DIVISIONS_PER_QUARTER
+    if chords[-2][0] < (targetBeat - 1) * DIVISIONS_PER_QUARTER:
+        return False
+    prevTMin = min(n.onsetSec for n in prevNotes)
+    prevPrevTMax = max(n.onsetSec for n in chords[-2][3])
+    curTMin = min(n.onsetSec for n in notesU)
+    toBp = (lambda t: mapTimeToFractionalBeat(t, bts, tempoBpm)) if len(bts) >= 2 else (lambda t: t / spbFallback)
+    prevBp, prevPrevBp, curBp = toBp(prevTMin), toBp(prevPrevTMax), toBp(curTMin)
+    return prevBp < (targetBeat - 0.055) and curBp >= (targetBeat - 0.040) and (prevBp - prevPrevBp) <= 0.35
+
+
+def _tryPullSpilledTailBeforeDownbeat(
+    chords: list[_ChordSlot], prevS: int, prevG: GridName, prevNotes: list[NoteEvent],
+    eDiv: int, gName: GridName, notesU: list[NoteEvent], beatGrids: list[GridName],
+    bts: list[float], tempoBpm: float, spbFallback: float,
+) -> bool:
+    if not _isSpilledRunningTail(chords, prevS, prevNotes, notesU, bts, tempoBpm, spbFallback):
+        return False
+    targetBeat = prevS // DIVISIONS_PER_QUARTER
+    prevBeatG = beatGrids[min(len(beatGrids) - 1, max(0, targetBeat - 1))] if beatGrids else prevG
+    pulledS = max(0, prevS - _GRID_STEPS[prevBeatG])
+    floorS = chords[-2][0]
+    maxTotalDivs = len(beatGrids) * DIVISIONS_PER_QUARTER if beatGrids else max(eDiv, prevS + _GRID_STEPS[gName])
+    clampedE = min(maxTotalDivs, max(prevS + _GRID_STEPS[gName], eDiv))
+    if pulledS > floorS:
+        chords[-1] = (pulledS, prevS, prevBeatG, prevNotes)
+        chords.append((prevS, clampedE, gName, notesU))
+        return True
+    p2S, p2E, p2G, p2Notes = chords[-2]
+    chords[-2] = (p2S, min(prevS, max(p2E, prevS)), p2G, _mergeNotesByPitchKeepLoudest(p2Notes, prevNotes))
+    chords[-1] = (prevS, clampedE, gName, notesU)
+    return True
+
+
 def _appendResolvedGroup(
     chords: list[_ChordSlot],
     sDiv: int,
@@ -346,6 +395,10 @@ def _appendResolvedGroup(
         _mergeSimultaneousCollision(
             chords, prevS, prevE, prevG, prevNotes, prevStep, eDiv, notesU, beatGrids
         )
+        return
+    if sDiv == prevS and _tryPullSpilledTailBeforeDownbeat(
+        chords, prevS, prevG, prevNotes, eDiv, gName, notesU, beatGrids, bts, tempoBpm, spbFallback
+    ):
         return
     candS = prevS + prevStep
     if _tryPackTrailing32ndRun(
