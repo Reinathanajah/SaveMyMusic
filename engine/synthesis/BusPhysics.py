@@ -42,18 +42,22 @@ def _hallDecayPerBin(
     frameSec: float,
     rt60Sec: float,
     hfDampingRatio: float,
+    alreadyDereverbedFraction: float = 0.0,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Compute per-CQT-bin causal exponential hall decay `gammaF` and HF air-absorption `hfCurve`."""
     if nBins < 0 or not math.isfinite(float(frameSec)) or float(frameSec) <= 0.0:
         raise ValueError(f"Invalid _hallDecayPerBin params: nBins={nBins}, frameSec={frameSec!r}")
     if not math.isfinite(float(rt60Sec)) or float(rt60Sec) < 0.0 or not math.isfinite(float(hfDampingRatio)):
         raise ValueError(f"Non-finite or negative hall params: rt60Sec={rt60Sec!r}, hfDampingRatio={hfDampingRatio!r}")
+    if not math.isfinite(float(alreadyDereverbedFraction)):
+        raise ValueError(f"Non-finite alreadyDereverbedFraction: {alreadyDereverbedFraction!r}")
     hfDamp = float(max(0.25, min(1.0, float(hfDampingRatio))))
     frac = np.linspace(0.0, 1.0, nBins, dtype=np.float64) if nBins > 0 else np.empty(0, dtype=np.float64)
     hfCurve = 1.0 - (1.0 - hfDamp) * 0.45 * frac
-    if float(rt60Sec) <= 1e-6:
+    effRt60 = float(rt60Sec) * (1.0 - float(np.clip(alreadyDereverbedFraction, 0.0, 1.0)))
+    if effRt60 <= 1e-6:
         return np.zeros(nBins, dtype=np.float64), hfCurve
-    tauBase = float(min(4.0, float(rt60Sec))) / 6.907755  # exact -60 dB exponential time constant
+    tauBase = float(min(4.0, effRt60)) / 6.907755
     tauF = np.maximum(1e-5, tauBase * (1.0 - (1.0 - hfDamp) * frac))
     return np.exp(-float(frameSec) / tauF), hfCurve
 
@@ -463,7 +467,8 @@ def evaluateFrozenNuisanceResidual(
         raise ValueError(f"Dimension mismatch in evaluateFrozenNuisanceResidual: F={F}, weights={len(weights)}, gain={len(gainCurve)}, carry={len(carryIn)}")
     if not (np.all(np.isfinite(vObsBar)) and np.all(np.isfinite(weights))):
         raise ValueError("vObsBar and weights must contain only finite values in evaluateFrozenNuisanceResidual")
-    gammaF, hfCurve = _hallDecayPerBin(F, cqtCfg.frameDurationSec, hallProfile.rt60Sec, hallProfile.hfDampingRatio)
+    derevFrac = float(getattr(hallProfile, "alreadyDereverbedFraction", 0.0))
+    gammaF, hfCurve = _hallDecayPerBin(F, cqtCfg.frameDurationSec, hallProfile.rt60Sec, hallProfile.hfDampingRatio, derevFrac)
     vCarryRaw = _buildCarryoverMatrix(carryIn, gammaF, tBar)
     vDryRaw, vTailRaw, vHallRaw = _synthesizeFrozenRawSpec(
         barNotes, barStartSec, tBar, multiBasis, cqtCfg, gammaF, hfCurve, tplCache, hallProfile

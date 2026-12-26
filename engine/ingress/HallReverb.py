@@ -12,6 +12,8 @@ from engine.Config import CQTConfig
 from engine.ingress.CodecProfile import MIN_CODEC_WEIGHT
 from engine.Schema import CamelModel
 
+_LN_1E6 = 13.815510557964274
+
 
 class HallAcousticProfile(CamelModel):
     """Measured concert hall acoustics & live pitch calibration extracted from target recording."""
@@ -25,6 +27,9 @@ class HallAcousticProfile(CamelModel):
     referenceA4Hz: float = Field(default=440.0, ge=415.0, le=465.0)
     decaySegmentsUsed: int = Field(default=0, ge=0)
     hallClass: Literal["dry_studio", "chamber_room", "recital_hall", "concert_hall", "cathedral"] = "recital_hall"
+    rt60BandsSec: dict[str, float] = Field(default_factory=dict)
+    drrDb: float | None = Field(default=None, ge=-25.0, le=35.0)
+    alreadyDereverbedFraction: float = Field(default=0.0, ge=0.0, le=1.0)
 
 
 def _adaptiveHopForSr(sr: int) -> int:
@@ -48,13 +53,7 @@ def _prepareHallAudio(audio: np.ndarray, sampleRate: int) -> np.ndarray:
     return y
 
 
-def _bandpassRmsDb(
-    y: np.ndarray,
-    sr: int,
-    fLo: float,
-    fHi: float,
-    hop: int | None = None,
-) -> np.ndarray:
+def _bandpassRmsDb(y: np.ndarray, sr: int, fLo: float, fHi: float, hop: int | None = None) -> np.ndarray:
     y64 = np.asarray(y, dtype=np.float64)
     if y64.ndim != 1:
         raise ValueError(f"_bandpassRmsDb expects 1D mono audio, got shape {y64.shape}")
@@ -113,12 +112,7 @@ def _fitDecayRt60(seg: np.ndarray, frameSec: float) -> float | None:
     return rt60Val if 0.10 <= rt60Val <= 4.5 else None
 
 
-def _traceReleaseTail(
-    smooth: np.ndarray,
-    peakIdx: int,
-    maxFrames: int,
-    noiseFloorDb: float,
-) -> tuple[int, float]:
+def _traceReleaseTail(smooth: np.ndarray, peakIdx: int, maxFrames: int, noiseFloorDb: float) -> tuple[int, float]:
     """Follow downward decay from `peakIdx` until ISO-3382 floor (-38 dB / noise floor) or > +3.0 dB re-attack."""
     peakDb = float(smooth[peakIdx])
     stopDb = max(noiseFloorDb + 3.0, peakDb - 38.0)
@@ -138,12 +132,7 @@ def _traceReleaseTail(
     return j, peakDb - minSeen
 
 
-def _estimateEndingTailRt60(
-    smooth: np.ndarray,
-    minFrames: int,
-    frameSec: float,
-    noiseFloorDb: float,
-) -> float | None:
+def _estimateEndingTailRt60(smooth: np.ndarray, minFrames: int, frameSec: float, noiseFloorDb: float) -> float | None:
     """Estimate RT60 from the final natural concert room decay at the end of the piece."""
     n = len(smooth)
     tailWin = min(n, int(round(6.0 / frameSec)))
@@ -165,13 +154,8 @@ def _estimateEndingTailRt60(
 
 
 def _scanReleaseDecays(
-    smooth: np.ndarray,
-    fastSmooth: np.ndarray,
-    minFrames: int,
-    maxFrames: int,
-    frameSec: float,
-    noiseFloorDb: float,
-    peakGateDb: float,
+    smooth: np.ndarray, fastSmooth: np.ndarray, minFrames: int, maxFrames: int,
+    frameSec: float, noiseFloorDb: float, peakGateDb: float,
 ) -> list[float]:
     n = len(smooth)
     rt60Samples: list[float] = []
@@ -190,15 +174,8 @@ def _scanReleaseDecays(
     return rt60Samples
 
 
-def _estimateBandRt60FromDecays(
-    dbEnv: np.ndarray,
-    frameSec: float,
-    noiseFloorDb: float,
-) -> tuple[float, int]:
-    """
-    Estimate reverberation time T60 (seconds to drop 60 dB) from natural post-peak release tails
-    and the ending decay tail using adaptive 7-frame/3-frame smoothing and T30/T20 fitting.
-    """
+def _estimateBandRt60FromDecays(dbEnv: np.ndarray, frameSec: float, noiseFloorDb: float) -> tuple[float, int]:
+    """Estimate reverberation time T60 (seconds to drop 60 dB) via T30/T20 release tail fitting."""
     if len(dbEnv) < 20:
         return 1.0, 0
 
@@ -247,6 +224,42 @@ def _classifyHallAcoustics(
     return "cathedral", 40.0, 0.56
 
 
+def _estimateBandDrrDb(y: np.ndarray, sr: int, hop: int, frameSec: float) -> float | None:
+    y64 = np.asarray(y, dtype=np.float64)
+    nFrames = len(y64) // hop
+    if nFrames < 20:
+        return None
+    pwr = np.mean(y64[: nFrames * hop].reshape(nFrames, hop) ** 2, axis=1) + 1e-12
+    db, p70 = 10.0 * np.log10(pwr), float(np.percentile(10.0 * np.log10(pwr), 70))
+    dF, r0 = max(1, int(round(0.030 / frameSec))), max(2, int(round(0.050 / frameSec)))
+    r1, step = max(r0 + 2, int(round(0.180 / frameSec))), max(r0 + 4, int(round(0.250 / frameSec)))
+    ratios, i = [], 1
+    while i < nFrames - r1:
+        if db[i] >= p70 and (db[i] - db[i - 1]) >= 5.0:
+            eDir, eRev = float(np.sum(pwr[i : i + dF])), float(np.sum(pwr[i + r0 : i + r1]))
+            if eDir > 1e-10 and eRev > 1e-12:
+                ratios.append(float(np.clip(10.0 * math.log10(eDir / eRev), -20.0, 30.0)))
+            i += step
+            continue
+        i += 1
+    return round(float(np.median(ratios)), 2) if ratios else None
+
+
+def _estimateFourBandRt60AndDrr(
+    y: np.ndarray, sr: int, hop: int, frameSec: float, rt60Lo: float, rt60Hi: float,
+) -> tuple[dict[str, float], float | None]:
+    nyq, bands = 0.5 * float(sr), {}
+    for name, fLo, fHi, fb in (("low", 60.0, 250.0, rt60Lo), ("low_mid", 250.0, 1000.0, rt60Lo), ("high_mid", 1000.0, 4000.0, rt60Hi), ("high", 4000.0, 12000.0, rt60Hi)):
+        effLo, effHi = min(fLo, nyq * 0.85), min(fHi, nyq * 0.95)
+        if effHi <= effLo * 1.15:
+            bands[name] = round(float(fb), 3)
+            continue
+        dbB = _bandpassRmsDb(y, sr, effLo, effHi, hop=hop)
+        rtB, nB = _estimateBandRt60FromDecays(dbB, frameSec, float(np.percentile(dbB, 5)))
+        bands[name] = round(float(rtB if nB > 0 else fb), 3)
+    return bands, _estimateBandDrrDb(y, sr, hop, frameSec)
+
+
 def estimateHallAcoustics(
     audio: np.ndarray,
     sampleRate: int = 44100,
@@ -292,6 +305,7 @@ def estimateHallAcoustics(
         rt60Eff = rt60Lo
 
     hClass, preMs, wet = _classifyHallAcoustics(rt60Eff)
+    rt60Bands, drrDb = _estimateFourBandRt60AndDrr(y, sr, hop, frameSec, rt60Lo, rt60Hi)
     return HallAcousticProfile(
         rt60Sec=rt60Eff,
         preDelayMs=preMs,
@@ -302,6 +316,8 @@ def estimateHallAcoustics(
         referenceA4Hz=refA4,
         decaySegmentsUsed=nLo + nHi,
         hallClass=hClass,
+        rt60BandsSec=rt60Bands,
+        drrDb=drrDb,
     )
 
 
@@ -429,7 +445,7 @@ def applyCausalHallDereverb(
     if mag2.shape[1] <= delay + 2:
         return y.copy()
 
-    tauPowerSec = max(0.05, float(profile.rt60Sec) * 0.16)
+    tauPowerSec = max(0.05, float(profile.rt60Sec) / _LN_1E6)
     tauFrames = max(2.0, tauPowerSec / (hop / float(sr)))
     decay = float(np.exp(-1.0 / tauFrames))
     alphaSub = float(np.clip(0.28 + 0.12 * (float(profile.rt60Sec) - 1.0), 0.20, 0.48))

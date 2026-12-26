@@ -21,11 +21,25 @@ def _mixPowerSafe(mix: np.ndarray, gamma: float) -> np.ndarray:
     return np.power(mixPos + _MIX_GAMMA_EPS, gamma) - (_MIX_GAMMA_EPS ** gamma)
 
 
+def _resolveEffectiveHallRt60(hallProfile: object | None, defaultRt60: float = 1.2) -> float:
+    if hallProfile is None:
+        return float(defaultRt60)
+    if isinstance(hallProfile, dict):
+        rtRaw = hallProfile.get("rt60Sec", hallProfile.get("rt60_sec", defaultRt60))
+        fracRaw = hallProfile.get("alreadyDereverbedFraction", hallProfile.get("already_dereverbed_fraction", 0.0))
+    else:
+        rtRaw = getattr(hallProfile, "rt60Sec", defaultRt60)
+        fracRaw = getattr(hallProfile, "alreadyDereverbedFraction", 0.0)
+    rtVal = float(rtRaw) if (rtRaw is not None and math.isfinite(float(rtRaw))) else float(defaultRt60)
+    frac = float(np.clip(float(fracRaw or 0.0), 0.0, 1.0)) if math.isfinite(float(fracRaw or 0.0)) else 0.0
+    return max(0.0, rtVal * (1.0 - frac))
+
+
 def _causalHallTail(vDry: np.ndarray, fsec: float, rt60Sec: float = 1.2) -> np.ndarray:
     """Strictly causal 1-frame-delayed exponential hall reverberation tail parameterized by RT60."""
-    if vDry.size == 0 or vDry.shape[1] == 0:
+    if vDry.size == 0 or vDry.shape[1] == 0 or float(rt60Sec) <= 1e-6:
         return np.zeros_like(vDry, dtype=np.float64)
-    decaySec = max(0.15, float(rt60Sec) / 6.9078)
+    decaySec = max(0.015, float(rt60Sec) / 6.907755)
     gamma = math.exp(-max(float(fsec), 1e-4) / decaySec)
     return 0.35 * lfilter([0.0, 1.0 - gamma], [1.0, -gamma], vDry, axis=1).astype(np.float64, copy=False)
 
@@ -306,6 +320,7 @@ def _projectMultiDynamicBasis(
     vObs: np.ndarray,
     multiBasis: MultiDynamicBasis,
     cqtCfg: CQTConfig,
+    rt60Sec: float = 1.2,
 ) -> tuple[np.ndarray, np.ndarray]:
     nBins, nFrames = vObs.shape
     fsec = cqtCfg.frameDurationSec
@@ -327,7 +342,7 @@ def _projectMultiDynamicBasis(
         nB = min(nBins, wS.shape[0])
         vDry[:nB, :] += (wS[:nB, :].astype(np.float64) * norms[None, :]) @ hDryByD[dName]
         vTail[:nB, :] += (wT[:nB, :].astype(np.float64) * norms[None, :]) @ hTailByD[dName]
-    return vDry, vTail + _causalHallTail(vDry, fsec)
+    return vDry, vTail + _causalHallTail(vDry, fsec, rt60Sec=rt60Sec)
 
 
 def _projectSingleBasis(
@@ -337,6 +352,7 @@ def _projectSingleBasis(
     wTail: np.ndarray,
     keys: list[tuple[str, int]],
     cqtCfg: CQTConfig,
+    rt60Sec: float = 1.2,
 ) -> tuple[np.ndarray, np.ndarray]:
     nBins, nFrames = vObs.shape
     fsec = cqtCfg.frameDurationSec
@@ -366,7 +382,7 @@ def _projectSingleBasis(
     nBS, nBT = min(nBins, wSustain.shape[0]), min(nBins, wTail.shape[0])
     vDry[:nBS, :] = wSustain[:nBS, :].astype(np.float64) @ hDry
     vTail[:nBT, :] = wTail[:nBT, :].astype(np.float64) @ hTail
-    return vDry, vTail + _causalHallTail(vDry, fsec)
+    return vDry, vTail + _causalHallTail(vDry, fsec, rt60Sec=rt60Sec)
 
 
 def _fastProjectGraphBasis(
@@ -377,11 +393,13 @@ def _fastProjectGraphBasis(
     keys: list[tuple[str, int]],
     cqtCfg: CQTConfig,
     multiBasis: MultiDynamicBasis | None = None,
+    hallProfile: object | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """
     Fast `float64` CQT forward projection using 3-dynamic (`p`, `mf`, `f`) velocity-interpolated
     calibrated MuseSounds De-Tail basis templates (falls back cleanly to single `mf` matrix).
     """
+    effRt60 = _resolveEffectiveHallRt60(hallProfile)
     if multiBasis is not None and len(multiBasis.layers) >= 1:
-        return _projectMultiDynamicBasis(notes, vObs, multiBasis, cqtCfg)
-    return _projectSingleBasis(notes, vObs, wSustain, wTail, keys, cqtCfg)
+        return _projectMultiDynamicBasis(notes, vObs, multiBasis, cqtCfg, rt60Sec=effRt60)
+    return _projectSingleBasis(notes, vObs, wSustain, wTail, keys, cqtCfg, rt60Sec=effRt60)

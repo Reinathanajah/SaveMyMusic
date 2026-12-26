@@ -517,7 +517,7 @@ def analyzeEigenAnomaliesAndGaussNewton(
     if vSynDryOverride is not None and vSynWetOverride is not None:
         vDry, vWet = np.asarray(vSynDryOverride, dtype=np.float64), np.asarray(vSynWetOverride, dtype=np.float64)
     else:
-        vDry, vWet = _fastProjectGraphBasis(graph.notes, vObs, wSustain, wTail, keys, cqtCfg, multiBasis=multiBasis)
+        vDry, vWet = _fastProjectGraphBasis(graph.notes, vObs, wSustain, wTail, keys, cqtCfg, multiBasis=multiBasis, hallProfile=graph.hallProfile)
 
     gn = optimizeContinuousAcousticsGaussNewton(
         vObs=vObs, vSynDry=vDry, vSynWet=vWet, cqtFreqsHz=hotDb.cqtFreqsHz, codecWeights=weights,

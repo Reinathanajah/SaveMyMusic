@@ -392,7 +392,10 @@ def test_ghp21_ghp22_concert_hall_reattack_p38_piano_blend_tau016_and_sqrt_weigh
     sig = _makeDetunedDecayAudio(sr=sr, durationSec=2.0, freqHz=440.0)
     with (
         patch("engine.spectral.CQTNMF.estimateAudioTuningBins", return_value=0.0),
-        patch("engine.ingress.HallReverb._estimateBandRt60FromDecays", side_effect=[(2.0, 4), (1.4, 4)]),
+        patch(
+            "engine.ingress.HallReverb._estimateBandRt60FromDecays",
+            side_effect=[(2.0, 4), (1.4, 4), (2.1, 3), (2.0, 4), (1.5, 4), (1.2, 3)],
+        ),
     ):
         profBlend = estimateHallAcoustics(sig, sampleRate=sr)
     assert profBlend.rt60Sec == pytest.approx(1.70, abs=0.01), f"Piano blend inactive at rtLo=2.0/rtHi=1.4: {profBlend.rt60Sec}"
@@ -402,7 +405,7 @@ def test_ghp21_ghp22_concert_hall_reattack_p38_piano_blend_tau016_and_sqrt_weigh
     yRev = (0.4 * np.exp(-tD / 0.35) * np.sin(2.0 * np.pi * 440.0 * tD)).astype(np.float32)
     prof20 = HallAcousticProfile(rt60Sec=2.0, wetDryRatio=0.40, hfDampingRatio=0.70, hallClass="concert_hall")
     outDerev = hr.applyCausalHallDereverb(yRev, prof20, sampleRate=srD)
-    assert "0.16" in Path(hr.__file__).read_text(encoding="utf-8") and np.all(np.isfinite(outDerev))
+    assert "13.8155" in Path(hr.__file__).read_text(encoding="utf-8") and np.all(np.isfinite(outDerev))
 
     ccfg = CQTConfig(sampleRate=sr)
     vLiveMock = np.array([[1.0, 1.0], [1.0, 1.0]], dtype=np.float64)
