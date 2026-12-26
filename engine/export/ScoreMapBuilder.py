@@ -10,7 +10,8 @@ from engine.export.DurationDecomposer import _MeasureEvent
 from engine.export.ExportDirectionMaps import (
     _buildExpressionMap, _buildOctaveShiftMap, _buildPedalMaps, _buildWedgeMaps, _timeToAbsDiv,
 )
-from engine.Schema import CandidateNoteGraph, FormMarkerEvent, InstrumentationPreset, TempoChangeEvent
+from engine.export.OrnamentXMLBuilder import buildOrnamentEmitMaps
+from engine.Schema import CandidateNoteGraph, FormMarkerEvent, GraceNoteSpec, InstrumentationPreset, OrnamentEvent, TempoChangeEvent
 from engine.structure.BarGridSSOT import resolveBeatStepForMeter
 
 _T = TypeVar("_T")
@@ -35,6 +36,9 @@ class _ScoreMaps:
     hiddenDynByMeasure: dict[int, dict[int, str]]
     formByMeasure: dict[int, list[FormMarkerEvent]]
     useSphereVelocity: bool
+    arpMaps: dict[tuple[str, int, int], dict[tuple[int, int], tuple[str, int]]]
+    graceMaps: dict[tuple[str, int, int], dict[int, list[GraceNoteSpec]]]
+    cadenzaByStaffBar: dict[tuple[str, int], OrnamentEvent]
 
 
 def _computeTotalMeasures(
@@ -188,6 +192,7 @@ def _prepareScoreMaps(
     octaveMap = _buildOctaveShiftMap(graph, validInstIds, measureDivs, totalMeasures, divisions, buckets=buckets)
     hiddenTempo = {} if editorialUrtext else _buildBeatIndexedMap(graph.beatTemposBpm, measureDivs, totalMeasures, divPerBeat, float)
     hiddenDyn = {} if editorialUrtext else _buildBeatIndexedMap(graph.beatPlaybackDynamics, measureDivs, totalMeasures, divPerBeat, str)
+    arpMaps, graceMaps, cadenzaByStaffBar = buildOrnamentEmitMaps(graph, measureDivs, totalMeasures)
     return _ScoreMaps(
         totalMeasures=totalMeasures, measureDivs=measureDivs, divisions=divisions, buckets=buckets,
         wedgeStartsMap=wedgeStarts, wedgeStopsMap=wedgeStops, tempoChangeByMeasure=tempoChangeByM,
@@ -195,4 +200,5 @@ def _prepareScoreMaps(
         unaCordaMapByMeasure=unaMap, octaveMap=octaveMap, hiddenTempoByMeasure=hiddenTempo,
         hiddenDynByMeasure=hiddenDyn, formByMeasure=formByM,
         useSphereVelocity=(False if editorialUrtext else ((graph.sphereProfile is not None) or bool(graph.beatTemposBpm))),
+        arpMaps=arpMaps, graceMaps=graceMaps, cadenzaByStaffBar=cadenzaByStaffBar,
     )

@@ -26,8 +26,7 @@ def test_fx165_1_appoggiatura_tuplet_balance_fermata_rest_and_no_empty_tags() ->
     notes = mGrace.findall("note")
     assert len(notes) == 1 and notes[0].find("grace") is not None, f"Expected <grace/> note, got {ET.tostring(mGrace, 'unicode')}"
     assert notes[0].find("duration") is None, "XSD MusicXML 4.0 forbids <duration> inside a <grace/> <note>"
-    fwd = mGrace.find("forward")
-    assert fwd is not None and fwd.findtext("duration") == "6", "Expected <forward> to conserve measure divs=6"
+    assert mGrace.find("forward") is None, "Grace note must NOT emit broken <forward> metric hole"
 
     # (b) Orphan <time-modification> (isTriplet=True, tupletMark=None with no open tuplet) MUST NOT be emitted;
     #     orphan <tuplet> (isTriplet=False, tupletMark='start') MUST NOT be emitted;

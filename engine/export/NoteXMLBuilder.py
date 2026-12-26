@@ -239,33 +239,19 @@ def _appendDurationAndTies(noteEl: ET.Element, divs: int, isPitched: bool, tieSt
         ET.SubElement(noteEl, "tie", type="start")
 
 
-def _promoteGraceLeadBeforeChord(measureEl: ET.Element, voice: int) -> None:
+def _promoteGraceLeadBeforeChord(measureEl: ET.Element, voice: int, divs: int) -> None:
     vStr = str(voice)
-    if len(measureEl) < 2 or measureEl[-1].tag != "forward" or measureEl[-1].findtext("voice") != vStr:
+    if not len(measureEl):
         return
-    leadEl = measureEl[-2]
+    leadEl = measureEl[-1]
     graceEl = leadEl.find("grace") if leadEl.tag == "note" else None
     if graceEl is None or leadEl.findtext("voice") != vStr:
         return
-    fwdEl = measureEl[-1]
-    fwdDur = fwdEl.findtext("duration")
-    measureEl.remove(fwdEl)
     leadEl.remove(graceEl)
-    if fwdDur:
-        durEl = ET.Element("duration")
-        durEl.text = fwdDur
-        insertIdx = 1 if len(leadEl) > 0 and leadEl[0].tag == "pitch" else 0
-        leadEl.insert(insertIdx, durEl)
-
-
-def _appendGraceForward(measureEl: ET.Element, divs: int, voice: int, staffNum: int | None) -> None:
-    if int(divs) <= 0:
-        return
-    fwd = ET.SubElement(measureEl, "forward")
-    ET.SubElement(fwd, "duration").text = str(divs)
-    ET.SubElement(fwd, "voice").text = str(voice)
-    if staffNum is not None:
-        ET.SubElement(fwd, "staff").text = str(staffNum)
+    durEl = ET.Element("duration")
+    durEl.text = str(int(divs))
+    insertIdx = 1 if len(leadEl) > 0 and leadEl[0].tag == "pitch" else 0
+    leadEl.insert(insertIdx, durEl)
 
 
 def _appendGraceNoteElement(
@@ -274,6 +260,7 @@ def _appendGraceNoteElement(
     keyFifths: int, keyMode: str, playbackDynamicsPct: float | None, melodicDir: int,
     isAdvisoryRedNote: bool, scoreKeyFifths: int | None,
 ) -> None:
+    _ = divs
     noteEl = ET.SubElement(measureEl, "note", **_buildNoteAttributes(True, False, playbackDynamicsPct, isAdvisoryRedNote))
     ET.SubElement(noteEl, "grace", slash="no")
     pitchInfo = _appendPitchOrRest(noteEl, midiPitch, False, keyFifths, keyMode, melodicDir)
@@ -287,7 +274,6 @@ def _appendGraceNoteElement(
         noteEl, True, False, False, False, "none", slurStart, slurStop, slurNumber, None, fermata, False,
         isAdvisoryRedNote=isAdvisoryRedNote, emitTimeMod=False, bracketTuplet=False,
     )
-    _appendGraceForward(measureEl, divs, voice, staffNum)
 
 
 def _appendNoteElement(
@@ -311,7 +297,7 @@ def _appendNoteElement(
         )
         return
     if chord:
-        _promoteGraceLeadBeforeChord(measureEl, voice)
+        _promoteGraceLeadBeforeChord(measureEl, voice, divs)
 
     noteEl = ET.SubElement(measureEl, "note", **_buildNoteAttributes(isPitched, tieStop, playbackDynamicsPct, isAdvisoryRedNote))
     if chord:

@@ -13,7 +13,8 @@ from engine.export.NoteXMLBuilder import (
     _appendPedalDirection, _appendTempoChangeDirection, _appendTempoWordDirection,
     _appendWedgeDirection,
 )
-from engine.Schema import TempoChangeEvent
+from engine.export.OrnamentXMLBuilder import appendLeadingGraces, attachArpeggiateToLastNote
+from engine.Schema import GraceNoteSpec, TempoChangeEvent
 
 _PEDAL_PAIR_REDUCE: dict[tuple[str, str], str | None] = {
     ("start", "stop"): None, ("change", "stop"): "stop", ("stop", "start"): "change",
@@ -90,6 +91,8 @@ class _MeasureEmitContext:
     wStarts: dict[int, tuple[str, bool]]
     wStops: dict[int, bool]
     closeSlurAtMeasureEnd: bool = False
+    arpMap: dict[tuple[int, int], tuple[str, int]] = field(default_factory=dict)
+    graceMap: dict[int, list[GraceNoteSpec]] = field(default_factory=dict)
     usedPDivs: set[int] = field(default_factory=set)
     usedODivs: set[int] = field(default_factory=set)
     usedUDivs: set[int] = field(default_factory=set)
@@ -468,6 +471,8 @@ def _emitPlannedToken(
 
     tokBeams = beamMap[tokIdx]
     prevP, nextP = _neighborNotePitches(plan, tokIdx)
+    if ctx.graceMap and tokPosDiv in ctx.graceMap and chordSpecs and not chordSpecs[0][2]:
+        appendLeadingGraces(ctx.measureEl, ctx.graceMap[tokPosDiv], ctx.voice, ctx.staffNum, ctx.keyFifths, ctx.keyMode)
     for cPitch, tsStart, tsStop, isChord, cArt, slStart, slStop, dynPct, isRed in chordSpecs:
         mDir = _passingToneMelodicDir(cPitch, isChord, len(chordSpecs), prevP, nextP)
         _appendNoteElement(
@@ -480,6 +485,9 @@ def _emitPlannedToken(
             keyFifths=ctx.keyFifths, keyMode=ctx.keyMode, playbackDynamicsPct=dynPct, melodicDir=mDir,
             isAdvisoryRedNote=isRed,
         )
+        arpSpec = ctx.arpMap.get((tokPosDiv, cPitch)) if (ctx.arpMap and not tsStop) else None
+        if arpSpec is not None:
+            attachArpeggiateToLastNote(ctx.measureEl, arpSpec[0], arpSpec[1])
 
 
 def _validateMeasureGrid(measureDivs: int, divisions: int) -> None:
@@ -509,35 +517,28 @@ def _emitVoiceMeasure(
     lastPlaybackDyn: list[str | None] | None = None, emitNoteVelocity: bool = True,
     tempoChangeEvent: TempoChangeEvent | None = None, fallbackMeasureBpm: float = 100.0,
     fermataStretch: float = MUSESCORE_FERMATA_STRETCH, closeSlurAtMeasureEnd: bool = False,
+    arpMap: dict[tuple[int, int], tuple[str, int]] | None = None, graceMap: dict[int, list[GraceNoteSpec]] | None = None,
 ) -> None:
     """Emit a strictly sequential, gap-filled MusicXML voice stream for one measure."""
     _validateMeasureGrid(measureDivs, divisions)
-    dMap: tuple[dict, ...] = tuple(
-        d if d is not None else {}
-        for d in (pedalEvents, octaveEvents, unaCordaEvents, hiddenBeatTempos, hiddenBeatDynamics, wedgeStarts, wedgeStops)
-    )
+    dMap = tuple(d if d is not None else {} for d in (pedalEvents, octaveEvents, unaCordaEvents, hiddenBeatTempos, hiddenBeatDynamics, wedgeStarts, wedgeStops))
     ctx = _MeasureEmitContext(
         measureEl=measureEl, measureDivs=measureDivs, voice=voice, timeSigNum=timeSigNum, timeSigDen=timeSigDen,
         divisions=divisions, staffNum=staffNum, keyFifths=keyFifths, keyMode=keyMode, emitDynamics=emitDynamics,
-        slurNumber=slurNumber, emitNoteVelocity=emitNoteVelocity, fermataEnd=fermataEnd,
-        tempoChangeEvent=tempoChangeEvent, fallbackMeasureBpm=fallbackMeasureBpm, fermataStretch=fermataStretch,
-        dynState=dynState, slurState=slurState, activeWedgeState=activeWedgeState, lastSoundTempo=lastSoundTempo,
-        lastPlaybackDyn=lastPlaybackDyn, pEvts=dMap[0], oEvts=dMap[1], uEvts=dMap[2], tEvts=dMap[3],
-        hdEvts=dMap[4], wStarts=dMap[5], wStops=dMap[6], closeSlurAtMeasureEnd=closeSlurAtMeasureEnd,
+        slurNumber=slurNumber, emitNoteVelocity=emitNoteVelocity, fermataEnd=fermataEnd, tempoChangeEvent=tempoChangeEvent,
+        fallbackMeasureBpm=fallbackMeasureBpm, fermataStretch=fermataStretch, dynState=dynState, slurState=slurState,
+        activeWedgeState=activeWedgeState, lastSoundTempo=lastSoundTempo, lastPlaybackDyn=lastPlaybackDyn,
+        pEvts=dMap[0], oEvts=dMap[1], uEvts=dMap[2], tEvts=dMap[3], hdEvts=dMap[4], wStarts=dMap[5], wStops=dMap[6],
+        closeSlurAtMeasureEnd=closeSlurAtMeasureEnd, arpMap=arpMap or {}, graceMap=graceMap or {},
     )
     if not events:
         _emitEmptyVoiceMeasure(ctx)
         return
-
     emittedTokens, plan = _buildVoicePlan(ctx, events)
     beamMap = computeMeasureBeams(emittedTokens, timeSigNum=timeSigNum, timeSigDen=timeSigDen, divisions=divisions)
     tupletMarks, tupletNormTypes, tupletRatios = _computeTupletMarks(plan, timeSigNum=timeSigNum, timeSigDen=timeSigDen)
     lastNoteTokIdx = _resolveFermataTokenIdx(plan, fermataEnd)
     for tokIdx in range(len(plan)):
         _emitPlannedToken(ctx, plan, tokIdx, beamMap, tupletMarks, tupletNormTypes, tupletRatios, lastNoteTokIdx)
-
     ctx.emitInlineDirectionsUpTo(measureDivs + 1, curCursorDiv=measureDivs)
-    _emitWedgeAndDynGroup(
-        ctx, measureDivs, ctx.collectChronologicalWedgesUpTo(measureDivs + 1, collectStarts=True), None,
-        emitHiddenDyn=False,
-    )
+    _emitWedgeAndDynGroup(ctx, measureDivs, ctx.collectChronologicalWedgesUpTo(measureDivs + 1, collectStarts=True), None, emitHiddenDyn=False)
