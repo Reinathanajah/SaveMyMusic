@@ -200,6 +200,54 @@ def _chainSustainPedalEvents(
         pedalMap.setdefault(pm, {}).setdefault(prevEnd - pm * measureDivs, []).append("stop")
 
 
+def _lhMeasureBoundaries(buckets: dict, mIdx: int, measureDivs: int) -> tuple[list[int], bool]:
+    evts = list(buckets.get(("piano_lh", 1, mIdx), ())) + list(buckets.get(("piano_lh", 2, mIdx), ()))
+    if not evts:
+        return [0, measureDivs], True
+    pts = {0, measureDivs}
+    for e in evts:
+        pts.add(max(0, min(measureDivs, int(e[0]))))
+        pts.add(max(0, min(measureDivs, int(e[1]))))
+    return sorted(pts), False
+
+
+def _snapSinglePedalDiv(
+    absDiv: int, buckets: dict, measureDivs: int, totalMeasures: int, isStart: bool,
+) -> int:
+    maxTotal = totalMeasures * measureDivs
+    if absDiv <= 0:
+        return 0
+    if absDiv >= maxTotal:
+        return maxTotal
+    mIdx = min(totalMeasures - 1, absDiv // measureDivs)
+    rel = absDiv - mIdx * measureDivs
+    pts, isEmpty = _lhMeasureBoundaries(buckets, mIdx, measureDivs)
+    if isEmpty:
+        if isStart:
+            return (mIdx + 1) * measureDivs if (rel >= measureDivs // 2 and mIdx + 1 < totalMeasures) else (mIdx * measureDivs)
+        return (mIdx + 1) * measureDivs if rel > 0 else (mIdx * measureDivs)
+    nearest = min(pts, key=lambda p: (abs(p - rel), p))
+    return mIdx * measureDivs + nearest
+
+
+def _snapSustainSpansToBuckets(
+    sustainSpans: list[tuple[int, int]],
+    buckets: dict | None,
+    measureDivs: int,
+    totalMeasures: int,
+    minDur: int,
+) -> list[tuple[int, int]]:
+    if buckets is None or not sustainSpans:
+        return sustainSpans
+    snapped: list[tuple[int, int]] = []
+    for sQ, eQ in sustainSpans:
+        ns = _snapSinglePedalDiv(sQ, buckets, measureDivs, totalMeasures, isStart=True)
+        ne = _snapSinglePedalDiv(eQ, buckets, measureDivs, totalMeasures, isStart=False)
+        if ne >= ns + minDur:
+            snapped.append((ns, ne))
+    return snapped
+
+
 def _dedupSustainSpans(sustainSpans: list[tuple[int, int]], minDur: int) -> list[tuple[int, int]]:
     dedup: list[tuple[int, int]] = []
     for sQ, eQ in sorted(sustainSpans, key=lambda x: (x[0], x[1])):
@@ -261,6 +309,8 @@ def _buildPedalMaps(
             unaSpans.append((sQ, eQ))
 
     dedup = _dedupSustainSpans(sustainSpans, minDur)
+    if buckets is not None and dedup:
+        dedup = _dedupSustainSpans(_snapSustainSpansToBuckets(dedup, buckets, measureDivs, totalMeasures, minDur), minDur)
     if editorialUrtext and dedup:
         dedup = _dropIsolatedShortPedals(dedup, divisions, max(1, divisions // 2))
     _chainSustainPedalEvents(dedup, pedalMap, measureDivs, totalMeasures, minPedalDurDivs=minDur, chainGapDivs=chainGap)

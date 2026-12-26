@@ -16,6 +16,7 @@ def _spanHasSafeBucketPitches(
     minSafeHigh: int = 67,
     maxSafeLow: int = 45,
     requireNotes: bool = True,
+    minNotes: int = 1,
 ) -> bool:
     if buckets is None:
         return True
@@ -34,7 +35,40 @@ def _spanHasSafeBucketPitches(
                         return False
                     if (not is8va) and ev[2] > maxSafeLow:
                         return False
-    return (noteCount > 0) if requireNotes else True
+    return (noteCount >= minNotes) if requireNotes else True
+
+
+def _barHasOctavePeak(
+    buckets: dict, instId: str, mIdx: int, is8va: bool, highPeak: int = 90, lowPeak: int = 31,
+) -> bool:
+    for v in (1, 2):
+        for ev in buckets.get((instId, v, mIdx), ()):
+            p = int(ev[2])
+            if (is8va and p >= highPeak) or ((not is8va) and p <= lowPeak):
+                return True
+    return False
+
+
+def _trimTrailingNonPeakBars(
+    sAbs: int, eAbs: int, iid: str, sType: str, measureDivs: int, minSpanDivs: int, buckets: dict | None,
+) -> tuple[int, int]:
+    if buckets is None:
+        return sAbs, eAbs
+    is8va = sType == "8va"
+    sm = sAbs // measureDivs
+    em = max(sm, (eAbs - 1) // measureDivs)
+    if em <= sm:
+        return sAbs, eAbs
+    hasEarlierPeak = any(_barHasOctavePeak(buckets, iid, m, is8va) for m in range(sm, em))
+    if not hasEarlierPeak:
+        return sAbs, eAbs
+    while em > sm and not _barHasOctavePeak(buckets, iid, em, is8va):
+        candEnd = em * measureDivs
+        if (candEnd - sAbs) < minSpanDivs:
+            break
+        eAbs = candEnd
+        em -= 1
+    return sAbs, eAbs
 
 
 def _mergeSameTypeOctaveSpans(
@@ -49,7 +83,7 @@ def _mergeSameTypeOctaveSpans(
     for sAbs, eAbs in sorted(spans):
         if (
             merged
-            and (sAbs - merged[-1][1]) <= divisions
+            and (sAbs - merged[-1][1]) <= (2 * divisions)
             and _spanHasSafeBucketPitches(
                 buckets, iid, merged[-1][1], sAbs, measureDivs, sType == "8va", requireNotes=False
             )
@@ -97,7 +131,11 @@ def _collectRawOctaveSpans(
         eAbs = max(0, min(maxTotal, snapFn(span[1], divisions, measureDivs, tol)))
         if (eAbs - sAbs) < minSpanDivs:
             continue
-        if not _spanHasSafeBucketPitches(buckets, osh.instrumentId, sAbs, eAbs, measureDivs, osh.shiftType == "8va"):
+        sAbs, eAbs = _trimTrailingNonPeakBars(sAbs, eAbs, osh.instrumentId, osh.shiftType, measureDivs, minSpanDivs, buckets)
+        if not _spanHasSafeBucketPitches(
+            buckets, osh.instrumentId, sAbs, eAbs, measureDivs, osh.shiftType == "8va",
+            minNotes=(3 if maxTotal >= 4 * measureDivs else 1),
+        ):
             continue
         rawByInst.setdefault((osh.instrumentId, osh.shiftType), []).append((sAbs, eAbs))
     return rawByInst
