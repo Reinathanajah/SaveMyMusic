@@ -100,7 +100,9 @@ def _scanCadenzaCandidates(
             cls = _clusterNoteIndices(notes, bIdxs, _CADENZA_CLUSTER_GAP_SEC)
             turnRatio, span, direction = _contourTurnRatioAndSpan(notes, cls)
             barStats[(instId, bNum)] = (bIdxs, len(cls), turnRatio, span, direction)
-            if len(cls) > capClusters and span >= 18 and turnRatio <= 0.35:
+            minSpan = 24 if len(cls) == capClusters + 1 else 18
+            maxTurn = 0.25 if len(cls) == capClusters + 1 else 0.35
+            if len(cls) > capClusters and span >= minSpan and turnRatio <= maxTurn:
                 rawHits[(instId, bNum)] = (bIdxs, direction)
     return rawHits, barStats
 
@@ -131,7 +133,7 @@ def _detectCadenzaBars(
     bounds: list[tuple[int, float, float]],
 ) -> tuple[list[OrnamentEvent], set[int]]:
     beatsPerBar = float(graph.timeSigNum) * (4.0 / float(max(1, graph.timeSigDen)))
-    capClusters, companionMin = int(round(beatsPerBar * 6.5)), int(round(beatsPerBar * 4.5))
+    capClusters, companionMin = int(round(beatsPerBar * 6.0)) + 1, int(round(beatsPerBar * 4.5))
     byStaff: dict[str, list[int]] = {}
     for idx, n in enumerate(graph.notes):
         if not n.isAdvisoryRedNote:
@@ -174,11 +176,11 @@ def _barMedianClusterIoi(
         byBar.setdefault(_barForTime(t0, bounds), []).append(t0)
     out: dict[int, float] = {}
     for bNum, ts in byBar.items():
-        if len(ts) >= 4:
+        if len(ts) >= 8:
             pos = np.diff(sorted(ts))
             pos = pos[pos > 0.015]
             if len(pos):
-                out[bNum] = float(np.median(pos))
+                out[bNum] = float(np.percentile(pos, 75))
     return out
 
 
@@ -247,7 +249,8 @@ def _checkArpTimingAndIsolation(
         return False, 0.0
     medDelta = float(np.median(deltas))
     if barMedIoi is not None and barMedIoi <= min(0.16, 0.30 * spb):
-        etaMax = 0.90 if (span > 12 and direction == "up") else 0.65
+        isRapidStream = barMedIoi <= min(0.14, 0.28 * spb)
+        etaMax = 0.55 if isRapidStream else (0.90 if (span > 12 and direction == "up") else 0.65)
         if (medDelta / max(1e-4, barMedIoi)) > etaMax:
             return False, 0.0
     if nextStageOnset is not None:

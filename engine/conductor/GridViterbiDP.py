@@ -50,6 +50,11 @@ def _hasExclusiveTupletSync(attacks: list[float], pGrid: GridName, tol: float) -
         return False
     meanErrP = sum(_snapBeatFractionError(f, _GRID_STEPS[pGrid]) for f in attacks) / float(len(attacks))
     meanErr16 = sum(_snapBeatFractionError(f, 6) for f in attacks) / float(len(attacks))
+    if pGrid == "1/24" and 2 <= len(attacks) <= 4:
+        minDt = min(attacks[k + 1] - attacks[k] for k in range(len(attacks) - 1))
+        if minDt > 0.205 or meanErrP > 0.024:
+            return False
+        return meanErrP < (meanErr16 - 0.026)
     return meanErrP < (meanErr16 - 0.012)
 
 
@@ -94,7 +99,7 @@ def _gateSextupletPenalty(
     partnerSyncActive: bool = False,
     isCompactSextuplet: bool = False,
 ) -> tuple[float | None, float]:
-    hasSupport = nbrDense or bothNbrDense or partnerSyncActive or isCompactSextuplet
+    hasSupport = nbrDense or partnerSyncActive or isCompactSextuplet
     if cnt < 5 and not (cnt >= 3 and hasSupport):
         return 2.5, basePen
     if cnt >= 5:
@@ -191,6 +196,21 @@ def _isPopulisSextupletBar(populisPreferredGrids: dict[int, str] | None, mNum: i
     return sextCnt >= max(4, len(populisPreferredGrids) // 3)
 
 
+def _resolveCrossHandSyncForBeat(
+    bIdx: int,
+    gName: GridName,
+    attacks: list[float],
+    nAttacks: list[int],
+    partnerBeatGrids: list[GridName] | None,
+    partnerBeatAttacks: list[list[float]] | None,
+) -> tuple[float, bool]:
+    if gName == "1/24" and len(attacks) <= 4:
+        lo, hi = max(0, bIdx - 2), min(len(nAttacks), bIdx + 3)
+        if not any(nAttacks[k] >= 5 for k in range(lo, hi)):
+            return 0.0, False
+    return _computeCrossHandSyncBonus(bIdx, gName, attacks, partnerBeatGrids, partnerBeatAttacks)
+
+
 def _beatGridEmissionCost(
     bIdx: int,
     gName: GridName,
@@ -218,7 +238,9 @@ def _beatGridEmissionCost(
     )
     isGrace16th = _isBinary16thWithGrace(attacks)
     isCompactSext = _isCompactSextupletCell(attacks)
-    syncBonus, syncActive = _computeCrossHandSyncBonus(bIdx, gName, attacks, partnerBeatGrids, partnerBeatAttacks)
+    syncBonus, syncActive = _resolveCrossHandSyncForBeat(
+        bIdx, gName, attacks, nAttacks, partnerBeatGrids, partnerBeatAttacks,
+    )
 
     earlyCost, basePen = _gateGridBasePenalty(
         gName, cnt, isGenuine32nd, nbrDense, bothNbrDense, isClearTriplet[bIdx],

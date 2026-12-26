@@ -17,9 +17,12 @@ def _isTightStepwiseScalePair(
     pNext: int,
     dt: float,
     minDp: int,
+    localMedIoi: float | None = None,
 ) -> bool:
     if minDp not in (1, 2) or dt < 0.012:
         return False
+    if localMedIoi is not None and localMedIoi <= 0.14 and len(curCluster) == 1:
+        return True
     durNext = nextItem[1] - nextItem[0]
     durNear = min(x[1] - x[0] for x in curCluster if abs(pNext - x[2].midiPitch) in (1, 2))
     return durNext < 0.095 and durNear < 0.095
@@ -56,7 +59,7 @@ def _shouldMergeIntoChord(
         return False
     minDp = min(abs(pNext - x[2].midiPitch) for x in curCluster)
     if dt <= 0.016:
-        return not _isTightStepwiseScalePair(curCluster, nextItem, pNext, dt, minDp)
+        return not _isTightStepwiseScalePair(curCluster, nextItem, pNext, dt, minDp, localMedIoi=localMedIoi)
     if minDp in (1, 2):
         isSustainedChord = (
             len(curCluster) >= 2
@@ -189,6 +192,40 @@ def _isUniformSubdivisionBeat(
     return maxDev <= min(0.14, 0.52 * idealStep)
 
 
+def _isShiftedUniformSextuplet(cIndices: list[int], clBeats: list[float], bIdx: int) -> bool:
+    if len(cIndices) != 6:
+        return False
+    firstIdx = cIndices[0]
+    if firstIdx > 0 and clBeats[firstIdx - 1] >= (bIdx - 0.12) and (clBeats[firstIdx] - clBeats[firstIdx - 1]) <= 0.28:
+        return False
+    fracs = [clBeats[ci] - bIdx for ci in cIndices]
+    f0 = fracs[0]
+    if not (0.14 < f0 <= 0.34):
+        return False
+    idealStep = 1.0 / 6.0
+    dts = [fracs[k + 1] - fracs[k] for k in range(5)]
+    if max(dts) > 1.65 * idealStep or min(dts) < 0.35 * idealStep:
+        return False
+    return (fracs[-1] - f0) >= 0.42
+
+
+def _snapBeatClustersToSlots(
+    aligned: list[list[_RawSlot]],
+    cIndices: list[int],
+    bIdx: int,
+    step: int,
+    gName: GridName,
+) -> None:
+    baseDiv = bIdx * DIVISIONS_PER_QUARTER
+    for slotK, ci in enumerate(cIndices):
+        sNew = baseDiv + slotK * step
+        eMin = sNew + step
+        aligned[ci] = [
+            (t0, t1, ne, sNew, max(eMin, oldE) if (oldE - sNew) >= 2 * step else eMin, gName)
+            for t0, t1, ne, _oldS, oldE, _oldG in aligned[ci]
+        ]
+
+
 def _alignEqualCardinalityBeatClusters(
     clusters: list[list[_RawSlot]],
     beatGrids: list[GridName],
@@ -214,14 +251,10 @@ def _alignEqualCardinalityBeatClusters(
             continue
         if len(cIndices) != kReq or (clBeats[cIndices[-1]] - clBeats[cIndices[0]]) < 0.42:
             continue
-        if not _isUniformSubdivisionBeat(cIndices, clBeats, bIdx, kReq):
+        isUniform = _isUniformSubdivisionBeat(cIndices, clBeats, bIdx, kReq) or (
+            gName == "1/24" and _isShiftedUniformSextuplet(cIndices, clBeats, bIdx)
+        )
+        if not isUniform:
             continue
-        baseDiv = bIdx * DIVISIONS_PER_QUARTER
-        for slotK, ci in enumerate(cIndices):
-            sNew = baseDiv + slotK * step
-            eMin = sNew + step
-            aligned[ci] = [
-                (t0, t1, ne, sNew, max(eMin, oldE) if (oldE - sNew) >= 2 * step else eMin, gName)
-                for t0, t1, ne, _oldS, oldE, _oldG in aligned[ci]
-            ]
+        _snapBeatClustersToSlots(aligned, cIndices, bIdx, step, gName)
     return aligned

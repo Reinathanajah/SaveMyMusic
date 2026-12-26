@@ -157,7 +157,9 @@ def _buildTransitionPenalties(
     isCompress = (deltas[:, None] > 1.12) & (emaCnt >= 3.5) & (curCnt[:, None] > 1.15 * emaCnt)
     penComp = np.where(deltas < 1.0, tightFast * logD2, motorSlow * logD2)
     penCols = np.where(isCompress, penComp[:, None], penCols)
-    subPen = 2.4 * (diffEma ** 2) + 1.2 * (diffPrev ** 2) + np.where(isCompress, 16.0 * (diffEma ** 2), 0.0)
+    isDensityDrop = (deltas[:, None] >= 0.88) & (emaCnt >= 3.5) & (curCnt[:, None] < 0.45 * emaCnt)
+    rawSubPen = 2.4 * (diffEma ** 2) + 1.2 * (diffPrev ** 2) + np.where(isCompress, 16.0 * (diffEma ** 2), 0.0)
+    subPen = np.where(isDensityDrop, 0.0, rawSubPen)
     return penCols + subPen, curCnt
 
 

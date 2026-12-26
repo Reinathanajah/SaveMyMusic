@@ -19,6 +19,7 @@ from engine.conductor.GridViterbiDP import (
     DIVISIONS_PER_QUARTER,
     GridName,
     _GRID_STEPS,
+    _GRID_SUBDIVS,
     _snapDivToOwnBeatGrid,
 )
 from engine.Schema import NoteEvent
@@ -153,13 +154,33 @@ def _isFastStepwisePair(prevNotes: list[NoteEvent], notesU: list[NoteEvent], dtS
     return prevNotes[0].durationSec < 0.115 and notesU[0].durationSec < 0.115 and minDpSep <= 4
 
 
-def _isSequentialCollision(prevNotes: list[NoteEvent], notesU: list[NoteEvent]) -> tuple[bool, float]:
+def _isFastSlotCollision(
+    prevNotes: list[NoteEvent],
+    notesU: list[NoteEvent],
+    dtSep: float,
+    slotDurSec: float | None,
+) -> bool:
+    if slotDurSec is None:
+        return False
+    if len(prevNotes) == 1 and len(notesU) == 1:
+        return dtSep >= max(0.012, 0.25 * slotDurSec)
+    gapFromLast = min(n.onsetSec for n in notesU) - max(n.onsetSec for n in prevNotes)
+    return gapFromLast >= max(0.018, 0.30 * slotDurSec)
+
+
+def _isSequentialCollision(
+    prevNotes: list[NoteEvent],
+    notesU: list[NoteEvent],
+    slotDurSec: float | None = None,
+) -> tuple[bool, float]:
     prevTMin = min(n.onsetSec for n in prevNotes)
     prevTMean = sum(n.onsetSec for n in prevNotes) / float(len(prevNotes))
     curTMin = min(n.onsetSec for n in notesU)
     curTMean = sum(n.onsetSec for n in notesU) / float(len(notesU))
     dtSep = curTMin - prevTMin
     if dtSep >= 0.045 or (curTMean - prevTMean) >= 0.038:
+        return True, curTMin
+    if _isFastSlotCollision(prevNotes, notesU, dtSep, slotDurSec):
         return True, curTMin
     prevByP = {n.midiPitch: n for n in prevNotes}
     samePDts = [
@@ -330,40 +351,65 @@ def _mergeNotesByPitchKeepLoudest(baseNotes: list[NoteEvent], extraNotes: list[N
     return [byPitch[p] for p in sorted(byPitch.keys(), reverse=True)]
 
 
-def _isSpilledRunningTail(
-    chords: list[_ChordSlot], prevS: int, prevNotes: list[NoteEvent], notesU: list[NoteEvent],
-    bts: list[float], tempoBpm: float, spbFallback: float,
-) -> bool:
+def _spilledTailBeatPos(
+    chords: list[_ChordSlot],
+    prevS: int,
+    prevNotes: list[NoteEvent],
+    notesU: list[NoteEvent],
+    bts: list[float],
+    tempoBpm: float,
+    spbFallback: float,
+) -> tuple[float, float, float] | None:
     if prevS <= 0 or (prevS % DIVISIONS_PER_QUARTER) != 0 or len(prevNotes) != 1 or len(chords) < 2:
-        return False
+        return None
     targetBeat = prevS // DIVISIONS_PER_QUARTER
     if chords[-2][0] < (targetBeat - 1) * DIVISIONS_PER_QUARTER:
-        return False
+        return None
     prevTMin = min(n.onsetSec for n in prevNotes)
     prevPrevTMax = max(n.onsetSec for n in chords[-2][3])
     curTMin = min(n.onsetSec for n in notesU)
     toBp = (lambda t: mapTimeToFractionalBeat(t, bts, tempoBpm)) if len(bts) >= 2 else (lambda t: t / spbFallback)
-    prevBp, prevPrevBp, curBp = toBp(prevTMin), toBp(prevPrevTMax), toBp(curTMin)
-    return prevBp < (targetBeat - 0.055) and curBp >= (targetBeat - 0.040) and (prevBp - prevPrevBp) <= 0.35
+    return toBp(prevTMin), toBp(prevPrevTMax), toBp(curTMin)
 
 
 def _tryPullSpilledTailBeforeDownbeat(
-    chords: list[_ChordSlot], prevS: int, prevG: GridName, prevNotes: list[NoteEvent],
-    eDiv: int, gName: GridName, notesU: list[NoteEvent], beatGrids: list[GridName],
-    bts: list[float], tempoBpm: float, spbFallback: float,
+    chords: list[_ChordSlot],
+    prevS: int,
+    prevG: GridName,
+    prevNotes: list[NoteEvent],
+    eDiv: int,
+    gName: GridName,
+    notesU: list[NoteEvent],
+    measureDivs: int,
+    beatGrids: list[GridName],
+    bts: list[float],
+    tempoBpm: float,
+    spbFallback: float,
+    targetBeatFull: bool = False,
 ) -> bool:
-    if not _isSpilledRunningTail(chords, prevS, prevNotes, notesU, bts, tempoBpm, spbFallback):
+    bps = _spilledTailBeatPos(chords, prevS, prevNotes, notesU, bts, tempoBpm, spbFallback)
+    if bps is None:
         return False
+    prevBp, prevPrevBp, curBp = bps
     targetBeat = prevS // DIVISIONS_PER_QUARTER
     prevBeatG = beatGrids[min(len(beatGrids) - 1, max(0, targetBeat - 1))] if beatGrids else prevG
+    if prevBeatG not in ("1/24", "1/32") or (prevBp - prevPrevBp) > 0.35:
+        return False
+    if not ((targetBeat - 0.038) <= curBp <= (targetBeat + 0.045)):
+        return False
     pulledS = max(0, prevS - _GRID_STEPS[prevBeatG])
     floorS = chords[-2][0]
     maxTotalDivs = len(beatGrids) * DIVISIONS_PER_QUARTER if beatGrids else max(eDiv, prevS + _GRID_STEPS[gName])
     clampedE = min(maxTotalDivs, max(prevS + _GRID_STEPS[gName], eDiv))
+    isBarline = measureDivs > 0 and (prevS % measureDivs) == 0
     if pulledS > floorS:
+        if isBarline or prevBp >= (targetBeat - 0.055):
+            return False
         chords[-1] = (pulledS, prevS, prevBeatG, prevNotes)
         chords.append((prevS, clampedE, gName, notesU))
         return True
+    if not targetBeatFull or prevBp > (targetBeat - 0.085):
+        return False
     p2S, p2E, p2G, p2Notes = chords[-2]
     chords[-2] = (p2S, min(prevS, max(p2E, prevS)), p2G, _mergeNotesByPitchKeepLoudest(p2Notes, prevNotes))
     chords[-1] = (prevS, clampedE, gName, notesU)
@@ -381,6 +427,8 @@ def _appendResolvedGroup(
     bts: list[float],
     tempoBpm: float,
     spbFallback: float,
+    allowFastUnchord: bool = True,
+    targetBeatFull: bool = False,
 ) -> None:
     maxTotalDivs = len(beatGrids) * DIVISIONS_PER_QUARTER if beatGrids else max(eDiv, sDiv + 1)
     if not chords or sDiv > chords[-1][0]:
@@ -390,14 +438,21 @@ def _appendResolvedGroup(
         return
     prevS, prevE, prevG, prevNotes = chords[-1]
     prevStep = _GRID_STEPS[prevG]
-    isSeq, curTMin = _isSequentialCollision(prevNotes, notesU)
+    canStayInBeat = ((prevS + prevStep) // DIVISIONS_PER_QUARTER) == (prevS // DIVISIONS_PER_QUARTER)
+    slotDurSec = (
+        _localSpb(prevS, bts, spbFallback) / float(_GRID_SUBDIVS[prevG])
+        if (allowFastUnchord and canStayInBeat and prevG in ("1/24", "1/32"))
+        else None
+    )
+    isSeq, curTMin = _isSequentialCollision(prevNotes, notesU, slotDurSec=slotDurSec)
     if not isSeq:
         _mergeSimultaneousCollision(
             chords, prevS, prevE, prevG, prevNotes, prevStep, eDiv, notesU, beatGrids
         )
         return
     if sDiv == prevS and _tryPullSpilledTailBeforeDownbeat(
-        chords, prevS, prevG, prevNotes, eDiv, gName, notesU, beatGrids, bts, tempoBpm, spbFallback
+        chords, prevS, prevG, prevNotes, eDiv, gName, notesU, measureDivs, beatGrids, bts, tempoBpm, spbFallback,
+        targetBeatFull=targetBeatFull,
     ):
         return
     candS = prevS + prevStep
@@ -407,6 +462,30 @@ def _appendResolvedGroup(
         return
     nsDiv, neDiv, ngName = _clampAdvanceStart(prevS, prevStep, eDiv, beatGrids)
     chords.append((nsDiv, neDiv, ngName, notesU))
+
+
+def _computeBeatClusterCountsAndRem(
+    clusters: list[list[_RawSlot]], beatGrids: list[GridName],
+) -> tuple[dict[int, int], list[int]]:
+    beats: list[int] = []
+    counts: dict[int, int] = {}
+    for cl in clusters:
+        if not cl:
+            beats.append(-1)
+            continue
+        anchor = max(cl, key=lambda x: x[2].velocity)
+        sDiv, _ = _snapDivToOwnBeatGrid(anchor[3], beatGrids)
+        bIdx = sDiv // DIVISIONS_PER_QUARTER
+        beats.append(bIdx)
+        counts[bIdx] = counts.get(bIdx, 0) + 1
+    rem: list[int] = [0] * len(clusters)
+    seen: dict[int, int] = {}
+    for idx in range(len(clusters) - 1, -1, -1):
+        bIdx = beats[idx]
+        if bIdx >= 0:
+            seen[bIdx] = seen.get(bIdx, 0) + 1
+            rem[idx] = seen[bIdx]
+    return counts, rem
 
 
 def _collapseClustersToChords(
@@ -419,8 +498,9 @@ def _collapseClustersToChords(
 ) -> list[_ChordSlot]:
     if not clusters:
         return []
+    beatCounts, remInBeat = _computeBeatClusterCountsAndRem(clusters, beatGrids)
     chords: list[_ChordSlot] = []
-    for cl in clusters:
+    for clIdx, cl in enumerate(clusters):
         if not cl:
             continue
         anchor = max(cl, key=lambda x: x[2].velocity)
@@ -429,7 +509,12 @@ def _collapseClustersToChords(
             cl, anchor, sDiv, gName, chords, measureDivs, beatGrids, bts, tempoBpm
         )
         for gsDiv, geDiv, ggName, notesU in _dedupClusterByPitch(cl, sDiv, gName, beatGrids):
+            bIdx = gsDiv // DIVISIONS_PER_QUARTER
+            subdivs = _GRID_SUBDIVS[ggName]
+            allowFast = beatCounts.get(bIdx, 0) <= subdivs
+            targetFull = remInBeat[clIdx] >= subdivs
             _appendResolvedGroup(
-                chords, gsDiv, geDiv, ggName, notesU, measureDivs, beatGrids, bts, tempoBpm, spbFallback
+                chords, gsDiv, geDiv, ggName, notesU, measureDivs, beatGrids, bts, tempoBpm, spbFallback,
+                allowFastUnchord=allowFast, targetBeatFull=targetFull,
             )
     return chords
