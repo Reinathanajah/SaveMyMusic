@@ -17,6 +17,7 @@ from engine.conductor.ConductorPass import runConductorPass
 from engine.conductor.GlobalController import runGlobalController
 from engine.conductor.OrnamentPromoter import promoteHigherOrderOrnaments
 from engine.conductor.RhythmQuantizer import quantizeGraphDp
+from engine.conductor.SymbolicLexicon import applySymbolicLexiconWave10a
 from engine.Config import EngineConfig, loadPreset
 from engine.coupled.ScoreMotifGraph import _noteWeight, buildScoreMotifGraph, buildScoreMotifGraphFromArrays
 from engine.coupled.StateTensor import SINGLE_WRITER_OWNERS, BeatClockLedger, StateTensor, T5FusionSummary
@@ -104,13 +105,13 @@ TWELVE_WAVE_SPECS: tuple[WaveSpec, ...] = (
     WaveSpec(2, "frontend_decode_and_cache", ("A3", "A4", "A8", "A14", "A17"), ("audioMeta", "hotSpectralDb", "structurePre", "routingPlan"), ("transkunCache", "yourmt3Cache", "posteriors", "t5Fusion"), ("R2", "R3", "R12", "R14", "R15")),
     WaveSpec(3, "beat_clock_and_bus_baseline", ("A5", "A6", "A24", "A25"), ("audioMeta", "hotSpectralDb", "structurePre", "posteriors"), ("beatClockLedger", "busBaseline"), ("R1", "R15", "R16")),
     WaveSpec(4, "articulation_mixer_form", ("A7", "A10", "A11", "A15", "A16", "A20"), ("audioMeta", "hotSpectralDb", "routingPlan", "beatClockLedger", "busBaseline"), ("ornamentLedger", "mixerSolution", "motifLedger"), ("R6", "R15")),
-    WaveSpec(5, "dual_band_and_global_controller", ("A9", "A12", "A13", "A26"), ("hotSpectralDb", "routingPlan", "beatClockLedger", "ornamentLedger", "mixerSolution", "motifLedger", "t5Fusion"), (), ("R8", "R11", "R14", "R15")),
+    WaveSpec(5, "dual_band_and_global_controller", ("A9", "A12", "A13", "A26"), ("hotSpectralDb", "routingPlan", "beatClockLedger", "ornamentLedger", "mixerSolution", "motifLedger", "t5Fusion"), ("excCurveLDyn",), ("R8", "R11", "R14", "R15")),
     WaveSpec(6, "conductor_rtree_and_dna_bridge", ("A18", "A19", "A27"), ("routingPlan", "beatClockLedger", "ornamentLedger", "motifLedger", "mixerSolution"), ("dnaPrior",), ("R7", "R15")),
     WaveSpec(7, "hybrid_ropetree_ms4_residuals", ("A28", "A29"), ("hotSpectralDb", "beatClockLedger", "dnaPrior", "busBaseline"), ("ropeResidualOverrides",), ("R4", "R5", "R15", "R16")),
     WaveSpec(8, "eigen_newton_and_dna_judge", ("A30",), ("hotSpectralDb", "routingPlan", "ornamentLedger", "dnaPrior", "ropeResidualOverrides"), ("eigenReport",), ("R4", "R5", "R15")),
     WaveSpec(9, "byok_symbolic_refiner", ("A31",), ("dnaPrior", "eigenReport"), (), ("R4",)),
-    WaveSpec(10, "track_a_commit_and_urtext", ("A32",), ("routingPlan", "beatClockLedger", "ornamentLedger", "motifLedger", "dnaPrior", "eigenReport"), ("trackAPreQuant",), ("R10",)),
-    WaveSpec(11, "engraving_and_dual_export", (), ("trackAPreQuant", "beatClockLedger", "ornamentLedger", "motifLedger"), (), ("R10",)),
+    WaveSpec(10, "track_a_commit_and_urtext", ("A32",), ("routingPlan", "beatClockLedger", "ornamentLedger", "motifLedger", "excCurveLDyn", "dnaPrior", "eigenReport"), ("symbolicRegimeLedger", "trackAPreQuant"), ("R10",)),
+    WaveSpec(11, "engraving_and_dual_export", (), ("trackAPreQuant", "beatClockLedger", "ornamentLedger", "motifLedger", "excCurveLDyn", "symbolicRegimeLedger"), (), ("R10",)),
     WaveSpec(12, "heatmap_audit_and_result", (), ("mixerSolution", "eigenReport", "trackAPreQuant"), (), ()),
 )
 
@@ -482,6 +483,9 @@ def runCoupled12WaveGraph(
                 finalResidualBars = list(ej.graph.residualBars or residualBars)
                 refreshedTrackA, motifGraph = _refreshPostRefinementArtifacts(
                     ej.graph, preset, stateTensor, residualBars=finalResidualBars,
+                )
+                refreshedTrackA, _ = applySymbolicLexiconWave10a(
+                    refreshedTrackA, preset, songDna=dnaOut.songDna, stateTensor=stateTensor,
                 )
                 stateTensor.commitSlot("trackAPreQuant", "Pipeline.dualOutput", len(refreshedTrackA.notes))
                 stateTensor.readSlot("trackAPreQuant", "Pipeline.result")

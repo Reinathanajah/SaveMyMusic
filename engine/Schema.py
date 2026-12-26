@@ -193,7 +193,7 @@ class HairpinEvent(CamelModel):
 
 
 class TempoCurveEvent(CamelModel):
-    label: Literal["rit.", "accel."]
+    label: Literal["rit.", "rall.", "allargando", "morendo", "accel.", "stringendo", "rubato", "a tempo", "Tempo I"]
     startSec: float = Field(ge=0.0)
     endSec: float = Field(gt=0.0)
     startBpm: float = Field(gt=0.0)
@@ -203,10 +203,10 @@ class TempoCurveEvent(CamelModel):
     def _validateTempoCurve(self) -> "TempoCurveEvent":
         if self.endSec <= self.startSec:
             raise ValueError(f"TempoCurveEvent endSec ({self.endSec}) must exceed startSec ({self.startSec})")
-        if self.label == "rit." and self.endBpm >= self.startBpm:
-            raise ValueError(f"rit. requires endBpm ({self.endBpm}) < startBpm ({self.startBpm})")
-        if self.label == "accel." and self.endBpm <= self.startBpm:
-            raise ValueError(f"accel. requires endBpm ({self.endBpm}) > startBpm ({self.startBpm})")
+        if self.label in ("rit.", "rall.", "allargando", "morendo") and self.endBpm >= self.startBpm:
+            raise ValueError(f"{self.label} requires endBpm ({self.endBpm}) < startBpm ({self.startBpm})")
+        if self.label in ("accel.", "stringendo") and self.endBpm <= self.startBpm:
+            raise ValueError(f"{self.label} requires endBpm ({self.endBpm}) > startBpm ({self.startBpm})")
         return self
 
 

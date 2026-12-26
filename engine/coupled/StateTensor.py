@@ -35,6 +35,7 @@ SINGLE_WRITER_OWNERS: dict[str, str] = {
     "t5Fusion": "PosteriorAttributeFuser",
     "mixerSolution": "DynamicMixerSolver",
     "excCurveLDyn": "GlobalController",
+    "symbolicRegimeLedger": "SymbolicLexicon",
     "eigenReport": "EigenNewton",
     "trackAPreQuant": "Pipeline.dualOutput",
 }
