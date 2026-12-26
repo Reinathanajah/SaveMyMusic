@@ -128,9 +128,9 @@ def _isTrueCounterpointEntry(
     if localSpb is None:
         minRem, minTot, minLag = 0.38, 0.65, 0.12
     else:
-        minRem = max(0.24, min(0.45, 0.68 * float(localSpb)))
-        minTot = max(0.42, min(0.85, 1.15 * float(localSpb)))
-        minLag = max(0.08, min(0.18, 0.22 * float(localSpb)))
+        minRem = max(0.24, 0.68 * float(localSpb))
+        minTot = max(0.42, 1.15 * float(localSpb))
+        minLag = max(0.08, min(0.22, 0.22 * float(localSpb)))
     return (
         v1Remaining >= minRem
         and v1Total >= minTot
@@ -167,7 +167,7 @@ def _pianoLhPedalHasMovingUpperVoice(
 ) -> bool:
     """Split a left-hand pedal into Voice 2 when it holds under >= 2 moving upper attacks (Waltz 3/4 & 4/4)."""
     spb = (60.0 / float(tempoBpm)) if tempoBpm is not None else None
-    minPedDur = 1.20 if spb is None else max(1.20, 2.5 * spb)
+    minPedDur = 0.70 if spb is None else max(0.70, 1.75 * spb)
     pedOnset, pedEnd, _, pedTopPitch = _clusterBounds(pedalNotes)
     if (pedEnd - pedOnset) < minPedDur:
         return False
@@ -177,7 +177,7 @@ def _pianoLhPedalHasMovingUpperVoice(
         nxtOn, _, nxtMinP, _ = _clusterBounds(nxt)
         if nxtOn >= pedEnd - 0.12:
             break
-        if nxtOn <= pedOnset + 0.08 or nxtMinP < pedTopPitch + 12:
+        if nxtOn <= pedOnset + 0.08 or nxtMinP < pedTopPitch + 5:
             continue
         if wideUpper == 0 and (nxtOn - pedOnset) > maxFirstGap:
             return False
@@ -237,19 +237,10 @@ def _updateV1State(
 
 def _clusterBounds(notes: list[NoteEvent]) -> tuple[float, float, int, int]:
     """Return (meanOnset, maxOffset >= meanOnset+0.03, minPitch, maxPitch) for a non-empty note group."""
-    onSum = 0.0
-    maxOff = -1e18
-    minP = 128
-    maxP = -1
-    for n in notes:
-        onSum += float(n.onsetSec)
-        if float(n.offsetSec) > maxOff:
-            maxOff = float(n.offsetSec)
-        if n.midiPitch < minP:
-            minP = n.midiPitch
-        if n.midiPitch > maxP:
-            maxP = n.midiPitch
-    meanOn = onSum / float(len(notes))
+    meanOn = sum(float(n.onsetSec) for n in notes) / float(len(notes))
+    maxOff = max(float(n.offsetSec) for n in notes)
+    minP = min(n.midiPitch for n in notes)
+    maxP = max(n.midiPitch for n in notes)
     return meanOn, max(meanOn + 0.03, maxOff), minP, maxP
 
 
@@ -258,6 +249,52 @@ def _validateTimingParams(chordWindowSec: float, overlapToleranceSec: float) -> 
         raise ValueError(f"chordWindowSec must be finite and >= 0, got {chordWindowSec}")
     if not math.isfinite(overlapToleranceSec) or overlapToleranceSec < 0.0:
         raise ValueError(f"overlapToleranceSec must be finite and >= 0, got {overlapToleranceSec}")
+
+
+def _hasPitchRestrikeBeforeEnd(
+    clusters: list[list[NoteEvent]], cIdx: int, heldNotes: list[NoteEvent],
+) -> bool:
+    heldPitches = {int(n.midiPitch) for n in heldNotes}
+    heldEnd = max(float(n.offsetSec) for n in heldNotes)
+    for nxt in clusters[cIdx + 1 :]:
+        nxtOn = float(nxt[0].onsetSec)
+        if nxtOn >= heldEnd + 0.04:
+            break
+        if any(int(n.midiPitch) in heldPitches for n in nxt):
+            return True
+    return False
+
+
+def _rhPedalHasMovingUpperVoice(
+    clusters: list[list[NoteEvent]], cIdx: int, lowerCand: list[NoteEvent],
+) -> bool:
+    if cIdx + 1 >= len(clusters):
+        return True
+    if _hasPitchRestrikeBeforeEnd(clusters, cIdx, lowerCand):
+        return False
+    pedOn, pedEnd, _, pedTop = _clusterBounds(lowerCand)
+    for nxt in clusters[cIdx + 1 :]:
+        nxtOn, _, nxtMinP, _ = _clusterBounds(nxt)
+        if nxtOn >= pedEnd - 0.08:
+            break
+        if nxtOn > pedOn + 0.06 and nxtMinP > pedTop:
+            return True
+    return False
+
+
+def _canSplitRhCluster(
+    clusters: list[list[NoteEvent]], cIdx: int, upperCand: list[NoteEvent], lowerCand: list[NoteEvent],
+    maxUpperDur: float, maxLowerDur: float, tempoBpm: float | None,
+) -> bool:
+    if maxLowerDur > maxUpperDur:
+        return _rhPedalHasMovingUpperVoice(clusters, cIdx, lowerCand)
+    if maxUpperDur > maxLowerDur and not _pianoLhUpperHasMovingLowerVoice(clusters, cIdx, upperCand, tempoBpm):
+        if cIdx + 1 < len(clusters) and _hasPitchRestrikeBeforeEnd(clusters, cIdx, upperCand):
+            return False
+        minLowerDur = min(float(n.durationSec) for n in lowerCand)
+        if (maxUpperDur - minLowerDur) < 0.90 or maxUpperDur < 3.0 * max(0.03, minLowerDur):
+            return False
+    return True
 
 
 def _canSplitCluster(
@@ -279,14 +316,10 @@ def _canSplitCluster(
             return None
         if maxUpperDur > maxLowerDur and not _pianoLhUpperHasMovingLowerVoice(clusters, cIdx, upperCand, tempoBpm):
             return None
-    elif maxUpperDur > maxLowerDur and not _pianoLhUpperHasMovingLowerVoice(clusters, cIdx, upperCand, tempoBpm):
-        minLowerDur = min(float(n.durationSec) for n in lowerCand)
-        if (maxUpperDur - minLowerDur) < 0.90 or maxUpperDur < 3.0 * max(0.03, minLowerDur):
-            return None
-    lowerOn, _, _, _ = _clusterBounds(lowerCand)
-    if lowerOn < v2Offset - overlapToleranceSec:
+    elif not _canSplitRhCluster(clusters, cIdx, upperCand, lowerCand, maxUpperDur, maxLowerDur, tempoBpm):
         return None
-    return upperCand, lowerCand
+    lowerOn, _, _, _ = _clusterBounds(lowerCand)
+    return None if lowerOn < v2Offset - overlapToleranceSec else (upperCand, lowerCand)
 
 
 def _partitionAdvisoryNotes(instNotes: list[NoteEvent]) -> tuple[list[NoteEvent], list[NoteEvent]]:
@@ -471,66 +504,41 @@ def _assignValidatedInstrumentVoices(
 
 
 def _assignInstrumentVoices(
-    instNotes: list[NoteEvent],
-    chordWindowSec: float,
-    instrumentId: str = "",
-    overlapToleranceSec: float = 0.04,
-    tempoBpm: float | None = None,
-    beatTimesSec: Sequence[float] | None = None,
-    beatsPerBar: int = 4,
+    instNotes: list[NoteEvent], chordWindowSec: float, instrumentId: str = "",
+    overlapToleranceSec: float = 0.04, tempoBpm: float | None = None,
+    beatTimesSec: Sequence[float] | None = None, beatsPerBar: int = 4,
     barBounds: Sequence[tuple[int, float, float]] | None = None,
 ) -> list[NoteEvent]:
     """Assign Voice 1 / Voice 2 across sorted clusters of a single instrument without in-place mutation."""
     _validateTimingParams(chordWindowSec, overlapToleranceSec)
-    effChordWindow = _resolveEffectiveChordWindow(chordWindowSec, tempoBpm)
     return _assignValidatedInstrumentVoices(
-        instNotes, effChordWindow, instrumentId, overlapToleranceSec, tempoBpm, beatTimesSec, beatsPerBar, barBounds
+        instNotes, _resolveEffectiveChordWindow(chordWindowSec, tempoBpm),
+        instrumentId, overlapToleranceSec, tempoBpm, beatTimesSec, beatsPerBar, barBounds,
     )
 
 
 def assignDuplicateTailVoices(
-    notes: list[NoteEvent],
-    store: DeTailStore | None = None,
-    presetName: str | None = None,
-    overlapToleranceSec: float = 0.04,
-    chordWindowSec: float = 0.045,
-    tempoBpm: float | None = None,
-    beatTimesSec: Sequence[float] | None = None,
-    beatsPerBar: int = 4,
-    barBounds: Sequence[tuple[int, float, float]] | None = None,
-    graph: object | None = None,
+    notes: list[NoteEvent], store: DeTailStore | None = None, presetName: str | None = None,
+    overlapToleranceSec: float = 0.04, chordWindowSec: float = 0.045, tempoBpm: float | None = None,
+    beatTimesSec: Sequence[float] | None = None, beatsPerBar: int = 4,
+    barBounds: Sequence[tuple[int, float, float]] | None = None, graph: object | None = None,
 ) -> list[NoteEvent]:
-    """
-    Tempo-aware, chord-preserving Voice 1 / Voice 2 splitter returning notes in chronological order:
-      - Simultaneous/near-simultaneous notes (within tempo-capped `chordWindowSec`) stay in Voice 1
-        unless distinct sustained/short voice tiers are present (duration diff >= 0.50s and >= 2.5x).
-      - Notes sharing an `ornamentId` are strictly atomic (never split across voices).
-      - Uses local `beatTimesSec` when available and guarantees non-empty Voice 1 per active bar.
-    """
+    """Tempo-aware, chord-preserving Voice 1 / Voice 2 splitter returning notes in chronological order."""
     _validateTimingParams(chordWindowSec, overlapToleranceSec)
     effChordWindow = _resolveEffectiveChordWindow(chordWindowSec, tempoBpm)
     if not notes:
         return []
     resolvedBounds = barBounds if barBounds is not None else (canonicalBarBoundsFromGraph(graph) if graph is not None else None)
-
     byInst: dict[str, list[NoteEvent]] = {}
     for n in notes:
         byInst.setdefault(n.instrumentId, []).append(n)
-
     assigned: list[NoteEvent] = []
     for instId, instNotes in byInst.items():
         assigned.extend(
             _assignValidatedInstrumentVoices(
-                instNotes,
-                effChordWindow,
-                instrumentId=instId,
-                overlapToleranceSec=overlapToleranceSec,
-                tempoBpm=tempoBpm,
-                beatTimesSec=beatTimesSec,
-                beatsPerBar=beatsPerBar,
-                barBounds=resolvedBounds,
+                instNotes, effChordWindow, instrumentId=instId, overlapToleranceSec=overlapToleranceSec,
+                tempoBpm=tempoBpm, beatTimesSec=beatTimesSec, beatsPerBar=beatsPerBar, barBounds=resolvedBounds,
             )
         )
-
     assigned.sort(key=lambda x: (x.onsetSec, x.instrumentId, x.voice, -x.midiPitch))
     return assigned

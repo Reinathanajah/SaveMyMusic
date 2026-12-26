@@ -8,6 +8,10 @@ from engine.Schema import CandidateNoteGraph, FormMarkerEvent, InstrumentationPr
 from engine.structure.BarGridSSOT import beatsPerBarForMeter, canonicalBarBoundsFromGraph, resolveBeatStepForMeter
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
+_OCTAVE_DOWN_BASS_IDS = frozenset({"contrabass", "double_bass", "contrabassoon"})
+_EXTREME_8VA_TRIGGER_MIDI: int = 95
+_FERMATA_REL_RATIO: float = 1.65
+
 
 def _safeMeterAndTempo(graph: CandidateNoteGraph) -> tuple[int, int, float]:
     tsNum = int(graph.timeSigNum) if (isinstance(graph.timeSigNum, (int, np.integer)) and int(graph.timeSigNum) > 0) else 4
@@ -21,8 +25,7 @@ def _estimateTotalMeasures(graph: CandidateNoteGraph) -> int:
     beatsPerBar = beatsPerBarForMeter(tsNum, tsDen)
     if graph.quantizedSlots:
         measureDivs = max(1, int(round(beatsPerBar * 24)))
-        maxDiv = max(s.endDiv for s in graph.quantizedSlots)
-        return max(1, int(math.ceil(maxDiv / float(measureDivs))))
+        return max(1, int(math.ceil(max(s.endDiv for s in graph.quantizedSlots) / float(measureDivs))))
     if tsNum == graph.timeSigNum and tsDen == graph.timeSigDen and math.isfinite(float(graph.durationSec)):
         return max(1, len(canonicalBarBoundsFromGraph(graph)))
     bts = list(graph.beatTimesSec or ())
@@ -39,34 +42,24 @@ def _measureIndexForSec(timeSec: float, graph: CandidateNoteGraph, totalMeasures
     spb = 60.0 / max(20.0, bpm)
     bts = list(graph.beatTimesSec or ())
     stepBeats = max(1e-6, resolveBeatStepForMeter(tsNum, tsDen, bts, spb, None))
-    if len(bts) >= 2:
-        b = mapTimeToFractionalBeat(timeSec, bts, bpm)
-    else:
-        origin = max(0.0, float(getattr(graph, "leadInSec", 0.0)))
-        b = max(0.0, (timeSec - origin) / spb)
+    b = mapTimeToFractionalBeat(timeSec, bts, bpm) if len(bts) >= 2 else max(0.0, (timeSec - max(0.0, float(getattr(graph, "leadInSec", 0.0)))) / spb)
     return max(0, min(totalMeasures - 1, int(max(0.0, b) // stepBeats))) if math.isfinite(b) else 0
 
 
-def _buildBarChromaRhythmFeatures(
-    graph: CandidateNoteGraph,
-    totalMeasures: int,
-) -> np.ndarray:
+def _buildBarChromaRhythmFeatures(graph: CandidateNoteGraph, totalMeasures: int) -> np.ndarray:
     """Build L2-normalized 16D feature vector per measure: 12D pitch-class chroma + balanced 4D density/register."""
     feats = np.zeros((max(0, totalMeasures), 16), dtype=np.float64)
     if not graph.notes or totalMeasures <= 0:
         return feats
-
     pitchesByBar: list[list[int]] = [[] for _ in range(totalMeasures)]
     velsByBar: list[list[int]] = [[] for _ in range(totalMeasures)]
     for n in graph.notes:
         if getattr(n, "isAdvisoryRedNote", False) or n.midiPitch < 0 or not math.isfinite(n.onsetSec):
             continue
         mI = _measureIndexForSec(n.onsetSec, graph, totalMeasures)
-        durW = max(0.05, min(2.0, n.durationSec))
-        feats[mI, n.midiPitch % 12] += durW * (n.velocity / 80.0)
+        feats[mI, n.midiPitch % 12] += max(0.05, min(2.0, n.durationSec)) * (n.velocity / 80.0)
         pitchesByBar[mI].append(n.midiPitch)
         velsByBar[mI].append(n.velocity)
-
     maxCnt = max((len(p) for p in pitchesByBar), default=1)
     for mI in range(totalMeasures):
         cNorm = float(np.linalg.norm(feats[mI, :12]))
@@ -89,11 +82,13 @@ def _buildBarChromaRhythmFeatures(
     return feats
 
 
+def _secToBeat(tSec: float, graph: CandidateNoteGraph, spb: float) -> float:
+    return mapTimeToFractionalBeat(tSec, graph.beatTimesSec, graph.tempoBpm) if len(graph.beatTimesSec) >= 2 else tSec / spb
+
+
 def _beatSpan(t0: float, t1: float, graph: CandidateNoteGraph, spb: float) -> float:
     if len(graph.beatTimesSec) >= 2:
-        b0 = mapTimeToFractionalBeat(t0, graph.beatTimesSec, graph.tempoBpm)
-        b1 = mapTimeToFractionalBeat(t1, graph.beatTimesSec, graph.tempoBpm)
-        return max(0.0, b1 - b0)
+        return max(0.0, mapTimeToFractionalBeat(t1, graph.beatTimesSec, graph.tempoBpm) - mapTimeToFractionalBeat(t0, graph.beatTimesSec, graph.tempoBpm))
     return max(0.0, (t1 - t0) / spb)
 
 
@@ -131,26 +126,14 @@ def _beatToSec(beatIdx: float, graph: CandidateNoteGraph, spb: float) -> float:
     return max(0.0, beatIdx * safeSpb)
 
 
-def _snapOctaveEndpoints(
-    sT: float,
-    eT: float,
-    lastPeakT: float,
-    graph: CandidateNoteGraph,
-    spb: float,
-) -> tuple[float, float]:
-    """FIX-11: Snap 8va/8vb start & end cleanly to beat/barline boundaries without cutting final notes."""
+def _snapOctaveEndpoints(sT: float, eT: float, lastPeakT: float, graph: CandidateNoteGraph, spb: float) -> tuple[float, float]:
     tsNum, tsDen, _ = _safeMeterAndTempo(graph)
     bpb = max(1e-6, resolveBeatStepForMeter(tsNum, tsDen, graph.beatTimesSec, spb, None))
-    bS = _secToBeat(sT, graph, spb)
-    bE = _secToBeat(eT, graph, spb)
-    bPk = _secToBeat(lastPeakT, graph, spb)
+    bS, bE, bPk = _secToBeat(sT, graph, spb), _secToBeat(eT, graph, spb), _secToBeat(lastPeakT, graph, spb)
     barS = round(bS / bpb) * bpb
     bSSnap = float(barS) if abs(bS - barS) <= 0.35 else float(round(bS))
     barEFloor = math.floor(bE / bpb) * bpb
-    if barEFloor > bSSnap and bPk <= barEFloor + 0.05 and (bE - barEFloor) <= 2.2:
-        bESnap = float(barEFloor)
-    else:
-        bESnap = max(bSSnap + 1.0, float(math.ceil(bE - 0.05)))
+    bESnap = float(barEFloor) if (barEFloor > bSSnap and bPk <= barEFloor + 0.05 and (bE - barEFloor) <= 2.2) else max(bSSnap + 1.0, float(math.ceil(bE - 0.05)))
     return _beatToSec(bSSnap, graph, spb), _beatToSec(bESnap, graph, spb)
 
 
@@ -158,15 +141,7 @@ def _isClusterUnsafe(c: tuple[float, float, int, int], isHigh: bool, minSafeHigh
     return (c[2] < minSafeHigh) if isHigh else (c[3] > maxSafeLow)
 
 
-def _secToBeat(tSec: float, graph: CandidateNoteGraph, spb: float) -> float:
-    return mapTimeToFractionalBeat(tSec, graph.beatTimesSec, graph.tempoBpm) if len(graph.beatTimesSec) >= 2 else tSec / spb
-
-
-def _clustersInWindow(
-    clusters: list[tuple[float, float, int, int]],
-    sT: float,
-    eT: float,
-) -> list[tuple[float, float, int, int]]:
+def _clustersInWindow(clusters: list[tuple[float, float, int, int]], sT: float, eT: float) -> list[tuple[float, float, int, int]]:
     return [c for c in clusters if (sT - 0.015) <= c[0] < (eT - 1e-4)]
 
 
@@ -176,22 +151,13 @@ def _safeInnerRange(badMask: list[bool]) -> tuple[int, int] | None:
         lo += 1
     while hi > lo and badMask[hi - 1]:
         hi -= 1
-    if lo >= hi or any(badMask[lo:hi]):
-        return None
-    return lo, hi
+    return None if (lo >= hi or any(badMask[lo:hi])) else (lo, hi)
 
 
 def _trimUnsafeOctaveEndpoints(
-    clusters: list[tuple[float, float, int, int]],
-    sT: float,
-    eT: float,
-    isHigh: bool,
-    graph: CandidateNoteGraph,
-    spb: float,
-    minSafeHigh: int = 67,
-    maxSafeLow: int = 45,
+    clusters: list[tuple[float, float, int, int]], sT: float, eT: float, isHigh: bool,
+    graph: CandidateNoteGraph, spb: float, minSafeHigh: int = 67, maxSafeLow: int = 45,
 ) -> tuple[float, float] | None:
-    """Enforce safe pitch bounds inside snapped 8va (`minPitch >= minSafeHigh`) / 8vb (`maxPitch <= maxSafeLow`) spans."""
     inside = _clustersInWindow(clusters, sT, eT)
     if not inside:
         return None
@@ -217,22 +183,10 @@ def _trimUnsafeOctaveEndpoints(
 
 
 def _flushOctaveRun(
-    shifts: list[OctaveShiftEvent],
-    clusters: list[tuple[float, float, int, int]],
-    runStart: int,
-    endIdx: int,
-    runHasPeak: bool,
-    runCount: int,
-    lastPeakIdx: int,
-    instId: str,
-    shiftType: str,
-    triggerMidi: int,
-    minNotes: int,
-    minBeats: float,
-    graph: CandidateNoteGraph,
-    spb: float,
-    minSafeHigh: int = 67,
-    maxSafeLow: int = 45,
+    shifts: list[OctaveShiftEvent], clusters: list[tuple[float, float, int, int]],
+    runStart: int, endIdx: int, runHasPeak: bool, runCount: int, lastPeakIdx: int,
+    instId: str, shiftType: str, triggerMidi: int, minNotes: int, minBeats: float,
+    graph: CandidateNoteGraph, spb: float, minSafeHigh: int = 67, maxSafeLow: int = 45,
 ) -> None:
     if runStart < 0 or not runHasPeak or runCount < minNotes:
         return
@@ -252,18 +206,9 @@ def _flushOctaveRun(
 
 
 def _scanOctaveShiftRuns(
-    clusters: list[tuple[float, float, int, int]],
-    instId: str,
-    shiftType: str,
-    triggerMidi: int,
-    sustainMidi: int,
-    isHigh: bool,
-    minNotes: int,
-    minBeats: float,
-    graph: CandidateNoteGraph,
-    spb: float,
-    minSafeHigh: int = 67,
-    maxSafeLow: int = 45,
+    clusters: list[tuple[float, float, int, int]], instId: str, shiftType: str,
+    triggerMidi: int, sustainMidi: int, isHigh: bool, minNotes: int, minBeats: float,
+    graph: CandidateNoteGraph, spb: float, minSafeHigh: int = 67, maxSafeLow: int = 45,
 ) -> list[OctaveShiftEvent]:
     shifts: list[OctaveShiftEvent] = []
     runStart, runHasPeak, runCount, lastPeakIdx = -1, False, 0, -1
@@ -278,57 +223,37 @@ def _scanOctaveShiftRuns(
                 if isPeak:
                     runHasPeak, lastPeakIdx = True, idx
         else:
-            _flushOctaveRun(
-                shifts, clusters, runStart, idx - 1, runHasPeak, runCount, lastPeakIdx,
-                instId, shiftType, triggerMidi, minNotes, minBeats, graph, spb, minSafeHigh, maxSafeLow,
-            )
+            _flushOctaveRun(shifts, clusters, runStart, idx - 1, runHasPeak, runCount, lastPeakIdx, instId, shiftType, triggerMidi, minNotes, minBeats, graph, spb, minSafeHigh, maxSafeLow)
             runStart, runHasPeak, runCount, lastPeakIdx = -1, False, 0, -1
-    _flushOctaveRun(
-        shifts, clusters, runStart, len(clusters) - 1, runHasPeak, runCount, lastPeakIdx,
-        instId, shiftType, triggerMidi, minNotes, minBeats, graph, spb, minSafeHigh, maxSafeLow,
-    )
+    _flushOctaveRun(shifts, clusters, runStart, len(clusters) - 1, runHasPeak, runCount, lastPeakIdx, instId, shiftType, triggerMidi, minNotes, minBeats, graph, spb, minSafeHigh, maxSafeLow)
     return shifts
 
 
 def _gapIsSafeForOctaveMerge(
-    clusters: list[tuple[float, float, int, int]],
-    t0: float,
-    t1: float,
-    isHigh: bool,
-    minSafeHigh: int = 67,
-    maxSafeLow: int = 45,
+    clusters: list[tuple[float, float, int, int]], t0: float, t1: float,
+    isHigh: bool, minSafeHigh: int = 67, maxSafeLow: int = 45,
 ) -> bool:
     for cT0, _, loP, hiP in clusters:
         if (t0 - 0.015) <= cT0 < (t1 + 0.015):
-            if isHigh and loP < minSafeHigh:
-                return False
-            if (not isHigh) and hiP > maxSafeLow:
+            if (isHigh and loP < minSafeHigh) or ((not isHigh) and hiP > maxSafeLow):
                 return False
     return True
 
 
 def _mergeOctaveShifts(
-    shifts: list[OctaveShiftEvent],
-    graph: CandidateNoteGraph,
-    spb: float,
+    shifts: list[OctaveShiftEvent], graph: CandidateNoteGraph, spb: float,
     clustersByInst: dict[str, list[tuple[float, float, int, int]]] | None = None,
-    minSafeHigh: int = 67,
-    maxSafeLow: int = 45,
+    minSafeHigh: int = 67, maxSafeLow: int = 45,
 ) -> list[OctaveShiftEvent]:
     shifts.sort(key=lambda s: (s.instrumentId, s.shiftType, s.startSec))
     merged: list[OctaveShiftEvent] = []
     for sh in shifts:
         canMerge = (
-            bool(merged)
-            and merged[-1].instrumentId == sh.instrumentId
-            and merged[-1].shiftType == sh.shiftType
-            and _beatSpan(merged[-1].endSec, sh.startSec, graph, spb) <= 1.0
+            bool(merged) and merged[-1].instrumentId == sh.instrumentId
+            and merged[-1].shiftType == sh.shiftType and _beatSpan(merged[-1].endSec, sh.startSec, graph, spb) <= 1.0
         )
         if canMerge and clustersByInst is not None:
-            canMerge = _gapIsSafeForOctaveMerge(
-                clustersByInst.get(sh.instrumentId, []), merged[-1].endSec, sh.startSec,
-                sh.shiftType == "8va", minSafeHigh=minSafeHigh, maxSafeLow=maxSafeLow,
-            )
+            canMerge = _gapIsSafeForOctaveMerge(clustersByInst.get(sh.instrumentId, []), merged[-1].endSec, sh.startSec, sh.shiftType == "8va", minSafeHigh, maxSafeLow)
         if canMerge:
             merged[-1] = merged[-1].model_copy(update={"endSec": max(merged[-1].endSec, sh.endSec)})
         else:
@@ -336,69 +261,72 @@ def _mergeOctaveShifts(
     return merged
 
 
-_OCTAVE_DOWN_BASS_IDS = frozenset({"contrabass", "double_bass", "contrabassoon"})
-
-
 def _resolveOctaveStaffIds(preset: InstrumentationPreset) -> tuple[set[str], set[str]]:
     trebleIds = {i.id for i in preset.instruments if i.clefSign == "G"}
-    bassIds = {
-        i.id for i in preset.instruments
-        if i.clefSign == "F" and i.transposeSemitones > -12 and i.id not in _OCTAVE_DOWN_BASS_IDS
-    }
+    bassIds = {i.id for i in preset.instruments if i.clefSign == "F" and i.transposeSemitones > -12 and i.id not in _OCTAVE_DOWN_BASS_IDS}
     return trebleIds, bassIds
 
 
 def _groupRealNotesByInstrument(notes: list) -> dict[str, list]:
     byInst: dict[str, list] = {}
     for n in notes:
-        if getattr(n, "isAdvisoryRedNote", False) or n.midiPitch < 0:
-            continue
-        byInst.setdefault(n.instrumentId, []).append(n)
+        if not getattr(n, "isAdvisoryRedNote", False) and n.midiPitch >= 0:
+            byInst.setdefault(n.instrumentId, []).append(n)
     return byInst
 
 
-def detectOctaveShifts(
-    graph: CandidateNoteGraph,
-    preset: InstrumentationPreset,
-    highTriggerMidi: int = 91,  # G6 (4 ledger lines above treble staff)
-    highSustainMidi: int = 72,  # C5 (written C4 under 8va; safe floor enforced >= min(67, highSustainMidi))
-    lowTriggerMidi: int = 31,   # G1 (below bass staff)
-    lowSustainMidi: int = 38,   # D2
-    minNotes: int = 4,
-    minBeats: float = 2.0,
-    minSafeHigh: int | None = None,
-    maxSafeLow: int | None = None,
+def _beatWindowsForGraph(
+    graph: CandidateNoteGraph, spb: float, clusters: list[tuple[float, float, int, int]],
+) -> list[tuple[float, float]]:
+    bts = list(graph.beatTimesSec or ())
+    if len(bts) >= 2:
+        return [(float(bts[i]), float(bts[i + 1])) for i in range(len(bts) - 1) if float(bts[i + 1]) > float(bts[i]) + 0.05]
+    tMax = max((c[1] for c in clusters), default=0.0)
+    nB = max(1, int(math.ceil(tMax / max(0.05, spb))))
+    return [(k * spb, (k + 1) * spb) for k in range(nB)]
+
+
+def _scanExtremeSingleBeat8va(
+    clusters: list[tuple[float, float, int, int]], instId: str, existing: list[OctaveShiftEvent],
+    graph: CandidateNoteGraph, spb: float, effMinSafeHigh: int,
 ) -> list[OctaveShiftEvent]:
-    """Detect publication-grade 8va/8vb spans while excluding red notes and octave-down bass instruments."""
+    out: list[OctaveShiftEvent] = []
+    for bS, bE in _beatWindowsForGraph(graph, spb, clusters):
+        inside = _clustersInWindow(clusters, bS, bE)
+        if len(inside) < 3 or max(c[3] for c in inside) < _EXTREME_8VA_TRIGGER_MIDI or min(c[2] for c in inside) < effMinSafeHigh:
+            continue
+        if any(e.instrumentId == instId and e.shiftType == "8va" and e.startSec <= bS + 0.02 and e.endSec >= bE - 0.02 for e in existing):
+            continue
+        sR, eR = round(bS, 4), round(bE, 4)
+        if eR > sR:
+            out.append(OctaveShiftEvent(instrumentId=instId, shiftType="8va", startSec=sR, endSec=eR))
+    return out
+
+
+def detectOctaveShifts(
+    graph: CandidateNoteGraph, preset: InstrumentationPreset,
+    highTriggerMidi: int = 91, highSustainMidi: int = 72, lowTriggerMidi: int = 31, lowSustainMidi: int = 38,
+    minNotes: int = 4, minBeats: float = 2.0, minSafeHigh: int | None = None, maxSafeLow: int | None = None,
+) -> list[OctaveShiftEvent]:
+    """Detect publication-grade 8va/8vb spans plus 1-beat extreme-ledger (>=95) tier."""
     shifts: list[OctaveShiftEvent] = []
     trebleIds, bassIds = _resolveOctaveStaffIds(preset)
     _, _, bpm = _safeMeterAndTempo(graph)
     spb = 60.0 / max(20.0, bpm)
     effMinSafeHigh = int(minSafeHigh) if minSafeHigh is not None else min(67, int(highSustainMidi))
     effMaxSafeLow = int(maxSafeLow) if maxSafeLow is not None else max(45, int(lowSustainMidi))
-    byInst = _groupRealNotesByInstrument(graph.notes)
-
     clustersByInst: dict[str, list[tuple[float, float, int, int]]] = {}
-    for instId, notes in byInst.items():
+    for instId, notes in _groupRealNotesByInstrument(graph.notes).items():
         if not notes:
             continue
         clusters = _clusterInstrumentNotes(notes)
         clustersByInst[instId] = clusters
         if instId in trebleIds:
-            shifts.extend(
-                _scanOctaveShiftRuns(
-                    clusters, instId, "8va", highTriggerMidi, highSustainMidi, True,
-                    minNotes, minBeats, graph, spb, effMinSafeHigh, effMaxSafeLow,
-                )
-            )
+            base8va = _scanOctaveShiftRuns(clusters, instId, "8va", highTriggerMidi, highSustainMidi, True, minNotes, minBeats, graph, spb, effMinSafeHigh, effMaxSafeLow)
+            shifts.extend(base8va)
+            shifts.extend(_scanExtremeSingleBeat8va(clusters, instId, base8va, graph, spb, effMinSafeHigh))
         if instId in bassIds:
-            shifts.extend(
-                _scanOctaveShiftRuns(
-                    clusters, instId, "8vb", lowTriggerMidi, lowSustainMidi, False,
-                    minNotes, minBeats, graph, spb, effMinSafeHigh, effMaxSafeLow,
-                )
-            )
-
+            shifts.extend(_scanOctaveShiftRuns(clusters, instId, "8vb", lowTriggerMidi, lowSustainMidi, False, minNotes, minBeats, graph, spb, effMinSafeHigh, effMaxSafeLow))
     return _mergeOctaveShifts(shifts, graph, spb, clustersByInst=clustersByInst, minSafeHigh=effMinSafeHigh, maxSafeLow=effMaxSafeLow)
 
 
@@ -408,21 +336,24 @@ def _addFormMarker(
 ) -> None:
     mClamped = max(1, min(totalMeasures, int(mNum)))
     k = (mClamped, mType, placement)
-    if k in seenKeys:
-        return
-    seenKeys.add(k)
-    markers.append(FormMarkerEvent(measureNumber=mClamped, markerType=mType, label=label, placement=placement))  # type: ignore[arg-type]
+    if k not in seenKeys:
+        seenKeys.add(k)
+        markers.append(FormMarkerEvent(measureNumber=mClamped, markerType=mType, label=label, placement=placement))  # type: ignore[arg-type]
+
+
+def _localPrevBeatMedian(bts: list[float], bStart: int, bEnd: int) -> float | None:
+    lo = max(0, bStart - 4)
+    prevDts = [float(bts[k + 1]) - float(bts[k]) for k in range(lo, bEnd - 1) if float(bts[k + 1]) - float(bts[k]) > 0.05]
+    return float(np.median(prevDts)) if prevDts else None
 
 
 def _hasPreTransitionFermata(graph: CandidateNoteGraph, prevM: int, beatsPerBar: int) -> bool:
     if prevM < 1 or len(graph.beatTimesSec) <= prevM * beatsPerBar:
         return False
     bEnd = prevM * beatsPerBar
-    bStart = max(0, (prevM - 1) * beatsPerBar)
-    lastBeatDt = graph.beatTimesSec[bEnd] - graph.beatTimesSec[bEnd - 1]
-    prevDts = [graph.beatTimesSec[k + 1] - graph.beatTimesSec[k] for k in range(max(0, bStart - 4), bEnd - 1)]
-    medPrevDt = float(np.median(prevDts)) if prevDts else lastBeatDt
-    return lastBeatDt >= 1.45 * medPrevDt and lastBeatDt >= 1.20
+    lastBeatDt = float(graph.beatTimesSec[bEnd]) - float(graph.beatTimesSec[bEnd - 1])
+    medPrevDt = _localPrevBeatMedian(graph.beatTimesSec, max(0, (prevM - 1) * beatsPerBar), bEnd)
+    return medPrevDt is not None and (lastBeatDt / medPrevDt) >= _FERMATA_REL_RATIO
 
 
 def _detectInteriorPhraseFermatas(
@@ -437,7 +368,8 @@ def _detectInteriorPhraseFermatas(
         if bEnd + 1 >= len(bts):
             break
         lastDt, nextDt = float(bts[bEnd] - bts[bEnd - 1]), float(bts[bEnd + 1] - bts[bEnd])
-        if lastDt < 1.25 or nextDt > 0.78 * lastDt or not _hasPreTransitionFermata(graph, mNum, beatsPerBar):
+        medPrevDt = _localPrevBeatMedian(bts, (mNum - 1) * beatsPerBar, bEnd)
+        if medPrevDt is None or (lastDt / medPrevDt) < _FERMATA_REL_RATIO or nextDt > 0.78 * lastDt:
             continue
         t0, t1 = float(bts[(mNum - 1) * beatsPerBar]), float(bts[bEnd])
         bOn = sorted(t for t in realOnsets if t0 - 0.05 <= t < t1)
@@ -462,10 +394,7 @@ def _detectTempoBoundaryMarkers(
 
 
 def _detectSsmRepeatMarkers(
-    ssm: np.ndarray,
-    totalMeasures: int,
-    markers: list[FormMarkerEvent],
-    seenKeys: set[tuple[int, str, str]],
+    ssm: np.ndarray, totalMeasures: int, markers: list[FormMarkerEvent], seenKeys: set[tuple[int, str, str]],
 ) -> None:
     startM = 0
     while startM <= totalMeasures - 16:
@@ -474,40 +403,32 @@ def _detectSsmRepeatMarkers(
             diagVals = [float(ssm[startM + k, startM + L + k]) for k in range(L)]
             bodySim = float(np.mean(diagVals[:-2])) if L > 4 else float(np.mean(diagVals))
             if bodySim >= 0.945 and float(np.min(diagVals[:-2])) >= 0.86:
-                tailSim = float(np.mean(diagVals[-2:]))
                 _addFormMarker(markers, seenKeys, totalMeasures, startM + 1, "repeat_start", placement="left")
                 _addFormMarker(markers, seenKeys, totalMeasures, startM + L, "repeat_end", placement="right")
-                if tailSim < 0.85:
+                if float(np.mean(diagVals[-2:])) < 0.85:
                     _addFormMarker(markers, seenKeys, totalMeasures, startM + L - 1, "ending_1", label="1.", placement="left")
                     _addFormMarker(markers, seenKeys, totalMeasures, startM + L, "ending_1", label="1.", placement="right")
                     e2Start = startM + L + 1
-                    e2End = min(totalMeasures, e2Start + 1)
                     _addFormMarker(markers, seenKeys, totalMeasures, e2Start, "ending_2", label="2.", placement="left")
-                    _addFormMarker(markers, seenKeys, totalMeasures, e2End, "ending_2", label="2.", placement="right")
+                    _addFormMarker(markers, seenKeys, totalMeasures, min(totalMeasures, e2Start + 1), "ending_2", label="2.", placement="right")
                 matchedL = L
                 break
         startM += (2 * matchedL) if matchedL > 0 else 1
 
 
 def _detectOrchestralRehearsalMarkers(
-    ssm: np.ndarray,
-    totalMeasures: int,
-    markers: list[FormMarkerEvent],
-    seenKeys: set[tuple[int, str, str]],
+    ssm: np.ndarray, totalMeasures: int, markers: list[FormMarkerEvent], seenKeys: set[tuple[int, str, str]],
 ) -> None:
     novelty = np.zeros(totalMeasures, dtype=np.float64)
     kRad = 4
     offDiag = ~np.eye(kRad, dtype=bool)
     for m in range(kRad, totalMeasures - kRad):
-        aBlk = ssm[m - kRad : m, m - kRad : m]
-        bBlk = ssm[m : m + kRad, m : m + kRad]
+        aBlk, bBlk = ssm[m - kRad : m, m - kRad : m], ssm[m : m + kRad, m : m + kRad]
         if float(ssm[m, m]) < 0.5 or float(np.mean(np.diag(aBlk))) < 0.5 or float(np.mean(np.diag(bBlk))) < 0.5:
             continue
-        cross = ssm[m - kRad : m, m : m + kRad]
-        novelty[m] = 0.5 * (float(np.mean(aBlk[offDiag])) + float(np.mean(bBlk[offDiag]))) - float(np.mean(cross))
-    candBars = sorted(range(8, totalMeasures - 6), key=lambda m: float(novelty[m]), reverse=True)
+        novelty[m] = 0.5 * (float(np.mean(aBlk[offDiag])) + float(np.mean(bBlk[offDiag]))) - float(np.mean(ssm[m - kRad : m, m : m + kRad]))
     chosen: list[int] = []
-    for m in candBars:
+    for m in sorted(range(8, totalMeasures - 6), key=lambda m: float(novelty[m]), reverse=True):
         if novelty[m] < 0.14:
             break
         if all(abs(m - c) >= 12 for c in chosen):
@@ -515,25 +436,20 @@ def _detectOrchestralRehearsalMarkers(
         if len(chosen) >= 26:
             break
     for idxL, m in enumerate(sorted(chosen)):
-        letter = chr(ord("A") + idxL)
-        _addFormMarker(markers, seenKeys, totalMeasures, m + 1, "rehearsal", label=letter, placement="left")
+        _addFormMarker(markers, seenKeys, totalMeasures, m + 1, "rehearsal", label=chr(ord("A") + idxL), placement="left")
 
 
 def analyzeMusicalForm(
-    graph: CandidateNoteGraph,
-    preset: InstrumentationPreset,
-    stateTensor: StateTensor | None = None,
+    graph: CandidateNoteGraph, preset: InstrumentationPreset, stateTensor: StateTensor | None = None,
 ) -> tuple[list[FormMarkerEvent], list[OctaveShiftEvent]]:
-    """Unit 1F Form Analyzer: double/final barlines, fermatas, SSM repeats/voltas, A..Z rehearsal marks, and 8va/8vb."""
+    """Unit 1F Form Analyzer: double/final barlines, relative fermatas, SSM repeats/voltas, rehearsal marks, and 8va/8vb."""
     totalMeasures = _estimateTotalMeasures(graph)
     markers: list[FormMarkerEvent] = []
     seenKeys: set[tuple[int, str, str]] = set()
-
     _detectTempoBoundaryMarkers(graph, markers, seenKeys, totalMeasures)
-
     if totalMeasures >= 16 or stateTensor is not None:
         feats = _buildBarChromaRhythmFeatures(graph, totalMeasures)
-        ssm = feats @ feats.T  # [M, M] cosine similarity in [0, 1]
+        ssm = feats @ feats.T
         if stateTensor is not None:
             ledger = MotifLedger(barFeats16=feats.astype(np.float32), ssm=ssm.astype(np.float32))
             stateTensor.motifLedger = ledger
@@ -542,9 +458,7 @@ def analyzeMusicalForm(
             _detectSsmRepeatMarkers(ssm, totalMeasures, markers, seenKeys)
             if len(preset.instruments) >= 4 and totalMeasures >= 24:
                 _detectOrchestralRehearsalMarkers(ssm, totalMeasures, markers, seenKeys)
-
     _addFormMarker(markers, seenKeys, totalMeasures, totalMeasures, "final_barline", placement="right")
     octaveShifts = detectOctaveShifts(graph, preset)
     markers.sort(key=lambda fm: (fm.measureNumber, 0 if fm.placement == "left" else 1, fm.markerType, fm.label))
     return markers, octaveShifts
-

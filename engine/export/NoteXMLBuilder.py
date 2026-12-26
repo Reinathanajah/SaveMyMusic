@@ -101,12 +101,15 @@ def _prevNoteHasTimeMod(measureEl: ET.Element, voice: int) -> bool:
 
 def _appendPitchOrRest(
     noteEl: ET.Element, midiPitch: int | None, measureRest: bool, keyFifths: int, keyMode: str, melodicDir: int,
+    spelledPitch: tuple[str, int, int] | None = None,
 ) -> tuple[str, int, int] | None:
     if midiPitch is None:
         ET.SubElement(noteEl, "rest", measure="yes") if measureRest else ET.SubElement(noteEl, "rest")
         return None
-    step, alter, octave = midiToStepAlterOctave(
-        midiPitch, keyFifths=keyFifths, keyMode=keyMode, melodicDir=melodicDir
+    step, alter, octave = (
+        spelledPitch
+        if spelledPitch is not None
+        else midiToStepAlterOctave(midiPitch, keyFifths=keyFifths, keyMode=keyMode, melodicDir=melodicDir)
     )
     pitchEl = ET.SubElement(noteEl, "pitch")
     ET.SubElement(pitchEl, "step").text = step
@@ -281,6 +284,7 @@ def _appendNoteElement(
     accidentalState: dict[tuple[int | None, str, int], int] | None = None,
     tupletPlacement: str | None = None, tupletShowNumber: str | None = None,
     stemDir: str | None = None, hideRest: bool = False, slurPlacement: str | None = None,
+    spelledPitch: tuple[str, int, int] | None = None,
 ) -> None:
     isPitched = midiPitch is not None
     _validateNoteTiming(divs, voice, tupletActual, tupletNormal)
@@ -288,7 +292,7 @@ def _appendNoteElement(
     noteEl = ET.SubElement(measureEl, "note", **_buildNoteAttributes(isPitched, tieStop, playbackDynamicsPct, isAdvisoryRedNote, hideRest=hideRest))
     if chord:
         ET.SubElement(noteEl, "chord")
-    pitchInfo = _appendPitchOrRest(noteEl, midiPitch, measureRest, keyFifths, keyMode, melodicDir)
+    pitchInfo = _appendPitchOrRest(noteEl, midiPitch, measureRest, keyFifths, keyMode, melodicDir, spelledPitch=spelledPitch)
     _appendDurationAndTies(noteEl, divs, isPitched, tieStart, tieStop)
     ET.SubElement(noteEl, "voice").text = str(voice)
 

@@ -138,11 +138,35 @@ def _rawRhClefTarget(curClef: tuple[str, str], p: list[int]) -> tuple[str, str]:
 
 def _rawLhClefTarget(curClef: tuple[str, str], p: list[int]) -> tuple[str, str]:
     minP, maxP, medP = p[0], p[-1], p[len(p) // 2]
-    if curClef == ("F", "4") and len(p) >= 3 and minP >= 60 and medP >= 67 and maxP >= 72:
+    if curClef == ("F", "4") and len(p) >= 3 and minP >= 58 and medP >= 66 and maxP >= 72:
         return ("G", "2")
     if curClef != ("F", "4") and (minP <= 52 or medP <= 57):
         return ("F", "4")
     return curClef
+
+
+def _barOpeningBeatsPitches(evts: list[_MeasureEvent], maxDiv: int) -> list[int]:
+    return [int(e[2]) for e in evts if int(e[0]) < maxDiv]
+
+
+def _shouldHoldDelayedClefReturn(cur: tuple[str, str], nxt: tuple[str, str], evts: list[_MeasureEvent], isRh: bool) -> bool:
+    if cur == nxt or not evts:
+        return False
+    b0 = _barOpeningBeatsPitches(evts, 24)
+    if not b0:
+        return False
+    if isRh and cur == ("F", "4") and nxt == ("G", "2"):
+        return max(b0) <= 62 and min(b0) <= 50
+    if (not isRh) and cur == ("G", "2") and nxt == ("F", "4"):
+        return min(b0) >= 58 and max(b0) >= 68
+    return False
+
+
+def _shouldOpenLhTrebleEarly(cur: tuple[str, str], nxt: tuple[str, str], evts: list[_MeasureEvent], isRh: bool) -> bool:
+    if isRh or cur != ("F", "4") or nxt != ("F", "4") or not evts:
+        return False
+    b01 = _barOpeningBeatsPitches(evts, 48)
+    return len(b01) >= 4 and min(b01) >= 58 and max(b01) >= 69
 
 
 def _rawBarClefTarget(
@@ -155,9 +179,9 @@ def _rawBarClefTarget(
 
 
 def _isDeepClefSwitchBar(evts: list[_MeasureEvent], isRh: bool) -> bool:
-    if len(evts) >= 8:
-        return True
     p = [int(e[2]) for e in evts]
+    if not p:
+        return False
     return (min(p) <= 50) if isRh else (max(p) >= 74)
 
 
@@ -170,6 +194,10 @@ def _planSingleStaffBarClefs(
     for mIdx in range(total):
         evts = evtsByBar[mIdx]
         nxt = _rawBarClefTarget(cur, evts, isRh)
+        if _shouldHoldDelayedClefReturn(cur, nxt, evts, isRh):
+            nxt = cur
+        elif _shouldOpenLhTrebleEarly(cur, nxt, evts, isRh):
+            nxt = ("G", "2")
         if nxt != cur and (mIdx + 1) < total and not _isDeepClefSwitchBar(evts, isRh):
             if _rawBarClefTarget(nxt, evtsByBar[mIdx + 1], isRh) == cur:
                 nxt = cur
@@ -199,11 +227,37 @@ def _beatNeedsClefSwitch(pitches: list[int], curClef: tuple[str, str]) -> tuple[
     if not pitches:
         return None
     minP, maxP = min(pitches), max(pitches)
-    if curClef == ("G", "2") and maxP <= 60 and minP <= 50:
+    if curClef == ("G", "2") and maxP <= 62 and minP <= 50:
         return ("F", "4")
-    if curClef == ("F", "4") and minP >= 60 and maxP >= 69:
+    if curClef == ("F", "4") and minP >= 56 and maxP >= 69:
         return ("G", "2")
     return None
+
+
+def _beatExtremeLedgerClefSwitch(pitches: list[int], curClef: tuple[str, str]) -> tuple[str, str] | None:
+    if not pitches:
+        return None
+    minP, maxP = min(pitches), max(pitches)
+    if curClef == ("G", "2") and maxP <= 62 and minP <= 48:
+        return ("F", "4")
+    if curClef == ("F", "4") and minP >= 56 and maxP >= 74:
+        return ("G", "2")
+    return None
+
+
+def _beatConfirmsMidClef(
+    b: int,
+    nBeats: int,
+    byBeat: dict[int, list[int]],
+    curClef: tuple[str, str],
+    cand: tuple[str, str],
+    nextBarClef: tuple[str, str] | None,
+) -> bool:
+    if (b + 1) < nBeats and _beatNeedsClefSwitch(byBeat.get(b + 1, []), curClef) == cand:
+        return True
+    if (b + 1) == nBeats and nextBarClef == cand:
+        return True
+    return _beatExtremeLedgerClefSwitch(byBeat.get(b, []), curClef) == cand
 
 
 def planMidMeasureClefs(
@@ -211,6 +265,7 @@ def planMidMeasureClefs(
     startClef: tuple[str, str],
     measureDivs: int,
     divisions: int,
+    nextBarClef: tuple[str, str] | None = None,
 ) -> dict[int, tuple[str, str]]:
     if not evts or divisions <= 0 or measureDivs < 2 * divisions:
         return {}
@@ -224,10 +279,10 @@ def planMidMeasureClefs(
     b = 1
     while b < nBeats:
         cand = _beatNeedsClefSwitch(byBeat.get(b, []), curClef)
-        if cand is not None and (b + 1) < nBeats and _beatNeedsClefSwitch(byBeat.get(b + 1, []), curClef) == cand:
+        if cand is not None and _beatConfirmsMidClef(b, nBeats, byBeat, curClef, cand, nextBarClef):
             planned[b * divisions] = cand
             curClef = cand
-            b += 2
+            b += 2 if (b + 1) < nBeats and _beatNeedsClefSwitch(byBeat.get(b + 1, []), curClef) is None else 1
             continue
         b += 1
     return planned
@@ -295,43 +350,6 @@ def resolveTokenTupletStyle(
     )
 
 
-def _neighborDirStep(cPitch: int, prevP: list[int], nextP: list[int]) -> int:
-    if (cPitch + 1) in nextP:
-        return 1
-    if (cPitch - 1) in nextP:
-        return -1
-    if (cPitch - 1) in prevP:
-        return 1
-    if (cPitch + 1) in prevP:
-        return -1
-    return 0
-
-
-def resolveNeighborMelodicDir(
-    cPitch: int,
-    isChord: bool,
-    nChord: int,
-    prevP: list[int],
-    nextP: list[int],
-    beatPcDir: dict[int, int] | None = None,
-    tsStart: bool = False,
-    tsStop: bool = False,
-    tiedPitchDir: dict[int, int] | None = None,
-) -> int:
-    if tsStop and tiedPitchDir is not None and cPitch in tiedPitchDir:
-        return tiedPitchDir[cPitch]
-    pc = int(cPitch) % 12
-    if beatPcDir is not None and pc in beatPcDir:
-        mDir = beatPcDir[pc]
-    else:
-        mDir = 0 if (isChord or nChord > 2) else _neighborDirStep(cPitch, prevP, nextP)
-        if beatPcDir is not None and mDir != 0:
-            beatPcDir[pc] = mDir
-    if tsStart and tiedPitchDir is not None:
-        tiedPitchDir[cPitch] = mDir
-    return mDir
-
-
 def appendScoreDefaults(scoreEl: ET.Element, isGrandStaff: bool = True) -> None:
     defaults = ET.SubElement(scoreEl, "defaults")
     scaling = ET.SubElement(defaults, "scaling")
@@ -366,11 +384,11 @@ def _copyZipInfoDet(info: zipfile.ZipInfo) -> zipfile.ZipInfo:
     return zi
 
 
-def _extractXmlTupletMeta(xmlPath: Path | None) -> dict[tuple[int, int, int], tuple[str | None, str | None]]:
+def _extractXmlTupletMeta(xmlPath: Path | None) -> dict[tuple[int, int, int], tuple[str | None, str | None, str | None]]:
     if xmlPath is None or not xmlPath.exists():
         return {}
     xmlRoot = ET.parse(xmlPath).getroot()
-    out: dict[tuple[int, int, int], tuple[str | None, str | None]] = {}
+    out: dict[tuple[int, int, int], tuple[str | None, str | None, str | None]] = {}
     for mIdx, m in enumerate(xmlRoot.findall("./part/measure")):
         cntBySt: dict[int, int] = {}
         for n in m.findall("note"):
@@ -379,13 +397,20 @@ def _extractXmlTupletMeta(xmlPath: Path | None) -> dict[tuple[int, int, int], tu
                 if t.attrib.get("type") == "start":
                     ti = cntBySt.get(st, 0)
                     cntBySt[st] = ti + 1
-                    place, showNum = t.attrib.get("placement"), t.attrib.get("show-number")
-                    if place in ("above", "below") or showNum == "none":
-                        out[(st, mIdx, ti)] = (place, showNum)
+                    place, showNum, bracket = t.attrib.get("placement"), t.attrib.get("show-number"), t.attrib.get("bracket")
+                    if place in ("above", "below") or showNum == "none" or bracket == "no":
+                        out[(st, mIdx, ti)] = (place, showNum, bracket)
     return out
 
 
-def _patchMscxTuplets(mscxBytes: bytes, xmlMeta: dict[tuple[int, int, int], tuple[str | None, str | None]]) -> tuple[bytes, bool]:
+def _setChildText(parent: ET.Element, tag: str, val: str) -> None:
+    el = parent.find(tag)
+    if el is None:
+        el = ET.SubElement(parent, tag)
+    el.text = val
+
+
+def _patchMscxTuplets(mscxBytes: bytes, xmlMeta: dict[tuple[int, int, int], tuple[str | None, str | None, str | None]]) -> tuple[bytes, bool]:
     if not xmlMeta:
         return mscxBytes, False
     root = ET.fromstring(mscxBytes)
@@ -396,22 +421,16 @@ def _patchMscxTuplets(mscxBytes: bytes, xmlMeta: dict[tuple[int, int, int], tupl
                 meta = xmlMeta.get((stIdx, mIdx, ti))
                 if meta is None:
                     continue
-                place, showNum = meta
+                place, showNum, bracket = meta
                 if place in ("above", "below"):
-                    dEl = tup.find("direction")
-                    if dEl is None:
-                        dEl = ET.SubElement(tup, "direction")
-                    dEl.text = "up" if place == "above" else "down"
+                    _setChildText(tup, "direction", "up" if place == "above" else "down")
                     changed = True
                 if showNum == "none":
-                    ntEl = tup.find("numberType")
-                    if ntEl is None:
-                        ntEl = ET.SubElement(tup, "numberType")
-                    ntEl.text = "2"
-                    btEl = tup.find("bracketType")
-                    if btEl is None:
-                        btEl = ET.SubElement(tup, "bracketType")
-                    btEl.text = "2"
+                    _setChildText(tup, "numberType", "2")
+                    _setChildText(tup, "bracketType", "2")
+                    changed = True
+                elif bracket == "no":
+                    _setChildText(tup, "bracketType", "2")
                     changed = True
     if not changed:
         return mscxBytes, False
@@ -421,7 +440,7 @@ def _patchMscxTuplets(mscxBytes: bytes, xmlMeta: dict[tuple[int, int, int], tupl
 
 def _applyMsczEntryPatches(
     entries: list[tuple[zipfile.ZipInfo, bytes]],
-    xmlMeta: dict[tuple[int, int, int], tuple[str | None, str | None]],
+    xmlMeta: dict[tuple[int, int, int], tuple[str | None, str | None, str | None]],
     maxAkkoladeDistance: float,
     staffDistance: float,
 ) -> tuple[list[tuple[zipfile.ZipInfo, bytes]], bool]:

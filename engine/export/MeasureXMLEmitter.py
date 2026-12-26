@@ -10,8 +10,9 @@ from engine.export.DurationDecomposer import (
 )
 from engine.export.EngravingLayoutPass import (
     emitMidBarClefsUpTo, reducePedalActionsAtDiv as _reducePedalActionsAtDiv,
-    resolveChordArticulation, resolveMultiVoiceStemAndSlur, resolveNeighborMelodicDir, resolveTokenTupletStyle,
+    resolveChordArticulation, resolveMultiVoiceStemAndSlur, resolveTokenTupletStyle,
 )
+from engine.export.HarmonicPitchSpeller import spellMeasurePlan
 from engine.export.NoteXMLBuilder import (
     _appendDynamicDirection, _appendNoteElement, _appendOctaveShiftDirection,
     _appendPedalDirection, _appendTempoChangeDirection, _appendTempoWordDirection,
@@ -95,8 +96,7 @@ class _MeasureEmitContext:
     hideFillerRests: bool = False
     multiVoiceOverlaps: list[tuple[int, int]] = field(default_factory=list)
     accidentalState: dict[tuple[int | None, str, int], int] = field(default_factory=dict)
-    beatPcDirByBeat: dict[int, dict[int, int]] = field(default_factory=dict)
-    tiedPitchDir: dict[int, int] = field(default_factory=dict)
+    spelledByTok: dict[int, list[tuple[str, int, int]]] = field(default_factory=dict)
     usedPDivs: set[int] = field(default_factory=set)
     usedODivs: set[int] = field(default_factory=set)
     usedUDivs: set[int] = field(default_factory=set)
@@ -425,10 +425,33 @@ def _buildVoicePlan(ctx: _MeasureEmitContext, events: list[_MeasureEvent]) -> tu
     return emittedTokens, plan
 
 
-def _neighborNotePitches(plan: list[tuple], tokIdx: int) -> tuple[list[int], list[int]]:
-    prevP = next(([cs[0] for cs in plan[i][10]] for i in range(tokIdx - 1, -1, -1) if not plan[i][0] and plan[i][10]), [])
-    nextP = next(([cs[0] for cs in plan[i][10]] for i in range(tokIdx + 1, len(plan)) if not plan[i][0] and plan[i][10]), [])
-    return prevP, nextP
+def _emitChordNotes(
+    ctx: _MeasureEmitContext, tokIdx: int, tokPosDiv: int, cDivs: int, cType: str, cDots: int,
+    isTrip: bool, tMark: str | None, tNorm: str | None, tAct: int, tNor: int,
+    tokBeams: list[tuple[int, str]], isFermTok: bool, tPlace: str | None, tShow: str | None,
+    chordSpecs: list[tuple],
+) -> None:
+    stemDir, slurPlace = resolveMultiVoiceStemAndSlur(tokPosDiv, cDivs, ctx.hideFillerRests, ctx.multiVoiceOverlaps)
+    if ctx.graceMap and tokPosDiv in ctx.graceMap and chordSpecs and not chordSpecs[0][2]:
+        appendLeadingGraces(ctx.measureEl, ctx.graceMap[tokPosDiv], ctx.voice, ctx.staffNum, ctx.keyFifths, ctx.keyMode, scoreKeyFifths=ctx.scoreKeyFifths)
+    spList = ctx.spelledByTok.get(tokIdx, ())
+    for idxC, (cPitch, tsStart, tsStop, isChord, cArt, slStart, slStop, dynPct, isRed) in enumerate(chordSpecs):
+        spPitch = spList[idxC] if idxC < len(spList) else None
+        _appendNoteElement(
+            ctx.measureEl, cPitch, cDivs, cType, cDots, ctx.voice,
+            tieStart=tsStart, tieStop=tsStop, chord=isChord, articulation=cArt,
+            slurStart=slStart, slurStop=slStop, slurNumber=ctx.slurNumber,
+            isTriplet=isTrip, tripletNormalType=tNorm, tupletMark=tMark if not isChord else None,
+            tupletActual=tAct, tupletNormal=tNor, fermata=isFermTok and not isChord,
+            beams=tokBeams if not isChord else None, staffNum=ctx.staffNum,
+            keyFifths=ctx.keyFifths, keyMode=ctx.keyMode, playbackDynamicsPct=dynPct,
+            isAdvisoryRedNote=isRed, scoreKeyFifths=ctx.scoreKeyFifths, accidentalState=ctx.accidentalState,
+            tupletPlacement=tPlace, tupletShowNumber=tShow, stemDir=stemDir, slurPlacement=slurPlace,
+            spelledPitch=spPitch,
+        )
+        arpSpec = ctx.arpMap.get((tokPosDiv, cPitch)) if (ctx.arpMap and not tsStop) else None
+        if arpSpec is not None:
+            attachArpeggiateToLastNote(ctx.measureEl, arpSpec[0], arpSpec[1])
 
 
 def _emitPlannedToken(
@@ -442,7 +465,6 @@ def _emitPlannedToken(
     ctx.emitInlineDirectionsUpTo(tokPosDiv)
     _emitWedgeAndDynGroup(ctx, tokPosDiv, wEvents, emitDyn)
     ctx.emitTransientDynsUpTo(tokPosDiv, printedAtDiv=(emitDyn is not None))
-
     tMark, tNorm = tupletMarks[tokIdx], tupletNormTypes[tokIdx]
     tAct, tNor = tupletRatios[tokIdx]
     tokBeams = beamMap[tokIdx]
@@ -453,28 +475,7 @@ def _emitPlannedToken(
     if isRest:
         _appendNoteElement(ctx.measureEl, None, cDivs, cType, cDots, ctx.voice, isTriplet=isTrip, tripletNormalType=tNorm, tupletMark=tMark, tupletActual=tAct, tupletNormal=tNor, fermata=isFermTok, staffNum=ctx.staffNum, tupletPlacement=tPlace, tupletShowNumber=tShow, hideRest=ctx.hideFillerRests)
         return
-
-    prevP, nextP = _neighborNotePitches(plan, tokIdx)
-    beatPcDir = ctx.beatPcDirByBeat.setdefault(tokPosDiv // max(1, ctx.divisions), {})
-    stemDir, slurPlace = resolveMultiVoiceStemAndSlur(tokPosDiv, cDivs, ctx.hideFillerRests, ctx.multiVoiceOverlaps)
-    if ctx.graceMap and tokPosDiv in ctx.graceMap and chordSpecs and not chordSpecs[0][2]:
-        appendLeadingGraces(ctx.measureEl, ctx.graceMap[tokPosDiv], ctx.voice, ctx.staffNum, ctx.keyFifths, ctx.keyMode, scoreKeyFifths=ctx.scoreKeyFifths)
-    for cPitch, tsStart, tsStop, isChord, cArt, slStart, slStop, dynPct, isRed in chordSpecs:
-        mDir = resolveNeighborMelodicDir(cPitch, isChord, len(chordSpecs), prevP, nextP, beatPcDir, tsStart, tsStop, ctx.tiedPitchDir)
-        _appendNoteElement(
-            ctx.measureEl, cPitch, cDivs, cType, cDots, ctx.voice,
-            tieStart=tsStart, tieStop=tsStop, chord=isChord, articulation=cArt,
-            slurStart=slStart, slurStop=slStop, slurNumber=ctx.slurNumber,
-            isTriplet=isTrip, tripletNormalType=tNorm, tupletMark=tMark if not isChord else None,
-            tupletActual=tAct, tupletNormal=tNor, fermata=isFermTok and not isChord,
-            beams=tokBeams if not isChord else None, staffNum=ctx.staffNum,
-            keyFifths=ctx.keyFifths, keyMode=ctx.keyMode, playbackDynamicsPct=dynPct, melodicDir=mDir,
-            isAdvisoryRedNote=isRed, scoreKeyFifths=ctx.scoreKeyFifths, accidentalState=ctx.accidentalState,
-            tupletPlacement=tPlace, tupletShowNumber=tShow, stemDir=stemDir, slurPlacement=slurPlace,
-        )
-        arpSpec = ctx.arpMap.get((tokPosDiv, cPitch)) if (ctx.arpMap and not tsStop) else None
-        if arpSpec is not None:
-            attachArpeggiateToLastNote(ctx.measureEl, arpSpec[0], arpSpec[1])
+    _emitChordNotes(ctx, tokIdx, tokPosDiv, cDivs, cType, cDots, isTrip, tMark, tNorm, tAct, tNor, tokBeams, isFermTok, tPlace, tShow, chordSpecs)
 
 
 def _validateMeasureGrid(measureDivs: int, divisions: int) -> None:
@@ -515,6 +516,7 @@ def _emitVoiceMeasure(
     tupletSimileState: list[object] | None = None, wedgeStaffNum: int | None = None,
     accidentalState: dict[tuple[int | None, str, int], int] | None = None,
     hideFillerRests: bool = False, multiVoiceOverlaps: list[tuple[int, int]] | None = None,
+    softDnaSummary: object | None = None,
 ) -> None:
     _validateMeasureGrid(measureDivs, divisions)
     ctx = _MeasureEmitContext(
@@ -536,6 +538,7 @@ def _emitVoiceMeasure(
         _emitEmptyVoiceMeasure(ctx)
         return
     emittedTokens, plan = _buildVoicePlan(ctx, events)
+    ctx.spelledByTok = spellMeasurePlan(plan, keyFifths=ctx.keyFifths, keyMode=ctx.keyMode, softDnaSummary=softDnaSummary)
     beamMap = computeMeasureBeams(emittedTokens, timeSigNum=timeSigNum, timeSigDen=timeSigDen, divisions=divisions)
     tupletMarks, tupletNormTypes, tupletRatios = _computeTupletMarks(plan, timeSigNum=timeSigNum, timeSigDen=timeSigDen)
     lastNoteTokIdx = _resolveFermataTokenIdx(plan, fermataEnd)

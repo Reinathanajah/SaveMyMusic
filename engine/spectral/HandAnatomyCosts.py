@@ -65,11 +65,12 @@ def _rightHandCost(
         return 0.0
     cost = _handAnatomyCost(rhPitches)
     regScale = 0.08 if (rhStreaming or (isFastParallelOctave and hasLh)) else 1.0
+    bassScale = regScale if isFastParallelOctave else max(0.50, regScale)
     for p in rhPitches:
         if p <= 55:
             cost += regScale * 0.45 * float(56 - p)
         if p <= 48:
-            cost += regScale * 0.90 * float(49 - p)
+            cost += bassScale * 0.90 * float(49 - p)
         if p >= 60 and not lhDominantFast:
             cost -= 0.25
     cRh = 0.5 * (rhPitches[0] + rhPitches[-1])
@@ -91,11 +92,11 @@ def _dominantStreamCost(own: list[int], allPitches: list[int], prev: float, m: i
 def _fastStreamChordPenalty(
     lhPitches: list[int], rhPitches: list[int], lhStreaming: bool, lhDominantFast: bool,
 ) -> float:
-    if len(lhPitches) < 2 or not rhPitches or (rhPitches[-1] - lhPitches[-1]) > 12:
+    if len(lhPitches) < 2 or (rhPitches and (rhPitches[-1] - lhPitches[-1]) > 12):
         return 0.0
     if lhDominantFast and len(rhPitches) < 5 and lhPitches[-1] >= 68:
         return 4.8 + 0.5 * float(lhPitches[-1] - lhPitches[0])
-    if (not lhDominantFast) and (not lhStreaming) and lhPitches[-1] >= 64:
+    if (not lhDominantFast) and (not lhStreaming) and rhPitches and lhPitches[-1] >= 64:
         return 3.0
     return 0.0
 
@@ -125,7 +126,7 @@ def _streamContinuityCost(
             return 0.0
         pen = _dominantStreamCost(lhPitches, allP, prevLh, m, 0)
         return pen + _fastStreamChordPenalty(lhPitches, rhPitches, lhStreaming, True)
-    if rhStreaming and lhStreaming and m >= 2 and (isFastParallelOctave or allP[-1] > 60 or (allP[-1] - allP[0]) > 12):
+    if rhStreaming and lhStreaming and m >= 2:
         return -4.5 if (lhPitches and rhPitches) else 5.5
     return 0.0
 
