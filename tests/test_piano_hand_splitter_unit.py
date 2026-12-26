@@ -296,5 +296,44 @@ def test_ghp11_dual_streaming_seven_semitone_span_incentivizes_two_hand_split() 
     assert cSplit < 0.0 and cCollapse > 0.0, f"Dual-streaming 7-st span lost split incentive: split={cSplit}, collapse={cCollapse}"
 
 
+def test_cp2b_r08_dual_streaming_solo_upper_octave_not_stolen_by_faster_lh() -> None:
+    """[CP2B R-08] In a fast parallel two-hand scale, a solo RH note when LH drops a note must NOT jump +12st into LH."""
+    from engine.spectral.PianoHandSplitter import _streamContinuityCost
+
+    # Unit-level cost check: both streaming, LH slightly faster (lhDominantFast=True), solo A3(57) near prevRh=56 vs prevLh=44
+    cStealLh = _streamContinuityCost([57], [], prevLh=44.0, prevRh=56.0, flags=(True, True, True, False))
+    cKeepRh = _streamContinuityCost([], [57], prevLh=44.0, prevRh=56.0, flags=(True, True, True, False))
+    assert cStealLh >= cKeepRh, f"Dominant LH bonus stole solo RH A3(57) across octave: lh={cStealLh}, rh={cKeepRh}"
+
+    # End-to-end Bar 95-style parallel ascending scale where LH plays solo C2/D2 (so ioiLh < ioiRh) then RH plays solo A3(57)
+    raw = [
+        RawPianoNote(midiPitch=33, onsetSec=0.000, offsetSec=0.075, velocity=80),
+        RawPianoNote(midiPitch=35, onsetSec=0.030, offsetSec=0.120, velocity=77),
+        RawPianoNote(midiPitch=47, onsetSec=0.031, offsetSec=0.080, velocity=68),
+        RawPianoNote(midiPitch=36, onsetSec=0.055, offsetSec=0.125, velocity=76),
+        RawPianoNote(midiPitch=38, onsetSec=0.145, offsetSec=0.195, velocity=74),
+        RawPianoNote(midiPitch=42, onsetSec=0.265, offsetSec=0.355, velocity=76),
+        RawPianoNote(midiPitch=54, onsetSec=0.264, offsetSec=0.335, velocity=78),
+        RawPianoNote(midiPitch=44, onsetSec=0.332, offsetSec=0.400, velocity=76),
+        RawPianoNote(midiPitch=56, onsetSec=0.331, offsetSec=0.380, velocity=77),
+        RawPianoNote(midiPitch=57, onsetSec=0.405, offsetSec=0.470, velocity=81),
+        RawPianoNote(midiPitch=47, onsetSec=0.450, offsetSec=0.520, velocity=76),
+        RawPianoNote(midiPitch=59, onsetSec=0.451, offsetSec=0.520, velocity=82),
+        RawPianoNote(midiPitch=48, onsetSec=0.515, offsetSec=0.585, velocity=76),
+        RawPianoNote(midiPitch=60, onsetSec=0.514, offsetSec=0.585, velocity=82),
+        RawPianoNote(midiPitch=50, onsetSec=0.566, offsetSec=0.635, velocity=76),
+        RawPianoNote(midiPitch=62, onsetSec=0.609, offsetSec=0.680, velocity=81),
+        RawPianoNote(midiPitch=64, onsetSec=0.634, offsetSec=0.705, velocity=82),
+        RawPianoNote(midiPitch=54, onsetSec=0.700, offsetSec=0.770, velocity=76),
+        RawPianoNote(midiPitch=66, onsetSec=0.701, offsetSec=0.770, velocity=84),
+    ]
+    ev = splitPianoHandsDp(raw)
+    byOnsetPitch = {(round(n.onsetSec, 3), n.midiPitch): n.instrumentId for n in ev}
+    assert byOnsetPitch[(0.405, 57)] == "piano_rh", f"Solo A3(57) stolen by LH: {byOnsetPitch[(0.405, 57)]}"
+    assert byOnsetPitch[(0.609, 62)] == "piano_rh", f"Solo D4(62) stolen by LH: {byOnsetPitch[(0.609, 62)]}"
+    assert byOnsetPitch[(0.634, 64)] == "piano_rh", f"Solo E4(64) stolen by LH: {byOnsetPitch[(0.634, 64)]}"
+
+
+
 
 

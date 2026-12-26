@@ -100,6 +100,13 @@ def _fastStreamChordPenalty(
     return 0.0
 
 
+def _isOppositeStreamCloser(p: int, ownPrev: float, otherPrev: float, otherStreaming: bool) -> bool:
+    if not otherStreaming:
+        return False
+    dOther = abs(float(p) - otherPrev)
+    return dOther <= 5.0 and abs(float(p) - ownPrev) >= dOther + 6.0
+
+
 def _streamContinuityCost(
     lhPitches: list[int], rhPitches: list[int], prevLh: float, prevRh: float,
     flags: tuple[bool, bool, bool, bool], isFastParallelOctave: bool = False,
@@ -109,9 +116,13 @@ def _streamContinuityCost(
     allP = lhPitches + rhPitches
     m = len(allP)
     if rhDominantFast:
+        if m == 1 and _isOppositeStreamCloser(allP[0], prevRh, prevLh, lhStreaming):
+            return 0.0
         pen = _dominantStreamCost(rhPitches, allP, prevRh, m, -1)
         return pen + _fastStreamChordPenalty(lhPitches, rhPitches, lhStreaming, False)
     if lhDominantFast:
+        if m == 1 and _isOppositeStreamCloser(allP[0], prevLh, prevRh, rhStreaming):
+            return 0.0
         pen = _dominantStreamCost(lhPitches, allP, prevLh, m, 0)
         return pen + _fastStreamChordPenalty(lhPitches, rhPitches, lhStreaming, True)
     if rhStreaming and lhStreaming and m >= 2 and (isFastParallelOctave or allP[-1] > 60 or (allP[-1] - allP[0]) > 12):
