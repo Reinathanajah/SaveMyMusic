@@ -14,6 +14,8 @@ from engine.conductor.GridViterbiDP import (
     _snapBeatFractionError,
     _snapBeatPosToGrid,
     _snapDivToOwnBeatGrid,
+    precomputeBilateralPartnerGrids,
+    resolvePairedHandMap,
     selectOptimalBeatGridsDp,
 )
 from engine.conductor.VoiceSlotCleaner import (
@@ -221,14 +223,8 @@ def _attachLeadingGraces(
 
 
 def _partitionStaffOrnamentNotes(
-    instNotes: list[NoteEvent],
-    ornById: dict[str, OrnamentEvent],
-) -> tuple[
-    list[NoteEvent],
-    dict[tuple[str, int, int, float], OrnamentEvent],
-    list[tuple[NoteEvent, OrnamentEvent]],
-    dict[str, list[NoteEvent]],
-]:
+    instNotes: list[NoteEvent], ornById: dict[str, OrnamentEvent],
+) -> tuple[list[NoteEvent], dict[tuple[str, int, int, float], OrnamentEvent], list[tuple[NoteEvent, OrnamentEvent]], dict[str, list[NoteEvent]]]:
     normalNotes: list[NoteEvent] = []
     arpMetaByKey: dict[tuple[str, int, int, float], OrnamentEvent] = {}
     graceEntries: list[tuple[NoteEvent, OrnamentEvent]] = []
@@ -281,6 +277,8 @@ def _quantizeInstrumentStaff(
     sustainSpans: list[tuple[float, float]],
     ccfg: ConductorConfig,
     scaledDownbeats: list[int] | None = None,
+    partnerBeatGrids: list[GridName] | None = None,
+    partnerBeatAttacks: list[list[float]] | None = None,
 ) -> tuple[list[tuple[QuantizedSlot, float]], list[GridName]]:
     ornById = {o.ornamentId: o for o in graph.ornaments}
     normalNotes, arpMetaByKey, graceEntries, cadById = _partitionStaffOrnamentNotes(instNotes, ornById)
@@ -289,6 +287,7 @@ def _quantizeInstrumentStaff(
         beatTimesSec=quarterBts if useDynamic else None,
         populisPreferredGrids=graph.populisPreferredGrids or None,
         beatsPerMeasure=beatsPerMeasure, downbeatBeatIndices=scaledDownbeats,
+        partnerBeatGrids=partnerBeatGrids, partnerBeatAttacks=partnerBeatAttacks,
     )
     redNoteKeys = {(n.instrumentId, n.voice, n.midiPitch, round(float(n.onsetSec), 4)) for n in normalNotes if n.isAdvisoryRedNote}
     byVoice: dict[int, list[tuple[float, float, NoteEvent, int, int, GridName]]] = {}
@@ -329,26 +328,25 @@ def _dedupPianoCrossHandSlots(
     Drop ONLY true simultaneous CROSS-HAND duplicate triggers (`<= 25 ms` apart between
     `piano_rh` and `piano_lh`), while preserving valid same-hand polyphonic voice unisons.
     """
-    seenCrossHand: dict[tuple[int, int], list[tuple[str, float]]] = {}
+    seenCrossHand: dict[tuple[int, int], list[tuple[str, float, int]]] = {}
     deduped: list[QuantizedSlot] = []
     ordered = sorted(
         allSlotPairs,
-        key=lambda pair: (
-            pair[0].startDiv,
-            pair[0].midiPitch,
-            _pianoHandPriority(pair[0]),
-            pair[0].voice,
-            -pair[0].endDiv,
-            pair[1],
-        ),
+        key=lambda p: (p[0].startDiv, p[0].midiPitch, _pianoHandPriority(p[0]), p[0].voice, -p[0].endDiv, p[1]),
     )
     for sl, rawOn in ordered:
         if sl.instrumentId in ("piano_rh", "piano_lh"):
             key = (sl.startDiv, sl.midiPitch)
             prior = seenCrossHand.get(key, ())
-            if any(oInst != sl.instrumentId and abs(rawOn - oOn) <= 0.025 for oInst, oOn in prior):
+            slDur = sl.endDiv - sl.startDiv
+            isFastTupletStart = sl.gridName in ("1/24", "1/12") and slDur <= 8
+            isDup = any(
+                oInst != sl.instrumentId and abs(rawOn - oOn) <= 0.025 and not (isFastTupletStart and oDur >= 18)
+                for oInst, oOn, oDur in prior
+            )
+            if isDup:
                 continue
-            seenCrossHand.setdefault(key, []).append((sl.instrumentId, rawOn))
+            seenCrossHand.setdefault(key, []).append((sl.instrumentId, rawOn, slDur))
         deduped.append(sl)
     return deduped
 
@@ -441,21 +439,34 @@ def _quantizeAllStaves(
     byInst: dict[str, list[NoteEvent]] = {}
     for n in graph.notes:
         byInst.setdefault(n.instrumentId, []).append(n)
+    sortedInsts = sorted(byInst.keys())
+    pairMap = resolvePairedHandMap(sortedInsts)
+    prePartner: dict[str, tuple[list[GridName], list[list[float]]]] = {}
+    if pairMap:
+        ornById = {o.ornamentId: o for o in graph.ornaments}
+        normByInst = {iid: _partitionStaffOrnamentNotes(byInst[iid], ornById)[0] for iid in pairMap}
+        prePartner = precomputeBilateralPartnerGrids(
+            normByInst, pairMap, graph.tempoBpm, totalBeats, ccfg,
+            quarterBts if useDynamic else None, graph.populisPreferredGrids or None,
+            beatsPerMeasure, scaledDownbeats,
+        )
 
     allSlotPairs: list[tuple[QuantizedSlot, float]] = []
     primaryGrids: list[GridName] = ["1/16"] * totalBeats
-    for idxI, instId in enumerate(sorted(byInst.keys())):
+    for idxI, instId in enumerate(sortedInsts):
         instSpans = sustainSpans if _isPedaledInstrument(instId) else []
+        pId = pairMap.get(instId)
+        pGrids, pAtts = prePartner[pId] if (pId is not None and pId in prePartner) else (None, None)
         staffPairs, beatGrids = _quantizeInstrumentStaff(
             byInst[instId], graph, quarterBts, totalBeats, internalMeasureDivs,
             beatsPerMeasure, secPerBeat, useDynamic, instSpans, ccfg,
-            scaledDownbeats=scaledDownbeats,
+            scaledDownbeats=scaledDownbeats, partnerBeatGrids=pGrids, partnerBeatAttacks=pAtts,
         )
         if idxI == 0:
             primaryGrids = beatGrids
         allSlotPairs.extend(staffPairs)
 
-    instSet = set(byInst.keys())
+    instSet = set(sortedInsts)
     if "piano_rh" in instSet and "piano_lh" in instSet:
         return _dedupPianoCrossHandSlots(allSlotPairs), primaryGrids
     return [sl for sl, _ in allSlotPairs], primaryGrids

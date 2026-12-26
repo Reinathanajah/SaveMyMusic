@@ -287,8 +287,8 @@ def test_fix08_pedaled_lh_metric_fill_preserves_a7_and_unpedaled_cap() -> None:
             assert (sl.endDiv - sl.startDiv) == 48 and sl.articulation == "none", (
                 f"Pedaled LH chord tone @{divStart} failed metric fill: {sl}"
             )
-    assert len(byStart[96]) == 1 and (byStart[96][0].endDiv - byStart[96][0].startDiv) <= 12, (
-        f"Unpedaled Bar 2 Beat 1 exceeded 12-div cap: {byStart[96]}"
+    assert len(byStart[96]) == 1 and (byStart[96][0].endDiv - byStart[96][0].startDiv) == 24 and byStart[96][0].articulation == "staccato", (
+        f"Unpedaled Bar 2 Beat 1 should use Gould staccato quarter conservation (not sustained non-staccato): {byStart[96]}"
     )
 
 

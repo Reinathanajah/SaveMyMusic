@@ -1,4 +1,4 @@
-"""Pitch-motion-aware chord clustering and equal-cardinality beat alignment for `ChordSlotHelpers`."""
+"""Pitch-motion-aware chord clustering, fast-run un-chording, and equal-cardinality beat alignment."""
 from __future__ import annotations
 
 import math
@@ -39,15 +39,15 @@ def _isFastShortMelodicPair(
 
 
 def _isBlockedByFastLocalIoi(curCluster: list[_RawSlot], dt: float, localMedIoi: float | None) -> bool:
-    if localMedIoi is None or localMedIoi > 0.14 or len(curCluster) != 1:
+    if localMedIoi is None or localMedIoi > 0.15:
         return False
-    return dt > min(0.026, 0.34 * localMedIoi) and dt > 0.016
+    return dt > max(0.012, 0.30 * localMedIoi)
 
 
 def _shouldMergeIntoChord(
     curCluster: list[_RawSlot], nextItem: _RawSlot, localMedIoi: float | None = None,
 ) -> bool:
-    """Adaptive pitch-motion-aware chord window preserving 2nd/Maj7 chords, rapid stepwise runs, and repeats."""
+    """Adaptive pitch-motion-aware chord window with beat-relative fast-run un-chording (`dt > 0.30 * slotDur`)."""
     dt = nextItem[0] - curCluster[0][0]
     if dt > 0.042 or _isBlockedByFastLocalIoi(curCluster, dt, localMedIoi):
         return False
@@ -145,11 +145,13 @@ def _leftAlignLeadingSextupletBeat(
     cIndices: list[int],
     clBeats: list[float],
     bIdx: int,
+    prevBeatDense: bool = False,
 ) -> None:
-    """Left-align 4-5 attack 1/24 beats when slot @0 is empty and first attack is <= 0.28 beat late."""
+    """Left-align 4-5 attack 1/24 beats when slot @0 is empty (up to f0 <= 0.34 after dense beat)."""
     baseDiv = bIdx * DIVISIONS_PER_QUARTER
     firstCl = aligned[cIndices[0]]
-    if firstCl[0][3] <= baseDiv or (clBeats[cIndices[0]] - bIdx) > 0.28:
+    maxLateFrac = 0.34 if prevBeatDense else 0.28
+    if firstCl[0][3] <= baseDiv or (clBeats[cIndices[0]] - bIdx) > maxLateFrac:
         return
     usedSlots: list[int] = [0]
     for ci in cIndices[1:]:
@@ -174,12 +176,16 @@ def _isUniformSubdivisionBeat(
     bIdx: int,
     kReq: int,
 ) -> bool:
-    """Verify attacks genuinely approximate uniform `[0, 1/kReq, ..., (kReq-1)/kReq]` (protect syncopation/rests)."""
+    """Offset-centered uniformity check with 1.65x gap-collapse veto protecting syncopation & echoes."""
     fracs = [clBeats[ci] - bIdx for ci in cIndices]
     idealStep = 1.0 / float(kReq)
-    if fracs[0] > min(0.18, 0.90 * idealStep):
+    f0 = fracs[0]
+    if f0 > min(0.18, 0.90 * idealStep):
         return False
-    maxDev = max(abs(fracs[k] - k * idealStep) for k in range(kReq))
+    dts = [fracs[k + 1] - fracs[k] for k in range(kReq - 1)]
+    if max(dts) > 1.65 * idealStep or min(dts) < 0.35 * idealStep:
+        return False
+    maxDev = max(abs((fracs[k] - f0) - k * idealStep) for k in range(kReq))
     return maxDev <= min(0.14, 0.52 * idealStep)
 
 
@@ -190,7 +196,7 @@ def _alignEqualCardinalityBeatClusters(
     tempoBpm: float,
     beatsPerMeasure: int = 4,
 ) -> list[list[_RawSlot]]:
-    """Snap exact-cardinality sextuplet/triplet/32nd beats onto exact equal slots without flattening syncopation."""
+    """Snap exact-cardinality sextuplet/triplet/32nd/16th beats onto exact equal slots."""
     _ = beatsPerMeasure
     if not clusters or not beatGrids:
         return clusters
@@ -202,8 +208,9 @@ def _alignEqualCardinalityBeatClusters(
         if gName not in expectedCard:
             continue
         kReq, step = expectedCard[gName]
-        if gName == "1/24" and len(cIndices) in (4, 5):
-            _leftAlignLeadingSextupletBeat(aligned, cIndices, clBeats, bIdx)
+        if gName == "1/24" and len(cIndices) in (3, 4, 5):
+            prevDense = len(byBeat.get(bIdx - 1, ())) >= 4
+            _leftAlignLeadingSextupletBeat(aligned, cIndices, clBeats, bIdx, prevBeatDense=prevDense)
             continue
         if len(cIndices) != kReq or (clBeats[cIndices[-1]] - clBeats[cIndices[0]]) < 0.42:
             continue

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import bisect
 import math
-from engine.conductor.GridGateRules import (  # noqa: F401  (re-exported)
+
+from engine.conductor.GridGateRules import (  # noqa: F401
     DIVISIONS_PER_QUARTER,
     GridName,
     _GRIDS,
@@ -28,7 +29,58 @@ from engine.conductor.GridGateRules import (  # noqa: F401  (re-exported)
 )
 from engine.Config import ConductorConfig
 from engine.Schema import NoteEvent
-from engine.structure.BeatTracker import mapTimeToFractionalBeat
+
+_CROSS_HAND_SYNC_BONUS: float = -0.028
+_CROSS_HAND_SYNC_MIN_RHO: float = 0.65
+_CROSS_HAND_SYNC_TOL_FRAC: float = 0.22
+
+
+def _hasExclusiveTupletSync(attacks: list[float], pGrid: GridName, tol: float) -> bool:
+    if pGrid not in ("1/24", "1/12"):
+        return True
+    subdiv = _GRID_SUBDIVS[pGrid]
+    slotDur = 1.0 / float(subdiv)
+    nExcl = sum(
+        1
+        for f in attacks
+        if abs(f - round(f * subdiv) * slotDur) <= tol and (int(round(f * subdiv)) % 3) != 0
+    )
+    if nExcl < 1:
+        return False
+    meanErrP = sum(_snapBeatFractionError(f, _GRID_STEPS[pGrid]) for f in attacks) / float(len(attacks))
+    meanErr16 = sum(_snapBeatFractionError(f, 6) for f in attacks) / float(len(attacks))
+    return meanErrP < (meanErr16 - 0.012)
+
+
+def _computeCrossHandSyncBonus(
+    bIdx: int,
+    gName: GridName,
+    attacks: list[float],
+    partnerBeatGrids: list[GridName] | None,
+    partnerBeatAttacks: list[list[float]] | None,
+) -> tuple[float, bool]:
+    """Bilateral cross-hand subdivision synchrony prior (0.0 on true 3:4 / 2:3 / 6:4 polyrhythms)."""
+    if (
+        not attacks
+        or partnerBeatGrids is None
+        or partnerBeatAttacks is None
+        or bIdx >= len(partnerBeatGrids)
+        or bIdx >= len(partnerBeatAttacks)
+    ):
+        return 0.0, False
+    pGrid = partnerBeatGrids[bIdx]
+    pAtt = partnerBeatAttacks[bIdx]
+    if pGrid != gName or pGrid not in ("1/24", "1/12", "1/16"):
+        return 0.0, False
+    minPartner = max(3, len(attacks)) if pGrid == "1/12" else max(4, len(attacks) + 1)
+    if len(pAtt) < minPartner:
+        return 0.0, False
+    slotDur = 1.0 / float(_GRID_SUBDIVS[pGrid])
+    tol = _CROSS_HAND_SYNC_TOL_FRAC * slotDur
+    nSync = sum(1 for f in attacks if abs(f - round(f / slotDur) * slotDur) <= tol)
+    if (nSync / float(len(attacks))) >= _CROSS_HAND_SYNC_MIN_RHO and _hasExclusiveTupletSync(attacks, pGrid, tol):
+        return _CROSS_HAND_SYNC_BONUS, True
+    return 0.0, False
 
 
 def _gateSextupletPenalty(
@@ -38,14 +90,16 @@ def _gateSextupletPenalty(
     bothNbrDense: bool,
     basePen: float,
     isGrace16th: bool = False,
+    partnerSyncActive: bool = False,
 ) -> tuple[float | None, float]:
-    if cnt < 5 and not (cnt >= 3 and (nbrDense or bothNbrDense)):
+    hasSupport = nbrDense or bothNbrDense or partnerSyncActive
+    if cnt < 5 and not (cnt >= 3 and hasSupport):
         return 2.5, basePen
     if cnt >= 5:
         if not (isGrace16th and not bothNbrDense):
             basePen = 0.004
-    elif cnt >= 3 and (nbrDense or bothNbrDense):
-        basePen = 0.014
+    elif hasSupport:
+        basePen = 0.012 if partnerSyncActive else 0.014
     if isGenuine32nd and cnt >= 8:
         return 0.55, basePen
     return None, basePen
@@ -59,23 +113,23 @@ def _gateGridBasePenalty(
     bothNbrDense: bool,
     isTriplet: bool,
     isGrace16th: bool = False,
+    partnerSyncActive: bool = False,
 ) -> tuple[float | None, float]:
     """Strict density + cadence gating separating 1/32, 1/24 sextuplets, 1/12 triplets, and 1/16."""
     basePen = _GRID_BASE_PENALTY[gName]
     if gName == "1/32":
-        if not isGenuine32nd:
-            return 5.0, basePen
-        return None, 0.025
+        return (5.0, basePen) if not isGenuine32nd else (None, 0.025)
     if gName == "1/24":
-        return _gateSextupletPenalty(cnt, isGenuine32nd, nbrDense, bothNbrDense, basePen, isGrace16th=isGrace16th)
+        return _gateSextupletPenalty(
+            cnt, isGenuine32nd, nbrDense, bothNbrDense, basePen,
+            isGrace16th=isGrace16th, partnerSyncActive=partnerSyncActive,
+        )
     if gName == "1/12":
         if cnt < 2 or cnt > 4:
             return 1.2, basePen
-        return None, (0.000 if isTriplet else basePen)
+        return None, (0.000 if (isTriplet or partnerSyncActive) else basePen)
     if gName == "1/16" and cnt >= 5:
-        if isGrace16th:
-            return None, basePen
-        return 0.35 + 0.08 * (cnt - 4), basePen
+        return (None, basePen) if isGrace16th else (0.35 + 0.08 * (cnt - 4), basePen)
     return None, basePen
 
 
@@ -106,7 +160,7 @@ def _computePopulisGridBonus(
     attacks: list[float] | None = None,
     downbeatBeatIndices: list[int] | None = None,
 ) -> float:
-    """Per-staff compatibility guard: never let RH sextuplets force 1/24 onto a sparse LH or 4-note 1/16 beat!"""
+    """Per-staff compatibility guard preventing RH sextuplets from forcing 1/24 onto sparse LH beats."""
     if not populisPreferredGrids:
         return 0.0
     mNum = _resolveMeasureNumber(bIdx, beatsPerMeasure, attacks=attacks, downbeatBeatIndices=downbeatBeatIndices)
@@ -144,6 +198,8 @@ def _beatGridEmissionCost(
     beatDurs: list[float],
     medianSpb: float,
     downbeatBeatIndices: list[int] | None = None,
+    partnerBeatGrids: list[GridName] | None = None,
+    partnerBeatAttacks: list[list[float]] | None = None,
 ) -> float:
     attacks = beatAttacks[bIdx]
     cnt = len(attacks)
@@ -156,9 +212,11 @@ def _beatGridEmissionCost(
         bIdx, cnt, medDts[bIdx], nAttacks, beatDurs, medianSpb, inSextupletCtx, pop124=pop124, attacks=attacks
     )
     isGrace16th = _isBinary16thWithGrace(attacks)
+    syncBonus, syncActive = _computeCrossHandSyncBonus(bIdx, gName, attacks, partnerBeatGrids, partnerBeatAttacks)
 
     earlyCost, basePen = _gateGridBasePenalty(
-        gName, cnt, isGenuine32nd, nbrDense, bothNbrDense, isClearTriplet[bIdx], isGrace16th=isGrace16th
+        gName, cnt, isGenuine32nd, nbrDense, bothNbrDense, isClearTriplet[bIdx],
+        isGrace16th=isGrace16th, partnerSyncActive=syncActive,
     )
     if earlyCost is not None:
         return earlyCost
@@ -167,9 +225,7 @@ def _beatGridEmissionCost(
 
     err = sum(_snapBeatFractionError(f, step) for f in attacks) / float(cnt)
     snappedSlots = [int(round(f * DIVISIONS_PER_QUARTER / float(step))) * step for f in attacks]
-    collisions = len(snappedSlots) - len(set(snappedSlots))
-    collPen = 0.14 * float(collisions)
-    # Bound collision penalty when a crisp binary 1/16 or sextuplet 1/24 beat absorbs 1 grace note
+    collPen = 0.14 * float(len(snappedSlots) - len(set(snappedSlots)))
     if gName == "1/16" and isGrace16th:
         collPen = min(collPen, 0.03)
     elif gName == "1/24" and cnt == 7 and not isGenuine32nd:
@@ -179,7 +235,7 @@ def _beatGridEmissionCost(
         bIdx, gName, cnt, isGenuine32nd, isClearTriplet[bIdx],
         populisPreferredGrids, beatsPerMeasure, attacks=attacks, downbeatBeatIndices=downbeatBeatIndices,
     )
-    return err + basePen + collPen + popBonus
+    return err + basePen + collPen + popBonus + syncBonus
 
 
 def _viterbiTransitionCost(
@@ -218,6 +274,8 @@ def _runViterbiGridDp(
     isClearTriplet: list[bool], switchPen: float, populisPreferredGrids: dict[int, str] | None,
     beatsPerMeasure: float, beatDurs: list[float], medianSpb: float,
     downbeatBeatIndices: list[int] | None = None,
+    partnerBeatGrids: list[GridName] | None = None,
+    partnerBeatAttacks: list[list[float]] | None = None,
 ) -> list[GridName]:
     _validateViterbiInputs(nBeats, switchPen, medianSpb, beatsPerMeasure, beatDurs, beatAttacks)
     nStates = len(_GRIDS)
@@ -227,6 +285,7 @@ def _runViterbiGridDp(
         em0 = _beatGridEmissionCost(
             0, g, beatAttacks, nAttacks, medDts, isClearTriplet,
             populisPreferredGrids, beatsPerMeasure, beatDurs, medianSpb, downbeatBeatIndices,
+            partnerBeatGrids=partnerBeatGrids, partnerBeatAttacks=partnerBeatAttacks,
         )
         if not math.isfinite(em0):
             raise ValueError(f"Non-finite Viterbi emission cost at beat 0 ({g}): {em0!r}")
@@ -236,6 +295,7 @@ def _runViterbiGridDp(
             em = _beatGridEmissionCost(
                 b, g, beatAttacks, nAttacks, medDts, isClearTriplet,
                 populisPreferredGrids, beatsPerMeasure, beatDurs, medianSpb, downbeatBeatIndices,
+                partnerBeatGrids=partnerBeatGrids, partnerBeatAttacks=partnerBeatAttacks,
             )
             if not math.isfinite(em):
                 raise ValueError(f"Non-finite Viterbi emission cost at beat {b} ({g}): {em!r}")
@@ -252,27 +312,76 @@ def _runViterbiGridDp(
     return [_GRIDS[s] for s in seqIdx]
 
 
+def extractBeatAttackGrid(
+    notes: list[NoteEvent],
+    tempoBpm: float,
+    totalBeats: int,
+    beatTimesSec: list[float] | None = None,
+) -> list[list[float]]:
+    """Extract per-beat dominant-voice fractional onset attacks for cross-hand synchrony coupling."""
+    nBeats = max(1, int(totalBeats))
+    rawBeatOnsets = _bucketRawBeatOnsets(notes, tempoBpm, nBeats, beatTimesSec or [])
+    return [_selectDominantBeatAttacks(vb) for vb in rawBeatOnsets]
+
+
 def selectOptimalBeatGridsDp(
     notes: list[NoteEvent], tempoBpm: float, totalBeats: int,
     cfg: ConductorConfig | None = None, beatTimesSec: list[float] | None = None,
     populisPreferredGrids: dict[int, str] | None = None, beatsPerMeasure: float = 4.0,
     divisionsPerQuarter: int = DIVISIONS_PER_QUARTER, downbeatBeatIndices: list[int] | None = None,
+    partnerBeatGrids: list[GridName] | None = None,
+    partnerBeatAttacks: list[list[float]] | None = None,
 ) -> list[GridName]:
-    """Per-staff deterministic Viterbi DP beat-grid selector over {'1/16', '1/12', '1/24', '1/32'}."""
+    """Per-staff deterministic Viterbi DP beat-grid selector with optional bilateral cross-hand sync."""
     if int(divisionsPerQuarter) <= 0:
         raise ValueError(f"divisionsPerQuarter must be > 0, got {divisionsPerQuarter!r}")
     ccfg = cfg or ConductorConfig()
     nBeats = max(1, int(totalBeats))
     beatDurs, medianSpb = _computeBeatDurationsAndMedian(nBeats, tempoBpm, beatTimesSec)
-    rawBeatOnsets = _bucketRawBeatOnsets(notes, tempoBpm, nBeats, beatTimesSec or [])
-    beatAttacks: list[list[float]] = [_selectDominantBeatAttacks(vb) for vb in rawBeatOnsets]
+    beatAttacks = extractBeatAttackGrid(notes, tempoBpm, nBeats, beatTimesSec=beatTimesSec)
     return _runViterbiGridDp(
         nBeats=nBeats, beatAttacks=beatAttacks, nAttacks=[len(a) for a in beatAttacks],
         medDts=_computeBeatMedianDts(beatAttacks), isClearTriplet=_detectClearTripletBeats(beatAttacks),
         switchPen=float(ccfg.dpGridSwitchPenalty), populisPreferredGrids=populisPreferredGrids,
         beatsPerMeasure=beatsPerMeasure, beatDurs=beatDurs, medianSpb=medianSpb,
         downbeatBeatIndices=downbeatBeatIndices,
+        partnerBeatGrids=partnerBeatGrids, partnerBeatAttacks=partnerBeatAttacks,
     )
+
+
+def resolvePairedHandMap(instIds: list[str]) -> dict[str, str]:
+    idSet = set(instIds)
+    pairs: dict[str, str] = {}
+    for iid in instIds:
+        if iid.endswith("_rh") and f"{iid[:-3]}_lh" in idSet:
+            lhId = f"{iid[:-3]}_lh"
+            pairs[iid] = lhId
+            pairs[lhId] = iid
+    return pairs
+
+
+def precomputeBilateralPartnerGrids(
+    normalNotesByInst: dict[str, list[NoteEvent]],
+    pairMap: dict[str, str],
+    tempoBpm: float,
+    totalBeats: int,
+    cfg: ConductorConfig,
+    beatTimesSec: list[float] | None,
+    populisPreferredGrids: dict[int, str] | None,
+    beatsPerMeasure: float,
+    downbeatBeatIndices: list[int] | None,
+) -> dict[str, tuple[list[GridName], list[list[float]]]]:
+    pre: dict[str, tuple[list[GridName], list[list[float]]]] = {}
+    for iid in sorted(pairMap):
+        staffNotes = normalNotesByInst.get(iid, [])
+        grids = selectOptimalBeatGridsDp(
+            staffNotes, tempoBpm, totalBeats, cfg=cfg, beatTimesSec=beatTimesSec,
+            populisPreferredGrids=populisPreferredGrids,
+            beatsPerMeasure=beatsPerMeasure, downbeatBeatIndices=downbeatBeatIndices,
+        )
+        attacks = extractBeatAttackGrid(staffNotes, tempoBpm, totalBeats, beatTimesSec=beatTimesSec)
+        pre[iid] = (grids, attacks)
+    return pre
 
 
 def _snapBeatPosToGrid(

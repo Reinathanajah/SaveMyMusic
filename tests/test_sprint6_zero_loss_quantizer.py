@@ -177,8 +177,8 @@ def test_s6_raw_duration_cap_and_barline_guard() -> None:
 
     byStart = _indexSlotsByStart(gq.quantizedSlots)
 
-    assert len(byStart[0]) == 1 and 3 <= (byStart[0][0].endDiv - byStart[0][0].startDiv) <= 12, (
-        f"Unpedaled 75 ms note duration out of [3..12] divs: {byStart[0]}"
+    assert len(byStart[0]) == 1 and (byStart[0][0].endDiv - byStart[0][0].startDiv) == 24 and byStart[0][0].articulation == "staccato", (
+        f"Unpedaled Beat-1 75 ms strike should use Gould staccato quarter conservation: {byStart[0]}"
     )
     assert len(byStart[24]) == 1 and (byStart[24][0].endDiv - byStart[24][0].startDiv) == 24, (
         f"Genuine 480 ms quarter note not 24 divs: {byStart[24]}"

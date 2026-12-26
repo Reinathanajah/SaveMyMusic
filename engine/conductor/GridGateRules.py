@@ -7,13 +7,14 @@ from typing import Literal
 from engine.Schema import NoteEvent
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
-DIVISIONS_PER_QUARTER = 24  # Exact LCM(4, 3, 6, 8) -> 1/16 (6), 1/12 (8), 1/24 sextuplet (4), 1/32 (3)
+DIVISIONS_PER_QUARTER = 24
 
 GridName = Literal["1/16", "1/12", "1/24", "1/32"]
 _GRID_STEPS: dict[GridName, int] = {"1/16": 6, "1/12": 8, "1/24": 4, "1/32": 3}
 _GRID_SUBDIVS: dict[GridName, int] = {"1/16": 4, "1/12": 3, "1/24": 6, "1/32": 8}
 _GRID_BASE_PENALTY: dict[GridName, float] = {"1/16": 0.000, "1/12": 0.022, "1/24": 0.055, "1/32": 0.140}
 _GRIDS: tuple[GridName, ...] = ("1/16", "1/12", "1/24", "1/32")
+_BINARY_3SUBSETS: tuple[tuple[float, float], ...] = ((0.25, 0.50), (0.25, 0.75), (0.50, 0.75))
 
 
 def _gridStepForDivisions(gName: GridName, divisionsPerQuarter: int) -> float:
@@ -105,22 +106,76 @@ def _computeBeatMedianDts(beatAttacks: list[list[float]]) -> list[float]:
     return medDts
 
 
+def _isCleanBinary16thBeat(att: list[float]) -> bool:
+    if len(att) != 4:
+        return False
+    e16 = sum(_snapBeatFractionError(f, 6) for f in att) / 4.0
+    return e16 <= 0.045
+
+
+def _hasBinaryNeighborContext(bi: int, beatAttacks: list[list[float]]) -> tuple[bool, bool]:
+    n = len(beatAttacks)
+    leftBin = bi > 0 and _isCleanBinary16thBeat(beatAttacks[bi - 1])
+    rightBin = bi + 1 < n and _isCleanBinary16thBeat(beatAttacks[bi + 1])
+    return (leftBin or rightBin), (leftBin and rightBin)
+
+
+def _trimLateAnticipationForTriplet(att: list[float]) -> list[float]:
+    if len(att) != 4 or att[-1] <= 0.88 or (att[-1] - att[-2]) < 0.18:
+        return att
+    head = att[:3]
+    d1, d2 = head[1] - head[0], head[2] - head[1]
+    if 0.22 <= min(d1, d2) and max(d1, d2) <= 0.44:
+        return head
+    return att
+
+
+def _isBinaryAlignedTriple(att: list[float]) -> bool:
+    e16Abs = sum(_snapBeatFractionError(f, 6) for f in att) / 3.0
+    maxE16 = max(_snapBeatFractionError(f, 6) for f in att)
+    return e16Abs <= 0.048 and maxE16 <= 0.065
+
+
+def _isShiftInvariantTriplet3(att: list[float], anyBinNbr: bool) -> bool:
+    f0 = att[0]
+    if f0 > 0.20 or (anyBinNbr and _isBinaryAlignedTriple(att)):
+        return False
+    d1, d2 = att[1] - f0, att[2] - att[1]
+    span = att[2] - f0
+    loD, hiD = min(d1, d2), max(d1, d2)
+    if not (0.50 <= span <= 0.82 and 0.22 <= loD and hiD <= 0.44):
+        return False
+    ratio = hiD / max(1e-4, loD)
+    if ratio > 1.55:
+        return False
+    if (not anyBinNbr) and f0 <= 0.18 and loD >= 0.255 and span >= 0.54 and ratio <= 1.40:
+        return True
+    relErr12 = (abs(d1 - (1.0 / 3.0)) + abs(span - (2.0 / 3.0))) / 3.0
+    relErr16 = min((abs(d1 - p1) + abs(span - p2)) / 3.0 for p1, p2 in _BINARY_3SUBSETS)
+    return relErr12 <= 0.048 and (relErr16 - relErr12) >= 0.014
+
+
+def _isContextualTriplet2(att: list[float], bothBinNbr: bool) -> bool:
+    e16 = sum(_snapBeatFractionError(f, 6) for f in att) / 2.0
+    e12 = sum(_snapBeatFractionError(f, 8) for f in att) / 2.0
+    if bothBinNbr and e16 <= 0.045:
+        return False
+    span = att[1] - att[0]
+    hasInterior = any((0.26 <= f <= 0.41) or (0.59 <= f <= 0.74) for f in att)
+    return hasInterior and e12 <= 0.025 and (e16 - e12) >= 0.028 and span >= 0.25
+
+
 def _detectClearTripletBeats(beatAttacks: list[list[float]]) -> list[bool]:
-    """Identify unmistakable triple-subdivision (`1/12`) beats without false-triggering swung 16ths."""
+    """Shift-invariant relative-IOI triple-subdivision (`1/12`) detector with neighbor-binary guard."""
     nBeats = len(beatAttacks)
     isClearTriplet: list[bool] = [False] * nBeats
     for bi in range(nBeats):
-        att = beatAttacks[bi]
-        cnt = len(att)
-        if 2 <= cnt <= 3:
-            e16 = sum(_snapBeatFractionError(f, 6) for f in att) / float(cnt)
-            e12 = sum(_snapBeatFractionError(f, 8) for f in att) / float(cnt)
-            span = att[-1] - att[0]
-            hasTripInterior = any((0.26 <= f <= 0.41) or (0.59 <= f <= 0.74) for f in att)
-            maxE12 = 0.025 if cnt == 2 else 0.042
-            minGain = 0.028 if cnt == 2 else 0.018
-            if hasTripInterior and e12 <= maxE12 and (e16 - e12) >= minGain and span >= 0.25:
-                isClearTriplet[bi] = True
+        att = _trimLateAnticipationForTriplet(beatAttacks[bi])
+        anyBinNbr, bothBinNbr = _hasBinaryNeighborContext(bi, beatAttacks)
+        if len(att) == 3:
+            isClearTriplet[bi] = _isShiftInvariantTriplet3(att, anyBinNbr)
+        elif len(att) == 2:
+            isClearTriplet[bi] = _isContextualTriplet2(att, bothBinNbr)
     return isClearTriplet
 
 
