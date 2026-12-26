@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 
 from engine.Schema import CandidateNoteGraph, ExpressionEvent, InstrumentationPreset, TempoCurveEvent
-from engine.structure.BarGridSSOT import canonicalBarBoundsFromGraph
+from engine.structure.BarGridSSOT import canonicalBarBeatRanges, canonicalBarBoundsFromGraph
 from engine.SymbolicCatalog import (  # noqa: F401
     ABRSM_SYMBOL_CATALOG,
     ARCHETYPE_PROTOTYPES,
@@ -224,14 +224,14 @@ def _extractBarFeatures6d(
             idx = max(0, min(nBars - 1, int(np.searchsorted(starts, float(n.onsetSec) + 0.02, side="right")) - 1))
             barNotes[idx].append(n)
 
-    bpb = max(1, int(round(graph.timeSigNum * (4.0 / float(max(1, graph.timeSigDen))))))
     beatBpms = list(graph.beatTemposBpm or ())
+    barBeatRanges = canonicalBarBeatRanges(barBounds, graph.beatTimesSec, len(beatBpms))
     excRefDb = max(float(np.percentile(excCurveLDyn, 95)), -30.0) if (excCurveLDyn is not None and len(excCurveLDyn) > 0) else None
     barModes: list[str] = []
     for mIdx, (mNum, sT, eT) in enumerate(barBounds):
-        b0, b1 = mIdx * bpb, min(len(beatBpms), (mIdx + 1) * bpb)
+        b0, b1 = barBeatRanges[mIdx]
         feats[mIdx] = _computeSingleBarFeat6d(
-            barNotes[mIdx], max(0.2, float(eT - sT)), b0, b1, bpb, nStaves, float(graph.tempoBpm), beatBpms, excCurveLDyn, excRefDb=excRefDb
+            barNotes[mIdx], max(0.2, float(eT - sT)), b0, b1, max(1, b1 - b0), nStaves, float(graph.tempoBpm), beatBpms, excCurveLDyn, excRefDb=excRefDb
         )
         locKey = graph.barLocalKeys.get(mNum)
         barModes.append(str(locKey[1]).lower() if isinstance(locKey, (tuple, list)) and len(locKey) >= 2 else str(graph.keyMode).lower())
@@ -265,7 +265,7 @@ def _detectATempoResumptions(
     if not graph.tempoCurves or not graph.beatTemposBpm or not barBounds:
         return []
     starts = np.fromiter((b[1] for b in barBounds), dtype=np.float64, count=len(barBounds))
-    bpb = max(1, int(round(graph.timeSigNum * (4.0 / float(max(1, graph.timeSigDen))))))
+    barBeatRanges = canonicalBarBeatRanges(barBounds, graph.beatTimesSec, len(graph.beatTemposBpm))
     blocked = {tc.measureNumber for tc in graph.tempoChanges if tc.label} | {
         max(1, int(np.searchsorted(starts, float(c.startSec) + 0.05, side="right"))) for c in graph.tempoCurves
     }
@@ -275,7 +275,7 @@ def _detectATempoResumptions(
             continue
         endIdx = max(0, min(len(barBounds) - 1, int(np.searchsorted(starts, float(tc.endSec) + 0.05, side="right")) - 1))
         mRes = endIdx + 1
-        b0, b1 = endIdx * bpb, min(len(graph.beatTemposBpm), (endIdx + 1) * bpb)
+        b0, b1 = barBeatRanges[endIdx]
         if mRes in blocked or endIdx >= len(barBounds) - 1 or b0 >= b1:
             continue
         resBpm = float(np.median(graph.beatTemposBpm[b0:b1]))

@@ -7,6 +7,7 @@ import re
 from typing import TYPE_CHECKING
 
 from engine.Schema import NoteEvent
+from engine.structure.BarGridSSOT import buildCanonicalBarWindows, canonicalBarBoundsFromGraph
 
 if TYPE_CHECKING:
     from engine.calibration.DeTailStore import DeTailStore
@@ -301,15 +302,28 @@ def _partitionAdvisoryNotes(instNotes: list[NoteEvent]) -> tuple[list[NoteEvent]
     return blackNotes, redNotes
 
 
-def _buildBarSpansFromBeats(beatTimesSec: Sequence[float], beatsPerBar: int) -> list[tuple[float, float]]:
+def _buildBarSpansFromBeats(
+    beatTimesSec: Sequence[float] | None,
+    beatsPerBar: int,
+    barBounds: Sequence[tuple[int, float, float]] | None = None,
+    tempoBpm: float | None = None,
+) -> list[tuple[float, float]]:
+    if barBounds:
+        return [(float(s), float(e)) for _, s, e in barBounds if float(e) > float(s)]
+    if beatTimesSec is None or len(beatTimesSec) < 2:
+        return []
     bpb = max(1, int(beatsPerBar))
-    spans: list[tuple[float, float]] = []
-    for i in range(0, len(beatTimesSec) - 1, bpb):
-        b0 = float(beatTimesSec[i])
-        b1 = float(beatTimesSec[min(len(beatTimesSec) - 1, i + bpb)])
-        if b1 > b0:
-            spans.append((b0, b1))
-    return spans
+    effBpm = float(tempoBpm) if (tempoBpm is not None and math.isfinite(float(tempoBpm)) and float(tempoBpm) > 0.0) else 100.0
+    wins = buildCanonicalBarWindows(
+        beatTimesSec=beatTimesSec,
+        downbeatBeatIndices=None,
+        timeSigNum=bpb,
+        timeSigDen=4,
+        tempoBpm=effBpm,
+        durationSec=float(beatTimesSec[-1]) + 0.01,
+        beatsPerBarOverride=float(bpb),
+    )
+    return [(w.startSec, w.endSec) for w in wins if w.endSec > w.startSec]
 
 
 def _barHasPrimaryVoice(assigned: list[NoteEvent], b0: float, b1: float) -> bool:
@@ -337,15 +351,17 @@ def _ensureNonEmptyPrimaryVoice(
     assigned: list[NoteEvent],
     beatTimesSec: Sequence[float] | None,
     beatsPerBar: int = 4,
+    barBounds: Sequence[tuple[int, float, float]] | None = None,
+    tempoBpm: float | None = None,
 ) -> list[NoteEvent]:
     if not assigned:
         return assigned
     if not any(n.voice == 1 and not n.isAdvisoryRedNote for n in assigned):
         return _promoteVoicesToPrimary(assigned)
-    if beatTimesSec is None or len(beatTimesSec) < max(2, beatsPerBar) + 1:
+    if not barBounds and (beatTimesSec is None or len(beatTimesSec) < max(2, beatsPerBar) + 1):
         return assigned
     promoteIdx: set[int] = set()
-    for b0, b1 in _buildBarSpansFromBeats(beatTimesSec, beatsPerBar):
+    for b0, b1 in _buildBarSpansFromBeats(beatTimesSec, beatsPerBar, barBounds=barBounds, tempoBpm=tempoBpm):
         if not _barHasPrimaryVoice(assigned, b0, b1):
             promoteIdx.update(_collectBarV2PromotionIndices(assigned, b0, b1))
     return _promoteVoicesToPrimary(assigned, promoteIdx) if promoteIdx else assigned
@@ -389,6 +405,7 @@ def _assignValidatedInstrumentVoices(
     tempoBpm: float | None,
     beatTimesSec: Sequence[float] | None = None,
     beatsPerBar: int = 4,
+    barBounds: Sequence[tuple[int, float, float]] | None = None,
 ) -> list[NoteEvent]:
     """Core single-instrument voice allocator assuming timing params are pre-validated."""
     if not instNotes:
@@ -446,7 +463,9 @@ def _assignValidatedInstrumentVoices(
             if v1Onset != prevV1On:
                 v2OpenedForV1 = False
 
-    assigned = _ensureNonEmptyPrimaryVoice(assigned, beatTimesSec, beatsPerBar=beatsPerBar)
+    assigned = _ensureNonEmptyPrimaryVoice(
+        assigned, beatTimesSec, beatsPerBar=beatsPerBar, barBounds=barBounds, tempoBpm=tempoBpm
+    )
     assigned.extend(redNotes)
     return assigned
 
@@ -459,12 +478,13 @@ def _assignInstrumentVoices(
     tempoBpm: float | None = None,
     beatTimesSec: Sequence[float] | None = None,
     beatsPerBar: int = 4,
+    barBounds: Sequence[tuple[int, float, float]] | None = None,
 ) -> list[NoteEvent]:
     """Assign Voice 1 / Voice 2 across sorted clusters of a single instrument without in-place mutation."""
     _validateTimingParams(chordWindowSec, overlapToleranceSec)
     effChordWindow = _resolveEffectiveChordWindow(chordWindowSec, tempoBpm)
     return _assignValidatedInstrumentVoices(
-        instNotes, effChordWindow, instrumentId, overlapToleranceSec, tempoBpm, beatTimesSec, beatsPerBar
+        instNotes, effChordWindow, instrumentId, overlapToleranceSec, tempoBpm, beatTimesSec, beatsPerBar, barBounds
     )
 
 
@@ -477,6 +497,8 @@ def assignDuplicateTailVoices(
     tempoBpm: float | None = None,
     beatTimesSec: Sequence[float] | None = None,
     beatsPerBar: int = 4,
+    barBounds: Sequence[tuple[int, float, float]] | None = None,
+    graph: object | None = None,
 ) -> list[NoteEvent]:
     """
     Tempo-aware, chord-preserving Voice 1 / Voice 2 splitter returning notes in chronological order:
@@ -489,6 +511,7 @@ def assignDuplicateTailVoices(
     effChordWindow = _resolveEffectiveChordWindow(chordWindowSec, tempoBpm)
     if not notes:
         return []
+    resolvedBounds = barBounds if barBounds is not None else (canonicalBarBoundsFromGraph(graph) if graph is not None else None)
 
     byInst: dict[str, list[NoteEvent]] = {}
     for n in notes:
@@ -505,6 +528,7 @@ def assignDuplicateTailVoices(
                 tempoBpm=tempoBpm,
                 beatTimesSec=beatTimesSec,
                 beatsPerBar=beatsPerBar,
+                barBounds=resolvedBounds,
             )
         )
 

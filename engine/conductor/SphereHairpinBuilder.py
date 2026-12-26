@@ -13,7 +13,12 @@ from engine.conductor.HairpinPlaSolver import solvePlane2HairpinPlaDp
 from engine.conductor.RoutingPolicy import MUSESOUNDS_1NOTE_DBFS, _MUSESOUNDS_DYN_ORDER
 from engine.conductor.TempoWaveSmoother import _noteBarIndex, _smoothConnectedEnergyWave
 from engine.Schema import CandidateNoteGraph, HairpinEvent, InstrumentationPreset
-from engine.structure.BarGridSSOT import resolveBeatStepForMeter
+from engine.structure.BarGridSSOT import (
+    canonicalBarBeatRanges,
+    canonicalBarBoundsFromGraph,
+    canonicalMedianBeatsPerBar,
+    canonicalSuddenBreakBeats,
+)
 
 
 def _buildRampSubSegments(
@@ -388,29 +393,18 @@ def syncDualEntitySphereHairpins(
     if leadId is None or nBeats < 3 or len(graph.beatTimesSec) < 2:
         return graph
 
-    beatsPerBar = max(
-        1,
-        int(
-            round(
-                resolveBeatStepForMeter(
-                    int(graph.timeSigNum),
-                    int(graph.timeSigDen),
-                    graph.beatTimesSec,
-                    60.0 / max(15.0, float(graph.tempoBpm)),
-                    None,
-                )
-            )
-        ),
-    )
+    barBounds = canonicalBarBoundsFromGraph(graph)
+    barBeatRanges = canonicalBarBeatRanges(barBounds, graph.beatTimesSec, nBeats)
+    beatsPerBar = canonicalMedianBeatsPerBar(barBeatRanges, int(graph.timeSigNum), int(graph.timeSigDen))
     beatSpans, rawBeatRmsDb = _measureBeatSpansAndRms(
         audio, sampleRate, graph.beatTimesSec, graph.durationSec, graph.tempoBpm, nBeats
     )
     gcRep = dict(graph.globalControllerReport or {})
     suddenBeats, suddenBars = _extractSyncBreakpoints(gcRep, nBeats)
     smoothBeatRmsDb = _smoothConnectedEnergyWave(rawBeatRmsDb, suddenBeats, suddenBars, beatsPerBar, 1.35)
-    nBars = max(1, int(math.ceil(nBeats / float(beatsPerBar))))
+    nBars = max(1, len(barBounds))
     printedBarDyns = _extractPrintedBarDyns(graph, preset, leadId, nBars, beatsPerBar)
-    breakBeats = {b for b in suddenBeats if 0 < b < nBeats} | {m * beatsPerBar for m in suddenBars if 0 < m * beatsPerBar < nBeats}
+    breakBeats = canonicalSuddenBreakBeats(suddenBeats, suddenBars, barBeatRanges, nBeats, beatsPerBar)
     excCurveLDyn, _, _ = computeDeconfoundedExcitationCurve(graph.notes, graph.pedals, beatSpans, smoothBeatRmsDb, breakBeats)
 
     hpList, nPrint, nPerf, nKnots = buildDualEntitySphereHairpins(

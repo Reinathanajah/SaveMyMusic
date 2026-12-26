@@ -21,9 +21,7 @@ def _validateRates(sampleRate: int, fps: int, nFrames: int | None = None) -> tup
         raise ValueError(f"sampleRate must be a positive int, got {sampleRate!r}")
     if isinstance(fps, bool) or not isinstance(fps, (int, np.integer)) or int(fps) <= 0:
         raise ValueError(f"fps must be a positive int, got {fps!r}")
-    if nFrames is not None and (
-        isinstance(nFrames, bool) or not isinstance(nFrames, (int, np.integer)) or int(nFrames) < 0
-    ):
+    if nFrames is not None and (isinstance(nFrames, bool) or not isinstance(nFrames, (int, np.integer)) or int(nFrames) < 0):
         raise ValueError(f"nFrames must be a non-negative int, got {nFrames!r}")
     return int(sampleRate), int(fps)
 
@@ -58,12 +56,8 @@ def _sanitizeAudioMono(audio: np.ndarray) -> np.ndarray:
 def _filterMusicalNotes(notes: list[NoteEvent]) -> list[NoteEvent]:
     """Exclude Track-B advisory red notes and notes with non-finite/negative timestamps."""
     return [
-        n
-        for n in notes
-        if (not getattr(n, "isAdvisoryRedNote", False))
-        and math.isfinite(n.onsetSec)
-        and math.isfinite(n.offsetSec)
-        and n.onsetSec >= 0.0
+        n for n in notes
+        if (not getattr(n, "isAdvisoryRedNote", False)) and math.isfinite(n.onsetSec) and math.isfinite(n.offsetSec) and n.onsetSec >= 0.0
     ]
 
 
@@ -131,24 +125,15 @@ def _tagBassClusters(clusters: list[tuple[float, list[NoteEvent]]]) -> tuple[lis
     return bassFlags, bassIndices
 
 
-def _computeDeepPitchCeil(
-    clusters: list[tuple[float, list[NoteEvent]]],
-    bassIndices: list[int],
-) -> int:
+def _computeDeepPitchCeil(clusters: list[tuple[float, list[NoteEvent]]], bassIndices: list[int]) -> int:
     if not bassIndices:
         return 48
     bassMins = [min(n.midiPitch for n in clusters[ci][1]) for ci in bassIndices]
     lowest = min(bassMins)
-    if lowest <= 48:
-        return 48
-    return max(lowest + 2, int(round(float(np.percentile(bassMins, 35)))))
+    return 48 if lowest <= 48 else max(lowest + 2, int(round(float(np.percentile(bassMins, 35)))))
 
 
-def _bassNeighborIois(
-    bi: int,
-    bassIndices: list[int],
-    clusters: list[tuple[float, list[NoteEvent]]],
-) -> tuple[float, float, float]:
+def _bassNeighborIois(bi: int, bassIndices: list[int], clusters: list[tuple[float, list[NoteEvent]]]) -> tuple[float, float, float]:
     tC = clusters[bassIndices[bi]][0]
     nBi = len(bassIndices)
     dtPrev = (tC - clusters[bassIndices[bi - 1]][0]) if bi > 0 else 10.0
@@ -157,52 +142,82 @@ def _bassNeighborIois(
     return dtPrev, dtNext, dtNext2
 
 
+def _estimateLocalBassSpb(bi: int, bassIndices: list[int], clusters: list[tuple[float, list[NoteEvent]]]) -> float:
+    nBi = len(bassIndices)
+    lo, hi = max(0, bi - 10), min(nBi - 1, bi + 10)
+    beatIois: list[float] = []
+    for j in range(lo, hi):
+        if j in (bi - 1, bi):
+            continue
+        dt = clusters[bassIndices[j + 1]][0] - clusters[bassIndices[j]][0]
+        if 0.22 <= dt <= 2.20:
+            beatIois.append(dt)
+    if beatIois:
+        return float(np.clip(float(np.median(beatIois)), 0.24, 1.60))
+    if bi + 2 < nBi:
+        dtNext2 = clusters[bassIndices[bi + 2]][0] - clusters[bassIndices[bi + 1]][0]
+        if 0.22 <= dtNext2 <= 2.20:
+            return float(np.clip(dtNext2, 0.24, 1.60))
+    return 0.50
+
+
+def _resolvesOctaveOrHarmony(curGrp: list[NoteEvent], nxtGrp: list[NoteEvent]) -> bool:
+    curP = [n.midiPitch for n in curGrp]
+    nxtP = [n.midiPitch for n in nxtGrp]
+    return any(((pN - pC) % 12) in (0, 5, 7) for pC in curP for pN in nxtP)
+
+
+def _isExpressiveBassPickup(
+    bi: int, bassIndices: list[int], clusters: list[tuple[float, list[NoteEvent]]],
+    dtPrev: float, dtNext: float, dtNext2: float, localSpb: float,
+) -> bool:
+    if bi + 1 >= len(bassIndices) or localSpb <= 1e-4:
+        return False
+    relPrev, relNext, relNext2 = dtPrev / localSpb, dtNext / localSpb, dtNext2 / localSpb
+    if not (relPrev >= 1.20 and relNext < 0.36 and relNext < 0.35 * relPrev and relNext2 >= 0.22):
+        return False
+    return _resolvesOctaveOrHarmony(clusters[bassIndices[bi]][1], clusters[bassIndices[bi + 1]][1])
+
+
+def _isRapidBassLeap(bi: int, bassIndices: list[int], clusters: list[tuple[float, list[NoteEvent]]], dtPrev: float, deepPitchCeil: int) -> bool:
+    prevMinP = min(n.midiPitch for n in clusters[bassIndices[bi - 1]][1])
+    curMinP = min(n.midiPitch for n in clusters[bassIndices[bi]][1])
+    return curMinP <= deepPitchCeil and (prevMinP - curMinP) >= 5 and dtPrev >= _RAPID_LEAP_MIN_IOI_SEC
+
+
 def _classifySingleBassRole(
-    bi: int,
-    bassIndices: list[int],
-    clusters: list[tuple[float, list[NoteEvent]]],
-    bassRole: dict[int, str],
-    inRapidRun: bool,
-    deepPitchCeil: int = 48,
+    bi: int, bassIndices: list[int], clusters: list[tuple[float, list[NoteEvent]]],
+    bassRole: dict[int, str], inRapidRun: bool, deepPitchCeil: int = 48, localSpb: float | None = None,
 ) -> tuple[str, bool]:
     dtPrev, dtNext, dtNext2 = _bassNeighborIois(bi, bassIndices, clusters)
     if dtPrev >= _RAPID_RUN_RESET_GAP_SEC:
         inRapidRun = False
-    if (not inRapidRun) and dtPrev >= 0.24 and dtNext < 0.20 and dtNext < 0.55 * dtPrev and dtNext2 >= 0.22:
-        return "pickup", False
+    if not inRapidRun:
+        spb = _estimateLocalBassSpb(bi, bassIndices, clusters) if localSpb is None else max(0.15, float(localSpb))
+        stdPickup = dtPrev >= 0.24 and dtNext < 0.20 and dtNext < 0.55 * dtPrev and dtNext2 >= 0.22
+        if stdPickup or _isExpressiveBassPickup(bi, bassIndices, clusters, dtPrev, dtNext, dtNext2, spb):
+            return "pickup", False
     if bi > 0 and bassRole.get(bassIndices[bi - 1]) == "pickup":
         return "anchor", False
     if dtPrev < 0.22:
-        prevMinP = min(n.midiPitch for n in clusters[bassIndices[bi - 1]][1])
-        curMinP = min(n.midiPitch for n in clusters[bassIndices[bi]][1])
-        isLeap = curMinP <= deepPitchCeil and (prevMinP - curMinP) >= 5 and dtPrev >= _RAPID_LEAP_MIN_IOI_SEC
-        return ("rapid_leap" if isLeap else "rapid"), True
+        return ("rapid_leap" if _isRapidBassLeap(bi, bassIndices, clusters, dtPrev, deepPitchCeil) else "rapid"), True
     return "anchor", False
 
 
-def _classifyBassClusterRoles(
-    clusters: list[tuple[float, list[NoteEvent]]],
-) -> tuple[list[bool], dict[int, str]]:
+def _classifyBassClusterRoles(clusters: list[tuple[float, list[NoteEvent]]]) -> tuple[list[bool], dict[int, str]]:
     """Two-sided look-ahead bass role classifier (`pickup` / `anchor` / `rapid_leap` / `rapid`)."""
     bassFlags, bassIndices = _tagBassClusters(clusters)
     deepPitchCeil = _computeDeepPitchCeil(clusters, bassIndices)
     bassRole: dict[int, str] = {}
     inRapidRun = False
     for bi, ci in enumerate(bassIndices):
-        role, inRapidRun = _classifySingleBassRole(
-            bi, bassIndices, clusters, bassRole, inRapidRun, deepPitchCeil=deepPitchCeil
-        )
+        role, inRapidRun = _classifySingleBassRole(bi, bassIndices, clusters, bassRole, inRapidRun, deepPitchCeil=deepPitchCeil)
         bassRole[ci] = role
     return bassFlags, bassRole
 
 
 def _accumulateBassRole(
-    role: str,
-    minPitch: int,
-    prevAnchorPitch: int,
-    deepPitchCeil: int,
-    meanVel: float,
-    chordBoost: float,
+    role: str, minPitch: int, prevAnchorPitch: int, deepPitchCeil: int, meanVel: float, chordBoost: float,
 ) -> tuple[float, float, int]:
     """Compute additive (symBass, symDeep) contribution and next prevAnchorPitch for one bass cluster."""
     if role == "anchor":
@@ -210,12 +225,9 @@ def _accumulateBassRole(
         bassVal = meanVel * chordBoost * 2.6 * deepRootBoost
         leapBonus = 1.45 if (prevAnchorPitch - minPitch) >= 5 else 1.0
         if minPitch <= deepPitchCeil:
-            regW = 1.0 + max(0.0, (deepPitchCeil - minPitch) / 14.0)
-            deepVal = meanVel * chordBoost * regW * leapBonus
-        elif leapBonus > 1.0:
-            deepVal = 0.85 * meanVel * chordBoost
+            deepVal = meanVel * chordBoost * (1.0 + max(0.0, (deepPitchCeil - minPitch) / 14.0)) * leapBonus
         else:
-            deepVal = 0.0
+            deepVal = 0.85 * meanVel * chordBoost if leapBonus > 1.0 else 0.0
         return bassVal, deepVal, minPitch
     if role == "rapid_leap":
         return meanVel * 1.15, 0.70 * meanVel, minPitch
@@ -223,20 +235,14 @@ def _accumulateBassRole(
 
 
 def _accumulateSymbolicEnvelopes(
-    clusters: list[tuple[float, list[NoteEvent]]],
-    bassFlags: list[bool],
-    bassRole: dict[int, str],
-    nFrames: int,
-    fps: int,
+    clusters: list[tuple[float, list[NoteEvent]]], bassFlags: list[bool], bassRole: dict[int, str], nFrames: int, fps: int,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     symAll = np.zeros(nFrames, dtype=np.float64)
     symBass = np.zeros(nFrames, dtype=np.float64)
     symDeep = np.zeros(nFrames, dtype=np.float64)
-
     bassIndices = [ci for ci, isB in enumerate(bassFlags) if isB]
     deepPitchCeil = _computeDeepPitchCeil(clusters, bassIndices)
     prevAnchorPitch = deepPitchCeil + 12
-
     for ci, (tC, grp) in enumerate(clusters):
         idx = int(round(tC * fps))
         if not (0 <= idx < nFrames):
@@ -245,24 +251,16 @@ def _accumulateSymbolicEnvelopes(
         chordBoost = 1.0 + 0.35 * min(4, len(grp) - 1)
         minPitch = min(n.midiPitch for n in grp)
         symAll[idx] += meanVel * chordBoost * (1.8 if bassFlags[ci] else 1.0)
-
         if not bassFlags[ci]:
             symBass[idx] += meanVel * chordBoost * 1.2 if len(grp) >= 2 else 0.30 * meanVel
             continue
-
-        role = bassRole.get(ci, "anchor")
         bassVal, deepVal, prevAnchorPitch = _accumulateBassRole(
-            role, minPitch, prevAnchorPitch, deepPitchCeil, meanVel, chordBoost
+            bassRole.get(ci, "anchor"), minPitch, prevAnchorPitch, deepPitchCeil, meanVel, chordBoost
         )
         symBass[idx] += bassVal
         symDeep[idx] += deepVal
-
     fpsScale = float(fps) / 100.0
-    return (
-        _smoothAndNormEnv(symAll, 1.8 * fpsScale),
-        _smoothAndNormEnv(symBass, 2.2 * fpsScale),
-        _smoothAndNormEnv(symDeep, 2.5 * fpsScale),
-    )
+    return _smoothAndNormEnv(symAll, 1.8 * fpsScale), _smoothAndNormEnv(symBass, 2.2 * fpsScale), _smoothAndNormEnv(symDeep, 2.5 * fpsScale)
 
 
 def _smoothAndNormEnv(arr: np.ndarray, sigma: float) -> np.ndarray:
@@ -272,26 +270,20 @@ def _smoothAndNormEnv(arr: np.ndarray, sigma: float) -> np.ndarray:
 
 
 def _buildHybridEnvelopes(
-    audio: np.ndarray,
-    sampleRate: int,
-    notes: list[NoteEvent] | None = None,
-    fps: int = 100,
+    audio: np.ndarray, sampleRate: int, notes: list[NoteEvent] | None = None, fps: int = 100,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, list[tuple[float, list[NoteEvent]]]]:
     """Build synchronized acoustic + symbolic beat/bass/deep-bass accent envelopes (default 100 Hz)."""
     sr, fpsInt = _validateRates(sampleRate, fps)
     mono = _sanitizeAudioMono(audio)
     cleanNotes = _filterMusicalNotes(notes or [])
-
     durationSec = len(mono) / float(sr) if len(mono) else 0.0
     if cleanNotes:
         durationSec = max(durationSec, max(n.offsetSec for n in cleanNotes))
     nFrames = max(10, int(math.ceil(durationSec * fpsInt)) + 1)
-
     audioEnv = _computeAcousticOnsetEnv(mono, sr, nFrames, fpsInt)
     clusters = _clusterNoteOnsets(cleanNotes)
     if not clusters:
         return audioEnv, audioEnv.copy(), audioEnv.copy(), audioEnv, clusters
-
     bassFlags, bassRole = _classifyBassClusterRoles(clusters)
     symAll, symBass, symDeep = _accumulateSymbolicEnvelopes(clusters, bassFlags, bassRole, nFrames, fpsInt)
     return 0.65 * symAll + 0.35 * audioEnv, 0.75 * symBass + 0.25 * audioEnv, symDeep, audioEnv, clusters
@@ -442,11 +434,16 @@ def _suppressRegimeScore(scoresWork: np.ndarray, bestI: int, tExact: float, step
     scoresWork[bestI] = 0.0
 
 
+def _acceptRegimeBoundary(cTimes: np.ndarray, tExact: float, durationSec: float, boundaries: list[float], minSepSec: float) -> bool:
+    return (
+        2.0 <= tExact <= durationSec - 2.0
+        and _isRealRegimeTransition(cTimes, tExact)
+        and all(abs(tExact - b) >= minSepSec for b in boundaries)
+    )
+
+
 def _detectMacroRegimes(
-    durationSec: float,
-    clusters: list[tuple[float, list[NoteEvent]]],
-    audioEnv: np.ndarray,
-    fps: int = 100,
+    durationSec: float, clusters: list[tuple[float, list[NoteEvent]]], audioEnv: np.ndarray, fps: int = 100,
 ) -> list[tuple[float, float, float]]:
     """Detect sharp structural tempo/texture regime transitions (e.g. Lento -> Allegro)."""
     if not math.isfinite(float(durationSec)) or float(durationSec) <= 0.0:
@@ -456,11 +453,9 @@ def _detectMacroRegimes(
     if durationSec < 12.0 or len(tGrid) < 32:
         nOnsets = len(clusters) if clusters else len(_extractOnsetTimes(clusters, audioEnv, fps))
         return [(0.0, durationSec, nOnsets / max(1.0, durationSec))]
-
     cTimes = np.sort(_extractOnsetTimes(clusters, audioEnv, fps))
     if len(cTimes) < 8:
         return [(0.0, durationSec, len(cTimes) / max(1.0, durationSec))]
-
     scoresWork = _computeDensityJumpScores(cTimes, tGrid, win=4.0)
     boundaries: list[float] = []
     minSepSec = 10.0
@@ -469,21 +464,13 @@ def _detectMacroRegimes(
         if scoresWork[bestI] < 3.0:
             break
         tExact = _refineRegimeCliffTime(cTimes, float(tGrid[bestI]))
-        accepted = (
-            2.0 <= tExact <= durationSec - 2.0
-            and _isRealRegimeTransition(cTimes, tExact)
-            and all(abs(tExact - b) >= minSepSec for b in boundaries)
-        )
+        accepted = _acceptRegimeBoundary(cTimes, tExact, durationSec, boundaries, minSepSec)
         if accepted:
             boundaries.append(tExact)
         _suppressRegimeScore(scoresWork, bestI, tExact, step, accepted, minSepSec)
-
     boundaries.sort()
     pts = [0.0] + boundaries + [durationSec]
-    regimes: list[tuple[float, float, float]] = []
-    for a, b in zip(pts[:-1], pts[1:]):
-        segC = cTimes[(cTimes >= a) & (cTimes < b)]
-        regimes.append((a, b, len(segC) / max(1.0, b - a)))
+    regimes = [(a, b, len(cTimes[(cTimes >= a) & (cTimes < b)]) / max(1.0, b - a)) for a, b in zip(pts[:-1], pts[1:])]
     return regimes or [(0.0, durationSec, len(cTimes) / max(1.0, durationSec))]
 
 

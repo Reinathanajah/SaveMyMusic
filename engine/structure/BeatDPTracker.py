@@ -86,6 +86,81 @@ def _buildPhaseBonuses(
     return pBonus
 
 
+def _buildClusterCumCounts(
+    segClusters: list[tuple[float, list[NoteEvent]]],
+    tOrigin: float,
+    nDp: int,
+    dpFps: float,
+) -> np.ndarray | None:
+    if not segClusters or nDp <= 0:
+        return None
+    counts = np.zeros(nDp, dtype=np.int32)
+    for tC, _ in segClusters:
+        idx = int(round((tC - tOrigin) * dpFps))
+        if 0 <= idx < nDp:
+            counts[idx] += 1
+    cum = np.zeros(nDp + 1, dtype=np.int32)
+    np.cumsum(counts, out=cum[1:])
+    return cum
+
+
+def _computeMotorLockProfile(
+    cumCounts: np.ndarray | None,
+    tauClean: np.ndarray,
+    nDp: int,
+) -> np.ndarray:
+    if cumCounts is None or len(cumCounts) < nDp + 1 or nDp == 0:
+        return np.zeros(nDp, dtype=bool)
+    tIdx = np.arange(nDp, dtype=np.int32)
+    winHalf = np.maximum(2, np.rint(2.0 * tauClean).astype(np.int32))
+    wLo = np.maximum(0, tIdx - winHalf)
+    wHi = np.minimum(nDp, tIdx + winHalf)
+    winBeats = np.maximum(1.0, (wHi - wLo).astype(np.float64) / tauClean)
+    localM = (cumCounts[wHi] - cumCounts[wLo]).astype(np.float64) / winBeats
+    prevLo = np.maximum(0, tIdx - np.maximum(2, np.rint(1.25 * tauClean).astype(np.int32)))
+    recentCnt = cumCounts[tIdx] - cumCounts[prevLo]
+    isSparseCadence = (recentCnt < 3) | (localM < 3.50)
+    return ~isSparseCadence
+
+
+def _buildTransitionPenalties(
+    t: int,
+    sLo: int,
+    sHi: int,
+    tau: float,
+    nPhases: int,
+    tightFast: float,
+    slowMid: float,
+    slowBar: float,
+    prevPhaseOrder: np.ndarray,
+    prevCnt4: np.ndarray,
+    emaCnt4: np.ndarray,
+    cumCounts: np.ndarray | None,
+    isMotorLocked: bool,
+) -> tuple[np.ndarray, np.ndarray | None]:
+    deltas = (t - np.arange(sLo, sHi, dtype=np.float64)) / tau
+    logD2 = np.log(deltas) ** 2
+    penMid = np.where(deltas < 1.0, tightFast * logD2, slowMid * logD2)
+    penBar = np.where(deltas < 1.0, tightFast * logD2, slowBar * logD2)
+    penCols = np.column_stack([penBar] + [penMid] * (nPhases - 1))
+    if cumCounts is None:
+        return penCols, None
+    curCnt = (cumCounts[t] - cumCounts[sLo:sHi]).astype(np.float64)
+    if not isMotorLocked:
+        return penCols, curCnt
+    prevCnt = prevCnt4[sLo:sHi, :][:, prevPhaseOrder]
+    emaCnt = emaCnt4[sLo:sHi, :][:, prevPhaseOrder]
+    refDen = np.maximum(4.0, emaCnt)
+    diffPrev = np.where(prevCnt >= 3.5, np.abs(curCnt[:, None] - prevCnt) / refDen, 0.0)
+    diffEma = np.where(emaCnt >= 3.5, np.abs(curCnt[:, None] - emaCnt) / refDen, 0.0)
+    motorSlow = max(slowMid, 0.90 * tightFast)
+    isCompress = (deltas[:, None] > 1.12) & (emaCnt >= 3.5) & (curCnt[:, None] > 1.15 * emaCnt)
+    penComp = np.where(deltas < 1.0, tightFast * logD2, motorSlow * logD2)
+    penCols = np.where(isCompress, penComp[:, None], penCols)
+    subPen = 2.4 * (diffEma ** 2) + 1.2 * (diffPrev ** 2) + np.where(isCompress, 16.0 * (diffEma ** 2), 0.0)
+    return penCols + subPen, curCnt
+
+
 def _solve4stateBarPhaseDp(
     obs: np.ndarray,
     tau50: np.ndarray,
@@ -94,6 +169,7 @@ def _solve4stateBarPhaseDp(
     downbeatWeight: float,
     beatsPerBar: int = 4,
     decim: int = 2,
+    clusterCumCounts: np.ndarray | None = None,
 ) -> list[int]:
     """Multi-phase (3/4, 4/4, etc.) bar-phase Viterbi DP supporting anacrusis initial phases."""
     nDp = len(obs)
@@ -103,10 +179,14 @@ def _solve4stateBarPhaseDp(
     obsClean = np.nan_to_num(np.asarray(obs, dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
     tauClean = np.maximum(2.0, _downsamplePair(tau50, nDp, decim=1, mode="mean", fillValue=25.0))
     pBonus = _buildPhaseBonuses(segDb100, nDp, nPhases, downbeatWeight, decim)
+    hasCum = clusterCumCounts is not None and len(clusterCumCounts) >= nDp + 1
+    cumArr = np.asarray(clusterCumCounts, dtype=np.int32) if hasCum else None
+    motorLocked = _computeMotorLockProfile(cumArr, tauClean, nDp)
 
     D4 = np.full((nDp, nPhases), _DP_NEG_INF, dtype=np.float64)
     back4 = np.full((nDp, nPhases), -1, dtype=np.int32)
-    # Initialize ALL phases 0..nPhases-1 at t=0 so anacrusis/pickups align naturally without dropping beats
+    prevCnt4 = np.zeros((nDp, nPhases), dtype=np.float64)
+    emaCnt4 = np.zeros((nDp, nPhases), dtype=np.float64)
     D4[0, :] = obsClean[0] + pBonus[0, :]
     D4[0, 0] += 0.25 * downbeatWeight
     prevPhaseOrder = np.roll(np.arange(nPhases, dtype=np.int32), 1)
@@ -121,20 +201,30 @@ def _solve4stateBarPhaseDp(
             if t <= int(round(0.60 * tau)):
                 D4[t, :] = obsClean[t] + pBonus[t, :]
             continue
-        deltas = (t - np.arange(sLo, sHi, dtype=np.float64)) / tau
-        logD2 = np.log(deltas) ** 2
-        penMid = np.where(deltas < 1.0, tightFast * logD2, tightSlowMid * logD2)
-        penBar = np.where(deltas < 1.0, tightFast * logD2, tightSlowBar * logD2)
-        penCols = np.column_stack([penBar] + [penMid] * (nPhases - 1))
+        locked = bool(motorLocked[t])
+        penCols, curCnt = _buildTransitionPenalties(
+            t, sLo, sHi, tau, nPhases, tightFast,
+            tightSlowMid, tightSlowBar,
+            prevPhaseOrder, prevCnt4, emaCnt4, cumArr, locked,
+        )
         cands = D4[sLo:sHi, :][:, prevPhaseOrder] - penCols
         bestRel = np.argmax(cands, axis=0)
         bestVals = cands[bestRel, np.arange(nPhases)]
         valid = bestVals > _DP_VALID_FLOOR
         if np.any(valid):
             D4[t, valid] = obsClean[t] + pBonus[t, valid] + bestVals[valid]
-            back4[t, valid] = sLo + bestRel[valid]
+            bestS = sLo + bestRel[valid]
+            back4[t, valid] = bestS
+            if curCnt is not None:
+                chosenCnt = curCnt[bestRel[valid]]
+                prevCnt4[t, valid] = chosenCnt
+                oldEma = emaCnt4[bestS, prevPhaseOrder[valid]]
+                emaCnt4[t, valid] = np.where(
+                    chosenCnt < 3.5,
+                    0.0,
+                    np.where(oldEma >= 3.5, 0.82 * oldEma + 0.18 * chosenCnt, chosenCnt),
+                )
         else:
-            # Smooth caesura restart prevents permanent -1e9 cliff across dramatic pauses
             D4[t, :] = obsClean[t] + pBonus[t, :] - 2.0
 
     tailTau = float(np.median(tauClean[-min(nDp, 10) :]))
@@ -302,12 +392,16 @@ def _dispatchBeatDp(
     downbeatWeight: float,
     beatsPerBar: int,
     decim: int,
+    clusterCumCounts: np.ndarray | None = None,
 ) -> list[int]:
     if not enablePhaseLock or downbeatEnv is None or len(downbeatEnv) <= i0:
         return _solve1stateEllisDp(obs, tauDp, tightness)
     dbSeg = np.asarray(downbeatEnv, dtype=np.float64)[i0:i1]
     subDb = dbSeg[startRel:endRel] if len(dbSeg) > startRel else np.zeros(0, dtype=np.float64)
-    return _solve4stateBarPhaseDp(obs, tauDp, subDb, tightness, downbeatWeight, beatsPerBar=beatsPerBar, decim=decim)
+    return _solve4stateBarPhaseDp(
+        obs, tauDp, subDb, tightness, downbeatWeight,
+        beatsPerBar=beatsPerBar, decim=decim, clusterCumCounts=clusterCumCounts,
+    )
 
 
 def _trackBeatsTimeVaryingDp(
@@ -354,8 +448,10 @@ def _trackBeatsTimeVaryingDp(
     useGentleBase = bool(enablePhaseLock and downbeatEnv is not None)
     obs = _prepareDpObs(subEnv, segClusters, tOrigin, nDp, dpFps, useGentleBase, decim=decim)
     tauDp = _buildDpTauCurve(bpmCurve, startRel, endRel, nDp, decim, dpFps, bpmMin, bpmMax)
+    cumCounts = _buildClusterCumCounts(segClusters, tOrigin, nDp, dpFps)
     beatFrames = _dispatchBeatDp(
-        obs, tauDp, downbeatEnv, i0, i1, startRel, endRel, enablePhaseLock, tightness, downbeatWeight, beatsPerBar, decim
+        obs, tauDp, downbeatEnv, i0, i1, startRel, endRel, enablePhaseLock,
+        tightness, downbeatWeight, beatsPerBar, decim, clusterCumCounts=cumCounts,
     )
     rawBeats = [tOrigin + (f / dpFps) for f in beatFrames]
     return _filterMinBeatSpacing(_microSnapBeatsToClusters(rawBeats, segClusters))
