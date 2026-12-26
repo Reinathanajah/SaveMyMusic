@@ -1,0 +1,472 @@
+from __future__ import annotations
+
+import os
+import re
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
+
+from engine.export.DurationDecomposer import _MeasureEvent
+from engine.Schema import CandidateNoteGraph
+
+_DETERMINISTIC_ZIP_DATE: tuple[int, int, int, int, int, int] = (2020, 1, 1, 0, 0, 0)
+_PEDAL_PAIR_REDUCE: dict[tuple[str, str], str | None] = {
+    ("start", "stop"): None, ("change", "stop"): "stop", ("stop", "start"): "change",
+    ("start", "change"): "start", ("change", "change"): "change", ("start", "start"): "start",
+    ("stop", "stop"): "stop", ("stop", "change"): "change", ("change", "start"): "change",
+}
+_ARTICULATION_PRIORITY: dict[str, int] = {
+    "accent": 4,
+    "staccatissimo": 3,
+    "staccato": 2,
+    "tenuto": 1,
+}
+_SIMILE_ACTIVATE_RUN: int = 6
+_MIN_PERSISTENT_KEY_BARS: int = 8
+
+
+def estimateChromaticTension(graph: CandidateNoteGraph) -> float:
+    if not graph.barLocalKeys or len(graph.barLocalKeys) < 4:
+        return 0.0
+    ordered = [graph.barLocalKeys[k][0] for k in sorted(graph.barLocalKeys)]
+    switches = sum(1 for i in range(1, len(ordered)) if ordered[i] != ordered[i - 1])
+    return min(1.0, switches / max(1.0, float(len(ordered) - 1)))
+
+
+def computePrintedKeyChanges(
+    barLocalKeys: dict[int, tuple[int, str]],
+    totalMeasures: int,
+    globalKey: tuple[int, str],
+    ctEff: float = 0.0,
+) -> dict[int, tuple[int, str]]:
+    if totalMeasures <= 0:
+        return {}
+    seq: list[tuple[int, str]] = []
+    curLocal = barLocalKeys.get(1, globalKey)
+    for m in range(1, totalMeasures + 1):
+        if m in barLocalKeys:
+            curLocal = barLocalKeys[m]
+        seq.append(curLocal)
+
+    printed: dict[int, tuple[int, str]] = {1: seq[0]}
+    curFifths = seq[0][0]
+    minRun = 1 if totalMeasures < _MIN_PERSISTENT_KEY_BARS else max(
+        _MIN_PERSISTENT_KEY_BARS,
+        int(round(8.0 + 4.0 * max(0.0, min(1.0, float(ctEff))))),
+    )
+    mIdx = 1
+    while mIdx < totalMeasures:
+        candFifths, candMode = seq[mIdx]
+        if candFifths == curFifths:
+            mIdx += 1
+            continue
+        runEnd = mIdx + 1
+        while runEnd < totalMeasures and seq[runEnd][0] == candFifths:
+            runEnd += 1
+        if (runEnd - mIdx) >= minRun:
+            printed[mIdx + 1] = (candFifths, candMode)
+            curFifths = candFifths
+        mIdx = runEnd
+    return printed
+
+
+def _barTupletBeatSet(evts: list[_MeasureEvent], divisions: int) -> set[int]:
+    beats: set[int] = set()
+    for e in evts:
+        sDiv, eDiv = int(e[0]), int(e[1])
+        dur = eDiv - sDiv
+        if (sDiv % 3 != 0) or (eDiv % 3 != 0) or (dur % 3 != 0):
+            beats.add(sDiv // max(1, divisions))
+    return beats
+
+
+def planSharedTupletBeats(
+    buckets: dict[tuple[str, int, int], list[_MeasureEvent]],
+    totalMeasures: int,
+    divisions: int,
+) -> dict[int, set[int]]:
+    shared: dict[int, set[int]] = {}
+    for mIdx in range(totalMeasures):
+        rhEvts: list[_MeasureEvent] = []
+        lhEvts: list[_MeasureEvent] = []
+        for v in (1, 2, 3, 4):
+            rhEvts.extend(buckets.get(("piano_rh", v, mIdx), ()))
+            lhEvts.extend(buckets.get(("piano_lh", v, mIdx), ()))
+        if not rhEvts or not lhEvts:
+            continue
+        both = _barTupletBeatSet(rhEvts, divisions) & _barTupletBeatSet(lhEvts, divisions)
+        if both:
+            shared[mIdx] = both
+    return shared
+
+
+def resolveTupletStyle(
+    staffNum: int | None,
+    posDiv: int,
+    divisions: int,
+    sharedTupletBeats: set[int],
+    isBeamed: bool,
+    ratio: tuple[int, int],
+    simileState: list[object] | None,
+) -> tuple[str | None, str | None]:
+    placement: str | None = None
+    if staffNum in (1, 2) and (posDiv // max(1, divisions)) in sharedTupletBeats:
+        placement = "above" if staffNum == 1 else "below"
+    showNumber: str | None = None
+    if simileState is not None:
+        prevRatio, runCount = simileState[0], int(simileState[1])  # type: ignore[arg-type]
+        if isBeamed and ratio == prevRatio and ratio != (1, 1):
+            runCount += 1
+            simileState[1] = runCount
+            if runCount >= _SIMILE_ACTIVATE_RUN:
+                showNumber = "none"
+        else:
+            simileState[0] = ratio
+            simileState[1] = 1 if isBeamed else 0
+    return placement, showNumber
+
+
+def _rawRhClefTarget(curClef: tuple[str, str], p: list[int]) -> tuple[str, str]:
+    minP, maxP, medP = p[0], p[-1], p[len(p) // 2]
+    if curClef == ("G", "2") and len(p) >= 4 and maxP <= 66 and minP <= 52 and medP <= 58:
+        return ("F", "4")
+    if curClef != ("G", "2") and (maxP >= 67 or minP >= 55):
+        return ("G", "2")
+    return curClef
+
+
+def _rawLhClefTarget(curClef: tuple[str, str], p: list[int]) -> tuple[str, str]:
+    minP, maxP, medP = p[0], p[-1], p[len(p) // 2]
+    if curClef == ("F", "4") and len(p) >= 3 and minP >= 60 and medP >= 67 and maxP >= 72:
+        return ("G", "2")
+    if curClef != ("F", "4") and (minP <= 52 or medP <= 57):
+        return ("F", "4")
+    return curClef
+
+
+def _rawBarClefTarget(
+    curClef: tuple[str, str], evts: list[_MeasureEvent], isRh: bool,
+) -> tuple[str, str]:
+    if not evts:
+        return curClef
+    p = sorted(int(e[2]) for e in evts)
+    return _rawRhClefTarget(curClef, p) if isRh else _rawLhClefTarget(curClef, p)
+
+
+def _isDeepClefSwitchBar(evts: list[_MeasureEvent], isRh: bool) -> bool:
+    if len(evts) >= 8:
+        return True
+    p = [int(e[2]) for e in evts]
+    return (min(p) <= 50) if isRh else (max(p) >= 74)
+
+
+def _planSingleStaffBarClefs(
+    evtsByBar: list[list[_MeasureEvent]], initClef: tuple[str, str], isRh: bool,
+) -> dict[int, tuple[str, str]]:
+    total = len(evtsByBar)
+    out: dict[int, tuple[str, str]] = {}
+    cur = initClef
+    for mIdx in range(total):
+        evts = evtsByBar[mIdx]
+        nxt = _rawBarClefTarget(cur, evts, isRh)
+        if nxt != cur and (mIdx + 1) < total and not _isDeepClefSwitchBar(evts, isRh):
+            if _rawBarClefTarget(nxt, evtsByBar[mIdx + 1], isRh) == cur:
+                nxt = cur
+        out[mIdx] = nxt
+        cur = nxt
+    return out
+
+
+def planGrandStaffBarClefs(
+    buckets: dict[tuple[str, int, int], list[_MeasureEvent]], totalMeasures: int,
+) -> tuple[dict[int, tuple[str, str]], dict[int, tuple[str, str]]]:
+    rhByBar = [
+        [e for v in (1, 2, 3, 4) for e in buckets.get(("piano_rh", v, m), ())]
+        for m in range(totalMeasures)
+    ]
+    lhByBar = [
+        [e for v in (1, 2, 3, 4) for e in buckets.get(("piano_lh", v, m), ())]
+        for m in range(totalMeasures)
+    ]
+    return (
+        _planSingleStaffBarClefs(rhByBar, ("G", "2"), isRh=True),
+        _planSingleStaffBarClefs(lhByBar, ("F", "4"), isRh=False),
+    )
+
+
+def _beatNeedsClefSwitch(pitches: list[int], curClef: tuple[str, str]) -> tuple[str, str] | None:
+    if not pitches:
+        return None
+    minP, maxP = min(pitches), max(pitches)
+    if curClef == ("G", "2") and maxP <= 60 and minP <= 50:
+        return ("F", "4")
+    if curClef == ("F", "4") and minP >= 60 and maxP >= 69:
+        return ("G", "2")
+    return None
+
+
+def planMidMeasureClefs(
+    evts: list,
+    startClef: tuple[str, str],
+    measureDivs: int,
+    divisions: int,
+) -> dict[int, tuple[str, str]]:
+    if not evts or divisions <= 0 or measureDivs < 2 * divisions:
+        return {}
+    nBeats = measureDivs // divisions
+    byBeat: dict[int, list[int]] = {}
+    for e in evts:
+        bIdx = max(0, min(nBeats - 1, int(e[0]) // divisions))
+        byBeat.setdefault(bIdx, []).append(int(e[2]))
+    planned: dict[int, tuple[str, str]] = {}
+    curClef = startClef
+    b = 1
+    while b < nBeats:
+        cand = _beatNeedsClefSwitch(byBeat.get(b, []), curClef)
+        if cand is not None and (b + 1) < nBeats and _beatNeedsClefSwitch(byBeat.get(b + 1, []), curClef) == cand:
+            planned[b * divisions] = cand
+            curClef = cand
+            b += 2
+            continue
+        b += 1
+    return planned
+
+
+def resolveChordArticulation(chordGroup: list[_MeasureEvent]) -> str:
+    best = "none"
+    bestPrio = 0
+    for ev in chordGroup:
+        art = str(ev[6])
+        prio = _ARTICULATION_PRIORITY.get(art, 0)
+        if prio > bestPrio:
+            best, bestPrio = art, prio
+    return best
+
+
+def reducePedalActionsAtDiv(actions: list[str]) -> list[str]:
+    cur: str | None = None
+    for act in actions:
+        cur = act if cur is None else _PEDAL_PAIR_REDUCE.get((cur, act), act)
+    return [cur] if cur is not None else []
+
+
+def emitMidBarClefsUpTo(
+    measureEl: ET.Element,
+    staffNum: int | None,
+    midBarClefs: dict[int, tuple[str, str]],
+    usedMidClefs: set[int],
+    posDiv: int,
+) -> None:
+    if not midBarClefs:
+        return
+    for d in sorted(midBarClefs):
+        if d <= posDiv and d not in usedMidClefs:
+            sign, line = midBarClefs[d]
+            attr = ET.SubElement(measureEl, "attributes")
+            clef = ET.SubElement(attr, "clef", number=str(staffNum)) if staffNum is not None else ET.SubElement(attr, "clef")
+            ET.SubElement(clef, "sign").text, ET.SubElement(clef, "line").text = sign, line
+            usedMidClefs.add(d)
+
+
+def resolveTokenTupletStyle(
+    staffNum: int | None,
+    divisions: int,
+    sharedTupletBeats: set[int],
+    simileState: list[object] | None,
+    isRest: bool,
+    isTrip: bool,
+    tMark: str | None,
+    tokPosDiv: int,
+    tokBeams: list[tuple[int, str]],
+    tAct: int,
+    tNor: int,
+) -> tuple[str | None, str | None]:
+    if not isTrip:
+        if simileState is not None and not isRest:
+            simileState[0] = (1, 1)
+            simileState[1] = 0
+        return None, None
+    if tMark != "start":
+        return None, None
+    return resolveTupletStyle(
+        staffNum, tokPosDiv, divisions, sharedTupletBeats,
+        bool(tokBeams) and not isRest, (tAct, tNor), simileState,
+    )
+
+
+def _neighborDirStep(cPitch: int, prevP: list[int], nextP: list[int]) -> int:
+    if (cPitch + 1) in nextP:
+        return 1
+    if (cPitch - 1) in nextP:
+        return -1
+    if (cPitch - 1) in prevP:
+        return 1
+    if (cPitch + 1) in prevP:
+        return -1
+    return 0
+
+
+def resolveNeighborMelodicDir(
+    cPitch: int,
+    isChord: bool,
+    nChord: int,
+    prevP: list[int],
+    nextP: list[int],
+    beatPcDir: dict[int, int] | None = None,
+    tsStart: bool = False,
+    tsStop: bool = False,
+    tiedPitchDir: dict[int, int] | None = None,
+) -> int:
+    if tsStop and tiedPitchDir is not None and cPitch in tiedPitchDir:
+        return tiedPitchDir[cPitch]
+    pc = int(cPitch) % 12
+    if beatPcDir is not None and pc in beatPcDir:
+        mDir = beatPcDir[pc]
+    else:
+        mDir = 0 if (isChord or nChord > 2) else _neighborDirStep(cPitch, prevP, nextP)
+        if beatPcDir is not None and mDir != 0:
+            beatPcDir[pc] = mDir
+    if tsStart and tiedPitchDir is not None:
+        tiedPitchDir[cPitch] = mDir
+    return mDir
+
+
+def appendScoreDefaults(scoreEl: ET.Element, isGrandStaff: bool = True) -> None:
+    defaults = ET.SubElement(scoreEl, "defaults")
+    scaling = ET.SubElement(defaults, "scaling")
+    ET.SubElement(scaling, "millimeters").text = "7.0556"
+    ET.SubElement(scaling, "tenths").text = "40"
+    sysLayout = ET.SubElement(defaults, "system-layout")
+    ET.SubElement(sysLayout, "system-distance").text = "115"
+    ET.SubElement(sysLayout, "top-system-distance").text = "90"
+    staffLayout = ET.SubElement(defaults, "staff-layout")
+    ET.SubElement(staffLayout, "staff-distance").text = "85" if isGrandStaff else "70"
+
+
+def _patchStyleTag(xmlText: str, tag: str, value: str) -> tuple[str, bool]:
+    pattern = rf"<{tag}>[^<]*</{tag}>"
+    replacement = f"<{tag}>{value}</{tag}>"
+    if re.search(pattern, xmlText):
+        updated = re.sub(pattern, replacement, xmlText, count=1)
+        return updated, updated != xmlText
+    if "</Style>" in xmlText:
+        return xmlText.replace("</Style>", f"  {replacement}\n</Style>", 1), True
+    return xmlText, False
+
+
+def _copyZipInfoDet(info: zipfile.ZipInfo) -> zipfile.ZipInfo:
+    zi = zipfile.ZipInfo(filename=info.filename, date_time=_DETERMINISTIC_ZIP_DATE)
+    zi.compress_type = info.compress_type
+    zi.external_attr = info.external_attr
+    zi.create_system = info.create_system
+    zi.extra = info.extra
+    zi.comment = info.comment
+    zi.flag_bits = info.flag_bits
+    return zi
+
+
+def _extractXmlTupletMeta(xmlPath: Path | None) -> dict[tuple[int, int, int], tuple[str | None, str | None]]:
+    if xmlPath is None or not xmlPath.exists():
+        return {}
+    xmlRoot = ET.parse(xmlPath).getroot()
+    out: dict[tuple[int, int, int], tuple[str | None, str | None]] = {}
+    for mIdx, m in enumerate(xmlRoot.findall("./part/measure")):
+        cntBySt: dict[int, int] = {}
+        for n in m.findall("note"):
+            st = int(n.findtext("staff") or "1")
+            for t in n.findall("./notations/tuplet"):
+                if t.attrib.get("type") == "start":
+                    ti = cntBySt.get(st, 0)
+                    cntBySt[st] = ti + 1
+                    place, showNum = t.attrib.get("placement"), t.attrib.get("show-number")
+                    if place in ("above", "below") or showNum == "none":
+                        out[(st, mIdx, ti)] = (place, showNum)
+    return out
+
+
+def _patchMscxTuplets(mscxBytes: bytes, xmlMeta: dict[tuple[int, int, int], tuple[str | None, str | None]]) -> tuple[bytes, bool]:
+    if not xmlMeta:
+        return mscxBytes, False
+    root = ET.fromstring(mscxBytes)
+    changed = False
+    for stIdx, st in enumerate(root.findall("./Score/Staff"), 1):
+        for mIdx, m in enumerate(st.findall("Measure")):
+            for ti, tup in enumerate(m.findall(".//Tuplet")):
+                meta = xmlMeta.get((stIdx, mIdx, ti))
+                if meta is None:
+                    continue
+                place, showNum = meta
+                if place in ("above", "below"):
+                    dEl = tup.find("direction")
+                    if dEl is None:
+                        dEl = ET.SubElement(tup, "direction")
+                    dEl.text = "up" if place == "above" else "down"
+                    changed = True
+                if showNum == "none":
+                    ntEl = tup.find("numberType")
+                    if ntEl is None:
+                        ntEl = ET.SubElement(tup, "numberType")
+                    ntEl.text = "2"
+                    btEl = tup.find("bracketType")
+                    if btEl is None:
+                        btEl = ET.SubElement(tup, "bracketType")
+                    btEl.text = "2"
+                    changed = True
+    if not changed:
+        return mscxBytes, False
+    ET.indent(root, space="  ")
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n").encode("utf-8"), True
+
+
+def _applyMsczEntryPatches(
+    entries: list[tuple[zipfile.ZipInfo, bytes]],
+    xmlMeta: dict[tuple[int, int, int], tuple[str | None, str | None]],
+    maxAkkoladeDistance: float,
+    staffDistance: float,
+) -> tuple[list[tuple[zipfile.ZipInfo, bytes]], bool]:
+    newEntries: list[tuple[zipfile.ZipInfo, bytes]] = []
+    anyChanged = False
+    for info, data in entries:
+        low = info.filename.lower()
+        if low.endswith(".mss"):
+            txt = data.decode("utf-8", errors="replace")
+            txt, ch1 = _patchStyleTag(txt, "maxAkkoladeDistance", f"{maxAkkoladeDistance:.1f}")
+            txt, ch2 = _patchStyleTag(txt, "staffDistance", f"{staffDistance:.1f}")
+            if ch1 or ch2:
+                data, anyChanged = txt.encode("utf-8"), True
+        elif low.endswith(".mscx") and "/" not in low and "\\" not in low and xmlMeta:
+            data, chT = _patchMscxTuplets(data, xmlMeta)
+            anyChanged = anyChanged or chT
+        newEntries.append((info, data))
+    return newEntries, anyChanged
+
+
+def patchMsczLayoutStyle(
+    msczPath: str | Path,
+    maxAkkoladeDistance: float = 12.0,
+    staffDistance: float = 8.5,
+    xmlPath: Path | None = None,
+) -> bool:
+    dst = Path(msczPath)
+    if not dst.exists():
+        return False
+    with zipfile.ZipFile(dst, "r") as zin:
+        entries = [(info, zin.read(info.filename)) for info in zin.infolist()]
+    xmlMeta = _extractXmlTupletMeta(xmlPath)
+    newEntries, anyChanged = _applyMsczEntryPatches(entries, xmlMeta, maxAkkoladeDistance, staffDistance)
+    if not anyChanged:
+        return False
+    fd, tmpStr = tempfile.mkstemp(dir=dst.parent, prefix=f".{dst.stem}.", suffix=".mscz.stytmp")
+    os.close(fd)
+    tmpPath = Path(tmpStr)
+    try:
+        with zipfile.ZipFile(tmpPath, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+            for info, data in newEntries:
+                zout.writestr(_copyZipInfoDet(info), data)
+        os.replace(tmpPath, dst)
+    except Exception:
+        if tmpPath.exists():
+            tmpPath.unlink()
+        raise
+    return True

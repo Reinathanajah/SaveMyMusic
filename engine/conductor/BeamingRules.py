@@ -31,6 +31,7 @@ class BeamableToken:
     noteType: str
     isRest: bool = False
     tupletGroup: str | int | None = None
+    breakBefore: bool = False
 
     def __post_init__(self) -> None:
         if self.startDiv < 0:
@@ -138,7 +139,13 @@ def _collectBeamableRuns(
         grp = _groupIndexForToken(tok, groups) if lvl > 0 else -1
         tKey = _tupletKey(tok)
         if lvl > 0 and grp >= 0:
-            contiguous = bool(curRun) and grp == curGroup and tok.startDiv == prevEnd and tKey == curTuplet
+            contiguous = (
+                bool(curRun)
+                and not tok.breakBefore
+                and grp == curGroup
+                and tok.startDiv == prevEnd
+                and tKey == curTuplet
+            )
             if contiguous:
                 curRun.append(idx)
             else:
