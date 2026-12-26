@@ -3,6 +3,10 @@ from __future__ import annotations
 import numpy as np
 from pydantic import Field
 
+from engine.conductor.ExcitationCurve import (
+    computeDeconfoundedExcitationCurve,
+    detectTransientSpikes,
+)
 from engine.conductor.PopulisConsensus import (  # noqa: F401
     PopulisBarDescriptor, _enforceScalarRunErgonomics, _runPopulisNodeConsensus,
 )
@@ -39,7 +43,7 @@ from engine.coupled.StateTensor import StateTensor
 from engine.ingress.HallReverb import HallAcousticProfile
 from engine.Schema import (
     CamelModel, CandidateNoteGraph, FormMarkerEvent, HairpinEvent,
-    InstrumentationPreset, MixerSolution, NoteEvent,
+    InstrumentationPreset, MixerSolution, NoteEvent, TransientDynamicEvent,
 )
 from engine.structure.BarGridSSOT import resolveBeatStepForMeter
 from engine.synthesis.SphereManifold import (
@@ -183,6 +187,7 @@ def _buildSphereHairpinsForPreset(
     suddenBars: set[int],
     beatsPerBar: int,
     activeNotes: list[NoteEvent] | None = None,
+    excCurveLDyn: np.ndarray | None = None,
 ) -> tuple[list[HairpinEvent], int, int, int]:
     notesForLead = activeNotes if activeNotes is not None else baseGraph.notes
     leadId = _selectSphereLeadInstrument(preset, notesForLead)
@@ -197,6 +202,7 @@ def _buildSphereHairpinsForPreset(
         suddenBars=suddenBars,
         beatsPerBar=beatsPerBar,
         leadInstrumentId=leadId,
+        excCurveLDyn=excCurveLDyn,
     )
 
 
@@ -239,6 +245,8 @@ def _assembleGcOutput(
     hiddenBeatDyns: list[str], connectedBars: list[SphereBarNode], preferredGrids: dict[int, str],
     populisDescs: list[PopulisBarDescriptor], suddenBeats: set[int], suddenBars: set[int],
     metrics: dict[str, float | int], syncedBeatTimes: list[float] | None = None,
+    transientDynamics: list[TransientDynamicEvent] | None = None,
+    beatDynsByInst: dict[str, list[str]] | None = None,
 ) -> tuple[CandidateNoteGraph, SphereManifoldProfile, GlobalControllerReport]:
     counts, velSpread = _countNotesByInst(finalNotes, preset)
     connectedProfile = baseProfile.model_copy(update={"beatTemposBpm": smoothBeatBpms, "bars": connectedBars})
@@ -261,6 +269,8 @@ def _assembleGcOutput(
             "notes": finalNotes, "notesPerInstrument": counts, "hairpins": sphereHairpins,
             "beatTimesSec": syncedBeatTimes if syncedBeatTimes is not None else list(baseGraph.beatTimesSec),
             "beatTemposBpm": smoothBeatBpms, "beatPlaybackDynamics": hiddenBeatDyns,
+            "beatPlaybackDynamicsByInstrument": beatDynsByInst if beatDynsByInst is not None else {},
+            "transientDynamics": transientDynamics if transientDynamics is not None else [],
             "sphereProfile": connectedProfile.model_dump(), "populisPreferredGrids": preferredGrids,
             "populisMotifAnchors": {
                 d.measureNumber: d.motifAnchorBar for d in populisDescs if d.motifAnchorBar is not None
@@ -269,6 +279,48 @@ def _assembleGcOutput(
         }
     )
     return updatedGraph, connectedProfile, gcReport
+
+
+def _solvePlaybackAndHairpins(
+    baseGraph: CandidateNoteGraph,
+    audio: np.ndarray,
+    preset: InstrumentationPreset,
+    sampleRate: int,
+    shapedNotes: list[NoteEvent],
+    beatSpans: list[tuple[float, float]],
+    smoothBeatRmsDb: np.ndarray,
+    printedBarDyns: list[str],
+    suddenBeats: set[int],
+    suddenBars: set[int],
+    beatsPerBar: int,
+    nBeats: int,
+    stateTensor: StateTensor | None,
+) -> tuple[list[str], int, list[HairpinEvent], int, int, int, list[TransientDynamicEvent], dict[str, list[str]]]:
+    primaryArch = _resolveDominantArchetype(preset, shapedNotes)
+    if nBeats > 0:
+        hiddenBeatDyns, hiddenDynTransitions = solveMusesoundsInverseBeatDynamics(
+            shapedNotes, baseGraph.pedals, beatSpans, smoothBeatRmsDb,
+            suddenBeats, suddenBars, beatsPerBar, primaryArch, hysteresisDb=3.4,
+            printedBarDyns=printedBarDyns,
+        )
+        breakBeats = {b for b in suddenBeats if 0 < b < nBeats} | {m * beatsPerBar for m in suddenBars if 0 < m * beatsPerBar < nBeats}
+        excCurveLDyn, _, _ = computeDeconfoundedExcitationCurve(
+            shapedNotes, baseGraph.pedals, beatSpans[:nBeats], smoothBeatRmsDb[:nBeats], breakBeats
+        )
+    else:
+        hiddenBeatDyns, hiddenDynTransitions = [], 0
+        excCurveLDyn = np.zeros(0, dtype=np.float64)
+    if stateTensor is not None and "excCurveLDyn" not in stateTensor.slots:
+        stateTensor.commitSlot("excCurveLDyn", "GlobalController", excCurveLDyn)
+    leadId = _selectSphereLeadInstrument(preset, shapedNotes)
+    transientDyns = detectTransientSpikes(shapedNotes, audio, sampleRate, beatSpans[:nBeats], leadId) if (leadId and nBeats >= 3) else []
+    beatDynsByInst = {leadId: list(hiddenBeatDyns)} if (leadId and hiddenBeatDyns) else {}
+    sphereHairpins, nSpPrint, nSpPerf, nSpKnots = _buildSphereHairpinsForPreset(
+        baseGraph, preset, hiddenBeatDyns, hiddenDynTransitions,
+        beatSpans, smoothBeatRmsDb, printedBarDyns, suddenBeats, suddenBars, beatsPerBar,
+        activeNotes=shapedNotes, excCurveLDyn=excCurveLDyn if nBeats > 0 else None,
+    )
+    return hiddenBeatDyns, hiddenDynTransitions, sphereHairpins, nSpPrint, nSpPerf, nSpKnots, transientDyns, beatDynsByInst
 
 
 def runGlobalController(
@@ -294,26 +346,12 @@ def runGlobalController(
     if baseGraph.timeSigDen <= 0 or baseGraph.timeSigNum <= 0:
         raise ValueError(f"Invalid time signature {baseGraph.timeSigNum}/{baseGraph.timeSigDen}")
     bts = baseGraph.beatTimesSec
-    beatsPerBar = max(
-        1,
-        int(
-            round(
-                resolveBeatStepForMeter(
-                    int(baseGraph.timeSigNum),
-                    int(baseGraph.timeSigDen),
-                    bts,
-                    60.0 / max(15.0, float(baseGraph.tempoBpm)),
-                    None,
-                )
-            )
-        ),
-    )
+    beatsPerBar = max(1, int(round(resolveBeatStepForMeter(int(baseGraph.timeSigNum), int(baseGraph.timeSigDen), bts, 60.0 / max(15.0, float(baseGraph.tempoBpm)), None))))
     nBeats = len(baseProfile.beatTemposBpm)
     nBars = max(1, len(baseProfile.bars) if baseProfile.bars else baseProfile.totalBars)
 
     barRmsDb = np.array([bn.rmsDb for bn in baseProfile.bars], dtype=np.float64) if baseProfile.bars else np.full(nBars, -24.0)
     barNoteCounts, barPeakVel = _collectBarVelocityStats(ergNotes, bts, baseGraph.tempoBpm, nBars, beatsPerBar)
-
     suddenBeats, suddenBars = _detectIntentionalBreakpoints(
         baseProfile.beatTemposBpm, barRmsDb, barPeakVel, beatsPerBar, baseGraph.formMarkers,
         regimeBoundariesSec=baseGraph.regimeBoundariesSec, beatTimesSec=bts, tempoBpm=baseGraph.tempoBpm,
@@ -321,43 +359,24 @@ def runGlobalController(
     smoothBeatBpms, jitterBefore, jitterAfter, driftMs = _smoothConnectedTempoWave(
         baseProfile.beatTemposBpm, suddenBeats, _fermataBeatIndices(baseGraph.formMarkers, beatsPerBar, nBeats), 1.65
     )
-
-    beatSpans, rawBeatRmsDb = _measureBeatSpansAndRms(
-        audio, sampleRate, bts, baseGraph.durationSec, baseGraph.tempoBpm, max(1, nBeats)
-    )
+    beatSpans, rawBeatRmsDb = _measureBeatSpansAndRms(audio, sampleRate, bts, baseGraph.durationSec, baseGraph.tempoBpm, max(1, nBeats))
     smoothBeatRmsDb = _smoothConnectedEnergyWave(rawBeatRmsDb, suddenBeats, suddenBars, beatsPerBar, 1.35)
-    connectedBars, phisArr = _smoothSphereBarNodes(
-        baseProfile.bars, smoothBeatBpms, suddenBars, nBars, beatsPerBar
-    )
-    printedBarDyns, dynChanges = _solveGlobalPrintedDynamics(
-        nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars, minHoldBars=4
-    )
+    connectedBars, phisArr = _smoothSphereBarNodes(baseProfile.bars, smoothBeatBpms, suddenBars, nBars, beatsPerBar)
+    printedBarDyns, dynChanges = _solveGlobalPrintedDynamics(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars, minHoldBars=4)
 
     posteriorView = _buildAlignedPosteriorProxy(graph.notes, ergNotes, stateTensor)
-    effPresetCount = 1 if isSoloTwoStaff else len(preset.instruments)
     shapedNotes = _shapeConnectedNoteVelocities(
         ergNotes, beatSpans, smoothBeatRmsDb, phisArr, printedBarDyns,
         suddenBeats, suddenBars, nBars, beatsPerBar, isSoloTwoStaff,
-        stateTensor=posteriorView, mixerSolution=mixerSolution, nPresetInstruments=effPresetCount,
+        stateTensor=posteriorView, mixerSolution=mixerSolution,
+        nPresetInstruments=(1 if isSoloTwoStaff else len(preset.instruments)),
         flagTopVoiceFn=_flagTopVoiceNotes,
     )
-    primaryArch = _resolveDominantArchetype(preset, shapedNotes)
-    if nBeats > 0:
-        hiddenBeatDyns, hiddenDynTransitions = solveMusesoundsInverseBeatDynamics(
-            shapedNotes, baseGraph.pedals, beatSpans, smoothBeatRmsDb,
-            suddenBeats, suddenBars, beatsPerBar, primaryArch, hysteresisDb=3.4,
-            printedBarDyns=printedBarDyns,
-        )
-    else:
-        hiddenBeatDyns, hiddenDynTransitions = [], 0
-    sphereHairpins, nSpPrint, nSpPerf, nSpKnots = _buildSphereHairpinsForPreset(
-        baseGraph, preset, hiddenBeatDyns, hiddenDynTransitions,
-        beatSpans, smoothBeatRmsDb, printedBarDyns, suddenBeats, suddenBars, beatsPerBar,
-        activeNotes=shapedNotes,
+    hiddenBeatDyns, hiddenDynTransitions, sphereHairpins, nSpPrint, nSpPerf, nSpKnots, transientDyns, beatDynsByInst = _solvePlaybackAndHairpins(
+        baseGraph, audio, preset, sampleRate, shapedNotes, beatSpans, smoothBeatRmsDb,
+        printedBarDyns, suddenBeats, suddenBars, beatsPerBar, nBeats, stateTensor,
     )
-    motifGraph = buildScoreMotifGraph(
-        notes=shapedNotes, nBars=nBars, beatTimesSec=bts, tempoBpm=baseGraph.tempoBpm, beatsPerBar=beatsPerBar,
-    )
+    motifGraph = buildScoreMotifGraph(notes=shapedNotes, nBars=nBars, beatTimesSec=bts, tempoBpm=baseGraph.tempoBpm, beatsPerBar=beatsPerBar)
     finalNotes, preferredGrids, populisDescs, artCleared = _runPopulisNodeConsensus(
         shapedNotes, nBars, bts, baseGraph.tempoBpm, beatsPerBar, suddenBars, motifGraph=motifGraph,
     )
@@ -369,4 +388,6 @@ def runGlobalController(
             oct_fixed=octFixed, flips_fixed=flipsFixed, art_cleared=artCleared, dyn_changes=dynChanges,
             hidden_dyn_transitions=hiddenDynTransitions, n_sp_print=nSpPrint, n_sp_perf=nSpPerf, n_sp_knots=nSpKnots,
         ),
+        transientDynamics=transientDyns,
+        beatDynsByInst=beatDynsByInst,
     )

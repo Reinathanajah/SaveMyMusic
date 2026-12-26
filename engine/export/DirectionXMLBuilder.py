@@ -14,6 +14,7 @@ _BAR_STYLE_PRIORITY: tuple[tuple[str, str], ...] = (
     ("double_barline", "light-light"),
 )
 _VALID_WEDGE_TYPES = frozenset({"crescendo", "diminuendo", "stop", "continue"})
+_VALID_TRANSIENT_DYNAMICS = frozenset({"fz", "sfz", "fp"})
 _VALID_PEDAL_TYPES = frozenset({"start", "stop", "change", "continue", "sostenuto", "resume"})
 _VALID_OCTAVE_ACTIONS = frozenset({"up", "down", "stop", "continue"})
 _ENDING_BARLINE_ATTRS: dict[tuple[str, str], tuple[str, str]] = {
@@ -99,7 +100,7 @@ def _resolveOctavePlacementAndNumber(
 def _appendDynamicDirection(
     measureEl: ET.Element, dynamic: str, staffNum: int | None = None, hidden: bool = False,
 ) -> None:
-    dyn = dynamic if dynamic in _VALID_DYNAMICS else "mf"
+    dyn = dynamic if (dynamic in _VALID_DYNAMICS or dynamic in _VALID_TRANSIENT_DYNAMICS) else "mf"
     direction = ET.SubElement(measureEl, "direction", placement="below")
     dt = ET.SubElement(direction, "direction-type")
     dynEl = ET.SubElement(dt, "dynamics")

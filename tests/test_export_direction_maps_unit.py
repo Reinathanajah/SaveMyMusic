@@ -301,3 +301,20 @@ def test_b5_08_b5_11_urtext_pedal_isolated_blip_drop_and_boundary_tre_corde_adva
     assert "tre corde" not in unaMap.get(3, {}).get(96, []), f"Boundary tre corde stayed at Bar 4 @96: {unaMap}"
     assert "tre corde" in unaMap.get(4, {}).get(0, []), f"Boundary tre corde did not advance to Bar 5 @0: {unaMap}"
 
+
+def test_cp3a_zero_div_touching_hairpins_preserve_exact_midpoint_posdiv() -> None:
+    """[CP3A R-06b] Mid-measure touching hairpins [0..48] + [48..96] must share exact posDiv=48 (0-div touching, no 47 trim)."""
+    gTouch = _baseGraph(
+        durationSec=4.0,
+        hairpins=[
+            HairpinEvent(instrumentId="piano_rh", startSec=0.0, endSec=1.0, wedgeType="crescendo", hidden=True),
+            HairpinEvent(instrumentId="piano_rh", startSec=1.0, endSec=2.0, wedgeType="diminuendo", hidden=True),
+        ],
+    )
+    starts, stops = _buildWedgeMaps(gTouch, {"piano_rh"}, measureDivs=96, totalMeasures=2, divisions=24)
+    assert starts[("piano_rh", 0)].get(0) == ("crescendo", True)
+    assert stops[("piano_rh", 0)].get(48) is True, f"Mid-measure stop trimmed away from 48: {stops}"
+    assert 47 not in stops[("piano_rh", 0)], f"Legacy 1-div gap trim still active at div 47: {stops}"
+    assert starts[("piano_rh", 0)].get(48) == ("diminuendo", True)
+    assert stops[("piano_rh", 0)].get(96) is True
+

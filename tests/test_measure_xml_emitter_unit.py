@@ -350,3 +350,64 @@ def test_b5_11_fermata_bar_boundary_tre_corde_zero_negative_offset() -> None:
     assert not endHidDyns, f"Bogus post-barline hidden dynamic emitted at @96 after wedge stop: {ET.tostring(mWedgeEnd, 'unicode')}"
 
 
+def test_cp3a_zero_gap_touching_transient_fz_fp_and_tie_slur_clash() -> None:
+    """[CP3A R-06b + N5 + E7] 0-div touching wedge order, transient fz/fp non-mutation, and 0 tie_slur_clash on multi-chunk legato."""
+    mTouch = ET.Element("measure", number="5")
+    dynState: list[str | None] = ["mf"]
+    lastPlaybackDyn: list[str | None] = ["mf"]
+    activeWedge = [False]
+    _emitVoiceMeasure(
+        mTouch,
+        events=[_ev(0, 24, 60, dyn="mf"), _ev(24, 48, 62, dyn="mf"), _ev(48, 72, 64, dyn="f"), _ev(72, 96, 62, dyn="f")],
+        measureDivs=96,
+        voice=1,
+        divisions=24,
+        dynState=dynState,
+        wedgeStarts={0: ("crescendo", True), 48: ("diminuendo", True)},
+        wedgeStops={48: True, 96: True},
+        activeWedgeState=activeWedge,
+        hiddenBeatDynamics={0: "mf", 48: "ff", 72: "mf"},
+        lastPlaybackDyn=lastPlaybackDyn,
+        transientDyns={24: "fz", 72: "fp"},
+        staffNum=1,
+    )
+    seqKinds: list[str] = []
+    for ch in mTouch:
+        if ch.tag == "direction":
+            w = ch.find("./direction-type/wedge")
+            d = ch.find("./direction-type/dynamics")
+            if w is not None:
+                seqKinds.append(f"w:{w.attrib['type']}")
+            elif d is not None:
+                seqKinds.append(f"d:{next(iter(d)).tag}")
+    assert seqKinds.index("w:stop") < seqKinds.index("w:diminuendo"), f"0-div touching wedge order inverted: {seqKinds}"
+    assert "d:fz" in seqKinds and "d:fp" in seqKinds, f"Transient fz/fp missing from MusicXML: {seqKinds}"
+    assert dynState[0] == "f", f"Transient fp/fz corrupted dynState: {dynState}"
+    assert lastPlaybackDyn[0] in ("f", "ff", "mf"), f"Transient fp/fz corrupted lastPlaybackDyn: {lastPlaybackDyn}"
+    assert activeWedge[0] is False
+
+    # E7:tie_slur_clash fix: multi-chunk legato note [0..60] (48+12) starting a slur MUST NOT collide with tie="start" on chunk 0
+    mClash = ET.Element("measure", number="92")
+    slurState = [False]
+    _emitVoiceMeasure(
+        mClash,
+        events=[_ev(0, 60, 54, art="legato"), _ev(60, 96, 53, art="none")],
+        measureDivs=96,
+        voice=1,
+        divisions=24,
+        slurState=slurState,
+        staffNum=1,
+    )
+    fSharpChunks = [n for n in mClash.findall("note") if n.findtext("./pitch/step") == "F" and n.findtext("./pitch/alter") == "1"]
+    assert len(fSharpChunks) >= 2
+    assert fSharpChunks[0].find(".//notations/slur[@type='start']") is None, (
+        f"E7:tie_slur_clash on chunk 0 (tie=start + slur=start): {ET.tostring(fSharpChunks[0], 'unicode')}"
+    )
+    assert fSharpChunks[-1].find(".//notations/slur[@type='start']") is not None, (
+        f"Slur start missing on final tie chunk: {ET.tostring(fSharpChunks[-1], 'unicode')}"
+    )
+    eNote = [n for n in mClash.findall("note") if n.findtext("./pitch/step") == "F" and n.find("pitch/alter") is None][0]
+    assert eNote.find(".//notations/slur[@type='stop']") is not None
+    assert slurState[0] is False
+
+

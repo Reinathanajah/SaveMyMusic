@@ -93,14 +93,7 @@ def _selectNonOverlappingWedges(
     for sAbs, eAbs, wType, isHid in spans:
         if not any(not (eAbs <= aS or sAbs >= aE) for aS, aE, _, _ in accepted):
             accepted.append((sAbs, eAbs, wType, isHid))
-    ordered = sorted(accepted, key=lambda x: x[0])
-    out: list[tuple[int, int, str, bool]] = []
-    for idx, (sAbs, eAbs, wType, isHid) in enumerate(ordered):
-        hasMidCollide = idx + 1 < len(ordered) and eAbs == ordered[idx + 1][0] and eAbs % measureDivs != 0
-        if hasMidCollide and (eAbs - 1 - sAbs) >= minSpan:
-            eAbs -= 1
-        out.append((sAbs, eAbs, wType, isHid))
-    return out
+    return sorted(accepted, key=lambda x: x[0])
 
 
 def _buildWedgeMaps(
@@ -310,6 +303,27 @@ def _buildExpressionMap(
         lastBarByInst[(iid, key)] = mIdx
         usedInst.add(mIdx)
     return exprMap
+
+
+def _buildTransientDynMap(
+    graph: CandidateNoteGraph,
+    validInstIds: set[str],
+    measureDivs: int,
+    totalMeasures: int,
+    divisions: int,
+) -> dict[tuple[str, int], dict[int, str]]:
+    _validatePositiveGrid(divisions, measureDivs, totalMeasures)
+    out: dict[tuple[str, int], dict[int, str]] = {}
+    maxTotal = totalMeasures * measureDivs
+    for ev in graph.transientDynamics:
+        if ev.instrumentId not in validInstIds or not math.isfinite(float(ev.onsetSec)):
+            continue
+        absDiv = _snapToBeatOrBarline(_timeToAbsDiv(ev.onsetSec, graph, divisions), divisions, measureDivs)
+        if absDiv >= maxTotal:
+            continue
+        mIdx = absDiv // measureDivs
+        out.setdefault((ev.instrumentId, mIdx), {})[absDiv - mIdx * measureDivs] = ev.mark
+    return out
 
 
 def _buildOctaveShiftMap(

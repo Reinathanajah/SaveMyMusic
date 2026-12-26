@@ -8,7 +8,7 @@ from engine.conductor.RhythmQuantizer import splitSlotAcrossBarlines
 from engine.Config import ExportConfig
 from engine.export.DurationDecomposer import _MeasureEvent
 from engine.export.ExportDirectionMaps import (
-    _buildExpressionMap, _buildOctaveShiftMap, _buildPedalMaps, _buildWedgeMaps, _timeToAbsDiv,
+    _buildExpressionMap, _buildOctaveShiftMap, _buildPedalMaps, _buildTransientDynMap, _buildWedgeMaps, _timeToAbsDiv,
 )
 from engine.export.OrnamentXMLBuilder import buildOrnamentEmitMaps
 from engine.Schema import CandidateNoteGraph, FormMarkerEvent, GraceNoteSpec, InstrumentationPreset, OrnamentEvent, TempoChangeEvent
@@ -39,6 +39,7 @@ class _ScoreMaps:
     arpMaps: dict[tuple[str, int, int], dict[tuple[int, int], tuple[str, int]]]
     graceMaps: dict[tuple[str, int, int], dict[int, list[GraceNoteSpec]]]
     cadenzaByStaffBar: dict[tuple[str, int], OrnamentEvent]
+    transientDynMap: dict[tuple[str, int], dict[int, str]]
 
 
 def _computeTotalMeasures(
@@ -193,6 +194,7 @@ def _prepareScoreMaps(
     hiddenTempo = {} if editorialUrtext else _buildBeatIndexedMap(graph.beatTemposBpm, measureDivs, totalMeasures, divPerBeat, float)
     hiddenDyn = {} if editorialUrtext else _buildBeatIndexedMap(graph.beatPlaybackDynamics, measureDivs, totalMeasures, divPerBeat, str)
     arpMaps, graceMaps, cadenzaByStaffBar = buildOrnamentEmitMaps(graph, measureDivs, totalMeasures)
+    transientDynMap = _buildTransientDynMap(graph, validInstIds, measureDivs, totalMeasures, divisions)
     return _ScoreMaps(
         totalMeasures=totalMeasures, measureDivs=measureDivs, divisions=divisions, buckets=buckets,
         wedgeStartsMap=wedgeStarts, wedgeStopsMap=wedgeStops, tempoChangeByMeasure=tempoChangeByM,
@@ -200,5 +202,5 @@ def _prepareScoreMaps(
         unaCordaMapByMeasure=unaMap, octaveMap=octaveMap, hiddenTempoByMeasure=hiddenTempo,
         hiddenDynByMeasure=hiddenDyn, formByMeasure=formByM,
         useSphereVelocity=(False if editorialUrtext else ((graph.sphereProfile is not None) or bool(graph.beatTemposBpm))),
-        arpMaps=arpMaps, graceMaps=graceMaps, cadenzaByStaffBar=cadenzaByStaffBar,
+        arpMaps=arpMaps, graceMaps=graceMaps, cadenzaByStaffBar=cadenzaByStaffBar, transientDynMap=transientDynMap,
     )

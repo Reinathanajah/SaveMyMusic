@@ -52,10 +52,12 @@ def _closeOpenSlurBeforeRest(ctx: _MeasureEmitContext, plan: list[tuple]) -> Non
     if lastIdx >= 0:
         atkIdx = _findSlurAttackChunkIdx(plan, lastIdx)
         atkSpec = plan[atkIdx][10][0]
+        endSpec = plan[lastIdx][10][0]
         if atkSpec[5] and not atkSpec[6]:
             plan[atkIdx][10][0] = (*atkSpec[:5], False, atkSpec[6], *atkSpec[7:])
+        elif endSpec[5] and not endSpec[6]:
+            plan[lastIdx][10][0] = (*endSpec[:5], False, endSpec[6], *endSpec[7:])
         else:
-            endSpec = plan[lastIdx][10][0]
             plan[lastIdx][10][0] = (*endSpec[:6], True, *endSpec[7:])
     ctx.slurState[0] = False
 
@@ -93,10 +95,12 @@ class _MeasureEmitContext:
     closeSlurAtMeasureEnd: bool = False
     arpMap: dict[tuple[int, int], tuple[str, int]] = field(default_factory=dict)
     graceMap: dict[int, list[GraceNoteSpec]] = field(default_factory=dict)
+    trEvts: dict[int, str] = field(default_factory=dict)
     usedPDivs: set[int] = field(default_factory=set)
     usedODivs: set[int] = field(default_factory=set)
     usedUDivs: set[int] = field(default_factory=set)
     usedHdDivs: set[int] = field(default_factory=set)
+    usedTrDivs: set[int] = field(default_factory=set)
     usedWedgeStarts: set[int] = field(default_factory=set)
     usedWedgeStops: set[int] = field(default_factory=set)
 
@@ -151,6 +155,12 @@ class _MeasureEmitContext:
                 self.usedODivs.add(d)
         self._emitOffsetDirections(self.pEvts, self.usedPDivs, posDiv, cursorDiv, isPedal=True)
         self._emitOffsetDirections(self.uEvts, self.usedUDivs, posDiv, cursorDiv, isPedal=False)
+
+    def emitTransientDynsUpTo(self, posDiv: int) -> None:
+        for d in sorted(self.trEvts):
+            if d <= posDiv and d not in self.usedTrDivs:
+                _appendDynamicDirection(self.measureEl, self.trEvts[d], staffNum=self.staffNum)
+                self.usedTrDivs.add(d)
 
     def collectChronologicalWedgesUpTo(self, posDiv: int, collectStarts: bool = True) -> list[tuple[int, int, object]]:
         """Collect `(div, kind, payload)` where `kind=0` is stop and `kind=1` is start, sorted chronologically."""
@@ -271,11 +281,7 @@ def _emitSplitEmptyMeasure(ctx: _MeasureEmitContext, midCuts: list[int]) -> None
         ctx.emitTokenTempo(tokIdx, posDiv, d, isFerm=isFerm)
         ctx.emitInlineDirectionsUpTo(posDiv)
         _emitWedgeAndDynGroup(ctx, posDiv, ctx.collectChronologicalWedgesUpTo(posDiv, collectStarts=True), None)
-        _appendNoteElement(
-            ctx.measureEl, None, d, nt, dots, ctx.voice, isTriplet=isTrip,
-            tripletNormalType=tupletNormTypes[tokIdx], tupletMark=tupletMarks[tokIdx],
-            tupletActual=tAct, tupletNormal=tNor, fermata=isFerm, staffNum=ctx.staffNum,
-        )
+        _appendNoteElement(ctx.measureEl, None, d, nt, dots, ctx.voice, isTriplet=isTrip, tripletNormalType=tupletNormTypes[tokIdx], tupletMark=tupletMarks[tokIdx], tupletActual=tAct, tupletNormal=tNor, fermata=isFerm, staffNum=ctx.staffNum)
 
 
 def _emitEmptyVoiceMeasure(ctx: _MeasureEmitContext) -> None:
@@ -286,17 +292,11 @@ def _emitEmptyVoiceMeasure(ctx: _MeasureEmitContext) -> None:
         ctx.emitTokenTempo(0, 0, ctx.measureDivs, isFerm=ctx.fermataEnd)
         ctx.emitInlineDirectionsUpTo(0)
         _emitWedgeAndDynGroup(ctx, 0, ctx.collectChronologicalWedgesUpTo(0, collectStarts=True), None)
-        _appendNoteElement(
-            ctx.measureEl, None, ctx.measureDivs, "whole", 0, ctx.voice,
-            fermata=ctx.fermataEnd, staffNum=ctx.staffNum, measureRest=True,
-        )
+        _appendNoteElement(ctx.measureEl, None, ctx.measureDivs, "whole", 0, ctx.voice, fermata=ctx.fermataEnd, staffNum=ctx.staffNum, measureRest=True)
     else:
         _emitSplitEmptyMeasure(ctx, midCuts)
     ctx.emitInlineDirectionsUpTo(ctx.measureDivs + 1, curCursorDiv=ctx.measureDivs)
-    _emitWedgeAndDynGroup(
-        ctx, ctx.measureDivs, ctx.collectChronologicalWedgesUpTo(ctx.measureDivs + 1, collectStarts=True), None,
-        emitHiddenDyn=False,
-    )
+    _emitWedgeAndDynGroup(ctx, ctx.measureDivs, ctx.collectChronologicalWedgesUpTo(ctx.measureDivs + 1, collectStarts=True), None, emitHiddenDyn=False)
 
 
 def _appendRestGap(
@@ -304,9 +304,7 @@ def _appendRestGap(
     emittedTokens: list[BeamableToken], plan: list[tuple],
 ) -> int:
     _closeOpenSlurBeforeRest(ctx, plan)
-    for d, nt, dots, isTrip, tNorm in _decomposeWithMidpoint(
-        cursor, gapDivs, ctx.measureDivs, ctx.timeSigNum, ctx.timeSigDen, isRest=True
-    ):
+    for d, nt, dots, isTrip, tNorm in _decomposeWithMidpoint(cursor, gapDivs, ctx.measureDivs, ctx.timeSigNum, ctx.timeSigDen, isRest=True):
         wEvents = ctx.collectChronologicalWedgesUpTo(cursor, collectStarts=collectStarts)
         emittedTokens.append(BeamableToken(cursor, d, nt, isRest=True))
         plan.append((True, cursor, d, nt, dots, isTrip, tNorm, None, wEvents, [], []))
@@ -358,23 +356,16 @@ def _buildSingleNoteSpec(
     tsStop = (not isFirst) or (cTStop and allowTieFromPrev)
     tsStart = (not isLast) or (cTStart and allowTieToNext)
     dynPct = _computeNoteDynPct(cVel, emitNoteVelocity, isFirst, tsStop)
-    effArt = cArt if (isFirst and not (cArt == "staccato" and tsStart)) else "none"
-    return (
-        cPitch, tsStart, tsStop, not isLead, effArt,
-        slurStartFlag and isFirst and isLead,
-        slurStopFlag and isLast and isLead,
-        dynPct, bool(cRed),
-    )
+    effArt = cArt if (isFirst and not (cArt in ("staccato", "staccatissimo") and tsStart)) else "none"
+    slStart = slurStartFlag and isLead and (isLast if nChunks > 1 else isFirst)
+    return (cPitch, tsStart, tsStop, not isLead, effArt, slStart, slurStopFlag and isLast and isLead, dynPct, bool(cRed))
 
 
 def _buildChunkChordSpecs(
     chordGroup: list[_MeasureEvent], cIdx: int, nChunks: int, emitNoteVelocity: bool,
     slurStartFlag: bool, slurStopFlag: bool, allowTieFromPrev: bool, allowTieToNext: bool,
 ) -> list[tuple]:
-    return [
-        _buildSingleNoteSpec(ev, i, cIdx, nChunks, emitNoteVelocity, slurStartFlag, slurStopFlag, allowTieFromPrev, allowTieToNext)
-        for i, ev in enumerate(chordGroup)
-    ]
+    return [_buildSingleNoteSpec(ev, i, cIdx, nChunks, emitNoteVelocity, slurStartFlag, slurStopFlag, allowTieFromPrev, allowTieToNext) for i, ev in enumerate(chordGroup)]
 
 
 def _collectSimultaneousChordGroup(
@@ -459,6 +450,7 @@ def _emitPlannedToken(
     ctx.emitTokenTempo(tokIdx, tokPosDiv, cDivs, isFerm=isFermTok)
     ctx.emitInlineDirectionsUpTo(tokPosDiv)
     _emitWedgeAndDynGroup(ctx, tokPosDiv, wEvents, emitDyn)
+    ctx.emitTransientDynsUpTo(tokPosDiv)
 
     tMark, tNorm = tupletMarks[tokIdx], tupletNormTypes[tokIdx]
     tAct, tNor = tupletRatios[tokIdx]
@@ -518,6 +510,7 @@ def _emitVoiceMeasure(
     tempoChangeEvent: TempoChangeEvent | None = None, fallbackMeasureBpm: float = 100.0,
     fermataStretch: float = MUSESCORE_FERMATA_STRETCH, closeSlurAtMeasureEnd: bool = False,
     arpMap: dict[tuple[int, int], tuple[str, int]] | None = None, graceMap: dict[int, list[GraceNoteSpec]] | None = None,
+    transientDyns: dict[int, str] | None = None,
 ) -> None:
     """Emit a strictly sequential, gap-filled MusicXML voice stream for one measure."""
     _validateMeasureGrid(measureDivs, divisions)
@@ -529,7 +522,7 @@ def _emitVoiceMeasure(
         fallbackMeasureBpm=fallbackMeasureBpm, fermataStretch=fermataStretch, dynState=dynState, slurState=slurState,
         activeWedgeState=activeWedgeState, lastSoundTempo=lastSoundTempo, lastPlaybackDyn=lastPlaybackDyn,
         pEvts=dMap[0], oEvts=dMap[1], uEvts=dMap[2], tEvts=dMap[3], hdEvts=dMap[4], wStarts=dMap[5], wStops=dMap[6],
-        closeSlurAtMeasureEnd=closeSlurAtMeasureEnd, arpMap=arpMap or {}, graceMap=graceMap or {},
+        closeSlurAtMeasureEnd=closeSlurAtMeasureEnd, arpMap=arpMap or {}, graceMap=graceMap or {}, trEvts=transientDyns or {},
     )
     if not events:
         _emitEmptyVoiceMeasure(ctx)

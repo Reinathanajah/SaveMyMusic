@@ -320,6 +320,7 @@ def _emitGrandStaffMeasureVoices(
         closeSlurAtMeasureEnd=_shouldCloseSlurAtBarEnd(smaps.buckets, "piano_rh", 1, mIdx, smaps.totalMeasures),
         arpMap=smaps.arpMaps.get(("piano_rh", 1, mIdx)),
         graceMap=smaps.graceMaps.get(("piano_rh", 1, mIdx)),
+        transientDyns=smaps.transientDynMap.get(("piano_rh", mIdx)),
     )
     _emitSecondaryVoices(mEl, "piano_rh", mIdx, voiceOffset=0, staffNum=1, slurOffset=0, locFifths=locFifths, locMode=locMode, graph=graph, smaps=smaps, slurs=slurs)
     _appendBackup(mEl, smaps.measureDivs)
@@ -334,6 +335,7 @@ def _emitGrandStaffMeasureVoices(
         closeSlurAtMeasureEnd=_shouldCloseSlurAtBarEnd(smaps.buckets, "piano_lh", 1, mIdx, smaps.totalMeasures),
         arpMap=smaps.arpMaps.get(("piano_lh", 1, mIdx)),
         graceMap=smaps.graceMaps.get(("piano_lh", 1, mIdx)),
+        transientDyns=smaps.transientDynMap.get(("piano_lh", mIdx)),
     )
     _emitSecondaryVoices(mEl, "piano_lh", mIdx, voiceOffset=4, staffNum=2, slurOffset=4, locFifths=locFifths, locMode=locMode, graph=graph, smaps=smaps, slurs=slurs)
 
@@ -443,6 +445,7 @@ def _writeSingleEnsemblePart(
             closeSlurAtMeasureEnd=_shouldCloseSlurAtBarEnd(smaps.buckets, inst.id, 1, mIdx, smaps.totalMeasures),
             arpMap=smaps.arpMaps.get((inst.id, 1, mIdx)),
             graceMap=smaps.graceMaps.get((inst.id, 1, mIdx)),
+            transientDyns=smaps.transientDynMap.get((inst.id, mIdx)),
         )
         _emitSecondaryVoices(mEl, inst.id, mIdx, voiceOffset=0, staffNum=None, slurOffset=0, locFifths=wFifths, locMode=locKey[1], graph=graph, smaps=smaps, slurs=slurs, transposeSemitones=tSemi)
         _appendBarlineElements(mEl, mForms, location="right")
