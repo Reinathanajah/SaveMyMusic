@@ -61,6 +61,7 @@ class HotSpectralDB:
     fminMidi: int = MIDI_MIN_88
     frameRmsDb: np.ndarray | None = None
     globalMedianRmsDb: float = -30.0
+    pitchSteadyMagH1: np.ndarray | None = None
     _globalH1P95: float = field(default=0.0, init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -346,6 +347,7 @@ def _applyCqtBassFeatures(
     microHop: int,
     outH2: np.ndarray,
     outSnr: np.ndarray,
+    outSteadyH1: np.ndarray | None = None,
 ) -> None:
     """Populate semitone-resolved steady-state bass SNR & H2 (`MIDI 21..53`) from calibrated `vCqt`."""
     nCqtBins, nCqtT = vCqt.shape
@@ -402,6 +404,8 @@ def _applyCqtBassFeatures(
 
         outH2[pIdx] = w0 * h2Cqt[i0] + w1 * h2Cqt[i1]
         outSnr[pIdx] = w0 * snrCqt[i0] + w1 * snrCqt[i1]
+        if outSteadyH1 is not None:
+            outSteadyH1[pIdx] = w0 * h1Cqt[i0] + w1 * h1Cqt[i1]
 
 
 def _prepareMonoAudioF32(audio: np.ndarray, sr: int, hop: int) -> np.ndarray:
@@ -481,7 +485,8 @@ def buildHotSpectralDb(
     tuneScale = 2.0 ** (tuning / max(1.0, bpo))
 
     pH1, pH2, pSnr, pD2, pFlux = _computeMicroPitchBank(yF32, sr, microHop, tuneScale)
-    _applyCqtBassFeatures(vCqt, cqtCfg, cqtFreqs, sr, microHop, pH2, pSnr)
+    pSteadyH1 = pH1.copy()
+    _applyCqtBassFeatures(vCqt, cqtCfg, cqtFreqs, sr, microHop, pH2, pSnr, pSteadyH1)
 
     yRms = _padShortSegment(yF32, 512)
     rmsMicro = librosa.feature.rms(y=yRms, frame_length=512, hop_length=microHop, center=True)[0].astype(np.float32)
@@ -519,4 +524,5 @@ def buildHotSpectralDb(
         fminMidi=int(cqtCfg.fminMidi),
         frameRmsDb=frameRmsDb,
         globalMedianRmsDb=round(globalMedDb, 2),
+        pitchSteadyMagH1=pSteadyH1,
     )

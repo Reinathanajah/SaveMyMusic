@@ -9,6 +9,7 @@ import numpy as np
 
 from engine.coupled.StateTensor import NotePosteriorRecord, StateTensor, normalizeCalibratedS0
 from engine.Schema import CandidateNoteGraph, NoteEvent
+from engine.spectral.DamperOffsetRefiner import refineUnpedaledOffsetA7
 from engine.spectral.HotSpectralDB import HotSpectralDB, MIDI_MAX_88, MIDI_MIN_88
 
 _MIN_NOTE_DUR_SEC = 0.020
@@ -353,6 +354,9 @@ def computeDualOffsetsA7(
         notatedOff, hallTrimmed = _trimUnpedaledHallTail(
             magRow, snrRow, microSec, onsetSec, notatedOff, hallRt60Sec,
             midiPitch=int(midiPitch), globalNoiseFloor=globalNoiseFloor,
+        )
+        notatedOff, hallTrimmed = refineUnpedaledOffsetA7(
+            int(midiPitch), onsetSec, notatedOff, hallTrimmed, hotDb, hallRt60Sec,
         )
 
     notatedOff = _capNotatedByNextOnset(onsetSec, notatedOff, nextSamePitchOnset)
