@@ -273,8 +273,6 @@ def _runWave4And5(
         graph=graph, audio=audio, preset=preset, sampleRate=sr, hallProfile=hallProf,
         stateTensor=stateTensor, mixerSolution=mixerSol,
     )
-    if "t5Fusion" in stateTensor.slots:
-        stateTensor.readSlot("t5Fusion", "GlobalController")
     return graph, mixerSol, sphereProf, residualBars
 
 
@@ -465,7 +463,6 @@ def runCoupled12WaveGraph(
             with _managedStore(dnaOut.universeStore):
                 stateTensor.commitSlot("dnaPrior", "DNASolver", dnaOut.songDna)
                 graph, prior = dnaOut.graph, dnaOut.prior
-                stateTensor.readSlot("dnaPrior", "HybridRefiner")
 
                 isNeuralMode = fe.soloPianoMode or fe.neuralOrchMode
                 graph, residualBars, meanSliceRes, itersDone, ms4Specs = _runWave7HybridRopetree(
@@ -481,7 +478,6 @@ def runCoupled12WaveGraph(
                     stateTensor=stateTensor,
                 )
                 stateTensor.commitSlot("eigenReport", "EigenNewton", ej.eigenReport)
-                stateTensor.readSlot("eigenReport", "Pipeline.dualOutput")
                 finalResidualBars = list(ej.graph.residualBars or residualBars)
                 refreshedTrackA, motifGraph = _refreshPostRefinementArtifacts(
                     ej.graph, preset, stateTensor, residualBars=finalResidualBars,
@@ -490,7 +486,6 @@ def runCoupled12WaveGraph(
                     refreshedTrackA, preset, songDna=dnaOut.songDna, stateTensor=stateTensor,
                 )
                 stateTensor.commitSlot("trackAPreQuant", "Pipeline.dualOutput", len(refreshedTrackA.notes))
-                stateTensor.readSlot("trackAPreQuant", "Pipeline.result")
 
                 stem = src.stem
                 scoreTitle = title or f"Recovered - {stem}"

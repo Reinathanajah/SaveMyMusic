@@ -407,12 +407,11 @@ def test_fx118_3_explicit_all_form_marker_type_and_report_bounds() -> None:
 
 
 def test_rf2b3_33_reintegrate_beat_times_preserves_15_bpm_fermata() -> None:
-    """[RF2B3-33] _reintegrateBeatTimesFromBpms floors at 15.0 BPM (SphereManifold._MIN_BPM), not 20.0 BPM."""
-    bts = [0.0, 0.5, 1.0, 1.5, 5.5, 6.0]
+    """[RF2B3-33] Dead _reintegrateBeatTimesFromBpms purged; _smoothConnectedTempoWave preserves 15.0 BPM fermata."""
+    assert not hasattr(gcMod, "_reintegrateBeatTimesFromBpms")
     bpms = [120.0, 120.0, 120.0, 15.0, 120.0, 120.0]
-    synced = gcMod._reintegrateBeatTimesFromBpms(bts, bpms)
-    assert (synced[4] - synced[3]) == pytest.approx(4.0, abs=1e-4)
-    assert (60.0 / (synced[4] - synced[3])) == pytest.approx(15.0, abs=1e-3)
+    smoothed, _, _, _ = gcMod._smoothConnectedTempoWave(bpms, set(), {3}, 1.65)
+    assert smoothed[3] == pytest.approx(15.0, abs=1e-3)
 
 
 def test_rf2b3_34_piano_concerto_enables_multi_inst_mixer_dynamics_and_voicing(

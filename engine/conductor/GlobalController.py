@@ -143,18 +143,6 @@ def _collectBarVelocityStats(
     return barNoteCounts, barPeakVel
 
 
-def _reintegrateBeatTimesFromBpms(bts: list[float], smoothBeatBpms: list[float]) -> list[float]:
-    """Re-integrate `beatTimesSec` from smoothed `beatTemposBpm` so quantizer & playback share 1 timeline."""
-    if len(bts) < 2 or not smoothBeatBpms:
-        return list(bts)
-    synced: list[float] = [float(bts[0])]
-    nBpms = len(smoothBeatBpms)
-    for k in range(len(bts) - 1):
-        bpmK = max(15.0, float(smoothBeatBpms[min(k, nBpms - 1)]))
-        synced.append(round(synced[-1] + 60.0 / bpmK, 6))
-    return synced
-
-
 def _twoStaffPairIds(preset: InstrumentationPreset) -> tuple[str, str] | None:
     """Return `(rhId, lhId)` for any solo 2-staff keyboard/harp/organ preset, else None."""
     if len(preset.instruments) != 2:
@@ -208,6 +196,7 @@ def _buildSphereHairpinsForPreset(
         beatsPerBar=beatsPerBar,
         leadInstrumentId=leadId,
         excCurveLDyn=excCurveLDyn,
+        softDnaSummary=baseGraph.softDnaSummary,
     )
 
 

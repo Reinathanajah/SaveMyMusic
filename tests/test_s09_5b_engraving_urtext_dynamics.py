@@ -10,7 +10,6 @@ from engine.Config import CQTConfig, loadPreset
 from engine.coupled.PosteriorAttributeFuser import applyT5OnsetAndDualOffsetFusion
 from engine.coupled.StateTensor import NotePosteriorRecord, StateTensor
 from engine.dna.BarPacker import packGraphToBarFootprints
-from engine.dna.DNABridge import applyDnaConductorReinforcement
 from engine.dna.DNASolver import BarDNAResult, SongDNAProfile, _barAcousticCharacterSymbol
 from engine.export.ExportDirectionMaps import _buildPedalMaps
 from engine.export.MeasureXMLEmitter import _reducePedalActionsAtDiv
@@ -271,14 +270,14 @@ def test_fix11_fix12_fix13b_rh_bass_clef_8va_dna_expr_and_editorial_urtext(tmp_p
     bar1Nodes = [n for n in fps if n.measureNumber == 1]
     assert _barAcousticCharacterSymbol("chopin", bar1Nodes, tempoBpm=58.0, keyMode="minor") in {"mesto", "dolente", "lagrimoso"}
 
-    fakeDna = SongDNAProfile(
-        pieceId="t", universeDigest="0", dominantStyle="chopin",
-        barDna=[
-            BarDNAResult(measureNumber=1, dominantStyle="mozart", eraGroup="classical", localConfidence=0.4, recursiveConfidence=0.34, meanInternalNorm=0.2, recommendedExpression="mesto", barDnaU64=0),
-            BarDNAResult(measureNumber=5, dominantStyle="chopin", eraGroup="romantic", localConfidence=0.6, recursiveConfidence=0.52, meanInternalNorm=0.2, recommendedExpression="con fuoco", barDnaU64=0),
-        ],
-        recommendedExpressions=[(1, "mesto"), (5, "con fuoco")],
+    from engine.Schema import ExpressionEvent
+
+    gExpr = g.model_copy(
+        update={
+            "expressions": [
+                ExpressionEvent(instrumentId="piano_rh", measureNumber=1, text="mesto"),
+                ExpressionEvent(instrumentId="piano_rh", measureNumber=5, text="con fuoco"),
+            ]
+        }
     )
-    gExpr, added = applyDnaConductorReinforcement(g, preset, fakeDna)
-    assert added == 2 and all(e.instrumentId == "piano_rh" for e in gExpr.expressions)
     _assertUrtextXmlWordsAndClefs(gExpr, preset, tmp_path)

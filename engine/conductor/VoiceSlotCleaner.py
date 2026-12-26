@@ -38,6 +38,17 @@ from engine.structure.BeatTracker import mapTimeToFractionalBeat
 _BINARY_CLEAN_DUR_DIVS: tuple[int, ...] = (3, 6, 12, 18, 24, 36, 48, 72, 96, 120, 144)
 _TUPLET_CLEAN_DUR_DIVS: tuple[int, ...] = (4, 8, 12, 16, 20, 24, 36, 48, 72, 96, 120, 144)
 _CLEAN_DUR_DIVS: tuple[int, ...] = _BINARY_CLEAN_DUR_DIVS
+_BAROQUE_DNA_KEYS: tuple[str, ...] = ("bach", "baroque", "handel", "scarlatti", "vivaldi")
+
+
+def _baroquePedalFillSuppression(softDnaSummary: object | None) -> float:
+    if softDnaSummary is None:
+        return 0.0
+    alphaBar = float(getattr(softDnaSummary, "alphaBar", 0.0) or 0.0)
+    if alphaBar < 0.15:
+        return 0.0
+    aff = getattr(softDnaSummary, "styleAffinities", None) or {}
+    return min(1.0, alphaBar) * min(1.0, sum(float(aff.get(k, 0.0)) for k in _BAROQUE_DNA_KEYS))
 
 
 def _roundIsolatedDuration(durDivs: int, gridStep: int) -> int:
@@ -302,6 +313,27 @@ def _effectivePedaledRawDur(
     return effDurSec, effRawDivs
 
 
+def _applySlotFillOrCap(
+    sDiv: int, eDiv: int, origNxtS: int | None, mEndStart: int, pedEndDiv: int | None,
+    localSpb: float, effDurSec: float, effRawDivs: float, notesU: list[NoteEvent],
+    step: int, isPedaled: bool, allowPedFill: bool, rawCrossesBarline: bool, measureDivs: int,
+) -> int:
+    filledEnd = (
+        _fillPedaledMetricDuration(
+            sDiv, origNxtS, mEndStart, pedEndDiv, localSpb, effDurSec, notesU,
+            curEndDiv=eDiv, rawCrossesBarline=rawCrossesBarline, measureDivs=measureDivs, step=step,
+        )
+        if allowPedFill
+        else None
+    )
+    if filledEnd is not None:
+        return filledEnd
+    return _applyPedaledDurationCap(
+        sDiv, eDiv, step, effRawDivs, effDurSec, isPedaled, measureDivs=measureDivs,
+        origNxtS=origNxtS, mEndStart=mEndStart, isStaccato=any(ne.articulation == "staccato" for ne in notesU),
+    )
+
+
 def _cleanSingleChordSlot(
     sDiv: int,
     eDiv: int,
@@ -313,6 +345,7 @@ def _cleanSingleChordSlot(
     bts: list[float],
     pedSpans: list[tuple[float, float]],
     spbFallback: float,
+    baroqueW: float = 0.0,
 ) -> list[tuple[QuantizedSlot, float]]:
     if measureDivs <= 0:
         raise ValueError(f"measureDivs must be > 0, got {measureDivs!r}")
@@ -325,8 +358,9 @@ def _cleanSingleChordSlot(
     rDurSec, rawDivs, t0Rep = _computeChordRawDurDivs(notesU, sDiv, bts, spbFallback)
     localSpb = _localSpb(sDiv, bts, spbFallback)
     pedEndSec = _activeSustainEndSec(t0Rep, pedSpans, offsetSec=max(float(ne.offsetSec) for ne in notesU))
-    isPedaled = pedEndSec is not None
-    pedEndDiv = _mapSecToAbsDiv(pedEndSec, bts, spbFallback) if pedEndSec is not None else None
+    allowPedFill = baroqueW < 0.45
+    isPedaled = (pedEndSec is not None) and allowPedFill
+    pedEndDiv = _mapSecToAbsDiv(pedEndSec, bts, spbFallback) if isPedaled else None
     mEndStart = ((sDiv // measureDivs) + 1) * measureDivs
     maxTotalDivs = len(beatGrids) * DIVISIONS_PER_QUARTER if beatGrids else mEndStart
     effDurSec, effRawDivs = _effectivePedaledRawDur(notesU, rDurSec, rawDivs, localSpb, isPedaled)
@@ -338,18 +372,9 @@ def _cleanSingleChordSlot(
     if eDiv > mEndStart and not rawCrossesBarline:
         eDiv = max(sDiv + step, mEndStart)
     eDiv = _snapBarlineEndDiv(sDiv, eDiv, measureDivs, origNxtS, maxTotalDivs, effRawDivs)
-
-    filledEnd = _fillPedaledMetricDuration(
-        sDiv, origNxtS, mEndStart, pedEndDiv, localSpb, effDurSec, notesU,
-        curEndDiv=eDiv, rawCrossesBarline=rawCrossesBarline, measureDivs=measureDivs, step=step,
-    )
-    eDiv = (
-        filledEnd
-        if filledEnd is not None
-        else _applyPedaledDurationCap(
-            sDiv, eDiv, step, effRawDivs, effDurSec, isPedaled, measureDivs=measureDivs,
-            origNxtS=origNxtS, mEndStart=mEndStart, isStaccato=any(ne.articulation == "staccato" for ne in notesU),
-        )
+    eDiv = _applySlotFillOrCap(
+        sDiv, eDiv, origNxtS, mEndStart, pedEndDiv, localSpb, effDurSec, effRawDivs,
+        notesU, step, isPedaled, allowPedFill, rawCrossesBarline, measureDivs,
     )
     eDiv = _snapAndBoundEndDiv(
         sDiv, eDiv, step, origNxtS, mEndStart, maxTotalDivs, rawCrossesBarline, beatGrids, measureDivs=measureDivs
@@ -382,6 +407,7 @@ def _cleanVoiceSlots(
     beatTimesSec: list[float] | None = None,
     tempoBpm: float = 100.0,
     sustainSpansSec: list[tuple[float, float]] | None = None,
+    softDnaSummary: object | None = None,
 ) -> list[tuple[QuantizedSlot, float]]:
     """Zero-loss engraving, tuplet-family conservation, and Gould beat-unit staccato pass for one voice."""
     if measureDivs <= 0:
@@ -395,6 +421,7 @@ def _cleanVoiceSlots(
     pedSpans = sustainSpansSec or []
     spbFallback = 60.0 / max(20.0, float(tempoBpm))
     beatsPerMeasure = max(1, int(round(measureDivs / float(DIVISIONS_PER_QUARTER))))
+    baroqueW = _baroquePedalFillSuppression(softDnaSummary)
 
     clusters = _groupOnsetClusters(orderedSlots)
     clusters = _alignEqualCardinalityBeatClusters(clusters, beatGrids, bts, tempoBpm, beatsPerMeasure)
@@ -414,7 +441,7 @@ def _cleanVoiceSlots(
         nxtS = chords[i + 1][0] if i + 1 < nCh else None
         cleanedSlots.extend(
             _cleanSingleChordSlot(
-                sDiv, eDiv, gName, notesU, nxtS, measureDivs, localBeatGrids, bts, pedSpans, spbFallback
+                sDiv, eDiv, gName, notesU, nxtS, measureDivs, localBeatGrids, bts, pedSpans, spbFallback, baroqueW=baroqueW
             )
         )
     maxTotalDivs = len(localBeatGrids) * DIVISIONS_PER_QUARTER if localBeatGrids else measureDivs

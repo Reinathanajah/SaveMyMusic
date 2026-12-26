@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 import re
 import tempfile
@@ -16,14 +17,29 @@ _PEDAL_PAIR_REDUCE: dict[tuple[str, str], str | None] = {
     ("start", "change"): "start", ("change", "change"): "change", ("start", "start"): "start",
     ("stop", "stop"): "stop", ("stop", "change"): "change", ("change", "start"): "change",
 }
-_ARTICULATION_PRIORITY: dict[str, int] = {
-    "accent": 4,
-    "staccatissimo": 3,
-    "staccato": 2,
-    "tenuto": 1,
-}
+_ARTICULATION_PRIORITY: dict[str, int] = {"accent": 4, "staccatissimo": 3, "staccato": 2, "tenuto": 1}
 _SIMILE_ACTIVATE_RUN: int = 6
 _MIN_PERSISTENT_KEY_BARS: int = 8
+_OOD_ALPHA_FLOOR: float = 0.15
+
+
+def _dnaEffectiveChromaticTolerance(softDnaSummary: object | None) -> float:
+    if softDnaSummary is None:
+        return 0.0
+    alphaBar = float(getattr(softDnaSummary, "alphaBar", 0.0) or 0.0)
+    if alphaBar < _OOD_ALPHA_FLOOR:
+        return 0.0
+    rawCt = float(getattr(softDnaSummary, "chromaticTolerance", 0.35) or 0.35)
+    effAlpha = math.tanh(min(1.0, max(0.0, alphaBar)) / _OOD_ALPHA_FLOOR)
+    return round(min(1.0, max(0.0, 0.35 + effAlpha * (rawCt - 0.35))), 4)
+
+
+def _requiredKeyRunBars(
+    candFifths: int, curFifths: int, globalFifths: int, runEnd: int, totalMeasures: int, minRun: int, dnaCt: float,
+) -> int:
+    if dnaCt >= 0.45 and abs(candFifths - curFifths) == 1 and candFifths != globalFifths and runEnd < totalMeasures:
+        return max(minRun, int(round((0.20 + 0.70 * dnaCt) * float(totalMeasures))))
+    return minRun
 
 
 def estimateChromaticTension(graph: CandidateNoteGraph) -> float:
@@ -39,6 +55,7 @@ def computePrintedKeyChanges(
     totalMeasures: int,
     globalKey: tuple[int, str],
     ctEff: float = 0.0,
+    softDnaSummary: object | None = None,
 ) -> dict[int, tuple[int, str]]:
     if totalMeasures <= 0:
         return {}
@@ -51,9 +68,11 @@ def computePrintedKeyChanges(
 
     printed: dict[int, tuple[int, str]] = {1: seq[0]}
     curFifths = seq[0][0]
+    dnaCt = _dnaEffectiveChromaticTolerance(softDnaSummary)
+    effCt = max(float(ctEff), dnaCt)
     minRun = 1 if totalMeasures < _MIN_PERSISTENT_KEY_BARS else max(
         _MIN_PERSISTENT_KEY_BARS,
-        int(round(8.0 + 4.0 * max(0.0, min(1.0, float(ctEff))))),
+        int(round(8.0 + 4.0 * max(0.0, min(1.0, effCt)))),
     )
     mIdx = 1
     while mIdx < totalMeasures:
@@ -64,7 +83,8 @@ def computePrintedKeyChanges(
         runEnd = mIdx + 1
         while runEnd < totalMeasures and seq[runEnd][0] == candFifths:
             runEnd += 1
-        if (runEnd - mIdx) >= minRun:
+        reqRun = _requiredKeyRunBars(candFifths, curFifths, globalKey[0], runEnd, totalMeasures, minRun, dnaCt)
+        if (runEnd - mIdx) >= reqRun:
             printed[mIdx + 1] = (candFifths, candMode)
             curFifths = candFifths
         mIdx = runEnd
@@ -102,13 +122,8 @@ def planSharedTupletBeats(
 
 
 def resolveTupletStyle(
-    staffNum: int | None,
-    posDiv: int,
-    divisions: int,
-    sharedTupletBeats: set[int],
-    isBeamed: bool,
-    ratio: tuple[int, int],
-    simileState: list[object] | None,
+    staffNum: int | None, posDiv: int, divisions: int, sharedTupletBeats: set[int],
+    isBeamed: bool, ratio: tuple[int, int], simileState: list[object] | None,
 ) -> tuple[str | None, str | None]:
     placement: str | None = None
     if staffNum in (1, 2) and (posDiv // max(1, divisions)) in sharedTupletBeats:
@@ -246,12 +261,8 @@ def _beatExtremeLedgerClefSwitch(pitches: list[int], curClef: tuple[str, str]) -
 
 
 def _beatConfirmsMidClef(
-    b: int,
-    nBeats: int,
-    byBeat: dict[int, list[int]],
-    curClef: tuple[str, str],
-    cand: tuple[str, str],
-    nextBarClef: tuple[str, str] | None,
+    b: int, nBeats: int, byBeat: dict[int, list[int]], curClef: tuple[str, str],
+    cand: tuple[str, str], nextBarClef: tuple[str, str] | None,
 ) -> bool:
     if (b + 1) < nBeats and _beatNeedsClefSwitch(byBeat.get(b + 1, []), curClef) == cand:
         return True
@@ -261,10 +272,7 @@ def _beatConfirmsMidClef(
 
 
 def planMidMeasureClefs(
-    evts: list,
-    startClef: tuple[str, str],
-    measureDivs: int,
-    divisions: int,
+    evts: list, startClef: tuple[str, str], measureDivs: int, divisions: int,
     nextBarClef: tuple[str, str] | None = None,
 ) -> dict[int, tuple[str, str]]:
     if not evts or divisions <= 0 or measureDivs < 2 * divisions:
@@ -307,11 +315,8 @@ def reducePedalActionsAtDiv(actions: list[str]) -> list[str]:
 
 
 def emitMidBarClefsUpTo(
-    measureEl: ET.Element,
-    staffNum: int | None,
-    midBarClefs: dict[int, tuple[str, str]],
-    usedMidClefs: set[int],
-    posDiv: int,
+    measureEl: ET.Element, staffNum: int | None, midBarClefs: dict[int, tuple[str, str]],
+    usedMidClefs: set[int], posDiv: int,
 ) -> None:
     if not midBarClefs:
         return
@@ -325,17 +330,8 @@ def emitMidBarClefsUpTo(
 
 
 def resolveTokenTupletStyle(
-    staffNum: int | None,
-    divisions: int,
-    sharedTupletBeats: set[int],
-    simileState: list[object] | None,
-    isRest: bool,
-    isTrip: bool,
-    tMark: str | None,
-    tokPosDiv: int,
-    tokBeams: list[tuple[int, str]],
-    tAct: int,
-    tNor: int,
+    staffNum: int | None, divisions: int, sharedTupletBeats: set[int], simileState: list[object] | None,
+    isRest: bool, isTrip: bool, tMark: str | None, tokPosDiv: int, tokBeams: list[tuple[int, str]], tAct: int, tNor: int,
 ) -> tuple[str | None, str | None]:
     if not isTrip:
         if simileState is not None and not isRest:
@@ -353,13 +349,10 @@ def resolveTokenTupletStyle(
 def appendScoreDefaults(scoreEl: ET.Element, isGrandStaff: bool = True) -> None:
     defaults = ET.SubElement(scoreEl, "defaults")
     scaling = ET.SubElement(defaults, "scaling")
-    ET.SubElement(scaling, "millimeters").text = "7.0556"
-    ET.SubElement(scaling, "tenths").text = "40"
+    ET.SubElement(scaling, "millimeters").text, ET.SubElement(scaling, "tenths").text = "7.0556", "40"
     sysLayout = ET.SubElement(defaults, "system-layout")
-    ET.SubElement(sysLayout, "system-distance").text = "115"
-    ET.SubElement(sysLayout, "top-system-distance").text = "90"
-    staffLayout = ET.SubElement(defaults, "staff-layout")
-    ET.SubElement(staffLayout, "staff-distance").text = "85" if isGrandStaff else "70"
+    ET.SubElement(sysLayout, "system-distance").text, ET.SubElement(sysLayout, "top-system-distance").text = "115", "90"
+    ET.SubElement(ET.SubElement(defaults, "staff-layout"), "staff-distance").text = "85" if isGrandStaff else "70"
 
 
 def _patchStyleTag(xmlText: str, tag: str, value: str) -> tuple[str, bool]:
@@ -375,12 +368,8 @@ def _patchStyleTag(xmlText: str, tag: str, value: str) -> tuple[str, bool]:
 
 def _copyZipInfoDet(info: zipfile.ZipInfo) -> zipfile.ZipInfo:
     zi = zipfile.ZipInfo(filename=info.filename, date_time=_DETERMINISTIC_ZIP_DATE)
-    zi.compress_type = info.compress_type
-    zi.external_attr = info.external_attr
-    zi.create_system = info.create_system
-    zi.extra = info.extra
-    zi.comment = info.comment
-    zi.flag_bits = info.flag_bits
+    zi.compress_type, zi.external_attr, zi.create_system = info.compress_type, info.external_attr, info.create_system
+    zi.extra, zi.comment, zi.flag_bits = info.extra, info.comment, info.flag_bits
     return zi
 
 
@@ -441,8 +430,7 @@ def _patchMscxTuplets(mscxBytes: bytes, xmlMeta: dict[tuple[int, int, int], tupl
 def _applyMsczEntryPatches(
     entries: list[tuple[zipfile.ZipInfo, bytes]],
     xmlMeta: dict[tuple[int, int, int], tuple[str | None, str | None, str | None]],
-    maxAkkoladeDistance: float,
-    staffDistance: float,
+    maxAkkoladeDistance: float, staffDistance: float,
 ) -> tuple[list[tuple[zipfile.ZipInfo, bytes]], bool]:
     newEntries: list[tuple[zipfile.ZipInfo, bytes]] = []
     anyChanged = False
@@ -462,10 +450,7 @@ def _applyMsczEntryPatches(
 
 
 def patchMsczLayoutStyle(
-    msczPath: str | Path,
-    maxAkkoladeDistance: float = 12.0,
-    staffDistance: float = 8.5,
-    xmlPath: Path | None = None,
+    msczPath: str | Path, maxAkkoladeDistance: float = 12.0, staffDistance: float = 8.5, xmlPath: Path | None = None,
 ) -> bool:
     dst = Path(msczPath)
     if not dst.exists():
@@ -536,12 +521,8 @@ def computeMultiVoiceOverlapDivs(
 
 
 def resolveMultiVoiceStemAndSlur(
-    tokStartDiv: int,
-    tokDurDivs: int,
-    isSecondaryVoice: bool,
-    overlapIntervals: list[tuple[int, int]] | None,
+    tokStartDiv: int, tokDurDivs: int, isSecondaryVoice: bool, overlapIntervals: list[tuple[int, int]] | None,
 ) -> tuple[str | None, str | None]:
-    """Return opposing `(stemDir, slurPlacement)` ONLY on active overlapping multi-voice spans."""
     if not overlapIntervals:
         return None, None
     tokEnd = tokStartDiv + tokDurDivs

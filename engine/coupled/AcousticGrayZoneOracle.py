@@ -147,6 +147,13 @@ def _queryEigenDeltaDb(stateTensor: StateTensor | None, midiPitch: int, tSec: fl
     return float(np.clip(20.0 * math.log10((obs + _EIGEN_FP16_FLOOR) / (pred + _EIGEN_FP16_FLOOR)), -30.0, 30.0))
 
 
+def _bassSteadyBank(hotDb: HotSpectralDB, midiPitch: int) -> np.ndarray | None:
+    steady = hotDb.pitchSteadyMagH1
+    if midiPitch > 53 or steady is None or steady.shape != hotDb.pitchMagH1.shape:
+        return None
+    return steady
+
+
 def _queryTargetMagnitude(hotDb: HotSpectralDB | None, midiPitch: int, t0: float, t1: float) -> tuple[float | None, float]:
     if hotDb is None or hotDb.pitchMagH1.size == 0 or hotDb.pitchMagH1.shape[1] < 1:
         return None, 1e-5
@@ -161,7 +168,33 @@ def _queryTargetMagnitude(hotDb: HotSpectralDB | None, midiPitch: int, t0: float
     seg = hotDb.pitchMagH1[pIdx, m0:m1].astype(np.float64)
     finite = seg[np.isfinite(seg) & (seg >= 0.0)]
     targetMag = float(np.mean(finite)) if finite.size > 0 else 0.0
+    steady = _bassSteadyBank(hotDb, int(midiPitch))
+    if steady is not None:
+        sSeg = steady[pIdx, m0:m1].astype(np.float64)
+        sFin = sSeg[np.isfinite(sSeg) & (sSeg >= 0.0)]
+        if sFin.size > 0:
+            targetMag = max(targetMag, float(np.mean(sFin)))
     return targetMag, zeroFloor
+
+
+def _bassSteadySnrAndBmr(hotDb: HotSpectralDB, midiPitch: int, t0: float, t1: float) -> tuple[float | None, float | None]:
+    steady = _bassSteadyBank(hotDb, int(midiPitch))
+    if steady is None or steady.shape[1] < 2 or t0 >= steady.shape[1] * hotDb.microFrameDurationSec:
+        return None, None
+    pIdx = int(midiPitch) - MIDI_MIN_88
+    m0 = max(0, min(steady.shape[1] - 1, int(round(t0 / hotDb.microFrameDurationSec))))
+    m1 = max(m0 + 1, min(steady.shape[1], int(round(t1 / hotDb.microFrameDurationSec))))
+    eWin = np.maximum(0.0, np.nan_to_num(np.mean(steady[:, m0:m1], axis=1).astype(np.float64), nan=0.0))
+    eTgt = float(eWin[pIdx])
+    lo, hi = max(0, pIdx - 6), min(steady.shape[0], pIdx + 7)
+    neigh = [float(eWin[q]) for q in range(lo, hi) if q != pIdx]
+    bg = max(1e-4, float(np.median(neigh))) if neigh else 1e-4
+    steadySnr = float(np.clip(20.0 * math.log10((eTgt + 1e-7) / (bg + 1e-7)), -10.0, 50.0))
+    mLo, mHi = max(0, pIdx - 12), min(steady.shape[0], pIdx + 13)
+    maskSq = sum((1.0 if q < pIdx else 0.5) * (float(eWin[q]) ** 2) for q in range(mLo, mHi) if q != pIdx)
+    maskRms = math.sqrt(maskSq)
+    steadyBmr = -20.0 if (maskRms <= 1e-6 and eTgt <= 1e-6) else float(np.clip(20.0 * math.log10((maskRms + 1e-6) / (eTgt + 1e-6)), -20.0, 45.0))
+    return steadySnr, steadyBmr
 
 
 def _scoreChannelA1(
@@ -304,6 +337,11 @@ def queryAcousticGrayZone(
         cohS4, medSnrDb = _finiteOrZero(rawCoh), _finiteOrZero(rawSnr)
         atkJumpDb = _finiteOrZero(hotDb.pitchAttackJumpDb(p, t0))
         bmrDb = _finiteOrZero(hotDb.bandMaskingRatioDb(p, t0, t1))
+        stSnr, stBmr = _bassSteadySnrAndBmr(hotDb, p, t0, t1)
+        if stSnr is not None:
+            medSnrDb = max(medSnrDb, stSnr)
+        if stBmr is not None:
+            bmrDb = min(bmrDb, stBmr)
     else:
         cohS4, medSnrDb, atkJumpDb, bmrDb = 0.0, 0.0, 0.0, 0.0
     ch, ok, z, reason = _classifyOracleChannel(

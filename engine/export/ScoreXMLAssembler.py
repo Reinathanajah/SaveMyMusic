@@ -5,6 +5,7 @@ import xml.etree.ElementTree as ET
 
 from engine.export.DurationDecomposer import _MeasureEvent
 from engine.export.EngravingLayoutPass import (
+    _rawBarClefTarget,
     computeMultiVoiceOverlapDivs,
     computePrintedKeyChanges,
     estimateChromaticTension,
@@ -64,32 +65,6 @@ def _writtenKeyFifths(concertFifths: int, transposeSemitones: int) -> int:
     if written > 7:
         return written - 12
     return written + 12 if written < -7 else written
-
-
-def _resolveNextRhClef(curClef: tuple[str, str], rhEvts: list[_MeasureEvent]) -> tuple[str, str]:
-    """FIX-11: Dynamic RH treble/bass clef switching (avoids 4+ ledger lines below treble staff)."""
-    if not rhEvts:
-        return curClef
-    p = sorted(e[2] for e in rhEvts)
-    minP, maxP, medP = p[0], p[-1], p[len(p) // 2]
-    if curClef == ("G", "2") and len(p) >= 4 and maxP <= 66 and minP <= 52 and medP <= 58:
-        return ("F", "4")
-    if curClef != ("G", "2") and (maxP >= 67 or minP >= 55):
-        return ("G", "2")
-    return curClef
-
-
-def _resolveNextLhClef(curClef: tuple[str, str], lhEvts: list[_MeasureEvent]) -> tuple[str, str]:
-    """Auto LH bass/treble clef switching when LH climbs 5+ ledger lines above bass staff (e.g. coda)."""
-    if not lhEvts:
-        return curClef
-    p = sorted(e[2] for e in lhEvts)
-    minP, maxP, medP = p[0], p[-1], p[len(p) // 2]
-    if curClef == ("F", "4") and len(p) >= 3 and minP >= 60 and medP >= 67 and maxP >= 72:
-        return ("G", "2")
-    if curClef != ("F", "4") and (minP <= 52 or medP <= 57):
-        return ("F", "4")
-    return curClef
 
 
 def _appendScorePart(
@@ -219,8 +194,8 @@ def _resolveGrandStaffTargetClefs(
     rhBarClefs: dict[int, tuple[str, str]], lhBarClefs: dict[int, tuple[str, str]],
     buckets: dict[tuple[str, int, int], list[_MeasureEvent]],
 ) -> tuple[tuple[str, str], tuple[str, str]]:
-    tRh = _resolveNextRhClef(rhClef, _allVoiceEvents(buckets, "piano_rh", mIdx)) if (mIdx > 0 and rhClef != rhBarClefs.get(mIdx - 1, ("G", "2"))) else rhBarClefs.get(mIdx, rhClef)
-    tLh = _resolveNextLhClef(lhClef, _allVoiceEvents(buckets, "piano_lh", mIdx)) if (mIdx > 0 and lhClef != lhBarClefs.get(mIdx - 1, ("F", "4"))) else lhBarClefs.get(mIdx, lhClef)
+    tRh = _rawBarClefTarget(rhClef, _allVoiceEvents(buckets, "piano_rh", mIdx), isRh=True) if (mIdx > 0 and rhClef != rhBarClefs.get(mIdx - 1, ("G", "2"))) else rhBarClefs.get(mIdx, rhClef)
+    tLh = _rawBarClefTarget(lhClef, _allVoiceEvents(buckets, "piano_lh", mIdx), isRh=False) if (mIdx > 0 and lhClef != lhBarClefs.get(mIdx - 1, ("F", "4"))) else lhBarClefs.get(mIdx, lhClef)
     return tRh, tLh
 
 
@@ -240,7 +215,8 @@ def _writeGrandStaffPiano(
     simileRh: list[object] = [(1, 1), 0]
     simileLh: list[object] = [(1, 1), 0]
     printedKeys = computePrintedKeyChanges(
-        graph.barLocalKeys, smaps.totalMeasures, (graph.keyFifths, graph.keyMode), estimateChromaticTension(graph)
+        graph.barLocalKeys, smaps.totalMeasures, (graph.keyFifths, graph.keyMode),
+        estimateChromaticTension(graph), softDnaSummary=graph.softDnaSummary,
     )
     rhBarClefs, lhBarClefs = planGrandStaffBarClefs(smaps.buckets, smaps.totalMeasures)
     sharedTupByBar = planSharedTupletBeats(smaps.buckets, smaps.totalMeasures, smaps.divisions)
@@ -284,6 +260,7 @@ def _writeGrandStaffPiano(
                 mEl, mIdx, mForms, graph, smaps, dynState, slurs, lastSoundTempo,
                 lastPlaybackDyn, activeWedgeRh, activeWedgeLh, curLocalKey, curPrintedFifths,
                 openOctaveByStaff, rhClef, lhClef, sharedTupByBar.get(mIdx, set()), simileRh, simileLh,
+                nextRhClef=rhBarClefs.get(mIdx + 1), nextLhClef=lhBarClefs.get(mIdx + 1),
             )
         _appendBarlineElements(mEl, mForms, location="right")
 
@@ -352,6 +329,7 @@ def _emitGrandStaffMeasureVoices(
     scoreKeyFifths: int, openOctaveByStaff: dict[int | None, tuple[str, int]],
     rhClef: tuple[str, str], lhClef: tuple[str, str],
     sharedTupletBeats: set[int], simileRh: list[object], simileLh: list[object],
+    nextRhClef: tuple[str, str] | None = None, nextLhClef: tuple[str, str] | None = None,
 ) -> tuple[tuple[str, str], tuple[str, str]]:
     rhV1 = smaps.buckets.get(("piano_rh", 1, mIdx), [])
     lhV1 = smaps.buckets.get(("piano_lh", 1, mIdx), [])
@@ -360,8 +338,8 @@ def _emitGrandStaffMeasureVoices(
     rhFerm = hasFerm and bool(rhV1)
     lhFerm = hasFerm and bool(lhV1) and ((not rhV1) or abs(max(e[0] for e in lhV1) - max(e[0] for e in rhV1)) <= 3)
     locFifths, locMode = locKey
-    rhMidClefs = planMidMeasureClefs(rhV1, rhClef, smaps.measureDivs, smaps.divisions)
-    lhMidClefs = planMidMeasureClefs(lhV1, lhClef, smaps.measureDivs, smaps.divisions)
+    rhMidClefs = planMidMeasureClefs(rhV1, rhClef, smaps.measureDivs, smaps.divisions, nextBarClef=nextRhClef)
+    lhMidClefs = planMidMeasureClefs(lhV1, lhClef, smaps.measureDivs, smaps.divisions, nextBarClef=nextLhClef)
     rhMvOverlaps = computeMultiVoiceOverlapDivs(
         rhV1, [smaps.buckets.get(("piano_rh", v, mIdx), []) for v in (2, 3, 4)], smaps.measureDivs
     )
@@ -484,7 +462,8 @@ def _writeSingleEnsemblePart(
     acceptsPedals = _partAcceptsPedals(inst, preset)
     tSemi = int(getattr(inst, "transposeSemitones", 0) or 0)
     printedKeys = computePrintedKeyChanges(
-        graph.barLocalKeys, smaps.totalMeasures, (graph.keyFifths, graph.keyMode), estimateChromaticTension(graph)
+        graph.barLocalKeys, smaps.totalMeasures, (graph.keyFifths, graph.keyMode),
+        estimateChromaticTension(graph), softDnaSummary=graph.softDnaSummary,
     )
     openOctaveByStaff: dict[int | None, tuple[str, int]] = {}
     curLocalKey = graph.barLocalKeys.get(1, (graph.keyFifths, graph.keyMode))
@@ -520,7 +499,8 @@ def _writeSingleEnsemblePart(
             octaveEvents=smaps.octaveMap.get((inst.id, mIdx)), unaCordaEvents=(smaps.unaCordaMapByMeasure.get(mIdx) if acceptsPedals else None),
             fermataEnd=any(fm.markerType == "fermata" for fm in mForms), keyFifths=wFifths, keyMode=curLocalKey[1],
             emitDynamics=True, slurNumber=1, hiddenBeatTempos=(smaps.hiddenTempoByMeasure.get(mIdx) if pIdx == 0 else None),
-            lastSoundTempo=(lastSoundTempoP if pIdx == 0 else None), hiddenBeatDynamics=smaps.hiddenDynByMeasure.get(mIdx),
+            lastSoundTempo=(lastSoundTempoP if pIdx == 0 else None),
+            hiddenBeatDynamics=smaps.hiddenDynByInstMeasure.get((inst.id, mIdx), smaps.hiddenDynByMeasure.get(mIdx)),
             lastPlaybackDyn=lastPlaybackDynP, emitNoteVelocity=smaps.useSphereVelocity,
             tempoChangeEvent=(smaps.tempoChangeByMeasure.get(mIdx) if pIdx == 0 else None), fallbackMeasureBpm=float(graph.tempoBpm),
             closeSlurAtMeasureEnd=_shouldCloseSlurAtBarEnd(smaps.buckets, inst.id, 1, mIdx, smaps.totalMeasures),

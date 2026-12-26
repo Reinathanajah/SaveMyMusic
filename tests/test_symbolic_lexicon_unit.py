@@ -119,7 +119,7 @@ def test_cp3b_wave10a_symbolic_lexicon_ssa_slot_multibar_cresc_and_a_tempo() -> 
 
 def test_cp3b_zero_hardcoded_dna_expressions_ood_guard_and_e6_hidden_tempo_sign_filter() -> None:
     """[CP3B R-03b + E6] Zero hardcoded con fuoco/mesto in DNASolver/DNABridge, OOD alphaBar guard, and E6 hidden-BPM filter."""
-    from engine.dna.DNABridge import applyDnaConductorReinforcement
+    from engine.conductor.SymbolicLexicon import applySymbolicLexiconWave10a
     from engine.dna.DNASolver import BarDNAResult, SongDNAProfile
     from engine.export.ScoreMapBuilder import _filterContradictoryTempoWords
 
@@ -129,15 +129,15 @@ def test_cp3b_zero_hardcoded_dna_expressions_ood_guard_and_e6_hidden_tempo_sign_
         assert banned not in solverSrc, f"Legacy hardcoded helper {banned!r} still in DNASolver.py!"
     assert '== "con fuoco"' not in bridgeSrc, "Hardcoded 'con fuoco' cheat still in DNABridge.py!"
 
-    # OOD alphaBar < 0.15 emits 0 DNA character expressions
+    # OOD alphaBar < 0.15 emits 0 DNA character expressions via live SymbolicLexicon
     g = CandidateNoteGraph(presetName="solo_piano", durationSec=8.0, tempoBpm=120.0, notes=[])
     oodDna = SongDNAProfile(
         pieceId="jazz", universeDigest="0", dominantStyle="chopin", alphaBar=0.05,
         barDna=[BarDNAResult(measureNumber=1, dominantStyle="chopin", eraGroup="romantic", localConfidence=0.8, recursiveConfidence=0.8, meanInternalNorm=0.2, recommendedExpression="con fuoco", barDnaU64=0)],
         recommendedExpressions=[(1, "con fuoco")],
     )
-    _, added = applyDnaConductorReinforcement(g, loadPreset("solo_piano"), oodDna)
-    assert added == 0, f"OOD DNA (alphaBar=0.05) leaked {added} Italian character words!"
+    gOut, _ = applySymbolicLexiconWave10a(g, loadPreset("solo_piano"), songDna=oodDna)
+    assert len(gOut.expressions) == 0, f"OOD DNA (alphaBar=0.05) leaked expressions: {gOut.expressions}"
 
     # E6: accel. on a bar whose actual emitted hiddenBeatTempos drops 120 -> 92 MUST be suppressed even without a <metronome>!
     filtered = _filterContradictoryTempoWords(

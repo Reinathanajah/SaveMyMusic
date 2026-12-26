@@ -22,6 +22,18 @@ from engine.structure.BarGridSSOT import (
 )
 
 _MAX_VISIBLE_WEDGE_BEATS: int = 10
+_BAROQUE_DNA_KEYS: tuple[str, ...] = ("bach", "baroque", "handel", "scarlatti", "vivaldi")
+
+
+def _baroqueDnaWeight(softDnaSummary: object | None) -> float:
+    if softDnaSummary is None:
+        return 0.0
+    alphaBar = float(getattr(softDnaSummary, "alphaBar", 0.0) or 0.0)
+    if alphaBar < 0.15:
+        return 0.0
+    aff = getattr(softDnaSummary, "styleAffinities", None) or {}
+    bShare = min(1.0, sum(float(aff.get(k, 0.0)) for k in _BAROQUE_DNA_KEYS))
+    return min(1.0, alphaBar) * bShare
 
 
 def _buildRampSubSegments(nBeats: int, breakBeats: set[int], printedChangeBeats: set[int]) -> list[tuple[int, int]]:
@@ -147,9 +159,14 @@ def _decomposeGouldLongRamps(
     return out
 
 
-def _isVisibleRampEligible(dRungs: int, spanB: int, dRms: float, endsPrinted: bool) -> bool:
-    if not math.isfinite(dRms) or spanB < 2 or spanB > _MAX_VISIBLE_WEDGE_BEATS or dRungs < 1 or dRms < 2.8:
+def _isVisibleRampEligible(
+    dRungs: int, spanB: int, dRms: float, endsPrinted: bool, baroqueW: float = 0.0,
+) -> bool:
+    minDb = 2.8 + 4.5 * baroqueW
+    if not math.isfinite(dRms) or spanB < 2 or spanB > _MAX_VISIBLE_WEDGE_BEATS or dRungs < 1 or dRms < minDb:
         return False
+    if baroqueW >= 0.45:
+        return dRungs >= 2 and dRms >= minDb + 0.8
     return (dRungs >= 2) or dRms >= 3.2 or endsPrinted
 
 
@@ -166,12 +183,12 @@ def _conflictsWithVisible(k0: int, k1: int, sgn: int, chosenSpans: list[tuple[in
 
 
 def _selectVisiblePrintRamps(
-    rawRamps: list[tuple[int, int, int, float, bool]], idxs: list[int], nBeats: int, bpb: int,
+    rawRamps: list[tuple[int, int, int, float, bool]], idxs: list[int], nBeats: int, bpb: int, baroqueW: float = 0.0,
 ) -> set[int]:
     visCandidates = [
         (dRms + 1.4 * abs(idxs[k1] - idxs[k0]) + (1.2 if endsP else 0.0) + 0.15 * (k1 - k0), ri)
         for ri, (k0, k1, _sgn, dRms, endsP) in enumerate(rawRamps)
-        if _isVisibleRampEligible(abs(idxs[k1] - idxs[k0]), k1 - k0, dRms, endsP)
+        if _isVisibleRampEligible(abs(idxs[k1] - idxs[k0]), k1 - k0, dRms, endsP, baroqueW=baroqueW)
     ]
     visCandidates.sort(key=lambda x: -x[0])
     chosenVis: set[int] = set()
@@ -249,6 +266,7 @@ def _mergePlaAndPavaRamps(
     pavaRamps: list[tuple[int, int, int, float]],
     idxs: list[int],
     printedChangeBeats: set[int],
+    minDeltaDb: float = 1.5,
 ) -> list[tuple[int, int, int, float, bool]]:
     merged: list[tuple[int, int, int, float, bool]] = []
     for seg in plaSegs:
@@ -256,7 +274,7 @@ def _mergePlaAndPavaRamps(
             continue
         sgn = 1 if seg.endRank > seg.startRank else -1
         signedDelta = float(sgn) * float(seg.deltaDb)
-        if sgn * (idxs[seg.endBeat] - idxs[seg.startBeat]) >= 0 and math.isfinite(signedDelta) and signedDelta >= 1.5:
+        if sgn * (idxs[seg.endBeat] - idxs[seg.startBeat]) >= 0 and math.isfinite(signedDelta) and signedDelta >= minDeltaDb:
             merged.append((seg.startBeat, seg.endBeat, sgn, signedDelta, seg.endBeat in printedChangeBeats))
     for sB, eB, sgn, signedDelta in pavaRamps:
         if sgn * (idxs[eB] - idxs[sB]) >= 0 and not any(sB < me and ms < eB for ms, me, _, _, _ in merged):
@@ -272,6 +290,7 @@ def _extractPlaRawRamps(
     breakBeats: set[int],
     printedChangeBeats: set[int],
     bpb: int,
+    baroqueW: float = 0.0,
 ) -> list[tuple[int, int, int, float, bool]]:
     table = MUSESOUNDS_1NOTE_DBFS["hammered_plucked_poly"]
     levelDbs = np.array([table[lv] for lv in _MUSESOUNDS_DYN_ORDER], dtype=np.float64)
@@ -284,9 +303,10 @@ def _extractPlaRawRamps(
     act = np.asarray(hasNotes[:nBeats], dtype=bool) if (hasNotes is not None and len(hasNotes) >= nBeats) else np.ones(nBeats, dtype=bool)
     medShift = float(np.median(levelDbs[np.asarray(idxs[:nBeats], dtype=np.int64)]) - np.median(lSlice))
     shifted = lSlice + medShift
+    minDelta = 1.5 + 3.0 * baroqueW
     plaSegs = solvePlane2HairpinPlaDp(shifted, act, levelDbs, breakBeats)
-    pavaRamps = extractContinuousPavaRamps(shifted, act, breakBeats, minDeltaDb=1.5, minSpan=2)
-    merged = _mergePlaAndPavaRamps(plaSegs, pavaRamps, idxs, printedChangeBeats)
+    pavaRamps = extractContinuousPavaRamps(shifted, act, breakBeats, minDeltaDb=minDelta, minSpan=2)
+    merged = _mergePlaAndPavaRamps(plaSegs, pavaRamps, idxs, printedChangeBeats, minDeltaDb=minDelta)
     return _decomposeGouldLongRamps(merged, idxs, shifted, printedChangeBeats, bpb)
 
 
@@ -301,6 +321,7 @@ def buildDualEntitySphereHairpins(
     leadInstrumentId: str,
     excCurveLDyn: np.ndarray | None = None,
     hasNotes: np.ndarray | None = None,
+    softDnaSummary: object | None = None,
 ) -> tuple[list[HairpinEvent], int, int, int]:
     """Dual-Entity 3-Law Gradual Hairpin Synthesizer (`Sphere_Print <= 10 beats` + `Sphere_Perform` hidden)."""
     nBeats = min(len(beatPlaybackDynamics), len(beatSpans), len(smoothBeatRmsDb))
@@ -311,19 +332,20 @@ def buildDualEntitySphereHairpins(
     idxs = [lvToIdx.get(beatPlaybackDynamics[k], mfIdx) for k in range(nBeats)]
     eDb = np.asarray(smoothBeatRmsDb[:nBeats], dtype=np.float64)
     bpb = max(1, int(beatsPerBar))
+    baroqueW = _baroqueDnaWeight(softDnaSummary)
     breakBeats = {b for b in suddenBeats if 0 < b < nBeats} | {m * bpb for m in suddenBars if 0 < m * bpb < nBeats}
     printedChangeBeats = {
         mI * bpb for mI in range(1, len(printedBarDyns))
         if printedBarDyns[mI] != printedBarDyns[mI - 1] and 0 < mI * bpb < nBeats
     }
     if excCurveLDyn is not None and len(excCurveLDyn) >= nBeats:
-        rawRamps = _extractPlaRawRamps(excCurveLDyn, hasNotes, idxs, breakBeats, printedChangeBeats, bpb)
+        rawRamps = _extractPlaRawRamps(excCurveLDyn, hasNotes, idxs, breakBeats, printedChangeBeats, bpb, baroqueW=baroqueW)
     else:
         subSegments = _buildRampSubSegments(nBeats, breakBeats, printedChangeBeats)
         rawRamps = _decomposeGouldLongRamps(
             _extractRawRamps(idxs, eDb, subSegments, printedChangeBeats), idxs, eDb, printedChangeBeats, bpb
         )
-    chosenVis = _selectVisiblePrintRamps(rawRamps, idxs, nBeats, bpb)
+    chosenVis = _selectVisiblePrintRamps(rawRamps, idxs, nBeats, bpb, baroqueW=baroqueW)
     return _materializeSphereHairpins(rawRamps, chosenVis, beatPlaybackDynamics, beatSpans, leadInstrumentId, nBeats)
 
 
@@ -427,7 +449,8 @@ def syncDualEntitySphereHairpins(
     excCurveLDyn, _, hasNotes = computeDeconfoundedExcitationCurve(graph.notes, graph.pedals, beatSpans, smoothBeatRmsDb, breakBeats)
     hpList, nPrint, nPerf, nKnots = buildDualEntitySphereHairpins(
         graph.beatPlaybackDynamics, beatSpans, smoothBeatRmsDb, printedBarDyns,
-        suddenBeats, suddenBars, beatsPerBar, leadId, excCurveLDyn=excCurveLDyn, hasNotes=hasNotes,
+        suddenBeats, suddenBars, beatsPerBar, leadId,
+        excCurveLDyn=excCurveLDyn, hasNotes=hasNotes, softDnaSummary=graph.softDnaSummary,
     )
     _updateSyncReportCounts(gcRep, nPrint, nPerf, nKnots)
     keptOther = [h for h in graph.hairpins if h.instrumentId != leadId and h.source not in ("sphere_print", "sphere_perform")]

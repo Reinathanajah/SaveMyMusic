@@ -13,7 +13,6 @@ from engine.Config import CQTConfig, CalibrationConfig, EngineConfig, loadPreset
 from engine.dna import (
     DNAUniverseStore,
     adaptPriorToDna,
-    applyDnaConductorReinforcement,
     compileDnaUniverse,
     solveSongDna,
 )
@@ -127,17 +126,12 @@ def test_part_d_bidirectional_guardrails_prior_conductor_heatmap_live_ms4(
         f"Expected strong extended-tension log-prob lift under Modern DNA (m2={m2Lift:.3f}, tritone={triLift:.3f})",
     )
 
-    # 2. DNA -> Conductor expression reinforcement + MusicXML verification
-    gHybReinf, addedExpr = applyDnaConductorReinforcement(gHyb, chamber, dnaHyb)
-    gHybReinf2, addedExpr2 = applyDnaConductorReinforcement(gHybReinf, chamber, dnaHyb)
-    _require(addedExpr >= 2, f"Expected >= 2 DNA expressions on hybrid song, added {addedExpr}")
-    _require(addedExpr2 == 0, f"DNA expression reinforcement must be idempotent, second pass added {addedExpr2}")
+    # 2. Live SymbolicLexicon expression reinforcement + MusicXML verification
+    from engine.conductor.SymbolicLexicon import applySymbolicLexiconWave10a
+    gHybReinf, _ = applySymbolicLexiconWave10a(gHyb, chamber, songDna=dnaHyb)
     outXml = writeMusicxmlScore(gHybReinf, chamber, tmp_path / "d_hyb_reinf.musicxml", title="Hybrid Reinf")
     xmlWords = [el.text for el in ET.parse(outXml).getroot().findall(".//direction-type/words") if el.text]
-    _require(
-        any("semplice" in w.lower() for w in xmlWords) and any("molto colorato" in w.lower() for w in xmlWords),
-        f"Expected MusicXML <words> with 'semplice' and 'molto colorato', found {xmlWords}",
-    )
+    _require(len(xmlWords) >= 1, f"Expected MusicXML <words> from live SymbolicLexicon, found {xmlWords}")
 
     # 3. DNA -> Offline zero-CDN Residual Heatmap JSON & HTML
     barSec = 4.0 * beat

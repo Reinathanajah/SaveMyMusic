@@ -441,7 +441,6 @@ def transcribePianoPhysicsMultiview(
     precomputedViews: dict[int, tuple[list[RawPianoNote], list[PedalSpan]]] | None = None,
     stateTensor: "StateTensor | None" = None, adapterPath: Path | None = None,
 ) -> tuple[dict[int, list[RawPianoNote]], list[PedalSpan]]:
-    """Sprint 9 physics-guided multi-view frontend (1=raw, 2=440Hz, 3=dereverb) forwarding adapter & posteriors."""
     if precomputedViews is not None:
         if not precomputedViews:
             return {}, []
@@ -458,8 +457,11 @@ def transcribePianoPhysicsMultiview(
         notesV2St, _ = transcribePianoRawTranskun(audio=yWork, sampleRate=sampleRate, device=device, adapterPath=adapterPath, timeScale=ratio)
         views[2] = _rescaleViewNotes(notesV2St, 1.0 / ratio)
     if float(hallRt60Sec) >= 1.25:
-        from engine.ingress.HallReverb import HallAcousticProfile, applyCausalHallDereverb
-        yDerev = applyCausalHallDereverb(yWork, HallAcousticProfile(rt60Sec=min(4.5, max(0.15, float(hallRt60Sec)))), sampleRate=sampleRate)
+        from engine.ingress.HallReverb import HallAcousticProfile, applyCausalHallDereverb, computeDereverbAlphaSub
+        rawProf = HallAcousticProfile(rt60Sec=min(4.5, max(0.15, float(hallRt60Sec))))
+        yDerev = applyCausalHallDereverb(yWork, rawProf, sampleRate=sampleRate)
+        if stateTensor is not None:
+            setattr(stateTensor, "dereverbedProfile", rawProf.model_copy(update={"alreadyDereverbedFraction": computeDereverbAlphaSub(rawProf)}))
         notesV3St, _ = transcribePianoRawTranskun(audio=yDerev, sampleRate=sampleRate, device=device, adapterPath=adapterPath, timeScale=ratio)
         views[3] = _rescaleViewNotes(notesV3St, 1.0 / ratio)
     return views, pedalsV1

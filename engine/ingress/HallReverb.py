@@ -307,18 +307,39 @@ def estimateHallAcoustics(
     hClass, preMs, wet = _classifyHallAcoustics(rt60Eff)
     rt60Bands, drrDb = _estimateFourBandRt60AndDrr(y, sr, hop, frameSec, rt60Lo, rt60Hi)
     return HallAcousticProfile(
-        rt60Sec=rt60Eff,
-        preDelayMs=preMs,
-        wetDryRatio=wet,
-        hfDampingRatio=hfDamp,
-        tuningBins=round(tuningBins, 4),
-        tuningCents=tuningCents,
-        referenceA4Hz=refA4,
-        decaySegmentsUsed=nLo + nHi,
-        hallClass=hClass,
-        rt60BandsSec=rt60Bands,
-        drrDb=drrDb,
+        rt60Sec=rt60Eff, preDelayMs=preMs, wetDryRatio=wet, hfDampingRatio=hfDamp,
+        tuningBins=round(tuningBins, 4), tuningCents=tuningCents, referenceA4Hz=refA4,
+        decaySegmentsUsed=nLo + nHi, hallClass=hClass, rt60BandsSec=rt60Bands, drrDb=drrDb,
     )
+
+
+def _synthesizeMultibandDiffuse(noise: np.ndarray, t: np.ndarray, sr: int, profile: HallAcousticProfile) -> np.ndarray:
+    nyq = 0.5 * float(sr)
+    bands = profile.rt60BandsSec or {}
+    if bands and nyq > 4500.0 and len(noise) > 24:
+        specs = (("low", None, 250.0, 0.85), ("low_mid", 250.0, 1000.0, 1.00), ("high_mid", 1000.0, 4000.0, 0.88), ("high", 4000.0, None, 0.62))
+        acc = np.zeros_like(noise)
+        for name, fLo, fHi, gain in specs:
+            envB = np.exp(-6.907755 * t / max(0.08, float(bands.get(name, profile.rt60Sec))))
+            sos = butter(2, min(0.85, float(fHi) / nyq), btype="lowpass", output="sos") if fLo is None else (
+                butter(2, min(0.85, float(fLo) / nyq), btype="highpass", output="sos") if fHi is None
+                else butter(2, [min(0.85, fLo / nyq), min(0.92, fHi / nyq)], btype="bandpass", output="sos")
+            )
+            acc += gain * sosfiltfilt(sos, noise) * envB
+        return acc
+    envLo, envHi = np.exp(-6.907755 * t / max(0.10, profile.rt60Sec)), np.exp(-6.907755 * t / max(0.08, profile.rt60Sec * profile.hfDampingRatio))
+    if nyq > 1700.0 and len(noise) > 24:
+        cut = min(0.85, 1500.0 / nyq)
+        return sosfiltfilt(butter(2, cut, btype="lowpass", output="sos"), noise) * envLo + 0.72 * sosfiltfilt(butter(2, cut, btype="highpass", output="sos"), noise) * envHi
+    return noise * envLo
+
+
+def _effectiveWetRatio(profile: HallAcousticProfile) -> float:
+    baseWet = float(profile.wetDryRatio)
+    if profile.drrDb is None or not math.isfinite(float(profile.drrDb)):
+        return baseWet
+    drrWet = 1.0 / (1.0 + 10.0 ** (float(profile.drrDb) / 20.0))
+    return float(np.clip(0.55 * baseWet + 0.45 * drrWet, 0.0, 0.80))
 
 
 def synthesizeHallRir(
@@ -326,10 +347,6 @@ def synthesizeHallRir(
     sampleRate: int = 44100,
     maxRirSec: float = 2.4,
 ) -> np.ndarray:
-    """
-    Synthesize a deterministic dual-band frequency-damped Concert Hall Room Impulse Response (RIR)
-    for matching dry MuseSounds Core slice renders to a live concert hall recording.
-    """
     sr = int(sampleRate)
     if sr <= 0:
         raise ValueError(f"sampleRate must be > 0, got {sampleRate}")
@@ -337,34 +354,18 @@ def synthesizeHallRir(
     if not math.isfinite(maxSec) or maxSec <= 0.0:
         raise ValueError(f"maxRirSec must be finite and > 0, got {maxRirSec}")
 
-    rirSec = min(maxSec, max(0.25, profile.rt60Sec * 1.15))
+    maxBandRt = max((float(v) for v in (profile.rt60BandsSec or {}).values()), default=float(profile.rt60Sec))
+    rirSec = min(maxSec, max(0.25, max(float(profile.rt60Sec), maxBandRt) * 1.15))
     n = max(256, int(round(rirSec * sr)))
     rng = np.random.default_rng(seed=20261211)
-
     t = np.arange(n, dtype=np.float64) / float(sr)
-    tauLo = max(0.10, profile.rt60Sec)
-    tauHi = max(0.08, profile.rt60Sec * profile.hfDampingRatio)
-    envLo = np.exp(-6.907755 * t / tauLo)
-    envHi = np.exp(-6.907755 * t / tauHi)
-
-    noise = rng.standard_normal(n)
-    nyq = 0.5 * float(sr)
-    if nyq > 1700.0 and n > 24:
-        cut = min(0.85, 1500.0 / nyq)
-        sosLp = butter(2, cut, btype="lowpass", output="sos")
-        sosHp = butter(2, cut, btype="highpass", output="sos")
-        diffuse = sosfiltfilt(sosLp, noise) * envLo + 0.72 * sosfiltfilt(sosHp, noise) * envHi
-    else:
-        diffuse = noise * envLo
+    diffuse = _synthesizeMultibandDiffuse(rng.standard_normal(n), t, sr, profile)
 
     preIdx = max(1, min(n - 16, int(round((profile.preDelayMs / 1000.0) * sr)))) if n > 20 else 1
     diffuse[:preIdx] = 0.0
     ramp = min(256, max(1, n - preIdx))
     diffuse[preIdx : preIdx + ramp] *= np.linspace(0.0, 1.0, ramp)
-
-    # Normalize late diffuse tail first so deterministic early reflections retain audible energy
-    diffNorm = float(np.sqrt(np.sum(diffuse**2)) + 1e-12)
-    diffuse = diffuse / diffNorm
+    diffuse = diffuse / float(np.sqrt(np.sum(diffuse**2)) + 1e-12)
 
     early = np.zeros(n, dtype=np.float64)
     for mult, gain in ((1.0, 0.32), (1.37, 0.24), (1.89, 0.19), (2.41, 0.14), (3.13, 0.10)):
@@ -376,9 +377,10 @@ def synthesizeHallRir(
         diffuse = 0.90 * diffuse + 0.35 * (early / earlyNorm)
         diffuse /= float(np.sqrt(np.sum(diffuse**2)) + 1e-12)
 
+    effWet = _effectiveWetRatio(profile)
     rir = np.zeros(n, dtype=np.float64)
-    rir[0] = 1.0 - 0.5 * profile.wetDryRatio
-    rir += profile.wetDryRatio * diffuse
+    rir[0] = 1.0 - 0.5 * effWet
+    rir += effWet * diffuse
     rir /= float(np.sqrt(np.sum(rir**2)) + 1e-12)
     return rir.astype(np.float32)
 
@@ -413,18 +415,40 @@ def _smoothDereverbGain(gain: np.ndarray) -> np.ndarray:
     return out
 
 
+def computeDereverbAlphaSub(profile: HallAcousticProfile) -> float:
+    remFrac = max(0.0, 1.0 - float(profile.alreadyDereverbedFraction))
+    if remFrac <= 0.015:
+        return 0.0
+    drrAdj = (
+        float(np.clip((4.0 - float(profile.drrDb)) * 0.015, -0.10, 0.14))
+        if (profile.drrDb is not None and math.isfinite(float(profile.drrDb)))
+        else 0.0
+    )
+    baseAlpha = float(np.clip(0.28 + 0.12 * (float(profile.rt60Sec) - 1.0) + drrAdj, 0.18, 0.52))
+    return round(float(np.clip(baseAlpha * remFrac, 0.0, 0.52)), 4)
+
+
+def _buildPerBinDereverbDecay(nFft: int, sr: int, hop: int, profile: HallAcousticProfile) -> np.ndarray:
+    freqs = np.fft.rfftfreq(nFft, d=1.0 / float(sr))
+    bands = profile.rt60BandsSec or {}
+    baseRt = float(profile.rt60Sec)
+    rtVec = np.full(freqs.shape, baseRt, dtype=np.float64)
+    if bands:
+        rtVec = np.where(freqs < 250.0, float(bands.get("low", baseRt)), rtVec)
+        rtVec = np.where((freqs >= 250.0) & (freqs < 1000.0), float(bands.get("low_mid", baseRt)), rtVec)
+        rtVec = np.where((freqs >= 1000.0) & (freqs < 4000.0), float(bands.get("high_mid", baseRt)), rtVec)
+        rtVec = np.where(freqs >= 4000.0, float(bands.get("high", baseRt)), rtVec)
+    tauPowerSec = np.maximum(0.05, rtVec / _LN_1E6)
+    tauFrames = np.maximum(2.0, tauPowerSec / (hop / float(sr)))
+    return np.exp(-1.0 / tauFrames)
+
+
 def applyCausalHallDereverb(
     audio: np.ndarray,
     profile: HallAcousticProfile,
     sampleRate: int = 44100,
     minRt60Sec: float = 1.25,
 ) -> np.ndarray:
-    """
-    F03 Pure-DSP Causal Late-Reverb Wiener Dereverberation Operator:
-      Activated automatically in reverberant concert halls (`rt60Sec >= minRt60Sec`).
-      Uses physically exact power decay `tau = RT60 / ln(10^6)`, adaptive STFT sizing,
-      and 2D gain smoothing to suppress musical noise while preserving direct attacks.
-    """
     sr = int(sampleRate)
     if sr <= 0:
         raise ValueError(f"sampleRate must be > 0, got {sampleRate}")
@@ -432,7 +456,8 @@ def applyCausalHallDereverb(
     if not math.isfinite(minRt) or minRt < 0.0:
         raise ValueError(f"minRt60Sec must be finite and >= 0, got {minRt60Sec}")
     y = _prepareHallAudio(audio, sr)
-    if len(y) < 4096 or profile.rt60Sec < minRt or float(np.max(np.abs(y))) < 1e-8:
+    alphaSub = computeDereverbAlphaSub(profile)
+    if len(y) < 4096 or profile.rt60Sec < minRt or alphaSub <= 1e-4 or float(np.max(np.abs(y))) < 1e-8:
         return y.copy()
 
     import librosa
@@ -445,15 +470,11 @@ def applyCausalHallDereverb(
     if mag2.shape[1] <= delay + 2:
         return y.copy()
 
-    tauPowerSec = max(0.05, float(profile.rt60Sec) / _LN_1E6)
-    tauFrames = max(2.0, tauPowerSec / (hop / float(sr)))
-    decay = float(np.exp(-1.0 / tauFrames))
-    alphaSub = float(np.clip(0.28 + 0.12 * (float(profile.rt60Sec) - 1.0), 0.20, 0.48))
-
+    decayVec = _buildPerBinDereverbDecay(nFft, sr, hop, profile)
     lateRev = np.zeros_like(mag2)
     acc = np.zeros(mag2.shape[0], dtype=np.float64)
     for tI in range(delay, mag2.shape[1]):
-        acc = decay * acc + (1.0 - decay) * mag2[:, tI - delay]
+        acc = decayVec * acc + (1.0 - decayVec) * mag2[:, tI - delay]
         lateRev[:, tI] = acc
 
     rawGain = np.sqrt(np.clip((mag2 - alphaSub * lateRev) / (mag2 + 1e-12), 0.38**2, 1.0))
@@ -463,41 +484,25 @@ def applyCausalHallDereverb(
 
 
 def computeHallMatchedCqtResidual(
-    liveAudio: np.ndarray,
-    dryRenderAudio: np.ndarray,
-    hallProfile: HallAcousticProfile,
-    cqtCfg: CQTConfig,
-    codecWeights: np.ndarray | None = None,
-    synTuningBins: float = 0.0,
+    liveAudio: np.ndarray, dryRenderAudio: np.ndarray, hallProfile: HallAcousticProfile,
+    cqtCfg: CQTConfig, codecWeights: np.ndarray | None = None, synTuningBins: float = 0.0,
 ) -> tuple[float, float, float]:
-    """
-    Compute tuning-compensated, Hall-RT60-matched, codec-weighted CQT residual between
-    live concert audio and a MuseSounds Core slice render.
-    Solves NNLS: `V_live ~= alpha_dry * V_dry + beta_wet * V_hall` using linear `codecWeights`
-    aligned with `CodecProfile` and `GaussNewtonSolver`.
-    """
-    from engine.spectral.CQTNMF import computePhaseInvariantCqt  # lazy: breaks ingress<->spectral import cycle
+    from engine.spectral.CQTNMF import computePhaseInvariantCqt
 
     yLiveAll = _prepareHallAudio(liveAudio, cqtCfg.sampleRate)
     yDryAll = _prepareHallAudio(dryRenderAudio, cqtCfg.sampleRate)
     n = min(len(yLiveAll), len(yDryAll))
     if n < 2048:
         return 1.0, 0.0, 0.0
-    yLive = yLiveAll[:n]
-    yDry = yDryAll[:n]
+    yLive, yDry = yLiveAll[:n], yDryAll[:n]
     yWet = applyHallConvolution(yDry, hallProfile, sampleRate=cqtCfg.sampleRate)
-
     vLive = computePhaseInvariantCqt(yLive, cqtCfg, tuning=hallProfile.tuningBins)
     vDry = computePhaseInvariantCqt(yDry, cqtCfg, tuning=synTuningBins)
     vWet = computePhaseInvariantCqt(yWet, cqtCfg, tuning=synTuningBins)
-
     tMin = min(vLive.shape[1], vDry.shape[1], vWet.shape[1])
     if tMin == 0:
         return 1.0, 0.0, 0.0
-    vLive = vLive[:, :tMin]
-    vDry = vDry[:, :tMin]
-    vWet = vWet[:, :tMin]
-
+    vLive, vDry, vWet = vLive[:, :tMin], vDry[:, :tMin], vWet[:, :tMin]
     nBins = vLive.shape[0]
     if codecWeights is not None:
         wArr = np.asarray(codecWeights, dtype=np.float64)
@@ -506,18 +511,12 @@ def computeHallMatchedCqtResidual(
         if not np.all(np.isfinite(wArr)):
             raise ValueError("codecWeights contains non-finite (NaN or Inf) values")
         w = np.sqrt(np.clip(wArr, MIN_CODEC_WEIGHT, 1.0))[:, None]
-        vLive = vLive * w
-        vDry = vDry * w
-        vWet = vWet * w
-
+        vLive, vDry, vWet = vLive * w, vDry * w, vWet * w
     denom = float(np.linalg.norm(vLive))
     if denom < 1e-8:
         synNorm = max(float(np.linalg.norm(vDry)), float(np.linalg.norm(vWet)))
         return (0.0, 0.0, 0.0) if synNorm < 1e-8 else (1.0, 0.0, 0.0)
-
-    A = np.column_stack([vDry.ravel(), vWet.ravel()])
-    coeffs, _ = nnls(A, vLive.ravel())
+    coeffs, _ = nnls(np.column_stack([vDry.ravel(), vWet.ravel()]), vLive.ravel())
     alpha, beta = float(coeffs[0]), float(coeffs[1])
-    vHat = alpha * vDry + beta * vWet
-    res = float(np.linalg.norm(vLive - vHat) / denom)
+    res = float(np.linalg.norm(vLive - (alpha * vDry + beta * vWet)) / denom)
     return round(res, 5), round(alpha, 4), round(beta, 4)

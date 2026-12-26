@@ -7,7 +7,7 @@ from pydantic import Field
 
 from engine.dna.DNASolver import SongDNAProfile
 from engine.ropetree.OrchestrationPrior import OrchestrationPrior
-from engine.Schema import CamelModel, CandidateNoteGraph, ExpressionEvent, InstrumentationPreset
+from engine.Schema import CamelModel, CandidateNoteGraph, InstrumentationPreset
 from engine.SchemaBase import SoftDnaSummary
 from engine.structure.BarGridSSOT import buildCanonicalBarWindows, canonicalBarBoundsFromGraph
 
@@ -17,16 +17,7 @@ def effectiveChromaticTolerance(dna: SongDNAProfile | SoftDnaSummary) -> float:
     return round(float(min(1.0, max(0.0, 0.35 + effAlpha * (float(dna.chromaticTolerance) - 0.35)))), 4)
 
 
-def chromaticProtectionScore(dna: SongDNAProfile | SoftDnaSummary | None, measureNumber: int) -> float:
-    if dna is None:
-        return 0.0
-    if measureNumber in set(getattr(dna, "dissonanceProtectionBars", ())):
-        return 1.0
-    return effectiveChromaticTolerance(dna)
-
-
 def adaptPriorToDna(prior: OrchestrationPrior, dna: SongDNAProfile | SoftDnaSummary) -> OrchestrationPrior:
-    """Create a non-destructive copy of `OrchestrationPrior` adapted to the song's `chromaticTolerance`."""
     return OrchestrationPrior(
         presetName=prior.presetName,
         cooccurrence={k: dict(v) for k, v in prior.cooccurrence.items()},
@@ -36,60 +27,6 @@ def adaptPriorToDna(prior: OrchestrationPrior, dna: SongDNAProfile | SoftDnaSumm
         smoothingAlpha=prior.smoothingAlpha,
         chromaticTolerance=effectiveChromaticTolerance(dna),
     )
-
-
-def _selectCandidateExpression(
-    mNum: int, exprWord: str, barByM: dict, dna: SongDNAProfile, leadInstId: str,
-    minConf: float, effectiveGap: int, lastAddedBar: int, lastAddedWord: str,
-    existingMeasures: set[tuple[str, int]], existingTexts: set[tuple[int, str]],
-) -> str | None:
-    barInfo = barByM.get(mNum)
-    reqConf = 0.30 if mNum == 1 else minConf
-    if barInfo is None or barInfo.recursiveConfidence < reqConf:
-        return None
-    cleanWord = exprWord.strip()
-    if not cleanWord or cleanWord.lower() == lastAddedWord:
-        return None
-    if lastAddedBar > -900 and (mNum - lastAddedBar) < effectiveGap:
-        return None
-    if (leadInstId, mNum) in existingMeasures or (mNum, cleanWord.lower()) in existingTexts:
-        return None
-    return cleanWord
-
-
-def applyDnaConductorReinforcement(
-    graph: CandidateNoteGraph, preset: InstrumentationPreset, dna: SongDNAProfile,
-    minRecursiveConfidence: float = 0.45, minBarGap: int = 8, maxExpressions: int = 4,
-) -> tuple[CandidateNoteGraph, int]:
-    """Reinforce Stage 3A engraving with idiom-authentic MusicXML expression markings (OOD-gated)."""
-    if not dna.barDna or not preset.instruments or float(getattr(dna, "alphaBar", 1.0)) < 0.15:
-        return graph, 0
-    leadInstId = sorted(preset.instruments, key=lambda s: (0 if s.clefSign == "G" else 1, -(s.midiMin + s.midiMax), s.id))[0].id
-    expressions = [e.model_copy() for e in graph.expressions]
-    existingMeasures = {(e.instrumentId, e.measureNumber) for e in expressions}
-    existingTexts = {(e.measureNumber, e.text.strip().lower()) for e in expressions}
-    barByM = {b.measureNumber: b for b in dna.barDna}
-    effectiveGap = minBarGap if len(dna.barDna) >= 24 else min(3, minBarGap)
-
-    added, lastBar, lastWord = 0, -999, ""
-    for mNum, exprWord in dna.recommendedExpressions:
-        if added >= maxExpressions:
-            break
-        clean = _selectCandidateExpression(
-            mNum, exprWord, barByM, dna, leadInstId, minRecursiveConfidence,
-            effectiveGap, lastBar, lastWord, existingMeasures, existingTexts,
-        )
-        if clean is None:
-            continue
-        expressions.append(ExpressionEvent(instrumentId=leadInstId, measureNumber=mNum, text=clean))
-        existingMeasures.add((leadInstId, mNum))
-        existingTexts.add((mNum, clean.lower()))
-        lastBar, lastWord = mNum, clean.lower()
-        added += 1
-    if added == 0:
-        return graph, 0
-    expressions.sort(key=lambda e: (e.measureNumber, e.instrumentId, e.text))
-    return graph.model_copy(update={"expressions": expressions}), added
 
 
 def isProtectedNoteOvercorrection(
@@ -319,13 +256,15 @@ def _spuriousVerdictAndReason(
 def _judgeSpuriousNote(
     sc: dict[str, Any], graph: CandidateNoteGraph, protectedBars: set[int],
     anchors: dict[int, int], barPcs: dict[int, set[int]], barMidis: dict[int, dict[int, int]],
+    ornamentProtectedBars: set[int] | None = None,
 ) -> DNAHarmonicJudgment:
     mNum, p = int(sc.get("measure", sc.get("bar", 1))), int(sc["midi"])
     lf, lm = graph.barLocalKeys.get(mNum, (graph.keyFifths, graph.keyMode))
     inSc = (p % 12) in _localKeyScalePcs(lf, lm)
     anc, sh, ancPcs, ancMidis = _resolveAnchorInfo(mNum, anchors, barPcs, barMidis)
     ancAbsent = (anc is not None) and (p not in ancMidis) and ((p % 12) not in ancPcs)
-    isProt = (mNum in protectedBars) and not ancAbsent and float(sc.get("h1_support", 0.0)) >= 0.02
+    isOrnProt = ornamentProtectedBars is not None and mNum in ornamentProtectedBars
+    isProt = isOrnProt or ((mNum in protectedBars) and not ancAbsent and float(sc.get("h1_support", 0.0)) >= 0.02)
     verdict, reason = _spuriousVerdictAndReason(sc, mNum, p, inSc, anc, ancAbsent, isProt)
     return DNAHarmonicJudgment(
         anomalyType="spurious_note", measureNumber=mNum, noteIndex=int(sc["note_index"]),
@@ -341,11 +280,11 @@ def judgeAnomaliesWithDnaAndPopulis(
     songDna: SongDNAProfile | None,
     flaggedMeasures: list[int] | None = None,
 ) -> tuple[list[DNAHarmonicJudgment], list[dict[str, Any]]]:
-    """Sprint 10 DNA Harmonic Judge + Populis Motif-Anchor Verifier."""
     if not eigenByokCtx:
         return [], []
     barMidis, barPcs = _barPitchClasses(graph)
-    protectedBars = set(songDna.dissonanceProtectionBars) if songDna is not None else set()
+    ornProtected = {int(b) for b in (getattr(graph, "ornamentProtectedBars", None) or ())}
+    protectedBars = (set(songDna.dissonanceProtectionBars) if songDna is not None else set()) | ornProtected
     anchors = graph.populisMotifAnchors or {}
 
     judgments: list[DNAHarmonicJudgment] = []
@@ -354,7 +293,7 @@ def judgeAnomaliesWithDnaAndPopulis(
     for mc in eigenByokCtx.get("missing_note_candidates") or []:
         judgments.append(_judgeMissingNote(mc, graph, anchors, barPcs, barMidis))
     for sc in eigenByokCtx.get("spurious_note_candidates") or []:
-        judgments.append(_judgeSpuriousNote(sc, graph, protectedBars, anchors, barPcs, barMidis))
+        judgments.append(_judgeSpuriousNote(sc, graph, protectedBars, anchors, barPcs, barMidis, ornamentProtectedBars=ornProtected))
 
     targetBars = set(flaggedMeasures or []) | {j.measureNumber for j in judgments}
     return judgments, _buildMotifComparisons(targetBars, anchors, barPcs, barMidis)

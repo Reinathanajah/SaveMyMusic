@@ -1,6 +1,7 @@
 """Global post-measure forensic checks (`E1a`, `E3`, `E4b`, `E5a`, `E5b`, `E6`, `E7`, `E8` routing)."""
 from __future__ import annotations
 
+import math
 import statistics
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -71,7 +72,7 @@ class ParseState:
     divPerQ: int = 24
     beats: int = 4
     beatType: int = 4
-    clefByStaff: dict[int, str] = field(default_factory=lambda: {1: "G", 2: "F"})
+    clefByStaff: dict[int, tuple[str, int, int]] = field(default_factory=lambda: {1: ("G", 2, 0), 2: ("F", 4, 0)})
     octShiftByStaff: dict[int, int] = field(default_factory=lambda: {1: 0, 2: 0})
     octStartPos: dict[int, tuple[int, int]] = field(default_factory=dict)
     octLastStop: dict[int, tuple[int, int, int]] = field(default_factory=dict)
@@ -83,6 +84,8 @@ class ParseState:
     barBpmAll: dict[int, list[tuple[int, float, bool]]] = field(default_factory=lambda: defaultdict(list))
     barWords: dict[int, list[str]] = field(default_factory=lambda: defaultdict(list))
     barHasRegimeHeader: dict[int, bool] = field(default_factory=dict)
+    barHasFermata: dict[int, bool] = field(default_factory=dict)
+    barSoundingDivs: dict[int, set[int]] = field(default_factory=lambda: defaultdict(set))
     barStartSec: dict[int, float] = field(default_factory=dict)
     barEndSec: dict[int, float] = field(default_factory=dict)
     curTempoBpm: float = 120.0
@@ -119,6 +122,13 @@ def auditKeysAndClefs(st: ParseState, rep: ForensicGateReport) -> None:
                 flagBar(st, bCur, f"E7:clef_pingpong_st{sNum}", 2.0)
 
 
+def _isFermata2xTempoJump(mNum: int, bpm: float, prevBpm: float, st: ParseState) -> bool:
+    if not (st.barHasFermata.get(mNum, False) or st.barHasFermata.get(mNum - 1, False)):
+        return False
+    bCur, bPrv = max(1.0, float(bpm)), max(1.0, float(prevBpm))
+    return abs(math.log((2.0 * bCur) / bPrv)) <= 0.22 or abs(math.log(bCur / (2.0 * bPrv))) <= 0.22
+
+
 def _auditBarTempoEntries(
     mNum: int, attDivs: set[int], lastAttDiv: int, prevBpm: float | None, st: ParseState, rep: ForensicGateReport,
 ) -> float | None:
@@ -129,9 +139,11 @@ def _auditBarTempoEntries(
         if not hasMetro and (lastAttDiv < 0 or posDiv > lastAttDiv):
             rep.trailingRestTempos += 1
             flagBar(st, mNum, f"E5b:trailing_rest_tempo@{posDiv}", 2.0)
-        if prevBpm is not None and abs(bpm - prevBpm) >= 18.0 and not st.barHasRegimeHeader.get(mNum, False):
-            rep.unmotivatedBpmPlunges += 1
-            flagBar(st, mNum, f"E6:bpm_plunge({prevBpm:.0f}->{bpm:.0f})", 2.5)
+        if prevBpm is not None and not st.barHasRegimeHeader.get(mNum, False):
+            logRatio = abs(math.log(max(1.0, float(bpm)) / max(1.0, float(prevBpm))))
+            if logRatio >= 0.22 and not _isFermata2xTempoJump(mNum, bpm, prevBpm, st):
+                rep.unmotivatedBpmPlunges += 1
+                flagBar(st, mNum, f"E6:bpm_plunge({prevBpm:.0f}->{bpm:.0f})", 2.5)
         prevBpm = bpm
     return prevBpm
 
@@ -155,22 +167,22 @@ def _auditBarWordDirection(mNum: int, st: ParseState, rep: ForensicGateReport) -
 def _auditBarScaleOverflow(mNum: int, barAtt: list[AttackRec], lastAttDiv: int, st: ParseState, rep: ForensicGateReport) -> None:
     if mNum < 2:
         return
-    prevFast = sum(1 for a in st.barAttacks.get(mNum - 1, []) if not a.isChord and a.durDiv <= max(1, a.divPerQ // 4))
+    prevFast = len({a.posDiv for a in st.barAttacks.get(mNum - 1, []) if not a.isChord and a.durDiv <= max(1, a.divPerQ // 4)})
     if prevFast < 10:
         return
     divQ = st.barDivPerQ.get(mNum, 24)
     expDivs = st.barExpectedDivs.get(mNum, 96)
-    curFast = [a for a in barAtt if not a.isChord and a.posDiv < divQ and a.durDiv <= max(1, a.divPerQ // 4)]
-    if len(curFast) >= 2 and lastAttDiv < expDivs // 2:
+    curFastDivs = {a.posDiv for a in barAtt if not a.isChord and a.posDiv < divQ and a.durDiv <= max(1, a.divPerQ // 4)}
+    if len(curFastDivs) >= 2 and lastAttDiv < expDivs // 2:
         rep.barlineScaleOverflows += 1
-        flagBar(st, mNum, f"E5a:scale_overflow({len(curFast)})", 4.0)
+        flagBar(st, mNum, f"E5a:scale_overflow({len(curFastDivs)})", 4.0)
 
 
 def auditTemposAndOverflows(st: ParseState, rep: ForensicGateReport) -> None:
     prevBpm: float | None = None
     for mNum in range(1, rep.totalBars + 1):
         barAtt = st.barAttacks.get(mNum, [])
-        attDivs = {a.posDiv for a in barAtt}
+        attDivs = {a.posDiv for a in barAtt} | st.barSoundingDivs.get(mNum, set())
         lastAttDiv = max(attDivs) if attDivs else -1
         prevBpm = _auditBarTempoEntries(mNum, attDivs, lastAttDiv, prevBpm, st, rep)
         _auditBarWordDirection(mNum, st, rep)
@@ -205,7 +217,7 @@ def _checkStaffBarEchoes(mNum: int, lst: list[AttackRec], st: ParseState, rep: F
         for k, dt in enumerate(dts):
             dtSec = (dt / float(divQ)) * (60.0 / barBpm)
             isMarch = pairs[k + 1][0] % divQ == 0 and pairs[k][1] == sixteenth
-            if 0 < dt <= sixteenth and dtSec <= 0.085 and not isMarch:
+            if 0 < dt <= sixteenth and dtSec <= 0.055 and not isMarch:
                 rep.samePitchEchoes += 1
                 flagBar(st, mNum, f"E7:same_pitch_echo({pitch})@{pairs[k + 1][0]}", 1.5)
 

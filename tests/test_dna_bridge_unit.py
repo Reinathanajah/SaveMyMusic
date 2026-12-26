@@ -270,13 +270,12 @@ def test_b5_05b_smooth_chromatic_tolerance_no_cliff_and_cc_cap() -> None:
     """[B5-05b] Remove binary cliff at chromaticTolerance==0.60; smooth alphaBar shrinkage; DNABridge CC <= 14."""
     import ast
     from pathlib import Path
-    from engine.dna.DNABridge import chromaticProtectionScore, effectiveChromaticTolerance
+    from engine.dna.DNABridge import effectiveChromaticTolerance
 
-    # 1. Smooth monotonic effectiveChromaticTolerance & chromaticProtectionScore across 0.59..0.61 (0 cliff!)
+    # 1. Smooth monotonic effectiveChromaticTolerance across 0.59..0.61 (0 cliff!)
     vals = [
-        chromaticProtectionScore(
+        effectiveChromaticTolerance(
             SongDNAProfile(pieceId="cliff", chromaticTolerance=ct, alphaBar=0.50, dissonanceProtectionBars=[]),
-            measureNumber=1,
         )
         for ct in (0.59, 0.60, 0.61)
     ]

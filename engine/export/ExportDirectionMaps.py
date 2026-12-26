@@ -15,6 +15,21 @@ from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
 _DOWNBEAT_ANTICIPATION_BEATS: float = 0.045
 _MIN_TEMPO_BPM: float = 20.0
+_BAROQUE_DNA_KEYS: tuple[str, ...] = ("bach", "baroque", "handel", "scarlatti", "vivaldi")
+_ROMANTIC_DNA_KEYS: tuple[str, ...] = ("chopin", "liszt", "mahler", "romantic", "romantic_lyric", "romantic_virtuoso", "late_romantic")
+
+
+def _resolvePedalStyleWeights(softDnaSummary: object | None) -> tuple[float, float]:
+    if softDnaSummary is None:
+        return 0.0, 0.0
+    alphaBar = float(getattr(softDnaSummary, "alphaBar", 0.0) or 0.0)
+    if alphaBar < 0.15:
+        return 0.0, 0.0
+    aff = getattr(softDnaSummary, "styleAffinities", None) or {}
+    gEff = min(1.0, alphaBar)
+    bW = gEff * min(1.0, sum(float(aff.get(k, 0.0)) for k in _BAROQUE_DNA_KEYS))
+    rW = gEff * min(1.0, sum(float(aff.get(k, 0.0)) for k in _ROMANTIC_DNA_KEYS))
+    return bW, rW
 
 _PLAYING_TECHNIQUES: frozenset[str] = frozenset({
     "pizz.", "pizz", "arco", "con sord.", "con sord", "senza sord.", "senza sord",
@@ -305,6 +320,21 @@ def _dropIsolatedShortPedals(
     ]
 
 
+def _resolvePedalDurations(
+    graph: CandidateNoteGraph, divisions: int, editorialUrtext: bool,
+) -> tuple[int, int, int]:
+    qStep = max(1, divisions // 4)
+    minDur = divisions if editorialUrtext else qStep
+    chainGap = int(round(divisions * 5 / 4)) if editorialUrtext else max(1, divisions // 2)
+    baroqueW, romanticW = _resolvePedalStyleWeights(getattr(graph, "softDnaSummary", None))
+    if baroqueW > 0.0:
+        chainGap = max(0, int(round(chainGap * (1.0 - 0.85 * baroqueW))))
+        minDur = max(minDur, int(round(minDur + 0.5 * divisions * baroqueW)))
+    elif romanticW > 0.0 and not editorialUrtext:
+        chainGap = int(round(chainGap * (1.0 + 0.25 * romanticW)))
+    return qStep, minDur, chainGap
+
+
 def _buildPedalMaps(
     graph: CandidateNoteGraph,
     measureDivs: int,
@@ -317,9 +347,7 @@ def _buildPedalMaps(
     _validatePositiveGrid(divisions, measureDivs, totalMeasures)
     pedalMap: dict[int, dict[int, list[str]]] = {}
     maxTotal = totalMeasures * measureDivs
-    qStep = max(1, divisions // 4)
-    minDur = divisions if editorialUrtext else qStep
-    chainGap = int(round(divisions * 5 / 4)) if editorialUrtext else max(1, divisions // 2)
+    qStep, minDur, chainGap = _resolvePedalDurations(graph, divisions, editorialUrtext)
     sustainSpans: list[tuple[int, int]] = []
     unaSpans: list[tuple[int, int]] = []
     for ped in sorted(graph.pedals, key=lambda p: (p.startSec, p.endSec)):

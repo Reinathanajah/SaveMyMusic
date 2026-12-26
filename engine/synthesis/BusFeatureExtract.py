@@ -65,6 +65,28 @@ def _computeGaugeScale(solve: _InnerSolveResult, yW: np.ndarray, vCarryW: np.nda
     return curNorm if curNorm > 1e-8 else 1.0
 
 
+def _bassSteadyCombLift(hotDb: HotSpectralDB, midiPitch: int, onsetSec: float, offsetSec: float) -> float:
+    steady = hotDb.pitchSteadyMagH1
+    if midiPitch > 53 or steady is None or steady.shape[1] < 2:
+        return 0.0
+    pIdx = int(midiPitch) - 21
+    if not (0 <= pIdx < steady.shape[0]):
+        return 0.0
+    mSec = float(hotDb.microFrameDurationSec)
+    if mSec <= 0.0 or onsetSec >= steady.shape[1] * mSec:
+        return 0.0
+    m0 = max(0, min(steady.shape[1] - 1, int(round(onsetSec / mSec))))
+    m1 = max(m0 + 1, min(steady.shape[1], int(round(offsetSec / mSec))))
+    eWin = np.maximum(0.0, np.nan_to_num(np.mean(steady[:, m0:m1], axis=1).astype(np.float64), nan=0.0))
+    eTgt = float(eWin[pIdx])
+    if eTgt <= max(1e-5, 0.005 * float(getattr(hotDb, "_globalH1P95", 0.0))):
+        return 0.0
+    lo, hi = max(0, pIdx - 6), min(steady.shape[0], pIdx + 7)
+    neigh = [float(eWin[q]) for q in range(lo, hi) if q != pIdx]
+    bg = float(np.median(neigh)) if neigh else 0.0
+    return float(np.clip(0.85 * (eTgt / (eTgt + bg + 1e-8)), 0.0, 1.0))
+
+
 def _fillBarNoteFeatures(
     feats: np.ndarray,
     notes: list[NoteEvent],
@@ -127,10 +149,13 @@ def _fillBarNoteFeatures(
         if not math.isfinite(sRatioRaw):
             raise ValueError(f"Non-finite bus state ratio ({sRatioRaw!r}) for midi={n.midiPitch}")
 
+        hComb = _computePitchHarmonicComb(wObsBar[:, nf0L:nf1L], n.midiPitch, cqtCfg)
+        if n.midiPitch <= 53:
+            hComb = max(hComb, _bassSteadyCombLift(hotDb, n.midiPitch, n.onsetSec, n.offsetSec))
         feats[origIdx, 0] = surpDb
         feats[origIdx, 1] = defiDb
         feats[origIdx, 2] = coh
-        feats[origIdx, 3] = _computePitchHarmonicComb(wObsBar[:, nf0L:nf1L], n.midiPitch, cqtCfg)
+        feats[origIdx, 3] = hComb
         feats[origIdx, 4] = float(dResBar)
         feats[origIdx, 5] = float(np.clip(sRatioRaw, 0.0, float(maxStateScale)))
 

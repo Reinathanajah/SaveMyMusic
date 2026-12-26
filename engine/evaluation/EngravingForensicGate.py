@@ -45,40 +45,76 @@ class _MeasureBuf:
     visTupByBeat: dict[int, dict[int, str]] = field(default_factory=lambda: defaultdict(dict))
 
 
-def _isFiveLedgerNote(step: str, octave: int, clef: str, octShift: int) -> bool:
-    visDia = octave * 7 + STEP_DIATONIC[step] - 7 * octShift
-    if clef == "G":
-        return visDia <= 21 or visDia >= 48
-    if clef == "F":
-        return visDia <= 9 or visDia >= 36
-    return False
+_CLEF_BASE_DIA: dict[str, int] = {"G": 32, "F": 24, "C": 28}
+
+
+def _isFiveLedgerNote(step: str, octave: int, clefSpec: tuple[str, int, int], octShift: int) -> bool:
+    sign, line, clefOct = clefSpec
+    baseDia = _CLEF_BASE_DIA.get(sign)
+    if baseDia is None:
+        return False
+    l1Dia = baseDia - 2 * (line - 1)
+    visDia = octave * 7 + STEP_DIATONIC[step] - 7 * octShift - 7 * clefOct
+    return visDia <= (l1Dia - 9) or visDia >= (l1Dia + 18)
 
 
 def _crossesMetricUnit(posDiv: int, durDiv: int, unit: int) -> bool:
     return unit > 0 and posDiv % unit != 0 and (posDiv // unit) != ((posDiv + durDiv - 1) // unit)
 
 
+def _isCompoundIllegalRest(posDiv: int, durDiv: int, divPerQ: int, beats: int, beatType: int) -> bool:
+    subUnit = max(1, int(round((4.0 / float(beatType)) * divPerQ)))
+    unit = 3 * subUnit
+    if _crossesMetricUnit(posDiv, durDiv, unit):
+        return True
+    if durDiv < unit and (posDiv % unit) == subUnit and durDiv == 2 * subUnit:
+        return True
+    if beats == 12 and posDiv < 2 * unit < posDiv + durDiv:
+        return True
+    return posDiv % unit == 0 and durDiv > unit and durDiv % unit != 0
+
+
+def _isSimpleIllegalRest(posDiv: int, durDiv: int, divPerQ: int, beats: int, beatType: int) -> bool:
+    unit = max(1, int(round((4.0 / float(beatType)) * divPerQ)))
+    if durDiv in (int(round(unit * 1.5)), int(round(unit * 0.75))):
+        return True
+    if beats == 4 and posDiv < 2 * unit < posDiv + durDiv:
+        return True
+    if _crossesMetricUnit(posDiv, durDiv, unit) or (durDiv < unit and _crossesMetricUnit(posDiv, durDiv, unit // 2)):
+        return True
+    return posDiv % unit == 0 and durDiv > unit and durDiv % unit != 0
+
+
 def _isGouldIllegalRest(posDiv: int, durDiv: int, divPerQ: int, beats: int, beatType: int) -> bool:
-    if beatType != 4 or (beats % 3 == 0 and beats > 3):
+    barDivs = max(1, int(round(beats * (4.0 / max(1, beatType)) * divPerQ)))
+    if posDiv == 0 and durDiv == barDivs:
         return False
-    if posDiv == 0 and durDiv == beats * divPerQ:
-        return False
-    if durDiv in (int(divPerQ * 1.5), int(divPerQ * 0.75)):
-        return True
-    if beats == 4 and posDiv < 2 * divPerQ < posDiv + durDiv:
-        return True
-    if _crossesMetricUnit(posDiv, durDiv, divPerQ) or (durDiv < divPerQ and _crossesMetricUnit(posDiv, durDiv, divPerQ // 2)):
-        return True
-    return posDiv % divPerQ == 0 and durDiv > divPerQ and durDiv % divPerQ != 0
+    if beatType in (8, 16) and beats >= 6 and beats % 3 == 0:
+        return _isCompoundIllegalRest(posDiv, durDiv, divPerQ, beats, beatType)
+    if beatType in (2, 4):
+        return _isSimpleIllegalRest(posDiv, durDiv, divPerQ, beats, beatType)
+    if beatType == 8:
+        subUnit = max(1, int(round(0.5 * divPerQ)))
+        return (durDiv > subUnit and _crossesMetricUnit(posDiv, durDiv, subUnit)) or durDiv > 3 * subUnit
+    return False
 
 
 def _canMergeRestPair(pos: int, dur: int, nPos: int, nDur: int, divPerQ: int, beats: int, beatType: int) -> bool:
     if pos + dur != nPos:
         return False
     comb = dur + nDur
-    scaled24 = (comb * 24) / float(divPerQ)
-    if abs(scaled24 - round(scaled24)) >= 1e-6 or int(round(scaled24)) not in _STD_REST_24:
+    isCompound = beatType in (8, 16) and beats >= 6 and beats % 3 == 0
+    unit = max(1, int(round(((12.0 if isCompound else 4.0) / max(1, beatType)) * divPerQ)))
+    if ((beats == 3 and beatType in (2, 4)) or (beats == 9 and beatType == 8)) and comb == 2 * unit:
         return False
+    if isCompound:
+        subUnit = max(1, unit // 3)
+        if comb not in (subUnit, 2 * subUnit, unit, 2 * unit):
+            return False
+    else:
+        scaled24 = (comb * 24) / float(max(1, divPerQ))
+        if abs(scaled24 - round(scaled24)) >= 1e-6 or int(round(scaled24)) not in _STD_REST_24:
+            return False
     return not _isGouldIllegalRest(pos, comb, divPerQ, beats, beatType)
 
 
@@ -116,7 +152,8 @@ def _handleOctaveShift(
         st.octStartPos[dirStaff] = (mNum, curDiv)
         prev = st.octLastStop.get(dirStaff)
         if prev is not None and prev[2] == shift:
-            gapDivs = (mNum - prev[0]) * st.beats * st.divPerQ + (curDiv - prev[1])
+            barDivs = max(1, int(round(st.beats * (4.0 / max(1, st.beatType)) * st.divPerQ)))
+            gapDivs = (mNum - prev[0]) * barDivs + (curDiv - prev[1])
             if 0 < gapDivs <= int(1.5 * st.divPerQ):
                 rep.octaveFlickers += 1
                 flagBar(st, mNum, f"E7:oct_flicker@{curDiv}", 2.0)
@@ -187,8 +224,11 @@ def _processMeasureAttributes(ch: ET.Element, mNum: int, st: ParseState) -> None
     for cl in ch.findall("clef"):
         sNum = int(cl.attrib.get("number", "1"))
         sign = cl.findtext("sign") or ("G" if sNum == 1 else "F")
-        st.clefByStaff[sNum] = sign
-        st.clefHistoryByStaff.setdefault(sNum, []).append((mNum, sign))
+        defaultLine = 2 if sign == "G" else (4 if sign == "F" else 3)
+        line = int(cl.findtext("line") or str(defaultLine))
+        octChg = int(cl.findtext("clef-octave-change") or "0")
+        st.clefByStaff[sNum] = (sign, line, octChg)
+        st.clefHistoryByStaff.setdefault(sNum, []).append((mNum, f"{sign}{line}:{octChg}"))
 
 
 def _updateTupletState(nots: ET.Element | None, vKey: tuple[int, str], notePos: int, dur: int, isRest: bool, divPerQ: int, buf: _MeasureBuf) -> None:
@@ -230,32 +270,42 @@ def _tieFlags(ch: ET.Element) -> tuple[bool, bool]:
     return ("start" in types, "stop" in types)
 
 
+def _recordPitchedAttack(
+    pEl: ET.Element, mNum: int, stInt: int, voice: str, notePos: int, dur: int,
+    isChord: bool, isGrace: bool, hasArp: bool, st: ParseState, rep: ForensicGateReport,
+) -> None:
+    step = pEl.findtext("step") or "C"
+    alter = int(float(pEl.findtext("alter") or "0"))
+    octv = int(pEl.findtext("octave") or "4")
+    midi = (octv + 1) * 12 + STEP_PC[step] + alter
+    rep.totalAttacks += 1
+    defaultClef = ("G", 2, 0) if stInt == 1 else ("F", 4, 0)
+    if _isFiveLedgerNote(step, octv, st.clefByStaff.get(stInt, defaultClef), st.octShiftByStaff.get(stInt, 0)):
+        rep.ledger5PlusNotes += 1
+        flagBar(st, mNum, f"E4a:ledger5({step}{octv})@{notePos}", 2.0)
+    rec = AttackRec(mNum, stInt, voice, notePos, dur, st.divPerQ, midi, isChord, isGrace, hasArp)
+    st.attacks.append(rec)
+    st.barAttacks[mNum].append(rec)
+
+
 def _auditPitchedNote(
     ch: ET.Element, nots: ET.Element | None, mNum: int, stInt: int, voice: str,
     notePos: int, dur: int, isChord: bool, isGrace: bool, buf: _MeasureBuf, st: ParseState, rep: ForensicGateReport,
 ) -> None:
     vKey = (stInt, voice)
     isTieStart, isTieStop = _tieFlags(ch)
+    if nots is not None and nots.find("fermata") is not None:
+        st.barHasFermata[mNum] = True
     hasSlurStart, hasSlurStop, hasArp = _updateSlurAndArp(nots, vKey, st, rep)
     if (isTieStart and hasSlurStart) or (isTieStop and hasSlurStop):
         rep.tieSlurCollisions += 1
         flagBar(st, mNum, f"E7:tie_slur_clash@{notePos}", 2.5)
     if not (isChord or isGrace) and dur > 0:
         buf.attacksByVoice[vKey].append((notePos, dur))
+    st.barSoundingDivs[mNum].add(notePos)
     pEl = None if isTieStop else ch.find("pitch")
-    if pEl is None:
-        return
-    step = pEl.findtext("step") or "C"
-    alter = int(float(pEl.findtext("alter") or "0"))
-    octv = int(pEl.findtext("octave") or "4")
-    midi = (octv + 1) * 12 + STEP_PC[step] + alter
-    rep.totalAttacks += 1
-    if _isFiveLedgerNote(step, octv, st.clefByStaff.get(stInt, "G"), st.octShiftByStaff.get(stInt, 0)):
-        rep.ledger5PlusNotes += 1
-        flagBar(st, mNum, f"E4a:ledger5({step}{octv})@{notePos}", 2.0)
-    rec = AttackRec(mNum, stInt, voice, notePos, dur, st.divPerQ, midi, isChord, isGrace, hasArp)
-    st.attacks.append(rec)
-    st.barAttacks[mNum].append(rec)
+    if pEl is not None:
+        _recordPitchedAttack(pEl, mNum, stInt, voice, notePos, dur, isChord, isGrace, hasArp, st, rep)
 
 
 def _advanceCursor(buf: _MeasureBuf, voice: str, dur: int, st: ParseState) -> None:
@@ -295,7 +345,9 @@ def _auditNoteEl(ch: ET.Element, mNum: int, buf: _MeasureBuf, st: ParseState, re
     _auditPitchedNote(ch, nots, mNum, stInt, voice, notePos, dur, isChord, isGrace, buf, st, rep)
 
 
-def _finalizeMeasureChecks(mNum: int, buf: _MeasureBuf, st: ParseState, rep: ForensicGateReport) -> list[tuple[int, int]]:
+def _finalizeMeasureChecks(
+    mNum: int, buf: _MeasureBuf, st: ParseState, rep: ForensicGateReport, isImplicit: bool = False,
+) -> list[tuple[int, int]]:
     expectedDivs = int(round(st.beats * (4.0 / st.beatType) * st.divPerQ))
     st.barExpectedDivs[mNum] = expectedDivs
     st.barDivPerQ[mNum] = st.divPerQ
@@ -303,7 +355,10 @@ def _finalizeMeasureChecks(mNum: int, buf: _MeasureBuf, st: ParseState, rep: For
     st.barBpmEnd.setdefault(mNum, st.curTempoBpm)
     primaryVoices = set(buf.primaryByStaff.values())
     for v, vTot in buf.vs.items():
-        if v in buf.nonCueVoices and ((v in primaryVoices and vTot != expectedDivs) or vTot > expectedDivs):
+        if v not in buf.nonCueVoices:
+            continue
+        shortErr = (not isImplicit) and (v in primaryVoices) and (vTot != expectedDivs)
+        if shortErr or vTot > expectedDivs:
             rep.durErr += 1
             flagBar(st, mNum, f"E0:dur_err({v}:{vTot}!={expectedDivs})", 5.0)
     for acts in buf.pedAtDiv.values():
@@ -327,7 +382,8 @@ def _finalizeTupletsAndRests(mNum: int, buf: _MeasureBuf, st: ParseState, rep: F
         if hasRest:
             rep.restInTuplets += 1
             flagBar(st, mNum, f"E1b:rest_in_tuplet@{startPos}", 3.0)
-        if len(set(durs)) >= 2:
+        isCadenzaJitter = len(durs) >= 8 and (max(durs) - min(durs)) <= 1
+        if len(set(durs)) >= 2 and not isCadenzaJitter:
             rep.totalMixedTups += 1
             mixed.append((startPos, sum(durs)))
             flagBar(st, mNum, f"E1a:mixed_tuplet@{startPos}:{durs}", 1.5)
@@ -337,6 +393,7 @@ def _finalizeTupletsAndRests(mNum: int, buf: _MeasureBuf, st: ParseState, rep: F
 def _auditSingleMeasure(mEl: ET.Element, mNum: int, st: ParseState, rep: ForensicGateReport) -> list[tuple[int, int]]:
     buf = _MeasureBuf()
     st.barStartSec[mNum] = st.curTimeSec
+    isImplicit = (mEl.attrib.get("implicit") or "").lower() == "yes"
     for ch in mEl:
         if ch.tag == "attributes":
             _processMeasureAttributes(ch, mNum, st)
@@ -360,30 +417,41 @@ def _auditSingleMeasure(mEl: ET.Element, mNum: int, st: ParseState, rep: Forensi
             _auditNoteEl(ch, mNum, buf, st, rep)
     st.curTimeSec += buf.barElapsedSec
     st.barEndSec[mNum] = st.curTimeSec
-    return _finalizeMeasureChecks(mNum, buf, st, rep)
+    return _finalizeMeasureChecks(mNum, buf, st, rep, isImplicit=isImplicit)
+
+
+def _mergePartState(agg: ParseState, partSt: ParseState) -> None:
+    for mNum, flist in partSt.findings.items():
+        agg.findings[mNum].extend(flist)
+    for mNum, sc in partSt.scores.items():
+        agg.scores[mNum] += sc
+    for mNum, atts in partSt.barAttacks.items():
+        agg.barAttacks[mNum].extend(atts)
 
 
 def evaluateEngravingForensics(xmlPath: Path, rawNotes: list[NoteEvent] | None = None) -> ForensicGateReport:
-    """Run piece-agnostic `E1..E7` forensic checks on any MusicXML score (+ optional raw notes)."""
     if not xmlPath.exists():
         raise FileNotFoundError(f"MusicXML not found: {xmlPath}")
     root = ET.parse(xmlPath).getroot()
-    part = root.find("part")
-    if part is None:
+    parts = root.findall("part")
+    if not parts:
         raise ValueError(f"Missing <part> element in {xmlPath}")
-    measures = part.findall("measure")
-    st = ParseState()
-    rep = ForensicGateReport(totalBars=len(measures))
-    mixedByBar: dict[int, list[tuple[int, int]]] = {}
-    for idx, mEl in enumerate(measures):
-        mixed = _auditSingleMeasure(mEl, idx + 1, st, rep)
-        if mixed:
-            mixedByBar[idx + 1] = mixed
-    rep.unclosedSlurs = sum(st.slurOpenCount.values())
-    auditKeysAndClefs(st, rep)
-    auditTemposAndOverflows(st, rep)
-    auditSpikesAndEchoes(st, rep)
-    if rawNotes:
-        auditRawDependentGates(st, rep, mixedByBar, rawNotes)
-    selectE8Targets(st, rep)
+    rep = ForensicGateReport(totalBars=max(len(p.findall("measure")) for p in parts))
+    agg = ParseState()
+    for pIdx, part in enumerate(parts):
+        measures = part.findall("measure")
+        st = ParseState()
+        mixedByBar: dict[int, list[tuple[int, int]]] = {}
+        for idx, mEl in enumerate(measures):
+            mixed = _auditSingleMeasure(mEl, idx + 1, st, rep)
+            if mixed:
+                mixedByBar[idx + 1] = mixed
+        rep.unclosedSlurs += sum(st.slurOpenCount.values())
+        auditKeysAndClefs(st, rep)
+        auditTemposAndOverflows(st, rep)
+        auditSpikesAndEchoes(st, rep)
+        if rawNotes and pIdx == 0:
+            auditRawDependentGates(st, rep, mixedByBar, rawNotes)
+        _mergePartState(agg, st)
+    selectE8Targets(agg, rep)
     return rep

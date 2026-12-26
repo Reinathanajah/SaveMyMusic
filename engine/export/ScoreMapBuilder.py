@@ -34,6 +34,7 @@ class _ScoreMaps:
     octaveMap: dict[tuple[str, int], dict[int, list[str]]]
     hiddenTempoByMeasure: dict[int, dict[int, float]]
     hiddenDynByMeasure: dict[int, dict[int, str]]
+    hiddenDynByInstMeasure: dict[tuple[str, int], dict[int, str]]
     formByMeasure: dict[int, list[FormMarkerEvent]]
     useSphereVelocity: bool
     arpMaps: dict[tuple[str, int, int], dict[tuple[int, int], tuple[str, int]]]
@@ -198,6 +199,18 @@ def _collectMeasureMarkers(
     return tempoChangeByM, tempoWords, formByM
 
 
+def _buildInstBeatDynMap(
+    byInst: dict[str, list[str]], validInstIds: set[str], measureDivs: int, totalMeasures: int, divPerBeat: int,
+) -> dict[tuple[str, int], dict[int, str]]:
+    out: dict[tuple[str, int], dict[int, str]] = {}
+    for iid, seq in (byInst or {}).items():
+        if iid not in validInstIds or not seq:
+            continue
+        for mI, divMap in _buildBeatIndexedMap(seq, measureDivs, totalMeasures, divPerBeat, str).items():
+            out[(iid, mI)] = divMap
+    return out
+
+
 def _prepareScoreMaps(
     graph: CandidateNoteGraph, preset: InstrumentationPreset, divisions: int, cfg: ExportConfig,
     lockedTotalMeasures: int | None = None, editorialUrtext: bool = False,
@@ -213,7 +226,7 @@ def _prepareScoreMaps(
     validInstIds = {inst.id for inst in preset.instruments}
     buckets = _bucketGraphEvents(graph, validInstIds, measureDivs, totalMeasures, divisions, cfg)
     wedgeStarts, wedgeStops = _buildWedgeMaps(graph, validInstIds, measureDivs, totalMeasures, divisions, editorialUrtext=editorialUrtext)
-    pedalMap, unaMap = _buildPedalMaps(graph, measureDivs, totalMeasures, divisions, editorialUrtext=editorialUrtext, buckets=buckets)
+    pedalMap, unaMap = _buildPedalMaps(graph, measureDivs, totalMeasures, divisions, editorialUrtext=editorialUrtext, buckets=buckets, preset=preset)
     exprMap = _buildExpressionMap(graph, totalMeasures, validInstIds=validInstIds)
     hiddenTempo = {} if editorialUrtext else _buildBeatIndexedMap(graph.beatTemposBpm, measureDivs, totalMeasures, divPerBeat, float)
     tempoChangeByM, tempoWords, formByM = _collectMeasureMarkers(
@@ -222,6 +235,7 @@ def _prepareScoreMaps(
     )
     octaveMap = _buildOctaveShiftMap(graph, validInstIds, measureDivs, totalMeasures, divisions, buckets=buckets)
     hiddenDyn = {} if editorialUrtext else _buildBeatIndexedMap(graph.beatPlaybackDynamics, measureDivs, totalMeasures, divPerBeat, str)
+    hiddenDynByInst = {} if editorialUrtext else _buildInstBeatDynMap(graph.beatPlaybackDynamicsByInstrument, validInstIds, measureDivs, totalMeasures, divPerBeat)
     arpMaps, graceMaps, cadenzaByStaffBar = buildOrnamentEmitMaps(graph, measureDivs, totalMeasures)
     transientDynMap = _buildTransientDynMap(graph, validInstIds, measureDivs, totalMeasures, divisions)
     return _ScoreMaps(
@@ -229,7 +243,7 @@ def _prepareScoreMaps(
         wedgeStartsMap=wedgeStarts, wedgeStopsMap=wedgeStops, tempoChangeByMeasure=tempoChangeByM,
         tempoWordsByMeasure=tempoWords, exprWordsMap=exprMap, pedalMapByMeasure=pedalMap,
         unaCordaMapByMeasure=unaMap, octaveMap=octaveMap, hiddenTempoByMeasure=hiddenTempo,
-        hiddenDynByMeasure=hiddenDyn, formByMeasure=formByM,
+        hiddenDynByMeasure=hiddenDyn, hiddenDynByInstMeasure=hiddenDynByInst, formByMeasure=formByM,
         useSphereVelocity=(False if editorialUrtext else ((graph.sphereProfile is not None) or bool(graph.beatTemposBpm))),
         arpMaps=arpMaps, graceMaps=graceMaps, cadenzaByStaffBar=cadenzaByStaffBar, transientDynMap=transientDynMap,
     )
