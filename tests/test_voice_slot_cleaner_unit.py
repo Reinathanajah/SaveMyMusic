@@ -386,3 +386,57 @@ def test_b5_10_pedaled_crossbar_uses_eff_raw_divs_and_keeps_raw_dur_immutable() 
     assert slotsPed[0][0].endDiv > 96, f"Pedaled cross-bar chord was truncated at barline 96: {slotsPed[0][0]}"
 
 
+def test_cp2b_r07b_syncopation_ban_choppy_rest_guard_n6_pedaled_ring_and_tuplet_tail() -> None:
+    """[CP2B R-07b] Ban false off-beat 16th pedal syncopation, preserve bridged anti-choppy slots, N6 ring, & tuplet tails."""
+    bts5 = [k * 0.5 for k in range(5)]
+
+    # (a) B91 LH Beat 2: off-beat 16th (sDiv=30, %12==6) with short 0.07s strike MUST NOT bridge across half-beat @36 via pedal
+    nOff16 = NoteEvent(instrumentId="piano_lh", midiPitch=40, onsetSec=0.625, offsetSec=0.695, rawDurationSec=0.07, velocity=62)
+    slotsOff16 = _cleanSingleChordSlot(
+        sDiv=30, eDiv=36, gName="1/16", notesU=[nOff16], nxtS=42,
+        measureDivs=96, beatGrids=["1/16"] * 4, bts=bts5,
+        pedSpans=[(0.50, 1.00)], spbFallback=0.5,
+    )
+    assert slotsOff16[0][0].endDiv == 36, f"Off-beat 16th bridged across half-beat into fake 16-8-16: {slotsOff16[0][0]}"
+
+    # (b) Anti-choppy micro-rest guard: non-staccato on-beat/half-beat note bridged to nxtS (gap <= 6) NOT chopped back to re-open rest
+    nChop = NoteEvent(instrumentId="piano_lh", midiPitch=52, onsetSec=0.0, offsetSec=0.14, rawDurationSec=0.14, velocity=82)
+    slotsChop = _cleanSingleChordSlot(
+        sDiv=0, eDiv=12, gName="1/16", notesU=[nChop], nxtS=16,
+        measureDivs=96, beatGrids=["1/24", "1/16", "1/16", "1/16"], bts=bts5,
+        pedSpans=[(0.0, 0.70)], spbFallback=0.5,
+    )
+    assert slotsChop[0][0].endDiv == 16, f"Cap chopped bridged note and re-opened 4-div tuplet rest: {slotsChop[0][0]}"
+
+    # (c) N6 pedaled half-beat+ accompaniment chord (B6/B14 Beat 3 sDiv=48, pedEndDiv=60, avail=48) extends to quarter (24 divs)
+    nChord = [
+        NoteEvent(instrumentId="piano_lh", midiPitch=p, onsetSec=1.0, offsetSec=1.10, rawDurationSec=0.10, velocity=85)
+        for p in (57, 60, 64)
+    ]
+    slotsN6 = _cleanSingleChordSlot(
+        sDiv=48, eDiv=54, gName="1/16", notesU=nChord, nxtS=None,
+        measureDivs=96, beatGrids=["1/16"] * 4, bts=bts5,
+        pedSpans=[(0.50, 1.25)], spbFallback=0.5,
+    )
+    assert slotsN6[0][0].endDiv == 72, f"N6 Beat-3 pedaled chord stopped short of quarter note: {slotsN6[0][0]}"
+
+    # (d) Trailing 4-div tuplet-rest elimination: note [4..8] followed by rest to @24 snaps to @12 (zero 4-div tuplet rest!)
+    nTrail = NoteEvent(instrumentId="piano_rh", midiPitch=74, onsetSec=0.083, offsetSec=0.166, rawDurationSec=0.083, velocity=76)
+    slotsTrail = _cleanSingleChordSlot(
+        sDiv=4, eDiv=8, gName="1/24", notesU=[nTrail], nxtS=24,
+        measureDivs=96, beatGrids=["1/24", "1/16", "1/16", "1/16"], bts=bts5,
+        pedSpans=[], spbFallback=0.5,
+    )
+    assert slotsTrail[0][0].endDiv == 12, f"Trailing tuplet note left 4-div tuplet rest before @12: {slotsTrail[0][0]}"
+
+    # (e) Triplet 8-div micro-bridge: [24..32] before nxtS=40 bridges to 40 (no mid-triplet rest!)
+    nTrip = NoteEvent(instrumentId="piano_lh", midiPitch=69, onsetSec=0.50, offsetSec=0.68, rawDurationSec=0.18, velocity=78)
+    slotsTrip = _cleanSingleChordSlot(
+        sDiv=24, eDiv=32, gName="1/12", notesU=[nTrip], nxtS=40,
+        measureDivs=96, beatGrids=["1/16", "1/12", "1/16", "1/16"], bts=bts5,
+        pedSpans=[], spbFallback=0.5,
+    )
+    assert slotsTrip[0][0].endDiv == 40, f"Triplet 8-div gap left middle triplet rest: {slotsTrip[0][0]}"
+
+
+

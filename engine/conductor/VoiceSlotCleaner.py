@@ -80,13 +80,11 @@ def _isSextupletMicroBridge(
     rawDivs: float,
     bridgeCrossesBarline: bool,
 ) -> bool:
-    return (
-        step == 4
-        and gap <= 8
-        and spanToNext <= 12
-        and (not bridgeCrossesBarline)
-        and (isPedaled or rawDivs >= 3.5)
-    )
+    if bridgeCrossesBarline:
+        return False
+    if step == 4 and gap <= 8 and spanToNext <= 12 and (isPedaled or rawDivs >= 3.5):
+        return True
+    return step == 8 and gap == 8 and spanToNext == 16 and (isPedaled or rawDivs >= 5.0)
 
 
 def _canBridgeMicroGap(
@@ -99,9 +97,13 @@ def _canBridgeMicroGap(
     isPedaled: bool,
     bridgeCrossesBarline: bool,
     rawCrossesBarline: bool,
+    sDiv: int = 0,
 ) -> bool:
     if eDiv >= nxtS or gap <= 4:
         return True
+    offbeat16thCross = step == 6 and (sDiv % 12 == 6) and ((sDiv // 12) != ((nxtS - 1) // 12))
+    if offbeat16thCross:
+        return gap <= 6 and spanToNext <= max(step, rawDivs * 1.35)
     if gap <= 6 and (spanToNext <= max(step, rawDivs * 1.65) or (isPedaled and not bridgeCrossesBarline)):
         return True
     if _isSextupletMicroBridge(step, gap, spanToNext, isPedaled, rawDivs, bridgeCrossesBarline):
@@ -176,7 +178,7 @@ def _bridgeDurationToNext(
     spanToNext = nxtS - sDiv
     bridgeCrossesBarline = nxtS > mEndStart
     if _canBridgeMicroGap(
-        eDiv, nxtS, gap, spanToNext, step, rawDivs, isPedaled, bridgeCrossesBarline, rawCrossesBarline
+        eDiv, nxtS, gap, spanToNext, step, rawDivs, isPedaled, bridgeCrossesBarline, rawCrossesBarline, sDiv=sDiv
     ) or _canBridgeAlignedBeatGap(
         sDiv, eDiv, nxtS, gap, spanToNext, rawDivs, isPedaled,
         measureDivs=measureDivs, bridgeCrossesBarline=bridgeCrossesBarline,
@@ -223,7 +225,9 @@ def _pedaledFillAvailDivs(
         return avail if (localSpb >= 0.85 and rDurSec >= 0.40) else 0
     if _pedCoversSlot(sDiv, slotCap, avail, pedEndDiv):
         return avail
-    return min(avail, max(0, pedEndDiv - sDiv + 6))
+    pedDur = pedEndDiv - sDiv
+    grace = 12 if (pedDur >= 12 and avail >= 24) else 6
+    return min(avail, max(0, pedDur + grace))
 
 
 def _isStaccatoFillBlocked(
@@ -297,20 +301,26 @@ def _computeRawDurationCapDivs(
     return capD
 
 
+def _shouldKeepBridgedAntiChoppy(
+    sDiv: int, eDiv: int, capEnd: int, origNxtS: int | None, mEndStart: int, isStaccato: bool,
+) -> bool:
+    if capEnd >= eDiv or isStaccato or origNxtS is None or eDiv != origNxtS:
+        return False
+    if mEndStart > 0 and origNxtS > mEndStart:
+        return False
+    return 0 < (origNxtS - capEnd) <= 6 and (sDiv % 12 == 0) and (origNxtS - sDiv) <= 24
+
+
 def _applyPedaledDurationCap(
-    sDiv: int,
-    eDiv: int,
-    step: int,
-    rawDivs: float,
-    rDurSec: float,
-    isPedaled: bool,
-    measureDivs: int = 96,
+    sDiv: int, eDiv: int, step: int, rawDivs: float, rDurSec: float, isPedaled: bool,
+    measureDivs: int = 96, origNxtS: int | None = None, mEndStart: int = 0, isStaccato: bool = False,
 ) -> int:
     """Sprint 6 Raw-Duration Cap preventing unpedaled short strikes from stretching into drones."""
     curDur = eDiv - sDiv
     if curDur >= 12 and curDur > rawDivs * 1.65 and rDurSec < 0.26:
         capD = _computeRawDurationCapDivs(sDiv, curDur, step, rawDivs, isPedaled, measureDivs=measureDivs)
-        return sDiv + max(step, capD) if capD < curDur else eDiv
+        capEnd = sDiv + max(step, capD) if capD < curDur else eDiv
+        return eDiv if _shouldKeepBridgedAntiChoppy(sDiv, eDiv, capEnd, origNxtS, mEndStart, isStaccato) else capEnd
     if (not isPedaled) and curDur >= 36 and curDur > rawDivs * 2.0 and rDurSec < 0.48:
         roundUnit = step if step in (4, 8) else 6
         capD = max(DIVISIONS_PER_QUARTER, int(math.ceil((rawDivs * 1.45) / float(roundUnit))) * roundUnit)
@@ -364,18 +374,26 @@ def _snapBarlineEndDiv(
     return eDiv
 
 
+def _snapTrailingTupletEnd(
+    sDiv: int, eDiv: int, origNxtS: int | None, mEndStart: int, maxTotalDivs: int,
+) -> int:
+    rem12 = eDiv % 12
+    if rem12 == 8:
+        hb = eDiv + 4
+        if hb <= min(mEndStart, maxTotalDivs) and (origNxtS is None or origNxtS >= hb):
+            return hb
+    if rem12 == 4 and (eDiv % 24 == 4) and (eDiv - sDiv) >= 8:
+        if origNxtS is None or origNxtS >= eDiv + 8:
+            return eDiv - 4
+    return eDiv
+
+
 def _snapAndBoundEndDiv(
-    sDiv: int,
-    eDiv: int,
-    step: int,
-    origNxtS: int | None,
-    mEndStart: int,
-    maxTotalDivs: int,
-    rawCrossesBarline: bool,
-    beatGrids: list[GridName],
-    measureDivs: int = 96,
+    sDiv: int, eDiv: int, step: int, origNxtS: int | None, mEndStart: int,
+    maxTotalDivs: int, rawCrossesBarline: bool, beatGrids: list[GridName], measureDivs: int = 96,
 ) -> int:
     eDiv = _snapNonBarlineEndDiv(eDiv, mEndStart, measureDivs, beatGrids)
+    eDiv = _snapTrailingTupletEnd(sDiv, eDiv, origNxtS, mEndStart, maxTotalDivs)
     if not rawCrossesBarline and eDiv > mEndStart:
         eDiv = mEndStart
     return _clampSlotEndBound(sDiv, eDiv, step, origNxtS, maxTotalDivs)
@@ -444,7 +462,10 @@ def _cleanSingleChordSlot(
     eDiv = (
         filledEnd
         if filledEnd is not None
-        else _applyPedaledDurationCap(sDiv, eDiv, step, effRawDivs, effDurSec, isPedaled, measureDivs=measureDivs)
+        else _applyPedaledDurationCap(
+            sDiv, eDiv, step, effRawDivs, effDurSec, isPedaled, measureDivs=measureDivs,
+            origNxtS=origNxtS, mEndStart=mEndStart, isStaccato=any(ne.articulation == "staccato" for ne in notesU),
+        )
     )
     eDiv = _snapAndBoundEndDiv(
         sDiv, eDiv, step, origNxtS, mEndStart, maxTotalDivs, rawCrossesBarline, beatGrids, measureDivs=measureDivs

@@ -278,3 +278,57 @@ def test_ghp07_syncopated_pedaling_window_and_rubato_sextuplet_uniformity() -> N
     rubatoSext = [0.0, 0.16, 0.33, 0.58, 0.67, 0.83]
     assert _isUniformSubdivisionBeat([0, 1, 2, 3, 4, 5], rubatoSext, bIdx=0, kReq=6) is True
 
+
+def test_cp2b_r07b_16th_card_align_interior_late_chord_absorber_and_fast_run_anti_merge() -> None:
+    """[CP2B R-07b] 1/16 exact-4 alignment, B13 interior late-chord absorption, and fast-run median-IOI anti-merge."""
+    bts = [0.0, 0.5, 1.0]
+
+    # (a) 1/16 equal-cardinality 4-note beat [0.0, 0.27, 0.52, 0.77] snaps cleanly to [0, 6, 12, 18]
+    fr16 = [0.0, 0.27, 0.52, 0.77]
+    cl16 = [
+        [(f * 0.5, f * 0.5 + 0.10, NoteEvent(instrumentId="piano_lh", midiPitch=48 + k, onsetSec=f * 0.5, offsetSec=f * 0.5 + 0.10), int(round(f * 24)), int(round(f * 24)) + 6, "1/16")]
+        for k, f in enumerate(fr16)
+    ]
+    out16 = _alignEqualCardinalityBeatClusters(cl16, ["1/16", "1/16"], bts, tempoBpm=120.0)
+    assert [c[0][3] for c in out16] == [0, 6, 12, 18], f"1/16 exact-4 beat did not align: {[c[0][3] for c in out16]}"
+
+    # (b) B13 Interior Late-Chord Absorber: C4(60, vel=48, dur=0.037s) landing 52ms after [A3(57), E4(64)] before 0.38s silence
+    nE4 = NoteEvent(instrumentId="piano_lh", midiPitch=64, onsetSec=1.000, offsetSec=1.280, velocity=98)
+    nA3 = NoteEvent(instrumentId="piano_lh", midiPitch=57, onsetSec=1.005, offsetSec=1.300, velocity=84)
+    nC4 = NoteEvent(instrumentId="piano_lh", midiPitch=60, onsetSec=1.052, offsetSec=1.089, velocity=48)
+    nNext = NoteEvent(instrumentId="piano_lh", midiPitch=65, onsetSec=1.430, offsetSec=1.700, velocity=100)
+    rawLate = [
+        (1.000, 1.280, nE4, 48, 60, "1/16"),
+        (1.005, 1.300, nA3, 48, 60, "1/16"),
+        (1.052, 1.089, nC4, 54, 60, "1/16"),
+        (1.430, 1.700, nNext, 72, 96, "1/16"),
+    ]
+    grpLate = _groupOnsetClusters(rawLate)
+    assert len(grpLate) == 2 and {x[2].midiPitch for x in grpLate[0]} == {57, 60, 64}, (
+        f"Interior late C4 not absorbed into [A3, E4]: {[[x[2].midiPitch for x in c] for c in grpLate]}"
+    )
+
+    # Semitone sympathetic ghost Bb3(58) next to A3(57) in [A3, C4, E4] MUST NOT be absorbed
+    nC4s = NoteEvent(instrumentId="piano_lh", midiPitch=60, onsetSec=1.008, offsetSec=1.070, velocity=88)
+    nBb3 = NoteEvent(instrumentId="piano_lh", midiPitch=58, onsetSec=1.060, offsetSec=1.105, velocity=39)
+    rawGhost = [
+        (1.000, 1.070, nE4, 48, 54, "1/16"),
+        (1.005, 1.080, nA3, 48, 54, "1/16"),
+        (1.008, 1.070, nC4s, 48, 54, "1/16"),
+        (1.060, 1.105, nBb3, 54, 60, "1/16"),
+        (1.430, 1.700, nNext, 72, 96, "1/16"),
+    ]
+    grpGhost = _groupOnsetClusters(rawGhost)
+    assert len(grpGhost) == 3, f"Semitone ghost Bb3 wrongly absorbed into triad: {[[x[2].midiPitch for x in c] for c in grpGhost]}"
+
+    # (c) Fast sextuplet run (medIoi=0.070s) with wide leap (dp=7) and dt=0.028s (> 0.34*0.070=0.0238s) MUST NOT collapse into chord
+    runPitches = [72, 79, 71, 77, 70, 76]
+    runTimes = [0.000, 0.070, 0.140, 0.168, 0.240, 0.310]
+    rawRun = [
+        (t, t + 0.130, NoteEvent(instrumentId="piano_rh", midiPitch=p, onsetSec=t, offsetSec=t + 0.130, velocity=82), k * 4, (k + 1) * 4, "1/24")
+        for k, (p, t) in enumerate(zip(runPitches, runTimes))
+    ]
+    grpRun = _groupOnsetClusters(rawRun)
+    assert len(grpRun) == 6, f"Fast sextuplet leap collapsed into fake chord: {[[x[2].midiPitch for x in c] for c in grpRun]}"
+
+

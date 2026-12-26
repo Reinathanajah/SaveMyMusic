@@ -38,10 +38,18 @@ def _isFastShortMelodicPair(
     return durPrev < 0.115 and durNext < 0.115
 
 
-def _shouldMergeIntoChord(curCluster: list[_RawSlot], nextItem: _RawSlot) -> bool:
+def _isBlockedByFastLocalIoi(curCluster: list[_RawSlot], dt: float, localMedIoi: float | None) -> bool:
+    if localMedIoi is None or localMedIoi > 0.14 or len(curCluster) != 1:
+        return False
+    return dt > min(0.026, 0.34 * localMedIoi) and dt > 0.016
+
+
+def _shouldMergeIntoChord(
+    curCluster: list[_RawSlot], nextItem: _RawSlot, localMedIoi: float | None = None,
+) -> bool:
     """Adaptive pitch-motion-aware chord window preserving 2nd/Maj7 chords, rapid stepwise runs, and repeats."""
     dt = nextItem[0] - curCluster[0][0]
-    if dt > 0.042:
+    if dt > 0.042 or _isBlockedByFastLocalIoi(curCluster, dt, localMedIoi):
         return False
     pNext = nextItem[2].midiPitch
     if any(x[2].midiPitch == pNext for x in curCluster):
@@ -58,6 +66,55 @@ def _shouldMergeIntoChord(curCluster: list[_RawSlot], nextItem: _RawSlot) -> boo
         )
         return isSustainedChord
     return not _isFastShortMelodicPair(curCluster, nextItem, dt, minDp)
+
+
+def _localMedianIoiSec(rawSlots: list[_RawSlot], idx: int) -> float | None:
+    lo = max(0, idx - 2)
+    hi = min(len(rawSlots) - 1, idx + 2)
+    dts = sorted(
+        rawSlots[k + 1][0] - rawSlots[k][0]
+        for k in range(lo, hi)
+        if (rawSlots[k + 1][0] - rawSlots[k][0]) > 0.008
+    )
+    if len(dts) < 3:
+        return None
+    return dts[len(dts) // 2]
+
+
+def _canAbsorbInteriorLateTone(
+    prevCl: list[_RawSlot], curItem: _RawSlot, nextCl: list[_RawSlot] | None,
+) -> bool:
+    if len(prevCl) < 2:
+        return False
+    dt = curItem[0] - prevCl[0][0]
+    if not (0.0 < dt <= 0.085):
+        return False
+    n = curItem[2]
+    pitches = [x[2].midiPitch for x in prevCl]
+    if not (min(pitches) < n.midiPitch < max(pitches)):
+        return False
+    if min(abs(n.midiPitch - p) for p in pitches) < 2:
+        return False
+    maxVel = max(x[2].velocity for x in prevCl)
+    if not (n.velocity < maxVel - 12 or n.durationSec <= 0.080):
+        return False
+    gapAfter = (nextCl[0][0] - curItem[0]) if nextCl is not None else 1.0
+    return gapAfter >= 0.25
+
+
+def _absorbInteriorLateChordTones(clusters: list[list[_RawSlot]]) -> list[list[_RawSlot]]:
+    if len(clusters) < 2:
+        return clusters
+    out: list[list[_RawSlot]] = [list(clusters[0])]
+    nCl = len(clusters)
+    for i in range(1, nCl):
+        cur = clusters[i]
+        nxt = clusters[i + 1] if i + 1 < nCl else None
+        if len(cur) == 1 and _canAbsorbInteriorLateTone(out[-1], cur[0], nxt):
+            out[-1].append(cur[0])
+        else:
+            out.append(list(cur))
+    return out
 
 
 def _bucketClustersByBeat(
@@ -138,7 +195,7 @@ def _alignEqualCardinalityBeatClusters(
     if not clusters or not beatGrids:
         return clusters
     clBeats, byBeat = _bucketClustersByBeat(clusters, len(beatGrids), beatTimesSec, tempoBpm)
-    expectedCard: dict[GridName, tuple[int, int]] = {"1/24": (6, 4), "1/12": (3, 8), "1/32": (8, 3)}
+    expectedCard: dict[GridName, tuple[int, int]] = {"1/24": (6, 4), "1/12": (3, 8), "1/32": (8, 3), "1/16": (4, 6)}
     aligned = [list(cl) for cl in clusters]
     for bIdx, cIndices in byBeat.items():
         gName = beatGrids[bIdx]

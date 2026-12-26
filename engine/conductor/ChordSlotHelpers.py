@@ -5,12 +5,14 @@ import math
 from engine.conductor.ChordClusterMerger import (  # noqa: F401  (re-exported)
     _ChordSlot,
     _RawSlot,
+    _absorbInteriorLateChordTones,
     _alignEqualCardinalityBeatClusters,
     _bucketClustersByBeat,
     _isFastShortMelodicPair,
     _isTightStepwiseScalePair,
     _isUniformSubdivisionBeat,
     _leftAlignLeadingSextupletBeat,
+    _localMedianIoiSec,
     _shouldMergeIntoChord,
 )
 from engine.conductor.GridViterbiDP import (
@@ -59,14 +61,15 @@ def _groupOnsetClusters(rawSlots: list[_RawSlot]) -> list[list[_RawSlot]]:
         return []
     clusters: list[list[_RawSlot]] = []
     cur = [rawSlots[0]]
-    for item in rawSlots[1:]:
-        if _shouldMergeIntoChord(cur, item):
+    for idx, item in enumerate(rawSlots[1:], start=1):
+        medIoi = _localMedianIoiSec(rawSlots, idx)
+        if _shouldMergeIntoChord(cur, item, localMedIoi=medIoi):
             cur.append(item)
         else:
             clusters.append(cur)
             cur = [item]
     clusters.append(cur)
-    return clusters
+    return _absorbInteriorLateChordTones(clusters)
 
 
 def _interpBarTimeSec(bts: list[float], beatPos: float) -> float | None:
