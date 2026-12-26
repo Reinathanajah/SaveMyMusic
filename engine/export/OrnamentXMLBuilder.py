@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import math
 import xml.etree.ElementTree as ET
 
+from engine.export.EngravingLayoutPass import reducePedalActionsAtDiv
 from engine.export.NoteXMLBuilder import (
     _appendDynamicDirection,
     _appendPedalDirection,
@@ -14,6 +16,7 @@ from engine.Schema import CandidateNoteGraph, GraceNoteSpec, NoteEvent, Ornament
 
 CADENZA_DIV_SCALE: int = 20
 CADENZA_DIVISIONS: int = 480
+_MAX_CADENZA_DIV_SCALE: int = 2048
 _CADENZA_CHORD_GAP_SEC: float = 0.022
 
 
@@ -150,6 +153,92 @@ def _emitCadenzaTempoDir(
             lastSoundTempo[0] = bpm0
 
 
+def _resolveCadenzaNotes(orn: OrnamentEvent, graph: CandidateNoteGraph) -> list[NoteEvent]:
+    if orn.ornamentId:
+        byId = [n for n in graph.notes if n.ornamentId == orn.ornamentId]
+        if byId:
+            return byId
+    return [graph.notes[i] for i in orn.memberNoteIndices if 0 <= i < len(graph.notes)]
+
+
+def computeCadenzaMeasureDivScale(
+    rhCad: OrnamentEvent | None,
+    lhCad: OrnamentEvent | None,
+    graph: CandidateNoteGraph,
+    measureDivs: int,
+) -> int:
+    """Compute minimal exact LCM division scale so all cadenza voices have uniform integer durations."""
+    scale = 1
+    for orn in (rhCad, lhCad):
+        if orn is None:
+            continue
+        nGroups = len(_groupCadenzaStrikes(_resolveCadenzaNotes(orn, graph)))
+        if nGroups > 0:
+            req = nGroups // math.gcd(measureDivs, nGroups)
+            cand = math.lcm(scale, req)
+            scale = cand if cand <= _MAX_CADENZA_DIV_SCALE else CADENZA_DIV_SCALE
+    return max(1, scale)
+
+
+def _emitCadenzaPedalAndUna(
+    measureEl: ET.Element,
+    staffNum: int | None,
+    pedalEvents: dict[int, list[str]] | None,
+    unaCordaEvents: dict[int, list[str]] | None,
+    usedPed: set[int],
+    usedUna: set[int],
+    curScaledDiv: int,
+    divScale: int,
+    flushAll: bool = False,
+) -> None:
+    if pedalEvents:
+        for d in sorted(pedalEvents):
+            if d not in usedPed and (flushAll or d * divScale <= curScaledDiv):
+                for act in reducePedalActionsAtDiv(pedalEvents[d]):
+                    _appendPedalDirection(measureEl, act, staffNum=staffNum)
+                usedPed.add(d)
+    if unaCordaEvents:
+        for d in sorted(unaCordaEvents):
+            if d not in usedUna and (flushAll or d * divScale <= curScaledDiv):
+                for txt in unaCordaEvents[d]:
+                    _appendTempoWordDirection(measureEl, txt, staffNum=staffNum, placement="below")
+                usedUna.add(d)
+
+
+def _groupsPitchBounds(groups: list[list[NoteEvent]]) -> tuple[int, int]:
+    lo, hi = 128, -1
+    for grp in groups:
+        for n in grp:
+            p = int(n.midiPitch)
+            if p < lo:
+                lo = p
+            if p > hi:
+                hi = p
+    return lo, hi
+
+
+def _resolveCadenzaMidClef(
+    curClef: tuple[str, str] | None,
+    groups: list[list[NoteEvent]],
+    grpIdx: int,
+) -> tuple[str, str] | None:
+    if curClef is None or (len(groups) - grpIdx) < 3:
+        return curClef
+    curLo, curHi = _groupsPitchBounds([groups[grpIdx]])
+    remLo, remHi = _groupsPitchBounds(groups[grpIdx:])
+    if curClef == ("F", "4") and curLo >= 60 and remLo >= 57 and remHi >= 72:
+        return ("G", "2")
+    if curClef == ("G", "2") and curHi <= 60 and remHi <= 64 and remLo <= 48:
+        return ("F", "4")
+    return curClef
+
+
+def _appendCadenzaClefChange(measureEl: ET.Element, staffNum: int | None, clef: tuple[str, str]) -> None:
+    attr = ET.SubElement(measureEl, "attributes")
+    clefEl = ET.SubElement(attr, "clef", number=str(staffNum)) if staffNum is not None else ET.SubElement(attr, "clef")
+    ET.SubElement(clefEl, "sign").text, ET.SubElement(clefEl, "line").text = clef
+
+
 def _emitCadenzaHeaderDirections(
     measureEl: ET.Element,
     staffNum: int | None,
@@ -162,8 +251,6 @@ def _emitCadenzaHeaderDirections(
     dynState: list[str | None] | None,
     emitDynamics: bool,
     firstDyn: str,
-    pedalEvents: dict[int, list[str]] | None,
-    unaCordaEvents: dict[int, list[str]] | None,
 ) -> None:
     _emitCadenzaTempoDir(
         measureEl, staffNum, timeSigNum, timeSigDen, fallbackBpm,
@@ -173,10 +260,6 @@ def _emitCadenzaHeaderDirections(
         _appendDynamicDirection(measureEl, firstDyn, staffNum=staffNum)
         if dynState is not None:
             dynState[0] = firstDyn
-    for act in (pedalEvents or {}).get(0, ()):
-        _appendPedalDirection(measureEl, act, staffNum=staffNum)
-    for txt in (unaCordaEvents or {}).get(0, ()):
-        _appendTempoWordDirection(measureEl, txt, staffNum=staffNum, placement="below")
 
 
 def _appendCadenzaNoteXml(
@@ -240,34 +323,43 @@ def emitCadenzaMeasureVoice(
     lastSoundTempo: list[float | None] | None = None,
     pedalEvents: dict[int, list[str]] | None = None,
     unaCordaEvents: dict[int, list[str]] | None = None,
-) -> None:
-    """Emit a `cadenza_fioritura` staff at `divisions=480` using sounding `<type size='cue'>16th</type>`."""
-    totalDivs = int(measureDivs) * CADENZA_DIV_SCALE
-    memNotes = [graph.notes[i] for i in orn.memberNoteIndices if 0 <= i < len(graph.notes)]
-    groups = _groupCadenzaStrikes(memNotes)
+    divScale: int = CADENZA_DIV_SCALE,
+    startClef: tuple[str, str] | None = None,
+) -> tuple[str, str] | None:
+    """Emit a `cadenza_fioritura` staff with LCM-scaled divisions, proportional pedals, and mid-bar clef carry-over."""
+    effScale = max(1, int(divScale))
+    totalDivs = int(measureDivs) * effScale
+    groups = _groupCadenzaStrikes(_resolveCadenzaNotes(orn, graph))
+    usedPed: set[int] = set()
+    usedUna: set[int] = set()
     if not groups:
+        _emitCadenzaPedalAndUna(measureEl, staffNum, pedalEvents, unaCordaEvents, usedPed, usedUna, 0, effScale)
         noteEl = ET.SubElement(measureEl, "note")
         ET.SubElement(noteEl, "rest", measure="yes")
         ET.SubElement(noteEl, "duration").text = str(totalDivs)
         ET.SubElement(noteEl, "voice").text = str(voice)
         if staffNum is not None:
             ET.SubElement(noteEl, "staff").text = str(staffNum)
-        return
+        _emitCadenzaPedalAndUna(measureEl, staffNum, pedalEvents, unaCordaEvents, usedPed, usedUna, totalDivs, effScale, flushAll=True)
+        return startClef
 
     beatsPerMeasure = float(graph.timeSigNum) * (4.0 / float(max(1, graph.timeSigDen)))
     normalSixteenths = max(1, int(round(beatsPerMeasure * 4.0)))
     _emitCadenzaHeaderDirections(
         measureEl, staffNum, graph.timeSigNum, graph.timeSigDen, float(graph.tempoBpm),
-        tempoChangeEvent, hiddenBeatTempos, lastSoundTempo, dynState, emitDynamics,
-        groups[0][0].dynamic, pedalEvents, unaCordaEvents,
+        tempoChangeEvent, hiddenBeatTempos, lastSoundTempo, dynState, emitDynamics, groups[0][0].dynamic,
     )
     nGroups = len(groups)
     prevEdge = 0
+    curClef = startClef
     for grpIdx, grp in enumerate(groups):
+        _emitCadenzaPedalAndUna(measureEl, staffNum, pedalEvents, unaCordaEvents, usedPed, usedUna, prevEdge, effScale)
+        nxtClef = _resolveCadenzaMidClef(curClef, groups, grpIdx)
+        if nxtClef is not None and nxtClef != curClef:
+            _appendCadenzaClefChange(measureEl, staffNum, nxtClef)
+            curClef = nxtClef
         nxtEdge = int(round((grpIdx + 1) * totalDivs / float(nGroups)))
-        dur = max(1, nxtEdge - prevEdge)
-        if grpIdx == nGroups - 1:
-            dur = totalDivs - prevEdge
+        dur = (totalDivs - prevEdge) if grpIdx == nGroups - 1 else max(1, nxtEdge - prevEdge)
         prevEdge += dur
         for nIdx, note in enumerate(grp):
             _appendCadenzaNoteXml(
@@ -275,3 +367,5 @@ def emitCadenzaMeasureVoice(
                 nGroups=nGroups, normalSixteenths=normalSixteenths, grpIdx=grpIdx,
                 keyFifths=keyFifths, keyMode=keyMode, scoreKeyFifths=scoreKeyFifths,
             )
+    _emitCadenzaPedalAndUna(measureEl, staffNum, pedalEvents, unaCordaEvents, usedPed, usedUna, totalDivs, effScale, flushAll=True)
+    return curClef

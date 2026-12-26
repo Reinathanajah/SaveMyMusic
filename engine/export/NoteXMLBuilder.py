@@ -225,10 +225,10 @@ def _appendNoteTimingAndBeams(
 
 
 def _resolveTupletEmission(
-    measureEl: ET.Element, voice: int, chord: bool, measureRest: bool, isGrace: bool,
+    measureEl: ET.Element, voice: int, chord: bool, measureRest: bool,
     isTriplet: bool, tupletMark: str | None, tupletActual: int, tupletNormal: int,
 ) -> tuple[bool, str | None]:
-    if isGrace or measureRest or (not isTriplet) or tupletActual == tupletNormal:
+    if measureRest or (not isTriplet) or tupletActual == tupletNormal:
         return False, None
     if chord:
         return _prevNoteHasTimeMod(measureEl, voice), None
@@ -254,11 +254,9 @@ def _buildNoteAttributes(
     return noteAttrs
 
 
-def _validateNoteTiming(divs: int, voice: int, tupletActual: int, tupletNormal: int, isGrace: bool) -> None:
-    if int(voice) <= 0 or int(tupletActual) <= 0 or int(tupletNormal) <= 0 or int(divs) < 0:
+def _validateNoteTiming(divs: int, voice: int, tupletActual: int, tupletNormal: int) -> None:
+    if int(voice) <= 0 or int(tupletActual) <= 0 or int(tupletNormal) <= 0 or int(divs) <= 0:
         raise ValueError(f"Invalid note timing params: divs={divs}, voice={voice}, tuplet={tupletActual}:{tupletNormal}")
-    if not isGrace and int(divs) <= 0:
-        raise ValueError(f"Non-grace note duration divs must be > 0, got {divs!r}")
 
 
 def _appendDurationAndTies(noteEl: ET.Element, divs: int, isPitched: bool, tieStart: bool, tieStop: bool) -> None:
@@ -271,43 +269,6 @@ def _appendDurationAndTies(noteEl: ET.Element, divs: int, isPitched: bool, tieSt
         ET.SubElement(noteEl, "tie", type="start")
 
 
-def _promoteGraceLeadBeforeChord(measureEl: ET.Element, voice: int, divs: int) -> None:
-    vStr = str(voice)
-    if not len(measureEl):
-        return
-    leadEl = measureEl[-1]
-    graceEl = leadEl.find("grace") if leadEl.tag == "note" else None
-    if graceEl is None or leadEl.findtext("voice") != vStr:
-        return
-    leadEl.remove(graceEl)
-    durEl = ET.Element("duration")
-    durEl.text = str(int(divs))
-    insertIdx = 1 if len(leadEl) > 0 and leadEl[0].tag == "pitch" else 0
-    leadEl.insert(insertIdx, durEl)
-
-
-def _appendGraceNoteElement(
-    measureEl: ET.Element, midiPitch: int, divs: int, nType: str, dots: int, voice: int,
-    slurStart: bool, slurStop: bool, slurNumber: int, fermata: bool, staffNum: int | None,
-    keyFifths: int, keyMode: str, playbackDynamicsPct: float | None, melodicDir: int,
-    isAdvisoryRedNote: bool, scoreKeyFifths: int | None,
-) -> None:
-    _ = divs
-    noteEl = ET.SubElement(measureEl, "note", **_buildNoteAttributes(True, False, playbackDynamicsPct, isAdvisoryRedNote))
-    ET.SubElement(noteEl, "grace", slash="no")
-    pitchInfo = _appendPitchOrRest(noteEl, midiPitch, False, keyFifths, keyMode, melodicDir)
-    ET.SubElement(noteEl, "voice").text = str(voice)
-    refFifths = scoreKeyFifths if scoreKeyFifths is not None else keyFifths
-    accText = _resolveAccidentalText(measureEl, pitchInfo, refFifths, False, staffNum)
-    _appendNoteTimingAndBeams(
-        noteEl, True, False, nType, dots, False, None, 1, 1, staffNum, None, False, accidentalText=accText
-    )
-    _appendNoteNotations(
-        noteEl, True, False, False, False, "none", slurStart, slurStop, slurNumber, None, fermata, False,
-        isAdvisoryRedNote=isAdvisoryRedNote, emitTimeMod=False, bracketTuplet=False,
-    )
-
-
 def _appendNoteElement(
     measureEl: ET.Element, midiPitch: int | None, divs: int, nType: str, dots: int, voice: int,
     tieStart: bool = False, tieStop: bool = False, chord: bool = False, articulation: str = "none",
@@ -316,23 +277,13 @@ def _appendNoteElement(
     tupletNormal: int = 2, fermata: bool = False, beams: list[tuple[int, str]] | None = None,
     staffNum: int | None = None, measureRest: bool = False, keyFifths: int = 0, keyMode: str = "major",
     playbackDynamicsPct: float | None = None, melodicDir: int = 0, isAdvisoryRedNote: bool = False,
-    scoreKeyFifths: int | None = None, hasChordFollowers: bool = False,
+    scoreKeyFifths: int | None = None,
     accidentalState: dict[tuple[int | None, str, int], int] | None = None,
     tupletPlacement: str | None = None, tupletShowNumber: str | None = None,
     stemDir: str | None = None, hideRest: bool = False, slurPlacement: str | None = None,
 ) -> None:
     isPitched = midiPitch is not None
-    isGrace = isPitched and (not chord) and (not hasChordFollowers) and (not tieStart) and (not tieStop) and (articulation == "appoggiatura")
-    _validateNoteTiming(divs, voice, tupletActual, tupletNormal, isGrace)
-    if isGrace and midiPitch is not None:
-        _appendGraceNoteElement(
-            measureEl, midiPitch, divs, nType, dots, voice, slurStart, slurStop, slurNumber,
-            fermata, staffNum, keyFifths, keyMode, playbackDynamicsPct, melodicDir,
-            isAdvisoryRedNote, scoreKeyFifths,
-        )
-        return
-    if chord:
-        _promoteGraceLeadBeforeChord(measureEl, voice, divs)
+    _validateNoteTiming(divs, voice, tupletActual, tupletNormal)
 
     noteEl = ET.SubElement(measureEl, "note", **_buildNoteAttributes(isPitched, tieStop, playbackDynamicsPct, isAdvisoryRedNote, hideRest=hideRest))
     if chord:
@@ -342,7 +293,7 @@ def _appendNoteElement(
     ET.SubElement(noteEl, "voice").text = str(voice)
 
     emitTimeMod, effTupletMark = _resolveTupletEmission(
-        measureEl, voice, chord, measureRest, False, isTriplet, tupletMark, tupletActual, tupletNormal
+        measureEl, voice, chord, measureRest, isTriplet, tupletMark, tupletActual, tupletNormal
     )
     refFifths = scoreKeyFifths if scoreKeyFifths is not None else keyFifths
     accText = _resolveAccidentalText(

@@ -19,14 +19,13 @@ from engine.Schema import FormMarkerEvent
 
 def test_fx165_1_appoggiatura_tuplet_balance_fermata_rest_and_no_empty_tags() -> None:
     """FX165.1: appoggiatura emits <grace/> (never inverted-mordent), balanced <tuplet>, fermata rest, no empty tags."""
-    # (a) appoggiatura MUST emit <grace/> (NO <duration> on grace note, NO <inverted-mordent/>!)
     mGrace = ET.Element("measure", number="1")
     _appendNoteElement(mGrace, midiPitch=62, divs=6, nType="eighth", dots=0, voice=1, articulation="appoggiatura")
     assert mGrace.find(".//inverted-mordent") is None, "appoggiatura must NEVER emit <inverted-mordent/>!"
     notes = mGrace.findall("note")
-    assert len(notes) == 1 and notes[0].find("grace") is not None, f"Expected <grace/> note, got {ET.tostring(mGrace, 'unicode')}"
-    assert notes[0].find("duration") is None, "XSD MusicXML 4.0 forbids <duration> inside a <grace/> <note>"
-    assert mGrace.find("forward") is None, "Grace note must NOT emit broken <forward> metric hole"
+    assert len(notes) == 1 and notes[0].find("grace") is None, f"Legacy appoggiatura must not steal duration into <grace/>: {ET.tostring(mGrace, 'unicode')}"
+    assert notes[0].findtext("duration") == "6", "Non-grace note must preserve <duration> to prevent E0:dur_err"
+    assert mGrace.find("forward") is None, "Must NOT emit broken <forward> metric hole"
 
     # (b) Orphan <time-modification> (isTriplet=True, tupletMark=None with no open tuplet) MUST NOT be emitted;
     #     orphan <tuplet> (isTriplet=False, tupletMark='start') MUST NOT be emitted;

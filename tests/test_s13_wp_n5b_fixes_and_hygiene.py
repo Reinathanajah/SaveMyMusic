@@ -42,11 +42,7 @@ _BRANCH_NODES = (
     ast.IfExp,
 )
 
-# Explicit narrow parser/optional-import boundary allowlist for single-statement `except ...: pass/continue`
-_ALLOWED_NARROW_SILENT_EXCEPTS: frozenset[tuple[str, str, str]] = frozenset({
-    ("engine/dna/ScoreParsers.py", "_inferStyleFromPath", "ValueError"),
-    ("engine/spectral/NeuralPiano.py", "_resolveTranskunWeightPath", "ImportError"),
-})
+_ALLOWED_NARROW_SILENT_EXCEPTS: frozenset[tuple[str, str, str]] = frozenset()
 
 
 class _McCabeVisitor(ast.NodeVisitor):

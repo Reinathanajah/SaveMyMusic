@@ -56,12 +56,10 @@ def _velFromDyn(dyn: str) -> int:
 
 
 def _inferStyleFromPath(scorePath: Path, rootDir: Path) -> str:
-    try:
+    if scorePath.is_relative_to(rootDir):
         rel = scorePath.relative_to(rootDir)
         if len(rel.parts) >= 2 and rel.parts[0].strip():
             return rel.parts[0].strip().lower().replace(" ", "_")
-    except ValueError:
-        pass
     stem = scorePath.stem.lower()
     for known in STYLE_CATALOG:
         if known in stem:

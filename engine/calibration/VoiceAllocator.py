@@ -319,6 +319,20 @@ def _barHasPrimaryVoice(assigned: list[NoteEvent], b0: float, b1: float) -> bool
     return False
 
 
+def _collectBarV2PromotionIndices(assigned: list[NoteEvent], b0: float, b1: float) -> set[int]:
+    return {
+        idx
+        for idx, n in enumerate(assigned)
+        if n.voice == 2 and not n.isAdvisoryRedNote and b0 - 0.02 <= float(n.onsetSec) < b1 - 0.02
+    }
+
+
+def _promoteVoicesToPrimary(assigned: list[NoteEvent], indices: set[int] | None = None) -> list[NoteEvent]:
+    if indices is None:
+        return [n.model_copy(update={"voice": 1}) if not n.isAdvisoryRedNote else n for n in assigned]
+    return [n.model_copy(update={"voice": 1}) if idx in indices else n for idx, n in enumerate(assigned)]
+
+
 def _ensureNonEmptyPrimaryVoice(
     assigned: list[NoteEvent],
     beatTimesSec: Sequence[float] | None,
@@ -327,19 +341,14 @@ def _ensureNonEmptyPrimaryVoice(
     if not assigned:
         return assigned
     if not any(n.voice == 1 and not n.isAdvisoryRedNote for n in assigned):
-        return [n.model_copy(update={"voice": 1}) if not n.isAdvisoryRedNote else n for n in assigned]
+        return _promoteVoicesToPrimary(assigned)
     if beatTimesSec is None or len(beatTimesSec) < max(2, beatsPerBar) + 1:
         return assigned
     promoteIdx: set[int] = set()
     for b0, b1 in _buildBarSpansFromBeats(beatTimesSec, beatsPerBar):
-        if _barHasPrimaryVoice(assigned, b0, b1):
-            continue
-        for idx, n in enumerate(assigned):
-            if n.voice == 2 and not n.isAdvisoryRedNote and b0 - 0.02 <= float(n.onsetSec) < b1 - 0.02:
-                promoteIdx.add(idx)
-    if not promoteIdx:
-        return assigned
-    return [n.model_copy(update={"voice": 1}) if idx in promoteIdx else n for idx, n in enumerate(assigned)]
+        if not _barHasPrimaryVoice(assigned, b0, b1):
+            promoteIdx.update(_collectBarV2PromotionIndices(assigned, b0, b1))
+    return _promoteVoicesToPrimary(assigned, promoteIdx) if promoteIdx else assigned
 
 
 def _resolveLockedOrnamentVoice(cluster: list[NoteEvent], ornamentVoice: dict[str, int]) -> int | None:

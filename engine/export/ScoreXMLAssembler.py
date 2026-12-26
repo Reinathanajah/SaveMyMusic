@@ -15,9 +15,8 @@ from engine.export.EngravingLayoutPass import (
 from engine.export.MeasureXMLEmitter import _emitVoiceMeasure
 from engine.export.NoteXMLBuilder import _appendBarlineElements, _appendFormDirection, _appendTempoWordDirection
 from engine.export.OrnamentXMLBuilder import (
-    CADENZA_DIV_SCALE,
-    CADENZA_DIVISIONS,
     appendDivisionsChange,
+    computeCadenzaMeasureDivScale,
     emitCadenzaMeasureVoice,
 )
 from engine.export.ScoreMapBuilder import (  # noqa: F401
@@ -189,23 +188,21 @@ def _emitSecondaryVoices(
 
 
 def _emitGrandStaffMeasureAttrs(
-    mEl: ET.Element, mIdx: int, isCadM: bool, prevWasCadenza: bool,
+    mEl: ET.Element, mIdx: int, targetDivs: int, curDivs: int,
     printedKey: tuple[int, str] | None,
     targetRhClef: tuple[str, str], targetLhClef: tuple[str, str],
     rhClef: tuple[str, str], lhClef: tuple[str, str],
-    graph: CandidateNoteGraph, smaps: _ScoreMaps,
-) -> tuple[tuple[str, str], tuple[str, str]]:
+    graph: CandidateNoteGraph,
+) -> tuple[tuple[str, str], tuple[str, str], int]:
     if mIdx == 0:
         initKey = printedKey if printedKey is not None else (graph.keyFifths, graph.keyMode)
         _appendMeasureAttributes(
-            mEl, graph, (CADENZA_DIVISIONS if isCadM else smaps.divisions),
+            mEl, graph, targetDivs,
             staves=2, clefs=[targetRhClef, targetLhClef], keyFifths=initKey[0], keyMode=initKey[1],
         )
-        return targetRhClef, targetLhClef
-    if isCadM and not prevWasCadenza:
-        appendDivisionsChange(mEl, CADENZA_DIVISIONS)
-    elif prevWasCadenza and not isCadM:
-        appendDivisionsChange(mEl, smaps.divisions)
+        return targetRhClef, targetLhClef, targetDivs
+    if targetDivs != curDivs:
+        appendDivisionsChange(mEl, targetDivs)
     if printedKey is not None:
         _appendKeyChangeAttributes(mEl, printedKey[0], printedKey[1])
     if targetRhClef != rhClef:
@@ -214,7 +211,17 @@ def _emitGrandStaffMeasureAttrs(
     if targetLhClef != lhClef:
         lhClef = targetLhClef
         _appendStaffClefChange(mEl, staffNum=2, clef=lhClef)
-    return rhClef, lhClef
+    return rhClef, lhClef, targetDivs
+
+
+def _resolveGrandStaffTargetClefs(
+    mIdx: int, rhClef: tuple[str, str], lhClef: tuple[str, str],
+    rhBarClefs: dict[int, tuple[str, str]], lhBarClefs: dict[int, tuple[str, str]],
+    buckets: dict[tuple[str, int, int], list[_MeasureEvent]],
+) -> tuple[tuple[str, str], tuple[str, str]]:
+    tRh = _resolveNextRhClef(rhClef, _allVoiceEvents(buckets, "piano_rh", mIdx)) if (mIdx > 0 and rhClef != rhBarClefs.get(mIdx - 1, ("G", "2"))) else rhBarClefs.get(mIdx, rhClef)
+    tLh = _resolveNextLhClef(lhClef, _allVoiceEvents(buckets, "piano_lh", mIdx)) if (mIdx > 0 and lhClef != lhBarClefs.get(mIdx - 1, ("F", "4"))) else lhBarClefs.get(mIdx, lhClef)
+    return tRh, tLh
 
 
 def _writeGrandStaffPiano(
@@ -240,7 +247,7 @@ def _writeGrandStaffPiano(
     rhClef, lhClef = ("G", "2"), ("F", "4")
     curLocalKey = graph.barLocalKeys.get(1, (graph.keyFifths, graph.keyMode))
     curPrintedFifths = printedKeys.get(1, curLocalKey)[0]
-    prevWasCadenza = False
+    curDivs = smaps.divisions
 
     for mIdx in range(smaps.totalMeasures):
         mEl = ET.SubElement(partEl, "measure", number=str(mIdx + 1))
@@ -251,12 +258,11 @@ def _writeGrandStaffPiano(
         rhCad = smaps.cadenzaByStaffBar.get(("piano_rh", mIdx))
         lhCad = smaps.cadenzaByStaffBar.get(("piano_lh", mIdx))
         isCadM = (rhCad is not None) or (lhCad is not None)
-        rhClef, lhClef = _emitGrandStaffMeasureAttrs(
-            mEl, mIdx, isCadM, prevWasCadenza, pKey,
-            rhBarClefs.get(mIdx, rhClef), lhBarClefs.get(mIdx, lhClef),
-            rhClef, lhClef, graph, smaps,
+        cadScale = computeCadenzaMeasureDivScale(rhCad, lhCad, graph, smaps.measureDivs) if isCadM else 1
+        tRh, tLh = _resolveGrandStaffTargetClefs(mIdx, rhClef, lhClef, rhBarClefs, lhBarClefs, smaps.buckets)
+        rhClef, lhClef, curDivs = _emitGrandStaffMeasureAttrs(
+            mEl, mIdx, smaps.divisions * cadScale, curDivs, pKey, tRh, tLh, rhClef, lhClef, graph,
         )
-        prevWasCadenza = isCadM
 
         mForms = smaps.formByMeasure.get(mIdx, [])
         _appendBarlineElements(mEl, mForms, location="left")
@@ -269,8 +275,9 @@ def _writeGrandStaffPiano(
             for txt in smaps.exprWordsMap.get((iid, mIdx), []):
                 _appendTempoWordDirection(mEl, txt, staffNum=1, placement="below")
         if isCadM:
-            _emitGrandStaffCadenzaVoices(
-                mEl, mIdx, rhCad, lhCad, graph, smaps, dynState, lastSoundTempo, curLocalKey, curPrintedFifths
+            rhClef, lhClef = _emitGrandStaffCadenzaVoices(
+                mEl, mIdx, rhCad, lhCad, graph, smaps, dynState, lastSoundTempo, curLocalKey, curPrintedFifths,
+                cadScale, rhClef, lhClef,
             )
         else:
             rhClef, lhClef = _emitGrandStaffMeasureVoices(
@@ -281,48 +288,60 @@ def _writeGrandStaffPiano(
         _appendBarlineElements(mEl, mForms, location="right")
 
 
-def _scaleEventsForCadenza(evts: list[_MeasureEvent]) -> list[_MeasureEvent]:
-    return [(e[0] * CADENZA_DIV_SCALE, e[1] * CADENZA_DIV_SCALE, *e[2:]) for e in evts]
+def _scaleEventsForCadenza(evts: list[_MeasureEvent], divScale: int) -> list[_MeasureEvent]:
+    return [(e[0] * divScale, e[1] * divScale, *e[2:]) for e in evts]
+
+
+def _scaleDirMapForCadenza(dMap: dict[int, list[str]] | None, divScale: int) -> dict[int, list[str]] | None:
+    if not dMap or divScale == 1:
+        return dMap
+    return {d * divScale: list(v) for d, v in dMap.items()}
 
 
 def _emitGrandStaffCadenzaVoices(
     mEl: ET.Element, mIdx: int, rhCad: object | None, lhCad: object | None,
     graph: CandidateNoteGraph, smaps: _ScoreMaps, dynState: list[str | None],
     lastSoundTempo: list[float | None], locKey: tuple[int, str], scoreKeyFifths: int,
-) -> None:
+    divScale: int, rhClef: tuple[str, str], lhClef: tuple[str, str],
+) -> tuple[tuple[str, str], tuple[str, str]]:
     locFifths, locMode = locKey
+    cadDivs = smaps.divisions * divScale
+    endRh, endLh = rhClef, lhClef
     if rhCad is not None:
-        emitCadenzaMeasureVoice(
+        endRh = emitCadenzaMeasureVoice(
             mEl, rhCad, graph, smaps.measureDivs, voice=1, staffNum=1,
             keyFifths=locFifths, keyMode=locMode, scoreKeyFifths=scoreKeyFifths, dynState=dynState, emitDynamics=True,
             tempoChangeEvent=smaps.tempoChangeByMeasure.get(mIdx),
             hiddenBeatTempos=smaps.hiddenTempoByMeasure.get(mIdx), lastSoundTempo=lastSoundTempo,
-        )
+            divScale=divScale, startClef=rhClef,
+        ) or rhClef
     else:
         _emitVoiceMeasure(
-            mEl, _scaleEventsForCadenza(smaps.buckets.get(("piano_rh", 1, mIdx), [])),
-            smaps.measureDivs * CADENZA_DIV_SCALE, voice=1, timeSigNum=graph.timeSigNum,
-            timeSigDen=graph.timeSigDen, divisions=CADENZA_DIVISIONS, staffNum=1,
+            mEl, _scaleEventsForCadenza(smaps.buckets.get(("piano_rh", 1, mIdx), []), divScale),
+            smaps.measureDivs * divScale, voice=1, timeSigNum=graph.timeSigNum,
+            timeSigDen=graph.timeSigDen, divisions=cadDivs, staffNum=1,
             keyFifths=locFifths, keyMode=locMode, scoreKeyFifths=scoreKeyFifths, dynState=dynState, emitDynamics=True,
             tempoChangeEvent=smaps.tempoChangeByMeasure.get(mIdx), lastSoundTempo=lastSoundTempo,
         )
-    _appendBackup(mEl, smaps.measureDivs * CADENZA_DIV_SCALE)
+    _appendBackup(mEl, smaps.measureDivs * divScale)
     if lhCad is not None:
-        emitCadenzaMeasureVoice(
+        endLh = emitCadenzaMeasureVoice(
             mEl, lhCad, graph, smaps.measureDivs, voice=5, staffNum=2,
             keyFifths=locFifths, keyMode=locMode, scoreKeyFifths=scoreKeyFifths, dynState=None, emitDynamics=False,
             pedalEvents=smaps.pedalMapByMeasure.get(mIdx),
             unaCordaEvents=smaps.unaCordaMapByMeasure.get(mIdx),
-        )
+            divScale=divScale, startClef=lhClef,
+        ) or lhClef
     else:
         _emitVoiceMeasure(
-            mEl, _scaleEventsForCadenza(smaps.buckets.get(("piano_lh", 1, mIdx), [])),
-            smaps.measureDivs * CADENZA_DIV_SCALE, voice=5, timeSigNum=graph.timeSigNum,
-            timeSigDen=graph.timeSigDen, divisions=CADENZA_DIVISIONS, staffNum=2,
+            mEl, _scaleEventsForCadenza(smaps.buckets.get(("piano_lh", 1, mIdx), []), divScale),
+            smaps.measureDivs * divScale, voice=5, timeSigNum=graph.timeSigNum,
+            timeSigDen=graph.timeSigDen, divisions=cadDivs, staffNum=2,
             keyFifths=locFifths, keyMode=locMode, scoreKeyFifths=scoreKeyFifths, emitDynamics=False,
-            pedalEvents=smaps.pedalMapByMeasure.get(mIdx),
-            unaCordaEvents=smaps.unaCordaMapByMeasure.get(mIdx),
+            pedalEvents=_scaleDirMapForCadenza(smaps.pedalMapByMeasure.get(mIdx), divScale),
+            unaCordaEvents=_scaleDirMapForCadenza(smaps.unaCordaMapByMeasure.get(mIdx), divScale),
         )
+    return endRh, endLh
 
 
 def _emitGrandStaffMeasureVoices(
@@ -361,17 +380,15 @@ def _emitGrandStaffMeasureVoices(
         emitNoteVelocity=smaps.useSphereVelocity, tempoChangeEvent=smaps.tempoChangeByMeasure.get(mIdx),
         fallbackMeasureBpm=float(graph.tempoBpm),
         closeSlurAtMeasureEnd=_shouldCloseSlurAtBarEnd(smaps.buckets, "piano_rh", 1, mIdx, smaps.totalMeasures),
-        arpMap=smaps.arpMaps.get(("piano_rh", 1, mIdx)),
-        graceMap=smaps.graceMaps.get(("piano_rh", 1, mIdx)),
-        transientDyns=smaps.transientDynMap.get(("piano_rh", mIdx)),
-        scoreKeyFifths=scoreKeyFifths, openOctaveByStaff=openOctaveByStaff, midBarClefs=rhMidClefs,
-        sharedTupletBeats=sharedTupletBeats, tupletSimileState=simileRh, wedgeStaffNum=1,
-        multiVoiceOverlaps=rhMvOverlaps,
+        arpMap=smaps.arpMaps.get(("piano_rh", 1, mIdx)), graceMap=smaps.graceMaps.get(("piano_rh", 1, mIdx)),
+        transientDyns=smaps.transientDynMap.get(("piano_rh", mIdx)), scoreKeyFifths=scoreKeyFifths,
+        openOctaveByStaff=openOctaveByStaff, midBarClefs=rhMidClefs, sharedTupletBeats=sharedTupletBeats,
+        tupletSimileState=simileRh, wedgeStaffNum=1, multiVoiceOverlaps=rhMvOverlaps,
     )
     _emitSecondaryVoices(
         mEl, "piano_rh", mIdx, voiceOffset=0, staffNum=1, slurOffset=0, locFifths=locFifths, locMode=locMode,
-        graph=graph, smaps=smaps, slurs=slurs, scoreKeyFifths=scoreKeyFifths, sharedTupletBeats=sharedTupletBeats,
-        multiVoiceOverlaps=rhMvOverlaps,
+        graph=graph, smaps=smaps, slurs=slurs, scoreKeyFifths=scoreKeyFifths,
+        sharedTupletBeats=sharedTupletBeats, multiVoiceOverlaps=rhMvOverlaps,
     )
     _appendBackup(mEl, smaps.measureDivs)
     _emitVoiceMeasure(
@@ -383,17 +400,15 @@ def _emitGrandStaffMeasureVoices(
         fermataEnd=lhFerm, staffNum=2, keyFifths=locFifths, keyMode=locMode,
         emitDynamics=(not rhHasAny), slurNumber=5, emitNoteVelocity=smaps.useSphereVelocity,
         closeSlurAtMeasureEnd=_shouldCloseSlurAtBarEnd(smaps.buckets, "piano_lh", 1, mIdx, smaps.totalMeasures),
-        arpMap=smaps.arpMaps.get(("piano_lh", 1, mIdx)),
-        graceMap=smaps.graceMaps.get(("piano_lh", 1, mIdx)),
-        transientDyns=smaps.transientDynMap.get(("piano_lh", mIdx)),
-        scoreKeyFifths=scoreKeyFifths, openOctaveByStaff=openOctaveByStaff, midBarClefs=lhMidClefs,
-        sharedTupletBeats=sharedTupletBeats, tupletSimileState=simileLh, wedgeStaffNum=1,
-        multiVoiceOverlaps=lhMvOverlaps,
+        arpMap=smaps.arpMaps.get(("piano_lh", 1, mIdx)), graceMap=smaps.graceMaps.get(("piano_lh", 1, mIdx)),
+        transientDyns=smaps.transientDynMap.get(("piano_lh", mIdx)), scoreKeyFifths=scoreKeyFifths,
+        openOctaveByStaff=openOctaveByStaff, midBarClefs=lhMidClefs, sharedTupletBeats=sharedTupletBeats,
+        tupletSimileState=simileLh, wedgeStaffNum=1, multiVoiceOverlaps=lhMvOverlaps,
     )
     _emitSecondaryVoices(
         mEl, "piano_lh", mIdx, voiceOffset=4, staffNum=2, slurOffset=4, locFifths=locFifths, locMode=locMode,
-        graph=graph, smaps=smaps, slurs=slurs, scoreKeyFifths=scoreKeyFifths, sharedTupletBeats=sharedTupletBeats,
-        multiVoiceOverlaps=lhMvOverlaps,
+        graph=graph, smaps=smaps, slurs=slurs, scoreKeyFifths=scoreKeyFifths,
+        sharedTupletBeats=sharedTupletBeats, multiVoiceOverlaps=lhMvOverlaps,
     )
     endRh = rhMidClefs[max(rhMidClefs)] if rhMidClefs else rhClef
     endLh = lhMidClefs[max(lhMidClefs)] if lhMidClefs else lhClef
@@ -501,24 +516,17 @@ def _writeSingleEnsemblePart(
             mEl, v1Evts, smaps.measureDivs, voice=1, timeSigNum=graph.timeSigNum, timeSigDen=graph.timeSigDen,
             divisions=smaps.divisions, dynState=dynStateP, slurState=slurs[0],
             wedgeStarts=smaps.wedgeStartsMap.get((inst.id, mIdx)), wedgeStops=smaps.wedgeStopsMap.get((inst.id, mIdx)),
-            activeWedgeState=activeWedgeP,
-            pedalEvents=(smaps.pedalMapByMeasure.get(mIdx) if acceptsPedals else None),
-            octaveEvents=smaps.octaveMap.get((inst.id, mIdx)),
-            unaCordaEvents=(smaps.unaCordaMapByMeasure.get(mIdx) if acceptsPedals else None),
-            fermataEnd=any(fm.markerType == "fermata" for fm in mForms),
-            keyFifths=wFifths, keyMode=curLocalKey[1], emitDynamics=True, slurNumber=1,
-            hiddenBeatTempos=(smaps.hiddenTempoByMeasure.get(mIdx) if pIdx == 0 else None),
-            lastSoundTempo=(lastSoundTempoP if pIdx == 0 else None),
-            hiddenBeatDynamics=smaps.hiddenDynByMeasure.get(mIdx), lastPlaybackDyn=lastPlaybackDynP,
-            emitNoteVelocity=smaps.useSphereVelocity,
-            tempoChangeEvent=(smaps.tempoChangeByMeasure.get(mIdx) if pIdx == 0 else None),
-            fallbackMeasureBpm=float(graph.tempoBpm),
+            activeWedgeState=activeWedgeP, pedalEvents=(smaps.pedalMapByMeasure.get(mIdx) if acceptsPedals else None),
+            octaveEvents=smaps.octaveMap.get((inst.id, mIdx)), unaCordaEvents=(smaps.unaCordaMapByMeasure.get(mIdx) if acceptsPedals else None),
+            fermataEnd=any(fm.markerType == "fermata" for fm in mForms), keyFifths=wFifths, keyMode=curLocalKey[1],
+            emitDynamics=True, slurNumber=1, hiddenBeatTempos=(smaps.hiddenTempoByMeasure.get(mIdx) if pIdx == 0 else None),
+            lastSoundTempo=(lastSoundTempoP if pIdx == 0 else None), hiddenBeatDynamics=smaps.hiddenDynByMeasure.get(mIdx),
+            lastPlaybackDyn=lastPlaybackDynP, emitNoteVelocity=smaps.useSphereVelocity,
+            tempoChangeEvent=(smaps.tempoChangeByMeasure.get(mIdx) if pIdx == 0 else None), fallbackMeasureBpm=float(graph.tempoBpm),
             closeSlurAtMeasureEnd=_shouldCloseSlurAtBarEnd(smaps.buckets, inst.id, 1, mIdx, smaps.totalMeasures),
-            arpMap=smaps.arpMaps.get((inst.id, 1, mIdx)),
-            graceMap=smaps.graceMaps.get((inst.id, 1, mIdx)),
-            transientDyns=smaps.transientDynMap.get((inst.id, mIdx)),
-            scoreKeyFifths=curPrintedFifths, openOctaveByStaff=openOctaveByStaff,
-            multiVoiceOverlaps=partMvOverlaps,
+            arpMap=smaps.arpMaps.get((inst.id, 1, mIdx)), graceMap=smaps.graceMaps.get((inst.id, 1, mIdx)),
+            transientDyns=smaps.transientDynMap.get((inst.id, mIdx)), scoreKeyFifths=curPrintedFifths,
+            openOctaveByStaff=openOctaveByStaff, multiVoiceOverlaps=partMvOverlaps,
         )
         _emitSecondaryVoices(
             mEl, inst.id, mIdx, voiceOffset=0, staffNum=None, slurOffset=0, locFifths=wFifths, locMode=curLocalKey[1],

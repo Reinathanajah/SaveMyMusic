@@ -190,16 +190,17 @@ def test_cp2a_cadenza_fioritura_bar95_zero_spill_divisions480_size_cue() -> None
     m5 = root.find(".//measure[@number='5']")
     m6 = root.find(".//measure[@number='6']")
     assert m5 is not None and m6 is not None
-    assert m5.findtext("./attributes/divisions") == "480", "Cadenza bar must switch locally to divisions=480"
+    div5 = int(m5.findtext("./attributes/divisions") or "0")
+    assert div5 > 24 and div5 % 24 == 0 and (4 * div5) % 27 == 0, f"Bar 5 divisions={div5} not exact LCM multiple for 27 groups"
     assert m6.findtext("./attributes/divisions") == "24", "Bar after cadenza must restore divisions=24"
     assert m5.findall(".//cue") == [], "NEVER emit <cue/> (mutes MS4 playback); use <type size='cue'>!"
     cueTyped = [t for t in m5.findall(".//note/type") if t.attrib.get("size") == "cue"]
     assert len(cueTyped) >= 27, f"Expected >=27 sounding cue-sized notes in Bar 5, got {len(cueTyped)}"
-    # Exact duration conservation (1920 divs per voice in Bar 5; 96 divs per voice in Bar 6)
     for v in ("1", "5"):
-        dur5 = sum(int(n.findtext("duration") or "0") for n in m5.findall("note") if n.findtext("voice") == v and n.find("chord") is None and n.find("grace") is None)
+        durs5 = [int(n.findtext("duration") or "0") for n in m5.findall("note") if n.findtext("voice") == v and n.find("chord") is None and n.find("grace") is None]
         dur6 = sum(int(n.findtext("duration") or "0") for n in m6.findall("note") if n.findtext("voice") == v and n.find("chord") is None and n.find("grace") is None)
-        assert dur5 == 1920, f"Bar 5 voice {v} duration {dur5} != 1920"
+        assert sum(durs5) == 4 * div5, f"Bar 5 voice {v} duration {sum(durs5)} != {4 * div5}"
+        assert len(set(durs5)) == 1, f"Bar 5 voice {v} emitted mixed cadenza durations: {set(durs5)}"
         assert dur6 == 96, f"Bar 6 voice {v} duration {dur6} != 96"
     # Zero spill into Bar 6!
     b6Pitched = [n for n in m6.findall("note") if n.find("pitch") is not None]

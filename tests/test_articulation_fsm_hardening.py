@@ -10,7 +10,6 @@ from engine.synthesis.ArticulationFSM import (
     _articulateStream,
     _clusterStream,
     _effectiveClusterDuration,
-    _isGraceAppoggiatura,
     _isReleaseUnderSustain,
     applyArticulationFsm,
     extractLegatoSlurGroups,
@@ -157,12 +156,9 @@ def test_tempo_scaled_thresholds_empty_cluster_grace_chord_nan_and_direct_import
     dHi, _ = _effectiveClusterDuration(0.0, 0.121, 0.085, [])
     assert abs(dHi - dLo) < 0.01
 
-    # (d) _isGraceAppoggiatura rejects multi-note chords AND huge silence gaps (20ms note + 75ms silence)
     nA = NoteEvent(instrumentId="piano_rh", midiPitch=73, onsetSec=0.0, offsetSec=0.05)
-    nB = NoteEvent(instrumentId="piano_rh", midiPitch=69, onsetSec=0.0, offsetSec=0.05)
     nTgt = NoteEvent(instrumentId="piano_rh", midiPitch=72, onsetSec=0.06, offsetSec=0.40)
-    assert _isGraceAppoggiatura(nA, [nTgt], 0.05, 0.06, 0.34, cfg, grpSize=2) is False
-    assert _isGraceAppoggiatura(nA, [nTgt], 0.02, 0.095, 0.34, cfg, grpSize=1) is False
+    assert all(n.articulation != "appoggiatura" for n in applyArticulationFsm([nA, nTgt], tempoBpm=120.0, synthCfg=cfg))
 
     # (e) NaN tempoBpm fails loud with ValueError
     with pytest.raises(ValueError):

@@ -43,7 +43,7 @@ def test_lookahead_staccato_legato_tenuto_accent_appoggiatura() -> None:
 
     arts = [n.articulation for n in out]
     expected = [
-        "appoggiatura",
+        "none",
         "staccato",
         "legato",
         "legato",

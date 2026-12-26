@@ -63,25 +63,6 @@ def _clusterStream(seq: list[NoteEvent]) -> list[list[NoteEvent]]:
     return clusters
 
 
-def _isGraceAppoggiatura(
-    lead: NoteEvent,
-    nxtGrp: list[NoteEvent] | None,
-    cDur: float,
-    ioi: float | None,
-    nxtDur: float | None,
-    cfg: SynthesisConfig,
-    grpSize: int = 1,
-) -> bool:
-    """Single-note ultra-short grace stepping 1-2 semitones immediately into a clearly longer target."""
-    if grpSize != 1 or nxtGrp is None or ioi is None or nxtDur is None:
-        return False
-    if cDur <= 1e-4 or cDur > min(0.065, cfg.appoggiaturaMaxSec) or ioi > 0.095:
-        return False
-    if (ioi - cDur) > 0.035 or nxtDur < max(0.15, 2.2 * cDur):
-        return False
-    return any(1 <= abs(tgt.midiPitch - lead.midiPitch) <= 2 for tgt in nxtGrp)
-
-
 def _isPedalSuppressedStaccato(
     cDur: float, cVel: int, ioi: float, effAccentVel: int, underSustain: bool, secPerBeat: float
 ) -> bool:
@@ -156,14 +137,10 @@ def _classifyUnmeasuredIoi(
 
 
 def _classifyClusterArticulation(
-    lead: NoteEvent,
-    grpSize: int,
-    nxtGrp: list[NoteEvent] | None,
     cDur: float,
     cVel: int,
     prevVel: int | None,
     ioi: float | None,
-    nxtDur: float | None,
     effAccentVel: int,
     secPerBeat: float,
     maxPhraseIoi: float,
@@ -171,8 +148,6 @@ def _classifyClusterArticulation(
     underSustain: bool = False,
     localMedVel: float | None = None,
 ) -> ArticulationType:
-    if _isGraceAppoggiatura(lead, nxtGrp, cDur, ioi, nxtDur, cfg, grpSize=grpSize):
-        return "appoggiatura"
     fastIoi = min(0.14, 0.28 * secPerBeat)
     if ioi is not None and ioi < fastIoi:
         if _isAccentVelocity(cVel, prevVel, localMedVel, effAccentVel, 20, 18.0):
@@ -232,14 +207,12 @@ def _articulateCluster(
     cDur, underSustain = _effectiveClusterDuration(cOnset, cDurRaw, hallPad, spans)
     cVel = max(_rawVelocity(x) for x in grp)
     nxtOnset: float | None = None
-    nxtDur: float | None = None
     if nxtGrp is not None:
-        nxtOnset, nxtDurRaw = _clusterRawOnsetAndDur(nxtGrp, nxtGrp[_leadIndex(nxtGrp)])
-        nxtDur = _effectiveClusterDuration(nxtOnset, nxtDurRaw, hallPad, spans)[0]
+        nxtOnset, _ = _clusterRawOnsetAndDur(nxtGrp, nxtGrp[_leadIndex(nxtGrp)])
     ioi = (nxtOnset - cOnset) if nxtOnset is not None else None
     articulation = _classifyClusterArticulation(
-        lead, len(grp), nxtGrp, cDur, cVel, prevVel, ioi, nxtDur,
-        effAccentVel, secPerBeat, maxPhraseIoi, cfg, underSustain=underSustain, localMedVel=localMedVel,
+        cDur, cVel, prevVel, ioi, effAccentVel, secPerBeat, maxPhraseIoi, cfg,
+        underSustain=underSustain, localMedVel=localMedVel,
     )
     outGrp: list[NoteEvent] = []
     for idxG, note in enumerate(grp):

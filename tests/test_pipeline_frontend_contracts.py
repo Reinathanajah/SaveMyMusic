@@ -402,7 +402,7 @@ def test_fx12_2_calibration_completeness_fallback_warning_and_dna_fail_loud(
         lambda **k: (dnaSeen.__setitem__("dynamicKey", k["dynamicKey"]) or SimpleNamespace(meanInternalNorm=0.5)),
     )
     monkeypatch.setattr(fe_mod, "adaptPriorToDna", lambda p, d: p)
-    monkeypatch.setattr(fe_mod, "applyDnaConductorReinforcement", lambda g, pr, d: (g, {}))
+    monkeypatch.setattr(fe_mod, "summarizeSoftDna", lambda d: None)
 
     cfgValid = EngineConfig(
         preset="solo_piano",
@@ -577,7 +577,7 @@ def test_rf16_r3_04_r3_05_r3_06_r3_07_dynkey_warn_resolve_cc65_and_pitch_complet
     monkeypatch.setattr(fe_mod, "DNAUniverseStore", _StubDna)
     monkeypatch.setattr(fe_mod, "solveSongDna", lambda **k: (seenDyn.append(k["dynamicKey"]) or SimpleNamespace(meanInternalNorm=0.4)))
     monkeypatch.setattr(fe_mod, "adaptPriorToDna", lambda p, d: p)
-    monkeypatch.setattr(fe_mod, "applyDnaConductorReinforcement", lambda g, pr, d: (g, {}))
+    monkeypatch.setattr(fe_mod, "summarizeSoftDna", lambda d: None)
     gDummy = CandidateNoteGraph(presetName="solo_piano", tempoBpm=120.0, timeSigNum=4, timeSigDen=4, durationSec=4.0, notes=[])
     cfgDna = EngineConfig(preset="solo_piano", dna=DNAUniverseConfig(universeDbPath=dbFile, enableDnaBridge=True, codecProfile="youtube_aac128"))
     runDnaBridgeStage(gDummy, loadPreset("solo_piano"), SimpleNamespace(), cfgDna, np.zeros(44100, dtype=np.float32), 44100, SimpleNamespace(), "mf@youtube_opus128", "p", True)  # type: ignore[arg-type]

@@ -275,6 +275,7 @@ def _runNeuralFrontend(
         graph, rawPedals = transcribeSoloPianoNeural(
             audio=audio, structure=structure, preset=preset, sampleRate=sr,
             prior=prior, stateTensor=stateTensor, adapterPath=adapterPath,
+            tuningCents=float(hallProf.tuningCents),
         )
         pedalEvents: list[PedalEvent] = []
         for p in rawPedals:

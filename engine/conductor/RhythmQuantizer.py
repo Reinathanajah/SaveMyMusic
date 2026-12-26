@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import bisect
 import math
 from dataclasses import dataclass
 
@@ -28,24 +29,11 @@ from engine.structure.BarGridSSOT import interpBeatTime, resolveBeatStepForMeter
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
 __all__ = [
-    "BarlineSegment",
-    "DIVISIONS_PER_QUARTER",
-    "GridName",
-    "_CLEAN_DUR_DIVS",
-    "_GRID_BASE_PENALTY",
-    "_GRID_STEPS",
-    "_GRIDS",
-    "_alignEqualCardinalityBeatClusters",
-    "_cleanVoiceSlots",
-    "_clusterBeatNoteAttacks",
-    "_roundIsolatedDuration",
-    "_shouldMergeIntoChord",
-    "_snapBeatFractionError",
-    "_snapBeatPosToGrid",
-    "_snapDivToOwnBeatGrid",
-    "quantizeGraphDp",
-    "selectOptimalBeatGridsDp",
-    "splitSlotAcrossBarlines",
+    "BarlineSegment", "DIVISIONS_PER_QUARTER", "GridName", "_CLEAN_DUR_DIVS",
+    "_GRID_BASE_PENALTY", "_GRID_STEPS", "_GRIDS", "_alignEqualCardinalityBeatClusters",
+    "_cleanVoiceSlots", "_clusterBeatNoteAttacks", "_roundIsolatedDuration", "_shouldMergeIntoChord",
+    "_snapBeatFractionError", "_snapBeatPosToGrid", "_snapDivToOwnBeatGrid",
+    "quantizeGraphDp", "selectOptimalBeatGridsDp", "splitSlotAcrossBarlines",
 ]
 
 _PEDALED_INST_TOKENS: tuple[str, ...] = (
@@ -166,31 +154,69 @@ def _packCadenzaOrnamentSlots(
     return out
 
 
+def _localSpbAt(tSec: float, quarterBts: list[float] | None, fallbackSpb: float) -> float:
+    if not quarterBts or len(quarterBts) < 2:
+        return fallbackSpb
+    idx = max(0, min(len(quarterBts) - 2, bisect.bisect_right(quarterBts, tSec) - 1))
+    dt = float(quarterBts[idx + 1]) - float(quarterBts[idx])
+    return dt if 0.12 <= dt <= 3.0 else fallbackSpb
+
+
+def _findGraceHostIndex(
+    updated: list[tuple[QuantizedSlot, float]], gNote: NoteEvent, orn: OrnamentEvent, maxDt: float,
+) -> int:
+    bestIdx, bestRank = -1, (2, 2, 999.0)
+    for idx, (sl, rawOn) in enumerate(updated):
+        if sl.startDiv < 0 or sl.instrumentId != gNote.instrumentId:
+            continue
+        dt = abs(rawOn - float(orn.anchorOnsetSec))
+        if dt <= maxDt:
+            rank = (0 if sl.voice == gNote.voice else 1, 0 if (orn.auxPitch is None or sl.midiPitch == orn.auxPitch) else 1, dt)
+            if rank < bestRank:
+                bestRank, bestIdx = rank, idx
+    return bestIdx
+
+
+def _fallbackGraceSlot(
+    gNote: NoteEvent, secPerBeat: float, quarterBts: list[float] | None,
+    beatGrids: list[GridName] | None, beatsPerMeasure: float, tempoBpm: float, useDynamic: bool,
+) -> tuple[QuantizedSlot, float]:
+    b0 = max(0.0, mapTimeToFractionalBeat(gNote.onsetSec, quarterBts, tempoBpm)) if (useDynamic and quarterBts) else max(0.0, float(gNote.onsetSec) / max(1e-4, secPerBeat))
+    if beatGrids:
+        sDiv, sGrid = _snapBeatPosToGrid(b0, beatGrids, beatsPerMeasure=beatsPerMeasure, isRunNote=True)
+        step = _GRID_STEPS[sGrid]
+    else:
+        sGrid, step = "1/16", _GRID_STEPS["1/16"]
+        sDiv = max(0, int(round(b0 * DIVISIONS_PER_QUARTER / float(step))) * step)
+    sl = QuantizedSlot(
+        instrumentId=gNote.instrumentId, voice=gNote.voice, midiPitch=gNote.midiPitch,
+        startDiv=sDiv, endDiv=sDiv + step, gridName=sGrid, dynamic=gNote.dynamic,
+        articulation="none", velocity=gNote.velocity, isAdvisoryRedNote=gNote.isAdvisoryRedNote,
+    )
+    return sl, float(gNote.onsetSec)
+
+
 def _attachLeadingGraces(
-    slotPairs: list[tuple[QuantizedSlot, float]],
-    graceEntries: list[tuple[NoteEvent, OrnamentEvent]],
+    slotPairs: list[tuple[QuantizedSlot, float]], graceEntries: list[tuple[NoteEvent, OrnamentEvent]],
+    secPerBeat: float = 0.5, quarterBts: list[float] | None = None, beatGrids: list[GridName] | None = None,
+    beatsPerMeasure: float = 4.0, tempoBpm: float = 120.0, useDynamic: bool = False,
 ) -> list[tuple[QuantizedSlot, float]]:
-    if not graceEntries or not slotPairs:
+    if not graceEntries:
         return slotPairs
     updated = list(slotPairs)
     for gNote, orn in graceEntries:
-        bestIdx = -1
-        bestKey = (999.0, 1)
-        for idx, (sl, rawOn) in enumerate(updated):
-            if sl.startDiv <= 0 or sl.voice != gNote.voice:
-                continue
-            dt = abs(rawOn - float(orn.anchorOnsetSec))
-            pMiss = 0 if (orn.auxPitch is None or sl.midiPitch == orn.auxPitch) else 1
-            if dt <= 0.12 and (pMiss, dt) < (bestKey[1], bestKey[0]):
-                bestKey = (dt, pMiss)
-                bestIdx = idx
+        localSpb = _localSpbAt(float(orn.anchorOnsetSec), quarterBts if useDynamic else None, secPerBeat)
+        bestIdx = _findGraceHostIndex(updated, gNote, orn, min(0.38, 0.72 * localSpb))
         if bestIdx >= 0:
             hostSl, hostRaw = updated[bestIdx]
             spec = GraceNoteSpec(
                 midiPitch=gNote.midiPitch, slash=bool(orn.slash), velocity=gNote.velocity,
                 onsetSec=round(float(gNote.onsetSec), 4), durationSec=round(max(0.01, gNote.durationSec), 4),
             )
-            updated[bestIdx] = (hostSl.model_copy(update={"leadingGraces": [*hostSl.leadingGraces, spec]}), hostRaw)
+            graces = sorted([*hostSl.leadingGraces, spec], key=lambda g: (g.onsetSec, g.midiPitch))
+            updated[bestIdx] = (hostSl.model_copy(update={"leadingGraces": graces}), hostRaw)
+        else:
+            updated.append(_fallbackGraceSlot(gNote, secPerBeat, quarterBts, beatGrids, beatsPerMeasure, tempoBpm, useDynamic))
     return updated
 
 
@@ -282,7 +308,10 @@ def _quantizeInstrumentStaff(
             tempoBpm=graph.tempoBpm, sustainSpansSec=sustainSpans,
         )
         slotPairs.extend(_stampCleanedSlotMetadata(cleaned, redNoteKeys, arpMetaByKey))
-    slotPairs = _attachLeadingGraces(slotPairs, graceEntries)
+    slotPairs = _attachLeadingGraces(
+        slotPairs, graceEntries, secPerBeat=secPerBeat, quarterBts=quarterBts,
+        beatGrids=beatGrids, beatsPerMeasure=beatsPerMeasure, tempoBpm=graph.tempoBpm, useDynamic=useDynamic,
+    )
     for cadId, cNotes in cadById.items():
         slotPairs.extend(_packCadenzaOrnamentSlots(cNotes, ornById[cadId], measureDivs))
     return slotPairs, beatGrids
@@ -489,25 +518,12 @@ def splitSlotAcrossBarlines(
             break
         mEndAbs = (mIdx + 1) * measureDivs
         segEnd = min(end, mEndAbs)
-        sRel = cur - mIdx * measureDivs
-        eRel = segEnd - mIdx * measureDivs
-        tiedFromPrev = cur > origStart
-        tiedToNext = segEnd < end and (mIdx + 1) < totalMeasures
-        segs.append(
-            BarlineSegment(
-                measureIndex=mIdx,
-                startDiv=sRel,
-                endDiv=eRel,
-                midiPitch=slot.midiPitch,
-                tiedFromPrev=tiedFromPrev,
-                tiedToNext=tiedToNext,
-                dynamic=slot.dynamic,
-                articulation=slot.articulation,
-                gridName=slot.gridName,
-                velocity=slot.velocity,
-                isAdvisoryRedNote=slot.isAdvisoryRedNote,
-            )
-        )
+        segs.append(BarlineSegment(
+            measureIndex=mIdx, startDiv=cur - mIdx * measureDivs, endDiv=segEnd - mIdx * measureDivs,
+            midiPitch=slot.midiPitch, tiedFromPrev=cur > origStart,
+            tiedToNext=segEnd < end and (mIdx + 1) < totalMeasures, dynamic=slot.dynamic,
+            articulation=slot.articulation, gridName=slot.gridName,
+            velocity=slot.velocity, isAdvisoryRedNote=slot.isAdvisoryRedNote,
+        ))
         cur = segEnd
-
     return segs
