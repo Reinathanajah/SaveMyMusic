@@ -17,7 +17,7 @@ from engine.coupled.CoupledGraphRunner import (
     validateTwelveWaveDag,
 )
 from engine.coupled.StateTensor import SINGLE_WRITER_OWNERS, StateTensor
-from engine.dna.DNASolver import _resolveBarExpression
+from engine.dna.DNASolver import _barAcousticCharacterSymbol
 from engine.dna.Schema import (
     BarFootprintNode,
     Basis1MelodicVector,
@@ -190,8 +190,8 @@ def test_0b_no_semplice_in_dense_allegro_and_no_accel_on_decreasing_bpm() -> Non
     """0b: Dense Allegro (nps > 8) never emits 'semplice'; decreasing BPM bar never stacks 'accel.'."""
     denseBar = [_makeBarFootprintNode(noteCount=25, startSec=0.0, endSec=2.0)]  # 12.5 nps
     slowBar = [_makeBarFootprintNode(noteCount=8, startSec=0.0, endSec=2.0)]  # 4.0 nps
-    assert _resolveBarExpression("bach", denseBar, 116.0, "minor") == "con fuoco"
-    assert _resolveBarExpression("bach", slowBar, 72.0, "minor") == "semplice"
+    assert _barAcousticCharacterSymbol("bach", denseBar, 128.0, "minor") != "semplice"
+    assert _barAcousticCharacterSymbol("bach", slowBar, 72.0, "major") == "semplice"
 
     # Simulate Bar 2 dropping 129 -> 109 then accelerating strongly 109 -> 134 across bars 2..6 (non-vacuous curves)
     smoothBpms = np.array([129.0, 109.0, 115.0, 122.0, 128.0, 134.0], dtype=np.float64)

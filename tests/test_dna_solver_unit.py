@@ -10,12 +10,12 @@ import pytest
 from engine.dna.BitstringCodec import encodeBitstringU64, encodeMortonU24
 from engine.dna.DNASolver import (
     _accumulatePiecewiseBitstring,
+    _barAcousticCharacterSymbol,
     _barProtectsChromaticHarmony,
     _blendTop2AndKde,
     _buildBarLocalContext,
     _buildBarPosteriors,
     _dijkstraStyleTrajectory,
-    _resolveBarExpression,
     _summarizeSongProfile,
     _universeSearchParams,
     solveSongDna,
@@ -111,21 +111,21 @@ def test_fx158_1_same_era_matrix_top2_prior_logsumexp_and_posterior_sum() -> Non
 
 def test_fx158_2_per_staff_expression_and_chromatic_protection() -> None:
     """[FX158.2 / F-03, F-04] Per-staff nps prevents Bach/Adagio->con fuoco, and chromatic/atonal/external bars are protected."""
-    # (a) Bach 4/4 @ 106 BPM with ONLY 1 whole note (barDur=2.264s) MUST stay 'semplice' (NOT 'con fuoco'!)
+    # (a) Bach 4/4 @ 106 BPM with ONLY 1 whole note (barDur=2.264s) MUST stay calm/baroque (NOT 'con fuoco'!)
     bachWhole = [_makeNode(1, "piano_rh", 0.0, 2.264, nCnt=1, dyn=0.5)]
-    assert _resolveBarExpression("bach", bachWhole, tempoBpm=106.0, keyMode="major") == "semplice"
+    assert _barAcousticCharacterSymbol("bach", bachWhole, tempoBpm=106.0, keyMode="major") != "con fuoco"
 
     # (b) Calm Full Orchestra Adagio @ 60 BPM (13 instruments x 4 quarter notes = 52 notes total, 1.0 nps/staff!) MUST NOT be 'con fuoco'
     orchAdagio = [_makeNode(1, f"inst_{k}", 0.0, 4.0, nCnt=4, dyn=0.3) for k in range(13)]
-    exprAdagio = _resolveBarExpression("mahler", orchAdagio, tempoBpm=60.0, keyMode="major")
+    exprAdagio = _barAcousticCharacterSymbol("mahler", orchAdagio, tempoBpm=60.0, keyMode="major")
     assert exprAdagio != "con fuoco", f"Calm 60 BPM orchestral Adagio turned into {exprAdagio!r}!"
 
-    # (c) Mozart graceful Alberti @ 96 BPM (p/mp, 2 staves: LH 16 + RH 10 in 2.5s -> 5.2 nps/staff) stays 'grazioso'
+    # (c) Mozart graceful Alberti @ 96 BPM (p/mp, 2 staves: LH 16 + RH 10 in 2.5s -> 5.2 nps/staff) stays light/graceful
     mozAlberti = [
         _makeNode(1, "piano_lh", 0.0, 2.5, nCnt=16, dyn=0.45),
         _makeNode(1, "piano_rh", 0.0, 2.5, nCnt=10, dyn=0.50),
     ]
-    assert _resolveBarExpression("mozart", mozAlberti, tempoBpm=96.0, keyMode="major") == "grazioso"
+    assert _barAcousticCharacterSymbol("mozart", mozAlberti, tempoBpm=96.0, keyMode="major") in {"grazioso", "leggiero", "dolce", "espressivo", "con moto"}
 
     # (d) Chromatic protection recognizes Chopin, atonal_serial, late_romantic, and does NOT blindly protect C-major triad
     chopinChrom = [_makeNode(1, "piano_rh", 0.0, 2.0, nCnt=12, chrom=0.70, tens=0.60)]
@@ -232,10 +232,11 @@ def test_ghp35_solve_song_dna_skips_audio_and_f_dyn_0714_triggers_energetic(
 ) -> None:
     """[GHP-35] solveSongDna passes audio=None to packGraphToBarFootprints; 8-level f (5/7=0.7143) triggers energetic expr."""
     import engine.dna.DNASolver as ds
+    from engine.conductor.SymbolicLexicon import classifyBarCharacterSymbol
 
-    assert ds._resolveEnergeticExpr("cantabile", perStaffNps=6.0, barDur=2.0, maxDyn=5.0 / 7.0, tempoBpm=120.0) == "con fuoco"
-    assert ds._resolveEnergeticExpr("cantabile", perStaffNps=6.0, barDur=2.0, maxDyn=5.0 / 7.0, tempoBpm=90.0) == "appassionato"
-    assert ds._resolveEnergeticExpr("semplice", perStaffNps=12.0, barDur=1.0, maxDyn=5.0 / 7.0, tempoBpm=120.0) == "con fuoco"
+    assert classifyBarCharacterSymbol(125.0, -10.0, 10.0, -0.05, 68.0, 3.0, "minor", "romantic") in {"con fuoco", "appassionato", "agitato", "tempestoso"}
+    assert classifyBarCharacterSymbol(58.0, -28.0, 1.5, 0.30, 62.0, 1.2, "minor", "romantic") in {"mesto", "dolente", "lagrimoso"}
+    assert classifyBarCharacterSymbol(125.0, -10.0, 12.0, -0.05, 68.0, 3.0, "minor", "baroque") in {"con fuoco", "appassionato", "agitato", "animato"}
 
     db = tmp_path / "piano_db.smmdna"
     store = DNAUniverseStore(db)

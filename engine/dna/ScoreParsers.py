@@ -27,10 +27,6 @@ STYLE_CATALOG: dict[str, tuple[str, str]] = {
     "mahler": ("late_romantic", "Real Mahler Kindertotenlieder (OpenScore): late-Romantic expressive leaps, sweeping dynamic swells, lush countermelody"),
     "extended_modern": ("modern_extended", "Real Debussy, Ravel, Scriabin & Prokofiev: polychordal extended harmony, impressionist clusters, syncopated chromaticism"),
 }
-_STYLE_EXPRESSION_WORD: dict[str, str] = {
-    "bach": "semplice", "mozart": "grazioso", "chopin": "cantabile",
-    "liszt": "con fuoco", "mahler": "espressivo", "extended_modern": "molto colorato",
-}
 _STEP_TO_PC = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 _BEAT_UNIT_Q = {"whole": 4.0, "half": 2.0, "quarter": 1.0, "eighth": 0.5, "16th": 0.25}
 _VALID_DYNS = frozenset(DYNAMICS_ORDER_8)

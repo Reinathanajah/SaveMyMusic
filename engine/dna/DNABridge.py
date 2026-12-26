@@ -44,14 +44,13 @@ def _selectCandidateExpression(
     existingMeasures: set[tuple[str, int]], existingTexts: set[tuple[int, str]],
 ) -> str | None:
     barInfo = barByM.get(mNum)
-    if barInfo is None or barInfo.recursiveConfidence < (0.30 if (mNum == 1 or exprWord.strip().lower() == "con fuoco") else minConf):
+    reqConf = 0.30 if mNum == 1 else minConf
+    if barInfo is None or barInfo.recursiveConfidence < reqConf:
         return None
     cleanWord = exprWord.strip()
-    if cleanWord.lower() == "molto colorato" and dna.dominantStyle in ("chopin", "liszt", "mahler"):
-        cleanWord = "espressivo"
     if not cleanWord or cleanWord.lower() == lastAddedWord:
         return None
-    if lastAddedBar > -900 and (mNum - lastAddedBar) < (3 if cleanWord.lower() == "con fuoco" else effectiveGap):
+    if lastAddedBar > -900 and (mNum - lastAddedBar) < effectiveGap:
         return None
     if (leadInstId, mNum) in existingMeasures or (mNum, cleanWord.lower()) in existingTexts:
         return None
@@ -62,8 +61,8 @@ def applyDnaConductorReinforcement(
     graph: CandidateNoteGraph, preset: InstrumentationPreset, dna: SongDNAProfile,
     minRecursiveConfidence: float = 0.45, minBarGap: int = 8, maxExpressions: int = 4,
 ) -> tuple[CandidateNoteGraph, int]:
-    """Reinforce Stage 3A engraving with idiom-authentic MusicXML expression markings."""
-    if not dna.barDna or not preset.instruments:
+    """Reinforce Stage 3A engraving with idiom-authentic MusicXML expression markings (OOD-gated)."""
+    if not dna.barDna or not preset.instruments or float(getattr(dna, "alphaBar", 1.0)) < 0.15:
         return graph, 0
     leadInstId = sorted(preset.instruments, key=lambda s: (0 if s.clefSign == "G" else 1, -(s.midiMin + s.midiMax), s.id))[0].id
     expressions = [e.model_copy() for e in graph.expressions]

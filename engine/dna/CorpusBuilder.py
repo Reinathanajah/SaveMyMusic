@@ -24,9 +24,9 @@ from engine.dna.ExternalFetcher import (
     isHeldOutPath,
 )
 from engine.dna.Schema import BarFootprintNode
+from engine.SymbolicCatalog import defaultEraExpression
 from engine.dna.ScoreParsers import (
     STYLE_CATALOG,
-    _STYLE_EXPRESSION_WORD,
     _inferStyleFromPath,
     _mapInstrumentForExternal,
     parseExternalMidiToGraph,
@@ -74,7 +74,7 @@ def _findPairedLiveAudio(scorePath: Path) -> Path | None:
 
 def _makeExemplarHint(node: BarFootprintNode, audioSource: str = "ms4") -> str:
     """Create a compact, non-leaky stylistic hint string for Bagian C/D symbolic guidance."""
-    expr = _STYLE_EXPRESSION_WORD.get(node.styleLabel, "espressivo")
+    expr = defaultEraExpression(node.styleLabel)
     b1, b2 = node.basis1, node.basis2
     artScores = [
         ("staccato", b2.staccatoRatio), ("legato", b2.legatoRatio),

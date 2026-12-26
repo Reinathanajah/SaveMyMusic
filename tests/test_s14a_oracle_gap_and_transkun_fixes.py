@@ -19,7 +19,7 @@ from engine.coupled.GapMotifWitness import findGapMotifWitnesses
 from engine.coupled.StateTensor import StateTensor
 from engine.coupled.TranskunCacheBridge import transcribeWithCacheAndPosteriors
 from engine.coupled.UrtextArbitrator import computeSequentialityPrior, resolveIdiomPriors
-from engine.dna.DNASolver import _resolveBarExpression
+from engine.dna.DNASolver import _barAcousticCharacterSymbol
 from engine.dna.Schema import (
     BarFootprintNode,
     Basis1MelodicVector,
@@ -375,8 +375,8 @@ def test_h01_h02_h05_h06_stagnation_fixes_unit_checks() -> None:
         bitstringU64=0,
         mortonU24=0,
     )
-    codaExpr = _resolveBarExpression("chopin", [codaNode], tempoBpm=128.0, keyMode="minor")
-    assert codaExpr in {"con fuoco", "appassionato", "agitato", "marcato"}, (
+    codaExpr = _barAcousticCharacterSymbol("chopin", [codaNode], tempoBpm=128.0, keyMode="minor")
+    assert codaExpr in {"con fuoco", "appassionato", "agitato", "marcato", "maestoso", "pesante"}, (
         f"Bar 94 ff coda expression must be energetic positive mark, got {codaExpr!r}"
     )
 

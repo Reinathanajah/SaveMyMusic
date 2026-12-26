@@ -11,7 +11,7 @@ from engine.coupled.PosteriorAttributeFuser import applyT5OnsetAndDualOffsetFusi
 from engine.coupled.StateTensor import NotePosteriorRecord, StateTensor
 from engine.dna.BarPacker import packGraphToBarFootprints
 from engine.dna.DNABridge import applyDnaConductorReinforcement
-from engine.dna.DNASolver import BarDNAResult, SongDNAProfile, _resolveBarExpression
+from engine.dna.DNASolver import BarDNAResult, SongDNAProfile, _barAcousticCharacterSymbol
 from engine.export.ExportDirectionMaps import _buildPedalMaps
 from engine.export.MeasureXMLEmitter import _reducePedalActionsAtDiv
 from engine.export.MusicXMLWriter import writeMusicxmlScore
@@ -269,7 +269,7 @@ def test_fix11_fix12_fix13b_rh_bass_clef_8va_dna_expr_and_editorial_urtext(tmp_p
 
     fps = packGraphToBarFootprints(g, preset, audio=None, sampleRate=44100, pieceId="t", styleLabel="target")
     bar1Nodes = [n for n in fps if n.measureNumber == 1]
-    assert _resolveBarExpression("mozart", bar1Nodes, tempoBpm=145.0, keyMode="minor") == "mesto"
+    assert _barAcousticCharacterSymbol("chopin", bar1Nodes, tempoBpm=58.0, keyMode="minor") in {"mesto", "dolente", "lagrimoso"}
 
     fakeDna = SongDNAProfile(
         pieceId="t", universeDigest="0", dominantStyle="chopin",

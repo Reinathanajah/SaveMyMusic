@@ -14,7 +14,7 @@ from engine.calibration.MuseScoreOracle import calibratePreset
 from engine.conductor.GlobalController import FeatureRoutingPlan, planFeatureRouting
 from engine.Config import DEFAULT_DNA_UNIVERSE_DB, EngineConfig
 from engine.coupled.PosteriorAttributeFuser import applyT5OnsetAndDualOffsetFusion
-from engine.dna.DNABridge import adaptPriorToDna, applyDnaConductorReinforcement
+from engine.dna.DNABridge import adaptPriorToDna
 from engine.dna.DNASolver import SongDNAProfile, solveSongDna
 from engine.dna.VEBUniverse import DNAUniverseStore
 from engine.ingress.CodecProfile import CodecProfile, dynamicStorageKey
@@ -490,7 +490,6 @@ def runDnaBridgeStage(
         if callable(closeFn):
             closeFn()
     prior = adaptPriorToDna(prior, songDna)
-    graph, _ = applyDnaConductorReinforcement(graph, preset, songDna)
     return DnaStageOutput(
         graph=graph, prior=prior, songDna=songDna,
         universeStore=None, dnaNormBefore=songDna.meanInternalNorm,

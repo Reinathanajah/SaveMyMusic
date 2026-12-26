@@ -7,6 +7,7 @@ import numpy as np
 from pydantic import Field
 
 from engine.calibration.DeTailStore import DeTailStore
+from engine.SymbolicCatalog import classifyBarCharacterSymbol
 from engine.Config import CQTConfig
 from engine.dna.BarPacker import packGraphToBarFootprints
 from engine.dna.BitstringCodec import MASK_BASIS1, MASK_MELODY_ORNAMENT
@@ -20,11 +21,6 @@ from engine.structure.BarGridSSOT import isOddAsymmetricMeter as _isOddAsymmetri
 
 _LOGGER = logging.getLogger(__name__)
 
-# Style-level expressive & harmonic guardrails (used downstream by Stage 3++ Part D)
-_STYLE_EXPRESSION_WORD: dict[str, str] = {
-    "bach": "semplice", "mozart": "grazioso", "chopin": "cantabile",
-    "liszt": "con fuoco", "mahler": "espressivo", "extended_modern": "molto colorato",
-}
 _STYLE_CHROMATIC_BASE_TOLERANCE: dict[str, float] = {
     "bach": 0.18, "mozart": 0.20, "chopin": 0.52,
     "liszt": 0.72, "mahler": 0.68, "extended_modern": 0.95,
@@ -39,7 +35,6 @@ _CHROMATIC_STYLE_KEYWORDS: tuple[str, ...] = (
     "prokofiev", "debussy", "ravel", "modern", "expressionis", "late_romantic",
     "chromatic", "jazz", "bebop", "fusion", "prog",
 )
-_STANDARD_EXPRS = frozenset(("semplice", "cantabile", "espressivo", "grazioso", "appassionato", "con fuoco"))
 _BIT_SHIFTS_U64 = np.arange(64, dtype=np.uint64)
 
 
@@ -322,39 +317,19 @@ def _barRateStats(barNodes: list[BarFootprintNode]) -> tuple[int, float, float]:
     return totalNotes, barDur, totalNotes / (barDur * nStaves)
 
 
-def _shouldUpgradeSemplice(perStaffNps: float, barDur: float, maxDyn: float, tempoBpm: float) -> bool:
-    if maxDyn < 0.40:
-        return False
-    return (perStaffNps > 8.0 and barDur >= 0.75) or (tempoBpm > 105.0 and barDur < 2.6 and perStaffNps >= 5.0)
-
-
-def _resolveEnergeticExpr(expr: str, perStaffNps: float, barDur: float, maxDyn: float, tempoBpm: float) -> str:
-    if expr == "semplice":
-        return "con fuoco" if _shouldUpgradeSemplice(perStaffNps, barDur, maxDyn, tempoBpm) else expr
-    if maxDyn < 0.65:
-        return expr
-    if perStaffNps > 10.0 and barDur >= 0.75:
-        return "con fuoco"
-    if expr in ("cantabile", "espressivo") and tempoBpm > 135.0 and perStaffNps >= 5.0:
-        return "con fuoco"
-    if expr == "cantabile" and maxDyn >= 0.70:
-        return "con fuoco" if tempoBpm > 105.0 else "appassionato"
-    return expr
-
-
-def _resolveBarExpression(
+def _barAcousticCharacterSymbol(
     st: str, barNodes: list[BarFootprintNode], tempoBpm: float, keyMode: str = "major",
 ) -> str:
-    expr = _STYLE_EXPRESSION_WORD.get(st, "espressivo")
-    totalNotes, barDur, perStaffNps = _barRateStats(barNodes)
-    maxDyn = max((n.basis2.dynamicLevelNorm for n in barNodes), default=0.6)
-    if 0 < totalNotes and perStaffNps < 2.5 and expr != "semplice":
-        if keyMode == "minor":
-            return "mesto"
-        return "espressivo" if expr in _STANDARD_EXPRS else expr
-    if expr not in _STANDARD_EXPRS:
-        return expr
-    return _resolveEnergeticExpr(expr, perStaffNps, barDur, maxDyn, tempoBpm)
+    totalNotes, _, perStaffNps = _barRateStats(barNodes)
+    maxDyn = max((n.basis2.dynamicLevelNorm for n in barNodes), default=0.55)
+    lDynDb = -40.0 + 30.0 * float(maxDyn)
+    legDiff = float(np.mean([n.basis2.legatoRatio - n.basis2.staccatoRatio for n in barNodes])) if barNodes else 0.0
+    poly = float(totalNotes) / (4.0 * float(max(1, len(barNodes))))
+    return classifyBarCharacterSymbol(
+        tempoBpm=tempoBpm, lDynDb=lDynDb, perStaffNps=perStaffNps,
+        legMinusStac=legDiff, meanPitch=64.0, polyDensity=min(6.0, poly),
+        keyMode=keyMode, styleOrEra=st,
+    )
 
 
 def _buildBarLocalContext(graph: CandidateNoteGraph, measureNumbers: list[int]) -> tuple[dict[int, float], dict[int, str]]:
@@ -414,7 +389,7 @@ def _assemblePiecewiseDnaBars(
             protectionBars.append(mNum)
         localTempo = barTempos.get(mNum, tempoBpm) if barTempos else tempoBpm
         localMode = barKeyModes.get(mNum, keyMode) if barKeyModes else keyMode
-        expr = _resolveBarExpression(st, barNodes, localTempo, keyMode=localMode)
+        expr = _barAcousticCharacterSymbol(st, barNodes, localTempo, keyMode=localMode)
         if prevExpr is None or expr != prevExpr:
             recommendedExprs.append((mNum, expr))
         if prevStyle is not None and st != prevStyle:

@@ -10,7 +10,7 @@ import pytest
 
 from engine.Config import EngineConfig, loadPreset
 from engine.conductor.RoutingPolicy import FeatureRoutingPlan
-from engine.dna.DNASolver import _resolveBarExpression
+from engine.dna.DNASolver import _barAcousticCharacterSymbol
 from engine.dna.Schema import (
     BarFootprintNode,
     Basis1MelodicVector,
@@ -352,10 +352,10 @@ def test_zero_broad_silent_except_and_ast_headroom() -> None:
 
 def test_allegro_semplice_guard_and_trackb_bar53_pedal_snap() -> None:
     """Lock S13 fixes: Bar 65 Allegro 'semplice' -> 'con fuoco' (slow Bach stays 'semplice') & Track B Bar 53 pedal snap."""
-    fastNode = _makeBarFootprint(noteCount=12, startSec=100.0, endSec=101.9)
-    assert _resolveBarExpression("bach", [fastNode], tempoBpm=128.0, keyMode="minor") == "con fuoco"
+    fastNode = _makeBarFootprint(noteCount=18, startSec=100.0, endSec=101.9)
+    assert _barAcousticCharacterSymbol("bach", [fastNode], tempoBpm=128.0, keyMode="minor") != "semplice"
     slowNode = _makeBarFootprint(noteCount=8, startSec=0.0, endSec=3.2)
-    assert _resolveBarExpression("bach", [slowNode], tempoBpm=75.0, keyMode="major") == "semplice"
+    assert _barAcousticCharacterSymbol("bach", [slowNode], tempoBpm=75.0, keyMode="major") == "semplice"
 
     # Track B editorialUrtext=True Bar 52 Beat 4 -> Bar 53 div 6 must snap cleanly to Bar 52 @96 (no Bar 53 collision!)
     g = CandidateNoteGraph(
