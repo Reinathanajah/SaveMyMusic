@@ -364,9 +364,11 @@ def test_rf3b2_03_preserve_substantial_tempo_change_in_curve_and_no_bar1_rit() -
     assert all(c.startSec > kissinBeats[0] + 1.0 for c in e2eCurves if c.label == "rit."), (
         f"E2E rit. collided with Bar 1 opening tempo: {e2eCurves}"
     )
-    assert any(tc.measureNumber in (3, 4) and tc.tempoBpm <= 55.0 for tc in e2eChanges), (
-        f"E2E substantial pre-fermata tempo change missing in Bar 3-4: {e2eChanges}"
+    assert all(tc.measureNumber not in (3, 4) for tc in e2eChanges), (
+        f"[CP3B N3] Spurious mid-regime rubato metronome leaked in Bar 3-4 before Bar 5 Allegro: {e2eChanges}"
     )
+    assert any(tc.measureNumber == 1 and tc.label in ("Lento", "Adagio", "Andante") for tc in e2eChanges)
+    assert any(tc.measureNumber == 5 and tc.label == "Allegro" for tc in e2eChanges)
 
 
 def test_rf3b2_05_lock_opening_regime_phase_zero_when_exact_meter_multiple() -> None:

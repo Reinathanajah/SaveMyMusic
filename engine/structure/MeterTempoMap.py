@@ -6,6 +6,7 @@ import librosa
 import numpy as np
 from scipy.ndimage import median_filter
 
+from engine.SymbolicCatalog import classifyTempoHeading
 from engine.Schema import NoteEvent, TempoChangeEvent, TempoCurveEvent
 from engine.structure.MeterTempo import _prepareMonoFloatAudio, _unbiasedAutocorr
 
@@ -256,17 +257,26 @@ def _computeSmoothBarBpms(
 def _tempoJumpLabel(isJump: bool, curBpm: float, activeBpm: float) -> str:
     if not isJump:
         return ""
-    if curBpm >= activeBpm * 1.45:
-        if curBpm >= 168.0:
-            return "Presto"
-        if curBpm >= 112.0:
-            return "Allegro"
-        return "Moderato" if curBpm >= 84.0 else ""
-    if curBpm <= activeBpm * 0.70:
-        if curBpm <= 68.0:
-            return "Lento"
-        return "Adagio" if curBpm <= 84.0 else ""
+    if curBpm >= activeBpm * 1.45 or curBpm <= activeBpm * 0.70:
+        return classifyTempoHeading(curBpm)
     return ""
+
+
+def _isSustainedInteriorTempoShift(
+    smoothBpms: np.ndarray, mIdx: int, activeBpm: float, regimeBarSet: set[int], minBars: int = 4,
+) -> bool:
+    nMeasures = len(smoothBpms)
+    if mIdx + minBars > nMeasures:
+        return False
+    denom = max(20.0, activeBpm)
+    sign = 1.0 if float(smoothBpms[mIdx]) > activeBpm else -1.0
+    for j in range(mIdx, mIdx + minBars):
+        if j > mIdx and j in regimeBarSet:
+            return False
+        dj = float(smoothBpms[j]) - activeBpm
+        if sign * dj <= 0.0 or abs(dj) / denom < 0.14:
+            return False
+    return True
 
 
 def _filterConflictingChangesInCurves(
@@ -293,24 +303,21 @@ def _emitTempoChangeEvents(
 ) -> list[TempoChangeEvent]:
     nMeasures = len(smoothBpms)
     initBpm = round(float(smoothBpms[0]), 1)
-    initLabel = (
-        "Lento"
-        if (regimeBarBounds and initBpm <= 78.0 and regimeBarBounds[0] < nMeasures and float(smoothBpms[regimeBarBounds[0]]) >= initBpm * 1.45)
-        else ""
-    )
+    hasMacroJump = bool(regimeBarBounds and regimeBarBounds[0] < nMeasures and float(smoothBpms[regimeBarBounds[0]]) >= initBpm * 1.45)
+    initLabel = classifyTempoHeading(initBpm) if (hasMacroJump and initBpm <= 82.0) else ""
     changes = [TempoChangeEvent(measureNumber=1, timeSec=round(barStarts[0], 4), tempoBpm=initBpm, label=initLabel)]
     activeBpm, lastEmitBar = initBpm, 0
     regimeBarSet = set(regimeBarBounds)
 
     for mIdx in range(1, nMeasures):
         curBpm = round(float(smoothBpms[mIdx]), 1)
-        deltaCur = curBpm - activeBpm
-        denom = max(20.0, activeBpm)
-        relDiff = abs(deltaCur) / denom
+        relDiff = abs(curBpm - activeBpm) / max(20.0, activeBpm)
         isJump = (mIdx in regimeBarSet) and (relDiff >= 0.08)
-        nextDelta = (float(smoothBpms[mIdx + 1]) - activeBpm) if (mIdx + 1 < nMeasures) else 0.0
-        sustained = (mIdx + 1 < nMeasures) and (deltaCur * nextDelta > 0.0) and (abs(nextDelta) / denom >= 0.12)
-        if isJump or (relDiff >= 0.15 and (mIdx - lastEmitBar) >= 2 and (sustained or relDiff >= 0.28)):
+        isInteriorShift = (
+            (not isJump) and relDiff >= 0.18 and (mIdx - lastEmitBar) >= 4
+            and _isSustainedInteriorTempoShift(smoothBpms, mIdx, activeBpm, regimeBarSet, minBars=4)
+        )
+        if isJump or isInteriorShift:
             lbl = _tempoJumpLabel(isJump, curBpm, activeBpm)
             changes.append(TempoChangeEvent(measureNumber=mIdx + 1, timeSec=round(barStarts[mIdx], 4), tempoBpm=curBpm, label=lbl))
             activeBpm, lastEmitBar = curBpm, mIdx

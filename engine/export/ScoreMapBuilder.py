@@ -113,11 +113,35 @@ def _buildBeatIndexedMap(
     return out
 
 
+def _isHiddenTempoContradiction(label: str, mIdx: int, hiddenTempoByM: dict[int, dict[int, float]] | None) -> bool:
+    if not hiddenTempoByM:
+        return False
+    low = label.strip().lower()
+    isAcc = low.startswith("accel") or low == "stringendo"
+    isRit = low.startswith("rit") or low.startswith("rall") or low in ("allargando", "morendo")
+    if not (isAcc or isRit):
+        return False
+    curMap = hiddenTempoByM.get(mIdx)
+    if not curMap:
+        return False
+    curVals = [curMap[k] for k in sorted(curMap)]
+    curMean = sum(curVals) / float(len(curVals))
+    nxtMap = hiddenTempoByM.get(mIdx + 1)
+    nxtMean = (sum(nxtMap.values()) / float(len(nxtMap))) if nxtMap else curVals[-1]
+    intraSlope = curVals[-1] - curVals[0]
+    crossSlope = nxtMean - curMean
+    if isAcc:
+        return crossSlope < -2.0 or (intraSlope < -4.0 and crossSlope <= 0.0)
+    return crossSlope > 2.0 or (intraSlope > 4.0 and crossSlope >= 0.0)
+
+
 def _filterContradictoryTempoWords(
-    tempoWords: dict[int, list[str]], tempoChangeByM: dict[int, TempoChangeEvent],
+    tempoWords: dict[int, list[str]],
+    tempoChangeByM: dict[int, TempoChangeEvent],
+    hiddenTempoByM: dict[int, dict[int, float]] | None = None,
 ) -> dict[int, list[str]]:
-    """Suppress `accel.` on a decreasing-BPM metronome bar and `rit.` on an increasing-BPM bar."""
-    if not tempoWords or len(tempoChangeByM) < 2:
+    """Suppress `accel.`/`rit.` contradicting either printed metronomes or actual emitted `beatTemposBpm`."""
+    if not tempoWords:
         return tempoWords
     orderedMs = sorted(tempoChangeByM)
     prevBpmByM: dict[int, float] = {
@@ -126,15 +150,16 @@ def _filterContradictoryTempoWords(
     cleaned: dict[int, list[str]] = {}
     for mIdx, labels in tempoWords.items():
         tc, prevBpm = tempoChangeByM.get(mIdx), prevBpmByM.get(mIdx)
-        if tc is None or prevBpm is None:
-            cleaned[mIdx] = labels
-            continue
-        curBpm = float(tc.tempoBpm)
-        kept = [
-            lb for lb in labels
-            if not ((lb.strip().lower().startswith("accel") and curBpm < prevBpm - 1.0)
-                    or (lb.strip().lower().startswith("rit") and curBpm > prevBpm + 1.0))
-        ]
+        kept: list[str] = []
+        for lb in labels:
+            low = lb.strip().lower()
+            if tc is not None and prevBpm is not None:
+                curBpm = float(tc.tempoBpm)
+                if (low.startswith("accel") and curBpm < prevBpm - 1.0) or (low.startswith("rit") and curBpm > prevBpm + 1.0):
+                    continue
+            if _isHiddenTempoContradiction(lb, mIdx, hiddenTempoByM):
+                continue
+            kept.append(lb)
         if kept:
             cleaned[mIdx] = kept
     return cleaned
@@ -142,6 +167,7 @@ def _filterContradictoryTempoWords(
 
 def _collectMeasureMarkers(
     graph: CandidateNoteGraph, totalMeasures: int, measureDivs: int, divisions: int, dropOutOfRange: bool,
+    hiddenTempoByM: dict[int, dict[int, float]] | None = None,
 ) -> tuple[dict[int, TempoChangeEvent], dict[int, list[str]], dict[int, list[FormMarkerEvent]]]:
     tempoChangeByM: dict[int, TempoChangeEvent] = {}
     for t in graph.tempoChanges:
@@ -161,7 +187,7 @@ def _collectMeasureMarkers(
         existing = tempoWords.setdefault(mIdx, [])
         if tc.label not in existing:
             existing.append(tc.label)
-    tempoWords = _filterContradictoryTempoWords(tempoWords, tempoChangeByM)
+    tempoWords = _filterContradictoryTempoWords(tempoWords, tempoChangeByM, hiddenTempoByM=hiddenTempoByM)
 
     formByM: dict[int, list[FormMarkerEvent]] = {}
     for fm in graph.formMarkers:
@@ -189,9 +215,12 @@ def _prepareScoreMaps(
     wedgeStarts, wedgeStops = _buildWedgeMaps(graph, validInstIds, measureDivs, totalMeasures, divisions, editorialUrtext=editorialUrtext)
     pedalMap, unaMap = _buildPedalMaps(graph, measureDivs, totalMeasures, divisions, editorialUrtext=editorialUrtext, buckets=buckets)
     exprMap = _buildExpressionMap(graph, totalMeasures, validInstIds=validInstIds)
-    tempoChangeByM, tempoWords, formByM = _collectMeasureMarkers(graph, totalMeasures, measureDivs, divisions, dropOutOfRange=(lockedTotalMeasures is not None))
-    octaveMap = _buildOctaveShiftMap(graph, validInstIds, measureDivs, totalMeasures, divisions, buckets=buckets)
     hiddenTempo = {} if editorialUrtext else _buildBeatIndexedMap(graph.beatTemposBpm, measureDivs, totalMeasures, divPerBeat, float)
+    tempoChangeByM, tempoWords, formByM = _collectMeasureMarkers(
+        graph, totalMeasures, measureDivs, divisions, dropOutOfRange=(lockedTotalMeasures is not None),
+        hiddenTempoByM=hiddenTempo,
+    )
+    octaveMap = _buildOctaveShiftMap(graph, validInstIds, measureDivs, totalMeasures, divisions, buckets=buckets)
     hiddenDyn = {} if editorialUrtext else _buildBeatIndexedMap(graph.beatPlaybackDynamics, measureDivs, totalMeasures, divPerBeat, str)
     arpMaps, graceMaps, cadenzaByStaffBar = buildOrnamentEmitMaps(graph, measureDivs, totalMeasures)
     transientDynMap = _buildTransientDynMap(graph, validInstIds, measureDivs, totalMeasures, divisions)

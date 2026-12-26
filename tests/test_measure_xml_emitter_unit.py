@@ -411,3 +411,23 @@ def test_cp3a_zero_gap_touching_transient_fz_fp_and_tie_slur_clash() -> None:
     assert slurState[0] is False
 
 
+def test_cp3b_no_sound_tempo_on_trailing_rests_in_pitched_measure() -> None:
+    """[CP3B E5b] Trailing rests after final pitched chord (e.g. Bar 96) must NOT emit bare <sound tempo>."""
+    mTrail = ET.Element("measure", number="96")
+    lastTempo: list[float | None] = [105.0]
+    _emitVoiceMeasure(
+        mTrail,
+        events=[_ev(0, 12, 81), _ev(12, 24, 93)],
+        measureDivs=96,
+        voice=1,
+        divisions=24,
+        hiddenBeatTempos={0: 105.0, 24: 116.23, 48: 121.29, 72: 121.29},
+        lastSoundTempo=lastTempo,
+        staffNum=1,
+    )
+    tempos = [float(s.attrib["tempo"]) for s in mTrail.findall("sound") if "tempo" in s.attrib]
+    assert all(abs(t - 116.23) > 0.1 and abs(t - 121.29) > 0.1 for t in tempos), (
+        f"Trailing rests emitted phantom <sound tempo>: {tempos}"
+    )
+
+

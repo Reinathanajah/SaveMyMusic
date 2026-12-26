@@ -104,7 +104,9 @@ class _MeasureEmitContext:
     usedWedgeStarts: set[int] = field(default_factory=set)
     usedWedgeStops: set[int] = field(default_factory=set)
 
-    def emitTokenTempo(self, tokIdxCur: int, posDiv: int, durDivs: int, isFerm: bool) -> None:
+    def emitTokenTempo(self, tokIdxCur: int, posDiv: int, durDivs: int, isFerm: bool, isRest: bool = False) -> None:
+        if isRest and tokIdxCur > 0:
+            return
         if tokIdxCur == 0 and self.tempoChangeEvent is not None:
             effBpm = computeTokenEffectiveTempo(
                 posDiv, durDivs, self.tEvts, self.divisions,
@@ -447,7 +449,7 @@ def _emitPlannedToken(
 ) -> None:
     isRest, tokPosDiv, cDivs, cType, cDots, isTrip, _, emitDyn, wEvents, _, chordSpecs = plan[tokIdx]
     isFermTok = ctx.fermataEnd and (tokIdx == lastNoteTokIdx)
-    ctx.emitTokenTempo(tokIdx, tokPosDiv, cDivs, isFerm=isFermTok)
+    ctx.emitTokenTempo(tokIdx, tokPosDiv, cDivs, isFerm=isFermTok, isRest=isRest)
     ctx.emitInlineDirectionsUpTo(tokPosDiv)
     _emitWedgeAndDynGroup(ctx, tokPosDiv, wEvents, emitDyn)
     ctx.emitTransientDynsUpTo(tokPosDiv)
