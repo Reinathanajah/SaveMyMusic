@@ -47,6 +47,7 @@ class ForensicGateReport(CamelModel):
     oneBarClefPingPongs: int = 0
     spuriousKeyChanges: int = 0
     samePitchEchoes: int = 0
+    dynamicWedgeOverlaps: int = 0
     perBarScore: dict[int, float] = {}
     topWorstBars: list[int] = []
     anchorBars: list[int] = []
@@ -76,6 +77,7 @@ class ParseState:
     octShiftByStaff: dict[int, int] = field(default_factory=lambda: {1: 0, 2: 0})
     octStartPos: dict[int, tuple[int, int]] = field(default_factory=dict)
     octLastStop: dict[int, tuple[int, int, int]] = field(default_factory=dict)
+    activeWedges: dict[tuple[int, str], tuple[int, int, bool]] = field(default_factory=dict)
     slurOpenCount: dict[tuple[int, str], int] = field(default_factory=lambda: defaultdict(int))
     keyHistory: list[tuple[int, int]] = field(default_factory=list)
     clefHistoryByStaff: dict[int, list[tuple[int, str]]] = field(default_factory=lambda: {1: [], 2: []})

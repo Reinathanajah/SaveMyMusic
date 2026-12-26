@@ -224,7 +224,7 @@ def _classifyHallAcoustics(
     return "cathedral", 40.0, 0.56
 
 
-def _estimateBandDrrDb(y: np.ndarray, sr: int, hop: int, frameSec: float) -> float | None:
+def _estimateBandDrrDb(y: np.ndarray, hop: int, frameSec: float) -> float | None:
     y64 = np.asarray(y, dtype=np.float64)
     nFrames = len(y64) // hop
     if nFrames < 20:
@@ -257,7 +257,7 @@ def _estimateFourBandRt60AndDrr(
         dbB = _bandpassRmsDb(y, sr, effLo, effHi, hop=hop)
         rtB, nB = _estimateBandRt60FromDecays(dbB, frameSec, float(np.percentile(dbB, 5)))
         bands[name] = round(float(rtB if nB > 0 else fb), 3)
-    return bands, _estimateBandDrrDb(y, sr, hop, frameSec)
+    return bands, _estimateBandDrrDb(y, hop, frameSec)
 
 
 def estimateHallAcoustics(

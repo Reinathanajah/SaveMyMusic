@@ -304,7 +304,7 @@ def _quantizeInstrumentStaff(
     for vItems in byVoice.values():
         cleaned = _cleanVoiceSlots(
             vItems, measureDivs, beatGrids, beatTimesSec=quarterBts if useDynamic else None,
-            tempoBpm=graph.tempoBpm, sustainSpansSec=sustainSpans,
+            tempoBpm=graph.tempoBpm, sustainSpansSec=sustainSpans, softDnaSummary=graph.softDnaSummary,
         )
         slotPairs.extend(_stampCleanedSlotMetadata(cleaned, redNoteKeys, arpMetaByKey))
     slotPairs = _attachLeadingGraces(

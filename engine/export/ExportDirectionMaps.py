@@ -9,6 +9,10 @@ from engine.export.OctaveShiftPlanner import (  # noqa: F401
     _spanHasSafeBucketPitches,
     planOctaveShiftMap,
 )
+from engine.export.WedgeDirectionPlanner import (  # noqa: F401
+    _selectNonOverlappingWedges,
+    planWedgeMaps,
+)
 from engine.Schema import CandidateNoteGraph, InstrumentationPreset
 from engine.structure.BarGridSSOT import beatsPerBarForMeter, resolveBeatStepForMeter
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
@@ -103,17 +107,6 @@ def _snapToBeatOrBarline(posDiv: int, divisions: int, measureDivs: int, tol: int
     return posDiv
 
 
-def _selectNonOverlappingWedges(
-    spans: list[tuple[int, int, str, bool]], measureDivs: int, minSpan: int
-) -> list[tuple[int, int, str, bool]]:
-    spans.sort(key=lambda x: (1 if x[3] else 0, x[0], -(x[1] - x[0])))
-    accepted: list[tuple[int, int, str, bool]] = []
-    for sAbs, eAbs, wType, isHid in spans:
-        if not any(not (eAbs <= aS or sAbs >= aE) for aS, aE, _, _ in accepted):
-            accepted.append((sAbs, eAbs, wType, isHid))
-    return sorted(accepted, key=lambda x: x[0])
-
-
 def _buildWedgeMaps(
     graph: CandidateNoteGraph,
     validInstIds: set[str],
@@ -121,28 +114,17 @@ def _buildWedgeMaps(
     totalMeasures: int,
     divisions: int,
     editorialUrtext: bool = False,
+    buckets: dict | None = None,
+    transientDynMap: dict[tuple[str, int], dict[int, str]] | None = None,
+    hiddenDynByMeasure: dict[int, dict[int, str]] | None = None,
+    hiddenDynByInstMeasure: dict[tuple[str, int], dict[int, str]] | None = None,
 ) -> tuple[dict[tuple[str, int], dict[int, tuple[str, bool]]], dict[tuple[str, int], dict[int, bool]]]:
     _validatePositiveGrid(divisions, measureDivs, totalMeasures)
-    startsMap: dict[tuple[str, int], dict[int, tuple[str, bool]]] = {}
-    stopsMap: dict[tuple[str, int], dict[int, bool]] = {}
-    maxTotal = totalMeasures * measureDivs
-    minSpan = max(1, divisions // 4)
-    byInst: dict[str, list[tuple[int, int, str, bool]]] = {}
-    for hp in graph.hairpins:
-        if hp.instrumentId not in validInstIds or (editorialUrtext and hp.hidden):
-            continue
-        span = _finiteSpanDivs(hp.startSec, hp.endSec, graph, divisions, maxTotal)
-        if span is None or (span[1] - span[0]) < minSpan:
-            continue
-        byInst.setdefault(hp.instrumentId, []).append((span[0], span[1], hp.wedgeType, bool(hp.hidden)))
-
-    for iid, spans in byInst.items():
-        for sAbs, eAbs, wType, isHid in _selectNonOverlappingWedges(spans, measureDivs, minSpan):
-            sm = min(totalMeasures - 1, sAbs // measureDivs)
-            em = min(totalMeasures - 1, max(0, eAbs - 1) // measureDivs)
-            startsMap.setdefault((iid, sm), {})[sAbs - sm * measureDivs] = (wType, isHid)
-            stopsMap.setdefault((iid, em), {})[eAbs - em * measureDivs] = isHid
-    return startsMap, stopsMap
+    return planWedgeMaps(
+        graph, validInstIds, measureDivs, totalMeasures, divisions, _finiteSpanDivs,
+        editorialUrtext=editorialUrtext, buckets=buckets, transientDynMap=transientDynMap,
+        hiddenDynByMeasure=hiddenDynByMeasure, hiddenDynByInstMeasure=hiddenDynByInstMeasure,
+    )
 
 
 def _resolvePedaledStaffIds(
@@ -162,6 +144,46 @@ def _resolvePedaledStaffIds(
     return tuple(lhIds) if lhIds else tuple(instIds)
 
 
+def _measureNoteOnsets(buckets: dict, mIdx: int, staffIds: tuple[str, ...]) -> list[int]:
+    pts = {
+        int(e[0])
+        for sid in staffIds
+        for v in (1, 2, 3, 4)
+        for e in buckets.get((sid, v, mIdx), ())
+        if not e[3]
+    }
+    return sorted(pts)
+
+
+def _snapUnaTickToOnset(
+    absDiv: int,
+    buckets: dict | None,
+    measureDivs: int,
+    totalMeasures: int,
+    divisions: int,
+    staffIds: tuple[str, ...],
+) -> tuple[int, int]:
+    maxTotal = totalMeasures * measureDivs
+    clamped = max(0, min(maxTotal, int(absDiv)))
+    if clamped >= maxTotal:
+        return totalMeasures - 1, measureDivs
+    mIdx = min(totalMeasures - 1, clamped // measureDivs)
+    rel = clamped - mIdx * measureDivs
+    if rel >= measureDivs - max(1, divisions // 2) and (mIdx + 1) < totalMeasures:
+        return mIdx + 1, 0
+    if buckets is None:
+        return mIdx, rel
+    onsets = _measureNoteOnsets(buckets, mIdx, staffIds)
+    if not onsets:
+        allIds = tuple(sorted({str(k[0]) for k in buckets}))
+        onsets = _measureNoteOnsets(buckets, mIdx, allIds)
+    if onsets:
+        nearest = min(onsets, key=lambda p: (abs(p - rel), p))
+        if abs(nearest - rel) <= divisions:
+            return mIdx, nearest
+    return mIdx, (rel // max(1, divisions)) * max(1, divisions)
+
+
 def _dedupUnaCordaSpans(
     unaSpans: list[tuple[int, int]],
     measureDivs: int,
@@ -169,9 +191,11 @@ def _dedupUnaCordaSpans(
     buckets: dict | None = None,
     minDurDivs: int = 48,
     minGapDivs: int = 48,
+    divisions: int = 24,
+    staffIds: tuple[str, ...] | None = None,
 ) -> dict[int, dict[int, list[str]]]:
-    """Deduplicate CC67 `una corda`/`tre corde` spans & advance barline `@measureDivs` release to next `@0`."""
-    _validatePositiveGrid(1, measureDivs, totalMeasures)
+    """Deduplicate CC67 `una corda`/`tre corde` spans, snap to note onsets & promote near-barline edges."""
+    _validatePositiveGrid(divisions, measureDivs, totalMeasures)
     unaMap: dict[int, dict[int, list[str]]] = {}
     if not unaSpans:
         return unaMap
@@ -182,18 +206,18 @@ def _dedupUnaCordaSpans(
         else:
             merged.append((sQ, eQ))
     effMinDur = minDurDivs if totalMeasures >= 4 else min(minDurDivs, measureDivs // 2)
+    effStaffIds = staffIds if staffIds is not None else _resolvePedaledStaffIds(buckets)
     for sQ, eQ in merged:
         if (eQ - sQ) < effMinDur:
             continue
-        sm = min(totalMeasures - 1, sQ // measureDivs)
-        sd = sQ - sm * measureDivs
-        em = min(totalMeasures - 1, max(0, eQ - 1) // measureDivs)
-        ed = eQ - em * measureDivs
+        sm, sd = _snapUnaTickToOnset(sQ, buckets, measureDivs, totalMeasures, divisions, effStaffIds)
+        em, ed = _snapUnaTickToOnset(eQ, buckets, measureDivs, totalMeasures, divisions, effStaffIds)
         if ed == measureDivs and em + 1 < totalMeasures:
             em, ed = em + 1, 0
+        if (em, ed) <= (sm, sd):
+            continue
         unaMap.setdefault(sm, {}).setdefault(sd, []).append("una corda")
-        if not (em == sm and ed == sd):
-            unaMap.setdefault(em, {}).setdefault(ed, []).append("tre corde")
+        unaMap.setdefault(em, {}).setdefault(ed, []).append("tre corde")
     return unaMap
 
 
@@ -376,7 +400,8 @@ def _buildPedalMaps(
         dedup = _dropIsolatedShortPedals(dedup, divisions, max(1, divisions // 2))
     _chainSustainPedalEvents(dedup, pedalMap, measureDivs, totalMeasures, minPedalDurDivs=minDur, chainGapDivs=chainGap)
     unaMap = _dedupUnaCordaSpans(
-        unaSpans, measureDivs, totalMeasures, buckets=buckets, minDurDivs=2 * divisions, minGapDivs=2 * divisions
+        unaSpans, measureDivs, totalMeasures, buckets=buckets,
+        minDurDivs=2 * divisions, minGapDivs=2 * divisions, divisions=divisions, staffIds=staffIds,
     )
     return pedalMap, unaMap
 

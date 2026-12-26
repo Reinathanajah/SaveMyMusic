@@ -111,7 +111,6 @@ def _regularGridFallback(
     originSec: float,
     totalSec: float,
     nominalBarSec: float,
-    secPerBeat: float,
     step: float,
 ) -> list[CanonicalBarWindow]:
     usableSec = max(nominalBarSec, totalSec - originSec)
@@ -243,7 +242,7 @@ def buildCanonicalBarWindows(
     totalSec = max(float(durationSec), originSec)
 
     if len(beats) < max(2, int(math.ceil(step))) or beats[-1] <= originSec + 0.05:
-        return _regularGridFallback(originSec, totalSec, nominalBarSec, secPerBeat, step)
+        return _regularGridFallback(originSec, totalSec, nominalBarSec, step)
 
     medBeatDt = _medianPositiveDiff(beats, secPerBeat)
     dbPos = resolveCanonicalDownbeats(remappedDownbeats, len(beats), step)
@@ -266,7 +265,7 @@ def buildCanonicalBarWindows(
         spbW = max(0.15, (t1W - t0W) / float(nB))
         windows.append(CanonicalBarWindow(len(windows) + 1, t0W, t1W, spbW, float(nB)))
     if not windows:
-        return _regularGridFallback(originSec, totalSec, nominalBarSec, secPerBeat, step)
+        return _regularGridFallback(originSec, totalSec, nominalBarSec, step)
     return windows
 
 

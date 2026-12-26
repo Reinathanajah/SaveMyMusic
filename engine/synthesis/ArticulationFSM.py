@@ -84,13 +84,8 @@ def _localSpbAt(tSec: float, beatTimesSec: list[float] | None, fallbackSpb: floa
 
 
 def _isAccentVelocity(
-    cVel: int,
-    prevVel: int | None,
-    localMedVel: float | None,
-    effAccentVel: int,
-    deltaPrev: int,
-    deltaMed: float,
-    localMadVel: float | None = None,
+    cVel: int, prevVel: int | None, localMedVel: float | None, effAccentVel: int,
+    deltaPrev: int, deltaMed: float, localMadVel: float | None = None,
 ) -> bool:
     if prevVel is None:
         return False
@@ -111,28 +106,38 @@ def _staccatoKind(
     return "staccato"
 
 
+def _isCrossHandMelodicAccent(
+    cVel: int, ioi: float | None, cDur: float, secPerBeat: float,
+    crossRef: tuple[float, float, int, float] | None,
+) -> bool:
+    if crossRef is None or cVel < 55:
+        return False
+    medOther, madOther, countOther, pieceP85 = crossRef
+    if countOther < 4 or cVel < pieceP85:
+        return False
+    if not ((ioi is None or ioi >= 0.65 * secPerBeat) or cDur >= 0.65 * secPerBeat):
+        return False
+    return float(cVel) >= medOther + max(22.0, 2.8 * madOther)
+
+
 def _classifyMeasuredIoi(
-    cDur: float,
-    cVel: int,
-    prevVel: int | None,
-    ioi: float,
-    effAccentVel: int,
-    secPerBeat: float,
-    cfg: SynthesisConfig,
-    underSustain: bool = False,
-    localMedVel: float | None = None,
-    localMadVel: float | None = None,
+    cDur: float, cVel: int, prevVel: int | None, ioi: float, effAccentVel: int, secPerBeat: float,
+    cfg: SynthesisConfig, underSustain: bool = False, localMedVel: float | None = None,
+    localMadVel: float | None = None, crossRef: tuple[float, float, int, float] | None = None,
 ) -> ArticulationType:
     if cDur <= 1e-4:
         return "none"
     ratio = cDur / ioi
     stacMaxDur = max(0.26, 0.55 * secPerBeat)
     stacMinIoi = min(0.20, 0.45 * secPerBeat)
+    crossAcc = _isCrossHandMelodicAccent(cVel, ioi, cDur, secPerBeat, crossRef)
     if ratio <= min(0.42, cfg.staccatoRatioMax) and cDur <= stacMaxDur and ioi >= stacMinIoi:
+        if crossAcc and underSustain:
+            return "accent"
         if _isPedalSuppressedStaccato(cDur, cVel, ioi, effAccentVel, underSustain, secPerBeat):
             return "none"
         return _staccatoKind(cDur, cVel, ratio, effAccentVel, secPerBeat, underSustain)
-    if _isAccentVelocity(cVel, prevVel, localMedVel, effAccentVel, 16, 14.0, localMadVel=localMadVel):
+    if crossAcc or _isAccentVelocity(cVel, prevVel, localMedVel, effAccentVel, 16, 14.0, localMadVel=localMadVel):
         return "accent"
     if cfg.legatoRatioMin <= ratio <= cfg.legatoRatioMax and ioi >= min(0.18, 0.40 * secPerBeat):
         return "legato"
@@ -142,18 +147,15 @@ def _classifyMeasuredIoi(
 
 
 def _classifyUnmeasuredIoi(
-    cDur: float,
-    cVel: int,
-    prevVel: int | None,
-    effAccentVel: int,
-    secPerBeat: float,
-    underSustain: bool = False,
-    localMedVel: float | None = None,
-    localMadVel: float | None = None,
+    cDur: float, cVel: int, prevVel: int | None, effAccentVel: int, secPerBeat: float,
+    underSustain: bool = False, localMedVel: float | None = None, localMadVel: float | None = None,
+    crossRef: tuple[float, float, int, float] | None = None,
 ) -> ArticulationType:
     if cDur <= 1e-4:
         return "none"
-    if _isAccentVelocity(cVel, prevVel, localMedVel, effAccentVel, 18, 16.0, localMadVel=localMadVel):
+    if _isCrossHandMelodicAccent(cVel, None, cDur, secPerBeat, crossRef) or _isAccentVelocity(
+        cVel, prevVel, localMedVel, effAccentVel, 18, 16.0, localMadVel=localMadVel
+    ):
         return "accent"
     if not underSustain and cDur <= min(0.14, 0.22 * secPerBeat):
         return _staccatoKind(cDur, cVel, 0.20, effAccentVel, secPerBeat, underSustain=False)
@@ -161,17 +163,9 @@ def _classifyUnmeasuredIoi(
 
 
 def _classifyClusterArticulation(
-    cDur: float,
-    cVel: int,
-    prevVel: int | None,
-    ioi: float | None,
-    effAccentVel: int,
-    secPerBeat: float,
-    maxPhraseIoi: float,
-    cfg: SynthesisConfig,
-    underSustain: bool = False,
-    localMedVel: float | None = None,
-    localMadVel: float | None = None,
+    cDur: float, cVel: int, prevVel: int | None, ioi: float | None, effAccentVel: int, secPerBeat: float,
+    maxPhraseIoi: float, cfg: SynthesisConfig, underSustain: bool = False, localMedVel: float | None = None,
+    localMadVel: float | None = None, crossRef: tuple[float, float, int, float] | None = None,
 ) -> ArticulationType:
     fastIoi = min(0.14, 0.28 * secPerBeat)
     if ioi is not None and ioi < fastIoi:
@@ -181,11 +175,11 @@ def _classifyClusterArticulation(
     if ioi is not None and 1e-4 < ioi <= maxPhraseIoi:
         return _classifyMeasuredIoi(
             cDur, cVel, prevVel, ioi, effAccentVel, secPerBeat, cfg,
-            underSustain=underSustain, localMedVel=localMedVel, localMadVel=localMadVel,
+            underSustain=underSustain, localMedVel=localMedVel, localMadVel=localMadVel, crossRef=crossRef,
         )
     return _classifyUnmeasuredIoi(
         cDur, cVel, prevVel, effAccentVel, secPerBeat,
-        underSustain=underSustain, localMedVel=localMedVel, localMadVel=localMadVel,
+        underSustain=underSustain, localMedVel=localMedVel, localMadVel=localMadVel, crossRef=crossRef,
     )
 
 
@@ -217,17 +211,10 @@ def _clusterRawOnsetAndDur(grp: list[NoteEvent], lead: NoteEvent) -> tuple[float
 
 
 def _articulateCluster(
-    grp: list[NoteEvent],
-    nxtGrp: list[NoteEvent] | None,
-    prevVel: int | None,
-    hallPad: float,
-    spans: list[tuple[float, float]],
-    effAccentVel: int,
-    secPerBeat: float,
-    maxPhraseIoi: float,
-    cfg: SynthesisConfig,
-    localMedVel: float | None = None,
-    localMadVel: float | None = None,
+    grp: list[NoteEvent], nxtGrp: list[NoteEvent] | None, prevVel: int | None, hallPad: float,
+    spans: list[tuple[float, float]], effAccentVel: int, secPerBeat: float, maxPhraseIoi: float,
+    cfg: SynthesisConfig, localMedVel: float | None = None, localMadVel: float | None = None,
+    crossRef: tuple[float, float, int, float] | None = None,
 ) -> tuple[list[NoteEvent], int | None]:
     leadIdx = _leadIndex(grp)
     lead = grp[leadIdx]
@@ -240,7 +227,7 @@ def _articulateCluster(
     ioi = (nxtOnset - cOnset) if nxtOnset is not None else None
     articulation = _classifyClusterArticulation(
         cDur, cVel, prevVel, ioi, effAccentVel, secPerBeat, maxPhraseIoi, cfg,
-        underSustain=underSustain, localMedVel=localMedVel, localMadVel=localMadVel,
+        underSustain=underSustain, localMedVel=localMedVel, localMadVel=localMadVel, crossRef=crossRef,
     )
     outGrp: list[NoteEvent] = []
     for idxG, note in enumerate(grp):
@@ -299,15 +286,46 @@ def _extractClusterStats(clusters: list[list[NoteEvent]]) -> tuple[list[int], li
     return vels, onsets, arts
 
 
+def _buildOtherStaffVelIndex(
+    voiced: list[NoteEvent],
+) -> tuple[dict[str, tuple[list[float], list[int]]], float]:
+    allVels = sorted(_rawVelocity(n) for n in voiced)
+    p85 = float(allVels[int(0.85 * (len(allVels) - 1))]) if allVels else 85.0
+    byPhys: dict[str, list[NoteEvent]] = {}
+    for n in voiced:
+        byPhys.setdefault(_physicalInstrumentKey(n.instrumentId), []).append(n)
+    out: dict[str, tuple[list[float], list[int]]] = {}
+    for pNotes in byPhys.values():
+        insts = {n.instrumentId for n in pNotes}
+        if len(insts) < 2:
+            continue
+        for iid in insts:
+            others = sorted((float(n.onsetSec), _rawVelocity(n)) for n in pNotes if n.instrumentId != iid)
+            out[iid] = ([t for t, _ in others], [v for _, v in others])
+    return out, p85
+
+
+def _crossHandVelocityRef(
+    tSec: float, localSpb: float, otherIdx: tuple[list[float], list[int]] | None, pieceP75: float,
+) -> tuple[float, float, int, float] | None:
+    if otherIdx is None:
+        return None
+    ts, vs = otherIdx
+    lo = bisect.bisect_left(ts, tSec - 1.5 * localSpb)
+    hi = bisect.bisect_right(ts, tSec + 1.5 * localSpb)
+    win = sorted(float(v) for v in vs[lo:hi])
+    if len(win) < 4:
+        return None
+    med = _medianOfSorted(win)
+    mad = _medianOfSorted(sorted(abs(v - med) for v in win))
+    return med, mad, len(win), pieceP75
+
+
 def _articulateStream(
-    seq: list[NoteEvent],
-    effAccentVel: int,
-    secPerBeat: float,
-    maxPhraseIoi: float,
-    cfg: SynthesisConfig,
-    hallRt60Sec: float = 0.0,
-    sustainSpans: list[tuple[float, float]] | None = None,
-    beatTimesSec: list[float] | None = None,
+    seq: list[NoteEvent], effAccentVel: int, secPerBeat: float, maxPhraseIoi: float, cfg: SynthesisConfig,
+    hallRt60Sec: float = 0.0, sustainSpans: list[tuple[float, float]] | None = None,
+    beatTimesSec: list[float] | None = None, otherStaffIdx: tuple[list[float], list[int]] | None = None,
+    pieceP75: float = 80.0,
 ) -> list[NoteEvent]:
     if not seq:
         return []
@@ -326,9 +344,10 @@ def _articulateStream(
         localSpbs.append(localSpb)
         locMaxIoi = (4.0 * localSpb) if useLocalBeats else maxPhraseIoi
         localMedVel, localMadVel = _localVelocityStats(clusterVels, i)
+        crossRef = _crossHandVelocityRef(clusterOnsets[i], localSpb, otherStaffIdx, pieceP75)
         artGrp, prevVel = _articulateCluster(
             grp, nxtGrp, prevVel, hallPad, spans, effAccentVel, localSpb, locMaxIoi, cfg,
-            localMedVel=localMedVel, localMadVel=localMadVel,
+            localMedVel=localMedVel, localMadVel=localMadVel, crossRef=crossRef,
         )
         artClusters.append(artGrp)
     _suppressIsolatedLegatoIslands(artClusters, origArts, clusterOnsets, localSpbs)
@@ -417,6 +436,7 @@ def applyArticulationFsm(
         beatTimesSec=beatTimesSec, beatsPerBar=beatsPerBar,
     )
     accentByInst = _perInstrumentAccentThresholds(voiced, cfg)
+    otherStaffIdxByInst, pieceP75 = _buildOtherStaffVelIndex(voiced)
     sustainSpans = _extractValidSustainSpans(pedals)
 
     streams: dict[tuple[str, int], list[NoteEvent]] = {}
@@ -430,6 +450,7 @@ def applyArticulationFsm(
             _articulateStream(
                 seq, accentByInst.get(instId, cfg.accentVelocityMin), secPerBeat, maxPhraseIoi, cfg,
                 hallRt60Sec=float(hallRt60Sec), sustainSpans=instSpans, beatTimesSec=beatTimesSec,
+                otherStaffIdx=otherStaffIdxByInst.get(instId), pieceP75=pieceP75,
             )
         )
 

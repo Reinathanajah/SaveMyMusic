@@ -225,7 +225,6 @@ def _prepareScoreMaps(
     totalMeasures = max(1, int(lockedTotalMeasures)) if lockedTotalMeasures is not None else _computeTotalMeasures(graph, measureDivs, beatsPerMeasure, stepBeats)
     validInstIds = {inst.id for inst in preset.instruments}
     buckets = _bucketGraphEvents(graph, validInstIds, measureDivs, totalMeasures, divisions, cfg)
-    wedgeStarts, wedgeStops = _buildWedgeMaps(graph, validInstIds, measureDivs, totalMeasures, divisions, editorialUrtext=editorialUrtext)
     pedalMap, unaMap = _buildPedalMaps(graph, measureDivs, totalMeasures, divisions, editorialUrtext=editorialUrtext, buckets=buckets, preset=preset)
     exprMap = _buildExpressionMap(graph, totalMeasures, validInstIds=validInstIds)
     hiddenTempo = {} if editorialUrtext else _buildBeatIndexedMap(graph.beatTemposBpm, measureDivs, totalMeasures, divPerBeat, float)
@@ -238,6 +237,10 @@ def _prepareScoreMaps(
     hiddenDynByInst = {} if editorialUrtext else _buildInstBeatDynMap(graph.beatPlaybackDynamicsByInstrument, validInstIds, measureDivs, totalMeasures, divPerBeat)
     arpMaps, graceMaps, cadenzaByStaffBar = buildOrnamentEmitMaps(graph, measureDivs, totalMeasures)
     transientDynMap = _buildTransientDynMap(graph, validInstIds, measureDivs, totalMeasures, divisions)
+    wedgeStarts, wedgeStops = _buildWedgeMaps(
+        graph, validInstIds, measureDivs, totalMeasures, divisions, editorialUrtext=editorialUrtext,
+        buckets=buckets, transientDynMap=transientDynMap, hiddenDynByMeasure=hiddenDyn, hiddenDynByInstMeasure=hiddenDynByInst,
+    )
     return _ScoreMaps(
         totalMeasures=totalMeasures, measureDivs=measureDivs, divisions=divisions, buckets=buckets,
         wedgeStartsMap=wedgeStarts, wedgeStopsMap=wedgeStops, tempoChangeByMeasure=tempoChangeByM,

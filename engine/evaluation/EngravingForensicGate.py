@@ -169,6 +169,23 @@ def _handleOctaveShift(
         st.octLastStop[dirStaff] = (mNum, curDiv, prevShift)
 
 
+def _auditWedgeAndDynOverlap(
+    dt: ET.Element, dirStaff: int, mNum: int, effDiv: int, st: ParseState, rep: ForensicGateReport,
+) -> None:
+    wdg = dt.find("wedge")
+    if wdg is not None:
+        wType = wdg.attrib.get("type", "")
+        num = wdg.attrib.get("number", "1")
+        if wType in ("crescendo", "diminuendo"):
+            st.activeWedges[(dirStaff, num)] = (mNum, effDiv, wdg.attrib.get("print-object") == "no")
+        elif wType == "stop":
+            st.activeWedges.pop((dirStaff, num), None)
+    dyn = dt.find("dynamics")
+    if dyn is not None and any(sStaff == dirStaff for sStaff, _ in st.activeWedges):
+        rep.dynamicWedgeOverlaps += 1
+        flagBar(st, mNum, f"E7:dyn_wedge_overlap@{effDiv}", 2.5)
+
+
 def _auditDirectionType(
     dt: ET.Element, placement: str, dirStaff: int, offsetDiv: int, mNum: int, buf: _MeasureBuf, st: ParseState, rep: ForensicGateReport,
 ) -> None:
@@ -178,6 +195,7 @@ def _auditDirectionType(
         st.barWords[mNum].append(wl)
         if any(k in wl for k in _REGIME_WORDS):
             st.barHasRegimeHeader[mNum] = True
+    _auditWedgeAndDynOverlap(dt, dirStaff, mNum, buf.curDiv + offsetDiv, st, rep)
     dyn = dt.find("dynamics")
     if dyn is not None and buf.curDiv == 0:
         tags = [d.tag for d in dyn if d.tag in _DYN_RANK]

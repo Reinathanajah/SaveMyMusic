@@ -132,7 +132,7 @@ def _resolveLoraKeys(pref: str, payload: dict[str, Any]) -> tuple[str, str, str]
     )
 
 
-def _extractLoraAlpha(val: Any, rank: int, pref: str) -> float:
+def _extractLoraAlpha(val: Any, pref: str) -> float:
     import torch
     alpha = float(val.item()) if isinstance(val, torch.Tensor) else float(val)
     if not math.isfinite(alpha) or alpha < 0.0:
@@ -160,7 +160,7 @@ def _mergeOneLoraPair(pref: str, payload: dict[str, Any], modelState: dict[str, 
     tgt = modelState[targetKey]
     matA, matB = payload[kA].to(device=tgt.device, dtype=tgt.dtype), payload[kB].to(device=tgt.device, dtype=tgt.dtype)
     rank = _validateLoraMatrices(pref, matA, matB, adapterPath)
-    alpha = _extractLoraAlpha(payload[kAlpha], rank, pref) if kAlpha in payload else float(rank)
+    alpha = _extractLoraAlpha(payload[kAlpha], pref) if kAlpha in payload else float(rank)
     delta = (alpha / float(rank)) * (matB @ matA)
     if tgt.ndim > 2 and tuple(delta.shape) == (int(tgt.shape[0]), int(tgt[0].numel())):
         delta = delta.reshape(tgt.shape)
