@@ -210,12 +210,40 @@ _METER_SPLIT_RULES: dict[tuple[int, int, int], tuple[tuple[int, ...], frozenset[
 }
 
 
+def _isLegalSimpleMetricRest(
+    startDiv: int, endDiv: int, measureDivs: int, timeSigNum: int, timeSigDen: int,
+) -> bool:
+    dur = endDiv - startDiv
+    if (startDiv, endDiv) == (0, measureDivs) or (dur in (24, 12, 6, 3) and startDiv % dur == 0):
+        return True
+    if timeSigNum in (4, 2) and timeSigDen in (4, 2) and (startDiv, endDiv) in ((0, 48), (48, 96)):
+        return True
+    return timeSigNum == 3 and timeSigDen == 4 and (startDiv, endDiv) == (0, 48)
+
+
+def _simpleMeterRestSplit(
+    startDiv: int, endDiv: int, measureDivs: int, timeSigNum: int, timeSigDen: int,
+) -> int | None:
+    if timeSigDen not in (2, 4) or _isLegalSimpleMetricRest(startDiv, endDiv, measureDivs, timeSigNum, timeSigDen):
+        return None
+    rule = _METER_SPLIT_RULES.get((timeSigNum, timeSigDen, measureDivs))
+    if rule is not None:
+        for b in rule[0]:
+            if startDiv < b < endDiv:
+                return b
+    for unit in (24, 12, 6):
+        nxt = ((startDiv // unit) + 1) * unit
+        if startDiv < nxt < endDiv:
+            return nxt
+    return None
+
+
 def _meterSplitPoints(
     startDiv: int, endDiv: int, measureDivs: int, timeSigNum: int, timeSigDen: int, isRest: bool,
 ) -> int | None:
     """Return a single metrical midpoint/beat split inside `(startDiv, endDiv)`, or None if valid unsplit."""
-    if (timeSigNum, timeSigDen, measureDivs) == (3, 4, 72) and isRest and (startDiv, endDiv) == (24, 72):
-        return 48
+    if isRest and timeSigDen in (2, 4):
+        return _simpleMeterRestSplit(startDiv, endDiv, measureDivs, timeSigNum, timeSigDen)
     rule = _METER_SPLIT_RULES.get((timeSigNum, timeSigDen, measureDivs))
     if rule is None:
         return None

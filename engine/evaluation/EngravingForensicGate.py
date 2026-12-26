@@ -54,6 +54,10 @@ def _isFiveLedgerNote(step: str, octave: int, clef: str, octShift: int) -> bool:
     return False
 
 
+def _crossesMetricUnit(posDiv: int, durDiv: int, unit: int) -> bool:
+    return unit > 0 and posDiv % unit != 0 and (posDiv // unit) != ((posDiv + durDiv - 1) // unit)
+
+
 def _isGouldIllegalRest(posDiv: int, durDiv: int, divPerQ: int, beats: int, beatType: int) -> bool:
     if beatType != 4 or (beats % 3 == 0 and beats > 3):
         return False
@@ -63,7 +67,7 @@ def _isGouldIllegalRest(posDiv: int, durDiv: int, divPerQ: int, beats: int, beat
         return True
     if beats == 4 and posDiv < 2 * divPerQ < posDiv + durDiv:
         return True
-    if posDiv % divPerQ != 0 and (posDiv // divPerQ) != ((posDiv + durDiv - 1) // divPerQ):
+    if _crossesMetricUnit(posDiv, durDiv, divPerQ) or (durDiv < divPerQ and _crossesMetricUnit(posDiv, durDiv, divPerQ // 2)):
         return True
     return posDiv % divPerQ == 0 and durDiv > divPerQ and durDiv % divPerQ != 0
 
@@ -90,7 +94,11 @@ def _auditMeasureRests(buf: _MeasureBuf, mNum: int, st: ParseState, rep: Forensi
             adjShort = any(
                 (aPos + aDur == pos or pos + dur == aPos) and aDur <= sixteenth for aPos, aDur in aList
             )
-            if dur <= sixteenth and adjShort:
+            inMultiRest = (
+                (idx > 0 and rList[idx - 1][0] + rList[idx - 1][1] == pos)
+                or (idx + 1 < len(rList) and pos + dur == rList[idx + 1][0])
+            )
+            if dur <= sixteenth and adjShort and not inMultiRest:
                 rep.choppyMicroRests += 1
                 flagBar(st, mNum, f"E2:choppy_rest@{pos}+{dur}", 1.5)
             if idx + 1 < len(rList) and _canMergeRestPair(pos, dur, rList[idx + 1][0], rList[idx + 1][1], st.divPerQ, st.beats, st.beatType):

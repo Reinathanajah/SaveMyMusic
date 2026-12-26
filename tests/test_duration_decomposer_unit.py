@@ -167,3 +167,39 @@ def test_rf2b4_35_offbeat_44_never_merges_cross_beat_24div_tuplet_and_keeps_68_b
     plan68B2 = _makePlanFromChunks(36, [(8, "eighth", 0, True, "eighth")] * 3)
     marks68B2, norms68B2, ratios68B2 = _computeTupletMarks(plan68B2, timeSigNum=6, timeSigDen=8)
     assert marks68B2 == ["start", None, "stop"] and norms68B2 == ["eighth"] * 3 and ratios68B2 == [(3, 2)] * 3
+
+
+def test_cp2b_gould_three_level_simple_meter_rest_partition_and_compound_preservation() -> None:
+    """[CP2B R-07a] Simple-meter rests follow Elaine Gould 3-level partitioning; compound & whole/half rests stay intact."""
+    # Off-beat dotted-quarter rests crossing beat boundary in 4/4 -> beat-split (zero dotted rests!)
+    assert [c[0] for c in _decomposeWithMidpoint(60, 36, 96, 4, 4, isRest=True)] == [12, 24]
+    assert [c[0] for c in _decomposeWithMidpoint(12, 36, 96, 4, 4, isRest=True)] == [12, 24]
+    assert [c[0] for c in _decomposeWithMidpoint(54, 36, 96, 4, 4, isRest=True)] == [6, 12, 12, 6]
+    # Intra-beat dotted-eighth rests crossing half-beat boundary in 4/4 -> half-beat split
+    assert [c[0] for c in _decomposeWithMidpoint(54, 18, 96, 4, 4, isRest=True)] == [6, 12]
+    assert [c[0] for c in _decomposeWithMidpoint(6, 18, 96, 4, 4, isRest=True)] == [6, 12]
+    assert [c[0] for c in _decomposeWithMidpoint(78, 18, 96, 4, 4, isRest=True)] == [6, 12]
+    assert [c[0] for c in _decomposeWithMidpoint(30, 18, 96, 4, 4, isRest=True)] == [6, 12]
+    assert [c[0] for c in _decomposeWithMidpoint(0, 18, 96, 4, 4, isRest=True)] == [12, 6]
+    # Sub-half-beat dotted-16th rest in 4/4 -> split at 6-div 16th boundary
+    assert [c[0] for c in _decomposeWithMidpoint(3, 9, 96, 4, 4, isRest=True)] == [3, 6]
+    assert [c[0] for c in _decomposeWithMidpoint(0, 9, 96, 4, 4, isRest=True)] == [6, 3]
+    # Legal macro rests preserved: whole-bar, half-bar [0..48]/[48..96], and 4/4 [24..96] -> [24, 48]
+    assert [c[0] for c in _decomposeWithMidpoint(0, 96, 96, 4, 4, isRest=True)] == [96]
+    assert [c[0] for c in _decomposeWithMidpoint(0, 48, 96, 4, 4, isRest=True)] == [48]
+    assert [c[0] for c in _decomposeWithMidpoint(48, 48, 96, 4, 4, isRest=True)] == [48]
+    assert [c[0] for c in _decomposeWithMidpoint(24, 72, 96, 4, 4, isRest=True)] == [24, 48]
+    assert [c[0] for c in _decomposeWithMidpoint(0, 72, 96, 4, 4, isRest=True)] == [48, 24]
+    # Compound meters (6/8, 12/8) preserve dotted-quarter rests!
+    assert [c[0] for c in _decomposeWithMidpoint(0, 48, 72, 6, 8, isRest=True)] == [36, 12]
+    assert [c[0] for c in _decomposeWithMidpoint(36, 72, 144, 12, 8, isRest=True)] == [36, 36]
+    # Simple-meter notes (isRest=False) are NOT over-split (dotted-quarter note [0..36] stays [36]!)
+    assert [c[0] for c in _decomposeWithMidpoint(0, 36, 96, 4, 4, isRest=False)] == [36]
+    assert [c[0] for c in _decomposeWithMidpoint(0, 18, 96, 4, 4, isRest=False)] == [18]
+    # Exhaustive simple-meter Gould invariant: ZERO dotted rests anywhere in 4/4 (0..96) for binary rests!
+    for s in range(0, 96, 3):
+        for d in range(3, 97 - s, 3):
+            chunks = _decomposeWithMidpoint(s, d, 96, 4, 4, isRest=True)
+            assert sum(c[0] for c in chunks) == d
+            assert all(c[2] == 0 for c in chunks), f"Dotted rest emitted in 4/4 at ({s}, +{d}): {chunks}"
+

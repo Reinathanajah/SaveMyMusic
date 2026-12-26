@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 import pretty_midi
 
+from engine.evaluation.EngravingForensicGate import evaluateEngravingForensics
 from engine.evaluation.PolarEvaluator import evaluatePolarTranscription
 from engine.Schema import NoteEvent
 from engine.spectral.HotSpectralDB import MIDI_MAX_88, MIDI_MIN_88
@@ -40,7 +41,8 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
     n32ByBar: dict[int, int] = {}
     bar4G3Staff: list[int] = []
 
-    durErr = totalRests = lhRests = bar4Rests = attacks = n32 = tups = stacs = slurs = 0
+    durErr = totalRests = lhRests = bar4Rests = restSpans = lhRestSpans = attacks = n32 = tups = stacs = slurs = 0
+    totalSilenceBeats = 0.0
     floatingCrossRestSlurs = hiddenFffBars14 = hiddenDynAll = microTempoAll = unaTreCollisions = 0
     pedTags = stackedPed = hpTotal = redNotes = 0
     redTiedColorOk = True
@@ -69,6 +71,7 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
         pcAll: Counter[int] = Counter()
         sp: dict[int, Counter[int]] = {1: Counter(), 2: Counter()}
         vs: dict[str, int] = {}
+        lastRestEnd: dict[tuple[int, str], int] = {}
         curDiv = 0
         unaAtDiv: dict[int, list[str]] = {}
         pedAtDiv: dict[int, list[str]] = {}
@@ -163,7 +166,14 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
                 curDiv += dur
 
             if ch.find("rest") is not None:
+                rStart = curDiv - dur
                 totalRests += 1
+                totalSilenceBeats += dur / float(divPerQ)
+                if lastRestEnd.get((stInt, v), -1) != rStart:
+                    restSpans += 1
+                    if stInt == 2:
+                        lhRestSpans += 1
+                lastRestEnd[(stInt, v)] = curDiv
                 if stInt == 2:
                     lhRests += 1
                 elif 5 <= mNum <= 92:
@@ -259,6 +269,9 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
         "attacks": attacks,
         "totalRests": totalRests,
         "lhRests": lhRests,
+        "restSpans": restSpans,
+        "lhRestSpans": lhRestSpans,
+        "totalSilenceBeats": round(totalSilenceBeats, 3),
         "bar4Rests": bar4Rests,
         "rhRestByBar": rhRestByBar,
         "lhP75Beats": float(np.percentile(lhSlotBeats, 75)) if lhSlotBeats else 0.0,
@@ -397,6 +410,7 @@ def test_live_kissin_truth_gate() -> None:
     recNotes, rhP90Ms = _midiToNoteEvents(dryMid, "neural_piano")
     gtNotes, _ = _midiToNoteEvents(GT_MID, "midi_seed")
     polar = evaluatePolarTranscription(recNotes, gtNotes, dtwAlignForMirEval=True)
+    forensic = evaluateEngravingForensics(recXml)
 
     hmFlagged = None
     hmMeanRes = None
@@ -426,9 +440,15 @@ def test_live_kissin_truth_gate() -> None:
     assert tp >= 2890, f"True-positive GT recall floor broken: tp={tp} < 2890"
     assert int(rec["attacks"]) >= 3055, f"Note recall sanity floor broken: {rec['attacks']} < 3055"
     assert barF1 >= 0.926, f"Sounding BarF1 {barF1:.5f} < 0.926"
-    assert polar.dtw88KeyF1 >= 0.770, f"PolarEvaluator dtw88KeyF1 {polar.dtw88KeyF1:.4f} < 0.770"
-    assert int(rec["totalRests"]) <= 135, f"Total rests {rec['totalRests']} > 135"
-    assert int(rec["lhRests"]) <= 90, f"LH rests {rec['lhRests']} > 90"
+    assert polar.dtw88KeyF1 >= 0.790, f"PolarEvaluator dtw88KeyF1 {polar.dtw88KeyF1:.4f} < 0.790"
+    assert polar.mirEvalOnsetF1 >= 0.840, f"PolarEvaluator mirEvalOnsetF1 {polar.mirEvalOnsetF1:.4f} < 0.840"
+    assert polar.mirEvalOffsetF1 >= 0.735, f"PolarEvaluator mirEvalOffsetF1 {polar.mirEvalOffsetF1:.4f} < 0.735"
+    assert forensic.gouldIllegalRests == 0, f"Gould illegal simple-meter rests: {forensic.gouldIllegalRests}"
+    assert int(rec["restSpans"]) <= 105, f"Contiguous rest spans {rec['restSpans']} > 105"
+    assert int(rec["lhRestSpans"]) <= 85, f"LH contiguous rest spans {rec['lhRestSpans']} > 85"
+    assert float(rec["totalSilenceBeats"]) <= 90.0, f"Total silence {rec['totalSilenceBeats']} > 90.0 beats"
+    assert int(rec["totalRests"]) <= 165, f"Total Gould-split rest tokens {rec['totalRests']} > 165"
+    assert int(rec["lhRests"]) <= 135, f"LH Gould-split rest tokens {rec['lhRests']} > 135"
     assert int(rec["bar4Rests"]) == 0, f"Bar 4 rests {rec['bar4Rests']} != 0"
     assert allegroRhStray <= 15, f"Allegro RH stray rests {allegroRhStray} > 15"
     assert 0.65 <= float(rec["lhP75Beats"]) <= 1.05, f"Pedaled LH p75 {rec['lhP75Beats']:.3f} beats outside [0.65, 1.05]"
@@ -437,7 +457,7 @@ def test_live_kissin_truth_gate() -> None:
     for forbiddenBar in (21, 53, 89):
         assert rec["n32ByBar"].get(forbiddenBar, 0) == 0, f"32nd leak in Bar {forbiddenBar}: {rec['n32ByBar']}"  # type: ignore[union-attr]
     assert int(rec["tups"]) >= 375, f"Tuplets {rec['tups']} < 375"
-    assert swapsAll <= 46, f"Hand swaps {swapsAll} > 46"
+    assert swapsAll <= 44, f"Hand swaps {swapsAll} > 44"
     assert swapsNo95 <= 30, f"Hand swaps (no Bar 95) {swapsNo95} > 30"
     assert rec["bar4G3Staff"] and all(st == 1 for st in rec["bar4G3Staff"]), f"Bar 4 G3 strayed to LH: {rec['bar4G3Staff']}"  # type: ignore[union-attr]
     assert int(rec["unaTreCollisions"]) == 0, f"una corda / tre corde collision detected: {rec['unaTreCollisions']}"
