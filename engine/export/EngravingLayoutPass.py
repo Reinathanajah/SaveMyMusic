@@ -180,6 +180,9 @@ def _shouldHoldDelayedClefReturn(cur: tuple[str, str], nxt: tuple[str, str], evt
 def _shouldOpenLhTrebleEarly(cur: tuple[str, str], nxt: tuple[str, str], evts: list[_MeasureEvent], isRh: bool) -> bool:
     if isRh or cur != ("F", "4") or nxt != ("F", "4") or not evts:
         return False
+    b0 = _barOpeningBeatsPitches(evts, 24)
+    if len(b0) >= 4 and min(b0) >= 60 and max(b0) >= 69:
+        return True
     b01 = _barOpeningBeatsPitches(evts, 48)
     return len(b01) >= 4 and min(b01) >= 58 and max(b01) >= 69
 
@@ -209,11 +212,13 @@ def _planSingleStaffBarClefs(
     for mIdx in range(total):
         evts = evtsByBar[mIdx]
         nxt = _rawBarClefTarget(cur, evts, isRh)
+        openedEarly = False
         if _shouldHoldDelayedClefReturn(cur, nxt, evts, isRh):
             nxt = cur
         elif _shouldOpenLhTrebleEarly(cur, nxt, evts, isRh):
             nxt = ("G", "2")
-        if nxt != cur and (mIdx + 1) < total and not _isDeepClefSwitchBar(evts, isRh):
+            openedEarly = True
+        if nxt != cur and (not openedEarly) and (mIdx + 1) < total and not _isDeepClefSwitchBar(evts, isRh):
             if _rawBarClefTarget(nxt, evtsByBar[mIdx + 1], isRh) == cur:
                 nxt = cur
         out[mIdx] = nxt

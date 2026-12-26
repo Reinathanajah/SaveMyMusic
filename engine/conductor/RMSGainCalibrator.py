@@ -25,7 +25,9 @@ from engine.conductor.RoutingPolicy import (
     classifyInstrumentArchetype,
 )
 from engine.conductor.TempoWaveSmoother import (
+    _isPrintedBarTransition,
     _noteBarIndex,
+    _printedBarAnchorIdx,
     _printedRankBoundsForBeat,
     _smoothSegmentArray,
 )
@@ -150,6 +152,27 @@ def _resolveNeutralPass1Idx(
     return max(loB, min(hiB, prevIdx))
 
 
+def _resolveCalibratedBeatIdx(
+    k: int, p1Lv: str, p1Dyns: list[str], p1Idx: int, prevIdx: int,
+    targetDb: float, errDb: float, cShift: float, isActive: bool,
+    loB: int, hiB: int, isBreak: bool, isSparse: bool, lastChgBeat: int,
+    levelDbs: np.ndarray, hysteresisDb: float, anchorIdx: int | None, nextPrintedChg: bool,
+) -> tuple[int, int]:
+    if anchorIdx is not None:
+        return anchorIdx, k
+    if nextPrintedChg and not isBreak:
+        return max(loB, min(hiB, prevIdx)), lastChgBeat
+    if not isActive or (abs(errDb) < 1e-6 and abs(cShift) < 1e-6):
+        curIdx = _resolveNeutralPass1Idx(k, p1Lv, p1Dyns, p1Idx, prevIdx, loB, hiB, isBreak, lastChgBeat)
+    else:
+        curIdx = _stepCalibratedBeatRank(
+            k, p1Idx, prevIdx, targetDb, errDb, cShift, loB, hiB,
+            isBreak, isSparse, lastChgBeat, levelDbs, hysteresisDb,
+        )
+    updBeat = k if ((k == 0 and curIdx != p1Idx) or (k > 0 and curIdx != prevIdx)) else lastChgBeat
+    return curIdx, updBeat
+
+
 def _quantizeCalibratedLadder(
     graph: CandidateNoteGraph,
     targets: np.ndarray,
@@ -169,22 +192,19 @@ def _quantizeCalibratedLadder(
     beatBpms = graph.beatTemposBpm
     newDyns: list[str] = []
     changed, lastChgBeat, prevIdx = 0, -99, mfIdx
+    nBeats = len(graph.beatPlaybackDynamics)
     for k, p1Lv in enumerate(graph.beatPlaybackDynamics):
         loB, hiB = _printedRankBoundsForBeat(k, bpb, printedBarDyns, levels, maxDelta=1)
         p1Idx = max(loB, min(hiB, levels.index(p1Lv) if p1Lv in levels else mfIdx))
+        anchorIdx = _printedBarAnchorIdx(k, bpb, printedBarDyns, levels)
         isBreak = (k == 0) or (k in breakBeats)
-        if not active[k] or (abs(float(effErr[k])) < 1e-6 and abs(cShift) < 1e-6):
-            curIdx = _resolveNeutralPass1Idx(
-                k, p1Lv, graph.beatPlaybackDynamics, p1Idx, prevIdx, loB, hiB, isBreak, lastChgBeat
-            )
-        else:
-            curIdx = _stepCalibratedBeatRank(
-                k, p1Idx, prevIdx, float(targets[k]), float(effErr[k]), float(cShift), loB, hiB,
-                isBreak, (float(beatBpms[k]) < 75.0) or (float(nPhys[k]) < 2.0),
-                lastChgBeat, levelDbs, hysteresisDb,
-            )
-        if (k == 0 and curIdx != p1Idx) or (k > 0 and curIdx != prevIdx):
-            lastChgBeat = k
+        nextPrintedChg = (k + 1) < nBeats and _isPrintedBarTransition(k + 1, bpb, printedBarDyns)
+        isSparse = (float(beatBpms[k]) < 75.0) or (float(nPhys[k]) < 2.0)
+        curIdx, lastChgBeat = _resolveCalibratedBeatIdx(
+            k, p1Lv, graph.beatPlaybackDynamics, p1Idx, prevIdx,
+            float(targets[k]), float(effErr[k]), float(cShift), bool(active[k]),
+            loB, hiB, isBreak, isSparse, lastChgBeat, levelDbs, hysteresisDb, anchorIdx, nextPrintedChg,
+        )
         lv = levels[curIdx]
         changed += int(lv != p1Lv)
         prevIdx = curIdx

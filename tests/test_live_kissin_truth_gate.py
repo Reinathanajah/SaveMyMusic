@@ -328,6 +328,128 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
     }
 
 
+def _auditWedgeCoherencyAndWave7Guards(xmlPath: Path) -> dict[str, object]:
+    """Audit 96-bar dynamic/wedge coherency and Wave CP4D-7A/7B non-regression invariants."""
+    dynRank = {"ppp": 1, "pp": 2, "p": 3, "mp": 4, "mf": 5, "f": 6, "ff": 7, "fff": 8}
+    root = ET.parse(xmlPath).getroot()
+    part = root.find("part")
+    assert part is not None
+    dynEvents: list[tuple[int, int, int, str, bool]] = []
+    wedges: list[tuple[int, int, int, int, int, int, str, bool]] = []
+    activeW: dict[str, tuple[int, int, int, str, bool]] = {}
+    sameBarClashes: list[tuple[int, int]] = []
+    b04HasGSharp = False
+    b41ClefG2 = b43ClefG2 = False
+    b87RhClean = False
+    b95Divs = b95Notes = b96Notes = 0
+    b53LhHighLeak = False
+    divQ = 24
+    for mIdx, m in enumerate(part.findall("measure")):
+        bNum = mIdx + 1
+        at = m.find("attributes")
+        if at is not None and at.findtext("divisions"):
+            divQ = int(at.findtext("divisions") or "24")
+        if bNum == 95:
+            b95Divs = divQ
+        pos = 0
+        barDynTicks: set[int] = set()
+        barWdgTicks: set[int] = set()
+        b87RhAt0: list[int] = []
+        for ch in m:
+            if ch.tag == "backup":
+                pos -= int(ch.findtext("duration") or "0")
+            elif ch.tag == "forward":
+                pos += int(ch.findtext("duration") or "0")
+            elif ch.tag == "attributes":
+                for cl in ch.findall("clef"):
+                    if cl.attrib.get("number") == "2" and cl.findtext("sign") == "G" and pos == 0:
+                        if bNum == 41:
+                            b41ClefG2 = True
+                        elif bNum == 43:
+                            b43ClefG2 = True
+            elif ch.tag == "direction":
+                off = int(round(float(ch.findtext("offset") or "0")))
+                normPos = int(round((pos + off) * 24.0 / max(1, divQ)))
+                normAbs = mIdx * 96 + normPos
+                for dt in ch.findall("direction-type"):
+                    dyn = dt.find("dynamics")
+                    if dyn is not None:
+                        tags = [c.tag for c in dyn if c.tag in dynRank]
+                        if tags:
+                            dynEvents.append((normAbs, bNum, normPos, tags[0], dyn.attrib.get("print-object") == "no"))
+                            barDynTicks.add(normPos)
+                    wdg = dt.find("wedge")
+                    if wdg is not None:
+                        wt = wdg.attrib.get("type", "")
+                        num = wdg.attrib.get("number", "1")
+                        isH = wdg.attrib.get("print-object") == "no"
+                        barWdgTicks.add(normPos)
+                        if wt in ("crescendo", "diminuendo"):
+                            activeW[num] = (normAbs, bNum, normPos, wt, isH)
+                        elif wt == "stop" and num in activeW:
+                            sa, sb, sp, swt, sish = activeW.pop(num)
+                            wedges.append((sa, normAbs, sb, sp, bNum, normPos, swt, sish))
+            elif ch.tag == "note":
+                isCh = ch.find("chord") is not None
+                isGr = ch.find("grace") is not None
+                dur = int(ch.findtext("duration") or "0")
+                npos = pos - dur if isCh else pos
+                p = ch.find("pitch")
+                if p is not None:
+                    step = p.findtext("step") or "C"
+                    alt = int(float(p.findtext("alter") or "0"))
+                    octv = int(p.findtext("octave") or "4")
+                    midi = (octv + 1) * 12 + STEP_PC[step] + alt
+                    st = ch.findtext("staff") or "1"
+                    if bNum == 4 and st == "1" and npos >= 72 and step == "G" and alt == 1 and octv == 3:
+                        b04HasGSharp = True
+                    if bNum == 53 and st == "2" and npos == 0 and midi >= 78:
+                        b53LhHighLeak = True
+                    if bNum == 87 and st == "1" and npos == 0:
+                        b87RhAt0.append(midi)
+                    if bNum == 95:
+                        b95Notes += 1
+                    elif bNum == 96:
+                        b96Notes += 1
+                if not (isCh or isGr):
+                    pos += dur
+        if bNum == 87:
+            b87RhClean = b87RhAt0 == [101]
+        for d in sorted(barDynTicks & barWdgTicks):
+            sameBarClashes.append((bNum, d))
+
+    inverted: list[tuple[int, int, int, int, str, str, str]] = []
+    for sa, ea, sb, sp, eb, ep, wt, _ in wedges:
+        ds = [e for e in dynEvents if e[0] <= sa]
+        de = [e for e in dynEvents if e[0] <= ea]
+        if ds and de:
+            rs, re = dynRank[ds[-1][3]], dynRank[de[-1][3]]
+            if (wt == "crescendo" and re < rs) or (wt == "diminuendo" and re > rs):
+                inverted.append((sb, sp, eb, ep, wt, ds[-1][3], de[-1][3]))
+
+    whipsaws = [
+        (dynEvents[i - 1][1], dynEvents[i - 1][3], dynEvents[i][1], dynEvents[i][3])
+        for i in range(1, len(dynEvents))
+        if (dynEvents[i][0] - dynEvents[i - 1][0]) <= 24
+        and (dynEvents[i][4] != dynEvents[i - 1][4])
+        and dynEvents[i][3] != dynEvents[i - 1][3]
+    ]
+    return {
+        "unclosedWedges": len(activeW),
+        "invertedWedges": inverted,
+        "sameBarClashes": sameBarClashes,
+        "whipsaws": whipsaws,
+        "b04HasGSharp": b04HasGSharp,
+        "b41ClefG2": b41ClefG2,
+        "b43ClefG2": b43ClefG2,
+        "b53LhHighLeak": b53LhHighLeak,
+        "b87RhClean": b87RhClean,
+        "b95Divs": b95Divs,
+        "b95Notes": b95Notes,
+        "b96Notes": b96Notes,
+    }
+
+
 def _auditMsczRedPlayback(msczPath: Path) -> tuple[int, int]:
     """Return `(redNoteCount, mutedRedNoteCount)` directly from unzipped `.mscx` inside `.mscz`."""
     redCount = mutedCount = 0
@@ -497,6 +619,18 @@ def test_live_kissin_truth_gate() -> None:
     assert len(rec["midBarVisDyns"]) <= 2, f"TrackA mid-bar visible dynamics {rec['midBarVisDyns']}"  # type: ignore[arg-type]
     assert not rec["bar65B3Rests"], f"TrackA Bar 65 Beat 3 extra rest returned: {rec['bar65B3Rests']}"
     assert forensic.spuriousKeyChanges == 0, f"Spurious printed key changes: {forensic.spuriousKeyChanges}"
+
+    w7 = _auditWedgeCoherencyAndWave7Guards(recXml)
+    assert w7["unclosedWedges"] == 0, f"Unclosed wedges at EOF: {w7['unclosedWedges']}"
+    assert not w7["invertedWedges"], f"Inverted-slope (DONGO) wedges detected: {w7['invertedWedges']}"
+    assert not w7["sameBarClashes"], f"Same-bar dynamic+wedge-tip tick clashes: {w7['sameBarClashes']}"
+    assert len(w7["whipsaws"]) <= 4, f"Too many <=1-beat Vis<->Hid whipsaws: {w7['whipsaws']}"  # type: ignore[arg-type]
+    assert w7["b04HasGSharp"], "Bar 4 Beat 4 regressed away from G#3!"
+    assert w7["b41ClefG2"] and w7["b43ClefG2"], f"B41/B43 opening LH treble clef regressed: {w7['b41ClefG2']}, {w7['b43ClefG2']}"
+    assert not w7["b53LhHighLeak"], "Bar 53 Beat 1 leaked high RH treble note into LH!"
+    assert w7["b87RhClean"], "Bar 87 Beat 1 RH stole LH E5 or drifted off pure F7!"
+    assert int(w7["b95Divs"]) > 24 and int(w7["b95Notes"]) >= 45, f"Bar 95 cadenza regressed: divs={w7['b95Divs']} notes={w7['b95Notes']}"
+    assert int(w7["b96Notes"]) == 2, f"Bar 96 final A6/A5 chord regressed: notes={w7['b96Notes']}"
 
     # === Track-A Firewall (0 red notes in Recovered XML & MSCZ) ===
     assert int(rec["redNotes"]) == 0, f"Track-A Firewall violated in KissinRecovered.musicxml: {rec['redNotes']} red notes"

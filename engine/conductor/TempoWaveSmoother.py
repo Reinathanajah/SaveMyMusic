@@ -303,6 +303,19 @@ def _stepSingleInverseBeat(
     return clamped, int(clamped != curIdx), lastChgBeat, seenActive
 
 
+def _printedBarAnchorIdx(
+    k: int, bpb: int, printedBarDyns: list[str] | None, levels: tuple[str, ...],
+) -> int | None:
+    if not printedBarDyns:
+        return None
+    if k != 0 and not _isPrintedBarTransition(k, bpb, printedBarDyns):
+        return None
+    mIdx = k // bpb
+    if mIdx >= len(printedBarDyns) or printedBarDyns[mIdx] not in levels:
+        return None
+    return levels.index(printedBarDyns[mIdx])
+
+
 def _stepInverseBeatDynamics(
     hasNotes: np.ndarray,
     smoothBeatRmsDb: np.ndarray,
@@ -321,15 +334,27 @@ def _stepInverseBeatDynamics(
     beatDyns: list[str] = []
     curIdx, transitions, lastChgBeat, seenActive = mfIdx, 0, -99, False
     effHyst = max(0.0, float(hysteresisDb))
-    for k in range(len(hasNotes)):
+    nBeats = len(hasNotes)
+    for k in range(nBeats):
         loB, hiB = _printedRankBoundsForBeat(k, bpb, printedBarDyns, levels, maxDelta=1)
+        anchorIdx = _printedBarAnchorIdx(k, bpb, printedBarDyns, levels)
+        if anchorIdx is not None:
+            transitions += int(seenActive and anchorIdx != curIdx)
+            curIdx, lastChgBeat, seenActive = anchorIdx, k, True
+            beatDyns.append(levels[curIdx])
+            continue
         if not hasNotes[k]:
             curIdx = max(loB, min(hiB, curIdx))
             beatDyns.append(levels[curIdx])
             continue
         req1noteDb = (climaxTotalSynDb + float(smoothBeatRmsDb[k]) - liveP95Db) - float(boostDb[k])
         bestIdx = max(loB, min(hiB, int(np.argmin(np.abs(levelDbs - req1noteDb)))))
-        isBreak = (not seenActive) or (k == 0) or (k in breakBeats) or _isPrintedBarTransition(k, bpb, printedBarDyns)
+        isBreak = (not seenActive) or (k in breakBeats)
+        nextPrintedChg = (k + 1) < nBeats and _isPrintedBarTransition(k + 1, bpb, printedBarDyns)
+        if nextPrintedChg and not isBreak:
+            curIdx = max(loB, min(hiB, curIdx))
+            beatDyns.append(levels[curIdx])
+            continue
         curIdx, dTr, lastChgBeat, seenActive = _stepSingleInverseBeat(
             k, curIdx, bestIdx, req1noteDb, levelDbs, loB, hiB, isBreak, seenActive, lastChgBeat, effHyst
         )

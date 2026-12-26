@@ -118,12 +118,14 @@ def _buildWedgeMaps(
     transientDynMap: dict[tuple[str, int], dict[int, str]] | None = None,
     hiddenDynByMeasure: dict[int, dict[int, str]] | None = None,
     hiddenDynByInstMeasure: dict[tuple[str, int], dict[int, str]] | None = None,
+    cadenzaBars: set[int] | None = None,
 ) -> tuple[dict[tuple[str, int], dict[int, tuple[str, bool]]], dict[tuple[str, int], dict[int, bool]]]:
     _validatePositiveGrid(divisions, measureDivs, totalMeasures)
     return planWedgeMaps(
         graph, validInstIds, measureDivs, totalMeasures, divisions, _finiteSpanDivs,
         editorialUrtext=editorialUrtext, buckets=buckets, transientDynMap=transientDynMap,
         hiddenDynByMeasure=hiddenDynByMeasure, hiddenDynByInstMeasure=hiddenDynByInstMeasure,
+        cadenzaBars=cadenzaBars,
     )
 
 

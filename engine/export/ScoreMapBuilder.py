@@ -240,6 +240,7 @@ def _prepareScoreMaps(
     wedgeStarts, wedgeStops = _buildWedgeMaps(
         graph, validInstIds, measureDivs, totalMeasures, divisions, editorialUrtext=editorialUrtext,
         buckets=buckets, transientDynMap=transientDynMap, hiddenDynByMeasure=hiddenDyn, hiddenDynByInstMeasure=hiddenDynByInst,
+        cadenzaBars={m for _, m in cadenzaByStaffBar},
     )
     return _ScoreMaps(
         totalMeasures=totalMeasures, measureDivs=measureDivs, divisions=divisions, buckets=buckets,

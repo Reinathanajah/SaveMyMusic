@@ -33,6 +33,11 @@ def _handAnatomyCost(pitches: list[int]) -> float:
     return cost
 
 
+def _leapMotionCost(center: float, effPrev: float, dt: float, streaming: bool) -> float:
+    motionW = 0.20 if streaming else 0.30
+    return motionW * abs(center - effPrev) / (0.25 + min(dt, 2.0))
+
+
 def _leftHandCost(
     lhPitches: list[int], hasRh: bool, prevLh: float, dtLh: float,
     lhStreaming: bool, isFastParallelOctave: bool, rhDominantFast: bool,
@@ -51,8 +56,7 @@ def _leftHandCost(
             cost -= 0.25
     cLh = 0.5 * (lhPitches[0] + lhPitches[-1])
     effPrev = prevLh if dtLh < 2.5 else (0.5 * prevLh + 0.5 * 48.0)
-    motionW = 0.20 if lhStreaming else 0.30
-    cost += motionW * abs(cLh - effPrev) / (0.25 + min(dtLh, 2.0))
+    cost += _leapMotionCost(cLh, effPrev, dtLh, lhStreaming)
     return cost
 
 
@@ -75,8 +79,7 @@ def _rightHandCost(
             cost -= 0.25
     cRh = 0.5 * (rhPitches[0] + rhPitches[-1])
     effPrev = prevRh if dtRh < 2.5 else (0.5 * prevRh + 0.5 * 68.0)
-    motionW = 0.20 if rhStreaming else 0.30
-    cost += motionW * abs(cRh - effPrev) / (0.25 + min(dtRh, 2.0))
+    cost += _leapMotionCost(cRh, effPrev, dtRh, rhStreaming)
     return cost
 
 
@@ -125,6 +128,31 @@ def _isSingleHandBassOctave(allP: list[int], isFastParallelOctave: bool) -> bool
     return len(allP) == 2 and (not isFastParallelOctave) and max(allP) <= 60 and (max(allP) - min(allP)) == 12
 
 
+def _fastLhStreamAbsorptionPenalty(
+    lhPitches: list[int], rhPitches: list[int], prevRh: float, lhDominantFast: bool,
+) -> float:
+    if not lhDominantFast or lhPitches or len(rhPitches) < 2:
+        return 0.0
+    span = rhPitches[-1] - rhPitches[0]
+    if span < 8 or span == 12 or (rhPitches[1] - rhPitches[0]) < 5:
+        return 0.0
+    if (rhPitches[-1] - rhPitches[1]) <= 6 or abs(float(rhPitches[0]) - prevRh) >= 5.0:
+        return 9.5 + 0.5 * float(span - 7)
+    return 0.0
+
+
+def _isCompactSingleHandUnderDistantOpp(
+    allP: list[int], prevLh: float, prevRh: float, isFastParallelOctave: bool,
+) -> bool:
+    if isFastParallelOctave or (allP[-1] - allP[0]) > 12:
+        return False
+    nearLh = min(abs(allP[0] - prevLh), abs(allP[-1] - prevLh))
+    nearRh = min(abs(allP[0] - prevRh), abs(allP[-1] - prevRh))
+    return (abs(allP[-1] - prevRh) > 14.0 and nearLh <= 18.0) or (
+        abs(allP[0] - prevLh) > 14.0 and nearRh <= 18.0
+    )
+
+
 def _streamContinuityCost(
     lhPitches: list[int], rhPitches: list[int], prevLh: float, prevRh: float,
     flags: tuple[bool, bool, bool, bool], isFastParallelOctave: bool = False,
@@ -142,9 +170,9 @@ def _streamContinuityCost(
         if m == 1 and _isOppositeStreamCloser(allP[0], prevLh, prevRh, rhStreaming):
             return 0.0
         pen = _dominantStreamCost(lhPitches, allP, prevLh, m, 0)
-        return pen + _fastStreamChordPenalty(lhPitches, rhPitches, lhStreaming, True)
+        return pen + _fastStreamChordPenalty(lhPitches, rhPitches, lhStreaming, True) + _fastLhStreamAbsorptionPenalty(lhPitches, rhPitches, prevRh, True)
     if rhStreaming and lhStreaming and m >= 2:
-        if _isSingleHandBassOctave(allP, isFastParallelOctave):
+        if _isSingleHandBassOctave(allP, isFastParallelOctave) or _isCompactSingleHandUnderDistantOpp(allP, prevLh, prevRh, isFastParallelOctave):
             return 0.0
         return -4.5 if (lhPitches and rhPitches) else 5.5
     return 0.0

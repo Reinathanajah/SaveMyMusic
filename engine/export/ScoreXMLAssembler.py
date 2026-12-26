@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import xml.etree.ElementTree as ET
 
+from engine.export.DirectionXMLBuilder import _appendWedgeDirection
 from engine.export.DurationDecomposer import _MeasureEvent
 from engine.export.EngravingLayoutPass import (
     _rawBarClefTarget,
@@ -253,7 +254,7 @@ def _writeGrandStaffPiano(
         if isCadM:
             rhClef, lhClef = _emitGrandStaffCadenzaVoices(
                 mEl, mIdx, rhCad, lhCad, graph, smaps, dynState, lastSoundTempo, curLocalKey, curPrintedFifths,
-                cadScale, rhClef, lhClef,
+                cadScale, rhClef, lhClef, activeWedgeRh, activeWedgeLh,
             )
         else:
             rhClef, lhClef = _emitGrandStaffMeasureVoices(
@@ -280,7 +281,14 @@ def _emitGrandStaffCadenzaVoices(
     graph: CandidateNoteGraph, smaps: _ScoreMaps, dynState: list[str | None],
     lastSoundTempo: list[float | None], locKey: tuple[int, str], scoreKeyFifths: int,
     divScale: int, rhClef: tuple[str, str], lhClef: tuple[str, str],
+    activeWedgeRh: list[bool] | None = None, activeWedgeLh: list[bool] | None = None,
 ) -> tuple[tuple[str, str], tuple[str, str]]:
+    if activeWedgeRh is not None and activeWedgeRh[0]:
+        _appendWedgeDirection(mEl, "stop", staffNum=1, hidden=True)
+        activeWedgeRh[0] = False
+    if activeWedgeLh is not None and activeWedgeLh[0]:
+        _appendWedgeDirection(mEl, "stop", staffNum=2, hidden=True)
+        activeWedgeLh[0] = False
     locFifths, locMode = locKey
     cadDivs = smaps.divisions * divScale
     endRh, endLh = rhClef, lhClef

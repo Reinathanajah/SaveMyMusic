@@ -83,20 +83,27 @@ def _unaryPitchCost(
     return cost
 
 
+_VERTICAL_INTERVAL_COSTS: dict[int, tuple[int, float, float]] = {
+    3: (2, -1.35, 1.50),
+    4: (2, -1.35, 1.50),
+    5: (3, -0.50, 0.50),
+    7: (4, -0.80, 1.20),
+    8: (5, -0.95, 1.15),
+    9: (5, -0.95, 1.15),
+}
+
+
 def _pairVerticalCost(pLo: int, cLo: SpellingCand, pHi: int, cHi: SpellingCand) -> float:
     semi = (pHi - pLo) % 12
     diat = (_LETTER_IDX[cHi[0]] - _LETTER_IDX[cLo[0]]) % 7
     if semi == 0:
         return 0.0 if cLo[0] == cHi[0] and cLo[1] == cHi[1] else 2.50
-    if semi in (3, 4):
-        return -1.35 if diat == 2 else 1.50
-    if semi == 7:
-        return -0.80 if diat == 4 else 1.20
-    if semi in (8, 9):
-        return -0.95 if diat == 5 else 1.15
-    if semi == 5:
-        return -0.50 if diat == 3 else 0.50
-    return 0.0
+    if semi == 6:
+        return -0.75 if (diat == 4 and cLo[1] >= 0 and cHi[1] <= 0) else 0.0
+    spec = _VERTICAL_INTERVAL_COSTS.get(semi)
+    if spec is None:
+        return 0.0
+    return spec[1] if diat == spec[0] else spec[2]
 
 
 def _buildSliceStates(
@@ -131,15 +138,30 @@ def _stepDirectionMatches(dp: int, dLet: int) -> bool:
     return (dp > 0 and dLet == 1) or (dp < 0 and dLet == 6)
 
 
+def _chromaticDirBias(dp: int, prevAlt: int, curAlt: int) -> float:
+    if prevAlt != 0 or curAlt == 0:
+        return 0.0
+    aligned = (dp > 0 and curAlt > 0) or (dp < 0 and curAlt < 0)
+    return -0.35 if aligned else 0.75
+
+
+def _chromaticHalfStepCost(dp: int, dLet: int, prevAlt: int, curAlt: int) -> float:
+    dirBias = _chromaticDirBias(dp, prevAlt, curAlt)
+    if _stepDirectionMatches(dp, dLet):
+        return -1.55 + dirBias
+    if dLet != 0:
+        return 3.00
+    introduces = (dp > 0 and prevAlt >= 0 and curAlt > prevAlt) or (dp < 0 and prevAlt <= 0 and curAlt < prevAlt)
+    return (0.05 if introduces else 1.65) + dirBias
+
+
 def _pairTransitionCost(pPrev: int, cPrev: SpellingCand, pCur: int, cCur: SpellingCand) -> float:
     dp = pCur - pPrev
     if dp == 0:
         return 0.0 if cPrev[:2] == cCur[:2] else 2.40
     dLet = (_LETTER_IDX[cCur[0]] - _LETTER_IDX[cPrev[0]]) % 7
     if abs(dp) == 1:
-        if _stepDirectionMatches(dp, dLet):
-            return -1.55
-        return 1.15 if dLet == 0 else 3.00
+        return _chromaticHalfStepCost(dp, dLet, cPrev[1], cCur[1])
     if abs(dp) == 2:
         return -0.45 if _stepDirectionMatches(dp, dLet) else 0.80
     return 0.06 * abs(float(cCur[2] - cPrev[2]))

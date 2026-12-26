@@ -205,11 +205,9 @@ def _maybeEmitHiddenPlaybackDyn(
         _popHiddenDynUpTo(ctx, tokPosDiv)
         return
     targetHd = _popHiddenDynUpTo(ctx, tokPosDiv)
-    if targetHd is None and (emitDyn is not None or wedgeJustStopped):
-        targetHd = _latestHiddenDyn(ctx.hdEvts, tokPosDiv)
     if targetHd is None:
         return
-    if targetHd != ctx.lastPlaybackDyn[0] or (wedgeJustStopped and emitDyn != targetHd):
+    if targetHd != ctx.lastPlaybackDyn[0]:
         _appendDynamicDirection(ctx.measureEl, targetHd, staffNum=ctx.staffNum, hidden=True)
         ctx.lastPlaybackDyn[0] = targetHd
 
@@ -248,7 +246,7 @@ def _emitWedgeAndDynGroup(
             ctx.activeWedgeState[0] = True
     if emitDyn is not None and not dynEmitted:
         _emitVisibleDyn(ctx, emitDyn)
-    if emitHiddenDyn:
+    if emitHiddenDyn and not (stoppedAny and emitDyn is None):
         _maybeEmitHiddenPlaybackDyn(ctx, posDiv, emitDyn, stoppedAny)
 
 

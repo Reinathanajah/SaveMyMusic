@@ -310,6 +310,26 @@ def _extractPlaRawRamps(
     return _decomposeGouldLongRamps(merged, idxs, shifted, printedChangeBeats, bpb)
 
 
+def _trimSilentRampEdges(
+    ramps: list[tuple[int, int, int, float, bool]],
+    hasNotes: np.ndarray | None,
+    printedChangeBeats: set[int],
+) -> list[tuple[int, int, int, float, bool]]:
+    if hasNotes is None or not ramps:
+        return ramps
+    nB = len(hasNotes)
+    out: list[tuple[int, int, int, float, bool]] = []
+    for k0, k1, sgn, dRms, _ in ramps:
+        a, b = max(0, k0), min(nB, k1)
+        while a < b and not bool(hasNotes[a]):
+            a += 1
+        while b > a and not bool(hasNotes[b - 1]):
+            b -= 1
+        if (b - a) >= 2:
+            out.append((a, b, sgn, dRms, b in printedChangeBeats))
+    return out
+
+
 def buildDualEntitySphereHairpins(
     beatPlaybackDynamics: list[str],
     beatSpans: list[tuple[float, float]],
@@ -345,6 +365,7 @@ def buildDualEntitySphereHairpins(
         rawRamps = _decomposeGouldLongRamps(
             _extractRawRamps(idxs, eDb, subSegments, printedChangeBeats), idxs, eDb, printedChangeBeats, bpb
         )
+    rawRamps = _trimSilentRampEdges(rawRamps, hasNotes, printedChangeBeats)
     chosenVis = _selectVisiblePrintRamps(rawRamps, idxs, nBeats, bpb, baroqueW=baroqueW)
     return _materializeSphereHairpins(rawRamps, chosenVis, beatPlaybackDynamics, beatSpans, leadInstrumentId, nBeats)
 
