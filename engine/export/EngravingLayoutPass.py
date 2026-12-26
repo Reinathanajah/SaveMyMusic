@@ -470,3 +470,62 @@ def patchMsczLayoutStyle(
             tmpPath.unlink()
         raise
     return True
+
+
+def _mergeActiveDivSpans(evts: list[_MeasureEvent], measureDivs: int) -> list[tuple[int, int]]:
+    raw = sorted(
+        (max(0, int(e[0])), min(measureDivs, int(e[1])))
+        for e in evts
+        if not e[8] and int(e[1]) > int(e[0])
+    )
+    merged: list[tuple[int, int]] = []
+    for s, e in raw:
+        if s >= e:
+            continue
+        if merged and s <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], e))
+        else:
+            merged.append((s, e))
+    return merged
+
+
+def computeMultiVoiceOverlapDivs(
+    primaryEvts: list[_MeasureEvent],
+    secondaryEvtsList: list[list[_MeasureEvent]],
+    measureDivs: int,
+) -> list[tuple[int, int]]:
+    """Compute sorted non-empty `[s, e)` division spans where primary and secondary voices overlap."""
+    if not primaryEvts or not secondaryEvtsList:
+        return []
+    secAll: list[_MeasureEvent] = [e for seq in secondaryEvtsList for e in seq]
+    if not secAll:
+        return []
+    pSpans = _mergeActiveDivSpans(primaryEvts, measureDivs)
+    sSpans = _mergeActiveDivSpans(secAll, measureDivs)
+    overlaps: list[tuple[int, int]] = []
+    i = j = 0
+    while i < len(pSpans) and j < len(sSpans):
+        lo = max(pSpans[i][0], sSpans[j][0])
+        hi = min(pSpans[i][1], sSpans[j][1])
+        if lo < hi:
+            overlaps.append((lo, hi))
+        if pSpans[i][1] < sSpans[j][1]:
+            i += 1
+        else:
+            j += 1
+    return overlaps
+
+
+def resolveMultiVoiceStemAndSlur(
+    tokStartDiv: int,
+    tokDurDivs: int,
+    isSecondaryVoice: bool,
+    overlapIntervals: list[tuple[int, int]] | None,
+) -> tuple[str | None, str | None]:
+    """Return opposing `(stemDir, slurPlacement)` ONLY on active overlapping multi-voice spans."""
+    if not overlapIntervals:
+        return None, None
+    tokEnd = tokStartDiv + tokDurDivs
+    if any(tokStartDiv < hi and tokEnd > lo for lo, hi in overlapIntervals):
+        return ("down", "below") if isSecondaryVoice else ("up", "above")
+    return None, None

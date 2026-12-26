@@ -126,16 +126,21 @@ def _appendPitchedNotations(
     slurNumber: int,
     hasArt: bool,
     isAdvisoryRedNote: bool = False,
+    slurPlacement: str | None = None,
 ) -> None:
     tieColor = {"color": ADVISORY_RED_HEX} if isAdvisoryRedNote else {}
+    safeSlurNum = str(max(1, min(6, int(slurNumber))))
     if tieStop:
         ET.SubElement(notations, "tied", type="stop", **tieColor)
     if tieStart:
         ET.SubElement(notations, "tied", type="start", **tieColor)
     if slurStop:
-        ET.SubElement(notations, "slur", type="stop", number=str(slurNumber))
+        ET.SubElement(notations, "slur", type="stop", number=safeSlurNum)
     if slurStart:
-        ET.SubElement(notations, "slur", type="start", number=str(slurNumber))
+        slAttrs = {"type": "start", "number": safeSlurNum}
+        if slurPlacement in ("above", "below"):
+            slAttrs["placement"] = slurPlacement
+        ET.SubElement(notations, "slur", **slAttrs)
     if hasArt:
         ET.SubElement(ET.SubElement(notations, "articulations"), articulation)
 
@@ -172,6 +177,7 @@ def _appendNoteNotations(
     fermata: bool, measureRest: bool, isAdvisoryRedNote: bool = False,
     emitTimeMod: bool = False, bracketTuplet: bool = False,
     tupletPlacement: str | None = None, tupletShowNumber: str | None = None,
+    slurPlacement: str | None = None,
 ) -> None:
     hasArt, hasSlur, hasTuplet, hasFermata = _resolveNotationFlags(
         isPitched, chord, tieStop, articulation, slurStart, slurStop, tupletMark, fermata, measureRest, emitTimeMod
@@ -183,7 +189,7 @@ def _appendNoteNotations(
         _appendPitchedNotations(
             notations, tieStart, tieStop, articulation,
             hasSlur and slurStart, hasSlur and slurStop,
-            slurNumber, hasArt, isAdvisoryRedNote=isAdvisoryRedNote,
+            slurNumber, hasArt, isAdvisoryRedNote=isAdvisoryRedNote, slurPlacement=slurPlacement,
         )
     if hasTuplet and tupletMark is not None:
         ET.SubElement(notations, "tuplet", **_buildTupletAttrs(tupletMark, bracketTuplet, tupletPlacement, tupletShowNumber))
@@ -195,7 +201,7 @@ def _appendNoteTimingAndBeams(
     noteEl: ET.Element, isPitched: bool, chord: bool, nType: str, dots: int,
     emitTimeMod: bool, tripletNormalType: str | None, tupletActual: int, tupletNormal: int,
     staffNum: int | None, beams: list[tuple[int, str]] | None, measureRest: bool,
-    accidentalText: str | None = None,
+    accidentalText: str | None = None, stemDir: str | None = None,
 ) -> None:
     if not measureRest:
         ET.SubElement(noteEl, "type").text = nType
@@ -209,6 +215,8 @@ def _appendNoteTimingAndBeams(
         ET.SubElement(tm, "normal-notes").text = str(tupletNormal)
         if tripletNormalType is not None:
             ET.SubElement(tm, "normal-type").text = tripletNormalType
+    if isPitched and stemDir in ("up", "down"):
+        ET.SubElement(noteEl, "stem").text = stemDir
     if staffNum is not None:
         ET.SubElement(noteEl, "staff").text = str(staffNum)
     if isPitched and not chord and beams and nType not in _NON_BEAMABLE_TYPES:
@@ -233,8 +241,11 @@ def _resolveTupletEmission(
 
 def _buildNoteAttributes(
     isPitched: bool, tieStop: bool, playbackDynamicsPct: float | None, isAdvisoryRedNote: bool,
+    hideRest: bool = False,
 ) -> dict[str, str]:
     noteAttrs: dict[str, str] = {}
+    if (not isPitched) and hideRest:
+        noteAttrs["print-object"] = "no"
     if isPitched and isAdvisoryRedNote:
         noteAttrs["color"] = ADVISORY_RED_HEX
     if isPitched and not tieStop and playbackDynamicsPct is not None:
@@ -308,6 +319,7 @@ def _appendNoteElement(
     scoreKeyFifths: int | None = None, hasChordFollowers: bool = False,
     accidentalState: dict[tuple[int | None, str, int], int] | None = None,
     tupletPlacement: str | None = None, tupletShowNumber: str | None = None,
+    stemDir: str | None = None, hideRest: bool = False, slurPlacement: str | None = None,
 ) -> None:
     isPitched = midiPitch is not None
     isGrace = isPitched and (not chord) and (not hasChordFollowers) and (not tieStart) and (not tieStop) and (articulation == "appoggiatura")
@@ -322,7 +334,7 @@ def _appendNoteElement(
     if chord:
         _promoteGraceLeadBeforeChord(measureEl, voice, divs)
 
-    noteEl = ET.SubElement(measureEl, "note", **_buildNoteAttributes(isPitched, tieStop, playbackDynamicsPct, isAdvisoryRedNote))
+    noteEl = ET.SubElement(measureEl, "note", **_buildNoteAttributes(isPitched, tieStop, playbackDynamicsPct, isAdvisoryRedNote, hideRest=hideRest))
     if chord:
         ET.SubElement(noteEl, "chord")
     pitchInfo = _appendPitchOrRest(noteEl, midiPitch, measureRest, keyFifths, keyMode, melodicDir)
@@ -338,11 +350,12 @@ def _appendNoteElement(
     )
     _appendNoteTimingAndBeams(
         noteEl, isPitched, chord, nType, dots, emitTimeMod, tripletNormalType, tupletActual, tupletNormal,
-        staffNum, beams, measureRest, accidentalText=accText,
+        staffNum, beams, measureRest, accidentalText=accText, stemDir=stemDir,
     )
     bracketTuplet = (nType in _NON_BEAMABLE_TYPES) or (not isPitched) or (not beams)
     _appendNoteNotations(
         noteEl, isPitched, chord, tieStart, tieStop, articulation, slurStart, slurStop, slurNumber, effTupletMark,
         fermata, measureRest, isAdvisoryRedNote=isAdvisoryRedNote, emitTimeMod=emitTimeMod,
         bracketTuplet=bracketTuplet, tupletPlacement=tupletPlacement, tupletShowNumber=tupletShowNumber,
+        slurPlacement=slurPlacement,
     )

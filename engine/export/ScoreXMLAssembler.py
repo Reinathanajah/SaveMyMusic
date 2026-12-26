@@ -5,6 +5,7 @@ import xml.etree.ElementTree as ET
 
 from engine.export.DurationDecomposer import _MeasureEvent
 from engine.export.EngravingLayoutPass import (
+    computeMultiVoiceOverlapDivs,
     computePrintedKeyChanges,
     estimateChromaticTension,
     planGrandStaffBarClefs,
@@ -162,6 +163,7 @@ def _emitSecondaryVoices(
     smaps: _ScoreMaps, slurs: list[list[bool]], transposeSemitones: int = 0,
     scoreKeyFifths: int | None = None,
     sharedTupletBeats: set[int] | None = None,
+    multiVoiceOverlaps: list[tuple[int, int]] | None = None,
 ) -> None:
     for v in (2, 3, 4):
         evts = smaps.buckets.get((instId, v, mIdx), [])
@@ -169,17 +171,20 @@ def _emitSecondaryVoices(
             continue
         if transposeSemitones != 0:
             evts = _transposeMeasureEvents(evts, transposeSemitones)
+        safeSlurNum = ((slurOffset + v - 1) % 6) + 1
         _appendBackup(mEl, smaps.measureDivs)
         _emitVoiceMeasure(
             mEl, evts, smaps.measureDivs, voice=voiceOffset + v, timeSigNum=graph.timeSigNum,
             timeSigDen=graph.timeSigDen, divisions=smaps.divisions, slurState=slurs[slurOffset + v - 1],
             staffNum=staffNum, keyFifths=locFifths, keyMode=locMode, emitDynamics=False,
-            slurNumber=slurOffset + v, emitNoteVelocity=smaps.useSphereVelocity,
+            slurNumber=safeSlurNum, emitNoteVelocity=smaps.useSphereVelocity,
             closeSlurAtMeasureEnd=_shouldCloseSlurAtBarEnd(smaps.buckets, instId, v, mIdx, smaps.totalMeasures),
             arpMap=smaps.arpMaps.get((instId, v, mIdx)),
             graceMap=smaps.graceMaps.get((instId, v, mIdx)),
             scoreKeyFifths=scoreKeyFifths,
             sharedTupletBeats=sharedTupletBeats,
+            hideFillerRests=True,
+            multiVoiceOverlaps=multiVoiceOverlaps,
         )
 
 
@@ -338,6 +343,12 @@ def _emitGrandStaffMeasureVoices(
     locFifths, locMode = locKey
     rhMidClefs = planMidMeasureClefs(rhV1, rhClef, smaps.measureDivs, smaps.divisions)
     lhMidClefs = planMidMeasureClefs(lhV1, lhClef, smaps.measureDivs, smaps.divisions)
+    rhMvOverlaps = computeMultiVoiceOverlapDivs(
+        rhV1, [smaps.buckets.get(("piano_rh", v, mIdx), []) for v in (2, 3, 4)], smaps.measureDivs
+    )
+    lhMvOverlaps = computeMultiVoiceOverlapDivs(
+        lhV1, [smaps.buckets.get(("piano_lh", v, mIdx), []) for v in (2, 3, 4)], smaps.measureDivs
+    )
 
     _emitVoiceMeasure(
         mEl, rhV1, smaps.measureDivs, voice=1, timeSigNum=graph.timeSigNum, timeSigDen=graph.timeSigDen,
@@ -355,10 +366,12 @@ def _emitGrandStaffMeasureVoices(
         transientDyns=smaps.transientDynMap.get(("piano_rh", mIdx)),
         scoreKeyFifths=scoreKeyFifths, openOctaveByStaff=openOctaveByStaff, midBarClefs=rhMidClefs,
         sharedTupletBeats=sharedTupletBeats, tupletSimileState=simileRh, wedgeStaffNum=1,
+        multiVoiceOverlaps=rhMvOverlaps,
     )
     _emitSecondaryVoices(
         mEl, "piano_rh", mIdx, voiceOffset=0, staffNum=1, slurOffset=0, locFifths=locFifths, locMode=locMode,
         graph=graph, smaps=smaps, slurs=slurs, scoreKeyFifths=scoreKeyFifths, sharedTupletBeats=sharedTupletBeats,
+        multiVoiceOverlaps=rhMvOverlaps,
     )
     _appendBackup(mEl, smaps.measureDivs)
     _emitVoiceMeasure(
@@ -375,10 +388,12 @@ def _emitGrandStaffMeasureVoices(
         transientDyns=smaps.transientDynMap.get(("piano_lh", mIdx)),
         scoreKeyFifths=scoreKeyFifths, openOctaveByStaff=openOctaveByStaff, midBarClefs=lhMidClefs,
         sharedTupletBeats=sharedTupletBeats, tupletSimileState=simileLh, wedgeStaffNum=1,
+        multiVoiceOverlaps=lhMvOverlaps,
     )
     _emitSecondaryVoices(
         mEl, "piano_lh", mIdx, voiceOffset=4, staffNum=2, slurOffset=4, locFifths=locFifths, locMode=locMode,
         graph=graph, smaps=smaps, slurs=slurs, scoreKeyFifths=scoreKeyFifths, sharedTupletBeats=sharedTupletBeats,
+        multiVoiceOverlaps=lhMvOverlaps,
     )
     endRh = rhMidClefs[max(rhMidClefs)] if rhMidClefs else rhClef
     endLh = lhMidClefs[max(lhMidClefs)] if lhMidClefs else lhClef
@@ -479,6 +494,9 @@ def _writeSingleEnsemblePart(
         _emitEnsembleMeasureHeaders(mEl, mIdx, pIdx, inst.id, mForms, smaps)
 
         v1Evts = _transposeMeasureEvents(smaps.buckets.get((inst.id, 1, mIdx), []), tSemi)
+        partMvOverlaps = computeMultiVoiceOverlapDivs(
+            v1Evts, [smaps.buckets.get((inst.id, v, mIdx), []) for v in (2, 3, 4)], smaps.measureDivs
+        )
         _emitVoiceMeasure(
             mEl, v1Evts, smaps.measureDivs, voice=1, timeSigNum=graph.timeSigNum, timeSigDen=graph.timeSigDen,
             divisions=smaps.divisions, dynState=dynStateP, slurState=slurs[0],
@@ -500,9 +518,11 @@ def _writeSingleEnsemblePart(
             graceMap=smaps.graceMaps.get((inst.id, 1, mIdx)),
             transientDyns=smaps.transientDynMap.get((inst.id, mIdx)),
             scoreKeyFifths=curPrintedFifths, openOctaveByStaff=openOctaveByStaff,
+            multiVoiceOverlaps=partMvOverlaps,
         )
         _emitSecondaryVoices(
             mEl, inst.id, mIdx, voiceOffset=0, staffNum=None, slurOffset=0, locFifths=wFifths, locMode=curLocalKey[1],
             graph=graph, smaps=smaps, slurs=slurs, transposeSemitones=tSemi, scoreKeyFifths=curPrintedFifths,
+            multiVoiceOverlaps=partMvOverlaps,
         )
         _appendBarlineElements(mEl, mForms, location="right")

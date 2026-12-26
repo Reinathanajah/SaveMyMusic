@@ -9,11 +9,8 @@ from engine.export.DurationDecomposer import (
     _computeTupletMarks, _decomposeWithMidpoint, computeTokenEffectiveTempo,
 )
 from engine.export.EngravingLayoutPass import (
-    emitMidBarClefsUpTo,
-    reducePedalActionsAtDiv as _reducePedalActionsAtDiv,
-    resolveChordArticulation,
-    resolveNeighborMelodicDir,
-    resolveTokenTupletStyle,
+    emitMidBarClefsUpTo, reducePedalActionsAtDiv as _reducePedalActionsAtDiv,
+    resolveChordArticulation, resolveMultiVoiceStemAndSlur, resolveNeighborMelodicDir, resolveTokenTupletStyle,
 )
 from engine.export.NoteXMLBuilder import (
     _appendDynamicDirection, _appendNoteElement, _appendOctaveShiftDirection,
@@ -95,6 +92,8 @@ class _MeasureEmitContext:
     sharedTupletBeats: set[int] = field(default_factory=set)
     tupletSimileState: list[object] | None = None
     wedgeStaffNum: int | None = None
+    hideFillerRests: bool = False
+    multiVoiceOverlaps: list[tuple[int, int]] = field(default_factory=list)
     accidentalState: dict[tuple[int | None, str, int], int] = field(default_factory=dict)
     beatPcDirByBeat: dict[int, dict[int, int]] = field(default_factory=dict)
     tiedPitchDir: dict[int, int] = field(default_factory=dict)
@@ -458,12 +457,13 @@ def _emitPlannedToken(
         _appendNoteElement(
             ctx.measureEl, None, cDivs, cType, cDots, ctx.voice, isTriplet=isTrip, tripletNormalType=tNorm,
             tupletMark=tMark, tupletActual=tAct, tupletNormal=tNor, fermata=isFermTok, staffNum=ctx.staffNum,
-            tupletPlacement=tPlace, tupletShowNumber=tShow,
+            tupletPlacement=tPlace, tupletShowNumber=tShow, hideRest=ctx.hideFillerRests,
         )
         return
 
     prevP, nextP = _neighborNotePitches(plan, tokIdx)
     beatPcDir = ctx.beatPcDirByBeat.setdefault(tokPosDiv // max(1, ctx.divisions), {})
+    stemDir, slurPlace = resolveMultiVoiceStemAndSlur(tokPosDiv, cDivs, ctx.hideFillerRests, ctx.multiVoiceOverlaps)
     if ctx.graceMap and tokPosDiv in ctx.graceMap and chordSpecs and not chordSpecs[0][2]:
         appendLeadingGraces(ctx.measureEl, ctx.graceMap[tokPosDiv], ctx.voice, ctx.staffNum, ctx.keyFifths, ctx.keyMode, scoreKeyFifths=ctx.scoreKeyFifths)
     for cPitch, tsStart, tsStop, isChord, cArt, slStart, slStop, dynPct, isRed in chordSpecs:
@@ -477,7 +477,7 @@ def _emitPlannedToken(
             beams=tokBeams if not isChord else None, staffNum=ctx.staffNum,
             keyFifths=ctx.keyFifths, keyMode=ctx.keyMode, playbackDynamicsPct=dynPct, melodicDir=mDir,
             isAdvisoryRedNote=isRed, scoreKeyFifths=ctx.scoreKeyFifths, accidentalState=ctx.accidentalState,
-            tupletPlacement=tPlace, tupletShowNumber=tShow,
+            tupletPlacement=tPlace, tupletShowNumber=tShow, stemDir=stemDir, slurPlacement=slurPlace,
         )
         arpSpec = ctx.arpMap.get((tokPosDiv, cPitch)) if (ctx.arpMap and not tsStop) else None
         if arpSpec is not None:
@@ -517,6 +517,7 @@ def _emitVoiceMeasure(
     midBarClefs: dict[int, tuple[str, str]] | None = None, sharedTupletBeats: set[int] | None = None,
     tupletSimileState: list[object] | None = None, wedgeStaffNum: int | None = None,
     accidentalState: dict[tuple[int | None, str, int], int] | None = None,
+    hideFillerRests: bool = False, multiVoiceOverlaps: list[tuple[int, int]] | None = None,
 ) -> None:
     _validateMeasureGrid(measureDivs, divisions)
     dMap = tuple(d if d is not None else {} for d in (pedalEvents, octaveEvents, unaCordaEvents, hiddenBeatTempos, hiddenBeatDynamics, wedgeStarts, wedgeStops))
@@ -531,6 +532,7 @@ def _emitVoiceMeasure(
         scoreKeyFifths=scoreKeyFifths, openOctaveByStaff=openOctaveByStaff, midBarClefs=midBarClefs or {},
         sharedTupletBeats=sharedTupletBeats or set(), tupletSimileState=tupletSimileState,
         wedgeStaffNum=(staffNum if wedgeStaffNum is None else wedgeStaffNum),
+        hideFillerRests=hideFillerRests, multiVoiceOverlaps=multiVoiceOverlaps or [],
         accidentalState=accidentalState if accidentalState is not None else {},
     )
     if not events:
