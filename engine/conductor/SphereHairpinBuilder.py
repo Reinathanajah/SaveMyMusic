@@ -4,13 +4,14 @@ import math
 
 import numpy as np
 
-from engine.conductor.ExcitationCurve import (  # noqa: F401  (re-exported)
+from engine.conductor.ExcitationCurve import (  # noqa: F401
     _measureBeatSpansAndRms,
     _toMonoAudio,
     computeDeconfoundedExcitationCurve,
 )
-from engine.conductor.HairpinPlaSolver import solvePlane2HairpinPlaDp
+from engine.conductor.HairpinPlaSolver import PlaSegment, extractContinuousPavaRamps, solvePlane2HairpinPlaDp
 from engine.conductor.RoutingPolicy import MUSESOUNDS_1NOTE_DBFS, _MUSESOUNDS_DYN_ORDER
+from engine.conductor.SymbolicLexicon import syncMultibarDynamicTexts
 from engine.conductor.TempoWaveSmoother import _noteBarIndex, _smoothConnectedEnergyWave
 from engine.Schema import CandidateNoteGraph, HairpinEvent, InstrumentationPreset
 from engine.structure.BarGridSSOT import (
@@ -20,12 +21,10 @@ from engine.structure.BarGridSSOT import (
     canonicalSuddenBreakBeats,
 )
 
+_MAX_VISIBLE_WEDGE_BEATS: int = 10
 
-def _buildRampSubSegments(
-    nBeats: int,
-    breakBeats: set[int],
-    printedChangeBeats: set[int],
-) -> list[tuple[int, int]]:
+
+def _buildRampSubSegments(nBeats: int, breakBeats: set[int], printedChangeBeats: set[int]) -> list[tuple[int, int]]:
     validBreaks = {b for b in breakBeats if 0 < b < nBeats}
     suddenCuts = sorted({0, nBeats} | validBreaks)
     subSegments: list[tuple[int, int]] = []
@@ -44,13 +43,7 @@ def _buildRampSubSegments(
 
 
 def _extendMonotonicRamp(
-    idxs: list[int],
-    kChg: int,
-    p: int,
-    bIncl: int,
-    sgn: int,
-    maxSpan: int = 16,
-    maxLookahead: int = 8,
+    idxs: list[int], kChg: int, p: int, bIncl: int, sgn: int, maxSpan: int = 16, maxLookahead: int = 8,
 ) -> int:
     kEnd = kChg
     baseStart = max(p, kChg - 1)
@@ -72,13 +65,7 @@ def _extendMonotonicRamp(
     return kEnd
 
 
-def _pickFohRampStart(
-    kChg: int,
-    kEnd: int,
-    loBound: int,
-    sgn: int,
-    eDb: np.ndarray,
-) -> int:
+def _pickFohRampStart(kChg: int, kEnd: int, loBound: int, sgn: int, eDb: np.ndarray) -> int:
     if kEnd > kChg:
         cand = max(loBound, kChg - 1)
         dStep = sgn * (float(eDb[kChg]) - float(eDb[cand]))
@@ -93,10 +80,7 @@ def _pickFohRampStart(
 
 
 def _extractRawRamps(
-    idxs: list[int],
-    eDb: np.ndarray,
-    subSegments: list[tuple[int, int]],
-    printedChangeBeats: set[int],
+    idxs: list[int], eDb: np.ndarray, subSegments: list[tuple[int, int]], printedChangeBeats: set[int],
 ) -> list[tuple[int, int, int, float, bool]]:
     rawRamps: list[tuple[int, int, int, float, bool]] = []
     lastEmittedEnd = -1
@@ -120,18 +104,56 @@ def _extractRawRamps(
     return rawRamps
 
 
+def _chooseGouldSplitBeat(
+    cur: int, k1: int, sgn: int, idxs: list[int], printedChangeBeats: set[int], bpb: int, maxBeats: int,
+) -> int:
+    lo = cur + 2
+    hi = min(k1 - 2, cur + maxBeats)
+    if hi < lo:
+        return min(k1 - 1, cur + maxBeats)
+    mono = [q for q in range(lo, hi + 1) if sgn * (idxs[q] - idxs[cur]) >= 0 and sgn * (idxs[k1] - idxs[q]) >= 0]
+    cands = mono if mono else list(range(lo, hi + 1))
+    anchors = [q for q in cands if q in printedChangeBeats or (q % bpb == 0 and idxs[q] != idxs[cur])]
+    if anchors:
+        return anchors[-1]
+    barlines = [q for q in cands if q % bpb == 0]
+    return barlines[-1] if barlines else cands[len(cands) // 2]
+
+
+def _decomposeGouldLongRamps(
+    ramps: list[tuple[int, int, int, float, bool]],
+    idxs: list[int],
+    curveDb: np.ndarray,
+    printedChangeBeats: set[int],
+    bpb: int,
+    maxBeats: int = _MAX_VISIBLE_WEDGE_BEATS,
+) -> list[tuple[int, int, int, float, bool]]:
+    out: list[tuple[int, int, int, float, bool]] = []
+    for k0, k1, sgn, dDb, endsP in ramps:
+        if (k1 - k0) <= maxBeats:
+            if sgn * (idxs[k1] - idxs[k0]) >= 0:
+                out.append((k0, k1, sgn, dDb, endsP))
+            continue
+        cur = k0
+        while (k1 - cur) > maxBeats:
+            cut = _chooseGouldSplitBeat(cur, k1, sgn, idxs, printedChangeBeats, bpb, maxBeats)
+            if cut <= cur:
+                break
+            if sgn * (idxs[cut] - idxs[cur]) >= 0:
+                out.append((cur, cut, sgn, max(0.5, float(sgn) * (float(curveDb[cut]) - float(curveDb[cur]))), cut in printedChangeBeats))
+            cur = cut
+        if (k1 - cur) >= 2 and sgn * (idxs[k1] - idxs[cur]) >= 0:
+            out.append((cur, k1, sgn, max(0.5, float(sgn) * (float(curveDb[k1]) - float(curveDb[cur]))), endsP))
+    return out
+
+
 def _isVisibleRampEligible(dRungs: int, spanB: int, dRms: float, endsPrinted: bool) -> bool:
-    if not math.isfinite(dRms) or spanB < 2 or dRungs < 1 or dRms < 2.8:
+    if not math.isfinite(dRms) or spanB < 2 or spanB > _MAX_VISIBLE_WEDGE_BEATS or dRungs < 1 or dRms < 2.8:
         return False
     return (dRungs >= 2) or dRms >= 3.2 or endsPrinted
 
 
-def _conflictsWithVisible(
-    k0: int,
-    k1: int,
-    sgn: int,
-    chosenSpans: list[tuple[int, int, int]],
-) -> bool:
+def _conflictsWithVisible(k0: int, k1: int, sgn: int, chosenSpans: list[tuple[int, int, int]]) -> bool:
     for vk0, vk1, vsgn in chosenSpans:
         if k0 < vk1 and vk0 < k1:
             return True
@@ -144,13 +166,8 @@ def _conflictsWithVisible(
 
 
 def _selectVisiblePrintRamps(
-    rawRamps: list[tuple[int, int, int, float, bool]],
-    idxs: list[int],
-    nBeats: int,
-    bpb: int,
+    rawRamps: list[tuple[int, int, int, float, bool]], idxs: list[int], nBeats: int, bpb: int,
 ) -> set[int]:
-    nBarsEst = max(1, int(math.ceil(nBeats / float(bpb))))
-    maxVisible = max(4, int(round(nBarsEst * 0.22)))
     visCandidates = [
         (dRms + 1.4 * abs(idxs[k1] - idxs[k0]) + (1.2 if endsP else 0.0) + 0.15 * (k1 - k0), ri)
         for ri, (k0, k1, _sgn, dRms, endsP) in enumerate(rawRamps)
@@ -159,20 +176,11 @@ def _selectVisiblePrintRamps(
     visCandidates.sort(key=lambda x: -x[0])
     chosenVis: set[int] = set()
     chosenSpans: list[tuple[int, int, int]] = []
-    secBeats = 32 * bpb if nBarsEst > 64 else 0
-    secCap = max(2, int(round(32 * 0.22))) if secBeats > 0 else maxVisible
-    secCounts: dict[int, int] = {}
     for _, ri in visCandidates:
-        if len(chosenVis) >= maxVisible:
-            break
         k0, k1, sgn = rawRamps[ri][0], rawRamps[ri][1], rawRamps[ri][2]
-        secIdx = (k0 // secBeats) if secBeats > 0 else 0
-        if secCounts.get(secIdx, 0) >= secCap:
-            continue
         if not _conflictsWithVisible(k0, k1, sgn, chosenSpans):
             chosenVis.add(ri)
             chosenSpans.append((k0, k1, sgn))
-            secCounts[secIdx] = secCounts.get(secIdx, 0) + 1
     return chosenVis
 
 
@@ -210,8 +218,7 @@ def _materializeSphereHairpins(
         nPerform += int(not isVis)
         coveredInterior.update(range(k0 + 1, k1))
 
-    nKnots = 0
-    lastLv: str | None = None
+    nKnots, lastLv = 0, None
     for k in range(nBeats):
         if k not in coveredInterior and beatPlaybackDynamics[k] != lastLv:
             nKnots += 1
@@ -219,11 +226,52 @@ def _materializeSphereHairpins(
     return hairpins, nPrint, nPerform, nKnots
 
 
+def _pruneOscillatingRamps(
+    ramps: list[tuple[int, int, int, float, bool]],
+) -> list[tuple[int, int, int, float, bool]]:
+    out: list[tuple[int, int, int, float, bool]] = []
+    for cur in ramps:
+        if out:
+            prev = out[-1]
+            oppSign = prev[2] != cur[2]
+            closeGap = (cur[0] - prev[1]) <= 2
+            bothShort = (prev[1] - prev[0]) <= 3 and (cur[1] - cur[0]) <= 3
+            if oppSign and closeGap and bothShort and min(prev[3], cur[3]) < 4.5:
+                if cur[3] > prev[3]:
+                    out[-1] = cur
+                continue
+        out.append(cur)
+    return out
+
+
+def _mergePlaAndPavaRamps(
+    plaSegs: list[PlaSegment],
+    pavaRamps: list[tuple[int, int, int, float]],
+    idxs: list[int],
+    printedChangeBeats: set[int],
+) -> list[tuple[int, int, int, float, bool]]:
+    merged: list[tuple[int, int, int, float, bool]] = []
+    for seg in plaSegs:
+        if seg.regime != "R" or seg.endBeat <= seg.startBeat + 1:
+            continue
+        sgn = 1 if seg.endRank > seg.startRank else -1
+        signedDelta = float(sgn) * float(seg.deltaDb)
+        if sgn * (idxs[seg.endBeat] - idxs[seg.startBeat]) >= 0 and math.isfinite(signedDelta) and signedDelta >= 1.5:
+            merged.append((seg.startBeat, seg.endBeat, sgn, signedDelta, seg.endBeat in printedChangeBeats))
+    for sB, eB, sgn, signedDelta in pavaRamps:
+        if sgn * (idxs[eB] - idxs[sB]) >= 0 and not any(sB < me and ms < eB for ms, me, _, _, _ in merged):
+            merged.append((sB, eB, sgn, signedDelta, eB in printedChangeBeats))
+    merged.sort(key=lambda x: x[0])
+    return _pruneOscillatingRamps(merged)
+
+
 def _extractPlaRawRamps(
     excCurveLDyn: np.ndarray,
+    hasNotes: np.ndarray | None,
     idxs: list[int],
     breakBeats: set[int],
     printedChangeBeats: set[int],
+    bpb: int,
 ) -> list[tuple[int, int, int, float, bool]]:
     table = MUSESOUNDS_1NOTE_DBFS["hammered_plucked_poly"]
     levelDbs = np.array([table[lv] for lv in _MUSESOUNDS_DYN_ORDER], dtype=np.float64)
@@ -233,19 +281,13 @@ def _extractPlaRawRamps(
     lSlice = np.asarray(excCurveLDyn[:nBeats], dtype=np.float64)
     if not np.all(np.isfinite(lSlice)):
         return []
+    act = np.asarray(hasNotes[:nBeats], dtype=bool) if (hasNotes is not None and len(hasNotes) >= nBeats) else np.ones(nBeats, dtype=bool)
     medShift = float(np.median(levelDbs[np.asarray(idxs[:nBeats], dtype=np.int64)]) - np.median(lSlice))
-    segs = solvePlane2HairpinPlaDp(lSlice + medShift, np.ones(nBeats, dtype=bool), levelDbs, breakBeats)
-    ramps: list[tuple[int, int, int, float, bool]] = []
-    for seg in segs:
-        if seg.regime != "R" or seg.endBeat <= seg.startBeat + 1:
-            continue
-        sgn = 1 if seg.endRank > seg.startRank else -1
-        if idxs[seg.endBeat] == idxs[seg.startBeat] or sgn * (idxs[seg.endBeat] - idxs[seg.startBeat]) <= 0:
-            continue
-        signedDelta = float(sgn) * float(seg.deltaDb)
-        if math.isfinite(signedDelta) and signedDelta > 0.0:
-            ramps.append((seg.startBeat, seg.endBeat, sgn, signedDelta, seg.endBeat in printedChangeBeats))
-    return ramps
+    shifted = lSlice + medShift
+    plaSegs = solvePlane2HairpinPlaDp(shifted, act, levelDbs, breakBeats)
+    pavaRamps = extractContinuousPavaRamps(shifted, act, breakBeats, minDeltaDb=1.5, minSpan=2)
+    merged = _mergePlaAndPavaRamps(plaSegs, pavaRamps, idxs, printedChangeBeats)
+    return _decomposeGouldLongRamps(merged, idxs, shifted, printedChangeBeats, bpb)
 
 
 def buildDualEntitySphereHairpins(
@@ -258,54 +300,41 @@ def buildDualEntitySphereHairpins(
     beatsPerBar: int,
     leadInstrumentId: str,
     excCurveLDyn: np.ndarray | None = None,
+    hasNotes: np.ndarray | None = None,
 ) -> tuple[list[HairpinEvent], int, int, int]:
-    """WP1 Dual-Entity 3D Sphere (`Sphere_Print` + `Sphere_Perform`) Hairpin & Knot Synthesizer."""
+    """Dual-Entity 3-Law Gradual Hairpin Synthesizer (`Sphere_Print <= 10 beats` + `Sphere_Perform` hidden)."""
     nBeats = min(len(beatPlaybackDynamics), len(beatSpans), len(smoothBeatRmsDb))
     if nBeats < 3 or not leadInstrumentId:
         return [], 0, 0, 0
-
     lvToIdx = {lv: i for i, lv in enumerate(_MUSESOUNDS_DYN_ORDER)}
     mfIdx = lvToIdx.get("mf", len(_MUSESOUNDS_DYN_ORDER) // 2)
     idxs = [lvToIdx.get(beatPlaybackDynamics[k], mfIdx) for k in range(nBeats)]
     eDb = np.asarray(smoothBeatRmsDb[:nBeats], dtype=np.float64)
     bpb = max(1, int(beatsPerBar))
-
-    breakBeats = {b for b in suddenBeats if 0 < b < nBeats} | {
-        m * bpb for m in suddenBars if 0 < m * bpb < nBeats
-    }
+    breakBeats = {b for b in suddenBeats if 0 < b < nBeats} | {m * bpb for m in suddenBars if 0 < m * bpb < nBeats}
     printedChangeBeats = {
-        mI * bpb
-        for mI in range(1, len(printedBarDyns))
+        mI * bpb for mI in range(1, len(printedBarDyns))
         if printedBarDyns[mI] != printedBarDyns[mI - 1] and 0 < mI * bpb < nBeats
     }
     if excCurveLDyn is not None and len(excCurveLDyn) >= nBeats:
-        rawRamps = _extractPlaRawRamps(excCurveLDyn, idxs, breakBeats, printedChangeBeats)
+        rawRamps = _extractPlaRawRamps(excCurveLDyn, hasNotes, idxs, breakBeats, printedChangeBeats, bpb)
     else:
         subSegments = _buildRampSubSegments(nBeats, breakBeats, printedChangeBeats)
-        rawRamps = _extractRawRamps(idxs, eDb, subSegments, printedChangeBeats)
+        rawRamps = _decomposeGouldLongRamps(
+            _extractRawRamps(idxs, eDb, subSegments, printedChangeBeats), idxs, eDb, printedChangeBeats, bpb
+        )
     chosenVis = _selectVisiblePrintRamps(rawRamps, idxs, nBeats, bpb)
-    return _materializeSphereHairpins(
-        rawRamps, chosenVis, beatPlaybackDynamics, beatSpans, leadInstrumentId, nBeats
-    )
+    return _materializeSphereHairpins(rawRamps, chosenVis, beatPlaybackDynamics, beatSpans, leadInstrumentId, nBeats)
 
 
-def _updateEarliestBarDyn(
-    slots: list[tuple[float, str] | None],
-    mI: int,
-    onsetSec: float,
-    dynamic: str,
-) -> None:
+def _updateEarliestBarDyn(slots: list[tuple[float, str] | None], mI: int, onsetSec: float, dynamic: str) -> None:
     prev = slots[mI]
     if prev is None or onsetSec < prev[0]:
         slots[mI] = (onsetSec, dynamic)
 
 
 def _extractPrintedBarDyns(
-    graph: CandidateNoteGraph,
-    preset: InstrumentationPreset,
-    leadId: str,
-    nBars: int,
-    beatsPerBar: int,
+    graph: CandidateNoteGraph, preset: InstrumentationPreset, leadId: str, nBars: int, beatsPerBar: int,
 ) -> list[str]:
     if nBars <= 0:
         return []
@@ -332,22 +361,18 @@ def _extractPrintedBarDyns(
 def _extractSyncBreakpoints(gcRep: dict, nBeats: int) -> tuple[set[int], set[int]]:
     tempoBps = list(gcRep.get("suddenTempoBreakpoints") or []) + list(gcRep.get("sudden_tempo_breakpoints") or [])
     dynBps = list(gcRep.get("suddenDynamicBreakpoints") or []) + list(gcRep.get("sudden_dynamic_breakpoints") or [])
-    suddenBeats = {int(x) for x in tempoBps if 0 <= int(x) < nBeats}
-    suddenBars = {int(x) - 1 for x in dynBps if int(x) >= 1}
-    return suddenBeats, suddenBars
+    return {int(x) for x in tempoBps if 0 <= int(x) < nBeats}, {int(x) - 1 for x in dynBps if int(x) >= 1}
 
 
 def _updateSyncReportCounts(gcRep: dict, nPrint: int, nPerf: int, nKnots: int | None = None) -> None:
     hasSnake = any(k in gcRep for k in ("sphere_print_hairpins", "sudden_tempo_breakpoints", "sudden_dynamic_breakpoints"))
     hasCamel = any(k in gcRep for k in ("spherePrintHairpins", "suddenTempoBreakpoints", "suddenDynamicBreakpoints"))
     if hasSnake and not hasCamel:
-        gcRep["sphere_print_hairpins"] = nPrint
-        gcRep["sphere_perform_hairpins"] = nPerf
+        gcRep["sphere_print_hairpins"], gcRep["sphere_perform_hairpins"] = nPrint, nPerf
         if nKnots is not None:
             gcRep["sphere_perform_knots"] = nKnots
     else:
-        gcRep["spherePrintHairpins"] = nPrint
-        gcRep["spherePerformHairpins"] = nPerf
+        gcRep["spherePrintHairpins"], gcRep["spherePerformHairpins"] = nPrint, nPerf
         if nKnots is not None:
             gcRep["spherePerformKnots"] = nKnots
 
@@ -374,25 +399,20 @@ def _selectSyncLeadInstrument(preset: InstrumentationPreset, graph: CandidateNot
             counts[n.instrumentId] += 1
     pair = _twoStaffPair(ids)
     if pair is not None:
-        rhId, lhId = pair
-        return lhId if (counts[rhId] == 0 and counts[lhId] > 0) else rhId
+        return pair[1] if (counts[pair[0]] == 0 and counts[pair[1]] > 0) else pair[0]
     return max(ids, key=lambda i: counts[i])
 
 
 def syncDualEntitySphereHairpins(
-    graph: CandidateNoteGraph,
-    audio: np.ndarray,
-    preset: InstrumentationPreset,
-    sampleRate: int = 44100,
+    graph: CandidateNoteGraph, audio: np.ndarray, preset: InstrumentationPreset, sampleRate: int = 44100,
 ) -> CandidateNoteGraph:
-    """Re-synchronize `Sphere_Print` + `Sphere_Perform` hairpins after F25 RMS calibration."""
+    """Re-synchronize `Sphere_Print` + `Sphere_Perform` hairpins & multi-bar `cresc.`/`dim.` after RMS calibration."""
     if graph.timeSigDen <= 0 or graph.timeSigNum <= 0:
         raise ValueError(f"Invalid time signature {graph.timeSigNum}/{graph.timeSigDen}")
     nBeats = len(graph.beatPlaybackDynamics)
     leadId = _selectSyncLeadInstrument(preset, graph)
     if leadId is None or nBeats < 3 or len(graph.beatTimesSec) < 2:
         return graph
-
     barBounds = canonicalBarBoundsFromGraph(graph)
     barBeatRanges = canonicalBarBeatRanges(barBounds, graph.beatTimesSec, nBeats)
     beatsPerBar = canonicalMedianBeatsPerBar(barBeatRanges, int(graph.timeSigNum), int(graph.timeSigDen))
@@ -402,47 +422,35 @@ def syncDualEntitySphereHairpins(
     gcRep = dict(graph.globalControllerReport or {})
     suddenBeats, suddenBars = _extractSyncBreakpoints(gcRep, nBeats)
     smoothBeatRmsDb = _smoothConnectedEnergyWave(rawBeatRmsDb, suddenBeats, suddenBars, beatsPerBar, 1.35)
-    nBars = max(1, len(barBounds))
-    printedBarDyns = _extractPrintedBarDyns(graph, preset, leadId, nBars, beatsPerBar)
+    printedBarDyns = _extractPrintedBarDyns(graph, preset, leadId, max(1, len(barBounds)), beatsPerBar)
     breakBeats = canonicalSuddenBreakBeats(suddenBeats, suddenBars, barBeatRanges, nBeats, beatsPerBar)
-    excCurveLDyn, _, _ = computeDeconfoundedExcitationCurve(graph.notes, graph.pedals, beatSpans, smoothBeatRmsDb, breakBeats)
-
+    excCurveLDyn, _, hasNotes = computeDeconfoundedExcitationCurve(graph.notes, graph.pedals, beatSpans, smoothBeatRmsDb, breakBeats)
     hpList, nPrint, nPerf, nKnots = buildDualEntitySphereHairpins(
-        beatPlaybackDynamics=graph.beatPlaybackDynamics,
-        beatSpans=beatSpans,
-        smoothBeatRmsDb=smoothBeatRmsDb,
-        printedBarDyns=printedBarDyns,
-        suddenBeats=suddenBeats,
-        suddenBars=suddenBars,
-        beatsPerBar=beatsPerBar,
-        leadInstrumentId=leadId,
-        excCurveLDyn=excCurveLDyn,
+        graph.beatPlaybackDynamics, beatSpans, smoothBeatRmsDb, printedBarDyns,
+        suddenBeats, suddenBars, beatsPerBar, leadId, excCurveLDyn=excCurveLDyn, hasNotes=hasNotes,
     )
     _updateSyncReportCounts(gcRep, nPrint, nPerf, nKnots)
-    keptOther = [
-        h
-        for h in graph.hairpins
-        if h.instrumentId != leadId and h.source not in ("sphere_print", "sphere_perform")
-    ]
-    merged = sorted(keptOther + hpList, key=lambda h: (h.startSec, h.instrumentId))
-    return graph.model_copy(update={"hairpins": merged, "globalControllerReport": gcRep})
+    keptOther = [h for h in graph.hairpins if h.instrumentId != leadId and h.source not in ("sphere_print", "sphere_perform")]
+    updated = graph.model_copy(
+        update={"hairpins": sorted(keptOther + hpList, key=lambda h: (h.startSec, h.instrumentId)), "globalControllerReport": gcRep}
+    )
+    return syncMultibarDynamicTexts(updated, preset)
 
 
 def _mapSecToBeatIdx(sec: float, btsArr: np.ndarray, tempoBpm: float, nB: int) -> int:
     if btsArr.size >= 2:
         return max(0, min(nB - 1, int(np.argmin(np.abs(btsArr - sec)))))
-    spb = 60.0 / max(20.0, float(tempoBpm))
-    return max(0, min(nB - 1, int(round(sec / spb))))
+    return max(0, min(nB - 1, int(round(sec / (60.0 / max(20.0, float(tempoBpm)))))))
 
 
-def _isHairpinMonotonic(wedgeType: str, ranks: list[int]) -> bool:
+def _isHairpinMonotonic(wedgeType: str, ranks: list[int], allowFlat: bool = False) -> bool:
     if len(ranks) < 2:
         return False
     r0, r1 = ranks[0], ranks[-1]
     if wedgeType == "crescendo":
-        return r1 > r0 and all(ranks[i] <= ranks[i + 1] for i in range(len(ranks) - 1))
+        return ((r1 >= r0) if allowFlat else (r1 > r0)) and all(ranks[i] <= ranks[i + 1] for i in range(len(ranks) - 1))
     if wedgeType == "diminuendo":
-        return r1 < r0 and all(ranks[i] >= ranks[i + 1] for i in range(len(ranks) - 1))
+        return ((r1 <= r0) if allowFlat else (r1 < r0)) and all(ranks[i] >= ranks[i + 1] for i in range(len(ranks) - 1))
     return False
 
 
@@ -450,12 +458,7 @@ def _windowPrintedRanks(notes: list, tLo: float, tHi: float, lvlRank: dict[str, 
     return [lvlRank.get(n.dynamic, mfIdx) for n in notes if tLo <= n.onsetSec <= tHi]
 
 
-def _isVisiblePrintedConsistent(
-    hp: HairpinEvent,
-    graph: CandidateNoteGraph,
-    lvlRank: dict[str, int],
-    mfIdx: int,
-) -> bool:
+def _isVisiblePrintedConsistent(hp: HairpinEvent, graph: CandidateNoteGraph, lvlRank: dict[str, int], mfIdx: int) -> bool:
     if hp.hidden or not graph.notes:
         return True
     cand = [n for n in graph.notes if n.instrumentId == hp.instrumentId] or graph.notes
@@ -464,18 +467,12 @@ def _isVisiblePrintedConsistent(
     if not startRanks or not endRanks:
         return True
     pr0, pr1 = startRanks[0], endRanks[-1]
-    if hp.wedgeType == "crescendo" and pr1 < pr0:
-        return False
-    if hp.wedgeType == "diminuendo" and pr1 > pr0:
-        return False
-    return True
+    return not ((hp.wedgeType == "crescendo" and pr1 < pr0) or (hp.wedgeType == "diminuendo" and pr1 > pr0))
 
 
 def _applyReconciledHairpins(graph: CandidateNoteGraph, reconciled: list[HairpinEvent]) -> CandidateNoteGraph:
-    sameLen = len(reconciled) == len(graph.hairpins)
-    if sameLen and all(
-        a.startDynamic == b.startDynamic and a.endDynamic == b.endDynamic
-        for a, b in zip(reconciled, graph.hairpins)
+    if len(reconciled) == len(graph.hairpins) and all(
+        a.startDynamic == b.startDynamic and a.endDynamic == b.endDynamic for a, b in zip(reconciled, graph.hairpins)
     ):
         return graph
     updates: dict = {"hairpins": reconciled}
@@ -487,7 +484,7 @@ def _applyReconciledHairpins(graph: CandidateNoteGraph, reconciled: list[Hairpin
 
 
 def reconcileHairpinsToCalibratedDynamics(graph: CandidateNoteGraph) -> CandidateNoteGraph:
-    """Drop hairpins contradicting calibrated knot/printed dynamics and refresh surviving hairpin labels."""
+    """Drop hairpins contradicting calibrated knot/printed dynamics while preserving sub-rung hidden ramps."""
     if not graph.hairpins or not graph.beatPlaybackDynamics:
         return graph
     lvlRank = {lv: idx for idx, lv in enumerate(_MUSESOUNDS_DYN_ORDER)}
@@ -499,7 +496,7 @@ def reconcileHairpinsToCalibratedDynamics(graph: CandidateNoteGraph) -> Candidat
         k0 = _mapSecToBeatIdx(hp.startSec, btsArr, graph.tempoBpm, nB)
         k1 = max(k0, _mapSecToBeatIdx(hp.endSec, btsArr, graph.tempoBpm, nB))
         ranks = [lvlRank.get(graph.beatPlaybackDynamics[k], mfIdx) for k in range(k0, k1 + 1)]
-        if not _isHairpinMonotonic(hp.wedgeType, ranks) or not _isVisiblePrintedConsistent(hp, graph, lvlRank, mfIdx):
+        if not _isHairpinMonotonic(hp.wedgeType, ranks, allowFlat=bool(hp.hidden)) or not _isVisiblePrintedConsistent(hp, graph, lvlRank, mfIdx):
             continue
         reconciled.append(hp.model_copy(update={"startDynamic": graph.beatPlaybackDynamics[k0], "endDynamic": graph.beatPlaybackDynamics[k1]}))
     return _applyReconciledHairpins(graph, reconciled)

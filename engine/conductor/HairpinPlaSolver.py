@@ -1,4 +1,4 @@
-"""Plane-2 Penalized 3-Regime Piecewise-Linear Approximation (PLA) DP for continuous hairpins."""
+"""Plane-2 3-Law Gradual Hairpin Solver: Phrase Cutting, Exact PAVA, Persistence & Half-Open PLA DP."""
 from __future__ import annotations
 
 import math
@@ -16,6 +16,143 @@ class PlaSegment:
     startRank: int
     endRank: int
     deltaDb: float
+
+
+def _estimateNoiseSigma(arr: np.ndarray, act: np.ndarray) -> float:
+    n = min(len(arr), len(act))
+    diffs = [abs(float(arr[k + 1] - arr[k])) for k in range(n - 1) if act[k] and act[k + 1]]
+    if not diffs:
+        return 0.5
+    return max(0.35, (1.4826 * float(np.median(diffs))) / math.sqrt(2.0))
+
+
+def _pavaIsotonic(y: np.ndarray, w: np.ndarray, increasing: bool = True) -> np.ndarray:
+    m = len(y)
+    if m <= 1:
+        return np.asarray(y, dtype=np.float64).copy()
+    blocks: list[list[float]] = []
+    for i in range(m):
+        wi = max(1e-6, float(w[i]))
+        blocks.append([float(y[i]) * wi, wi, float(i), float(i)])
+        while len(blocks) >= 2:
+            prevM = blocks[-2][0] / blocks[-2][1]
+            curM = blocks[-1][0] / blocks[-1][1]
+            viol = (prevM > curM) if increasing else (prevM < curM)
+            if not viol:
+                break
+            bCur = blocks.pop()
+            blocks[-1][0] += bCur[0]
+            blocks[-1][1] += bCur[1]
+            blocks[-1][3] = bCur[3]
+    out = np.empty(m, dtype=np.float64)
+    for swy, sw, sIdx, eIdx in blocks:
+        out[int(sIdx) : int(eIdx) + 1] = swy / sw
+    return out
+
+
+def _stepUndecidedTrend(
+    i: int,
+    v: float,
+    m: int,
+    deltaProm: float,
+    minIdx: int,
+    minVal: float,
+    maxIdx: int,
+    maxVal: float,
+    inflections: list[int],
+) -> tuple[int, int, float, int, float, int, float]:
+    if v < minVal:
+        minIdx, minVal = i, v
+    if v > maxVal:
+        maxIdx, maxVal = i, v
+    if v - minVal >= deltaProm:
+        if 0 < minIdx < m - 1:
+            inflections.append(minIdx)
+        return 1, minIdx, minVal, maxIdx, maxVal, i, v
+    if maxVal - v >= deltaProm:
+        if 0 < maxIdx < m - 1:
+            inflections.append(maxIdx)
+        return -1, minIdx, minVal, maxIdx, maxVal, i, v
+    return 0, minIdx, minVal, maxIdx, maxVal, i, v
+
+
+def _findPersistentInflections(ySeg: np.ndarray, deltaProm: float) -> list[int]:
+    m = len(ySeg)
+    if m < 3:
+        return []
+    inflections: list[int] = []
+    trend = 0
+    minIdx = maxIdx = extIdx = 0
+    minVal = maxVal = extVal = float(ySeg[0])
+    for i in range(1, m):
+        v = float(ySeg[i])
+        if trend == 0:
+            trend, minIdx, minVal, maxIdx, maxVal, extIdx, extVal = _stepUndecidedTrend(
+                i, v, m, deltaProm, minIdx, minVal, maxIdx, maxVal, inflections
+            )
+            continue
+        if (trend > 0 and v > extVal) or (trend < 0 and v < extVal):
+            extIdx, extVal = i, v
+        elif trend * (extVal - v) >= deltaProm:
+            if 0 < extIdx < m - 1:
+                inflections.append(extIdx)
+            trend, extIdx, extVal = -trend, i, v
+    ordered = sorted(set(inflections))
+    pruned: list[int] = []
+    for idx in ordered:
+        if pruned and (idx - pruned[-1]) < 3:
+            pruned.pop()
+        else:
+            pruned.append(idx)
+    return pruned
+
+
+def _collectActivePhraseSpans(n: int, act: np.ndarray, breakBeats: set[int]) -> list[tuple[int, int]]:
+    cuts = {0, n} | {b for b in breakBeats if 0 < b < n}
+    k = 0
+    while k < n:
+        if not act[k]:
+            runEnd = k + 1
+            while runEnd < n and not act[runEnd]:
+                runEnd += 1
+            if (runEnd - k) >= 2:
+                cuts.add(k)
+                cuts.add(runEnd)
+            k = runEnd
+        else:
+            k += 1
+    ordered = sorted(cuts)
+    spans: list[tuple[int, int]] = []
+    for a, b in zip(ordered[:-1], ordered[1:]):
+        if b - a >= 2 and bool(np.any(act[a:b])):
+            spans.append((a, b))
+    return spans
+
+
+def _buildMonotoneSubPhrases(
+    arr: np.ndarray,
+    act: np.ndarray,
+    wAll: np.ndarray,
+    breakBeats: set[int],
+    sigmaEps: float,
+) -> list[tuple[int, int, np.ndarray, np.ndarray]]:
+    n = min(len(arr), len(act))
+    deltaProm = max(2.0 * sigmaEps, 1.8)
+    subPhrases: list[tuple[int, int, np.ndarray, np.ndarray]] = []
+    for a, b in _collectActivePhraseSpans(n, act, breakBeats):
+        segY = arr[a:b]
+        infl = _findPersistentInflections(segY, deltaProm)
+        knots = [0, *infl, len(segY) - 1]
+        for uRel, vRel in zip(knots[:-1], knots[1:]):
+            if vRel - uRel < 1:
+                continue
+            u, v = a + uRel, a + vRel
+            subY = arr[u : v + 1]
+            subW = wAll[u : v + 1]
+            inc = float(subY[-1]) >= float(subY[0])
+            isoY = _pavaIsotonic(subY, subW, increasing=inc)
+            subPhrases.append((u, v, isoY, subW))
+    return subPhrases
 
 
 def _buildPrefixSums(y: np.ndarray, w: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -36,9 +173,12 @@ def _linearSseO1(
     y0: float,
     y1: float,
     prefixes: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray],
+    includeEnd: bool = False,
 ) -> float:
     pW, pWY, pWY2, pWT, pWT2, pWTY = prefixes
-    eExcl = e + 1
+    eExcl = (e + 1) if includeEnd else e
+    if eExcl <= s:
+        return 0.0
     sw = float(pW[eExcl] - pW[s])
     if sw <= 1e-9:
         return 0.0
@@ -65,6 +205,7 @@ def _linearSseO1(
 def _tryRampTransitions(
     s: int,
     e: int,
+    m: int,
     r0: int,
     baseCost: float,
     rawDelta: float,
@@ -77,13 +218,14 @@ def _tryRampTransitions(
 ) -> None:
     y0 = float(levelDbs[r0])
     span = float(e - s)
+    incEnd = e == (m - 1)
     for r1 in range(len(levelDbs)):
         if r1 == r0:
             continue
         y1 = float(levelDbs[r1])
         if (y1 - y0) * rawDelta <= 0.0 or abs(y1 - y0) / span < minSlopeDbPerBeat:
             continue
-        rCost = baseCost + _linearSseO1(s, e, y0, y1, prefixes) + lambdaRamp
+        rCost = baseCost + _linearSseO1(s, e, y0, y1, prefixes, includeEnd=incEnd) + lambdaRamp
         if rCost < dp[e, r1]:
             dp[e, r1] = rCost
             back[(e, r1)] = (s, r0, "R")
@@ -133,11 +275,10 @@ def _solveSingleSegmentPla(
     inf = 1e18
     dp = np.full((m, nLv), inf, dtype=np.float64)
     back: dict[tuple[int, int], tuple[int, int, Literal["P", "R"]]] = {}
-
-    for r in range(nLv):
-        dp[0, r] = float(wSeg[0]) * ((float(ySeg[0]) - float(levelDbs[r])) ** 2)
+    dp[0, :] = 0.0
 
     for e in range(1, m):
+        incEnd = e == (m - 1)
         for s in range(max(0, e - maxSpan), e):
             rawDelta = float(ySeg[e] - ySeg[s])
             canRamp = (e - s) >= 2 and abs(rawDelta) >= minRampDeltaDb
@@ -146,13 +287,13 @@ def _solveSingleSegmentPla(
                 if baseCost >= inf * 0.5:
                     continue
                 y0 = float(levelDbs[r0])
-                pCost = baseCost + _linearSseO1(s, e, y0, y0, prefixes) + lambdaPlateau
+                pCost = baseCost + _linearSseO1(s, e, y0, y0, prefixes, includeEnd=incEnd) + lambdaPlateau
                 if pCost < dp[e, r0]:
                     dp[e, r0] = pCost
                     back[(e, r0)] = (s, r0, "P")
                 if canRamp:
                     _tryRampTransitions(
-                        s, e, r0, baseCost, rawDelta, levelDbs, prefixes, lambdaRamp, minSlopeDbPerBeat, dp, back
+                        s, e, m, r0, baseCost, rawDelta, levelDbs, prefixes, lambdaRamp, minSlopeDbPerBeat, dp, back
                     )
 
     return _reconstructPlaSegments(ySeg, segOffset, int(np.argmin(dp[m - 1])), back)
@@ -164,12 +305,12 @@ def solvePlane2HairpinPlaDp(
     levelDbs: np.ndarray,
     breakBeats: set[int],
     maxSpan: int = 24,
-    lambdaPlateau: float = 4.0,
-    lambdaRamp: float = 10.0,
+    lambdaPlateau: float | None = None,
+    lambdaRamp: float | None = None,
     minSlopeDbPerBeat: float = 0.45,
     minRampDeltaDb: float = 2.4,
 ) -> list[PlaSegment]:
-    """Exact O(N * L_max * K^2) 3-regime PLA DP (Plateau P, Inclined Ramp R, Subito Cliff C at breakBeats)."""
+    """3-Law Gradual PLA DP: phrase cut (`B_sudden|B_rest|B_inflection`), PAVA, noise-adaptive BIC, half-open SSE."""
     arr = np.asarray(lDyn, dtype=np.float64)
     act = np.asarray(hasNotes, dtype=bool)
     lvs = np.asarray(levelDbs, dtype=np.float64)
@@ -179,18 +320,54 @@ def solvePlane2HairpinPlaDp(
     if not (np.all(np.isfinite(arr[:n])) and np.all(np.isfinite(lvs))):
         raise ValueError("Non-finite input in solvePlane2HairpinPlaDp")
     wAll = np.where(act[:n], 1.0, 0.05)
-    cuts = sorted({0, n} | {b for b in breakBeats if 0 < b < n})
+    sigmaEps = _estimateNoiseSigma(arr[:n], act[:n])
+    lnN = math.log(max(3.0, float(np.sum(act[:n]))))
+    effLamP = max(2.0, 2.0 * sigmaEps * sigmaEps * lnN) if lambdaPlateau is None else float(lambdaPlateau)
+    effLamR = max(effLamP + 1.5, 3.0 * sigmaEps * sigmaEps * lnN) if lambdaRamp is None else float(lambdaRamp)
+
     out: list[PlaSegment] = []
-    for ci in range(len(cuts) - 1):
-        a, b = cuts[ci], cuts[ci + 1]
-        if b - a < 2:
-            continue
-        segY = arr[a:b]
-        if not bool(np.any(act[a:b])):
-            continue
+    for u, _v, isoY, subW in _buildMonotoneSubPhrases(arr[:n], act[:n], wAll, breakBeats, sigmaEps):
         out.extend(
             _solveSingleSegmentPla(
-                segY, wAll[a:b], lvs, a, maxSpan, lambdaPlateau, lambdaRamp, minSlopeDbPerBeat, minRampDeltaDb
+                isoY, subW, lvs, u, maxSpan, effLamP, effLamR, minSlopeDbPerBeat, minRampDeltaDb
             )
         )
     return out
+
+
+def extractContinuousPavaRamps(
+    lDyn: np.ndarray,
+    hasNotes: np.ndarray,
+    breakBeats: set[int],
+    minDeltaDb: float = 1.5,
+    minSpan: int = 2,
+) -> list[tuple[int, int, int, float]]:
+    """Extract all monotonic continuous ramps `(startBeat, endBeat, sgn, signedDeltaDb)` via PAVA + persistence."""
+    arr = np.asarray(lDyn, dtype=np.float64)
+    act = np.asarray(hasNotes, dtype=bool)
+    n = min(len(arr), len(act))
+    if n < 3 or not np.all(np.isfinite(arr[:n])):
+        return []
+    wAll = np.where(act[:n], 1.0, 0.05)
+    sigmaEps = _estimateNoiseSigma(arr[:n], act[:n])
+    effMinDelta = max(float(minDeltaDb), 1.5 * sigmaEps)
+    ramps: list[tuple[int, int, int, float]] = []
+    for u, _v, isoY, _subW in _buildMonotoneSubPhrases(arr[:n], act[:n], wAll, breakBeats, sigmaEps):
+        m = len(isoY)
+        if m < minSpan + 1:
+            continue
+        rawDiff = float(isoY[-1] - isoY[0])
+        if abs(rawDiff) < effMinDelta:
+            continue
+        sgn = 1 if rawDiff > 0.0 else -1
+        lo = 0
+        while lo + 1 < m and abs(float(isoY[lo + 1] - isoY[0])) <= 0.15:
+            lo += 1
+        hi = m - 1
+        while hi - 1 > lo and abs(float(isoY[-1] - isoY[hi - 1])) <= 0.15:
+            hi -= 1
+        if (hi - lo) >= minSpan:
+            delta = float(sgn) * float(isoY[hi] - isoY[lo])
+            if math.isfinite(delta) and delta >= effMinDelta:
+                ramps.append((u + lo, u + hi, sgn, delta))
+    return ramps

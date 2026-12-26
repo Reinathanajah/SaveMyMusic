@@ -93,6 +93,8 @@ ExpressionText = Annotated[str, StringConstraints(strip_whitespace=True, min_len
 DYNAMICS_ORDER_8: tuple[str, ...] = ("ppp", "pp", "p", "mp", "mf", "f", "ff", "fff")
 _DYNAMICS_RANK: dict[str, int] = {d: i for i, d in enumerate(DYNAMICS_ORDER_8)}
 DynamicLevel = Literal["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff"]
+TRANSIENT_DYNAMIC_MARKS: tuple[str, ...] = ("sf", "sfz", "sffz", "fz", "fp", "sfp", "rfz")
+TransientDynamicMark = Literal["sf", "sfz", "sffz", "fz", "fp", "sfp", "rfz"]
 ArticulationType = Literal["none", "staccato", "staccatissimo", "legato", "accent", "tenuto", "appoggiatura"]
 OrnamentType = Literal[
     "none", "arpeggiate", "acciaccatura", "appoggiatura", "grace_run", "cadenza_fioritura",
@@ -195,7 +197,7 @@ class GraceNoteSpec(FrozenCamelModel):
 class TransientDynamicEvent(FrozenCamelModel):
     instrumentId: NonEmptyStr
     onsetSec: float = Field(ge=0.0)
-    mark: Literal["fz", "sfz", "fp"] = "fz"
+    mark: TransientDynamicMark = "fz"
     impulseDb: float = Field(default=0.0, allow_inf_nan=False)
 
 

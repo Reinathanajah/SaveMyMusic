@@ -14,7 +14,7 @@ _BAR_STYLE_PRIORITY: tuple[tuple[str, str], ...] = (
     ("double_barline", "light-light"),
 )
 _VALID_WEDGE_TYPES = frozenset({"crescendo", "diminuendo", "stop", "continue"})
-_VALID_TRANSIENT_DYNAMICS = frozenset({"fz", "sfz", "fp"})
+_VALID_TRANSIENT_DYNAMICS = frozenset({"sf", "sfz", "sffz", "fz", "fp", "sfp", "rfz"})
 _VALID_PEDAL_TYPES = frozenset({"start", "stop", "change", "continue", "sostenuto", "resume"})
 _VALID_OCTAVE_ACTIONS = frozenset({"up", "down", "stop", "continue"})
 _ENDING_BARLINE_ATTRS: dict[tuple[str, str], tuple[str, str]] = {

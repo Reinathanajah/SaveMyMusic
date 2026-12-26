@@ -1,4 +1,4 @@
-"""Wave-10a Feed-Forward ABRSM Symbolic Lexicon & Prefix-Sum Fastest-Span DP."""
+"""Wave-10a Feed-Forward ABRSM Symbolic Lexicon & Lagrangian Prefix-Sum Fastest-Span DP."""
 from __future__ import annotations
 
 import math
@@ -26,6 +26,7 @@ from engine.SymbolicCatalog import (  # noqa: F401
 )
 
 _OOD_ALPHA_FLOOR: float = 0.15
+_DYNAMIC_TEXT_SET: frozenset[str] = frozenset({"cresc.", "dim."})
 
 
 @dataclass(frozen=True)
@@ -85,17 +86,21 @@ def _mergeAdjacentDuplicateSpans(spans: list[SymbolicRegimeSpan]) -> list[Symbol
 
 
 def _reconstructSpans(
-    nBars: int, back: list[tuple[int, int, float]], era: str,
+    nBars: int,
+    back: list[tuple[int, int, float]],
+    p1: np.ndarray,
+    era: str,
 ) -> list[SymbolicRegimeSpan]:
     raw: list[SymbolicRegimeSpan] = []
     cur = nBars
     while cur > 0:
         prevR, kBest, segCost = back[cur]
-        ent = selectSymbolForArchetype(CHARACTER_ARCHETYPES[kBest], era)
+        spanMeanZ = (p1[cur] - p1[prevR]) / float(max(1, cur - prevR))
+        ent = selectSymbolForArchetype(CHARACTER_ARCHETYPES[kBest], era, featVec=spanMeanZ)
         raw.append(SymbolicRegimeSpan(prevR + 1, cur, ent.archetypeId, ent.symbol, round(segCost, 3), ent.spanPriorKind))
         cur = prevR
     raw.reverse()
-    return _mergeAdjacentDuplicateSpans(raw)[: max(2, nBars // 16)]
+    return _mergeAdjacentDuplicateSpans(raw)
 
 
 def _runSpanDp(
@@ -124,6 +129,40 @@ def _runSpanDp(
     return back
 
 
+def _bisectLagrangianBeta(
+    nBars: int,
+    p1: np.ndarray,
+    p2: np.ndarray,
+    minorPrefix: np.ndarray,
+    breakBars: set[int],
+    era: str,
+    initBeta: float,
+    minInteriorSpan: int,
+    maxSpans: int,
+) -> list[SymbolicRegimeSpan]:
+    spans = _reconstructSpans(nBars, _runSpanDp(nBars, p1, p2, minorPrefix, breakBars, era, initBeta, minInteriorSpan), p1, era)
+    if len(spans) <= maxSpans:
+        return spans
+    loBeta, hiBeta = initBeta, initBeta * 2.0
+    bestSpans = spans
+    for _ in range(10):
+        cand = _reconstructSpans(nBars, _runSpanDp(nBars, p1, p2, minorPrefix, breakBars, era, hiBeta, minInteriorSpan), p1, era)
+        if len(cand) <= maxSpans:
+            bestSpans = cand
+            break
+        loBeta = hiBeta
+        hiBeta *= 2.0
+    for _ in range(8):
+        mid = 0.5 * (loBeta + hiBeta)
+        cand = _reconstructSpans(nBars, _runSpanDp(nBars, p1, p2, minorPrefix, breakBars, era, mid, minInteriorSpan), p1, era)
+        if len(cand) <= maxSpans:
+            bestSpans = cand
+            hiBeta = mid
+        else:
+            loBeta = mid
+    return bestSpans
+
+
 def solveSymbolicRegimeSpans(
     barFeats6d: np.ndarray,
     breakBars: set[int],
@@ -132,7 +171,7 @@ def solveSymbolicRegimeSpans(
     alphaBar: float = 1.0,
     minInteriorSpan: int = 8,
 ) -> list[SymbolicRegimeSpan]:
-    """Exact O(M) prefix-sum fastest-span DP over 6D acoustic features with OOD guard & Gov-2A cap."""
+    """Exact prefix-sum fastest-span DP over 6D features with Lagrangian `betaSpan` bisection & OOD guard."""
     if float(alphaBar) < _OOD_ALPHA_FLOOR:
         return []
     feats = np.asarray(barFeats6d, dtype=np.float64)
@@ -148,8 +187,8 @@ def solveSymbolicRegimeSpans(
     minorPrefix = np.concatenate(([0.0], np.cumsum(minorArr)))
     madScale = float(np.median(np.abs(feats - np.median(feats, axis=0))))
     betaSpan = max(14.0, 28.0 * max(0.5, madScale))
-    back = _runSpanDp(nBars, p1, p2, minorPrefix, breakBars, era, betaSpan, minInteriorSpan)
-    return _reconstructSpans(nBars, back, era)
+    maxSpans = max(2, nBars // 16)
+    return _bisectLagrangianBeta(nBars, p1, p2, minorPrefix, breakBars, era, betaSpan, minInteriorSpan, maxSpans)
 
 
 def _collectBreakBars(graph: CandidateNoteGraph, starts: np.ndarray, nBars: int) -> set[int]:
@@ -185,20 +224,19 @@ def _computeSingleBarFeat6d(
     dur: float,
     b0: int,
     b1: int,
-    bpb: int,
     nStaves: int,
     fallbackBpm: float,
     beatBpms: list[float],
     excCurveLDyn: np.ndarray | None,
-    excRefDb: float | None = None,
 ) -> list[float]:
     bpm = float(np.median(beatBpms[b0:b1])) if b0 < b1 else fallbackBpm
+    meanVel = float(np.mean([int(x.rawVelocity) if x.rawVelocity is not None else int(x.velocity) for x in bn])) if bn else 64.0
+    lVel = -46.0 + 40.0 * (meanVel / 127.0)
     if excCurveLDyn is not None and b0 < min(len(excCurveLDyn), b1):
         rawL = float(np.median(excCurveLDyn[b0 : min(len(excCurveLDyn), b1)]))
-        lDyn = max(-48.0, min(-6.0, -11.5 + (rawL - excRefDb))) if excRefDb is not None else rawL
+        lDyn = max(-48.0, min(-6.0, 0.35 * rawL + 0.65 * lVel))
     else:
-        meanVel = float(np.mean([x.velocity for x in bn])) if bn else 64.0
-        lDyn = -42.0 + 32.0 * (meanVel / 127.0)
+        lDyn = max(-48.0, min(-6.0, lVel))
     nps = float(len(bn)) / (dur * float(nStaves))
     nLeg = sum(1 for x in bn if x.articulation == "legato")
     nStac = sum(1 for x in bn if x.articulation in ("staccato", "staccatissimo"))
@@ -226,13 +264,22 @@ def _extractBarFeatures6d(
 
     beatBpms = list(graph.beatTemposBpm or ())
     barBeatRanges = canonicalBarBeatRanges(barBounds, graph.beatTimesSec, len(beatBpms))
-    excRefDb = max(float(np.percentile(excCurveLDyn, 95)), -30.0) if (excCurveLDyn is not None and len(excCurveLDyn) > 0) else None
     barModes: list[str] = []
+    lastActiveFeat: list[float] | None = None
     for mIdx, (mNum, sT, eT) in enumerate(barBounds):
         b0, b1 = barBeatRanges[mIdx]
-        feats[mIdx] = _computeSingleBarFeat6d(
-            barNotes[mIdx], max(0.2, float(eT - sT)), b0, b1, max(1, b1 - b0), nStaves, float(graph.tempoBpm), beatBpms, excCurveLDyn, excRefDb=excRefDb
-        )
+        if barNotes[mIdx]:
+            row = _computeSingleBarFeat6d(
+                barNotes[mIdx], max(0.2, float(eT - sT)), b0, b1, nStaves, float(graph.tempoBpm), beatBpms, excCurveLDyn
+            )
+            lastActiveFeat = row
+        elif lastActiveFeat is not None:
+            row = list(lastActiveFeat)
+        else:
+            row = _computeSingleBarFeat6d(
+                [], max(0.2, float(eT - sT)), b0, b1, nStaves, float(graph.tempoBpm), beatBpms, excCurveLDyn
+            )
+        feats[mIdx] = row
         locKey = graph.barLocalKeys.get(mNum)
         barModes.append(str(locKey[1]).lower() if isinstance(locKey, (tuple, list)) and len(locKey) >= 2 else str(graph.keyMode).lower())
     return feats, barModes, _collectBreakBars(graph, starts, nBars)
@@ -241,19 +288,28 @@ def _extractBarFeatures6d(
 def _detectMultibarDynamicTexts(
     graph: CandidateNoteGraph, barBounds: list[tuple[int, float, float]],
 ) -> list[tuple[int, str]]:
-    """N5: Emit italic `cresc.` / `dim.` text for continuous monotone ramps spanning >= 3 bars."""
+    """Emit italic `cresc.` / `dim.` text for continuous monotone ramps or chained Gould sub-wedges spanning >= 3 bars."""
     if not graph.hairpins or not barBounds:
         return []
     starts = np.fromiter((b[1] for b in barBounds), dtype=np.float64, count=len(barBounds))
+    ordered = sorted(graph.hairpins, key=lambda h: (h.startSec, h.endSec))
+    chains: list[tuple[float, float, str, bool]] = []
+    for hp in ordered:
+        hasVis = not hp.hidden
+        if chains and chains[-1][2] == hp.wedgeType and (hp.startSec - chains[-1][1]) <= 0.15:
+            prevS, prevE, wT, prevV = chains[-1]
+            chains[-1] = (prevS, max(prevE, hp.endSec), wT, prevV or hasVis)
+        else:
+            chains.append((hp.startSec, hp.endSec, hp.wedgeType, hasVis))
     out: list[tuple[int, str]] = []
     seenBars: set[int] = set()
-    for hp in graph.hairpins:
-        if hp.hidden:
+    for sT, eT, wType, hasVis in chains:
+        if not hasVis:
             continue
-        m0 = max(0, min(len(barBounds) - 1, int(np.searchsorted(starts, float(hp.startSec) + 0.05, side="right")) - 1))
-        m1 = max(0, min(len(barBounds) - 1, int(np.searchsorted(starts, float(hp.endSec) - 0.05, side="right")) - 1))
+        m0 = max(0, min(len(barBounds) - 1, int(np.searchsorted(starts, float(sT) + 0.05, side="right")) - 1))
+        m1 = max(0, min(len(barBounds) - 1, int(np.searchsorted(starts, float(eT) - 0.05, side="right")) - 1))
         if (m1 - m0 + 1) >= 3 and (m0 + 1) not in seenBars:
-            out.append((m0 + 1, "cresc." if hp.wedgeType == "crescendo" else "dim."))
+            out.append((m0 + 1, "cresc." if wType == "crescendo" else "dim."))
             seenBars.add(m0 + 1)
     return out
 
@@ -261,7 +317,7 @@ def _detectMultibarDynamicTexts(
 def _detectATempoResumptions(
     graph: CandidateNoteGraph, barBounds: list[tuple[int, float, float]],
 ) -> list[TempoCurveEvent]:
-    """Track B: Emit `a tempo` when tempo cleanly resumes after a `rit.`/`rall.` transition."""
+    """Emit `a tempo` when tempo cleanly resumes after a `rit.`/`rall.` transition."""
     if not graph.tempoCurves or not graph.beatTemposBpm or not barBounds:
         return []
     starts = np.fromiter((b[1] for b in barBounds), dtype=np.float64, count=len(barBounds))
@@ -286,6 +342,10 @@ def _detectATempoResumptions(
     return resumptions
 
 
+def _selectLeadInstrumentId(preset: InstrumentationPreset) -> str:
+    return sorted(preset.instruments, key=lambda s: (0 if s.clefSign == "G" else 1, -(s.midiMin + s.midiMax), s.id))[0].id
+
+
 def _mergeWave10aExpressions(
     existing: list[ExpressionEvent], leadId: str, spans: list[SymbolicRegimeSpan], multibarTexts: list[tuple[int, str]],
 ) -> list[ExpressionEvent]:
@@ -305,13 +365,33 @@ def _mergeWave10aExpressions(
     return out
 
 
+def syncMultibarDynamicTexts(
+    graph: CandidateNoteGraph,
+    preset: InstrumentationPreset,
+) -> CandidateNoteGraph:
+    """Re-synchronize multi-bar `cresc.`/`dim.` text directives after Wave-11 RMS hairpin calibration."""
+    barBounds = canonicalBarBoundsFromGraph(graph)
+    if not barBounds or not preset.instruments:
+        return graph
+    leadId = _selectLeadInstrumentId(preset)
+    kept = [e.model_copy() for e in graph.expressions if e.text.strip().lower() not in _DYNAMIC_TEXT_SET]
+    multibarTexts = _detectMultibarDynamicTexts(graph, barBounds)
+    seenPairs = {(e.measureNumber, e.text.strip().lower()) for e in kept}
+    for mNum, dynTxt in multibarTexts:
+        if (mNum, dynTxt.lower()) not in seenPairs:
+            kept.append(ExpressionEvent(instrumentId=leadId, measureNumber=mNum, text=dynTxt))
+            seenPairs.add((mNum, dynTxt.lower()))
+    kept.sort(key=lambda e: (e.measureNumber, e.instrumentId, e.text))
+    return graph.model_copy(update={"expressions": kept})
+
+
 def applySymbolicLexiconWave10a(
     graph: CandidateNoteGraph,
     preset: InstrumentationPreset,
     songDna: Any | None = None,
     stateTensor: Any | None = None,
 ) -> tuple[CandidateNoteGraph, SymbolicRegimeLedger]:
-    """Wave-10a feed-forward ABRSM Symbolic Lexicon pass (prefix-sum DP + N5 multi-bar text + a tempo)."""
+    """Wave-10a feed-forward ABRSM Symbolic Lexicon pass (Lagrangian DP + multi-bar text + a tempo)."""
     barBounds = canonicalBarBoundsFromGraph(graph)
     if not barBounds or not preset.instruments:
         empty = SymbolicRegimeLedger((), "any", 0.0, (), ())
@@ -337,7 +417,7 @@ def applySymbolicLexiconWave10a(
     if stateTensor is not None and "symbolicRegimeLedger" not in stateTensor.slots:
         stateTensor.commitSlot("symbolicRegimeLedger", "SymbolicLexicon", ledger)
 
-    leadId = sorted(preset.instruments, key=lambda s: (0 if s.clefSign == "G" else 1, -(s.midiMin + s.midiMax), s.id))[0].id
+    leadId = _selectLeadInstrumentId(preset)
     expressions = _mergeWave10aExpressions(graph.expressions, leadId, spans, multibarTexts)
     curves = sorted(list(graph.tempoCurves) + resumptions, key=lambda c: c.startSec)
     return graph.model_copy(update={"expressions": expressions, "tempoCurves": curves}), ledger

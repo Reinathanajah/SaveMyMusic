@@ -1,4 +1,4 @@
-"""Layer-0 ABRSM Grade 1-5+ Pure Data Catalog & Acoustic Prototype Classifier (zero engine.* imports)."""
+"""Layer-0 ABRSM Grade 1-5+ Pure Data Catalog & Continuous 42-Word Acoustic Classifier (zero engine.* imports)."""
 from __future__ import annotations
 
 import math
@@ -95,8 +95,8 @@ def _buildCatalog() -> tuple[AbrsmSymbolEntry, ...]:
         ("ppp", "dynamic", True), ("pp", "dynamic", True), ("p", "dynamic", True), ("mp", "dynamic", True),
         ("mf", "dynamic", True), ("f", "dynamic", True), ("ff", "dynamic", True), ("fff", "dynamic", True),
         ("fp", "transient_dyn", True), ("sf", "transient_dyn", True), ("sfz", "transient_dyn", True),
-        ("fz", "transient_dyn", True), ("rfz", "transient_dyn", True), ("sfp", "transient_dyn", True),
-        ("subito p", "dynamic_mod", True), ("subito f", "dynamic_mod", True),
+        ("sffz", "transient_dyn", True), ("fz", "transient_dyn", True), ("rfz", "transient_dyn", True),
+        ("sfp", "transient_dyn", True), ("subito p", "dynamic_mod", True), ("subito f", "dynamic_mod", True),
         ("cresc.", "dynamic_ramp", True), ("dim.", "dynamic_ramp", True),
         ("perdendosi", "dynamic_ramp", True), ("mancando", "dynamic_ramp", True),
         ("una corda", "pedal_tech", True), ("tre corde", "pedal_tech", True),
@@ -139,18 +139,65 @@ CHARACTER_ARCHETYPES: tuple[str, ...] = (
 
 ARCHETYPE_PROTOTYPES: np.ndarray = np.array(
     [
-        [-0.65, -4.40, 1.05, 0.30, 0.10, 1.25],
-        [-0.22, -3.90, 2.00, 0.45, 0.25, 1.50],
-        [0.02, -3.10, 2.35, 0.25, 0.15, 2.00],
-        [0.32, -4.10, 2.65, -0.35, 0.40, 1.50],
-        [0.52, -1.85, 3.35, -0.05, 0.25, 1.85],
-        [0.05, -1.55, 2.00, -0.15, -0.25, 3.80],
-        [0.08, -5.20, 2.40, 0.10, -0.15, 1.80],
-        [0.00, -3.40, 2.25, 0.00, 0.05, 1.80],
-        [-0.10, -4.30, 2.55, 0.25, 0.35, 2.55],
+        [-0.65, -4.90, 1.05, 0.30, 0.10, 1.25],
+        [-0.22, -4.65, 2.00, 0.45, 0.25, 1.50],
+        [0.02, -3.70, 2.35, 0.25, 0.15, 2.00],
+        [0.32, -4.55, 2.65, -0.35, 0.40, 1.50],
+        [0.52, -2.45, 3.35, -0.05, 0.25, 1.85],
+        [0.05, -2.20, 2.00, -0.15, -0.25, 3.80],
+        [0.08, -5.75, 2.40, 0.10, -0.15, 1.80],
+        [0.00, -4.10, 2.25, 0.00, 0.05, 1.80],
+        [-0.10, -4.90, 2.55, 0.25, 0.35, 2.55],
     ],
     dtype=np.float64,
 )
+
+_ARCH_INDEX: dict[str, int] = {a: i for i, a in enumerate(CHARACTER_ARCHETYPES)}
+
+_CHAR_SUB_OFFSETS: dict[str, tuple[float, float, float, float, float, float]] = {
+    "mesto": (0.00, -0.35, 0.00, 0.00, 0.00, 0.00),
+    "dolente": (0.15, 0.35, 0.25, 0.15, 0.20, 0.20),
+    "lagrimoso": (-0.25, -0.45, -0.25, 0.45, -0.35, 0.50),
+    "flebilmente": (-0.10, -0.25, -0.15, -0.25, 0.55, -0.35),
+    "cantabile": (0.00, 0.40, 0.05, 0.20, 0.05, 0.15),
+    "dolce": (0.02, -0.25, -0.20, 0.50, 0.45, -0.35),
+    "tranquillo": (-0.28, -0.55, -0.38, 0.15, -0.10, 0.35),
+    "soave": (0.12, -0.05, 0.30, 0.35, -0.40, 0.25),
+    "teneramente": (-0.20, 0.15, 0.38, -0.15, 0.25, -0.30),
+    "delicato": (-0.15, -0.45, -0.10, 0.25, 0.55, -0.35),
+    "calmato": (-0.24, 0.30, -0.42, -0.20, -0.38, 0.60),
+    "espressivo": (0.00, 0.00, 0.00, 0.15, 0.10, 0.00),
+    "lusingando": (0.10, -0.40, 0.30, 0.30, 0.35, -0.35),
+    "sostenuto": (-0.22, 0.15, -0.35, 0.35, -0.25, 0.55),
+    "sonore": (-0.10, 0.65, -0.10, 0.05, -0.45, 0.70),
+    "con moto": (0.28, 0.10, 0.30, -0.20, 0.15, -0.20),
+    "grazioso": (-0.10, 0.20, -0.25, 0.15, 0.25, 0.10),
+    "leggiero": (0.05, -0.50, 0.20, -0.20, 0.40, -0.35),
+    "scherzando": (0.22, 0.10, 0.25, -0.45, -0.20, 0.25),
+    "giocoso": (-0.08, 0.45, -0.10, -0.25, -0.35, 0.55),
+    "brillante": (0.30, 0.55, 0.50, -0.15, 0.50, -0.10),
+    "con fuoco": (0.00, -0.35, 0.00, 0.00, 0.00, 0.00),
+    "appassionato": (-0.20, 0.15, -0.30, 0.45, -0.10, 0.45),
+    "agitato": (0.15, -0.25, 0.25, -0.35, 0.15, -0.25),
+    "animato": (-0.18, -0.75, -0.45, -0.15, 0.35, -0.35),
+    "con brio": (0.18, 0.25, -0.20, -0.25, 0.45, 0.35),
+    "con spirito": (0.05, -0.35, 0.30, -0.40, -0.35, 0.25),
+    "tempestoso": (0.12, 0.45, 0.25, 0.20, -0.50, 0.85),
+    "feroce": (0.30, 0.75, 0.35, -0.50, -0.30, 0.60),
+    "maestoso": (-0.18, 0.15, -0.25, 0.25, -0.20, 0.45),
+    "pesante": (-0.25, 0.40, -0.30, -0.10, -0.55, 0.85),
+    "marcato": (0.05, 0.00, 0.05, -0.35, 0.05, -0.20),
+    "marcatissimo": (0.12, 0.65, 0.15, -0.60, -0.30, 0.50),
+    "risoluto": (0.15, 0.10, -0.15, -0.20, 0.35, -0.35),
+    "con forza": (-0.05, 0.70, 0.25, 0.15, 0.25, 0.30),
+    "vigoroso": (0.28, 0.25, 0.40, -0.20, -0.10, -0.25),
+    "energico": (0.25, -0.30, 0.35, -0.35, 0.40, -0.55),
+    "sotto voce": (0.00, -0.35, 0.00, 0.15, 0.20, -0.25),
+    "mezza voce": (-0.10, 0.45, -0.20, 0.30, -0.10, 0.20),
+    "misterioso": (0.15, -0.20, 0.25, -0.25, -0.45, 0.45),
+    "semplice": (0.00, 0.00, 0.00, 0.00, 0.00, 0.00),
+    "molto colorato": (0.00, 0.00, 0.00, 0.00, 0.00, 0.00),
+}
 
 FEAT_WEIGHTS: np.ndarray = np.array([2.2, 1.15, 1.45, 1.1, 0.45, 0.45], dtype=np.float64)
 
@@ -188,8 +235,25 @@ def resolveEra(styleOrEra: str) -> str:
     return _STYLE_TO_ERA.get(str(styleOrEra).strip().lower(), "any")
 
 
-def selectSymbolForArchetype(archetypeId: str, era: str) -> AbrsmSymbolEntry:
+def selectSymbolForArchetype(
+    archetypeId: str,
+    era: str,
+    featVec: np.ndarray | None = None,
+) -> AbrsmSymbolEntry:
     cands = [e for e in ABRSM_SYMBOL_CATALOG if e.track == "character" and e.archetypeId == archetypeId]
+    if featVec is not None and len(cands) > 1:
+        base = ARCHETYPE_PROTOTYPES[_ARCH_INDEX[archetypeId]]
+        z = np.asarray(featVec, dtype=np.float64)
+        bestEntry = cands[0]
+        bestScore = float("inf")
+        for e in cands:
+            proto = base + np.asarray(_CHAR_SUB_OFFSETS.get(e.symbol, (0.0,) * BAR_FEAT_DIM), dtype=np.float64)
+            diff = z - proto
+            eraBonus = -0.48 if e.eraAffinity == era else (0.45 if e.eraAffinity != "any" else 0.0)
+            score = float(np.dot(FEAT_WEIGHTS, diff * diff)) + eraBonus
+            if score < bestScore:
+                bestScore, bestEntry = score, e
+        return bestEntry
     for e in cands:
         if e.eraAffinity == era:
             return e
@@ -232,7 +296,7 @@ def classifyBarCharacterSymbol(
     keyMode: str = "major",
     styleOrEra: str = "romantic",
 ) -> str:
-    """Pure 6D acoustic prototype classification for a single bar (zero hardcoded if/else rules)."""
+    """Pure 6D continuous acoustic prototype classification across all 42 ABRSM character symbols."""
     era = resolveEra(styleOrEra)
     z = np.array(
         [
@@ -252,4 +316,4 @@ def classifyBarCharacterSymbol(
         c = float(np.dot(FEAT_WEIGHTS, diff * diff)) + archetypeEraBias(k, era, minorFrac, perStaffNps)
         if c < bestCost:
             bestCost, bestIdx = c, k
-    return selectSymbolForArchetype(CHARACTER_ARCHETYPES[bestIdx], era).symbol
+    return selectSymbolForArchetype(CHARACTER_ARCHETYPES[bestIdx], era, featVec=z).symbol

@@ -11,6 +11,7 @@ from engine.conductor.ExcitationCurve import (  # noqa: F401  (re-exported)
     _extractSustainSpans,
     _smoothSegmentArray,
     _validateBeatSpans,
+    computeDeconfoundedExcitationCurve,
 )
 from engine.conductor.RoutingPolicy import (
     MUSESOUNDS_1NOTE_DBFS,
@@ -260,15 +261,46 @@ def _printedRankBoundsForBeat(
     beatsPerBar: int,
     printedBarDyns: list[str] | None,
     levels: tuple[str, ...],
+    maxDelta: int = 2,
 ) -> tuple[int, int]:
-    """FIX-05 Symmetric Timbral Ceiling Guard: clamp hidden rank to `[printedBarRank - 2, printedBarRank + 2]`."""
+    """Symmetric timbral ceiling guard clamping hidden rank to `[printedBarRank - maxDelta, printedBarRank + maxDelta]`."""
     if not printedBarDyns:
         return 0, len(levels) - 1
     mfIdx = levels.index("mf") if "mf" in levels else len(levels) // 2
     mIdx = min(len(printedBarDyns) - 1, max(0, beatIdx // max(1, beatsPerBar)))
     pLv = printedBarDyns[mIdx]
     pRank = levels.index(pLv) if pLv in levels else mfIdx
-    return max(0, pRank - 2), min(len(levels) - 1, pRank + 2)
+    delta = max(0, int(maxDelta))
+    return max(0, pRank - delta), min(len(levels) - 1, pRank + delta)
+
+
+def _isPrintedBarTransition(k: int, bpb: int, printedBarDyns: list[str] | None) -> bool:
+    if not printedBarDyns or k <= 0 or (k % bpb) != 0:
+        return False
+    mIdx = min(len(printedBarDyns) - 1, k // bpb)
+    return mIdx > 0 and printedBarDyns[mIdx] != printedBarDyns[mIdx - 1]
+
+
+def _stepSingleInverseBeat(
+    k: int,
+    curIdx: int,
+    bestIdx: int,
+    req1noteDb: float,
+    levelDbs: np.ndarray,
+    loB: int,
+    hiB: int,
+    isBreak: bool,
+    seenActive: bool,
+    lastChgBeat: int,
+    effHyst: float,
+) -> tuple[int, int, int, bool]:
+    if isBreak:
+        return bestIdx, int(seenActive and bestIdx != curIdx), k, True
+    if (k - lastChgBeat) >= 8 and abs(req1noteDb - float(levelDbs[curIdx])) >= effHyst and bestIdx != curIdx:
+        nxt = max(loB, min(hiB, curIdx + int(np.clip(bestIdx - curIdx, -2, 2))))
+        return nxt, 1, k, seenActive
+    clamped = max(loB, min(hiB, curIdx))
+    return clamped, int(clamped != curIdx), lastChgBeat, seenActive
 
 
 def _stepInverseBeatDynamics(
@@ -285,33 +317,37 @@ def _stepInverseBeatDynamics(
 ) -> tuple[list[str], int]:
     levels = _MUSESOUNDS_DYN_ORDER
     mfIdx = levels.index("mf") if "mf" in levels else len(levels) // 2
+    bpb = max(1, int(beatsPerBar))
     beatDyns: list[str] = []
     curIdx, transitions, lastChgBeat, seenActive = mfIdx, 0, -99, False
     effHyst = max(0.0, float(hysteresisDb))
     for k in range(len(hasNotes)):
-        loB, hiB = _printedRankBoundsForBeat(k, beatsPerBar, printedBarDyns, levels)
+        loB, hiB = _printedRankBoundsForBeat(k, bpb, printedBarDyns, levels, maxDelta=1)
         if not hasNotes[k]:
             curIdx = max(loB, min(hiB, curIdx))
             beatDyns.append(levels[curIdx])
             continue
         req1noteDb = (climaxTotalSynDb + float(smoothBeatRmsDb[k]) - liveP95Db) - float(boostDb[k])
         bestIdx = max(loB, min(hiB, int(np.argmin(np.abs(levelDbs - req1noteDb)))))
-        isBreak = (not seenActive) or (k == 0) or (k in breakBeats)
-        if isBreak:
-            if seenActive and bestIdx != curIdx:
-                transitions += 1
-            curIdx, lastChgBeat, seenActive = bestIdx, k, True
-        elif (k - lastChgBeat) >= 8 and abs(req1noteDb - float(levelDbs[curIdx])) >= effHyst and bestIdx != curIdx:
-            curIdx = max(loB, min(hiB, curIdx + int(np.clip(bestIdx - curIdx, -2, 2))))
-            transitions += 1
-            lastChgBeat = k
-        else:
-            clamped = max(loB, min(hiB, curIdx))
-            if clamped != curIdx:
-                transitions += 1
-                curIdx = clamped
+        isBreak = (not seenActive) or (k == 0) or (k in breakBeats) or _isPrintedBarTransition(k, bpb, printedBarDyns)
+        curIdx, dTr, lastChgBeat, seenActive = _stepSingleInverseBeat(
+            k, curIdx, bestIdx, req1noteDb, levelDbs, loB, hiB, isBreak, seenActive, lastChgBeat, effHyst
+        )
+        transitions += dTr
         beatDyns.append(levels[curIdx])
     return beatDyns, transitions
+
+
+def _resolveUnifiedClimaxAnchorDb(
+    liveP95Db: float,
+    table: dict[str, float],
+    printedBarDyns: list[str] | None,
+) -> float:
+    if printedBarDyns:
+        pDbs = np.array([table.get(lv, table["mf"]) for lv in printedBarDyns], dtype=np.float64)
+        return float(np.clip(float(np.percentile(pDbs, 95)), table["ppp"], table["fff"]))
+    scaled = table["p"] + (liveP95Db + 42.0) * ((table["ff"] - table["p"]) / 30.0)
+    return float(np.clip(scaled, table["pp"], table["ff"]))
 
 
 def solveMusesoundsInverseBeatDynamics(
@@ -326,7 +362,7 @@ def solveMusesoundsInverseBeatDynamics(
     hysteresisDb: float = 2.8,
     printedBarDyns: list[str] | None = None,
 ) -> tuple[list[str], int]:
-    """Sprint 2 + FIX-05 Empirical MuseSounds Inverse Transfer Solver (`<dynamics print-object="no">`)."""
+    """Unified Plane-1 MuseSounds Inverse Transfer Solver (`<dynamics print-object="no">`)."""
     nBeats = min(len(beatSpans), len(smoothBeatRmsDb))
     if nBeats == 0:
         return [], 0
@@ -336,25 +372,17 @@ def solveMusesoundsInverseBeatDynamics(
 
     table = MUSESOUNDS_1NOTE_DBFS.get(primaryArchetype, MUSESOUNDS_1NOTE_DBFS["hammered_plucked_poly"])
     levelDbs = np.array([table[lv] for lv in _MUSESOUNDS_DYN_ORDER], dtype=np.float64)
-
-    nEff, hasNotes = _estimateBeatEffectivePolyphony(notes, pedals, beatSpans[:nBeats])
-    activeMask = hasNotes & (nEff > 0.05)
+    bpb = max(1, int(beatsPerBar))
+    breakBeats = {b for b in suddenBeats if 0 < b < nBeats} | {m * bpb for m in suddenBars if 0 < m * bpb < nBeats}
+    lDyn, nPhys, hasNotes = computeDeconfoundedExcitationCurve(notes, pedals, beatSpans[:nBeats], rmsSlice, breakBeats)
+    activeMask = hasNotes & (nPhys > 0.05)
     if not np.any(activeMask):
         return ["mf"] * nBeats, 0
 
-    bpb = max(1, int(beatsPerBar))
-    breakBeats = {b for b in suddenBeats if 0 < b < nBeats} | {m * bpb for m in suddenBars if 0 < m * bpb < nBeats}
-    cuts = sorted({0, nBeats} | breakBeats)
-    boostDb = 10.0 * np.log10(np.maximum(1.0, _smoothSegmentArray(nEff, cuts, sigma=1.1)))
-    liveP95Db = float(np.percentile(rmsSlice[activeMask], 95))
-    boostP90 = float(np.percentile(boostDb[activeMask], 90))
-    maxReqOffset = float(np.percentile((rmsSlice[activeMask] - liveP95Db) - boostDb[activeMask], 96))
-    defaultClimax1note = 0.45 * table["mf"] + 0.55 * table["f"]
-    climaxTotalSynDb = float(
-        np.clip(table["ff"] - maxReqOffset, table["mp"] + boostP90, defaultClimax1note + boostP90)
-    )
+    liveP95Db = float(np.percentile(lDyn[activeMask], 95))
+    climaxTotalSynDb = _resolveUnifiedClimaxAnchorDb(liveP95Db, table, printedBarDyns)
     return _stepInverseBeatDynamics(
-        hasNotes, rmsSlice, boostDb, breakBeats, levelDbs, climaxTotalSynDb, liveP95Db,
+        hasNotes, lDyn, np.zeros(nBeats, dtype=np.float64), breakBeats, levelDbs, climaxTotalSynDb, liveP95Db,
         hysteresisDb, beatsPerBar=bpb, printedBarDyns=printedBarDyns,
     )
 
@@ -368,8 +396,6 @@ def _blendAnchoredNorm(val: float, pLo: float, span: float, trust: float, absLo:
 def _barCombinedRank(rmsN: float, velN: float, noteCount: int, mI: int, nBars: int, maxRank: float) -> float:
     isPeak = noteCount > 0 and (mI == nBars - 1 or (mI >= 1 and rmsN < velN - 0.25))
     comb = (0.35 * rmsN + 0.65 * velN) if isPeak else (0.58 * rmsN + 0.42 * velN)
-    if maxRank >= 7.0:
-        return float(np.interp(comb, (0.0, 0.06, 0.50, 0.90, 1.0), (0.0, 1.0, 3.45, 6.10, maxRank)))
     return float(np.clip(comb * maxRank, 0.0, maxRank))
 
 

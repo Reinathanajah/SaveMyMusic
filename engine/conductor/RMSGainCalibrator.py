@@ -4,6 +4,7 @@ import math
 
 import numpy as np
 
+from engine.conductor.ExcitationCurve import computeDeconfoundedExcitationCurve
 from engine.conductor.RmsEnvelopeMetrics import (  # noqa: F401  (re-exported)
     ClosedLoopRMSCalibrationReport,
     _compute20msFrameCorrs,
@@ -24,13 +25,13 @@ from engine.conductor.RoutingPolicy import (
     classifyInstrumentArchetype,
 )
 from engine.conductor.TempoWaveSmoother import (
-    _estimateBeatEffectivePolyphony,
     _noteBarIndex,
     _printedRankBoundsForBeat,
     _smoothSegmentArray,
 )
 from engine.ingress.FFmpegLoader import alignAudioToLeadIn  # noqa: F401  (re-exported)
 from engine.Schema import CandidateNoteGraph, InstrumentationPreset
+from engine.structure.BarGridSSOT import canonicalBarBoundsFromGraph
 
 
 def _buildAlignedBeatSpans(
@@ -83,15 +84,24 @@ def _computeBlendedBeatRms(
 
 
 def _printedBarDynsFromNotes(graph: CandidateNoteGraph, beatsPerBar: int, nBars: int) -> list[str]:
-    counts: list[dict[str, int]] = [{} for _ in range(nBars)]
+    barBounds = canonicalBarBoundsFromGraph(graph)
+    starts = np.fromiter((b[1] for b in barBounds), dtype=np.float64, count=len(barBounds)) if barBounds else np.zeros(0, dtype=np.float64)
+    earliest: list[tuple[float, str] | None] = [None] * nBars
     for n in graph.notes:
-        mI = min(nBars - 1, max(0, _noteBarIndex(n.onsetSec, graph.beatTimesSec, graph.tempoBpm, beatsPerBar) - 1))
-        counts[mI][n.dynamic] = counts[mI].get(n.dynamic, 0) + 1
+        if n.isAdvisoryRedNote:
+            continue
+        if starts.size > 0:
+            mI = min(nBars - 1, max(0, int(np.searchsorted(starts, float(n.onsetSec) + 0.02, side="right")) - 1))
+        else:
+            mI = min(nBars - 1, max(0, _noteBarIndex(n.onsetSec, graph.beatTimesSec, graph.tempoBpm, beatsPerBar) - 1))
+        prev = earliest[mI]
+        if prev is None or float(n.onsetSec) < prev[0]:
+            earliest[mI] = (float(n.onsetSec), n.dynamic)
     out: list[str] = []
     last = "mf"
-    for c in counts:
-        if c:
-            last = max(c.items(), key=lambda kv: kv[1])[0]
+    for item in earliest:
+        if item is not None:
+            last = item[1]
         out.append(last)
     return out
 
@@ -116,9 +126,8 @@ def _stepCalibratedBeatRank(
         return bestIdx
     effHyst = max(0.0, float(hysteresisDb))
     if abs(errVal) < 1e-6 and abs(cShift) >= 1e-6:
-        if bestIdx != p1Idx and abs(tgtDb - float(levelDbs[p1Idx])) >= effHyst:
-            return max(loB, min(hiB, p1Idx + int(np.clip(bestIdx - p1Idx, -1, 1))))
-        return p1Idx
+        step = int(np.clip(bestIdx - p1Idx, -1, 1)) if (bestIdx != p1Idx and abs(tgtDb - float(levelDbs[p1Idx])) >= effHyst) else 0
+        return max(loB, min(hiB, p1Idx + step))
     anchorIdx = max(loB, min(hiB, prevIdx))
     if k > 0 and bestIdx == anchorIdx:
         return anchorIdx
@@ -152,15 +161,16 @@ def _quantizeCalibratedLadder(
     hysteresisDb: float,
     beatsPerBar: int,
     printedBarDyns: list[str],
-    nEff: np.ndarray,
+    nPhys: np.ndarray,
 ) -> tuple[list[str], int]:
     levels = _MUSESOUNDS_DYN_ORDER
     mfIdx = levels.index("mf") if "mf" in levels else len(levels) // 2
+    bpb = max(1, int(beatsPerBar))
     beatBpms = graph.beatTemposBpm
     newDyns: list[str] = []
     changed, lastChgBeat, prevIdx = 0, -99, mfIdx
     for k, p1Lv in enumerate(graph.beatPlaybackDynamics):
-        loB, hiB = _printedRankBoundsForBeat(k, beatsPerBar, printedBarDyns, levels)
+        loB, hiB = _printedRankBoundsForBeat(k, bpb, printedBarDyns, levels, maxDelta=1)
         p1Idx = max(loB, min(hiB, levels.index(p1Lv) if p1Lv in levels else mfIdx))
         isBreak = (k == 0) or (k in breakBeats)
         if not active[k] or (abs(float(effErr[k])) < 1e-6 and abs(cShift) < 1e-6):
@@ -170,7 +180,7 @@ def _quantizeCalibratedLadder(
         else:
             curIdx = _stepCalibratedBeatRank(
                 k, p1Idx, prevIdx, float(targets[k]), float(effErr[k]), float(cShift), loB, hiB,
-                isBreak, (float(beatBpms[k]) < 75.0) or (float(nEff[k]) < 2.0),
+                isBreak, (float(beatBpms[k]) < 75.0) or (float(nPhys[k]) < 2.0),
                 lastChgBeat, levelDbs, hysteresisDb,
             )
         if (k == 0 and curIdx != p1Idx) or (k > 0 and curIdx != prevIdx):
@@ -277,10 +287,10 @@ def calibrateBeatDynamicsClosedLoopRms(
     )
     nBars = max(1, int(math.ceil(nBeats / float(beatsPerBar))))
     printedBarDyns = _printedBarDynsFromNotes(graph, beatsPerBar, nBars)
-    nEff, _ = _estimateBeatEffectivePolyphony(graph.notes, graph.pedals, liveSpans)
+    _, nPhys, _ = computeDeconfoundedExcitationCurve(graph.notes, graph.pedals, liveSpans, liveBlend, breakBeats)
     newDyns, changed = _quantizeCalibratedLadder(
         graph, rawTargets + cShift, effErr, active, breakBeats, levelDbs, cShift, hysteresisDb,
-        beatsPerBar=beatsPerBar, printedBarDyns=printedBarDyns, nEff=nEff,
+        beatsPerBar=beatsPerBar, printedBarDyns=printedBarDyns, nPhys=nPhys,
     )
 
     rep = ClosedLoopRMSCalibrationReport(
