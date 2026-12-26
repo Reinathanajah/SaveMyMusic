@@ -27,6 +27,7 @@ SINGLE_WRITER_OWNERS: dict[str, str] = {
     "yourmt3Cache": "YourMT3CacheBridge",
     "posteriors": "NeuralFrontend",
     "beatClockLedger": "BeatTracker",
+    "ornamentLedger": "OrnamentPromoter",
     "motifLedger": "FormAnalyzer",
     "dnaPrior": "DNASolver",
     "busBaseline": "DualClockBus",

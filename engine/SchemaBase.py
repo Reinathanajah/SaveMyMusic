@@ -94,6 +94,11 @@ DYNAMICS_ORDER_8: tuple[str, ...] = ("ppp", "pp", "p", "mp", "mf", "f", "ff", "f
 _DYNAMICS_RANK: dict[str, int] = {d: i for i, d in enumerate(DYNAMICS_ORDER_8)}
 DynamicLevel = Literal["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff"]
 ArticulationType = Literal["none", "staccato", "legato", "accent", "tenuto", "appoggiatura"]
+OrnamentType = Literal[
+    "none", "arpeggiate", "acciaccatura", "appoggiatura", "grace_run", "cadenza_fioritura",
+    "trill", "mordent", "inverted_mordent", "turn", "inverted_turn",
+    "tremolo_single", "tremolo_double", "glissando",
+]
 
 _PEDAL_CC_TO_TYPE: dict[int, Literal["sustain", "sostenuto", "una_corda"]] = {64: "sustain", 66: "sostenuto", 67: "una_corda"}
 _PEDAL_TYPE_TO_CC: dict[str, Literal[64, 66, 67]] = {v: k for k, v in _PEDAL_CC_TO_TYPE.items()}
@@ -168,3 +173,35 @@ class SoftDnaSummary(FrozenCamelModel):
             if isinstance(alpha, bool) or not math.isfinite(float(alpha)) or not (0.0 <= float(alpha) <= 1.0):
                 raise ValueError(f"barAlphas[{barNum}] must be finite in [0, 1], got {alpha!r}")
         return v
+
+
+class GraceNoteSpec(FrozenCamelModel):
+    midiPitch: int = Field(ge=0, le=127)
+    slash: bool = True
+    velocity: int = Field(default=72, ge=1, le=127)
+    onsetSec: float = Field(default=0.0, ge=0.0)
+    durationSec: float = Field(default=0.04, gt=0.0)
+
+
+class OrnamentEvent(FrozenCamelModel):
+    ornamentId: NonEmptyStr
+    ornamentType: OrnamentType
+    instrumentId: NonEmptyStr
+    voice: int = Field(default=1, ge=1, le=4)
+    startSec: float = Field(ge=0.0)
+    endSec: float = Field(gt=0.0)
+    anchorOnsetSec: float = Field(ge=0.0)
+    memberNoteIndices: tuple[int, ...] = ()
+    memberPitches: tuple[int, ...] = ()
+    direction: Literal["up", "down", "none"] = "none"
+    slash: bool = False
+    crossStaff: bool = False
+    auxPitch: int | None = Field(default=None, ge=0, le=127)
+    realizedNoteCount: int = Field(default=1, ge=1)
+    barNumber: int = Field(default=1, ge=1)
+
+    @model_validator(mode="after")
+    def _validateOrnamentTimes(self) -> "OrnamentEvent":
+        if self.endSec <= self.startSec:
+            raise ValueError(f"OrnamentEvent endSec ({self.endSec}) must exceed startSec ({self.startSec})")
+        return self

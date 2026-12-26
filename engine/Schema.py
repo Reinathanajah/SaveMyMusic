@@ -19,7 +19,10 @@ from engine.SchemaBase import (  # noqa: F401
     DynamicLevel,
     ExpressionText,
     FrozenCamelModel,
+    GraceNoteSpec,
     NonEmptyStr,
+    OrnamentEvent,
+    OrnamentType,
     SoftDnaSummary,
     _camelToSnakeAlias,
     _isNumericAnnotation,
@@ -145,6 +148,7 @@ class NoteEvent(CamelModel):
     isAdvisoryRedNote: bool = False
     advisoryReason: str | None = None
     advisoryConfidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    ornamentId: str | None = None
 
     @model_validator(mode="after")
     def _validateTimes(self) -> "NoteEvent":
@@ -283,6 +287,11 @@ class QuantizedSlot(CamelModel):
     articulation: ArticulationType = "none"
     velocity: int = Field(default=80, ge=1, le=127)
     isAdvisoryRedNote: bool = False
+    ornamentId: str | None = None
+    arpeggiateDirection: Literal["up", "down", "none"] = "none"
+    arpeggiateNumber: int | None = Field(default=None, ge=1, le=6)
+    leadingGraces: list[GraceNoteSpec] = Field(default_factory=list)
+    isCueSized: bool = False
 
     @model_validator(mode="after")
     def _validateSlotDivs(self) -> "QuantizedSlot":
@@ -327,6 +336,8 @@ class CandidateNoteGraph(CamelModel):
     globalControllerReport: dict[str, Any] | None = None
     featureRoutingPlan: dict[str, Any] | None = None
     softDnaSummary: SoftDnaSummary | None = None
+    ornaments: list[OrnamentEvent] = Field(default_factory=list)
+    ornamentProtectedBars: list[int] = Field(default_factory=list)
 
     @field_validator("hallProfile", "sphereProfile", "globalControllerReport", "featureRoutingPlan")
     @classmethod
