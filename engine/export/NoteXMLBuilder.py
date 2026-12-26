@@ -61,10 +61,16 @@ def _activeMeasureAlter(
 
 def _resolveAccidentalText(
     measureEl: ET.Element, pitchInfo: tuple[str, int, int] | None, refFifths: int, tieStop: bool, staffNum: int | None,
+    accidentalState: dict[tuple[int | None, str, int], int] | None = None,
 ) -> str | None:
     if tieStop or pitchInfo is None:
         return None
     step, alter, octave = pitchInfo
+    if accidentalState is not None:
+        key = (staffNum, step, octave)
+        prevAlter = accidentalState.get(key, _keySignatureAlter(step, refFifths))
+        accidentalState[key] = alter
+        return None if alter == prevAlter else _ALTER_TO_ACCIDENTAL.get(alter)
     if alter == _activeMeasureAlter(measureEl, step, octave, refFifths, staffNum):
         return None
     return _ALTER_TO_ACCIDENTAL.get(alter)
@@ -146,11 +152,26 @@ def _resolveNotationFlags(
     return hasArt, hasSlur, hasTuplet, ((not chord) and fermata)
 
 
+def _buildTupletAttrs(
+    tupletMark: str, bracketTuplet: bool, tupletPlacement: str | None, tupletShowNumber: str | None,
+) -> dict[str, str]:
+    tupAttrs: dict[str, str] = {
+        "type": tupletMark,
+        "bracket": "no" if tupletShowNumber == "none" else ("yes" if bracketTuplet else "no"),
+    }
+    if tupletMark == "start" and tupletPlacement in ("above", "below"):
+        tupAttrs["placement"] = tupletPlacement
+    if tupletMark == "start" and tupletShowNumber == "none":
+        tupAttrs["show-number"] = "none"
+    return tupAttrs
+
+
 def _appendNoteNotations(
     noteEl: ET.Element, isPitched: bool, chord: bool, tieStart: bool, tieStop: bool,
     articulation: str, slurStart: bool, slurStop: bool, slurNumber: int, tupletMark: str | None,
     fermata: bool, measureRest: bool, isAdvisoryRedNote: bool = False,
     emitTimeMod: bool = False, bracketTuplet: bool = False,
+    tupletPlacement: str | None = None, tupletShowNumber: str | None = None,
 ) -> None:
     hasArt, hasSlur, hasTuplet, hasFermata = _resolveNotationFlags(
         isPitched, chord, tieStop, articulation, slurStart, slurStop, tupletMark, fermata, measureRest, emitTimeMod
@@ -165,7 +186,7 @@ def _appendNoteNotations(
             slurNumber, hasArt, isAdvisoryRedNote=isAdvisoryRedNote,
         )
     if hasTuplet and tupletMark is not None:
-        ET.SubElement(notations, "tuplet", type=tupletMark, bracket="yes" if bracketTuplet else "no")
+        ET.SubElement(notations, "tuplet", **_buildTupletAttrs(tupletMark, bracketTuplet, tupletPlacement, tupletShowNumber))
     if hasFermata:
         ET.SubElement(notations, "fermata", type="upright")
 
@@ -285,6 +306,8 @@ def _appendNoteElement(
     staffNum: int | None = None, measureRest: bool = False, keyFifths: int = 0, keyMode: str = "major",
     playbackDynamicsPct: float | None = None, melodicDir: int = 0, isAdvisoryRedNote: bool = False,
     scoreKeyFifths: int | None = None, hasChordFollowers: bool = False,
+    accidentalState: dict[tuple[int | None, str, int], int] | None = None,
+    tupletPlacement: str | None = None, tupletShowNumber: str | None = None,
 ) -> None:
     isPitched = midiPitch is not None
     isGrace = isPitched and (not chord) and (not hasChordFollowers) and (not tieStart) and (not tieStop) and (articulation == "appoggiatura")
@@ -310,7 +333,9 @@ def _appendNoteElement(
         measureEl, voice, chord, measureRest, False, isTriplet, tupletMark, tupletActual, tupletNormal
     )
     refFifths = scoreKeyFifths if scoreKeyFifths is not None else keyFifths
-    accText = _resolveAccidentalText(measureEl, pitchInfo, refFifths, tieStop, staffNum)
+    accText = _resolveAccidentalText(
+        measureEl, pitchInfo, refFifths, tieStop, staffNum, accidentalState=accidentalState
+    )
     _appendNoteTimingAndBeams(
         noteEl, isPitched, chord, nType, dots, emitTimeMod, tripletNormalType, tupletActual, tupletNormal,
         staffNum, beams, measureRest, accidentalText=accText,
@@ -318,5 +343,6 @@ def _appendNoteElement(
     bracketTuplet = (nType in _NON_BEAMABLE_TYPES) or (not isPitched) or (not beams)
     _appendNoteNotations(
         noteEl, isPitched, chord, tieStart, tieStop, articulation, slurStart, slurStop, slurNumber, effTupletMark,
-        fermata, measureRest, isAdvisoryRedNote=isAdvisoryRedNote, emitTimeMod=emitTimeMod, bracketTuplet=bracketTuplet,
+        fermata, measureRest, isAdvisoryRedNote=isAdvisoryRedNote, emitTimeMod=emitTimeMod,
+        bracketTuplet=bracketTuplet, tupletPlacement=tupletPlacement, tupletShowNumber=tupletShowNumber,
     )

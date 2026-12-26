@@ -11,6 +11,7 @@ from pathlib import Path
 from engine.calibration.MuseScoreOracle import convertMusicxmlToMscz, runMusescoreBatch
 from engine.Config import ExportConfig
 from engine.export.DurationDecomposer import MUSESCORE_FERMATA_STRETCH, computeTokenEffectiveTempo
+from engine.export.EngravingLayoutPass import appendScoreDefaults, patchMsczLayoutStyle
 from engine.export.NoteXMLBuilder import ADVISORY_RED_HEX, ADVISORY_RED_RGB, _sanitizeXmlText
 from engine.export.ScoreXMLAssembler import (
     _isGrandStaffPiano,
@@ -268,8 +269,10 @@ def writeMusicxmlScore(
         mf = ET.SubElement(ET.SubElement(ident, "miscellaneous"), "miscellaneous-field", name="savemymusic:lead-in-sec")
         mf.text = f"{leadIn:.4f}"
 
+    isGrand = _isGrandStaffPiano(preset)
+    appendScoreDefaults(score, isGrandStaff=isGrand)
     partList = ET.SubElement(score, "part-list")
-    if _isGrandStaffPiano(preset):
+    if isGrand:
         _writeGrandStaffPiano(score, partList, graph, preset, smaps)
     else:
         _writeMultipartEnsemble(score, partList, graph, preset, smaps)
@@ -334,6 +337,7 @@ def _postprocessMscz(
     editorialUrtext: bool,
     xmlPath: Path | None = None,
 ) -> None:
+    patchMsczLayoutStyle(msczPath, xmlPath=xmlPath)
     _maybeApplyAcousticLayer(msczPath, graph, preset, exportCfg)
     if editorialUrtext:
         cfgEff = exportCfg if exportCfg is not None else ExportConfig()

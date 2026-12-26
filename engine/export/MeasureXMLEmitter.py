@@ -8,6 +8,13 @@ from engine.export.DurationDecomposer import (
     MUSESCORE_FERMATA_STRETCH, _VALID_DYNAMICS, _MeasureEvent,
     _computeTupletMarks, _decomposeWithMidpoint, computeTokenEffectiveTempo,
 )
+from engine.export.EngravingLayoutPass import (
+    emitMidBarClefsUpTo,
+    reducePedalActionsAtDiv as _reducePedalActionsAtDiv,
+    resolveChordArticulation,
+    resolveNeighborMelodicDir,
+    resolveTokenTupletStyle,
+)
 from engine.export.NoteXMLBuilder import (
     _appendDynamicDirection, _appendNoteElement, _appendOctaveShiftDirection,
     _appendPedalDirection, _appendTempoChangeDirection, _appendTempoWordDirection,
@@ -15,20 +22,6 @@ from engine.export.NoteXMLBuilder import (
 )
 from engine.export.OrnamentXMLBuilder import appendLeadingGraces, attachArpeggiateToLastNote
 from engine.Schema import GraceNoteSpec, TempoChangeEvent
-
-_PEDAL_PAIR_REDUCE: dict[tuple[str, str], str | None] = {
-    ("start", "stop"): None, ("change", "stop"): "stop", ("stop", "start"): "change",
-    ("start", "change"): "start", ("change", "change"): "change", ("start", "start"): "start",
-    ("stop", "stop"): "stop", ("stop", "change"): "change", ("change", "start"): "change",
-}
-
-
-def _reducePedalActionsAtDiv(actions: list[str]) -> list[str]:
-    """Atomically collapse multiple pedal actions at the same `posDiv` (0 stacked `| ^` marks)."""
-    cur: str | None = None
-    for act in actions:
-        cur = act if cur is None else _PEDAL_PAIR_REDUCE.get((cur, act), act)
-    return [cur] if cur is not None else []
 
 
 def _findSlurAttackChunkIdx(plan: list[tuple], lastIdx: int) -> int:
@@ -96,11 +89,21 @@ class _MeasureEmitContext:
     arpMap: dict[tuple[int, int], tuple[str, int]] = field(default_factory=dict)
     graceMap: dict[int, list[GraceNoteSpec]] = field(default_factory=dict)
     trEvts: dict[int, str] = field(default_factory=dict)
+    scoreKeyFifths: int | None = None
+    openOctaveByStaff: dict[int | None, tuple[str, int]] | None = None
+    midBarClefs: dict[int, tuple[str, str]] = field(default_factory=dict)
+    sharedTupletBeats: set[int] = field(default_factory=set)
+    tupletSimileState: list[object] | None = None
+    wedgeStaffNum: int | None = None
+    accidentalState: dict[tuple[int | None, str, int], int] = field(default_factory=dict)
+    beatPcDirByBeat: dict[int, dict[int, int]] = field(default_factory=dict)
+    tiedPitchDir: dict[int, int] = field(default_factory=dict)
     usedPDivs: set[int] = field(default_factory=set)
     usedODivs: set[int] = field(default_factory=set)
     usedUDivs: set[int] = field(default_factory=set)
     usedHdDivs: set[int] = field(default_factory=set)
     usedTrDivs: set[int] = field(default_factory=set)
+    usedMidClefs: set[int] = field(default_factory=set)
     usedWedgeStarts: set[int] = field(default_factory=set)
     usedWedgeStops: set[int] = field(default_factory=set)
 
@@ -108,22 +111,14 @@ class _MeasureEmitContext:
         if isRest and tokIdxCur > 0:
             return
         if tokIdxCur == 0 and self.tempoChangeEvent is not None:
-            effBpm = computeTokenEffectiveTempo(
-                posDiv, durDivs, self.tEvts, self.divisions,
-                float(self.tempoChangeEvent.tempoBpm), isFerm, self.fermataStretch,
-            )
-            _appendTempoChangeDirection(
-                self.measureEl, float(self.tempoChangeEvent.tempoBpm), label=self.tempoChangeEvent.label,
-                staffNum=self.staffNum, playbackTempoBpm=effBpm, timeSigNum=self.timeSigNum, timeSigDen=self.timeSigDen,
-            )
+            effBpm = computeTokenEffectiveTempo(posDiv, durDivs, self.tEvts, self.divisions, float(self.tempoChangeEvent.tempoBpm), isFerm, self.fermataStretch)
+            _appendTempoChangeDirection(self.measureEl, float(self.tempoChangeEvent.tempoBpm), label=self.tempoChangeEvent.label, staffNum=self.staffNum, playbackTempoBpm=effBpm, timeSigNum=self.timeSigNum, timeSigDen=self.timeSigDen)
             if self.lastSoundTempo is not None:
                 self.lastSoundTempo[0] = None if isFerm else effBpm
             return
         if not self.tEvts:
             return
-        effBpm = computeTokenEffectiveTempo(
-            posDiv, durDivs, self.tEvts, self.divisions, self.fallbackMeasureBpm, isFerm, self.fermataStretch
-        )
+        effBpm = computeTokenEffectiveTempo(posDiv, durDivs, self.tEvts, self.divisions, self.fallbackMeasureBpm, isFerm, self.fermataStretch)
         prevBpm = self.lastSoundTempo[0] if self.lastSoundTempo is not None else None
         if prevBpm is None or isFerm or abs(effBpm - prevBpm) >= 0.20:
             ET.SubElement(self.measureEl, "sound", tempo=f"{effBpm:.2f}")
@@ -148,12 +143,14 @@ class _MeasureEmitContext:
                 used.add(d)
 
     def emitInlineDirectionsUpTo(self, posDiv: int, curCursorDiv: int | None = None) -> None:
-        """Emit octave-shifts, pedals, and una-corda per timestamp with negative offset for mid-note/tail events."""
         cursorDiv = posDiv if curCursorDiv is None else curCursorDiv
+        emitMidBarClefsUpTo(self.measureEl, self.staffNum, self.midBarClefs, self.usedMidClefs, posDiv)
         for d in sorted(self.oEvts):
             if d <= posDiv and d not in self.usedODivs:
                 for act in self.oEvts[d]:
-                    _appendOctaveShiftDirection(self.measureEl, act, staffNum=self.staffNum)
+                    _appendOctaveShiftDirection(
+                        self.measureEl, act, staffNum=self.staffNum, openOctaveByStaff=self.openOctaveByStaff
+                    )
                 self.usedODivs.add(d)
         self._emitOffsetDirections(self.pEvts, self.usedPDivs, posDiv, cursorDiv, isPedal=True)
         self._emitOffsetDirections(self.uEvts, self.usedUDivs, posDiv, cursorDiv, isPedal=False)
@@ -204,6 +201,9 @@ def _maybeEmitHiddenPlaybackDyn(
 ) -> None:
     if not ctx.hdEvts or ctx.lastPlaybackDyn is None or (ctx.activeWedgeState is not None and ctx.activeWedgeState[0]):
         return
+    if emitDyn is not None and not wedgeJustStopped:
+        _popHiddenDynUpTo(ctx, tokPosDiv)
+        return
     targetHd = _popHiddenDynUpTo(ctx, tokPosDiv)
     if targetHd is None and (emitDyn is not None or wedgeJustStopped):
         targetHd = _latestHiddenDyn(ctx.hdEvts, tokPosDiv)
@@ -224,12 +224,12 @@ def _emitWedgeAndDynGroup(
     ctx: _MeasureEmitContext, posDiv: int, wedges: list[tuple[int, int, object]], emitDyn: str | None,
     emitHiddenDyn: bool = True,
 ) -> None:
-    """Emit wedges and visible/hidden dynamics in strict chronological order (0 stop/start inversion)."""
+    wStaff = ctx.wedgeStaffNum
     stoppedAny = False
     dynEmitted = False
     for wDiv, kind, payload in wedges:
         if kind == 0:
-            _appendWedgeDirection(ctx.measureEl, "stop", staffNum=ctx.staffNum, hidden=bool(payload))
+            _appendWedgeDirection(ctx.measureEl, "stop", staffNum=wStaff, hidden=bool(payload))
             if ctx.activeWedgeState is not None:
                 ctx.activeWedgeState[0] = False
             stoppedAny = True
@@ -243,7 +243,7 @@ def _emitWedgeAndDynGroup(
         if ctx.activeWedgeState is not None and ctx.activeWedgeState[0]:
             continue
         wt, wHid = payload  # type: ignore[misc]
-        _appendWedgeDirection(ctx.measureEl, str(wt), staffNum=ctx.staffNum, hidden=bool(wHid))
+        _appendWedgeDirection(ctx.measureEl, str(wt), staffNum=wStaff, hidden=bool(wHid))
         if ctx.activeWedgeState is not None:
             ctx.activeWedgeState[0] = True
     if emitDyn is not None and not dynEmitted:
@@ -352,13 +352,15 @@ def _computeNoteDynPct(cVel: int, emitNoteVelocity: bool, isFirstChunk: bool, ts
 def _buildSingleNoteSpec(
     ev: _MeasureEvent, nIdx: int, cIdx: int, nChunks: int, emitNoteVelocity: bool,
     slurStartFlag: bool, slurStopFlag: bool, allowTieFromPrev: bool, allowTieToNext: bool,
+    leadArt: str,
 ) -> tuple:
-    _, _, cPitch, cTStop, cTStart, _, cArt, cVel, cRed = ev
+    _, _, cPitch, cTStop, cTStart, _, _, cVel, cRed = ev
     isFirst, isLast, isLead = (cIdx == 0), (cIdx == nChunks - 1), (nIdx == 0)
     tsStop = (not isFirst) or (cTStop and allowTieFromPrev)
     tsStart = (not isLast) or (cTStart and allowTieToNext)
     dynPct = _computeNoteDynPct(cVel, emitNoteVelocity, isFirst, tsStop)
-    effArt = cArt if (isFirst and not (cArt in ("staccato", "staccatissimo") and tsStart)) else "none"
+    rawArt = leadArt if isLead else "none"
+    effArt = rawArt if (isFirst and not (rawArt in ("staccato", "staccatissimo") and tsStart)) else "none"
     slStart = slurStartFlag and isLead and (isLast if nChunks > 1 else isFirst)
     return (cPitch, tsStart, tsStop, not isLead, effArt, slStart, slurStopFlag and isLast and isLead, dynPct, bool(cRed))
 
@@ -367,7 +369,8 @@ def _buildChunkChordSpecs(
     chordGroup: list[_MeasureEvent], cIdx: int, nChunks: int, emitNoteVelocity: bool,
     slurStartFlag: bool, slurStopFlag: bool, allowTieFromPrev: bool, allowTieToNext: bool,
 ) -> list[tuple]:
-    return [_buildSingleNoteSpec(ev, i, cIdx, nChunks, emitNoteVelocity, slurStartFlag, slurStopFlag, allowTieFromPrev, allowTieToNext) for i, ev in enumerate(chordGroup)]
+    leadArt = resolveChordArticulation(chordGroup) if len(chordGroup) > 1 else str(chordGroup[0][6])
+    return [_buildSingleNoteSpec(ev, i, cIdx, nChunks, emitNoteVelocity, slurStartFlag, slurStopFlag, allowTieFromPrev, allowTieToNext, leadArt) for i, ev in enumerate(chordGroup)]
 
 
 def _collectSimultaneousChordGroup(
@@ -414,7 +417,7 @@ def _buildVoicePlan(ctx: _MeasureEmitContext, events: list[_MeasureEvent]) -> tu
             specs = _buildChunkChordSpecs(
                 chordGroup, cIdx, len(chunks), ctx.emitNoteVelocity, slStart, slStop, allowFromPrev, allowToNext
             )
-            emittedTokens.append(BeamableToken(cursor, cDivs, cType, isRest=False))
+            emittedTokens.append(BeamableToken(cursor, cDivs, cType, isRest=False, breakBefore=(cursor in ctx.midBarClefs)))
             plan.append((False, cursor, cDivs, cType, cDots, isTrip, tNorm, emitDyn if cIdx == 0 else None, wEvents, [], specs))
             cursor += cDivs
         idx = j
@@ -432,16 +435,6 @@ def _neighborNotePitches(plan: list[tuple], tokIdx: int) -> tuple[list[int], lis
     return prevP, nextP
 
 
-def _passingToneMelodicDir(cPitch: int, isChord: bool, nChord: int, prevP: list[int], nextP: list[int]) -> int:
-    if isChord or nChord > 2:
-        return 0
-    if (cPitch - 1) in prevP and (cPitch + 1) in nextP:
-        return 1
-    if (cPitch + 1) in prevP and (cPitch - 1) in nextP:
-        return -1
-    return 0
-
-
 def _emitPlannedToken(
     ctx: _MeasureEmitContext, plan: list[tuple], tokIdx: int, beamMap: list[list[tuple[int, str]]],
     tupletMarks: list[str | None], tupletNormTypes: list[str | None],
@@ -456,19 +449,25 @@ def _emitPlannedToken(
 
     tMark, tNorm = tupletMarks[tokIdx], tupletNormTypes[tokIdx]
     tAct, tNor = tupletRatios[tokIdx]
+    tokBeams = beamMap[tokIdx]
+    tPlace, tShow = resolveTokenTupletStyle(
+        ctx.staffNum, ctx.divisions, ctx.sharedTupletBeats, ctx.tupletSimileState,
+        isRest, isTrip, tMark, tokPosDiv, tokBeams, tAct, tNor,
+    )
     if isRest:
         _appendNoteElement(
             ctx.measureEl, None, cDivs, cType, cDots, ctx.voice, isTriplet=isTrip, tripletNormalType=tNorm,
             tupletMark=tMark, tupletActual=tAct, tupletNormal=tNor, fermata=isFermTok, staffNum=ctx.staffNum,
+            tupletPlacement=tPlace, tupletShowNumber=tShow,
         )
         return
 
-    tokBeams = beamMap[tokIdx]
     prevP, nextP = _neighborNotePitches(plan, tokIdx)
+    beatPcDir = ctx.beatPcDirByBeat.setdefault(tokPosDiv // max(1, ctx.divisions), {})
     if ctx.graceMap and tokPosDiv in ctx.graceMap and chordSpecs and not chordSpecs[0][2]:
-        appendLeadingGraces(ctx.measureEl, ctx.graceMap[tokPosDiv], ctx.voice, ctx.staffNum, ctx.keyFifths, ctx.keyMode)
+        appendLeadingGraces(ctx.measureEl, ctx.graceMap[tokPosDiv], ctx.voice, ctx.staffNum, ctx.keyFifths, ctx.keyMode, scoreKeyFifths=ctx.scoreKeyFifths)
     for cPitch, tsStart, tsStop, isChord, cArt, slStart, slStop, dynPct, isRed in chordSpecs:
-        mDir = _passingToneMelodicDir(cPitch, isChord, len(chordSpecs), prevP, nextP)
+        mDir = resolveNeighborMelodicDir(cPitch, isChord, len(chordSpecs), prevP, nextP, beatPcDir, tsStart, tsStop, ctx.tiedPitchDir)
         _appendNoteElement(
             ctx.measureEl, cPitch, cDivs, cType, cDots, ctx.voice,
             tieStart=tsStart, tieStop=tsStop, chord=isChord, articulation=cArt,
@@ -477,7 +476,8 @@ def _emitPlannedToken(
             tupletActual=tAct, tupletNormal=tNor, fermata=isFermTok and not isChord,
             beams=tokBeams if not isChord else None, staffNum=ctx.staffNum,
             keyFifths=ctx.keyFifths, keyMode=ctx.keyMode, playbackDynamicsPct=dynPct, melodicDir=mDir,
-            isAdvisoryRedNote=isRed,
+            isAdvisoryRedNote=isRed, scoreKeyFifths=ctx.scoreKeyFifths, accidentalState=ctx.accidentalState,
+            tupletPlacement=tPlace, tupletShowNumber=tShow,
         )
         arpSpec = ctx.arpMap.get((tokPosDiv, cPitch)) if (ctx.arpMap and not tsStop) else None
         if arpSpec is not None:
@@ -512,9 +512,12 @@ def _emitVoiceMeasure(
     tempoChangeEvent: TempoChangeEvent | None = None, fallbackMeasureBpm: float = 100.0,
     fermataStretch: float = MUSESCORE_FERMATA_STRETCH, closeSlurAtMeasureEnd: bool = False,
     arpMap: dict[tuple[int, int], tuple[str, int]] | None = None, graceMap: dict[int, list[GraceNoteSpec]] | None = None,
-    transientDyns: dict[int, str] | None = None,
+    transientDyns: dict[int, str] | None = None, scoreKeyFifths: int | None = None,
+    openOctaveByStaff: dict[int | None, tuple[str, int]] | None = None,
+    midBarClefs: dict[int, tuple[str, str]] | None = None, sharedTupletBeats: set[int] | None = None,
+    tupletSimileState: list[object] | None = None, wedgeStaffNum: int | None = None,
+    accidentalState: dict[tuple[int | None, str, int], int] | None = None,
 ) -> None:
-    """Emit a strictly sequential, gap-filled MusicXML voice stream for one measure."""
     _validateMeasureGrid(measureDivs, divisions)
     dMap = tuple(d if d is not None else {} for d in (pedalEvents, octaveEvents, unaCordaEvents, hiddenBeatTempos, hiddenBeatDynamics, wedgeStarts, wedgeStops))
     ctx = _MeasureEmitContext(
@@ -525,6 +528,10 @@ def _emitVoiceMeasure(
         activeWedgeState=activeWedgeState, lastSoundTempo=lastSoundTempo, lastPlaybackDyn=lastPlaybackDyn,
         pEvts=dMap[0], oEvts=dMap[1], uEvts=dMap[2], tEvts=dMap[3], hdEvts=dMap[4], wStarts=dMap[5], wStops=dMap[6],
         closeSlurAtMeasureEnd=closeSlurAtMeasureEnd, arpMap=arpMap or {}, graceMap=graceMap or {}, trEvts=transientDyns or {},
+        scoreKeyFifths=scoreKeyFifths, openOctaveByStaff=openOctaveByStaff, midBarClefs=midBarClefs or {},
+        sharedTupletBeats=sharedTupletBeats or set(), tupletSimileState=tupletSimileState,
+        wedgeStaffNum=(staffNum if wedgeStaffNum is None else wedgeStaffNum),
+        accidentalState=accidentalState if accidentalState is not None else {},
     )
     if not events:
         _emitEmptyVoiceMeasure(ctx)
