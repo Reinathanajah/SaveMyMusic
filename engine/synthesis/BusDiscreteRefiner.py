@@ -296,6 +296,8 @@ def _stage1PairedSwaps(
         idx = candIdxs[0]
         triedIdxs.add(idx)
         n = notes[idx]
+        if n.ornamentId is not None:
+            continue
         bounds = _noteFrameBounds(ctx, n)
         if bounds is None:
             continue
@@ -347,7 +349,7 @@ def _findWeakestGhostCandidate(
         if float(ratios[ci]) >= float(ctx.config.pruneStateRatioMax):
             break
         nChk = notes[ci]
-        if ci in triedIndices or ci in prot or nChk.source == "hybrid_verified":
+        if ci in triedIndices or ci in prot or nChk.source == "hybrid_verified" or nChk.ornamentId is not None:
             continue
         bounds = _noteFrameBounds(ctx, nChk)
         if bounds is None:

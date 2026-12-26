@@ -218,8 +218,7 @@ def _articulateCluster(
     )
     outGrp: list[NoteEvent] = []
     for idxG, note in enumerate(grp):
-        # Preserve upstream non-default playing techniques (e.g. pizzicato/trill) & advisory red notes
-        if note.isAdvisoryRedNote or note.articulation not in ("none", ""):
+        if note.isAdvisoryRedNote or note.ornamentId is not None or note.articulation not in ("none", ""):
             outGrp.append(note.model_copy())
         else:
             newArt: ArticulationType = articulation if idxG == leadIdx else "none"

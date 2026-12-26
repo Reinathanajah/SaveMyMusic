@@ -1,0 +1,521 @@
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+
+from engine.Schema import CandidateNoteGraph, NoteEvent, OrnamentEvent
+from engine.structure.BarGridSSOT import buildCanonicalBarWindows
+
+_ARP_STAGE_GAP_SEC: float = 0.018
+_CADENZA_CLUSTER_GAP_SEC: float = 0.025
+
+
+def _resolveBarBounds(
+    graph: CandidateNoteGraph,
+    barBounds: list[tuple[int, float, float]] | None,
+) -> list[tuple[int, float, float]]:
+    if barBounds:
+        return list(barBounds)
+    wins = buildCanonicalBarWindows(
+        beatTimesSec=graph.beatTimesSec, downbeatBeatIndices=graph.downbeatBeatIndices,
+        timeSigNum=graph.timeSigNum, timeSigDen=graph.timeSigDen, tempoBpm=graph.tempoBpm,
+        durationSec=graph.durationSec, leadInSec=float(getattr(graph, "leadInSec", 0.0)),
+    )
+    return [(w.measureNumber, float(w.startSec), float(w.endSec)) for w in wins]
+
+
+def _barForTime(tSec: float, bounds: list[tuple[int, float, float]]) -> int:
+    if not bounds:
+        return 1
+    for bNum, _, bEnd in bounds:
+        if tSec < bEnd - 0.015:
+            return bNum
+    return bounds[-1][0]
+
+
+def _localSpb(tSec: float, beatTimes: list[float], fallbackSpb: float) -> float:
+    if len(beatTimes) < 2:
+        return fallbackSpb
+    idx = max(0, min(len(beatTimes) - 2, int(np.searchsorted(beatTimes, tSec, side="right")) - 1))
+    dt = float(beatTimes[idx + 1] - beatTimes[idx])
+    return dt if 0.15 <= dt <= 2.5 else fallbackSpb
+
+
+def _nearestBeatAnchor(tFirst: float, tLast: float, beatTimes: list[float]) -> float:
+    if not beatTimes:
+        return round(tFirst, 4)
+    arr = np.asarray(beatTimes, dtype=np.float64)
+    dFirst = float(np.min(np.abs(arr - tFirst)))
+    dLast = float(np.min(np.abs(arr - tLast)))
+    return round(tFirst if dFirst <= dLast + 0.012 else tLast, 4)
+
+
+def _sustainSpans(graph: CandidateNoteGraph) -> list[tuple[float, float]]:
+    return sorted(
+        (float(p.startSec), float(p.endSec))
+        for p in graph.pedals
+        if int(p.ccNumber) == 64 and float(p.endSec) > float(p.startSec)
+    )
+
+
+def _effectiveSoundingOffset(
+    note: NoteEvent, sustainSpans: list[tuple[float, float]], nextSamePitchOnset: float | None,
+) -> float:
+    eff, tOn = float(note.offsetSec), float(note.onsetSec)
+    for pStart, pEnd in sustainSpans:
+        if pStart - 0.04 <= tOn <= pEnd:
+            cand = pEnd if nextSamePitchOnset is None else min(pEnd, nextSamePitchOnset)
+            return max(eff, cand)
+    return eff
+
+
+def _clusterNoteIndices(notes: list[NoteEvent], indices: list[int], gapSec: float) -> list[list[int]]:
+    if not indices:
+        return []
+    ordered = sorted(indices, key=lambda idx: (notes[idx].onsetSec, notes[idx].midiPitch))
+    clusters: list[list[int]] = [[ordered[0]]]
+    for idx in ordered[1:]:
+        if float(notes[idx].onsetSec) - float(notes[clusters[-1][0]].onsetSec) <= gapSec:
+            clusters[-1].append(idx)
+        else:
+            clusters.append([idx])
+    return clusters
+
+
+def _contourTurnRatioAndSpan(notes: list[NoteEvent], clusters: list[list[int]]) -> tuple[float, int, str]:
+    topP = [max(notes[i].midiPitch for i in cl) for cl in clusters]
+    if len(topP) < 3:
+        return 1.0, 0, "none"
+    span = max(topP) - min(topP)
+    diffs = [topP[i + 1] - topP[i] for i in range(len(topP) - 1) if topP[i + 1] != topP[i]]
+    if len(diffs) < 2:
+        return 1.0, span, "none"
+    turns = sum(1 for i in range(len(diffs) - 1) if diffs[i] * diffs[i + 1] < 0)
+    return turns / float(len(diffs) - 1), span, ("up" if topP[-1] >= topP[0] else "down")
+
+
+def _scanCadenzaCandidates(
+    notes: list[NoteEvent],
+    byStaff: dict[str, list[int]],
+    bounds: list[tuple[int, float, float]],
+    capClusters: int,
+    companionMin: int,
+) -> tuple[dict[tuple[str, int], tuple[list[int], str]], dict[tuple[str, int], tuple[list[int], int, float, int, str]]]:
+    rawHits: dict[tuple[str, int], tuple[list[int], str]] = {}
+    barStats: dict[tuple[str, int], tuple[list[int], int, float, int, str]] = {}
+    for instId, idxs in byStaff.items():
+        for bNum, bStart, bEnd in bounds:
+            bIdxs = [i for i in idxs if (bStart - 0.015) <= float(notes[i].onsetSec) < (bEnd - 0.015)]
+            if len(bIdxs) < companionMin:
+                continue
+            cls = _clusterNoteIndices(notes, bIdxs, _CADENZA_CLUSTER_GAP_SEC)
+            turnRatio, span, direction = _contourTurnRatioAndSpan(notes, cls)
+            barStats[(instId, bNum)] = (bIdxs, len(cls), turnRatio, span, direction)
+            if len(cls) > capClusters and span >= 18 and turnRatio <= 0.35:
+                rawHits[(instId, bNum)] = (bIdxs, direction)
+    return rawHits, barStats
+
+
+def _filterYoungGenPersistence(
+    staffIds: list[str],
+    rawHits: dict[tuple[str, int], tuple[list[int], str]],
+) -> tuple[dict[tuple[str, int], tuple[list[int], str]], set[int]]:
+    keptHits: dict[tuple[str, int], tuple[list[int], str]] = {}
+    keptBars: set[int] = set()
+    for instId in staffIds:
+        hitNums = sorted(bNum for (iid, bNum) in rawHits if iid == instId)
+        run: list[int] = []
+        for bn in hitNums + [-1]:
+            if run and bn == run[-1] + 1:
+                run.append(bn)
+                continue
+            if 1 <= len(run) <= 2:
+                for okBar in run:
+                    keptHits[(instId, okBar)] = rawHits[(instId, okBar)]
+                    keptBars.add(okBar)
+            run = [bn] if bn > 0 else []
+    return keptHits, keptBars
+
+
+def _detectCadenzaBars(
+    graph: CandidateNoteGraph,
+    bounds: list[tuple[int, float, float]],
+) -> tuple[list[OrnamentEvent], set[int]]:
+    beatsPerBar = float(graph.timeSigNum) * (4.0 / float(max(1, graph.timeSigDen)))
+    capClusters, companionMin = int(round(beatsPerBar * 6.0)), int(round(beatsPerBar * 4.5))
+    byStaff: dict[str, list[int]] = {}
+    for idx, n in enumerate(graph.notes):
+        if not n.isAdvisoryRedNote:
+            byStaff.setdefault(n.instrumentId, []).append(idx)
+    rawHits, barStats = _scanCadenzaCandidates(graph.notes, byStaff, bounds, capClusters, companionMin)
+    keptHits, keptBars = _filterYoungGenPersistence(list(byStaff.keys()), rawHits)
+    for bNum in sorted(keptBars):
+        for instId in byStaff:
+            st = barStats.get((instId, bNum))
+            if (instId, bNum) not in keptHits and st is not None and st[1] >= companionMin and st[3] >= 18 and st[2] <= 0.35:
+                keptHits[(instId, bNum)] = (st[0], st[4])
+
+    boundsByBar = {bNum: (bStart, bEnd) for bNum, bStart, bEnd in bounds}
+    ornaments: list[OrnamentEvent] = []
+    claimed: set[int] = set()
+    for (instId, bNum), (bIdxs, direction) in sorted(keptHits.items(), key=lambda kv: (kv[0][1], kv[0][0])):
+        bStart, bEnd = boundsByBar[bNum]
+        ordered = sorted(bIdxs, key=lambda i: (graph.notes[i].onsetSec, graph.notes[i].midiPitch))
+        claimed.update(ordered)
+        ornaments.append(
+            OrnamentEvent(
+                ornamentId=f"orn_cad_{bNum}_{instId}", ornamentType="cadenza_fioritura",
+                instrumentId=instId, voice=int(graph.notes[ordered[0]].voice),
+                startSec=round(bStart, 4), endSec=round(max(bStart + 0.05, bEnd), 4),
+                anchorOnsetSec=round(bStart, 4), memberNoteIndices=tuple(ordered),
+                memberPitches=tuple(int(graph.notes[i].midiPitch) for i in ordered),
+                direction=direction if direction in ("up", "down") else "up",
+                realizedNoteCount=len(ordered), barNumber=bNum,
+            )
+        )
+    return ornaments, claimed
+
+
+def _barMedianClusterIoi(
+    notes: list[NoteEvent], stages: list[list[int]], bounds: list[tuple[int, float, float]],
+) -> dict[int, float]:
+    byBar: dict[int, list[float]] = {}
+    for st in stages:
+        t0 = float(notes[st[0]].onsetSec)
+        byBar.setdefault(_barForTime(t0, bounds), []).append(t0)
+    out: dict[int, float] = {}
+    for bNum, ts in byBar.items():
+        if len(ts) >= 4:
+            pos = np.diff(sorted(ts))
+            pos = pos[pos > 0.015]
+            if len(pos):
+                out[bNum] = float(np.median(pos))
+    return out
+
+
+def _stagePitchBounds(notes: list[NoteEvent], stage: list[int]) -> tuple[int, int]:
+    ps = [int(notes[i].midiPitch) for i in stage]
+    return min(ps), max(ps)
+
+
+def _nextSamePitchLookup(notes: list[NoteEvent], staffIndices: list[int]) -> dict[int, float | None]:
+    byPitch: dict[int, list[int]] = {}
+    for idx in sorted(staffIndices, key=lambda i: notes[i].onsetSec):
+        byPitch.setdefault(int(notes[idx].midiPitch), []).append(idx)
+    nxtMap: dict[int, float | None] = {}
+    for idxs in byPitch.values():
+        for k, idx in enumerate(idxs):
+            nxtMap[idx] = float(notes[idxs[k + 1]].onsetSec) if (k + 1 < len(idxs)) else None
+    return nxtMap
+
+
+def _passesArpSpanShape(
+    nStages: int, nPitches: int, span: int, direction: str, tRoll: float, minDelta: float,
+) -> bool:
+    if span <= 12:
+        return nPitches >= 3 and nStages >= 3 and tRoll >= 0.055 and minDelta >= 0.022
+    if direction == "down":
+        return nStages >= 3 and tRoll >= 0.055
+    return True
+
+
+def _checkArpTimingAndIsolation(
+    stageOnsets: list[float], nPitches: int, span: int, direction: str,
+    nextStageOnset: float | None, barMedIoi: float | None,
+) -> tuple[bool, float]:
+    nStages = len(stageOnsets)
+    deltas = [stageOnsets[k + 1] - stageOnsets[k] for k in range(nStages - 1)]
+    tRoll = stageOnsets[-1] - stageOnsets[0]
+    maxTotal = 0.195 if (nPitches >= 4 and span >= 18) else 0.140
+    if not (0.018 <= tRoll <= maxTotal) or not _passesArpSpanShape(nStages, nPitches, span, direction, tRoll, min(deltas)):
+        return False, 0.0
+    medDelta = float(np.median(deltas))
+    if barMedIoi is not None and barMedIoi <= 0.14:
+        etaMax = 0.90 if (span > 12 and direction == "up") else 0.65
+        if (medDelta / max(1e-4, barMedIoi)) > etaMax:
+            return False, 0.0
+    if nextStageOnset is not None:
+        nextGap = nextStageOnset - stageOnsets[-1]
+        gammaMin = 1.6 if span > 12 else 2.2
+        if nextGap < max(0.13, 1.15 * tRoll) or (nextGap / max(0.015, medDelta)) < gammaMin:
+            return False, 0.0
+    return True, tRoll
+
+
+def _passesArpHoldContinuity(
+    span: int, tRoll: float, stageOnsets: list[float], stageOffs: list[float],
+    minOn: float, maxOn: float, minEffOff: float, maxEffOff: float,
+) -> bool:
+    chordDwell = maxEffOff - minOn
+    if span > 12:
+        maxPivotGap = max(stageOnsets[j + 1] - stageOffs[j] for j in range(len(stageOnsets) - 1))
+        return maxPivotGap <= 0.065 and chordDwell >= max(0.08, 1.1 * tRoll)
+    return ((minEffOff - maxOn) / max(1e-4, chordDwell)) >= 0.50 and chordDwell >= max(0.12, 1.8 * tRoll)
+
+
+def _validateArpeggiateCandidate(
+    notes: list[NoteEvent], chainStages: list[list[int]], direction: str, nextStageOnset: float | None,
+    barMedIoi: float | None, sustainSpans: list[tuple[float, float]], nxtSamePitch: dict[int, float | None],
+) -> tuple[bool, float, float]:
+    allIdxs = [i for st in chainStages for i in st]
+    pitches = [int(notes[i].midiPitch) for i in allIdxs]
+    if len(pitches) != len(set(pitches)) or len(pitches) < 2:
+        return False, 0.0, 0.0
+    span = max(pitches) - min(pitches)
+    stageOnsets = [min(float(notes[i].onsetSec) for i in st) for st in chainStages]
+    okTime, tRoll = _checkArpTimingAndIsolation(stageOnsets, len(pitches), span, direction, nextStageOnset, barMedIoi)
+    if not okTime:
+        return False, 0.0, 0.0
+    effOffs = [_effectiveSoundingOffset(notes[i], sustainSpans, nxtSamePitch.get(i)) for i in allIdxs]
+    stageOffs = [max(_effectiveSoundingOffset(notes[i], sustainSpans, nxtSamePitch.get(i)) for i in st) for st in chainStages]
+    minOn, maxOn = min(stageOnsets), max(stageOnsets)
+    minEffOff, maxEffOff = min(effOffs), max(effOffs)
+    if not _passesArpHoldContinuity(span, tRoll, stageOnsets, stageOffs, minOn, maxOn, minEffOff, maxEffOff):
+        return False, 0.0, 0.0
+    return True, minOn, maxEffOff
+
+
+def _canAppendArpStage(
+    notes: list[NoteEvent], prevStage: list[int], nxtStage: list[int],
+    seenPitches: set[int], t0: float, direction: str,
+) -> tuple[bool, set[int]]:
+    curLo, curHi = _stagePitchBounds(notes, prevStage)
+    nxtLo, nxtHi = _stagePitchBounds(notes, nxtStage)
+    nxtPitches = {int(notes[i].midiPitch) for i in nxtStage}
+    if (seenPitches & nxtPitches) or not ((curHi < nxtLo) if direction == "up" else (curLo > nxtHi)):
+        return False, nxtPitches
+    dt = min(float(notes[i].onsetSec) for i in nxtStage) - min(float(notes[i].onsetSec) for i in prevStage)
+    unionP = seenPitches | nxtPitches
+    allSpan = max(unionP) - min(unionP)
+    maxStep = 0.115 if allSpan > 12 else 0.095
+    maxTot = 0.195 if (len(unionP) >= 4 and allSpan >= 18) else 0.140
+    tNxt = min(float(notes[i].onsetSec) for i in nxtStage)
+    return (0.018 <= dt <= maxStep) and ((tNxt - t0) <= maxTot), nxtPitches
+
+
+def _extendMonotonicRoll(
+    notes: list[NoteEvent], stages: list[list[int]], startIdx: int, direction: str,
+) -> int:
+    endIdx = startIdx
+    seenPitches = {int(notes[i].midiPitch) for i in stages[startIdx]}
+    t0 = min(float(notes[i].onsetSec) for i in stages[startIdx])
+    while endIdx + 1 < len(stages) and (endIdx - startIdx + 1) < 6:
+        ok, nxtP = _canAppendArpStage(notes, stages[endIdx], stages[endIdx + 1], seenPitches, t0, direction)
+        if not ok:
+            break
+        seenPitches |= nxtP
+        endIdx += 1
+    return endIdx
+
+
+def _detectStaffArpeggiates(
+    graph: CandidateNoteGraph, instId: str, idxs: list[int],
+    bounds: list[tuple[int, float, float]], sustainSpans: list[tuple[float, float]], seqStart: int,
+) -> tuple[list[OrnamentEvent], set[int], int]:
+    stages = _clusterNoteIndices(graph.notes, idxs, _ARP_STAGE_GAP_SEC)
+    if len(stages) < 2:
+        return [], set(), seqStart
+    barMedIoi = _barMedianClusterIoi(graph.notes, stages, bounds)
+    nxtSame = _nextSamePitchLookup(graph.notes, idxs)
+    out: list[OrnamentEvent] = []
+    claimed: set[int] = set()
+    arpSeq, k = seqStart, 0
+    while k + 1 < len(stages):
+        hit = _tryMatchArpAtStage(graph, instId, stages, k, bounds, barMedIoi, sustainSpans, nxtSame, arpSeq)
+        if hit is None:
+            k += 1
+            continue
+        orn, endK = hit
+        arpSeq += 1
+        claimed.update(orn.memberNoteIndices)
+        out.append(orn)
+        k = endK + 1
+    return out, claimed, arpSeq
+
+
+def _tryMatchArpAtStage(
+    graph: CandidateNoteGraph, instId: str, stages: list[list[int]], k: int,
+    bounds: list[tuple[int, float, float]], barMedIoi: dict[int, float],
+    sustainSpans: list[tuple[float, float]], nxtSame: dict[int, float | None], arpSeq: int,
+) -> tuple[OrnamentEvent, int] | None:
+    for direction in ("up", "down"):
+        endK = _extendMonotonicRoll(graph.notes, stages, k, direction)
+        if endK <= k:
+            continue
+        chain = stages[k : endK + 1]
+        tNext = min(float(graph.notes[i].onsetSec) for i in stages[endK + 1]) if (endK + 1 < len(stages)) else None
+        bNum = _barForTime(min(float(graph.notes[i].onsetSec) for i in chain[0]), bounds)
+        ok, minOn, maxEffOff = _validateArpeggiateCandidate(
+            graph.notes, chain, direction, tNext, barMedIoi.get(bNum), sustainSpans, nxtSame
+        )
+        if not ok:
+            continue
+        memIdxs = tuple(sorted((i for st in chain for i in st), key=lambda x: (graph.notes[x].onsetSec, graph.notes[x].midiPitch)))
+        anchor = _nearestBeatAnchor(minOn, max(float(graph.notes[i].onsetSec) for i in memIdxs), graph.beatTimesSec)
+        return (
+            OrnamentEvent(
+                ornamentId=f"orn_arp_{arpSeq + 1}", ornamentType="arpeggiate", instrumentId=instId,
+                voice=int(graph.notes[memIdxs[0]].voice), startSec=round(minOn, 4),
+                endSec=round(max(minOn + 0.04, maxEffOff), 4), anchorOnsetSec=anchor,
+                memberNoteIndices=memIdxs, memberPitches=tuple(int(graph.notes[i].midiPitch) for i in memIdxs),
+                direction=direction, realizedNoteCount=len(memIdxs), barNumber=bNum,
+            ),
+            endK,
+        )
+    return None
+
+
+def _detectArpeggiates(
+    graph: CandidateNoteGraph, bounds: list[tuple[int, float, float]],
+    claimed: set[int], sustainSpans: list[tuple[float, float]],
+) -> tuple[list[OrnamentEvent], set[int]]:
+    byStaff: dict[str, list[int]] = {}
+    for idx, n in enumerate(graph.notes):
+        if not n.isAdvisoryRedNote and idx not in claimed:
+            byStaff.setdefault(n.instrumentId, []).append(idx)
+    ornaments: list[OrnamentEvent] = []
+    arpClaimed: set[int] = set()
+    arpSeq = 0
+    for instId, idxs in byStaff.items():
+        stOrns, stClaimed, arpSeq = _detectStaffArpeggiates(graph, instId, idxs, bounds, sustainSpans, arpSeq)
+        ornaments.extend(stOrns)
+        arpClaimed.update(stClaimed)
+    return ornaments, arpClaimed
+
+
+def _matchStepwiseGrace(
+    gP: int, hostPitches: list[int], dt: float, gDur: float, hOn: float, gOff: float,
+    hDur: float, prevIoi: float, spb: float, barMedIoi: float | None,
+) -> tuple[str, bool, int] | None:
+    stepTargets = [hp for hp in hostPitches if 1 <= abs(hp - gP) <= 2]
+    if not stepTargets or dt > min(0.11, 0.22 * spb) or gDur > min(0.095, 0.20 * spb):
+        return None
+    if (hOn - gOff) > 0.035 or hDur < max(2.2 * gDur, 0.25 * spb) or prevIoi < max(1.8 * dt, 0.14):
+        return None
+    if barMedIoi is not None and barMedIoi < 0.16 and prevIoi < 0.22:
+        return None
+    slash = gDur <= min(0.055, 0.14 * spb)
+    return ("acciaccatura" if slash else "appoggiatura"), slash, stepTargets[0]
+
+
+def _classifyGracePair(
+    graceNote: NoteEvent, hostStage: list[NoteEvent], prevOn: float | None,
+    nextOn: float | None, spb: float, barMedIoi: float | None,
+) -> tuple[str, bool, int] | None:
+    gOn, gOff = float(graceNote.onsetSec), float(graceNote.offsetSec)
+    hOn = min(float(h.onsetSec) for h in hostStage)
+    dt = hOn - gOn
+    if dt <= 0.008:
+        return None
+    gDur = max(0.01, gOff - gOn)
+    hDur = max(float(h.offsetSec) - float(h.onsetSec) for h in hostStage)
+    prevIoi = (gOn - prevOn) if prevOn is not None else 9.9
+    nextIoi = (nextOn - hOn) if nextOn is not None else 9.9
+    gP = int(graceNote.midiPitch)
+    hostPitches = [int(h.midiPitch) for h in hostStage]
+    stepHit = _matchStepwiseGrace(gP, hostPitches, dt, gDur, hOn, gOff, hDur, prevIoi, spb, barMedIoi)
+    if stepHit is not None:
+        return stepHit
+    isBassOctave = (
+        gP <= 44 and (gP + 12) in hostPitches and 0.015 <= dt <= min(0.36, 0.72 * spb)
+        and prevIoi >= max(0.45, 0.90 * spb) and hDur >= max(1.60 * spb, 0.80) and nextIoi >= max(1.20 * spb, 0.60)
+    )
+    return ("acciaccatura", True, gP + 12) if isBassOctave else None
+
+
+def _detectStaffGraces(
+    graph: CandidateNoteGraph, instId: str, idxs: list[int],
+    bounds: list[tuple[int, float, float]], firstBarStart: float, fallbackSpb: float, seqStart: int,
+) -> tuple[list[OrnamentEvent], set[int], int]:
+    stages = _clusterNoteIndices(graph.notes, idxs, _ARP_STAGE_GAP_SEC)
+    if len(stages) < 2:
+        return [], set(), seqStart
+    barMedIoi = _barMedianClusterIoi(graph.notes, stages, bounds)
+    out: list[OrnamentEvent] = []
+    claimed: set[int] = set()
+    gSeq, k = seqStart, 0
+    while k + 1 < len(stages):
+        if len(stages[k]) != 1:
+            k += 1
+            continue
+        gIdx = stages[k][0]
+        hNotes = [graph.notes[i] for i in stages[k + 1]]
+        hOn = min(float(h.onsetSec) for h in hNotes)
+        if hOn <= firstBarStart + 0.08:
+            k += 1
+            continue
+        prevOn = min(float(graph.notes[i].onsetSec) for i in stages[k - 1]) if k > 0 else None
+        nextOn = min(float(graph.notes[i].onsetSec) for i in stages[k + 2]) if (k + 2 < len(stages)) else None
+        bNum = _barForTime(hOn, bounds)
+        res = _classifyGracePair(graph.notes[gIdx], hNotes, prevOn, nextOn, _localSpb(hOn, graph.beatTimesSec, fallbackSpb), barMedIoi.get(bNum))
+        if res is None:
+            k += 1
+            continue
+        oType, slash, hostPitch = res
+        gNote = graph.notes[gIdx]
+        gSeq += 1
+        claimed.add(gIdx)
+        out.append(
+            OrnamentEvent(
+                ornamentId=f"orn_grc_{gSeq}", ornamentType=oType, instrumentId=instId,
+                voice=int(gNote.voice), startSec=round(float(gNote.onsetSec), 4),
+                endSec=round(max(float(gNote.onsetSec) + 0.02, hOn), 4), anchorOnsetSec=round(hOn, 4),
+                memberNoteIndices=(gIdx,), memberPitches=(int(gNote.midiPitch),),
+                slash=slash, auxPitch=hostPitch, realizedNoteCount=1, barNumber=bNum,
+            )
+        )
+        k += 2
+    return out, claimed, gSeq
+
+
+def _detectGraces(
+    graph: CandidateNoteGraph, bounds: list[tuple[int, float, float]], claimed: set[int],
+) -> tuple[list[OrnamentEvent], set[int]]:
+    fallbackSpb = 60.0 / max(20.0, float(graph.tempoBpm))
+    firstBarStart = bounds[0][1] if bounds else 0.0
+    byStaff: dict[str, list[int]] = {}
+    for idx, n in enumerate(graph.notes):
+        if not n.isAdvisoryRedNote and idx not in claimed:
+            byStaff.setdefault(n.instrumentId, []).append(idx)
+    ornaments: list[OrnamentEvent] = []
+    graceClaimed: set[int] = set()
+    gSeq = 0
+    for instId, idxs in byStaff.items():
+        stOrns, stClaimed, gSeq = _detectStaffGraces(graph, instId, idxs, bounds, firstBarStart, fallbackSpb, gSeq)
+        ornaments.extend(stOrns)
+        graceClaimed.update(stClaimed)
+    return ornaments, graceClaimed
+
+
+def promoteHigherOrderOrnaments(
+    graph: CandidateNoteGraph,
+    *,
+    barBounds: list[tuple[int, float, float]] | None = None,
+    stateTensor: Any = None,
+) -> tuple[CandidateNoteGraph, list[OrnamentEvent]]:
+    """Wave-4 SSA Higher-Order Ornament Promoter (Phase 1: cadenza_fioritura, arpeggiate, grace; 0 onsetSec mutation)."""
+    if not graph.notes:
+        if stateTensor is not None and "ornamentLedger" not in stateTensor.slots:
+            stateTensor.commitSlot("ornamentLedger", "OrnamentPromoter", [])
+        return graph, []
+
+    bounds = _resolveBarBounds(graph, barBounds)
+    sustainSpans = _sustainSpans(graph)
+    cadOrns, cadClaimed = _detectCadenzaBars(graph, bounds)
+    arpOrns, arpClaimed = _detectArpeggiates(graph, bounds, cadClaimed, sustainSpans)
+    grcOrns, _ = _detectGraces(graph, bounds, cadClaimed | arpClaimed)
+
+    allOrns = sorted(cadOrns + arpOrns + grcOrns, key=lambda o: (o.startSec, o.instrumentId, o.ornamentId))
+    idxToOrnId = {mIdx: orn.ornamentId for orn in allOrns for mIdx in orn.memberNoteIndices}
+    updatedNotes = [
+        (n.model_copy(update={"ornamentId": idxToOrnId[i]}) if i in idxToOrnId else n)
+        for i, n in enumerate(graph.notes)
+    ]
+    protectedBars = sorted({o.barNumber for o in allOrns if o.ornamentType in ("cadenza_fioritura", "arpeggiate")})
+    newGraph = graph.model_copy(
+        update={"notes": updatedNotes, "ornaments": allOrns, "ornamentProtectedBars": protectedBars}
+    )
+    if stateTensor is not None and "ornamentLedger" not in stateTensor.slots:
+        stateTensor.commitSlot("ornamentLedger", "OrnamentPromoter", allOrns)
+    return newGraph, allOrns

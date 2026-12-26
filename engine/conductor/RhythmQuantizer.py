@@ -23,7 +23,7 @@ from engine.conductor.VoiceSlotCleaner import (
     _shouldMergeIntoChord,
 )
 from engine.Config import ConductorConfig
-from engine.Schema import CandidateNoteGraph, NoteEvent, QuantizedSlot
+from engine.Schema import CandidateNoteGraph, GraceNoteSpec, NoteEvent, OrnamentEvent, QuantizedSlot
 from engine.structure.BarGridSSOT import interpBeatTime, resolveBeatStepForMeter
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
@@ -136,6 +136,113 @@ def _computeTotalBeats(
     return max(1, int(math.ceil(maxT / secPerBeat)))
 
 
+def _packCadenzaOrnamentSlots(
+    cadNotes: list[NoteEvent],
+    orn: OrnamentEvent,
+    measureDivs: int,
+) -> list[tuple[QuantizedSlot, float]]:
+    ordered = sorted(cadNotes, key=lambda n: (n.onsetSec, n.midiPitch))
+    if not ordered:
+        return []
+    barStartDiv = max(0, (int(orn.barNumber) - 1) * measureDivs)
+    barEndDiv = barStartDiv + measureDivs
+    t0, tSpan = float(orn.startSec), max(0.05, float(orn.endSec) - float(orn.startSec))
+    out: list[tuple[QuantizedSlot, float]] = []
+    for idx, n in enumerate(ordered):
+        rel = max(0.0, min(0.999, (float(n.onsetSec) - t0) / tSpan))
+        sDiv = min(barEndDiv - 1, barStartDiv + int(round(rel * max(1, measureDivs - 1))))
+        if idx + 1 < len(ordered):
+            nxtRel = max(rel, min(1.0, (float(ordered[idx + 1].onsetSec) - t0) / tSpan))
+            eDiv = max(sDiv + 1, min(barEndDiv, barStartDiv + int(round(nxtRel * measureDivs))))
+        else:
+            eDiv = barEndDiv
+        sl = QuantizedSlot(
+            instrumentId=n.instrumentId, voice=n.voice, midiPitch=n.midiPitch,
+            startDiv=sDiv, endDiv=eDiv, gridName="1/32", dynamic=n.dynamic,
+            articulation="none", velocity=n.velocity, isAdvisoryRedNote=n.isAdvisoryRedNote,
+            ornamentId=orn.ornamentId, isCueSized=True,
+        )
+        out.append((sl, float(n.onsetSec)))
+    return out
+
+
+def _attachLeadingGraces(
+    slotPairs: list[tuple[QuantizedSlot, float]],
+    graceEntries: list[tuple[NoteEvent, OrnamentEvent]],
+) -> list[tuple[QuantizedSlot, float]]:
+    if not graceEntries or not slotPairs:
+        return slotPairs
+    updated = list(slotPairs)
+    for gNote, orn in graceEntries:
+        bestIdx = -1
+        bestKey = (999.0, 1)
+        for idx, (sl, rawOn) in enumerate(updated):
+            if sl.startDiv <= 0 or sl.voice != gNote.voice:
+                continue
+            dt = abs(rawOn - float(orn.anchorOnsetSec))
+            pMiss = 0 if (orn.auxPitch is None or sl.midiPitch == orn.auxPitch) else 1
+            if dt <= 0.12 and (pMiss, dt) < (bestKey[1], bestKey[0]):
+                bestKey = (dt, pMiss)
+                bestIdx = idx
+        if bestIdx >= 0:
+            hostSl, hostRaw = updated[bestIdx]
+            spec = GraceNoteSpec(
+                midiPitch=gNote.midiPitch, slash=bool(orn.slash), velocity=gNote.velocity,
+                onsetSec=round(float(gNote.onsetSec), 4), durationSec=round(max(0.01, gNote.durationSec), 4),
+            )
+            updated[bestIdx] = (hostSl.model_copy(update={"leadingGraces": [*hostSl.leadingGraces, spec]}), hostRaw)
+    return updated
+
+
+def _partitionStaffOrnamentNotes(
+    instNotes: list[NoteEvent],
+    ornById: dict[str, OrnamentEvent],
+) -> tuple[
+    list[NoteEvent],
+    dict[tuple[str, int, int, float], OrnamentEvent],
+    list[tuple[NoteEvent, OrnamentEvent]],
+    dict[str, list[NoteEvent]],
+]:
+    normalNotes: list[NoteEvent] = []
+    arpMetaByKey: dict[tuple[str, int, int, float], OrnamentEvent] = {}
+    graceEntries: list[tuple[NoteEvent, OrnamentEvent]] = []
+    cadById: dict[str, list[NoteEvent]] = {}
+    for n in instNotes:
+        orn = ornById.get(n.ornamentId) if n.ornamentId else None
+        if orn is not None and orn.ornamentType == "cadenza_fioritura":
+            cadById.setdefault(orn.ornamentId, []).append(n)
+        elif orn is not None and orn.ornamentType in ("acciaccatura", "appoggiatura"):
+            graceEntries.append((n, orn))
+        elif orn is not None and orn.ornamentType == "arpeggiate":
+            anc = float(orn.anchorOnsetSec)
+            aligned = n.model_copy(update={"onsetSec": anc, "offsetSec": max(anc + 0.04, float(n.offsetSec))})
+            normalNotes.append(aligned)
+            arpMetaByKey[(n.instrumentId, n.voice, n.midiPitch, round(anc, 4))] = orn
+        else:
+            normalNotes.append(n)
+    return normalNotes, arpMetaByKey, graceEntries, cadById
+
+
+def _stampCleanedSlotMetadata(
+    cleaned: list[tuple[QuantizedSlot, float]],
+    redNoteKeys: set[tuple[str, int, int, float]],
+    arpMetaByKey: dict[tuple[str, int, int, float], OrnamentEvent],
+) -> list[tuple[QuantizedSlot, float]]:
+    out: list[tuple[QuantizedSlot, float]] = []
+    for sl, rawOn in cleaned:
+        key = (sl.instrumentId, sl.voice, sl.midiPitch, round(rawOn, 4))
+        upd: dict[str, object] = {}
+        if key in redNoteKeys:
+            upd["isAdvisoryRedNote"] = True
+        arpOrn = arpMetaByKey.get(key)
+        if arpOrn is not None:
+            upd["ornamentId"] = arpOrn.ornamentId
+            upd["arpeggiateDirection"] = arpOrn.direction
+            upd["arpeggiateNumber"] = 1
+        out.append((sl.model_copy(update=upd) if upd else sl, rawOn))
+    return out
+
+
 def _quantizeInstrumentStaff(
     instNotes: list[NoteEvent],
     graph: CandidateNoteGraph,
@@ -149,67 +256,35 @@ def _quantizeInstrumentStaff(
     ccfg: ConductorConfig,
     scaledDownbeats: list[int] | None = None,
 ) -> tuple[list[tuple[QuantizedSlot, float]], list[GridName]]:
+    ornById = {o.ornamentId: o for o in graph.ornaments}
+    normalNotes, arpMetaByKey, graceEntries, cadById = _partitionStaffOrnamentNotes(instNotes, ornById)
     beatGrids = selectOptimalBeatGridsDp(
-        instNotes,
-        graph.tempoBpm,
-        totalBeats,
-        cfg=ccfg,
+        normalNotes, graph.tempoBpm, totalBeats, cfg=ccfg,
         beatTimesSec=quarterBts if useDynamic else None,
         populisPreferredGrids=graph.populisPreferredGrids or None,
-        beatsPerMeasure=beatsPerMeasure,
-        downbeatBeatIndices=scaledDownbeats,
+        beatsPerMeasure=beatsPerMeasure, downbeatBeatIndices=scaledDownbeats,
     )
-    redNoteKeys = {
-        (n.instrumentId, n.voice, n.midiPitch, round(float(n.onsetSec), 4))
-        for n in instNotes
-        if n.isAdvisoryRedNote
-    }
-
+    redNoteKeys = {(n.instrumentId, n.voice, n.midiPitch, round(float(n.onsetSec), 4)) for n in normalNotes if n.isAdvisoryRedNote}
     byVoice: dict[int, list[tuple[float, float, NoteEvent, int, int, GridName]]] = {}
-    for n in instNotes:
-        b0 = (
-            max(0.0, mapTimeToFractionalBeat(n.onsetSec, quarterBts, graph.tempoBpm))
-            if useDynamic
-            else max(0.0, n.onsetSec / secPerBeat)
-        )
-        b1Raw = (
-            mapTimeToFractionalBeat(n.offsetSec, quarterBts, graph.tempoBpm)
-            if useDynamic
-            else (n.offsetSec / secPerBeat)
-        )
+    for n in normalNotes:
+        b0 = max(0.0, mapTimeToFractionalBeat(n.onsetSec, quarterBts, graph.tempoBpm)) if useDynamic else max(0.0, n.onsetSec / secPerBeat)
+        b1Raw = mapTimeToFractionalBeat(n.offsetSec, quarterBts, graph.tempoBpm) if useDynamic else (n.offsetSec / secPerBeat)
         b1 = max(b0 + 1e-4, b1Raw)
-        beatDur = b1 - b0
-        # Rubato-immune beat-relative run detection (< 0.35 quarter-beats covers 16ths/sextuplets/32nds at any BPM)
-        sDiv, sGrid = _snapBeatPosToGrid(
-            b0, beatGrids, beatsPerMeasure=beatsPerMeasure, isRunNote=(beatDur < 0.35)
-        )
+        sDiv, sGrid = _snapBeatPosToGrid(b0, beatGrids, beatsPerMeasure=beatsPerMeasure, isRunNote=((b1 - b0) < 0.35))
         eDiv, _ = _snapBeatPosToGrid(b1, beatGrids, beatsPerMeasure=beatsPerMeasure)
-        minStep = _GRID_STEPS[sGrid]
-        if eDiv <= sDiv:
-            eDiv = sDiv + minStep
+        eDiv = max(sDiv + _GRID_STEPS[sGrid], eDiv)
         byVoice.setdefault(n.voice, []).append((n.onsetSec, n.offsetSec, n, sDiv, eDiv, sGrid))
 
     slotPairs: list[tuple[QuantizedSlot, float]] = []
     for vItems in byVoice.values():
         cleaned = _cleanVoiceSlots(
-            vItems,
-            measureDivs,
-            beatGrids,
-            beatTimesSec=quarterBts if useDynamic else None,
-            tempoBpm=graph.tempoBpm,
-            sustainSpansSec=sustainSpans,
+            vItems, measureDivs, beatGrids, beatTimesSec=quarterBts if useDynamic else None,
+            tempoBpm=graph.tempoBpm, sustainSpansSec=sustainSpans,
         )
-        if redNoteKeys:
-            cleaned = [
-                (
-                    sl.model_copy(update={"isAdvisoryRedNote": True})
-                    if (sl.instrumentId, sl.voice, sl.midiPitch, round(rawOn, 4)) in redNoteKeys
-                    else sl,
-                    rawOn,
-                )
-                for sl, rawOn in cleaned
-            ]
-        slotPairs.extend(cleaned)
+        slotPairs.extend(_stampCleanedSlotMetadata(cleaned, redNoteKeys, arpMetaByKey))
+    slotPairs = _attachLeadingGraces(slotPairs, graceEntries)
+    for cadId, cNotes in cadById.items():
+        slotPairs.extend(_packCadenzaOrnamentSlots(cNotes, ornById[cadId], measureDivs))
     return slotPairs, beatGrids
 
 

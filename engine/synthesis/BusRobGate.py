@@ -264,25 +264,29 @@ def _checkGate2Narrowband(
     return True, ""
 
 
+def _isSingleArpeggiateRoll(activeNotes: list[NoteEvent]) -> bool:
+    ornIds = {b.ornamentId for b in activeNotes if b.ornamentId is not None}
+    return len(ornIds) == 1 and all(b.ornamentId in ornIds for b in activeNotes)
+
+
 def _handSoundingMetrics(notes: list[NoteEvent], handId: str, maxSpan: int) -> tuple[int, int, int, int]:
     """Return `(maxFingers, maxSpanSemitones, wideEventCount, overFiveCount)` across simultaneous & held notes."""
     handNotes = sorted((n for n in notes if n.instrumentId == handId), key=lambda x: x.onsetSec)
     maxFingers, maxSpanFound, wideEvents, overFive = 0, 0, 0, 0
     for a in handNotes:
         t = float(a.onsetSec)
-        active = {
-            b.midiPitch
-            for b in handNotes
+        activeNotes = [
+            b for b in handNotes
             if abs(float(b.onsetSec) - t) <= 0.035 or (float(b.onsetSec) <= t < float(b.offsetSec) - 0.005)
-        }
+        ]
+        active = {b.midiPitch for b in activeNotes}
         nAct = len(active)
         maxFingers = max(maxFingers, nAct)
-        if nAct > 5:
-            overFive += 1
+        overFive += int(nAct > 5)
         if nAct >= 2:
             span = max(active) - min(active)
             maxSpanFound = max(maxSpanFound, span)
-            if span > maxSpan:
+            if span > maxSpan and not _isSingleArpeggiateRoll(activeNotes):
                 wideEvents += 1
     return maxFingers, maxSpanFound, wideEvents, overFive
 
