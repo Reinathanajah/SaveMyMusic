@@ -236,7 +236,9 @@ def _runWave4And5(
     graph, _ = promoteHigherOrderOrnaments(graph=graph, barBounds=barBoundsW4, stateTensor=stateTensor)
     articulated = applyArticulationFsm(
         notes=graph.notes, tempoBpm=graph.tempoBpm, synthCfg=cfg.synthesis,
-        store=store, presetName=preset.name, hallRt60Sec=float(hallProf.rt60Sec), pedals=graph.pedals,
+        store=store, presetName=preset.name, hallRt60Sec=float(hallProf.rt60Sec),
+        pedals=graph.pedals, beatTimesSec=list(graph.beatTimesSec or []) or None,
+        beatsPerBar=max(1, int(round(beatsPerBarForMeter(graph.timeSigNum, graph.timeSigDen)))),
     )
     counts: dict[str, int] = {inst.id: 0 for inst in preset.instruments}
     for n in articulated:

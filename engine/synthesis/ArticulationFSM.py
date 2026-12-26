@@ -346,6 +346,8 @@ def applyArticulationFsm(
     presetName: str | None = None,
     hallRt60Sec: float = 0.0,
     pedals: list[PedalEvent] | None = None,
+    beatTimesSec: list[float] | None = None,
+    beatsPerBar: int = 4,
 ) -> list[NoteEvent]:
     """
     Two-step Articulation & Voice Assignment FSM (non-mutating, tempo-scaled, instrument-isolated):
@@ -365,7 +367,10 @@ def applyArticulationFsm(
     maxPhraseIoi = 4.0 * secPerBeat
 
     copied = [n.model_copy() for n in notes]
-    voiced = assignDuplicateTailVoices(copied, store=store, presetName=presetName, tempoBpm=tempoBpm)
+    voiced = assignDuplicateTailVoices(
+        copied, store=store, presetName=presetName, tempoBpm=tempoBpm,
+        beatTimesSec=beatTimesSec, beatsPerBar=beatsPerBar,
+    )
     accentByInst = _perInstrumentAccentThresholds(voiced, cfg)
     sustainSpans = _extractValidSustainSpans(pedals)
 

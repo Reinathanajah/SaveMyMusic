@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+import bisect
+from collections.abc import Iterable, Sequence
 import math
 import re
 from typing import TYPE_CHECKING
@@ -58,6 +59,10 @@ def _collectContiguousSustainedIndices(
     return selected
 
 
+def _clusterOrnamentIds(cluster: list[NoteEvent]) -> set[str]:
+    return {str(n.ornamentId) for n in cluster if n.ornamentId}
+
+
 def _splitClusterPedalNotes(
     cluster: list[NoteEvent],
 ) -> tuple[list[NoteEvent], list[NoteEvent]] | None:
@@ -66,27 +71,43 @@ def _splitClusterPedalNotes(
       - Sustained lower pedal (>= 0.50s longer AND >= 2.5x duration) under shorter upper melody, OR
       - Sustained upper soprano melody (>= 0.50s longer AND >= 2.5x duration) over shorter accompaniment.
     Both branches scan contiguously from their respective pitch extremes so Voice 1 never drops below Voice 2.
-    Returns `(upperNotes, lowerNotes)` when split, else `None`.
+    Never splits notes sharing an `ornamentId`. Returns `(upperNotes, lowerNotes)` when split, else `None`.
     """
     if len(cluster) < 2:
         return None
     byPitchDesc = sorted(range(len(cluster)), key=lambda i: (-cluster[i].midiPitch, cluster[i].onsetSec))
     topDur = max(0.02, float(cluster[byPitchDesc[0]].durationSec))
 
-    # Case A: sustained lower pedal beneath shorter upper melody (contiguous from lowest pitch upward)
     pedalIdxSet = _collectContiguousSustainedIndices(cluster, reversed(byPitchDesc[1:]), topDur)
     if pedalIdxSet:
         pedalNotes, upperNotes = _partitionCluster(cluster, pedalIdxSet)
-        return upperNotes, pedalNotes
+        if not (_clusterOrnamentIds(upperNotes) & _clusterOrnamentIds(pedalNotes)):
+            return upperNotes, pedalNotes
+        return None
 
-    # Case B: sustained upper soprano melody above shorter lower accompaniment (contiguous from top downward)
     botMinDur = min(max(0.02, float(cluster[i].durationSec)) for i in byPitchDesc[1:])
     if (topDur - botMinDur) >= 0.50 and topDur >= 2.5 * botMinDur:
         upperIdxSet = _collectContiguousSustainedIndices(cluster, byPitchDesc, botMinDur)
         if upperIdxSet and len(upperIdxSet) < len(cluster):
-            return _partitionCluster(cluster, upperIdxSet)
+            upperNotes, lowerNotes = _partitionCluster(cluster, upperIdxSet)
+            if not (_clusterOrnamentIds(upperNotes) & _clusterOrnamentIds(lowerNotes)):
+                return upperNotes, lowerNotes
 
     return None
+
+
+def _localSpbAt(
+    tSec: float,
+    beatTimesSec: Sequence[float] | None,
+    tempoBpm: float | None,
+) -> float | None:
+    if beatTimesSec is not None and len(beatTimesSec) >= 2:
+        idx = bisect.bisect_right(beatTimesSec, float(tSec))
+        hi = min(len(beatTimesSec) - 1, max(1, idx))
+        dt = float(beatTimesSec[hi]) - float(beatTimesSec[hi - 1])
+        if math.isfinite(dt) and dt > 0.05:
+            return float(max(0.22, min(2.50, dt)))
+    return (60.0 / float(tempoBpm)) if tempoBpm is not None else None
 
 
 def _isTrueCounterpointEntry(
@@ -95,18 +116,24 @@ def _isTrueCounterpointEntry(
     v1Onset: float,
     v1Offset: float,
     v1MinPitch: int,
+    localSpb: float | None = None,
 ) -> bool:
     """
-    Return True when Voice 1 holds a genuinely long sustained note (>= 0.65s total
-    with >= 0.38s remaining after this entry) while an independent inner/bass voice moves.
-    Preserves Bach suspensions (allowing Voice 2 to sustain past v1Offset) and 2nd-step voice leading.
+    Return True when Voice 1 holds a genuinely long sustained note while an independent inner/bass voice moves.
+    Scales cleanly to local `beatTimesSec` when supplied; preserves exact legacy bounds when absent.
     """
     v1Remaining = v1Offset - cOnset
     v1Total = v1Offset - v1Onset
+    if localSpb is None:
+        minRem, minTot, minLag = 0.38, 0.65, 0.12
+    else:
+        minRem = max(0.24, min(0.45, 0.68 * float(localSpb)))
+        minTot = max(0.42, min(0.85, 1.15 * float(localSpb)))
+        minLag = max(0.08, min(0.18, 0.22 * float(localSpb)))
     return (
-        v1Remaining >= 0.38
-        and v1Total >= 0.65
-        and (cOnset - v1Onset) >= 0.12
+        v1Remaining >= minRem
+        and v1Total >= minTot
+        and (cOnset - v1Onset) >= minLag
         and cMaxPitch < v1MinPitch
     )
 
@@ -274,12 +301,85 @@ def _partitionAdvisoryNotes(instNotes: list[NoteEvent]) -> tuple[list[NoteEvent]
     return blackNotes, redNotes
 
 
+def _buildBarSpansFromBeats(beatTimesSec: Sequence[float], beatsPerBar: int) -> list[tuple[float, float]]:
+    bpb = max(1, int(beatsPerBar))
+    spans: list[tuple[float, float]] = []
+    for i in range(0, len(beatTimesSec) - 1, bpb):
+        b0 = float(beatTimesSec[i])
+        b1 = float(beatTimesSec[min(len(beatTimesSec) - 1, i + bpb)])
+        if b1 > b0:
+            spans.append((b0, b1))
+    return spans
+
+
+def _barHasPrimaryVoice(assigned: list[NoteEvent], b0: float, b1: float) -> bool:
+    for n in assigned:
+        if n.voice == 1 and not n.isAdvisoryRedNote and float(n.onsetSec) < b1 - 0.02 and float(n.offsetSec) > b0 + 0.02:
+            return True
+    return False
+
+
+def _ensureNonEmptyPrimaryVoice(
+    assigned: list[NoteEvent],
+    beatTimesSec: Sequence[float] | None,
+    beatsPerBar: int = 4,
+) -> list[NoteEvent]:
+    if not assigned:
+        return assigned
+    if not any(n.voice == 1 and not n.isAdvisoryRedNote for n in assigned):
+        return [n.model_copy(update={"voice": 1}) if not n.isAdvisoryRedNote else n for n in assigned]
+    if beatTimesSec is None or len(beatTimesSec) < max(2, beatsPerBar) + 1:
+        return assigned
+    promoteIdx: set[int] = set()
+    for b0, b1 in _buildBarSpansFromBeats(beatTimesSec, beatsPerBar):
+        if _barHasPrimaryVoice(assigned, b0, b1):
+            continue
+        for idx, n in enumerate(assigned):
+            if n.voice == 2 and not n.isAdvisoryRedNote and b0 - 0.02 <= float(n.onsetSec) < b1 - 0.02:
+                promoteIdx.add(idx)
+    if not promoteIdx:
+        return assigned
+    return [n.model_copy(update={"voice": 1}) if idx in promoteIdx else n for idx, n in enumerate(assigned)]
+
+
+def _resolveLockedOrnamentVoice(cluster: list[NoteEvent], ornamentVoice: dict[str, int]) -> int | None:
+    for oid in _clusterOrnamentIds(cluster):
+        if oid in ornamentVoice:
+            return ornamentVoice[oid]
+    return None
+
+
+def _recordOrnamentVoices(ornamentVoice: dict[str, int], notes: list[NoteEvent], voice: int, overwrite: bool = False) -> None:
+    for oid in _clusterOrnamentIds(notes):
+        if overwrite or oid not in ornamentVoice:
+            ornamentVoice[oid] = voice
+
+
+def _selectUnsplitClusterVoice(
+    clusters: list[list[NoteEvent]], cIdx: int, cluster: list[NoteEvent], cOnset: float, cMaxPitch: int,
+    lockedVoice: int | None, isLhStaff: bool, v2Offset: float, overlapToleranceSec: float,
+    v1Onset: float, v1Offset: float, v1MinPitch: int, v2OpenedForV1: bool,
+    effTempo: float | None, localSpb: float | None,
+) -> int:
+    if lockedVoice is not None:
+        return lockedVoice
+    v2Free = cOnset >= v2Offset - overlapToleranceSec
+    isHeldBassPedal = v2Free and isLhStaff and _pianoLhPedalHasMovingUpperVoice(clusters, cIdx, cluster, effTempo)
+    allowCounterpoint = (not isLhStaff) or v2OpenedForV1
+    isCounterpoint = v2Free and allowCounterpoint and _isTrueCounterpointEntry(
+        cOnset, cMaxPitch, v1Onset, v1Offset, v1MinPitch, localSpb=localSpb
+    )
+    return 2 if (isHeldBassPedal or isCounterpoint) else 1
+
+
 def _assignValidatedInstrumentVoices(
     instNotes: list[NoteEvent],
     effChordWindow: float,
     instrumentId: str,
     overlapToleranceSec: float,
     tempoBpm: float | None,
+    beatTimesSec: Sequence[float] | None = None,
+    beatsPerBar: int = 4,
 ) -> list[NoteEvent]:
     """Core single-instrument voice allocator assuming timing params are pre-validated."""
     if not instNotes:
@@ -294,45 +394,50 @@ def _assignValidatedInstrumentVoices(
     isLhStaff = _isLeftHandStaff(instrumentId)
 
     assigned: list[NoteEvent] = []
+    ornamentVoice: dict[str, int] = {}
     v1Onset, v1Offset, v1MinPitch = -10.0, -10.0, 128
-    v2Offset = -10.0
-    v2OpenedForV1 = False
+    v2Offset, v2OpenedForV1 = -10.0, False
 
     for cIdx, cluster in enumerate(clusters):
-        splitPair = _canSplitCluster(
-            clusters, cIdx, _splitClusterPedalNotes(cluster), instrumentId, v2Offset, overlapToleranceSec, tempoBpm
+        cOnset, cOffset, cMinPitch, cMaxPitch = _clusterBounds(cluster)
+        localSpb = _localSpbAt(cOnset, beatTimesSec, tempoBpm) if beatTimesSec is not None else None
+        effTempo = (60.0 / localSpb) if localSpb is not None else tempoBpm
+        lockedVoice = _resolveLockedOrnamentVoice(cluster, ornamentVoice)
+        splitPair = (
+            None
+            if lockedVoice is not None
+            else _canSplitCluster(
+                clusters, cIdx, _splitClusterPedalNotes(cluster), instrumentId, v2Offset, overlapToleranceSec, effTempo
+            )
         )
         if splitPair is not None:
             upperNotes, lowerNotes = splitPair
             _appendClusterVoice(assigned, upperNotes, 1)
             _appendClusterVoice(assigned, lowerNotes, 2)
+            _recordOrnamentVoices(ornamentVoice, upperNotes, 1, overwrite=True)
+            _recordOrnamentVoices(ornamentVoice, lowerNotes, 2, overwrite=True)
             uOn, uOff, uMinP, _ = _clusterBounds(upperNotes)
             _, lOff, _, _ = _clusterBounds(lowerNotes)
             v1Onset, v1Offset, v1MinPitch = _updateV1State(uOn, uOff, uMinP, v1Onset, v1Offset, v1MinPitch)
-            v2Offset = max(v2Offset, lOff)
-            v2OpenedForV1 = True
+            v2Offset, v2OpenedForV1 = max(v2Offset, lOff), True
             continue
 
-        cOnset, cOffset, cMinPitch, cMaxPitch = _clusterBounds(cluster)
-        v2Free = cOnset >= v2Offset - overlapToleranceSec
-        isHeldBassPedal = v2Free and isLhStaff and _pianoLhPedalHasMovingUpperVoice(clusters, cIdx, cluster, tempoBpm)
-        allowCounterpoint = (not isLhStaff) or v2OpenedForV1
-        isCounterpoint = v2Free and allowCounterpoint and _isTrueCounterpointEntry(
-            cOnset, cMaxPitch, v1Onset, v1Offset, v1MinPitch
+        targetVoice = _selectUnsplitClusterVoice(
+            clusters, cIdx, cluster, cOnset, cMaxPitch, lockedVoice, isLhStaff, v2Offset,
+            overlapToleranceSec, v1Onset, v1Offset, v1MinPitch, v2OpenedForV1, effTempo, localSpb,
         )
-        targetVoice = 2 if (isHeldBassPedal or isCounterpoint) else 1
         _appendClusterVoice(assigned, cluster, targetVoice)
+        _recordOrnamentVoices(ornamentVoice, cluster, targetVoice, overwrite=False)
 
         if targetVoice == 2:
             v2Offset = max(v2Offset, cOffset)
         else:
             prevV1On = v1Onset
-            v1Onset, v1Offset, v1MinPitch = _updateV1State(
-                cOnset, cOffset, cMinPitch, v1Onset, v1Offset, v1MinPitch
-            )
+            v1Onset, v1Offset, v1MinPitch = _updateV1State(cOnset, cOffset, cMinPitch, v1Onset, v1Offset, v1MinPitch)
             if v1Onset != prevV1On:
                 v2OpenedForV1 = False
 
+    assigned = _ensureNonEmptyPrimaryVoice(assigned, beatTimesSec, beatsPerBar=beatsPerBar)
     assigned.extend(redNotes)
     return assigned
 
@@ -343,11 +448,15 @@ def _assignInstrumentVoices(
     instrumentId: str = "",
     overlapToleranceSec: float = 0.04,
     tempoBpm: float | None = None,
+    beatTimesSec: Sequence[float] | None = None,
+    beatsPerBar: int = 4,
 ) -> list[NoteEvent]:
     """Assign Voice 1 / Voice 2 across sorted clusters of a single instrument without in-place mutation."""
     _validateTimingParams(chordWindowSec, overlapToleranceSec)
     effChordWindow = _resolveEffectiveChordWindow(chordWindowSec, tempoBpm)
-    return _assignValidatedInstrumentVoices(instNotes, effChordWindow, instrumentId, overlapToleranceSec, tempoBpm)
+    return _assignValidatedInstrumentVoices(
+        instNotes, effChordWindow, instrumentId, overlapToleranceSec, tempoBpm, beatTimesSec, beatsPerBar
+    )
 
 
 def assignDuplicateTailVoices(
@@ -357,16 +466,15 @@ def assignDuplicateTailVoices(
     overlapToleranceSec: float = 0.04,
     chordWindowSec: float = 0.045,
     tempoBpm: float | None = None,
+    beatTimesSec: Sequence[float] | None = None,
+    beatsPerBar: int = 4,
 ) -> list[NoteEvent]:
     """
     Tempo-aware, chord-preserving Voice 1 / Voice 2 splitter returning notes in chronological order:
       - Simultaneous/near-simultaneous notes (within tempo-capped `chordWindowSec`) stay in Voice 1
         unless distinct sustained/short voice tiers are present (duration diff >= 0.50s and >= 2.5x).
-      - Voice 2 is spawned for independent contrapuntal lines (V1 total >= 0.65s, remaining >= 0.38s)
-        or sustained bass pedals under >= 2 moving upper chords (Waltz 3/4 & 4/4) when Voice 2 is free
-        within `overlapToleranceSec`.
-      - `store` and `presetName` are retained for backward-compatible caller signatures; allocation
-        operates purely symbolically on note timings, pitches, and optional `tempoBpm`.
+      - Notes sharing an `ornamentId` are strictly atomic (never split across voices).
+      - Uses local `beatTimesSec` when available and guarantees non-empty Voice 1 per active bar.
     """
     _validateTimingParams(chordWindowSec, overlapToleranceSec)
     effChordWindow = _resolveEffectiveChordWindow(chordWindowSec, tempoBpm)
@@ -386,6 +494,8 @@ def assignDuplicateTailVoices(
                 instrumentId=instId,
                 overlapToleranceSec=overlapToleranceSec,
                 tempoBpm=tempoBpm,
+                beatTimesSec=beatTimesSec,
+                beatsPerBar=beatsPerBar,
             )
         )
 
