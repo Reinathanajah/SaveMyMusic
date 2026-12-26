@@ -209,4 +209,44 @@ def test_ghp08_syncopated_keydown_pedal_sustain_preserves_pre_pedal_causality() 
     assert outDry[0].articulation == "staccato", f"Dry 0.07s staccato masked by future pedal: {outDry[0].articulation}"
 
 
+def test_cp3a_r09_per_staff_lh_accents_staccatissimo_and_no_pedaled_tenuto() -> None:
+    """[CP3A R-09] Per-staff piano_lh accent calibration, local rolling median accents, unpedaled staccatissimo, and no false pedaled tenuto."""
+    cfg = SynthesisConfig(accentVelocityMin=95)
+
+    # (a) Loud RH (vel 120) must NOT blind LH (vel 70..102) accents when piano_lh has >= 12 notes,
+    #     AND consecutive accented LH notes above the local rolling median must survive (while i==0 gets 0 FP!)
+    rh = [
+        NoteEvent(instrumentId="piano_rh", voice=1, midiPitch=76 + (i % 4), onsetSec=i * 0.25, offsetSec=i * 0.25 + 0.20, velocity=120)
+        for i in range(16)
+    ]
+    lhVels = [100, 72, 74, 70, 72, 102, 104, 72, 70, 74, 72, 70, 72, 74]
+    lh = [
+        NoteEvent(instrumentId="piano_lh", voice=1, midiPitch=45 + (i % 3), onsetSec=i * 0.50, offsetSec=i * 0.50 + 0.30, velocity=v)
+        for i, v in enumerate(lhVels)
+    ]
+    out = applyArticulationFsm(rh + lh, tempoBpm=120.0, synthCfg=cfg)
+    lhOut = sorted([n for n in out if n.instrumentId == "piano_lh"], key=lambda n: n.onsetSec)
+    assert lhOut[0].articulation != "accent", "First LH note got false-positive accent!"
+    assert lhOut[5].articulation == "accent", f"LH accent at idx 5 blinded by loud RH: {lhOut[5].articulation}"
+    assert lhOut[6].articulation == "accent", f"Consecutive accented LH note at idx 6 missed rolling-median rule: {lhOut[6].articulation}"
+
+    # (b) Unpedaled razor-sharp <= 65 ms dry attack (ratio <= 0.22, vel >= 92) -> staccatissimo
+    crispSeq = [
+        NoteEvent(instrumentId="piano_rh", voice=1, midiPitch=72, onsetSec=0.0, offsetSec=0.055, velocity=98),
+        NoteEvent(instrumentId="piano_rh", voice=1, midiPitch=74, onsetSec=0.5, offsetSec=0.95, velocity=80),
+    ]
+    crispOut = _articulateStream(crispSeq, effAccentVel=115, secPerBeat=0.50, maxPhraseIoi=2.0, cfg=cfg)
+    assert crispOut[0].articulation == "staccatissimo", f"Expected staccatissimo for crisp dry 55ms attack, got {crispOut[0].articulation}"
+
+    # (c) Pedaled chord with release ratio 0.80 must NOT receive false tenuto!
+    pedTenSeq = [
+        NoteEvent(instrumentId="piano_lh", voice=1, midiPitch=48, onsetSec=0.0, offsetSec=0.40, velocity=80),
+        NoteEvent(instrumentId="piano_lh", voice=1, midiPitch=52, onsetSec=0.5, offsetSec=0.95, velocity=80),
+    ]
+    pedTenOut = _articulateStream(
+        pedTenSeq, effAccentVel=115, secPerBeat=0.50, maxPhraseIoi=2.0, cfg=cfg, sustainSpans=[(0.0, 1.0)]
+    )
+    assert pedTenOut[0].articulation != "tenuto", f"Pedaled chord received false tenuto: {pedTenOut[0].articulation}"
+
+
 

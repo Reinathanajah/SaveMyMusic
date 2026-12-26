@@ -140,7 +140,7 @@ def _resolveNotationFlags(
     measureRest: bool, emitTimeMod: bool = False,
 ) -> tuple[bool, bool, bool, bool]:
     leadPitched = isPitched and not chord
-    hasArt = isPitched and (not tieStop) and articulation in {"staccato", "accent", "tenuto"}
+    hasArt = isPitched and (not tieStop) and articulation in {"staccato", "staccatissimo", "accent", "tenuto"}
     hasSlur = leadPitched and (slurStart or slurStop)
     hasTuplet = emitTimeMod and (not chord) and (not measureRest) and (tupletMark in {"start", "stop"})
     return hasArt, hasSlur, hasTuplet, ((not chord) and fermata)

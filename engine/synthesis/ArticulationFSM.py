@@ -85,10 +85,27 @@ def _isGraceAppoggiatura(
 def _isPedalSuppressedStaccato(
     cDur: float, cVel: int, ioi: float, effAccentVel: int, underSustain: bool, secPerBeat: float
 ) -> bool:
-    """Suppress spurious staccato on pedaled legatissimo unless sharp martellato."""
+    """Suppress spurious staccato on pedaled legatissimo unless sharp martellato or crisp detached attack."""
     if not underSustain or ioi < min(0.22, 0.45 * secPerBeat):
         return False
-    return not (cDur <= 0.10 and cVel >= effAccentVel - 4)
+    isCrisp = (cDur <= 0.10 and cVel >= effAccentVel - 4) or (cDur <= 0.065 and cVel >= effAccentVel - 12)
+    return not isCrisp
+
+
+def _isAccentVelocity(
+    cVel: int, prevVel: int | None, localMedVel: float | None, effAccentVel: int, deltaPrev: int, deltaMed: float
+) -> bool:
+    if prevVel is None or cVel < effAccentVel:
+        return False
+    return cVel >= prevVel + deltaPrev or (localMedVel is not None and cVel >= localMedVel + deltaMed)
+
+
+def _staccatoKind(
+    cDur: float, cVel: int, ratio: float, effAccentVel: int, secPerBeat: float, underSustain: bool
+) -> ArticulationType:
+    if (not underSustain) and cDur <= min(0.065, 0.16 * secPerBeat) and ratio <= 0.22 and cVel >= max(72, effAccentVel - 25):
+        return "staccatissimo"
+    return "staccato"
 
 
 def _classifyMeasuredIoi(
@@ -100,6 +117,7 @@ def _classifyMeasuredIoi(
     secPerBeat: float,
     cfg: SynthesisConfig,
     underSustain: bool = False,
+    localMedVel: float | None = None,
 ) -> ArticulationType:
     if cDur <= 1e-4:
         return "none"
@@ -107,12 +125,14 @@ def _classifyMeasuredIoi(
     stacMaxDur = max(0.26, 0.55 * secPerBeat)
     stacMinIoi = min(0.20, 0.45 * secPerBeat)
     if ratio <= min(0.42, cfg.staccatoRatioMax) and cDur <= stacMaxDur and ioi >= stacMinIoi:
-        return "none" if _isPedalSuppressedStaccato(cDur, cVel, ioi, effAccentVel, underSustain, secPerBeat) else "staccato"
-    if prevVel is not None and cVel >= effAccentVel and cVel >= prevVel + 18:
+        if _isPedalSuppressedStaccato(cDur, cVel, ioi, effAccentVel, underSustain, secPerBeat):
+            return "none"
+        return _staccatoKind(cDur, cVel, ratio, effAccentVel, secPerBeat, underSustain)
+    if _isAccentVelocity(cVel, prevVel, localMedVel, effAccentVel, 16, 14.0):
         return "accent"
     if cfg.legatoRatioMin <= ratio <= cfg.legatoRatioMax and ioi >= min(0.18, 0.40 * secPerBeat):
         return "legato"
-    if cfg.tenutoRatioMin <= ratio < cfg.legatoRatioMin and ioi >= min(0.32, 0.70 * secPerBeat):
+    if (not underSustain) and cfg.tenutoRatioMin <= ratio < cfg.legatoRatioMin and ioi >= max(0.36, 0.85 * secPerBeat):
         return "tenuto"
     return "none"
 
@@ -124,13 +144,14 @@ def _classifyUnmeasuredIoi(
     effAccentVel: int,
     secPerBeat: float,
     underSustain: bool = False,
+    localMedVel: float | None = None,
 ) -> ArticulationType:
     if cDur <= 1e-4:
         return "none"
-    if prevVel is not None and cVel >= effAccentVel and cVel >= prevVel + 20:
+    if _isAccentVelocity(cVel, prevVel, localMedVel, effAccentVel, 18, 16.0):
         return "accent"
     if not underSustain and cDur <= min(0.14, 0.22 * secPerBeat):
-        return "staccato"
+        return _staccatoKind(cDur, cVel, 0.20, effAccentVel, secPerBeat, underSustain=False)
     return "none"
 
 
@@ -148,19 +169,22 @@ def _classifyClusterArticulation(
     maxPhraseIoi: float,
     cfg: SynthesisConfig,
     underSustain: bool = False,
+    localMedVel: float | None = None,
 ) -> ArticulationType:
     if _isGraceAppoggiatura(lead, nxtGrp, cDur, ioi, nxtDur, cfg, grpSize=grpSize):
         return "appoggiatura"
     fastIoi = min(0.14, 0.28 * secPerBeat)
     if ioi is not None and ioi < fastIoi:
-        if prevVel is not None and cVel >= effAccentVel and cVel >= prevVel + 24:
+        if _isAccentVelocity(cVel, prevVel, localMedVel, effAccentVel, 20, 18.0):
             return "accent"
         return "none"
     if ioi is not None and 1e-4 < ioi <= maxPhraseIoi:
         return _classifyMeasuredIoi(
-            cDur, cVel, prevVel, ioi, effAccentVel, secPerBeat, cfg, underSustain=underSustain
+            cDur, cVel, prevVel, ioi, effAccentVel, secPerBeat, cfg, underSustain=underSustain, localMedVel=localMedVel
         )
-    return _classifyUnmeasuredIoi(cDur, cVel, prevVel, effAccentVel, secPerBeat, underSustain=underSustain)
+    return _classifyUnmeasuredIoi(
+        cDur, cVel, prevVel, effAccentVel, secPerBeat, underSustain=underSustain, localMedVel=localMedVel
+    )
 
 
 def _effectiveClusterDuration(
@@ -200,6 +224,7 @@ def _articulateCluster(
     secPerBeat: float,
     maxPhraseIoi: float,
     cfg: SynthesisConfig,
+    localMedVel: float | None = None,
 ) -> tuple[list[NoteEvent], int | None]:
     leadIdx = _leadIndex(grp)
     lead = grp[leadIdx]
@@ -214,7 +239,7 @@ def _articulateCluster(
     ioi = (nxtOnset - cOnset) if nxtOnset is not None else None
     articulation = _classifyClusterArticulation(
         lead, len(grp), nxtGrp, cDur, cVel, prevVel, ioi, nxtDur,
-        effAccentVel, secPerBeat, maxPhraseIoi, cfg, underSustain=underSustain,
+        effAccentVel, secPerBeat, maxPhraseIoi, cfg, underSustain=underSustain, localMedVel=localMedVel,
     )
     outGrp: list[NoteEvent] = []
     for idxG, note in enumerate(grp):
@@ -225,6 +250,15 @@ def _articulateCluster(
             outGrp.append(note.model_copy(update={"articulation": newArt}))
     nextPrevVel: int | None = None if (ioi is None or ioi > maxPhraseIoi) else cVel
     return outGrp, nextPrevVel
+
+
+def _localMedianVelocity(clusterVels: list[int], idx: int) -> float | None:
+    lo, hi = max(0, idx - 4), min(len(clusterVels), idx + 5)
+    nbr = sorted(clusterVels[j] for j in range(lo, hi) if j != idx)
+    if not nbr:
+        return None
+    mid = len(nbr) // 2
+    return float(nbr[mid]) if len(nbr) % 2 == 1 else 0.5 * float(nbr[mid - 1] + nbr[mid])
 
 
 def _articulateStream(
@@ -241,14 +275,16 @@ def _articulateStream(
     ordered = sorted(seq, key=lambda x: (x.onsetSec, -x.midiPitch, -x.offsetSec))
     clusters = _clusterStream(ordered)
     nCl = len(clusters)
+    clusterVels = [max(_rawVelocity(x) for x in grp) for grp in clusters]
     hallPad = min(0.085, 0.045 * max(0.0, float(hallRt60Sec) - 0.8)) if hallRt60Sec > 0.8 else 0.0
     spans = sustainSpans or []
     prevVel: int | None = None
     out: list[NoteEvent] = []
     for i, grp in enumerate(clusters):
         nxtGrp = clusters[i + 1] if i + 1 < nCl else None
+        localMedVel = _localMedianVelocity(clusterVels, i)
         artGrp, prevVel = _articulateCluster(
-            grp, nxtGrp, prevVel, hallPad, spans, effAccentVel, secPerBeat, maxPhraseIoi, cfg
+            grp, nxtGrp, prevVel, hallPad, spans, effAccentVel, secPerBeat, maxPhraseIoi, cfg, localMedVel=localMedVel
         )
         out.extend(artGrp)
     return out
@@ -262,24 +298,32 @@ def _physicalInstrumentKey(instrumentId: str) -> str:
     return low
 
 
+def _calibrateVelocityThreshold(vels: list[int], cfg: SynthesisConfig, pct: float) -> int:
+    s = sorted(vels)
+    if len(s) >= 2 and (s[-1] - s[0]) < 16:
+        return 128
+    if len(s) >= 12:
+        return max(cfg.accentVelocityMin, s[int(pct * (len(s) - 1))])
+    return cfg.accentVelocityMin
+
+
 def _perInstrumentAccentThresholds(voiced: list[NoteEvent], cfg: SynthesisConfig) -> dict[str, int]:
-    """Calibrate per-instrument p92 velocity accent threshold (prevents brass ff blinding woodwinds)."""
+    """Calibrate per-staff accent threshold when staff has >= 12 notes (prevents loud RH blinding LH accents)."""
+    velsByInst: dict[str, list[int]] = {}
     velsByPhys: dict[str, list[int]] = {}
-    instIds: set[str] = set()
     for n in voiced:
-        instIds.add(n.instrumentId)
-        velsByPhys.setdefault(_physicalInstrumentKey(n.instrumentId), []).append(_rawVelocity(n))
-    physThresholds: dict[str, int] = {}
-    for physKey, vels in velsByPhys.items():
-        vels.sort()
-        if len(vels) >= 2 and (vels[-1] - vels[0]) < 16:
-            physThresholds[physKey] = 128
-        elif len(vels) >= 12:
-            p92 = vels[int(0.92 * (len(vels) - 1))]
-            physThresholds[physKey] = max(cfg.accentVelocityMin, p92)
-        else:
-            physThresholds[physKey] = cfg.accentVelocityMin
-    return {instId: physThresholds[_physicalInstrumentKey(instId)] for instId in instIds}
+        v = _rawVelocity(n)
+        velsByInst.setdefault(n.instrumentId, []).append(v)
+        velsByPhys.setdefault(_physicalInstrumentKey(n.instrumentId), []).append(v)
+    physThresholds = {k: _calibrateVelocityThreshold(v, cfg, 0.92) for k, v in velsByPhys.items()}
+    return {
+        instId: (
+            _calibrateVelocityThreshold(vels, cfg, 0.88)
+            if len(vels) >= 12
+            else physThresholds[_physicalInstrumentKey(instId)]
+        )
+        for instId, vels in velsByInst.items()
+    }
 
 
 def _extractValidSustainSpans(pedals: list[PedalEvent] | None) -> list[tuple[float, float]]:

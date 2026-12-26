@@ -261,3 +261,12 @@ def test_rf2b4_59_pedal_and_tempo_word_direction_offset_divs() -> None:
     assert [ch.tag for ch in dirs[2]] == ["direction-type", "offset", "staff"]
     assert dirs[2].findtext("offset") == "-72"
 
+
+def test_cp3a_r09_staccatissimo_xml_emission() -> None:
+    """[CP3A R-09] NoteXMLBuilder emits <articulations><staccatissimo/></articulations> on untied pitched notes."""
+    mStac = ET.Element("measure", number="1")
+    _appendNoteElement(mStac, midiPitch=72, divs=12, nType="eighth", dots=0, voice=1, articulation="staccatissimo")
+    assert mStac.find(".//notations/articulations/staccatissimo") is not None, (
+        f"Missing <staccatissimo/> in MusicXML: {ET.tostring(mStac, 'unicode')}"
+    )
+
