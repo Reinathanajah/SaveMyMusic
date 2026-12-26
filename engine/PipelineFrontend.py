@@ -15,7 +15,7 @@ from engine.conductor.GlobalController import FeatureRoutingPlan, planFeatureRou
 from engine.Config import DEFAULT_DNA_UNIVERSE_DB, EngineConfig
 from engine.coupled.PosteriorAttributeFuser import applyT5OnsetAndDualOffsetFusion
 from engine.dna.DNABridge import adaptPriorToDna
-from engine.dna.DNASolver import SongDNAProfile, solveSongDna
+from engine.dna.DNASolver import SongDNAProfile, solveSongDna, summarizeSoftDna
 from engine.dna.VEBUniverse import DNAUniverseStore
 from engine.ingress.CodecProfile import CodecProfile, dynamicStorageKey
 from engine.ingress.HallReverb import HallAcousticProfile
@@ -490,6 +490,7 @@ def runDnaBridgeStage(
         if callable(closeFn):
             closeFn()
     prior = adaptPriorToDna(prior, songDna)
+    graph = graph.model_copy(update={"softDnaSummary": summarizeSoftDna(songDna)})
     return DnaStageOutput(
         graph=graph, prior=prior, songDna=songDna,
         universeStore=None, dnaNormBefore=songDna.meanInternalNorm,

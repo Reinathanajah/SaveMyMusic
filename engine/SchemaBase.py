@@ -165,6 +165,7 @@ class SoftDnaSummary(FrozenCamelModel):
     chromaticTolerance: float = Field(default=0.35, ge=0.0, le=1.0)
     barAlphas: dict[int, float] = Field(default_factory=dict)
     barStyles: dict[int, str] = Field(default_factory=dict)
+    styleAffinities: dict[str, float] = Field(default_factory=dict)
 
     @field_validator("barAlphas")
     @classmethod
@@ -172,6 +173,14 @@ class SoftDnaSummary(FrozenCamelModel):
         for barNum, alpha in v.items():
             if isinstance(alpha, bool) or not math.isfinite(float(alpha)) or not (0.0 <= float(alpha) <= 1.0):
                 raise ValueError(f"barAlphas[{barNum}] must be finite in [0, 1], got {alpha!r}")
+        return v
+
+    @field_validator("styleAffinities")
+    @classmethod
+    def _validateStyleAffinities(cls, v: dict[str, float]) -> dict[str, float]:
+        for stName, weight in v.items():
+            if isinstance(weight, bool) or not math.isfinite(float(weight)) or not (0.0 <= float(weight) <= 1.0):
+                raise ValueError(f"styleAffinities[{stName!r}] must be finite in [0, 1], got {weight!r}")
         return v
 
 

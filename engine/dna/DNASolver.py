@@ -199,7 +199,7 @@ def _blendTop2AndKde(perTop2: np.ndarray, perKde: np.ndarray, priorVec: np.ndarr
 def _computeBarSoftAlpha(
     dIntB1: float, rawKde: dict[str, float], availableStyles: list[str], timeSigNum: int, totalNodes: int = 2000, timeSigDen: int = 4,
 ) -> tuple[float, float, float]:
-    nScale = (float(max(totalNodes, 2000)) / float(max(totalNodes, 64))) ** (1.0 / 6.0)
+    nScale = float(np.clip((2000.0 / float(max(totalNodes, 64))) ** (1.0 / 6.0), 0.75, 1.80))
     excess = max(0.0, float(dIntB1) - 0.14 * nScale)
     sigma = 0.07 * nScale
     betaOod = math.exp(-(excess * excess) / (2.0 * sigma * sigma)) * (0.15 if _isOddAsymmetricMeter(timeSigNum, timeSigDen) else 1.0)
@@ -516,4 +516,5 @@ def summarizeSoftDna(profile: SongDNAProfile) -> SoftDnaSummary:
         chromaticTolerance=profile.chromaticTolerance,
         barAlphas=barAlphas,
         barStyles=barStyles,
+        styleAffinities=dict(profile.composerAffinity),
     )
