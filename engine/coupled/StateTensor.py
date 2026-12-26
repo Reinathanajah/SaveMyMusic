@@ -34,6 +34,7 @@ SINGLE_WRITER_OWNERS: dict[str, str] = {
     "ropeResidualOverrides": "HybridRefiner",
     "t5Fusion": "PosteriorAttributeFuser",
     "mixerSolution": "DynamicMixerSolver",
+    "excCurveLDyn": "GlobalController",
     "eigenReport": "EigenNewton",
     "trackAPreQuant": "Pipeline.dualOutput",
 }

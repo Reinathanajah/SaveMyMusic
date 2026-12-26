@@ -7,8 +7,10 @@ import numpy as np
 from engine.conductor.ExcitationCurve import (  # noqa: F401  (re-exported)
     _measureBeatSpansAndRms,
     _toMonoAudio,
+    computeDeconfoundedExcitationCurve,
 )
-from engine.conductor.RoutingPolicy import _MUSESOUNDS_DYN_ORDER
+from engine.conductor.HairpinPlaSolver import solvePlane2HairpinPlaDp
+from engine.conductor.RoutingPolicy import MUSESOUNDS_1NOTE_DBFS, _MUSESOUNDS_DYN_ORDER
 from engine.conductor.TempoWaveSmoother import _noteBarIndex, _smoothConnectedEnergyWave
 from engine.Schema import CandidateNoteGraph, HairpinEvent, InstrumentationPreset
 from engine.structure.BarGridSSOT import resolveBeatStepForMeter
@@ -182,12 +184,8 @@ def _materializeSphereHairpins(
     nPrint = nPerform = 0
     for ri, (k0, k1, sgn, _dRms, _endsP) in enumerate(rawRamps):
         t0, t1 = float(beatSpans[k0][0]), float(beatSpans[k1][0])
-        if hairpins and hairpins[-1].endSec >= round(t0, 4) - 1e-6:
-            trimmed = round(t0 - 0.01, 4)
-            if trimmed > hairpins[-1].startSec + 0.04:
-                hairpins[-1] = hairpins[-1].model_copy(update={"endSec": trimmed})
-            else:
-                t0 = round(hairpins[-1].endSec + 0.01, 4)
+        if hairpins and hairpins[-1].endSec > round(t0, 4) + 1e-6:
+            t0 = hairpins[-1].endSec
         if t1 <= t0 + 0.05:
             continue
         isVis = ri in chosenVis
@@ -216,6 +214,35 @@ def _materializeSphereHairpins(
     return hairpins, nPrint, nPerform, nKnots
 
 
+def _extractPlaRawRamps(
+    excCurveLDyn: np.ndarray,
+    idxs: list[int],
+    breakBeats: set[int],
+    printedChangeBeats: set[int],
+) -> list[tuple[int, int, int, float, bool]]:
+    table = MUSESOUNDS_1NOTE_DBFS["hammered_plucked_poly"]
+    levelDbs = np.array([table[lv] for lv in _MUSESOUNDS_DYN_ORDER], dtype=np.float64)
+    nBeats = min(len(excCurveLDyn), len(idxs))
+    if nBeats < 3:
+        return []
+    lSlice = np.asarray(excCurveLDyn[:nBeats], dtype=np.float64)
+    if not np.all(np.isfinite(lSlice)):
+        return []
+    medShift = float(np.median(levelDbs[np.asarray(idxs[:nBeats], dtype=np.int64)]) - np.median(lSlice))
+    segs = solvePlane2HairpinPlaDp(lSlice + medShift, np.ones(nBeats, dtype=bool), levelDbs, breakBeats)
+    ramps: list[tuple[int, int, int, float, bool]] = []
+    for seg in segs:
+        if seg.regime != "R" or seg.endBeat <= seg.startBeat + 1:
+            continue
+        sgn = 1 if seg.endRank > seg.startRank else -1
+        if idxs[seg.endBeat] == idxs[seg.startBeat] or sgn * (idxs[seg.endBeat] - idxs[seg.startBeat]) <= 0:
+            continue
+        signedDelta = float(sgn) * float(seg.deltaDb)
+        if math.isfinite(signedDelta) and signedDelta > 0.0:
+            ramps.append((seg.startBeat, seg.endBeat, sgn, signedDelta, seg.endBeat in printedChangeBeats))
+    return ramps
+
+
 def buildDualEntitySphereHairpins(
     beatPlaybackDynamics: list[str],
     beatSpans: list[tuple[float, float]],
@@ -225,6 +252,7 @@ def buildDualEntitySphereHairpins(
     suddenBars: set[int],
     beatsPerBar: int,
     leadInstrumentId: str,
+    excCurveLDyn: np.ndarray | None = None,
 ) -> tuple[list[HairpinEvent], int, int, int]:
     """WP1 Dual-Entity 3D Sphere (`Sphere_Print` + `Sphere_Perform`) Hairpin & Knot Synthesizer."""
     nBeats = min(len(beatPlaybackDynamics), len(beatSpans), len(smoothBeatRmsDb))
@@ -245,8 +273,11 @@ def buildDualEntitySphereHairpins(
         for mI in range(1, len(printedBarDyns))
         if printedBarDyns[mI] != printedBarDyns[mI - 1] and 0 < mI * bpb < nBeats
     }
-    subSegments = _buildRampSubSegments(nBeats, breakBeats, printedChangeBeats)
-    rawRamps = _extractRawRamps(idxs, eDb, subSegments, printedChangeBeats)
+    if excCurveLDyn is not None and len(excCurveLDyn) >= nBeats:
+        rawRamps = _extractPlaRawRamps(excCurveLDyn, idxs, breakBeats, printedChangeBeats)
+    else:
+        subSegments = _buildRampSubSegments(nBeats, breakBeats, printedChangeBeats)
+        rawRamps = _extractRawRamps(idxs, eDb, subSegments, printedChangeBeats)
     chosenVis = _selectVisiblePrintRamps(rawRamps, idxs, nBeats, bpb)
     return _materializeSphereHairpins(
         rawRamps, chosenVis, beatPlaybackDynamics, beatSpans, leadInstrumentId, nBeats
@@ -379,6 +410,8 @@ def syncDualEntitySphereHairpins(
     smoothBeatRmsDb = _smoothConnectedEnergyWave(rawBeatRmsDb, suddenBeats, suddenBars, beatsPerBar, 1.35)
     nBars = max(1, int(math.ceil(nBeats / float(beatsPerBar))))
     printedBarDyns = _extractPrintedBarDyns(graph, preset, leadId, nBars, beatsPerBar)
+    breakBeats = {b for b in suddenBeats if 0 < b < nBeats} | {m * beatsPerBar for m in suddenBars if 0 < m * beatsPerBar < nBeats}
+    excCurveLDyn, _, _ = computeDeconfoundedExcitationCurve(graph.notes, graph.pedals, beatSpans, smoothBeatRmsDb, breakBeats)
 
     hpList, nPrint, nPerf, nKnots = buildDualEntitySphereHairpins(
         beatPlaybackDynamics=graph.beatPlaybackDynamics,
@@ -389,6 +422,7 @@ def syncDualEntitySphereHairpins(
         suddenBars=suddenBars,
         beatsPerBar=beatsPerBar,
         leadInstrumentId=leadId,
+        excCurveLDyn=excCurveLDyn,
     )
     _updateSyncReportCounts(gcRep, nPrint, nPerf, nKnots)
     keptOther = [

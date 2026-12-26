@@ -24,6 +24,7 @@ from engine.SchemaBase import (  # noqa: F401
     OrnamentEvent,
     OrnamentType,
     SoftDnaSummary,
+    TransientDynamicEvent,
     _camelToSnakeAlias,
     _isNumericAnnotation,
     _validateNoNonFiniteAny,
@@ -329,6 +330,8 @@ class CandidateNoteGraph(CamelModel):
     hallProfile: dict[str, Any] | None = None
     beatTemposBpm: list[float] = Field(default_factory=list)
     beatPlaybackDynamics: list[str] = Field(default_factory=list)
+    beatPlaybackDynamicsByInstrument: dict[str, list[str]] = Field(default_factory=dict)
+    transientDynamics: list[TransientDynamicEvent] = Field(default_factory=list)
     sphereProfile: dict[str, Any] | None = None
     populisPreferredGrids: dict[int, str] = Field(default_factory=dict)
     populisMotifAnchors: dict[int, int] = Field(default_factory=dict)
