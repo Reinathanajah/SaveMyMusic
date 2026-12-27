@@ -5,20 +5,17 @@ import math
 import numpy as np
 
 from engine.conductor.ExcitationCurve import (  # noqa: F401
-    _measureBeatSpansAndRms,
-    _toMonoAudio,
-    computeDeconfoundedExcitationCurve,
+    _measureBeatSpansAndRms, _toMonoAudio, computeDeconfoundedExcitationCurve,
 )
-from engine.conductor.HairpinPlaSolver import PlaSegment, extractContinuousPavaRamps, solvePlane2HairpinPlaDp
+from engine.conductor.HairpinPlaSolver import (
+    PlaSegment, applyAclRampCoupling, extractContinuousPavaRamps, solvePlane2HairpinPlaDp,
+)
 from engine.conductor.RoutingPolicy import MUSESOUNDS_1NOTE_DBFS, _MUSESOUNDS_DYN_ORDER
 from engine.conductor.SymbolicLexicon import syncMultibarDynamicTexts
 from engine.conductor.TempoWaveSmoother import _noteBarIndex, _smoothConnectedEnergyWave
 from engine.Schema import CandidateNoteGraph, HairpinEvent, InstrumentationPreset
 from engine.structure.BarGridSSOT import (
-    canonicalBarBeatRanges,
-    canonicalBarBoundsFromGraph,
-    canonicalMedianBeatsPerBar,
-    canonicalSuddenBreakBeats,
+    canonicalBarBeatRanges, canonicalBarBoundsFromGraph, canonicalMedianBeatsPerBar, canonicalSuddenBreakBeats,
 )
 
 _MAX_VISIBLE_WEDGE_BEATS: int = 10
@@ -183,12 +180,14 @@ def _conflictsWithVisible(k0: int, k1: int, sgn: int, chosenSpans: list[tuple[in
 
 
 def _selectVisiblePrintRamps(
-    rawRamps: list[tuple[int, int, int, float, bool]], idxs: list[int], nBeats: int, bpb: int, baroqueW: float = 0.0,
+    rawRamps: list[tuple[int, int, int, float, bool]], idxs: list[int], nBeats: int, bpb: int,
+    baroqueW: float = 0.0, hiddenOnlyKeys: set[tuple[int, int]] | None = None,
 ) -> set[int]:
+    skipKeys = hiddenOnlyKeys or set()
     visCandidates = [
         (dRms + 1.4 * abs(idxs[k1] - idxs[k0]) + (1.2 if endsP else 0.0) + 0.15 * (k1 - k0), ri)
         for ri, (k0, k1, _sgn, dRms, endsP) in enumerate(rawRamps)
-        if _isVisibleRampEligible(abs(idxs[k1] - idxs[k0]), k1 - k0, dRms, endsP, baroqueW=baroqueW)
+        if (k0, k1) not in skipKeys and _isVisibleRampEligible(abs(idxs[k1] - idxs[k0]), k1 - k0, dRms, endsP, baroqueW=baroqueW)
     ]
     visCandidates.sort(key=lambda x: -x[0])
     chosenVis: set[int] = set()
@@ -221,14 +220,9 @@ def _materializeSphereHairpins(
         isVis = ri in chosenVis
         hairpins.append(
             HairpinEvent(
-                instrumentId=leadInstrumentId,
-                wedgeType="crescendo" if sgn > 0 else "diminuendo",
-                startSec=round(t0, 4),
-                endSec=round(t1, 4),
-                startDynamic=beatPlaybackDynamics[k0],
-                endDynamic=beatPlaybackDynamics[k1],
-                hidden=not isVis,
-                source="sphere_print" if isVis else "sphere_perform",
+                instrumentId=leadInstrumentId, wedgeType="crescendo" if sgn > 0 else "diminuendo",
+                startSec=round(t0, 4), endSec=round(t1, 4), startDynamic=beatPlaybackDynamics[k0],
+                endDynamic=beatPlaybackDynamics[k1], hidden=not isVis, source="sphere_print" if isVis else "sphere_perform",
             )
         )
         nPrint += int(isVis)
@@ -353,20 +347,27 @@ def buildDualEntitySphereHairpins(
     eDb = np.asarray(smoothBeatRmsDb[:nBeats], dtype=np.float64)
     bpb = max(1, int(beatsPerBar))
     baroqueW = _baroqueDnaWeight(softDnaSummary)
-    breakBeats = {b for b in suddenBeats if 0 < b < nBeats} | {m * bpb for m in suddenBars if 0 < m * bpb < nBeats}
+    dynBreakBeats = {m * bpb for m in suddenBars if 0 < m * bpb < nBeats}
+    breakBeats = {b for b in suddenBeats if 0 < b < nBeats} | dynBreakBeats
     printedChangeBeats = {
         mI * bpb for mI in range(1, len(printedBarDyns))
         if printedBarDyns[mI] != printedBarDyns[mI - 1] and 0 < mI * bpb < nBeats
     }
     if excCurveLDyn is not None and len(excCurveLDyn) >= nBeats:
         rawRamps = _extractPlaRawRamps(excCurveLDyn, hasNotes, idxs, breakBeats, printedChangeBeats, bpb, baroqueW=baroqueW)
+        curveRef = np.asarray(excCurveLDyn[:nBeats], dtype=np.float64)
     else:
         subSegments = _buildRampSubSegments(nBeats, breakBeats, printedChangeBeats)
         rawRamps = _decomposeGouldLongRamps(
             _extractRawRamps(idxs, eDb, subSegments, printedChangeBeats), idxs, eDb, printedChangeBeats, bpb
         )
+        curveRef = eDb
     rawRamps = _trimSilentRampEdges(rawRamps, hasNotes, printedChangeBeats)
-    chosenVis = _selectVisiblePrintRamps(rawRamps, idxs, nBeats, bpb, baroqueW=baroqueW)
+    rawRamps, aclBridgeKeys = applyAclRampCoupling(
+        rawRamps, idxs, curveRef, hasNotes, breakBeats, printedChangeBeats,
+        baroqueW=baroqueW, maxVisibleBeats=_MAX_VISIBLE_WEDGE_BEATS, snapBreakBeats=dynBreakBeats,
+    )
+    chosenVis = _selectVisiblePrintRamps(rawRamps, idxs, nBeats, bpb, baroqueW=baroqueW, hiddenOnlyKeys=aclBridgeKeys)
     return _materializeSphereHairpins(rawRamps, chosenVis, beatPlaybackDynamics, beatSpans, leadInstrumentId, nBeats)
 
 

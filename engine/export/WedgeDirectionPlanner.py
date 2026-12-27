@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from bisect import bisect_left, bisect_right
 from typing import Callable
 
 from engine.Schema import CandidateNoteGraph
 
 _DYN_RANK: dict[str, int] = {"ppp": 1, "pp": 2, "p": 3, "mp": 4, "mf": 5, "f": 6, "ff": 7, "fff": 8}
 _TRANSIENT_FLOOR_RANK: dict[str, int] = {"fp": 3, "sfp": 3}
+_DIM_TEXT_KEYS: tuple[str, ...] = ("dim.", "diminuendo", "morendo", "perdendosi", "smorzando", "mancando")
 
 
 def _collectMeasureVisBarriers(
@@ -23,8 +23,8 @@ def _collectMeasureVisBarriers(
     if transientDynMap is not None:
         for tDiv, mark in transientDynMap.get((iid, mIdx), {}).items():
             absD = base + int(tDiv)
-            transientDivs.add(absD)
             if absD not in visBarriers:
+                transientDivs.add(absD)
                 visBarriers[absD] = _TRANSIENT_FLOOR_RANK.get(mark, 0)
     return lastVis
 
@@ -81,6 +81,24 @@ def _rankAtOrBefore(pos: int, primary: dict[int, int], fallback: dict[int, int])
     return bestRank
 
 
+def _effectiveStartRank(pos: int, visBarriers: dict[int, int], hidBarriers: dict[int, int]) -> int:
+    if visBarriers.get(pos, 0) > 0:
+        return visBarriers[pos]
+    if hidBarriers.get(pos, 0) > 0:
+        return hidBarriers[pos]
+    return _rankAtOrBefore(pos, visBarriers, {})
+
+
+def _pairContradictsSlope(wType: str, rStart: int, rEnd: int, rejectEqual: bool) -> bool:
+    if rStart <= 0 or rEnd <= 0:
+        return False
+    if wType == "crescendo":
+        return (rEnd <= rStart) if rejectEqual else (rEnd < rStart)
+    if wType == "diminuendo":
+        return (rEnd >= rStart) if rejectEqual else (rEnd > rStart)
+    return False
+
+
 def _isSlopeContradictory(
     wType: str, a: int, b: int, isPostSplit: bool, isSubHid: bool,
     visBarriers: dict[int, int], hidBarriers: dict[int, int], transientDivs: set[int],
@@ -89,13 +107,13 @@ def _isSlopeContradictory(
         return False
     rA = _rankAtOrBefore(a, visBarriers, hidBarriers)
     rB = _rankAtOrBefore(b, visBarriers, hidBarriers)
-    if rA <= 0 or rB <= 0:
-        return False
-    if wType == "crescendo" and rB < rA:
+    if _pairContradictsSlope(wType, rA, rB, rejectEqual=(isPostSplit and not isSubHid)):
         return True
-    if wType == "diminuendo" and rB > rA:
-        return True
-    return isPostSplit and (not isSubHid) and rA == rB
+    rVisB = visBarriers.get(b, 0)
+    rEffA = _effectiveStartRank(a, visBarriers, hidBarriers)
+    return _pairContradictsSlope(wType, rA, rVisB, rejectEqual=True) or _pairContradictsSlope(
+        wType, rEffA, rVisB, rejectEqual=True
+    )
 
 
 def _splitSingleWedgeAtBarriers(
@@ -121,20 +139,6 @@ def _splitSingleWedgeAtBarriers(
     return out
 
 
-def _collectInstOnsetDivs(
-    iid: str, buckets: dict | None, measureDivs: int, totalMeasures: int,
-) -> list[int]:
-    if buckets is None:
-        return []
-    pts: set[int] = set()
-    for mIdx in range(totalMeasures):
-        base = mIdx * measureDivs
-        for ev in buckets.get((iid, 1, mIdx), ()):
-            if not ev[3]:
-                pts.add(base + int(ev[0]))
-    return sorted(pts)
-
-
 def _trimSpanAtCadenzaBars(
     sAbs: int, eAbs: int, measureDivs: int, cadenzaBars: set[int] | None,
 ) -> tuple[int, int] | None:
@@ -150,47 +154,27 @@ def _trimSpanAtCadenzaBars(
     return (sAbs, eAbs) if eAbs > sAbs else None
 
 
-def _nudgeStartOffDyn(sAbs: int, eAbs: int, onsets: list[int], divisions: int, minSpan: int) -> int:
-    pad = max(1, divisions // 4)
-    limit = min(eAbs - minSpan, sAbs + divisions)
-    idx = bisect_right(onsets, sAbs)
-    if idx < len(onsets) and onsets[idx] <= limit:
-        return onsets[idx]
-    return sAbs + pad
-
-
-def _nudgeEndOffDyn(
-    sAbs: int, eAbs: int, onsets: list[int], measureDivs: int, divisions: int, minSpan: int,
-) -> int:
-    pad = max(1, divisions // 4)
-    win = (divisions // 2) if (eAbs % measureDivs == 0) else divisions
-    lo = max(sAbs + minSpan, eAbs - max(1, win))
-    idx = bisect_left(onsets, eAbs) - 1
-    if idx >= 0 and onsets[idx] >= lo:
-        return onsets[idx]
-    return eAbs - pad
-
-
-def _clearDynamicTips(
-    spans: list[tuple[int, int, str, bool]],
-    allDynDivs: set[int],
-    onsets: list[int],
+def _contradictsExprWords(
+    iid: str,
+    sAbs: int,
+    eAbs: int,
+    wType: str,
     measureDivs: int,
-    divisions: int,
-    minSpan: int,
-) -> list[tuple[int, int, str, bool]]:
-    if not allDynDivs:
-        return spans
-    out: list[tuple[int, int, str, bool]] = []
-    for sAbs, eAbs, wType, isHid in spans:
-        a, b = sAbs, eAbs
-        if a in allDynDivs:
-            a = _nudgeStartOffDyn(a, b, onsets, divisions, minSpan)
-        if b in allDynDivs:
-            b = _nudgeEndOffDyn(a, b, onsets, measureDivs, divisions, minSpan)
-        if (b - a) >= minSpan and a not in allDynDivs and (b % measureDivs == 0 or b not in allDynDivs):
-            out.append((a, b, wType, isHid))
-    return out
+    exprWordsMap: dict[tuple[str, int], list[str]] | None,
+) -> bool:
+    if not exprWordsMap or measureDivs <= 0:
+        return False
+    mStart = sAbs // measureDivs
+    mEnd = max(mStart, (eAbs - 1) // measureDivs)
+    for mIdx in range(mStart, mEnd + 1):
+        words = list(exprWordsMap.get((iid, mIdx), ())) + list(exprWordsMap.get(("all", mIdx), ()))
+        for txt in words:
+            low = txt.strip().lower()
+            if wType == "diminuendo" and "cresc" in low:
+                return True
+            if wType == "crescendo" and any(k in low for k in _DIM_TEXT_KEYS):
+                return True
+    return False
 
 
 def _selectNonOverlappingWedges(
@@ -219,11 +203,12 @@ def planWedgeMaps(
     hiddenDynByMeasure: dict[int, dict[int, str]] | None = None,
     hiddenDynByInstMeasure: dict[tuple[str, int], dict[int, str]] | None = None,
     cadenzaBars: set[int] | None = None,
+    exprWordsMap: dict[tuple[str, int], list[str]] | None = None,
 ) -> tuple[dict[tuple[str, int], dict[int, tuple[str, bool]]], dict[tuple[str, int], dict[int, bool]]]:
     startsMap: dict[tuple[str, int], dict[int, tuple[str, bool]]] = {}
     stopsMap: dict[tuple[str, int], dict[int, bool]] = {}
     maxTotal = totalMeasures * measureDivs
-    minSpan = max(1, divisions // 4)
+    minSpan = max(1, divisions)
     byInst: dict[str, list[tuple[int, int, str, bool]]] = {}
     for hp in graph.hairpins:
         if hp.instrumentId not in validInstIds or (editorialUrtext and hp.hidden):
@@ -245,10 +230,11 @@ def planWedgeMaps(
             splitSpans: list[tuple[int, int, str, bool]] = []
             for sAbs, eAbs, wType, isHid in spans:
                 splitSpans.extend(_splitSingleWedgeAtBarriers(sAbs, eAbs, wType, isHid, divisions, visB, hidB, trDivs))
-            onsets = _collectInstOnsetDivs(iid, buckets, measureDivs, totalMeasures)
-            spans = _clearDynamicTips(
-                splitSpans, set(visB) | set(hidB) | set(trDivs), onsets, measureDivs, divisions, minSpan
-            )
+            spans = splitSpans
+        spans = [
+            sp for sp in spans
+            if not _contradictsExprWords(iid, sp[0], sp[1], sp[2], measureDivs, exprWordsMap)
+        ]
         for sAbs, eAbs, wType, isHid in _selectNonOverlappingWedges(spans, minSpan):
             sm = min(totalMeasures - 1, sAbs // measureDivs)
             em = min(totalMeasures - 1, max(0, eAbs - 1) // measureDivs)

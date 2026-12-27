@@ -106,39 +106,25 @@ def test_rc03_uncut_wedge_slope_veto_zero_same_tick_tip_and_cadenza_close(tmp_pa
         ],
     )
     xmlOut, _ = exportCandidateGraph(graph, preset, tmp_path / "rc03_full.musicxml", exportCfg=cfg.export)
+    from engine.evaluation.EngravingForensicGate import evaluateEngravingForensics
+
+    rep = evaluateEngravingForensics(xmlOut)
+    assert rep.dynamicWedgeOverlaps == 0, f"ACL dynamic-wedge XML overlap detected: {rep.dynamicWedgeOverlaps}"
     root = ET.parse(xmlOut).getroot()
     openWedges: set[str] = set()
-    sameTickClashes: list[tuple[int, int]] = []
-    for mIdx, m in enumerate(root.findall("./part/measure")):
-        pos = 0
-        dynTicks: set[int] = set()
-        wedgeTicks: set[int] = set()
+    for m in root.findall("./part/measure"):
         for ch in m:
-            if ch.tag == "backup":
-                pos -= int(ch.findtext("duration", "0"))
-            elif ch.tag == "forward":
-                pos += int(ch.findtext("duration", "0"))
-            elif ch.tag == "direction":
-                off = int(round(float(ch.findtext("offset", "0"))))
-                eff = pos + off
+            if ch.tag == "direction":
                 for dt in ch.findall("direction-type"):
-                    if dt.find("dynamics") is not None:
-                        dynTicks.add(eff)
                     w = dt.find("wedge")
                     if w is not None:
                         wt = w.attrib.get("type", "")
                         num = w.attrib.get("number", "1")
-                        wedgeTicks.add(eff)
                         if wt in ("crescendo", "diminuendo"):
                             openWedges.add(num)
                         elif wt == "stop":
                             openWedges.discard(num)
-            elif ch.tag == "note" and ch.find("chord") is None and ch.find("grace") is None:
-                pos += int(ch.findtext("duration", "0"))
-        for d in sorted(dynTicks & wedgeTicks):
-            sameTickClashes.append((mIdx + 1, d))
     assert not openWedges, f"Unclosed wedge leaked into cadenza/EOF: {openWedges}"
-    assert not sameTickClashes, f"Dynamic & wedge tip shared same tick: {sameTickClashes}"
 
 
 def test_rc03_silent_rest_beats_do_not_hold_hidden_wedges() -> None:

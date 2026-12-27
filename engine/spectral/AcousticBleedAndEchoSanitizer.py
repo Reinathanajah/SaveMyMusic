@@ -163,6 +163,22 @@ def _isUnderSustainPedal(tSec: float, pedals: list[PedalEvent]) -> bool:
     )
 
 
+def _hasInterveningRegisterNote(
+    sortedOnsets: list[tuple[float, int]],
+    onsetTimes: list[float],
+    pitch: int,
+    tPrev: float,
+    tCur: float,
+) -> bool:
+    lo = bisect.bisect_right(onsetTimes, tPrev + 0.015)
+    hi = bisect.bisect_left(onsetTimes, tCur - 0.015)
+    for idx in range(lo, hi):
+        midPitch = sortedOnsets[idx][1]
+        if midPitch != pitch and abs(midPitch - pitch) <= 19:
+            return True
+    return False
+
+
 def _shouldMergeSamePitchNote(
     pitch: int,
     prevN: NoteEvent,
@@ -171,19 +187,24 @@ def _shouldMergeSamePitchNote(
     sr: int,
     pedals: list[PedalEvent],
     spb: float,
+    hasIntervening: bool = False,
 ) -> bool:
     dt = float(curN.onsetSec) - float(prevN.onsetSec)
     hardRef = min(_REFRACTORY_HARD_SEC, 0.095 * spb)
     if dt < hardRef:
         return True
-    gap = float(curN.onsetSec) - float(prevN.offsetSec)
     prevV, curV = _noteRawVel(prevN), _noteRawVel(curN)
+    if hasIntervening:
+        curDur = float(curN.offsetSec) - float(curN.onsetSec)
+        if curV > prevV - 22 or curDur >= 0.045:
+            return False
+    gap = float(curN.onsetSec) - float(prevN.offsetSec)
     maxDt = min(0.32, max(0.18, 0.50 * spb))
     shortDt = min(0.075, 0.12 * spb)
     if dt > maxDt or gap > _FRACTURE_MAX_GAP_SEC or curV > prevV + 2:
         return False
     if dt > shortDt:
-        if curV >= prevV or (pitch > 52 and not _isUnderSustainPedal(float(curN.onsetSec), pedals)):
+        if curV > prevV - 6 or (pitch > 52 and not _isUnderSustainPedal(float(curN.onsetSec), pedals)):
             return False
     return _hfHammerTransientDb(mono, sr, float(curN.onsetSec)) < _FRACTURE_HF_DB_MAX
 
@@ -200,6 +221,8 @@ def _mergeRefractoryAndFractureEchoes(
     byPitch: dict[int, list[int]] = {}
     for idx, n in enumerate(notes):
         byPitch.setdefault(int(n.midiPitch), []).append(idx)
+    sortedOnsets = sorted((float(n.onsetSec), int(n.midiPitch)) for n in notes)
+    onsetTimes = [x[0] for x in sortedOnsets]
 
     updated: list[NoteEvent | None] = list(notes)
     removedKeys: list[tuple[int, float]] = []
@@ -220,7 +243,10 @@ def _mergeRefractoryAndFractureEchoes(
             if _isPartOfRepeatedRun(onsets, pos, spb):
                 keepPtr = curIdx
                 continue
-            if _shouldMergeSamePitchNote(pitch, prevN, curN, mono, sr, pedals, spb):
+            hasMid = _hasInterveningRegisterNote(
+                sortedOnsets, onsetTimes, pitch, float(prevN.onsetSec), float(curN.onsetSec)
+            )
+            if _shouldMergeSamePitchNote(pitch, prevN, curN, mono, sr, pedals, spb, hasIntervening=hasMid):
                 newOff = max(float(prevN.offsetSec), float(curN.offsetSec))
                 updated[keepPtr] = prevN.model_copy(update={"offsetSec": round(newOff, 4)})
                 updated[curIdx] = None

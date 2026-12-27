@@ -371,3 +371,148 @@ def extractContinuousPavaRamps(
             if math.isfinite(delta) and delta >= effMinDelta:
                 ramps.append((u + lo, u + hi, sgn, delta))
     return ramps
+
+
+def _canExtendStartToKnot(
+    cand: int, k0: int, k1: int, sgn: int, prevEnd: int, idxs: list[int],
+    hasNotes: np.ndarray | None, breakBeats: set[int], maxBeats: int,
+) -> bool:
+    if cand < prevEnd or (k1 - cand) > maxBeats:
+        return False
+    if any(b in breakBeats for b in range(cand + 1, k0 + 1)):
+        return False
+    if hasNotes is not None and not bool(np.all(hasNotes[cand : k0 + 1])):
+        return False
+    return all(sgn * (idxs[q + 1] - idxs[q]) >= 0 for q in range(cand, k0)) and sgn * (idxs[k1] - idxs[cand]) >= 0
+
+
+def _canExtendEndToKnot(
+    k0: int, k1: int, candEnd: int, sgn: int, nextStart: int, idxs: list[int],
+    hasNotes: np.ndarray | None, breakBeats: set[int], maxBeats: int,
+) -> bool:
+    if candEnd > nextStart or (candEnd - k0) > maxBeats or candEnd in breakBeats:
+        return False
+    if hasNotes is not None and not bool(np.all(hasNotes[k1 : candEnd + 1])):
+        return False
+    return sgn * (idxs[candEnd] - idxs[k1]) > 0
+
+
+def snapRampStartsToDynamicKnots(
+    ramps: list[tuple[int, int, int, float, bool]], idxs: list[int], hasNotes: np.ndarray | None,
+    breakBeats: set[int], knotBeats: set[int], printedChangeBeats: set[int],
+    maxExtendBeats: int = 2, maxVisibleBeats: int = 10,
+) -> list[tuple[int, int, int, float, bool]]:
+    """Snap ramp starts/ends cleanly onto adjacent dynamic knots so hairpins form an ACL network."""
+    if not ramps:
+        return []
+    nBeats = len(idxs)
+    snapped: list[tuple[int, int, int, float, bool]] = []
+    for ri, (k0, k1, sgn, dDb, endsP) in enumerate(ramps):
+        prevEnd = snapped[-1][1] if snapped else 0
+        newK0 = k0
+        for cand in range(k0 - 1, max(prevEnd - 1, k0 - maxExtendBeats - 1), -1):
+            if cand in knotBeats and _canExtendStartToKnot(
+                cand, k0, k1, sgn, prevEnd, idxs, hasNotes, breakBeats, maxVisibleBeats
+            ):
+                newK0 = cand
+                break
+        nextStart = ramps[ri + 1][0] if ri + 1 < len(ramps) else (nBeats - 1)
+        newK1 = k1
+        if k1 + 1 < nBeats and (k1 + 1) in knotBeats and _canExtendEndToKnot(
+            newK0, k1, k1 + 1, sgn, nextStart, idxs, hasNotes, breakBeats, maxVisibleBeats
+        ):
+            newK1 = k1 + 1
+        snapped.append((newK0, newK1, sgn, dDb, endsP or (newK1 in printedChangeBeats)))
+    return snapped
+
+
+def _isSubitoCliffTransition(
+    k: int, sgn: int, curveDb: np.ndarray, hasNotes: np.ndarray | None, breakBeats: set[int],
+) -> bool:
+    if hasNotes is not None and (not bool(hasNotes[k]) or not bool(hasNotes[k - 1])):
+        return True
+    preSlope = float(sgn) * (float(curveDb[k - 1]) - float(curveDb[max(0, k - 2)]))
+    if k in breakBeats:
+        return preSlope < 0.8
+    stepMag = abs(float(curveDb[k]) - float(curveDb[k - 1]))
+    return stepMag >= 8.0 and preSlope < 0.8
+
+
+def _findAclBridgeStart(
+    k: int, sgn: int, idxs: list[int], hasNotes: np.ndarray | None,
+    breakBeats: set[int], knotBeats: set[int], occFloor: int, maxBridgeBeats: int = 4,
+) -> int:
+    loLim = max(occFloor, k - maxBridgeBeats)
+    bestStart = k - 1
+    for cand in range(k - 1, loLim - 1, -1):
+        if cand < k - 1 and (cand + 1) in breakBeats:
+            break
+        if hasNotes is not None and not bool(hasNotes[cand]):
+            break
+        if sgn * (idxs[cand + 1] - idxs[cand]) < 0:
+            break
+        bestStart = cand
+        if cand in knotBeats and (k - cand) >= 2:
+            return cand
+    return bestStart
+
+
+def _tryBuildAclBridgeAtBeat(
+    k: int, idxs: list[int], curveDb: np.ndarray, hasNotes: np.ndarray | None,
+    breakBeats: set[int], printedChangeBeats: set[int], knotBeats: set[int],
+    existing: list[tuple[int, int, int, float, bool]],
+) -> tuple[int, int, int, float, bool] | None:
+    if idxs[k] == idxs[k - 1]:
+        return None
+    sgn = 1 if idxs[k] > idxs[k - 1] else -1
+    if any((r0 < k <= r1 and rSgn == sgn) or (r0 < k < r1) for r0, r1, rSgn, _, _ in existing):
+        return None
+    if _isSubitoCliffTransition(k, sgn, curveDb, hasNotes, breakBeats):
+        return None
+    prevEnds = [r1 for _, r1, _, _, _ in existing if r1 <= k]
+    startB = _findAclBridgeStart(k, sgn, idxs, hasNotes, breakBeats, knotBeats, max(prevEnds) if prevEnds else 0)
+    if startB >= k:
+        return None
+    dDb = max(1.0, abs(float(curveDb[k]) - float(curveDb[startB])))
+    return (startB, k, sgn, dDb, k in printedChangeBeats)
+
+
+def bridgeDynamicTransitionsAcl(
+    ramps: list[tuple[int, int, int, float, bool]], idxs: list[int], curveDb: np.ndarray,
+    hasNotes: np.ndarray | None, breakBeats: set[int], printedChangeBeats: set[int],
+    knotBeats: set[int], baroqueW: float = 0.0,
+) -> tuple[list[tuple[int, int, int, float, bool]], set[tuple[int, int]]]:
+    """Ensure every non-subito dynamic rung transition is bridged by a monotonic hairpin into target beat `k`."""
+    nBeats = min(len(idxs), len(curveDb))
+    if baroqueW >= 0.45 or nBeats < 2:
+        return list(ramps), set()
+    ordered = sorted(ramps, key=lambda x: x[0])
+    bridges: list[tuple[int, int, int, float, bool]] = []
+    bridgeKeys: set[tuple[int, int]] = set()
+    for k in range(1, nBeats):
+        cand = _tryBuildAclBridgeAtBeat(
+            k, idxs, curveDb, hasNotes, breakBeats, printedChangeBeats, knotBeats, ordered + bridges
+        )
+        if cand is not None:
+            bridges.append(cand)
+            bridgeKeys.add((cand[0], cand[1]))
+    if not bridges:
+        return ordered, set()
+    return sorted(ordered + bridges, key=lambda x: x[0]), bridgeKeys
+
+
+def applyAclRampCoupling(
+    ramps: list[tuple[int, int, int, float, bool]], idxs: list[int], curveDb: np.ndarray,
+    hasNotes: np.ndarray | None, breakBeats: set[int], printedChangeBeats: set[int],
+    baroqueW: float = 0.0, maxVisibleBeats: int = 10, snapBreakBeats: set[int] | None = None,
+) -> tuple[list[tuple[int, int, int, float, bool]], set[tuple[int, int]]]:
+    """Snap extracted ramps onto dynamic knots and insert hidden ACL bridges for unbridged gradual transitions."""
+    knotBeats = {0} | set(printedChangeBeats) | {k for k in range(1, len(idxs)) if idxs[k] != idxs[k - 1]}
+    snapped = snapRampStartsToDynamicKnots(
+        ramps, idxs, hasNotes,
+        breakBeats if snapBreakBeats is None else snapBreakBeats,
+        knotBeats, printedChangeBeats, maxVisibleBeats=maxVisibleBeats,
+    )
+    return bridgeDynamicTransitionsAcl(
+        snapped, idxs, curveDb, hasNotes, breakBeats, printedChangeBeats, knotBeats, baroqueW=baroqueW
+    )

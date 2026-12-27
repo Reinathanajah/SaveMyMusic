@@ -186,10 +186,11 @@ def _isUniformSubdivisionBeat(
     if f0 > min(0.18, 0.90 * idealStep):
         return False
     dts = [fracs[k + 1] - fracs[k] for k in range(kReq - 1)]
-    if max(dts) > 1.65 * idealStep or min(dts) < 0.35 * idealStep:
+    maxRatio = 1.80 if kReq == 6 else 1.65
+    if max(dts) > maxRatio * idealStep or min(dts) < 0.35 * idealStep:
         return False
     maxDev = max(abs((fracs[k] - f0) - k * idealStep) for k in range(kReq))
-    return maxDev <= min(0.14, 0.52 * idealStep)
+    return maxDev <= min(0.14, (0.58 if kReq == 6 else 0.52) * idealStep)
 
 
 def _isShiftedUniformSextuplet(cIndices: list[int], clBeats: list[float], bIdx: int) -> bool:
@@ -258,3 +259,77 @@ def _alignEqualCardinalityBeatClusters(
             continue
         _snapBeatClustersToSlots(aligned, cIndices, bIdx, step, gName)
     return aligned
+
+
+def _findInBeatFreeLeftPackStart(
+    chords: list[_ChordSlot],
+    beatStart: int,
+    step: int,
+    endIdx: int,
+) -> int:
+    if endIdx < 0 or chords[endIdx][0] < beatStart:
+        return -1
+    runStart = endIdx
+    while runStart > 0 and chords[runStart - 1][0] >= beatStart and (chords[runStart][0] - chords[runStart - 1][0]) == step:
+        runStart -= 1
+    floorDiv = (chords[runStart - 1][0] + step) if (runStart > 0 and chords[runStart - 1][0] >= beatStart) else beatStart
+    return runStart if (chords[runStart][0] - step) >= floorDiv else -1
+
+
+def _leftPackBeatSuffix(
+    chords: list[_ChordSlot],
+    runStart: int,
+    endIdx: int,
+    step: int,
+    gridName: GridName,
+) -> None:
+    for idx in range(runStart, endIdx + 1):
+        oldS, oldE, _oldG, oldNs = chords[idx]
+        ns = oldS - step
+        ne = max(ns + step, oldE - step) if (oldE - oldS) > step else (ns + step)
+        chords[idx] = (ns, ne, gridName, oldNs)
+
+
+def _mergeNotesByPitchKeepLoudest(baseNotes: list[NoteEvent], extraNotes: list[NoteEvent]) -> list[NoteEvent]:
+    byPitch = {n.midiPitch: n for n in baseNotes}
+    for n in extraNotes:
+        prev = byPitch.get(n.midiPitch)
+        if prev is None or n.velocity > prev.velocity:
+            byPitch[n.midiPitch] = n
+    return [byPitch[p] for p in sorted(byPitch.keys(), reverse=True)]
+
+
+def _applySpilledTailPlacement(
+    chords: list[_ChordSlot],
+    prevS: int,
+    prevBp: float,
+    targetBeat: int,
+    prevBeatG: GridName,
+    prevStep: int,
+    prevNotes: list[NoteEvent],
+    clampedE: int,
+    gName: GridName,
+    notesU: list[NoteEvent],
+    targetBeatFull: bool,
+    isBarline: bool = False,
+) -> bool:
+    pulledS = max(0, prevS - prevStep)
+    if pulledS > chords[-2][0]:
+        if isBarline or prevBp >= (targetBeat - 0.055):
+            return False
+        chords[-1] = (pulledS, prevS, prevBeatG, prevNotes)
+        chords.append((prevS, clampedE, gName, notesU))
+        return True
+    prevBeatStart = (targetBeat - 1) * DIVISIONS_PER_QUARTER
+    packStart = _findInBeatFreeLeftPackStart(chords, prevBeatStart, prevStep, len(chords) - 2)
+    if (not isBarline) and prevBp < (targetBeat - 0.055) and packStart >= 0:
+        _leftPackBeatSuffix(chords, packStart, len(chords) - 2, prevStep, prevBeatG)
+        chords[-1] = (pulledS, prevS, prevBeatG, prevNotes)
+        chords.append((prevS, clampedE, gName, notesU))
+        return True
+    if (not targetBeatFull) or prevBp > (targetBeat - 0.085) or len(chords[-2][3]) > 1:
+        return False
+    p2S, p2E, p2G, p2Notes = chords[-2]
+    chords[-2] = (p2S, min(prevS, max(p2E, prevS)), p2G, _mergeNotesByPitchKeepLoudest(p2Notes, prevNotes))
+    chords[-1] = (prevS, clampedE, gName, notesU)
+    return True

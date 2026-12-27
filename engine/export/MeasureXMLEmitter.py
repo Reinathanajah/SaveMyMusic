@@ -197,11 +197,12 @@ def _latestHiddenDyn(hdEvts: dict[int, str], tokPosDiv: int) -> str | None:
 
 
 def _maybeEmitHiddenPlaybackDyn(
-    ctx: _MeasureEmitContext, tokPosDiv: int, emitDyn: str | None, wedgeJustStopped: bool,
+    ctx: _MeasureEmitContext, tokPosDiv: int, emitDyn: str | None,
 ) -> None:
     if not ctx.hdEvts or ctx.lastPlaybackDyn is None or (ctx.activeWedgeState is not None and ctx.activeWedgeState[0]):
         return
-    if emitDyn is not None and not wedgeJustStopped:
+    hasPendingTr = tokPosDiv in ctx.trEvts and tokPosDiv not in ctx.usedTrDivs
+    if emitDyn is not None or hasPendingTr:
         _popHiddenDynUpTo(ctx, tokPosDiv)
         return
     targetHd = _popHiddenDynUpTo(ctx, tokPosDiv)
@@ -223,21 +224,19 @@ def _emitWedgeAndDynGroup(
     emitHiddenDyn: bool = True,
 ) -> None:
     wStaff = ctx.wedgeStaffNum
-    stoppedAny = False
     dynEmitted = False
     for wDiv, kind, payload in wedges:
         if kind == 0:
             _appendWedgeDirection(ctx.measureEl, "stop", staffNum=wStaff, hidden=bool(payload))
             if ctx.activeWedgeState is not None:
                 ctx.activeWedgeState[0] = False
-            stoppedAny = True
             continue
         if emitDyn is not None and not dynEmitted:
             _emitVisibleDyn(ctx, emitDyn)
             dynEmitted = True
         if emitHiddenDyn:
-            _maybeEmitHiddenPlaybackDyn(ctx, wDiv, emitDyn if dynEmitted else None, stoppedAny)
-        stoppedAny = False
+            _maybeEmitHiddenPlaybackDyn(ctx, wDiv, emitDyn if dynEmitted else None)
+        ctx.emitTransientDynsUpTo(wDiv, printedAtDiv=dynEmitted)
         if ctx.activeWedgeState is not None and ctx.activeWedgeState[0]:
             continue
         wt, wHid = payload  # type: ignore[misc]
@@ -246,8 +245,8 @@ def _emitWedgeAndDynGroup(
             ctx.activeWedgeState[0] = True
     if emitDyn is not None and not dynEmitted:
         _emitVisibleDyn(ctx, emitDyn)
-    if emitHiddenDyn and not (stoppedAny and emitDyn is None):
-        _maybeEmitHiddenPlaybackDyn(ctx, posDiv, emitDyn, stoppedAny)
+    if emitHiddenDyn:
+        _maybeEmitHiddenPlaybackDyn(ctx, posDiv, emitDyn)
 
 
 def _collectEmptyMeasureCutDivs(ctx: _MeasureEmitContext) -> list[int]:

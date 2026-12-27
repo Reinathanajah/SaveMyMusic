@@ -1,17 +1,20 @@
 from __future__ import annotations
 
 import math
-import os
-import re
-import tempfile
 import xml.etree.ElementTree as ET
-import zipfile
-from pathlib import Path
 
 from engine.export.DurationDecomposer import _MeasureEvent
+from engine.export.MscxLayoutPatcher import (  # noqa: F401
+    _applyMsczEntryPatches,
+    _copyZipInfoDet,
+    _extractXmlTupletMeta,
+    _patchMscxHairpinDynamics,
+    _patchMscxTuplets,
+    _patchStyleTag,
+    patchMsczLayoutStyle,
+)
 from engine.Schema import CandidateNoteGraph
 
-_DETERMINISTIC_ZIP_DATE: tuple[int, int, int, int, int, int] = (2020, 1, 1, 0, 0, 0)
 _PEDAL_PAIR_REDUCE: dict[tuple[str, str], str | None] = {
     ("start", "stop"): None, ("change", "stop"): "stop", ("stop", "start"): "change",
     ("start", "change"): "start", ("change", "change"): "change", ("start", "start"): "start",
@@ -358,127 +361,6 @@ def appendScoreDefaults(scoreEl: ET.Element, isGrandStaff: bool = True) -> None:
     sysLayout = ET.SubElement(defaults, "system-layout")
     ET.SubElement(sysLayout, "system-distance").text, ET.SubElement(sysLayout, "top-system-distance").text = "115", "90"
     ET.SubElement(ET.SubElement(defaults, "staff-layout"), "staff-distance").text = "85" if isGrandStaff else "70"
-
-
-def _patchStyleTag(xmlText: str, tag: str, value: str) -> tuple[str, bool]:
-    pattern = rf"<{tag}>[^<]*</{tag}>"
-    replacement = f"<{tag}>{value}</{tag}>"
-    if re.search(pattern, xmlText):
-        updated = re.sub(pattern, replacement, xmlText, count=1)
-        return updated, updated != xmlText
-    if "</Style>" in xmlText:
-        return xmlText.replace("</Style>", f"  {replacement}\n</Style>", 1), True
-    return xmlText, False
-
-
-def _copyZipInfoDet(info: zipfile.ZipInfo) -> zipfile.ZipInfo:
-    zi = zipfile.ZipInfo(filename=info.filename, date_time=_DETERMINISTIC_ZIP_DATE)
-    zi.compress_type, zi.external_attr, zi.create_system = info.compress_type, info.external_attr, info.create_system
-    zi.extra, zi.comment, zi.flag_bits = info.extra, info.comment, info.flag_bits
-    return zi
-
-
-def _extractXmlTupletMeta(xmlPath: Path | None) -> dict[tuple[int, int, int], tuple[str | None, str | None, str | None]]:
-    if xmlPath is None or not xmlPath.exists():
-        return {}
-    xmlRoot = ET.parse(xmlPath).getroot()
-    out: dict[tuple[int, int, int], tuple[str | None, str | None, str | None]] = {}
-    for mIdx, m in enumerate(xmlRoot.findall("./part/measure")):
-        cntBySt: dict[int, int] = {}
-        for n in m.findall("note"):
-            st = int(n.findtext("staff") or "1")
-            for t in n.findall("./notations/tuplet"):
-                if t.attrib.get("type") == "start":
-                    ti = cntBySt.get(st, 0)
-                    cntBySt[st] = ti + 1
-                    place, showNum, bracket = t.attrib.get("placement"), t.attrib.get("show-number"), t.attrib.get("bracket")
-                    if place in ("above", "below") or showNum == "none" or bracket == "no":
-                        out[(st, mIdx, ti)] = (place, showNum, bracket)
-    return out
-
-
-def _setChildText(parent: ET.Element, tag: str, val: str) -> None:
-    el = parent.find(tag)
-    if el is None:
-        el = ET.SubElement(parent, tag)
-    el.text = val
-
-
-def _patchMscxTuplets(mscxBytes: bytes, xmlMeta: dict[tuple[int, int, int], tuple[str | None, str | None, str | None]]) -> tuple[bytes, bool]:
-    if not xmlMeta:
-        return mscxBytes, False
-    root = ET.fromstring(mscxBytes)
-    changed = False
-    for stIdx, st in enumerate(root.findall("./Score/Staff"), 1):
-        for mIdx, m in enumerate(st.findall("Measure")):
-            for ti, tup in enumerate(m.findall(".//Tuplet")):
-                meta = xmlMeta.get((stIdx, mIdx, ti))
-                if meta is None:
-                    continue
-                place, showNum, bracket = meta
-                if place in ("above", "below"):
-                    _setChildText(tup, "direction", "up" if place == "above" else "down")
-                    changed = True
-                if showNum == "none":
-                    _setChildText(tup, "numberType", "2")
-                    _setChildText(tup, "bracketType", "2")
-                    changed = True
-                elif bracket == "no":
-                    _setChildText(tup, "bracketType", "2")
-                    changed = True
-    if not changed:
-        return mscxBytes, False
-    ET.indent(root, space="  ")
-    return ('<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n").encode("utf-8"), True
-
-
-def _applyMsczEntryPatches(
-    entries: list[tuple[zipfile.ZipInfo, bytes]],
-    xmlMeta: dict[tuple[int, int, int], tuple[str | None, str | None, str | None]],
-    maxAkkoladeDistance: float, staffDistance: float,
-) -> tuple[list[tuple[zipfile.ZipInfo, bytes]], bool]:
-    newEntries: list[tuple[zipfile.ZipInfo, bytes]] = []
-    anyChanged = False
-    for info, data in entries:
-        low = info.filename.lower()
-        if low.endswith(".mss"):
-            txt = data.decode("utf-8", errors="replace")
-            txt, ch1 = _patchStyleTag(txt, "maxAkkoladeDistance", f"{maxAkkoladeDistance:.1f}")
-            txt, ch2 = _patchStyleTag(txt, "staffDistance", f"{staffDistance:.1f}")
-            if ch1 or ch2:
-                data, anyChanged = txt.encode("utf-8"), True
-        elif low.endswith(".mscx") and "/" not in low and "\\" not in low and xmlMeta:
-            data, chT = _patchMscxTuplets(data, xmlMeta)
-            anyChanged = anyChanged or chT
-        newEntries.append((info, data))
-    return newEntries, anyChanged
-
-
-def patchMsczLayoutStyle(
-    msczPath: str | Path, maxAkkoladeDistance: float = 12.0, staffDistance: float = 8.5, xmlPath: Path | None = None,
-) -> bool:
-    dst = Path(msczPath)
-    if not dst.exists():
-        return False
-    with zipfile.ZipFile(dst, "r") as zin:
-        entries = [(info, zin.read(info.filename)) for info in zin.infolist()]
-    xmlMeta = _extractXmlTupletMeta(xmlPath)
-    newEntries, anyChanged = _applyMsczEntryPatches(entries, xmlMeta, maxAkkoladeDistance, staffDistance)
-    if not anyChanged:
-        return False
-    fd, tmpStr = tempfile.mkstemp(dir=dst.parent, prefix=f".{dst.stem}.", suffix=".mscz.stytmp")
-    os.close(fd)
-    tmpPath = Path(tmpStr)
-    try:
-        with zipfile.ZipFile(tmpPath, "w", compression=zipfile.ZIP_DEFLATED) as zout:
-            for info, data in newEntries:
-                zout.writestr(_copyZipInfoDet(info), data)
-        os.replace(tmpPath, dst)
-    except Exception:
-        if tmpPath.exists():
-            tmpPath.unlink()
-        raise
-    return True
 
 
 def _mergeActiveDivSpans(evts: list[_MeasureEvent], measureDivs: int) -> list[tuple[int, int]]:

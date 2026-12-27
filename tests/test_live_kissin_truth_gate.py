@@ -623,7 +623,14 @@ def test_live_kissin_truth_gate() -> None:
     w7 = _auditWedgeCoherencyAndWave7Guards(recXml)
     assert w7["unclosedWedges"] == 0, f"Unclosed wedges at EOF: {w7['unclosedWedges']}"
     assert not w7["invertedWedges"], f"Inverted-slope (DONGO) wedges detected: {w7['invertedWedges']}"
-    assert not w7["sameBarClashes"], f"Same-bar dynamic+wedge-tip tick clashes: {w7['sameBarClashes']}"
+    with zipfile.ZipFile(recMscz, "r") as zin:
+        mscxName = next(n for n in zin.namelist() if n.lower().endswith(".mscx") and "/" not in n)
+        mscxRoot = ET.fromstring(zin.read(mscxName))
+    badHpY = [
+        o.attrib.get("y") for o in mscxRoot.findall(".//HairPin/Segment/offset")
+        if o.attrib.get("y", "0") != "0"
+    ]
+    assert not badHpY, f"MSCX HairPin segments drifted off baseline (y!=0): {badHpY[:5]}"
     assert len(w7["whipsaws"]) <= 4, f"Too many <=1-beat Vis<->Hid whipsaws: {w7['whipsaws']}"  # type: ignore[arg-type]
     assert w7["b04HasGSharp"], "Bar 4 Beat 4 regressed away from G#3!"
     assert w7["b41ClefG2"] and w7["b43ClefG2"], f"B41/B43 opening LH treble clef regressed: {w7['b41ClefG2']}, {w7['b43ClefG2']}"

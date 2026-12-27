@@ -7,12 +7,16 @@ from engine.conductor.ChordClusterMerger import (  # noqa: F401  (re-exported)
     _RawSlot,
     _absorbInteriorLateChordTones,
     _alignEqualCardinalityBeatClusters,
+    _applySpilledTailPlacement,
     _bucketClustersByBeat,
+    _findInBeatFreeLeftPackStart,
     _isFastShortMelodicPair,
     _isTightStepwiseScalePair,
     _isUniformSubdivisionBeat,
     _leftAlignLeadingSextupletBeat,
+    _leftPackBeatSuffix,
     _localMedianIoiSec,
+    _mergeNotesByPitchKeepLoudest,
     _shouldMergeIntoChord,
 )
 from engine.conductor.GridViterbiDP import (
@@ -342,15 +346,6 @@ def _mergeSimultaneousCollision(
         chords[-1] = (prevS, min(maxTotalDivs, max(prevE, neDiv)), prevG, prevNotes + orderedU)
 
 
-def _mergeNotesByPitchKeepLoudest(baseNotes: list[NoteEvent], extraNotes: list[NoteEvent]) -> list[NoteEvent]:
-    byPitch = {n.midiPitch: n for n in baseNotes}
-    for n in extraNotes:
-        prev = byPitch.get(n.midiPitch)
-        if prev is None or n.velocity > prev.velocity:
-            byPitch[n.midiPitch] = n
-    return [byPitch[p] for p in sorted(byPitch.keys(), reverse=True)]
-
-
 def _spilledTailBeatPos(
     chords: list[_ChordSlot],
     prevS: int,
@@ -397,23 +392,35 @@ def _tryPullSpilledTailBeforeDownbeat(
         return False
     if not ((targetBeat - 0.038) <= curBp <= (targetBeat + 0.045)):
         return False
-    pulledS = max(0, prevS - _GRID_STEPS[prevBeatG])
-    floorS = chords[-2][0]
     maxTotalDivs = len(beatGrids) * DIVISIONS_PER_QUARTER if beatGrids else max(eDiv, prevS + _GRID_STEPS[gName])
     clampedE = min(maxTotalDivs, max(prevS + _GRID_STEPS[gName], eDiv))
     isBarline = measureDivs > 0 and (prevS % measureDivs) == 0
-    if pulledS > floorS:
-        if isBarline or prevBp >= (targetBeat - 0.055):
-            return False
-        chords[-1] = (pulledS, prevS, prevBeatG, prevNotes)
-        chords.append((prevS, clampedE, gName, notesU))
-        return True
-    if not targetBeatFull or prevBp > (targetBeat - 0.085):
-        return False
-    p2S, p2E, p2G, p2Notes = chords[-2]
-    chords[-2] = (p2S, min(prevS, max(p2E, prevS)), p2G, _mergeNotesByPitchKeepLoudest(p2Notes, prevNotes))
-    chords[-1] = (prevS, clampedE, gName, notesU)
-    return True
+    return _applySpilledTailPlacement(
+        chords, prevS, prevBp, targetBeat, prevBeatG, _GRID_STEPS[prevBeatG],
+        prevNotes, clampedE, gName, notesU, targetBeatFull, isBarline=isBarline,
+    )
+
+
+def _resolveCollisionSlotTiming(
+    chords: list[_ChordSlot],
+    prevS: int,
+    prevG: GridName,
+    prevStep: int,
+    allowFastUnchord: bool,
+    bts: list[float],
+    spbFallback: float,
+) -> tuple[bool, int, float | None]:
+    beatStart = (prevS // DIVISIONS_PER_QUARTER) * DIVISIONS_PER_QUARTER
+    canStayInBeat = ((prevS + prevStep) // DIVISIONS_PER_QUARTER) == (prevS // DIVISIONS_PER_QUARTER)
+    isFastGrid = prevG in ("1/24", "1/32")
+    packStart = (
+        _findInBeatFreeLeftPackStart(chords, beatStart, prevStep, len(chords) - 1)
+        if ((not canStayInBeat) and isFastGrid)
+        else -1
+    )
+    canUnchord = allowFastUnchord and isFastGrid and (canStayInBeat or packStart >= 0)
+    slotDurSec = (_localSpb(prevS, bts, spbFallback) / float(_GRID_SUBDIVS[prevG])) if canUnchord else None
+    return canStayInBeat, packStart, slotDurSec
 
 
 def _appendResolvedGroup(
@@ -438,11 +445,8 @@ def _appendResolvedGroup(
         return
     prevS, prevE, prevG, prevNotes = chords[-1]
     prevStep = _GRID_STEPS[prevG]
-    canStayInBeat = ((prevS + prevStep) // DIVISIONS_PER_QUARTER) == (prevS // DIVISIONS_PER_QUARTER)
-    slotDurSec = (
-        _localSpb(prevS, bts, spbFallback) / float(_GRID_SUBDIVS[prevG])
-        if (allowFastUnchord and canStayInBeat and prevG in ("1/24", "1/32"))
-        else None
+    canStayInBeat, packStart, slotDurSec = _resolveCollisionSlotTiming(
+        chords, prevS, prevG, prevStep, allowFastUnchord, bts, spbFallback
     )
     isSeq, curTMin = _isSequentialCollision(prevNotes, notesU, slotDurSec=slotDurSec)
     if not isSeq:
@@ -455,9 +459,13 @@ def _appendResolvedGroup(
         targetBeatFull=targetBeatFull,
     ):
         return
-    candS = prevS + prevStep
+    if (not canStayInBeat) and packStart >= 0:
+        _leftPackBeatSuffix(chords, packStart, len(chords) - 1, prevStep, prevG)
+        clampedE = min(maxTotalDivs, max(prevS + prevStep, eDiv))
+        chords.append((prevS, clampedE, prevG, notesU))
+        return
     if _tryPackTrailing32ndRun(
-        chords, candS, prevS, prevStep, curTMin, notesU, measureDivs, beatGrids, bts, tempoBpm, spbFallback, curEndDiv=eDiv
+        chords, prevS + prevStep, prevS, prevStep, curTMin, notesU, measureDivs, beatGrids, bts, tempoBpm, spbFallback, curEndDiv=eDiv
     ):
         return
     nsDiv, neDiv, ngName = _clampAdvanceStart(prevS, prevStep, eDiv, beatGrids)
