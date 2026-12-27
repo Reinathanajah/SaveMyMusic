@@ -35,13 +35,14 @@ $$
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `3` module(s) (`PopulisConsensus.py, RMSGainCalibrator.py, RmsEnvelopeMetrics.py`)
 - **Graphify Community Membership**: `Community 43`, `Community 133`
-- **Live AST Footprint**: `53` Graphify symbol nodes, `468` incident edges, **`0` circular imports**
+- **Live AST Footprint**: `53` Graphify symbol nodes, `479` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
+    UP_engine_evaluation_AudioFlowPolarEvaluator_py["AudioFlowPolarEvaluator.py (11)"]
     UP_engine_conductor_GlobalController_py["GlobalController.py (9)"]
     UP_engine_coupled_UrtextTrackBuilder_py["UrtextTrackBuilder.py (3)"]
   end
@@ -70,6 +71,7 @@ flowchart LR
   OW_engine_conductor_RMSGainCalibrator_py --> DN_engine_structure_BarGridSSOT_py
   OW_engine_conductor_RMSGainCalibrator_py --> DN_engine_ingress_FFmpegLoader_py
   OW_engine_conductor_RMSGainCalibrator_py --> OW_engine_conductor_RmsEnvelopeMetrics_py
+  UP_engine_evaluation_AudioFlowPolarEvaluator_py --> OW_engine_conductor_RmsEnvelopeMetrics_py
   OW_engine_conductor_RmsEnvelopeMetrics_py --> DN_engine_ingress_FFmpegLoader_py
   OW_engine_conductor_RmsEnvelopeMetrics_py --> DN_engine_structure_BarGridSSOT_py
   OW_engine_conductor_RmsEnvelopeMetrics_py --> DN_engine_Schema_py
@@ -79,6 +81,7 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
+| `engine/evaluation/AudioFlowPolarEvaluator.py` | `11` | [55-Testing-Suite-And-Real-Oracle-Verification](55-Testing-Suite-And-Real-Oracle-Verification.md) |
 | `engine/conductor/GlobalController.py` | `9` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/coupled/UrtextTrackBuilder.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 
@@ -113,7 +116,7 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/conductor/PopulisConsensus.py` | `engine.conductor.PopulisConsensus` | `547` | `15` | `C43` | `237` | `2` | `1` | `0` / `26` |
 | `engine/conductor/RMSGainCalibrator.py` | `engine.conductor.RMSGainCalibrator` | `336` | `15` | `C133` | `129` | `0` | `0` | `1` / `11` |
-| `engine/conductor/RmsEnvelopeMetrics.py` | `engine.conductor.RmsEnvelopeMetrics` | `215` | `15` | `C133` | `102` | `0` | `1` | `1` / `9` |
+| `engine/conductor/RmsEnvelopeMetrics.py` | `engine.conductor.RmsEnvelopeMetrics` | `215` | `15` | `C133` | `113` | `0` | `1` | `1` / `9` |
 
 ### `engine/conductor/PopulisConsensus.py`
 

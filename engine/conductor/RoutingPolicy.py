@@ -281,8 +281,10 @@ def _tierRoutingSwitches(
     hasBowOrWindOrBrass: bool,
     neuralOrchAvailable: bool,
     durationSec: float,
+    enableUrtext: bool = False,
 ) -> dict[str, Any]:
     """Compute tier-specific feature switches using canonical `camelCase` field names."""
+    soloUrtextMode = "single_instrument" if enableUrtext else "off"
     if tier == "tier_1a_solo_melodic":
         return dict(
             pitchFrontend="monophonic_f0" if durationSec >= 8.0 else "nmf_spectral",
@@ -294,7 +296,7 @@ def _tierRoutingSwitches(
             enableRtreeCircle2FamilyPromotion=False,
             ropetreeMaxDepth=1,
             eigenNewtonMode="light",
-            urtextArbitratorMode="off",  # Deactivated (preserved: was "single_instrument")
+            urtextArbitratorMode=soloUrtextMode,
         )
     if tier == "tier_1b_solo_polyphonic":
         return dict(
@@ -307,7 +309,7 @@ def _tierRoutingSwitches(
             enableRtreeCircle2FamilyPromotion=False,
             ropetreeMaxDepth=2,
             eigenNewtonMode="targeted_swap",
-            urtextArbitratorMode="off",  # Deactivated (preserved: was "single_instrument")
+            urtextArbitratorMode=soloUrtextMode,
         )
     return _ensembleTierSwitches(
         tier == "tier_2_chamber", hasPiano, hasPianoOrHarp, hasPianoSplit,
@@ -386,6 +388,7 @@ def planFeatureRouting(
     enableLossy = _resolveLossyFlag(cfg, monoAudio, hfRatio)
     enableLayer2 = bool(cfg.export.applyMusescoreMixerAdapter) if cfg is not None else False
 
+    enableUrtext = bool(cfg.export.enableDualUrtextOutput) if cfg is not None else False
     lowerIds = {i.id.lower() for i in uniqInsts}
     switches = _tierRoutingSwitches(
         tier=tier,
@@ -395,6 +398,7 @@ def planFeatureRouting(
         hasBowOrWindOrBrass=any(a in ("bowed_strings", "woodwinds", "brass") for a in archetypesOrd),
         neuralOrchAvailable=neuralOrchAvailable,
         durationSec=effDuration,
+        enableUrtext=enableUrtext,
     )
     sleeping = _collectSleepingFeatures(enableTuning, enableLossy, enableLayer2, switches)
 

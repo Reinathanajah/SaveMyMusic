@@ -51,7 +51,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `3` module(s) (`CQTNMF.py, NMFActivationDecoder.py, __init__.py`)
-- **Graphify Community Membership**: `Community 47`, `Community 78`, `Community 160`, `Community 167`, `Community 192`
+- **Graphify Community Membership**: `Community 78`, `Community 117`
 - **Live AST Footprint**: `29` Graphify symbol nodes, `360` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -140,9 +140,9 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/CQTNMF.py` | `engine.spectral.CQTNMF` | `306` | `13` | `C167` | `234` | `2` | `0` | `6` / `6` |
+| `engine/spectral/CQTNMF.py` | `engine.spectral.CQTNMF` | `306` | `13` | `C78` | `234` | `2` | `0` | `6` / `6` |
 | `engine/spectral/NMFActivationDecoder.py` | `engine.spectral.NMFActivationDecoder` | `267` | `14` | `C78` | `116` | `1` | `0` | `1` / `11` |
-| `engine/spectral/__init__.py` | `engine.spectral` | `34` | `2` | `C160` | `10` | `1` | `0` | `0` / `2` |
+| `engine/spectral/__init__.py` | `engine.spectral` | `34` | `2` | `C117` | `10` | `1` | `0` | `0` / `2` |
 
 ### `engine/spectral/CQTNMF.py`
 

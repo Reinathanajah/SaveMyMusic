@@ -44,7 +44,9 @@ _STAGE2_FLAGS = (
     "--bars-per-slice",
     "--dna-db",
     "--no-dna",
+    "--urtext",
     "--no-urtext",
+    "--red-notes",
     "--no-red-notes",
     "--red-note-playback",
 )
@@ -198,13 +200,15 @@ def buildParser() -> argparse.ArgumentParser:
         help="Compiled .smmdna vEB blackbox store for Stage 3++ Bidirectional Song DNA Bridge.",
     )
     pRec.add_argument("--no-dna", action="store_true", help="Disable Stage 3++ Dynamic Song DNA reinforcement bridge.")
-    pRec.add_argument("--no-urtext", action="store_true", help="[DEACTIVATED/NO-OP] Track-B Urtext output is disabled (Recovered-only).")
-    pRec.add_argument("--no-red-notes", action="store_true", help="[DEACTIVATED/NO-OP] Track-B red-note imputation is disabled.")
+    pRec.add_argument("--urtext", action="store_true", help="Opt-in Track-B editorial Urtext output alongside Recovered score.")
+    pRec.add_argument("--no-urtext", action="store_true", help="Keep default Recovered-only output (overrides --urtext).")
+    pRec.add_argument("--red-notes", action="store_true", help="Opt-in advisory red-note imputation on Track-B Urtext (requires --urtext).")
+    pRec.add_argument("--no-red-notes", action="store_true", help="Disable Track-B advisory red-note imputation (overrides --red-notes).")
     pRec.add_argument(
         "--red-note-playback",
         choices=["off", "on"],
         default="off",
-        help="[DEACTIVATED/NO-OP] Preserved dormant flag; red-note imputation is disabled.",
+        help="Playback policy for Track-B advisory red notes when --urtext --red-notes is enabled (default: off).",
     )
     pRec.add_argument("--no-mscz", action="store_true", help="Write MusicXML 4.0 only (skip .mscz conversion).")
     pRec.add_argument("--title", default=None, help="Score title metadata.")
@@ -411,6 +415,8 @@ def _warnStage1IgnoredFlags(args: argparse.Namespace, rawTokens: list[str]) -> N
 
 def _cmdRecover(args: argparse.Namespace, rawTokens: list[str]) -> int:
     _warnStage1IgnoredFlags(args, rawTokens)
+    enableUrtext = bool(args.urtext) and not bool(args.no_urtext)
+    enableRedNotes = enableUrtext and bool(args.red_notes) and not bool(args.no_red_notes)
     cfg = EngineConfig(
         preset=args.preset,
         calibration=CalibrationConfig(
@@ -428,13 +434,9 @@ def _cmdRecover(args: argparse.Namespace, rawTokens: list[str]) -> int:
             enableDnaBridge=not args.no_dna,
         ),
         export=ExportConfig(
-            # Urtext & Red-Note deactivated non-destructively (Recovered-only output):
-            # enableDualUrtextOutput=not args.no_urtext,
-            # enableRedNoteImputation=not args.no_red_notes,
-            # redNotePlayback=args.red_note_playback,
-            enableDualUrtextOutput=False,
-            enableRedNoteImputation=False,
-            redNotePlayback="off",
+            enableDualUrtextOutput=enableUrtext,
+            enableRedNoteImputation=enableRedNotes,
+            redNotePlayback=args.red_note_playback if enableRedNotes else "off",
         ),
         musescorePath=args.musescore,
         ffmpegPath=args.ffmpeg,

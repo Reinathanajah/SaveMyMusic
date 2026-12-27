@@ -40,8 +40,8 @@ $$
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
 - **Owned Tree Nodes**: `2` module(s) (`MuseScoreOracle.py, __init__.py`)
-- **Graphify Community Membership**: `Community 3`, `Community 40`, `Community 148`
-- **Live AST Footprint**: `13` Graphify symbol nodes, `274` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 36`, `Community 40`
+- **Live AST Footprint**: `13` Graphify symbol nodes, `277` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -130,6 +130,7 @@ flowchart LR
 | `tests/test_sprint2_musesounds_gain_curve.py` | `3` |
 | `tests/test_sprint3_pedal_deinflation.py` | `3` |
 | `tests/test_sprint4_leadin_and_fermata.py` | `3` |
+| `tests/test_t1_octave_urtext_and_audio_flow.py` | `3` |
 | `tests/test_wp1_stateless_dual_sphere.py` | `3` |
 | `tests/conftest.py` | `2` |
 | `tests/test_sprint10_dna_byok_closedloop_rms.py` | `1` |
@@ -140,8 +141,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/calibration/MuseScoreOracle.py` | `engine.calibration.MuseScoreOracle` | `413` | `13` | `C3` | `265` | `1` | `0` | `4` / `7` |
-| `engine/calibration/__init__.py` | `engine.calibration` | `19` | `0` | `C3` | `9` | `0` | `0` | `0` / `0` |
+| `engine/calibration/MuseScoreOracle.py` | `engine.calibration.MuseScoreOracle` | `413` | `13` | `C36` | `268` | `1` | `0` | `4` / `7` |
+| `engine/calibration/__init__.py` | `engine.calibration` | `19` | `0` | `C36` | `9` | `0` | `0` | `0` / `0` |
 
 ### `engine/calibration/MuseScoreOracle.py`
 

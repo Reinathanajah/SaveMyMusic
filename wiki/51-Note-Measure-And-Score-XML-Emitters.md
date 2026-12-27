@@ -35,15 +35,15 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `13` module(s) (`DirectionXMLBuilder.py, EngravingLayoutPass.py, ExportDirectionMaps.py, HarmonicPitchSpeller.py, MeasureXMLEmitter.py, MscxLayoutPatcher.py, MusicXMLWriter.py, NoteXMLBuilder.py, OctaveShiftPlanner.py, OrnamentXMLBuilder.py, ScoreMapBuilder.py, ScoreXMLAssembler.py, WedgeDirectionPlanner.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 42`, `Community 69`, `Community 107`, `Community 110`, `Community 115`, `Community 116`, `Community 123`, `Community 145`, `Community 146`, `Community 156`, `Community 180`, `Community 191`
-- **Live AST Footprint**: `250` Graphify symbol nodes, `1998` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 2`, `Community 7`, `Community 42`, `Community 68`, `Community 69`, `Community 110`, `Community 115`, `Community 116`, `Community 123`, `Community 145`, `Community 146`, `Community 151`, `Community 156`, `Community 180`, `Community 191`
+- **Live AST Footprint**: `251` Graphify symbol nodes, `2008` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (8)"]
+    UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (9)"]
     UP_engine_export___init___py["__init__.py (5)"]
     UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (5)"]
     UP_engine_dna_CorpusBuilder_py["CorpusBuilder.py (4)"]
@@ -130,7 +130,7 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/PipelineRMSExport.py` | `8` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/PipelineRMSExport.py` | `9` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/export/__init__.py` | `5` | [50-Duration-Decomposer-And-Tuplet-Rules](50-Duration-Decomposer-And-Tuplet-Rules.md) |
 | `engine/ropetree/HybridRefiner.py` | `5` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 | `engine/dna/CorpusBuilder.py` | `4` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
@@ -198,19 +198,19 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/export/DirectionXMLBuilder.py` | `engine.export.DirectionXMLBuilder` | `260` | `13` | `C123` | `94` | `8` | `0` | `0` / `15` |
+| `engine/export/DirectionXMLBuilder.py` | `engine.export.DirectionXMLBuilder` | `267` | `13` | `C123` | `100` | `8` | `0` | `0` / `16` |
 | `engine/export/EngravingLayoutPass.py` | `engine.export.EngravingLayoutPass` | `486` | `14` | `C42` | `207` | `5` | `0` | `13` / `19` |
-| `engine/export/ExportDirectionMaps.py` | `engine.export.ExportDirectionMaps` | `481` | `14` | `C69` | `202` | `6` | `0` | `0` / `21` |
+| `engine/export/ExportDirectionMaps.py` | `engine.export.ExportDirectionMaps` | `481` | `14` | `C68` | `202` | `6` | `0` | `0` / `21` |
 | `engine/export/HarmonicPitchSpeller.py` | `engine.export.HarmonicPitchSpeller` | `274` | `13` | `C146` | `77` | `9` | `0` | `3` / `11` |
 | `engine/export/MeasureXMLEmitter.py` | `engine.export.MeasureXMLEmitter` | `528` | `14` | `C2` | `229` | `0` | `1` | `0` / `23` |
 | `engine/export/MscxLayoutPatcher.py` | `engine.export.MscxLayoutPatcher` | `366` | `14` | `C145` | `151` | `5` | `0` | `1` / `22` |
-| `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `429` | `15` | `C191` | `347` | `3` | `1` | `4` / `14` |
+| `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `429` | `15` | `C191` | `351` | `3` | `1` | `4` / `14` |
 | `engine/export/NoteXMLBuilder.py` | `engine.export.NoteXMLBuilder` | `317` | `15` | `C123` | `121` | `6` | `0` | `0` / `16` |
-| `engine/export/OctaveShiftPlanner.py` | `engine.export.OctaveShiftPlanner` | `167` | `8` | `C69` | `54` | `1` | `0` | `1` / `8` |
+| `engine/export/OctaveShiftPlanner.py` | `engine.export.OctaveShiftPlanner` | `167` | `8` | `C68` | `54` | `1` | `0` | `1` / `8` |
 | `engine/export/OrnamentXMLBuilder.py` | `engine.export.OrnamentXMLBuilder` | `371` | `13` | `C110` | `119` | `4` | `0` | `6` / `9` |
 | `engine/export/ScoreMapBuilder.py` | `engine.export.ScoreMapBuilder` | `253` | `15` | `C69` | `105` | `2` | `1` | `0` / `8` |
 | `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `524` | `14` | `C116` | `223` | `1` | `0` | `0` / `22` |
-| `engine/export/WedgeDirectionPlanner.py` | `engine.export.WedgeDirectionPlanner` | `271` | `15` | `C69` | `69` | `4` | `0` | `1` / `12` |
+| `engine/export/WedgeDirectionPlanner.py` | `engine.export.WedgeDirectionPlanner` | `271` | `15` | `C151` | `69` | `4` | `0` | `1` / `12` |
 
 ### `engine/export/DirectionXMLBuilder.py`
 
@@ -236,16 +236,17 @@ flowchart LR
 | `_canonicalBarlineSide` | internal | `L44` | `3` | `(marker) -> str` | - |
 | `_metronomeBeatUnit` | internal | `L52` | `6` | `(timeSigNum, timeSigDen) -> tuple[str, bool, float]` | - |
 | `_findOpenOctaveShift` | internal | `L62` | `11` | `(measureEl, staffNum) -> tuple[str, int] \| None` | - |
-| `_resolveOctavePlacementAndNumber` | internal | `L80` | `13` | `(measureEl, shiftAction, staffNum, number, placement, shiftType, openOctaveByStaff) -> tuple...` | - |
-| `_appendDynamicDirection` | internal | `L100` | `6` | `(measureEl, dynamic, staffNum, hidden, offsetDivs) -> None` | - |
-| `_appendWedgeDirection` | internal | `L116` | `5` | `(measureEl, wedgeType, staffNum, hidden, number, offsetDivs) -> None` | - |
-| `_appendTempoWordDirection` | internal | `L133` | `4` | `(measureEl, word, staffNum, placement, offsetDivs) -> None` | - |
-| `_appendPedalDirection` | internal | `L150` | `6` | `(measureEl, pedalType, staffNum, offsetDivs) -> None` | - |
-| `_appendOctaveShiftDirection` | internal | `L169` | `4` | `(measureEl, shiftAction, staffNum, number, placement, shiftType, openOctaveByStaff, offsetDi...` | - |
-| `_appendHiddenTempoDirection` | internal | `L188` | `3` | `(measureEl, tempoBpm, staffNum, offsetDivs) -> None` | - |
-| `_appendFormDirection` | internal | `L202` | `7` | `(measureEl, marker, staffNum) -> None` | - |
-| `_appendBarlineElements` | internal | `L218` | `13` | `(measureEl, markers, location) -> None` | - |
-| `_appendTempoChangeDirection` | internal | `L240` | `5` | `(measureEl, tempoBpm, label, staffNum, playbackTempoBpm, timeSigNum, timeSigDen) -> None` | - |
+| `_defaultStaffDirectionNumber` | internal | `L80` | `3` | `(staffNum) -> int` | - |
+| `_resolveOctavePlacementAndNumber` | internal | `L86` | `13` | `(measureEl, shiftAction, staffNum, number, placement, shiftType, openOctaveByStaff) -> tuple...` | - |
+| `_appendDynamicDirection` | internal | `L106` | `6` | `(measureEl, dynamic, staffNum, hidden, offsetDivs) -> None` | - |
+| `_appendWedgeDirection` | internal | `L122` | `6` | `(measureEl, wedgeType, staffNum, hidden, number, offsetDivs) -> None` | - |
+| `_appendTempoWordDirection` | internal | `L140` | `4` | `(measureEl, word, staffNum, placement, offsetDivs) -> None` | - |
+| `_appendPedalDirection` | internal | `L157` | `6` | `(measureEl, pedalType, staffNum, offsetDivs) -> None` | - |
+| `_appendOctaveShiftDirection` | internal | `L176` | `4` | `(measureEl, shiftAction, staffNum, number, placement, shiftType, openOctaveByStaff, offsetDi...` | - |
+| `_appendHiddenTempoDirection` | internal | `L195` | `3` | `(measureEl, tempoBpm, staffNum, offsetDivs) -> None` | - |
+| `_appendFormDirection` | internal | `L209` | `7` | `(measureEl, marker, staffNum) -> None` | - |
+| `_appendBarlineElements` | internal | `L225` | `13` | `(measureEl, markers, location) -> None` | - |
+| `_appendTempoChangeDirection` | internal | `L247` | `5` | `(measureEl, tempoBpm, label, staffNum, playbackTempoBpm, timeSigNum, timeSigDen) -> None` | - |
 
 ### `engine/export/EngravingLayoutPass.py`
 

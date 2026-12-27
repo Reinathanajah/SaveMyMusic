@@ -335,7 +335,7 @@ def test_ghp15_closed_loop_rms_uses_28_34_db_anti_chatter_thresholds(tmp_path: P
 
 
 def test_urtext_deactivated_recovered_only_export_and_zero_dormant_imports(tmp_path: Path) -> None:
-    """Recovered-only contract: finalizeAndExportDualTracks never emits Urtext, and live imports load 0 Urtext modules."""
+    """Recovered-only default emits 1 spec & loads 0 dormant Urtext modules; explicit opt-in emits Track B cleanly."""
     import json
     import subprocess
     import sys
@@ -343,7 +343,7 @@ def test_urtext_deactivated_recovered_only_export_and_zero_dormant_imports(tmp_p
     preset = loadPreset("solo_piano")
     graph, rp, cfg = _soloPianoFixtures()
     cfg.synthesis.renderDirtySlices = False
-    cfg.export.enableDualUrtextOutput = True
+    cfg.export.enableDualUrtextOutput = False
     rpActive = rp.model_copy(update={"urtextArbitratorMode": "single_instrument"})
     audio = np.zeros(44100 * 2, dtype=np.float32)
 
@@ -369,4 +369,17 @@ def test_urtext_deactivated_recovered_only_export_and_zero_dormant_imports(tmp_p
     proc = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True)
     loadedDormant = json.loads(proc.stdout.strip())
     assert loadedDormant == [], f"Dormant Urtext/Red-Note modules loaded on live import: {loadedDormant}"
+
+    cfg.export.enableDualUrtextOutput = True
+    with patch(
+        "engine.PipelineRMSExport.exportCandidateGraphBatch",
+        side_effect=lambda specs, **kw: [(Path(s.outMusicxml), None) for s in specs],
+    ) as mockDual:
+        dualOptIn = rms_mod.finalizeAndExportDualTracks(
+            trackAPreQuant=graph, outRoot=tmp_path, stem="opt_in", scoreTitle="OptIn",
+            preset=preset, routingPlan=rpActive, cfg=cfg, audio=audio, sr=44100, exportMscz=False,
+        )
+    assert len(mockDual.call_args.args[0]) == 2
+    assert dualOptIn.urtextXmlPath is not None and dualOptIn.urtextXmlPath.name == "OptInUrtext.musicxml"
+    assert dualOptIn.urtextDiffPath is not None and dualOptIn.urtextDiffPath.exists()
 

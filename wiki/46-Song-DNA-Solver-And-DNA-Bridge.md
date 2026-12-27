@@ -30,8 +30,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `3` module(s) (`Benchmark.py, DNABridge.py, DNASolver.py`)
-- **Graphify Community Membership**: `Community 8`, `Community 33`, `Community 105`
-- **Live AST Footprint**: `74` Graphify symbol nodes, `766` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 0`, `Community 8`, `Community 33`, `Community 105`, `Community 160`
+- **Live AST Footprint**: `74` Graphify symbol nodes, `767` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -41,7 +41,7 @@ flowchart LR
     UP_engine_dna___init___py["__init__.py (14)"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (10)"]
     UP_engine_PipelineRefinement_py["PipelineRefinement.py (10)"]
-    UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (6)"]
+    UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (7)"]
     UP_engine_Pipeline_py["Pipeline.py (5)"]
     UP_engine_coupled_UrtextArbitrator_py["UrtextArbitrator.py (2)"]
   end
@@ -70,9 +70,9 @@ flowchart LR
   OW_engine_dna_DNABridge_py --> DN_engine_structure_BarGridSSOT_py
   OW_engine_dna_DNABridge_py --> DN_engine_SchemaBase_py
   UP_engine_PipelineFrontend_py --> OW_engine_dna_DNASolver_py
+  UP_engine_PipelineRMSExport_py --> OW_engine_dna_DNASolver_py
   UP_engine_dna___init___py --> OW_engine_dna_DNASolver_py
   OW_engine_dna_DNABridge_py --> OW_engine_dna_DNASolver_py
-  UP_engine_PipelineRMSExport_py --> OW_engine_dna_DNASolver_py
   UP_engine_Pipeline_py --> OW_engine_dna_DNASolver_py
   UP_engine_PipelineRefinement_py --> OW_engine_dna_DNASolver_py
   OW_engine_dna_Benchmark_py --> OW_engine_dna_DNASolver_py
@@ -92,7 +92,7 @@ flowchart LR
 | `engine/dna/__init__.py` | `14` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
 | `engine/PipelineFrontend.py` | `10` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineRefinement.py` | `10` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/PipelineRMSExport.py` | `6` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/PipelineRMSExport.py` | `7` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/Pipeline.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/coupled/UrtextArbitrator.py` | `2` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/coupled/UrtextIdiomPriors.py` | `2` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
@@ -154,7 +154,7 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/dna/Benchmark.py` | `engine.dna.Benchmark` | `411` | `13` | `C105` | `211` | `2` | `2` | `2` / `17` |
 | `engine/dna/DNABridge.py` | `engine.dna.DNABridge` | `434` | `14` | `C33` | `243` | `0` | `1` | `5` / `21` |
-| `engine/dna/DNASolver.py` | `engine.dna.DNASolver` | `520` | `15` | `C8` | `312` | `5` | `4` | `2` / `17` |
+| `engine/dna/DNASolver.py` | `engine.dna.DNASolver` | `520` | `15` | `C8` | `313` | `5` | `4` | `2` / `17` |
 
 ### `engine/dna/Benchmark.py`
 

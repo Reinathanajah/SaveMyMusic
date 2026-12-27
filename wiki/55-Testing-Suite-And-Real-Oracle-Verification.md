@@ -35,13 +35,23 @@ P = \frac{\text{TP}}{\text{TP} + \text{FP}}, \qquad R = \frac{\text{TP}}{\text{T
 $$
 
 - **Verified Post-Migration Baseline**: `62/62` (`100%`) fresh real-oracle + unit tests passing across `18` suites, `test_export_roundtrip` `pitch_F1 = 0.960` (`R = 1.000`), and `test_stage3b` TikTok AAC 96k + Repost MP3 128k `pitch_F1 = 0.923` (`R = 1.000`).
+- **Priority #1B Applause-Robust Acoustic WAV-to-MP4 Flow Parity (`AudioFlowPolarEvaluator`, Wave `T1-04`)**: Convolves rendered `Recovered.wav` via `HallReverb.applyHallConvolution` to match concert acoustics, masks out non-musical applause/crowd/speech beats via Wiener spectral flatness $S_{\text{flat}}(t) \ge 0.035$ and vectorized STFT HPSS harmonic ratio $\eta_H(t) \le 0.58$ (plus out-of-support rest noise `synDb <= -55 dBFS` with `liveDb > -46 dBFS`), and evaluates four orthogonal unmasked axes (`Loudness`, `Hairpin Slope`, `88-Key CQT / 12-D Chroma`, and `Tempo/Rubato`):
+
+$$
+S_{\text{flat}}(t) = \frac{\exp\!\left(\frac{1}{F}\sum_f \ln(P[f,t] + \epsilon)\right)}{\frac{1}{F}\sum_f P[f,t] + \epsilon}, \qquad
+\eta_H(t) = \frac{\sum_f \frac{M_H^2}{M_H^2 + M_P^2 + \epsilon} P[f,t]}{\sum_f P[f,t] + \epsilon}
+$$
+
+$$
+\text{polarAudioFlowScore} = 0.30\,S_{\text{loud}} + 0.25\,S_{\text{hairpin}} + 0.30\,S_{\text{pitch}} + 0.15\,S_{\text{tempo}}
+$$
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 8: Polar Evaluation & Audits**
-- **Owned Tree Nodes**: `5` module(s) (`EngravingForensicGate.py, ForensicPostAudit.py, ForensicVisualCropper.py, PolarEvaluator.py, __init__.py`)
-- **Graphify Community Membership**: `Community 25`, `Community 56`, `Community 101`, `Community 129`
-- **Live AST Footprint**: `71` Graphify symbol nodes, `667` incident edges, **`0` circular imports**
+- **Owned Tree Nodes**: `6` module(s) (`AudioFlowPolarEvaluator.py, EngravingForensicGate.py, ForensicPostAudit.py, ForensicVisualCropper.py, PolarEvaluator.py, __init__.py`)
+- **Graphify Community Membership**: `Community 25`, `Community 56`, `Community 101`, `Community 126`, `Community 131`, `Community 144`, `Community 149`
+- **Live AST Footprint**: `87` Graphify symbol nodes, `800` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -51,6 +61,7 @@ flowchart LR
     UP_engine_dna_Benchmark_py["Benchmark.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
+    OW_engine_evaluation_AudioFlowPolarEvaluator_py["AudioFlowPolarEvaluator.py"]
     OW_engine_evaluation_EngravingForensicGate_py["EngravingForensicGate.py"]
     OW_engine_evaluation_ForensicPostAudit_py["ForensicPostAudit.py"]
     OW_engine_evaluation_ForensicVisualCropper_py["ForensicVisualCropper.py"]
@@ -58,10 +69,19 @@ flowchart LR
     OW_engine_evaluation___init___py["__init__.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (22)"]
-    DN_engine_spectral_HotSpectralDB_py["HotSpectralDB.py (7)"]
-    DN_engine_SchemaBase_py["SchemaBase.py (2)"]
+    DN_engine_Schema_py["Schema.py (23)"]
+    DN_engine_conductor_RmsEnvelopeMetrics_py["RmsEnvelopeMetrics.py (11)"]
+    DN_engine_spectral_HotSpectralDB_py["HotSpectralDB.py (8)"]
+    DN_engine_ingress_HallReverb_py["HallReverb.py (5)"]
+    DN_engine_SchemaBase_py["SchemaBase.py (3)"]
   end
+  OW_engine_evaluation_PolarEvaluator_py --> OW_engine_evaluation_AudioFlowPolarEvaluator_py
+  OW_engine_evaluation___init___py --> OW_engine_evaluation_AudioFlowPolarEvaluator_py
+  OW_engine_evaluation_AudioFlowPolarEvaluator_py --> DN_engine_conductor_RmsEnvelopeMetrics_py
+  OW_engine_evaluation_AudioFlowPolarEvaluator_py --> DN_engine_ingress_HallReverb_py
+  OW_engine_evaluation_AudioFlowPolarEvaluator_py --> DN_engine_Schema_py
+  OW_engine_evaluation_AudioFlowPolarEvaluator_py --> DN_engine_spectral_HotSpectralDB_py
+  OW_engine_evaluation_AudioFlowPolarEvaluator_py --> DN_engine_SchemaBase_py
   OW_engine_evaluation___init___py --> OW_engine_evaluation_EngravingForensicGate_py
   OW_engine_evaluation_ForensicVisualCropper_py --> OW_engine_evaluation_EngravingForensicGate_py
   OW_engine_evaluation_EngravingForensicGate_py --> DN_engine_Schema_py
@@ -87,9 +107,11 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `22` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/spectral/HotSpectralDB.py` | `7` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
-| `engine/SchemaBase.py` | `2` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `23` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/conductor/RmsEnvelopeMetrics.py` | `11` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
+| `engine/spectral/HotSpectralDB.py` | `8` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
+| `engine/ingress/HallReverb.py` | `5` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
+| `engine/SchemaBase.py` | `3` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 
 ### Verifying Test Suites (`tests/`)
 
@@ -100,6 +122,7 @@ flowchart LR
 | `tests/test_cp4d_w6_matrix_wiring_and_forensic_gate.py` | `6` |
 | `tests/test_live_kissin_truth_gate.py` | `6` |
 | `tests/test_s01_hygiene_bugs_polar.py` | `6` |
+| `tests/test_t1_octave_urtext_and_audio_flow.py` | `6` |
 | `tests/test_engraving_layout_pass_unit.py` | `5` |
 | `tests/test_cp4d_6_5a_layout_accents_wiring.py` | `4` |
 | `tests/test_cp4d_w1_p0_safety_and_tuning.py` | `4` |
@@ -111,11 +134,84 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/evaluation/EngravingForensicGate.py` | `engine.evaluation.EngravingForensicGate` | `475` | `15` | `C129` | `235` | `6` | `1` | `1` / `23` |
+| `engine/evaluation/AudioFlowPolarEvaluator.py` | `engine.evaluation.AudioFlowPolarEvaluator` | `386` | `14` | `C144` | `122` | `11` | `1` | `1` / `13` |
+| `engine/evaluation/EngravingForensicGate.py` | `engine.evaluation.EngravingForensicGate` | `475` | `15` | `C101` | `235` | `6` | `1` | `1` / `23` |
 | `engine/evaluation/ForensicPostAudit.py` | `engine.evaluation.ForensicPostAudit` | `308` | `14` | `C101` | `200` | `2` | `3` | `6` / `9` |
 | `engine/evaluation/ForensicVisualCropper.py` | `engine.evaluation.ForensicVisualCropper` | `286` | `13` | `C56` | `88` | `0` | `1` | `4` / `7` |
-| `engine/evaluation/PolarEvaluator.py` | `engine.evaluation.PolarEvaluator` | `336` | `14` | `C25` | `129` | `0` | `1` | `5` / `5` |
-| `engine/evaluation/__init__.py` | `engine.evaluation` | `35` | `0` | `C25` | `15` | `0` | `0` | `0` / `0` |
+| `engine/evaluation/PolarEvaluator.py` | `engine.evaluation.PolarEvaluator` | `340` | `14` | `C25` | `137` | `0` | `1` | `5` / `5` |
+| `engine/evaluation/__init__.py` | `engine.evaluation` | `41` | `0` | `C25` | `18` | `0` | `0` | `0` / `0` |
+
+### `engine/evaluation/AudioFlowPolarEvaluator.py`
+
+> Applause-robust 4-axis WAV-to-live-audio Polar Flow Evaluator (Priority #1B gate).
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_STFT_N_FFT` | `L20` | `2048` |
+| `_STFT_HOP` | `L21` | `512` |
+| `_HPSS_KERNEL` | `L22` | `17` |
+| `_BAND_MIN_HZ` | `L23` | `80.0` |
+| `_BAND_MAX_HZ` | `L24` | `8000.0` |
+| `_APPLAUSE_FLATNESS_MIN` | `L25` | `0.035` |
+| `_APPLAUSE_HARMONIC_MAX` | `L26` | `0.58` |
+| `_SILENCE_DBFS` | `L27` | `-58.0` |
+| `_OUT_OF_SUPPORT_SYN_DBFS` | `L28` | `-55.0` |
+| `_OUT_OF_SUPPORT_LIVE_DBFS` | `L29` | `-46.0` |
+| `_ACTIVE_PHRASE_SLOPE_DB` | `L30` | `1.5` |
+
+#### Classes & Complete Data Contracts
+
+##### `AudioFlowPolarReport(CamelModel)` (`L33`) — Applause-robust 4-axis WAV-to-MP4/M4A musical flow parity report (Priority #1B).
+
+| Field | Type | Default |
+|---|---|---|
+| `totalBeats` | `int` | `0` |
+| `validMusicalBeats` | `int` | `0` |
+| `contaminatedBeats` | `int` | `0` |
+| `contaminatedBeatFrac` | `float` | `0.0` |
+| `applauseMaskedSec` | `float` | `0.0` |
+| `outsideMusicNoiseSec` | `float` | `0.0` |
+| `hallMatched` | `bool` | `False` |
+| `flowBeatDbCorr` | `float` | `0.0` |
+| `flowBeatDbMae` | `float` | `99.0` |
+| `flowBarDbCorr` | `float` | `0.0` |
+| `flowBarDbMae` | `float` | `99.0` |
+| `flowDynamicRangeRatio` | `float` | `0.0` |
+| `hairpinSlopeCorr` | `float` | `0.0` |
+| `hairpinSignAgreement` | `float` | `0.0` |
+| `hairpinActiveMoveCount` | `int` | `0` |
+| `p95CliffDiscrepancyDb` | `float` | `99.0` |
+| `maxCliffDiscrepancyDb` | `float` | `99.0` |
+| `flowOctaveCqtCosine` | `float` | `0.0` |
+| `flowChromaCosine` | `float` | `0.0` |
+| `tempoFlowCorr` | `float` | `0.0` |
+| `tempoFlowLogMae` | `float` | `9.9` |
+| `loudnessAxisScore` | `float` | `0.0` |
+| `hairpinAxisScore` | `float` | `0.0` |
+| `pitchAxisScore` | `float` | `0.0` |
+| `tempoAxisScore` | `float` | `0.0` |
+| `polarAudioFlowScore` | `float` | `0.0` |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_buildSpansFromTimes` | internal | `L64` | `4` | `(beatTimes, nBeats, fallbackDt) -> list[tuple[float, float]]` | - |
+| `_resolveFlowBeatSpans` | internal | `L74` | `7` | `(beatTemposBpm, leadInSec, liveBeatTimesSec, synBeatTimesSec) -> tuple[list[tuple[float, flo...` | - |
+| `_computeFrameFlatnessAndHarmonicRatio` | internal | `L99` | `5` | `(mono, sampleRate) -> tuple[np.ndarray, np.ndarray, float]` | - |
+| `_measureOutsideNoiseSec` | internal | `L124` | `5` | `(liveMono, sampleRate, musicStartSec, musicEndSec) -> float` | - |
+| `_classifyMusicalBeats` | internal | `L142` | `13` | `(liveMono, synMono, liveSpans, synSpans, sampleRate) -> tuple[np.ndarray, np.ndarray, np.nda...` | - |
+| `_computeLoudnessAxis` | internal | `L170` | `4` | `(liveDb, synDb, valid, beatsPerBar) -> tuple[float, float, float, float, float]` | - |
+| `_smoothContiguousValid` | internal | `L197` | `5` | `(vals, valid) -> np.ndarray` | - |
+| `_computeHairpinSlopeAxis` | internal | `L206` | `13` | `(liveDb, synDb, valid) -> tuple[float, float, int, float, float]` | - |
+| `_computeBeatCqtVectors` | internal | `L238` | `4` | `(mono, spans, valid, sampleRate) -> np.ndarray` | - |
+| `_fold88ToChroma12` | internal | `L265` | `2` | `(vecs88) -> np.ndarray` | - |
+| `_meanRowCosine` | internal | `L272` | `3` | `(a, b, valid) -> float` | - |
+| `_computePitchSpectralAxis` | internal | `L286` | `1` | `(liveMono, synMono, liveSpans, synSpans, valid, sampleRate) -> tuple[float, float]` | - |
+| `_computeTempoAxis` | internal | `L301` | `7` | `(liveSpans, synSpans, valid) -> tuple[float, float]` | - |
+| `evaluateAudioFlowPolar` | **public** | `L316` | `14` | `(liveAudio, synAudio, beatTemposBpm, beatsPerBar, leadInSec, sampleRate, liveBeatTimesSec, h...` | Measure applause-robust 4-axis musical flow parity (`Recovered.wav` vs live `.mp4`/`.m4a`). |
 
 ### `engine/evaluation/EngravingForensicGate.py`
 
@@ -344,7 +440,7 @@ flowchart LR
 
 #### Classes & Complete Data Contracts
 
-##### `PolarEvaluationReport(CamelModel)` (`L13`) — Zero-illusion polar report (`dtw88KeyF1`, `mir_eval`, polar acoustic & MS4 residuals; NO `pc_cosine`).
+##### `PolarEvaluationReport(CamelModel)` (`L14`) — Zero-illusion polar report (`dtw88KeyF1`, `mir_eval`, polar acoustic & MS4 residuals; NO `pc_cosine`).
 
 | Field | Type | Default |
 |---|---|---|
@@ -370,26 +466,28 @@ flowchart LR
 | `tonalEnergyRecall` | `float \| None` | `None` |
 | `polarResidualScore` | `float \| None` | `None` |
 | `meanBarOuterResidual` | `float \| None` | `None` |
+| `audioFlow` | `AudioFlowPolarReport \| None` | `None` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `buildPianoRoll88` | **public** | `L40` | `13` | `(notes, frameSec, totalDurationSec) -> np.ndarray` | Rasterize valid `notes` onto an 88-key binary matrix `[88, T]` (`float32`, `MIDI 21..108`). |
-| `_scoreUniqueDtwFrames` | internal | `L65` | `4` | `(rollP, rollG, wp) -> tuple[float, float, float]` | Compute conservation-bounded P/R/F1 over unique `(pitch, frame)` cells (eliminates wp duplication illusion). |
-| `computeDtw88KeyMetrics` | **public** | `L85` | `11` | `(predNotes, gtNotes, frameSec, bandRad) -> tuple[float, float, float, np.ndarray \| None]` | Compute Sakoe-Chiba DTW-aligned 88-key unique-frame `(precision, recall, f1, warpingPath)`. |
-| `_warpNotesByDtwPath` | internal | `L117` | `10` | `(notes, wp, frameSec) -> list[NoteEvent]` | Warp notes along strictly monotonic deduplicated `wp` (first-g for onsets, last-g for offsets, full tail). |
-| `_notesToMirEvalArrays` | internal | `L147` | `9` | `(notes) -> tuple[np.ndarray, np.ndarray]` | Convert notes to validated `mir_eval` `(intervals, pitchesHz)`, filtering degenerate `offset <= onset`. |
-| `computeMirEvalMetrics` | **public** | `L163` | `7` | `(predNotes, gtNotes, onsetToleranceSec, pitchToleranceCents, offsetRatio, offsetMinTolerance...` | Run exact `mir_eval.transcription` onset+pitch & offset evaluation (returns `None` MAE when 0 matches). |
-| `_computeTonalEnergyRecall` | internal | `L202` | `13` | `(predNotes, hotDb, snrGateDb) -> float \| None` | Measure fraction of active high-SNR tonal energy in `hotDb` explained by `predNotes` (closes 1-note gaming). |
-| `computePolarAcousticResidual` | **public** | `L232` | `14` | `(predNotes, hotDb, archetype) -> dict[str, float]` | Compute precision + tonal-recall acoustic residual from `HotSpectralDB` (per-note SNR clip & normalized weights). |
-| `_computeOuterBarResidual` | internal | `L272` | `5` | `(residualBars) -> float \| None` | - |
-| `evaluatePolarTranscription` | **public** | `L282` | `11` | `(predNotes, gtNotes, hotDb, residualBars, archetype, dtwAlignForMirEval, frameSec, bandRad)...` | Unified zero-illusion polar evaluator (`dtw88KeyF1`, `mir_eval`, polar acoustic & MS4 residuals). |
+| `buildPianoRoll88` | **public** | `L42` | `13` | `(notes, frameSec, totalDurationSec) -> np.ndarray` | Rasterize valid `notes` onto an 88-key binary matrix `[88, T]` (`float32`, `MIDI 21..108`). |
+| `_scoreUniqueDtwFrames` | internal | `L67` | `4` | `(rollP, rollG, wp) -> tuple[float, float, float]` | Compute conservation-bounded P/R/F1 over unique `(pitch, frame)` cells (eliminates wp duplication illusion). |
+| `computeDtw88KeyMetrics` | **public** | `L87` | `11` | `(predNotes, gtNotes, frameSec, bandRad) -> tuple[float, float, float, np.ndarray \| None]` | Compute Sakoe-Chiba DTW-aligned 88-key unique-frame `(precision, recall, f1, warpingPath)`. |
+| `_warpNotesByDtwPath` | internal | `L119` | `10` | `(notes, wp, frameSec) -> list[NoteEvent]` | Warp notes along strictly monotonic deduplicated `wp` (first-g for onsets, last-g for offsets, full tail). |
+| `_notesToMirEvalArrays` | internal | `L149` | `9` | `(notes) -> tuple[np.ndarray, np.ndarray]` | Convert notes to validated `mir_eval` `(intervals, pitchesHz)`, filtering degenerate `offset <= onset`. |
+| `computeMirEvalMetrics` | **public** | `L165` | `7` | `(predNotes, gtNotes, onsetToleranceSec, pitchToleranceCents, offsetRatio, offsetMinTolerance...` | Run exact `mir_eval.transcription` onset+pitch & offset evaluation (returns `None` MAE when 0 matches). |
+| `_computeTonalEnergyRecall` | internal | `L204` | `13` | `(predNotes, hotDb, snrGateDb) -> float \| None` | Measure fraction of active high-SNR tonal energy in `hotDb` explained by `predNotes` (closes 1-note gaming). |
+| `computePolarAcousticResidual` | **public** | `L234` | `14` | `(predNotes, hotDb, archetype) -> dict[str, float]` | Compute precision + tonal-recall acoustic residual from `HotSpectralDB` (per-note SNR clip & normalized weights). |
+| `_computeOuterBarResidual` | internal | `L274` | `5` | `(residualBars) -> float \| None` | - |
+| `evaluatePolarTranscription` | **public** | `L284` | `11` | `(predNotes, gtNotes, hotDb, residualBars, archetype, dtwAlignForMirEval, frameSec, bandRad,...` | Unified zero-illusion polar evaluator (`dtw88KeyF1`, `mir_eval`, polar acoustic & MS4 residuals). |
 
 ### `engine/evaluation/__init__.py`
 
 **Package Re-Exports**:
 
+- From `engine.evaluation.AudioFlowPolarEvaluator`: `AudioFlowPolarReport`, `evaluateAudioFlowPolar`
 - From `engine.evaluation.EngravingForensicGate`: `ForensicGateReport`, `evaluateEngravingForensics`
 - From `engine.evaluation.ForensicVisualCropper`: `BarBox`, `generateE8AuditCrops`, `mapScorePagesMidpoint`, `renderBarsStrip`, `stackGtVsRecImage`
 - From `engine.evaluation.PolarEvaluator`: `PolarEvaluationReport`, `buildPianoRoll88`, `computeDtw88KeyMetrics`, `computeMirEvalMetrics`, `computePolarAcousticResidual`, `evaluatePolarTranscription`

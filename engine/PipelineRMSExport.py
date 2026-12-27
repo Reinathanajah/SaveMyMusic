@@ -22,8 +22,6 @@ from engine.conductor.GlobalController import (
 from engine.conductor.RhythmQuantizer import quantizeGraphDp
 from engine.Config import EngineConfig
 from engine.coupled.ScoreMotifGraph import ScoreMotifGraph
-# Urtext/Red-Note Track-B deactivated non-destructively (preserved in engine.coupled.UrtextTrackBuilder):
-# from engine.coupled.UrtextTrackBuilder import buildUrtextTrackB, writeUrtextDiffJson
 from engine.SchemaBase import toPascalStem
 from engine.dna.DNASolver import SongDNAProfile
 from engine.export.MusicXMLWriter import BatchExportSpec, exportCandidateGraph, exportCandidateGraphBatch
@@ -344,6 +342,48 @@ def exportOptionalHeatmap(
     )
 
 
+def _appendOptionalUrtextTrackB(
+    specs: list[BatchExportSpec],
+    trackAPreQuant: CandidateNoteGraph,
+    graphA: CandidateNoteGraph,
+    outRoot: Path,
+    stem: str,
+    pStem: str,
+    scoreTitle: str,
+    preset: InstrumentationPreset,
+    routingPlan: FeatureRoutingPlan,
+    cfg: EngineConfig,
+    exportMscz: bool,
+    store: "DeTailStore | None",
+    prior: "OrchestrationPrior | None",
+    hallProf: HallAcousticProfile | None,
+    songDna: SongDNAProfile | None,
+    motifGraph: ScoreMotifGraph | None,
+    stateTensor: StateTensor | None,
+) -> tuple[Path | None, int, int | None]:
+    dualActive = (
+        bool(cfg.export.enableDualUrtextOutput)
+        and routingPlan.urtextArbitratorMode == "single_instrument"
+        and routingPlan.primaryArchetype == "hammered_plucked_poly"
+    )
+    if not dualActive:
+        return None, 0, None
+    from engine.coupled.UrtextTrackBuilder import buildUrtextTrackB, writeUrtextDiffJson
+
+    tb = buildUrtextTrackB(
+        trackAPreQuant=trackAPreQuant, trackAPostRms=graphA, preset=preset, cfg=cfg,
+        routingPlan=routingPlan, stem=stem, store=store, prior=prior, hallProf=hallProf,
+        songDna=songDna, motifGraph=motifGraph, stateTensor=stateTensor,
+    )
+    diffPath = writeUrtextDiffJson(outRoot / f"{pStem}UrtextDiff.json", tb.diffPayload)
+    specs.append(BatchExportSpec(
+        graph=tb.graphB, preset=preset, outMusicxml=outRoot / f"{pStem}Urtext.musicxml",
+        outMscz=(outRoot / f"{pStem}Urtext.mscz") if exportMscz else None,
+        title=f"{scoreTitle} (Urtext)", lockedTotalMeasures=tb.totalMeasuresA, editorialUrtext=True,
+    ))
+    return diffPath, len(tb.arbitration.edits), len(tb.graphB.notes)
+
+
 def finalizeAndExportDualTracks(
     trackAPreQuant: CandidateNoteGraph,
     outRoot: Path,
@@ -362,7 +402,7 @@ def finalizeAndExportDualTracks(
     motifGraph: ScoreMotifGraph | None = None,
     stateTensor: StateTensor | None = None,
 ) -> DualExportOutput:
-    """Quantize + Closed-Loop RMS Track A, fork Track B (<80 ms), and export both in 1x MS4 `-j` batch."""
+    """Quantize + Closed-Loop RMS Track A, optionally fork Track B (`--urtext`), and export in 1x MS4 `-j` batch."""
     pStem = toPascalStem(stem)
     xmlAOut = outRoot / f"{pStem}Recovered.musicxml"
     msczAOut = (outRoot / f"{pStem}Recovered.mscz") if exportMscz else None
@@ -392,29 +432,10 @@ def finalizeAndExportDualTracks(
             title=scoreTitle,
         )
     ]
-    urtextDiffPath: Path | None = None
-    urtextEditsApplied = 0
-    urtextNoteCount: int | None = None
-    # Track-B Urtext & Red-Note export deactivated non-destructively (Recovered-only output).
-    # Preserved reference logic:
-    # dualActive = (
-    #     bool(cfg.export.enableDualUrtextOutput)
-    #     and routingPlan.urtextArbitratorMode == "single_instrument"
-    #     and routingPlan.primaryArchetype == "hammered_plucked_poly"
-    # )
-    # if dualActive:
-    #     tb = buildUrtextTrackB(
-    #         trackAPreQuant=trackAPreQuant, trackAPostRms=graphA, preset=preset, cfg=cfg,
-    #         routingPlan=routingPlan, stem=stem, store=store, prior=prior, hallProf=hallProf,
-    #         songDna=songDna, motifGraph=motifGraph, stateTensor=stateTensor,
-    #     )
-    #     urtextDiffPath = writeUrtextDiffJson(outRoot / f"{pStem}UrtextDiff.json", tb.diffPayload)
-    #     urtextEditsApplied, urtextNoteCount = len(tb.arbitration.edits), len(tb.graphB.notes)
-    #     specs.append(BatchExportSpec(
-    #         graph=tb.graphB, preset=preset, outMusicxml=outRoot / f"{pStem}Urtext.musicxml",
-    #         outMscz=(outRoot / f"{pStem}Urtext.mscz") if exportMscz else None,
-    #         title=f"{scoreTitle} (Urtext)", lockedTotalMeasures=tb.totalMeasuresA, editorialUrtext=True,
-    #     ))
+    urtextDiffPath, urtextEditsApplied, urtextNoteCount = _appendOptionalUrtextTrackB(
+        specs, trackAPreQuant, graphA, outRoot, stem, pStem, scoreTitle, preset, routingPlan,
+        cfg, exportMscz, store, prior, hallProf, songDna, motifGraph, stateTensor,
+    )
 
     exported = exportCandidateGraphBatch(specs, exportCfg=cfg.export, musescorePath=cfg.musescorePath)
     xmlPathA, msczPathA = exported[0]

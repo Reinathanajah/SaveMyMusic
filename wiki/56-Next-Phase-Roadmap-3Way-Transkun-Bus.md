@@ -125,8 +125,8 @@ $$
 
 - **Architectural Layer**: **Layer 2.5: Coupled 3-Way Bus**
 - **Owned Tree Nodes**: `16` module(s) (`AcousticGrayZoneOracle.py, CoupledGraphRunner.py, DampedBeliefReinforcement.py, GapMotifWitness.py, PosteriorAttributeFuser.py, RedNoteSlotOverlay.py, ScoreMotifGraph.py, StateTensor.py, TranskunCacheBridge.py, UrtextArbitrator.py, UrtextDiffIO.py, UrtextIdiomPriors.py, UrtextTrackBuilder.py, YourMT3CacheBridge.py, YourMT3LogitController.py, __init__.py`)
-- **Graphify Community Membership**: `Community 7`, `Community 11`, `Community 17`, `Community 21`, `Community 29`, `Community 34`, `Community 54`, `Community 67`, `Community 74`, `Community 79`, `Community 89`, `Community 92`, `Community 97`, `Community 99`, `Community 102`, `Community 119`, `Community 120`, `Community 149`, `Community 154`, `Community 160`, `Community 168`, `Community 189`, `Community 204`
-- **Live AST Footprint**: `392` Graphify symbol nodes, `3851` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 7`, `Community 11`, `Community 17`, `Community 21`, `Community 22`, `Community 34`, `Community 52`, `Community 54`, `Community 67`, `Community 74`, `Community 79`, `Community 92`, `Community 97`, `Community 99`, `Community 119`, `Community 120`, `Community 149`, `Community 160`, `Community 183`
+- **Live AST Footprint**: `392` Graphify symbol nodes, `3856` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -134,10 +134,10 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_conductor_VoicingVelocityShaper_py["VoicingVelocityShaper.py (13)"]
+    UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (11)"]
     UP_engine_conductor_PopulisConsensus_py["PopulisConsensus.py (9)"]
     UP_engine_conductor_GlobalController_py["GlobalController.py (8)"]
     UP_engine_spectral_NeuralOrchestra_py["NeuralOrchestra.py (7)"]
-    UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (6)"]
     UP_engine_structure_FormAnalyzer_py["FormAnalyzer.py (6)"]
   end
   subgraph Owned["This Wiki Page Scope"]
@@ -195,9 +195,9 @@ flowchart LR
   OW_engine_coupled_UrtextIdiomPriors_py --> OW_engine_coupled_ScoreMotifGraph_py
   OW_engine_coupled_CoupledGraphRunner_py --> OW_engine_coupled_ScoreMotifGraph_py
   OW_engine_coupled___init___py --> OW_engine_coupled_ScoreMotifGraph_py
+  UP_engine_PipelineRMSExport_py --> OW_engine_coupled_ScoreMotifGraph_py
   UP_engine_conductor_GlobalController_py --> OW_engine_coupled_ScoreMotifGraph_py
   OW_engine_coupled_UrtextTrackBuilder_py --> OW_engine_coupled_ScoreMotifGraph_py
-  UP_engine_PipelineRMSExport_py --> OW_engine_coupled_ScoreMotifGraph_py
   OW_engine_coupled_ScoreMotifGraph_py --> DN_engine_Schema_py
   OW_engine_coupled_ScoreMotifGraph_py --> DN_engine_structure_BarGridSSOT_py
   OW_engine_coupled_CoupledGraphRunner_py --> OW_engine_coupled_StateTensor_py
@@ -210,8 +210,8 @@ flowchart LR
   UP_engine_conductor_GlobalController_py --> OW_engine_coupled_StateTensor_py
   OW_engine_coupled_DampedBeliefReinforcement_py --> OW_engine_coupled_StateTensor_py
   UP_engine_conductor_VoicingVelocityShaper_py --> OW_engine_coupled_StateTensor_py
-  OW_engine_coupled_UrtextArbitrator_py --> OW_engine_coupled_StateTensor_py
   UP_engine_PipelineRMSExport_py --> OW_engine_coupled_StateTensor_py
+  OW_engine_coupled_UrtextArbitrator_py --> OW_engine_coupled_StateTensor_py
   UP_engine_spectral_NeuralOrchestra_py --> OW_engine_coupled_StateTensor_py
   OW_engine_coupled_StateTensor_py --> DN_engine_SchemaBase_py
   OW_engine_coupled___init___py --> OW_engine_coupled_TranskunCacheBridge_py
@@ -219,6 +219,7 @@ flowchart LR
   OW_engine_coupled_DampedBeliefReinforcement_py --> OW_engine_coupled_UrtextArbitrator_py
   OW_engine_coupled_UrtextArbitrator_py --> DN_engine_Schema_py
   OW_engine_coupled_UrtextTrackBuilder_py --> OW_engine_coupled_UrtextDiffIO_py
+  UP_engine_PipelineRMSExport_py --> OW_engine_coupled_UrtextDiffIO_py
   OW_engine_coupled_UrtextDiffIO_py --> DN_engine_Schema_py
   OW_engine_coupled_UrtextDiffIO_py --> DN_engine_SchemaBase_py
   OW_engine_coupled_UrtextDiffIO_py --> DN_engine_structure_BarGridSSOT_py
@@ -229,6 +230,7 @@ flowchart LR
   OW_engine_coupled_UrtextIdiomPriors_py --> DN_engine_Schema_py
   OW_engine_coupled_UrtextIdiomPriors_py --> DN_engine_structure_BarGridSSOT_py
   OW_engine_coupled_UrtextIdiomPriors_py --> DN_engine_SchemaBase_py
+  UP_engine_PipelineRMSExport_py --> OW_engine_coupled_UrtextTrackBuilder_py
   OW_engine_coupled_UrtextTrackBuilder_py --> DN_engine_Schema_py
   OW_engine_coupled_UrtextTrackBuilder_py --> DN_engine_structure_BarGridSSOT_py
   OW_engine_coupled_UrtextTrackBuilder_py --> DN_engine_Config_py
@@ -247,10 +249,10 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/conductor/VoicingVelocityShaper.py` | `13` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
+| `engine/PipelineRMSExport.py` | `11` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/conductor/PopulisConsensus.py` | `9` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 | `engine/conductor/GlobalController.py` | `8` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/spectral/NeuralOrchestra.py` | `7` | [22-Neural-Orchestra-YourMT3-Frontend](22-Neural-Orchestra-YourMT3-Frontend.md) |
-| `engine/PipelineRMSExport.py` | `6` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/structure/FormAnalyzer.py` | `6` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
 | `engine/PipelineFrontend.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/spectral/NeuralPiano.py` | `5` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
@@ -350,18 +352,18 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/coupled/AcousticGrayZoneOracle.py` | `engine.coupled.AcousticGrayZoneOracle` | `354` | `15` | `C149` | `180` | `13` | `1` | `1` / `17` |
-| `engine/coupled/CoupledGraphRunner.py` | `engine.coupled.CoupledGraphRunner` | `521` | `12` | `C29` | `272` | `5` | `2` | `2` / `11` |
+| `engine/coupled/CoupledGraphRunner.py` | `engine.coupled.CoupledGraphRunner` | `521` | `12` | `C22` | `272` | `5` | `2` | `2` / `11` |
 | `engine/coupled/DampedBeliefReinforcement.py` | `engine.coupled.DampedBeliefReinforcement` | `502` | `15` | `C67` | `296` | `6` | `2` | `5` / `20` |
 | `engine/coupled/GapMotifWitness.py` | `engine.coupled.GapMotifWitness` | `540` | `15` | `C21` | `329` | `9` | `3` | `1` / `31` |
 | `engine/coupled/PosteriorAttributeFuser.py` | `engine.coupled.PosteriorAttributeFuser` | `540` | `14` | `C54` | `231` | `5` | `1` | `6` / `16` |
 | `engine/coupled/RedNoteSlotOverlay.py` | `engine.coupled.RedNoteSlotOverlay` | `525` | `15` | `C79` | `271` | `5` | `3` | `2` / `26` |
-| `engine/coupled/ScoreMotifGraph.py` | `engine.coupled.ScoreMotifGraph` | `547` | `12` | `C34` | `276` | `1` | `1` | `4` / `20` |
-| `engine/coupled/StateTensor.py` | `engine.coupled.StateTensor` | `460` | `11` | `C92` | `451` | `3` | `7` | `1` / `4` |
+| `engine/coupled/ScoreMotifGraph.py` | `engine.coupled.ScoreMotifGraph` | `547` | `12` | `C34` | `277` | `1` | `1` | `4` / `20` |
+| `engine/coupled/StateTensor.py` | `engine.coupled.StateTensor` | `460` | `11` | `C92` | `452` | `3` | `7` | `1` / `4` |
 | `engine/coupled/TranskunCacheBridge.py` | `engine.coupled.TranskunCacheBridge` | `548` | `13` | `C74` | `233` | `3` | `1` | `4` / `21` |
 | `engine/coupled/UrtextArbitrator.py` | `engine.coupled.UrtextArbitrator` | `355` | `13` | `C97` | `187` | `0` | `0` | `1` / `17` |
-| `engine/coupled/UrtextDiffIO.py` | `engine.coupled.UrtextDiffIO` | `143` | `9` | `C7` | `87` | `3` | `1` | `2` / `7` |
+| `engine/coupled/UrtextDiffIO.py` | `engine.coupled.UrtextDiffIO` | `143` | `9` | `C7` | `88` | `3` | `1` | `2` / `7` |
 | `engine/coupled/UrtextIdiomPriors.py` | `engine.coupled.UrtextIdiomPriors` | `247` | `13` | `C97` | `153` | `3` | `3` | `3` / `9` |
-| `engine/coupled/UrtextTrackBuilder.py` | `engine.coupled.UrtextTrackBuilder` | `458` | `12` | `C7` | `300` | `5` | `0` | `1` / `28` |
+| `engine/coupled/UrtextTrackBuilder.py` | `engine.coupled.UrtextTrackBuilder` | `458` | `12` | `C7` | `302` | `5` | `0` | `1` / `28` |
 | `engine/coupled/YourMT3CacheBridge.py` | `engine.coupled.YourMT3CacheBridge` | `545` | `13` | `C11` | `277` | `7` | `1` | `6` / `21` |
 | `engine/coupled/YourMT3LogitController.py` | `engine.coupled.YourMT3LogitController` | `497` | `13` | `C17` | `267` | `5` | `4` | `4` / `17` |
 | `engine/coupled/__init__.py` | `engine.coupled` | `65` | `0` | `C54` | `41` | `0` | `0` | `0` / `0` |

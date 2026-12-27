@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from bisect import bisect_left
 import math
+from operator import itemgetter
 import numpy as np
 
 from engine.coupled.StateTensor import MotifLedger, StateTensor
@@ -142,8 +144,13 @@ def _isClusterUnsafe(c: tuple[float, float, int, int], isHigh: bool, minSafeHigh
     return (c[2] < minSafeHigh) if isHigh else (c[3] > maxSafeLow)
 
 
+_CLUSTER_ONSET = itemgetter(0)
+
+
 def _clustersInWindow(clusters: list[tuple[float, float, int, int]], sT: float, eT: float) -> list[tuple[float, float, int, int]]:
-    return [c for c in clusters if (sT - 0.015) <= c[0] < (eT - 1e-4)]
+    lo = bisect_left(clusters, sT - 0.015, key=_CLUSTER_ONSET)
+    hi = bisect_left(clusters, eT - 1e-4, key=_CLUSTER_ONSET)
+    return clusters[lo:hi]
 
 
 def _safeInnerRange(badMask: list[bool]) -> tuple[int, int] | None:

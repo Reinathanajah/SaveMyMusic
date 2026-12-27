@@ -37,8 +37,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`EigenModels.py, HotSpectralDB.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 30`, `Community 37`, `Community 58`, `Community 89`, `Community 130`, `Community 149`, `Community 192`, `Community 215`
-- **Live AST Footprint**: `34` Graphify symbol nodes, `444` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 37`, `Community 58`, `Community 130`, `Community 149`, `Community 192`
+- **Live AST Footprint**: `34` Graphify symbol nodes, `445` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -101,6 +101,7 @@ flowchart LR
 | `engine/synthesis/BusDiscreteRefiner.py` | `4` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
 | `engine/PipelineRMSExport.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineFrontend.py` | `2` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/evaluation/AudioFlowPolarEvaluator.py` | `1` | [55-Testing-Suite-And-Real-Oracle-Verification](55-Testing-Suite-And-Real-Oracle-Verification.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -146,7 +147,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/spectral/EigenModels.py` | `engine.spectral.EigenModels` | `212` | `8` | `C37` | `123` | `0` | `5` | `0` / `3` |
-| `engine/spectral/HotSpectralDB.py` | `engine.spectral.HotSpectralDB` | `528` | `13` | `C192` | `321` | `8` | `1` | `2` / `7` |
+| `engine/spectral/HotSpectralDB.py` | `engine.spectral.HotSpectralDB` | `528` | `13` | `C149` | `322` | `8` | `1` | `2` / `7` |
 
 ### `engine/spectral/EigenModels.py`
 

@@ -54,8 +54,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Config.py`)
-- **Graphify Community Membership**: `Community 16`, `Community 31`, `Community 36`, `Community 50`, `Community 60`, `Community 76`, `Community 138`, `Community 180`, `Community 187`, `Community 191`
-- **Live AST Footprint**: `35` Graphify symbol nodes, `1832` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 16`, `Community 19`, `Community 22`, `Community 36`, `Community 50`, `Community 60`, `Community 78`, `Community 125`, `Community 138`, `Community 158`, `Community 180`
+- **Live AST Footprint**: `35` Graphify symbol nodes, `1839` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -113,8 +113,8 @@ flowchart LR
 | `engine/synthesis/ArticulationFSM.py` | `9` | [35-Articulation-FSM-Lookahead](35-Articulation-FSM-Lookahead.md) |
 | `engine/synthesis/BusInnerSolver.py` | `9` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/PipelineFrontend.py` | `8` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/PipelineRMSExport.py` | `8` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/conductor/ConductorPass.py` | `8` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
-| `engine/ropetree/SliceCandidateProposer.py` | `8` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -157,7 +157,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Config.py` | `engine.Config` | `460` | `13` | `C60` | `1832` | `6` | `11` | `4` / `5` |
+| `engine/Config.py` | `engine.Config` | `460` | `13` | `C22` | `1839` | `6` | `11` | `4` / `5` |
 
 ### `engine/Config.py`
 

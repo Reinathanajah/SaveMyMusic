@@ -87,12 +87,12 @@ def _makeMonophonicReprisePiece(
     )
 
 
-def _extractMsczBarSoundingPitches(msczPath: Path, measureNum: int) -> tuple[list[int], int]:
-    """Read exact concert sounding MIDI pitches & measure count inside a real MuseScore 4 `.mscz` archive."""
+def _extractMsczBarSoundingChords(msczPath: Path, measureNum: int) -> tuple[list[list[int]], int]:
+    """Read exact concert sounding MIDI chords & measure count inside a real MuseScore 4 `.mscz` archive."""
     with zipfile.ZipFile(msczPath, "r") as zf:
         mscxName = next(n for n in zf.namelist() if n.endswith(".mscx"))
         root = ET.fromstring(zf.read(mscxName).decode("utf-8"))
-    pitches: list[int] = []
+    chords: list[list[int]] = []
     nMeasures = 0
     for staff in root.findall(".//Score/Staff"):
         measures = staff.findall("Measure")
@@ -109,11 +109,10 @@ def _extractMsczBarSoundingPitches(msczPath: Path, measureNum: int) -> tuple[lis
                         elif el.find("prev") is not None:
                             ottavaShift = 0
                     elif el.tag == "Chord" and mIdx + 1 == measureNum:
-                        for noteEl in el.findall("Note"):
-                            pTxt = noteEl.findtext("pitch")
-                            if pTxt is not None:
-                                pitches.append(int(pTxt) + ottavaShift)
-    return pitches, nMeasures
+                        ch = [int(pTxt) + ottavaShift for noteEl in el.findall("Note") if (pTxt := noteEl.findtext("pitch")) is not None]
+                        if ch:
+                            chords.append(ch)
+    return chords, nMeasures
 
 
 def test_s09_six_gate_7_classical_scores_zero_fp_and_jazz_dream_theater_abstention() -> None:
@@ -282,16 +281,18 @@ def test_s09_real_kissin_dual_mscz_batch_bar5_d7_and_bar69_g7(tmp_path: Path) ->
     assert tbBench.tailElapsedMs < 80.0, f"Full 96-bar Kissin Track-B Phase-3 tail took {tbBench.tailElapsedMs:.2f} ms >= 80 ms"
     assert len(tbBench.arbitration.edits) == 2, f"Expected exact 2 preserved Kissin slips, got {len(tbBench.arbitration.edits)}"
 
-    # Verify live export contract is strictly Recovered-only (Urtext & Red-Note deactivated non-destructively)
+    # Verify default routing is strictly Recovered-only, while opt-in cfg.export.enableDualUrtextOutput=True emits Track B
     assert plan.urtextArbitratorMode == "off"
     cfg.export.enableDualUrtextOutput = True
+    planOptIn = planFeatureRouting(preset, audio, sr, cfg, hallProf.rt60Sec, hallProf.tuningCents, False, struct.durationSec)
+    assert planOptIn.urtextArbitratorMode == "single_instrument"
     dualOut = finalizeAndExportDualTracks(
         trackAPreQuant=kGraph,
         outRoot=tmp_path,
         stem="kissin",
         scoreTitle="Chopin Etude Op. 25 No. 11",
         preset=preset,
-        routingPlan=planActive,
+        routingPlan=planOptIn,
         cfg=cfg,
         audio=audio,
         sr=sr,
@@ -302,12 +303,22 @@ def test_s09_real_kissin_dual_mscz_batch_bar5_d7_and_bar69_g7(tmp_path: Path) ->
 
     assert dualOut.xmlPathA.name == "KissinRecovered.musicxml" and dualOut.xmlPathA.exists()
     assert dualOut.msczPathA is not None and dualOut.msczPathA.name == "KissinRecovered.mscz" and dualOut.msczPathA.exists()
-    assert dualOut.urtextXmlPath is None and dualOut.urtextMsczPath is None and dualOut.urtextDiffPath is None
-    assert dualOut.urtextEditsApplied == 0 and dualOut.urtextNoteCount is None
-    assert not list(tmp_path.glob("*Urtext*")), f"Unexpected Urtext artifact emitted: {list(tmp_path.glob('*Urtext*'))}"
+    assert dualOut.urtextXmlPath is not None and dualOut.urtextXmlPath.name == "KissinUrtext.musicxml" and dualOut.urtextXmlPath.exists()
+    assert dualOut.urtextMsczPath is not None and dualOut.urtextMsczPath.name == "KissinUrtext.mscz" and dualOut.urtextMsczPath.exists()
+    assert dualOut.urtextDiffPath is not None and dualOut.urtextDiffPath.name == "KissinUrtextDiff.json" and dualOut.urtextDiffPath.exists()
+    assert dualOut.urtextEditsApplied == 2
 
-    recBar5, recMeasures = _extractMsczBarSoundingPitches(dualOut.msczPathA, 5)
-    recBar69, _ = _extractMsczBarSoundingPitches(dualOut.msczPathA, 69)
-    assert recMeasures >= 96, f"Measure count drift: rec={recMeasures}"
-    assert 96 in recBar5 and 98 in recBar5
+    recCh5, recMeasures = _extractMsczBarSoundingChords(dualOut.msczPathA, 5)
+    recCh69, _ = _extractMsczBarSoundingChords(dualOut.msczPathA, 69)
+    urtCh5, urtMeasures = _extractMsczBarSoundingChords(dualOut.urtextMsczPath, 5)
+    urtCh69, _ = _extractMsczBarSoundingChords(dualOut.urtextMsczPath, 69)
+    recBar5 = [p for ch in recCh5 for p in ch]
+    urtBar5 = [p for ch in urtCh5 for p in ch]
+    recBar69 = [p for ch in recCh69 for p in ch]
+    urtBar69 = [p for ch in urtCh69 for p in ch]
+    assert recMeasures == urtMeasures >= 96, f"Measure count drift: rec={recMeasures} vs urt={urtMeasures}"
+    assert any({96, 98}.issubset(ch) for ch in recCh5), f"Recovered Bar 5 lost C7+D7 slip dyad: {recCh5}"
+    assert not any({96, 98}.issubset(ch) for ch in urtCh5), f"Urtext Bar 5 failed to delete C7+D7 slip dyad: {urtCh5}"
+    assert recBar5.count(98) == urtBar5.count(98) + 1 and 96 in urtBar5
     assert 101 in recBar69 and 103 in recBar69
+    assert 101 in urtBar69 and 103 not in urtBar69

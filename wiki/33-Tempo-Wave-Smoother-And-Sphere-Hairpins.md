@@ -30,7 +30,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `4` module(s) (`ExcitationCurve.py, HairpinPlaSolver.py, SphereHairpinBuilder.py, TempoWaveSmoother.py`)
-- **Graphify Community Membership**: `Community 24`, `Community 68`, `Community 96`, `Community 114`, `Community 119`, `Community 133`
+- **Graphify Community Membership**: `Community 15`, `Community 24`, `Community 90`, `Community 114`
 - **Live AST Footprint**: `99` Graphify symbol nodes, `773` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -117,8 +117,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/ExcitationCurve.py` | `engine.conductor.ExcitationCurve` | `422` | `15` | `C114` | `169` | `2` | `0` | `2` / `18` |
-| `engine/conductor/HairpinPlaSolver.py` | `engine.conductor.HairpinPlaSolver` | `518` | `14` | `C68` | `152` | `0` | `1` | `5` / `16` |
+| `engine/conductor/ExcitationCurve.py` | `engine.conductor.ExcitationCurve` | `422` | `15` | `C90` | `169` | `2` | `0` | `2` / `18` |
+| `engine/conductor/HairpinPlaSolver.py` | `engine.conductor.HairpinPlaSolver` | `518` | `14` | `C24` | `152` | `0` | `1` | `5` / `16` |
 | `engine/conductor/SphereHairpinBuilder.py` | `engine.conductor.SphereHairpinBuilder` | `547` | `14` | `C24` | `237` | `2` | `0` | `3` / `26` |
 | `engine/conductor/TempoWaveSmoother.py` | `engine.conductor.TempoWaveSmoother` | `522` | `15` | `C114` | `215` | `0` | `0` | `1` / `23` |
 

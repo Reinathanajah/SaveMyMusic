@@ -6,6 +6,7 @@ import librosa
 import mir_eval
 import numpy as np
 
+from engine.evaluation.AudioFlowPolarEvaluator import AudioFlowPolarReport, evaluateAudioFlowPolar
 from engine.Schema import CamelModel, NoteEvent, ResidualBar
 from engine.spectral.HotSpectralDB import HotSpectralDB, MIDI_MAX_88, MIDI_MIN_88, N_KEYS_88
 
@@ -35,6 +36,7 @@ class PolarEvaluationReport(CamelModel):
     tonalEnergyRecall: float | None = None
     polarResidualScore: float | None = None
     meanBarOuterResidual: float | None = None
+    audioFlow: AudioFlowPolarReport | None = None
 
 
 def buildPianoRoll88(
@@ -288,6 +290,7 @@ def evaluatePolarTranscription(
     dtwAlignForMirEval: bool = False,
     frameSec: float = 0.05,
     bandRad: float = 0.25,
+    audioFlow: AudioFlowPolarReport | None = None,
 ) -> PolarEvaluationReport:
     """Unified zero-illusion polar evaluator (`dtw88KeyF1`, `mir_eval`, polar acoustic & MS4 residuals)."""
     hasGt = gtNotes is not None
@@ -333,4 +336,5 @@ def evaluatePolarTranscription(
         tonalEnergyRecall=acVal("tonalEnergyRecall"),
         polarResidualScore=acVal("polarRes"),
         meanBarOuterResidual=_computeOuterBarResidual(residualBars),
+        audioFlow=audioFlow,
     )

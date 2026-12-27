@@ -77,12 +77,18 @@ def _findOpenOctaveShift(measureEl: ET.Element, staffNum: int | None) -> tuple[s
     return openStack[-1] if openStack else None
 
 
+def _defaultStaffDirectionNumber(staffNum: int | None) -> int:
+    if staffNum is not None and 1 <= int(staffNum) <= 6:
+        return int(staffNum)
+    return 1
+
+
 def _resolveOctavePlacementAndNumber(
     measureEl: ET.Element, shiftAction: str, staffNum: int | None, number: int | None,
     placement: str | None, shiftType: str | None,
     openOctaveByStaff: dict[int | None, tuple[str, int]] | None = None,
 ) -> tuple[str, int]:
-    resolvedNum = 1 if number is None else number
+    resolvedNum = _defaultStaffDirectionNumber(staffNum) if number is None else int(number)
     if shiftAction in ("down", "up"):
         resolvedPlace = placement or ("above" if shiftAction == "down" else "below")
         if openOctaveByStaff is not None:
@@ -114,14 +120,15 @@ def _appendDynamicDirection(
 
 
 def _appendWedgeDirection(
-    measureEl: ET.Element, wedgeType: str, staffNum: int | None = None, hidden: bool = False, number: int = 1,
-    offsetDivs: int = 0,
+    measureEl: ET.Element, wedgeType: str, staffNum: int | None = None, hidden: bool = False,
+    number: int | None = None, offsetDivs: int = 0,
 ) -> None:
     if wedgeType not in _VALID_WEDGE_TYPES:
         raise ValueError(f"Invalid wedgeType {wedgeType!r}")
+    resolvedNum = _defaultStaffDirectionNumber(staffNum) if number is None else int(number)
     direction = ET.SubElement(measureEl, "direction", placement="below")
     dt = ET.SubElement(direction, "direction-type")
-    wEl = ET.SubElement(dt, "wedge", type=wedgeType, number=str(number))
+    wEl = ET.SubElement(dt, "wedge", type=wedgeType, number=str(resolvedNum))
     if hidden:
         wEl.set("print-object", "no")
     if offsetDivs != 0:

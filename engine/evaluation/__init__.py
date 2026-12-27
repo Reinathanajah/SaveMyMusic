@@ -1,3 +1,7 @@
+from engine.evaluation.AudioFlowPolarEvaluator import (
+    AudioFlowPolarReport,
+    evaluateAudioFlowPolar,
+)
 from engine.evaluation.EngravingForensicGate import (
     ForensicGateReport,
     evaluateEngravingForensics,
@@ -19,6 +23,7 @@ from engine.evaluation.PolarEvaluator import (
 )
 
 __all__ = [
+    "AudioFlowPolarReport",
     "BarBox",
     "ForensicGateReport",
     "PolarEvaluationReport",
@@ -26,6 +31,7 @@ __all__ = [
     "computeDtw88KeyMetrics",
     "computeMirEvalMetrics",
     "computePolarAcousticResidual",
+    "evaluateAudioFlowPolar",
     "evaluateEngravingForensics",
     "evaluatePolarTranscription",
     "generateE8AuditCrops",

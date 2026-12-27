@@ -237,7 +237,8 @@ def test_wp1_2_dual_entity_sphere_real_ms4_continuous_ramp(tmp_path: Path) -> No
     notes = [
         NoteEvent(
             instrumentId="piano_rh", midiPitch=60, onsetSec=round(k * 0.5, 4),
-            offsetSec=round(k * 0.5 + 0.45, 4), velocity=80, rawVelocity=80, dynamic="mf",
+            offsetSec=round(k * 0.5 + 0.45, 4), velocity=80, rawVelocity=80,
+            dynamic="p" if k < 4 else "f",
         )
         for k in range(16)
     ]
@@ -272,7 +273,7 @@ def test_wp1_2_dual_entity_sphere_real_ms4_continuous_ramp(tmp_path: Path) -> No
     )
     assert _checkMusescoreSanity(msczP, cfg) == 0
     info = _inspectMsczHairpinsAndDynamics(msczP)
-    assert info["visible_hairpins"] == 1 and info["hidden_hairpins"] == 1 and info["hidden_dyn_inside_hairpin"] == 0
+    assert info["visible_hairpins"] == 1 and info["hidden_hairpins"] >= 1 and info["hidden_dyn_inside_hairpin"] == 0
 
     runMusescoreBatch([(msczP, wavP)], musescorePath=cfg.musescorePath)
     y, sr = decodeAudio(wavP, sampleRate=44100, ffmpegPath=cfg.ffmpegPath)

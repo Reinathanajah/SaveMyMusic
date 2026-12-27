@@ -40,8 +40,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `5` module(s) (`SymbolicCatalog.py, GlobalController.py, RoutingPolicy.py, SymbolicLexicon.py, VoicingVelocityShaper.py`)
-- **Graphify Community Membership**: `Community 15`, `Community 24`, `Community 54`, `Community 81`, `Community 119`, `Community 153`, `Community 169`, `Community 170`
-- **Live AST Footprint**: `73` Graphify symbol nodes, `767` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 15`, `Community 29`, `Community 51`, `Community 81`, `Community 119`, `Community 165`
+- **Live AST Footprint**: `73` Graphify symbol nodes, `768` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -49,7 +49,7 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (6)"]
-    UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (4)"]
+    UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (5)"]
     UP_engine_conductor_SphereHairpinBuilder_py["SphereHairpinBuilder.py (4)"]
     UP_engine_structure_MeterTempoMap_py["MeterTempoMap.py (4)"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (3)"]
@@ -81,8 +81,8 @@ flowchart LR
   OW_engine_conductor_GlobalController_py --> DN_engine_structure_BarGridSSOT_py
   OW_engine_conductor_GlobalController_py --> DN_engine_coupled_StateTensor_py
   OW_engine_conductor_GlobalController_py --> OW_engine_conductor_RoutingPolicy_py
-  UP_engine_conductor_RMSGainCalibrator_py --> OW_engine_conductor_RoutingPolicy_py
   UP_engine_PipelineRMSExport_py --> OW_engine_conductor_RoutingPolicy_py
+  UP_engine_conductor_RMSGainCalibrator_py --> OW_engine_conductor_RoutingPolicy_py
   UP_engine_PipelineFrontend_py --> OW_engine_conductor_RoutingPolicy_py
   UP_engine_conductor_SphereHairpinBuilder_py --> OW_engine_conductor_RoutingPolicy_py
   OW_engine_conductor_VoicingVelocityShaper_py --> OW_engine_conductor_RoutingPolicy_py
@@ -102,7 +102,7 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/coupled/CoupledGraphRunner.py` | `6` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
-| `engine/PipelineRMSExport.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/PipelineRMSExport.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/conductor/SphereHairpinBuilder.py` | `4` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/structure/MeterTempoMap.py` | `4` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/PipelineFrontend.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
@@ -169,9 +169,9 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/SymbolicCatalog.py` | `engine.SymbolicCatalog` | `338` | `12` | `C15` | `84` | `10` | `1` | `6` / `3` |
 | `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `390` | `13` | `C119` | `231` | `0` | `1` | `1` / `10` |
-| `engine/conductor/RoutingPolicy.py` | `engine.conductor.RoutingPolicy` | `419` | `12` | `C81` | `178` | `11` | `1` | `2` / `14` |
+| `engine/conductor/RoutingPolicy.py` | `engine.conductor.RoutingPolicy` | `423` | `12` | `C81` | `179` | `11` | `1` | `2` / `14` |
 | `engine/conductor/SymbolicLexicon.py` | `engine.conductor.SymbolicLexicon` | `468` | `14` | `C15` | `190` | `3` | `2` | `3` / `15` |
-| `engine/conductor/VoicingVelocityShaper.py` | `engine.conductor.VoicingVelocityShaper` | `191` | `15` | `C54` | `84` | `0` | `0` | `0` / `9` |
+| `engine/conductor/VoicingVelocityShaper.py` | `engine.conductor.VoicingVelocityShaper` | `191` | `15` | `C119` | `84` | `0` | `0` | `0` / `9` |
 
 ### `engine/SymbolicCatalog.py`
 
@@ -329,11 +329,11 @@ flowchart LR
 | `_determineEnsembleTier` | internal | `L225` | `4` | `(logicalN, isPureSoloPoly) -> EnsembleTier` | - |
 | `_selectPrimaryArchetype` | internal | `L231` | `5` | `(uniqInsts, logicalN) -> tuple[list[InstrumentArchetype], InstrumentArchetype]` | - |
 | `_ensembleTierSwitches` | internal | `L248` | `7` | `(isChamber, hasPiano, hasPianoOrHarp, hasPianoSplit, hasBowOrWindOrBrass, neuralOrchAvailabl...` | - |
-| `_tierRoutingSwitches` | internal | `L276` | `5` | `(tier, hasPiano, hasPianoOrHarp, hasPianoSplit, hasBowOrWindOrBrass, neuralOrchAvailable, du...` | Compute tier-specific feature switches using canonical `camelCase` field names. |
-| `_collectSleepingFeatures` | internal | `L318` | `3` | `(enableTuning, enableLossy, enableLayer2, switches) -> list[str]` | - |
-| `_validateRoutingInputs` | internal | `L342` | `6` | `(sampleRate, tuningCents, hallRt60Sec, durationSec) -> None` | - |
-| `_resolveLossyFlag` | internal | `L351` | `5` | `(cfg, monoAudio, hfRatio) -> bool` | - |
-| `planFeatureRouting` | **public** | `L360` | `9` | `(preset, audio, sampleRate, cfg, hallRt60Sec, tuningCents, neuralOrchAvailable, durationSec)...` | GlobalController Front-Gate Decision Engine: Ensemble Tier x 5 Acoustic Archetypes. |
+| `_tierRoutingSwitches` | internal | `L276` | `6` | `(tier, hasPiano, hasPianoOrHarp, hasPianoSplit, hasBowOrWindOrBrass, neuralOrchAvailable, du...` | Compute tier-specific feature switches using canonical `camelCase` field names. |
+| `_collectSleepingFeatures` | internal | `L320` | `3` | `(enableTuning, enableLossy, enableLayer2, switches) -> list[str]` | - |
+| `_validateRoutingInputs` | internal | `L344` | `6` | `(sampleRate, tuningCents, hallRt60Sec, durationSec) -> None` | - |
+| `_resolveLossyFlag` | internal | `L353` | `5` | `(cfg, monoAudio, hfRatio) -> bool` | - |
+| `planFeatureRouting` | **public** | `L362` | `10` | `(preset, audio, sampleRate, cfg, hallRt60Sec, tuningCents, neuralOrchAvailable, durationSec)...` | GlobalController Front-Gate Decision Engine: Ensemble Tier x 5 Acoustic Archetypes. |
 
 ### `engine/conductor/SymbolicLexicon.py`
 

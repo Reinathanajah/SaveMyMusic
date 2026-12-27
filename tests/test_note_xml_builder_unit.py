@@ -96,7 +96,7 @@ def test_fx165_2_xsd_barlines_8vb_placement_beat_unit_and_nan_guards() -> None:
     order = {"bar-style": 0, "ending": 1, "repeat": 2}
     assert [order[t] for t in tags] == sorted(order[t] for t in tags), f"Invalid XSD <barline> child order: {tags}"
 
-    # (b) 8vb ('up' + matching 'stop') MUST use placement='below' and consistent number='1' per staff
+    # (b) 8vb ('up' + matching 'stop') MUST use placement='below' and part-scoped staff number='2' (never colliding with Staff 1 '1')
     mOct = ET.Element("measure", number="1")
     _appendOctaveShiftDirection(mOct, "down", staffNum=1)
     _appendOctaveShiftDirection(mOct, "up", staffNum=2)
@@ -106,7 +106,7 @@ def test_fx165_2_xsd_barlines_8vb_placement_beat_unit_and_nan_guards() -> None:
     num8va = dirs[0].find(".//octave-shift").attrib["number"]
     num8vbStart = dirs[1].find(".//octave-shift").attrib["number"]
     num8vbStop = dirs[2].find(".//octave-shift").attrib["number"]
-    assert num8va == "1" and num8vbStart == "1", f"Expected consistent number='1', got 8va={num8va}, 8vb={num8vbStart}"
+    assert num8va == "1" and num8vbStart == "2", f"Expected part-scoped numbers 8va='1', 8vb='2', got 8va={num8va}, 8vb={num8vbStart}"
     assert num8vbStart == num8vbStop, f"8vb stop number {num8vbStop} != start number {num8vbStart}"
     assert dirs[1].attrib["placement"] == "below"
     assert dirs[2].attrib["placement"] == "below", f"8vb stop wrongly forced above: {ET.tostring(dirs[2], 'unicode')}"
@@ -187,14 +187,14 @@ def test_rf2b4_38_39_40_41_multibar_8vb_grace_chord_accidentals_tempo_and_orphan
     os2 = d2.find(".//octave-shift")
     assert os1 is not None and os2 is not None
     assert os1.attrib["type"] == "up" and os2.attrib["type"] == "stop"
-    assert os1.attrib["number"] == os2.attrib["number"] == "1"
+    assert os1.attrib["number"] == os2.attrib["number"] == "2"
     assert d1.attrib["placement"] == "below" and d2.attrib["placement"] == "below"
 
     # Also verify without openOctaveByStaff (unmodified caller like MeasureXMLEmitter): stop number STILL matches start!
     m1Plain, m2Plain = ET.Element("measure", number="1"), ET.Element("measure", number="2")
     _appendOctaveShiftDirection(m1Plain, "up", staffNum=2)
     _appendOctaveShiftDirection(m2Plain, "stop", staffNum=2)
-    assert m1Plain.find(".//octave-shift").attrib["number"] == m2Plain.find(".//octave-shift").attrib["number"] == "1"
+    assert m1Plain.find(".//octave-shift").attrib["number"] == m2Plain.find(".//octave-shift").attrib["number"] == "2"
 
     # RF2B4-39 (a): tieStart=True with articulation='appoggiatura' must NOT become <grace/> (must preserve <tie type='start'/>)
     mTieGrace = ET.Element("measure", number="1")
