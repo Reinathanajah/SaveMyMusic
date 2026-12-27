@@ -27,6 +27,9 @@ from engine.SymbolicCatalog import (  # noqa: F401
 
 _OOD_ALPHA_FLOOR: float = 0.15
 _DYNAMIC_TEXT_SET: frozenset[str] = frozenset({"cresc.", "dim."})
+_DYN_RANK_MAP: dict[str, float] = {
+    "ppp": 0.0, "pp": 1.0, "p": 2.0, "mp": 3.0, "mf": 4.0, "f": 5.0, "ff": 6.0, "fff": 7.0,
+}
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,15 @@ class SymbolicRegimeLedger:
     resumptionMarkers: tuple[tuple[int, str], ...]
 
 
+def _openingSpanDynRank(dynPrefix: np.ndarray | None, r: int, m: int) -> float | None:
+    if dynPrefix is None:
+        return None
+    nOpen = min(4, max(1, m - r))
+    openR = float(dynPrefix[r + nOpen] - dynPrefix[r]) / float(nOpen)
+    meanR = float(dynPrefix[m] - dynPrefix[r]) / float(max(1, m - r))
+    return openR if (openR <= 3.2 or openR >= 5.5) else meanR
+
+
 def _spanBestArchetype(
     r: int,
     m: int,
@@ -55,6 +67,7 @@ def _spanBestArchetype(
     p2: np.ndarray,
     minorPrefix: np.ndarray,
     era: str,
+    dynPrefix: np.ndarray | None = None,
 ) -> tuple[int, float]:
     n = float(m - r)
     s1 = p1[m] - p1[r]
@@ -63,11 +76,12 @@ def _spanBestArchetype(
     withinVar = np.maximum(0.0, s2 - n * meanZ * meanZ)
     baseVar = float(np.dot(FEAT_WEIGHTS, withinVar))
     minorFrac = float(minorPrefix[m] - minorPrefix[r]) / n
+    meanDynRank = _openingSpanDynRank(dynPrefix, r, m)
     meanNps = max(0.0, math.pow(2.0, float(meanZ[2])) - 1.0)
     bestK, bestCost = 0, float("inf")
     for k in range(len(CHARACTER_ARCHETYPES)):
         diff = meanZ - ARCHETYPE_PROTOTYPES[k]
-        protoCost = n * (float(np.dot(FEAT_WEIGHTS, diff * diff)) + archetypeEraBias(k, era, minorFrac, meanNps))
+        protoCost = n * (float(np.dot(FEAT_WEIGHTS, diff * diff)) + archetypeEraBias(k, era, minorFrac, meanNps, meanDynRank=meanDynRank))
         tot = baseVar + protoCost
         if tot < bestCost:
             bestCost, bestK = tot, k
@@ -90,13 +104,16 @@ def _reconstructSpans(
     back: list[tuple[int, int, float]],
     p1: np.ndarray,
     era: str,
+    dynPrefix: np.ndarray | None = None,
 ) -> list[SymbolicRegimeSpan]:
     raw: list[SymbolicRegimeSpan] = []
     cur = nBars
     while cur > 0:
         prevR, kBest, segCost = back[cur]
-        spanMeanZ = (p1[cur] - p1[prevR]) / float(max(1, cur - prevR))
-        ent = selectSymbolForArchetype(CHARACTER_ARCHETYPES[kBest], era, featVec=spanMeanZ)
+        nSeg = float(max(1, cur - prevR))
+        spanMeanZ = (p1[cur] - p1[prevR]) / nSeg
+        meanDyn = _openingSpanDynRank(dynPrefix, prevR, cur)
+        ent = selectSymbolForArchetype(CHARACTER_ARCHETYPES[kBest], era, featVec=spanMeanZ, meanDynRank=meanDyn)
         raw.append(SymbolicRegimeSpan(prevR + 1, cur, ent.archetypeId, ent.symbol, round(segCost, 3), ent.spanPriorKind))
         cur = prevR
     raw.reverse()
@@ -112,6 +129,7 @@ def _runSpanDp(
     era: str,
     betaSpan: float,
     minInteriorSpan: int,
+    dynPrefix: np.ndarray | None = None,
 ) -> list[tuple[int, int, float]]:
     dp = np.full(nBars + 1, 1e18, dtype=np.float64)
     dp[0] = 0.0
@@ -121,7 +139,7 @@ def _runSpanDp(
             isBreak = r == 0 or (r in breakBars)
             if (not isBreak) and (m - r) < minInteriorSpan and m < nBars:
                 continue
-            kBest, segCost = _spanBestArchetype(r, m, p1, p2, minorPrefix, era)
+            kBest, segCost = _spanBestArchetype(r, m, p1, p2, minorPrefix, era, dynPrefix=dynPrefix)
             cand = float(dp[r]) + segCost + (0.0 if isBreak else betaSpan)
             if cand < dp[m]:
                 dp[m] = cand
@@ -139,14 +157,15 @@ def _bisectLagrangianBeta(
     initBeta: float,
     minInteriorSpan: int,
     maxSpans: int,
+    dynPrefix: np.ndarray | None = None,
 ) -> list[SymbolicRegimeSpan]:
-    spans = _reconstructSpans(nBars, _runSpanDp(nBars, p1, p2, minorPrefix, breakBars, era, initBeta, minInteriorSpan), p1, era)
+    spans = _reconstructSpans(nBars, _runSpanDp(nBars, p1, p2, minorPrefix, breakBars, era, initBeta, minInteriorSpan, dynPrefix), p1, era, dynPrefix)
     if len(spans) <= maxSpans:
         return spans
     loBeta, hiBeta = initBeta, initBeta * 2.0
     bestSpans = spans
     for _ in range(10):
-        cand = _reconstructSpans(nBars, _runSpanDp(nBars, p1, p2, minorPrefix, breakBars, era, hiBeta, minInteriorSpan), p1, era)
+        cand = _reconstructSpans(nBars, _runSpanDp(nBars, p1, p2, minorPrefix, breakBars, era, hiBeta, minInteriorSpan, dynPrefix), p1, era, dynPrefix)
         if len(cand) <= maxSpans:
             bestSpans = cand
             break
@@ -154,7 +173,7 @@ def _bisectLagrangianBeta(
         hiBeta *= 2.0
     for _ in range(8):
         mid = 0.5 * (loBeta + hiBeta)
-        cand = _reconstructSpans(nBars, _runSpanDp(nBars, p1, p2, minorPrefix, breakBars, era, mid, minInteriorSpan), p1, era)
+        cand = _reconstructSpans(nBars, _runSpanDp(nBars, p1, p2, minorPrefix, breakBars, era, mid, minInteriorSpan, dynPrefix), p1, era, dynPrefix)
         if len(cand) <= maxSpans:
             bestSpans = cand
             hiBeta = mid
@@ -170,6 +189,7 @@ def solveSymbolicRegimeSpans(
     dominantEra: str = "romantic",
     alphaBar: float = 1.0,
     minInteriorSpan: int = 8,
+    barDynRanks: list[float] | None = None,
 ) -> list[SymbolicRegimeSpan]:
     """Exact prefix-sum fastest-span DP over 6D features with Lagrangian `betaSpan` bisection & OOD guard."""
     if float(alphaBar) < _OOD_ALPHA_FLOOR:
@@ -185,10 +205,15 @@ def solveSymbolicRegimeSpans(
     p2 = np.vstack([np.zeros((1, BAR_FEAT_DIM), dtype=np.float64), np.cumsum(feats * feats, axis=0)])
     minorArr = np.array([1.0 if (i < len(barModes) and str(barModes[i]).lower() == "minor") else 0.0 for i in range(nBars)], dtype=np.float64)
     minorPrefix = np.concatenate(([0.0], np.cumsum(minorArr)))
+    dynPrefix = (
+        np.concatenate(([0.0], np.cumsum(np.asarray(barDynRanks[:nBars], dtype=np.float64))))
+        if (barDynRanks is not None and len(barDynRanks) >= nBars)
+        else None
+    )
     madScale = float(np.median(np.abs(feats - np.median(feats, axis=0))))
     betaSpan = max(14.0, 28.0 * max(0.5, madScale))
     maxSpans = max(2, nBars // 16)
-    return _bisectLagrangianBeta(nBars, p1, p2, minorPrefix, breakBars, era, betaSpan, minInteriorSpan, maxSpans)
+    return _bisectLagrangianBeta(nBars, p1, p2, minorPrefix, breakBars, era, betaSpan, minInteriorSpan, maxSpans, dynPrefix=dynPrefix)
 
 
 def _collectBreakBars(graph: CandidateNoteGraph, starts: np.ndarray, nBars: int) -> set[int]:
@@ -385,6 +410,25 @@ def syncMultibarDynamicTexts(
     return graph.model_copy(update={"expressions": kept})
 
 
+def _extractBarDynamicRanks(
+    graph: CandidateNoteGraph, barBounds: list[tuple[int, float, float]],
+) -> list[float]:
+    nBars = len(barBounds)
+    starts = np.fromiter((b[1] for b in barBounds), dtype=np.float64, count=nBars)
+    buckets: list[list[float]] = [[] for _ in range(nBars)]
+    for n in graph.notes:
+        if not n.isAdvisoryRedNote and str(n.dynamic) in _DYN_RANK_MAP:
+            idx = max(0, min(nBars - 1, int(np.searchsorted(starts, float(n.onsetSec) + 0.02, side="right")) - 1))
+            buckets[idx].append(_DYN_RANK_MAP[str(n.dynamic)])
+    ranks: list[float] = []
+    lastR = 4.0
+    for vals in buckets:
+        if vals:
+            lastR = float(np.median(vals))
+        ranks.append(lastR)
+    return ranks
+
+
 def applySymbolicLexiconWave10a(
     graph: CandidateNoteGraph,
     preset: InstrumentationPreset,
@@ -401,11 +445,12 @@ def applySymbolicLexiconWave10a(
 
     excArr = stateTensor.readSlot("excCurveLDyn", "SymbolicLexicon") if (stateTensor is not None and "excCurveLDyn" in stateTensor.slots) else None
     feats, barModes, breakBars = _extractBarFeatures6d(graph, barBounds, excArr)
+    barDynRanks = _extractBarDynamicRanks(graph, barBounds)
     dnaSrc = songDna if songDna is not None else graph.softDnaSummary
     domEra = str(getattr(dnaSrc, "eraGroup", getattr(dnaSrc, "dominantStyle", "romantic"))) if dnaSrc is not None else "romantic"
     alphaBar = float(getattr(dnaSrc, "alphaBar", 1.0)) if dnaSrc is not None else 0.0
 
-    spans = solveSymbolicRegimeSpans(feats, breakBars, barModes, dominantEra=domEra, alphaBar=alphaBar)
+    spans = solveSymbolicRegimeSpans(feats, breakBars, barModes, dominantEra=domEra, alphaBar=alphaBar, barDynRanks=barDynRanks)
     multibarTexts = _detectMultibarDynamicTexts(graph, barBounds)
     resumptions = _detectATempoResumptions(graph, barBounds)
     starts = [b[1] for b in barBounds]

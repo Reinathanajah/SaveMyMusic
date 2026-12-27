@@ -44,8 +44,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `6` module(s) (`BarPacker.py, BarPackerFeatures.py, CSRIndex.py, InstrumentTaxonomy.py, LaplaceShard.py, VEBUniverse.py`)
-- **Graphify Community Membership**: `Community 5`, `Community 14`, `Community 26`, `Community 35`, `Community 38`, `Community 45`, `Community 58`, `Community 76`, `Community 100`
-- **Live AST Footprint**: `100` Graphify symbol nodes, `908` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 0`, `Community 5`, `Community 7`, `Community 26`, `Community 30`, `Community 40`, `Community 73`, `Community 129`, `Community 161`, `Community 166`
+- **Live AST Footprint**: `140` Graphify symbol nodes, `1366` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -68,21 +68,22 @@ flowchart LR
     OW_engine_dna_VEBUniverse_py["VEBUniverse.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (54)"]
-    DN_engine_dna_Schema_py["Schema.py (25)"]
-    DN_engine_Config_py["Config.py (12)"]
+    DN_engine_Schema_py["Schema.py (65)"]
+    DN_engine_dna_Schema_py["Schema.py (31)"]
+    DN_engine_Config_py["Config.py (20)"]
+    DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (14)"]
     DN_engine_dna_BitstringCodec_py["BitstringCodec.py (12)"]
-    DN_engine_dna_VEBTree_py["VEBTree.py (6)"]
-    DN_engine_spectral_CQTNMF_py["CQTNMF.py (6)"]
+    DN_engine_SchemaBase_py["SchemaBase.py (5)"]
   end
   UP_engine_dna_CorpusBuilder_py --> OW_engine_dna_BarPacker_py
   UP_engine_dna_DNASolver_py --> OW_engine_dna_BarPacker_py
   UP_engine_dna___init___py --> OW_engine_dna_BarPacker_py
   OW_engine_dna_BarPacker_py --> DN_engine_Schema_py
+  OW_engine_dna_BarPacker_py --> DN_engine_structure_BarGridSSOT_py
   OW_engine_dna_BarPacker_py --> DN_engine_Config_py
-  OW_engine_dna_BarPacker_py --> DN_engine_dna_BitstringCodec_py
   OW_engine_dna_BarPacker_py --> DN_engine_dna_Schema_py
-  OW_engine_dna_BarPacker_py --> DN_engine_spectral_CQTNMF_py
+  OW_engine_dna_BarPacker_py --> DN_engine_dna_BitstringCodec_py
+  OW_engine_dna_BarPacker_py --> DN_engine_SchemaBase_py
   OW_engine_dna_BarPacker_py --> OW_engine_dna_BarPackerFeatures_py
   UP_engine_dna___init___py --> OW_engine_dna_BarPackerFeatures_py
   OW_engine_dna_BarPackerFeatures_py --> DN_engine_Schema_py
@@ -99,7 +100,6 @@ flowchart LR
   OW_engine_dna_LaplaceShard_py --> DN_engine_Schema_py
   OW_engine_dna_LaplaceShard_py --> DN_engine_Config_py
   OW_engine_dna_LaplaceShard_py --> DN_engine_dna_Schema_py
-  OW_engine_dna_LaplaceShard_py --> DN_engine_spectral_CQTNMF_py
   UP_engine_dna_DNASolver_py --> OW_engine_dna_VEBUniverse_py
   UP_engine_dna_Benchmark_py --> OW_engine_dna_VEBUniverse_py
   UP_engine_dna_CorpusBuilder_py --> OW_engine_dna_VEBUniverse_py
@@ -107,8 +107,8 @@ flowchart LR
   UP_engine_PipelineFrontend_py --> OW_engine_dna_VEBUniverse_py
   UP_engine_dna___init___py --> OW_engine_dna_VEBUniverse_py
   OW_engine_dna_VEBUniverse_py --> DN_engine_dna_Schema_py
-  OW_engine_dna_VEBUniverse_py --> DN_engine_dna_VEBTree_py
   OW_engine_dna_VEBUniverse_py --> DN_engine_dna_BitstringCodec_py
+  OW_engine_dna_VEBUniverse_py --> DN_engine_SchemaBase_py
   OW_engine_dna_VEBUniverse_py --> DN_engine_Schema_py
 ```
 
@@ -122,51 +122,57 @@ flowchart LR
 | `engine/dna/Benchmark.py` | `8` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/Pipeline.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineFrontend.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/PipelineRefinement.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/dna/BitstringCodec.py` | `3` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
+| `engine/dna/BitstringCodec.py` | `2` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `54` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/dna/Schema.py` | `25` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
-| `engine/Config.py` | `12` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/Schema.py` | `65` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/dna/Schema.py` | `31` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
+| `engine/Config.py` | `20` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/structure/BarGridSSOT.py` | `14` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/dna/BitstringCodec.py` | `12` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
-| `engine/dna/VEBTree.py` | `6` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
-| `engine/spectral/CQTNMF.py` | `6` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
+| `engine/SchemaBase.py` | `5` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/calibration/DeTailStore.py` | `5` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `engine/dna/VEBTree.py` | `5` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
+| `engine/spectral/CQTNMF.py` | `5` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
 | `engine/dna/CorpusCatalog.py` | `3` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 
 ### Verifying Test Suites (`tests/`)
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
+| `tests/test_taxonomy_ssot.py` | `31` |
+| `tests/test_laplace_shard_unit.py` | `26` |
+| `tests/test_veb_universe_unit.py` | `26` |
 | `tests/test_s06_dna_csr_parsers_packer.py` | `25` |
-| `tests/test_s07_taxonomy_motif_graph_populis.py` | `21` |
+| `tests/test_bar_grid_ssot.py` | `24` |
+| `tests/test_bar_packer_features_unit.py` | `21` |
+| `tests/test_s07_taxonomy_motif_graph_populis.py` | `20` |
+| `tests/test_dna_solver_unit.py` | `16` |
+| `tests/test_csr_index_unit.py` | `12` |
 | `tests/test_dna_part_b.py` | `9` |
-| `tests/test_dna_part_a.py` | `7` |
-| `tests/test_gate6_dna_scale.py` | `6` |
+| `tests/test_dna_part_a.py` | `8` |
 | `tests/test_dna_part_e_benchmark.py` | `5` |
-| `tests/test_real_world_blind_benchmarks.py` | `5` |
+| `tests/test_dna_part_c.py` | `4` |
+| `tests/test_real_world_blind_benchmarks.py` | `4` |
 | `tests/test_s14b_rednote_and_belief_reinforcement.py` | `4` |
-| `tests/test_all_features_and_byok_isolated.py` | `3` |
-| `tests/test_dna_part_c.py` | `3` |
-| `tests/test_dna_part_d.py` | `3` |
+| `tests/test_dna_schema_contracts.py` | `3` |
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
-| `tests/test_unit1e_hybrid_ropetree_dna_loop.py` | `3` |
-| `tests/test_unit1f_form_and_concert_engraving.py` | `3` |
+| `tests/test_detail_store_contracts.py` | `2` |
+| `tests/test_dna_part_d.py` | `2` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `290` | `14` | `C35` | `131` | `0` | `0` | `1` / `9` |
-| `engine/dna/BarPackerFeatures.py` | `engine.dna.BarPackerFeatures` | `368` | `12` | `C38` | `121` | `5` | `0` | `3` / `13` |
-| `engine/dna/CSRIndex.py` | `engine.dna.CSRIndex` | `406` | `11` | `C14` | `155` | `12` | `1` | `6` / `3` |
-| `engine/dna/InstrumentTaxonomy.py` | `engine.dna.InstrumentTaxonomy` | `403` | `8` | `C26` | `149` | `14` | `3` | `7` / `7` |
-| `engine/dna/LaplaceShard.py` | `engine.dna.LaplaceShard` | `331` | `8` | `C5` | `123` | `0` | `0` | `2` / `12` |
-| `engine/dna/VEBUniverse.py` | `engine.dna.VEBUniverse` | `452` | `13` | `C45` | `229` | `2` | `3` | `0` / `2` |
+| `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `427` | `13` | `C73` | `216` | `0` | `0` | `1` / `14` |
+| `engine/dna/BarPackerFeatures.py` | `engine.dna.BarPackerFeatures` | `531` | `13` | `C73` | `193` | `6` | `0` | `3` / `21` |
+| `engine/dna/CSRIndex.py` | `engine.dna.CSRIndex` | `545` | `14` | `C161` | `235` | `13` | `1` | `6` / `7` |
+| `engine/dna/InstrumentTaxonomy.py` | `engine.dna.InstrumentTaxonomy` | `548` | `15` | `C26` | `213` | `16` | `3` | `7` / `11` |
+| `engine/dna/LaplaceShard.py` | `engine.dna.LaplaceShard` | `547` | `14` | `C5` | `193` | `1` | `0` | `2` / `18` |
+| `engine/dna/VEBUniverse.py` | `engine.dna.VEBUniverse` | `536` | `14` | `C0` | `316` | `5` | `3` | `0` / `7` |
 
 ### `engine/dna/BarPacker.py`
 
@@ -174,16 +180,21 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_loadDetailRecordMap` | internal | `L29` | `4` | `(store, presetName, dynamicKey) -> dict[tuple[str, int], DeTailRecord]` | - |
-| `_buildTripletCounts` | internal | `L43` | `3` | `(graph, beatsPerBar) -> dict[tuple[int, str], list[int]]` | - |
-| `_interpBeatTime` | internal | `L55` | `5` | `(bts, beatPos, fallbackSpb) -> float` | Linearly interpolate wall-clock seconds at a fractional beat position (eliminates 7/8 & 13/16 drift). |
-| `_resolveFractionalDownbeats` | internal | `L70` | `7` | `(graph, nBeats, beatsPerBar) -> list[float]` | - |
-| `_buildDynamicBarWindows` | internal | `L89` | `7` | `(graph, beatsPerBar, secPerBeat, totalSec) -> list[tuple[int, float, float, float]]` | - |
-| `_buildBarWindows` | internal | `L122` | `3` | `(graph, beatsPerBar, barSec, secPerBeat, totalSec, totalBars) -> list[tuple[int, float, floa...` | - |
-| `_sliceBarNotes` | internal | `L135` | `5` | `(sortedNotes, noteStarts, t0, t1) -> list[NoteEvent]` | - |
-| `_extractBarAudioAndCqt` | internal | `L151` | `12` | `(mNum, t0, t1, audio, sampleRate, ccfg, barAudioSlices, vObsPrecomputed) -> tuple[np.ndarray...` | - |
-| `_packInstrumentBarNode` | internal | `L183` | `5` | `(spec, instNotes, allBarNotes, mNum, t0, t1, barSpb, beatsPerBar, diatonicPcs, tripletCounts...` | - |
-| `packGraphToBarFootprints` | **public** | `L239` | `14` | `(graph, preset, audio, sampleRate, store, dynamicKey, cqtCfg, pieceId, styleLabel, includeEm...` | Pack every active (measure, instrument) into a 3-Basis + Laplace BarFootprintNode. |
+| `_loadDetailRecordMap` | internal | `L44` | `6` | `(store, presetName, dynamicKey, cqtCfg) -> dict[tuple[str, int], DeTailRecord]` | - |
+| `_quarterScaleForBarWindows` | internal | `L68` | `4` | `(graph, beatsPerBar) -> float` | Convert `CanonicalBarWindow.actualBeatsInBar` (dotted-quarter/eighth/quarter step) to quarter-note units. |
+| `_buildTripletCounts` | internal | `L76` | `7` | `(graph, beatsPerBar, barWindows, divisionsPerQuarter) -> dict[tuple[int, str], list[int]]` | - |
+| `_interpBeatTime` | internal | `L110` | `1` | `(bts, beatPos, fallbackSpb) -> float` | Linearly interpolate wall-clock seconds at a fractional beat position (SSOT delegate). |
+| `_resolveFractionalDownbeats` | internal | `L115` | `1` | `(graph, nBeats, beatsPerBar) -> list[float]` | - |
+| `_buildDynamicBarWindows` | internal | `L123` | `1` | `(graph, beatsPerBar, secPerBeat, totalSec) -> list[CanonicalBarWindow]` | - |
+| `_buildBarWindows` | internal | `L143` | `1` | `(graph, beatsPerBar, barSec, secPerBeat, totalSec, totalBars) -> list[CanonicalBarWindow]` | - |
+| `_sliceBarNotes` | internal | `L155` | `10` | `(sortedNotes, noteStarts, t0, t1, *, maxNoteDurSec, onsetsOnly) -> list[NoteEvent]` | - |
+| `_toMono1d` | internal | `L182` | `6` | `(arr) -> np.ndarray` | - |
+| `_slicePrecomputedCqt` | internal | `L194` | `8` | `(vObsPrecomputed, t0, t1, ccfg) -> np.ndarray \| None` | - |
+| `_extractAudioSegment` | internal | `L219` | `11` | `(mNum, t0, t1, audio, sampleRate, barAudioSlices) -> np.ndarray \| None` | - |
+| `_extractBarAudioAndCqt` | internal | `L245` | `9` | `(mNum, t0, t1, audio, sampleRate, ccfg, barAudioSlices, vObsPrecomputed) -> tuple[np.ndarray...` | - |
+| `_packInstrumentBarNode` | internal | `L269` | `7` | `(spec, instNotes, allBarNotes, mNum, t0, t1, barSpb, beatsPerBar, diatonicPcs, tripletCounts...` | - |
+| `_packBarWindowFootprints` | internal | `L333` | `12` | `(win, sortedNotes, noteStarts, maxNoteDurSec, globalDiatonicPcs, tripletCounts, graph, prese...` | - |
+| `packGraphToBarFootprints` | **public** | `L381` | `13` | `(graph, preset, audio, sampleRate, store, dynamicKey, cqtCfg, pieceId, styleLabel, includeEm...` | Pack every active (measure, instrument) into a 3-Basis + Laplace BarFootprintNode. |
 
 ### `engine/dna/BarPackerFeatures.py`
 
@@ -191,32 +202,41 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_DYN_TO_NORM` | `L20` | `{'pp': 0.0, 'p': 0.2, 'mp': 0.4, 'mf': 0.6, 'f': 0.8, 'ff': 1.0}` |
-| `_FAMILY_INDEX` | `L29` | `{'strings': 0, 'woodwinds': 1, 'brass': 2, 'percussion': 3, 'keyboard': 4}` |
-| `_FAMILY_HARMONIC_ROLLOFF` | `L37` | `{'strings': 0.8, 'woodwinds': 1.05, 'brass': 0.65, 'percussion': 1.2, 'keyboard': 0.9}` |
-| `_MAJOR_SCALE_PCS` | `L45` | `{0, 2, 4, 5, 7, 9, 11}` |
-| `_MINOR_SCALE_PCS` | `L46` | `{0, 2, 3, 5, 7, 8, 10, 11}` |
+| `_DYN_TO_NORM` | `L22` | `{'ppp': 0.0 / 7.0, 'pp': 1.0 / 7.0, 'p': 2.0 / 7.0, 'mp': 3.0 / 7.0, 'mf': 4.0 / 7.0, 'f': 5.0 / 7.0, 'ff': 6.0 / 7.0, 'fff': 7.0 / 7.0}` |
+| `_FAMILY_INDEX` | `L33` | `{'strings': 0, 'woodwinds': 1, 'brass': 2, 'percussion': 3, 'keyboard': 4}` |
+| `_FAMILY_HARMONIC_ROLLOFF` | `L41` | `{'strings': 0.8, 'woodwinds': 1.05, 'brass': 0.65, 'percussion': 1.2, 'keyboard': 0.9}` |
+| `_FAMILY_FALLBACK_TAIL` | `L49` | `{'strings': 0.3, 'woodwinds': 0.18, 'brass': 0.3, 'percussion': 0.45, 'keyboard': 0.45}` |
+| `_MAJOR_SCALE_PCS` | `L57` | `{0, 2, 4, 5, 7, 9, 11}` |
+| `_MINOR_SCALE_PCS` | `L58` | `{0, 2, 3, 5, 7, 8, 9, 10, 11}` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_diatonicPcsForKey` | internal | `L49` | `3` | `(keyFifths, keyMode) -> set[int]` | - |
-| `_intervalHistBucket` | internal | `L59` | `6` | `(ad) -> int` | - |
-| `_computeContourAndIntervals` | internal | `L71` | `11` | `(seq) -> tuple[float, float, float, float, float, list[float]]` | - |
-| `_computeHarmonicTension` | internal | `L106` | `12` | `(seq, allBarNotes) -> float` | Vectorized vertical dissonance ratio (m2/tritone/M7 = 1.0, M2/m7 = 0.45) over simultaneous overlaps > 40 ms. |
-| `_computeSyncopationRatio` | internal | `L133` | `3` | `(seq, barStart, secPerBeat) -> float` | - |
-| `_computePitchClassEntropy` | internal | `L143` | `2` | `(pitches) -> float` | - |
-| `computeLogNoteDensity` | **public** | `L151` | `1` | `(noteCount, beatsPerBar) -> float` | Log-scaled note density in [0, 1] preserving separation above 4 notes/beat (up to 12+ notes/beat). |
-| `computeOnsetClusterPolyphony` | **public** | `L157` | `10` | `(seq, clusterWindowSec) -> float` | True polyphony ratio combining multi-voice fraction (>=2 distinct voices) and onset-cluster chords. |
-| `computeRelRegisterNorm` | **public** | `L182` | `2` | `(pitches, spec) -> float` | Instrument-relative register position (mean(p) - midiMin) / (midiMax - midiMin) in [0, 1]. |
-| `_buildBasis1` | internal | `L190` | `5` | `(barNotes, allBarNotes, barStart, secPerBeat, beatsPerBar, diatonicPcs, tripletFraction) ->...` | - |
-| `_detectBarHairpins` | internal | `L239` | `6` | `(hairpins, instId, barStart, barEnd) -> tuple[float, float]` | - |
-| `_detectBarTempoNorm` | internal | `L256` | `5` | `(tempoCurves, barStart, barEnd) -> float` | - |
-| `_computeArticulationRatios` | internal | `L267` | `2` | `(barNotes) -> tuple[float, float, float, float, float]` | - |
-| `_buildBasis2` | internal | `L281` | `4` | `(barNotes, barStart, barEnd, instId, hairpins, tempoCurves, mixerGain) -> Basis2OrnamentVector` | - |
-| `_deterministicFamilyHarmonics` | internal | `L322` | `2` | `(family) -> list[float]` | Audio-invariant deterministic harmonic decay template (prevents Basis3 live-audio domain shift). |
-| `_buildBasis3` | internal | `L328` | `9` | `(spec, barNotes, recMap) -> Basis3SoundVector` | - |
+| `_diatonicPcsForKey` | internal | `L61` | `3` | `(keyFifths, keyMode) -> set[int]` | - |
+| `_intervalHistBucket` | internal | `L71` | `6` | `(ad) -> int` | - |
+| `_clusterTopPitches` | internal | `L83` | `5` | `(notes, clusterWindowSec) -> list[int]` | Collapse simultaneous chord attacks into chronological top-voice pitches (eliminates chord sawtooth). |
+| `_selectContourPitchStream` | internal | `L103` | `6` | `(seq, clusterWindowSec) -> list[int]` | - |
+| `_computeContourAndIntervals` | internal | `L118` | `8` | `(seq, clusterWindowSec) -> tuple[float, float, float, float, float, list[float]]` | - |
+| `_splitSeqAndOtherNotes` | internal | `L154` | `4` | `(seq, allBarNotes) -> list[NoteEvent]` | - |
+| `_pairTensionStats` | internal | `L166` | `13` | `(notesA, notesB, upperTriOnly) -> tuple[int, float]` | - |
+| `_computeHarmonicTension` | internal | `L191` | `4` | `(seq, allBarNotes) -> float` | Vectorized vertical dissonance ratio over unique unordered pairs (i < j intra-inst + cross-inst). |
+| `_clusterAttackSpans` | internal | `L204` | `3` | `(notes, barStart, spb, clusterWin) -> list[tuple[float, float]]` | - |
+| `_computeSyncopationRatio` | internal | `L219` | `12` | `(seq, barStart, secPerBeat) -> float` | True syncopation ratio: off-beat attacks sustaining across an unattacked integer beat boundary. |
+| `_computePitchClassEntropy` | internal | `L239` | `4` | `(pitches) -> float` | - |
+| `computeLogNoteDensity` | **public** | `L250` | `2` | `(noteCount, beatsPerBar) -> float` | Log-scaled note density in [0, 1] preserving separation above 4 notes/beat (up to 12+ notes/beat). |
+| `_computeOverlapPolyphony` | internal | `L259` | `4` | `(ordered) -> float` | - |
+| `computeOnsetClusterPolyphony` | **public** | `L273` | `8` | `(seq, clusterWindowSec) -> float` | True polyphony ratio combining symmetric multi-voice balance, onset-cluster chords, and sustained overlaps. |
+| `computeRelRegisterNorm` | **public** | `L300` | `5` | `(pitches, spec) -> float` | Instrument-relative register position (mean(p) - midiMin) / (midiMax - midiMin) in [0, 1]. |
+| `_buildBasis1` | internal | `L311` | `5` | `(barNotes, allBarNotes, barStart, secPerBeat, beatsPerBar, diatonicPcs, tripletFraction) ->...` | - |
+| `_detectBarHairpins` | internal | `L360` | `7` | `(hairpins, instId, barStart, barEnd) -> tuple[float, float]` | - |
+| `_detectBarTempoNorm` | internal | `L379` | `5` | `(tempoCurves, barStart, barEnd) -> float` | - |
+| `_computeArticulationRatios` | internal | `L395` | `3` | `(barNotes) -> tuple[float, float, float, float, float]` | - |
+| `_intervalUnionSec` | internal | `L411` | `6` | `(barNotes, barStart, barEnd) -> float` | - |
+| `_buildBasis2` | internal | `L430` | `6` | `(barNotes, barStart, barEnd, instId, hairpins, tempoCurves, mixerGain) -> Basis2OrnamentVector` | - |
+| `_deterministicFamilyHarmonics` | internal | `L472` | `2` | `(family) -> list[float]` | Audio-invariant deterministic harmonic decay template (prevents Basis3 live-audio domain shift). |
+| `_sanitizeHarmonicProfile` | internal | `L478` | `3` | `(rawRatios, fallbackH8) -> list[float]` | - |
+| `_buildBasis3` | internal | `L486` | `12` | `(spec, barNotes, recMap) -> Basis3SoundVector` | - |
 
 ### `engine/dna/CSRIndex.py`
 
@@ -224,22 +244,23 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `CSR_CACHE_MAGIC` | `L21` | `b'SMMCSR01'` |
-| `CSR_CACHE_VERSION` | `L22` | `1` |
-| `_DIM_FULL` | `L23` | `48` |
-| `_DIM_IVF` | `L24` | `32` |
-| `_W_NORM_48` | `L26` | `np.concatenate([_W_NORM_BASIS1, _W_NORM_BASIS2, _W_NORM_BASIS3]).astype(np.float32)` |
-| `_SQRT_W_48` | `L27` | `np.sqrt(_W_NORM_48).astype(np.float32)` |
-| `_W_SUM_B1` | `L28` | `float(np.sum(_W_NORM_BASIS1))` |
-| `_W_SUM_B2` | `L29` | `float(np.sum(_W_NORM_BASIS2))` |
-| `_W_SUM_B3` | `L30` | `float(np.sum(_W_NORM_BASIS3))` |
-| `_POPCOUNT_LUT` | `L31` | `np.array([bin(i).count('1') for i in range(256)], dtype=np.uint8)` |
-| `_HEADER_STRUCT` | `L32` | `struct.Struct('<8sI64sIIII')` |
-| `_ARRAY_SPECS` | `L322` | `(('uX', np.dtype(np.float16), _DIM_FULL), ('nodeIds', np.dtype(np.int32), 1), ('styleIdx', np.dtype(np.uint16), 1), ('mortonU24', np.dtype(np.uint32), 1), ('bitstringU64', np.dtype(np.uint64), 1), ('instFamily', np.dt...` |
+| `CSR_CACHE_MAGIC` | `L24` | `b'SMMCSR02'` |
+| `CSR_CACHE_VERSION` | `L25` | `2` |
+| `_DIM_FULL` | `L26` | `48` |
+| `_DIM_IVF` | `L27` | `32` |
+| `_W_NORM_48` | `L29` | `np.concatenate([_W_NORM_BASIS1, _W_NORM_BASIS2, _W_NORM_BASIS3]).astype(np.float32)` |
+| `_SQRT_W_48` | `L30` | `np.sqrt(_W_NORM_48).astype(np.float32)` |
+| `_W_SUM_B1` | `L31` | `float(np.sum(_W_NORM_BASIS1))` |
+| `_W_SUM_B2` | `L32` | `float(np.sum(_W_NORM_BASIS2))` |
+| `_W_SUM_B3` | `L33` | `float(np.sum(_W_NORM_BASIS3))` |
+| `_WEIGHT_HASH_BYTES` | `L34` | `hashlib.sha256(_W_NORM_48.tobytes() + struct.pack('<II', _DIM_FULL, _DIM_IVF)).digest()[:16]` |
+| `_POPCOUNT_LUT` | `L35` | `np.array([bin(i).count('1') for i in range(256)], dtype=np.uint8)` |
+| `_HEADER_STRUCT` | `L36` | `struct.Struct('<8sI64s16s32sIIII')` |
+| `_ARRAY_SPECS` | `L421` | `(('uX', np.dtype(np.float16), _DIM_FULL), ('nodeIds', np.dtype(np.int32), 1), ('styleIdx', np.dtype(np.uint16), 1), ('mortonU24', np.dtype(np.uint32), 1), ('bitstringU64', np.dtype(np.uint64), 1), ('instFamily', np.dt...` |
 
 #### Classes & Complete Data Contracts
 
-##### `CSRHotIndex` (`L96`) — Contiguous float16 CSR-IVF index over 48D weighted bar footprint vectors.
+##### `CSRHotIndex` (`L125`) — Contiguous float16 CSR-IVF index over 48D weighted bar footprint vectors.
 
 | Field | Type | Default |
 |---|---|---|
@@ -262,27 +283,35 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `nNodes` | **public** | `L117` | `1` | `() -> int` | - |
-| `nStyles` | **public** | `L121` | `1` | `() -> int` | - |
-| `_selectCandidatePool` | internal | `L124` | `7` | `(qWeighted, basisMask, nprobe) -> np.ndarray` | - |
-| `_computeMaskedDistMatrix` | internal | `L139` | `6` | `(qRaw48, basisMask, poolIdx) -> np.ndarray` | Single-GEMM Q @ U_x.T returning exact symbolic internalNorm matrix [B, C] in [0, 1]. |
-| `_maskedHammingBatch` | internal | `L163` | `2` | `(qU64, candU64, basisMask) -> np.ndarray` | - |
-| `queryBatchTopK` | **public** | `L171` | `5` | `(qRaw48, qU64, basisMask, topK, nprobe) -> tuple[np.ndarray, np.ndarray, np.ndarray]` | Return (csrIdx [B, K], symNorm [B, K], maskedHamming [B, K]) sorted by (norm, hamming, nodeId). |
-| `queryBatchPerIdiom` | **public** | `L203` | `11` | `(qRaw48, qU64, basisMask, similarityTau, nprobe, topK) -> tuple[np.ndarray, np.ndarray,...` | Single-GEMM batch query returning per-idiom kernel scores [B, S] (local top-K KDE or per-idiom top-2 mean) + top-1 hit. |
+| `nNodes` | **public** | `L146` | `1` | `() -> int` | - |
+| `nStyles` | **public** | `L150` | `1` | `() -> int` | - |
+| `_shouldUseIvf` | internal | `L153` | `5` | `(basisMask, nprobe) -> bool` | - |
+| `_buildRowPool` | internal | `L164` | `13` | `(dRow, nonEmpty, kEff, minPoolSize) -> np.ndarray` | - |
+| `_selectPerQueryPools` | internal | `L186` | `4` | `(qWeighted, nprobe, minPoolSize) -> list[np.ndarray]` | Select deterministic per-query candidate pools from non-empty clusters (0 cross-query leakage). |
+| `_computeMaskedDistMatrix` | internal | `L202` | `5` | `(qRaw48, basisMask, poolIdx) -> np.ndarray` | Single-GEMM Q @ U_x.T returning exact symbolic internalNorm matrix [B, C] in [0, 1]. |
+| `_maskedHammingBatch` | internal | `L221` | `1` | `(qU64, candU64, basisMask) -> np.ndarray` | - |
+| `_rankRowTopK` | internal | `L228` | `2` | `(poolIdx, rowD, qU64Val, basisMask, kEff) -> tuple[np.ndarray, np.ndarray, np.ndarray]` | Exact deterministic tie-breaking by (roundedNorm, maskedHamming, nodeId) without tie truncation. |
+| `_scoreRowPerIdiom` | internal | `L239` | `5` | `(poolIdx, rowD, invDen, kReq, qU64Val, basisMask) -> np.ndarray` | - |
+| `queryBatchTopK` | **public** | `L266` | `7` | `(qRaw48, qU64, basisMask, topK, nprobe) -> tuple[np.ndarray, np.ndarray, np.ndarray]` | Return (csrIdx [B, K], symNorm [B, K], maskedHamming [B, K]) sorted by (norm, hamming, nodeId). |
+| `queryBatchPerIdiom` | **public** | `L301` | `8` | `(qRaw48, qU64, basisMask, similarityTau, nprobe, topK) -> tuple[np.ndarray, np.ndarray,...` | Deterministic per-idiom kernel scores [B, S] (local top-K KDE or per-idiom top-2 mean) + uniform top-1 hit. |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `resolveCsrCacheDir` | **public** | `L35` | `3` | `() -> Path` | Resolve persistent CSR-IVF binary cache directory strictly on D:\ (never C:\ when D:\ exists). |
-| `csrCachePathForDigest` | **public** | `L48` | `4` | `(digest) -> Path` | - |
-| `_maskSlicesAndWeightSum` | internal | `L53` | `5` | `(basisMask) -> tuple[np.ndarray, float, tuple[bool, bool, bool]]` | - |
-| `_fitIvfCentroids` | internal | `L73` | `5` | `(xIvf, nClusters, nIters) -> tuple[np.ndarray, np.ndarray]` | Deterministic vectorized NumPy Lloyd k-means over [N, 32] float32 symbolic vectors. |
-| `buildCsrIndex` | **public** | `L256` | `5` | `(digest, styleNames, eraNames, rawVec48, nodeIds, styleIdx, mortonU24, bitstringU64, instFam...` | Build CSR-sorted float16 IVF index from raw [N, 48] float32 footprint matrix. |
-| `saveCsrCache` | **public** | `L301` | `3` | `(index, cachePath) -> None` | Persist CSRHotIndex to an uncompressed flat binary file for <8 ms cold reload. |
-| `_sliceBuffer` | internal | `L337` | `1` | `(raw, pos, dtype, shape) -> tuple[np.ndarray, int]` | - |
-| `loadCsrCache` | **public** | `L343` | `11` | `(cachePath, expectedDigest, expectedTotalNodes) -> CSRHotIndex \| None` | Load flat binary CSRHotIndex cache in <8 ms if magic, digest, and node count match. |
-| `viterbiStyleTrajectory` | **public** | `L379` | `5` | `(obsCost, trans) -> tuple[np.ndarray, list[int], float, np.ndarray]` | Exact vectorized NumPy forward+backward min-sum Viterbi DP (0.0e+00 diff vs layered Dijkstra). |
+| `resolveCsrCacheDir` | **public** | `L39` | `3` | `() -> Path` | Resolve persistent CSR-IVF binary cache directory strictly on D:\ (never C:\ when D:\ exists). |
+| `csrCachePathForDigest` | **public** | `L52` | `4` | `(digest) -> Path` | - |
+| `_validateBasisMask` | internal | `L57` | `5` | `(basisMask) -> int` | - |
+| `_validateTopK` | internal | `L66` | `6` | `(topK, *, allowNone) -> int \| None` | - |
+| `_maskSlicesAndWeightSum` | internal | `L76` | `5` | `(basisMask) -> tuple[np.ndarray, float, tuple[bool, bool, bool]]` | - |
+| `_fitIvfCentroids` | internal | `L97` | `6` | `(xIvf, nClusters, nIters) -> tuple[np.ndarray, np.ndarray]` | Deterministic vectorized NumPy Lloyd k-means over [N, 32] float32 symbolic vectors. |
+| `buildCsrIndex` | **public** | `L345` | `6` | `(digest, styleNames, eraNames, rawVec48, nodeIds, styleIdx, mortonU24, bitstringU64, instFam...` | Build CSR-sorted float16 IVF index from raw [N, 48] float32 footprint matrix. |
+| `saveCsrCache` | **public** | `L392` | `5` | `(index, cachePath) -> None` | Persist CSRHotIndex to a checksummed binary file with JSON-escaped metadata and weight hash. |
+| `_sliceBuffer` | internal | `L436` | `2` | `(raw, pos, dtype, shape) -> tuple[np.ndarray, int] \| None` | - |
+| `_parseCsrMetaJson` | internal | `L446` | `11` | `(metaBytes, nStyles) -> tuple[tuple[str, ...], tuple[str, ...]] \| None` | - |
+| `_unpackCsrArrays` | internal | `L462` | `14` | `(raw, pos, nNodes, nStyles, kc) -> tuple[dict[str, np.ndarray], np.ndarray, np.ndarray] \| None` | - |
+| `loadCsrCache` | **public** | `L490` | `9` | `(cachePath, expectedDigest, expectedTotalNodes) -> CSRHotIndex \| None` | Load checksummed CSRHotIndex cache; returns None cleanly on any truncation, corruption, or weight mismatch. |
+| `viterbiStyleTrajectory` | **public** | `L518` | `5` | `(obsCost, trans) -> tuple[np.ndarray, list[int], float, np.ndarray]` | Exact vectorized NumPy forward+backward min-sum Viterbi DP (0.0e+00 diff vs layered Dijkstra). |
 
 ### `engine/dna/InstrumentTaxonomy.py`
 
@@ -290,24 +319,26 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `TIER_A_MAX_DEATH_YEAR` | `L12` | `1955` |
-| `TIER_A_MAX_PUB_YEAR` | `L13` | `1930` |
-| `MIN_PIONEER_COMPOSERS_FLOOR` | `L14` | `5` |
-| `MIN_PIONEER_ERAS_FLOOR` | `L15` | `4` |
-| `DEFAULT_PER_COMPOSER_CAP` | `L16` | `200` |
-| `MAX_PER_COMPOSER_CAP` | `L17` | `250` |
-| `EB_PRIOR_STRENGTH` | `L18` | `250.0` |
-| `EB_SHRINK_THRESHOLD` | `L19` | `400` |
-| `CANONICAL_INSTRUMENTS` | `L36` | `(CanonicalInstrumentSpec(1, 'piano', 'keyboard', 4, 6000, False, 21, 108), CanonicalInstrumentSpec(2, 'violin', 'strings', 0, 4000, False, 55, 103), CanonicalInstrumentSpec(3, 'viola', 'strings', 0, 2500, False, 48, 9...` |
-| `INSTRUMENT_BY_ID` | `L57` | `{s.instId: s for s in CANONICAL_INSTRUMENTS}` |
-| `INSTRUMENT_ID_BY_NAME` | `L58` | `{s.canonicalName: s.instId for s in CANONICAL_INSTRUMENTS}` |
-| `TOTAL_PROTOTYPE_BUDGET` | `L59` | `sum((s.prototypeBudget for s in CANONICAL_INSTRUMENTS))` |
-| `UNPITCHED_RHYTHMIC_MASK_48` | `L63` | `np.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] + [1.0] * 12 + [1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0] + [0.0] * 8, dtype=np.float32)` |
-| `_ALIAS_KEYWORDS` | `L71` | `((('unpitched_percussion', 'unpitched', 'drum_kit', 'drum kit', 'snare', 'bass_drum', 'bass drum', 'cymbal', 'tam-tam', 'triangle', 'tambourine'), 18), (('pitched_percussion', 'celesta', 'glockenspiel', 'xylophone', '...` |
+| `TIER_A_MAX_DEATH_YEAR` | `L24` | `1955` |
+| `TIER_A_MAX_PUB_YEAR` | `L25` | `1930` |
+| `MIN_PIONEER_COMPOSERS_FLOOR` | `L26` | `5` |
+| `MIN_PIONEER_ERAS_FLOOR` | `L27` | `4` |
+| `DEFAULT_PER_COMPOSER_CAP` | `L28` | `200` |
+| `MAX_PER_COMPOSER_CAP` | `L29` | `250` |
+| `EB_PRIOR_STRENGTH` | `L30` | `250.0` |
+| `EB_SHRINK_THRESHOLD` | `L31` | `400` |
+| `CANONICAL_INSTRUMENTS` | `L50` | `(CanonicalInstrumentSpec(1, 'piano', 'keyboard', 4, 6000, False, 21, 108), CanonicalInstrumentSpec(2, 'violin', 'strings', 0, 4000, False, 55, 103), CanonicalInstrumentSpec(3, 'viola', 'strings', 0, 2500, False, 48, 9...` |
+| `INSTRUMENT_BY_ID` | `L71` | `{s.instId: s for s in CANONICAL_INSTRUMENTS}` |
+| `INSTRUMENT_ID_BY_NAME` | `L72` | `{s.canonicalName: s.instId for s in CANONICAL_INSTRUMENTS}` |
+| `TOTAL_PROTOTYPE_BUDGET` | `L73` | `sum((s.prototypeBudget for s in CANONICAL_INSTRUMENTS))` |
+| `UNPITCHED_RHYTHMIC_MASK_48` | `L77` | `np.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] + [1.0] * 12 + [1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0] + [0.0] * 8, dtype=np.float32)` |
+| `_ALIAS_KEYWORDS` | `L85` | `((('unpitched percussion', 'unpitched', 'drum kit', 'snare', 'bass drum', 'cymbal', 'tam tam', 'triangle', 'tambourine'), 18), (('pitched percussion', 'percussion pitched', 'celesta', 'glockenspiel', 'xylophone', 'mar...` |
+| `_ALIAS_PATTERNS` | `L107` | `tuple(((re.compile('\|'.join((f'(?<![a-z]){re.escape(kw)}(?![a-z])' for kw in keywords)), flags=re.IGNORECASE), instId) for keywords, instId in _ALIAS_KEYWORDS))` |
+| `_GM_DIRECT_MAP` | `L118` | `{41: 2, 42: 3, 43: 4, 44: 5, 45: 2, 46: 2, 47: 16, 48: 15, 49: 2, 50: 2, 57: 12, 58: 13, 59: 14, 60: 12, 61: 11, 62: 11, 63: 11, 64: 11, 69: 7, 70: 7, 71: 9, 72: 8}` |
 
 #### Classes & Complete Data Contracts
 
-##### `CanonicalInstrumentSpec` (`L23`)
+##### `CanonicalInstrumentSpec` (`L35`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -320,7 +351,7 @@ flowchart LR
 | `midiMin` | `int` | `-` |
 | `midiMax` | `int` | `-` |
 
-##### `ProvenanceRecord` (`L165`)
+##### `ProvenanceRecord` (`L226`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -336,7 +367,7 @@ flowchart LR
 | `measureNumber` | `int` | `1` |
 | `noteCount` | `int` | `1` |
 
-##### `CompiledUniverseV2` (`L180`) — Unified 3pp.v2 branched CSR-IVF float16 DNA index (~8.9 MB at 43.8k inst + 25k ensemble).
+##### `CompiledUniverseV2` (`L241`) — Unified 3pp.v2 branched CSR-IVF float16 DNA index (~8.9 MB at 43.8k inst + 25k ensemble).
 
 | Field | Type | Default |
 |---|---|---|
@@ -350,48 +381,64 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `ramBytes` | **public** | `L191` | `3` | `() -> int` | - |
-| `queryBranchedPerIdiom` | **public** | `L204` | `6` | `(qRaw48, instId, basisMask, similarityTau, topK) -> np.ndarray` | Query 3pp.v2 with unpitched mask + Empirical-Bayes family shrinkage alpha=N/(N+250). |
+| `ramBytes` | **public** | `L252` | `3` | `() -> int` | - |
+| `queryBranchedPerIdiom` | **public** | `L265` | `15` | `(qRaw48, instId, basisMask, similarityTau, topK) -> np.ndarray` | Query 3pp.v2 with unpitched mask + continuous EB shrinkage (self excluded from famPool). |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_resolveFromGmProgram` | internal | `L94` | `6` | `(midiProgram) -> int` | Map 1-based GM program [1..128] to canonical uint8 instrument ID (0 if unmapped). |
-| `resolveCanonicalInstrumentId` | **public** | `L109` | `8` | `(nameOrId, midiProgram, isDrumChannel) -> int` | Resolve instrument name/id or 1-based GM program to canonical uint8 ID in [1..18] (0 if unknown). |
-| `applyInstrumentFeatureMask` | **public** | `L127` | `3` | `(vec48, instId) -> np.ndarray` | Apply rhythmic-only mask for unpitched_percussion (instId=18); identity for pitched instruments [1..17]. |
-| `empiricalBayesAlpha` | **public** | `L135` | `1` | `(instPartitionCount, priorStrength) -> float` | Empirical-Bayes instrument shrinkage weight alpha = N / (N + 250) in [0, 1). |
-| `shrinkToFamilySimilarity` | **public** | `L141` | `2` | `(instSim, familySim, instPartitionCount, priorStrength, shrinkThreshold) -> np.ndarray \| float` | Shrink sparse instrument partition similarity toward family similarity when N_inst < 400. |
-| `isTierAGlobalPd` | **public** | `L155` | `5` | `(deathYear, pubYear, isCc0) -> bool` | Strict Tier-A Global Public Domain gate: CC0 OR (composer d. <= 1955 AND first pub <= 1930). |
-| `_scorePoolPerIdiom` | internal | `L229` | `6` | `(idx, qRaw48, poolIdx, basisMask, similarityTau, topK) -> np.ndarray` | - |
-| `_selectDiverseCap` | internal | `L253` | `3` | `(vecs48, indices, cap) -> np.ndarray` | Deterministic greedy farthest-point prototype subsampling capped at <= cap. |
-| `auditCoverageFloor` | **public** | `L272` | `5` | `(records) -> dict[int, tuple[int, int, bool]]` | Audit K>=5 pioneer composers across >=4 eras as a MINIMUM FLOOR (never a hard cap). |
-| `_filterEligibleRows` | internal | `L287` | `6` | `(records) -> tuple[list[int], int, int]` | - |
-| `_capByInstrumentAndComposer` | internal | `L302` | `4` | `(rawVec48, records, eligible, perComposerCap) -> np.ndarray` | - |
-| `_extractRecordMetaArrays` | internal | `L325` | `6` | `(keptRecs) -> tuple[list[str], list[str], np.ndarray, np.ndarray, np.ndarray, np.ndarray, np...` | - |
-| `_buildV2CsrIndex` | internal | `L347` | `3` | `(rawVec48, bitstringsU64, mortonU24, selected, keptRecs, digest) -> tuple[CSRHotIndex, np.nd...` | - |
-| `compileUniverseV2` | **public** | `L380` | `8` | `(rawVec48, bitstringsU64, mortonU24, records, perComposerCap, digest, ensemblePrototypesFp16...` | Compile branched 3pp.v2 CSR-IVF float16 universe: Tier-A PD only, 0% holdout, K>=5 floor, <=250/composer cap. |
+| `_foldAccents` | internal | `L124` | `3` | `(text) -> str` | - |
+| `_normalizeComposerKey` | internal | `L129` | `1` | `(value) -> str` | - |
+| `_resolveFromGmProgram` | internal | `L133` | `9` | `(midiProgram) -> int` | Map 1-based GM program [1..128] (plus 0-based grand piano 0->1) to canonical uint8 ID (0 if unmapped). |
+| `resolveCanonicalInstrumentId` | **public** | `L149` | `9` | `(nameOrId, midiProgram, isDrumChannel) -> int` | Resolve instrument name/id (with NFKD accent folding) or GM program to canonical ID in [1..18] (0 if unknown). |
+| `applyInstrumentFeatureMask` | **public** | `L171` | `3` | `(vec48, instId) -> np.ndarray` | Apply rhythmic-only mask for unpitched_percussion (instId=18); copy-consistent for [1..17]. |
+| `empiricalBayesAlpha` | **public** | `L179` | `1` | `(instPartitionCount, priorStrength) -> float` | Empirical-Bayes instrument shrinkage weight alpha = N / (N + 250) in [0, 1). |
+| `shrinkToFamilySimilarity` | **public** | `L185` | `6` | `(instSim, familySim, instPartitionCount, priorStrength, shrinkThreshold) -> np.ndarray \| float` | Continuously shrink sparse instrument similarity toward family similarity on [0, shrinkThreshold]. |
+| `isTierAGlobalPd` | **public** | `L210` | `12` | `(deathYear, pubYear, isCc0) -> bool` | Strict Tier-A Global Public Domain gate: CC0 OR (death <= 1955 AND pub <= 1930 when known, years > 0). |
+| `_computeRhythmicMaskedDistMatrix` | internal | `L306` | `3` | `(idx, qRaw48, basisMask, poolIdx) -> np.ndarray` | - |
+| `_scorePoolPerIdiom` | internal | `L325` | `6` | `(idx, qRaw48, poolIdx, basisMask, similarityTau, topK, rhythmicOnly) -> np.ndarray` | - |
+| `_selectDiverseCap` | internal | `L354` | `6` | `(vecs48, indices, cap) -> np.ndarray` | Deterministic greedy farthest-point prototype subsampling capped at <= cap (NaN & cap<=0 safe). |
+| `auditCoverageFloor` | **public** | `L382` | `9` | `(records) -> dict[int, tuple[int, int, bool]]` | Audit K>=5 pioneer composers across >=4 eras for all 18 canonical instruments (ignores empty metadata). |
+| `_filterEligibleRows` | internal | `L402` | `6` | `(records) -> tuple[list[int], int, int]` | - |
+| `_capByInstrumentAndComposer` | internal | `L419` | `8` | `(rawVec48, records, eligible, perComposerCap) -> np.ndarray` | - |
+| `_extractRecordMetaArrays` | internal | `L448` | `6` | `(keptRecs) -> tuple[list[str], list[str], np.ndarray, np.ndarray, np.ndarray, np.ndarray, np...` | - |
+| `_buildV2CsrIndex` | internal | `L472` | `3` | `(rawVec48, bitstringsU64, mortonU24, selected, keptRecs, digest) -> tuple[CSRHotIndex, np.nd...` | - |
+| `_validateCompileInputs` | internal | `L505` | `13` | `(rawVec48, bitstringsU64, mortonU24, nRec, ensemblePrototypesFp16) -> None` | - |
+| `compileUniverseV2` | **public** | `L526` | `5` | `(rawVec48, bitstringsU64, mortonU24, records, perComposerCap, digest, ensemblePrototypesFp16...` | Compile branched 3pp.v2 CSR-IVF float16 universe: Tier-A PD only, 0% holdout, K>=5 floor, <=250/composer cap. |
 
 ### `engine/dna/LaplaceShard.py`
 
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_NON_VIBRATO_TOKENS` | `L11` | `('piano', 'harpsichord', 'organ', 'harp', 'celesta', 'percussion', 'timpani', 'marimba', 'vibraphone', 'xylophone', 'glockenspiel', 'drum', 'clavinet', 'cymbal', 'snare', 'kick')` |
+
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_findAttackPeakIdx` | internal | `L14` | `5` | `(smooth, peakVal, frameSec) -> int` | - |
-| `_truncateDecaySegment` | internal | `L27` | `6` | `(seg, anchorVal, floor) -> np.ndarray` | Truncate at either: |
-| `_estimateBandDampingSigma` | internal | `L48` | `6` | `(env, frameSec) -> float` | Estimate exponential decay damping rate sigma <= 0 (in 1/s) from a harmonic band's non-negative magnitude envelope env(t) by fitting ln(e... |
-| `_estimateBandVibratoDomega` | internal | `L90` | `5` | `(V, centerBin, binsPerOctave) -> float` | Phase-invariant instantaneous frequency modulation estimate (in semitones RMS) computed from local sub-semitone CQT centroid motion acros... |
-| `_resolveCqtMatrix` | internal | `L121` | `7` | `(barAudio, ccfg, precomputedCqt) -> np.ndarray \| None` | - |
-| `_estimateLeadF0` | internal | `L134` | `2` | `(barNotes, V, ccfg, fmin) -> float` | - |
-| `_extractHarmonicBands` | internal | `L147` | `3` | `(V, f0, ccfg, fmin, frameSec) -> tuple[list[float], list[float], list[float]]` | - |
-| `_computeOnsetSharpness` | internal | `L177` | `4` | `(V) -> float` | - |
-| `extractLaplaceShard` | **public** | `L186` | `8` | `(barAudio, sampleRate, barNotes, cqtCfg, precomputedCqt, recMap, instrumentId) -> LaplaceCom...` | Extract a phase-invariant 3D Laplace s-plane acoustic shard across K=8 harmonic bands for one (bar, instrument) window. |
-| `_collectCalibratedStats` | internal | `L230` | `6` | `(barNotes, recMap, instrumentId) -> tuple[list[list[float]], list[float]]` | - |
-| `_computeFallbackMagnitudes` | internal | `L250` | `8` | `(calH, meanVel) -> list[float]` | - |
-| `_computeNoteArticulationStats` | internal | `L260` | `2` | `(barNotes) -> tuple[float, float, float, float, float]` | - |
-| `_symbolicFallbackShard` | internal | `L278` | `5` | `(barNotes, recMap, instrumentId) -> LaplaceComplexShard` | Calibrated Laplace pole approximation when packing symbolic-only reference bars. |
-| `complexShardDistance` | **public** | `L319` | `2` | `(a, b) -> float` | Normalized phase-invariant distance in complex Laplace pole space C^8 + onset sharpness, strictly bounded in [0.0, 1.0]. |
+| `_midiToHz` | internal | `L31` | `1` | `(midiPitch) -> float` | - |
+| `_cqtFrequencies` | internal | `L35` | `1` | `(nBins, fmin, binsPerOctave) -> np.ndarray` | - |
+| `_isNonVibratoInstrument` | internal | `L39` | `4` | `(instrumentId, barNotes) -> bool` | - |
+| `_findFirstLocalPeak` | internal | `L45` | `11` | `(smooth, limit, thresh) -> int \| None` | - |
+| `_findAttackPeakIdx` | internal | `L58` | `6` | `(smooth, peakVal, frameSec) -> int` | - |
+| `_truncateDecaySegment` | internal | `L79` | `14` | `(seg, anchorVal, floor) -> np.ndarray` | Truncate at either: |
+| `_estimateBandDampingSigma` | internal | `L111` | `9` | `(env, frameSec) -> float` | Estimate exponential decay damping rate sigma <= 0 (in 1/s) from a harmonic band's non-negative magnitude envelope env(t) [T] by fitting... |
+| `_estimateBandVibratoDomega` | internal | `L157` | `10` | `(V, centerBin, binsPerOctave) -> float` | Phase-invariant instantaneous frequency modulation estimate (in semitones RMS) computed from symmetric +-1 bin local peak-centered CQT ce... |
+| `_resolveCqtMatrix` | internal | `L198` | `8` | `(barAudio, ccfg, precomputedCqt) -> np.ndarray \| None` | - |
+| `_inferBarWindow` | internal | `L213` | `12` | `(barNotes, V, ccfg, barStartSec, barEndSec) -> tuple[float, float]` | - |
+| `_estimateLeadF0` | internal | `L233` | `5` | `(barNotes, V, ccfg, fmin, barStartSec, barEndSec) -> float` | - |
+| `_extractHarmonicBands` | internal | `L256` | `4` | `(V, f0, ccfg, fmin, frameSec) -> tuple[list[float], list[float], list[float]]` | - |
+| `_computeOnsetSharpness` | internal | `L291` | `7` | `(V) -> float` | Energy-normalized attack transient sharpness in [0, 1]. |
+| `extractLaplaceShard` | **public** | `L325` | `10` | `(barAudio, sampleRate, barNotes, cqtCfg, precomputedCqt, recMap, instrumentId, barStartSec,...` | Extract a phase-invariant 3D Laplace s-plane acoustic shard across K=8 harmonic bands for one (bar, instrument) window. |
+| `_collectCalibratedStats` | internal | `L382` | `12` | `(barNotes, recMap, instrumentId) -> tuple[list[list[float]], list[float]]` | - |
+| `_computeFallbackMagnitudes` | internal | `L407` | `8` | `(calH, meanVel) -> list[float]` | - |
+| `_computeNoteArticulationStats` | internal | `L416` | `5` | `(barNotes, barStartSec, barEndSec) -> tuple[float, float, float, float, float]` | - |
+| `_applyHarmonicCeiling` | internal | `L438` | `6` | `(mags, sigmas, domegas, f0, ccfg) -> tuple[list[float], list[float], list[float]]` | - |
+| `_symbolicFallbackShard` | internal | `L462` | `9` | `(barNotes, recMap, instrumentId, cqtCfg, barStartSec, barEndSec) -> LaplaceComplexShard` | Calibrated Laplace pole approximation when packing symbolic-only reference bars. |
+| `complexShardDistance` | **public** | `L526` | `8` | `(a, b) -> float` | Normalized phase-invariant distance in complex Laplace pole space C^8 + onset sharpness, strictly bounded in [0.0, 1.0]. Rejects non-fini... |
 
 ### `engine/dna/VEBUniverse.py`
 
@@ -399,12 +446,15 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `BLACKBOX_SCHEMA_VERSION` | `L34` | `'3pp.v1'` |
-| `_UNIVERSE_SCHEMA_SQL` | `L36` | `'\nCREATE TABLE IF NOT EXISTS universe_manifest (\n    id INTEGER PRIMARY KEY CHECK (id = 1),\n    schema_version TEXT NOT NULL,\n    compiled_at_utc TEXT NOT NULL,\n    preset_name TEXT NOT NULL,\n    codec_profile T...` |
+| `BLACKBOX_SCHEMA_VERSION` | `L26` | `'3pp.v2'` |
+| `_LEGACY_SCHEMA_VERSION` | `L27` | `'3pp.v1'` |
+| `_SUPPORTED_SCHEMA_VERSIONS` | `L28` | `frozenset((_LEGACY_SCHEMA_VERSION, BLACKBOX_SCHEMA_VERSION))` |
+| `_SQL_IN_CHUNK_SIZE` | `L29` | `500` |
+| `_UNIVERSE_SCHEMA_SQL` | `L31` | `'\nCREATE TABLE IF NOT EXISTS universe_manifest (\n    id INTEGER PRIMARY KEY CHECK (id = 1),\n    schema_version TEXT NOT NULL,\n    compiled_at_utc TEXT NOT NULL,\n    preset_name TEXT NOT NULL,\n    codec_profile T...` |
 
 #### Classes & Complete Data Contracts
 
-##### `UniverseManifest(CamelModel)` (`L76`)
+##### `UniverseManifest(CamelModel)` (`L67`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -417,7 +467,7 @@ flowchart LR
 | `styleCounts` | `dict[str, int]` | `Field(default_factory=dict)` |
 | `sha256Digest` | `str` | `-` |
 
-##### `UniverseQueryHit(CamelModel)` (`L87`)
+##### `UniverseQueryHit(CamelModel)` (`L78`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -431,30 +481,38 @@ flowchart LR
 | `exemplarHint` | `str` | `-` |
 | `node` | `BarFootprintNode` | `-` |
 
-##### `DNAUniverseStore` (`L107`) — Invariant, pre-compiled hot local blackbox store for Stage 3++ Music DNA (3pp.v1 + CSR-IVF).
+##### `DNAUniverseStore` (`L168`) — Invariant, pre-compiled hot local blackbox store for Stage 3++ Music DNA (3pp.v2 + CSR-IVF).
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__init__` | **public** | `L110` | `3` | `(dbPath) -> None` | - |
-| `_fileSig` | internal | `L121` | `7` | `() -> tuple[int, int, int, int]` | - |
-| `_connectRead` | internal | `L133` | `1` | `() -> Iterator[sqlite3.Connection]` | - |
-| `_connect` | internal | `L141` | `2` | `() -> Iterator[sqlite3.Connection]` | - |
-| `writeCompiledUniverse` | **public** | `L154` | `5` | `(nodesWithHints, styleCatalog, presetName, codecProfile) -> UniverseManifest` | Atomically replace the blackbox store with freshly compiled bar footprints. |
-| `readManifest` | **public** | `L248` | `2` | `() -> UniverseManifest \| None` | - |
-| `verifyIntegrity` | **public** | `L261` | `6` | `() -> bool` | Recompute SHA-256 over all compiled binary nodes and verify against manifest (cached per file sig). |
-| `_buildCsrFromSqlite` | internal | `L284` | `13` | `(manifest) -> CSRHotIndex` | - |
-| `loadHotIndex` | **public** | `L318` | `6` | `() -> int` | Load compiled binary blackbox into RAM as a compact float16 CSR-IVF index (<8 ms cached). |
-| `_fetchHintsAndBlobs` | internal | `L333` | `5` | `(nodeIds) -> dict[int, tuple[str, bytes]]` | - |
-| `_fetchHintsOnly` | internal | `L345` | `5` | `(nodeIds) -> dict[int, str]` | - |
-| `queryBatchForSolver` | **public** | `L357` | `11` | `(nodes, basisMask, similarityTau, nprobe, topK) -> tuple[np.ndarray, tuple[str, ...], l...` | Vectorized single-GEMM symbolic batch query (wComplex=0.0) for solveSongDna. |
-| `queryMaskedUniverse` | **public** | `L388` | `11` | `(queryNode, basisMask, topK, vebKeyRadius, wSym, wComplex) -> list[UniverseQueryHit]` | Masked Joint Universe Lookup via CSR-IVF float16 single-GEMM + lazy top-K hydration. |
+| `__init__` | **public** | `L171` | `3` | `(dbPath) -> None` | - |
+| `_fileSig` | internal | `L182` | `7` | `() -> tuple[int, int, int, int]` | - |
+| `_connectRead` | internal | `L189` | `1` | `() -> Iterator[sqlite3.Connection]` | - |
+| `_connect` | internal | `L198` | `2` | `() -> Iterator[sqlite3.Connection]` | - |
+| `_prepareCompiledPayload` | internal | `L212` | `6` | `(nodesWithHints, styleCatalog) -> tuple[list[tuple[int, str, str, str]], list[tuple], d...` | - |
+| `writeCompiledUniverse` | **public** | `L266` | `4` | `(nodesWithHints, styleCatalog, presetName, codecProfile) -> UniverseManifest` | Atomically replace SQLite blackbox and CSR cache (rolls back DB if cache write fails). |
+| `readManifest` | **public** | `L309` | `2` | `() -> UniverseManifest \| None` | - |
+| `_verifyLegacyV1` | internal | `L322` | `6` | `(conn, manifest) -> bool` | - |
+| `_verifyFullV2` | internal | `L339` | `4` | `(conn, manifest) -> bool` | - |
+| `verifyIntegrity` | **public** | `L351` | `7` | `() -> bool` | Recompute SHA-256 over manifest, style_catalog, and all node columns (cached per file sig). |
+| `_buildCsrFromSqlite` | internal | `L365` | `12` | `(manifest) -> CSRHotIndex` | - |
+| `loadHotIndex` | **public** | `L396` | `6` | `() -> int` | Load compiled binary blackbox into RAM as a compact float16 CSR-IVF index (always checks _fileSig). |
+| `_fetchHintsAndBlobs` | internal | `L411` | `6` | `(nodeIds) -> dict[int, tuple[str, bytes]]` | - |
+| `_fetchHintsOnly` | internal | `L428` | `6` | `(nodeIds) -> dict[int, str]` | - |
+| `queryBatchForSolver` | **public** | `L445` | `10` | `(nodes, basisMask, similarityTau, nprobe, topK) -> tuple[np.ndarray, tuple[str, ...], l...` | Vectorized symbolic batch query (wComplex=0.0) for solveSongDna; auto-reloads on disk change. |
+| `queryMaskedUniverse` | **public** | `L475` | `14` | `(queryNode, basisMask, topK, vebKeyRadius, wSym, wComplex) -> list[UniverseQueryHit]` | Masked Joint Universe Lookup via CSR-IVF + hybrid complex shortlist + lazy top-K hydration. |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_splitU64` | internal | `L99` | `1` | `(u64) -> tuple[int, int, int]` | - |
-| `_joinU64` | internal | `L103` | `1` | `(b1, b2, b3) -> int` | - |
+| `_splitU64` | internal | `L90` | `1` | `(u64) -> tuple[int, int, int]` | - |
+| `_joinU64` | internal | `L94` | `1` | `(b1, b2, b3) -> int` | - |
+| `_simhashBatch` | internal | `L98` | `2` | `(x, h, c, w) -> np.ndarray` | - |
+| `_extractU64Column` | internal | `L106` | `3` | `(rows, rawVec48, schemaVersion) -> np.ndarray` | - |
+| `_updateLenBytes` | internal | `L115` | `1` | `(hasher, data) -> None` | - |
+| `_computeFullDigest` | internal | `L120` | `6` | `(schemaVersion, presetName, codecProfile, totalNodes, blackboxMode, styleCountsJson, catalog...` | Compute tamper-evident SHA-256 over manifest, style_catalog, and ALL compiled_bar_nodes columns. |
+| `_decodeNodeBlobs` | internal | `L148` | `5` | `(rows) -> np.ndarray` | Decompress and strictly validate every packed_blob against VEBTree._PACKED_STRUCT. |
 
 ---
 

@@ -33,91 +33,100 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `1` module(s) (`GaussNewtonSolver.py`)
-- **Graphify Community Membership**: `Community 13`, `Community 53`
-- **Live AST Footprint**: `10` Graphify symbol nodes, `88` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 20`, `Community 58`
+- **Live AST Footprint**: `19` Graphify symbol nodes, `189` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_spectral_EigenNewton_py["EigenNewton.py (10)"]
-    UP_engine_spectral_EigenModels_py["EigenModels.py (3)"]
+    UP_engine_spectral_EigenNewton_py["EigenNewton.py (8)"]
+    UP_engine_export_MuseScoreAdapter_py["MuseScoreAdapter.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_spectral_GaussNewtonSolver_py["GaussNewtonSolver.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (8)"]
     DN_engine_Config_py["Config.py (7)"]
-    DN_engine_calibration_DeTailStore_py["DeTailStore.py (6)"]
+    DN_engine_Schema_py["Schema.py (7)"]
+    DN_engine_spectral_EigenModels_py["EigenModels.py (6)"]
+    DN_engine_calibration_DeTailBasis_py["DeTailBasis.py (3)"]
     DN_engine_synthesis_SphereManifold_py["SphereManifold.py (3)"]
+    DN_engine_calibration_DeTailStore_py["DeTailStore.py (1)"]
   end
   UP_engine_spectral_EigenNewton_py --> OW_engine_spectral_GaussNewtonSolver_py
-  UP_engine_spectral_EigenModels_py --> OW_engine_spectral_GaussNewtonSolver_py
-  OW_engine_spectral_GaussNewtonSolver_py --> DN_engine_Schema_py
+  UP_engine_export_MuseScoreAdapter_py --> OW_engine_spectral_GaussNewtonSolver_py
   OW_engine_spectral_GaussNewtonSolver_py --> DN_engine_Config_py
-  OW_engine_spectral_GaussNewtonSolver_py --> DN_engine_calibration_DeTailStore_py
+  OW_engine_spectral_GaussNewtonSolver_py --> DN_engine_Schema_py
+  OW_engine_spectral_GaussNewtonSolver_py --> DN_engine_spectral_EigenModels_py
   OW_engine_spectral_GaussNewtonSolver_py --> DN_engine_synthesis_SphereManifold_py
+  OW_engine_spectral_GaussNewtonSolver_py --> DN_engine_calibration_DeTailBasis_py
+  OW_engine_spectral_GaussNewtonSolver_py --> DN_engine_calibration_DeTailStore_py
 ```
 
 ### Upstream Callers & Importers (`engine/`)
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/spectral/EigenNewton.py` | `10` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
-| `engine/spectral/EigenModels.py` | `3` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
+| `engine/spectral/EigenNewton.py` | `8` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
+| `engine/export/MuseScoreAdapter.py` | `3` | [53-Virtual-Acoustic-Layer-And-MuseScore-Adapter](53-Virtual-Acoustic-Layer-And-MuseScore-Adapter.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `8` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/Config.py` | `7` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `engine/calibration/DeTailStore.py` | `6` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `engine/Schema.py` | `7` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/spectral/EigenModels.py` | `6` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
+| `engine/calibration/DeTailBasis.py` | `3` | [01-Architecture-Overview](01-Architecture-Overview.md) |
 | `engine/synthesis/SphereManifold.py` | `3` | [37-Sphere-Emotional-Manifold](37-Sphere-Emotional-Manifold.md) |
+| `engine/calibration/DeTailStore.py` | `1` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 
 ### Verifying Test Suites (`tests/`)
 
-- **Indirectly verified**: exercised via end-to-end pipeline suites (`test_export_roundtrip.py`, `test_stage3b_heatmap_and_ensemble.py`, `test_wp1_stateless_dual_sphere.py`).
+| Test Suite | Graphify Reference Edges |
+|---|---:|
+| `tests/test_gauss_newton_unit.py` | `23` |
+| `tests/test_cp4b_core_acoustics_unit.py` | `5` |
+| `tests/test_musescore_adapter_unit.py` | `3` |
+| `tests/test_eigen_models_unit.py` | `1` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/GaussNewtonSolver.py` | `engine.spectral.GaussNewtonSolver` | `288` | `7` | `C53` | `88` | `0` | `1` | `2` / `5` |
+| `engine/spectral/GaussNewtonSolver.py` | `engine.spectral.GaussNewtonSolver` | `405` | `11` | `C58` | `189` | `1` | `0` | `2` / `15` |
 
 ### `engine/spectral/GaussNewtonSolver.py`
 
-#### Classes & Complete Data Contracts
+#### Module Constants
 
-##### `GaussNewtonAcousticSolution(CamelModel)` (`L14`) — Result of local Inner Continuous Gauss-Newton (TRF) acoustic alignment.
-
-| Field | Type | Default |
-|---|---|---|
-| `alphaDry` | `float` | `-` |
-| `betaWet` | `float` | `-` |
-| `lowShelfDb` | `float` | `-` |
-| `midGainDb` | `float` | `-` |
-| `trebleShelfDb` | `float` | `-` |
-| `velocityGamma` | `float` | `-` |
-| `objectiveBefore` | `float` | `-` |
-| `objectiveAfter` | `float` | `-` |
-| `relativeImprovementPct` | `float` | `-` |
-| `iterations` | `int` | `-` |
-| `converged` | `bool` | `-` |
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_MIX_GAMMA_EPS` | `L15` | `0.0001` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_cqt3bandEqCurve` | internal | `L30` | `1` | `(cqtFreqsHz, lowDb, midDb, trebleDb) -> np.ndarray` | Smooth differentiable 3-band EQ magnitude response across CQT frequency bins (264 bins, A0..C8). |
-| `optimizeContinuousAcousticsGaussNewton` | **public** | `L46` | `5` | `(vObs, vSynDry, vSynWet, cqtFreqsHz, codecWeights, maxTimeSamples) -> GaussNewtonAcousticSol...` | Inner Continuous Gauss-Newton (Trust-Region Reflective Nonlinear Least Squares) Optimizer: |
-| `applyGaussNewtonToMixTarget` | **public** | `L156` | `1` | `(mix, gn) -> VirtualAcousticMixTarget` | Fuse continuous Gauss-Newton optimal EQ & wet/dry balance into the MuseScore Mix Target. |
-| `_paintNoteIntoMultiBasis` | internal | `L176` | `7` | `(n, multiBasis, hDryByD, hTailByD, nFrames, fsec) -> None` | - |
-| `_projectMultiDynamicBasis` | internal | `L207` | `5` | `(notes, vObs, multiBasis, cqtCfg) -> tuple[np.ndarray, np.ndarray]` | - |
-| `_projectSingleBasis` | internal | `L231` | `7` | `(notes, vObs, wSustain, wTail, keys, cqtCfg) -> tuple[np.ndarray, np.ndarray]` | - |
-| `_fastProjectGraphBasis` | internal | `L273` | `3` | `(notes, vObs, wSustain, wTail, keys, cqtCfg, multiBasis) -> tuple[np.ndarray, np.ndarray]` | Fast `float64` CQT forward projection using 3-dynamic (`p`, `mf`, `f`) velocity-interpolated calibrated MuseSounds De-Tail basis template... |
+| `_mixPowerSafe` | internal | `L18` | `1` | `(mix, gamma) -> np.ndarray` | Smooth eps-floored power `(max(0, mix) + eps)**gamma - eps**gamma` avoiding Jacobian singularity for gamma < 1. |
+| `_resolveEffectiveHallRt60` | internal | `L24` | `8` | `(hallProfile, defaultRt60) -> float` | - |
+| `_causalHallTail` | internal | `L38` | `4` | `(vDry, fsec, rt60Sec) -> np.ndarray` | Strictly causal 1-frame-delayed exponential hall reverberation tail parameterized by RT60. |
+| `_cqt3bandEqCurve` | internal | `L47` | `1` | `(cqtFreqsHz, lowDb, midDb, trebleDb) -> np.ndarray` | Smooth differentiable 3-band EQ magnitude response across CQT frequency bins. |
+| `_blockAverageTime` | internal | `L63` | `3` | `(mat, maxTimeSamples) -> np.ndarray` | Downsample `[F, T]` along time into `<= maxTimeSamples` blocks while preserving trailing frames. |
+| `_sanitizeNonNeg2d` | internal | `L78` | `1` | `(mat, nBins, tLen) -> np.ndarray` | Slice `[nBins, tLen]`, replace NaN/Inf with 0.0, and clamp negative noise to 0.0. |
+| `_unconvergedSolution` | internal | `L84` | `1` | `(objVal, alphaDry) -> GaussNewtonAcousticSolution` | - |
+| `_prepareGaussNewtonInputs` | internal | `L101` | `11` | `(vObs, vSynDry, vSynWet, cqtFreqsHz, codecWeights, maxTimeSamples) -> tuple[np.ndarray, np.n...` | - |
+| `optimizeContinuousAcousticsGaussNewton` | **public** | `L143` | `8` | `(vObs, vSynDry, vSynWet, cqtFreqsHz, codecWeights, maxTimeSamples) -> GaussNewtonAcousticSol...` | Inner Continuous Gauss-Newton (Trust-Region Reflective Nonlinear Least Squares) Optimizer: |
+| `applyGaussNewtonToMixTarget` | **public** | `L228` | `4` | `(mix, gn) -> VirtualAcousticMixTarget` | Fuse converged Gauss-Newton optimal EQ & wet/dry balance into the MuseScore Mix Target. |
+| `_noteEffectiveVelocity` | internal | `L254` | `4` | `(n) -> float` | Consistent positive raw-velocity lookup across multi-basis and single-basis projections. |
+| `_lookupStrictColumn` | internal | `L261` | `6` | `(keyMap, instId, pitch) -> int \| None` | Strict `(instrumentId, midiPitch)` lookup with piano LH/RH-only fallback (never hijacks orchestral timbres). |
+| `_buildCausalNoteEnvelopes` | internal | `L273` | `2` | `(vel, durF, tailF, fsec, tailDecaySec) -> tuple[np.ndarray, np.ndarray \| None]` | Duration-scaled sustain decay & continuous release tail (zero release jump). |
+| `_paintNoteIntoMultiBasis` | internal | `L288` | `8` | `(n, multiBasis, hDryByD, hTailByD, nFrames, fsec) -> None` | - |
+| `_projectMultiDynamicBasis` | internal | `L318` | `7` | `(notes, vObs, multiBasis, cqtCfg, rt60Sec) -> tuple[np.ndarray, np.ndarray]` | - |
+| `_projectSingleBasis` | internal | `L348` | `8` | `(notes, vObs, wSustain, wTail, keys, cqtCfg, rt60Sec) -> tuple[np.ndarray, np.ndarray]` | - |
+| `_fastProjectGraphBasis` | internal | `L388` | `3` | `(notes, vObs, wSustain, wTail, keys, cqtCfg, multiBasis, hallProfile) -> tuple[np.ndarray, n...` | Fast `float64` CQT forward projection using 3-dynamic (`p`, `mf`, `f`) velocity-interpolated calibrated MuseSounds De-Tail basis template... |
 
 ---
 

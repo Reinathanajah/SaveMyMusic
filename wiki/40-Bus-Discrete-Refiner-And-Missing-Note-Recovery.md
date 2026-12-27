@@ -33,83 +33,84 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`BusDiscreteRefiner.py, BusMissingNoteRecovery.py`)
-- **Graphify Community Membership**: `Community 56`
-- **Live AST Footprint**: `27` Graphify symbol nodes, `220` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 10`, `Community 38`, `Community 52`
+- **Live AST Footprint**: `44` Graphify symbol nodes, `433` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_synthesis_BusInnerSolver_py["BusInnerSolver.py (3)"]
-    UP_engine_synthesis_DualClockBus_py["DualClockBus.py (2)"]
-    UP_engine_synthesis_BusFeatureExtract_py["BusFeatureExtract.py (1)"]
+    UP_engine_synthesis_BusFeatureExtract_py["BusFeatureExtract.py (3)"]
+    UP_engine_synthesis_BusInnerSolver_py["BusInnerSolver.py (2)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_synthesis_BusDiscreteRefiner_py["BusDiscreteRefiner.py"]
     OW_engine_synthesis_BusMissingNoteRecovery_py["BusMissingNoteRecovery.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_synthesis_BusPhysics_py["BusPhysics.py (20)"]
-    DN_engine_synthesis_BusModels_py["BusModels.py (19)"]
-    DN_engine_Schema_py["Schema.py (17)"]
-    DN_engine_Config_py["Config.py (5)"]
-    DN_engine_calibration_DeTailStore_py["DeTailStore.py (4)"]
+    DN_engine_Schema_py["Schema.py (31)"]
+    DN_engine_synthesis_BusModels_py["BusModels.py (30)"]
+    DN_engine_synthesis_BusPhysics_py["BusPhysics.py (26)"]
+    DN_engine_Config_py["Config.py (9)"]
     DN_engine_ingress_HallReverb_py["HallReverb.py (4)"]
+    DN_engine_spectral_HotSpectralDB_py["HotSpectralDB.py (4)"]
   end
   UP_engine_synthesis_BusInnerSolver_py --> OW_engine_synthesis_BusDiscreteRefiner_py
-  UP_engine_synthesis_DualClockBus_py --> OW_engine_synthesis_BusDiscreteRefiner_py
-  UP_engine_synthesis_BusFeatureExtract_py --> OW_engine_synthesis_BusDiscreteRefiner_py
-  OW_engine_synthesis_BusDiscreteRefiner_py --> DN_engine_synthesis_BusPhysics_py
   OW_engine_synthesis_BusDiscreteRefiner_py --> DN_engine_synthesis_BusModels_py
+  OW_engine_synthesis_BusDiscreteRefiner_py --> DN_engine_synthesis_BusPhysics_py
   OW_engine_synthesis_BusDiscreteRefiner_py --> DN_engine_Schema_py
   OW_engine_synthesis_BusDiscreteRefiner_py --> DN_engine_Config_py
-  OW_engine_synthesis_BusDiscreteRefiner_py --> DN_engine_calibration_DeTailStore_py
   OW_engine_synthesis_BusDiscreteRefiner_py --> DN_engine_ingress_HallReverb_py
+  OW_engine_synthesis_BusDiscreteRefiner_py --> DN_engine_spectral_HotSpectralDB_py
   OW_engine_synthesis_BusDiscreteRefiner_py --> OW_engine_synthesis_BusMissingNoteRecovery_py
+  UP_engine_synthesis_BusFeatureExtract_py --> OW_engine_synthesis_BusMissingNoteRecovery_py
   OW_engine_synthesis_BusMissingNoteRecovery_py --> DN_engine_Schema_py
   OW_engine_synthesis_BusMissingNoteRecovery_py --> DN_engine_synthesis_BusModels_py
   OW_engine_synthesis_BusMissingNoteRecovery_py --> DN_engine_synthesis_BusPhysics_py
+  OW_engine_synthesis_BusMissingNoteRecovery_py --> DN_engine_Config_py
 ```
 
 ### Upstream Callers & Importers (`engine/`)
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/synthesis/BusInnerSolver.py` | `3` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
-| `engine/synthesis/DualClockBus.py` | `2` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
-| `engine/synthesis/BusFeatureExtract.py` | `1` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
+| `engine/synthesis/BusFeatureExtract.py` | `3` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
+| `engine/synthesis/BusInnerSolver.py` | `2` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/synthesis/BusPhysics.py` | `20` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
-| `engine/synthesis/BusModels.py` | `19` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
-| `engine/Schema.py` | `17` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/Config.py` | `5` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `engine/calibration/DeTailStore.py` | `4` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `engine/Schema.py` | `31` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/synthesis/BusModels.py` | `30` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/synthesis/BusPhysics.py` | `26` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/Config.py` | `9` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/ingress/HallReverb.py` | `4` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
-| `engine/synthesis/BusInnerSolver.py` | `4` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
-| `engine/spectral/HotSpectralDB.py` | `2` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
-| `engine/spectral/EigenNewton.py` | `1` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
+| `engine/spectral/HotSpectralDB.py` | `4` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
+| `engine/synthesis/BusGramSolver.py` | `3` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
+| `engine/calibration/DeTailBasis.py` | `1` | [01-Architecture-Overview](01-Architecture-Overview.md) |
+| `engine/calibration/DeTailStore.py` | `1` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 
 ### Verifying Test Suites (`tests/`)
 
-- **Indirectly verified**: exercised via end-to-end pipeline suites (`test_export_roundtrip.py`, `test_stage3b_heatmap_and_ensemble.py`, `test_wp1_stateless_dual_sphere.py`).
+| Test Suite | Graphify Reference Edges |
+|---|---:|
+| `tests/test_bus_missing_note_unit.py` | `35` |
+| `tests/test_bus_discrete_refiner_unit.py` | `23` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/BusDiscreteRefiner.py` | `engine.synthesis.BusDiscreteRefiner` | `377` | `15` | `C56` | `143` | `0` | `1` | `0` / `7` |
-| `engine/synthesis/BusMissingNoteRecovery.py` | `engine.synthesis.BusMissingNoteRecovery` | `323` | `14` | `C56` | `77` | `0` | `0` | `0` / `10` |
+| `engine/synthesis/BusDiscreteRefiner.py` | `engine.synthesis.BusDiscreteRefiner` | `467` | `14` | `C10` | `259` | `0` | `1` | `0` / `17` |
+| `engine/synthesis/BusMissingNoteRecovery.py` | `engine.synthesis.BusMissingNoteRecovery` | `448` | `13` | `C52` | `174` | `0` | `0` | `0` / `16` |
 
 ### `engine/synthesis/BusDiscreteRefiner.py`
 
 #### Classes & Complete Data Contracts
 
-##### `_RefineContext` (`L28`)
+##### `_RefineContext` (`L44`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -131,29 +132,43 @@ flowchart LR
 | `yW` | `np.ndarray` | `-` |
 | `vCarryRaw` | `np.ndarray` | `-` |
 | `vCarryW` | `np.ndarray` | `-` |
-| `tplCache` | `dict[tuple[str, int, int], tuple[np.ndarray, np.ndarray, float]] \| None` | `-` |
+| `tplCache` | `dict[tuple[Any, ...], tuple[np.ndarray, np.ndarray, float]] \| None` | `-` |
+| `preset` | `InstrumentationPreset \| None` | `None` |
+| `solveCandidateFn` | `Callable[[list[NoteEvent]], _InnerSolveResult] \| None` | `None` |
+| `solveFactorsFn` | `Callable[[_BarAcousticFactors], _InnerSolveResult] \| None` | `None` |
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `F` | **public** | `L50` | `1` | `() -> int` | - |
-| `tBar` | **public** | `L54` | `1` | `() -> int` | - |
-| `fsec` | **public** | `L58` | `1` | `() -> float` | - |
-| `ensureMaterialized` | **public** | `L61` | `3` | `(resObj) -> _InnerSolveResult` | - |
-| `localWindowResidual` | **public** | `L79` | `3` | `(vHatMat, f0L, f1L, bLo, bHi) -> float` | - |
-| `nominalVHat` | **public** | `L97` | `2` | `(resObj) -> np.ndarray` | - |
-| `evalCandidate` | **public** | `L112` | `1` | `(candNotes) -> _InnerSolveResult` | - |
+| `F` | **public** | `L69` | `1` | `() -> int` | - |
+| `tBar` | **public** | `L73` | `1` | `() -> int` | - |
+| `fsec` | **public** | `L77` | `1` | `() -> float` | - |
+| `ensureMaterialized` | **public** | `L80` | `3` | `(resObj) -> _InnerSolveResult` | - |
+| `localWindowResidual` | **public** | `L89` | `4` | `(vHatMat, f0L, f1L, bLo, bHi) -> float` | - |
+| `nominalVHat` | **public** | `L103` | `2` | `(resObj) -> np.ndarray` | Gauge-invariant nominal reconstruction fitted directly at `resObj.sNominal`. |
+| `evalFactors` | **public** | `L116` | `2` | `(fac) -> _InnerSolveResult` | - |
+| `evalCandidate` | **public** | `L123` | `2` | `(candNotes) -> _InnerSolveResult` | - |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_rankSwapCandidates` | internal | `L132` | `12` | `(ctx, notes, idx, n, rPosBar, nf0L, nf1L) -> list[tuple[float, float, float, int]]` | - |
-| `_localSwapBandDrop` | internal | `L175` | `1` | `(ctx, cur, trial, pFrom, pTo, nf0L, nf1L) -> float` | - |
-| `_evaluateSwapTrial` | internal | `L192` | `14` | `(ctx, notes, idx, cur, curRatioI, pCand, cohC, obsBoost, nf0L, nf1L) -> tuple[float, _InnerS...` | - |
-| `_stage1PairedSwaps` | internal | `L224` | `8` | `(ctx, notes, cur) -> tuple[list[NoteEvent], _InnerSolveResult, int]` | Stage 1: Paired Pitch Swap (`±1, ±12`) on weak/collapsed notes (max 3 trials/bar). |
-| `_findWeakestGhostCandidate` | internal | `L262` | `15` | `(ctx, notes, cur, triedIds) -> tuple[int, float, float] \| None` | - |
-| `_stage2GhostPruning` | internal | `L298` | `15` | `(ctx, notes, cur) -> tuple[list[NoteEvent], _InnerSolveResult, int]` | Stage 2: Ghost note pruning via zero-rebuild factor slicing. |
-| `_refineDirtyBarDiscrete` | internal | `L341` | `2` | `(barNotes, solveCur, barStartSec, barEndSec, barF0Global, vObsBar, hotDb, carryVecIn, weight...` | Strictly monotonic, polar+transient-gated discrete refinement on DIRTY bars ONLY. |
+| `_instrumentPitchBounds` | internal | `L39` | `1` | `(instrumentId, preset) -> tuple[int, int]` | - |
+| `_hasSameInstrumentCollision` | internal | `L137` | `5` | `(notes, idx, n, pCand) -> bool` | - |
+| `_rankSwapCandidates` | internal | `L144` | `14` | `(ctx, notes, idx, n, rPosBar, nf0L, nf1L) -> list[tuple[float, float, float, int]]` | - |
+| `_pitchHarmonicBins` | internal | `L191` | `5` | `(pitches, cqtCfg, nBins) -> list[int]` | - |
+| `_localBinsResidual` | internal | `L204` | `5` | `(ctx, vHatMat, f0L, f1L, bins) -> float` | - |
+| `_localSwapBandDrop` | internal | `L217` | `1` | `(ctx, cur, trial, pFrom, pTo, nf0L, nf1L) -> float` | Measure local drop strictly across `(f0, 2f0, 3f0)` narrow harmonic bands of `pFrom` and `pTo`. |
+| `_evaluateSwapTrial` | internal | `L233` | `13` | `(ctx, notes, idx, cur, curRatioI, pCand, cohC, obsBoost, nf0L, nf1L) -> tuple[float, _InnerS...` | - |
+| `_noteFrameBounds` | internal | `L265` | `4` | `(ctx, n) -> tuple[int, int] \| None` | - |
+| `_stage1PairedSwaps` | internal | `L276` | `14` | `(ctx, notes, cur) -> tuple[list[NoteEvent], _InnerSolveResult, int]` | Stage 1: Strictly monotonic Paired Pitch Swap (`±1, ±12`) checking top-2 candidates. |
+| `_isProtectedFromPrune` | internal | `L320` | `10` | `(obsRatio, polarCoh, ratioVal, isOvertone) -> bool` | - |
+| `_isOvertoneOfActiveLower` | internal | `L328` | `5` | `(notes, ratios, ci, nChk) -> bool` | - |
+| `_findWeakestGhostCandidate` | internal | `L336` | `14` | `(ctx, notes, cur, triedIndices, protectedIndices) -> tuple[int, float, float] \| None` | - |
+| `_shouldAcceptPrune` | internal | `L375` | `7` | `(note, cur, trial, worstObsRatio, worstRatioVal, cfg) -> bool` | - |
+| `_remapProtectedAfterPrune` | internal | `L386` | `4` | `(protected, prunedIdx) -> set[int]` | - |
+| `_ensureFactorizedForPrune` | internal | `L394` | `2` | `(ctx, notes, cur) -> _InnerSolveResult` | - |
+| `_stage2GhostPruning` | internal | `L402` | `12` | `(ctx, notes, cur, protectedIndices) -> tuple[list[NoteEvent], _InnerSolveResult, int]` | Stage 2: Strictly monotonic symmetric ghost note pruning via factor slicing. |
+| `_refineDirtyBarDiscrete` | internal | `L433` | `8` | `(barNotes, solveCur, barStartSec, barEndSec, barF0Global, vObsBar, hotDb, carryVecIn, weight...` | Strictly monotonic, polar+transient-gated discrete refinement on DIRTY bars ONLY. |
 
 ### `engine/synthesis/BusMissingNoteRecovery.py`
 
@@ -161,16 +176,22 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_computePitchHarmonicComb` | internal | `L12` | `5` | `(vSlice, midiPitch, cqtCfg) -> float` | Measure calibrated H1+H2+H3 harmonic-comb energy ratio `[0, 1]` on a CQT slice. |
-| `_findMissingOnsetFrames` | internal | `L38` | `8` | `(ctx, barFlux, obsBarFrameNorm, obsExtNorm, prePad, obsEnergyFloor, resFrameNorm) -> list[tu...` | - |
-| `_framePassesOnsetGate` | internal | `L64` | `8` | `(ctx, t, barFlux, obsBarFrameNorm, obsExtNorm, prePad, obsEnergyFloor) -> bool` | - |
-| `_isBlockedByExistingOrReverb` | internal | `L90` | `14` | `(notes, recentPrevNotes, rt60GuardSec, rProfNorm, colScore, pCand, onsetSec, obsJump, fluxVa...` | - |
-| `_estimateMissingNoteDurationFrames` | internal | `L119` | `4` | `(ctx, rPos, pCand, tPk) -> int` | - |
-| `_buildMissingNoteCandidate` | internal | `L131` | `7` | `(ctx, notes, recentPrevNotes, rt60GuardSec, rPos, rProfNorm, colScore, instId, pCand, pitchT...` | - |
-| `_tryAcceptMissingNote` | internal | `L175` | `8` | `(ctx, notes, cur, newNote, tPk, tEndLoc) -> tuple[list[NoteEvent], _InnerSolveResult] \| None` | - |
-| `_prepareAddSearchArrays` | internal | `L202` | `12` | `(ctx) -> Any` | - |
-| `_tryAddAtFrame` | internal | `L234` | `6` | `(ctx, notes, cur, tPk, rPos, rPosW, barFlux, obsExtNorm, prePad, keysMf, pitchToTpl, wW, wWS...` | - |
-| `_stage3MissingNoteRecovery` | internal | `L281` | `12` | `(ctx, notes, cur, prevBarNotes) -> tuple[list[NoteEvent], _InnerSolveResult, int]` | Stage 3: Anti-reverb missing-note recovery (transient + polar gated). |
+| `_secToFrames` | internal | `L14` | `3` | `(sec, fsec, minFrames) -> int` | - |
+| `_instrumentPitchBounds` | internal | `L20` | `1` | `(instrumentId, preset) -> tuple[int, int]` | - |
+| `_computePitchHarmonicComb` | internal | `L24` | `11` | `(vSlice, midiPitch, cqtCfg) -> float` | Measure Nyquist-normalized H1+H2+H3 harmonic-comb ratio `[0, 1]` on a `[F, T]` CQT slice. |
+| `_passesEnergyJumpGate` | internal | `L59` | `6` | `(obsExtNorm, eIdx, preWin, fluxT, addFluxMin) -> bool` | - |
+| `_framePassesOnsetGate` | internal | `L75` | `10` | `(ctx, t, barFlux, obsBarFrameNorm, obsExtNorm, prePad, obsEnergyFloor) -> bool` | - |
+| `_findMissingOnsetFrames` | internal | `L102` | `9` | `(ctx, barFlux, obsBarFrameNorm, obsExtNorm, prePad, obsEnergyFloor, resFrameNorm) -> list[tu...` | - |
+| `_hasReverbOrSympatheticBlock` | internal | `L130` | `10` | `(notes, recentPrevNotes, rt60GuardSec, rProfNorm, colScore, pCand, onsetSec, obsJump, fluxVa...` | - |
+| `_isBlockedByExistingOrReverb` | internal | `L148` | `8` | `(notes, recentPrevNotes, rt60GuardSec, rProfNorm, colScore, pCand, onsetSec, obsJump, fluxVa...` | - |
+| `_estimateMissingNoteDurationFrames` | internal | `L176` | `5` | `(ctx, rPos, pCand, tPk) -> int` | - |
+| `_resolveCandidateInstrument` | internal | `L194` | `4` | `(instId, pCand, pitchToTpl, preset) -> str` | Keep winning orchestral `instId`; only apply RH/LH hand split for solo piano. |
+| `_buildMissingNoteCandidate` | internal | `L210` | `13` | `(ctx, notes, recentPrevNotes, rt60GuardSec, rPos, rProfNorm, colScore, instId, pCand, pitchT...` | - |
+| `_tryAcceptMissingNote` | internal | `L261` | `12` | `(ctx, notes, cur, newNote, tPk, tEndLoc) -> tuple[list[NoteEvent], _InnerSolveResult] \| None` | - |
+| `_buildPitchToTplMap` | internal | `L293` | `8` | `(keysMf) -> dict[int, tuple[str, int]]` | - |
+| `_prepareAddSearchArrays` | internal | `L303` | `10` | `(ctx) -> Any` | - |
+| `_tryAddAtFrame` | internal | `L350` | `8` | `(ctx, notes, cur, tPk, rPos, rPosW, barFlux, obsExtNorm, prePad, keysMf, pitchToTpl, wW, wWS...` | - |
+| `_stage3MissingNoteRecovery` | internal | `L404` | `13` | `(ctx, notes, cur, prevBarNotes) -> tuple[list[NoteEvent], _InnerSolveResult, int]` | Stage 3: Anti-reverb missing-note recovery (transient + polar gated). |
 
 ---
 

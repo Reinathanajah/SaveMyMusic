@@ -32,8 +32,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`ConductorPass.py, RTree2D.py`)
-- **Graphify Community Membership**: `Community 3`, `Community 6`, `Community 84`
-- **Live AST Footprint**: `33` Graphify symbol nodes, `253` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 120`, `Community 131`, `Community 155`, `Community 170`, `Community 172`, `Community 187`
+- **Live AST Footprint**: `47` Graphify symbol nodes, `406` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -49,8 +49,8 @@ flowchart LR
     OW_engine_conductor_RTree2D_py["RTree2D.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (40)"]
-    DN_engine_Config_py["Config.py (7)"]
+    DN_engine_Schema_py["Schema.py (47)"]
+    DN_engine_Config_py["Config.py (8)"]
   end
   UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_conductor_ConductorPass_py
   UP_engine_conductor___init___py --> OW_engine_conductor_ConductorPass_py
@@ -74,26 +74,23 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `40` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/Config.py` | `7` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/Schema.py` | `47` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Config.py` | `8` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 
 ### Verifying Test Suites (`tests/`)
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
-| `tests/test_conductor_rtree.py` | `9` |
-| `tests/test_gate4_piano_e2e.py` | `3` |
-| `tests/test_gate5_neural_orchestra.py` | `3` |
-| `tests/test_sprint1_routing_and_raw_anchors.py` | `3` |
-| `tests/test_unit1e_hybrid_ropetree_dna_loop.py` | `3` |
-| `tests/test_unit1f_form_and_concert_engraving.py` | `3` |
+| `tests/test_conductor_pass_and_rtree_unit.py` | `37` |
+| `tests/test_conductor_rtree.py` | `13` |
+| `tests/test_pipeline_rms_export_contracts.py` | `4` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/ConductorPass.py` | `engine.conductor.ConductorPass` | `424` | `15` | `C84` | `144` | `2` | `1` | `1` / `11` |
-| `engine/conductor/RTree2D.py` | `engine.conductor.RTree2D` | `238` | `9` | `C3` | `109` | `0` | `4` | `1` / `0` |
+| `engine/conductor/ConductorPass.py` | `engine.conductor.ConductorPass` | `548` | `15` | `C131` | `241` | `3` | `2` | `1` / `20` |
+| `engine/conductor/RTree2D.py` | `engine.conductor.RTree2D` | `305` | `11` | `C120` | `165` | `1` | `4` | `1` / `1` |
 
 ### `engine/conductor/ConductorPass.py`
 
@@ -101,12 +98,13 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_DYN_TO_RANK` | `L19` | `{'pp': 0, 'p': 1, 'mp': 2, 'mf': 3, 'f': 4, 'ff': 5}` |
-| `_RANK_TO_DYN` | `L20` | `['pp', 'p', 'mp', 'mf', 'f', 'ff']` |
+| `_RANK_TO_DYN` | `L22` | `list(DYNAMICS_ORDER_8)` |
+| `_DYN_TO_RANK` | `L23` | `{d: i for i, d in enumerate(DYNAMICS_ORDER_8)}` |
+| `_CHORD_ONSET_EPS_SEC` | `L24` | `0.025` |
 
 #### Classes & Complete Data Contracts
 
-##### `ConductorReport` (`L24`)
+##### `ConductorReport` (`L28`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -114,28 +112,51 @@ flowchart LR
 | `hairpins` | `list[HairpinEvent]` | `-` |
 | `tempoCurves` | `list[TempoCurveEvent]` | `-` |
 
+##### `_OnsetChordEvent` (`L35`)
+
+| Field | Type | Default |
+|---|---|---|
+| `onsetSec` | `float` | `-` |
+| `offsetSec` | `float` | `-` |
+| `rank` | `int` | `-` |
+
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_promoteFamilyDynamics` | internal | `L30` | `15` | `(notes, rtree, preset, secPerBeat, beatsPerBar, cfg) -> tuple[list[NoteEvent], int]` | Circle 2 (Vertical Ensemble Sweep): |
-| `_traceMonotonicRamp` | internal | `L92` | `10` | `(seq, ranks, startIdx, maxGapSec) -> tuple[int, int]` | Advance from `start_idx` across a monotonic dynamic slope (+1 crescendo, -1 diminuendo). |
-| `_buildHairpinFromSpan` | internal | `L123` | `8` | `(instId, seq, ranks, i, j, direction, maxGapSec, sectionBoundariesSec) -> HairpinEvent \| None` | Stop hairpin cleanly when target dynamic is first reached or before a major regime jump. |
-| `_extractStaffHairpins` | internal | `L155` | `8` | `(instId, seq, cfg, maxGapSec, sectionBoundariesSec) -> list[HairpinEvent]` | - |
-| `_consolidateHairpins` | internal | `L188` | `7` | `(notes, rtree, preset, secPerBeat, cfg, sectionBoundariesSec) -> list[HairpinEvent]` | Circle 1 (Horizontal Temporal Sweep): |
-| `_collectTempoBeatTimes` | internal | `L222` | `9` | `(structure, notes) -> list[float]` | - |
-| `_evaluateTempoWindow` | internal | `L241` | `1` | `(segDt, meanDt) -> tuple[float, float, float]` | Linear regression slope, R^2 linearity check, and relative total change across a window. |
-| `_extendTempoCurve` | internal | `L257` | `4` | `(dts, valid, startEndK, direction, meanDt) -> int` | Extend curve greedily while beat intervals keep trending in the same direction. |
-| `_detectTempoCurves` | internal | `L275` | `10` | `(structure, notes, cfg) -> list[TempoCurveEvent]` | Detect sustained ritardando (`rit.`) and accelerando (`accel.`) tempo curves from beat interval trajectories (preferring StructureMap bea... |
-| `_smoothWindowStaffOutliers` | internal | `L332` | `6` | `(promotedNotes, hits) -> None` | Smooth isolated 1-note >=2-rank dynamic outlier spikes inside one overlapping window. |
-| `_smoothOverlapWindowOutliers` | internal | `L346` | `5` | `(promotedNotes, preset, structure) -> None` | 1-Beat-Hop Overlap Window boundary smoothing consuming StructureMap BeatWindows. |
-| `runConductorPass` | **public** | `L364` | `15` | `(graph, preset, structure, cfg, enableCircle2FamilyPromotion) -> tuple[CandidateNoteGraph, C...` | Execute the Dual-Circle 2D R-Tree Conducting Pass: |
+| `_dynRank` | internal | `L41` | `1` | `(dynamic) -> int \| None` | - |
+| `_roundHalfUp` | internal | `L45` | `1` | `(val) -> int` | - |
+| `_evaluateBarFamilyConsensus` | internal | `L49` | `10` | `(hits, notes, minRatio) -> tuple[int, dict[str, int], set[str]] \| None` | Compute dominant family rank, per-instrument median ranks, and ramping instruments from frozen notes. |
+| `_applyBarFamilyPromotions` | internal | `L74` | `7` | `(hits, notes, updated, promotedIndices, dominantRank, instMedRank, rampingInsts) -> int` | - |
+| `_promoteFamilyDynamics` | internal | `L98` | `15` | `(notes, rtree, preset, secPerBeat, beatsPerBar, cfg) -> tuple[list[NoteEvent], int]` | Circle 2 (Vertical Ensemble Sweep): promote lagging non-ramping outliers upward within each family. |
+| `_aggregateOnsetChords` | internal | `L137` | `8` | `(seq) -> list[_OnsetChordEvent]` | Cluster simultaneous chord notes into single onset events using peak (soprano-voiced) dynamic rank. |
+| `_traceMonotonicRamp` | internal | `L164` | `11` | `(events, startIdx, maxGapSec) -> tuple[int, int]` | Advance from startIdx across a monotonic dynamic slope (+1 crescendo, -1 diminuendo). |
+| `_buildHairpinFromSpan` | internal | `L194` | `14` | `(instId, events, i, j, direction, maxGapSec, sectionBoundariesSec) -> tuple[HairpinEvent \|...` | Stop hairpin cleanly when target dynamic is reached or before a regime jump, matching endDynamic. |
+| `_extractStaffHairpins` | internal | `L234` | `7` | `(instId, seq, cfg, maxGapSec, sectionBoundariesSec) -> list[HairpinEvent]` | - |
+| `_consolidateHairpins` | internal | `L266` | `10` | `(notes, rtree, preset, secPerBeat, cfg, sectionBoundariesSec) -> list[HairpinEvent]` | Circle 1 (Horizontal Temporal Sweep): |
+| `_collectTempoBeatTimes` | internal | `L311` | `10` | `(structure, notes) -> list[float]` | - |
+| `_evaluateTempoWindow` | internal | `L327` | `1` | `(segDt, meanDt) -> tuple[float, float, float]` | Linear regression slope, R^2 linearity check, and relative total change across a window. |
+| `_isGradualNotSubito` | internal | `L343` | `4` | `(segDt, direction, meanDt) -> bool` | Reject discontinuous subito step tempo changes that algebraically satisfy R^2 >= 0.75. |
+| `_extendTempoCurve` | internal | `L357` | `4` | `(dts, valid, startEndK, direction, meanDt) -> int` | Extend curve strictly while beat intervals keep trending in the same direction (stop on plateau/reversal). |
+| `_buildDetectedTempoCurve` | internal | `L376` | `9` | `(bt, dts, idx, endK, direction) -> TempoCurveEvent \| None` | - |
+| `_detectTempoCurves` | internal | `L393` | `11` | `(structure, notes, cfg) -> list[TempoCurveEvent]` | Detect sustained gradual rit./accel. curves from StructureMap beat trajectories. |
+| `_smoothWindowStaffOutliers` | internal | `L440` | `13` | `(promotedNotes, hits) -> None` | Smooth isolated 1-note >=2-rank dynamic outlier spikes chronologically per voice. |
+| `_smoothOverlapWindowOutliers` | internal | `L470` | `6` | `(promotedNotes, preset, structure, rtree) -> None` | 1-Beat-Hop Overlap Window boundary smoothing reusing a single RTree2D instance. |
+| `_validateGraphForConductor` | internal | `L487` | `5` | `(graph) -> tuple[float, float]` | - |
+| `_resolveConductorHairpins` | internal | `L497` | `7` | `(graph, promotedNotes, rtree, preset, secPerBeat, ccfg) -> list[HairpinEvent]` | - |
+| `runConductorPass` | **public** | `L513` | `11` | `(graph, preset, structure, cfg, enableCircle2FamilyPromotion) -> tuple[CandidateNoteGraph, C...` | Execute Dual-Circle 2D R-Tree Conducting Pass with a single RTree2D build. |
 
 ### `engine/conductor/RTree2D.py`
 
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_T` | `L9` | `TypeVar('_T')` |
+
 #### Classes & Complete Data Contracts
 
-##### `Rect2D` (`L10`) — Axis-aligned 2D bounding box in (time_sec, instrument_rank) score space.
+##### `Rect2D` (`L13`) — Axis-aligned 2D bounding box in (timeSec, instRank) score space.
 
 | Field | Type | Default |
 |---|---|---|
@@ -146,10 +167,11 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `intersects` | **public** | `L18` | `4` | `(other) -> bool` | - |
-| `union` | **public** | `L27` | `5` | `(rects) -> 'Rect2D'` | - |
+| `__post_init__` | **public** | `L21` | `7` | `() -> None` | - |
+| `intersects` | **public** | `L36` | `4` | `(other) -> bool` | - |
+| `union` | **public** | `L45` | `6` | `(rects) -> 'Rect2D'` | - |
 
-##### `SpatialNoteItem` (`L37`)
+##### `SpatialNoteItem` (`L57`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -159,7 +181,7 @@ flowchart LR
 | `family` | `str` | `-` |
 | `bbox` | `Rect2D` | `-` |
 
-##### `_RTreeNode` (`L46`)
+##### `_RTreeNode` (`L66`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -169,26 +191,29 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `isLeaf` | **public** | `L52` | `1` | `() -> bool` | - |
+| `isLeaf` | **public** | `L72` | `1` | `() -> bool` | - |
 
-##### `RTree2D` (`L84`) — Sort-Tile-Recursive (STR) 2D R-Tree over (time_sec, instrument_rank) note geometry.
+##### `RTree2D` (`L136`) — Sort-Tile-Recursive (STR) 2D R-Tree over (timeSec, instRank) note geometry.
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__init__` | **public** | `L92` | `4` | `(notes, preset, maxEntries) -> None` | - |
-| `__len__` | **public** | `L125` | `1` | `() -> int` | - |
-| `height` | **public** | `L129` | `4` | `() -> int` | - |
-| `_bulkLoadStr` | internal | `L139` | `9` | `(items) -> _RTreeNode` | - |
-| `queryRect` | **public** | `L176` | `7` | `(tMin, tMax, yMin, yMax) -> list[SpatialNoteItem]` | Return all SpatialNoteItems intersecting the 2D query box in O(log N + k). |
-| `queryTimeCircle` | **public** | `L198` | `2` | `(tCenter, radiusSec, instrumentId) -> list[SpatialNoteItem]` | Horizontal temporal circle query along a single instrument staff. |
-| `queryEnsembleCircle` | **public** | `L210` | `2` | `(tCenter, radiusSec, family) -> list[SpatialNoteItem]` | Vertical ensemble circle query across all instruments in a given orchestral family. |
-| `queryDualCircle` | **public** | `L227` | `1` | `(tCenter, timeRadiusSec, verticalRadiusSec, instrumentId, family) -> tuple[list[Spatial...` | Execute orthogonal temporal (Circle 1) and vertical-family (Circle 2) R-Tree queries. |
+| `__init__` | **public** | `L144` | `10` | `(notes, preset, maxEntries) -> None` | - |
+| `__len__` | **public** | `L180` | `1` | `() -> int` | - |
+| `height` | **public** | `L184` | `4` | `() -> int` | - |
+| `_bulkLoadStr` | internal | `L194` | `4` | `(items) -> _RTreeNode` | - |
+| `queryRect` | **public** | `L211` | `7` | `(tMin, tMax, yMin, yMax) -> list[SpatialNoteItem]` | Return all SpatialNoteItems intersecting the validated 2D query box, sorted deterministically. |
+| `queryInstrumentRange` | **public** | `L241` | `7` | `(tStart, tEnd, instrumentId) -> list[SpatialNoteItem]` | Exact [tStart, tEnd] range query along a single instrument staff (no center/radius drift). |
+| `queryFamilyRange` | **public** | `L255` | `7` | `(tStart, tEnd, family) -> list[SpatialNoteItem]` | Exact [tStart, tEnd] range query across all instruments in a normalized orchestral family. |
+| `queryTimeCircle` | **public** | `L270` | `4` | `(tCenter, radiusSec, instrumentId) -> list[SpatialNoteItem]` | Horizontal temporal sweep along a single instrument staff. |
+| `queryEnsembleCircle` | **public** | `L282` | `4` | `(tCenter, radiusSec, family) -> list[SpatialNoteItem]` | Vertical ensemble sweep across all instruments in a given orchestral family. |
+| `queryDualCircle` | **public** | `L294` | `1` | `(tCenter, timeRadiusSec, verticalRadiusSec, instrumentId, family) -> tuple[list[Spatial...` | Execute orthogonal temporal (Circle 1) and vertical-family (Circle 2) R-Tree queries. |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `buildInstrumentRankMap` | **public** | `L56` | `8` | `(preset) -> tuple[dict[str, int], dict[str, tuple[int, int]]]` | Assign contiguous vertical 2D Y-ranks grouped by orchestral family (woodwinds -> brass -> percussion -> keyboard -> strings) so vertical |
+| `buildInstrumentRankMap` | **public** | `L76` | `11` | `(preset) -> tuple[dict[str, int], dict[str, tuple[int, int]]]` | Assign contiguous vertical 2D Y-ranks grouped by orchestral family (woodwinds -> brass -> percussion -> keyboard -> strings) so vertical |
+| `_packStrLevel` | internal | `L112` | `4` | `(entries, getBbox, makeNode, maxEntries) -> list[_RTreeNode]` | Apply full 2D Sort-Tile-Recursive (STR) strip tiling preserving both T and Y locality. |
 
 ---
 

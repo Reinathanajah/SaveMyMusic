@@ -237,6 +237,18 @@ def _smoothActiveError(
     return np.where(active, errSm, 0.0)
 
 
+def _syncInstrumentDynamics(byInst: dict[str, list[str]], newDyns: list[str]) -> dict[str, list[str]]:
+    if len(byInst) == 1:
+        return {iid: list(newDyns) for iid in byInst}
+    return dict(byInst)
+
+
+def _computeHeadroomShiftDb(actT: np.ndarray, table: dict[str, float]) -> float:
+    if float(np.mean(actT > float(table["fff"]) + 1.5)) <= 0.15:
+        return 0.0
+    return float(np.clip(float(table["ff"]) - float(np.percentile(actT, 95)), -4.5, 0.0))
+
+
 def calibrateBeatDynamicsClosedLoopRms(
     graph: CandidateNoteGraph,
     liveAudio: np.ndarray,
@@ -300,11 +312,7 @@ def calibrateBeatDynamicsClosedLoopRms(
     rawTargets = pass1Dbs + float(damping) * np.clip(effErr, -8.0, 12.0)
 
     actT = rawTargets[active]
-    cShift = (
-        float(np.clip(float(table["ff"]) - float(np.percentile(actT, 95)), -4.5, 0.0))
-        if float(np.mean(actT > float(table["fff"]) + 1.5)) > 0.15
-        else 0.0
-    )
+    cShift = _computeHeadroomShiftDb(actT, table)
     nBars = max(1, int(math.ceil(nBeats / float(beatsPerBar))))
     printedBarDyns = _printedBarDynsFromNotes(graph, beatsPerBar, nBars)
     _, nPhys, _ = computeDeconfoundedExcitationCurve(graph.notes, graph.pedals, liveSpans, liveBlend, breakBeats)
@@ -324,4 +332,5 @@ def calibrateBeatDynamicsClosedLoopRms(
         raw20msEnvCorr=preM["raw_20ms_env_corr"],
         introDiffDb=preM["intro_diff_db"],
     )
-    return graph.model_copy(update={"beatPlaybackDynamics": newDyns}), rep
+    updatedByInst = _syncInstrumentDynamics(graph.beatPlaybackDynamicsByInstrument, newDyns)
+    return graph.model_copy(update={"beatPlaybackDynamics": newDyns, "beatPlaybackDynamicsByInstrument": updatedByInst}), rep

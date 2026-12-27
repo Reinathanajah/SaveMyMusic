@@ -38,151 +38,230 @@ $$
 
 ## Graphify Tree Observability
 
-- **Architectural Layer**: **Layer 3: Conductor & Engraving**
-- **Owned Tree Nodes**: `2` module(s) (`GlobalController.py, RoutingPolicy.py`)
-- **Graphify Community Membership**: `Community 24`, `Community 52`, `Community 121`
-- **Live AST Footprint**: `24` Graphify symbol nodes, `287` incident edges, **`0` circular imports**
+- **Architectural Layer**: **Core & Contracts**
+- **Owned Tree Nodes**: `5` module(s) (`SymbolicCatalog.py, GlobalController.py, RoutingPolicy.py, SymbolicLexicon.py, VoicingVelocityShaper.py`)
+- **Graphify Community Membership**: `Community 15`, `Community 81`, `Community 119`, `Community 153`, `Community 170`
+- **Live AST Footprint**: `73` Graphify symbol nodes, `767` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_coupled_UrtextTrackBuilder_py["UrtextTrackBuilder.py (7)"]
+    UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (6)"]
     UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (4)"]
+    UP_engine_conductor_SphereHairpinBuilder_py["SphereHairpinBuilder.py (4)"]
+    UP_engine_structure_MeterTempoMap_py["MeterTempoMap.py (4)"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (3)"]
     UP_engine_conductor_RMSGainCalibrator_py["RMSGainCalibrator.py (3)"]
-    UP_engine_conductor___init___py["__init__.py (3)"]
-    UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
+    OW_engine_SymbolicCatalog_py["SymbolicCatalog.py"]
     OW_engine_conductor_GlobalController_py["GlobalController.py"]
     OW_engine_conductor_RoutingPolicy_py["RoutingPolicy.py"]
+    OW_engine_conductor_SymbolicLexicon_py["SymbolicLexicon.py"]
+    OW_engine_conductor_VoicingVelocityShaper_py["VoicingVelocityShaper.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (33)"]
-    DN_engine_conductor_TempoWaveSmoother_py["TempoWaveSmoother.py (15)"]
-    DN_engine_synthesis_SphereManifold_py["SphereManifold.py (9)"]
-    DN_engine_conductor_PopulisConsensus_py["PopulisConsensus.py (7)"]
-    DN_engine_conductor_SphereHairpinBuilder_py["SphereHairpinBuilder.py (7)"]
-    DN_engine_coupled_PosteriorAttributeFuser_py["PosteriorAttributeFuser.py (7)"]
+    DN_engine_Schema_py["Schema.py (68)"]
+    DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (16)"]
+    DN_engine_conductor_TempoWaveSmoother_py["TempoWaveSmoother.py (13)"]
+    DN_engine_synthesis_SphereManifold_py["SphereManifold.py (11)"]
+    DN_engine_coupled_PosteriorAttributeFuser_py["PosteriorAttributeFuser.py (9)"]
+    DN_engine_coupled_StateTensor_py["StateTensor.py (9)"]
   end
-  UP_engine_coupled_UrtextTrackBuilder_py --> OW_engine_conductor_GlobalController_py
+  OW_engine_conductor_SymbolicLexicon_py --> OW_engine_SymbolicCatalog_py
+  UP_engine_structure_MeterTempoMap_py --> OW_engine_SymbolicCatalog_py
   UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_conductor_GlobalController_py
-  UP_engine_conductor___init___py --> OW_engine_conductor_GlobalController_py
   UP_engine_PipelineFrontend_py --> OW_engine_conductor_GlobalController_py
   UP_engine_PipelineRMSExport_py --> OW_engine_conductor_GlobalController_py
   OW_engine_conductor_GlobalController_py --> DN_engine_Schema_py
   OW_engine_conductor_GlobalController_py --> DN_engine_conductor_TempoWaveSmoother_py
   OW_engine_conductor_GlobalController_py --> DN_engine_synthesis_SphereManifold_py
-  OW_engine_conductor_GlobalController_py --> DN_engine_conductor_SphereHairpinBuilder_py
-  OW_engine_conductor_GlobalController_py --> DN_engine_conductor_PopulisConsensus_py
-  OW_engine_conductor_GlobalController_py --> DN_engine_coupled_PosteriorAttributeFuser_py
+  OW_engine_conductor_GlobalController_py --> DN_engine_structure_BarGridSSOT_py
+  OW_engine_conductor_GlobalController_py --> DN_engine_coupled_StateTensor_py
   OW_engine_conductor_GlobalController_py --> OW_engine_conductor_RoutingPolicy_py
   UP_engine_conductor_RMSGainCalibrator_py --> OW_engine_conductor_RoutingPolicy_py
   UP_engine_PipelineRMSExport_py --> OW_engine_conductor_RoutingPolicy_py
-  UP_engine_coupled_UrtextTrackBuilder_py --> OW_engine_conductor_RoutingPolicy_py
   UP_engine_PipelineFrontend_py --> OW_engine_conductor_RoutingPolicy_py
+  UP_engine_conductor_SphereHairpinBuilder_py --> OW_engine_conductor_RoutingPolicy_py
+  OW_engine_conductor_VoicingVelocityShaper_py --> OW_engine_conductor_RoutingPolicy_py
   OW_engine_conductor_RoutingPolicy_py --> DN_engine_Schema_py
+  UP_engine_conductor_SphereHairpinBuilder_py --> OW_engine_conductor_SymbolicLexicon_py
+  UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_conductor_SymbolicLexicon_py
+  OW_engine_conductor_SymbolicLexicon_py --> DN_engine_Schema_py
+  OW_engine_conductor_SymbolicLexicon_py --> DN_engine_structure_BarGridSSOT_py
+  OW_engine_conductor_GlobalController_py --> OW_engine_conductor_VoicingVelocityShaper_py
+  OW_engine_conductor_VoicingVelocityShaper_py --> DN_engine_coupled_PosteriorAttributeFuser_py
+  OW_engine_conductor_VoicingVelocityShaper_py --> DN_engine_Schema_py
+  OW_engine_conductor_VoicingVelocityShaper_py --> DN_engine_coupled_StateTensor_py
 ```
 
 ### Upstream Callers & Importers (`engine/`)
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/coupled/UrtextTrackBuilder.py` | `7` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| `engine/coupled/CoupledGraphRunner.py` | `6` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/PipelineRMSExport.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/conductor/SphereHairpinBuilder.py` | `4` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
+| `engine/structure/MeterTempoMap.py` | `4` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/PipelineFrontend.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/conductor/RMSGainCalibrator.py` | `3` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 | `engine/conductor/__init__.py` | `3` | [27-Grid-Viterbi-DP-Quantizer](27-Grid-Viterbi-DP-Quantizer.md) |
-| `engine/coupled/CoupledGraphRunner.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| `engine/coupled/UrtextTrackBuilder.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| `engine/dna/CorpusBuilder.py` | `3` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
+| `engine/dna/DNASolver.py` | `3` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/PipelineRefinement.py` | `2` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/coupled/UrtextArbitrator.py` | `2` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
-| `engine/conductor/SphereHairpinBuilder.py` | `1` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/conductor/TempoWaveSmoother.py` | `1` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `33` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/conductor/TempoWaveSmoother.py` | `15` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
-| `engine/synthesis/SphereManifold.py` | `9` | [37-Sphere-Emotional-Manifold](37-Sphere-Emotional-Manifold.md) |
+| `engine/Schema.py` | `68` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/structure/BarGridSSOT.py` | `16` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
+| `engine/conductor/TempoWaveSmoother.py` | `13` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
+| `engine/synthesis/SphereManifold.py` | `11` | [37-Sphere-Emotional-Manifold](37-Sphere-Emotional-Manifold.md) |
+| `engine/coupled/PosteriorAttributeFuser.py` | `9` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| `engine/coupled/StateTensor.py` | `9` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/conductor/PopulisConsensus.py` | `7` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
-| `engine/conductor/SphereHairpinBuilder.py` | `7` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
-| `engine/coupled/PosteriorAttributeFuser.py` | `7` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
-| `engine/conductor/RMSGainCalibrator.py` | `4` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
-| `engine/coupled/StateTensor.py` | `4` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| `engine/conductor/ExcitationCurve.py` | `5` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
+| `engine/conductor/SphereHairpinBuilder.py` | `5` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
+| `engine/SchemaBase.py` | `4` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/coupled/ScoreMotifGraph.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/ingress/HallReverb.py` | `3` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
 | `engine/Config.py` | `2` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/conductor/RMSGainCalibrator.py` | `2` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 
 ### Verifying Test Suites (`tests/`)
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
+| `tests/test_global_controller_unit.py` | `17` |
+| `tests/test_cp4d_w2_rhythm_structure.py` | `11` |
+| `tests/test_cp4d_w3_dynamics_hairpins_lexicon.py` | `11` |
+| `tests/test_routing_policy_unit.py` | `11` |
+| `tests/test_symbolic_lexicon_unit.py` | `7` |
+| `tests/test_pipeline_refinement_contracts.py` | `6` |
 | `tests/test_s09_urtext_dual_output.py` | `6` |
-| `tests/test_s12_coupled_graph_runner.py` | `3` |
+| `tests/test_pipeline_frontend_contracts.py` | `5` |
+| `tests/test_sprint2_musesounds_gain_curve.py` | `5` |
+| `tests/test_cp5_1_cpu_polish.py` | `3` |
+| `tests/test_hairpin_pla_and_excitation_unit.py` | `3` |
+| `tests/test_pipeline_rms_export_contracts.py` | `3` |
 | `tests/test_s13_wp_n5b_fixes_and_hygiene.py` | `3` |
-| `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
-| `tests/test_sprint1_routing_and_raw_anchors.py` | `3` |
-| `tests/test_sprint2_musesounds_gain_curve.py` | `3` |
-| `tests/test_s09_5b_engraving_urtext_dynamics.py` | `2` |
-| `tests/test_s14b_rednote_and_belief_reinforcement.py` | `2` |
-| `tests/test_sprint10_dna_byok_closedloop_rms.py` | `1` |
-| `tests/test_sprint7_hand_articulation_populis_key.py` | `1` |
+| `tests/test_urtext_arbitrator_unit.py` | `3` |
+| `tests/test_urtext_track_builder_unit.py` | `3` |
+| `tests/test_dna_part_d.py` | `2` |
+| `tests/test_sprint10_dna_byok_closedloop_rms.py` | `2` |
+| `tests/test_cp4d_w7b_dynamics_spelling_clefs_hand.py` | `1` |
+| `tests/test_dna_solver_unit.py` | `1` |
+| `tests/test_rms_gain_calibrator_unit.py` | `1` |
+| `tests/test_s12_coupled_graph_runner.py` | `1` |
+| `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `1` |
+| `tests/test_tempo_wave_smoother_unit.py` | `1` |
 | `tests/test_wp1_stateless_dual_sphere.py` | `1` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `412` | `14` | `C52` | `192` | `0` | `1` | `1` / `11` |
-| `engine/conductor/RoutingPolicy.py` | `engine.conductor.RoutingPolicy` | `326` | `14` | `C121` | `95` | `6` | `1` | `2` / `6` |
+| `engine/SymbolicCatalog.py` | `engine.SymbolicCatalog` | `338` | `12` | `C15` | `84` | `10` | `1` | `6` / `3` |
+| `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `390` | `13` | `C119` | `231` | `0` | `1` | `1` / `10` |
+| `engine/conductor/RoutingPolicy.py` | `engine.conductor.RoutingPolicy` | `419` | `12` | `C81` | `178` | `11` | `1` | `2` / `14` |
+| `engine/conductor/SymbolicLexicon.py` | `engine.conductor.SymbolicLexicon` | `468` | `14` | `C15` | `190` | `3` | `2` | `3` / `15` |
+| `engine/conductor/VoicingVelocityShaper.py` | `engine.conductor.VoicingVelocityShaper` | `191` | `15` | `C119` | `84` | `0` | `0` | `0` / `9` |
 
-### `engine/conductor/GlobalController.py`
+### `engine/SymbolicCatalog.py`
+
+> Layer-0 ABRSM Grade 1-5+ Pure Data Catalog & Continuous 42-Word Acoustic Classifier (zero engine.* imports).
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `BAR_FEAT_DIM` | `L11` | `6` |
+| `ABRSM_SYMBOL_CATALOG` | `L120` | `_buildCatalog()` |
+| `_TEMPO_BINS` | `L122` | `((40.0, 'Larghissimo'), (46.0, 'Grave'), (52.0, 'Largo'), (62.0, 'Lento'), (72.0, 'Adagio'), (86.0, 'Andante'), (102.0, 'Moderato'), (114.0, 'Allegretto'), (144.0, 'Allegro'), (166.0, 'Vivace'), (192.0, 'Presto'))` |
+| `CHARACTER_ARCHETYPES` | `L128` | `('arch_sorrowful_grave', 'arch_serene_lyric', 'arch_expressive_warm', 'arch_light_playful', 'arch_fiery_passionate', 'arch_heroic_weighty', 'arch_hushed_mysterious', 'arch_baroque_clear', 'arch_impressionist_color')` |
+| `ARCHETYPE_PROTOTYPES` | `L140` | `np.array([[-0.65, -4.9, 1.05, 0.3, 0.1, 1.25], [-0.22, -4.65, 2.0, 0.45, 0.25, 1.5], [0.02, -3.7, 2.35, 0.25, 0.15, 2.0], [0.32, -4.55, 2.65, -0.35, 0.4, 1.5], [0.52, -2.45, 3.35, -0.05, 0.25, 1.85], [0.05, -2.2, 2.0,...` |
+| `_ARCH_INDEX` | `L155` | `{a: i for i, a in enumerate(CHARACTER_ARCHETYPES)}` |
+| `_CHAR_SUB_OFFSETS` | `L157` | `{'mesto': (0.0, -0.35, 0.0, 0.0, 0.0, 0.0), 'dolente': (0.15, 0.35, 0.25, 0.15, 0.2, 0.2), 'lagrimoso': (-0.25, -0.45, -0.25, 0.45, -0.35, 0.5), 'flebilmente': (-0.1, -0.25, -0.15, -0.25, 0.55, -0.35), 'cantabile': (0...` |
+| `FEAT_WEIGHTS` | `L202` | `np.array([2.2, 1.15, 1.45, 1.1, 0.45, 0.45], dtype=np.float64)` |
+| `_STYLE_TO_ERA` | `L204` | `{'bach': 'baroque', 'baroque': 'baroque', 'mozart': 'classical', 'classical': 'classical', 'chopin': 'romantic', 'liszt': 'romantic', 'mahler': 'romantic', 'romantic_lyric': 'romantic', 'romantic_virtuoso': 'romantic'...` |
+| `_STYLE_DEFAULT_ARCHETYPE` | `L213` | `{'bach': 'arch_baroque_clear', 'mozart': 'arch_light_playful', 'chopin': 'arch_serene_lyric', 'liszt': 'arch_fiery_passionate', 'mahler': 'arch_expressive_warm', 'extended_modern': 'arch_impressionist_color'}` |
 
 #### Classes & Complete Data Contracts
 
-##### `GlobalControllerReport(CamelModel)` (`L62`) — Centralized telemetry from `GlobalController` (unified conductor/captain).
+##### `AbrsmSymbolEntry` (`L15`)
 
 | Field | Type | Default |
 |---|---|---|
-| `totalBars` | `int` | `0` |
-| `totalBeats` | `int` | `0` |
-| `suddenTempoBreakpoints` | `list[int]` | `Field(default_factory=list)` |
-| `suddenDynamicBreakpoints` | `list[int]` | `Field(default_factory=list)` |
-| `tempoJitterBeforeBpm` | `float` | `0.0` |
-| `tempoJitterAfterBpm` | `float` | `0.0` |
-| `timeIntegralDriftMs` | `float` | `0.0` |
-| `populisChainsCount` | `int` | `0` |
-| `populisPreferredBars` | `int` | `0` |
-| `scalarOctaveSplitsFixed` | `int` | `0` |
-| `scalarHandFlipsSmoothed` | `int` | `0` |
-| `populisArticulationGlitchesCleared` | `int` | `0` |
-| `printedDynamicChanges` | `int` | `0` |
-| `musesoundsHiddenDynTransitions` | `int` | `0` |
-| `spherePrintHairpins` | `int` | `0` |
-| `spherePerformHairpins` | `int` | `0` |
-| `spherePerformKnots` | `int` | `0` |
-| `velocitySpreadP90P10` | `float` | `0.0` |
+| `symbol` | `str` | `-` |
+| `category` | `str` | `-` |
+| `track` | `SymbolTrack` | `-` |
+| `archetypeId` | `str` | `-` |
+| `eraAffinity` | `str` | `-` |
+| `ms4NativePlayback` | `bool` | `-` |
+| `spanPriorKind` | `str` | `-` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_smoothSphereBarNodes` | internal | `L85` | `8` | `(baseBars, smoothBeatBpms, suddenBars, nBars, beatsPerBar) -> tuple[list[SphereBarNode], np....` | - |
-| `_flagTopVoiceNotes` | internal | `L114` | `4` | `(notes) -> list[bool]` | - |
-| `_noteVoicingDelta` | internal | `L129` | `5` | `(instrumentId, isTop, isTwoHandPiano) -> float` | - |
-| `_resolveNoteDynamicWithMixer` | internal | `L137` | `5` | `(baseDyn, instrumentId, isMultiInst, mixerDynamics) -> str` | R11: Blend per-instrument `MixerSolution.instrumentDynamics` on multi-instrument ensembles. |
-| `_noteBeatIndex` | internal | `L156` | `3` | `(onsetSec, beatStarts, beatSpans, maxIdx) -> int` | Match GridViterbiDP's +0.045-beat early-downbeat wraparound guard so bar dynamics land on div 0. |
-| `_shapeConnectedNoteVelocities` | internal | `L171` | `14` | `(ergNotes, beatSpans, smoothBeatRmsDb, phisArr, printedBarDyns, suddenBeats, suddenBars, nBa...` | - |
-| `_collectBarVelocityStats` | internal | `L219` | `6` | `(ergNotes, bts, tempoBpm, nBars, beatsPerBar) -> tuple[list[int], np.ndarray]` | - |
-| `_buildSphereHairpinsForPreset` | internal | `L235` | `6` | `(baseGraph, preset, hiddenBeatDyns, hiddenDynTransitions, beatSpans, smoothBeatRmsDb, printe...` | - |
-| `_fermataBeatIndices` | internal | `L263` | `4` | `(formMarkers, beatsPerBar, nBeats) -> set[int]` | - |
-| `_countNotesByInst` | internal | `L271` | `6` | `(notes, preset) -> tuple[dict[str, int], float]` | - |
-| `_assembleGcOutput` | internal | `L280` | `6` | `(baseGraph, baseProfile, preset, finalNotes, sphereHairpins, smoothBeatBpms, hiddenBeatDyns,...` | - |
-| `runGlobalController` | **public** | `L335` | `8` | `(graph, audio, preset, sampleRate, hallProfile, referenceDryAudio, stateTensor, mixerSolutio...` | Central Captain (`GlobalController`) coordinating expressive & structural internal features. |
+| `_buildCatalog` | internal | `L25` | `5` | `() -> tuple[AbrsmSymbolEntry, ...]` | - |
+| `classifyTempoHeading` | **public** | `L223` | `5` | `(bpm) -> str` | Monotonic 1D log2-ordered ABRSM Grade 1-5 tempo heading lookup. |
+| `resolveEra` | **public** | `L234` | `1` | `(styleOrEra) -> str` | - |
+| `_pickClosestCharacterEntry` | internal | `L238` | `8` | `(cands, archetypeId, era, featVec, meanDynRank) -> AbrsmSymbolEntry` | - |
+| `selectSymbolForArchetype` | **public** | `L255` | `10` | `(archetypeId, era, featVec, meanDynRank) -> AbrsmSymbolEntry` | - |
+| `defaultEraExpression` | **public** | `L273` | `1` | `(styleLabel) -> str` | Single source of truth for corpus exemplar hint default character word. |
+| `_dynamicRankArchetypePenalty` | internal | `L280` | `6` | `(arch, meanDynRank) -> float` | - |
+| `archetypeEraBias` | **public** | `L290` | `12` | `(archIdx, era, modeMinorFrac, meanNps, meanDynRank) -> float` | - |
+| `classifyBarCharacterSymbol` | **public** | `L308` | `4` | `(tempoBpm, lDynDb, perStaffNps, legMinusStac, meanPitch, polyDensity, keyMode, styleOrEra) -...` | Pure 6D continuous acoustic prototype classification across all 42 ABRSM character symbols. |
+
+### `engine/conductor/GlobalController.py`
+
+#### Classes & Complete Data Contracts
+
+##### `GlobalControllerReport(CamelModel)` (`L67`) — Centralized telemetry from `GlobalController` (unified conductor/captain).
+
+| Field | Type | Default |
+|---|---|---|
+| `totalBars` | `int` | `Field(default=0, ge=0)` |
+| `totalBeats` | `int` | `Field(default=0, ge=0)` |
+| `suddenTempoBreakpoints` | `list[int]` | `Field(default_factory=list)` |
+| `suddenDynamicBreakpoints` | `list[int]` | `Field(default_factory=list)` |
+| `tempoJitterBeforeBpm` | `float` | `Field(default=0.0, ge=0.0, allow_inf_nan=False)` |
+| `tempoJitterAfterBpm` | `float` | `Field(default=0.0, ge=0.0, allow_inf_nan=False)` |
+| `timeIntegralDriftMs` | `float` | `Field(default=0.0, allow_inf_nan=False)` |
+| `populisChainsCount` | `int` | `Field(default=0, ge=0)` |
+| `populisPreferredBars` | `int` | `Field(default=0, ge=0)` |
+| `scalarOctaveSplitsFixed` | `int` | `Field(default=0, ge=0)` |
+| `scalarHandFlipsSmoothed` | `int` | `Field(default=0, ge=0)` |
+| `populisArticulationGlitchesCleared` | `int` | `Field(default=0, ge=0)` |
+| `printedDynamicChanges` | `int` | `Field(default=0, ge=0)` |
+| `musesoundsHiddenDynTransitions` | `int` | `Field(default=0, ge=0)` |
+| `spherePrintHairpins` | `int` | `Field(default=0, ge=0)` |
+| `spherePerformHairpins` | `int` | `Field(default=0, ge=0)` |
+| `spherePerformKnots` | `int` | `Field(default=0, ge=0)` |
+| `velocitySpreadP90P10` | `float` | `Field(default=0.0, ge=0.0, allow_inf_nan=False)` |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_smoothSphereBarNodes` | internal | `L90` | `13` | `(baseBars, smoothBeatBpms, suddenBars, nBars, beatsPerBar) -> tuple[list[SphereBarNode], np....` | - |
+| `_collectBarVelocityStats` | internal | `L128` | `7` | `(ergNotes, bts, tempoBpm, nBars, beatsPerBar) -> tuple[list[int], np.ndarray]` | - |
+| `_twoStaffPairIds` | internal | `L146` | `10` | `(preset) -> tuple[str, str] \| None` | Return `(rhId, lhId)` for any solo 2-staff keyboard/harp/organ preset, else None. |
+| `_selectSphereLeadInstrument` | internal | `L158` | `9` | `(preset, notes) -> str \| None` | Choose a non-empty staff for dual-entity sphere hairpins on solo 1- or 2-staff presets. |
+| `_buildSphereHairpinsForPreset` | internal | `L171` | `3` | `(baseGraph, preset, hiddenBeatDyns, hiddenDynTransitions, beatSpans, smoothBeatRmsDb, printe...` | - |
+| `_resolveDominantArchetype` | internal | `L203` | `6` | `(preset, notes) -> InstrumentArchetype` | Select dominant active instrument archetype so mixed ensembles do not lock onto `instruments[0]`. |
+| `_fermataBeatIndices` | internal | `L219` | `4` | `(formMarkers, beatsPerBar, nBeats) -> set[int]` | - |
+| `_countNotesByInst` | internal | `L227` | `6` | `(notes, preset) -> tuple[dict[str, int], float]` | - |
+| `_assembleGcOutput` | internal | `L236` | `9` | `(baseGraph, baseProfile, preset, finalNotes, sphereHairpins, smoothBeatBpms, hiddenBeatDyns,...` | - |
+| `_solvePlaybackAndHairpins` | internal | `L278` | `9` | `(baseGraph, audio, preset, sampleRate, shapedNotes, beatSpans, smoothBeatRmsDb, printedBarDy...` | - |
+| `runGlobalController` | **public** | `L321` | `12` | `(graph, audio, preset, sampleRate, hallProfile, referenceDryAudio, stateTensor, mixerSolutio...` | Central Captain (`GlobalController`) coordinating expressive & structural internal features. |
 
 ### `engine/conductor/RoutingPolicy.py`
 
@@ -190,16 +269,21 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_DYN_LEVELS` | `L13` | `('pp', 'p', 'mp', 'mf', 'f', 'ff')` |
-| `_MUSESOUNDS_DYN_ORDER` | `L14` | `('ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff')` |
-| `MUSESOUNDS_1NOTE_DBFS` | `L18` | `{'hammered_plucked_poly': {'ppp': -60.35, 'pp': -55.19, 'p': -49.64, 'mp': -43.3, 'mf': -37.09, 'f': -33.67, 'ff': -31.99, 'fff': -31.45}, 'bowed_strings': {'ppp': -56.0, 'pp': -50.0, 'p': -44.5, 'mp': -39.0, 'mf': -3...` |
-| `_WOODWIND_KW` | `L64` | `('flute', 'piccolo', 'oboe', 'english_horn', 'cor_anglais', 'clarinet', 'bassoon')` |
-| `_BRASS_KW` | `L65` | `('horn', 'trumpet', 'trombone', 'tuba')` |
-| `_STRING_KW` | `L66` | `('violin', 'viola', 'cello', 'contrabass', 'double_bass')` |
+| `DYN_LEVELS` | `L14` | `('pp', 'p', 'mp', 'mf', 'f', 'ff')` |
+| `MUSESOUNDS_DYN_ORDER` | `L15` | `('ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff')` |
+| `_DYN_LEVELS` | `L17` | `DYN_LEVELS` |
+| `_MUSESOUNDS_DYN_ORDER` | `L18` | `MUSESOUNDS_DYN_ORDER` |
+| `MUSESOUNDS_1NOTE_DBFS` | `L20` | `{'hammered_plucked_poly': {'ppp': -60.35, 'pp': -55.19, 'p': -49.64, 'mp': -43.3, 'mf': -37.09, 'f': -33.67, 'ff': -31.99, 'fff': -31.45}, 'bowed_strings': {'ppp': -56.0, 'pp': -50.0, 'p': -44.5, 'mp': -39.0, 'mf': -3...` |
+| `_WOODWIND_KW` | `L66` | `('flute', 'piccolo', 'oboe', 'english_horn', 'cor_anglais', 'basset_horn', 'clarinet', 'bassoon', 'saxophone', 'sax')` |
+| `_BRASS_KW` | `L70` | `('horn', 'trumpet', 'trombone', 'tuba')` |
+| `_STRING_KW` | `L71` | `('violin', 'viola', 'cello', 'contrabass', 'double_bass')` |
+| `_HAMMERED_PLUCKED_KW` | `L72` | `('piano', 'harp', 'organ', 'harpsichord', 'celesta', 'guitar')` |
+| `_ARCH_TIE_ORDER` | `L73` | `('bowed_strings', 'hammered_plucked_poly', 'woodwinds', 'brass', 'unpitched_percussion')` |
+| `_MULTI_STAFF_SUFFIXES` | `L76` | `('_rh', '_lh', '_ped', '_pedal')` |
 
 #### Classes & Complete Data Contracts
 
-##### `FeatureRoutingPlan(CamelModel)` (`L69`) — Self-Aware GlobalController Front-Gate Plan (Tier 1A / 1B / 2 / 3 x 5 Acoustic Archetypes).
+##### `FeatureRoutingPlan(CamelModel)` (`L79`) — Self-Aware GlobalController Front-Gate Plan (Tier 1A / 1B / 2 / 3 x 5 Acoustic Archetypes).
 
 | Field | Type | Default |
 |---|---|---|
@@ -210,9 +294,9 @@ flowchart LR
 | `archetypesPresent` | `list[InstrumentArchetype]` | `Field(default_factory=list)` |
 | `primaryArchetype` | `InstrumentArchetype` | `'hammered_plucked_poly'` |
 | `hasPianoOrHarp` | `bool` | `False` |
-| `tuningCentsDetected` | `float` | `0.0` |
-| `hallRt60Sec` | `float` | `0.0` |
-| `hfRolloffRatio` | `float` | `0.0` |
+| `tuningCentsDetected` | `float` | `Field(default=0.0, allow_inf_nan=False)` |
+| `hallRt60Sec` | `float` | `Field(default=0.0, allow_inf_nan=False)` |
+| `hfRolloffRatio` | `float` | `Field(default=0.0, ge=0.0, allow_inf_nan=False)` |
 | `enableTuningShift` | `bool` | `False` |
 | `enableLossyCodecWeights` | `bool` | `True` |
 | `pitchFrontend` | `PitchFrontendMode` | `'nmf_spectral'` |
@@ -224,7 +308,6 @@ flowchart LR
 | `enableRtreeCircle2FamilyPromotion` | `bool` | `False` |
 | `ropetreeMaxDepth` | `int` | `Field(default=1, ge=1, le=3)` |
 | `eigenNewtonMode` | `Literal['light', 'targeted_swap', 'medium', 'full']` | `'light'` |
-| `byokMode` | `Literal['light', 'targeted_swap', 'medium', 'full_xhigh']` | `'light'` |
 | `enableConnectedSphere` | `bool` | `True` |
 | `enablePopulisNode` | `bool` | `True` |
 | `enableLayer2AcousticMixer` | `bool` | `False` |
@@ -235,14 +318,96 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_isHammeredOrPlucked` | internal | `L105` | `6` | `(iid, iname, fam, sound) -> bool` | - |
-| `classifyInstrumentArchetype` | **public** | `L111` | `11` | `(inst) -> InstrumentArchetype` | Map any orchestral/solo instrument deterministically to one of the 5 acoustic archetypes. |
-| `_countLogicalPlayers` | internal | `L126` | `8` | `(preset) -> tuple[int, bool, bool]` | Compute logical player count (collapsing `piano_rh`+`piano_lh`), `has_piano_or_harp`, and `is_pure_solo_poly`. |
-| `_probeHfRolloffRatio` | internal | `L137` | `7` | `(audio, sampleRate) -> float` | Fast (< 20 ms) spectral rolloff ratio `E(11..18 kHz) / E(1..8 kHz)` to detect lossy compression. |
-| `_determineEnsembleTier` | internal | `L159` | `4` | `(logicalN, isPureSoloPoly) -> EnsembleTier` | - |
-| `_ensembleTierSwitches` | internal | `L165` | `10` | `(isChamber, hasPianoOrHarp, hasPianoSplit, hasBowOrWindOrBrass, neuralOrchAvailable, duratio...` | - |
-| `_tierRoutingSwitches` | internal | `L205` | `6` | `(tier, preset, hasPianoOrHarp, hasPianoSplit, hasBowOrWindOrBrass, neuralOrchAvailable, dura...` | Compute tier-specific feature switches and sleeping feature tags. |
-| `planFeatureRouting` | **public** | `L262` | `14` | `(preset, audio, sampleRate, cfg, hallRt60Sec, tuningCents, neuralOrchAvailable, durationSec)...` | GlobalController Front-Gate Decision Engine: Ensemble Tier x 5 Acoustic Archetypes. |
+| `_isHammeredOrPlucked` | internal | `L114` | `6` | `(iid, iname, fam, sound) -> bool` | - |
+| `classifyInstrumentArchetype` | **public** | `L120` | `12` | `(inst) -> InstrumentArchetype` | Map any orchestral/solo instrument deterministically to one of the 5 acoustic archetypes. |
+| `_uniqueInstruments` | internal | `L135` | `4` | `(preset) -> list[InstrumentSpec]` | - |
+| `_logicalPlayerKey` | internal | `L148` | `4` | `(iidLower) -> str` | - |
+| `_hasPianoSoloist` | internal | `L155` | `8` | `(uniqInsts) -> bool` | - |
+| `_countLogicalPlayers` | internal | `L165` | `9` | `(preset) -> tuple[int, bool, bool]` | Compute logical player count (collapsing multi-staff `_rh`/`_lh`/`_ped`), `hasPianoOrHarp`, and `isPureSoloPoly`. |
+| `_toMonoAudio` | internal | `L181` | `8` | `(audio) -> np.ndarray` | - |
+| `_probeHfRolloffRatio` | internal | `L194` | `8` | `(audio, sampleRate) -> float` | Fast (< 20 ms) bandwidth-normalized spectral rolloff ratio `E(11..18 kHz) / E(1..8 kHz)`. |
+| `_determineEnsembleTier` | internal | `L225` | `4` | `(logicalN, isPureSoloPoly) -> EnsembleTier` | - |
+| `_selectPrimaryArchetype` | internal | `L231` | `5` | `(uniqInsts, logicalN) -> tuple[list[InstrumentArchetype], InstrumentArchetype]` | - |
+| `_ensembleTierSwitches` | internal | `L248` | `7` | `(isChamber, hasPiano, hasPianoOrHarp, hasPianoSplit, hasBowOrWindOrBrass, neuralOrchAvailabl...` | - |
+| `_tierRoutingSwitches` | internal | `L276` | `5` | `(tier, hasPiano, hasPianoOrHarp, hasPianoSplit, hasBowOrWindOrBrass, neuralOrchAvailable, du...` | Compute tier-specific feature switches using canonical `camelCase` field names. |
+| `_collectSleepingFeatures` | internal | `L318` | `3` | `(enableTuning, enableLossy, enableLayer2, switches) -> list[str]` | - |
+| `_validateRoutingInputs` | internal | `L342` | `6` | `(sampleRate, tuningCents, hallRt60Sec, durationSec) -> None` | - |
+| `_resolveLossyFlag` | internal | `L351` | `5` | `(cfg, monoAudio, hfRatio) -> bool` | - |
+| `planFeatureRouting` | **public** | `L360` | `9` | `(preset, audio, sampleRate, cfg, hallRt60Sec, tuningCents, neuralOrchAvailable, durationSec)...` | GlobalController Front-Gate Decision Engine: Ensemble Tier x 5 Acoustic Archetypes. |
+
+### `engine/conductor/SymbolicLexicon.py`
+
+> Wave-10a Feed-Forward ABRSM Symbolic Lexicon & Lagrangian Prefix-Sum Fastest-Span DP.
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_OOD_ALPHA_FLOOR` | `L28` | `0.15` |
+| `_DYNAMIC_TEXT_SET` | `L29` | `frozenset({'cresc.', 'dim.'})` |
+| `_DYN_RANK_MAP` | `L30` | `{'ppp': 0.0, 'pp': 1.0, 'p': 2.0, 'mp': 3.0, 'mf': 4.0, 'f': 5.0, 'ff': 6.0, 'fff': 7.0}` |
+
+#### Classes & Complete Data Contracts
+
+##### `SymbolicRegimeSpan` (`L36`)
+
+| Field | Type | Default |
+|---|---|---|
+| `startBar` | `int` | `-` |
+| `endBar` | `int` | `-` |
+| `archetypeId` | `str` | `-` |
+| `symbol` | `str` | `-` |
+| `cost` | `float` | `-` |
+| `spanPriorKind` | `str` | `-` |
+
+##### `SymbolicRegimeLedger` (`L46`)
+
+| Field | Type | Default |
+|---|---|---|
+| `spans` | `tuple[SymbolicRegimeSpan, ...]` | `-` |
+| `dominantEra` | `str` | `-` |
+| `alphaBar` | `float` | `-` |
+| `multibarDynamicTexts` | `tuple[tuple[int, str], ...]` | `-` |
+| `resumptionMarkers` | `tuple[tuple[int, str], ...]` | `-` |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_openingSpanDynRank` | internal | `L54` | `4` | `(dynPrefix, r, m) -> float \| None` | - |
+| `_spanBestArchetype` | internal | `L63` | `3` | `(r, m, p1, p2, minorPrefix, era, dynPrefix) -> tuple[int, float]` | - |
+| `_mergeAdjacentDuplicateSpans` | internal | `L91` | `4` | `(spans) -> list[SymbolicRegimeSpan]` | - |
+| `_reconstructSpans` | internal | `L102` | `2` | `(nBars, back, p1, era, dynPrefix) -> list[SymbolicRegimeSpan]` | - |
+| `_runSpanDp` | internal | `L123` | `9` | `(nBars, p1, p2, minorPrefix, breakBars, era, betaSpan, minInteriorSpan, dynPrefix) -> list[t...` | - |
+| `_bisectLagrangianBeta` | internal | `L150` | `6` | `(nBars, p1, p2, minorPrefix, breakBars, era, initBeta, minInteriorSpan, maxSpans, dynPrefix)...` | - |
+| `solveSymbolicRegimeSpans` | **public** | `L185` | `11` | `(barFeats6d, breakBars, barModes, dominantEra, alphaBar, minInteriorSpan, barDynRanks) -> li...` | Exact prefix-sum fastest-span DP over 6D features with Lagrangian `betaSpan` bisection & OOD guard. |
+| `_collectBreakBars` | internal | `L219` | `10` | `(graph, starts, nBars) -> set[int]` | - |
+| `_meanChordPolyphony` | internal | `L234` | `5` | `(bn) -> float` | - |
+| `_computeSingleBarFeat6d` | internal | `L247` | `13` | `(bn, dur, b0, b1, nStaves, fallbackBpm, beatBpms, excCurveLDyn) -> list[float]` | - |
+| `_extractBarFeatures6d` | internal | `L275` | `12` | `(graph, barBounds, excCurveLDyn) -> tuple[np.ndarray, list[str], set[int]]` | - |
+| `_detectMultibarDynamicTexts` | internal | `L313` | `14` | `(graph, barBounds) -> list[tuple[int, str]]` | Emit italic `cresc.` / `dim.` text for continuous monotone ramps or chained Gould sub-wedges spanning >= 3 bars. |
+| `_detectATempoResumptions` | internal | `L342` | `14` | `(graph, barBounds) -> list[TempoCurveEvent]` | Emit `a tempo` when tempo cleanly resumes after a `rit.`/`rall.` transition. |
+| `_selectLeadInstrumentId` | internal | `L370` | `2` | `(preset) -> str` | - |
+| `_mergeWave10aExpressions` | internal | `L374` | `9` | `(existing, leadId, spans, multibarTexts) -> list[ExpressionEvent]` | - |
+| `syncMultibarDynamicTexts` | **public** | `L393` | `8` | `(graph, preset) -> CandidateNoteGraph` | Re-synchronize multi-bar `cresc.`/`dim.` text directives after Wave-11 RMS hairpin calibration. |
+| `_extractBarDynamicRanks` | internal | `L413` | `8` | `(graph, barBounds) -> list[float]` | - |
+| `applySymbolicLexiconWave10a` | **public** | `L432` | `14` | `(graph, preset, songDna, stateTensor) -> tuple[CandidateNoteGraph, SymbolicRegimeLedger]` | Wave-10a feed-forward ABRSM Symbolic Lexicon pass (Lagrangian DP + multi-bar text + a tempo). |
+
+### `engine/conductor/VoicingVelocityShaper.py`
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_flagGroupTopVoices` | internal | `L16` | `7` | `(indices, notes, out) -> None` | - |
+| `_flagTopVoiceNotes` | internal | `L32` | `5` | `(notes, isMultiInst) -> list[bool]` | - |
+| `_noteVoicingDelta` | internal | `L47` | `5` | `(instrumentId, isTop, isTwoHandPiano) -> float` | - |
+| `_resolveNoteDynamicWithMixer` | internal | `L55` | `5` | `(baseDyn, instrumentId, isMultiInst, mixerDynamics) -> str` | R11: Blend per-instrument `MixerSolution.instrumentDynamics` across full 8-level `ppp..fff`. |
+| `_noteBeatIndex` | internal | `L74` | `5` | `(onsetSec, beatStarts, beatSpans, maxIdx) -> int` | Match GridViterbiDP's +0.045-beat early-downbeat wraparound guard so bar dynamics land on div 0. |
+| `_validateBeatSpansAndRms` | internal | `L91` | `9` | `(beatSpans, smoothBeatRmsDb, phisArr) -> None` | - |
+| `_blendSingleNoteVelocity` | internal | `L107` | `6` | `(n, eDb, bP06, relSpan, spanTrust, phiDelta, voicingDelta, barDyn, isMultiInst, mixerDyns, p...` | - |
+| `_shapeConnectedNoteVelocities` | internal | `L125` | `15` | `(ergNotes, beatSpans, smoothBeatRmsDb, phisArr, printedBarDyns, suddenBeats, suddenBars, nBa...` | - |
+| `_buildAlignedPosteriorProxy` | internal | `L166` | `14` | `(origNotes, ergNotes, stateTensor) -> StateTensor \| None` | Preserve posterior velocity matching after ergonomics octave shifts without mutating `stateTensor`. |
 
 ---
 

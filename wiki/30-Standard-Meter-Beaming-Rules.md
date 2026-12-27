@@ -27,8 +27,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `1` module(s) (`BeamingRules.py`)
-- **Graphify Community Membership**: `Community 3`
-- **Live AST Footprint**: `8` Graphify symbol nodes, `60` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 65`
+- **Live AST Footprint**: `15` Graphify symbol nodes, `117` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -60,14 +60,17 @@ flowchart LR
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
-| `tests/test_rhythm_quantizer.py` | `7` |
+| `tests/test_beaming_rules_unit.py` | `11` |
+| `tests/test_rhythm_quantizer.py` | `10` |
+| `tests/test_engraving_layout_pass_unit.py` | `5` |
 | `tests/test_sprint6_zero_loss_quantizer.py` | `5` |
+| `tests/test_bar_grid_ssot.py` | `2` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/BeamingRules.py` | `engine.conductor.BeamingRules` | `152` | `11` | `C3` | `60` | `1` | `1` | `2` / `4` |
+| `engine/conductor/BeamingRules.py` | `engine.conductor.BeamingRules` | `291` | `14` | `C65` | `117` | `2` | `1` | `2` / `10` |
 
 ### `engine/conductor/BeamingRules.py`
 
@@ -75,11 +78,12 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_BEAM_LEVELS` | `L5` | `{'eighth': 1, '16th': 2, '32nd': 3}` |
+| `_BEAM_LEVELS` | `L5` | `{'eighth': 1, '16th': 2, '32nd': 3, '64th': 4, '128th': 5}` |
+| `_ADDITIVE_GROUP_TABLE` | `L13` | `{1: (1,), 2: (2,), 4: (2, 2), 5: (3, 2), 7: (2, 2, 3), 8: (3, 3, 2), 10: (3, 3, 2, 2), 11: (3, 3, 3, 2)}` |
 
 #### Classes & Complete Data Contracts
 
-##### `BeamableToken` (`L13`) — Single emitted non-chord rhythmic slot inside one voice of one measure.
+##### `BeamableToken` (`L26`) — Single emitted non-chord rhythmic slot inside one voice of one measure.
 
 | Field | Type | Default |
 |---|---|---|
@@ -87,17 +91,29 @@ flowchart LR
 | `durationDiv` | `int` | `-` |
 | `noteType` | `str` | `-` |
 | `isRest` | `bool` | `False` |
+| `tupletGroup` | `str \| int \| None` | `None` |
+| `breakBefore` | `bool` | `False` |
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `__post_init__` | **public** | `L36` | `3` | `() -> None` | - |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `meterBeatGroupsDivs` | **public** | `L22` | `7` | `(timeSigNum, timeSigDen, divisions) -> list[tuple[int, int]]` | Return standard musical engraving beaming groups (start_div, end_div) for one measure. |
-| `_groupIndexForToken` | internal | `L58` | `4` | `(token, groups) -> int` | - |
-| `_collectBeamableRuns` | internal | `L69` | `11` | `(tokens, groups) -> list[list[int]]` | Identify contiguous runs of beamable non-rest tokens strictly inside the same beat group. |
-| `_beamValueForPosition` | internal | `L99` | `8` | `(pos, prevHas, nextHas) -> str` | - |
-| `_annotateRunBeams` | internal | `L110` | `7` | `(run, tokens, out) -> None` | Assign beam values for every beam level (1 = eighth, 2 = 16th, 3 = 32nd) inside one run. |
-| `computeMeasureBeams` | **public** | `L131` | `4` | `(tokens, timeSigNum, timeSigDen, divisions) -> list[list[tuple[int, str]]]` | Compute MusicXML `<beam number="level">begin\\|continue\\|end\\|forward hook\\|backward hook</beam>` annotations for each token in `tokens`. |
+| `_beamLevel` | internal | `L43` | `1` | `(noteType) -> int` | - |
+| `_tupletKey` | internal | `L47` | `3` | `(tok) -> object` | - |
+| `_additiveUnitCounts` | internal | `L57` | `6` | `(timeSigNum) -> list[int]` | - |
+| `meterBeatGroupsDivs` | **public** | `L74` | `8` | `(timeSigNum, timeSigDen, divisions) -> list[tuple[int, int]]` | Return standard musical engraving beaming groups `(startDiv, endDiv)` for one measure. |
+| `_groupIndexForToken` | internal | `L112` | `4` | `(token, groups) -> int` | - |
+| `_collectBeamableRuns` | internal | `L124` | `14` | `(tokens, groups) -> list[tuple[list[int], int]]` | Identify contiguous, same-group, same-tuplet runs of beamable non-rest tokens (chronologically sorted). |
+| `_beamValueForPosition` | internal | `L170` | `9` | `(pos, prevHas, nextHas, *, preferForward) -> str` | - |
+| `_secondaryBreakUnit` | internal | `L187` | `4` | `(groupLen, divisions, maxLvl) -> int` | - |
+| `_shouldBreakSecondary` | internal | `L195` | `5` | `(level, prevTok, curTok, g0, secUnit) -> bool` | - |
+| `_preferForwardHook` | internal | `L211` | `8` | `(pos, runLen, tok, prevTok, nextTok, g0, hookUnit) -> bool` | - |
+| `_annotateRunBeams` | internal | `L234` | `12` | `(run, tokens, out, groupSpan, divisions) -> None` | Assign beam values for every beam level (1=eighth .. 5=128th) inside one contiguous run. |
+| `computeMeasureBeams` | **public** | `L270` | `4` | `(tokens, timeSigNum, timeSigDen, divisions) -> list[list[tuple[int, str]]]` | Compute MusicXML `<beam number="level">begin\\|continue\\|end\\|forward hook\\|backward hook</beam>` annotations for each token in `tokens`. |
 
 ---
 

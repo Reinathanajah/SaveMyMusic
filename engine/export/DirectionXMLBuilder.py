@@ -98,7 +98,7 @@ def _resolveOctavePlacementAndNumber(
 
 
 def _appendDynamicDirection(
-    measureEl: ET.Element, dynamic: str, staffNum: int | None = None, hidden: bool = False,
+    measureEl: ET.Element, dynamic: str, staffNum: int | None = None, hidden: bool = False, offsetDivs: int = 0,
 ) -> None:
     dyn = dynamic if (dynamic in _VALID_DYNAMICS or dynamic in _VALID_TRANSIENT_DYNAMICS) else "mf"
     direction = ET.SubElement(measureEl, "direction", placement="below")
@@ -107,12 +107,15 @@ def _appendDynamicDirection(
     if hidden:
         dynEl.set("print-object", "no")
     ET.SubElement(dynEl, dyn)
+    if offsetDivs != 0:
+        ET.SubElement(direction, "offset").text = str(int(offsetDivs))
     if staffNum is not None:
         ET.SubElement(direction, "staff").text = str(staffNum)
 
 
 def _appendWedgeDirection(
     measureEl: ET.Element, wedgeType: str, staffNum: int | None = None, hidden: bool = False, number: int = 1,
+    offsetDivs: int = 0,
 ) -> None:
     if wedgeType not in _VALID_WEDGE_TYPES:
         raise ValueError(f"Invalid wedgeType {wedgeType!r}")
@@ -121,6 +124,8 @@ def _appendWedgeDirection(
     wEl = ET.SubElement(dt, "wedge", type=wedgeType, number=str(number))
     if hidden:
         wEl.set("print-object", "no")
+    if offsetDivs != 0:
+        ET.SubElement(direction, "offset").text = str(int(offsetDivs))
     if staffNum is not None:
         ET.SubElement(direction, "staff").text = str(staffNum)
 
@@ -164,7 +169,7 @@ def _appendPedalDirection(
 def _appendOctaveShiftDirection(
     measureEl: ET.Element, shiftAction: str, staffNum: int | None = None, number: int | None = None,
     placement: str | None = None, shiftType: str | None = None,
-    openOctaveByStaff: dict[int | None, tuple[str, int]] | None = None,
+    openOctaveByStaff: dict[int | None, tuple[str, int]] | None = None, offsetDivs: int = 0,
 ) -> None:
     if shiftAction not in _VALID_OCTAVE_ACTIONS:
         raise ValueError(f"Invalid octave-shift action {shiftAction!r}")
@@ -174,8 +179,24 @@ def _appendOctaveShiftDirection(
     direction = ET.SubElement(measureEl, "direction", placement=resolvedPlace)
     dt = ET.SubElement(direction, "direction-type")
     ET.SubElement(dt, "octave-shift", type=shiftAction, size="8", number=str(resolvedNum))
+    if offsetDivs != 0:
+        ET.SubElement(direction, "offset").text = str(int(offsetDivs))
     if staffNum is not None:
         ET.SubElement(direction, "staff").text = str(staffNum)
+
+
+def _appendHiddenTempoDirection(
+    measureEl: ET.Element, tempoBpm: float, staffNum: int | None = None, offsetDivs: int = 0,
+) -> None:
+    bpm = _requirePositiveFinite("tempoBpm", tempoBpm)
+    direction = ET.SubElement(measureEl, "direction", placement="above")
+    wEl = ET.SubElement(ET.SubElement(direction, "direction-type"), "words")
+    wEl.set("print-object", "no")
+    if offsetDivs != 0:
+        ET.SubElement(direction, "offset").text = str(int(offsetDivs))
+    if staffNum is not None:
+        ET.SubElement(direction, "staff").text = str(staffNum)
+    ET.SubElement(direction, "sound", tempo=f"{bpm:.2f}")
 
 
 def _appendFormDirection(measureEl: ET.Element, marker: FormMarkerEvent, staffNum: int | None = None) -> None:

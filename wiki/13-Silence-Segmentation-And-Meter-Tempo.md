@@ -32,16 +32,18 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `3` module(s) (`MeterTempo.py, SilenceSegmenter.py, __init__.py`)
-- **Graphify Community Membership**: `Community 9`
-- **Live AST Footprint**: `12` Graphify symbol nodes, `122` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 55`, `Community 76`, `Community 148`
+- **Live AST Footprint**: `29` Graphify symbol nodes, `270` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
+    UP_engine_structure_MeterTempoMap_py["MeterTempoMap.py (5)"]
     UP_engine_Pipeline_py["Pipeline.py (3)"]
     UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (3)"]
+    UP_engine_structure_KeyDetector_py["KeyDetector.py (3)"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (1)"]
   end
   subgraph Owned["This Wiki Page Scope"]
@@ -52,21 +54,23 @@ flowchart LR
   subgraph Downstream["Downstream Dependencies"]
     DN_engine_Schema_py["Schema.py (8)"]
     DN_engine_structure_KeyDetector_py["KeyDetector.py (5)"]
+    DN_engine_Config_py["Config.py (4)"]
     DN_engine_structure_BeatTracker_py["BeatTracker.py (4)"]
-    DN_engine_Config_py["Config.py (3)"]
     DN_engine_ingress_FFmpegLoader_py["FFmpegLoader.py (3)"]
     DN_engine_structure_FormAnalyzer_py["FormAnalyzer.py (3)"]
   end
   OW_engine_structure___init___py --> OW_engine_structure_MeterTempo_py
+  UP_engine_structure_MeterTempoMap_py --> OW_engine_structure_MeterTempo_py
+  UP_engine_structure_KeyDetector_py --> OW_engine_structure_MeterTempo_py
   OW_engine_structure_MeterTempo_py --> DN_engine_Schema_py
   OW_engine_structure___init___py --> OW_engine_structure_SilenceSegmenter_py
   UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_structure___init___py
   UP_engine_Pipeline_py --> OW_engine_structure___init___py
   UP_engine_PipelineFrontend_py --> OW_engine_structure___init___py
-  OW_engine_structure___init___py --> DN_engine_structure_KeyDetector_py
   OW_engine_structure___init___py --> DN_engine_Schema_py
-  OW_engine_structure___init___py --> DN_engine_structure_BeatTracker_py
+  OW_engine_structure___init___py --> DN_engine_structure_KeyDetector_py
   OW_engine_structure___init___py --> DN_engine_Config_py
+  OW_engine_structure___init___py --> DN_engine_structure_BeatTracker_py
   OW_engine_structure___init___py --> DN_engine_ingress_FFmpegLoader_py
   OW_engine_structure___init___py --> DN_engine_structure_FormAnalyzer_py
 ```
@@ -75,8 +79,10 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
+| `engine/structure/MeterTempoMap.py` | `5` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/Pipeline.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/coupled/CoupledGraphRunner.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| `engine/structure/KeyDetector.py` | `3` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
 | `engine/PipelineFrontend.py` | `1` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
@@ -85,32 +91,29 @@ flowchart LR
 |---|---:|---|
 | `engine/Schema.py` | `8` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/structure/KeyDetector.py` | `5` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
+| `engine/Config.py` | `4` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/structure/BeatTracker.py` | `4` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
-| `engine/Config.py` | `3` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/ingress/FFmpegLoader.py` | `3` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
 | `engine/structure/FormAnalyzer.py` | `3` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
+| `engine/SchemaBase.py` | `1` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 
 ### Verifying Test Suites (`tests/`)
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
-| `tests/test_structure.py` | `11` |
+| `tests/test_meter_tempo_unit.py` | `16` |
+| `tests/test_structure.py` | `12` |
+| `tests/test_silence_segmenter_unit.py` | `10` |
 | `tests/test_s01_hygiene_bugs_polar.py` | `3` |
 | `tests/test_s09_urtext_dual_output.py` | `3` |
-| `tests/test_all_features_and_byok_isolated.py` | `1` |
-| `tests/test_gate4_piano_e2e.py` | `1` |
-| `tests/test_gate5_neural_orchestra.py` | `1` |
-| `tests/test_transition_step2_forensic_fixes.py` | `1` |
-| `tests/test_transition_step3_sphere_and_musescore_adapter.py` | `1` |
-| `tests/test_transition_step4_eigen_newton_byok.py` | `1` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/MeterTempo.py` | `engine.structure.MeterTempo` | `130` | `15` | `C9` | `29` | `0` | `0` | `2` / `1` |
-| `engine/structure/SilenceSegmenter.py` | `engine.structure.SilenceSegmenter` | `120` | `6` | `C9` | `36` | `0` | `0` | `1` / `4` |
-| `engine/structure/__init__.py` | `engine.structure` | `111` | `12` | `C9` | `57` | `0` | `0` | `1` / `0` |
+| `engine/structure/MeterTempo.py` | `engine.structure.MeterTempo` | `295` | `13` | `C76` | `113` | `0` | `0` | `2` / `10` |
+| `engine/structure/SilenceSegmenter.py` | `engine.structure.SilenceSegmenter` | `281` | `11` | `C55` | `84` | `8` | `0` | `1` / `10` |
+| `engine/structure/__init__.py` | `engine.structure` | `138` | `11` | `C148` | `73` | `0` | `0` | `1` / `2` |
 
 ### `engine/structure/MeterTempo.py`
 
@@ -118,21 +121,49 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_foldBpmToSweetspot` | internal | `L9` | `5` | `(bpm, bpmMin, bpmMax) -> float` | - |
-| `estimateTempoAndMeter` | **public** | `L19` | `15` | `(audio, sampleRate, defaultBpm, bpmMin, bpmMax, hopLength) -> tuple[float, int, int, list[fl...` | Estimate sweetspot BPM, time signature (3/4 vs 4/4), and beat times (sec). |
-| `buildOverlappingWindows` | **public** | `L84` | `6` | `(segmentStartSec, segmentEndSec, tempoBpm, timeSigNum, timeSigDen, hopBeats) -> list[BeatWin...` | Generate 1-beat-hop overlapping bar-length windows (e.g. 1/4-4/4, 2/4-5/4, 3/4-6/4 in 3/4). |
+| `_prepareMonoFloatAudio` | internal | `L11` | `9` | `(audio) -> np.ndarray` | Coerce 1D/2D float or integer PCM audio into finite 1D float32 in [-1, 1]. |
+| `_foldBpmToSweetspot` | internal | `L32` | `13` | `(bpm, bpmMin, bpmMax, defaultBpm) -> float` | - |
+| `_syncBeatFramesForFold` | internal | `L52` | `12` | `(beatFrames, onsetEnv, foldRatio, nFrames) -> np.ndarray` | Keep beat frames octave-synchronized when tempo is folded by 2^k (0.5x decimate / 2x subdivide). |
+| `_unbiasedAutocorr` | internal | `L93` | `4` | `(x, lag) -> float` | Overlap-normalized Pearson autocorrelation at `lag`, free of (N-3)/(N-4) term-count bias. |
+| `_detrendLinear` | internal | `L103` | `3` | `(y) -> np.ndarray` | - |
+| `_estimateMeterFromBeats` | internal | `L115` | `11` | `(audioMono, beatFrames, sampleRate, hopLength) -> tuple[int, int]` | Estimate 3/4, 6/8, or 4/4 via detrended, overlap-normalized RMS accent autocorrelation. |
+| `_validateTempoArgs` | internal | `L154` | `9` | `(sampleRate, defaultBpm, bpmMin, bpmMax, hopLength) -> None` | - |
+| `estimateTempoAndMeter` | **public** | `L164` | `10` | `(audio, sampleRate, defaultBpm, bpmMin, bpmMax, hopLength) -> tuple[float, int, int, list[fl...` | Estimate sweetspot BPM, time signature (3/4, 6/8, or 4/4), and octave-synced beat times (sec). |
+| `_formatBeatLabel` | internal | `L207` | `2` | `(startBeatIdx, actualEndBeat, timeSigDen) -> str` | Format half-open 1-indexed musical beat span label (e.g. '1/4-4/4', '1/8-7/8', '1/4-3.4/4'). |
+| `_validateWindowMeterArgs` | internal | `L216` | `10` | `(timeSigNum, timeSigDen, hopBeats) -> tuple[int, int, int]` | - |
+| `_resolveWindowGridStart` | internal | `L226` | `5` | `(segmentStartSec, segmentEndSec, secPerUnit, anchorSec) -> float` | - |
+| `buildOverlappingWindows` | **public** | `L242` | `12` | `(segmentStartSec, segmentEndSec, tempoBpm, timeSigNum, timeSigDen, hopBeats, anchorSec) -> l...` | Generate overlapping bar-length windows using denominator-scaled musical units (`4 / timeSigDen`). |
 
 ### `engine/structure/SilenceSegmenter.py`
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_MIN_FRAME_SAMPLES` | `L9` | `64` |
+| `_MIN_HOP_SAMPLES` | `L10` | `32` |
+| `_HPF_ORDER` | `L11` | `6` |
+| `_HPF_CUTOFF_HZ` | `L12` | `80.0` |
+| `_ADAPTIVE_DYNAMIC_RANGE_DB` | `L13` | `42.0` |
+| `_ADAPTIVE_FLOOR_DB` | `L14` | `-58.0` |
+| `_RMS_EPS` | `L15` | `1e-12` |
+| `_CHUNK_FRAMES` | `L16` | `2048` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_computeSilenceMask` | internal | `L6` | `1` | `(audio, frameLen, hopLen, thresholdDbfs) -> np.ndarray` | - |
-| `_findSplitSilences` | internal | `L22` | `6` | `(isSilent, minSilentFrames, hopSec, frameSec, duration) -> list[tuple[float, float]]` | - |
-| `_buildIntervalsFromSilences` | internal | `L47` | `4` | `(splitSilences, duration, minSegmentSec) -> list[tuple[float, float]]` | - |
-| `_refineIntervalBoundaries` | internal | `L63` | `5` | `(intervals, isSilent, hopSec, frameSec, minSegmentSec) -> list[tuple[float, float]]` | - |
-| `segmentBySilence` | **public** | `L84` | `6` | `(audio, sampleRate, minSilenceSec, thresholdDbfs, minSegmentSec, frameSec, hopSec) -> list[t...` | Split movements/themes at long pauses (>= min_silence_sec and <= threshold_dbfs). |
+| `_requireFiniteFloat` | internal | `L19` | `7` | `(name, val, minVal, strict) -> float` | - |
+| `_validateParams` | internal | `L29` | `5` | `(sampleRate, minSilenceSec, thresholdDbfs, minSegmentSec, frameSec, hopSec) -> None` | - |
+| `_toMonoFloat32` | internal | `L48` | `11` | `(audio) -> tuple[np.ndarray, bool]` | Normalize 1D/2D (N, C) or (C, N) audio into 1D finite float32 mono without 2x float64 copies. |
+| `_frameStartSample` | internal | `L78` | `2` | `(idx, hopLen, nMain, tailStart) -> int` | - |
+| `_frameEndSample` | internal | `L82` | `2` | `(idx, hopLen, frameLen, nMain, nSamples) -> int` | - |
+| `_computeFrameRmsDbfs` | internal | `L86` | `11` | `(mono, sampleRate, frameLen, hopLen) -> tuple[np.ndarray, int]` | Chunked sliding_window_view RMS (dBFS) with 80 Hz HPF & min(raw, hpf) zero-ringing gate. |
+| `_computeSilenceMask` | internal | `L147` | `1` | `(dbfs, thresholdDbfs) -> np.ndarray` | Classify silent frames using an adaptive floor bounded above by thresholdDbfs. |
+| `_findSplitSilenceRuns` | internal | `L157` | `6` | `(isSilent, minSilentFrames) -> list[tuple[int, int]]` | Return contiguous silent frame runs [i, j) meeting minSilentFrames. |
+| `_extractActiveSpans` | internal | `L178` | `7` | `(isSilent, splitRuns, hopLen, frameLen, nMain, nSamples, sampleRate) -> list[tuple[float, fl...` | Partition frames by splitRuns into exact-sample active (t0, t1) spans with 0 <= t0 < t1 <= duration. |
+| `_mergeShortSpans` | internal | `L219` | `8` | `(spans, minSegmentSec) -> list[tuple[float, float]]` | Merge active spans shorter than minSegmentSec into their nearest neighbor instead of dropping motifs. |
+| `segmentBySilence` | **public** | `L246` | `5` | `(audio, sampleRate, minSilenceSec, thresholdDbfs, minSegmentSec, frameSec, hopSec) -> list[t...` | Split movements/themes at long pauses (>= minSilenceSec and <= adaptive thresholdDbfs). |
 
 ### `engine/structure/__init__.py`
 
@@ -140,7 +171,9 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `analyzeStructure` | **public** | `L21` | `12` | `(audio, sampleRate, sourcePath, cfg) -> StructureMap` | Run silence splitting, tempo/meter tracking, overlapping windows, and key detection. |
+| `_validateStructureSampleRate` | internal | `L25` | `4` | `(sampleRate) -> int` | - |
+| `_assembleStructureMap` | internal | `L31` | `11` | `(sourcePath, durationSec, srInt, scfg, segments, leadInSec) -> StructureMap` | - |
+| `analyzeStructure` | **public** | `L58` | `6` | `(audio, sampleRate, sourcePath, cfg) -> StructureMap` | Run silence splitting, tempo/meter tracking, overlapping windows, and key detection. |
 
 ---
 

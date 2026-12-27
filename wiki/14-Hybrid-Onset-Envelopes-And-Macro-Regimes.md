@@ -31,24 +31,26 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `1` module(s) (`OnsetEnvelopes.py`)
-- **Graphify Community Membership**: `Community 59`
-- **Live AST Footprint**: `16` Graphify symbol nodes, `111` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 13`, `Community 186`
+- **Live AST Footprint**: `29` Graphify symbol nodes, `248` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_structure_BeatTracker_py["BeatTracker.py (10)"]
-    UP_engine_structure_TempogramViterbi_py["TempogramViterbi.py (5)"]
+    UP_engine_structure_BeatTracker_py["BeatTracker.py (11)"]
+    UP_engine_structure_MotorTempoClock_py["MotorTempoClock.py (3)"]
+    UP_engine_structure_TempogramViterbi_py["TempogramViterbi.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_structure_OnsetEnvelopes_py["OnsetEnvelopes.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (11)"]
+    DN_engine_Schema_py["Schema.py (17)"]
   end
   UP_engine_structure_BeatTracker_py --> OW_engine_structure_OnsetEnvelopes_py
+  UP_engine_structure_MotorTempoClock_py --> OW_engine_structure_OnsetEnvelopes_py
   UP_engine_structure_TempogramViterbi_py --> OW_engine_structure_OnsetEnvelopes_py
   OW_engine_structure_OnsetEnvelopes_py --> DN_engine_Schema_py
 ```
@@ -57,48 +59,75 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/structure/BeatTracker.py` | `10` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
-| `engine/structure/TempogramViterbi.py` | `5` | [15-Unbiased-Tempogram-And-Subdivision-Clock](15-Unbiased-Tempogram-And-Subdivision-Clock.md) |
+| `engine/structure/BeatTracker.py` | `11` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
+| `engine/structure/MotorTempoClock.py` | `3` | [15-Unbiased-Tempogram-And-Subdivision-Clock](15-Unbiased-Tempogram-And-Subdivision-Clock.md) |
+| `engine/structure/TempogramViterbi.py` | `3` | [15-Unbiased-Tempogram-And-Subdivision-Clock](15-Unbiased-Tempogram-And-Subdivision-Clock.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `11` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `17` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 
 ### Verifying Test Suites (`tests/`)
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
+| `tests/test_onset_envelopes_unit.py` | `32` |
+| `tests/test_tempogram_viterbi_unit.py` | `10` |
+| `tests/test_cp4d_w2_rhythm_structure.py` | `6` |
 | `tests/test_s09_5a_forensic_repairs.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/OnsetEnvelopes.py` | `engine.structure.OnsetEnvelopes` | `336` | `15` | `C59` | `111` | `0` | `0` | `0` / `15` |
+| `engine/structure/OnsetEnvelopes.py` | `engine.structure.OnsetEnvelopes` | `536` | `14` | `C13` | `248` | `5` | `0` | `0` / `28` |
 
 ### `engine/structure/OnsetEnvelopes.py`
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_AUDIO_RMS_FLOOR` | `L12` | `0.0005` |
+| `_CHROMA_REL_RMS_GATE` | `L13` | `0.008` |
+| `_CHROMA_REL_NORM_GATE` | `L14` | `0.02` |
+| `_RAPID_RUN_RESET_GAP_SEC` | `L15` | `0.5` |
+| `_RAPID_LEAP_MIN_IOI_SEC` | `L16` | `0.065` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_clusterNoteOnsets` | internal | `L12` | `6` | `(notes, windowSec) -> list[tuple[float, list[NoteEvent]]]` | - |
-| `_computeAcousticOnsetEnv` | internal | `L33` | `4` | `(audio, sampleRate, nFrames, fps) -> np.ndarray` | - |
-| `_tagBassClusters` | internal | `L47` | `10` | `(clusters) -> tuple[list[bool], list[int]]` | - |
-| `_bassNeighborIois` | internal | `L60` | `4` | `(bi, bassIndices, clusters) -> tuple[float, float, float]` | - |
-| `_classifySingleBassRole` | internal | `L73` | `14` | `(bi, bassIndices, clusters, bassRole, inRapidRun) -> tuple[str, bool]` | - |
-| `_classifyBassClusterRoles` | internal | `L92` | `2` | `(clusters) -> tuple[list[bool], dict[int, str]]` | Two-sided look-ahead bass role classifier (`pickup` / `anchor` / `rapid_leap` / `rapid`). |
-| `_accumulateSymbolicEnvelopes` | internal | `L105` | `15` | `(clusters, bassFlags, bassRole, nFrames, fps) -> tuple[np.ndarray, np.ndarray, np.ndarray]` | - |
-| `_smoothAndNormEnv` | internal | `L151` | `2` | `(arr, sigma) -> np.ndarray` | - |
-| `_buildHybridEnvelopes` | internal | `L157` | `6` | `(audio, sampleRate, notes, fps) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, lis...` | Build 100 Hz (10 ms) synchronized acoustic + symbolic beat/bass/deep-bass accent envelopes. |
-| `_buildHarmonicChangeEnvelope` | internal | `L179` | `6` | `(audio, sampleRate, nFrames, fps) -> np.ndarray` | Compute 100 Hz beat-scale harmonic chroma-change novelty curve. |
-| `_extractOnsetTimes` | internal | `L202` | `10` | `(clusters, audioEnv, fps) -> np.ndarray` | - |
-| `_refineRegimeCliffTime` | internal | `L214` | `10` | `(cTimes, tCand) -> float` | - |
-| `_computeDensityJumpScores` | internal | `L234` | `10` | `(cTimes, tGrid, win) -> np.ndarray` | - |
-| `_detectMacroRegimes` | internal | `L249` | `12` | `(durationSec, clusters, audioEnv, fps) -> list[tuple[float, float, float]]` | Detect sharp structural tempo/texture regime transitions (e.g. Lento -> Allegro). |
-| `_coalesceSparseBeatAnchors` | internal | `L289` | `14` | `(cT) -> tuple[np.ndarray, np.ndarray]` | Drop decorative dotted-16th pickups and subdivide sustained half-notes into virtual quarter beats. |
+| `_validateRates` | internal | `L19` | `11` | `(sampleRate, fps, nFrames) -> tuple[int, int]` | - |
+| `_sanitizeAudioMono` | internal | `L29` | `10` | `(audio) -> np.ndarray` | Convert 1D or 2D (N, C)/(C, N) audio to finite 1D float32 mono without 2x float64 copies. |
+| `_filterMusicalNotes` | internal | `L56` | `6` | `(notes) -> list[NoteEvent]` | Exclude Track-B advisory red notes and notes with non-finite/negative timestamps. |
+| `_clusterNoteOnsets` | internal | `L64` | `6` | `(notes, windowSec) -> list[tuple[float, list[NoteEvent]]]` | - |
+| `_computeAcousticOnsetEnv` | internal | `L86` | `5` | `(audio, sampleRate, nFrames, fps) -> np.ndarray` | - |
+| `_tagBassClusters` | internal | `L106` | `14` | `(clusters) -> tuple[list[bool], list[int]]` | - |
+| `_computeDeepPitchCeil` | internal | `L128` | `5` | `(clusters, bassIndices) -> int` | - |
+| `_bassNeighborIois` | internal | `L136` | `4` | `(bi, bassIndices, clusters) -> tuple[float, float, float]` | - |
+| `_estimateLocalBassSpb` | internal | `L145` | `7` | `(bi, bassIndices, clusters) -> float` | - |
+| `_resolvesOctaveOrHarmony` | internal | `L164` | `5` | `(curGrp, nxtGrp) -> bool` | - |
+| `_isExpressiveBassPickup` | internal | `L170` | `7` | `(bi, bassIndices, clusters, dtPrev, dtNext, dtNext2, localSpb) -> bool` | - |
+| `_isRapidBassLeap` | internal | `L182` | `5` | `(bi, bassIndices, clusters, dtPrev, deepPitchCeil) -> bool` | - |
+| `_classifySingleBassRole` | internal | `L188` | `13` | `(bi, bassIndices, clusters, bassRole, inRapidRun, deepPitchCeil, localSpb) -> tuple[str, bool]` | - |
+| `_classifyBassClusterRoles` | internal | `L207` | `2` | `(clusters) -> tuple[list[bool], dict[int, str]]` | Two-sided look-ahead bass role classifier (`pickup` / `anchor` / `rapid_leap` / `rapid`). |
+| `_accumulateBassRole` | internal | `L219` | `8` | `(role, minPitch, prevAnchorPitch, deepPitchCeil, meanVel, chordBoost) -> tuple[float, float,...` | Compute additive (symBass, symDeep) contribution and next prevAnchorPitch for one bass cluster. |
+| `_accumulateSymbolicEnvelopes` | internal | `L237` | `10` | `(clusters, bassFlags, bassRole, nFrames, fps) -> tuple[np.ndarray, np.ndarray, np.ndarray]` | - |
+| `_smoothAndNormEnv` | internal | `L266` | `2` | `(arr, sigma) -> np.ndarray` | - |
+| `_buildHybridEnvelopes` | internal | `L272` | `6` | `(audio, sampleRate, notes, fps) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, lis...` | Build synchronized acoustic + symbolic beat/bass/deep-bass accent envelopes (default 100 Hz). |
+| `_buildHarmonicChangeEnvelope` | internal | `L292` | `9` | `(audio, sampleRate, nFrames, fps, tuning) -> np.ndarray` | Compute energy-gated beat-scale harmonic chroma-change novelty curve (hiss-immune & tuning-aware). |
+| `_extractOnsetTimes` | internal | `L353` | `10` | `(clusters, audioEnv, fps) -> np.ndarray` | - |
+| `_refineRegimeCliffTime` | internal | `L366` | `11` | `(cTimes, tCand) -> float` | - |
+| `_computeDensityJumpScores` | internal | `L391` | `4` | `(cTimes, tGrid, win) -> np.ndarray` | Vectorized O(G log N) density-jump scoring via np.searchsorted. |
+| `_isRealRegimeTransition` | internal | `L412` | `3` | `(cTimes, tSplit) -> bool` | Confirm genuine tempo/texture change across tSplit by ignoring grand-pause gaps >= 2.0 s. |
+| `_suppressRegimeScore` | internal | `L425` | `3` | `(scoresWork, bestI, tExact, step, accepted, minSepSec) -> None` | - |
+| `_acceptRegimeBoundary` | internal | `L437` | `4` | `(cTimes, tExact, durationSec, boundaries, minSepSec) -> bool` | - |
+| `_detectMacroRegimes` | internal | `L445` | `12` | `(durationSec, clusters, audioEnv, fps) -> list[tuple[float, float, float]]` | Detect sharp structural tempo/texture regime transitions (e.g. Lento -> Allegro). |
+| `_extractPrimaryAnchors` | internal | `L477` | `7` | `(arr, minBeatDt) -> list[float]` | - |
+| `_coalesceSparseBeatAnchors` | internal | `L494` | `11` | `(cT) -> tuple[np.ndarray, np.ndarray]` | Drop decorative dotted-16th pickups and subdivide sustained half/whole notes into virtual quarter beats. |
 
 ---
 

@@ -119,6 +119,10 @@ def _estimateBassPriorAndAccelerando(
         validB = validB[(validB >= ioiLo) & (validB <= ioiHi)]
         if len(validB) >= 5:
             medBBpm = 60.0 / float(np.median(validB))
+            segClusterCount = sum(1 for c in clusters if regimeStartSec <= c[0] < regimeEndSec and _nonRedNotes(c[1]))
+            clusterRateHz = float(segClusterCount) / max(1.0, float(regimeEndSec - regimeStartSec))
+            if medBBpm < 54.0 and clusterRateHz >= 2.2 and (2.0 * medBBpm) <= bpmMax:
+                medBBpm *= 2.0
             while medBBpm < bpmMin:
                 medBBpm *= 2.0
             while medBBpm > bpmMax:
@@ -161,6 +165,9 @@ def _scoreAcRow(
     halfOk = valid & (bpms < subCut) & (halfL >= 2) & (halfL < W)
     halfAc = np.where(halfOk, ac[np.where(halfOk, halfL, 0)], 0.0)
     val = np.where(halfOk & (halfAc > 0.55 * c1), val * 0.45, val)
+    deepHalfOk = valid & (bpms < 54.0) & (halfL >= 2) & (halfL < W)
+    deepHalfAc = np.where(deepHalfOk, ac[np.where(deepHalfOk, halfL, 0)], 0.0)
+    val = np.where(deepHalfOk & (deepHalfAc > 0.72 * c1), val * 0.45, val)
 
     if not hasSustainedAccelerando:
         lag15 = np.rint(1.5 * lags).astype(int)

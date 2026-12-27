@@ -29,9 +29,9 @@ $$
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
-- **Owned Tree Nodes**: `1` module(s) (`TempogramViterbi.py`)
-- **Graphify Community Membership**: `Community 59`
-- **Live AST Footprint**: `13` Graphify symbol nodes, `91` incident edges, **`0` circular imports**
+- **Owned Tree Nodes**: `2` module(s) (`MotorTempoClock.py, TempogramViterbi.py`)
+- **Graphify Community Membership**: `Community 186`
+- **Live AST Footprint**: `27` Graphify symbol nodes, `230` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -41,12 +41,16 @@ flowchart LR
     UP_engine_structure_BeatTracker_py["BeatTracker.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
+    OW_engine_structure_MotorTempoClock_py["MotorTempoClock.py"]
     OW_engine_structure_TempogramViterbi_py["TempogramViterbi.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (8)"]
-    DN_engine_structure_OnsetEnvelopes_py["OnsetEnvelopes.py (5)"]
+    DN_engine_Schema_py["Schema.py (13)"]
+    DN_engine_structure_OnsetEnvelopes_py["OnsetEnvelopes.py (6)"]
   end
+  OW_engine_structure_TempogramViterbi_py --> OW_engine_structure_MotorTempoClock_py
+  OW_engine_structure_MotorTempoClock_py --> DN_engine_Schema_py
+  OW_engine_structure_MotorTempoClock_py --> DN_engine_structure_OnsetEnvelopes_py
   UP_engine_structure_BeatTracker_py --> OW_engine_structure_TempogramViterbi_py
   OW_engine_structure_TempogramViterbi_py --> DN_engine_Schema_py
   OW_engine_structure_TempogramViterbi_py --> DN_engine_structure_OnsetEnvelopes_py
@@ -62,18 +66,36 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `8` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/structure/OnsetEnvelopes.py` | `5` | [14-Hybrid-Onset-Envelopes-And-Macro-Regimes](14-Hybrid-Onset-Envelopes-And-Macro-Regimes.md) |
+| `engine/Schema.py` | `13` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/structure/OnsetEnvelopes.py` | `6` | [14-Hybrid-Onset-Envelopes-And-Macro-Regimes](14-Hybrid-Onset-Envelopes-And-Macro-Regimes.md) |
 
 ### Verifying Test Suites (`tests/`)
 
-- **Indirectly verified**: exercised via end-to-end pipeline suites (`test_export_roundtrip.py`, `test_stage3b_heatmap_and_ensemble.py`, `test_wp1_stateless_dual_sphere.py`).
+| Test Suite | Graphify Reference Edges |
+|---|---:|
+| `tests/test_tempogram_viterbi_unit.py` | `23` |
+| `tests/test_cp5_1_cpu_polish.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/TempogramViterbi.py` | `engine.structure.TempogramViterbi` | `395` | `15` | `C59` | `91` | `0` | `0` | `0` / `12` |
+| `engine/structure/MotorTempoClock.py` | `engine.structure.MotorTempoClock` | `174` | `15` | `C186` | `66` | `0` | `0` | `1` / `6` |
+| `engine/structure/TempogramViterbi.py` | `engine.structure.TempogramViterbi` | `448` | `13` | `C186` | `164` | `0` | `0` | `0` / `18` |
+
+### `engine/structure/MotorTempoClock.py`
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `bilateralSmoothTempo1d` | **public** | `L11` | `4` | `(arr, sigmaTime, sigmaLogBpm, radius) -> np.ndarray` | Row-stochastic edge-preserving bilateral smoother in log-BPM space (\\|\\|W\\|\\|_inf = 1, zero overshoot). |
+| `_nonRedNotes` | internal | `L37` | `3` | `(grp) -> list[NoteEvent]` | - |
+| `_collectWithinHandIois` | internal | `L41` | `8` | `(clusters, regimeStartSec, regimeEndSec) -> tuple[np.ndarray, np.ndarray] \| None` | - |
+| `_extractCadenceIntervals` | internal | `L64` | `7` | `(winCt, minGap) -> np.ndarray` | - |
+| `_foldCadenceInterval` | internal | `L84` | `6` | `(dV, refBeatSec) -> float` | - |
+| `_sparseCadenceLocalBpm` | internal | `L94` | `4` | `(allCtReg, tC, refBeatSec, priorCenterBpm) -> float` | - |
+| `_estimateMotorSubdivisionClock` | internal | `L111` | `15` | `(clusters, regimeStartSec, regimeEndSec, nSteps, hopTg, fps, priorCenterBpm) -> tuple[np.nda...` | Pillar A (Sprint 5): Self-calibrating within-hand motor subdivision clock (O(S log N)). |
 
 ### `engine/structure/TempogramViterbi.py`
 
@@ -81,18 +103,24 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_estimateSparseRegimeCurve` | internal | `L12` | `8` | `(clusters, regimeStartSec, regimeEndSec, clusterRateHz, i0, i1, nSeg, fps, bpmMin) -> np.nda...` | - |
-| `_detectSustainedAccelerando` | internal | `L39` | `9` | `(clusters, regimeStartSec, regimeEndSec) -> bool` | - |
-| `_estimateBassPriorAndAccelerando` | internal | `L56` | `13` | `(clusters, regimeStartSec, regimeEndSec) -> tuple[float, float, bool]` | - |
-| `_scoreAcRow` | internal | `L87` | `15` | `(ac, W, bpms, lags, priorCenterBpm, hasSustainedAccelerando) -> np.ndarray` | - |
-| `_computeUnbiasedTempogram` | internal | `L114` | `5` | `(useEnv, nSeg, nSteps, hopTg, winTg, bpms, lags, priorCenterBpm, hasSustainedAccelerando) ->...` | - |
-| `_refineSteadyPriorCenter` | internal | `L147` | `7` | `(rawMat, bpms, priorCenterBpm) -> float` | - |
-| `_collectWithinHandIois` | internal | `L163` | `8` | `(clusters, regimeStartSec, regimeEndSec) -> tuple[np.ndarray, np.ndarray] \| None` | - |
-| `_sparseCadenceLocalBpm` | internal | `L186` | `7` | `(allCtReg, tC, refBeatSec, priorCenterBpm) -> float` | - |
-| `_estimateMotorSubdivisionClock` | internal | `L206` | `15` | `(clusters, regimeStartSec, regimeEndSec, nSteps, hopTg, fps, priorCenterBpm) -> tuple[np.nda...` | Pillar A (Sprint 5): Self-calibrating within-hand motor subdivision clock. |
-| `_buildTempogramScoreMatrix` | internal | `L266` | `9` | `(rawMat, bpms, logBpms, motorCenter, isSparseCadence, priorCenterBpm, priorSigmaOct, hasSust...` | - |
-| `_viterbiTempoPath` | internal | `L307` | `11` | `(scoreMat, bpms, logBpms, isSparseCadence, hasSustainedAccelerando, hasMotorClock) -> np.nda...` | - |
-| `_estimateRegimeTempoCurve` | internal | `L344` | `10` | `(envMain, envBass, regimeStartSec, regimeEndSec, clusterRateHz, clusters, fps, bpmMin, bpmMa...` | Estimate smooth time-varying BPM trajectory `bpm_curve[f]` across one macro-regime. |
+| `_estimateSparseRegimeCurve` | internal | `L19` | `9` | `(clusters, regimeStartSec, regimeEndSec, clusterRateHz, i0, i1, nSeg, fps, bpmMin, bpmMax) -...` | - |
+| `_isContinuousRateRamp` | internal | `L45` | `7` | `(rates) -> bool` | Distinguish true continuous accelerando from piecewise-constant Theme & Variations subdivision jumps. |
+| `_hasSteadyBassIoi` | internal | `L54` | `10` | `(clean) -> bool` | - |
+| `_detectSustainedAccelerando` | internal | `L70` | `9` | `(clusters, regimeStartSec, regimeEndSec) -> bool` | - |
+| `_extractBassOnsetTimes` | internal | `L85` | `9` | `(clusters, regimeStartSec, regimeEndSec) -> np.ndarray` | - |
+| `_estimateBassPriorAndAccelerando` | internal | `L104` | `13` | `(clusters, regimeStartSec, regimeEndSec, bpmMin, bpmMax) -> tuple[float, float, bool]` | - |
+| `_sampleAcMultiple` | internal | `L135` | `1` | `(ac, lags, mult, limit) -> np.ndarray` | - |
+| `_scoreAcRow` | internal | `L141` | `3` | `(ac, W, bpms, lags, priorCenterBpm, hasSustainedAccelerando) -> np.ndarray` | - |
+| `_buildTempoGrid` | internal | `L180` | `2` | `(bpmMin, bpmMax, fps, nBins) -> tuple[np.ndarray, np.ndarray]` | Build strictly increasing BPM bins with deduplicated integer lags (0 lag collisions). |
+| `_computeUnbiasedTempogram` | internal | `L196` | `6` | `(useEnv, nSeg, nSteps, hopTg, winTg, bpms, lags, priorCenterBpm, hasSustainedAccelerando, fp...` | - |
+| `_refineSteadyPriorCenter` | internal | `L233` | `7` | `(rawMat, bpms, priorCenterBpm) -> float` | - |
+| `_detectAudioTempogramAccelerando` | internal | `L250` | `8` | `(rawMat, bpms) -> tuple[bool, float]` | Detect genuine sustained audio-only accelerando (e.g., Mountain King) from tempogram slices. |
+| `_buildTempogramScoreMatrix` | internal | `L274` | `9` | `(rawMat, bpms, logBpms, motorCenter, isSparseCadence, priorCenterBpm, priorSigmaOct, hasSust...` | - |
+| `_buildTempoTransitionPenalties` | internal | `L315` | `4` | `(logBpms, nBins, hasSustainedAccelerando) -> tuple[np.ndarray, np.ndarray]` | - |
+| `_viterbiTempoPath` | internal | `L326` | `11` | `(scoreMat, bpms, logBpms, isSparseCadence, hasSustainedAccelerando, hasMotorClock) -> np.nda...` | - |
+| `_validateRegimeArgs` | internal | `L362` | `10` | `(regimeStartSec, regimeEndSec, fps, bpmMin, bpmMax) -> int` | - |
+| `_selectRegimeEnv` | internal | `L377` | `7` | `(envMain, envBass, envHarm, regimeStartSec, regimeEndSec, rateHz, fpsInt) -> tuple[np.ndarra...` | Sanitize envelopes and extract the safe active slice for [regimeStartSec, regimeEndSec). |
+| `_estimateRegimeTempoCurve` | internal | `L402` | `13` | `(envMain, envBass, regimeStartSec, regimeEndSec, clusterRateHz, clusters, fps, bpmMin, bpmMa...` | Estimate smooth time-varying BPM trajectory `bpmCurve[f]` across one macro-regime. |
 
 ---
 

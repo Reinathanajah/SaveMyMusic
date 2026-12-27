@@ -162,19 +162,24 @@ def _applyPedaledDurationCap(
     return eDiv
 
 
+def _gouldBinaryOriginTarget(sDiv: int, curDur: int, nxtS: int | None, beatCap: int) -> tuple[int, bool] | None:
+    if curDur <= 12 and nxtS == sDiv + 18 and (sDiv + 18) <= beatCap:
+        return sDiv + 18, False
+    if curDur == 6 and (sDiv + 12) <= beatCap and nxtS is not None and nxtS >= sDiv + 12:
+        return sDiv + 12, True
+    quarterEnd = sDiv + DIVISIONS_PER_QUARTER
+    if curDur == 18 and quarterEnd <= beatCap and (nxtS is None or nxtS >= sDiv + 48):
+        return quarterEnd, False
+    return None
+
+
 def _gouldTargetAtBeatOrigin(
     sDiv: int, curDur: int, nxtS: int | None, beatCap: int, isBinaryGroup: bool,
 ) -> tuple[int, bool] | None:
     quarterEnd = sDiv + DIVISIONS_PER_QUARTER
     if curDur <= 12 and quarterEnd <= beatCap and (nxtS is None or nxtS >= quarterEnd):
         return quarterEnd, True
-    if not isBinaryGroup:
-        return None
-    if curDur <= 12 and nxtS == sDiv + 18 and (sDiv + 18) <= beatCap:
-        return sDiv + 18, False
-    if curDur == 18 and quarterEnd <= beatCap and (nxtS is None or nxtS >= sDiv + 48):
-        return quarterEnd, False
-    return None
+    return _gouldBinaryOriginTarget(sDiv, curDur, nxtS, beatCap) if isBinaryGroup else None
 
 
 def _gouldTargetForBeatStartGroup(

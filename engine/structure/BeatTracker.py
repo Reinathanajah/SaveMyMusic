@@ -259,6 +259,92 @@ def _stitchRegimeBeats(
     return allBeats, regimeBoundaryBeats, regimeBoundariesSec
 
 
+def _unbiasedEnvAutocorr(sig: np.ndarray) -> np.ndarray | None:
+    n = len(sig)
+    if n < 32 or float(np.std(sig)) <= 1e-6:
+        return None
+    sm = np.convolve(np.asarray(sig, dtype=np.float64), np.array([0.25, 0.50, 0.25], dtype=np.float64), mode="same")
+    x = sm - float(np.mean(sm))
+    nFft = 1 << int(math.ceil(math.log2(2 * n)))
+    spec = np.fft.rfft(x, n=nFft)
+    acRaw = np.fft.irfft(spec * np.conj(spec), n=nFft)[:n]
+    if acRaw[0] <= 1e-9:
+        return None
+    overlap = np.maximum(0.25 * n, n - np.arange(n, dtype=np.float64))
+    return (acRaw / overlap) / (acRaw[0] / float(n))
+
+
+def _findStrongestTatumLag(acBeat: np.ndarray, loLag: int, maxScan: int) -> float | None:
+    bestL, bestPeak = -1, 0.25
+    for lag in range(loLag + 1, maxScan):
+        v = float(acBeat[lag])
+        if v >= bestPeak and v >= float(acBeat[lag - 1]) and v >= float(acBeat[lag + 1]):
+            bestPeak, bestL = v, lag
+    if bestL < 0:
+        return None
+    denom = float(acBeat[bestL - 1] - 2.0 * acBeat[bestL] + acBeat[bestL + 1])
+    frac = 0.5 * float(acBeat[bestL - 1] - acBeat[bestL + 1]) / denom if abs(denom) > 1e-9 else 0.0
+    return float(bestL) + float(np.clip(frac, -0.5, 0.5))
+
+
+def _detectAsymmetricSevenEightTatum(
+    envBeat: np.ndarray,
+    envBass: np.ndarray,
+    fps: int,
+) -> float | None:
+    beatArr = np.asarray(envBeat, dtype=np.float64)
+    sig = 0.55 * np.asarray(envBass, dtype=np.float64) + 0.45 * beatArr
+    n = len(sig)
+    loLag, hiLag = max(12, int(round(0.15 * fps))), int(round(0.38 * fps))
+    maxScan = min(hiLag, n // 9)
+    acBeat = _unbiasedEnvAutocorr(beatArr) if maxScan > loLag + 2 else None
+    ac = _unbiasedEnvAutocorr(sig) if acBeat is not None else None
+    exactL = _findStrongestTatumLag(acBeat, loLag, maxScan) if (acBeat is not None and ac is not None) else None
+    if exactL is None or ac is None:
+        return None
+
+    def _peakNear(mult: int) -> float:
+        c = int(round(mult * exactL))
+        rad = max(2, mult // 3)
+        return float(np.max(ac[max(1, c - rad) : min(n, c + rad + 1)])) if (c + 1 < n) else 0.0
+
+    ac4, ac6, ac7, ac8 = _peakNear(4), _peakNear(6), _peakNear(7), _peakNear(8)
+    if ac7 < 0.45 or ac7 < max(ac6, ac8) + 0.22 or ac4 > ac7 - 0.15:
+        return None
+    return exactL if ((int(round(14 * exactL)) + 1) >= n or _peakNear(14) >= 0.35) else None
+
+
+def _trackSevenEightTatumBeats(
+    tatumLag7: float, regime: tuple[float, float, float], envBeat: np.ndarray, envBass: np.ndarray,
+    envDownbeat: np.ndarray, clusters: list[tuple[float, list[NoteEvent]]], fps: int,
+    bpmMin: float, bpmMax: float,
+) -> list[float]:
+    tatumBpm = 60.0 * float(fps) / float(tatumLag7)
+    rStart, rEnd, _ = regime
+    bpmCurve7 = np.full(max(1, len(envBeat)), tatumBpm, dtype=np.float64)
+    return _trackBeatsTimeVaryingDp(
+        env=0.60 * envBeat + 0.40 * envBass, bpmCurve=bpmCurve7, regimeStartSec=rStart, regimeEndSec=rEnd,
+        clusters=clusters, fps=fps, tightness=32.0, bpmMin=min(bpmMin, tatumBpm * 0.85),
+        bpmMax=max(bpmMax, tatumBpm * 1.15), downbeatEnv=envDownbeat, enablePhaseLock=True,
+        downbeatWeight=0.95, beatsPerBar=7,
+    )
+
+
+def _computeTrackDurationSec(mono: np.ndarray, sr: int, cleanNotes: list[NoteEvent] | None) -> float:
+    durationSec = len(mono) / float(sr) if len(mono) else 0.0
+    if cleanNotes:
+        durationSec = max(durationSec, max(n.offsetSec for n in cleanNotes))
+    return durationSec
+
+
+def _emptyDynamicBeatResult() -> DynamicBeatResult:
+    return DynamicBeatResult(
+        beatTimesSec=[0.0], downbeatBeatIndices=[0], timeSigNum=4, timeSigDen=4,
+        globalTempoBpm=100.0, tempoChanges=[TempoChangeEvent(measureNumber=1, timeSec=0.0, tempoBpm=100.0)],
+        tempoCurves=[], regimeBoundariesSec=[],
+    )
+
+
 def trackDynamicBeatsAndTempo(
     audio: np.ndarray,
     sampleRate: int = 44100,
@@ -272,15 +358,9 @@ def trackDynamicBeatsAndTempo(
         raise ValueError(f"Expected finite 0 < bpmMin < bpmMax, got ({bpmMin}, {bpmMax})")
 
     cleanNotes = _trimTailApplauseGlitches(notes, strictGap=True) if notes else None
-    durationSec = len(mono) / float(sr) if len(mono) else 0.0
-    if cleanNotes:
-        durationSec = max(durationSec, max(n.offsetSec for n in cleanNotes))
+    durationSec = _computeTrackDurationSec(mono, sr, cleanNotes)
     if not math.isfinite(durationSec) or durationSec < 1.0:
-        return DynamicBeatResult(
-            beatTimesSec=[0.0], downbeatBeatIndices=[0], timeSigNum=4, timeSigDen=4,
-            globalTempoBpm=100.0, tempoChanges=[TempoChangeEvent(measureNumber=1, timeSec=0.0, tempoBpm=100.0)],
-            tempoCurves=[], regimeBoundariesSec=[],
-        )
+        return _emptyDynamicBeatResult()
 
     fps = 100
     envBeat, envBass, envDeepBass, audioEnv, clusters = _buildHybridEnvelopes(
@@ -290,9 +370,14 @@ def trackDynamicBeatsAndTempo(
     envDownbeat = 0.55 * envDeepBass + 0.45 * envHarm
     regimes = _detectMacroRegimes(durationSec, clusters, audioEnv, fps=fps)
 
-    allBeats, regimeBoundaryBeats, regimeBoundariesSec = _stitchRegimeBeats(
-        regimes, envBeat, envBass, envHarm, envDownbeat, clusters, mono, sr, fps, bpmMin, bpmMax
-    )
+    tatumLag7 = _detectAsymmetricSevenEightTatum(envBeat, envBass, fps) if len(regimes) == 1 else None
+    if tatumLag7 is not None:
+        allBeats = _trackSevenEightTatumBeats(tatumLag7, regimes[0], envBeat, envBass, envDownbeat, clusters, fps, bpmMin, bpmMax)
+        regimeBoundaryBeats, regimeBoundariesSec = [], []
+    else:
+        allBeats, regimeBoundaryBeats, regimeBoundariesSec = _stitchRegimeBeats(
+            regimes, envBeat, envBass, envHarm, envDownbeat, clusters, mono, sr, fps, bpmMin, bpmMax
+        )
     if len(allBeats) < 2:
         allBeats = list(np.arange(0.0, durationSec, 0.6))
         regimeBoundaryBeats, regimeBoundariesSec = [], []

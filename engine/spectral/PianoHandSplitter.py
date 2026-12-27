@@ -69,11 +69,21 @@ def _clusterPianoOnsets(ordered: list["RawPianoNote"], clusterWindowSec: float) 
     return clusters
 
 
-def _isTrueTwoHandRun(
-    clusters: list[list["RawPianoNote"]], spans: list[int], runIdx: list[int], clTimes: list[float],
+def _hasConcurrentOppositeTreble(
+    clusters: list[list["RawPianoNote"]], runIdx: list[int], clTimes: list[float], hiMax: int,
 ) -> bool:
-    """Distinguish genuine two-hand wide/parallel-octave runs from single-hand triads, 6ths, and bass octaves."""
-    nRun = float(len(runIdx))
+    runSet = set(runIdx)
+    tLo, tHi = clTimes[runIdx[0]] - 0.35, clTimes[runIdx[-1]] + 0.35
+    minTreble = max(64, hiMax + 12)
+    return any(
+        idx not in runSet and tLo <= clTimes[idx] <= tHi and clusters[idx][-1].midiPitch >= minTreble
+        for idx in range(len(clusters))
+    )
+
+
+def _summarizeTwoHandRunGeometry(
+    clusters: list[list["RawPianoNote"]], spans: list[int], runIdx: list[int],
+) -> tuple[int, int, int, int, int, int, bool]:
     wideCnt = octCnt = dyadCnt = 0
     loMin, loMax, hiMax, straddlesMidC = 128, -1, -1, False
     for r in runIdx:
@@ -85,6 +95,15 @@ def _isTrueTwoHandRun(
         loMin, loMax, hiMax = min(loMin, loP), max(loMax, loP), max(hiMax, hiP)
         if loP < 60 < hiP:
             straddlesMidC = True
+    return wideCnt, octCnt, dyadCnt, loMin, loMax, hiMax, straddlesMidC
+
+
+def _isTrueTwoHandRun(
+    clusters: list[list["RawPianoNote"]], spans: list[int], runIdx: list[int], clTimes: list[float],
+) -> bool:
+    """Distinguish genuine two-hand wide/parallel-octave runs from single-hand triads, 6ths, and bass octaves."""
+    nRun = float(len(runIdx))
+    wideCnt, octCnt, dyadCnt, loMin, loMax, hiMax, straddlesMidC = _summarizeTwoHandRunGeometry(clusters, spans, runIdx)
     octFrac = octCnt / nRun
     if (wideCnt / nRun) >= 0.50 and octFrac >= 0.70:
         return True
@@ -93,6 +112,8 @@ def _isTrueTwoHandRun(
         return False
     if straddlesMidC and loSpan >= 1:
         return True
+    if hiMax <= 55 and _hasConcurrentOppositeTreble(clusters, runIdx, clTimes, hiMax):
+        return False
     if loSpan < 5:
         return False
     dts = sorted(clTimes[runIdx[k + 1]] - clTimes[runIdx[k]] for k in range(len(runIdx) - 1))
@@ -105,10 +126,15 @@ def _nextTwoHandRunIdx(
 ) -> int | None:
     nCl = len(clusters)
     tJ = clTimes[j]
+    loJ, hiJ = clusters[j][0].midiPitch, clusters[j][-1].midiPitch
+    compactJ = (hiJ - loJ) <= 12
     steps = ((1, 0.28), (2, 0.52), (3, 0.56)) if len(clusters[j]) == 2 else ((1, 0.28), (2, 0.52))
     for step, hiDt in steps:
         nxt = j + step
         if nxt < nCl and cand[nxt] and 0.036 <= (clTimes[nxt] - tJ) <= hiDt:
+            loN, hiN = clusters[nxt][0].midiPitch, clusters[nxt][-1].midiPitch
+            if compactJ and (hiN - loN) <= 12 and (abs(loN - loJ) > 12 or abs(hiN - hiJ) > 12):
+                continue
             return nxt
     return None
 

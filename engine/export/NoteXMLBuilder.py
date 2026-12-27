@@ -14,6 +14,7 @@ from engine.export.DirectionXMLBuilder import (  # noqa: F401
     _appendBarlineElements,
     _appendDynamicDirection,
     _appendFormDirection,
+    _appendHiddenTempoDirection,
     _appendOctaveShiftDirection,
     _appendPedalDirection,
     _appendTempoChangeDirection,

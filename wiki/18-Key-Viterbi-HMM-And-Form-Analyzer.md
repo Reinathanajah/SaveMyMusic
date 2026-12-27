@@ -35,8 +35,8 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `2` module(s) (`FormAnalyzer.py, KeyDetector.py`)
-- **Graphify Community Membership**: `Community 9`, `Community 31`, `Community 40`, `Community 86`
-- **Live AST Footprint**: `33` Graphify symbol nodes, `286` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 36`, `Community 66`, `Community 75`
+- **Live AST Footprint**: `50` Graphify symbol nodes, `474` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -44,30 +44,34 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_structure___init___py["__init__.py (8)"]
+    UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (6)"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (4)"]
     UP_engine_coupled_UrtextTrackBuilder_py["UrtextTrackBuilder.py (3)"]
     UP_engine_dna_ScoreParsers_py["ScoreParsers.py (3)"]
-    UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (2)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_structure_FormAnalyzer_py["FormAnalyzer.py"]
     OW_engine_structure_KeyDetector_py["KeyDetector.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (37)"]
-    DN_engine_structure_BeatTracker_py["BeatTracker.py (8)"]
+    DN_engine_Schema_py["Schema.py (50)"]
+    DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (9)"]
+    DN_engine_structure_BeatTracker_py["BeatTracker.py (7)"]
     DN_engine_coupled_StateTensor_py["StateTensor.py (6)"]
+    DN_engine_structure_MeterTempo_py["MeterTempo.py (3)"]
   end
+  UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_structure_FormAnalyzer_py
   UP_engine_coupled_UrtextTrackBuilder_py --> OW_engine_structure_FormAnalyzer_py
   UP_engine_structure___init___py --> OW_engine_structure_FormAnalyzer_py
-  UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_structure_FormAnalyzer_py
   OW_engine_structure_FormAnalyzer_py --> DN_engine_Schema_py
+  OW_engine_structure_FormAnalyzer_py --> DN_engine_structure_BarGridSSOT_py
   OW_engine_structure_FormAnalyzer_py --> DN_engine_coupled_StateTensor_py
   OW_engine_structure_FormAnalyzer_py --> DN_engine_structure_BeatTracker_py
   UP_engine_structure___init___py --> OW_engine_structure_KeyDetector_py
   UP_engine_PipelineFrontend_py --> OW_engine_structure_KeyDetector_py
   UP_engine_dna_ScoreParsers_py --> OW_engine_structure_KeyDetector_py
   OW_engine_structure_KeyDetector_py --> DN_engine_Schema_py
+  OW_engine_structure_KeyDetector_py --> DN_engine_structure_MeterTempo_py
   OW_engine_structure_KeyDetector_py --> DN_engine_structure_BeatTracker_py
 ```
 
@@ -76,74 +80,92 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/structure/__init__.py` | `8` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
+| `engine/coupled/CoupledGraphRunner.py` | `6` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/PipelineFrontend.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/coupled/UrtextTrackBuilder.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/dna/ScoreParsers.py` | `3` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
-| `engine/coupled/CoupledGraphRunner.py` | `2` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `37` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/structure/BeatTracker.py` | `8` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
+| `engine/Schema.py` | `50` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/structure/BarGridSSOT.py` | `9` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
+| `engine/structure/BeatTracker.py` | `7` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
 | `engine/coupled/StateTensor.py` | `6` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| `engine/structure/MeterTempo.py` | `3` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
 
 ### Verifying Test Suites (`tests/`)
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
-| `tests/test_unit1f_form_and_concert_engraving.py` | `6` |
-| `tests/test_all_features_and_byok_isolated.py` | `4` |
-| `tests/test_s12_coupled_graph_runner.py` | `4` |
-| `tests/test_transition_step3_sphere_and_musescore_adapter.py` | `4` |
-| `tests/test_gate4_piano_e2e.py` | `3` |
+| `tests/test_form_analyzer_unit.py` | `24` |
+| `tests/test_key_detector_unit.py` | `13` |
+| `tests/test_cp4d_w5_harmony_engraving_biomechanics.py` | `5` |
+| `tests/test_cp5_1_cpu_polish.py` | `3` |
 | `tests/test_s07_taxonomy_motif_graph_populis.py` | `3` |
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
 | `tests/test_s09_urtext_dual_output.py` | `3` |
+| `tests/test_s12_coupled_graph_runner.py` | `3` |
 | `tests/test_sprint7_hand_articulation_populis_key.py` | `3` |
 | `tests/test_structure.py` | `3` |
-| `tests/test_unit1e_hybrid_ropetree_dna_loop.py` | `3` |
-| `tests/test_gate5_neural_orchestra.py` | `2` |
-| `tests/test_transition_step2_forensic_fixes.py` | `2` |
-| `tests/test_transition_step4_eigen_newton_byok.py` | `2` |
+| `tests/test_bar_grid_ssot.py` | `2` |
+| `tests/test_meter_tempo_map_unit.py` | `2` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/FormAnalyzer.py` | `engine.structure.FormAnalyzer` | `531` | `12` | `C40` | `190` | `0` | `0` | `2` / `21` |
-| `engine/structure/KeyDetector.py` | `engine.structure.KeyDetector` | `329` | `13` | `C9` | `96` | `8` | `0` | `3` / `5` |
+| `engine/structure/FormAnalyzer.py` | `engine.structure.FormAnalyzer` | `495` | `15` | `C75` | `308` | `4` | `0` | `2` / `30` |
+| `engine/structure/KeyDetector.py` | `engine.structure.KeyDetector` | `453` | `15` | `C66` | `166` | `8` | `0` | `3` / `13` |
 
 ### `engine/structure/FormAnalyzer.py`
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_OCTAVE_DOWN_BASS_IDS` | `L11` | `frozenset({'contrabass', 'double_bass', 'contrabassoon'})` |
+| `_EXTREME_8VA_TRIGGER_MIDI` | `L12` | `95` |
+| `_EXTREME_8VB_TRIGGER_MIDI` | `L13` | `26` |
+| `_FERMATA_REL_RATIO` | `L14` | `1.65` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_estimateTotalMeasures` | internal | `L16` | `4` | `(graph) -> int` | - |
-| `_measureIndexForSec` | internal | `L28` | `2` | `(timeSec, graph, totalMeasures) -> int` | - |
-| `_buildBarChromaRhythmFeatures` | internal | `L38` | `10` | `(graph, totalMeasures) -> np.ndarray` | Build L2-normalized 16D feature vector per measure: 12D pitch-class chroma + 4D density/register. |
-| `_beatSpan` | internal | `L74` | `2` | `(t0, t1, graph, spb) -> float` | - |
-| `_clusterInstrumentNotes` | internal | `L82` | `7` | `(notes) -> list[tuple[float, float, int, int]]` | - |
-| `_beatToSec` | internal | `L104` | `4` | `(beatIdx, graph, spb) -> float` | - |
-| `_snapOctaveEndpoints` | internal | `L118` | `8` | `(sT, eT, lastPeakT, graph, spb) -> tuple[float, float]` | FIX-11: Snap 8va/8vb start & end cleanly to beat/barline boundaries (never cut mid-tuplet!). |
-| `_isClusterUnsafe` | internal | `L140` | `2` | `(c, isHigh, minSafeHigh, maxSafeLow) -> bool` | - |
-| `_secToBeat` | internal | `L144` | `2` | `(tSec, graph, spb) -> float` | - |
-| `_clustersInWindow` | internal | `L148` | `3` | `(clusters, sT, eT) -> list[tuple[float, float, int, int]]` | - |
-| `_safeInnerRange` | internal | `L156` | `7` | `(badMask) -> tuple[int, int] \| None` | - |
-| `_trimUnsafeOctaveEndpoints` | internal | `L167` | `12` | `(clusters, sT, eT, isHigh, graph, spb, minSafeHigh, maxSafeLow) -> tuple[float, float] \| None` | Enforce safe pitch bounds inside snapped 8va (`minPitch >= 67`) / 8vb (`maxPitch <= 45`) spans. |
-| `_flushOctaveRun` | internal | `L202` | `6` | `(shifts, clusters, runStart, endIdx, runHasPeak, runCount, lastPeakIdx, instId, shiftType, m...` | - |
-| `_scanOctaveShiftRuns` | internal | `L241` | `9` | `(clusters, instId, shiftType, triggerMidi, sustainMidi, isHigh, minNotes, minBeats, graph, s...` | - |
-| `_gapIsSafeForOctaveMerge` | internal | `L285` | `7` | `(clusters, t0, t1, isHigh, minSafeHigh, maxSafeLow) -> bool` | - |
-| `_mergeOctaveShifts` | internal | `L302` | `8` | `(shifts, graph, spb, clustersByInst) -> list[OctaveShiftEvent]` | - |
-| `detectOctaveShifts` | **public** | `L328` | `10` | `(graph, preset, highTriggerMidi, highSustainMidi, lowTriggerMidi, lowSustainMidi, minNotes,...` | Detect clean, publication-grade `8va` (treble) and `8vb` (bass) octave-shift spans so extreme virtuoso passages (e.g., Chopin Winter Wind... |
-| `_addFormMarker` | internal | `L376` | `2` | `(markers, seenKeys, totalMeasures, mNum, mType, label, placement) -> None` | - |
-| `_hasPreTransitionFermata` | internal | `L400` | `6` | `(graph, prevM, beatsPerBar) -> bool` | - |
-| `_detectTempoBoundaryMarkers` | internal | `L418` | `6` | `(graph, markers, seenKeys, totalMeasures) -> None` | - |
-| `_detectSsmRepeatMarkers` | internal | `L443` | `8` | `(ssm, totalMeasures, markers, seenKeys) -> None` | - |
-| `_detectOrchestralRehearsalMarkers` | internal | `L467` | `8` | `(ssm, totalMeasures, markers, seenKeys) -> None` | - |
-| `analyzeMusicalForm` | **public** | `L494` | `8` | `(graph, preset, stateTensor) -> tuple[list[FormMarkerEvent], list[OctaveShiftEvent]]` | Unit 1F Musical Form & Structural Notation Analyzer: |
+| `_safeMeterAndTempo` | internal | `L17` | `7` | `(graph) -> tuple[int, int, float]` | - |
+| `_estimateTotalMeasures` | internal | `L24` | `10` | `(graph) -> int` | - |
+| `_measureIndexForSec` | internal | `L39` | `6` | `(timeSec, graph, totalMeasures) -> int` | - |
+| `_buildBarChromaRhythmFeatures` | internal | `L50` | `15` | `(graph, totalMeasures) -> np.ndarray` | Build L2-normalized 16D feature vector per measure: 12D pitch-class chroma + balanced 4D density/register. |
+| `_secToBeat` | internal | `L86` | `2` | `(tSec, graph, spb) -> float` | - |
+| `_beatSpan` | internal | `L90` | `2` | `(t0, t1, graph, spb) -> float` | - |
+| `_clusterInstrumentNotes` | internal | `L96` | `7` | `(notes) -> list[tuple[float, float, int, int]]` | - |
+| `_beatToSec` | internal | `L111` | `12` | `(beatIdx, graph, spb) -> float` | - |
+| `_snapOctaveEndpoints` | internal | `L130` | `5` | `(sT, eT, lastPeakT, graph, spb) -> tuple[float, float]` | - |
+| `_isClusterUnsafe` | internal | `L141` | `2` | `(c, isHigh, minSafeHigh, maxSafeLow) -> bool` | - |
+| `_clustersInWindow` | internal | `L145` | `3` | `(clusters, sT, eT) -> list[tuple[float, float, int, int]]` | - |
+| `_safeInnerRange` | internal | `L149` | `7` | `(badMask) -> tuple[int, int] \| None` | - |
+| `_trimUnsafeOctaveEndpoints` | internal | `L158` | `12` | `(clusters, sT, eT, isHigh, graph, spb, minSafeHigh, maxSafeLow) -> tuple[float, float] \| None` | - |
+| `_flushOctaveRun` | internal | `L186` | `11` | `(shifts, clusters, runStart, endIdx, runHasPeak, runCount, lastPeakIdx, instId, shiftType, t...` | - |
+| `_scanOctaveShiftRuns` | internal | `L209` | `9` | `(clusters, instId, shiftType, triggerMidi, sustainMidi, isHigh, minNotes, minBeats, graph, s...` | - |
+| `_gapIsSafeForOctaveMerge` | internal | `L233` | `7` | `(clusters, t0, t1, isHigh, minSafeHigh, maxSafeLow) -> bool` | - |
+| `_mergeOctaveShifts` | internal | `L244` | `8` | `(shifts, graph, spb, clustersByInst, minSafeHigh, maxSafeLow) -> list[OctaveShiftEvent]` | - |
+| `_resolveOctaveStaffIds` | internal | `L265` | `7` | `(preset) -> tuple[set[str], set[str]]` | - |
+| `_groupRealNotesByInstrument` | internal | `L271` | `4` | `(notes) -> dict[str, list]` | - |
+| `_beatWindowsForGraph` | internal | `L279` | `7` | `(graph, spb, clusters) -> list[tuple[float, float]]` | - |
+| `_hasCoveringOctaveShift` | internal | `L290` | `5` | `(existing, instId, shiftType, bS, bE) -> bool` | - |
+| `_scanExtremeSingleBeat8va` | internal | `L299` | `9` | `(clusters, instId, existing, graph, spb, effMinSafeHigh) -> list[OctaveShiftEvent]` | - |
+| `_scanExtremeSingleBeat8vb` | internal | `L316` | `12` | `(clusters, instId, existing, graph, spb, effMaxSafeLow) -> list[OctaveShiftEvent]` | - |
+| `detectOctaveShifts` | **public** | `L335` | `7` | `(graph, preset, highTriggerMidi, highSustainMidi, lowTriggerMidi, lowSustainMidi, minNotes,...` | Detect publication-grade 8va/8vb spans plus 1-beat extreme-ledger (>=95 / <=27) tiers. |
+| `_addFormMarker` | internal | `L364` | `2` | `(markers, seenKeys, totalMeasures, mNum, mType, label, placement) -> None` | - |
+| `_localPrevBeatMedian` | internal | `L375` | `4` | `(bts, bStart, bEnd) -> float \| None` | - |
+| `_hasPreTransitionFermata` | internal | `L381` | `4` | `(graph, prevM, beatsPerBar) -> bool` | - |
+| `_detectInteriorPhraseFermatas` | internal | `L390` | `15` | `(graph, beatsPerBar, markers, seenKeys, totalMeasures) -> None` | - |
+| `_detectTempoBoundaryMarkers` | internal | `L411` | `6` | `(graph, markers, seenKeys, totalMeasures) -> None` | - |
+| `_detectSsmRepeatMarkers` | internal | `L427` | `9` | `(ssm, totalMeasures, markers, seenKeys) -> None` | - |
+| `_detectOrchestralRehearsalMarkers` | internal | `L450` | `11` | `(ssm, totalMeasures, markers, seenKeys) -> None` | - |
+| `analyzeMusicalForm` | **public** | `L473` | `8` | `(graph, preset, stateTensor) -> tuple[list[FormMarkerEvent], list[OctaveShiftEvent]]` | Unit 1F Form Analyzer: double/final barlines, relative fermatas, SSM repeats/voltas, rehearsal marks, and 8va/8vb. |
 
 ### `engine/structure/KeyDetector.py`
 
@@ -151,27 +173,35 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_LOGGER` | `L11` | `logging.getLogger(__name__)` |
-| `_KS_MAJOR` | `L15` | `np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], dtype=np.float64)` |
-| `_KS_MINOR` | `L19` | `np.array([6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.45], dtype=np.float64)` |
-| `_MAJOR_NAMES` | `L24` | `['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']` |
-| `_MINOR_NAMES` | `L25` | `['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'G#', 'A', 'Bb', 'B']` |
-| `_MAJOR_FIFTHS` | `L28` | `[0, -5, 2, -3, 4, -1, 6, 1, -4, 3, -2, 5]` |
-| `_MINOR_FIFTHS` | `L29` | `[-3, 4, -1, -6, 1, -4, 3, -2, 5, 0, -5, 2]` |
-| `_BASS_INSTRUMENT_IDS` | `L173` | `{'piano_lh', 'cello', 'contrabass', 'bassoon', 'tuba'}` |
+| `_LOGGER` | `L13` | `logging.getLogger(__name__)` |
+| `_KS_MAJOR` | `L17` | `np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], dtype=np.float64)` |
+| `_KS_MINOR` | `L21` | `np.array([6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.45], dtype=np.float64)` |
+| `_MAJOR_NAMES` | `L26` | `['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']` |
+| `_MINOR_NAMES` | `L27` | `['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'G#', 'A', 'Bb', 'B']` |
+| `_MAJOR_FIFTHS` | `L30` | `[0, -5, 2, -3, 4, -1, 6, 1, -4, 3, -2, 5]` |
+| `_MINOR_FIFTHS` | `L31` | `[-3, 4, -1, -6, 1, -4, 3, -2, 5, 0, -5, 2]` |
+| `_BASS_INSTRUMENT_IDS` | `L92` | `frozenset({'piano_lh', 'cello', 'contrabass', 'double_bass', 'bassoon', 'contrabassoon', 'bass_clarinet', 'trombone', 'bass_trombone', 'tuba', 'euphonium', 'timpani'})` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_pearson` | internal | `L32` | `2` | `(a, b) -> float` | - |
-| `_scorePitchClassProfile` | internal | `L41` | `10` | `(profile, bassProfile, cadencePcs) -> tuple[str, Literal['major', 'minor'], int, float]` | - |
-| `detectKeyFromNotes` | **public** | `L89` | `11` | `(notes) -> tuple[str, Literal['major', 'minor'], int, float]` | Gate 4 Symbolic Key Detector (100% immune to acoustic 3rd-harmonic overtone fifth-shift!). |
-| `detectKey` | **public** | `L123` | `7` | `(audio, sampleRate, hopLength) -> tuple[str, Literal['major', 'minor'], int, float]` | Estimate musical key via overtone-debiased CQT chromagram + low-register bass anchor. |
-| `_buildBarChromaAndBass` | internal | `L176` | `8` | `(notes, bts, useDyn, tempoBpm, spb, bpb, nBars) -> tuple[np.ndarray, np.ndarray]` | - |
-| `_computeBarKeyEmissions` | internal | `L207` | `11` | `(barChroma, barBass, mI, nBars, states, templates, globalIdx, globalKeyPrior) -> np.ndarray` | - |
-| `_viterbiDecodeBarKeys` | internal | `L245` | `5` | `(barChroma, barBass, nBars, states, templates, globalIdx, switchPenalty, globalKeyPrior) ->...` | - |
-| `detectLocalBarKeysViterbi` | **public** | `L280` | `13` | `(notes, beatTimesSec, tempoBpm, beatsPerMeasure, globalFifths, globalMode, switchPenalty, gl...` | Sprint 7 (`F11`) Conservative 24-State Local Key / Modulation Viterbi HMM: |
+| `_pearson` | internal | `L34` | `2` | `(a, b) -> float` | - |
+| `_scorePitchClassProfile` | internal | `L43` | `11` | `(profile, bassProfile, cadencePcs) -> tuple[str, Literal['major', 'minor'], int, float]` | - |
+| `_validatePositiveInt` | internal | `L110` | `4` | `(val, name) -> int` | - |
+| `_noteKeyWeight` | internal | `L116` | `7` | `(n) -> tuple[float, float]` | - |
+| `_collectFinalChordPool` | internal | `L126` | `9` | `(realNotes, maxT) -> list[NoteEvent]` | - |
+| `_extractFinalCadencePcs` | internal | `L136` | `9` | `(realNotes) -> list[int]` | Identify closing cadential bass pitch class by energy-weighted final chord (immune to 18s/ghost hijacks). |
+| `detectKeyFromNotes` | **public** | `L153` | `9` | `(notes) -> tuple[str, Literal['major', 'minor'], int, float]` | Gate 4 Symbolic Key Detector (100% immune to acoustic 3rd-harmonic overtone fifth-shift!). |
+| `_extractBassKeyFeatures` | internal | `L185` | `7` | `(mono, srInt, hopInt) -> tuple[np.ndarray \| None, list[int]]` | - |
+| `detectKey` | **public** | `L221` | `7` | `(audio, sampleRate, hopLength) -> tuple[str, Literal['major', 'minor'], int, float]` | Estimate musical key via energy-weighted overtone-debiased CQT chromagram + low-register bass anchor. |
+| `_buildBarChromaAndBass` | internal | `L255` | `11` | `(notes, bts, useDyn, tempoBpm, spb, bpb, nBars) -> tuple[np.ndarray, np.ndarray]` | - |
+| `_normBarVec` | internal | `L287` | `2` | `(vec) -> np.ndarray` | - |
+| `_resolveGlobalStateIdx` | internal | `L292` | `3` | `(globalFifths, globalMode) -> int` | Map any fifths value (including enharmonic +-6/+-7 Gb/Cb/C#/D#m/A#m/Abm) to exact 24-state index. |
+| `_buildCircleOfFifthsTransMat` | internal | `L299` | `10` | `(states, switchPenalty) -> np.ndarray` | Build 24x24 Circle-of-Fifths transition log-penalty matrix (favors relative/parallel/5th-adjacent keys). |
+| `_computeBarKeyEmissions` | internal | `L324` | `11` | `(barChroma, barBass, mI, nBars, states, templates, globalIdx, globalKeyPrior) -> np.ndarray` | - |
+| `_viterbiDecodeBarKeys` | internal | `L367` | `5` | `(barChroma, barBass, nBars, states, templates, globalIdx, switchPenalty, globalKeyPrior) ->...` | - |
+| `detectLocalBarKeysViterbi` | **public** | `L404` | `15` | `(notes, beatTimesSec, tempoBpm, beatsPerMeasure, globalFifths, globalMode, switchPenalty, gl...` | Sprint 7 (`F11`) Conservative 24-State Local Key / Modulation Viterbi HMM: |
 
 ---
 

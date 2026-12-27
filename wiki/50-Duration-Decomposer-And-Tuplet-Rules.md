@@ -35,17 +35,19 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `2` module(s) (`DurationDecomposer.py, __init__.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 46`, `Community 98`
-- **Live AST Footprint**: `14` Graphify symbol nodes, `83` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 2`, `Community 51`, `Community 98`
+- **Live AST Footprint**: `23` Graphify symbol nodes, `144` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_export_MeasureXMLEmitter_py["MeasureXMLEmitter.py (8)"]
-    UP_engine_export_MusicXMLWriter_py["MusicXMLWriter.py (5)"]
-    UP_engine_export_NoteXMLBuilder_py["NoteXMLBuilder.py (1)"]
+    UP_engine_export_MeasureXMLEmitter_py["MeasureXMLEmitter.py (9)"]
+    UP_engine_export_MusicXMLWriter_py["MusicXMLWriter.py (2)"]
+    UP_engine_export_DirectionXMLBuilder_py["DirectionXMLBuilder.py (1)"]
+    UP_engine_export_EngravingLayoutPass_py["EngravingLayoutPass.py (1)"]
+    UP_engine_export_ScoreMapBuilder_py["ScoreMapBuilder.py (1)"]
     UP_engine_export_ScoreXMLAssembler_py["ScoreXMLAssembler.py (1)"]
   end
   subgraph Owned["This Wiki Page Scope"]
@@ -59,7 +61,9 @@ flowchart LR
   end
   UP_engine_export_MeasureXMLEmitter_py --> OW_engine_export_DurationDecomposer_py
   UP_engine_export_MusicXMLWriter_py --> OW_engine_export_DurationDecomposer_py
-  UP_engine_export_NoteXMLBuilder_py --> OW_engine_export_DurationDecomposer_py
+  UP_engine_export_DirectionXMLBuilder_py --> OW_engine_export_DurationDecomposer_py
+  UP_engine_export_EngravingLayoutPass_py --> OW_engine_export_DurationDecomposer_py
+  UP_engine_export_ScoreMapBuilder_py --> OW_engine_export_DurationDecomposer_py
   UP_engine_export_ScoreXMLAssembler_py --> OW_engine_export_DurationDecomposer_py
   OW_engine_export___init___py --> DN_engine_export_MusicXMLWriter_py
   OW_engine_export___init___py --> DN_engine_export_AcousticLayer_py
@@ -70,9 +74,11 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/export/MeasureXMLEmitter.py` | `8` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
-| `engine/export/MusicXMLWriter.py` | `5` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
-| `engine/export/NoteXMLBuilder.py` | `1` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `engine/export/MeasureXMLEmitter.py` | `9` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `engine/export/MusicXMLWriter.py` | `2` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `engine/export/DirectionXMLBuilder.py` | `1` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `engine/export/EngravingLayoutPass.py` | `1` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `engine/export/ScoreMapBuilder.py` | `1` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/export/ScoreXMLAssembler.py` | `1` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
@@ -85,14 +91,16 @@ flowchart LR
 
 ### Verifying Test Suites (`tests/`)
 
-- **Indirectly verified**: exercised via end-to-end pipeline suites (`test_export_roundtrip.py`, `test_stage3b_heatmap_and_ensemble.py`, `test_wp1_stateless_dual_sphere.py`).
+| Test Suite | Graphify Reference Edges |
+|---|---:|
+| `tests/test_duration_decomposer_unit.py` | `12` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/export/DurationDecomposer.py` | `engine.export.DurationDecomposer` | `246` | `14` | `C98` | `70` | `3` | `0` | `1` / `11` |
-| `engine/export/__init__.py` | `engine.export` | `31` | `0` | `C46` | `13` | `0` | `0` | `0` / `0` |
+| `engine/export/DurationDecomposer.py` | `engine.export.DurationDecomposer` | `413` | `13` | `C98` | `131` | `5` | `0` | `1` / `20` |
+| `engine/export/__init__.py` | `engine.export` | `31` | `0` | `C51` | `13` | `0` | `0` | `0` / `0` |
 
 ### `engine/export/DurationDecomposer.py`
 
@@ -100,26 +108,37 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_DURATION_TABLE` | `L5` | `[(96, 'whole', 0), (72, 'half', 1), (48, 'half', 0), (36, 'quarter', 1), (24, 'quarter', 0), (18, 'eighth', 1), (12, 'eighth', 0), (9, '16th', 1), (6, '16th', 0), (3, '32nd', 0)]` |
-| `_VALID_DYNAMICS` | `L18` | `{'ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff'}` |
-| `MUSESCORE_FERMATA_STRETCH` | `L21` | `2.0` |
+| `_DURATION_TABLE` | `L7` | `[(96, 'whole', 0), (72, 'half', 1), (48, 'half', 0), (36, 'quarter', 1), (24, 'quarter', 0), (18, 'eighth', 1), (12, 'eighth', 0), (9, '16th', 1), (6, '16th', 0), (3, '32nd', 0)]` |
+| `_SUB_32ND_TABLE` | `L21` | `[(2, '32nd', 0), (1, '64th', 0)]` |
+| `_VALID_DYNAMICS` | `L26` | `{'ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff'}` |
+| `MUSESCORE_FERMATA_STRETCH` | `L29` | `2.0` |
+| `_METER_SPLIT_RULES` | `L202` | `{(4, 4, 96): ((48,), frozenset({(0, 96), (0, 72), (24, 72)})), (2, 2, 96): ((48,), frozenset({(0, 96), (0, 72), (24, 72)})), (6, 8, 72): ((36,), frozenset({(0, 72)})), (12, 8, 144): ((72,), frozenset({(0, 144), (0, 10...` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `computeTokenEffectiveTempo` | **public** | `L30` | `6` | `(posDiv, durDivs, measureBeatTempos, divisions, fallbackBpm, isFermata, fermataStretch) -> f...` | F14 Exact Duration-Aware Token Tempo & Fermata Compensator. |
-| `_peelTripletRemainder` | internal | `L61` | `9` | `(rem, tripletBase) -> tuple[int, list[_DurationChunk], bool]` | Peel a leading tuplet chunk when `rem % 3 != 0`; returns `(new_rem, prefix, early_return)`. |
-| `_absorbRest32ndTail` | internal | `L77` | `7` | `(parts, rem) -> int` | - |
-| `_appendBinaryChunks` | internal | `L91` | `5` | `(parts, rem, skip32nd) -> int` | - |
-| `_decomposeDuration` | internal | `L101` | `10` | `(divs, isRest, tripletBase) -> list[_DurationChunk]` | Decompose any positive integer duration (24/quarter divs) into valid MusicXML note types. |
-| `_isHalfBeatTripletSpan` | internal | `L129` | `6` | `(startDiv, endDiv, dur) -> bool` | - |
-| `_decomposeTupletContained` | internal | `L137` | `9` | `(startDiv, endDiv, dur, measureDivs, timeSigNum, timeSigDen, isRest) -> list[_DurationChunk]` | - |
-| `_decomposeWithMidpoint` | internal | `L166` | `10` | `(startDiv, dur, measureDivs, timeSigNum, timeSigDen, isRest) -> list[_DurationChunk]` | Decompose `(start_div, dur)` respecting strict tuplet-boundary containment and 4/4 midpoint. |
-| `_matchTupletSpan` | internal | `L186` | `4` | `(plan, i, groupSpan) -> tuple[int, int]` | - |
-| `_applyTupletRange` | internal | `L194` | `2` | `(marks, normTypes, ratios, i, j, ntype, ratio) -> None` | - |
-| `_tryMatchTupletAt` | internal | `L209` | `14` | `(plan, i, marks, normTypes, ratios) -> int` | - |
-| `_computeTupletMarks` | internal | `L235` | `4` | `(plan) -> tuple[list[str \| None], list[str \| None], list[tuple[int, int]]]` | Assign strictly valid `<tuplet type="start\\|stop"/>`, `normal_type`, and `(actual, normal)` ratios. |
+| `_validatePositiveFinite` | internal | `L38` | `3` | `(name, val) -> float` | - |
+| `computeTokenEffectiveTempo` | **public** | `L45` | `8` | `(posDiv, durDivs, measureBeatTempos, divisions, fallbackBpm, isFermata, fermataStretch) -> f...` | F14 Exact Duration-Aware Token Tempo & Fermata Compensator (NaN/Inf/<=0 fail-loud). |
+| `_appendBinaryChunks` | internal | `L81` | `5` | `(parts, rem) -> int` | - |
+| `_absorbRest32ndTail` | internal | `L93` | `1` | `(parts, rem) -> int` | Preserve exact metrical boundaries (never rewrite clean 12+3 into off-grid 9+6). |
+| `_decomposeDuration` | internal | `L98` | `7` | `(divs, isRest, tripletBase) -> list[_DurationChunk]` | Decompose any positive integer duration (24/quarter divs) with exact `sum(cDivs) == divs`. |
+| `_tupletOrigin` | internal | `L121` | `5` | `(pos, timeSigNum, timeSigDen) -> int` | - |
+| `_isHalfBeatTripletSpan` | internal | `L129` | `13` | `(startDiv, endDiv, dur, timeSigNum, timeSigDen) -> bool` | - |
+| `_cellEndAfter` | internal | `L146` | `3` | `(pos, timeSigNum, timeSigDen, halfBeat) -> tuple[int, str]` | - |
+| `_cellStartBefore` | internal | `L157` | `3` | `(pos, timeSigNum, timeSigDen, halfBeat) -> tuple[int, str]` | - |
+| `_decomposeTupletContained` | internal | `L165` | `7` | `(startDiv, endDiv, dur, measureDivs, timeSigNum, timeSigDen, isRest) -> list[_DurationChunk]` | Isolate only off-grid head/tail tuplet cells; keep binary interior unshattered. |
+| `_isLegalSimpleMetricRest` | internal | `L213` | `9` | `(startDiv, endDiv, measureDivs, timeSigNum, timeSigDen) -> bool` | - |
+| `_simpleMeterRestSplit` | internal | `L224` | `8` | `(startDiv, endDiv, measureDivs, timeSigNum, timeSigDen) -> int \| None` | - |
+| `_meterSplitPoints` | internal | `L241` | `8` | `(startDiv, endDiv, measureDivs, timeSigNum, timeSigDen, isRest) -> int \| None` | Return a single metrical midpoint/beat split inside `(startDiv, endDiv)`, or None if valid unsplit. |
+| `_decomposeWithMidpoint` | internal | `L259` | `6` | `(startDiv, dur, measureDivs, timeSigNum, timeSigDen, isRest) -> list[_DurationChunk]` | Decompose `(startDiv, dur)` respecting tuplet containment, non-4/4 midpoints, and exact conservation. |
+| `_matchTupletSpan` | internal | `L283` | `5` | `(plan, i, groupSpan) -> tuple[int, int]` | - |
+| `_applyTupletRange` | internal | `L292` | `2` | `(marks, normTypes, ratios, covered, i, j, ntype, ratio) -> None` | - |
+| `_isValidBeat24Origin` | internal | `L309` | `5` | `(startPos, timeSigNum, timeSigDen) -> bool` | - |
+| `_matchBeat24Tuplet` | internal | `L315` | `11` | `(plan, i, marks, normTypes, ratios, covered, timeSigNum, timeSigDen) -> int \| None` | - |
+| `_matchSpanTuplet` | internal | `L341` | `9` | `(plan, i, groupSpan, ntype, maxAllowed, marks, normTypes, ratios, covered, strictEighthOnly)...` | - |
+| `_tryMatchTupletAt` | internal | `L363` | `10` | `(plan, i, marks, normTypes, ratios, covered, timeSigNum, timeSigDen) -> int` | - |
+| `_computeTupletMarks` | internal | `L394` | `7` | `(plan, timeSigNum, timeSigDen) -> tuple[list[str \| None], list[str \| None], list[tuple[int...` | Assign valid `<tuplet type="start\\|stop"/>`, `normal_type`, and ratios; strip any orphan tuplet flags. |
 
 ### `engine/export/__init__.py`
 

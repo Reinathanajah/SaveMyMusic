@@ -58,8 +58,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`CLI.py`)
-- **Graphify Community Membership**: `Community 37`, `Community 102`
-- **Live AST Footprint**: `3` Graphify symbol nodes, `53` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 101`, `Community 199`, `Community 202`
+- **Live AST Footprint**: `14` Graphify symbol nodes, `124` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -69,17 +69,9 @@ flowchart LR
     OW_engine_CLI_py["CLI.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Pipeline_py["Pipeline.py (11)"]
-    DN_engine_Config_py["Config.py (9)"]
-    DN_engine_ingress_FFmpegLoader_py["FFmpegLoader.py (3)"]
-    DN_engine_refiner_LLMClient_py["LLMClient.py (3)"]
-    DN_engine_dna___init___py["__init__.py (1)"]
+    DN_engine_Config_py["Config.py (28)"]
   end
-  OW_engine_CLI_py --> DN_engine_Pipeline_py
   OW_engine_CLI_py --> DN_engine_Config_py
-  OW_engine_CLI_py --> DN_engine_refiner_LLMClient_py
-  OW_engine_CLI_py --> DN_engine_ingress_FFmpegLoader_py
-  OW_engine_CLI_py --> DN_engine_dna___init___py
 ```
 
 ### Upstream Callers & Importers (`engine/`)
@@ -90,36 +82,54 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Pipeline.py` | `11` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/Config.py` | `9` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `engine/ingress/FFmpegLoader.py` | `3` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
-| `engine/refiner/LLMClient.py` | `3` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
-| `engine/dna/__init__.py` | `1` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
+| `engine/Config.py` | `28` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 
 ### Verifying Test Suites (`tests/`)
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
+| `tests/test_cli_contracts.py` | `12` |
 | `tests/test_conductor_rtree.py` | `3` |
-| `tests/test_s09_urtext_dual_output.py` | `3` |
 | `tests/test_s14b_rednote_and_belief_reinforcement.py` | `3` |
 | `tests/test_export_roundtrip.py` | `2` |
 | `tests/test_rope_tree.py` | `2` |
+| `tests/test_s09_urtext_dual_output.py` | `1` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/CLI.py` | `engine.CLI` | `309` | `12` | `C102` | `53` | `0` | `0` | `1` / `1` |
+| `engine/CLI.py` | `engine.CLI` | `483` | `13` | `C101` | `124` | `5` | `0` | `2` / `11` |
 
 ### `engine/CLI.py`
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `DEFAULT_EXTERNAL_CORPUS_DIR` | `L27` | `DATA_DIR / 'external_corpus'` |
+| `_CODEC_CHOICES` | `L40` | `list(get_args(CodecProfileName))` |
+| `_UNLIMITED_MAX_BARS` | `L41` | `1000000` |
+| `_STAGE2_FLAGS` | `L42` | `('--max-loop-iters', '--bars-per-slice', '--dna-db', '--no-dna', '--no-urtext', '--no-red-notes', '--red-note-playback')` |
+| `_COMMAND_HANDLERS` | `L461` | `{'verify': _cmdVerify, 'calibrate': _cmdCalibrate, 'train-prior': _cmdTrainPrior, 'build-dna-universe': _cmdBuildDnaUniverse, 'analyze-dna': _cmdAnalyzeDna, 'recover': _cmdRecover}` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_buildParser` | internal | `L34` | `1` | `() -> argparse.ArgumentParser` | - |
-| `main` | **public** | `L171` | `12` | `(argv) -> int` | - |
+| `_lazyAttr` | internal | `L53` | `2` | `(attrName, moduleName) -> Any` | - |
+| `_nonNegativeInt` | internal | `L60` | `3` | `(raw) -> int` | - |
+| `buildParser` | **public** | `L70` | `1` | `() -> argparse.ArgumentParser` | - |
+| `_emitJson` | internal | `L230` | `2` | `(payload) -> None` | - |
+| `_resolveValidBinary` | internal | `L235` | `4` | `(resolver, explicit, label) -> tuple[Path \| None, str \| None]` | - |
+| `_cmdVerify` | internal | `L252` | `6` | `(args, _rawTokens) -> int` | - |
+| `_cmdCalibrate` | internal | `L270` | `1` | `(args, _rawTokens) -> int` | - |
+| `_cmdTrainPrior` | internal | `L295` | `1` | `(args, _rawTokens) -> int` | - |
+| `_cmdBuildDnaUniverse` | internal | `L313` | `1` | `(args, _rawTokens) -> int` | - |
+| `_cmdAnalyzeDna` | internal | `L342` | `13` | `(args, _rawTokens) -> int` | - |
+| `_warnStage1IgnoredFlags` | internal | `L398` | `7` | `(args, rawTokens) -> None` | - |
+| `_cmdRecover` | internal | `L412` | `2` | `(args, rawTokens) -> int` | - |
+| `main` | **public** | `L471` | `3` | `(argv) -> int` | - |
 
 ---
 

@@ -10,6 +10,7 @@ from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
 _OCTAVE_DOWN_BASS_IDS = frozenset({"contrabass", "double_bass", "contrabassoon"})
 _EXTREME_8VA_TRIGGER_MIDI: int = 95
+_EXTREME_8VB_TRIGGER_MIDI: int = 26
 _FERMATA_REL_RATIO: float = 1.65
 
 
@@ -286,6 +287,15 @@ def _beatWindowsForGraph(
     return [(k * spb, (k + 1) * spb) for k in range(nB)]
 
 
+def _hasCoveringOctaveShift(
+    existing: list[OctaveShiftEvent], instId: str, shiftType: str, bS: float, bE: float,
+) -> bool:
+    return any(
+        e.instrumentId == instId and e.shiftType == shiftType and e.startSec <= bS + 0.02 and e.endSec >= bE - 0.02
+        for e in existing
+    )
+
+
 def _scanExtremeSingleBeat8va(
     clusters: list[tuple[float, float, int, int]], instId: str, existing: list[OctaveShiftEvent],
     graph: CandidateNoteGraph, spb: float, effMinSafeHigh: int,
@@ -295,7 +305,7 @@ def _scanExtremeSingleBeat8va(
         inside = _clustersInWindow(clusters, bS, bE)
         if len(inside) < 3 or max(c[3] for c in inside) < _EXTREME_8VA_TRIGGER_MIDI or min(c[2] for c in inside) < effMinSafeHigh:
             continue
-        if any(e.instrumentId == instId and e.shiftType == "8va" and e.startSec <= bS + 0.02 and e.endSec >= bE - 0.02 for e in existing):
+        if _hasCoveringOctaveShift(existing, instId, "8va", bS, bE):
             continue
         sR, eR = round(bS, 4), round(bE, 4)
         if eR > sR:
@@ -303,12 +313,31 @@ def _scanExtremeSingleBeat8va(
     return out
 
 
+def _scanExtremeSingleBeat8vb(
+    clusters: list[tuple[float, float, int, int]], instId: str, existing: list[OctaveShiftEvent],
+    graph: CandidateNoteGraph, spb: float, effMaxSafeLow: int,
+) -> list[OctaveShiftEvent]:
+    out: list[OctaveShiftEvent] = []
+    for bS, bE in _beatWindowsForGraph(graph, spb, clusters):
+        inside = _clustersInWindow(clusters, bS, bE)
+        if not inside or min(c[2] for c in inside) > _EXTREME_8VB_TRIGGER_MIDI or max(c[3] for c in inside) > effMaxSafeLow:
+            continue
+        if len(inside) < 2 and min(c[2] for c in inside) > 25:
+            continue
+        if _hasCoveringOctaveShift(existing, instId, "8vb", bS, bE):
+            continue
+        sR, eR = round(bS, 4), round(bE, 4)
+        if eR > sR:
+            out.append(OctaveShiftEvent(instrumentId=instId, shiftType="8vb", startSec=sR, endSec=eR))
+    return out
+
+
 def detectOctaveShifts(
     graph: CandidateNoteGraph, preset: InstrumentationPreset,
-    highTriggerMidi: int = 91, highSustainMidi: int = 72, lowTriggerMidi: int = 31, lowSustainMidi: int = 38,
+    highTriggerMidi: int = 91, highSustainMidi: int = 72, lowTriggerMidi: int = 31, lowSustainMidi: int = 43,
     minNotes: int = 4, minBeats: float = 2.0, minSafeHigh: int | None = None, maxSafeLow: int | None = None,
 ) -> list[OctaveShiftEvent]:
-    """Detect publication-grade 8va/8vb spans plus 1-beat extreme-ledger (>=95) tier."""
+    """Detect publication-grade 8va/8vb spans plus 1-beat extreme-ledger (>=95 / <=27) tiers."""
     shifts: list[OctaveShiftEvent] = []
     trebleIds, bassIds = _resolveOctaveStaffIds(preset)
     _, _, bpm = _safeMeterAndTempo(graph)
@@ -326,7 +355,9 @@ def detectOctaveShifts(
             shifts.extend(base8va)
             shifts.extend(_scanExtremeSingleBeat8va(clusters, instId, base8va, graph, spb, effMinSafeHigh))
         if instId in bassIds:
-            shifts.extend(_scanOctaveShiftRuns(clusters, instId, "8vb", lowTriggerMidi, lowSustainMidi, False, minNotes, minBeats, graph, spb, effMinSafeHigh, effMaxSafeLow))
+            base8vb = _scanOctaveShiftRuns(clusters, instId, "8vb", lowTriggerMidi, lowSustainMidi, False, minNotes, minBeats, graph, spb, effMinSafeHigh, effMaxSafeLow)
+            shifts.extend(base8vb)
+            shifts.extend(_scanExtremeSingleBeat8vb(clusters, instId, base8vb, graph, spb, effMaxSafeLow))
     return _mergeOctaveShifts(shifts, graph, spb, clustersByInst=clustersByInst, minSafeHigh=effMinSafeHigh, maxSafeLow=effMaxSafeLow)
 
 

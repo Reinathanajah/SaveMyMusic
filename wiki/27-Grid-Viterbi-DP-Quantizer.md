@@ -36,35 +36,42 @@ $$
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
-- **Owned Tree Nodes**: `2` module(s) (`GridViterbiDP.py, __init__.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 3`, `Community 32`, `Community 89`
-- **Live AST Footprint**: `21` Graphify symbol nodes, `148` incident edges, **`0` circular imports**
+- **Owned Tree Nodes**: `3` module(s) (`GridGateRules.py, GridViterbiDP.py, __init__.py`)
+- **Graphify Community Membership**: `Community 107`, `Community 124`, `Community 140`, `Community 155`
+- **Live AST Footprint**: `45` Graphify symbol nodes, `371` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_conductor_RhythmQuantizer_py["RhythmQuantizer.py (9)"]
+    UP_engine_conductor_RhythmQuantizer_py["RhythmQuantizer.py (11)"]
     UP_engine_conductor_ChordSlotHelpers_py["ChordSlotHelpers.py (6)"]
-    UP_engine_conductor_VoiceSlotCleaner_py["VoiceSlotCleaner.py (4)"]
+    UP_engine_conductor_VoiceSlotCleaner_py["VoiceSlotCleaner.py (3)"]
+    UP_engine_conductor_ChordClusterMerger_py["ChordClusterMerger.py (1)"]
+    UP_engine_conductor_VoiceSlotFillHelpers_py["VoiceSlotFillHelpers.py (1)"]
     UP_engine_coupled_RedNoteSlotOverlay_py["RedNoteSlotOverlay.py (1)"]
   end
   subgraph Owned["This Wiki Page Scope"]
+    OW_engine_conductor_GridGateRules_py["GridGateRules.py"]
     OW_engine_conductor_GridViterbiDP_py["GridViterbiDP.py"]
     OW_engine_conductor___init___py["__init__.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
+    DN_engine_Schema_py["Schema.py (8)"]
     DN_engine_conductor_RTree2D_py["RTree2D.py (5)"]
-    DN_engine_Schema_py["Schema.py (4)"]
+    DN_engine_Config_py["Config.py (4)"]
     DN_engine_conductor_BeamingRules_py["BeamingRules.py (4)"]
     DN_engine_conductor_RhythmQuantizer_py["RhythmQuantizer.py (4)"]
-    DN_engine_Config_py["Config.py (3)"]
     DN_engine_conductor_ConductorPass_py["ConductorPass.py (3)"]
   end
+  OW_engine_conductor_GridViterbiDP_py --> OW_engine_conductor_GridGateRules_py
+  UP_engine_conductor_ChordClusterMerger_py --> OW_engine_conductor_GridGateRules_py
+  OW_engine_conductor_GridGateRules_py --> DN_engine_Schema_py
   UP_engine_conductor_RhythmQuantizer_py --> OW_engine_conductor_GridViterbiDP_py
   UP_engine_conductor_ChordSlotHelpers_py --> OW_engine_conductor_GridViterbiDP_py
   UP_engine_conductor_VoiceSlotCleaner_py --> OW_engine_conductor_GridViterbiDP_py
+  UP_engine_conductor_VoiceSlotFillHelpers_py --> OW_engine_conductor_GridViterbiDP_py
   UP_engine_coupled_RedNoteSlotOverlay_py --> OW_engine_conductor_GridViterbiDP_py
   OW_engine_conductor_GridViterbiDP_py --> DN_engine_Schema_py
   OW_engine_conductor_GridViterbiDP_py --> DN_engine_Config_py
@@ -78,20 +85,22 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/conductor/RhythmQuantizer.py` | `9` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
+| `engine/conductor/RhythmQuantizer.py` | `11` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
 | `engine/conductor/ChordSlotHelpers.py` | `6` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
-| `engine/conductor/VoiceSlotCleaner.py` | `4` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
+| `engine/conductor/VoiceSlotCleaner.py` | `3` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
+| `engine/conductor/ChordClusterMerger.py` | `1` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
+| `engine/conductor/VoiceSlotFillHelpers.py` | `1` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
 | `engine/coupled/RedNoteSlotOverlay.py` | `1` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
+| `engine/Schema.py` | `8` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/conductor/RTree2D.py` | `5` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
-| `engine/Schema.py` | `4` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Config.py` | `4` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/conductor/BeamingRules.py` | `4` | [30-Standard-Meter-Beaming-Rules](30-Standard-Meter-Beaming-Rules.md) |
 | `engine/conductor/RhythmQuantizer.py` | `4` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
-| `engine/Config.py` | `3` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/conductor/ConductorPass.py` | `3` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
 | `engine/conductor/GlobalController.py` | `3` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/structure/BeatTracker.py` | `3` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
@@ -100,17 +109,27 @@ flowchart LR
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
+| `tests/test_grid_viterbi_dp_unit.py` | `27` |
+| `tests/test_cp4d_6_5b_rhythm_anatomy_downbeat.py` | `7` |
+| `tests/test_cp4d_w4_rhythm_quantization_flow.py` | `6` |
 | `tests/test_s09_5a_forensic_repairs.py` | `6` |
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
+| `tests/test_cp4d_w7a_rhythm_cadenza_unchord.py` | `2` |
+| `tests/test_rhythm_quantizer_hardening.py` | `2` |
+| `tests/test_conductor_pass_and_rtree_unit.py` | `1` |
+| `tests/test_global_controller_unit.py` | `1` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/GridViterbiDP.py` | `engine.conductor.GridViterbiDP` | `457` | `12` | `C32` | `129` | `4` | `0` | `1` / `18` |
-| `engine/conductor/__init__.py` | `engine.conductor` | `49` | `0` | `C3` | `19` | `0` | `0` | `0` / `0` |
+| `engine/conductor/GridGateRules.py` | `engine.conductor.GridGateRules` | `310` | `15` | `C140` | `148` | `6` | `0` | `0` / `24` |
+| `engine/conductor/GridViterbiDP.py` | `engine.conductor.GridViterbiDP` | `470` | `15` | `C140` | `201` | `3` | `0` | `4` / `14` |
+| `engine/conductor/__init__.py` | `engine.conductor` | `49` | `0` | `C155` | `22` | `0` | `0` | `0` / `0` |
 
-### `engine/conductor/GridViterbiDP.py`
+### `engine/conductor/GridGateRules.py`
+
+> Beat-attack clustering, 32nd/triplet gating, and duration helpers for `GridViterbiDP`.
 
 #### Module Constants
 
@@ -118,32 +137,72 @@ flowchart LR
 |---|---:|---|
 | `DIVISIONS_PER_QUARTER` | `L10` | `24` |
 | `_GRID_STEPS` | `L13` | `{'1/16': 6, '1/12': 8, '1/24': 4, '1/32': 3}` |
-| `_GRID_BASE_PENALTY` | `L21` | `{'1/16': 0.0, '1/12': 0.022, '1/24': 0.055, '1/32': 0.14}` |
-| `_GRIDS` | `L27` | `('1/16', '1/12', '1/24', '1/32')` |
+| `_GRID_SUBDIVS` | `L14` | `{'1/16': 4, '1/12': 3, '1/24': 6, '1/32': 8}` |
+| `_GRID_BASE_PENALTY` | `L15` | `{'1/16': 0.0, '1/12': 0.022, '1/24': 0.055, '1/32': 0.14}` |
+| `_GRIDS` | `L16` | `('1/16', '1/12', '1/24', '1/32')` |
+| `_BINARY_3SUBSETS` | `L17` | `((0.25, 0.5), (0.25, 0.75), (0.5, 0.75))` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_snapBeatFractionError` | internal | `L30` | `1` | `(fracBeats, stepDivs) -> float` | Mean quantization error (in quarter-note beat units) for a fractional beat position. |
-| `_clusterBeatOnsets` | internal | `L37` | `4` | `(fracs, tolBeats) -> list[float]` | Collapse simultaneous chord notes into unique rhythmic attack positions inside one beat. |
-| `_shouldSplitAttackGroup` | internal | `L54` | `10` | `(grp, it, tolBeats, stepwiseTolBeats) -> bool` | - |
-| `_clusterBeatNoteAttacks` | internal | `L73` | `6` | `(items, tolBeats, stepwiseTolBeats) -> list[float]` | Pitch-motion-aware attack clustering inside one beat: |
-| `_bucketRawBeatOnsets` | internal | `L102` | `5` | `(notes, tempoBpm, nBeats, bts) -> list[list[tuple[float, int, float]]]` | - |
-| `_computeBeatMedianDts` | internal | `L126` | `5` | `(beatAttacks) -> list[float]` | - |
-| `_detectClearTripletBeats` | internal | `L138` | `11` | `(beatAttacks) -> list[bool]` | Identify unmistakable triple-subdivision (`1/12`) beats (e.g., isolated 3:2 march/melodic triplets). |
-| `_neighborDensityFlags` | internal | `L155` | `7` | `(bIdx, nAttacks) -> tuple[bool, bool]` | - |
-| `_computeBeatDurationsAndMedian` | internal | `L166` | `7` | `(nBeats, tempoBpm, beatTimesSec) -> tuple[list[float], float]` | - |
-| `_isGenuine32ndBeat` | internal | `L189` | `12` | `(bIdx, cnt, mdt, nAttacks, beatDurs, medianSpb, inSextupletCtx) -> bool` | - |
-| `_gateSextupletPenalty` | internal | `L205` | `10` | `(cnt, isGenuine32nd, nbrDense, bothNbrDense, basePen) -> tuple[float \| None, float]` | - |
-| `_gateGridBasePenalty` | internal | `L223` | `10` | `(gName, cnt, isGenuine32nd, nbrDense, bothNbrDense, isTriplet) -> tuple[float \| None, float]` | Strict density + cadence gating separating 1/32, 1/24 sextuplets, 1/12 triplets, and 1/16. |
-| `_computePopulisGridBonus` | internal | `L248` | `12` | `(bIdx, gName, cnt, isGenuine32nd, isTriplet, populisPreferredGrids, beatsPerMeasure, attacks...` | Per-staff compatibility guard: never let RH sextuplets force 1/24 onto a sparse LH or 4-note 1/16 beat! |
-| `_beatGridEmissionCost` | internal | `L276` | `11` | `(bIdx, gName, beatAttacks, nAttacks, medDts, isClearTriplet, populisPreferredGrids, beatsPer...` | - |
-| `_viterbiTransitionCost` | internal | `L325` | `6` | `(ps, s, g, b, isClearTriplet, switchPen) -> float` | - |
-| `_runViterbiGridDp` | internal | `L341` | `10` | `(nBeats, beatAttacks, nAttacks, medDts, isClearTriplet, switchPen, populisPreferredGrids, be...` | - |
-| `selectOptimalBeatGridsDp` | **public** | `L386` | `5` | `(notes, tempoBpm, totalBeats, cfg, beatTimesSec, populisPreferredGrids, beatsPerMeasure) ->...` | Sprint 6 Per-Staff Deterministic Viterbi DP Beat-Grid Selector over {'1/16', '1/12', '1/24', '1/32'}. |
-| `_snapBeatPosToGrid` | internal | `L430` | `2` | `(beatPos, beatGrids, beatsPerMeasure, isRunNote) -> tuple[int, GridName]` | - |
-| `_snapDivToOwnBeatGrid` | internal | `L449` | `1` | `(absDiv, beatGrids) -> tuple[int, GridName]` | Guarantee `abs_div` lies strictly on the grid step of the beat it inhabits (divides 24). |
+| `_gridStepForDivisions` | internal | `L20` | `2` | `(gName, divisionsPerQuarter) -> float` | - |
+| `_snapBeatFractionError` | internal | `L26` | `1` | `(fracBeats, stepDivs) -> float` | Mean quantization error (in quarter-note beat units) for a fractional beat position. |
+| `_shouldSplitAttackGroup` | internal | `L33` | `10` | `(grp, it, tolBeats, stepwiseTolBeats) -> bool` | - |
+| `_clusterBeatNoteAttacks` | internal | `L51` | `6` | `(items, tolBeats, stepwiseTolBeats) -> list[float]` | Pitch-motion-aware single-voice attack clustering inside one beat (`(fracInBeat, midiPitch, durBeats)`). |
+| `_bucketRawBeatOnsets` | internal | `L70` | `7` | `(notes, tempoBpm, nBeats, bts) -> list[dict[int, list[tuple[float, int, float]]]]` | Bucket note onsets into `[0, nBeats)` per `voice` in beat units, skipping out-of-range anacrusis/tail. |
+| `_selectDominantBeatAttacks` | internal | `L89` | `3` | `(voiceBuckets) -> list[float]` | Cluster each voice independently and return the densest voice's attacks for this beat. |
+| `_computeBeatMedianDts` | internal | `L97` | `5` | `(beatAttacks) -> list[float]` | - |
+| `_isCleanBinary16thBeat` | internal | `L109` | `3` | `(att) -> bool` | - |
+| `_hasBinaryNeighborContext` | internal | `L116` | `5` | `(bi, beatAttacks) -> tuple[bool, bool]` | - |
+| `_trimLateAnticipationForTriplet` | internal | `L123` | `6` | `(att) -> list[float]` | - |
+| `_isBinaryAlignedTriple` | internal | `L133` | `4` | `(att) -> bool` | - |
+| `_isBriskIsolatedTriplet3` | internal | `L139` | `6` | `(f0, loD, span, ratio, anyBinNbr, att) -> bool` | - |
+| `_isShiftInvariantTriplet3` | internal | `L145` | `11` | `(att, anyBinNbr) -> bool` | - |
+| `_isContextualTriplet2` | internal | `L164` | `14` | `(att, bothBinNbr, hasTripletNbr) -> bool` | - |
+| `_isCompactSextupletCell` | internal | `L180` | `11` | `(att) -> bool` | - |
+| `_detectClearTripletBeats` | internal | `L195` | `10` | `(beatAttacks) -> list[bool]` | Shift-invariant relative-IOI triple-subdivision (`1/12`) detector with neighbor-binary guard. |
+| `_neighborDensityFlags` | internal | `L211` | `7` | `(bIdx, nAttacks) -> tuple[bool, bool]` | - |
+| `_computeBeatDurationsAndMedian` | internal | `L222` | `13` | `(nBeats, tempoBpm, beatTimesSec) -> tuple[list[float], float]` | - |
+| `_localMedianBeatDur` | internal | `L252` | `3` | `(beatDurs, bIdx, fallback) -> float` | Compute local 5-beat window median duration so multi-tempo Adagio sections stay tempo-relative. |
+| `_hasBothDenseNeighbors` | internal | `L264` | `4` | `(bIdx, nAttacks, minCnt) -> bool` | - |
+| `_hasAnyDenseNeighbor` | internal | `L268` | `4` | `(bIdx, nAttacks, minCnt) -> bool` | - |
+| `_isMetronomic32ndAttacks` | internal | `L272` | `3` | `(attacks) -> bool` | - |
+| `_isGenuine32ndBeat` | internal | `L279` | `15` | `(bIdx, cnt, mdt, nAttacks, beatDurs, medianSpb, inSextupletCtx, pop124, attacks) -> bool` | - |
+| `_isBinary16thWithGrace` | internal | `L302` | `9` | `(attacks) -> bool` | Detect a crisp 4-sixteenth beat carrying 1 extra short grace/ornament attack (cnt == 5). |
+
+### `engine/conductor/GridViterbiDP.py`
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_CROSS_HAND_SYNC_BONUS` | `L34` | `-0.028` |
+| `_CROSS_HAND_SYNC_MIN_RHO` | `L35` | `0.65` |
+| `_CROSS_HAND_SYNC_TOL_FRAC` | `L36` | `0.22` |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_hasExclusiveTupletSync` | internal | `L39` | `13` | `(attacks, pGrid, tol) -> bool` | - |
+| `_computeCrossHandSyncBonus` | internal | `L61` | `15` | `(bIdx, gName, attacks, partnerBeatGrids, partnerBeatAttacks) -> tuple[float, bool]` | Bilateral cross-hand subdivision synchrony prior (0.0 on true 3:4 / 2:3 / 6:4 polyrhythms). |
+| `_gateSextupletPenalty` | internal | `L92` | `13` | `(cnt, isGenuine32nd, nbrDense, bothNbrDense, basePen, isGrace16th, partnerSyncActive, isComp...` | - |
+| `_gateGridBasePenalty` | internal | `L115` | `14` | `(gName, cnt, isGenuine32nd, nbrDense, bothNbrDense, isTriplet, isGrace16th, partnerSyncActiv...` | Strict density + cadence gating separating 1/32, 1/24 sextuplets, 1/12 triplets, and 1/16. |
+| `_resolveMeasureNumber` | internal | `L146` | `5` | `(bIdx, beatsPerMeasure, attacks, downbeatBeatIndices) -> int` | Map beat index to 1-based measure number supporting fractional /8 meters and anacrusis. |
+| `_computePopulisGridBonus` | internal | `L162` | `12` | `(bIdx, gName, cnt, isGenuine32nd, isTriplet, populisPreferredGrids, beatsPerMeasure, attacks...` | Per-staff compatibility guard preventing RH sextuplets from forcing 1/24 onto sparse LH beats. |
+| `_isPopulisSextupletBar` | internal | `L190` | `6` | `(populisPreferredGrids, mNum) -> bool` | - |
+| `_resolveCrossHandSyncForBeat` | internal | `L199` | `5` | `(bIdx, gName, attacks, nAttacks, partnerBeatGrids, partnerBeatAttacks) -> tuple[float, bool]` | - |
+| `_beatGridEmissionCost` | internal | `L214` | `12` | `(bIdx, gName, beatAttacks, nAttacks, medDts, isClearTriplet, populisPreferredGrids, beatsPer...` | - |
+| `_viterbiTransitionCost` | internal | `L269` | `8` | `(ps, s, g, b, isClearTriplet, switchPen) -> float` | - |
+| `_validateViterbiInputs` | internal | `L282` | `14` | `(nBeats, switchPen, medianSpb, beatsPerMeasure, beatDurs, beatAttacks) -> None` | - |
+| `_runViterbiGridDp` | internal | `L300` | `12` | `(nBeats, beatAttacks, nAttacks, medDts, isClearTriplet, switchPen, populisPreferredGrids, be...` | - |
+| `extractBeatAttackGrid` | **public** | `L343` | `3` | `(notes, tempoBpm, totalBeats, beatTimesSec) -> list[list[float]]` | Extract per-beat dominant-voice fractional onset attacks for cross-hand synchrony coupling. |
+| `selectOptimalBeatGridsDp` | **public** | `L355` | `4` | `(notes, tempoBpm, totalBeats, cfg, beatTimesSec, populisPreferredGrids, beatsPerMeasure, div...` | Per-staff deterministic Viterbi DP beat-grid selector with optional bilateral cross-hand sync. |
+| `resolvePairedHandMap` | **public** | `L380` | `4` | `(instIds) -> dict[str, str]` | - |
+| `precomputeBilateralPartnerGrids` | **public** | `L391` | `2` | `(normalNotesByInst, pairMap, tempoBpm, totalBeats, cfg, beatTimesSec, populisPreferredGrids,...` | - |
+| `_snapBeatPosToGrid` | internal | `L415` | `7` | `(beatPos, beatGrids, beatsPerMeasure, isRunNote, clampEof, divisionsPerQuarter) -> tuple[int...` | - |
+| `_snapDivToOwnBeatGrid` | internal | `L449` | `5` | `(absDiv, beatGrids, clampEof, divisionsPerQuarter) -> tuple[int, GridName]` | Guarantee `absDiv` lies strictly on the grid step of the beat it inhabits. |
 
 ### `engine/conductor/__init__.py`
 

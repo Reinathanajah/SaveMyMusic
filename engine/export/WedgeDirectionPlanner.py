@@ -5,6 +5,7 @@ from typing import Callable
 from engine.Schema import CandidateNoteGraph
 
 _DYN_RANK: dict[str, int] = {"ppp": 1, "pp": 2, "p": 3, "mp": 4, "mf": 5, "f": 6, "ff": 7, "fff": 8}
+_RANK_TO_DYN: dict[int, str] = {v: k for k, v in _DYN_RANK.items()}
 _TRANSIENT_FLOOR_RANK: dict[str, int] = {"fp": 3, "sfp": 3}
 _DIM_TEXT_KEYS: tuple[str, ...] = ("dim.", "diminuendo", "morendo", "perdendosi", "smorzando", "mancando")
 
@@ -33,17 +34,25 @@ def _collectMeasureHidBarriers(
     iid: str, mIdx: int, base: int,
     hiddenDynByMeasure: dict[int, dict[int, str]] | None,
     hiddenDynByInstMeasure: dict[tuple[str, int], dict[int, str]] | None,
-    hidBarriers: dict[int, int], lastHid: str | None,
+    visBarriers: dict[int, int], hidBarriers: dict[int, int], lastEff: str | None,
+    measureDivs: int,
 ) -> str | None:
     hMap = (hiddenDynByInstMeasure or {}).get((iid, mIdx))
     if hMap is None and hiddenDynByMeasure is not None:
         hMap = hiddenDynByMeasure.get(mIdx)
+    visInBar = sorted((d - base, r) for d, r in visBarriers.items() if base <= d < base + measureDivs and r > 0)
+    visIdx = 0
     for hDiv in sorted(hMap or ()):
+        while visIdx < len(visInBar) and visInBar[visIdx][0] <= hDiv:
+            lastEff = _RANK_TO_DYN.get(visInBar[visIdx][1], lastEff)
+            visIdx += 1
         hd = str(hMap[hDiv])
-        if hd in _DYN_RANK and hd != lastHid:
+        if hd in _DYN_RANK and (base + int(hDiv)) not in visBarriers and hd != lastEff:
             hidBarriers[base + int(hDiv)] = _DYN_RANK[hd]
-            lastHid = hd
-    return lastHid
+            lastEff = hd
+    if visIdx < len(visInBar):
+        lastEff = _RANK_TO_DYN.get(visInBar[-1][1], lastEff)
+    return lastEff
 
 
 def _collectDynamicBarriers(
@@ -59,11 +68,13 @@ def _collectDynamicBarriers(
     hidBarriers: dict[int, int] = {}
     transientDivs: set[int] = set()
     lastVis: str | None = None
-    lastHid: str | None = None
+    lastEff: str | None = None
     for mIdx in range(totalMeasures):
         base = mIdx * measureDivs
         lastVis = _collectMeasureVisBarriers(iid, mIdx, base, buckets, transientDynMap, visBarriers, transientDivs, lastVis)
-        lastHid = _collectMeasureHidBarriers(iid, mIdx, base, hiddenDynByMeasure, hiddenDynByInstMeasure, hidBarriers, lastHid)
+        lastEff = _collectMeasureHidBarriers(
+            iid, mIdx, base, hiddenDynByMeasure, hiddenDynByInstMeasure, visBarriers, hidBarriers, lastEff, measureDivs
+        )
     return visBarriers, hidBarriers, transientDivs
 
 
@@ -99,9 +110,20 @@ def _pairContradictsSlope(wType: str, rStart: int, rEnd: int, rejectEqual: bool)
     return False
 
 
+def _nextBarrierRank(pos: int, maxDiv: int, visBarriers: dict[int, int], hidBarriers: dict[int, int]) -> int:
+    bestD = maxDiv + 1
+    bestR = 0
+    for src in (hidBarriers, visBarriers):
+        for d, r in src.items():
+            if pos < d <= maxDiv and r > 0 and d <= bestD:
+                bestD, bestR = d, r
+    return bestR
+
+
 def _isSlopeContradictory(
     wType: str, a: int, b: int, isPostSplit: bool, isSubHid: bool,
     visBarriers: dict[int, int], hidBarriers: dict[int, int], transientDivs: set[int],
+    divisions: int = 24,
 ) -> bool:
     if a in transientDivs and visBarriers.get(a, 0) == 0:
         return False
@@ -111,9 +133,15 @@ def _isSlopeContradictory(
         return True
     rVisB = visBarriers.get(b, 0)
     rEffA = _effectiveStartRank(a, visBarriers, hidBarriers)
-    return _pairContradictsSlope(wType, rA, rVisB, rejectEqual=True) or _pairContradictsSlope(
+    if _pairContradictsSlope(wType, rA, rVisB, rejectEqual=True) or _pairContradictsSlope(
         wType, rEffA, rVisB, rejectEqual=True
-    )
+    ):
+        return True
+    if rVisB == 0 and hidBarriers.get(b, 0) == 0:
+        rNext = _nextBarrierRank(b, b + max(1, divisions), visBarriers, hidBarriers)
+        if _pairContradictsSlope(wType, rEffA, rNext, rejectEqual=False):
+            return True
+    return False
 
 
 def _splitSingleWedgeAtBarriers(
@@ -133,7 +161,7 @@ def _splitSingleWedgeAtBarriers(
         if spanLen < minSeg:
             continue
         subHid = isHid or (bool(cuts) and spanLen < 2 * divisions)
-        if _isSlopeContradictory(wType, a, b, idx > 0, subHid, visBarriers, hidBarriers, transientDivs):
+        if _isSlopeContradictory(wType, a, b, idx > 0, subHid, visBarriers, hidBarriers, transientDivs, divisions=divisions):
             continue
         out.append((a, b, wType, subHid))
     return out

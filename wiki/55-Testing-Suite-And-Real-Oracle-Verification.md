@@ -39,78 +39,335 @@ $$
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 8: Polar Evaluation & Audits**
-- **Owned Tree Nodes**: `2` module(s) (`PolarEvaluator.py, __init__.py`)
-- **Graphify Community Membership**: `Community 41`
-- **Live AST Footprint**: `10` Graphify symbol nodes, `92` incident edges, **`0` circular imports**
+- **Owned Tree Nodes**: `5` module(s) (`EngravingForensicGate.py, ForensicPostAudit.py, ForensicVisualCropper.py, PolarEvaluator.py, __init__.py`)
+- **Graphify Community Membership**: `Community 25`, `Community 56`, `Community 136`, `Community 150`
+- **Live AST Footprint**: `71` Graphify symbol nodes, `667` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
+  subgraph Upstream["Upstream Callers"]
+    UP_engine_dna_Benchmark_py["Benchmark.py (3)"]
+  end
   subgraph Owned["This Wiki Page Scope"]
+    OW_engine_evaluation_EngravingForensicGate_py["EngravingForensicGate.py"]
+    OW_engine_evaluation_ForensicPostAudit_py["ForensicPostAudit.py"]
+    OW_engine_evaluation_ForensicVisualCropper_py["ForensicVisualCropper.py"]
     OW_engine_evaluation_PolarEvaluator_py["PolarEvaluator.py"]
     OW_engine_evaluation___init___py["__init__.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (13)"]
-    DN_engine_spectral_HotSpectralDB_py["HotSpectralDB.py (6)"]
+    DN_engine_Schema_py["Schema.py (22)"]
+    DN_engine_spectral_HotSpectralDB_py["HotSpectralDB.py (7)"]
+    DN_engine_SchemaBase_py["SchemaBase.py (2)"]
   end
+  OW_engine_evaluation___init___py --> OW_engine_evaluation_EngravingForensicGate_py
+  OW_engine_evaluation_ForensicVisualCropper_py --> OW_engine_evaluation_EngravingForensicGate_py
+  OW_engine_evaluation_EngravingForensicGate_py --> DN_engine_Schema_py
+  OW_engine_evaluation_EngravingForensicGate_py --> OW_engine_evaluation_ForensicPostAudit_py
+  OW_engine_evaluation_ForensicVisualCropper_py --> OW_engine_evaluation_ForensicPostAudit_py
+  OW_engine_evaluation_ForensicPostAudit_py --> DN_engine_Schema_py
+  OW_engine_evaluation_ForensicPostAudit_py --> DN_engine_SchemaBase_py
+  OW_engine_evaluation___init___py --> OW_engine_evaluation_ForensicVisualCropper_py
   OW_engine_evaluation___init___py --> OW_engine_evaluation_PolarEvaluator_py
+  UP_engine_dna_Benchmark_py --> OW_engine_evaluation_PolarEvaluator_py
   OW_engine_evaluation_PolarEvaluator_py --> DN_engine_Schema_py
   OW_engine_evaluation_PolarEvaluator_py --> DN_engine_spectral_HotSpectralDB_py
+  OW_engine_evaluation_PolarEvaluator_py --> DN_engine_SchemaBase_py
 ```
 
 ### Upstream Callers & Importers (`engine/`)
 
-- **Root entrypoint or top-level facade**: no upstream `engine/` callers outside this page.
+| Caller Module | Graphify Edges | Owning Wiki Page |
+|---|---:|---|
+| `engine/dna/Benchmark.py` | `3` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `13` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/spectral/HotSpectralDB.py` | `6` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
+| `engine/Schema.py` | `22` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/spectral/HotSpectralDB.py` | `7` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
+| `engine/SchemaBase.py` | `2` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 
 ### Verifying Test Suites (`tests/`)
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
-| `tests/test_s01_hygiene_bugs_polar.py` | `5` |
-| `tests/test_live_kissin_truth_gate.py` | `3` |
+| `tests/test_polar_evaluator_unit.py` | `13` |
+| `tests/test_engraving_forensic_gate_unit.py` | `12` |
+| `tests/test_cp4d_w6_matrix_wiring_and_forensic_gate.py` | `6` |
+| `tests/test_live_kissin_truth_gate.py` | `6` |
+| `tests/test_s01_hygiene_bugs_polar.py` | `6` |
+| `tests/test_engraving_layout_pass_unit.py` | `5` |
+| `tests/test_cp4d_6_5a_layout_accents_wiring.py` | `4` |
+| `tests/test_cp4d_w1_p0_safety_and_tuning.py` | `4` |
+| `tests/test_cp4d_w8_tuplet_unchord_and_acl_hairpin.py` | `3` |
+| `tests/test_cp5_1_cpu_polish.py` | `3` |
+| `tests/test_cp4d_w7b_dynamics_spelling_clefs_hand.py` | `2` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/evaluation/PolarEvaluator.py` | `engine.evaluation.PolarEvaluator` | `183` | `11` | `C41` | `85` | `0` | `1` | `5` / `2` |
-| `engine/evaluation/__init__.py` | `engine.evaluation` | `17` | `0` | `C41` | `7` | `0` | `0` | `0` / `0` |
+| `engine/evaluation/EngravingForensicGate.py` | `engine.evaluation.EngravingForensicGate` | `475` | `15` | `C150` | `235` | `6` | `1` | `1` / `23` |
+| `engine/evaluation/ForensicPostAudit.py` | `engine.evaluation.ForensicPostAudit` | `308` | `14` | `C136` | `200` | `2` | `3` | `6` / `9` |
+| `engine/evaluation/ForensicVisualCropper.py` | `engine.evaluation.ForensicVisualCropper` | `286` | `13` | `C56` | `88` | `0` | `1` | `4` / `7` |
+| `engine/evaluation/PolarEvaluator.py` | `engine.evaluation.PolarEvaluator` | `336` | `14` | `C25` | `129` | `0` | `1` | `5` / `5` |
+| `engine/evaluation/__init__.py` | `engine.evaluation` | `35` | `0` | `C25` | `15` | `0` | `0` | `0` / `0` |
+
+### `engine/evaluation/EngravingForensicGate.py`
+
+> Piece-agnostic anti-Goodhart MusicXML engraving forensic gate (`R-00`, `E1..E7`).
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `STEP_PC` | `L22` | `{'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}` |
+| `STEP_DIATONIC` | `L23` | `{'C': 0, 'D': 1, 'E': 2, 'F': 3, 'G': 4, 'A': 5, 'B': 6}` |
+| `_DYN_RANK` | `L24` | `{'ppp': 1, 'pp': 2, 'p': 3, 'mp': 4, 'mf': 5, 'f': 6, 'ff': 7, 'fff': 8}` |
+| `_REGIME_WORDS` | `L25` | `('lento', 'adagio', 'andante', 'moderato', 'allegro', 'vivace', 'presto', 'a tempo', 'tempo i')` |
+| `_STD_REST_24` | `L26` | `frozenset({3, 6, 12, 24, 48, 96})` |
+| `_CLEF_BASE_DIA` | `L48` | `{'G': 32, 'F': 24, 'C': 28}` |
+
+#### Classes & Complete Data Contracts
+
+##### `_MeasureBuf` (`L30`)
+
+| Field | Type | Default |
+|---|---|---|
+| `curDiv` | `int` | `0` |
+| `lastOnsetDiv` | `int` | `0` |
+| `maxDiv` | `int` | `0` |
+| `barElapsedSec` | `float` | `0.0` |
+| `vs` | `dict[str, int]` | `field(default_factory=lambda: defaultdict(int))` |
+| `primaryByStaff` | `dict[int, str]` | `field(default_factory=dict)` |
+| `nonCueVoices` | `set[str]` | `field(default_factory=set)` |
+| `restsByVoice` | `dict[tuple[int, str], list[tuple[int, int]]]` | `field(default_factory=lambda: defaultdict(list))` |
+| `attacksByVoice` | `dict[tuple[int, str], list[tuple[int, int]]]` | `field(default_factory=lambda: defaultdict(list))` |
+| `pedAtDiv` | `dict[int, list[str]]` | `field(default_factory=lambda: defaultdict(list))` |
+| `visDynAt0` | `list[str]` | `field(default_factory=list)` |
+| `hidDynAt0` | `list[str]` | `field(default_factory=list)` |
+| `tupletOpen` | `dict[tuple[int, str], tuple[int, list[int], bool]]` | `field(default_factory=dict)` |
+| `tupletDone` | `list[tuple[int, list[int], bool]]` | `field(default_factory=list)` |
+| `visTupByBeat` | `dict[int, dict[int, str]]` | `field(default_factory=lambda: defaultdict(dict))` |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_isFiveLedgerNote` | internal | `L51` | `3` | `(step, octave, clefSpec, octShift) -> bool` | - |
+| `_crossesMetricUnit` | internal | `L61` | `3` | `(posDiv, durDiv, unit) -> bool` | - |
+| `_isCompoundIllegalRest` | internal | `L65` | `9` | `(posDiv, durDiv, divPerQ, beats, beatType) -> bool` | - |
+| `_isSimpleIllegalRest` | internal | `L77` | `9` | `(posDiv, durDiv, divPerQ, beats, beatType) -> bool` | - |
+| `_isGouldIllegalRest` | internal | `L88` | `10` | `(posDiv, durDiv, divPerQ, beats, beatType) -> bool` | - |
+| `_canMergeRestPair` | internal | `L102` | `14` | `(pos, dur, nPos, nDur, divPerQ, beats, beatType) -> bool` | - |
+| `_auditMeasureRests` | internal | `L121` | `15` | `(buf, mNum, st, rep) -> None` | - |
+| `_handleOctaveShift` | internal | `L145` | `10` | `(osh, placement, dirStaff, mNum, curDiv, st, rep) -> None` | - |
+| `_auditWedgeAndDynOverlap` | internal | `L172` | `7` | `(dt, dirStaff, mNum, effDiv, st, rep) -> None` | - |
+| `_auditDirectionType` | internal | `L189` | `13` | `(dt, placement, dirStaff, offsetDiv, mNum, buf, st, rep) -> None` | - |
+| `_auditDirectionEl` | internal | `L214` | `9` | `(ch, mNum, buf, st, rep) -> None` | - |
+| `_processMeasureAttributes` | internal | `L233` | `15` | `(ch, mNum, st) -> None` | - |
+| `_updateTupletState` | internal | `L252` | `14` | `(nots, vKey, notePos, dur, isRest, divPerQ, buf) -> None` | - |
+| `_updateSlurAndArp` | internal | `L268` | `6` | `(nots, vKey, st, rep) -> tuple[bool, bool, bool]` | - |
+| `_tieFlags` | internal | `L286` | `2` | `(ch) -> tuple[bool, bool]` | - |
+| `_recordPitchedAttack` | internal | `L291` | `6` | `(pEl, mNum, stInt, voice, notePos, dur, isChord, isGrace, hasArp, st, rep) -> None` | - |
+| `_auditPitchedNote` | internal | `L309` | `12` | `(ch, nots, mNum, stInt, voice, notePos, dur, isChord, isGrace, buf, st, rep) -> None` | - |
+| `_advanceCursor` | internal | `L329` | `2` | `(buf, voice, dur, st) -> None` | - |
+| `_auditNoteEl` | internal | `L338` | `13` | `(ch, mNum, buf, st, rep) -> None` | - |
+| `_finalizeMeasureChecks` | internal | `L366` | `11` | `(mNum, buf, st, rep, isImplicit) -> list[tuple[int, int]]` | - |
+| `_finalizeTupletsAndRests` | internal | `L392` | `11` | `(mNum, buf, st, rep) -> list[tuple[int, int]]` | - |
+| `_auditSingleMeasure` | internal | `L411` | `13` | `(mEl, mNum, st, rep) -> list[tuple[int, int]]` | - |
+| `_mergePartState` | internal | `L441` | `4` | `(agg, partSt) -> None` | - |
+| `evaluateEngravingForensics` | **public** | `L450` | `9` | `(xmlPath, rawNotes) -> ForensicGateReport` | - |
+
+### `engine/evaluation/ForensicPostAudit.py`
+
+> Global post-measure forensic checks (`E1a`, `E3`, `E4b`, `E5a`, `E5b`, `E6`, `E7`, `E8` routing).
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_SLOW_WORDS` | `L11` | `('rit.', 'ritard', 'rall.', 'rallent', 'allarg', 'morendo', 'smorz', 'calando')` |
+| `_FAST_WORDS` | `L12` | `('accel.', 'acceler', 'stringendo', 'stretto')` |
+
+#### Classes & Complete Data Contracts
+
+##### `ForensicGateReport(CamelModel)` (`L15`) — Piece-agnostic `E1..E7` forensic audit report + `E8` target bars.
+
+| Field | Type | Default |
+|---|---|---|
+| `totalBars` | `int` | `0` |
+| `totalAttacks` | `int` | `0` |
+| `durErr` | `int` | `0` |
+| `arpeggiateNoteheads` | `int` | `0` |
+| `graceNotes` | `int` | `0` |
+| `totalMixedTups` | `int` | `0` |
+| `uniformRawMixedTups` | `int` | `0` |
+| `restInTuplets` | `int` | `0` |
+| `gouldIllegalRests` | `int` | `0` |
+| `choppyMicroRests` | `int` | `0` |
+| `adjacentUnconsolidatedRests` | `int` | `0` |
+| `shatteredRolledChords` | `int` | `0` |
+| `ledger5PlusNotes` | `int` | `0` |
+| `intraRunOutlierSpikes` | `int` | `0` |
+| `barlineScaleOverflows` | `int` | `0` |
+| `emptyRestSoundTempos` | `int` | `0` |
+| `trailingRestTempos` | `int` | `0` |
+| `beat0HiddenVisInversions` | `int` | `0` |
+| `tempoWordBpmContradictions` | `int` | `0` |
+| `unmotivatedBpmPlunges` | `int` | `0` |
+| `tieSlurCollisions` | `int` | `0` |
+| `unclosedSlurs` | `int` | `0` |
+| `floatingCrossRestSlurs` | `int` | `0` |
+| `phantomZeroDurOctShifts` | `int` | `0` |
+| `octaveShiftPlacementErrors` | `int` | `0` |
+| `octaveFlickers` | `int` | `0` |
+| `simultaneousTupletCollisions` | `int` | `0` |
+| `negativeOffsetPedals` | `int` | `0` |
+| `stackedPedals` | `int` | `0` |
+| `oneBarClefPingPongs` | `int` | `0` |
+| `spuriousKeyChanges` | `int` | `0` |
+| `samePitchEchoes` | `int` | `0` |
+| `dynamicWedgeOverlaps` | `int` | `0` |
+| `perBarScore` | `dict[int, float]` | `{}` |
+| `topWorstBars` | `list[int]` | `[]` |
+| `anchorBars` | `list[int]` | `[]` |
+| `barFindings` | `dict[int, list[str]]` | `{}` |
+
+##### `AttackRec` (`L58`)
+
+| Field | Type | Default |
+|---|---|---|
+| `bar` | `int` | `-` |
+| `staff` | `int` | `-` |
+| `voice` | `str` | `-` |
+| `posDiv` | `int` | `-` |
+| `durDiv` | `int` | `-` |
+| `divPerQ` | `int` | `-` |
+| `midi` | `int` | `-` |
+| `isChord` | `bool` | `-` |
+| `isGrace` | `bool` | `-` |
+| `hasArp` | `bool` | `-` |
+
+##### `ParseState` (`L72`)
+
+| Field | Type | Default |
+|---|---|---|
+| `divPerQ` | `int` | `24` |
+| `beats` | `int` | `4` |
+| `beatType` | `int` | `4` |
+| `clefByStaff` | `dict[int, tuple[str, int, int]]` | `field(default_factory=lambda: {1: ('G', 2, 0), 2: ('F', 4, 0)})` |
+| `octShiftByStaff` | `dict[int, int]` | `field(default_factory=lambda: {1: 0, 2: 0})` |
+| `octStartPos` | `dict[int, tuple[int, int]]` | `field(default_factory=dict)` |
+| `octLastStop` | `dict[int, tuple[int, int, int]]` | `field(default_factory=dict)` |
+| `activeWedges` | `dict[tuple[int, str], tuple[int, int, bool]]` | `field(default_factory=dict)` |
+| `slurOpenCount` | `dict[tuple[int, str], int]` | `field(default_factory=lambda: defaultdict(int))` |
+| `keyHistory` | `list[tuple[int, int]]` | `field(default_factory=list)` |
+| `clefHistoryByStaff` | `dict[int, list[tuple[int, str]]]` | `field(default_factory=lambda: {1: [], 2: []})` |
+| `barBpmStart` | `dict[int, float]` | `field(default_factory=dict)` |
+| `barBpmEnd` | `dict[int, float]` | `field(default_factory=dict)` |
+| `barBpmAll` | `dict[int, list[tuple[int, float, bool]]]` | `field(default_factory=lambda: defaultdict(list))` |
+| `barWords` | `dict[int, list[str]]` | `field(default_factory=lambda: defaultdict(list))` |
+| `barHasRegimeHeader` | `dict[int, bool]` | `field(default_factory=dict)` |
+| `barHasFermata` | `dict[int, bool]` | `field(default_factory=dict)` |
+| `barSoundingDivs` | `dict[int, set[int]]` | `field(default_factory=lambda: defaultdict(set))` |
+| `barStartSec` | `dict[int, float]` | `field(default_factory=dict)` |
+| `barEndSec` | `dict[int, float]` | `field(default_factory=dict)` |
+| `curTempoBpm` | `float` | `120.0` |
+| `curTimeSec` | `float` | `0.0` |
+| `attacks` | `list[AttackRec]` | `field(default_factory=list)` |
+| `barAttacks` | `dict[int, list[AttackRec]]` | `field(default_factory=lambda: defaultdict(list))` |
+| `barExpectedDivs` | `dict[int, int]` | `field(default_factory=dict)` |
+| `barDivPerQ` | `dict[int, int]` | `field(default_factory=dict)` |
+| `findings` | `dict[int, list[str]]` | `field(default_factory=lambda: defaultdict(list))` |
+| `scores` | `dict[int, float]` | `field(default_factory=lambda: defaultdict(float))` |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `flagBar` | **public** | `L103` | `1` | `(st, bar, tag, weight) -> None` | - |
+| `auditKeysAndClefs` | **public** | `L108` | `10` | `(st, rep) -> None` | - |
+| `_isFermata2xTempoJump` | internal | `L127` | `4` | `(mNum, bpm, prevBpm, st) -> bool` | - |
+| `_auditBarTempoEntries` | internal | `L134` | `11` | `(mNum, attDivs, lastAttDiv, prevBpm, st, rep) -> float \| None` | - |
+| `_auditBarWordDirection` | internal | `L153` | `13` | `(mNum, st, rep) -> None` | - |
+| `_auditBarScaleOverflow` | internal | `L169` | `12` | `(mNum, barAtt, lastAttDiv, st, rep) -> None` | - |
+| `auditTemposAndOverflows` | **public** | `L183` | `4` | `(st, rep) -> None` | - |
+| `_checkStaffBarSpikes` | internal | `L194` | `13` | `(mNum, lst, st, rep) -> None` | - |
+| `_checkStaffBarEchoes` | internal | `L208` | `12` | `(mNum, lst, st, rep) -> None` | - |
+| `auditSpikesAndEchoes` | **public** | `L227` | `3` | `(st, rep) -> None` | - |
+| `_auditUniformRawMixedTups` | internal | `L237` | `11` | `(st, rep, mixedByBar, sortedRaw) -> None` | - |
+| `_collectAscendingRoll` | internal | `L255` | `4` | `(sortedRaw, startIdx) -> tuple[list[NoteEvent], int]` | - |
+| `_auditHandShatteredRolls` | internal | `L267` | `14` | `(handNotes, st, rep) -> None` | - |
+| `auditRawDependentGates` | **public** | `L287` | `4` | `(st, rep, mixedByBar, rawNotes) -> None` | - |
+| `selectE8Targets` | **public** | `L300` | `11` | `(st, rep) -> None` | - |
+
+### `engine/evaluation/ForensicVisualCropper.py`
+
+> Zero-bleed inter-system midpoint barline mapper & `E8` high-res visual cropper (`R-00`).
+
+#### Classes & Complete Data Contracts
+
+##### `BarBox` (`L17`)
+
+| Field | Type | Default |
+|---|---|---|
+| `barNumber` | `int` | `-` |
+| `pageIndex` | `int` | `-` |
+| `systemIndex` | `int` | `-` |
+| `x0` | `int` | `-` |
+| `y0` | `int` | `-` |
+| `x1` | `int` | `-` |
+| `y1` | `int` | `-` |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_inferXmlStavesPerSystem` | internal | `L27` | `6` | `(xmlPath) -> int` | - |
+| `_clusterStaffLineCenters` | internal | `L38` | `4` | `(staffRows, lineMergePx) -> list[int]` | - |
+| `_detectStavesAndSpacePx` | internal | `L53` | `12` | `(inkMask) -> tuple[list[tuple[int, int]], float]` | - |
+| `_groupStavesIntoSystems` | internal | `L80` | `2` | `(staves, stavesPerSystem) -> list[tuple[int, int, list[tuple[int, int]]]]` | - |
+| `_detectBarlineCols` | internal | `L91` | `6` | `(inkMask, sysTop, sysBot, sysStaves, staffSpacePx) -> list[int]` | - |
+| `_findSystemGapSplitY` | internal | `L116` | `7` | `(inkMask, upperBot, lowerTop, staffSpacePx) -> int` | - |
+| `mapScorePagesMidpoint` | **public** | `L138` | `11` | `(pngPaths, stavesPerSystem, xmlPath) -> dict[int, BarBox]` | - |
+| `_groupContiguousBars` | internal | `L176` | `6` | `(barBoxes, bars) -> list[list[BarBox]]` | - |
+| `renderBarsStrip` | **public** | `L189` | `11` | `(pngPaths, barBoxes, bars, maxWidth) -> Image.Image` | Stitch contiguous same-system bars horizontally and different systems vertically without bleed. |
+| `stackGtVsRecImage` | **public** | `L222` | `1` | `(gtImg, recImg, gtLabel, recLabel) -> Image.Image` | Create a labeled top-vs-bottom `GT (green) vs REC (blue)` comparison image separated by a red bar. |
+| `generateE8AuditCrops` | **public** | `L245` | `13` | `(recPngPaths, report, outDir, gtPngPaths, maxWidth, stavesPerSystem, xmlPath) -> list[Path]` | - |
 
 ### `engine/evaluation/PolarEvaluator.py`
 
 #### Classes & Complete Data Contracts
 
-##### `PolarEvaluationReport(CamelModel)` (`L11`) — Zero-illusion polar report (`dtw_88key_F1`, `mir_eval`, polar acoustic & MS4 residuals; NO `pc_cosine`).
+##### `PolarEvaluationReport(CamelModel)` (`L13`) — Zero-illusion polar report (`dtw88KeyF1`, `mir_eval`, polar acoustic & MS4 residuals; NO `pc_cosine`).
 
 | Field | Type | Default |
 |---|---|---|
+| `hasGroundTruth` | `bool` | `False` |
 | `predNoteCount` | `int` | `0` |
 | `gtNoteCount` | `int` | `0` |
-| `noteDensityRatio` | `float` | `0.0` |
-| `dtw88KeyPrecision` | `float` | `0.0` |
-| `dtw88KeyRecall` | `float` | `0.0` |
-| `dtw88KeyF1` | `float` | `0.0` |
-| `mirEvalOnsetPrecision` | `float` | `0.0` |
-| `mirEvalOnsetRecall` | `float` | `0.0` |
-| `mirEvalOnsetF1` | `float` | `0.0` |
-| `mirEvalOffsetPrecision` | `float` | `0.0` |
-| `mirEvalOffsetRecall` | `float` | `0.0` |
-| `mirEvalOffsetF1` | `float` | `0.0` |
-| `matchedOnsetMaeMs` | `float` | `0.0` |
+| `noteDensityRatio` | `float \| None` | `None` |
+| `dtw88KeyPrecision` | `float \| None` | `None` |
+| `dtw88KeyRecall` | `float \| None` | `None` |
+| `dtw88KeyF1` | `float \| None` | `None` |
+| `mirEvalOnsetPrecision` | `float \| None` | `None` |
+| `mirEvalOnsetRecall` | `float \| None` | `None` |
+| `mirEvalOnsetF1` | `float \| None` | `None` |
+| `mirEvalOffsetPrecision` | `float \| None` | `None` |
+| `mirEvalOffsetRecall` | `float \| None` | `None` |
+| `mirEvalOffsetF1` | `float \| None` | `None` |
+| `matchedOnsetMaeMs` | `float \| None` | `None` |
 | `dtwTimeAligned` | `bool` | `False` |
 | `meanTonalSnrDb` | `float \| None` | `None` |
 | `meanPhaseCoherence` | `float \| None` | `None` |
 | `lowSnrNoteFraction` | `float \| None` | `None` |
 | `meanAttackJumpDb` | `float \| None` | `None` |
+| `tonalEnergyRecall` | `float \| None` | `None` |
 | `polarResidualScore` | `float \| None` | `None` |
 | `meanBarOuterResidual` | `float \| None` | `None` |
 
@@ -118,18 +375,23 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `buildPianoRoll88` | **public** | `L36` | `7` | `(notes, frameSec, totalDurationSec) -> np.ndarray` | Rasterize `notes` onto an 88-key binary matrix `[88, T]` (`float32`, `MIDI 21..108`). |
-| `computeDtw88KeyMetrics` | **public** | `L53` | `6` | `(predNotes, gtNotes, frameSec, bandRad) -> tuple[float, float, float, np.ndarray \| None]` | Compute DTW-aligned 88-key piano-roll `(precision, recall, f1, warpingPath)`. |
-| `_warpNotesByDtwPath` | internal | `L73` | `2` | `(notes, wp, frameSec) -> list[NoteEvent]` | - |
-| `_notesToMirEvalArrays` | internal | `L84` | `4` | `(notes) -> tuple[np.ndarray, np.ndarray]` | - |
-| `computeMirEvalMetrics` | **public** | `L92` | `5` | `(predNotes, gtNotes, onsetToleranceSec, pitchToleranceCents, offsetRatio, offsetMinTolerance...` | Run exact `mir_eval.transcription` onset+pitch and onset+pitch+offset evaluation. |
-| `computePolarAcousticResidual` | **public** | `L123` | `6` | `(predNotes, hotDb, archetype) -> dict[str, float]` | Compute per-note polar acoustic grounding residual directly from `HotSpectralDB` (`hop=256`). |
-| `evaluatePolarTranscription` | **public** | `L147` | `11` | `(predNotes, gtNotes, hotDb, residualBars, archetype, dtwAlignForMirEval, frameSec) -> PolarE...` | Unified zero-illusion polar evaluator (`dtw_88key_F1`, `mir_eval`, polar acoustic & MS4 residuals). |
+| `buildPianoRoll88` | **public** | `L40` | `13` | `(notes, frameSec, totalDurationSec) -> np.ndarray` | Rasterize valid `notes` onto an 88-key binary matrix `[88, T]` (`float32`, `MIDI 21..108`). |
+| `_scoreUniqueDtwFrames` | internal | `L65` | `4` | `(rollP, rollG, wp) -> tuple[float, float, float]` | Compute conservation-bounded P/R/F1 over unique `(pitch, frame)` cells (eliminates wp duplication illusion). |
+| `computeDtw88KeyMetrics` | **public** | `L85` | `11` | `(predNotes, gtNotes, frameSec, bandRad) -> tuple[float, float, float, np.ndarray \| None]` | Compute Sakoe-Chiba DTW-aligned 88-key unique-frame `(precision, recall, f1, warpingPath)`. |
+| `_warpNotesByDtwPath` | internal | `L117` | `10` | `(notes, wp, frameSec) -> list[NoteEvent]` | Warp notes along strictly monotonic deduplicated `wp` (first-g for onsets, last-g for offsets, full tail). |
+| `_notesToMirEvalArrays` | internal | `L147` | `9` | `(notes) -> tuple[np.ndarray, np.ndarray]` | Convert notes to validated `mir_eval` `(intervals, pitchesHz)`, filtering degenerate `offset <= onset`. |
+| `computeMirEvalMetrics` | **public** | `L163` | `7` | `(predNotes, gtNotes, onsetToleranceSec, pitchToleranceCents, offsetRatio, offsetMinTolerance...` | Run exact `mir_eval.transcription` onset+pitch & offset evaluation (returns `None` MAE when 0 matches). |
+| `_computeTonalEnergyRecall` | internal | `L202` | `13` | `(predNotes, hotDb, snrGateDb) -> float \| None` | Measure fraction of active high-SNR tonal energy in `hotDb` explained by `predNotes` (closes 1-note gaming). |
+| `computePolarAcousticResidual` | **public** | `L232` | `14` | `(predNotes, hotDb, archetype) -> dict[str, float]` | Compute precision + tonal-recall acoustic residual from `HotSpectralDB` (per-note SNR clip & normalized weights). |
+| `_computeOuterBarResidual` | internal | `L272` | `5` | `(residualBars) -> float \| None` | - |
+| `evaluatePolarTranscription` | **public** | `L282` | `11` | `(predNotes, gtNotes, hotDb, residualBars, archetype, dtwAlignForMirEval, frameSec, bandRad)...` | Unified zero-illusion polar evaluator (`dtw88KeyF1`, `mir_eval`, polar acoustic & MS4 residuals). |
 
 ### `engine/evaluation/__init__.py`
 
 **Package Re-Exports**:
 
+- From `engine.evaluation.EngravingForensicGate`: `ForensicGateReport`, `evaluateEngravingForensics`
+- From `engine.evaluation.ForensicVisualCropper`: `BarBox`, `generateE8AuditCrops`, `mapScorePagesMidpoint`, `renderBarsStrip`, `stackGtVsRecImage`
 - From `engine.evaluation.PolarEvaluator`: `PolarEvaluationReport`, `buildPianoRoll88`, `computeDtw88KeyMetrics`, `computeMirEvalMetrics`, `computePolarAcousticResidual`, `evaluatePolarTranscription`
 
 ---

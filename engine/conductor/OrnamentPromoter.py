@@ -11,9 +11,7 @@ _ARP_STAGE_GAP_SEC: float = 0.018
 _CADENZA_CLUSTER_GAP_SEC: float = 0.025
 
 
-def _resolveBarBounds(
-    graph: CandidateNoteGraph, barBounds: list[tuple[int, float, float]] | None,
-) -> list[tuple[int, float, float]]:
+def _resolveBarBounds(graph: CandidateNoteGraph, barBounds: list[tuple[int, float, float]] | None) -> list[tuple[int, float, float]]:
     if barBounds:
         return list(barBounds)
     wins = buildCanonicalBarWindows(
@@ -84,11 +82,7 @@ def _contourTurnRatioAndSpan(notes: list[NoteEvent], clusters: list[list[int]]) 
 
 
 def _scanCadenzaCandidates(
-    notes: list[NoteEvent],
-    byStaff: dict[str, list[int]],
-    bounds: list[tuple[int, float, float]],
-    capClusters: int,
-    companionMin: int,
+    notes: list[NoteEvent], byStaff: dict[str, list[int]], bounds: list[tuple[int, float, float]], capClusters: int, companionMin: int,
 ) -> tuple[dict[tuple[str, int], tuple[list[int], str]], dict[tuple[str, int], tuple[list[int], int, float, int, str]]]:
     rawHits: dict[tuple[str, int], tuple[list[int], str]] = {}
     barStats: dict[tuple[str, int], tuple[list[int], int, float, int, str]] = {}
@@ -108,8 +102,7 @@ def _scanCadenzaCandidates(
 
 
 def _filterYoungGenPersistence(
-    staffIds: list[str],
-    rawHits: dict[tuple[str, int], tuple[list[int], str]],
+    staffIds: list[str], rawHits: dict[tuple[str, int], tuple[list[int], str]],
 ) -> tuple[dict[tuple[str, int], tuple[list[int], str]], set[int]]:
     keptHits: dict[tuple[str, int], tuple[list[int], str]] = {}
     keptBars: set[int] = set()
@@ -128,10 +121,7 @@ def _filterYoungGenPersistence(
     return keptHits, keptBars
 
 
-def _detectCadenzaBars(
-    graph: CandidateNoteGraph,
-    bounds: list[tuple[int, float, float]],
-) -> tuple[list[OrnamentEvent], set[int]]:
+def _detectCadenzaBars(graph: CandidateNoteGraph, bounds: list[tuple[int, float, float]]) -> tuple[list[OrnamentEvent], set[int]]:
     beatsPerBar = float(graph.timeSigNum) * (4.0 / float(max(1, graph.timeSigDen)))
     capClusters, companionMin = int(round(beatsPerBar * 6.0)) + 1, int(round(beatsPerBar * 4.5))
     byStaff: dict[str, list[int]] = {}
@@ -167,9 +157,7 @@ def _detectCadenzaBars(
     return ornaments, claimed
 
 
-def _barMedianClusterIoi(
-    notes: list[NoteEvent], stages: list[list[int]], bounds: list[tuple[int, float, float]],
-) -> dict[int, float]:
+def _barMedianClusterIoi(notes: list[NoteEvent], stages: list[list[int]], bounds: list[tuple[int, float, float]]) -> dict[int, float]:
     byBar: dict[int, list[float]] = {}
     for st in stages:
         t0 = float(notes[st[0]].onsetSec)
@@ -211,10 +199,14 @@ def _arpTimeCaps(nPitches: int, span: int, spb: float) -> tuple[float, float]:
 def _passesArpSpanShape(
     nStages: int, nPitches: int, span: int, direction: str, tRoll: float, minDelta: float, spb: float,
 ) -> bool:
+    if span > 22:
+        return False
     minNarrowRoll = max(0.038, min(0.055, 0.11 * spb))
     minNarrowStep = max(0.015, min(0.022, 0.044 * spb))
     if span <= 12:
         return nPitches >= 3 and nStages >= 3 and tRoll >= minNarrowRoll and minDelta >= minNarrowStep
+    if spb < 0.36 and nStages < 3:
+        return False
     if direction == "down":
         return nStages >= 3 and tRoll >= minNarrowRoll
     return True
@@ -234,6 +226,20 @@ def _hasIsolatedHighLeak(
     return int(topNote.velocity) <= max(lowerVels) - 25 and lastStep >= stepGate and durTop < 0.055
 
 
+def _passesArpStreamRate(
+    medDelta: float, barMedIoi: float | None, span: int, direction: str, spb: float,
+) -> bool:
+    if barMedIoi is None or barMedIoi > min(0.16, 0.30 * spb):
+        return True
+    if spb < 0.36 and barMedIoi <= 0.12:
+        etaMax = 0.42
+    elif barMedIoi <= min(0.14, 0.28 * spb):
+        etaMax = 0.55
+    else:
+        etaMax = 0.90 if (span > 12 and direction == "up") else 0.65
+    return (medDelta / max(1e-4, barMedIoi)) <= etaMax
+
+
 def _checkArpTimingAndIsolation(
     stageOnsets: list[float], nPitches: int, span: int, direction: str,
     nextStageOnset: float | None, barMedIoi: float | None, spb: float,
@@ -248,16 +254,12 @@ def _checkArpTimingAndIsolation(
     if not _passesArpSpanShape(nStages, nPitches, span, direction, tRoll, min(deltas), spb):
         return False, 0.0
     medDelta = float(np.median(deltas))
-    if barMedIoi is not None and barMedIoi <= min(0.16, 0.30 * spb):
-        isRapidStream = barMedIoi <= min(0.14, 0.28 * spb)
-        etaMax = 0.55 if isRapidStream else (0.90 if (span > 12 and direction == "up") else 0.65)
-        if (medDelta / max(1e-4, barMedIoi)) > etaMax:
-            return False, 0.0
+    if not _passesArpStreamRate(medDelta, barMedIoi, span, direction, spb):
+        return False, 0.0
     if nextStageOnset is not None:
         nextGap = nextStageOnset - stageOnsets[-1]
         gammaMin = 1.6 if span > 12 else 2.2
-        minGapFloor = max(0.08, min(0.13, 0.26 * spb))
-        if nextGap < max(minGapFloor, 1.15 * tRoll) or (nextGap / max(0.015, medDelta)) < gammaMin:
+        if nextGap < max(max(0.08, min(0.13, 0.26 * spb)), 1.15 * tRoll) or (nextGap / max(0.015, medDelta)) < gammaMin:
             return False, 0.0
     return True, tRoll
 
@@ -390,17 +392,14 @@ def _detectStaffArpeggiates(
 
 
 def _detectArpeggiates(
-    graph: CandidateNoteGraph, bounds: list[tuple[int, float, float]],
-    claimed: set[int], sustainSpans: list[tuple[float, float]],
+    graph: CandidateNoteGraph, bounds: list[tuple[int, float, float]], claimed: set[int], sustainSpans: list[tuple[float, float]],
 ) -> tuple[list[OrnamentEvent], set[int]]:
     fallbackSpb = 60.0 / max(20.0, float(graph.tempoBpm))
     byStaff: dict[str, list[int]] = {}
     for idx, n in enumerate(graph.notes):
         if not n.isAdvisoryRedNote and idx not in claimed:
             byStaff.setdefault(n.instrumentId, []).append(idx)
-    ornaments: list[OrnamentEvent] = []
-    arpClaimed: set[int] = set()
-    arpSeq = 0
+    ornaments, arpClaimed, arpSeq = [], set(), 0
     for instId, idxs in byStaff.items():
         stOrns, stClaimed, arpSeq = _detectStaffArpeggiates(graph, instId, idxs, bounds, sustainSpans, fallbackSpb, arpSeq)
         ornaments.extend(stOrns)
@@ -495,18 +494,14 @@ def _detectStaffGraces(
     return out, claimed, gSeq
 
 
-def _detectGraces(
-    graph: CandidateNoteGraph, bounds: list[tuple[int, float, float]], claimed: set[int],
-) -> tuple[list[OrnamentEvent], set[int]]:
+def _detectGraces(graph: CandidateNoteGraph, bounds: list[tuple[int, float, float]], claimed: set[int]) -> tuple[list[OrnamentEvent], set[int]]:
     fallbackSpb = 60.0 / max(20.0, float(graph.tempoBpm))
     firstBarStart = bounds[0][1] if bounds else 0.0
     byStaff: dict[str, list[int]] = {}
     for idx, n in enumerate(graph.notes):
         if not n.isAdvisoryRedNote and idx not in claimed:
             byStaff.setdefault(n.instrumentId, []).append(idx)
-    ornaments: list[OrnamentEvent] = []
-    graceClaimed: set[int] = set()
-    gSeq = 0
+    ornaments, graceClaimed, gSeq = [], set(), 0
     for instId, idxs in byStaff.items():
         stOrns, stClaimed, gSeq = _detectStaffGraces(graph, instId, idxs, bounds, firstBarStart, fallbackSpb, gSeq)
         ornaments.extend(stOrns)
@@ -515,33 +510,22 @@ def _detectGraces(
 
 
 def promoteHigherOrderOrnaments(
-    graph: CandidateNoteGraph,
-    *,
-    barBounds: list[tuple[int, float, float]] | None = None,
-    stateTensor: Any = None,
+    graph: CandidateNoteGraph, *, barBounds: list[tuple[int, float, float]] | None = None, stateTensor: Any = None,
 ) -> tuple[CandidateNoteGraph, list[OrnamentEvent]]:
     """Wave-4 SSA Higher-Order Ornament Promoter (`localSpb`-scaled arpeggiate, grace, cadenza; 0 onsetSec mutation)."""
     if not graph.notes:
         if stateTensor is not None and "ornamentLedger" not in stateTensor.slots:
             stateTensor.commitSlot("ornamentLedger", "OrnamentPromoter", [])
         return graph, []
-
-    bounds = _resolveBarBounds(graph, barBounds)
-    sustainSpans = _sustainSpans(graph)
+    bounds, sustainSpans = _resolveBarBounds(graph, barBounds), _sustainSpans(graph)
     cadOrns, cadClaimed = _detectCadenzaBars(graph, bounds)
     arpOrns, arpClaimed = _detectArpeggiates(graph, bounds, cadClaimed, sustainSpans)
     grcOrns, _ = _detectGraces(graph, bounds, cadClaimed | arpClaimed)
-
     allOrns = sorted(cadOrns + arpOrns + grcOrns, key=lambda o: (o.startSec, o.instrumentId, o.ornamentId))
     idxToOrnId = {mIdx: orn.ornamentId for orn in allOrns for mIdx in orn.memberNoteIndices}
-    updatedNotes = [
-        (n.model_copy(update={"ornamentId": idxToOrnId[i]}) if i in idxToOrnId else n)
-        for i, n in enumerate(graph.notes)
-    ]
+    updatedNotes = [(n.model_copy(update={"ornamentId": idxToOrnId[i]}) if i in idxToOrnId else n) for i, n in enumerate(graph.notes)]
     protectedBars = sorted({o.barNumber for o in allOrns if o.ornamentType in ("cadenza_fioritura", "arpeggiate")})
-    newGraph = graph.model_copy(
-        update={"notes": updatedNotes, "ornaments": allOrns, "ornamentProtectedBars": protectedBars}
-    )
+    newGraph = graph.model_copy(update={"notes": updatedNotes, "ornaments": allOrns, "ornamentProtectedBars": protectedBars})
     if stateTensor is not None and "ornamentLedger" not in stateTensor.slots:
         stateTensor.commitSlot("ornamentLedger", "OrnamentPromoter", allOrns)
     return newGraph, allOrns

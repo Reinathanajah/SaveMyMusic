@@ -424,6 +424,17 @@ def _barCombinedRank(rmsN: float, velN: float, noteCount: int, mI: int, nBars: i
     return float(np.clip(comb * maxRank, 0.0, maxRank))
 
 
+def _smoothBarRankTrajectory(
+    rawRanks: np.ndarray, activeMask: np.ndarray, suddenBars: set[int], nBars: int,
+) -> np.ndarray:
+    tacetCuts = {m for m in range(1, nBars) if bool(activeMask[m]) != bool(activeMask[m - 1])}
+    cuts = sorted({0, nBars} | {b for b in suddenBars if 0 < b < nBars} | tacetCuts)
+    smoothRanks = _smoothSegmentArray(rawRanks, cuts, sigma=1.1)
+    if nBars >= 2 and 1 not in suddenBars and 1 not in tacetCuts and abs(smoothRanks[0] - smoothRanks[1]) <= 1.2:
+        smoothRanks[0] = smoothRanks[1] = 0.5 * (smoothRanks[0] + smoothRanks[1])
+    return smoothRanks
+
+
 def _computeRawPrintedRanks(
     nBars: int, barRmsDb: np.ndarray, barPeakVel: np.ndarray,
     barNoteCounts: list[int], suddenBars: set[int],
@@ -444,18 +455,21 @@ def _computeRawPrintedRanks(
         else (42.0, 112.0)
     )
     velTrust, velSpan = float(np.clip((velP95 - velP03 - 10.0) / 20.0, 0.0, 1.0)), max(12.0, velP95 - velP03)
+    isQuietTrack = rmsP95 < -28.0
+    if isQuietTrack:
+        velTrust *= float(np.clip((rmsP95 + 38.0) / 10.0, 0.0, 1.0))
 
     rawRanks = np.zeros(nBars, dtype=np.float64)
     for mI in range(nBars):
         rmsN = _blendAnchoredNorm(float(barRmsDb[mI]), rmsP10, rmsSpan, rmsTrust, -48.0, 36.0)
         velN = _blendAnchoredNorm(float(barPeakVel[mI]), velP03, velSpan, velTrust, 24.0, 96.0)
-        rawRanks[mI] = _barCombinedRank(rmsN, velN, barNoteCounts[mI], mI, nBars, maxRank)
+        rank = _barCombinedRank(rmsN, velN, barNoteCounts[mI], mI, nBars, maxRank)
+        if isQuietTrack:
+            absCeil = float(np.clip((float(barRmsDb[mI]) + 46.0) / 5.0 + 1.5, 1.0, maxRank))
+            rank = min(rank, absCeil)
+        rawRanks[mI] = rank
 
-    tacetCuts = {m for m in range(1, nBars) if bool(activeMask[m]) != bool(activeMask[m - 1])}
-    cuts = sorted({0, nBars} | {b for b in suddenBars if 0 < b < nBars} | tacetCuts)
-    smoothRanks = _smoothSegmentArray(rawRanks, cuts, sigma=1.1)
-    if nBars >= 2 and 1 not in suddenBars and 1 not in tacetCuts and abs(smoothRanks[0] - smoothRanks[1]) <= 1.2:
-        smoothRanks[0] = smoothRanks[1] = 0.5 * (smoothRanks[0] + smoothRanks[1])
+    smoothRanks = _smoothBarRankTrajectory(rawRanks, activeMask, suddenBars, nBars)
     return rawRanks, smoothRanks
 
 

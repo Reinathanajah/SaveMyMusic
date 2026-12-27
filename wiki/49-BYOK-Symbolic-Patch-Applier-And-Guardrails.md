@@ -24,83 +24,22 @@ $$
 
 ## Graphify Tree Observability
 
-- **Architectural Layer**: **Layer 6: BYOK Symbolic Refiner**
-- **Owned Tree Nodes**: `1` module(s) (`PatchApplier.py`)
-- **Graphify Community Membership**: `Community 20`
-- **Live AST Footprint**: `17` Graphify symbol nodes, `147` incident edges, **`0` circular imports**
+This engineering reference page governs the **global SaveMyMusic codebase tree** tracked by **Graphify** (`8611` AST nodes, `31858` directed edges, `215` Leiden communities, **`0` circular imports**).
 
-### Directed Graphify Dependency Lineage
+### Top-10 Architectural God Nodes (Live Graphify Centrality)
 
-```mermaid
-flowchart LR
-  subgraph Upstream["Upstream Callers"]
-    UP_engine_refiner_Prompts_py["Prompts.py (1)"]
-  end
-  subgraph Owned["This Wiki Page Scope"]
-    OW_engine_refiner_PatchApplier_py["PatchApplier.py"]
-  end
-  subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (33)"]
-    DN_engine_refiner_Prompts_py["Prompts.py (26)"]
-    DN_engine_dna_DNASolver_py["DNASolver.py (5)"]
-    DN_engine_dna_DNABridge_py["DNABridge.py (2)"]
-  end
-  UP_engine_refiner_Prompts_py --> OW_engine_refiner_PatchApplier_py
-  OW_engine_refiner_PatchApplier_py --> DN_engine_Schema_py
-  OW_engine_refiner_PatchApplier_py --> DN_engine_refiner_Prompts_py
-  OW_engine_refiner_PatchApplier_py --> DN_engine_dna_DNASolver_py
-  OW_engine_refiner_PatchApplier_py --> DN_engine_dna_DNABridge_py
-```
-
-### Upstream Callers & Importers (`engine/`)
-
-| Caller Module | Graphify Edges | Owning Wiki Page |
-|---|---:|---|
-| `engine/refiner/Prompts.py` | `1` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
-
-### Downstream Dependencies & Callees (`engine/`)
-
-| Dependency Module | Graphify Edges | Owning Wiki Page |
-|---|---:|---|
-| `engine/Schema.py` | `33` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/refiner/Prompts.py` | `26` | [48-BYOK-Zero-Audio-Egress-Contract](48-BYOK-Zero-Audio-Egress-Contract.md) |
-| `engine/dna/DNASolver.py` | `5` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
-| `engine/dna/DNABridge.py` | `2` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
-
-### Verifying Test Suites (`tests/`)
-
-| Test Suite | Graphify Reference Edges |
-|---|---:|
-| `tests/test_s13_wp_n5b_fixes_and_hygiene.py` | `3` |
-
-## Complete Module & Symbol Tree (Zero-Truncation AST)
-
-| Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
-|---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/refiner/PatchApplier.py` | `engine.refiner.PatchApplier` | `381` | `10` | `C20` | `147` | `0` | `0` | `1` / `15` |
-
-### `engine/refiner/PatchApplier.py`
-
-#### All Functions (Public API + Internal Helpers)
-
-| Function | Visibility | Line | CC | Signature | Summary |
-|---|---|---:|---:|---|---|
-| `_isValidRangeFix` | internal | `L27` | `4` | `(fix, instMap, notes) -> bool` | - |
-| `_isDnaProtectedRangeFix` | internal | `L40` | `2` | `(curNote, spec, graph, songDna) -> bool` | - |
-| `_applyRangeFixes` | internal | `L63` | `7` | `(graph, notes, instMap, rangeFixes, songDna, eigenAnomalies, report) -> None` | Apply playable range fixes while enforcing DNA + Viterbi-spine pitch locks. |
-| `_extractAllowedSwaps` | internal | `L96` | `6` | `(eigenAnomalies) -> set[tuple[int, int, int]]` | - |
-| `_isValidPairedSwap` | internal | `L107` | `6` | `(sp, instMap, allowedSwaps, notes) -> bool` | - |
-| `_applyPairedSwapFixes` | internal | `L124` | `4` | `(notes, instMap, pairedSwapFixes, eigenAnomalies, report) -> None` | Apply surgical eigen-verified +-1 semitone / +-12 octave swaps from strict allowlist. |
-| `_extractAllowedMissing` | internal | `L144` | `10` | `(eigenAnomalies) -> list[tuple[int, int, float]]` | - |
-| `_isValidInpaintBounds` | internal | `L158` | `5` | `(inp, spec, bar) -> bool` | - |
-| `_isInpaintEigenBacked` | internal | `L172` | `4` | `(inp, allowedMissing) -> bool` | - |
-| `_isDuplicateSimultaneousNote` | internal | `L184` | `5` | `(inp, notes) -> bool` | - |
-| `_applyInpaintedNotes` | internal | `L195` | `7` | `(graph, notes, instMap, flaggedByMeasure, inpaintedNotes, eigenAnomalies, report) -> None` | Apply masked-tutti inpainting strictly inside flagged high-residual bars. |
-| `_extractAllowedSpurious` | internal | `L244` | `7` | `(eigenAnomalies) -> set[tuple[int, int]]` | - |
-| `_isDeletableSpurious` | internal | `L254` | `7` | `(dp, allowedSpurious, notes, origNoteCount) -> bool` | - |
-| `_applySpuriousDeletions` | internal | `L270` | `7` | `(notes, origNoteCount, deleteSpuriousNotes, eigenAnomalies, report) -> list[NoteEvent]` | Apply surgical eigen-verified spurious ghost deletions strictly from deficit allowlist. |
-| `_applyExpressions` | internal | `L293` | `10` | `(expressions, instMap, expPatches, report) -> None` | Attach musical expression markings with strict anti-spam dedup guard. |
-| `applySymbolicPatches` | **public** | `L332` | `10` | `(graph, preset, patchSet, flaggedBars, songDna, eigenAnomalies) -> tuple[CandidateNoteGraph,...` | Deterministically validate and apply BYOK symbolic patches to `graph`: |
+| Rank | Symbol | Owning Module | Community | Edges | Owning Wiki Page |
+|---:|---|---|---|---:|---|
+| `1` | `NoteEvent` | `engine/Schema.py` (`L136`) | `Community 6` | `1107` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `2` | `CandidateNoteGraph` | `engine/Schema.py` (`L304`) | `Community 7` | `689` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `3` | `CQTConfig` | `engine/Config.py` (`L209`) | `Community 50` | `449` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `4` | `InstrumentationPreset` | `engine/Schema.py` (`L56`) | `Community 141` | `382` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `5` | `loadPreset()` | `engine/Config.py` (`L193`) | `Community 7` | `355` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `6` | `engine/Schema.py` | `engine/Schema.py` (`L1`) | `Community 148` | `301` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `7` | `Config.py` | `engine/Config.py` (`L1`) | `Community 148` | `205` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `8` | `DeTailStore` | `engine/calibration/DeTailStore.py` (`L45`) | `Community 40` | `188` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `9` | `HallAcousticProfile` | `engine/ingress/HallReverb.py` (`L18`) | `Community 9` | `163` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
+| `10` | `EngineConfig` | `engine/Config.py` (`L401`) | `Community 92` | `145` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 
 ---
 

@@ -24,8 +24,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `1` module(s) (`MIDISeed.py`)
-- **Graphify Community Membership**: `Community 7`
-- **Live AST Footprint**: `5` Graphify symbol nodes, `50` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 7`, `Community 32`
+- **Live AST Footprint**: `23` Graphify symbol nodes, `174` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -33,23 +33,23 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_Pipeline_py["Pipeline.py (5)"]
-    UP_engine_PipelineFrontend_py["PipelineFrontend.py (4)"]
+    UP_engine_PipelineFrontend_py["PipelineFrontend.py (3)"]
     UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (3)"]
-    UP_engine_spectral___init___py["__init__.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_spectral_MIDISeed_py["MIDISeed.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (11)"]
+    DN_engine_Schema_py["Schema.py (21)"]
     DN_engine_calibration_DeTailStore_py["DeTailStore.py (1)"]
+    DN_engine_spectral_PianoHandSplitter_py["PianoHandSplitter.py (1)"]
   end
   UP_engine_Pipeline_py --> OW_engine_spectral_MIDISeed_py
-  UP_engine_PipelineFrontend_py --> OW_engine_spectral_MIDISeed_py
   UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_spectral_MIDISeed_py
-  UP_engine_spectral___init___py --> OW_engine_spectral_MIDISeed_py
+  UP_engine_PipelineFrontend_py --> OW_engine_spectral_MIDISeed_py
   OW_engine_spectral_MIDISeed_py --> DN_engine_Schema_py
   OW_engine_spectral_MIDISeed_py --> DN_engine_calibration_DeTailStore_py
+  OW_engine_spectral_MIDISeed_py --> DN_engine_spectral_PianoHandSplitter_py
 ```
 
 ### Upstream Callers & Importers (`engine/`)
@@ -57,39 +57,85 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/Pipeline.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/PipelineFrontend.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/PipelineFrontend.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/coupled/CoupledGraphRunner.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
-| `engine/spectral/__init__.py` | `3` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `11` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `21` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/calibration/DeTailStore.py` | `1` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `engine/spectral/PianoHandSplitter.py` | `1` | [21-Piano-Hand-Splitter-Viterbi-DP](21-Piano-Hand-Splitter-Viterbi-DP.md) |
 
 ### Verifying Test Suites (`tests/`)
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
-| `tests/test_spectral.py` | `5` |
+| `tests/test_midi_seed_unit.py` | `9` |
+| `tests/test_spectral.py` | `8` |
+| `tests/test_eigen_models_unit.py` | `2` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/MIDISeed.py` | `engine.spectral.MIDISeed` | `138` | `13` | `C7` | `50` | `0` | `0` | `2` / `2` |
+| `engine/spectral/MIDISeed.py` | `engine.spectral.MIDISeed` | `468` | `13` | `C32` | `174` | `3` | `1` | `2` / `19` |
 
 ### `engine/spectral/MIDISeed.py`
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_DEFAULT_TEMPO_US` | `L14` | `500000` |
+| `_MAX_EOF_ZOMBIE_SEC` | `L15` | `4.0` |
+| `_FAMILY_TIE_RANK` | `L16` | `{'strings': 0, 'keyboard': 1, 'woodwinds': 2, 'brass': 3, 'percussion': 4}` |
+
+#### Classes & Complete Data Contracts
+
+##### `_TrackState` (`L27`)
+
+| Field | Type | Default |
+|---|---|---|
+| `preset` | `InstrumentationPreset` | `-` |
+| `minDurationSec` | `float` | `-` |
+| `trackName` | `str` | `-` |
+| `channelPrograms` | `dict[int, int]` | `-` |
+| `notes` | `list[NoteEvent]` | `-` |
+| `active` | `dict[tuple[int, int], deque[_NoteItem]]` | `field(default_factory=dict)` |
+| `sustainDown` | `dict[int, bool]` | `field(default_factory=dict)` |
+| `sustained` | `dict[int, list[tuple[int, _NoteItem]]]` | `field(default_factory=dict)` |
+| `sostenutoDown` | `dict[int, bool]` | `field(default_factory=dict)` |
+| `sostenutoLatched` | `dict[int, set[int]]` | `field(default_factory=dict)` |
+| `sostenutoHeld` | `dict[int, list[tuple[int, _NoteItem]]]` | `field(default_factory=dict)` |
+| `lastMusicalSec` | `float` | `0.0` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_mapProgramToInstrument` | internal | `L11` | `7` | `(midiProgram1based, midiPitch, preset) -> str` | - |
-| `_closeSeedNote` | internal | `L30` | `3` | `(item, pitch, endT, minDurationSec, preset, confidence, notes) -> None` | - |
-| `loadSeedMidi` | **public** | `L56` | `13` | `(midiPath, preset, minDurationSec) -> list[NoteEvent]` | Load an external AMT MIDI file (`--seed-midi`) into typed NoteEvents mapped to `preset`. |
-| `fuseSeedMidi` | **public** | `L97` | `11` | `(graph, seedNotes, onsetTolSec) -> CandidateNoteGraph` | Fuse external `--seed-midi` events with NMF proposals: |
+| `_gmProgramToFamily` | internal | `L42` | `9` | `(prog1Based) -> str \| None` | - |
+| `_pianoHandFromTrackName` | internal | `L56` | `8` | `(trackName) -> str \| None` | - |
+| `_pickByPitch` | internal | `L70` | `12` | `(pool, midiPitch, trackName) -> str` | - |
+| `_mapProgramToInstrument` | internal | `L87` | `12` | `(midiProgram1based, midiPitch, preset, trackName) -> str` | - |
+| `_closeSeedNote` | internal | `L110` | `7` | `(item, pitch, endT, minDurationSec, preset, confidence, notes, trackName) -> None` | - |
+| `_buildTempoMap` | internal | `L148` | `12` | `(mid) -> tuple[list[int], list[tuple[int, float, int]]]` | - |
+| `_ticksToSec` | internal | `L178` | `1` | `(tick, segTicks, segs, tpb) -> float` | - |
+| `_scanTrackHeader` | internal | `L184` | `8` | `(track) -> tuple[str, dict[int, int]]` | - |
+| `_flushHeld` | internal | `L199` | `2` | `(st, ch, tSec, heldMap) -> None` | - |
+| `_handleAllNotesOff` | internal | `L204` | `5` | `(st, ch, tSec) -> None` | - |
+| `_handleControlChange` | internal | `L213` | `13` | `(st, ch, cc, val, tSec) -> None` | - |
+| `_handleNoteOn` | internal | `L231` | `5` | `(st, ch, pitch, vel, tSec) -> None` | - |
+| `_handleNoteOff` | internal | `L245` | `5` | `(st, ch, pitch, tSec) -> None` | - |
+| `_flushTrackEof` | internal | `L258` | `6` | `(st) -> None` | - |
+| `_parseTrackNotes` | internal | `L271` | `12` | `(track, segTicks, segs, ticksPerBeat, preset, minDurationSec, hasPercussion, notes) -> None` | - |
+| `loadSeedMidi` | **public** | `L304` | `6` | `(midiPath, preset, minDurationSec) -> list[NoteEvent]` | Load an external AMT MIDI file (`--seed-midi`) into typed NoteEvents mapped to `preset`. |
+| `_countPitchMatches` | internal | `L334` | `5` | `(baseByPitch, seedNotes, shiftSec, onsetTolSec) -> int` | - |
+| `_estimateLeadInShift` | internal | `L352` | `8` | `(graph, seedNotes, onsetTolSec) -> float` | - |
+| `_searchBucketNearest` | internal | `L371` | `6` | `(bucket, targetOnset, onsetTolSec, matchedBase) -> int \| None` | - |
+| `_findBestBaseMatch` | internal | `L392` | `6` | `(sn, buckets, matchedBase, onsetTolSec) -> int \| None` | - |
+| `fuseSeedMidi` | **public** | `L411` | `11` | `(graph, seedNotes, onsetTolSec) -> CandidateNoteGraph` | Fuse external `--seed-midi` events with frontend proposals: |
 
 ---
 

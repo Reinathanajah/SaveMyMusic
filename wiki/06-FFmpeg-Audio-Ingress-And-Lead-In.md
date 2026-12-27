@@ -31,39 +31,41 @@ $$
 
 - **Architectural Layer**: **Layer 0: Ingress & Acoustics**
 - **Owned Tree Nodes**: `2` module(s) (`FFmpegLoader.py, __init__.py`)
-- **Graphify Community Membership**: `Community 4`, `Community 11`, `Community 55`
-- **Live AST Footprint**: `11` Graphify symbol nodes, `246` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 3`, `Community 23`
+- **Live AST Footprint**: `27` Graphify symbol nodes, `393` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_dna_CorpusBuilder_py["CorpusBuilder.py (5)"]
     UP_engine_ingress_CodecProfile_py["CodecProfile.py (5)"]
-    UP_engine_CLI_py["CLI.py (3)"]
     UP_engine_Pipeline_py["Pipeline.py (3)"]
     UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (3)"]
+    UP_engine_conductor_RmsEnvelopeMetrics_py["RmsEnvelopeMetrics.py (3)"]
     UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (3)"]
+    UP_engine_dna_Benchmark_py["Benchmark.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_ingress_FFmpegLoader_py["FFmpegLoader.py"]
     OW_engine_ingress___init___py["__init__.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_ingress_CodecProfile_py["CodecProfile.py (7)"]
+    DN_engine_ingress_CodecProfile_py["CodecProfile.py (8)"]
+    DN_engine_ingress_HallReverb_py["HallReverb.py (7)"]
     DN_engine_Config_py["Config.py (6)"]
-    DN_engine_ingress_HallReverb_py["HallReverb.py (6)"]
-    DN_engine_Schema_py["Schema.py (3)"]
+    DN_engine_SchemaBase_py["SchemaBase.py (2)"]
+    DN_engine_Schema_py["Schema.py (1)"]
   end
-  UP_engine_dna_CorpusBuilder_py --> OW_engine_ingress_FFmpegLoader_py
-  UP_engine_ingress_CodecProfile_py --> OW_engine_ingress_FFmpegLoader_py
   OW_engine_ingress___init___py --> OW_engine_ingress_FFmpegLoader_py
-  UP_engine_CLI_py --> OW_engine_ingress_FFmpegLoader_py
+  UP_engine_ingress_CodecProfile_py --> OW_engine_ingress_FFmpegLoader_py
+  UP_engine_conductor_RmsEnvelopeMetrics_py --> OW_engine_ingress_FFmpegLoader_py
   UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_ingress_FFmpegLoader_py
+  UP_engine_dna_Benchmark_py --> OW_engine_ingress_FFmpegLoader_py
   UP_engine_Pipeline_py --> OW_engine_ingress_FFmpegLoader_py
   UP_engine_PipelineRMSExport_py --> OW_engine_ingress_FFmpegLoader_py
   OW_engine_ingress_FFmpegLoader_py --> DN_engine_Config_py
+  OW_engine_ingress_FFmpegLoader_py --> DN_engine_SchemaBase_py
   OW_engine_ingress_FFmpegLoader_py --> DN_engine_Schema_py
   OW_engine_ingress___init___py --> DN_engine_ingress_CodecProfile_py
   OW_engine_ingress___init___py --> DN_engine_ingress_HallReverb_py
@@ -73,14 +75,16 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/dna/CorpusBuilder.py` | `5` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/ingress/CodecProfile.py` | `5` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
-| `engine/CLI.py` | `3` | [03-CLI-Reference](03-CLI-Reference.md) |
 | `engine/Pipeline.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineRMSExport.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/conductor/RmsEnvelopeMetrics.py` | `3` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 | `engine/coupled/CoupledGraphRunner.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/dna/Benchmark.py` | `3` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
+| `engine/dna/CorpusBuilder.py` | `3` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/dna/ExternalFetcher.py` | `3` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
+| `engine/neural/yourmt3/YourMT3Runner.py` | `3` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
+| `engine/spectral/NeuralOrchestra.py` | `3` | [22-Neural-Orchestra-YourMT3-Frontend](22-Neural-Orchestra-YourMT3-Frontend.md) |
 | `engine/structure/__init__.py` | `3` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
 | `engine/synthesis/BusOuterLoop.py` | `3` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/conductor/RMSGainCalibrator.py` | `2` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
@@ -89,47 +93,39 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/ingress/CodecProfile.py` | `7` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
+| `engine/ingress/CodecProfile.py` | `8` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
+| `engine/ingress/HallReverb.py` | `7` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
 | `engine/Config.py` | `6` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `engine/ingress/HallReverb.py` | `6` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
-| `engine/Schema.py` | `3` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/SchemaBase.py` | `2` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `1` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 
 ### Verifying Test Suites (`tests/`)
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
-| `tests/test_sprint4_leadin_and_fermata.py` | `7` |
+| `tests/test_ingress_ffmpeg.py` | `26` |
+| `tests/test_sprint4_leadin_and_fermata.py` | `8` |
 | `tests/test_structure.py` | `7` |
-| `tests/test_sprint8_tuning_detail_codec.py` | `6` |
 | `tests/test_wp3_dual_clock_bus.py` | `6` |
-| `tests/test_real_world_blind_benchmarks.py` | `5` |
+| `tests/test_sprint8_tuning_detail_codec.py` | `5` |
 | `tests/test_dna_part_a.py` | `4` |
-| `tests/test_gate2_dynamic_tempo.py` | `4` |
-| `tests/test_sprint10_dna_byok_closedloop_rms.py` | `4` |
+| `tests/test_real_world_blind_benchmarks.py` | `4` |
 | `tests/test_sprint5_structural_bass_and_phaselock.py` | `4` |
-| `tests/test_wp1_stateless_dual_sphere.py` | `4` |
-| `tests/test_all_features_and_byok_isolated.py` | `3` |
 | `tests/test_full_e2e_live_cli.py` | `3` |
-| `tests/test_gate1_neural_piano.py` | `3` |
-| `tests/test_gate3_quantizer_engraving.py` | `3` |
-| `tests/test_gate4_piano_e2e.py` | `3` |
-| `tests/test_gate5_neural_orchestra.py` | `3` |
-| `tests/test_gate6_dna_scale.py` | `3` |
-| `tests/test_internal_dry_grid_subtraction_dual.py` | `3` |
 | `tests/test_s04_statetensor_transkun_rob.py` | `3` |
 | `tests/test_s05_yourmt3_wpn4.py` | `3` |
 | `tests/test_s09_urtext_dual_output.py` | `3` |
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
-| `tests/test_sprint1_routing_and_raw_anchors.py` | `3` |
 | `tests/test_sprint2_musesounds_gain_curve.py` | `3` |
-| `tests/test_transition_step2_forensic_fixes.py` | `3` |
+| `tests/test_wp1_stateless_dual_sphere.py` | `3` |
+| `tests/test_cp4b_core_acoustics_unit.py` | `1` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ingress/FFmpegLoader.py` | `engine.ingress.FFmpegLoader` | `286` | `12` | `C55` | `229` | `1` | `0` | `5` / `4` |
-| `engine/ingress/__init__.py` | `engine.ingress` | `37` | `0` | `C4` | `17` | `0` | `0` | `0` / `0` |
+| `engine/ingress/FFmpegLoader.py` | `engine.ingress.FFmpegLoader` | `540` | `13` | `C23` | `371` | `9` | `0` | `6` / `19` |
+| `engine/ingress/__init__.py` | `engine.ingress` | `55` | `0` | `C3` | `22` | `0` | `0` | `0` / `0` |
 
 ### `engine/ingress/FFmpegLoader.py`
 
@@ -137,29 +133,53 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_LOGGER` | `L15` | `logging.getLogger(__name__)` |
+| `_LOGGER` | `L18` | `logging.getLogger(__name__)` |
+| `_FFPROBE_TIMEOUT_SEC` | `L19` | `30.0` |
+| `_FFMPEG_TIMEOUT_SEC` | `L20` | `300.0` |
+| `_SOUNDFILE_FAST_EXTS` | `L21` | `frozenset({'.wav', '.flac', '.ogg', '.aiff', '.aif'})` |
+| `_LEAD_IN_HPF_HZ` | `L23` | `65.0` |
+| `_IMMEDIATE_TONAL_MIN_HZ` | `L24` | `65.0` |
+| `_TONAL_LOCAL_SNR_MIN_DB` | `L25` | `24.0` |
+| `_IMPULSIVE_CREST_MIN_DB` | `L26` | `14.0` |
+| `_DURATION_TAG_RE` | `L27` | `re.compile('^(\\d+):([0-5]?\\d):([0-5]?\\d(?:\\.\\d+)?)$')` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_highpassLeadWindow` | internal | `L18` | `3` | `(audio, sampleRate, maxScanSec) -> np.ndarray` | High-pass filter (> 80 Hz) the leading window to reject concert hall rumble / pedal thumps. |
-| `_computeFrameRmsDb` | internal | `L33` | `2` | `(samples, win, hop) -> np.ndarray` | Compute sliding-window RMS envelope in dBFS over a 1D float64 signal. |
-| `_findSustainedOnsetFrame` | internal | `L43` | `5` | `(rmsDb, thrDb) -> int` | Find the first frame index with 3 consecutive frames at or above `thr_db`. |
-| `_refineLeadInAttack` | internal | `L51` | `4` | `(headHp, tCoarse, thrDb, sampleRate) -> float` | Sub-10 ms attack-edge refinement via 2 ms fine envelope around `t_coarse`. |
-| `detectAudioLeadInSec` | **public** | `L75` | `8` | `(audio, sampleRate, maxScanSec) -> float` | F01 Ingress Lead-In Detector: |
-| `alignAudioToLeadIn` | **public** | `L130` | `5` | `(audio, sampleRate, leadInSec) -> np.ndarray` | Trim exact `lead_in_sec` leading silence so sample 0 aligns with Measure 1 Beat 1. |
-| `probeAudio` | **public** | `L146` | `12` | `(sourcePath, ffmpegPath) -> AudioMetadata` | - |
-| `decodeAudio` | **public** | `L195` | `6` | `(sourcePath, sampleRate, ffmpegPath) -> tuple[np.ndarray, int]` | Decode MP4/WAV/MP3/FLAC into 44.1 kHz mono float32 PCM in [-1.0, 1.0]. |
-| `exportSlice` | **public** | `L244` | `3` | `(sourcePath, outWav, startSec, endSec, sampleRate, ffmpegPath) -> Path` | Slice an audio/video file cleanly to a 44.1 kHz mono WAV segment. |
+| `_toMonoSanitized` | internal | `L30` | `5` | `(audio) -> np.ndarray` | Convert 1D or 2D stereo (C, N)/(N, C) audio to finite 1D float64 mono. |
+| `_highpassLeadWindow` | internal | `L40` | `3` | `(audio, sampleRate, maxScanSec) -> np.ndarray` | Causal 35 Hz HPF on leading window: rejects DC/sub-rumble with zero pre-ringing while keeping 45-80 Hz bass. |
+| `_computeFrameRmsDb` | internal | `L55` | `4` | `(samples, win, hop) -> np.ndarray` | Vectorized per-frame RMS envelope in dBFS via sliding_window_view (0 loops, spike-cancellation immune). |
+| `_maxLocalPeakSnrDb` | internal | `L67` | `7` | `(band) -> float` | Compute highest local peak-to-median narrowband SNR (dB) against +-12 bin neighborhood. |
+| `_isTonalCandidateWindow` | internal | `L89` | `7` | `(headHp, startSample, sampleRate, minPeakHz) -> bool` | Pass narrowband tonal ppp/bass/pizzicato attacks or high-crest impulsive percussion; reject room rumble. |
+| `_findSustainedOnsetFrame` | internal | `L116` | `8` | `(rmsDb, thrDb, headHp, hop, sampleRate, quietZoneDb) -> int` | Find first frame with 3 consecutive frames >= thrDb (applies tonality gate in quiet room-tone zone). |
+| `_refineLeadInAttack` | internal | `L135` | `9` | `(headHp, tCoarse, thrDb, sampleRate) -> float` | Forward-scanning sub-5 ms attack-edge refinement (preserves soft pickups & eliminates early bias). |
+| `_estimateAmbientFloorDb` | internal | `L177` | `4` | `(rmsDb, gP95Db) -> float` | Estimate leading ambient floor (dBFS) using p10 so early 0.05s ppp above hall noise cannot inflate it. |
+| `_requirePositiveSampleRate` | internal | `L187` | `3` | `(sampleRate) -> int` | - |
+| `detectAudioLeadInSec` | **public** | `L193` | `12` | `(audio, sampleRate, maxScanSec) -> float` | F01 Ingress Lead-In Detector: |
+| `_safeFfmpegPath` | internal | `L249` | `2` | `(path) -> str` | Resolve path to an absolute path so filenames starting with '-' cannot inject FFmpeg CLI flags. |
+| `_parsePositiveFloat` | internal | `L255` | `7` | `(raw) -> float \| None` | - |
+| `_parsePositiveInt` | internal | `L268` | `3` | `(raw) -> int \| None` | - |
+| `_parseDurationTag` | internal | `L276` | `5` | `(raw) -> float \| None` | - |
+| `_extractTagDuration` | internal | `L287` | `7` | `(container) -> float \| None` | - |
+| `_extractFfprobeDuration` | internal | `L299` | `7` | `(src, st, fmt) -> float \| None` | - |
+| `_runSubprocess` | internal | `L315` | `2` | `(cmd, *, timeoutSec, text, context) -> subprocess.CompletedProcess` | - |
+| `_pickDefaultAudioStream` | internal | `L324` | `9` | `(streams) -> dict \| None` | - |
+| `_sanitizeDecodedPcm` | internal | `L335` | `3` | `(pcm, src) -> np.ndarray` | - |
+| `prepareAudio16kForYourmt3` | **public** | `L342` | `12` | `(audio, sampleRate, targetSr, applyQuietGain) -> np.ndarray` | Shared deterministic mono finite float32 + soxr 16k resampling + soft-knee quiet-peak scaling. |
+| `alignAudioToLeadIn` | **public** | `L372` | `13` | `(audio, sampleRate, leadInSec) -> np.ndarray` | Trim exact `leadInSec` leading silence along the time axis (1D or 2D stereo; returns copy). |
+| `_probeViaFfprobe` | internal | `L396` | `11` | `(src, ffprobe) -> AudioMetadata \| None` | - |
+| `probeAudio` | **public** | `L430` | `7` | `(sourcePath, ffmpegPath) -> AudioMetadata` | - |
+| `decodeAudio` | **public** | `L459` | `9` | `(sourcePath, sampleRate, ffmpegPath) -> tuple[np.ndarray, int]` | Decode MP4/WAV/MP3/FLAC/OGG/AIFF into mono float32 PCM in [-1.0, 1.0]. |
+| `exportSlice` | **public** | `L501` | `11` | `(sourcePath, outWav, startSec, endSec, sampleRate, ffmpegPath) -> Path` | Slice an audio/video file cleanly to a mono WAV segment (validates inputs & binary before mkdir). |
 
 ### `engine/ingress/__init__.py`
 
 **Package Re-Exports**:
 
-- From `engine.ingress.CodecProfile`: `SOCIAL_CODEC_CHANNELS`, `CodecProfile`, `applyForwardCodecArray`, `applyForwardCodecFile`, `applySocialLossyEnsembleFile`, `computeCodecCqtWeights`, `computeEmpiricalCodecWeights`, `dynamicStorageKey`
-- From `engine.ingress.FFmpegLoader`: `decodeAudio`, `exportSlice`, `probeAudio`
-- From `engine.ingress.HallReverb`: `HallAcousticProfile`, `applyHallConvolution`, `computeHallMatchedCqtResidual`, `estimateHallAcoustics`, `synthesizeHallRir`
+- From `engine.ingress.CodecProfile`: `LOSSLESS_EXTENSIONS`, `LOSSY_EXTENSIONS`, `MIN_CODEC_WEIGHT`, `SOCIAL_CODEC_CHANNELS`, `CodecProfileName`, `applyForwardCodecArray`, `applyForwardCodecFile`, `applySocialLossyEnsembleFile`, `computeCodecCqtWeights`, `computeEmpiricalCodecWeights`, `dynamicStorageKey`, `resolveEffectiveCodecProfile`
+- From `engine.ingress.FFmpegLoader`: `alignAudioToLeadIn`, `decodeAudio`, `detectAudioLeadInSec`, `exportSlice`, `probeAudio`
+- From `engine.ingress.HallReverb`: `HallAcousticProfile`, `applyCausalHallDereverb`, `applyHallConvolution`, `computeHallMatchedCqtResidual`, `estimateHallAcoustics`, `synthesizeHallRir`
 
 ---
 

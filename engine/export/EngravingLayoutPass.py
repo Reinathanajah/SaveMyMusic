@@ -184,7 +184,7 @@ def _shouldOpenLhTrebleEarly(cur: tuple[str, str], nxt: tuple[str, str], evts: l
     if isRh or cur != ("F", "4") or nxt != ("F", "4") or not evts:
         return False
     b0 = _barOpeningBeatsPitches(evts, 24)
-    if len(b0) >= 4 and min(b0) >= 60 and max(b0) >= 69:
+    if (len(b0) >= 4 and min(b0) >= 60 and max(b0) >= 69) or (b0 and min(b0) >= 62 and max(b0) >= 74):
         return True
     b01 = _barOpeningBeatsPitches(evts, 48)
     return len(b01) >= 4 and min(b01) >= 58 and max(b01) >= 69
@@ -279,6 +279,36 @@ def _beatConfirmsMidClef(
     return _beatExtremeLedgerClefSwitch(byBeat.get(b, []), curClef) == cand
 
 
+def _subBeatSplitMatchesClef(
+    headP: list[int], tailP: list[int], cand: tuple[str, str],
+) -> bool:
+    if cand == ("F", "4"):
+        return min(headP) >= 58 and max(tailP) <= 52
+    return cand == ("G", "2") and max(headP) <= 55 and min(tailP) >= 62
+
+
+def _findSubBeatExtremeClefSwitch(
+    beatEvts: list[tuple[int, int]], curClef: tuple[str, str], nextBeatPitches: list[int],
+    nextBarClef: tuple[str, str] | None, isLastBeat: bool,
+) -> tuple[int, tuple[str, str]] | None:
+    if len(beatEvts) < 2:
+        return None
+    byDiv: dict[int, list[int]] = {}
+    for d, p in beatEvts:
+        byDiv.setdefault(d, []).append(p)
+    divs = sorted(byDiv)
+    for idx in range(1, len(divs)):
+        tailP = [p for d in divs[idx:] for p in byDiv[d]]
+        headP = [p for d in divs[:idx] for p in byDiv[d]]
+        cand = _beatExtremeLedgerClefSwitch(tailP, curClef)
+        if cand is None:
+            continue
+        confirms = (nextBarClef == cand) if isLastBeat else (_beatNeedsClefSwitch(nextBeatPitches, curClef) == cand)
+        if confirms and _subBeatSplitMatchesClef(headP, tailP, cand):
+            return divs[idx], cand
+    return None
+
+
 def planMidMeasureClefs(
     evts: list, startClef: tuple[str, str], measureDivs: int, divisions: int,
     nextBarClef: tuple[str, str] | None = None,
@@ -287,9 +317,11 @@ def planMidMeasureClefs(
         return {}
     nBeats = measureDivs // divisions
     byBeat: dict[int, list[int]] = {}
+    evtsByBeat: dict[int, list[tuple[int, int]]] = {}
     for e in evts:
         bIdx = max(0, min(nBeats - 1, int(e[0]) // divisions))
         byBeat.setdefault(bIdx, []).append(int(e[2]))
+        evtsByBeat.setdefault(bIdx, []).append((int(e[0]), int(e[2])))
     planned: dict[int, tuple[str, str]] = {}
     curClef = startClef
     b = 1
@@ -298,6 +330,14 @@ def planMidMeasureClefs(
         if cand is not None and _beatConfirmsMidClef(b, nBeats, byBeat, curClef, cand, nextBarClef):
             planned[b * divisions] = cand
             curClef = cand
+            b += 2 if (b + 1) < nBeats and _beatNeedsClefSwitch(byBeat.get(b + 1, []), curClef) is None else 1
+            continue
+        sub = _findSubBeatExtremeClefSwitch(
+            evtsByBeat.get(b, []), curClef, byBeat.get(b + 1, []), nextBarClef, isLastBeat=(b + 1 == nBeats)
+        )
+        if sub is not None:
+            planned[sub[0]] = sub[1]
+            curClef = sub[1]
             b += 2 if (b + 1) < nBeats and _beatNeedsClefSwitch(byBeat.get(b + 1, []), curClef) is None else 1
             continue
         b += 1

@@ -39,15 +39,15 @@ $$
 
 - **Architectural Layer**: **Vendored Neural: Transkun V2 Semi-CRF**
 - **Owned Tree Nodes**: `12` module(s) (`NeuralSemiCRFInterval.py, __init__.py, Data.py, Evaluation.py, LayersTransformer.py, Layers_ablation.py, ModelTransformer.py, SyncBN.py, Util.py, __init__.py, __init__.py, transcribe.py`)
-- **Graphify Community Membership**: `Community 27`, `Community 68`, `Community 74`, `Community 81`, `Community 88`, `Community 104`
-- **Live AST Footprint**: `170` Graphify symbol nodes, `684` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 27`, `Community 31`, `Community 74`, `Community 82`, `Community 102`, `Community 104`, `Community 181`
+- **Live AST Footprint**: `187` Graphify symbol nodes, `908` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_coupled_TranskunCacheBridge_py["TranskunCacheBridge.py (19)"]
+    UP_engine_coupled_TranskunCacheBridge_py["TranskunCacheBridge.py (24)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_neural_transkun_CRF_NeuralSemiCRFInterval_py["NeuralSemiCRFInterval.py"]
@@ -75,7 +75,6 @@ flowchart LR
   OW_engine_neural_transkun_ModelTransformer_py --> OW_engine_neural_transkun_Layers_ablation_py
   OW_engine_neural_transkun_Layers_ablation_py --> OW_engine_neural_transkun_SyncBN_py
   OW_engine_neural_transkun_ModelTransformer_py --> OW_engine_neural_transkun_Util_py
-  OW_engine_neural_transkun_LayersTransformer_py --> OW_engine_neural_transkun_Util_py
   OW_engine_neural_transkun_Layers_ablation_py --> OW_engine_neural_transkun_Util_py
   UP_engine_coupled_TranskunCacheBridge_py --> OW_engine_neural_transkun_Util_py
   OW_engine_neural_transkun_transcribe_py --> OW_engine_neural_transkun_Util_py
@@ -87,7 +86,7 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/coupled/TranskunCacheBridge.py` | `19` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| `engine/coupled/TranskunCacheBridge.py` | `24` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -97,8 +96,13 @@ flowchart LR
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
-| `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `14` |
-| `tests/test_gate0_transkun_semicrf_parity.py` | `8` |
+| `tests/test_semicrf_hardening.py` | `28` |
+| `tests/test_transkun_data_unit.py` | `23` |
+| `tests/test_transkun_model_unit.py` | `19` |
+| `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `16` |
+| `tests/test_transkun_layers_unit.py` | `16` |
+| `tests/test_gate0_transkun_semicrf_parity.py` | `12` |
+| `tests/test_transkun_cache_bridge_unit.py` | `6` |
 | `tests/test_s04_statetensor_transkun_rob.py` | `3` |
 | `tests/test_s08_t5_stitching_r8.py` | `3` |
 | `tests/test_s09_5a_forensic_repairs.py` | `3` |
@@ -107,51 +111,58 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/neural/transkun/CRF/NeuralSemiCRFInterval.py` | `engine.neural.transkun.CRF.NeuralSemiCRFInterval` | `626` | `9` | `C74` | `92` | `0` | `2` | `7` / `0` |
-| `engine/neural/transkun/CRF/__init__.py` | `engine.neural.transkun.CRF` | `1` | `0` | `C74` | `3` | `0` | `0` | `0` / `0` |
-| `engine/neural/transkun/Data.py` | `engine.neural.transkun.Data` | `1108` | `11` | `C68` | `205` | `0` | `6` | `20` / `0` |
-| `engine/neural/transkun/Evaluation.py` | `engine.neural.transkun.Evaluation` | `348` | `26` | `C88` | `51` | `0` | `0` | `11` / `1` |
-| `engine/neural/transkun/LayersTransformer.py` | `engine.neural.transkun.LayersTransformer` | `897` | `9` | `C27` | `93` | `0` | `9` | `0` / `0` |
-| `engine/neural/transkun/Layers_ablation.py` | `engine.neural.transkun.Layers_ablation` | `242` | `6` | `C27` | `47` | `0` | `4` | `0` / `0` |
-| `engine/neural/transkun/ModelTransformer.py` | `engine.neural.transkun.ModelTransformer` | `938` | `30` | `C88` | `73` | `0` | `2` | `0` / `0` |
-| `engine/neural/transkun/SyncBN.py` | `engine.neural.transkun.SyncBN` | `164` | `12` | `C81` | `39` | `0` | `5` | `0` / `0` |
-| `engine/neural/transkun/Util.py` | `engine.neural.transkun.Util` | `178` | `4` | `C27` | `64` | `0` | `3` | `5` / `0` |
-| `engine/neural/transkun/__init__.py` | `engine.neural.transkun` | `0` | `0` | `C88` | `2` | `0` | `0` | `0` / `0` |
+| `engine/neural/transkun/CRF/NeuralSemiCRFInterval.py` | `engine.neural.transkun.CRF.NeuralSemiCRFInterval` | `433` | `12` | `C27` | `172` | `0` | `2` | `6` / `8` |
+| `engine/neural/transkun/CRF/__init__.py` | `engine.neural.transkun.CRF` | `1` | `0` | `C82` | `3` | `0` | `0` | `0` / `0` |
+| `engine/neural/transkun/Data.py` | `engine.neural.transkun.Data` | `874` | `13` | `C102` | `260` | `0` | `6` | `20` / `2` |
+| `engine/neural/transkun/Evaluation.py` | `engine.neural.transkun.Evaluation` | `348` | `26` | `C82` | `54` | `0` | `0` | `11` / `1` |
+| `engine/neural/transkun/LayersTransformer.py` | `engine.neural.transkun.LayersTransformer` | `450` | `10` | `C31` | `113` | `0` | `9` | `0` / `1` |
+| `engine/neural/transkun/Layers_ablation.py` | `engine.neural.transkun.Layers_ablation` | `242` | `6` | `C181` | `47` | `0` | `4` | `0` / `0` |
+| `engine/neural/transkun/ModelTransformer.py` | `engine.neural.transkun.ModelTransformer` | `550` | `15` | `C82` | `136` | `2` | `2` | `0` / `8` |
+| `engine/neural/transkun/SyncBN.py` | `engine.neural.transkun.SyncBN` | `164` | `12` | `C181` | `39` | `0` | `5` | `0` / `0` |
+| `engine/neural/transkun/Util.py` | `engine.neural.transkun.Util` | `178` | `4` | `C82` | `67` | `0` | `3` | `5` / `0` |
+| `engine/neural/transkun/__init__.py` | `engine.neural.transkun` | `0` | `0` | `C82` | `2` | `0` | `0` | `0` / `0` |
 | `engine/neural/transkun/pretrained/__init__.py` | `engine.neural.transkun.pretrained` | `0` | `0` | `C104` | `0` | `0` | `0` | `0` / `0` |
-| `engine/neural/transkun/transcribe.py` | `engine.neural.transkun.transcribe` | `95` | `3` | `C68` | `15` | `0` | `0` | `2` / `0` |
+| `engine/neural/transkun/transcribe.py` | `engine.neural.transkun.transcribe` | `95` | `3` | `C102` | `15` | `0` | `0` | `2` / `0` |
 
 ### `engine/neural/transkun/CRF/NeuralSemiCRFInterval.py`
 
 #### Classes & Complete Data Contracts
 
-##### `ComputeLogZFasterGrad(torch.autograd.Function)` (`L463`)
+##### `ComputeLogZFasterGrad(torch.autograd.Function)` (`L315`)
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `forward` | **public** | `L466` | `1` | `(ctx, score, noiseScore) -> Any` | - |
-| `backward` | **public** | `L473` | `1` | `(ctx, grad_output) -> Any` | - |
+| `forward` | **public** | `L318` | `1` | `(ctx, score, noiseScore) -> Any` | - |
+| `backward` | **public** | `L325` | `3` | `(ctx, grad_output) -> Any` | - |
 
-##### `NeuralSemiCRFInterval` (`L557`)
+##### `NeuralSemiCRFInterval` (`L391`)
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__init__` | **public** | `L558` | `1` | `(score, noiseScore) -> Any` | The output layer for multiple tracks of non-overlapping intervals arguments: |
-| `decode` | **public** | `L571` | `2` | `(forcedStartPos, forward) -> Any` | - |
-| `evalPath` | **public** | `L578` | `1` | `(intervals) -> Any` | compute the unnormalized score |
-| `computeLogZ` | **public** | `L584` | `2` | `(noBackward) -> Any` | compute the log normalization factor |
-| `logProb` | **public** | `L591` | `1` | `(intervals, noBackward) -> Any` | - |
+| `__init__` | **public** | `L392` | `1` | `(score, noiseScore) -> Any` | Output layer for multiple tracks of non-overlapping intervals. |
+| `decode` | **public** | `L402` | `10` | `(forcedStartPos, forward) -> Any` | - |
+| `evalPath` | **public** | `L421` | `1` | `(intervals) -> Any` | Compute the unnormalized path score. |
+| `computeLogZ` | **public** | `L425` | `5` | `(noBackward) -> Any` | Compute log partition function; avoids backward tensor allocation under no_grad. |
+| `logProb` | **public** | `L432` | `1` | `(intervals, noBackward) -> Any` | - |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `viterbiBackward` | **public** | `L13` | `8` | `(score, noiseScore, forcedStartPos) -> Any` | - |
-| `viterbi` | **public** | `L107` | `8` | `(score, noiseScore, forcedStartPos) -> Any` | - |
-| `computeLogZ` | **public** | `L207` | `2` | `(score, noiseScore) -> Any` | - |
-| `forward_backwardOld` | **public** | `L250` | `3` | `(score, noiseScore) -> Any` | - |
-| `forward_backward` | **public** | `L377` | `2` | `(score, noiseScore) -> Any` | - |
-| `evalPathSlow` | **public** | `L483` | `3` | `(intervals, score, noiseScore) -> Any` | - |
-| `evalPath` | **public** | `L512` | `9` | `(intervals, score, noiseScore) -> Any` | - |
+| `_validateShapes` | internal | `L12` | `7` | `(score, noiseScore) -> Tuple[int, int]` | - |
+| `_validateForcedPos` | internal | `L24` | `7` | `(forcedStartPos, nBatch, lo, hi) -> Optional[List[int]]` | - |
+| `_viterbiBackwardCore` | internal | `L37` | `12` | `(score, noiseScore, forcedStartPos) -> Any` | - |
+| `viterbiBackward` | **public** | `L100` | `1` | `(score, noiseScore, forcedStartPos) -> Any` | - |
+| `_viterbiCore` | internal | `L107` | `12` | `(score, noiseScore, forcedStartPos) -> Any` | - |
+| `viterbi` | **public** | `L170` | `1` | `(score, noiseScore, forcedStartPos) -> Any` | - |
+| `_computeLogZCore` | internal | `L177` | `4` | `(score, noiseScore) -> Any` | - |
+| `computeLogZ` | **public** | `L205` | `1` | `(score, noiseScore) -> Any` | - |
+| `_forwardBackwardOldCore` | internal | `L211` | `5` | `(score, noiseScore) -> Any` | - |
+| `forward_backwardOld` | **public** | `L260` | `1` | `(score, noiseScore) -> Any` | - |
+| `_forwardBackwardCore` | internal | `L266` | `4` | `(score, noiseScore) -> Any` | - |
+| `forward_backward` | **public** | `L310` | `1` | `(score, noiseScore) -> Any` | - |
+| `_validateTrackIntervals` | internal | `L335` | `12` | `(curList, T) -> None` | - |
+| `evalPath` | **public** | `L356` | `12` | `(intervals, score, noiseScore) -> Any` | - |
 
 ### `engine/neural/transkun/CRF/__init__.py`
 
@@ -163,78 +174,80 @@ flowchart LR
 
 #### Classes & Complete Data Contracts
 
-##### `Note` (`L20`)
+##### `Note` (`L17`)
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__init__` | **public** | `L21` | `1` | `(start, end, pitch, velocity, hasOnset, hasOffset) -> Any` | - |
-| `__repr__` | **public** | `L29` | `1` | `() -> Any` | - |
+| `__init__` | **public** | `L18` | `1` | `(start, end, pitch, velocity, hasOnset, hasOffset) -> Any` | - |
+| `__repr__` | **public** | `L26` | `1` | `() -> Any` | - |
 
-##### `DatasetMaestro` (`L448`)
-
-| Method | Visibility | Line | CC | Signature | Summary |
-|---|---|---:|---:|---|---|
-| `__init__` | **public** | `L449` | `3` | `(datasetPath, datasetAnnotationPicklePath) -> Any` | - |
-| `__getstate__` | **public** | `L475` | `1` | `() -> Any` | - |
-| `__setstate__` | **public** | `L478` | `1` | `(d) -> Any` | - |
-| `getSample` | **public** | `L483` | `2` | `(idx, normalize) -> Any` | - |
-| `getPath` | **public** | `L505` | `1` | `(idx) -> Any` | - |
-| `fetchData` | **public** | `L519` | `9` | `(idx, begin, end, audioNormalize, notesStrictlyContained) -> Any` | - |
-| `sampleSlice` | **public** | `L568` | `2` | `(durationInSecond, audioNormalize, notesStrictlyContained) -> Any` | - |
-
-##### `AugmentatorPitchShiftOnly` (`L607`)
+##### `DatasetMaestro` (`L361`)
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__init__` | **public** | `L608` | `1` | `(sampleRate, pitchShiftRange, byPassProb) -> Any` | - |
-| `__call__` | **public** | `L618` | `4` | `(x) -> Any` | - |
+| `__init__` | **public** | `L362` | `3` | `(datasetPath, datasetAnnotationPicklePath) -> Any` | - |
+| `__getstate__` | **public** | `L373` | `1` | `() -> Any` | - |
+| `__setstate__` | **public** | `L376` | `1` | `(d) -> Any` | - |
+| `getSample` | **public** | `L379` | `2` | `(idx, normalize) -> Any` | - |
+| `getPath` | **public** | `L390` | `1` | `(idx) -> Any` | - |
+| `fetchData` | **public** | `L394` | `11` | `(idx, begin, end, audioNormalize, notesStrictlyContained) -> Any` | - |
+| `sampleSlice` | **public** | `L424` | `2` | `(durationInSecond, audioNormalize, notesStrictlyContained) -> Any` | - |
 
-##### `Augmentator` (`L643`)
-
-| Method | Visibility | Line | CC | Signature | Summary |
-|---|---|---:|---:|---|---|
-| `__init__` | **public** | `L644` | `1` | `(sampleRate, pitchShiftRange, reverbRange, reverbRoomScale, reverbPreDelay, freqRange1,...` | - |
-| `__call__` | **public** | `L675` | `11` | `(x) -> Any` | - |
-
-##### `AugmentatorAudiomentations` (`L739`)
+##### `AugmentatorPitchShiftOnly` (`L463`)
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__init__` | **public** | `L740` | `3` | `(sampleRate, pitchShiftRange, eqDBRange, snrRange, convIRFolder, noiseFolder) -> Any` | - |
-| `__call__` | **public** | `L796` | `3` | `(x) -> Any` | - |
+| `__init__` | **public** | `L464` | `1` | `(sampleRate, pitchShiftRange, byPassProb) -> Any` | - |
+| `__call__` | **public** | `L474` | `4` | `(x) -> Any` | - |
 
-##### `DatasetMaestroIterator(torch.utils.data.Dataset)` (`L837`)
+##### `Augmentator` (`L495`)
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__init__` | **public** | `L838` | `6` | `(dataset, hopSizeInSecond, chunkSizeInSecond, audioNormalize, notesStrictlyContained, d...` | - |
-| `__len__` | **public** | `L890` | `1` | `() -> Any` | - |
-| `__getitem__` | **public** | `L893` | `3` | `(idx) -> Any` | - |
+| `__init__` | **public** | `L496` | `1` | `(sampleRate, pitchShiftRange, reverbRange, reverbRoomScale, reverbPreDelay, freqRange1,...` | - |
+| `__call__` | **public** | `L527` | `11` | `(x) -> Any` | - |
+
+##### `AugmentatorAudiomentations` (`L587`)
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `__init__` | **public** | `L588` | `5` | `(sampleRate, pitchShiftRange, eqDBRange, snrRange, convIRFolder, noiseFolder) -> Any` | - |
+| `__call__` | **public** | `L640` | `4` | `(x) -> Any` | - |
+
+##### `DatasetMaestroIterator(torch.utils.data.Dataset)` (`L662`)
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `__init__` | **public** | `L663` | `6` | `(dataset, hopSizeInSecond, chunkSizeInSecond, audioNormalize, notesStrictlyContained, d...` | - |
+| `__len__` | **public** | `L715` | `1` | `() -> Any` | - |
+| `__getitem__` | **public** | `L718` | `4` | `(idx) -> Any` | - |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `parseControlChangeSwitch` | **public** | `L32` | `9` | `(ccSeq, controlNumber, onThreshold, endT) -> Any` | - |
-| `parseEventAll` | **public** | `L76` | `8` | `(notesList, ccList, supportedCC, extendSustainPedal, pedal_ext_offset) -> Any` | - |
-| `extendPedal` | **public** | `L130` | `7` | `(note_events, pedal_events) -> Any` | - |
-| `resolveOverlapping` | **public** | `L170` | `9` | `(note_events) -> Any` | - |
-| `validateNotes` | **public** | `L218` | `3` | `(notes) -> Any` | - |
-| `createIndexEvents` | **public** | `L231` | `3` | `(eventList) -> Any` | - |
-| `querySingleInterval` | **public** | `L242` | `1` | `(start, end, index) -> Any` | - |
-| `createDataset` | **public** | `L251` | `2` | `(datasetPath, extendPedal) -> Any` | - |
-| `parseMIDIFile` | **public** | `L296` | `1` | `(midiPath, extendSustainPedal, pedal_ext_offset) -> Any` | - |
-| `createDatasetMaestro` | **public** | `L307` | `3` | `(datasetPath, datasetMetaJsonPath, extendSustainPedal) -> Any` | - |
-| `createDatasetMaestroCSV` | **public** | `L343` | `3` | `(datasetPath, datasetMetaCSVPath, extendSustainPedal) -> Any` | - |
-| `readAudioSlice` | **public** | `L380` | `9` | `(audioPath, begin, end, normalize, targetFs) -> Any` | - |
-| `writeMidi` | **public** | `L418` | `3` | `(notes, resolution) -> Any` | - |
-| `sampleFromRange` | **public** | `L588` | `3` | `(valRange, log, triangular) -> Any` | - |
-| `collate_fn` | **public** | `L920` | `1` | `(batch) -> Any` | - |
-| `collate_fn_batching` | **public** | `L923` | `6` | `(batch) -> Any` | - |
-| `collate_fn_randmized_len` | **public** | `L941` | `4` | `(batch) -> Any` | - |
-| `midiToKeyNumber` | **public** | `L963` | `1` | `(midiNumber) -> Any` | - |
-| `prepareIntervalsNoQuantize` | **public** | `L968` | `4` | `(notes, targetPitch) -> Any` | - |
-| `prepareIntervals` | **public** | `L1022` | `9` | `(notes, hopSizeInSecond, targetPitch, maxFrameIdx) -> Any` | - |
+| `parseControlChangeSwitch` | **public** | `L29` | `11` | `(ccSeq, controlNumber, onThreshold, endT) -> Any` | - |
+| `parseEventAll` | **public** | `L61` | `13` | `(notesList, ccList, supportedCC, extendSustainPedal, pedal_ext_offset) -> Any` | - |
+| `extendPedal` | **public** | `L111` | `11` | `(note_events, pedal_events) -> Any` | - |
+| `resolveOverlapping` | **public** | `L155` | `6` | `(note_events) -> Any` | - |
+| `validateNotes` | **public** | `L175` | `5` | `(notes) -> Any` | - |
+| `createIndexEvents` | **public** | `L188` | `3` | `(eventList) -> Any` | - |
+| `querySingleInterval` | **public** | `L199` | `1` | `(start, end, index) -> Any` | - |
+| `_normalizePcmArray` | internal | `L208` | `3` | `(arr) -> np.ndarray` | - |
+| `createDataset` | **public** | `L217` | `3` | `(datasetPath, extendPedal) -> Any` | - |
+| `parseMIDIFile` | **public** | `L239` | `2` | `(midiPath, extendSustainPedal, pedal_ext_offset) -> Any` | - |
+| `_loadMaestroEntries` | internal | `L259` | `3` | `(datasetPath, entries, extendSustainPedal) -> Any` | - |
+| `createDatasetMaestro` | **public** | `L283` | `1` | `(datasetPath, datasetMetaJsonPath, extendSustainPedal) -> Any` | - |
+| `createDatasetMaestroCSV` | **public** | `L289` | `1` | `(datasetPath, datasetMetaCSVPath, extendSustainPedal) -> Any` | - |
+| `readAudioSlice` | **public** | `L295` | `13` | `(audioPath, begin, end, normalize, targetFs) -> Any` | - |
+| `writeMidi` | **public** | `L340` | `3` | `(notes, resolution) -> Any` | - |
+| `sampleFromRange` | **public** | `L444` | `3` | `(valRange, log, triangular) -> Any` | - |
+| `collate_fn` | **public** | `L733` | `1` | `(batch) -> Any` | - |
+| `collate_fn_batching` | **public** | `L736` | `8` | `(batch) -> Any` | - |
+| `collate_fn_randmized_len` | **public** | `L752` | `5` | `(batch) -> Any` | - |
+| `midiToKeyNumber` | **public** | `L777` | `1` | `(midiNumber) -> Any` | - |
+| `prepareIntervalsNoQuantize` | **public** | `L782` | `6` | `(notes, targetPitch) -> Any` | - |
+| `prepareIntervals` | **public** | `L809` | `12` | `(notes, hopSizeInSecond, targetPitch, maxFrameIdx) -> Any` | - |
 
 ### `engine/neural/transkun/Evaluation.py`
 
@@ -259,71 +272,77 @@ flowchart LR
 
 #### Classes & Complete Data Contracts
 
-##### `RMSNorm(nn.Module)` (`L12`)
+##### `RMSNorm(nn.Module)` (`L9`)
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__init__` | **public** | `L13` | `1` | `(eps) -> Any` | - |
-| `forward` | **public** | `L17` | `1` | `(x) -> Any` | - |
+| `__init__` | **public** | `L10` | `2` | `(eps) -> Any` | - |
+| `forward` | **public** | `L16` | `3` | `(x) -> Any` | - |
 
-##### `TiedDropout(nn.Module)` (`L22`)
+##### `TiedDropout(nn.Module)` (`L25`)
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__init__` | **public** | `L23` | `1` | `(dropoutProb, axis) -> Any` | - |
-| `forward` | **public** | `L28` | `2` | `(x) -> Any` | - |
+| `__init__` | **public** | `L26` | `1` | `(dropoutProb, axis) -> Any` | - |
+| `forward` | **public** | `L31` | `2` | `(x) -> Any` | - |
 
 ##### `LearnableSpatialPositionEmbedding(nn.Module)` (`L40`)
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__init__` | **public** | `L41` | `1` | `(embedSize, coordDim, gamma, dropoutProb) -> Any` | - |
-| `_reset_parameters` | internal | `L58` | `1` | `() -> Any` | - |
-| `forward` | **public** | `L66` | `1` | `(*coords) -> Any` | - |
-| `forwardWithCoordVec` | **public** | `L78` | `1` | `(coord) -> Any` | - |
+| `__init__` | **public** | `L41` | `2` | `(embedSize, coordDim, gamma, dropoutProb) -> Any` | - |
+| `_reset_parameters` | internal | `L57` | `1` | `() -> Any` | - |
+| `forward` | **public** | `L61` | `2` | `(*coords) -> Any` | - |
+| `forwardWithCoordVec` | **public** | `L70` | `1` | `(coord) -> Any` | - |
 
-##### `ResBlock(nn.Module)` (`L88`)
-
-| Method | Visibility | Line | CC | Signature | Summary |
-|---|---|---:|---:|---|---|
-| `__init__` | **public** | `L89` | `1` | `(module, size, prenorm, dropoutProb) -> Any` | - |
-| `forward` | **public** | `L98` | `1` | `(x, *args) -> Any` | - |
-
-##### `SelfAttnWrapper(nn.Module)` (`L101`)
+##### `ResBlock(nn.Module)` (`L77`)
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__init__` | **public** | `L102` | `1` | `(module) -> Any` | - |
-| `forward` | **public** | `L106` | `1` | `(x) -> Any` | - |
+| `__init__` | **public** | `L78` | `1` | `(module, size, prenorm, dropoutProb) -> Any` | - |
+| `forward` | **public** | `L85` | `1` | `(x, *args) -> Any` | - |
 
-##### `MultiHeadAttentionKernel(nn.Module)` (`L119`)
-
-| Method | Visibility | Line | CC | Signature | Summary |
-|---|---|---:|---:|---|---|
-| `__init__` | **public** | `L120` | `4` | `(embed_dim, num_heads, dropout, k_dim, v_dim, fourierSize, kernel, hiddenFactor) -> Any` | - |
-| `_reset_parameters` | internal | `L157` | `1` | `() -> Any` | - |
-| `forward` | **public** | `L162` | `4` | `(query, key, value) -> Any` | - |
-
-##### `BasicBlock(nn.Module)` (`L193`)
+##### `SelfAttnWrapper(nn.Module)` (`L89`)
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__init__` | **public** | `L194` | `6` | `(inputSize, num_heads, fourierSize, hiddenFactor, hiddenFactorAttn, approxKernels, enab...` | - |
-| `forward` | **public** | `L306` | `9` | `(x, mem, crossAttn) -> Any` | - |
+| `__init__` | **public** | `L90` | `1` | `(module) -> Any` | - |
+| `forward` | **public** | `L94` | `3` | `(x) -> Any` | - |
 
-##### `ScaledInnerProductIntervalScorer(nn.Module)` (`L381`)
-
-| Method | Visibility | Line | CC | Signature | Summary |
-|---|---|---:|---:|---|---|
-| `__init__` | **public** | `L382` | `2` | `(size, expansionFactor, dropoutProb, withScoreEps, lengthScaling) -> Any` | - |
-| `forward` | **public** | `L403` | `4` | `(ctx) -> Any` | - |
-
-##### `Backbone(nn.Module)` (`L444`)
+##### `MultiHeadAttentionKernel(nn.Module)` (`L108`)
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__init__` | **public** | `L445` | `4` | `(inputSize, baseSize, posEmbedInitGamma, nHead, fourierSize, hiddenFactor, hiddenFactor...` | - |
-| `forward` | **public** | `L570` | `7` | `(x, outputIndices) -> Any` | - |
+| `__init__` | **public** | `L109` | `5` | `(embed_dim, num_heads, dropout, k_dim, v_dim, fourierSize, kernel, hiddenFactor) -> Any` | - |
+| `_reset_parameters` | internal | `L139` | `1` | `() -> Any` | - |
+| `forward` | **public** | `L144` | `4` | `(query, key, value) -> Any` | - |
+
+##### `BasicBlock(nn.Module)` (`L178`)
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `__init__` | **public** | `L179` | `6` | `(inputSize, num_heads, fourierSize, hiddenFactor, hiddenFactorAttn, approxKernels, enab...` | - |
+| `forward` | **public** | `L227` | `10` | `(x, mem, crossAttn) -> Any` | - |
+
+##### `ScaledInnerProductIntervalScorer(nn.Module)` (`L271`)
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `__init__` | **public** | `L272` | `6` | `(size, expansionFactor, dropoutProb, withScoreEps, lengthScaling) -> Any` | - |
+| `forward` | **public** | `L289` | `6` | `(ctx) -> Any` | - |
+
+##### `Backbone(nn.Module)` (`L319`)
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `__init__` | **public** | `L320` | `5` | `(inputSize, baseSize, posEmbedInitGamma, nHead, fourierSize, hiddenFactor, hiddenFactor...` | - |
+| `forward` | **public** | `L408` | `5` | `(x, outputIndices) -> Any` | - |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_makeFnnResBlock` | internal | `L165` | `1` | `(inputSize, fnnHiddenSize, dropoutProb) -> Any` | - |
 
 ### `engine/neural/transkun/Layers_ablation.py`
 
@@ -361,28 +380,48 @@ flowchart LR
 
 ### `engine/neural/transkun/ModelTransformer.py`
 
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_MIN_NORM_STD` | `L14` | `0.001` |
+| `_MIN_NOTE_DUR_SEC` | `L15` | `0.001` |
+
 #### Classes & Complete Data Contracts
 
-##### `ModelConfig` (`L17`)
+##### `ModelConfig` (`L18`)
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__init__` | **public** | `L18` | `1` | `() -> Any` | - |
-| `__repr__` | **public** | `L63` | `1` | `() -> Any` | - |
+| `__init__` | **public** | `L19` | `1` | `() -> Any` | - |
+| `__repr__` | **public** | `L47` | `1` | `() -> Any` | - |
 
-##### `TransKun(torch.nn.Module)` (`L69`)
+##### `TransKun(torch.nn.Module)` (`L227`)
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__init__` | **public** | `L71` | `2` | `(conf) -> Any` | - |
-| `getDevice` | **public** | `L146` | `1` | `() -> Any` | - |
-| `processFramesBatch` | **public** | `L151` | `2` | `(framesBatch) -> Any` | - |
-| `log_prob` | **public** | `L228` | `9` | `(xBatch, notesBatch, pedalMask) -> Any` | - |
-| `computeStatsMIREVAL` | **public** | `L346` | `2` | `(xBatch, notesBatch) -> Any` | - |
-| `computeStats` | **public** | `L400` | `12` | `(xBatch, notesBatch) -> Any` | - |
-| `fetchIntervalFeaturesBatch` | **public** | `L526` | `4` | `(ctxBatch, intervalsBatch) -> Any` | - |
-| `transcribeFrames` | **public** | `L568` | `22` | `(framesBatch, forcedStartPos, velocityCriteron, onsetBound, lastFrameIdx) -> Any` | - |
-| `transcribe` | **public** | `L760` | `30` | `(x, stepInSecond, segmentSizeInSecond, discardSecondHalf, mergeIncompleteEvent) -> Any` | - |
+| `__init__` | **public** | `L230` | `2` | `(conf) -> Any` | - |
+| `getDevice` | **public** | `L290` | `2` | `() -> Any` | - |
+| `processFramesBatch` | **public** | `L294` | `4` | `(framesBatch) -> Any` | - |
+| `log_prob` | **public** | `L322` | `5` | `(xBatch, notesBatch, pedalMask) -> Any` | - |
+| `computeStatsMIREVAL` | **public** | `L364` | `3` | `(xBatch, notesBatch) -> Any` | - |
+| `computeStats` | **public** | `L379` | `15` | `(xBatch, notesBatch) -> Any` | - |
+| `fetchIntervalFeaturesBatch` | **public** | `L426` | `6` | `(ctxBatch, intervalsBatch) -> Any` | - |
+| `transcribeFrames` | **public** | `L449` | `14` | `(framesBatch, forcedStartPos, velocityCriteron, onsetBound, lastFrameIdx) -> Any` | - |
+| `transcribe` | **public** | `L493` | `13` | `(x, stepInSecond, segmentSizeInSecond, discardSecondHalf, mergeIncompleteEvent) -> Any` | - |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_decodeVelocityFromProbs` | internal | `L54` | `5` | `(pVelocity, velocityCriteron, device) -> torch.Tensor` | - |
+| `_prepareBatchIntervals` | internal | `L71` | `10` | `(notesBatch, hopSec, targetMIDIPitch, maxFrameIdx) -> Any` | - |
+| `_applyPedalMask` | internal | `L83` | `8` | `(logProb, targetMIDIPitch, pedalMask) -> torch.Tensor` | - |
+| `_stitchPedalEvent` | internal | `L97` | `9` | `(e, eventsList, fromPrevSeg) -> bool` | - |
+| `_stitchNoteEvent` | internal | `L120` | `10` | `(e, eventsList, fromPrevSeg) -> bool` | - |
+| `_mergeSegmentEvents` | internal | `L146` | `9` | `(curEvents, beginTime, origDurationSec, segIdx, mergeIncompleteEvent, eventsByType, lastSegB...` | - |
+| `_buildNotesFromDecoded` | internal | `L180` | `10` | `(intervalsBatch, targetMIDIPitch, velList, ofValList, ofPresList, frameDur, lastFrameIdx) ->...` | - |
+| `_resolveTranscribeWindow` | internal | `L219` | `6` | `(stepInSecond, segmentSizeInSecond, defaultStep, defaultSeg) -> tuple[float, float]` | - |
 
 ### `engine/neural/transkun/SyncBN.py`
 

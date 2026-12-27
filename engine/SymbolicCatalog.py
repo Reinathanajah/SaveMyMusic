@@ -235,25 +235,32 @@ def resolveEra(styleOrEra: str) -> str:
     return _STYLE_TO_ERA.get(str(styleOrEra).strip().lower(), "any")
 
 
+def _pickClosestCharacterEntry(
+    cands: list[AbrsmSymbolEntry], archetypeId: str, era: str, featVec: np.ndarray, meanDynRank: float | None,
+) -> AbrsmSymbolEntry:
+    base = ARCHETYPE_PROTOTYPES[_ARCH_INDEX[archetypeId]]
+    z = np.asarray(featVec, dtype=np.float64)
+    bestEntry, bestScore = cands[0], float("inf")
+    for e in cands:
+        proto = base + np.asarray(_CHAR_SUB_OFFSETS.get(e.symbol, (0.0,) * BAR_FEAT_DIM), dtype=np.float64)
+        diff = z - proto
+        eraBonus = -0.48 if e.eraAffinity == era else (0.45 if e.eraAffinity != "any" else 0.0)
+        dynPen = 4.0 if (meanDynRank is not None and meanDynRank <= 3.2 and e.symbol == "brillante") else 0.0
+        score = float(np.dot(FEAT_WEIGHTS, diff * diff)) + eraBonus + dynPen
+        if score < bestScore:
+            bestScore, bestEntry = score, e
+    return bestEntry
+
+
 def selectSymbolForArchetype(
     archetypeId: str,
     era: str,
     featVec: np.ndarray | None = None,
+    meanDynRank: float | None = None,
 ) -> AbrsmSymbolEntry:
     cands = [e for e in ABRSM_SYMBOL_CATALOG if e.track == "character" and e.archetypeId == archetypeId]
     if featVec is not None and len(cands) > 1:
-        base = ARCHETYPE_PROTOTYPES[_ARCH_INDEX[archetypeId]]
-        z = np.asarray(featVec, dtype=np.float64)
-        bestEntry = cands[0]
-        bestScore = float("inf")
-        for e in cands:
-            proto = base + np.asarray(_CHAR_SUB_OFFSETS.get(e.symbol, (0.0,) * BAR_FEAT_DIM), dtype=np.float64)
-            diff = z - proto
-            eraBonus = -0.48 if e.eraAffinity == era else (0.45 if e.eraAffinity != "any" else 0.0)
-            score = float(np.dot(FEAT_WEIGHTS, diff * diff)) + eraBonus
-            if score < bestScore:
-                bestScore, bestEntry = score, e
-        return bestEntry
+        return _pickClosestCharacterEntry(cands, archetypeId, era, featVec, meanDynRank)
     for e in cands:
         if e.eraAffinity == era:
             return e
@@ -270,7 +277,19 @@ def defaultEraExpression(styleLabel: str) -> str:
     return selectSymbolForArchetype(arch, resolveEra(key)).symbol
 
 
-def archetypeEraBias(archIdx: int, era: str, modeMinorFrac: float, meanNps: float) -> float:
+def _dynamicRankArchetypePenalty(arch: str, meanDynRank: float | None) -> float:
+    if meanDynRank is None:
+        return 0.0
+    if meanDynRank <= 3.2 and arch in ("arch_fiery_passionate", "arch_heroic_weighty"):
+        return 18.0
+    if meanDynRank >= 5.5 and arch in ("arch_hushed_mysterious", "arch_sorrowful_grave", "arch_serene_lyric"):
+        return 18.0
+    return 0.0
+
+
+def archetypeEraBias(
+    archIdx: int, era: str, modeMinorFrac: float, meanNps: float, meanDynRank: float | None = None,
+) -> float:
     arch = CHARACTER_ARCHETYPES[archIdx]
     bias = 0.0
     if arch == "arch_sorrowful_grave":
@@ -283,7 +302,7 @@ def archetypeEraBias(archIdx: int, era: str, modeMinorFrac: float, meanNps: floa
         bias -= 0.70
     elif arch == "arch_serene_lyric" and era == "romantic":
         bias -= 0.30
-    return bias
+    return bias + _dynamicRankArchetypePenalty(arch, meanDynRank)
 
 
 def classifyBarCharacterSymbol(

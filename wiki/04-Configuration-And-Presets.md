@@ -54,33 +54,35 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Config.py`)
-- **Graphify Community Membership**: `Community 4`, `Community 9`, `Community 13`, `Community 15`, `Community 23`, `Community 30`, `Community 36`, `Community 45`, `Community 86`, `Community 90`, `Community 102`, `Community 118`
-- **Live AST Footprint**: `19` Graphify symbol nodes, `867` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 7`, `Community 16`, `Community 19`, `Community 36`, `Community 50`, `Community 92`, `Community 101`, `Community 138`, `Community 148`, `Community 158`, `Community 172`, `Community 191`, `Community 197`
+- **Live AST Footprint**: `35` Graphify symbol nodes, `1832` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py (20)"]
-    UP_engine_ropetree_RopeCoordinator_py["RopeCoordinator.py (18)"]
-    UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (15)"]
-    UP_engine_spectral_CQTNMF_py["CQTNMF.py (15)"]
-    UP_engine_Pipeline_py["Pipeline.py (14)"]
-    UP_engine_calibration_OracleTemplates_py["OracleTemplates.py (14)"]
+    UP_engine_CLI_py["CLI.py (28)"]
+    UP_engine_ropetree_RopeCoordinator_py["RopeCoordinator.py (20)"]
+    UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (19)"]
+    UP_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py (19)"]
+    UP_engine_calibration_OracleTemplates_py["OracleTemplates.py (18)"]
+    UP_engine_synthesis_DynamicMixerSolver_py["DynamicMixerSolver.py (16)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_Config_py["Config.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (15)"]
+    DN_engine_SchemaBase_py["SchemaBase.py (10)"]
+    DN_engine_Schema_py["Schema.py (3)"]
   end
-  UP_engine_synthesis_BusOuterLoop_py --> OW_engine_Config_py
+  UP_engine_CLI_py --> OW_engine_Config_py
   UP_engine_ropetree_RopeCoordinator_py --> OW_engine_Config_py
   UP_engine_ropetree_HybridRefiner_py --> OW_engine_Config_py
-  UP_engine_spectral_CQTNMF_py --> OW_engine_Config_py
-  UP_engine_Pipeline_py --> OW_engine_Config_py
+  UP_engine_synthesis_BusOuterLoop_py --> OW_engine_Config_py
   UP_engine_calibration_OracleTemplates_py --> OW_engine_Config_py
+  UP_engine_synthesis_DynamicMixerSolver_py --> OW_engine_Config_py
+  OW_engine_Config_py --> DN_engine_SchemaBase_py
   OW_engine_Config_py --> DN_engine_Schema_py
 ```
 
@@ -88,73 +90,74 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/synthesis/BusOuterLoop.py` | `20` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
-| `engine/ropetree/RopeCoordinator.py` | `18` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
-| `engine/ropetree/HybridRefiner.py` | `15` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
-| `engine/spectral/CQTNMF.py` | `15` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
+| `engine/CLI.py` | `28` | [03-CLI-Reference](03-CLI-Reference.md) |
+| `engine/ropetree/RopeCoordinator.py` | `20` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
+| `engine/ropetree/HybridRefiner.py` | `19` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
+| `engine/synthesis/BusOuterLoop.py` | `19` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/calibration/OracleTemplates.py` | `18` | [10-Oracle-Templates-And-Shifted-CQT](10-Oracle-Templates-And-Shifted-CQT.md) |
+| `engine/synthesis/DynamicMixerSolver.py` | `16` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
+| `engine/calibration/MuseScoreOracle.py` | `15` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
 | `engine/Pipeline.py` | `14` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/calibration/OracleTemplates.py` | `14` | [10-Oracle-Templates-And-Shifted-CQT](10-Oracle-Templates-And-Shifted-CQT.md) |
-| `engine/synthesis/DynamicMixerSolver.py` | `14` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
-| `engine/calibration/MuseScoreOracle.py` | `13` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
-| `engine/CLI.py` | `9` | [03-CLI-Reference](03-CLI-Reference.md) |
-| `engine/PipelineRefinement.py` | `9` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/synthesis/BusPhysics.py` | `13` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/dna/Benchmark.py` | `11` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
+| `engine/dna/CorpusBuilder.py` | `11` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
+| `engine/dna/LaplaceShard.py` | `11` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
+| `engine/coupled/CoupledGraphRunner.py` | `10` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| `engine/spectral/CQTNMF.py` | `10` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
+| `engine/synthesis/BusRobGate.py` | `10` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/synthesis/ResidualEvaluator.py` | `10` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/dna/BarPacker.py` | `9` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
+| `engine/export/MusicXMLWriter.py` | `9` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
+| `engine/ingress/CodecProfile.py` | `9` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
+| `engine/spectral/NMFActivationDecoder.py` | `9` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
+| `engine/synthesis/ArticulationFSM.py` | `9` | [35-Articulation-FSM-Lookahead](35-Articulation-FSM-Lookahead.md) |
+| `engine/synthesis/BusInnerSolver.py` | `9` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/PipelineFrontend.py` | `8` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/coupled/CoupledGraphRunner.py` | `8` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
-| `engine/dna/Benchmark.py` | `8` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
-| `engine/ingress/CodecProfile.py` | `8` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
-| `engine/synthesis/ArticulationFSM.py` | `8` | [35-Articulation-FSM-Lookahead](35-Articulation-FSM-Lookahead.md) |
-| `engine/synthesis/BusInnerSolver.py` | `8` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
-| `engine/synthesis/BusPhysics.py` | `8` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
-| `engine/synthesis/ResidualEvaluator.py` | `8` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
-| `engine/PipelineRMSExport.py` | `7` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/conductor/ConductorPass.py` | `7` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
-| `engine/dna/CorpusBuilder.py` | `7` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
-| `engine/dna/LaplaceShard.py` | `7` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
-| `engine/spectral/GaussNewtonSolver.py` | `7` | [25-Continuous-Gauss-Newton-Optimizer](25-Continuous-Gauss-Newton-Optimizer.md) |
-| `engine/synthesis/BusFeatureExtract.py` | `7` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
-| `engine/synthesis/BusRobGate.py` | `7` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/conductor/ConductorPass.py` | `8` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
+| `engine/ropetree/SliceCandidateProposer.py` | `8` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `15` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/SchemaBase.py` | `10` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `3` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 
 ### Verifying Test Suites (`tests/`)
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
-| `tests/test_unit1g_full_fase1_winter_wind.py` | `23` |
-| `tests/test_real_world_blind_benchmarks.py` | `17` |
-| `tests/test_dna_part_d.py` | `14` |
-| `tests/test_sprint8_tuning_detail_codec.py` | `14` |
-| `tests/test_unit1e_hybrid_ropetree_dna_loop.py` | `13` |
-| `tests/test_unit1f_form_and_concert_engraving.py` | `13` |
-| `tests/test_internal_dry_grid_subtraction_dual.py` | `12` |
-| `tests/test_s01_hygiene_bugs_polar.py` | `12` |
-| `tests/test_wp1_stateless_dual_sphere.py` | `12` |
-| `tests/test_wp3_dual_clock_bus.py` | `12` |
-| `tests/test_gate4_piano_e2e.py` | `11` |
-| `tests/test_gate5_neural_orchestra.py` | `11` |
-| `tests/test_conductor_rtree.py` | `10` |
-| `tests/test_dna_part_e_benchmark.py` | `10` |
-| `tests/test_rope_tree.py` | `10` |
-| `tests/test_sprint6_zero_loss_quantizer.py` | `10` |
-| `tests/test_transition_step3_sphere_and_musescore_adapter.py` | `10` |
-| `tests/test_transition_step5_dual_winter_wind_full.py` | `10` |
-| `tests/test_unit1a_ingress_hall_tuning_codec.py` | `10` |
-| `tests/conftest.py` | `9` |
-| `tests/test_all_features_and_byok_isolated.py` | `9` |
-| `tests/test_s09_5b_engraving_urtext_dynamics.py` | `9` |
-| `tests/test_s13_wp_n5b_fixes_and_hygiene.py` | `9` |
-| `tests/test_stage3b_heatmap_and_ensemble.py` | `9` |
-| `tests/test_dynamic_mixer_solver.py` | `8` |
+| `tests/test_config_contracts.py` | `52` |
+| `tests/test_bus_discrete_refiner_unit.py` | `34` |
+| `tests/test_detail_store_contracts.py` | `32` |
+| `tests/test_bus_physics_unit.py` | `30` |
+| `tests/test_bus_missing_note_unit.py` | `26` |
+| `tests/test_cqtnmf_unit.py` | `26` |
+| `tests/test_bus_feature_extract_unit.py` | `24` |
+| `tests/test_pipeline_frontend_contracts.py` | `24` |
+| `tests/test_bus_outer_loop_unit.py` | `23` |
+| `tests/test_rope_coordinator_unit.py` | `21` |
+| `tests/test_bus_inner_solver_unit.py` | `18` |
+| `tests/test_coupled_runner_coherence.py` | `18` |
+| `tests/test_pipeline_refinement_contracts.py` | `18` |
+| `tests/test_bus_rob_gate_unit.py` | `16` |
+| `tests/test_hybrid_refiner_unit.py` | `16` |
+| `tests/test_dynamic_mixer_solver.py` | `15` |
+| `tests/test_pipeline_contracts.py` | `15` |
+| `tests/test_s01_hygiene_bugs_polar.py` | `15` |
+| `tests/test_urtext_track_builder_unit.py` | `15` |
+| `tests/test_conductor_rtree.py` | `14` |
+| `tests/test_real_world_blind_benchmarks.py` | `14` |
+| `tests/test_score_part_routing.py` | `14` |
+| `tests/test_hot_spectral_db_unit.py` | `13` |
+| `tests/test_slice_candidate_proposer_unit.py` | `13` |
+| `tests/test_sprint8_tuning_detail_codec.py` | `13` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Config.py` | `engine.Config` | `253` | `8` | `C86` | `867` | `6` | `11` | `4` / `1` |
+| `engine/Config.py` | `engine.Config` | `460` | `13` | `C92` | `1832` | `6` | `11` | `4` / `5` |
 
 ### `engine/Config.py`
 
@@ -162,158 +165,180 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `PROJECT_ROOT` | `L14` | `Path(__file__).resolve().parent.parent` |
-| `DATA_DIR` | `L15` | `PROJECT_ROOT / 'data'` |
-| `PRESETS_DIR` | `L16` | `DATA_DIR / 'instrumentation_presets'` |
-| `REFERENCE_SCORES_DIR` | `L17` | `DATA_DIR / 'reference_scores'` |
-| `DEFAULT_CALIBRATION_DB` | `L18` | `DATA_DIR / 'calibration.sqlite'` |
-| `DEFAULT_DNA_UNIVERSE_DB` | `L19` | `DATA_DIR / 'dna_universe.smmdna'` |
+| `PROJECT_ROOT` | `L16` | `Path(__file__).resolve().parent.parent` |
+| `DATA_DIR` | `L17` | `PROJECT_ROOT / 'data'` |
+| `PRESETS_DIR` | `L18` | `DATA_DIR / 'instrumentation_presets'` |
+| `REFERENCE_SCORES_DIR` | `L19` | `DATA_DIR / 'reference_scores'` |
+| `DEFAULT_CALIBRATION_DB` | `L20` | `DATA_DIR / 'calibration.sqlite'` |
+| `DEFAULT_DNA_UNIVERSE_DB` | `L21` | `DATA_DIR / 'dna_universe.smmdna'` |
 
 #### Classes & Complete Data Contracts
 
-##### `CQTConfig(CamelModel)` (`L115`)
+##### `CQTConfig(FrozenCamelModel)` (`L209`)
 
 | Field | Type | Default |
 |---|---|---|
-| `sampleRate` | `int` | `44100` |
-| `hopLength` | `int` | `512` |
-| `fminMidi` | `int` | `21` |
-| `fmaxMidi` | `int` | `108` |
-| `binsPerOctave` | `int` | `36` |
+| `sampleRate` | `int` | `Field(default=44100, gt=0)` |
+| `hopLength` | `int` | `Field(default=512, gt=0)` |
+| `fminMidi` | `int` | `Field(default=21, ge=0, le=127)` |
+| `fmaxMidi` | `int` | `Field(default=108, ge=0, le=127)` |
+| `binsPerOctave` | `int` | `Field(default=36, ge=12)` |
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `nBins` | **public** | `L123` | `1` | `() -> int` | - |
-| `frameDurationSec` | **public** | `L128` | `1` | `() -> float` | - |
+| `_validateCqtBounds` | internal | `L217` | `4` | `() -> CQTConfig` | - |
+| `nBins` | **public** | `L236` | `1` | `() -> int` | - |
+| `frameDurationSec` | **public** | `L241` | `1` | `() -> float` | - |
 
-##### `StructureConfig(CamelModel)` (`L132`)
-
-| Field | Type | Default |
-|---|---|---|
-| `silenceMinDurationSec` | `float` | `1.5` |
-| `silenceThresholdDbfs` | `float` | `-50.0` |
-| `minSegmentDurationSec` | `float` | `1.0` |
-| `defaultBpm` | `float` | `100.0` |
-| `bpmMin` | `float` | `48.0` |
-| `bpmMax` | `float` | `180.0` |
-| `windowOverlapHopBeats` | `int` | `1` |
-
-##### `CalibrationConfig(CamelModel)` (`L142`)
+##### `StructureConfig(CamelModel)` (`L245`)
 
 | Field | Type | Default |
 |---|---|---|
-| `probeBpm` | `float` | `60.0` |
-| `noteDurationBeats` | `int` | `2` |
-| `tailRestBeats` | `int` | `2` |
-| `pitchStepSemitones` | `int` | `1` |
-| `probeDynamic` | `Literal['pp', 'p', 'mp', 'mf', 'f', 'ff']` | `'mf'` |
-| `youtubeCodec` | `Literal['none', 'youtube_opus128', 'youtube_aac128', 'social_lossy_mix']` | `'youtube_opus128'` |
+| `silenceMinDurationSec` | `float` | `Field(default=1.5, gt=0.0)` |
+| `silenceThresholdDbfs` | `float` | `Field(default=-50.0, le=0.0)` |
+| `minSegmentDurationSec` | `float` | `Field(default=1.0, gt=0.0)` |
+| `defaultBpm` | `float` | `Field(default=100.0, gt=0.0)` |
+| `bpmMin` | `float` | `Field(default=48.0, gt=0.0)` |
+| `bpmMax` | `float` | `Field(default=180.0, gt=0.0)` |
+| `windowOverlapHopBeats` | `int` | `Field(default=1, ge=1)` |
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_validateTempoRange` | internal | `L255` | `3` | `() -> StructureConfig` | - |
+
+##### `_OwnerRef` (`L265`) — Non-propagating weakref carrier so deepcopy/model_copy never aliases the original parent.
+
+| Field | Type | Default |
+|---|---|---|
+| `__slots__` | `tuple` | `('ref',)` |
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `__init__` | **public** | `L270` | `1` | `(owner) -> None` | - |
+| `__deepcopy__` | **public** | `L273` | `1` | `(memo) -> None` | - |
+
+##### `CalibrationConfig(CamelModel)` (`L277`)
+
+| Field | Type | Default |
+|---|---|---|
+| `probeBpm` | `float` | `Field(default=60.0, gt=0.0)` |
+| `noteDurationBeats` | `int` | `Field(default=2, ge=1, le=4)` |
+| `tailRestBeats` | `int` | `Field(default=2, ge=1, le=4)` |
+| `pitchStepSemitones` | `int` | `Field(default=1, ge=1, le=24)` |
+| `probeDynamic` | `DynamicLevel` | `'mf'` |
+| `youtubeCodec` | `CodecProfileName` | `'youtube_opus128'` |
 | `calibrationDbPath` | `Path` | `DEFAULT_CALIBRATION_DB` |
+| `_ownerRef` | `_OwnerRef \| None` | `PrivateAttr(default=None)` |
 
-##### `NMFConfig(CamelModel)` (`L152`)
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `__setattr__` | **public** | `L287` | `5` | `(name, value) -> None` | - |
+
+##### `NMFConfig(CamelModel)` (`L296`)
 
 | Field | Type | Default |
 |---|---|---|
-| `nIter` | `int` | `80` |
-| `sparsityL1` | `float` | `0.05` |
-| `noiseBasisCols` | `int` | `2` |
-| `activationRelThreshold` | `float` | `0.28` |
-| `activationAbsFloor` | `float` | `0.015` |
-| `instrumentActivityRatio` | `float` | `0.09` |
-| `minNoteDurationSec` | `float` | `0.1` |
-| `mergeGapSec` | `float` | `0.08` |
-| `maxPolyphonyPerInstrument` | `int` | `2` |
+| `nIter` | `int` | `Field(default=80, ge=1)` |
+| `sparsityL1` | `float` | `Field(default=0.05, ge=0.0)` |
+| `noiseBasisCols` | `int` | `Field(default=2, ge=0)` |
+| `activationRelThreshold` | `float` | `Field(default=0.28, gt=0.0, le=1.0)` |
+| `activationAbsFloor` | `float` | `Field(default=0.015, ge=0.0)` |
+| `instrumentActivityRatio` | `float` | `Field(default=0.09, ge=0.0, le=1.0)` |
+| `minNoteDurationSec` | `float` | `Field(default=0.04, gt=0.0)` |
+| `mergeGapSec` | `float` | `Field(default=0.08, ge=0.0)` |
+| `maxPolyphonyPerInstrument` | `int` | `Field(default=2, ge=1)` |
 | `enableLowRegisterAnchor` | `bool` | `True` |
 | `enableTopDownPeeling` | `bool` | `True` |
-| `seedMidiBoost` | `float` | `2.0` |
+| `seedMidiBoost` | `float` | `Field(default=2.0, ge=0.0)` |
 
-##### `RopeTreeConfig(CamelModel)` (`L167`)
-
-| Field | Type | Default |
-|---|---|---|
-| `barsPerSlice` | `int` | `2` |
-| `soloDensityThreshold` | `float` | `0.25` |
-| `tuttiDensityThreshold` | `float` | `0.55` |
-| `residualDirtyThreshold` | `float` | `0.3` |
-| `maxLoopIterations` | `int` | `3` |
-| `minResidualImprovement` | `float` | `0.015` |
-| `beamWidth` | `int` | `4` |
-| `priorWeight` | `float` | `0.15` |
-
-##### `SynthesisConfig(CamelModel)` (`L178`)
+##### `RopeTreeConfig(CamelModel)` (`L311`)
 
 | Field | Type | Default |
 |---|---|---|
-| `mixerRidgeLambda` | `float` | `0.08` |
-| `mixerGainMin` | `float` | `0.25` |
-| `mixerGainMax` | `float` | `2.5` |
-| `mixerBypassTolerance` | `float` | `0.12` |
-| `staccatoRatioMax` | `float` | `0.5` |
-| `legatoRatioMin` | `float` | `0.88` |
-| `legatoRatioMax` | `float` | `1.18` |
-| `tenutoRatioMin` | `float` | `0.72` |
-| `appoggiaturaMaxSec` | `float` | `0.08` |
-| `accentVelocityMin` | `int` | `105` |
+| `barsPerSlice` | `int` | `Field(default=2, ge=1)` |
+| `soloDensityThreshold` | `float` | `Field(default=0.25, ge=0.0, le=1.0)` |
+| `tuttiDensityThreshold` | `float` | `Field(default=0.55, ge=0.0, le=1.0)` |
+| `residualDirtyThreshold` | `float` | `Field(default=0.3, ge=0.0, le=1.0)` |
+| `maxLoopIterations` | `int` | `Field(default=3, ge=1)` |
+| `minResidualImprovement` | `float` | `Field(default=0.015, ge=0.0)` |
+| `beamWidth` | `int` | `Field(default=4, ge=1)` |
+| `priorWeight` | `float` | `Field(default=0.15, ge=0.0)` |
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_validateDensityThresholds` | internal | `L322` | `2` | `() -> RopeTreeConfig` | - |
+
+##### `SynthesisConfig(CamelModel)` (`L331`)
+
+| Field | Type | Default |
+|---|---|---|
+| `mixerRidgeLambda` | `float` | `Field(default=0.08, ge=0.0)` |
+| `mixerGainMin` | `float` | `Field(default=0.25, gt=0.0)` |
+| `mixerGainMax` | `float` | `Field(default=2.5, gt=0.0)` |
+| `mixerBypassTolerance` | `float` | `Field(default=0.12, ge=0.0)` |
+| `staccatoRatioMax` | `float` | `Field(default=0.5, gt=0.0)` |
+| `legatoRatioMin` | `float` | `Field(default=0.88, gt=0.0)` |
+| `legatoRatioMax` | `float` | `Field(default=1.18, gt=0.0)` |
+| `tenutoRatioMin` | `float` | `Field(default=0.72, gt=0.0)` |
+| `appoggiaturaMaxSec` | `float` | `Field(default=0.08, gt=0.0)` |
+| `accentVelocityMin` | `int` | `Field(default=105, ge=1, le=127)` |
 | `renderDirtySlices` | `bool` | `True` |
 
-##### `ConductorConfig(CamelModel)` (`L192`)
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_validateSynthesisBounds` | internal | `L345` | `3` | `() -> SynthesisConfig` | - |
+
+##### `ConductorConfig(CamelModel)` (`L357`)
 
 | Field | Type | Default |
 |---|---|---|
-| `timeCircleBeats` | `float` | `4.0` |
-| `familyPromotionMinRatio` | `float` | `0.6` |
-| `hairpinMinNotes` | `int` | `3` |
-| `hairpinMinStepDelta` | `int` | `2` |
-| `tempoCurveMinSlope` | `float` | `0.14` |
-| `dpGridSwitchPenalty` | `float` | `0.025` |
+| `timeCircleBeats` | `float` | `Field(default=4.0, gt=0.0)` |
+| `familyPromotionMinRatio` | `float` | `Field(default=0.6, gt=0.0, le=1.0)` |
+| `hairpinMinNotes` | `int` | `Field(default=3, ge=2)` |
+| `hairpinMinStepDelta` | `int` | `Field(default=2, ge=1)` |
+| `tempoCurveMinSlope` | `float` | `Field(default=0.14, gt=0.0)` |
+| `dpGridSwitchPenalty` | `float` | `Field(default=0.025, ge=0.0)` |
 | `enableConductorPass` | `bool` | `True` |
 | `enableDpQuantizer` | `bool` | `True` |
 
-##### `RefinerConfig(CamelModel)` (`L203`)
-
-| Field | Type | Default |
-|---|---|---|
-| `enabled` | `bool` | `False` |
-| `provider` | `Literal['auto', 'deepseek', 'openai', 'gemini', 'anthropic', 'generic', 'none']` | `'auto'` |
-| `model` | `str \| None` | `None` |
-| `baseUrl` | `str \| None` | `None` |
-| `timeoutSec` | `float` | `120.0` |
-| `maxFlaggedBars` | `int` | `8` |
-| `temperature` | `float` | `0.15` |
-
-##### `DNAUniverseConfig(CamelModel)` (`L213`)
+##### `DNAUniverseConfig(CamelModel)` (`L368`)
 
 | Field | Type | Default |
 |---|---|---|
 | `universeDbPath` | `Path` | `DEFAULT_DNA_UNIVERSE_DB` |
-| `codecProfile` | `Literal['none', 'youtube_opus128', 'youtube_aac128', 'social_lossy_mix']` | `'youtube_opus128'` |
-| `piecesPerStyle` | `int` | `4` |
-| `barsPerPiece` | `int` | `16` |
+| `codecProfile` | `CodecProfileName` | `'youtube_opus128'` |
+| `piecesPerStyle` | `int` | `Field(default=4, ge=1)` |
+| `barsPerPiece` | `int` | `Field(default=16, ge=1)` |
 | `autoFetchExternal` | `bool` | `True` |
 | `downloadLiveAudio` | `bool` | `True` |
 | `enableDnaBridge` | `bool` | `True` |
-| `vebCandidateRadius` | `int` | `24` |
-| `topKMatches` | `int` | `8` |
+| `vebCandidateRadius` | `int` | `Field(default=24, ge=1)` |
+| `topKMatches` | `int` | `Field(default=8, ge=1)` |
+| `_ownerRef` | `_OwnerRef \| None` | `PrivateAttr(default=None)` |
 
-##### `ExportConfig(CamelModel)` (`L225`)
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `__setattr__` | **public** | `L380` | `5` | `(name, value) -> None` | - |
+
+##### `ExportConfig(CamelModel)` (`L389`)
 
 | Field | Type | Default |
 |---|---|---|
-| `divisionsPerQuarter` | `int` | `24` |
-| `gridSubdivision` | `int` | `4` |
-| `minQuantizedBeats` | `float` | `0.25` |
-| `enableDualUrtextOutput` | `bool` | `True` |
-| `enableRedNoteImputation` | `bool` | `True` |
+| `divisionsPerQuarter` | `int` | `Field(default=24, ge=1)` |
+| `gridSubdivision` | `int` | `Field(default=4, ge=1)` |
+| `minQuantizedBeats` | `float` | `Field(default=0.125, gt=0.0)` |
+| `enableDualUrtextOutput` | `bool` | `False` |
+| `enableRedNoteImputation` | `bool` | `False` |
 | `redNotePlayback` | `Literal['off', 'on']` | `'off'` |
 | `applyMusescoreMixerAdapter` | `bool` | `False` |
 | `acousticStageBaseline` | `Literal['berlin_philharmonie', 'live_matched']` | `'berlin_philharmonie'` |
 | `externalVst3PluginPath` | `Path \| None` | `None` |
 
-##### `EngineConfig(CamelModel)` (`L237`)
+##### `EngineConfig(CamelModel)` (`L401`)
 
 | Field | Type | Default |
 |---|---|---|
-| `preset` | `str` | `'chamber_strings'` |
+| `preset` | `NonEmptyStr` | `'chamber_strings'` |
 | `cqt` | `CQTConfig` | `Field(default_factory=CQTConfig)` |
 | `structure` | `StructureConfig` | `Field(default_factory=StructureConfig)` |
 | `calibration` | `CalibrationConfig` | `Field(default_factory=CalibrationConfig)` |
@@ -321,22 +346,33 @@ flowchart LR
 | `ropetree` | `RopeTreeConfig` | `Field(default_factory=RopeTreeConfig)` |
 | `synthesis` | `SynthesisConfig` | `Field(default_factory=SynthesisConfig)` |
 | `conductor` | `ConductorConfig` | `Field(default_factory=ConductorConfig)` |
-| `refiner` | `RefinerConfig` | `Field(default_factory=RefinerConfig)` |
 | `dna` | `DNAUniverseConfig` | `Field(default_factory=DNAUniverseConfig)` |
-| `export` | `ExportConfig` | `Field(default_factory=lambda: ExportConfig(divisionsPerQuarter=24, gridSubdiv...` |
+| `export` | `ExportConfig` | `Field(default_factory=ExportConfig)` |
 | `musescorePath` | `Path \| None` | `None` |
 | `ffmpegPath` | `Path \| None` | `None` |
 | `transkunAdapterPath` | `Path \| None` | `None` |
+| `yourmt3AdapterPath` | `Path \| None` | `None` |
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_validateCrossConfig` | internal | `L418` | `8` | `() -> EngineConfig` | - |
+| `_bindCodecSync` | internal | `L446` | `1` | `() -> None` | - |
+| `__deepcopy__` | **public** | `L451` | `1` | `(memo) -> EngineConfig` | - |
+| `model_copy` | **public** | `L456` | `2` | `(*, update, deep) -> EngineConfig` | - |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_loadDotenv` | internal | `L22` | `6` | `(envPath) -> dict[str, str]` | - |
-| `resolveMusescorePath` | **public** | `L35` | `6` | `(explicit) -> Path` | - |
-| `resolveFfmpegPath` | **public** | `L65` | `8` | `(explicit) -> Path` | - |
-| `resolveFfprobePath` | **public** | `L88` | `6` | `(ffmpegPath) -> Path \| None` | - |
-| `loadPreset` | **public** | `L99` | `4` | `(presetNameOrPath) -> InstrumentationPreset` | - |
+| `_parseDotenvValue` | internal | `L33` | `13` | `(rawVal) -> str` | - |
+| `_loadDotenv` | internal | `L62` | `12` | `(envPath, allowedKeys) -> dict[str, str]` | - |
+| `_loadProjectEnvKeys` | internal | `L87` | `1` | `(allowedKeys) -> dict[str, str]` | - |
+| `_resolveCandidateBinary` | internal | `L93` | `8` | `(candidate) -> Path \| None` | - |
+| `_resolveExplicitBinary` | internal | `L111` | `2` | `(explicit, toolName) -> Path` | - |
+| `resolveMusescorePath` | **public** | `L118` | `5` | `(explicit) -> Path` | - |
+| `resolveFfmpegPath` | **public** | `L145` | `5` | `(explicit) -> Path` | - |
+| `resolveFfprobePath` | **public** | `L165` | `13` | `(ffmpegPath) -> Path \| None` | - |
+| `loadPreset` | **public** | `L193` | `4` | `(presetNameOrPath) -> InstrumentationPreset` | - |
 
 ---
 
