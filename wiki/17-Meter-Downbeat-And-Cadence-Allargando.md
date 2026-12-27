@@ -30,7 +30,7 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `3` module(s) (`BarGridSSOT.py, ClosingCadenceAligner.py, MeterTempoMap.py`)
-- **Graphify Community Membership**: `Community 7`, `Community 15`, `Community 29`, `Community 30`, `Community 73`, `Community 76`, `Community 119`, `Community 147`, `Community 153`, `Community 169`
+- **Graphify Community Membership**: `Community 8`, `Community 15`, `Community 24`, `Community 119`, `Community 153`, `Community 160`, `Community 189`
 - **Live AST Footprint**: `54` Graphify symbol nodes, `592` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -123,8 +123,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/BarGridSSOT.py` | `engine.structure.BarGridSSOT` | `341` | `11` | `C15` | `300` | `0` | `1` | `10` / `6` |
-| `engine/structure/ClosingCadenceAligner.py` | `engine.structure.ClosingCadenceAligner` | `123` | `15` | `C147` | `44` | `0` | `0` | `0` / `6` |
+| `engine/structure/BarGridSSOT.py` | `engine.structure.BarGridSSOT` | `341` | `11` | `C189` | `300` | `0` | `1` | `10` / `6` |
+| `engine/structure/ClosingCadenceAligner.py` | `engine.structure.ClosingCadenceAligner` | `123` | `15` | `C153` | `44` | `0` | `0` | `0` / `6` |
 | `engine/structure/MeterTempoMap.py` | `engine.structure.MeterTempoMap` | `540` | `13` | `C153` | `248` | `2` | `0` | `0` / `28` |
 
 ### `engine/structure/BarGridSSOT.py`

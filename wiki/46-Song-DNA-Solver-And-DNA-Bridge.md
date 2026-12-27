@@ -30,7 +30,7 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `3` module(s) (`Benchmark.py, DNABridge.py, DNASolver.py`)
-- **Graphify Community Membership**: `Community 7`, `Community 8`, `Community 33`, `Community 105`
+- **Graphify Community Membership**: `Community 8`, `Community 33`, `Community 105`
 - **Live AST Footprint**: `74` Graphify symbol nodes, `766` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

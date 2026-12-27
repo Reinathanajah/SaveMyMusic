@@ -37,7 +37,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `3` module(s) (`GridGateRules.py, GridViterbiDP.py, __init__.py`)
-- **Graphify Community Membership**: `Community 107`, `Community 124`, `Community 140`, `Community 155`
+- **Graphify Community Membership**: `Community 107`, `Community 140`, `Community 187`
 - **Live AST Footprint**: `45` Graphify symbol nodes, `371` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -125,7 +125,7 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/conductor/GridGateRules.py` | `engine.conductor.GridGateRules` | `310` | `15` | `C140` | `148` | `6` | `0` | `0` / `24` |
 | `engine/conductor/GridViterbiDP.py` | `engine.conductor.GridViterbiDP` | `470` | `15` | `C140` | `201` | `3` | `0` | `4` / `14` |
-| `engine/conductor/__init__.py` | `engine.conductor` | `49` | `0` | `C155` | `22` | `0` | `0` | `0` / `0` |
+| `engine/conductor/__init__.py` | `engine.conductor` | `49` | `0` | `C187` | `22` | `0` | `0` | `0` / `0` |
 
 ### `engine/conductor/GridGateRules.py`
 

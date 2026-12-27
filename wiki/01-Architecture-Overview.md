@@ -65,7 +65,7 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `3` module(s) (`__init__.py, DeTailBasis.py, OracleProbeXml.py`)
-- **Graphify Community Membership**: `Community 5`, `Community 40`, `Community 42`, `Community 71`, `Community 184`, `Community 211`
+- **Graphify Community Membership**: `Community 3`, `Community 30`, `Community 40`, `Community 45`, `Community 71`
 - **Live AST Footprint**: `24` Graphify symbol nodes, `194` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -143,8 +143,8 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/__init__.py` | `engine` | `3` | `0` | `C71` | `1` | `0` | `0` | `0` / `0` |
-| `engine/calibration/DeTailBasis.py` | `engine.calibration.DeTailBasis` | `267` | `10` | `C184` | `136` | `4` | `1` | `0` / `8` |
-| `engine/calibration/OracleProbeXml.py` | `engine.calibration.OracleProbeXml` | `200` | `10` | `C42` | `57` | `4` | `0` | `1` / `7` |
+| `engine/calibration/DeTailBasis.py` | `engine.calibration.DeTailBasis` | `267` | `10` | `C40` | `136` | `4` | `1` | `0` / `8` |
+| `engine/calibration/OracleProbeXml.py` | `engine.calibration.OracleProbeXml` | `200` | `10` | `C45` | `57` | `4` | `0` | `1` / `7` |
 
 ### `engine/__init__.py`
 

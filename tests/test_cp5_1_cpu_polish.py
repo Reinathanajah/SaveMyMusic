@@ -11,7 +11,7 @@ from engine.conductor.SymbolicLexicon import solveSymbolicRegimeSpans
 from engine.conductor.TempoWaveSmoother import _solveGlobalPrintedDynamics
 from engine.conductor.VoiceSlotFillHelpers import _applyGouldBeatUnitStaccatoPass
 from engine.evaluation.EngravingForensicGate import evaluateEngravingForensics
-from engine.export.EngravingLayoutPass import planGrandStaffBarClefs, planMidMeasureClefs
+from engine.export.EngravingLayoutPass import computePrintedKeyChanges, planGrandStaffBarClefs, planMidMeasureClefs
 from engine.export.MeasureXMLEmitter import _emitVoiceMeasure
 from engine.export.WedgeDirectionPlanner import planWedgeMaps
 from engine.Schema import CandidateNoteGraph, HairpinEvent, NoteEvent, QuantizedSlot
@@ -288,3 +288,45 @@ def test_cp5_1_rms_calibrator_syncs_beat_playback_dynamics_by_instrument() -> No
     calG, rep = calibrateBeatDynamicsClosedLoopRms(g, liveAudio, synAudio, loadPreset("solo_piano"), sampleRate=sr)
     assert rep.dynamicLevelsChanged > 0
     assert calG.beatPlaybackDynamicsByInstrument["piano_rh"] == calG.beatPlaybackDynamics
+
+
+def test_cp5_2_bass_octave_adjacent_to_wide_chord_and_beat0_subbeat_clef_and_key_bridge() -> None:
+    raw = [
+        RawPianoNote(midiPitch=76, onsetSec=0.00, offsetSec=0.08, velocity=95),
+        RawPianoNote(midiPitch=88, onsetSec=0.00, offsetSec=0.08, velocity=95),
+        RawPianoNote(midiPitch=32, onsetSec=0.14, offsetSec=0.22, velocity=95),
+        RawPianoNote(midiPitch=44, onsetSec=0.14, offsetSec=0.22, velocity=95),
+        RawPianoNote(midiPitch=31, onsetSec=0.26, offsetSec=0.34, velocity=95),
+        RawPianoNote(midiPitch=43, onsetSec=0.26, offsetSec=0.34, velocity=95),
+        RawPianoNote(midiPitch=30, onsetSec=0.38, offsetSec=0.46, velocity=95),
+        RawPianoNote(midiPitch=42, onsetSec=0.38, offsetSec=0.46, velocity=95),
+        RawPianoNote(midiPitch=50, onsetSec=0.38, offsetSec=0.46, velocity=95),
+        RawPianoNote(midiPitch=59, onsetSec=0.38, offsetSec=0.46, velocity=95),
+        RawPianoNote(midiPitch=76, onsetSec=0.52, offsetSec=0.60, velocity=95),
+        RawPianoNote(midiPitch=88, onsetSec=0.52, offsetSec=0.60, velocity=95),
+    ]
+    split = splitPianoHandsDp(raw)
+    bassOctTops = [n for n in split if n.midiPitch in (44, 43)]
+    assert all(n.instrumentId == "piano_lh" for n in bassOctTops), f"Deep bass octave stolen by RH: {bassOctTops}"
+
+    evtsB0 = [
+        (0, 16, 40, False, False, "ff", "none", 104, False),
+        (0, 16, 44, False, False, "ff", "none", 104, False),
+        (0, 16, 47, False, False, "ff", "none", 104, False),
+        (0, 16, 52, False, False, "ff", "none", 104, False),
+        (16, 24, 87, False, False, "ff", "none", 104, False),
+        (24, 28, 86, False, False, "ff", "none", 104, False),
+        (24, 28, 74, False, False, "ff", "none", 104, False),
+        (28, 32, 85, False, False, "ff", "none", 104, False),
+    ]
+    midClefs = planMidMeasureClefs(evtsB0, startClef=("F", "4"), measureDivs=96, divisions=24, nextBarClef=("F", "4"))
+    assert midClefs.get(16) == ("G", "2"), f"Expected Beat-0 sub-beat treble switch at div=16 before Eb6, got {midClefs}"
+
+    lk = {m: (0, "minor") for m in range(1, 34)}
+    lk.update({m: (3, "major") for m in range(34, 80)})
+    lk.update({m: (0, "minor") for m in range(80, 88)})
+    lk.update({88: (-1, "minor"), 89: (-1, "minor")})
+    lk.update({m: (0, "minor") for m in range(90, 98)})
+    lk.update({m: (3, "major") for m in range(98, 120)})
+    pKeys = computePrintedKeyChanges(lk, totalMeasures=119, globalKey=(3, "major"), ctEff=0.65)
+    assert pKeys.get(34) == (3, "major") and pKeys.get(80) == (0, "minor") and pKeys.get(98) == (3, "major"), f"Missed 3#->0#->3# key return: {pKeys}"

@@ -32,7 +32,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`ConductorPass.py, RTree2D.py`)
-- **Graphify Community Membership**: `Community 120`, `Community 131`, `Community 155`, `Community 170`, `Community 172`, `Community 187`
+- **Graphify Community Membership**: `Community 170`, `Community 187`
 - **Live AST Footprint**: `47` Graphify symbol nodes, `406` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -89,8 +89,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/ConductorPass.py` | `engine.conductor.ConductorPass` | `548` | `15` | `C131` | `241` | `3` | `2` | `1` / `20` |
-| `engine/conductor/RTree2D.py` | `engine.conductor.RTree2D` | `305` | `11` | `C120` | `165` | `1` | `4` | `1` / `1` |
+| `engine/conductor/ConductorPass.py` | `engine.conductor.ConductorPass` | `548` | `15` | `C187` | `241` | `3` | `2` | `1` / `20` |
+| `engine/conductor/RTree2D.py` | `engine.conductor.RTree2D` | `305` | `11` | `C187` | `165` | `1` | `4` | `1` / `1` |
 
 ### `engine/conductor/ConductorPass.py`
 

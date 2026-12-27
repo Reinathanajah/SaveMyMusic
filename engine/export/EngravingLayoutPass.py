@@ -53,6 +53,31 @@ def estimateChromaticTension(graph: CandidateNoteGraph) -> float:
     return min(1.0, switches / max(1.0, float(len(ordered) - 1)))
 
 
+def _extendedKeyRunEnd(
+    seq: list[tuple[int, str]], mIdx: int, totalMeasures: int, candFifths: int, curFifths: int, globalFifths: int,
+) -> tuple[int, int]:
+    runEnd = mIdx + 1
+    while runEnd < totalMeasures and seq[runEnd][0] == candFifths:
+        runEnd += 1
+    if abs(candFifths - curFifths) < 2 and candFifths != globalFifths:
+        return runEnd, runEnd - mIdx
+    candCnt = runEnd - mIdx
+    pos = runEnd
+    while pos < totalMeasures:
+        gapEnd = pos
+        while gapEnd < totalMeasures and (gapEnd - pos) < 2 and seq[gapEnd][0] != candFifths and seq[gapEnd][0] != curFifths:
+            gapEnd += 1
+        if gapEnd >= totalMeasures or seq[gapEnd][0] != candFifths:
+            break
+        nxtEnd = gapEnd + 1
+        while nxtEnd < totalMeasures and seq[nxtEnd][0] == candFifths:
+            nxtEnd += 1
+        candCnt += nxtEnd - gapEnd
+        runEnd = nxtEnd
+        pos = nxtEnd
+    return runEnd, candCnt
+
+
 def computePrintedKeyChanges(
     barLocalKeys: dict[int, tuple[int, str]],
     totalMeasures: int,
@@ -83,11 +108,9 @@ def computePrintedKeyChanges(
         if candFifths == curFifths:
             mIdx += 1
             continue
-        runEnd = mIdx + 1
-        while runEnd < totalMeasures and seq[runEnd][0] == candFifths:
-            runEnd += 1
+        runEnd, candCnt = _extendedKeyRunEnd(seq, mIdx, totalMeasures, candFifths, curFifths, globalKey[0])
         reqRun = _requiredKeyRunBars(candFifths, curFifths, globalKey[0], runEnd, totalMeasures, minRun, dnaCt)
-        if (runEnd - mIdx) >= reqRun:
+        if candCnt >= reqRun:
             printed[mIdx + 1] = (candFifths, candMode)
             curFifths = candFifths
         mIdx = runEnd
@@ -309,6 +332,19 @@ def _findSubBeatExtremeClefSwitch(
     return None
 
 
+def _findBeatClefSwitch(
+    b: int, nBeats: int, divisions: int, byBeat: dict[int, list[int]], evtsByBeat: dict[int, list[tuple[int, int]]],
+    curClef: tuple[str, str], nextBarClef: tuple[str, str] | None,
+) -> tuple[int, tuple[str, str]] | None:
+    if b >= 1:
+        cand = _beatNeedsClefSwitch(byBeat.get(b, []), curClef)
+        if cand is not None and _beatConfirmsMidClef(b, nBeats, byBeat, curClef, cand, nextBarClef):
+            return b * divisions, cand
+    return _findSubBeatExtremeClefSwitch(
+        evtsByBeat.get(b, []), curClef, byBeat.get(b + 1, []), nextBarClef, isLastBeat=(b + 1 == nBeats)
+    )
+
+
 def planMidMeasureClefs(
     evts: list, startClef: tuple[str, str], measureDivs: int, divisions: int,
     nextBarClef: tuple[str, str] | None = None,
@@ -324,20 +360,12 @@ def planMidMeasureClefs(
         evtsByBeat.setdefault(bIdx, []).append((int(e[0]), int(e[2])))
     planned: dict[int, tuple[str, str]] = {}
     curClef = startClef
-    b = 1
+    b = 0
     while b < nBeats:
-        cand = _beatNeedsClefSwitch(byBeat.get(b, []), curClef)
-        if cand is not None and _beatConfirmsMidClef(b, nBeats, byBeat, curClef, cand, nextBarClef):
-            planned[b * divisions] = cand
-            curClef = cand
-            b += 2 if (b + 1) < nBeats and _beatNeedsClefSwitch(byBeat.get(b + 1, []), curClef) is None else 1
-            continue
-        sub = _findSubBeatExtremeClefSwitch(
-            evtsByBeat.get(b, []), curClef, byBeat.get(b + 1, []), nextBarClef, isLastBeat=(b + 1 == nBeats)
-        )
-        if sub is not None:
-            planned[sub[0]] = sub[1]
-            curClef = sub[1]
+        hit = _findBeatClefSwitch(b, nBeats, divisions, byBeat, evtsByBeat, curClef, nextBarClef)
+        if hit is not None:
+            planned[hit[0]] = hit[1]
+            curClef = hit[1]
             b += 2 if (b + 1) < nBeats and _beatNeedsClefSwitch(byBeat.get(b + 1, []), curClef) is None else 1
             continue
         b += 1

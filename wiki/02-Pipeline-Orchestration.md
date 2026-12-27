@@ -61,7 +61,7 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `4` module(s) (`Pipeline.py, PipelineFrontend.py, PipelineRMSExport.py, PipelineRefinement.py`)
-- **Graphify Community Membership**: `Community 29`, `Community 36`, `Community 46`, `Community 92`, `Community 130`, `Community 148`, `Community 170`
+- **Graphify Community Membership**: `Community 29`, `Community 36`, `Community 40`, `Community 46`, `Community 130`, `Community 148`, `Community 170`
 - **Live AST Footprint**: `49` Graphify symbol nodes, `787` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

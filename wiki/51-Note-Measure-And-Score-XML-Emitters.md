@@ -35,8 +35,8 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `13` module(s) (`DirectionXMLBuilder.py, EngravingLayoutPass.py, ExportDirectionMaps.py, HarmonicPitchSpeller.py, MeasureXMLEmitter.py, MscxLayoutPatcher.py, MusicXMLWriter.py, NoteXMLBuilder.py, OctaveShiftPlanner.py, OrnamentXMLBuilder.py, ScoreMapBuilder.py, ScoreXMLAssembler.py, WedgeDirectionPlanner.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 69`, `Community 110`, `Community 115`, `Community 116`, `Community 123`, `Community 145`, `Community 146`, `Community 156`, `Community 169`, `Community 179`, `Community 180`, `Community 191`
-- **Live AST Footprint**: `248` Graphify symbol nodes, `1985` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 2`, `Community 42`, `Community 69`, `Community 107`, `Community 110`, `Community 115`, `Community 116`, `Community 123`, `Community 145`, `Community 146`, `Community 156`, `Community 180`, `Community 191`
+- **Live AST Footprint**: `250` Graphify symbol nodes, `1998` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -165,8 +165,8 @@ flowchart LR
 | `tests/test_cp4d_w5_harmony_engraving_biomechanics.py` | `15` |
 | `tests/test_cp4d_w7b_dynamics_spelling_clefs_hand.py` | `14` |
 | `tests/test_cp4d_w8_tuplet_unchord_and_acl_hairpin.py` | `14` |
+| `tests/test_cp5_1_cpu_polish.py` | `14` |
 | `tests/test_cp4d_w3_dynamics_hairpins_lexicon.py` | `11` |
-| `tests/test_cp5_1_cpu_polish.py` | `11` |
 | `tests/test_measure_xml_emitter_unit.py` | `10` |
 | `tests/test_note_xml_builder_unit.py` | `10` |
 | `tests/test_cp4d_w6_matrix_wiring_and_forensic_gate.py` | `9` |
@@ -199,18 +199,18 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/export/DirectionXMLBuilder.py` | `engine.export.DirectionXMLBuilder` | `260` | `13` | `C123` | `94` | `8` | `0` | `0` / `15` |
-| `engine/export/EngravingLayoutPass.py` | `engine.export.EngravingLayoutPass` | `458` | `13` | `C115` | `194` | `5` | `0` | `13` / `17` |
+| `engine/export/EngravingLayoutPass.py` | `engine.export.EngravingLayoutPass` | `486` | `14` | `C42` | `207` | `5` | `0` | `13` / `19` |
 | `engine/export/ExportDirectionMaps.py` | `engine.export.ExportDirectionMaps` | `481` | `14` | `C69` | `202` | `6` | `0` | `0` / `21` |
 | `engine/export/HarmonicPitchSpeller.py` | `engine.export.HarmonicPitchSpeller` | `274` | `13` | `C146` | `77` | `9` | `0` | `3` / `11` |
 | `engine/export/MeasureXMLEmitter.py` | `engine.export.MeasureXMLEmitter` | `528` | `14` | `C2` | `229` | `0` | `1` | `0` / `23` |
 | `engine/export/MscxLayoutPatcher.py` | `engine.export.MscxLayoutPatcher` | `366` | `14` | `C145` | `151` | `5` | `0` | `1` / `22` |
 | `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `429` | `15` | `C191` | `347` | `3` | `1` | `4` / `14` |
 | `engine/export/NoteXMLBuilder.py` | `engine.export.NoteXMLBuilder` | `317` | `15` | `C123` | `121` | `6` | `0` | `0` / `16` |
-| `engine/export/OctaveShiftPlanner.py` | `engine.export.OctaveShiftPlanner` | `167` | `8` | `C179` | `54` | `1` | `0` | `1` / `8` |
+| `engine/export/OctaveShiftPlanner.py` | `engine.export.OctaveShiftPlanner` | `167` | `8` | `C69` | `54` | `1` | `0` | `1` / `8` |
 | `engine/export/OrnamentXMLBuilder.py` | `engine.export.OrnamentXMLBuilder` | `371` | `13` | `C110` | `119` | `4` | `0` | `6` / `9` |
-| `engine/export/ScoreMapBuilder.py` | `engine.export.ScoreMapBuilder` | `253` | `15` | `C169` | `105` | `2` | `1` | `0` / `8` |
+| `engine/export/ScoreMapBuilder.py` | `engine.export.ScoreMapBuilder` | `253` | `15` | `C69` | `105` | `2` | `1` | `0` / `8` |
 | `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `524` | `14` | `C116` | `223` | `1` | `0` | `0` / `22` |
-| `engine/export/WedgeDirectionPlanner.py` | `engine.export.WedgeDirectionPlanner` | `271` | `15` | `C180` | `69` | `4` | `0` | `1` / `12` |
+| `engine/export/WedgeDirectionPlanner.py` | `engine.export.WedgeDirectionPlanner` | `271` | `15` | `C69` | `69` | `4` | `0` | `1` / `12` |
 
 ### `engine/export/DirectionXMLBuilder.py`
 
@@ -266,33 +266,35 @@ flowchart LR
 | `_dnaEffectiveChromaticTolerance` | internal | `L29` | `5` | `(softDnaSummary) -> float` | - |
 | `_requiredKeyRunBars` | internal | `L40` | `5` | `(candFifths, curFifths, globalFifths, runEnd, totalMeasures, minRun, dnaCt) -> int` | - |
 | `estimateChromaticTension` | **public** | `L48` | `6` | `(graph) -> float` | - |
-| `computePrintedKeyChanges` | **public** | `L56` | `10` | `(barLocalKeys, totalMeasures, globalKey, ctEff, softDnaSummary) -> dict[int, tuple[int, str]]` | - |
-| `_barTupletBeatSet` | internal | `L97` | `5` | `(evts, divisions) -> set[int]` | - |
-| `planSharedTupletBeats` | **public** | `L107` | `6` | `(buckets, totalMeasures, divisions) -> dict[int, set[int]]` | - |
-| `resolveTupletStyle` | **public** | `L127` | `10` | `(staffNum, posDiv, divisions, sharedTupletBeats, isBeamed, ratio, simileState) -> tuple[str...` | - |
-| `_rawRhClefTarget` | internal | `L148` | `9` | `(curClef, p) -> tuple[str, str]` | - |
-| `_rawLhClefTarget` | internal | `L157` | `9` | `(curClef, p) -> tuple[str, str]` | - |
-| `_barOpeningBeatsPitches` | internal | `L166` | `3` | `(evts, maxDiv) -> list[int]` | - |
-| `_shouldHoldDelayedClefReturn` | internal | `L170` | `12` | `(cur, nxt, evts, isRh) -> bool` | - |
-| `_shouldOpenLhTrebleEarly` | internal | `L183` | `13` | `(cur, nxt, evts, isRh) -> bool` | - |
-| `_rawBarClefTarget` | internal | `L193` | `4` | `(curClef, evts, isRh) -> tuple[str, str]` | - |
-| `_isDeepClefSwitchBar` | internal | `L202` | `4` | `(evts, isRh) -> bool` | - |
-| `_planSingleStaffBarClefs` | internal | `L209` | `9` | `(evtsByBar, initClef, isRh) -> dict[int, tuple[str, str]]` | - |
-| `planGrandStaffBarClefs` | **public** | `L232` | `7` | `(buckets, totalMeasures) -> tuple[dict[int, tuple[str, str]], dict[int, tuple[str, str]]]` | - |
-| `_beatNeedsClefSwitch` | internal | `L249` | `8` | `(pitches, curClef) -> tuple[str, str] \| None` | - |
-| `_beatExtremeLedgerClefSwitch` | internal | `L260` | `8` | `(pitches, curClef) -> tuple[str, str] \| None` | - |
-| `_beatConfirmsMidClef` | internal | `L271` | `5` | `(b, nBeats, byBeat, curClef, cand, nextBarClef) -> bool` | - |
-| `_subBeatSplitMatchesClef` | internal | `L282` | `5` | `(headP, tailP, cand) -> bool` | - |
-| `_findSubBeatExtremeClefSwitch` | internal | `L290` | `12` | `(beatEvts, curClef, nextBeatPitches, nextBarClef, isLastBeat) -> tuple[int, tuple[str, str]]...` | - |
-| `planMidMeasureClefs` | **public** | `L312` | `13` | `(evts, startClef, measureDivs, divisions, nextBarClef) -> dict[int, tuple[str, str]]` | - |
-| `resolveChordArticulation` | **public** | `L347` | `3` | `(chordGroup) -> str` | - |
-| `reducePedalActionsAtDiv` | **public** | `L358` | `4` | `(actions) -> list[str]` | - |
-| `emitMidBarClefsUpTo` | **public** | `L365` | `6` | `(measureEl, staffNum, midBarClefs, usedMidClefs, posDiv) -> None` | - |
-| `resolveTokenTupletStyle` | **public** | `L380` | `6` | `(staffNum, divisions, sharedTupletBeats, simileState, isRest, isTrip, tMark, tokPosDiv, tokB...` | - |
-| `appendScoreDefaults` | **public** | `L397` | `2` | `(scoreEl, isGrandStaff) -> None` | - |
-| `_mergeActiveDivSpans` | internal | `L406` | `8` | `(evts, measureDivs) -> list[tuple[int, int]]` | - |
-| `computeMultiVoiceOverlapDivs` | **public** | `L423` | `10` | `(primaryEvts, secondaryEvtsList, measureDivs) -> list[tuple[int, int]]` | Compute sorted non-empty `[s, e)` division spans where primary and secondary voices overlap. |
-| `resolveMultiVoiceStemAndSlur` | **public** | `L450` | `6` | `(tokStartDiv, tokDurDivs, isSecondaryVoice, overlapIntervals) -> tuple[str \| None, str \| N...` | - |
+| `_extendedKeyRunEnd` | internal | `L56` | `14` | `(seq, mIdx, totalMeasures, candFifths, curFifths, globalFifths) -> tuple[int, int]` | - |
+| `computePrintedKeyChanges` | **public** | `L81` | `8` | `(barLocalKeys, totalMeasures, globalKey, ctEff, softDnaSummary) -> dict[int, tuple[int, str]]` | - |
+| `_barTupletBeatSet` | internal | `L120` | `5` | `(evts, divisions) -> set[int]` | - |
+| `planSharedTupletBeats` | **public** | `L130` | `6` | `(buckets, totalMeasures, divisions) -> dict[int, set[int]]` | - |
+| `resolveTupletStyle` | **public** | `L150` | `10` | `(staffNum, posDiv, divisions, sharedTupletBeats, isBeamed, ratio, simileState) -> tuple[str...` | - |
+| `_rawRhClefTarget` | internal | `L171` | `9` | `(curClef, p) -> tuple[str, str]` | - |
+| `_rawLhClefTarget` | internal | `L180` | `9` | `(curClef, p) -> tuple[str, str]` | - |
+| `_barOpeningBeatsPitches` | internal | `L189` | `3` | `(evts, maxDiv) -> list[int]` | - |
+| `_shouldHoldDelayedClefReturn` | internal | `L193` | `12` | `(cur, nxt, evts, isRh) -> bool` | - |
+| `_shouldOpenLhTrebleEarly` | internal | `L206` | `13` | `(cur, nxt, evts, isRh) -> bool` | - |
+| `_rawBarClefTarget` | internal | `L216` | `4` | `(curClef, evts, isRh) -> tuple[str, str]` | - |
+| `_isDeepClefSwitchBar` | internal | `L225` | `4` | `(evts, isRh) -> bool` | - |
+| `_planSingleStaffBarClefs` | internal | `L232` | `9` | `(evtsByBar, initClef, isRh) -> dict[int, tuple[str, str]]` | - |
+| `planGrandStaffBarClefs` | **public** | `L255` | `7` | `(buckets, totalMeasures) -> tuple[dict[int, tuple[str, str]], dict[int, tuple[str, str]]]` | - |
+| `_beatNeedsClefSwitch` | internal | `L272` | `8` | `(pitches, curClef) -> tuple[str, str] \| None` | - |
+| `_beatExtremeLedgerClefSwitch` | internal | `L283` | `8` | `(pitches, curClef) -> tuple[str, str] \| None` | - |
+| `_beatConfirmsMidClef` | internal | `L294` | `5` | `(b, nBeats, byBeat, curClef, cand, nextBarClef) -> bool` | - |
+| `_subBeatSplitMatchesClef` | internal | `L305` | `5` | `(headP, tailP, cand) -> bool` | - |
+| `_findSubBeatExtremeClefSwitch` | internal | `L313` | `12` | `(beatEvts, curClef, nextBeatPitches, nextBarClef, isLastBeat) -> tuple[int, tuple[str, str]]...` | - |
+| `_findBeatClefSwitch` | internal | `L335` | `4` | `(b, nBeats, divisions, byBeat, evtsByBeat, curClef, nextBarClef) -> tuple[int, tuple[str, st...` | - |
+| `planMidMeasureClefs` | **public** | `L348` | `9` | `(evts, startClef, measureDivs, divisions, nextBarClef) -> dict[int, tuple[str, str]]` | - |
+| `resolveChordArticulation` | **public** | `L375` | `3` | `(chordGroup) -> str` | - |
+| `reducePedalActionsAtDiv` | **public** | `L386` | `4` | `(actions) -> list[str]` | - |
+| `emitMidBarClefsUpTo` | **public** | `L393` | `6` | `(measureEl, staffNum, midBarClefs, usedMidClefs, posDiv) -> None` | - |
+| `resolveTokenTupletStyle` | **public** | `L408` | `6` | `(staffNum, divisions, sharedTupletBeats, simileState, isRest, isTrip, tMark, tokPosDiv, tokB...` | - |
+| `appendScoreDefaults` | **public** | `L425` | `2` | `(scoreEl, isGrandStaff) -> None` | - |
+| `_mergeActiveDivSpans` | internal | `L434` | `8` | `(evts, measureDivs) -> list[tuple[int, int]]` | - |
+| `computeMultiVoiceOverlapDivs` | **public** | `L451` | `10` | `(primaryEvts, secondaryEvtsList, measureDivs) -> list[tuple[int, int]]` | Compute sorted non-empty `[s, e)` division spans where primary and secondary voices overlap. |
+| `resolveMultiVoiceStemAndSlur` | **public** | `L478` | `6` | `(tokStartDiv, tokDurDivs, isSecondaryVoice, overlapIntervals) -> tuple[str \| None, str \| N...` | - |
 
 ### `engine/export/ExportDirectionMaps.py`
 

@@ -31,8 +31,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`HandAnatomyCosts.py, PianoHandSplitter.py`)
-- **Graphify Community Membership**: `Community 49`, `Community 86`, `Community 151`, `Community 198`, `Community 205`
-- **Live AST Footprint**: `40` Graphify symbol nodes, `286` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 86`, `Community 134`, `Community 174`, `Community 195`, `Community 197`, `Community 198`, `Community 201`, `Community 205`
+- **Live AST Footprint**: `41` Graphify symbol nodes, `291` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -90,9 +90,9 @@ flowchart LR
 |---|---:|
 | `tests/test_piano_hand_splitter_unit.py` | `22` |
 | `tests/test_cp4d_w5_harmony_engraving_biomechanics.py` | `7` |
+| `tests/test_cp5_1_cpu_polish.py` | `4` |
 | `tests/test_cp4d_6_5b_rhythm_anatomy_downbeat.py` | `3` |
 | `tests/test_cp4d_w7b_dynamics_spelling_clefs_hand.py` | `3` |
-| `tests/test_cp5_1_cpu_polish.py` | `3` |
 | `tests/test_s09_5a_forensic_repairs.py` | `3` |
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
 
@@ -101,7 +101,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/spectral/HandAnatomyCosts.py` | `engine.spectral.HandAnatomyCosts` | `256` | `14` | `C198` | `120` | `0` | `0` | `0` / `18` |
-| `engine/spectral/PianoHandSplitter.py` | `engine.spectral.PianoHandSplitter` | `397` | `14` | `C151` | `166` | `0` | `0` | `2` / `18` |
+| `engine/spectral/PianoHandSplitter.py` | `engine.spectral.PianoHandSplitter` | `414` | `14` | `C134` | `171` | `0` | `0` | `2` / `19` |
 
 ### `engine/spectral/HandAnatomyCosts.py`
 
@@ -142,20 +142,21 @@ flowchart LR
 | `_summarizeTwoHandRunGeometry` | internal | `L84` | `3` | `(clusters, spans, runIdx) -> tuple[int, int, int, int, int, int, bool]` | - |
 | `_isTrueTwoHandRun` | internal | `L101` | `14` | `(clusters, spans, runIdx, clTimes) -> bool` | Distinguish genuine two-hand wide/parallel-octave runs from single-hand triads, 6ths, and bass octaves. |
 | `_nextTwoHandRunIdx` | internal | `L124` | `10` | `(clusters, cand, clTimes, j) -> int \| None` | - |
-| `_fastDualVoiceMask` | internal | `L142` | `10` | `(clusters, clTimes) -> list[bool]` | True fast two-hand dual-voice run mask (wide >1-octave spans OR moving parallel-octave runs). |
-| `_advanceHandState` | internal | `L165` | `7` | `(handPitches, pCenter, tLast, run, ioi, dt, tNow) -> tuple[float, float, int, float]` | Update one hand's `(center, lastT, run, ioi)` after a candidate partition. |
-| `_streamFlags` | internal | `L179` | `9` | `(rLh, rRh, dtLh, dtRh, ioiLh, ioiRh) -> tuple[bool, bool, bool, bool]` | Returns `(lh_streaming, rh_streaming, lh_dominant_fast, rh_dominant_fast)`. |
-| `_heldSpanConflict` | internal | `L192` | `5` | `(handPitches, held, tNow) -> float` | Biomechanical penalty when a hand is already holding a sustained note > 1 octave away from `handPitches`. |
-| `_updateHeldSpan` | internal | `L200` | `7` | `(handPitches, handOffsets, prevHeld, tNow) -> _HeldSpan` | - |
-| `_isFreeHandCrossing` | internal | `L210` | `4` | `(own, other, oppHeld, ownPen, tNow) -> bool` | - |
-| `_expandBeam` | internal | `L214` | `10` | `(prevBeam, pitches, tNow, fDual, prior, offsets, prevHeld, outHeld, lhId, rhId) -> list[Beam...` | - |
-| `_ioiRegime` | internal | `L254` | `3` | `(ioi) -> int` | - |
-| `_pruneBeam` | internal | `L258` | `9` | `(candidates, beamWidth) -> list[BeamState]` | Deduplicate states by `(lhCenter, rhCenter, runLh, runRh, ioiRegimeLh, ioiRegimeRh)` before pruning. |
-| `_backtrackSplits` | internal | `L284` | `2` | `(trellis, nCl) -> list[int]` | - |
-| `_emitSplitEvents` | internal | `L294` | `9` | `(clusters, splits, lhId, rhId, durationSec) -> list[NoteEvent]` | Emit NoteEvents cleanly (1-to-1 bijection with valid raw_notes, clamped to `durationSec`). |
-| `_solveHandSplits` | internal | `L329` | `7` | `(ordered, clusterWindowSec, beamWidth, prior, lhId, rhId) -> tuple[list[list], list[int]]` | - |
-| `reassignPianoHandsOnNotes` | **public** | `L359` | `11` | `(notes, rhId, lhId, clusterWindowSec, beamWidth, prior) -> list[NoteEvent]` | Metadata-preserving Beam-Viterbi hand split on Track-A NoteEvents (isolates Track-B red notes & resets voice). |
-| `splitPianoHandsDp` | **public** | `L383` | `2` | `(rawNotes, rhId, lhId, clusterWindowSec, beamWidth, prior, durationSec) -> list[NoteEvent]` | Voice-Stream Continuity Beam-Viterbi Ergonomic Piano Hand Splitter. |
+| `_isIsolatedBassOctaveUnderTreble` | internal | `L142` | `7` | `(clusters, spans, clTimes, r) -> bool` | - |
+| `_fastDualVoiceMask` | internal | `L158` | `11` | `(clusters, clTimes) -> list[bool]` | True fast two-hand dual-voice run mask (wide >1-octave spans OR moving parallel-octave runs). |
+| `_advanceHandState` | internal | `L182` | `7` | `(handPitches, pCenter, tLast, run, ioi, dt, tNow) -> tuple[float, float, int, float]` | Update one hand's `(center, lastT, run, ioi)` after a candidate partition. |
+| `_streamFlags` | internal | `L196` | `9` | `(rLh, rRh, dtLh, dtRh, ioiLh, ioiRh) -> tuple[bool, bool, bool, bool]` | Returns `(lh_streaming, rh_streaming, lh_dominant_fast, rh_dominant_fast)`. |
+| `_heldSpanConflict` | internal | `L209` | `5` | `(handPitches, held, tNow) -> float` | Biomechanical penalty when a hand is already holding a sustained note > 1 octave away from `handPitches`. |
+| `_updateHeldSpan` | internal | `L217` | `7` | `(handPitches, handOffsets, prevHeld, tNow) -> _HeldSpan` | - |
+| `_isFreeHandCrossing` | internal | `L227` | `4` | `(own, other, oppHeld, ownPen, tNow) -> bool` | - |
+| `_expandBeam` | internal | `L231` | `10` | `(prevBeam, pitches, tNow, fDual, prior, offsets, prevHeld, outHeld, lhId, rhId) -> list[Beam...` | - |
+| `_ioiRegime` | internal | `L271` | `3` | `(ioi) -> int` | - |
+| `_pruneBeam` | internal | `L275` | `9` | `(candidates, beamWidth) -> list[BeamState]` | Deduplicate states by `(lhCenter, rhCenter, runLh, runRh, ioiRegimeLh, ioiRegimeRh)` before pruning. |
+| `_backtrackSplits` | internal | `L301` | `2` | `(trellis, nCl) -> list[int]` | - |
+| `_emitSplitEvents` | internal | `L311` | `9` | `(clusters, splits, lhId, rhId, durationSec) -> list[NoteEvent]` | Emit NoteEvents cleanly (1-to-1 bijection with valid raw_notes, clamped to `durationSec`). |
+| `_solveHandSplits` | internal | `L346` | `7` | `(ordered, clusterWindowSec, beamWidth, prior, lhId, rhId) -> tuple[list[list], list[int]]` | - |
+| `reassignPianoHandsOnNotes` | **public** | `L376` | `11` | `(notes, rhId, lhId, clusterWindowSec, beamWidth, prior) -> list[NoteEvent]` | Metadata-preserving Beam-Viterbi hand split on Track-A NoteEvents (isolates Track-B red notes & resets voice). |
+| `splitPianoHandsDp` | **public** | `L400` | `2` | `(rawNotes, rhId, lhId, clusterWindowSec, beamWidth, prior, durationSec) -> list[NoteEvent]` | Voice-Stream Continuity Beam-Viterbi Ergonomic Piano Hand Splitter. |
 
 ---
 

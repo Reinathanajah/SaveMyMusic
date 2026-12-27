@@ -139,6 +139,22 @@ def _nextTwoHandRunIdx(
     return None
 
 
+def _isIsolatedBassOctaveUnderTreble(
+    clusters: list[list["RawPianoNote"]], spans: list[int], clTimes: list[float], r: int,
+) -> bool:
+    if len(clusters[r]) != 2 or spans[r] > 12:
+        return False
+    hi = clusters[r][-1].midiPitch
+    if hi > 52:
+        return False
+    t0 = clTimes[r]
+    minTreble = max(64, hi + 12)
+    return any(
+        idx != r and abs(clTimes[idx] - t0) <= 0.45 and clusters[idx][-1].midiPitch >= minTreble
+        for idx in range(len(clusters))
+    )
+
+
 def _fastDualVoiceMask(clusters: list[list["RawPianoNote"]], clTimes: list[float]) -> list[bool]:
     """True fast two-hand dual-voice run mask (wide >1-octave spans OR moving parallel-octave runs)."""
     nCl = len(clusters)
@@ -157,7 +173,8 @@ def _fastDualVoiceMask(clusters: list[list["RawPianoNote"]], clTimes: list[float
             runIdx.append(j)
         if len(runIdx) >= 2 and _isTrueTwoHandRun(clusters, spans, runIdx, clTimes):
             for r in runIdx:
-                mask[r] = True
+                if not _isIsolatedBassOctaveUnderTreble(clusters, spans, clTimes, r):
+                    mask[r] = True
         i = j + 1
     return mask
 

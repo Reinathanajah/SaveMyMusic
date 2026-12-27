@@ -54,7 +54,7 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Config.py`)
-- **Graphify Community Membership**: `Community 7`, `Community 16`, `Community 19`, `Community 36`, `Community 50`, `Community 92`, `Community 101`, `Community 138`, `Community 148`, `Community 158`, `Community 172`, `Community 191`, `Community 197`
+- **Graphify Community Membership**: `Community 16`, `Community 31`, `Community 36`, `Community 50`, `Community 60`, `Community 76`, `Community 138`, `Community 180`, `Community 187`, `Community 191`
 - **Live AST Footprint**: `35` Graphify symbol nodes, `1832` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -157,7 +157,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Config.py` | `engine.Config` | `460` | `13` | `C92` | `1832` | `6` | `11` | `4` / `5` |
+| `engine/Config.py` | `engine.Config` | `460` | `13` | `C60` | `1832` | `6` | `11` | `4` / `5` |
 
 ### `engine/Config.py`
 
