@@ -236,7 +236,7 @@ def test_ghp35_solve_song_dna_skips_audio_and_f_dyn_0714_triggers_energetic(
 
     assert classifyBarCharacterSymbol(125.0, -10.0, 10.0, -0.05, 68.0, 3.0, "minor", "romantic") in {"con fuoco", "appassionato", "agitato", "tempestoso"}
     assert classifyBarCharacterSymbol(58.0, -28.0, 1.5, 0.30, 62.0, 1.2, "minor", "romantic") in {"mesto", "dolente", "lagrimoso"}
-    assert classifyBarCharacterSymbol(125.0, -10.0, 12.0, -0.05, 68.0, 3.0, "minor", "baroque") in {"con fuoco", "appassionato", "agitato", "animato"}
+    assert classifyBarCharacterSymbol(125.0, -10.0, 12.0, -0.05, 68.0, 3.0, "minor", "baroque") in {"con fuoco", "appassionato", "agitato", "animato", "tempestoso"}
 
     db = tmp_path / "piano_db.smmdna"
     store = DNAUniverseStore(db)

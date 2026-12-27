@@ -32,7 +32,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `4` module(s) (`ChordClusterMerger.py, ChordSlotHelpers.py, VoiceSlotCleaner.py, VoiceSlotFillHelpers.py`)
-- **Graphify Community Membership**: `Community 49`, `Community 121`, `Community 124`
+- **Graphify Community Membership**: `Community 22`, `Community 121`, `Community 124`, `Community 125`, `Community 156`
 - **Live AST Footprint**: `72` Graphify symbol nodes, `572` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -103,7 +103,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/ChordClusterMerger.py` | `engine.conductor.ChordClusterMerger` | `335` | `13` | `C49` | `128` | `0` | `0` | `0` / `17` |
+| `engine/conductor/ChordClusterMerger.py` | `engine.conductor.ChordClusterMerger` | `335` | `13` | `C22` | `128` | `0` | `0` | `0` / `17` |
 | `engine/conductor/ChordSlotHelpers.py` | `engine.conductor.ChordSlotHelpers` | `528` | `14` | `C124` | `211` | `0` | `0` | `0` / `21` |
 | `engine/conductor/VoiceSlotCleaner.py` | `engine.conductor.VoiceSlotCleaner` | `448` | `15` | `C121` | `159` | `4` | `0` | `0` / `18` |
 | `engine/conductor/VoiceSlotFillHelpers.py` | `engine.conductor.VoiceSlotFillHelpers` | `240` | `14` | `C121` | `74` | `4` | `0` | `0` / `12` |

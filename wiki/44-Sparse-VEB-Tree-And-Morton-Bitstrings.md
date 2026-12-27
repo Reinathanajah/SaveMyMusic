@@ -38,8 +38,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `4` module(s) (`BitstringCodec.py, Schema.py, VEBTree.py, __init__.py`)
-- **Graphify Community Membership**: `Community 8`, `Community 83`, `Community 105`, `Community 150`, `Community 169`
-- **Live AST Footprint**: `44` Graphify symbol nodes, `553` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 26`, `Community 83`, `Community 167`
+- **Live AST Footprint**: `44` Graphify symbol nodes, `571` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -49,7 +49,7 @@ flowchart LR
     UP_engine_dna_VEBUniverse_py["VEBUniverse.py (19)"]
     UP_engine_dna_BarPacker_py["BarPacker.py (14)"]
     UP_engine_dna_CorpusBuilder_py["CorpusBuilder.py (10)"]
-    UP_engine_dna_DNASolver_py["DNASolver.py (9)"]
+    UP_engine_dna_DNASolver_py["DNASolver.py (10)"]
     UP_engine_dna_BarPackerFeatures_py["BarPackerFeatures.py (7)"]
     UP_engine_dna_LaplaceShard_py["LaplaceShard.py (6)"]
   end
@@ -97,7 +97,7 @@ flowchart LR
 | `engine/dna/VEBUniverse.py` | `19` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/dna/BarPacker.py` | `14` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/dna/CorpusBuilder.py` | `10` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
-| `engine/dna/DNASolver.py` | `9` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
+| `engine/dna/DNASolver.py` | `10` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/dna/BarPackerFeatures.py` | `7` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/dna/LaplaceShard.py` | `6` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/dna/CSRIndex.py` | `1` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
@@ -128,6 +128,7 @@ flowchart LR
 | `tests/test_dna_schema_contracts.py` | `33` |
 | `tests/test_bitstring_codec_unit.py` | `26` |
 | `tests/test_dna_solver_unit.py` | `26` |
+| `tests/test_t2_dna_dim11_variance_switchbar.py` | `17` |
 | `tests/test_veb_universe_unit.py` | `16` |
 | `tests/test_corpus_builder_unit.py` | `11` |
 | `tests/test_s12_coupled_graph_runner.py` | `11` |
@@ -147,10 +148,10 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/dna/BitstringCodec.py` | `engine.dna.BitstringCodec` | `273` | `9` | `C83` | `143` | `17` | `0` | `5` / `7` |
-| `engine/dna/Schema.py` | `engine.dna.Schema` | `358` | `8` | `C83` | `306` | `8` | `5` | `0` / `2` |
+| `engine/dna/BitstringCodec.py` | `engine.dna.BitstringCodec` | `273` | `9` | `C83` | `148` | `17` | `0` | `5` / `7` |
+| `engine/dna/Schema.py` | `engine.dna.Schema` | `358` | `8` | `C83` | `319` | `8` | `5` | `0` / `2` |
 | `engine/dna/VEBTree.py` | `engine.dna.VEBTree` | `70` | `8` | `C83` | `29` | `2` | `0` | `2` / `0` |
-| `engine/dna/__init__.py` | `engine.dna` | `192` | `2` | `C105` | `75` | `1` | `0` | `0` / `2` |
+| `engine/dna/__init__.py` | `engine.dna` | `192` | `2` | `C26` | `75` | `1` | `0` | `0` / `2` |
 
 ### `engine/dna/BitstringCodec.py`
 

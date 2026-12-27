@@ -408,6 +408,10 @@ class DNAUniverseStore:
         self._loadedKey = curKey
         return self._csrIndex.nNodes
 
+    def getHotIndex(self) -> CSRHotIndex | None:
+        self.loadHotIndex()
+        return self._csrIndex
+
     def _fetchHintsAndBlobs(self, nodeIds: list[int]) -> dict[int, tuple[str, bytes]]:
         if not nodeIds:
             return {}
@@ -449,6 +453,7 @@ class DNAUniverseStore:
         similarityTau: float = 0.22,
         nprobe: int = 16,
         topK: int | None = None,
+        allowedStyles: set[str] | frozenset[str] | None = None,
     ) -> tuple[np.ndarray, tuple[str, ...], list[tuple[int, str, int, float, float, str] | None]]:
         """Vectorized symbolic batch query (wComplex=0.0) for solveSongDna; auto-reloads on disk change."""
         self.loadHotIndex()
@@ -459,6 +464,7 @@ class DNAUniverseStore:
         qU64 = np.array([int(n.bitstringU64) for n in nodes], dtype=np.uint64)
         perIdiom, top1Csr, top1Norm, top1Ham = idx.queryBatchPerIdiom(
             qRaw48, qU64, basisMask=basisMask, similarityTau=similarityTau, nprobe=nprobe, topK=topK,
+            allowedStyles=allowedStyles,
         )
         validIds = [int(idx.nodeIds[c]) for c in top1Csr.tolist() if c >= 0]
         hintMap = self._fetchHintsOnly(validIds)

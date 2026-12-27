@@ -30,7 +30,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `1` module(s) (`NeuralPiano.py`)
-- **Graphify Community Membership**: `Community 29`, `Community 66`, `Community 86`, `Community 106`, `Community 164`, `Community 170`
+- **Graphify Community Membership**: `Community 29`, `Community 66`, `Community 106`, `Community 117`, `Community 180`
 - **Live AST Footprint**: `37` Graphify symbol nodes, `406` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

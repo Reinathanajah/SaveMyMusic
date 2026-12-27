@@ -35,7 +35,7 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `13` module(s) (`DirectionXMLBuilder.py, EngravingLayoutPass.py, ExportDirectionMaps.py, HarmonicPitchSpeller.py, MeasureXMLEmitter.py, MscxLayoutPatcher.py, MusicXMLWriter.py, NoteXMLBuilder.py, OctaveShiftPlanner.py, OrnamentXMLBuilder.py, ScoreMapBuilder.py, ScoreXMLAssembler.py, WedgeDirectionPlanner.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 7`, `Community 42`, `Community 68`, `Community 69`, `Community 110`, `Community 115`, `Community 116`, `Community 123`, `Community 145`, `Community 146`, `Community 151`, `Community 156`, `Community 180`, `Community 191`
+- **Graphify Community Membership**: `Community 2`, `Community 7`, `Community 42`, `Community 69`, `Community 110`, `Community 115`, `Community 116`, `Community 123`, `Community 145`, `Community 146`, `Community 151`, `Community 156`, `Community 165`
 - **Live AST Footprint**: `251` Graphify symbol nodes, `2008` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -200,13 +200,13 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/export/DirectionXMLBuilder.py` | `engine.export.DirectionXMLBuilder` | `267` | `13` | `C123` | `100` | `8` | `0` | `0` / `16` |
 | `engine/export/EngravingLayoutPass.py` | `engine.export.EngravingLayoutPass` | `486` | `14` | `C42` | `207` | `5` | `0` | `13` / `19` |
-| `engine/export/ExportDirectionMaps.py` | `engine.export.ExportDirectionMaps` | `481` | `14` | `C68` | `202` | `6` | `0` | `0` / `21` |
+| `engine/export/ExportDirectionMaps.py` | `engine.export.ExportDirectionMaps` | `481` | `14` | `C69` | `202` | `6` | `0` | `0` / `21` |
 | `engine/export/HarmonicPitchSpeller.py` | `engine.export.HarmonicPitchSpeller` | `274` | `13` | `C146` | `77` | `9` | `0` | `3` / `11` |
 | `engine/export/MeasureXMLEmitter.py` | `engine.export.MeasureXMLEmitter` | `528` | `14` | `C2` | `229` | `0` | `1` | `0` / `23` |
 | `engine/export/MscxLayoutPatcher.py` | `engine.export.MscxLayoutPatcher` | `366` | `14` | `C145` | `151` | `5` | `0` | `1` / `22` |
-| `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `429` | `15` | `C191` | `351` | `3` | `1` | `4` / `14` |
+| `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `429` | `15` | `C165` | `351` | `3` | `1` | `4` / `14` |
 | `engine/export/NoteXMLBuilder.py` | `engine.export.NoteXMLBuilder` | `317` | `15` | `C123` | `121` | `6` | `0` | `0` / `16` |
-| `engine/export/OctaveShiftPlanner.py` | `engine.export.OctaveShiftPlanner` | `167` | `8` | `C68` | `54` | `1` | `0` | `1` / `8` |
+| `engine/export/OctaveShiftPlanner.py` | `engine.export.OctaveShiftPlanner` | `167` | `8` | `C69` | `54` | `1` | `0` | `1` / `8` |
 | `engine/export/OrnamentXMLBuilder.py` | `engine.export.OrnamentXMLBuilder` | `371` | `13` | `C110` | `119` | `4` | `0` | `6` / `9` |
 | `engine/export/ScoreMapBuilder.py` | `engine.export.ScoreMapBuilder` | `253` | `15` | `C69` | `105` | `2` | `1` | `0` / `8` |
 | `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `524` | `14` | `C116` | `223` | `1` | `0` | `0` / `22` |

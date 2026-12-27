@@ -58,7 +58,7 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`CLI.py`)
-- **Graphify Community Membership**: `Community 60`, `Community 93`
+- **Graphify Community Membership**: `Community 197`
 - **Live AST Footprint**: `14` Graphify symbol nodes, `126` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -100,7 +100,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/CLI.py` | `engine.CLI` | `485` | `13` | `C60` | `126` | `5` | `0` | `2` / `11` |
+| `engine/CLI.py` | `engine.CLI` | `485` | `13` | `C197` | `126` | `5` | `0` | `2` / `11` |
 
 ### `engine/CLI.py`
 

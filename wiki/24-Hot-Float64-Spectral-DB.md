@@ -37,7 +37,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`EigenModels.py, HotSpectralDB.py`)
-- **Graphify Community Membership**: `Community 37`, `Community 58`, `Community 130`, `Community 149`, `Community 192`
+- **Graphify Community Membership**: `Community 54`, `Community 58`, `Community 89`, `Community 98`, `Community 149`, `Community 215`
 - **Live AST Footprint**: `34` Graphify symbol nodes, `445` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -146,8 +146,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/EigenModels.py` | `engine.spectral.EigenModels` | `212` | `8` | `C37` | `123` | `0` | `5` | `0` / `3` |
-| `engine/spectral/HotSpectralDB.py` | `engine.spectral.HotSpectralDB` | `528` | `13` | `C149` | `322` | `8` | `1` | `2` / `7` |
+| `engine/spectral/EigenModels.py` | `engine.spectral.EigenModels` | `212` | `8` | `C215` | `123` | `0` | `5` | `0` / `3` |
+| `engine/spectral/HotSpectralDB.py` | `engine.spectral.HotSpectralDB` | `528` | `13` | `C89` | `322` | `8` | `1` | `2` / `7` |
 
 ### `engine/spectral/EigenModels.py`
 

@@ -35,7 +35,7 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`DynamicMixerSolver.py, PhraseDynamics.py`)
-- **Graphify Community Membership**: `Community 5`, `Community 12`, `Community 50`, `Community 95`
+- **Graphify Community Membership**: `Community 12`, `Community 95`
 - **Live AST Footprint**: `44` Graphify symbol nodes, `425` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

@@ -33,7 +33,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`NeuralOrchestra.py, NeuralOrchestraRouting.py`)
-- **Graphify Community Membership**: `Community 1`, `Community 47`, `Community 183`
+- **Graphify Community Membership**: `Community 1`, `Community 47`
 - **Live AST Footprint**: `38` Graphify symbol nodes, `348` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

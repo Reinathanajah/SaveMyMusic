@@ -74,8 +74,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `2` module(s) (`Schema.py, SchemaBase.py`)
-- **Graphify Community Membership**: `Community 1`, `Community 6`, `Community 7`, `Community 17`, `Community 19`, `Community 28`, `Community 33`, `Community 40`, `Community 51`, `Community 75`, `Community 79`, `Community 83`, `Community 89`, `Community 90`, `Community 110`, `Community 116`, `Community 118`, `Community 135`, `Community 166`, `Community 180`, `Community 185`, `Community 187`, `Community 191`, `Community 215`
-- **Live AST Footprint**: `62` Graphify symbol nodes, `3843` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 6`, `Community 16`, `Community 17`, `Community 19`, `Community 24`, `Community 28`, `Community 29`, `Community 33`, `Community 40`, `Community 46`, `Community 50`, `Community 75`, `Community 83`, `Community 86`, `Community 90`, `Community 107`, `Community 116`, `Community 142`, `Community 148`, `Community 153`, `Community 156`, `Community 165`, `Community 166`, `Community 185`, `Community 191`, `Community 215`
+- **Live AST Footprint**: `62` Graphify symbol nodes, `3853` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -121,10 +121,10 @@ flowchart LR
 | `engine/synthesis/ResidualEvaluator.py` | `29` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/dna/BarPackerFeatures.py` | `28` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/synthesis/BusOuterLoop.py` | `28` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/dna/BarPacker.py` | `27` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/synthesis/BusRobGate.py` | `27` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/synthesis/DynamicMixerSolver.py` | `27` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
 | `engine/calibration/VoiceAllocator.py` | `26` | [12-Voice-Allocator-And-Counterpoint-Splitting](12-Voice-Allocator-And-Counterpoint-Splitting.md) |
-| `engine/dna/BarPacker.py` | `26` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/dna/ScoreParsers.py` | `26` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/ropetree/RopeTree.py` | `25` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/dna/CorpusBuilder.py` | `24` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
@@ -196,8 +196,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Schema.py` | `engine.Schema` | `465` | `9` | `C185` | `3570` | `0` | `19` | `0` / `0` |
-| `engine/SchemaBase.py` | `engine.SchemaBase` | `225` | `9` | `C166` | `273` | `7` | `9` | `2` / `3` |
+| `engine/Schema.py` | `engine.Schema` | `465` | `9` | `C185` | `3580` | `0` | `19` | `0` / `0` |
+| `engine/SchemaBase.py` | `engine.SchemaBase` | `225` | `9` | `C33` | `273` | `7` | `9` | `2` / `3` |
 
 ### `engine/Schema.py`
 

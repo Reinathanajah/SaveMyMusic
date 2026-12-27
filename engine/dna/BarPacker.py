@@ -40,6 +40,56 @@ from engine.structure.BarGridSSOT import (
 
 logger = logging.getLogger(__name__)
 
+_TERNARY_LOG_RATIOS: tuple[float, ...] = (
+    math.log(1.0 / 6.0),
+    math.log(1.0 / 3.0),
+    math.log(2.0 / 3.0),
+)
+_BINARY_LOG_RATIOS: tuple[float, ...] = (
+    math.log(1.0 / 8.0),
+    math.log(1.0 / 4.0),
+    math.log(1.0 / 2.0),
+    math.log(3.0 / 4.0),
+    math.log(1.0),
+    math.log(1.5),
+    math.log(2.0),
+)
+_TERNARY_LOG_TOL: float = 0.105
+
+
+def _isTernaryBeatRatio(ratio: float) -> bool:
+    logR = math.log(ratio)
+    errTern = min(abs(logR - ref) for ref in _TERNARY_LOG_RATIOS)
+    errBin = min(abs(logR - ref) for ref in _BINARY_LOG_RATIOS)
+    return errTern <= _TERNARY_LOG_TOL and errTern < errBin
+
+
+def estimateBarTripletRatioFromNotes(seq: list[NoteEvent], secPerBeat: float) -> float:
+    """Tempo-agnostic IOI-based ternary/tuplet subdivision fraction in [0.0, 1.0]."""
+    spb = float(secPerBeat)
+    if (not math.isfinite(spb)) or spb <= 1e-4 or len(seq) < 3:
+        return 0.0
+    onsets = sorted(float(n.onsetSec) for n in seq)
+    clusterTol = min(0.035, 0.08 * spb)
+    clusters: list[float] = [onsets[0]]
+    for t in onsets[1:]:
+        if (t - clusters[-1]) > clusterTol:
+            clusters.append(t)
+    if len(clusters) < 3:
+        return 0.0
+    ternaryDur = 0.0
+    totalDur = 0.0
+    for i in range(len(clusters) - 1):
+        ratio = (clusters[i + 1] - clusters[i]) / spb
+        if ratio < 0.10:
+            continue
+        totalDur += ratio
+        if _isTernaryBeatRatio(ratio):
+            ternaryDur += ratio
+    if totalDur <= 1e-6:
+        return 0.0
+    return float(np.clip(ternaryDur / totalDur, 0.0, 1.0))
+
 
 def _loadDetailRecordMap(
     store: DeTailStore | None,
@@ -290,7 +340,11 @@ def _packInstrumentBarNode(
 ) -> BarFootprintNode:
     onsetSeq = instNotes if instOnsetNotes is None else instOnsetNotes
     tc = tripletCounts.get((mNum, spec.id))
-    tripFrac = (tc[0] / float(tc[1])) if tc and tc[1] > 0 else 0.0
+    tripFrac = (
+        (tc[0] / float(tc[1]))
+        if tc and tc[1] > 0
+        else estimateBarTripletRatioFromNotes(onsetSeq, barSpb)
+    )
     b1 = _buildBasis1(
         barNotes=onsetSeq, allBarNotes=allBarNotes, barStart=t0,
         secPerBeat=barSpb, beatsPerBar=beatsPerBar,

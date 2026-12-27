@@ -39,7 +39,7 @@ $$
 
 - **Architectural Layer**: **Vendored Neural: Transkun V2 Semi-CRF**
 - **Owned Tree Nodes**: `12` module(s) (`NeuralSemiCRFInterval.py, __init__.py, Data.py, Evaluation.py, LayersTransformer.py, Layers_ablation.py, ModelTransformer.py, SyncBN.py, Util.py, __init__.py, __init__.py, transcribe.py`)
-- **Graphify Community Membership**: `Community 27`, `Community 31`, `Community 59`, `Community 74`, `Community 82`, `Community 102`, `Community 104`, `Community 134`, `Community 157`, `Community 206`
+- **Graphify Community Membership**: `Community 27`, `Community 31`, `Community 53`, `Community 82`, `Community 102`, `Community 104`, `Community 134`, `Community 169`, `Community 172`, `Community 179`, `Community 182`
 - **Live AST Footprint**: `187` Graphify symbol nodes, `908` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -114,15 +114,15 @@ flowchart LR
 | `engine/neural/transkun/CRF/NeuralSemiCRFInterval.py` | `engine.neural.transkun.CRF.NeuralSemiCRFInterval` | `433` | `12` | `C27` | `172` | `0` | `2` | `6` / `8` |
 | `engine/neural/transkun/CRF/__init__.py` | `engine.neural.transkun.CRF` | `1` | `0` | `C27` | `3` | `0` | `0` | `0` / `0` |
 | `engine/neural/transkun/Data.py` | `engine.neural.transkun.Data` | `874` | `13` | `C102` | `260` | `0` | `6` | `20` / `2` |
-| `engine/neural/transkun/Evaluation.py` | `engine.neural.transkun.Evaluation` | `348` | `26` | `C157` | `54` | `0` | `0` | `11` / `1` |
+| `engine/neural/transkun/Evaluation.py` | `engine.neural.transkun.Evaluation` | `348` | `26` | `C53` | `54` | `0` | `0` | `11` / `1` |
 | `engine/neural/transkun/LayersTransformer.py` | `engine.neural.transkun.LayersTransformer` | `450` | `10` | `C31` | `113` | `0` | `9` | `0` / `1` |
-| `engine/neural/transkun/Layers_ablation.py` | `engine.neural.transkun.Layers_ablation` | `242` | `6` | `C134` | `47` | `0` | `4` | `0` / `0` |
+| `engine/neural/transkun/Layers_ablation.py` | `engine.neural.transkun.Layers_ablation` | `242` | `6` | `C172` | `47` | `0` | `4` | `0` / `0` |
 | `engine/neural/transkun/ModelTransformer.py` | `engine.neural.transkun.ModelTransformer` | `550` | `15` | `C82` | `136` | `2` | `2` | `0` / `8` |
 | `engine/neural/transkun/SyncBN.py` | `engine.neural.transkun.SyncBN` | `164` | `12` | `C134` | `39` | `0` | `5` | `0` / `0` |
-| `engine/neural/transkun/Util.py` | `engine.neural.transkun.Util` | `178` | `4` | `C82` | `67` | `0` | `3` | `5` / `0` |
-| `engine/neural/transkun/__init__.py` | `engine.neural.transkun` | `0` | `0` | `C157` | `2` | `0` | `0` | `0` / `0` |
+| `engine/neural/transkun/Util.py` | `engine.neural.transkun.Util` | `178` | `4` | `C182` | `67` | `0` | `3` | `5` / `0` |
+| `engine/neural/transkun/__init__.py` | `engine.neural.transkun` | `0` | `0` | `C53` | `2` | `0` | `0` | `0` / `0` |
 | `engine/neural/transkun/pretrained/__init__.py` | `engine.neural.transkun.pretrained` | `0` | `0` | `C104` | `0` | `0` | `0` | `0` / `0` |
-| `engine/neural/transkun/transcribe.py` | `engine.neural.transkun.transcribe` | `95` | `3` | `C102` | `15` | `0` | `0` | `2` / `0` |
+| `engine/neural/transkun/transcribe.py` | `engine.neural.transkun.transcribe` | `95` | `3` | `C169` | `15` | `0` | `0` | `2` / `0` |
 
 ### `engine/neural/transkun/CRF/NeuralSemiCRFInterval.py`
 

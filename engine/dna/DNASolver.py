@@ -12,7 +12,7 @@ from engine.Config import CQTConfig
 from engine.dna.BarPacker import packGraphToBarFootprints
 from engine.dna.BitstringCodec import MASK_BASIS1, MASK_MELODY_ORNAMENT
 from engine.dna.CorpusBuilder import STYLE_CATALOG
-from engine.dna.CSRIndex import viterbiStyleTrajectory
+from engine.dna.CSRIndex import selectActiveStyleShelves, viterbiStyleTrajectory
 from engine.dna.Schema import BarFootprintNode
 from engine.dna.VEBUniverse import DNAUniverseStore, UniverseManifest
 from engine.Schema import CamelModel, CandidateNoteGraph, InstrumentationPreset
@@ -239,12 +239,13 @@ def _computeAllBarSoftMetrics(
 def _accumulateUniverseVotes(
     orderedNodes: list[BarFootprintNode], universeStore: DNAUniverseStore, availableStyles: list[str],
     stylePriorWeight: dict[str, float], effTopKAll: int, effTopKB1: int, effVebRadius: int, similarityTau: float,
+    allowedStyles: set[str] | frozenset[str] | None = None,
 ) -> tuple[dict[int, list[BarPairMatch]], dict[int, list[BarFootprintNode]], dict[int, dict[str, float]], dict[int, list[float]], dict[int, dict[str, float]]]:
     nprobe = max(16, effVebRadius // 2)
-    perAllKde, styleNames, top1All = universeStore.queryBatchForSolver(orderedNodes, basisMask=MASK_MELODY_ORNAMENT, similarityTau=similarityTau, nprobe=nprobe, topK=effTopKAll)
-    perAllTop2, _, _ = universeStore.queryBatchForSolver(orderedNodes, basisMask=MASK_MELODY_ORNAMENT, similarityTau=similarityTau, nprobe=nprobe, topK=None)
-    perB1Kde, _, top1B1 = universeStore.queryBatchForSolver(orderedNodes, basisMask=MASK_BASIS1, similarityTau=similarityTau, nprobe=nprobe, topK=effTopKB1)
-    perB1Top2, _, _ = universeStore.queryBatchForSolver(orderedNodes, basisMask=MASK_BASIS1, similarityTau=similarityTau, nprobe=nprobe, topK=None)
+    perAllKde, styleNames, top1All = universeStore.queryBatchForSolver(orderedNodes, basisMask=MASK_MELODY_ORNAMENT, similarityTau=similarityTau, nprobe=nprobe, topK=effTopKAll, allowedStyles=allowedStyles)
+    perAllTop2, _, _ = universeStore.queryBatchForSolver(orderedNodes, basisMask=MASK_MELODY_ORNAMENT, similarityTau=similarityTau, nprobe=nprobe, topK=None, allowedStyles=allowedStyles)
+    perB1Kde, _, top1B1 = universeStore.queryBatchForSolver(orderedNodes, basisMask=MASK_BASIS1, similarityTau=similarityTau, nprobe=nprobe, topK=effTopKB1, allowedStyles=allowedStyles)
+    perB1Top2, _, _ = universeStore.queryBatchForSolver(orderedNodes, basisMask=MASK_BASIS1, similarityTau=similarityTau, nprobe=nprobe, topK=None, allowedStyles=allowedStyles)
     activeSet = set(availableStyles)
     priorVec = np.array([stylePriorWeight.get(stLbl, 0.0) if stLbl in activeSet else 0.0 for stLbl in styleNames], dtype=np.float64)
     perAll = _blendTop2AndKde(perAllTop2, perAllKde, priorVec)
@@ -454,14 +455,7 @@ def _summarizeSongProfile(
     )
 
 
-def solveSongDna(
-    graph: CandidateNoteGraph, preset: InstrumentationPreset, universeStore: DNAUniverseStore,
-    audio: np.ndarray | None = None, sampleRate: int = 44100, calibrationStore: DeTailStore | None = None,
-    dynamicKey: str = "mf", cqtCfg: CQTConfig | None = None, pieceId: str = "target", topK: int = 8,
-    vebKeyRadius: int = 32, switchPenalty: float = 0.75, similarityTau: float = 0.22,
-    prepackedNodes: list[BarFootprintNode] | None = None,
-) -> SongDNAProfile:
-    """Stage 3++ Part C: Dynamic Per-Song Queue + Masked Joint Universe Lookup + Dijkstra."""
+def _loadValidatedManifest(universeStore: DNAUniverseStore, preset: InstrumentationPreset) -> tuple[UniverseManifest, list[str]]:
     manifest = universeStore.readManifest()
     if manifest is None or manifest.totalNodes == 0:
         raise RuntimeError(f"Compiled DNA blackbox universe at '{universeStore.dbPath}' is empty or missing manifest.")
@@ -469,13 +463,38 @@ def solveSongDna(
         raise RuntimeError(f"Compiled DNA blackbox universe at '{universeStore.dbPath}' failed SHA-256 integrity check.")
     if manifest.presetName and preset.name and manifest.presetName != preset.name:
         _LOGGER.warning("DNA universe preset mismatch: manifest.presetName=%r != preset.name=%r", manifest.presetName, preset.name)
-
-    universeStore.loadHotIndex()
     availableStyles = sorted(st for st, cnt in manifest.styleCounts.items() if cnt > 0)
     if not availableStyles:
         raise RuntimeError("DNA universe manifest contains no styles with positive node counts.")
+    return manifest, availableStyles
 
-    stylePriorWeight, effTopKAll, effTopKB1, effVebRadius = _universeSearchParams(manifest, availableStyles, topK, vebKeyRadius)
+
+def _resolveEffectiveStyles(
+    universeStore: DNAUniverseStore, orderedNodes: list[BarFootprintNode],
+    availableStyles: list[str], allowedStyles: set[str] | frozenset[str] | None,
+) -> tuple[list[str], set[str] | None]:
+    idx = universeStore.getHotIndex()
+    if idx is None:
+        if allowedStyles is not None and len(allowedStyles) == 0:
+            raise ValueError("allowedStyles cannot be empty; pass None for all shelves")
+        effSet = set(allowedStyles) if allowedStyles is not None else None
+        return ([st for st in availableStyles if st in effSet] if effSet is not None else availableStyles), effSet
+    qRaw48 = np.stack([n.planarVector48() for n in orderedNodes], axis=0).astype(np.float32, copy=False)
+    effAllowed = selectActiveStyleShelves(idx, qRaw48, explicitAllowed=allowedStyles)
+    return ([st for st in availableStyles if st in effAllowed], effAllowed) if effAllowed is not None else (availableStyles, None)
+
+
+def solveSongDna(
+    graph: CandidateNoteGraph, preset: InstrumentationPreset, universeStore: DNAUniverseStore,
+    audio: np.ndarray | None = None, sampleRate: int = 44100, calibrationStore: DeTailStore | None = None,
+    dynamicKey: str = "mf", cqtCfg: CQTConfig | None = None, pieceId: str = "target", topK: int = 8,
+    vebKeyRadius: int = 32, switchPenalty: float = 0.75, similarityTau: float = 0.22,
+    prepackedNodes: list[BarFootprintNode] | None = None,
+    allowedStyles: set[str] | frozenset[str] | None = None,
+) -> SongDNAProfile:
+    """Stage 3++ Part C: Dynamic Per-Song Queue + Masked Joint Universe Lookup + Dijkstra."""
+    manifest, availableStyles = _loadValidatedManifest(universeStore, preset)
+    universeStore.loadHotIndex()
     footprints = list(prepackedNodes) if prepackedNodes is not None else packGraphToBarFootprints(
         graph=graph, preset=preset, audio=None, sampleRate=sampleRate,
         store=calibrationStore, dynamicKey=dynamicKey, cqtCfg=cqtCfg,
@@ -486,21 +505,26 @@ def solveSongDna(
 
     instRank = {spec.id: idx for idx, spec in enumerate(preset.instruments)}
     orderedNodes = sorted(footprints, key=lambda n: (n.measureNumber, instRank.get(n.instrumentId, 999), n.instrumentId))
+    activeStyles, effAllowed = _resolveEffectiveStyles(universeStore, orderedNodes, availableStyles, allowedStyles)
+    if not activeStyles:
+        return SongDNAProfile(pieceId=pieceId, universeDigest=manifest.sha256Digest, alphaBar=0.0)
+    stylePriorWeight, effTopKAll, effTopKB1, effVebRadius = _universeSearchParams(manifest, activeStyles, topK, vebKeyRadius)
     matchesByBar, nodesByBar, votesByBar, b1NormsByBar, rawB1KdeByBar = _accumulateUniverseVotes(
-        orderedNodes, universeStore, availableStyles, stylePriorWeight, effTopKAll, effTopKB1, effVebRadius, similarityTau
+        orderedNodes, universeStore, activeStyles, stylePriorWeight, effTopKAll, effTopKB1, effVebRadius, similarityTau,
+        allowedStyles=effAllowed,
     )
     measureNumbers = sorted(matchesByBar.keys())
     if not measureNumbers:
         return SongDNAProfile(pieceId=pieceId, universeDigest=manifest.sha256Digest, alphaBar=0.0)
 
-    barPosteriors = _buildBarPosteriors(measureNumbers, votesByBar, availableStyles)
-    chosenStyles, recursiveConfs, totalDijkstraCost = _dijkstraStyleTrajectory(barPosteriors, availableStyles, switchPenalty)
+    barPosteriors = _buildBarPosteriors(measureNumbers, votesByBar, activeStyles)
+    chosenStyles, recursiveConfs, totalDijkstraCost = _dijkstraStyleTrajectory(barPosteriors, activeStyles, switchPenalty)
     barTempos, barModes = _buildBarLocalContext(graph, measureNumbers)
     barSoftMetrics, alphaBar = _computeAllBarSoftMetrics(
-        measureNumbers, b1NormsByBar, rawB1KdeByBar, availableStyles, int(graph.timeSigNum), manifest.totalNodes, int(graph.timeSigDen),
+        measureNumbers, b1NormsByBar, rawB1KdeByBar, activeStyles, int(graph.timeSigNum), manifest.totalNodes, int(graph.timeSigDen),
     )
     assembled = _assemblePiecewiseDnaBars(
-        measureNumbers, chosenStyles, recursiveConfs, barPosteriors, matchesByBar, nodesByBar, availableStyles,
+        measureNumbers, chosenStyles, recursiveConfs, barPosteriors, matchesByBar, nodesByBar, activeStyles,
         tempoBpm=float(graph.tempoBpm), keyMode=str(graph.keyMode),
         barTempos=barTempos, barKeyModes=barModes, barSoftMetrics=barSoftMetrics,
     )
