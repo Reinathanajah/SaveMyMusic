@@ -31,7 +31,7 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `1` module(s) (`OnsetEnvelopes.py`)
-- **Graphify Community Membership**: `Community 13`, `Community 186`
+- **Graphify Community Membership**: `Community 13`, `Community 118`, `Community 183`
 - **Live AST Footprint**: `29` Graphify symbol nodes, `248` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

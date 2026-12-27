@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from engine.Schema import NoteEvent
-from engine.spectral.HandAnatomyCosts import (  # noqa: F401  (re-exported)
+from engine.spectral.HandAnatomyCosts import (
     _dominantStreamCost,
     _dualVoiceTiebreakCost,
     _fastStreamChordPenalty,
@@ -20,6 +20,7 @@ from engine.spectral.HandAnatomyCosts import (  # noqa: F401  (re-exported)
     _streamContinuityCost,
     _velocityToInitialDynamic,
 )
+from engine.spectral.NeuralHandPrior import clusterNeuralPriorCosts, predictRightHandProbs
 
 if TYPE_CHECKING:
     from engine.ropetree.OrchestrationPrior import OrchestrationPrior
@@ -207,11 +208,25 @@ def _streamFlags(
 
 
 def _heldSpanConflict(handPitches: list[int], held: _HeldSpan, tNow: float) -> float:
-    """Biomechanical penalty when a hand is already holding a sustained note > 1 octave away from `handPitches`."""
+    """Biomechanical held-finger stretch cost (smooth tension 5..12st, hard veto > 12st)."""
     if not handPitches or held is None or held[2] <= tNow + 0.03:
         return 0.0
     span = max(handPitches[-1], held[1]) - min(handPitches[0], held[0])
-    return (28.0 + 2.5 * float(span - 12)) if span > 12 else 0.0
+    if span > 12:
+        return 28.0 + 2.5 * float(span - 12)
+    return (1.20 * float(span - 4)) if span >= 5 else 0.0
+
+
+def _intraChordReleaseDivCost(handPitches: list[int], handOffsets: list[float], tNow: float) -> float:
+    """Penalize releasing one finger early while sustaining another >= 5st away in the same hand."""
+    if len(handPitches) < 2:
+        return 0.0
+    durs = [max(0.025, float(o) - tNow) for o in handOffsets]
+    dMin, dMax = min(durs), max(durs)
+    span = handPitches[-1] - handPitches[0]
+    if span >= 5 and dMax >= 2.5 * dMin and (dMax - dMin) >= 0.15:
+        return 4.8 + 0.45 * float(span - 5)
+    return 0.0
 
 
 def _updateHeldSpan(handPitches: list[int], handOffsets: list[float], prevHeld: _HeldSpan, tNow: float) -> _HeldSpan:
@@ -239,6 +254,7 @@ def _expandBeam(
     outHeld: dict[int, tuple[_HeldSpan, _HeldSpan]] | None = None,
     lhId: str = "piano_lh",
     rhId: str = "piano_rh",
+    neuralCosts: np.ndarray | None = None,
 ) -> list[BeamState]:
     candidates: list[BeamState] = []
     m = len(pitches)
@@ -250,13 +266,14 @@ def _expandBeam(
         for k in range(m + 1):
             lhP, rhP = pitches[:k], pitches[k:]
             lhPen, rhPen = _heldSpanConflict(lhP, hLh, tNow), _heldSpanConflict(rhP, hRh, tNow)
+            relPen = _intraChordReleaseDivCost(lhP, offs[:k], tNow) + _intraChordReleaseDivCost(rhP, offs[k:], tNow)
             lhCross = _isFreeHandCrossing(lhP, rhP, hRh, lhPen, tNow)
             rhCross = _isFreeHandCrossing(rhP, lhP, hLh, rhPen, tNow)
             stepCost = _handPartitionCost(
                 lhP, rhP, pLh, pRh, dtLh, dtRh, prior=prior, isFastParallelOctave=fDual,
                 lhStreaming=lhStreaming or lhCross, rhStreaming=rhStreaming or rhCross,
                 lhDominantFast=lhDomFast, rhDominantFast=rhDomFast, lhId=lhId, rhId=rhId,
-            ) + lhPen + rhPen
+            ) + lhPen + rhPen + relPen + (float(neuralCosts[k]) if neuralCosts is not None else 0.0)
             if lhCross or rhCross:
                 stepCost -= _handCrossingCost(lhP, rhP, pLh, pRh, dtLh, dtRh)
             newLh, newTl, newRl, newIl = _advanceHandState(lhP, pLh, tLh, rLh, ioiLh, dtLh, tNow)
@@ -343,6 +360,31 @@ def _emitSplitEvents(
     return events
 
 
+def _computeClusterNeuralCosts(
+    ordered: list,
+    clusters: list[list],
+    clusterWindowSec: float,
+    neuralPriorWeight: float | None,
+) -> list[np.ndarray] | None:
+    if neuralPriorWeight is not None and float(neuralPriorWeight) <= 0.0:
+        return None
+    n = len(ordered)
+    if n == 0:
+        return None
+    pitches = np.fromiter((int(x.midiPitch) for x in ordered), dtype=np.int32, count=n)
+    onsets = np.fromiter((float(x.onsetSec) for x in ordered), dtype=np.float64, count=n)
+    offsets = np.fromiter((float(x.offsetSec) for x in ordered), dtype=np.float64, count=n)
+    pred = predictRightHandProbs(pitches, onsets, offsets, clusterWindowSec=clusterWindowSec)
+    if pred is None:
+        return None
+    probs, defaultLam = pred
+    effLam = float(defaultLam) if neuralPriorWeight is None else float(neuralPriorWeight)
+    if effLam <= 0.0:
+        return None
+    idxById = {id(x): i for i, x in enumerate(ordered)}
+    return [clusterNeuralPriorCosts(probs[[idxById[id(x)] for x in cl]], effLam) for cl in clusters]
+
+
 def _solveHandSplits(
     ordered: list,
     clusterWindowSec: float,
@@ -350,10 +392,12 @@ def _solveHandSplits(
     prior: "OrchestrationPrior | None",
     lhId: str = "piano_lh",
     rhId: str = "piano_rh",
+    neuralPriorWeight: float | None = None,
 ) -> tuple[list[list], list[int]]:
     clusters = _clusterPianoOnsets(ordered, clusterWindowSec)
     clTimes = [float(np.mean([n.onsetSec for n in cl])) for cl in clusters]
     fastDualVoice = _fastDualVoiceMask(clusters, clTimes)
+    neuralByCl = _computeClusterNeuralCosts(ordered, clusters, clusterWindowSec, neuralPriorWeight)
 
     firstT = clTimes[0]
     initState: BeamState = (0.0, 48.0, 68.0, firstT - 4.0, firstT - 4.0, 0, 0, 0.40, 0.40, -1, 0)
@@ -363,8 +407,10 @@ def _solveHandSplits(
         pitches = [n.midiPitch for n in cluster]
         offsets = [n.offsetSec for n in cluster]
         heldMap: dict[int, tuple[_HeldSpan, _HeldSpan]] = {}
+        cNeural = neuralByCl[cIdx] if neuralByCl is not None else None
         candidates = _expandBeam(
-            trellis[-1], pitches, clTimes[cIdx], fastDualVoice[cIdx], prior, offsets, curHeld, heldMap, lhId=lhId, rhId=rhId
+            trellis[-1], pitches, clTimes[cIdx], fastDualVoice[cIdx], prior, offsets, curHeld, heldMap,
+            lhId=lhId, rhId=rhId, neuralCosts=cNeural,
         )
         pruned = _pruneBeam(candidates, beamWidth)
         trellis.append(pruned)
@@ -380,6 +426,7 @@ def reassignPianoHandsOnNotes(
     clusterWindowSec: float = 0.035,
     beamWidth: int = 24,
     prior: "OrchestrationPrior | None" = None,
+    neuralPriorWeight: float | None = None,
 ) -> list[NoteEvent]:
     """Metadata-preserving Beam-Viterbi hand split on Track-A NoteEvents (isolates Track-B red notes & resets voice)."""
     if not notes:
@@ -388,7 +435,9 @@ def reassignPianoHandsOnNotes(
     trackA = sorted([n for n in notes if not getattr(n, "isAdvisoryRedNote", False)], key=lambda n: (n.onsetSec, n.midiPitch))
     reassigned: list[NoteEvent] = list(redNotes)
     if trackA:
-        clusters, splits = _solveHandSplits(trackA, clusterWindowSec, beamWidth, prior, lhId=lhId, rhId=rhId)
+        clusters, splits = _solveHandSplits(
+            trackA, clusterWindowSec, beamWidth, prior, lhId=lhId, rhId=rhId, neuralPriorWeight=neuralPriorWeight,
+        )
         for cluster, k in zip(clusters, splits):
             for idxInC, nt in enumerate(cluster):
                 newInst = lhId if idxInC < k else rhId
@@ -405,10 +454,13 @@ def splitPianoHandsDp(
     beamWidth: int = 24,
     prior: "OrchestrationPrior | None" = None,
     durationSec: float | None = None,
+    neuralPriorWeight: float | None = None,
 ) -> list[NoteEvent]:
     """Voice-Stream Continuity Beam-Viterbi Ergonomic Piano Hand Splitter."""
     if not rawNotes:
         return []
     ordered = sorted(rawNotes, key=lambda n: (n.onsetSec, n.midiPitch))
-    clusters, splits = _solveHandSplits(ordered, clusterWindowSec, beamWidth, prior, lhId=lhId, rhId=rhId)
+    clusters, splits = _solveHandSplits(
+        ordered, clusterWindowSec, beamWidth, prior, lhId=lhId, rhId=rhId, neuralPriorWeight=neuralPriorWeight,
+    )
     return _emitSplitEvents(clusters, splits, lhId, rhId, durationSec=durationSec)

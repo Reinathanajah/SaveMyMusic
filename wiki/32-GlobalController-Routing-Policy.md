@@ -40,7 +40,7 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `5` module(s) (`SymbolicCatalog.py, GlobalController.py, RoutingPolicy.py, SymbolicLexicon.py, VoicingVelocityShaper.py`)
-- **Graphify Community Membership**: `Community 15`, `Community 24`, `Community 29`, `Community 81`, `Community 90`, `Community 119`, `Community 131`, `Community 153`
+- **Graphify Community Membership**: `Community 9`, `Community 15`, `Community 46`, `Community 54`, `Community 81`, `Community 119`
 - **Live AST Footprint**: `73` Graphify symbol nodes, `768` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -171,7 +171,7 @@ flowchart LR
 | `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `390` | `13` | `C119` | `231` | `0` | `1` | `1` / `10` |
 | `engine/conductor/RoutingPolicy.py` | `engine.conductor.RoutingPolicy` | `423` | `12` | `C81` | `179` | `11` | `1` | `2` / `14` |
 | `engine/conductor/SymbolicLexicon.py` | `engine.conductor.SymbolicLexicon` | `468` | `14` | `C15` | `190` | `3` | `2` | `3` / `15` |
-| `engine/conductor/VoicingVelocityShaper.py` | `engine.conductor.VoicingVelocityShaper` | `191` | `15` | `C131` | `84` | `0` | `0` | `0` / `9` |
+| `engine/conductor/VoicingVelocityShaper.py` | `engine.conductor.VoicingVelocityShaper` | `191` | `15` | `C54` | `84` | `0` | `0` | `0` / `9` |
 
 ### `engine/SymbolicCatalog.py`
 

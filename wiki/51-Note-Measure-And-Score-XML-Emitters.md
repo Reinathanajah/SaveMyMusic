@@ -35,7 +35,7 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `13` module(s) (`DirectionXMLBuilder.py, EngravingLayoutPass.py, ExportDirectionMaps.py, HarmonicPitchSpeller.py, MeasureXMLEmitter.py, MscxLayoutPatcher.py, MusicXMLWriter.py, NoteXMLBuilder.py, OctaveShiftPlanner.py, OrnamentXMLBuilder.py, ScoreMapBuilder.py, ScoreXMLAssembler.py, WedgeDirectionPlanner.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 7`, `Community 42`, `Community 69`, `Community 110`, `Community 115`, `Community 116`, `Community 123`, `Community 145`, `Community 146`, `Community 151`, `Community 156`, `Community 165`
+- **Graphify Community Membership**: `Community 1`, `Community 2`, `Community 42`, `Community 69`, `Community 75`, `Community 110`, `Community 116`, `Community 123`, `Community 145`, `Community 146`, `Community 151`, `Community 165`
 - **Live AST Footprint**: `251` Graphify symbol nodes, `2008` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
