@@ -121,7 +121,7 @@ def test_cp5_1_bass_octave_preserved_in_lh_when_rh_plays_treble_while_2hand_cade
         t += 0.11
     splitMixed = splitPianoHandsDp(rawMixed)
     bassTops = [n for n in splitMixed if n.midiPitch in (50, 49, 47, 45, 44, 42)]
-    assert all(n.instrumentId == "piano_lh" for n in bassTops), f"Bass octave tops stolen by RH: {bassTops}"
+    assert len(bassTops) == 6 and all(n.instrumentId == "piano_lh" for n in bassTops), f"Bass octave tops stolen by RH: {bassTops}"
 
     rawCad: list[RawPianoNote] = []
     t = 0.0
@@ -223,7 +223,7 @@ def test_cp5_1_expression_lexicon_dynamic_coherence_and_quiet_audio_cap() -> Non
     quietRms = np.full(8, -46.0, dtype=np.float64)
     inflatedVel = np.array([54.0, 62.0, 74.0, 68.0, 58.0, 76.0, 64.0, 70.0], dtype=np.float64)
     dynsQuiet, _ = _solveGlobalPrintedDynamics(8, quietRms, inflatedVel, [8] * 8, set(), minHoldBars=4)
-    assert all(d in ("ppp", "pp", "p") for d in dynsQuiet), f"Quiet -46 dBFS piece printed loud dynamics: {dynsQuiet}"
+    assert len(dynsQuiet) == 8 and all(d in ("ppp", "pp", "p") for d in dynsQuiet), f"Quiet -46 dBFS piece printed loud dynamics: {dynsQuiet}"
 
 
 def test_cp5_1_seven_eight_tatum_detector_and_halfnote_bass_prior_guard() -> None:
@@ -307,7 +307,7 @@ def test_cp5_2_bass_octave_adjacent_to_wide_chord_and_beat0_subbeat_clef_and_key
     ]
     split = splitPianoHandsDp(raw)
     bassOctTops = [n for n in split if n.midiPitch in (44, 43)]
-    assert all(n.instrumentId == "piano_lh" for n in bassOctTops), f"Deep bass octave stolen by RH: {bassOctTops}"
+    assert len(bassOctTops) == 2 and all(n.instrumentId == "piano_lh" for n in bassOctTops), f"Deep bass octave stolen by RH: {bassOctTops}"
 
     evtsB0 = [
         (0, 16, 40, False, False, "ff", "none", 104, False),

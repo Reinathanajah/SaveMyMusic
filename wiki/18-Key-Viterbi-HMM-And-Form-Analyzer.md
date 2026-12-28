@@ -8,7 +8,7 @@ Acoustic chromagrams often misclassify minor keys as their dominant or relative 
 
 1. **`detectKey`**: Audio-domain Krumhansl-Schmuckler chromagram correlation for Stage 1 audio-only segmentation.
 2. **`detectKeyFromNotes`**: Symbolic key estimation weighted by note duration, bass-register prominence (`midiPitch <= 55`), and final-cadence tonic weighting (accurately identifying A minor on Chopin *Winter Wind* and B minor on Grieg *Hall of the Mountain King*).
-3. **`detectLocalBarKeysViterbi`**: 24-state Hidden Markov Model (`12 major + 12 minor` keys) across measures with Circle-of-Fifths transition probabilities. Local per-bar key signatures drive key-aware enharmonic accidental spelling in `NoteXMLBuilder.py` (preventing spurious `D#` vs `Eb` enharmonic clashes during Romantic modulations).
+3. **`detectLocalBarKeysViterbi`**: 24-state Hidden Markov Model (`12 major + 12 minor` keys) across measures with Circle-of-Fifths transition probabilities, fused with the pure-NumPy **`NeuralKeyPrior` Edge Head** (`engine/structure/NeuralKeyPrior.py`, `data/models/edge_heads/key_mod_tcn_v1.safetensors`, `62.2 KB`, `16,393` params, `dilations=(1, 2, 4, 8, 16)`) providing per-bar key posteriors `keyProbs[M, 24]` and modulation boundary probabilities `modProbs[M]` (`[M, 28]` bar chroma/bass/shift features). Local per-bar key signatures drive key-aware enharmonic accidental spelling in `NoteXMLBuilder.py` & `HarmonicPitchSpeller.py`.
 
 ## Structural Form & Octave Shift Engraving (`FormAnalyzer.py`)
 
@@ -118,7 +118,8 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/structure/FormAnalyzer.py` | `engine.structure.FormAnalyzer` | `513` | `15` | `C75` | `317` | `5` | `0` | `2` / `31` |
-| `engine/structure/KeyDetector.py` | `engine.structure.KeyDetector` | `453` | `15` | `C23` | `166` | `8` | `0` | `3` / `13` |
+| `engine/structure/KeyDetector.py` | `engine.structure.KeyDetector` | `493` | `15` | `C23` | `174` | `8` | `0` | `3` / `14` |
+| `engine/structure/NeuralKeyPrior.py` | `engine.structure.NeuralKeyPrior` | `236` | `11` | `C173` | `86` | `6` | `2` | `3` / `5` |
 
 ### `engine/structure/FormAnalyzer.py`
 
@@ -204,7 +205,65 @@ flowchart LR
 | `_buildCircleOfFifthsTransMat` | internal | `L299` | `10` | `(states, switchPenalty) -> np.ndarray` | Build 24x24 Circle-of-Fifths transition log-penalty matrix (favors relative/parallel/5th-adjacent keys). |
 | `_computeBarKeyEmissions` | internal | `L324` | `11` | `(barChroma, barBass, mI, nBars, states, templates, globalIdx, globalKeyPrior) -> np.ndarray` | - |
 | `_viterbiDecodeBarKeys` | internal | `L367` | `5` | `(barChroma, barBass, nBars, states, templates, globalIdx, switchPenalty, globalKeyPrior) ->...` | - |
-| `detectLocalBarKeysViterbi` | **public** | `L404` | `15` | `(notes, beatTimesSec, tempoBpm, beatsPerMeasure, globalFifths, globalMode, switchPenalty, gl...` | Sprint 7 (`F11`) Conservative 24-State Local Key / Modulation Viterbi HMM: |
+| `detectLocalBarKeysViterbi` | **public** | `L444` | `15` | `(notes, beatTimesSec, tempoBpm, beatsPerMeasure, globalFifths, globalMode, switchPenalty, gl...` | Sprint 7 (`F11`) Conservative 24-State Local Key / Modulation Viterbi HMM with `NeuralKeyPrior` Edge Head fusion. |
+
+### `engine/structure/NeuralKeyPrior.py`
+
+> Pure-NumPy zero-alloc folded-BN Dilated-TCN bar-level key & modulation boundary prior (`[M, 28] -> (keyProbs[M, 24], modProbs[M])`).
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `DEFAULT_KEY_PRIOR_MODEL_PATH` | `L13` | `DATA_DIR / 'models' / 'edge_heads' / 'key_mod_tcn_v1.safetensors'` |
+| `KEY_PRIOR_FEATURE_DIM` | `L14` | `28` |
+| `KEY_PRIOR_DILATIONS` | `L15` | `(1, 2, 4, 8, 16)` |
+| `KEY_PRIOR_NUM_STATES` | `L16` | `24` |
+| `_LOG12` | `L17` | `math.log(12.0)` |
+| `_KEY_WEIGHT_CACHE` | `L46` | `{}` |
+
+#### Classes & Complete Data Contracts
+
+##### `KeyTcnBlockWeights` (`L21`)
+
+| Field | Type | Default |
+|---|---|---|
+| `dilation` | `int` | `-` |
+| `dwW0` | `np.ndarray` | `-` |
+| `dwW1` | `np.ndarray` | `-` |
+| `dwW2` | `np.ndarray` | `-` |
+| `dwBias` | `np.ndarray` | `-` |
+| `pwWeightT` | `np.ndarray` | `-` |
+| `pwBias` | `np.ndarray` | `-` |
+
+##### `DilatedTcnKeyWeights` (`L32`)
+
+| Field | Type | Default |
+|---|---|---|
+| `stemWeightT` | `np.ndarray` | `-` |
+| `stemBias` | `np.ndarray` | `-` |
+| `blocks` | `tuple[KeyTcnBlockWeights, ...]` | `-` |
+| `keyHeadWeightT` | `np.ndarray` | `-` |
+| `keyHeadBias` | `np.ndarray` | `-` |
+| `modHeadWeightT` | `np.ndarray` | `-` |
+| `modHeadBias` | `np.ndarray` | `-` |
+| `keyTemperature` | `float` | `-` |
+| `modTemperature` | `float` | `-` |
+| `defaultLocalLambda` | `float` | `-` |
+| `defaultGlobalLambda` | `float` | `-` |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_l1NormRows` | internal | `L49` | `1` | `(mat) -> tuple[np.ndarray, np.ndarray]` | Row-wise L1 normalization returning `(normRows, rawRowSums)`. |
+| `extractBarKeyFeatures` | **public** | `L58` | `7` | `(barChroma, barBass) -> np.ndarray` | Extract `[M, 28]` float32 bar-level chroma, bass, entropy, and delta features. |
+| `_forwardKeyTcn` | internal | `L90` | `3` | `(feats, w) -> tuple[np.ndarray, np.ndarray]` | Folded-BN Dilated-TCN forward pass producing `(keyLogits[M, 24], modLogits[M])`. |
+| `_requireTensor` | internal | `L116` | `3` | `(reader, key, expectedNdim) -> np.ndarray` | Fail-loud finite float32 tensor loader. |
+| `_parsePosMeta` | internal | `L123` | `3` | `(meta, key, defaultVal, minVal) -> float` | Fail-loud positive metadata parser. |
+| `_loadKeyBlocks` | internal | `L130` | `2` | `(reader, dilations) -> tuple[KeyTcnBlockWeights, ...]` | Load all folded depthwise/pointwise TCN blocks. |
+| `loadNeuralKeyPrior` | **public** | `L151` | `11` | `(modelPath) -> DilatedTcnKeyWeights \| None` | Cached fail-loud loader for `key_mod_tcn_v1.safetensors` (`None` only if absent). |
+| `predictBarKeyPosteriors` | **public** | `L197` | `4` | `(barChroma, barBass, *, weights, modelPath) -> tuple[np.ndarray, np.ndarray, float, float] \| None` | Predict calibrated `(keyProbs[M, 24], modProbs[M], localLam, globalLam)`. |
 
 ---
 

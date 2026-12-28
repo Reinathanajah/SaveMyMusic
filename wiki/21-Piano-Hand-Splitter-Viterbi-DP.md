@@ -107,9 +107,9 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/HandAnatomyCosts.py` | `engine.spectral.HandAnatomyCosts` | `256` | `14` | `C44` | `120` | `0` | `0` | `0` / `18` |
-| `engine/spectral/NeuralHandPrior.py` | `engine.spectral.NeuralHandPrior` | `353` | `10` | `C82` | `112` | `13` | `2` | `4` / `7` |
-| `engine/spectral/PianoHandSplitter.py` | `engine.spectral.PianoHandSplitter` | `520` | `14` | `C44` | `225` | `0` | `0` | `2` / `25` |
+| `engine/spectral/HandAnatomyCosts.py` | `engine.spectral.HandAnatomyCosts` | `276` | `15` | `C44` | `124` | `0` | `0` | `0` / `19` |
+| `engine/spectral/NeuralHandPrior.py` | `engine.spectral.NeuralHandPrior` | `376` | `12` | `C82` | `118` | `13` | `2` | `4` / `8` |
+| `engine/spectral/PianoHandSplitter.py` | `engine.spectral.PianoHandSplitter` | `523` | `14` | `C44` | `225` | `0` | `0` | `2` / `25` |
 
 ### `engine/spectral/HandAnatomyCosts.py`
 
@@ -131,7 +131,8 @@ flowchart LR
 | `_isSingleHandBassOctave` | internal | `L127` | `4` | `(allP, isFastParallelOctave) -> bool` | - |
 | `_fastLhStreamAbsorptionPenalty` | internal | `L131` | `9` | `(lhPitches, rhPitches, prevRh, lhDominantFast) -> float` | - |
 | `_isCompactSingleHandUnderDistantOpp` | internal | `L144` | `6` | `(allP, prevLh, prevRh, isFastParallelOctave) -> bool` | - |
-| `_streamContinuityCost` | internal | `L156` | `14` | `(lhPitches, rhPitches, prevLh, prevRh, flags, isFastParallelOctave) -> float` | Voice-Stream Continuity (protects active fast motor streams without tearing compact <=12-semitone chords). |
+| `_isCompactSingleHandDyad` | internal | `L157` | `11` | `(allP, prevLh, prevRh, isFastParallelOctave) -> bool` | Protects compact `<=4`-st parallel 3rds and compact `<=8`-st single-side triads from two-hand streaming split. |
+| `_streamContinuityCost` | internal | `L172` | `15` | `(lhPitches, rhPitches, prevLh, prevRh, flags, isFastParallelOctave) -> float` | Voice-Stream Continuity (protects active fast motor streams without tearing compact chords). |
 | `_handCrossingCost` | internal | `L181` | `9` | `(lhPitches, rhPitches, prevLh, prevRh, dtLh, dtRh) -> float` | - |
 | `_dualVoiceTiebreakCost` | internal | `L192` | `11` | `(lhPitches, rhPitches, isFastParallelOctave, lhStreaming, rhStreaming) -> float` | Rapid two-hand dual-voice split vs compact single-hand chord/6th/octave tie-breaker. |
 | `_safeNegLogProb` | internal | `L209` | `2` | `(val) -> float` | - |
@@ -185,6 +186,7 @@ flowchart LR
 | `headBias` | `np.ndarray` | `-` |
 | `temperature` | `float` | `-` |
 | `defaultLambda` | `float` | `-` |
+| `featureVersion` | `int` | `1` |
 
 #### All Functions (Public API + Internal Helpers)
 
@@ -193,7 +195,8 @@ flowchart LR
 | `_computeClusterFeatures` | internal | `L52` | `3` | `(pitches, onsets, clusterWindowSec) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray,...` | - |
 | `_computeActivePolyphonyFeatures` | internal | `L84` | `4` | `(pitches, onsets, offsets) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]` | - |
 | `_computePhraseContextFeatures` | internal | `L119` | `1` | `(p, on, dur, dtPrev, csP, csP2) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]` | - |
-| `extractNoteHandFeatures` | **public** | `L148` | `10` | `(pitches, onsets, offsets, clusterWindowSec) -> np.ndarray` | Extract 24 tempo- and key-invariant float32 features `[N, 24]` for notes sorted by `(onset, pitch)`. |
+| `_computeSmoothRegisterFeatures` | internal | `L145` | `1` | `(p, on, csP, csP2) -> tuple[np.ndarray, np.ndarray]` | C4-cliff-free v2 local register features (`tanh((p - rMean)/8.0)` and sigmoid local percentile). |
+| `extractNoteHandFeatures` | **public** | `L157` | `12` | `(pitches, onsets, offsets, clusterWindowSec, featureVersion) -> np.ndarray` | Extract 24 tempo- and key-invariant float32 features `[N, 24]` (`v1` or C4-cliff-free `v2`). |
 | `_forwardDilatedTcnLogits` | internal | `L210` | `3` | `(feats, weights) -> np.ndarray` | - |
 | `_requireTensor` | internal | `L234` | `3` | `(reader, key, expectedNdim) -> np.ndarray` | - |
 | `_loadTcnBlocks` | internal | `L241` | `2` | `(reader, dilations) -> tuple[TcnBlockWeights, ...]` | - |

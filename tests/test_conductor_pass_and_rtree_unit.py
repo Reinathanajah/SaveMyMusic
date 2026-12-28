@@ -74,7 +74,7 @@ def test_fx128_1_rtree_no_ghost_rank0_injection() -> None:
     strHits = rt.queryEnsembleCircle(0.5, 0.5, "strings")
 
     assert [h.note.instrumentId for h in fluteHits] == ["flute_1"]
-    assert all(h.note.instrumentId != "timpani" for h in wwHits)
+    assert len(wwHits) == 1 and all(h.note.instrumentId != "timpani" for h in wwHits)
     assert strHits == []
 
 

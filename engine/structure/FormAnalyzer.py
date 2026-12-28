@@ -13,7 +13,7 @@ from engine.structure.BeatTracker import mapTimeToFractionalBeat
 _OCTAVE_DOWN_BASS_IDS = frozenset({"contrabass", "double_bass", "contrabassoon"})
 _EXTREME_8VA_TRIGGER_MIDI: int = 95
 _SUPER_EXTREME_8VA_MIDI: int = 96
-_EXTREME_8VB_TRIGGER_MIDI: int = 28
+_EXTREME_8VB_TRIGGER_MIDI: int = 27
 _FERMATA_REL_RATIO: float = 1.65
 
 

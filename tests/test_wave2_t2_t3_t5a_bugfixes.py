@@ -217,8 +217,8 @@ def test_t5a_b2_b3_b4_b5_b6_centered_skip_double_attach_stitch_and_trainer_helpe
         peakPos = tuple(int(v) for v in torch.nonzero(out[0, 0] > 0.5)[0])
         assert peakPos == (2, 2), f"Centered downConvSkip shifted impulse from (2,2) to {peakPos}!"
 
+    attachTranskunTrainableAdapter(wrap, loraLayerIndices=(0,), trainScorer=False, trainVelocity=False)
     with pytest.raises(RuntimeError, match="already attached"):
-        attachTranskunTrainableAdapter(wrap, loraLayerIndices=(0,), trainScorer=False, trainVelocity=False)
         attachTranskunTrainableAdapter(wrap, loraLayerIndices=(0,), trainScorer=False, trainVelocity=False)
 
     evPrev = Note(1.0, 2.5, 60, 80, hasOnset=True, hasOffset=True)

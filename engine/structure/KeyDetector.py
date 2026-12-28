@@ -9,6 +9,7 @@ import numpy as np
 
 from engine.Schema import NoteEvent
 from engine.structure.MeterTempo import _prepareMonoFloatAudio
+from engine.structure.NeuralKeyPrior import predictBarKeyPosteriors
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -44,6 +45,7 @@ def _scorePitchClassProfile(
     profile: np.ndarray,
     bassProfile: np.ndarray | None = None,
     cadencePcs: list[int] | None = None,
+    neuralStateBonus: np.ndarray | None = None,
 ) -> tuple[str, Literal["major", "minor"], int, float]:
     prof = np.maximum(0.0, np.nan_to_num(np.asarray(profile, dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0))
     pSum = float(np.sum(prof))
@@ -68,11 +70,13 @@ def _scorePitchClassProfile(
         if pc in cadSet:
             bassBonus += 0.14
 
-        # Symmetric 3rd-degree contrast + true raised leading-tone (pc+11) check for harmonic minor
         m3Sym = float(np.clip(pNorm[(pc + 3) % 12] - pNorm[(pc + 4) % 12], -0.25, 0.25))
         leadToneBonus = 0.12 * min(0.25, float(pNorm[(pc + 11) % 12])) if m3Sym > 0.02 else 0.0
         sMin += bassBonus + 0.18 * m3Sym + leadToneBonus
         sMaj += bassBonus - 0.18 * m3Sym
+        if neuralStateBonus is not None:
+            sMaj += float(neuralStateBonus[pc])
+            sMin += float(neuralStateBonus[12 + pc])
 
         candidates.append((sMaj, pc, "major"))
         candidates.append((sMin, pc, "minor"))
@@ -150,13 +154,41 @@ def _extractFinalCadencePcs(realNotes: list[NoteEvent]) -> list[int]:
     return [int(np.argmax(pcScores))] if float(np.max(pcScores)) > 0.0 else []
 
 
+def _computeGlobalNeuralKeyBonus(realNotes: list[NoteEvent]) -> np.ndarray | None:
+    if len(realNotes) < 48:
+        return None
+    tMin = min(float(n.onsetSec) for n in realNotes)
+    tMax = max(float(n.offsetSec) for n in realNotes)
+    if (tMax - tMin) < 8.0:
+        return None
+    winSec = 2.0
+    nBins = max(4, int(math.ceil((tMax - tMin) / winSec)))
+    cMat = np.zeros((nBins, 12), dtype=np.float64)
+    bMat = np.zeros((nBins, 12), dtype=np.float64)
+    for n in realNotes:
+        bi = min(nBins - 1, max(0, int((float(n.onsetSec) - tMin) / winSec)))
+        w, bw = _noteKeyWeight(n)
+        cMat[bi, n.midiPitch % 12] += w
+        if bw > 0.0:
+            bMat[bi, n.midiPitch % 12] += bw
+    pred = predictBarKeyPosteriors(cMat, bMat)
+    if pred is None:
+        return None
+    kProbs, _, _, globLam = pred
+    active = np.sum(cMat, axis=1) > 1e-6
+    if not bool(np.any(active)) or globLam <= 0.0:
+        return None
+    meanP = np.mean(kProbs[active], axis=0)
+    return float(globLam) * np.clip(np.log(np.maximum(meanP, 1e-3) * 24.0), -1.2, 1.8)
+
+
 def detectKeyFromNotes(
     notes: Sequence[NoteEvent],
 ) -> tuple[str, Literal["major", "minor"], int, float]:
     """
     Gate 4 Symbolic Key Detector (100% immune to acoustic 3rd-harmonic overtone fifth-shift!).
     Uses unified duration- & velocity-weighted transcribed MIDI pitch-class histogram combined with
-    bass-register tonic weighting and weighted final cadential root anchoring.
+    bass-register tonic weighting, weighted final cadential root anchoring, and Key/Mod Edge TCN prior.
     """
     realNotes = [
         n
@@ -179,7 +211,8 @@ def detectKeyFromNotes(
             bassProfile[pc] += bassW
 
     cadencePcs = _extractFinalCadencePcs(realNotes)
-    return _scorePitchClassProfile(profile, bassProfile=bassProfile, cadencePcs=cadencePcs)
+    neuralBonus = _computeGlobalNeuralKeyBonus(realNotes)
+    return _scorePitchClassProfile(profile, bassProfile=bassProfile, cadencePcs=cadencePcs, neuralStateBonus=neuralBonus)
 
 
 def _extractBassKeyFeatures(
@@ -377,6 +410,10 @@ def _viterbiDecodeBarKeys(
     if nBars <= 0:
         return []
     transMat = _buildCircleOfFifthsTransMat(states, switchPenalty)
+    pred = predictBarKeyPosteriors(barChroma, barBass) if nBars >= 8 else None
+    kProbs = pred[0] if pred is not None else None
+    mProbs = pred[1] if pred is not None else None
+    locLam = float(pred[2]) if pred is not None else 0.0
     dp = np.full((nBars, 24), -1e9, dtype=np.float64)
     bptr = np.zeros((nBars, 24), dtype=np.int32)
     idxArr = np.arange(24)
@@ -385,11 +422,14 @@ def _viterbiDecodeBarKeys(
         em = _computeBarKeyEmissions(
             barChroma, barBass, mI, nBars, states, templates, globalIdx, globalKeyPrior
         )
+        if kProbs is not None and locLam > 0.0 and float(np.sum(barChroma[mI])) > 1e-9:
+            em = em + locLam * np.clip(np.log(np.maximum(kProbs[mI], 1e-3) * 24.0), -1.2, 1.8)
         if mI == 0:
             em[globalIdx] += max(0.35, 1.2 * float(globalKeyPrior))
             dp[0] = em
         else:
-            vals = dp[mI - 1][:, None] + transMat + em[None, :]
+            stepScale = (1.0 - 0.35 * float(mProbs[mI])) if mProbs is not None else 1.0
+            vals = dp[mI - 1][:, None] + (transMat * stepScale) + em[None, :]
             bestPrev = np.argmax(vals, axis=0)
             bptr[mI] = bestPrev
             dp[mI] = vals[bestPrev, idxArr]

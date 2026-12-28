@@ -20,6 +20,7 @@ import torch.nn as nn
 from safetensors.torch import save_file
 
 from engine.dna.CorpusCatalog import isHeldOutPath
+from scripts.train_transkun_adapter import isTranskunHoldoutPath
 from engine.spectral.NeuralHandPrior import (
     DEFAULT_HAND_PRIOR_MODEL_PATH,
     HAND_PRIOR_DILATIONS,
@@ -40,6 +41,19 @@ CORPUS_ROOTS: tuple[Path, ...] = (
     ROOT / "data/reference_scores",
     ROOT / "data/blind_benchmarks",
 )
+
+
+def _parseTempoVal(raw: str | None, fallback: float) -> float:
+    if raw is None:
+        return fallback
+    txt = raw.strip()
+    if not txt:
+        return fallback
+    try:
+        val = float(txt)
+    except ValueError:
+        return fallback
+    return max(25.0, min(320.0, val)) if math.isfinite(val) else fallback
 
 
 def parseDualStaffMusicxml(xmlPath: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
@@ -63,17 +77,11 @@ def parseDualStaffMusicxml(xmlPath: Path) -> tuple[np.ndarray, np.ndarray, np.nd
         maxBarSec = 0.0
         for child in meas:
             if child.tag == "sound" and child.get("tempo"):
-                try:
-                    curBpm = max(25.0, min(320.0, float(child.get("tempo") or "120")))
-                except ValueError:
-                    pass
+                curBpm = _parseTempoVal(child.get("tempo"), curBpm)
             elif child.tag == "direction":
                 snd = child.find("sound[@tempo]")
                 if snd is not None and snd.get("tempo"):
-                    try:
-                        curBpm = max(25.0, min(320.0, float(snd.get("tempo") or "120")))
-                    except ValueError:
-                        pass
+                    curBpm = _parseTempoVal(snd.get("tempo"), curBpm)
             elif child.tag == "backup":
                 d = int(child.findtext("duration") or "0")
                 pos = max(0, pos - d)
@@ -152,7 +160,7 @@ def collectDeduplicatedDataset() -> tuple[list[tuple[str, tuple[np.ndarray, np.n
             if parsed is None:
                 continue
             sLow = str(fp).lower().replace("\\", "/")
-            isHo = isHeldOutPath(str(fp)) or ("blind_benchmarks" in sLow) or any(tok in sLow for tok in HOLDOUT_TOKENS)
+            isHo = isTranskunHoldoutPath(str(fp)) or ("blind_benchmarks" in sLow)
             if isHo:
                 fprint = _contentFingerprint(parsed[0])
                 if fprint not in holdoutFps:
@@ -259,11 +267,16 @@ def _augmentAndExtractChunk(
     else:
         p, on, off, y = pitches.copy(), onsets.copy(), offsets.copy(), labels.copy()
     if augment and len(p) >= 20:
-        if rng.random() < 0.75:
-            shift = int(rng.integers(-5, 6))
+        rTrans = rng.random()
+        if rTrans < 0.28:
+            octShift = int(rng.choice([12, 24, -12], p=[0.50, 0.25, 0.25]))
+            if int(p.min()) + octShift >= 21 and int(p.max()) + octShift <= 108:
+                p = p + octShift
+        elif rTrans < 0.85:
+            shift = int(rng.integers(-6, 7))
             if int(p.min()) + shift >= 21 and int(p.max()) + shift <= 108:
                 p = p + shift
-        tempoScale = float(rng.uniform(0.65, 1.45))
+        tempoScale = float(rng.uniform(0.55, 1.55))
         tBase = float(on[0])
         durs = np.maximum(0.025, (off - on) * tempoScale * rng.uniform(0.75, 1.25, size=len(p)))
         on = (on - tBase) * tempoScale + rng.normal(0.0, 0.012, size=len(p))
@@ -275,13 +288,14 @@ def _augmentAndExtractChunk(
                 pEnd = pStart + float(rng.uniform(1.5, 4.0))
                 inPed = (on >= pStart) & (on <= pEnd)
                 off = np.where(inPed, np.maximum(off, pEnd), off)
-        if rng.random() < 0.50 and len(p) > 40:
-            keep = rng.random(len(p)) >= 0.03
+        if rng.random() < 0.60 and len(p) > 40:
+            dropProb = float(rng.uniform(0.03, 0.55))
+            keep = rng.random(len(p)) >= dropProb
             if int(keep.sum()) >= 20:
                 p, on, off, y = p[keep], on[keep], off[keep], y[keep]
         order = np.lexsort((p, on))
         p, on, off, y = p[order], on[order], off[order], y[order]
-    return extractNoteHandFeatures(p, on, off), y
+    return extractNoteHandFeatures(p, on, off, featureVersion=2), y
 
 
 def _makeBatch(
@@ -315,7 +329,7 @@ def _evalWorksLogits(
     allLogits: list[np.ndarray] = []
     allLabels: list[np.ndarray] = []
     for _, (p, on, off, lab) in works:
-        feats = extractNoteHandFeatures(p, on, off)
+        feats = extractNoteHandFeatures(p, on, off, featureVersion=2)
         logits = model(torch.from_numpy(feats[None, :, :]))[0].numpy().astype(np.float64)
         allLogits.append(logits)
         allLabels.append(lab.astype(np.float64))
@@ -381,7 +395,15 @@ def main() -> None:
             bx, by, bm = _makeBatch(trainWorks, workWeights, rng, batchSize, chunkLen, augment=True)
             opt.zero_grad(set_to_none=True)
             logits = model(bx)
-            loss = (bceRaw(logits, by) * bm).sum() / bm.sum().clamp_min(1.0)
+            bceLoss = (bceRaw(logits, by) * bm).sum() / bm.sum().clamp_min(1.0)
+            bmSum = bm.sum(dim=1).clamp_min(1.0)
+            trueRate = (by * bm).sum(dim=1) / bmSum
+            predRate = (torch.sigmoid(logits) * bm).sum(dim=1) / bmSum
+            bothHands = ((trueRate >= 0.10) & (trueRate <= 0.90)).float()
+            balLoss = (((predRate - trueRate) ** 2) * bothHands).sum() / bothHands.sum().clamp_min(1.0)
+            loss = bceLoss + 0.35 * balLoss
+            if not bool(torch.isfinite(loss)):
+                raise RuntimeError(f"Non-finite training loss at epoch {ep}: {loss}")
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 2.0)
             opt.step()
@@ -412,11 +434,12 @@ def main() -> None:
     folded = exportFoldedStateDict(model)
     meta = {
         "architecture": "DilatedTCNHandSplitterFoldedBN",
+        "feature_version": "2",
         "in_ch": str(HAND_PRIOR_FEATURE_DIM),
         "hid": "64",
         "dilations": ",".join(str(d) for d in HAND_PRIOR_DILATIONS),
         "temperature": f"{temperature:.4f}",
-        "default_lambda": "2.0000",
+        "default_lambda": "1.8000",
         "train_works": str(len(trainWorks)),
         "val_works": str(len(valWorks)),
         "val_nll": f"{vNllCal:.5f}",

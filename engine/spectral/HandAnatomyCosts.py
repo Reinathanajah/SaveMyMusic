@@ -153,6 +153,21 @@ def _isCompactSingleHandUnderDistantOpp(
     )
 
 
+def _isCompactSingleHandDyad(
+    allP: list[int], prevLh: float, prevRh: float, isFastParallelOctave: bool,
+) -> bool:
+    if isFastParallelOctave or len(allP) < 2:
+        return False
+    span = allP[-1] - allP[0]
+    if len(allP) >= 3 and span <= 8 and (allP[-1] <= 56 or allP[0] >= 60):
+        return True
+    if len(allP) != 2 or span > 4:
+        return False
+    d0Lh, d0Rh = abs(allP[0] - prevLh), abs(allP[0] - prevRh)
+    d1Lh, d1Rh = abs(allP[1] - prevLh), abs(allP[1] - prevRh)
+    return (d0Rh + 4.0 <= d0Lh and d1Rh <= d1Lh) or (d1Lh + 4.0 <= d1Rh and d0Lh <= d0Rh)
+
+
 def _streamContinuityCost(
     lhPitches: list[int], rhPitches: list[int], prevLh: float, prevRh: float,
     flags: tuple[bool, bool, bool, bool], isFastParallelOctave: bool = False,
@@ -172,7 +187,11 @@ def _streamContinuityCost(
         pen = _dominantStreamCost(lhPitches, allP, prevLh, m, 0)
         return pen + _fastStreamChordPenalty(lhPitches, rhPitches, lhStreaming, True) + _fastLhStreamAbsorptionPenalty(lhPitches, rhPitches, prevRh, True)
     if rhStreaming and lhStreaming and m >= 2:
-        if _isSingleHandBassOctave(allP, isFastParallelOctave) or _isCompactSingleHandUnderDistantOpp(allP, prevLh, prevRh, isFastParallelOctave):
+        if (
+            _isSingleHandBassOctave(allP, isFastParallelOctave)
+            or _isCompactSingleHandUnderDistantOpp(allP, prevLh, prevRh, isFastParallelOctave)
+            or _isCompactSingleHandDyad(allP, prevLh, prevRh, isFastParallelOctave)
+        ):
             return 0.0
         return -4.5 if (lhPitches and rhPitches) else 5.5
     return 0.0

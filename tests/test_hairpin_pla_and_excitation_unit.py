@@ -83,6 +83,7 @@ def test_cp3a_r06_plane2_pla_dp_plateau_ramp_subito_messa_di_voce_and_satie_5db(
     # (c) Hard subito cliff at beat 8 (+14 dB jump) with breakBeats={8} -> zero ramp smearing across beat 8!
     lSubito = np.array([-46.0] * 8 + [-32.0] * 8, dtype=np.float64)
     segsSub = solvePlane2HairpinPlaDp(lSubito, np.ones(16, dtype=bool), levelDbs, breakBeats={8})
+    assert len(segsSub) >= 2
     for seg in segsSub:
         assert not (seg.startBeat < 8 < seg.endBeat), f"PLA DP smeared across subito break beat 8: {seg}"
 

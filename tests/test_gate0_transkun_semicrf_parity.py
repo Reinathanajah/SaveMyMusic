@@ -98,6 +98,7 @@ def test_semicrf_asymmetric_forced_start_pos_contract() -> None:
     anchors = [6, 8, 10, 12, 7, 9]
     bwdSuffix = viterbiBackward(score, noise, forcedStartPos=anchors)
     fwdPrefix = viterbi(score, noise, forcedStartPos=anchors)
+    assert any(len(s) > 0 for s in bwdSuffix) and any(len(s) > 0 for s in fwdPrefix)
     for k, anchor in enumerate(anchors):
         assert all(b >= anchor for b, _ in bwdSuffix[k]), f"viterbiBackward violated start-anchor {anchor}: {bwdSuffix[k]}"
         assert all(e <= anchor for _, e in fwdPrefix[k]), f"viterbi violated end-anchor {anchor}: {fwdPrefix[k]}"

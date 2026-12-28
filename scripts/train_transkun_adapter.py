@@ -7,6 +7,7 @@ from contextlib import contextmanager
 import csv
 import json
 import math
+import re
 import subprocess
 import sys
 import tempfile
@@ -50,11 +51,16 @@ from engine.spectral.TranskunAdapter import (
     extractTranskunAdapterStateDict,
 )
 
-HOLDOUT_TOKENS: tuple[str, ...] = (
-    "bwv_846", "bwv_856", "bwv_866", "beethoven_14_3", "beethoven_piano_sonatas_14_3",
-    "moonlight", "op_27_2", "pour_le_piano", "winter_wind", "25_11", "volodos",
-    "turkish_march", "k331", "yuja", "bumblebee", "mozart_12_1", "mozart_12_2", "mozart_12_3",
-    "mozart_piano_sonatas_12_", "k332", "ballades_1", "ballade_1", "op_23", "kissin",
+HOLDOUT_REGEXES: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bbwv\s*8[456]6\b"),
+    re.compile(r"\b(?:beethoven.*14\s+3|op(?:us)?\s*27\s+(?:no\s+)?2|moonlight)\b"),
+    re.compile(r"\bpour\s+le\s+piano\b"),
+    re.compile(r"\b(?:winter\s+wind|op(?:us)?\s*25\s+(?:no\s+)?11|25\s+11)\b"),
+    re.compile(r"\b(?:volodos|turkish\s+march|k\s*331)\b"),
+    re.compile(r"\b(?:yuja|bumblebee)\b"),
+    re.compile(r"\b(?:mozart.*12\s+[123]|k\s*332)\b"),
+    re.compile(r"\b(?:ballades?\s+(?:no\s+)?1|op(?:us)?\s*23)\b"),
+    re.compile(r"\bkissin\b"),
 )
 AUDIO_EXTS: frozenset[str] = frozenset({".wav", ".flac", ".mp3", ".m4a", ".ogg"})
 
@@ -68,9 +74,11 @@ class PairedTrackEntry:
 
 
 def isTranskunHoldoutPath(pathOrName: str) -> bool:
-    """Strict holdout barrier combining `CorpusCatalog.isHeldOutPath` and virtuoso/benchmark tokens."""
-    low = str(pathOrName).lower().replace("-", "_").replace(" ", "_")
-    return bool(isHeldOutPath(str(pathOrName)) or any(tok in low for tok in HOLDOUT_TOKENS))
+    """Strict holdout barrier handling MAESTRO CSV punctuation (`Op. 27, No. 2`, `K. 332`) & ASAP slash paths."""
+    norm = re.sub(r"[^a-z0-9]+", " ", str(pathOrName).lower()).strip()
+    if isHeldOutPath(str(pathOrName)) or isHeldOutPath(norm.replace(" ", "_")):
+        return True
+    return any(pat.search(norm) is not None for pat in HOLDOUT_REGEXES)
 
 
 def _applyBiquadShelf(audio: np.ndarray, sampleRate: int, cutoffHz: float, gainDb: float, highShelf: bool) -> np.ndarray:
@@ -231,21 +239,45 @@ def _extractClipNotes(notes: list[Note], startSec: float, endSec: float) -> list
     return resolveOverlapping(out)
 
 
+def snapshotBaseReferenceWeights(model: Any) -> dict[str, torch.Tensor]:
+    """Snapshot frozen pre-training weights of direct trainable modules (`upConv1dSkip`, `scorer`) for exact KL anchoring."""
+    snap: dict[str, torch.Tensor] = {}
+    for prefix, mod in (("backbone.upConv1dSkip", getattr(model.backbone, "upConv1dSkip", None)), ("scorer", getattr(model, "scorer", None))):
+        if mod is None:
+            continue
+        for name, p in mod.named_parameters():
+            snap[f"{prefix}.{name}"] = p.detach().cpu().clone()
+    return snap
+
+
 @contextmanager
-def _adapterDisabled(model: Any) -> Iterator[None]:
+def _adapterDisabled(model: Any, baseRefSnap: dict[str, torch.Tensor] | None = None) -> Iterator[None]:
     savedSkip = getattr(model.backbone, "downConvSkip", None)
     savedAlphas: list[tuple[Any, float]] = []
+    savedDirect: list[tuple[torch.nn.Parameter, torch.Tensor]] = []
     model.backbone.downConvSkip = None
     for mod in model.modules():
         if isinstance(mod, (LoraLinear, LoraMatrixDelta)):
             savedAlphas.append((mod, float(mod.alpha)))
             mod.alpha = 0.0
+    if baseRefSnap:
+        namedParams = dict(model.named_parameters())
+        with torch.no_grad():
+            for key, refTensor in baseRefSnap.items():
+                p = namedParams.get(key)
+                if p is not None:
+                    savedDirect.append((p, p.data.clone()))
+                    p.data.copy_(refTensor.to(device=p.device, dtype=p.dtype))
     try:
         yield
     finally:
         model.backbone.downConvSkip = savedSkip
         for mod, alpha in savedAlphas:
             mod.alpha = alpha
+        if savedDirect:
+            with torch.no_grad():
+                for p, origData in savedDirect:
+                    p.data.copy_(origData)
 
 
 def _extractFramesAndBackboneCtx(model: Any, xBatch: torch.Tensor, useBf16: bool) -> tuple[torch.Tensor, int]:
@@ -278,10 +310,15 @@ def _binaryLogitForwardKl(refLogits: torch.Tensor, curLogits: torch.Tensor) -> t
     return torch.clamp(ceCur - ceRef, min=0.0)
 
 
-def _computeSingleDpForwardKlAnchor(model: Any, xCleanBatch: torch.Tensor, useBf16: bool) -> torch.Tensor:
+def _computeSingleDpForwardKlAnchor(
+    model: Any,
+    xCleanBatch: torch.Tensor,
+    useBf16: bool,
+    baseRefSnap: dict[str, torch.Tensor] | None = None,
+) -> torch.Tensor:
     deviceType = "cuda" if xCleanBatch.device.type == "cuda" else "cpu"
     with torch.no_grad():
-        with _adapterDisabled(model):
+        with _adapterDisabled(model, baseRefSnap=baseRefSnap):
             refCtxRaw, _ = _extractFramesAndBackboneCtx(model, xCleanBatch, useBf16=useBf16)
             with torch.amp.autocast(device_type=deviceType, enabled=False):
                 sRef, sSkipRef = model.scorer(refCtxRaw.float())
@@ -302,6 +339,7 @@ def computeAdapterBatchLoss(
     useBf16: bool = False,
     klWeight: float = 0.0,
     xCleanBatch: torch.Tensor | None = None,
+    baseRefSnap: dict[str, torch.Tensor] | None = None,
 ) -> tuple[torch.Tensor, dict[str, float]]:
     """Run `fp32` STFT -> optional `bf16` Backbone (`A-F3`) -> exact `fp32` Semi-CRF (`A-F4`) + `pedalMask` (`H-15`) + KL anchor."""
     nBatch = int(xBatch.shape[0])
@@ -335,7 +373,7 @@ def computeAdapterBatchLoss(
         nllLoss = -logProb.mean()
         klVal = 0.0
         if klWeight > 0.0 and xCleanBatch is not None:
-            klLoss = _computeSingleDpForwardKlAnchor(model, xCleanBatch, useBf16=useBf16)
+            klLoss = _computeSingleDpForwardKlAnchor(model, xCleanBatch, useBf16=useBf16, baseRefSnap=baseRefSnap)
             klVal = float(klLoss.detach().item())
             loss = nllLoss + float(klWeight) * klLoss
         else:
@@ -454,21 +492,28 @@ def runCpuPreflightSmokeTest(outAdapterPath: Path, *, useBf16: bool = False) -> 
         trainEvalScore = trainEvalCrf.score.detach().clone()
         trainEvalCtx = trainEvalCtx.detach().clone()
 
+    import engine.spectral.NeuralPiano as npMod
+
     outAdapterPath.parent.mkdir(parents=True, exist_ok=True)
     save_file(extractTranskunAdapterStateDict(trainModel, s0Temperature=1.05, s0Bias=-0.02), str(outAdapterPath))
-    reloadedModel, _ = _loadTranskunModel(device="cpu", adapterPath=outAdapterPath)
-    with torch.no_grad():
-        relCrf, relCtx = reloadedModel.processFramesBatch(frames0)
-        ctxParityDiff = float((relCtx - trainEvalCtx).abs().max().item())
-        scoreAbsDiff = float((relCrf.score - trainEvalScore).abs().max().item())
-        scoreScale = max(1.0, float(trainEvalScore.abs().max().item()))
-        scoreRelDiff = scoreAbsDiff / scoreScale
-    if ctxParityDiff > 1e-4 or scoreRelDiff > 1e-5:
-        raise RuntimeError(
-            f"Train-vs-merged inference parity failed: ctx_diff={ctxParityDiff}, score_abs={scoreAbsDiff}, score_rel={scoreRelDiff}"
-        )
-
-    nDec, nPost = _verifyReloadedCacheBridge(reloadedModel, clipA, sr)
+    prevCachedModel = getattr(npMod, "_CACHED_TRANSKUN", None)
+    prevCachedKey = getattr(npMod, "_CACHED_TRANSKUN_KEY", None)
+    try:
+        reloadedModel, _ = _loadTranskunModel(device="cpu", adapterPath=outAdapterPath)
+        with torch.no_grad():
+            relCrf, relCtx = reloadedModel.processFramesBatch(frames0)
+            ctxParityDiff = float((relCtx - trainEvalCtx).abs().max().item())
+            scoreAbsDiff = float((relCrf.score - trainEvalScore).abs().max().item())
+            scoreScale = max(1.0, float(trainEvalScore.abs().max().item()))
+            scoreRelDiff = scoreAbsDiff / scoreScale
+        if ctxParityDiff > 1e-4 or scoreRelDiff > 1e-5:
+            raise RuntimeError(
+                f"Train-vs-merged inference parity failed: ctx_diff={ctxParityDiff}, score_abs={scoreAbsDiff}, score_rel={scoreRelDiff}"
+            )
+        nDec, nPost = _verifyReloadedCacheBridge(reloadedModel, clipA, sr)
+    finally:
+        npMod._CACHED_TRANSKUN = prevCachedModel
+        npMod._CACHED_TRANSKUN_KEY = prevCachedKey
     return {
         "status": "ok",
         "elapsedSec": round(time.perf_counter() - t0, 2),
@@ -616,6 +661,7 @@ def _restoreBestTrainableAdapter(model: Any, bestPath: Path) -> bool:
 def _calibrateS0OnValidation(
     model: Any, valEntries: list[PairedTrackEntry], clipSec: float, sr: int, device: str,
     midiCache: dict[tuple[str, bool], list[Note]], durCache: dict[str, float],
+    nValClips: int = 32,
 ) -> tuple[float, float]:
     if not valEntries:
         return 1.0, 0.0
@@ -623,8 +669,9 @@ def _calibrateS0OnValidation(
     rng = np.random.default_rng(777)
     s0Vals: list[np.ndarray] = []
     tgtVals: list[np.ndarray] = []
+    nDraws = max(1, min(int(nValClips), max(len(valEntries), 1)))
     with torch.no_grad():
-        for _ in range(min(4, len(valEntries))):
+        for _ in range(nDraws):
             xB, notesB, _ = _sampleBatchFromEntries(valEntries, 1, clipSec, sr, rng, False, midiCache, durCache, augment=False)
             ctxRaw, _ = _extractFramesAndBackboneCtx(model, xB.to(device), useBf16=False)
             sAll, sSkipAll = model.scorer(ctxRaw.float())
@@ -642,6 +689,8 @@ def _calibrateS0OnValidation(
         return 1.0, 0.0
     logits = torch.tensor(np.concatenate(s0Vals), dtype=torch.float32)
     targets = torch.tensor(np.concatenate(tgtVals), dtype=torch.float32)
+    if not (bool(torch.isfinite(logits).all()) and bool(torch.isfinite(targets).all())):
+        raise RuntimeError("Non-finite logits or targets encountered during S0 temperature calibration")
     logT = torch.zeros((), requires_grad=True)
     bias = torch.zeros((), requires_grad=True)
     calOpt = torch.optim.LBFGS([logT, bias], lr=0.25, max_iter=25)
@@ -652,15 +701,40 @@ def _calibrateS0OnValidation(
         lossC.backward()
         return lossC
     calOpt.step(_closure)
-    return round(float(torch.exp(torch.clamp(logT.detach(), -1.0, 1.5)).item()), 4), round(float(torch.clamp(bias.detach(), -4.0, 4.0).item()), 4)
+    tRaw, bRaw = float(logT.detach().item()), float(bias.detach().item())
+    if not (math.isfinite(tRaw) and math.isfinite(bRaw)):
+        raise RuntimeError(f"Non-finite LBFGS S0 calibration result: logT={tRaw!r}, bias={bRaw!r}")
+    return round(float(math.exp(max(-1.0, min(1.5, tRaw)))), 4), round(float(max(-4.0, min(4.0, bRaw))), 4)
+
+
+def _evaluateFixedValidationSet(
+    model: Any,
+    fixedValBatches: list[tuple[torch.Tensor, list[list[Note]], torch.Tensor]],
+    device: str,
+    useBf16: bool,
+) -> float:
+    model.eval()
+    losses: list[float] = []
+    with torch.no_grad():
+        for vX, vN, vM in fixedValBatches:
+            vLoss, _ = computeAdapterBatchLoss(model, vX.to(device), vN, vM.to(device), useBf16=useBf16)
+            vVal = float(vLoss.detach().item())
+            if not math.isfinite(vVal):
+                raise RuntimeError(f"Non-finite validation loss on fixed val set: {vVal!r}")
+            losses.append(vVal)
+    return float(np.mean(losses)) if losses else float("inf")
 
 
 def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:
     entries: list[PairedTrackEntry] = []
     valEntries: list[PairedTrackEntry] = []
     if args.maestro_dir:
-        entries.extend(collectMaestroEntries(Path(args.maestro_dir), split="train"))
-        valEntries.extend(collectMaestroEntries(Path(args.maestro_dir), split="validation"))
+        mTrain = collectMaestroEntries(Path(args.maestro_dir), split="train")
+        mVal = collectMaestroEntries(Path(args.maestro_dir), split="validation")
+        if not mTrain:
+            raise ValueError(f"--maestro-dir={args.maestro_dir!r} yielded 0 valid non-holdout train tracks")
+        entries.extend(mTrain)
+        valEntries.extend(mVal)
     if args.synthetic_dir:
         entries.extend(collectSyntheticPairedEntries(Path(args.synthetic_dir)))
     if not entries:
@@ -672,6 +746,7 @@ def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:
     maestroReplay = [e for e in entries if e.sourceTag == "maestro"] or entries
     device = str(args.device)
     model, sr = _loadTranskunModel(device=device)
+    baseRefSnap = snapshotBaseReferenceWeights(model)
     unfreezeHeads = bool(getattr(args, "unfreeze_heads", False))
     paramStats = attachTranskunTrainableAdapter(
         model, loraRank=args.lora_rank, loraAlpha=args.lora_alpha, loraLayerIndices=(4, 5),
@@ -687,16 +762,24 @@ def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:
     klWeight = float(getattr(args, "kl_weight", 0.35))
     midiCache: dict[tuple[str, bool], list[Note]] = {}
     durCache: dict[str, float] = {}
+    fixedValBatches: list[tuple[torch.Tensor, list[list[Note]], torch.Tensor]] = []
+    if valEntries:
+        nFixedVal = max(1, min(8, (32 + args.batch_size - 1) // max(1, args.batch_size)))
+        for _ in range(nFixedVal):
+            fixedValBatches.append(
+                _sampleBatchFromEntries(valEntries, min(args.batch_size, len(valEntries)), args.clip_sec, sr, valRng, False, midiCache, durCache, augment=False)
+            )
     outPath = Path(args.output)
     outPath.parent.mkdir(parents=True, exist_ok=True)
     bestPath = outPath.with_suffix(".best.safetensors")
     warmupSteps = max(1, int(args.warmup_steps))
     valEvery = max(1, int(args.val_every))
     saveEvery = max(1, int(args.save_every))
+    maxTotalNan = max(20, int(0.05 * args.steps))
 
     history: list[float] = []
     bestValLoss = float("inf")
-    skippedNan = 0
+    skippedNan, consecNan = 0, 0
     for step in range(1, args.steps + 1):
         stepLr = _computeStepLr(step, args.steps, warmupSteps, float(args.lr))
         for pg in opt.param_groups:
@@ -710,31 +793,42 @@ def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:
         opt.zero_grad(set_to_none=True)
         loss, _ = computeAdapterBatchLoss(
             model, xBatch.to(device), notesBatch, pMask.to(device),
-            useBf16=useBf16, klWeight=klWeight, xCleanBatch=xClean,
+            useBf16=useBf16, klWeight=klWeight, xCleanBatch=xClean, baseRefSnap=baseRefSnap,
         )
         if not bool(torch.isfinite(loss)):
             skippedNan += 1
+            consecNan += 1
+            print(f"[T5] step={step}/{args.steps} NON-FINITE LOSS skipped (consec={consecNan}, total={skippedNan})", flush=True)
+            if consecNan > 10 or skippedNan > maxTotalNan:
+                raise RuntimeError(f"Aborted T5 training due to runaway non-finite losses: consec={consecNan}, total={skippedNan}")
             continue
         loss.backward()
-        torch.nn.utils.clip_grad_norm_(trainParams, 1.0)
+        totalNorm = torch.nn.utils.clip_grad_norm_(trainParams, 1.0)
+        if not bool(torch.isfinite(totalNorm)):
+            opt.zero_grad(set_to_none=True)
+            skippedNan += 1
+            consecNan += 1
+            print(f"[T5] step={step}/{args.steps} NON-FINITE GRAD skipped (consec={consecNan}, total={skippedNan})", flush=True)
+            if consecNan > 10 or skippedNan > maxTotalNan:
+                raise RuntimeError(f"Aborted T5 training due to runaway non-finite gradients: consec={consecNan}, total={skippedNan}")
+            continue
         opt.step()
+        consecNan = 0
         val = float(loss.detach().item())
         history.append(val)
         if step == 1 or step % max(1, args.log_every) == 0 or step == args.steps:
             print(f"[T5] step={step}/{args.steps} lr={stepLr:.2e} loss={val:.4f} nanSkip={skippedNan}", flush=True)
-        if valEntries and (step % valEvery == 0 or step == args.steps):
-            model.eval()
-            with torch.no_grad():
-                vX, vN, vM = _sampleBatchFromEntries(valEntries, min(args.batch_size, len(valEntries)), args.clip_sec, sr, valRng, False, midiCache, durCache, augment=False)
-                vLoss, _ = computeAdapterBatchLoss(model, vX.to(device), vN, vM.to(device), useBf16=useBf16)
-            vVal = float(vLoss.detach().item())
-            if math.isfinite(vVal) and vVal < bestValLoss:
+        if fixedValBatches and (step % valEvery == 0 or step == args.steps):
+            vVal = _evaluateFixedValidationSet(model, fixedValBatches, device, useBf16)
+            if vVal < bestValLoss:
                 bestValLoss = vVal
                 save_file(extractTranskunAdapterStateDict(model), str(bestPath))
         if step % saveEvery == 0:
             save_file(extractTranskunAdapterStateDict(model), str(outPath))
 
-    _restoreBestTrainableAdapter(model, bestPath)
+    restored = _restoreBestTrainableAdapter(model, bestPath)
+    if fixedValBatches and not restored:
+        raise RuntimeError(f"Expected best validation checkpoint at {bestPath}, but none was saved")
     s0Temp, s0Bias = _calibrateS0OnValidation(model, valEntries, args.clip_sec, sr, device, midiCache, durCache)
     save_file(extractTranskunAdapterStateDict(model, s0Temperature=s0Temp, s0Bias=s0Bias), str(outPath))
     return {

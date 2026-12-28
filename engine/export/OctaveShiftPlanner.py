@@ -7,7 +7,7 @@ from engine.Schema import CandidateNoteGraph
 
 _EXTREME_8VA_TRIGGER_MIDI: int = 95
 _SUPER_EXTREME_8VA_MIDI: int = 96
-_EXTREME_8VB_TRIGGER_MIDI: int = 28
+_EXTREME_8VB_TRIGGER_MIDI: int = 27
 
 
 def _spanBucketPitchSummary(

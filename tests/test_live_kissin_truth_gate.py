@@ -62,8 +62,9 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
     wordsByBar: dict[int, list[str]] = {}
     metrosByBar: dict[int, list[str]] = {}
     octStarts: list[tuple[int, int]] = []
-    octActive: dict[str, dict[str, object]] = {}
+    octActive: dict[tuple[str, str], dict[str, object]] = {}
     octSpans: list[dict[str, object]] = []
+    duplicateOctStarts = 0
     bar53Pedals: list[tuple[int, str]] = []
     rhBassClefBars: list[int] = []
     slurB5Lh = tenutosB69Lh = 0
@@ -149,15 +150,18 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
                     osh = dt.find("octave-shift")
                     if osh is not None:
                         oType = osh.attrib.get("type", "")
+                        oKey = (dirStaff, osh.attrib.get("number", "1"))
                         if oType in ("down", "up"):
+                            if oKey in octActive:
+                                duplicateOctStarts += 1
                             octStarts.append((mNum, curDiv))
-                            octActive[dirStaff] = {
+                            octActive[oKey] = {
                                 "type": "8va" if oType == "down" else "8vb",
                                 "start": (mNum, curDiv),
                                 "pitches": [],
                             }
-                        elif oType == "stop" and dirStaff in octActive:
-                            spInfo = octActive.pop(dirStaff)
+                        elif oType == "stop" and oKey in octActive:
+                            spInfo = octActive.pop(oKey)
                             spInfo["end"] = (mNum, curDiv)
                             octSpans.append(spInfo)
                 continue
@@ -232,8 +236,9 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
                     midi = (octv + 1) * 12 + STEP_PC[step] + alter
                     pcAll[midi] += 1
                     sp[stInt][midi] += 1
-                    if stStr in octActive:
-                        octActive[stStr]["pitches"].append(midi)  # type: ignore[union-attr]
+                    for (oSt, _), spInfo in octActive.items():
+                        if oSt == stStr:
+                            spInfo["pitches"].append(midi)  # type: ignore[union-attr]
                     if mNum == 4 and midi == 55:
                         bar4G3Staff.append(stInt)
                     if ch.attrib.get("color", "").upper() == "#CC0000":
@@ -311,6 +316,7 @@ def _auditMusicxml(xmlPath: Path) -> dict[str, object]:
         "octStarts": octStarts,
         "octSpanCount": len(octSpans),
         "unclosedOctSpans": len(octActive),
+        "duplicateOctStarts": duplicateOctStarts,
         "unsafe8va": unsafe8va,
         "unsafe8vb": unsafe8vb,
         "metroWordConflicts": metroWordConflicts,
@@ -337,6 +343,7 @@ def _auditWedgeCoherencyAndWave7Guards(xmlPath: Path) -> dict[str, object]:
     dynEvents: list[tuple[int, int, int, str, bool]] = []
     wedges: list[tuple[int, int, int, int, int, int, str, bool]] = []
     activeW: dict[str, tuple[int, int, int, str, bool]] = {}
+    duplicateWedgeStarts = 0
     sameBarClashes: list[tuple[int, int]] = []
     b04HasGSharp = False
     b41ClefG2 = b43ClefG2 = False
@@ -385,6 +392,8 @@ def _auditWedgeCoherencyAndWave7Guards(xmlPath: Path) -> dict[str, object]:
                         isH = wdg.attrib.get("print-object") == "no"
                         barWdgTicks.add(normPos)
                         if wt in ("crescendo", "diminuendo"):
+                            if num in activeW:
+                                duplicateWedgeStarts += 1
                             activeW[num] = (normAbs, bNum, normPos, wt, isH)
                         elif wt == "stop" and num in activeW:
                             sa, sb, sp, swt, sish = activeW.pop(num)
@@ -436,6 +445,7 @@ def _auditWedgeCoherencyAndWave7Guards(xmlPath: Path) -> dict[str, object]:
     ]
     return {
         "unclosedWedges": len(activeW),
+        "duplicateWedgeStarts": duplicateWedgeStarts,
         "invertedWedges": inverted,
         "sameBarClashes": sameBarClashes,
         "whipsaws": whipsaws,
@@ -612,6 +622,7 @@ def test_live_kissin_truth_gate() -> None:
     assert 85 <= int(rec["slurs"]) <= 145, f"Slurs {rec['slurs']} outside [85, 145]"
     assert int(rec["octSpanCount"]) <= 24, f"TrackA fragmented octave spans: {rec['octSpanCount']} > 24"
     assert int(rec["unclosedOctSpans"]) == 0, f"TrackA unclosed octave spans: {rec['unclosedOctSpans']}"
+    assert int(rec["duplicateOctStarts"]) == 0, f"TrackA overlapping duplicate octave-shift starts: {rec['duplicateOctStarts']}"
     assert not rec["unsafe8va"], f"TrackA unsafe 8va span below G4(67): {rec['unsafe8va']}"
     assert not rec["unsafe8vb"], f"TrackA unsafe 8vb span above A2(45): {rec['unsafe8vb']}"
     assert not rec["allegroSemplice"], f"TrackA Allegro 'semplice' leaked: {rec['allegroSemplice']}"
@@ -622,6 +633,9 @@ def test_live_kissin_truth_gate() -> None:
 
     w7 = _auditWedgeCoherencyAndWave7Guards(recXml)
     assert w7["unclosedWedges"] == 0, f"Unclosed wedges at EOF: {w7['unclosedWedges']}"
+    assert w7["duplicateWedgeStarts"] == 0, f"Duplicate unclosed wedge starts: {w7['duplicateWedgeStarts']}"
+    if hmMeanRes is not None:
+        assert math.isfinite(float(hmMeanRes)) and float(hmMeanRes) < 0.85, f"Residual heatmap degraded: {hmMeanRes}"
     assert not w7["invertedWedges"], f"Inverted-slope (DONGO) wedges detected: {w7['invertedWedges']}"
     with zipfile.ZipFile(recMscz, "r") as zin:
         mscxName = next(n for n in zin.namelist() if n.lower().endswith(".mscx") and "/" not in n)

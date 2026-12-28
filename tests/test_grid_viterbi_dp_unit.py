@@ -232,9 +232,17 @@ def test_fx111_3_grace_note_anti_sextuplet_theft_and_beat_unit_attack_split() ->
     v0Items = bAdagio[0][1] if isinstance(bAdagio[0], dict) else bAdagio[0]
     assert v0Items[0][2] == pytest.approx(0.125, abs=0.01)
 
-    # (c) bothNbrDense branch is reachable when nbrDense=False and cnt=3
-    early, pen = _gateSextupletPenalty(cnt=3, isGenuine32nd=False, nbrDense=False, bothNbrDense=True, basePen=0.055)
-    assert early is None and pen == pytest.approx(0.014)
+    # (c) CP4D-7A 4v6 isolation blocks cnt=3 without nbrDense, while bothNbrDense unlocks grace-16th override at cnt=5
+    earlyIso, penIso = _gateSextupletPenalty(cnt=3, isGenuine32nd=False, nbrDense=False, bothNbrDense=True, basePen=0.055)
+    assert earlyIso == pytest.approx(2.5) and penIso == pytest.approx(0.055)
+    earlyGraceBoth, penGraceBoth = _gateSextupletPenalty(
+        cnt=5, isGenuine32nd=False, nbrDense=True, bothNbrDense=True, basePen=0.055, isGrace16th=True
+    )
+    earlyGraceNoBoth, penGraceNoBoth = _gateSextupletPenalty(
+        cnt=5, isGenuine32nd=False, nbrDense=True, bothNbrDense=False, basePen=0.055, isGrace16th=True
+    )
+    assert earlyGraceBoth is None and penGraceBoth == pytest.approx(0.004)
+    assert earlyGraceNoBoth is None and penGraceNoBoth == pytest.approx(0.055)
 
 
 def test_fx112_1_fractional_meter_populis_mnum_and_no_flat_zero_floor() -> None:

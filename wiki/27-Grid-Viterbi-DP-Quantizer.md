@@ -124,7 +124,8 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/conductor/GridGateRules.py` | `engine.conductor.GridGateRules` | `310` | `15` | `C140` | `148` | `6` | `0` | `0` / `24` |
-| `engine/conductor/GridViterbiDP.py` | `engine.conductor.GridViterbiDP` | `470` | `15` | `C140` | `201` | `3` | `0` | `4` / `14` |
+| `engine/conductor/GridViterbiDP.py` | `engine.conductor.GridViterbiDP` | `475` | `15` | `C140` | `204` | `3` | `0` | `4` / `14` |
+| `engine/conductor/NeuralGridPrior.py` | `engine.conductor.NeuralGridPrior` | `231` | `10` | `C159` | `93` | `7` | `2` | `3` / `6` |
 | `engine/conductor/__init__.py` | `engine.conductor` | `49` | `0` | `C150` | `22` | `0` | `0` | `0` / `0` |
 
 ### `engine/conductor/GridGateRules.py`
@@ -202,7 +203,63 @@ flowchart LR
 | `resolvePairedHandMap` | **public** | `L380` | `4` | `(instIds) -> dict[str, str]` | - |
 | `precomputeBilateralPartnerGrids` | **public** | `L391` | `2` | `(normalNotesByInst, pairMap, tempoBpm, totalBeats, cfg, beatTimesSec, populisPreferredGrids,...` | - |
 | `_snapBeatPosToGrid` | internal | `L415` | `7` | `(beatPos, beatGrids, beatsPerMeasure, isRunNote, clampEof, divisionsPerQuarter) -> tuple[int...` | - |
-| `_snapDivToOwnBeatGrid` | internal | `L449` | `5` | `(absDiv, beatGrids, clampEof, divisionsPerQuarter) -> tuple[int, GridName]` | Guarantee `absDiv` lies strictly on the grid step of the beat it inhabits. |
+| `_snapDivToOwnBeatGrid` | internal | `L454` | `5` | `(absDiv, beatGrids, clampEof, divisionsPerQuarter) -> tuple[int, GridName]` | Guarantee `absDiv` lies strictly on the grid step of the beat it inhabits. |
+
+### `engine/conductor/NeuralGridPrior.py`
+
+> Pure-NumPy zero-alloc folded-BN Dilated-TCN per-beat rhythmic subdivision prior (`[B, 24] -> bounded potentials [B, 4]` in `[-0.036, +0.052]`, suppressing `23.2 ms` hop-aliasing sextuplets).
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `DEFAULT_GRID_PRIOR_MODEL_PATH` | `L14` | `DATA_DIR / 'models' / 'edge_heads' / 'grid_subdiv_tcn_v1.safetensors'` |
+| `GRID_PRIOR_FEATURE_DIM` | `L15` | `24` |
+| `GRID_PRIOR_DILATIONS` | `L16` | `(1, 2, 4, 8, 16)` |
+| `GRID_PRIOR_CLASSES` | `L17` | `('1/16', '1/12', '1/24', '1/32')` |
+| `_GRID_PRIOR_NUM_CLASSES` | `L18` | `4` |
+| `_GRID_PRIOR_STEPS` | `L19` | `(6.0, 8.0, 4.0, 3.0)` |
+| `_GRID_WEIGHT_CACHE` | `L44` | `{}` |
+
+#### Classes & Complete Data Contracts
+
+##### `GridTcnBlockWeights` (`L23`)
+
+| Field | Type | Default |
+|---|---|---|
+| `dilation` | `int` | `-` |
+| `dwW0` | `np.ndarray` | `-` |
+| `dwW1` | `np.ndarray` | `-` |
+| `dwW2` | `np.ndarray` | `-` |
+| `dwBias` | `np.ndarray` | `-` |
+| `pwWeightT` | `np.ndarray` | `-` |
+| `pwBias` | `np.ndarray` | `-` |
+
+##### `DilatedTcnGridWeights` (`L34`)
+
+| Field | Type | Default |
+|---|---|---|
+| `stemWeightT` | `np.ndarray` | `-` |
+| `stemBias` | `np.ndarray` | `-` |
+| `blocks` | `tuple[GridTcnBlockWeights, ...]` | `-` |
+| `headWeightT` | `np.ndarray` | `-` |
+| `headBias` | `np.ndarray` | `-` |
+| `temperature` | `float` | `-` |
+| `defaultLambda` | `float` | `-` |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_fillExclusiveTupletHits` | internal | `L47` | `10` | `(row, att, invCnt) -> None` | Compute exclusive triplet/sextuplet slot hit fractions. |
+| `_singleBeatGridFeatures` | internal | `L54` | `9` | `(att, spb, localMedSpb) -> np.ndarray` | Extract 24-D subdivision/IOI/grid-residual feature vector for one beat. |
+| `extractBeatGridFeatures` | **public** | `L81` | `5` | `(beatAttacks, beatDurs, medianSpb) -> np.ndarray` | Extract `[B, 24]` float32 per-beat rhythmic features for `NeuralGridPrior`. |
+| `_forwardGridTcn` | internal | `L101` | `3` | `(feats, w) -> np.ndarray` | Folded-BN Dilated-TCN forward pass producing `[B, 4]` grid logits. |
+| `_requireTensor` | internal | `L125` | `3` | `(reader, key, expectedNdim) -> np.ndarray` | Fail-loud finite float32 tensor loader. |
+| `_parsePosMeta` | internal | `L132` | `3` | `(meta, key, defaultVal, minVal) -> float` | Fail-loud positive metadata parser. |
+| `_loadGridBlocks` | internal | `L139` | `2` | `(reader, dilations) -> tuple[GridTcnBlockWeights, ...]` | Load all folded depthwise/pointwise TCN blocks. |
+| `loadNeuralGridPrior` | **public** | `L160` | `10` | `(modelPath) -> DilatedTcnGridWeights \| None` | Cached fail-loud loader for `grid_subdiv_tcn_v1.safetensors` (`None` only if absent). |
+| `predictBeatGridPotentials` | **public** | `L198` | `4` | `(beatAttacks, beatDurs, medianSpb, *, weights, modelPath) -> np.ndarray \| None` | Return bounded `[B, 4]` unary potentials in `[-0.036, +0.052]` for `GridViterbiDP`. |
 
 ### `engine/conductor/__init__.py`
 

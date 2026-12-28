@@ -196,6 +196,7 @@ def test_fx164_3_wedges_eof_inverted_octave_exclusion_rests_and_odd_eighths() ->
     octExcl = _buildOctaveShiftMap(gOverlap, {"piano_rh"}, measureDivs=96, totalMeasures=4, divisions=24, buckets=None)
     # Track active shift state chronologically: must never open a second shift while one is already active!
     active = 0
+    startsSeen = 0
     for m in range(4):
         evByDiv = octExcl.get(("piano_rh", m), {})
         for d in sorted(evByDiv):
@@ -203,10 +204,11 @@ def test_fx164_3_wedges_eof_inverted_octave_exclusion_rests_and_odd_eighths() ->
                 if act in ("down", "up"):
                     assert active == 0, f"Simultaneous overlapping 8va/8vb detected at m={m}, d={d}: {octExcl}"
                     active += 1
+                    startsSeen += 1
                 elif act == "stop":
                     assert active == 1, f"Unbalanced stop at m={m}, d={d}: {octExcl}"
                     active -= 1
-    assert active == 0, f"Unclosed octave shift left open at EOF: {octExcl}"
+    assert startsSeen >= 1 and active == 0, f"Missing or unclosed octave shift: starts={startsSeen}, active={active}, {octExcl}"
 
     # (c) Odd /8 meter beat snapping relative to measure start (3/8: measureDivs=36, Bar 2 is [36..72])
     assert _snapToBeatOrBarline(58, divisions=24, measureDivs=36, tol=4) == 60

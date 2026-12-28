@@ -155,7 +155,7 @@ def test_fx46_musical_end_offset_sec_guards_inf_nan_and_no_dead_import() -> None
     dirtyAudio[10] = np.nan
     dirtyAudio[20] = np.inf
     resDirty = trackDynamicBeatsAndTempo(dirtyAudio, sampleRate=SR, notes=None)
-    assert all(math.isfinite(t) for t in resDirty.beatTimesSec)
+    assert len(resDirty.beatTimesSec) >= 1 and all(math.isfinite(t) for t in resDirty.beatTimesSec)
     assert resDirty.globalTempoBpm > 0 and resDirty.timeSigDen > 0
 
     resEmpty = trackDynamicBeatsAndTempo(np.zeros(0, dtype=np.float32), sampleRate=SR, notes=None)
@@ -168,7 +168,7 @@ def test_fx46_musical_end_offset_sec_guards_inf_nan_and_no_dead_import() -> None
         )
     ]
     resInfNote = trackDynamicBeatsAndTempo(np.zeros(2 * SR, dtype=np.float32), sampleRate=SR, notes=infNotes)
-    assert all(math.isfinite(t) for t in resInfNote.beatTimesSec)
+    assert len(resInfNote.beatTimesSec) >= 1 and all(math.isfinite(t) for t in resInfNote.beatTimesSec)
 
     # DynamicBeatResult schema validation
     with pytest.raises(ValueError):

@@ -87,6 +87,7 @@ def test_blok1_t5b_trainer_kl_anchor_frozen_heads_xml_loader_and_s0_calibration(
 
     cachedModel, sr = trainer._loadTranskunModel(device="cpu")
     baseModel = copy.deepcopy(cachedModel)
+    baseRefSnap = trainer.snapshotBaseReferenceWeights(baseModel)
     trainer.attachTranskunTrainableAdapter(
         baseModel, loraRank=4, loraAlpha=8.0, loraLayerIndices=(4, 5),
         trainScorer=args.unfreeze_heads, trainVelocity=args.unfreeze_heads,
@@ -96,20 +97,28 @@ def test_blok1_t5b_trainer_kl_anchor_frozen_heads_xml_loader_and_s0_calibration(
     baseModel.eval()
 
     xClean = torch.from_numpy(audio[: int(2.0 * sr)]).unsqueeze(0).unsqueeze(-1)
-    klZero = trainer._computeSingleDpForwardKlAnchor(baseModel, xClean, useBf16=False)
+    klZero = trainer._computeSingleDpForwardKlAnchor(baseModel, xClean, useBf16=False, baseRefSnap=baseRefSnap)
     assert math.isfinite(float(klZero.item())) and abs(float(klZero.item())) <= 1e-4
 
     with torch.no_grad():
+        baseModel.backbone.upConv1dSkip.weight.add_(2.5)
+    klUpDrift = trainer._computeSingleDpForwardKlAnchor(baseModel, xClean, useBf16=False, baseRefSnap=baseRefSnap)
+    assert math.isfinite(float(klUpDrift.item())) and float(klUpDrift.item()) > 1e-4
+
+    with torch.no_grad():
         baseModel.backbone.downConvSkip.weight.add_(0.05)
-    klPert = trainer._computeSingleDpForwardKlAnchor(baseModel, xClean, useBf16=False)
+    klPert = trainer._computeSingleDpForwardKlAnchor(baseModel, xClean, useBf16=False, baseRefSnap=baseRefSnap)
     assert math.isfinite(float(klPert.item())) and float(klPert.item()) > 1e-4
 
     bestPath = tmp_path / "best.safetensors"
     trainer.save_file(trainer.extractTranskunAdapterStateDict(baseModel), str(bestPath))
+    origUpSum = float(baseModel.backbone.upConv1dSkip.weight.abs().sum().item())
     with torch.no_grad():
         baseModel.backbone.downConvSkip.weight.zero_()
-    trainer._restoreBestTrainableAdapter(baseModel, bestPath)
+        baseModel.backbone.upConv1dSkip.weight.zero_()
+    assert trainer._restoreBestTrainableAdapter(baseModel, bestPath) is True
     assert float(baseModel.backbone.downConvSkip.weight.abs().sum().item()) > 0.0
+    assert float(baseModel.backbone.upConv1dSkip.weight.abs().sum().item()) == pytest.approx(origUpSum, rel=1e-5)
 
     s0Temp, s0Bias = trainer._calibrateS0OnValidation(
         baseModel, pairs, clipSec=2.0, sr=sr, device="cpu", midiCache={}, durCache={},
@@ -119,12 +128,13 @@ def test_blok1_t5b_trainer_kl_anchor_frozen_heads_xml_loader_and_s0_calibration(
 
 
 def test_blok2_rc01_extreme_8vb_2note_8va_and_barline_peak_preservation() -> None:
-    """[RC-01] Single-attack E1/A0-A1 8vb, 2-note F#7-A7 8va, and Beat-1 8va peak never snapped away."""
+    """[RC-01] Single-attack A0-A1/Eb1 (<=27, 5+ ledgers) 8vb, 2-note F#7-A7 8va, and Beat-1 8va peak never snapped away."""
     piano = loadPreset("solo_piano")
     bts = [k * 0.5 for k in range(16)]
     notes = [
         _n("piano_lh", 48, 0.0, 0.45),
-        _n("piano_lh", 28, 0.5, 0.95),
+        _n("piano_lh", 21, 0.5, 0.95),
+        _n("piano_lh", 33, 0.5, 0.95),
         _n("piano_lh", 50, 1.0, 1.45),
         _n("piano_rh", 64, 0.0, 0.45),
         _n("piano_rh", 102, 2.0, 2.22),
@@ -133,11 +143,11 @@ def test_blok2_rc01_extreme_8vb_2note_8va_and_barline_peak_preservation() -> Non
     ]
     g = CandidateNoteGraph(presetName="solo_piano", durationSec=8.0, tempoBpm=120.0, beatTimesSec=bts, notes=notes)
     shifts = detectOctaveShifts(g, piano)
-    assert any(s.instrumentId == "piano_lh" and s.shiftType == "8vb" for s in shifts), f"Missing E1 8vb: {shifts}"
+    assert any(s.instrumentId == "piano_lh" and s.shiftType == "8vb" for s in shifts), f"Missing A0-A1 8vb: {shifts}"
     assert any(s.instrumentId == "piano_rh" and s.shiftType == "8va" for s in shifts), f"Missing 2-note F#7-A7 8va: {shifts}"
 
     buckets = {
-        ("piano_lh", 1, 0): [(0, 24, 48), (24, 48, 28), (48, 72, 50), (72, 96, 52)],
+        ("piano_lh", 1, 0): [(0, 24, 48), (24, 48, 21), (24, 48, 33), (48, 72, 50), (72, 96, 52)],
         ("piano_rh", 1, 1): [(0, 12, 102), (12, 24, 105), (24, 48, 64), (48, 96, 62)],
     }
     gMap = g.model_copy(
@@ -149,7 +159,7 @@ def test_blok2_rc01_extreme_8vb_2note_8va_and_barline_peak_preservation() -> Non
         }
     )
     octMap = _buildOctaveShiftMap(gMap, {"piano_rh", "piano_lh"}, measureDivs=96, totalMeasures=4, divisions=24, buckets=buckets)
-    assert "up" in octMap.get(("piano_lh", 0), {}).get(24, []), f"1-beat E1 8vb dropped in planner: {octMap}"
+    assert "up" in octMap.get(("piano_lh", 0), {}).get(24, []), f"1-beat A0-A1 8vb dropped in planner: {octMap}"
     assert "down" in octMap.get(("piano_rh", 1), {}).get(0, []), f"2-note F#7-A7 8va dropped in planner: {octMap}"
 
     notesBarPeak = [
@@ -261,6 +271,22 @@ def test_blok2_rc04_rc10_staccato_slur_tuplet_numeral_and_v1_rest_hide(tmp_path:
         f"Orphan V1 rest over V2 bass remained visible: {[ET.tostring(r, 'unicode') for r in v1LhRests]}"
     )
     assert isRestCoveredBySecondary(0, 24, computeSecondaryActiveDivs([[(0, 96, 45, False, False, "mf", "none", 80, False)]], 96))
+
+    gLegChord = CandidateNoteGraph(
+        presetName="solo_piano",
+        durationSec=2.0,
+        tempoBpm=120.0,
+        quantizedSlots=[
+            QuantizedSlot(instrumentId="piano_rh", midiPitch=60, startDiv=0, endDiv=48, articulation="legato", voice=1),
+            QuantizedSlot(instrumentId="piano_rh", midiPitch=64, startDiv=0, endDiv=48, articulation="accent", voice=1),
+            QuantizedSlot(instrumentId="piano_rh", midiPitch=62, startDiv=48, endDiv=96, articulation="none", voice=1),
+            QuantizedSlot(instrumentId="piano_rh", midiPitch=65, startDiv=48, endDiv=96, articulation="none", voice=1),
+        ],
+    )
+    legXml = writeMusicxmlScore(gLegChord, piano, tmp_path / "rc04_legato_chord.musicxml")
+    legRoot = ET.parse(legXml).getroot()
+    assert legRoot.find(".//notations/slur[@type='start']") is not None, "Multi-note legato/accent chord dropped slur start!"
+    assert legRoot.find(".//notations/slur[@type='stop']") is not None, "Multi-note legato/accent chord dropped slur stop!"
 
 
 def test_blok2_rc05_rc06_rc07_rc08_rhythm_cadenza_aliasing_microrest_and_speller() -> None:

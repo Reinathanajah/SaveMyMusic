@@ -148,10 +148,16 @@ def test_b5b_01d_physical_holdout_firewall_and_sha256_manifest_gate(tmp_path) ->
     for blocked in ("strauss_op_20.mid", "Richard_Strauss_Op20.mxl", "URMP-test/01.wav", "MusicNet_test/2382.wav", "MAESTRO_v3_test_01.wav"):
         assert isHeldOutPath(blocked), f"B5B-01d holdout pattern leaked: {blocked}"
 
-    trainAudioDir = Path("data/training_audio")
-    if trainAudioDir.is_dir():
-        leakedPhys = [str(p) for p in trainAudioDir.rglob("*") if p.is_file() and isHeldOutPath(str(p))]
-        assert not leakedPhys, f"Physical holdout files found inside data/training_audio/: {leakedPhys}"
+    repoRoot = Path(__file__).resolve().parents[1]
+    trainAudioDir = repoRoot / "data" / "training_audio"
+    assert trainAudioDir.is_dir(), f"Missing training_audio directory at {trainAudioDir}"
+    for scanDir in (trainAudioDir, repoRoot / "data" / "training_shards"):
+        if scanDir.is_dir():
+            leakedPhys = [
+                str(p) for p in scanDir.rglob("*")
+                if p.is_file() and "strict_blind_holdout" not in p.parts and isHeldOutPath(str(p))
+            ]
+            assert not leakedPhys, f"Physical holdout files found inside {scanDir}: {leakedPhys}"
 
     secretBytes = b"holdout-concert-recording-bytes"
     secretSha = hashlib.sha256(secretBytes).hexdigest()

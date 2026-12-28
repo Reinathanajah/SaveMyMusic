@@ -23,7 +23,9 @@ def test_fx70_eof_validation_error_guard_and_unsorted_merge() -> None:
     emptyP = np.array([], dtype=np.int32)
     for s0, e0 in ((20.05, 20.50), (19.99996, 20.30), (19.95, 20.50)):
         out = _splitSustainSpan(s0, e0, 0.9, [], emptyArr, emptyP, durationSec=20.0)
-        assert all(p.endSec > p.startSec and (p.endSec - p.startSec) >= 0.14 - 1e-4 for p in out)
+        assert out == [], f"Expected post/near-EOF span ({s0}, {e0}) to drop cleanly, got {out}"
+    validOut = _splitSustainSpan(18.0, 20.50, 0.9, [], emptyArr, emptyP, durationSec=20.0)
+    assert len(validOut) == 1 and validOut[0].endSec <= 20.0 + 1e-6 and (validOut[0].endSec - validOut[0].startSec) >= 1.5
 
     # 2. Unsorted input to _mergeTinySustainFragments must NOT drop [1.0..2.0]
     pLate = PedalEvent(ccNumber=64, pedalType="sustain", startSec=5.0, endSec=6.0, confidence=0.9)

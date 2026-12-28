@@ -149,9 +149,9 @@ def test_t3_03_physics_vetoes_adversarial_neural_prior_and_rolled_chord_alignmen
     assert len(evDisabled) == 2
 
 
+@pytest.mark.live_weights
 def test_t3_04_trained_model_latency_calibration_and_reassign_parity() -> None:
-    if not DEFAULT_HAND_PRIOR_MODEL_PATH.is_file():
-        pytest.skip("Trained piano_tcn_v1.safetensors not present on disk")
+    assert DEFAULT_HAND_PRIOR_MODEL_PATH.is_file(), f"Missing trained T3 weights at {DEFAULT_HAND_PRIOR_MODEL_PATH}"
     w = loadNeuralHandPrior(DEFAULT_HAND_PRIOR_MODEL_PATH)
     assert w is not None
     assert len(w.blocks) == len(HAND_PRIOR_DILATIONS)

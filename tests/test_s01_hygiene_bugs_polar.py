@@ -65,7 +65,7 @@ def test_s01_manifest_zero_holdout_leak_via_is_held_out_path() -> None:
     """[RF19 / R8-10] Audit piano training manifest using SSOT isHeldOutPath() (not 4 hardcoded literals)."""
     manifestPath = PROJECT_ROOT / "data" / "training_shards" / "piano" / "manifest.json"
     if not manifestPath.exists():
-        return
+        pytest.skip(f"Optional shard manifest absent at {manifestPath}")
     manifest = json.loads(manifestPath.read_text(encoding="utf-8"))
     leaked = [
         e.get("piece_id", "")

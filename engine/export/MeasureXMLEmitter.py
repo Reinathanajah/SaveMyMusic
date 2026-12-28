@@ -328,8 +328,11 @@ def _resolveLeadDynAndSlur(ctx: _MeasureEmitContext, chordGroup: list[_MeasureEv
     emitDyn: str | None = None
     if ctx.emitDynamics and ctx.dynState is not None and lead[5] in _VALID_DYNAMICS and ctx.dynState[0] != lead[5]:
         emitDyn = lead[5]; ctx.dynState[0] = lead[5]
-    leadArt = resolveChordArticulation(chordGroup) if len(chordGroup) > 1 else str(lead[6])
-    slurStart, slurStop = _resolveSlurTransition(ctx, leadArt, plan)
+    chordArt = resolveChordArticulation(chordGroup) if len(chordGroup) > 1 else str(lead[6])
+    slurArt = chordArt if chordArt in ("staccato", "staccatissimo") else (
+        "legato" if any(str(ev[6]) == "legato" for ev in chordGroup) else str(lead[6])
+    )
+    slurStart, slurStop = _resolveSlurTransition(ctx, slurArt, plan)
     return emitDyn, slurStart, slurStop
 
 
