@@ -234,7 +234,7 @@ def _inferGridFromDensity(
         if subdivRatio > 7.10:
             return "1/32"
         if 4.95 <= subdivRatio <= 7.10:
-            return "1/24"
+            return "1/24" if (float(tempoBpm) < 175.0 or maxInstPerBeat >= 4.75) else "1/16"
         if 2.60 <= subdivRatio <= 3.35:
             return "1/12"
         return "1/16"
@@ -267,16 +267,18 @@ def _textureSimilarity(tA: np.ndarray, tB: np.ndarray) -> float:
     return float(math.exp(-3.0 * float(np.linalg.norm(tA - tB))))
 
 
-def _collectInstAttackIois(byInst: dict[str, list[NoteEvent]]) -> tuple[int, list[float]]:
+def _collectInstAttackIois(
+    byInst: dict[str, list[NoteEvent]], windowSec: float = ONSET_CLUSTER_WINDOW_SEC,
+) -> tuple[int, list[float]]:
     instIois: list[float] = []
     maxInstClusters = 0
     for grp in byInst.values():
-        grpClusters = _clusterIndicesByOnset(grp, list(range(len(grp))))
+        grpClusters = _clusterIndicesByOnset(grp, list(range(len(grp))), windowSec=windowSec)
         maxInstClusters = max(maxInstClusters, len(grpClusters))
         cOnsets = [float(np.mean([grp[i].onsetSec for i in cl])) for cl in grpClusters]
         for k in range(1, len(cOnsets)):
             dt = cOnsets[k] - cOnsets[k - 1]
-            if dt > 0.025:
+            if dt > 0.020:
                 instIois.append(dt)
     return maxInstClusters, instIois
 
@@ -293,13 +295,14 @@ def _computeBarThematicFeatures(
     if not effNotes:
         return np.zeros(16), np.zeros(12), np.zeros(4), "1/16", (0, 0.5, 0.0)
 
-    chroma, byInst = _barChromaAndInstGroups(effNotes)
-    maxInstClusters, instIois = _collectInstAttackIois(byInst)
-    maxInstPerBeat = maxInstClusters / float(beatsPerBar)
     spb = 60.0 / float(tempoBpm)
+    clusterWin = min(ONSET_CLUSTER_WINDOW_SEC, 0.08 * spb)
+    chroma, byInst = _barChromaAndInstGroups(effNotes)
+    maxInstClusters, instIois = _collectInstAttackIois(byInst, windowSec=clusterWin)
+    maxInstPerBeat = maxInstClusters / float(beatsPerBar)
     medIoi = float(np.median(instIois)) if instIois else min(0.40, spb)
 
-    allClusters = _clusterIndicesByOnset(effNotes, list(range(len(effNotes))))
+    allClusters = _clusterIndicesByOnset(effNotes, list(range(len(effNotes))), windowSec=clusterWin)
     polyRatio = len(effNotes) / float(max(1, len(allClusters)))
     cMeanPitches = [float(np.mean([effNotes[i].midiPitch for i in cl])) for cl in allClusters]
     slopeNorm = math.tanh((cMeanPitches[-1] - cMeanPitches[0]) / 24.0) if len(cMeanPitches) >= 2 else 0.0

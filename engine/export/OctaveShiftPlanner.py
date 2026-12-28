@@ -6,6 +6,8 @@ from collections.abc import Callable
 from engine.Schema import CandidateNoteGraph
 
 _EXTREME_8VA_TRIGGER_MIDI: int = 95
+_SUPER_EXTREME_8VA_MIDI: int = 96
+_EXTREME_8VB_TRIGGER_MIDI: int = 28
 
 
 def _spanBucketPitchSummary(
@@ -44,10 +46,14 @@ def _spanHasSafeBucketPitches(
 def _spanHasExtreme8vaPeak(
     buckets: dict | None, instId: str, sAbs: int, eAbs: int, measureDivs: int, is8va: bool,
 ) -> bool:
-    if not is8va or buckets is None:
+    if buckets is None:
         return False
     noteCount, minP, maxP = _spanBucketPitchSummary(buckets, instId, sAbs, eAbs, measureDivs)
-    return noteCount >= 3 and minP >= 67 and maxP >= _EXTREME_8VA_TRIGGER_MIDI
+    if noteCount <= 0:
+        return False
+    if is8va:
+        return minP >= 67 and maxP >= _EXTREME_8VA_TRIGGER_MIDI and (noteCount >= 3 or maxP >= _SUPER_EXTREME_8VA_MIDI)
+    return maxP <= 45 and minP <= _EXTREME_8VB_TRIGGER_MIDI
 
 
 def _barHasOctavePeak(
@@ -127,13 +133,14 @@ def _collectRawOctaveSpans(
         sAbs = max(0, min(maxTotal, snapFn(span[0], divisions, measureDivs, tol)))
         eAbs = max(0, min(maxTotal, snapFn(span[1], divisions, measureDivs, tol)))
         is8va = osh.shiftType == "8va"
-        effMin = divisions if _spanHasExtreme8vaPeak(buckets, osh.instrumentId, sAbs, eAbs, measureDivs, is8va) else minSpanDivs
+        isExtreme = _spanHasExtreme8vaPeak(buckets, osh.instrumentId, sAbs, eAbs, measureDivs, is8va)
+        effMin = divisions if isExtreme else minSpanDivs
         if (eAbs - sAbs) < effMin:
             continue
         sAbs, eAbs = _trimTrailingNonPeakBars(sAbs, eAbs, osh.instrumentId, osh.shiftType, measureDivs, effMin, buckets)
         if not _spanHasSafeBucketPitches(
             buckets, osh.instrumentId, sAbs, eAbs, measureDivs, is8va,
-            minNotes=(3 if maxTotal >= 4 * measureDivs else 1),
+            minNotes=(1 if isExtreme else (3 if maxTotal >= 4 * measureDivs else 1)),
         ):
             continue
         rawByInst.setdefault((osh.instrumentId, osh.shiftType), []).append((sAbs, eAbs))

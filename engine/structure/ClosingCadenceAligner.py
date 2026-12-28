@@ -121,3 +121,46 @@ def _alignFinalCadenceAllargando(
     if abs(shift) < 0.015 or abs(shift) > min(0.85, 0.70 * tsNum * medDt) or shift > maxStretchShift:
         return allBeats, downbeats
     return _rescalePenultimateBar(allBeats, downbeats, dbIdx, tsNum, tAnchor, shift, medDt)
+
+
+def detectBassReentryPhaseResets(
+    beatTimes: list[float],
+    envDeepBass: np.ndarray,
+    fps: int = 100,
+    minSilentBeats: int = 6,
+    minSilentSec: float = 1.8,
+) -> list[int]:
+    """Detect strong bass re-entry beats after extended bassless solo cadenzas to reset downbeat phase."""
+    nBeats = len(beatTimes)
+    if nBeats < minSilentBeats + 8 or len(envDeepBass) == 0 or fps <= 0:
+        return []
+    deepClean = np.nan_to_num(np.asarray(envDeepBass, dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
+    nF = len(deepClean)
+    beatDeep = np.zeros(nBeats, dtype=np.float64)
+    for k, bt in enumerate(beatTimes):
+        idx = int(round(float(bt) * fps))
+        nxtIdx = int(round(float(beatTimes[k + 1]) * fps)) - 4 if k + 1 < nBeats else idx + 5
+        lo, hi = max(0, idx - 4), min(nF, max(idx + 5, nxtIdx))
+        if hi > lo:
+            beatDeep[k] = float(np.max(deepClean[lo:hi]))
+    posVals = beatDeep[beatDeep > 0.05]
+    if len(posVals) < 6:
+        return []
+    medPos = float(np.median(posVals))
+    silentThresh = max(0.08, 0.25 * medPos)
+    reentryThresh = max(0.35, 0.70 * medPos)
+    resets: list[int] = []
+    hadBass, silentRun = 0, 0
+    for k in range(nBeats):
+        val = float(beatDeep[k])
+        if val < silentThresh:
+            if hadBass >= 4:
+                silentRun += 1
+        else:
+            if silentRun >= minSilentBeats and val >= reentryThresh:
+                spanSec = float(beatTimes[k]) - float(beatTimes[k - silentRun])
+                if spanSec >= minSilentSec:
+                    resets.append(k)
+            hadBass += 1
+            silentRun = 0
+    return resets

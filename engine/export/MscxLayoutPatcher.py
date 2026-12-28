@@ -28,6 +28,8 @@ _MSS_HAIRPIN_DEFAULTS: tuple[tuple[str, str], ...] = (
     ("snapToDynamics", "1"),
     ("dynamicsHairpinsAutoCenterOnGrandStaff", "1"),
     ("autoplaceHairpinDynamicsDistance", "0.5"),
+    ("hairpinMinDistance", "0.8"),
+    ("dynamicsMinDistance", "0.8"),
 )
 
 

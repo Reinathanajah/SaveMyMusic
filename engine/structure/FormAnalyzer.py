@@ -12,7 +12,8 @@ from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
 _OCTAVE_DOWN_BASS_IDS = frozenset({"contrabass", "double_bass", "contrabassoon"})
 _EXTREME_8VA_TRIGGER_MIDI: int = 95
-_EXTREME_8VB_TRIGGER_MIDI: int = 26
+_SUPER_EXTREME_8VA_MIDI: int = 96
+_EXTREME_8VB_TRIGGER_MIDI: int = 28
 _FERMATA_REL_RATIO: float = 1.65
 
 
@@ -136,7 +137,7 @@ def _snapOctaveEndpoints(sT: float, eT: float, lastPeakT: float, graph: Candidat
     barS = round(bS / bpb) * bpb
     bSSnap = float(barS) if abs(bS - barS) <= 0.35 else float(round(bS))
     barEFloor = math.floor(bE / bpb) * bpb
-    bESnap = float(barEFloor) if (barEFloor > bSSnap and bPk <= barEFloor + 0.05 and (bE - barEFloor) <= 2.2) else max(bSSnap + 1.0, float(math.ceil(bE - 0.05)))
+    bESnap = float(barEFloor) if (barEFloor > bSSnap and bPk < barEFloor - 0.05 and (bE - barEFloor) <= 2.2) else max(bSSnap + 1.0, float(math.ceil(bE - 0.05)))
     return _beatToSec(bSSnap, graph, spb), _beatToSec(bESnap, graph, spb)
 
 
@@ -310,7 +311,11 @@ def _scanExtremeSingleBeat8va(
     out: list[OctaveShiftEvent] = []
     for bS, bE in _beatWindowsForGraph(graph, spb, clusters):
         inside = _clustersInWindow(clusters, bS, bE)
-        if len(inside) < 3 or max(c[3] for c in inside) < _EXTREME_8VA_TRIGGER_MIDI or min(c[2] for c in inside) < effMinSafeHigh:
+        if not inside:
+            continue
+        hiP = max(c[3] for c in inside)
+        minCnt = 1 if hiP >= _SUPER_EXTREME_8VA_MIDI else 3
+        if len(inside) < minCnt or hiP < _EXTREME_8VA_TRIGGER_MIDI or min(c[2] for c in inside) < effMinSafeHigh:
             continue
         if _hasCoveringOctaveShift(existing, instId, "8va", bS, bE):
             continue
@@ -328,8 +333,6 @@ def _scanExtremeSingleBeat8vb(
     for bS, bE in _beatWindowsForGraph(graph, spb, clusters):
         inside = _clustersInWindow(clusters, bS, bE)
         if not inside or min(c[2] for c in inside) > _EXTREME_8VB_TRIGGER_MIDI or max(c[3] for c in inside) > effMaxSafeLow:
-            continue
-        if len(inside) < 2 and min(c[2] for c in inside) > 25:
             continue
         if _hasCoveringOctaveShift(existing, instId, "8vb", bS, bE):
             continue

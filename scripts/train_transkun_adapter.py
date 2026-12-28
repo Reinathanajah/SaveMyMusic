@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterator
+from contextlib import contextmanager
 import csv
 import json
 import math
@@ -23,12 +25,17 @@ import soundfile as sf
 import soxr
 import torch
 import torch.nn.functional as F
-from safetensors.torch import save_file
+from safetensors.torch import load_file, save_file
 
-from engine.Config import resolveFfmpegPath
+from engine.Config import loadPreset, resolveFfmpegPath
 from engine.coupled.StateTensor import StateTensor
-from engine.coupled.TranskunCacheBridge import reconstructScoresFromPreUp, transcribeWithCacheAndPosteriors
+from engine.coupled.TranskunCacheBridge import (
+    _extractSegmentFrameMarginS0,
+    reconstructScoresFromPreUp,
+    transcribeWithCacheAndPosteriors,
+)
 from engine.dna.CorpusCatalog import isHeldOutPath
+from engine.dna.ScoreParsers import parseExternalMusicxmlToGraph
 from engine.ingress.FFmpegLoader import decodeAudio
 from engine.ingress.HallReverb import HallAcousticProfile, applyHallConvolution
 from engine.neural.transkun.CRF.NeuralSemiCRFInterval import NeuralSemiCRFInterval
@@ -37,6 +44,8 @@ from engine.neural.transkun.ModelTransformer import _MIN_NORM_STD, _applyPedalMa
 from engine.neural.transkun.Util import makeFrame
 from engine.spectral.NeuralPiano import _loadTranskunModel
 from engine.spectral.TranskunAdapter import (
+    LoraLinear,
+    LoraMatrixDelta,
     attachTranskunTrainableAdapter,
     extractTranskunAdapterStateDict,
 )
@@ -174,16 +183,35 @@ def collectMaestroEntries(maestroDir: Path, split: str = "train") -> list[Paired
     return out
 
 
+def _resolveSyntheticScorePath(audPath: Path) -> Path | None:
+    for ext in (".mid", ".midi", ".musicxml", ".xml", ".mxl"):
+        cand = audPath.with_suffix(ext)
+        if cand.is_file():
+            return cand
+    gtJson = audPath.with_name(f"{audPath.stem}_gt.json")
+    if gtJson.is_file():
+        meta = json.loads(gtJson.read_text(encoding="utf-8"))
+        scoreRaw = str(meta.get("score_path", "")).strip()
+        if scoreRaw:
+            scorePath = Path(scoreRaw)
+            if scorePath.is_file():
+                return scorePath
+    return None
+
+
 def collectSyntheticPairedEntries(pairedDir: Path) -> list[PairedTrackEntry]:
     if not pairedDir.is_dir():
         raise FileNotFoundError(f"Synthetic paired directory missing at {pairedDir}")
     out: list[PairedTrackEntry] = []
-    for mid in sorted(pairedDir.rglob("*.mid")):
-        if isTranskunHoldoutPath(str(mid)):
+    seenAud: set[Path] = set()
+    for aud in sorted(pairedDir.rglob("*")):
+        if not aud.is_file() or aud.suffix.lower() not in AUDIO_EXTS or isTranskunHoldoutPath(str(aud)):
             continue
-        aud = next((mid.with_suffix(ext) for ext in AUDIO_EXTS if mid.with_suffix(ext).is_file()), None)
-        if aud is not None:
-            out.append(PairedTrackEntry(audioPath=aud, midiPath=mid, hasRealPedal=False, sourceTag="synthetic"))
+        scorePath = _resolveSyntheticScorePath(aud)
+        if scorePath is None or isTranskunHoldoutPath(str(scorePath)) or aud in seenAud:
+            continue
+        seenAud.add(aud)
+        out.append(PairedTrackEntry(audioPath=aud, midiPath=scorePath, hasRealPedal=False, sourceTag="synthetic"))
     return out
 
 
@@ -203,19 +231,27 @@ def _extractClipNotes(notes: list[Note], startSec: float, endSec: float) -> list
     return resolveOverlapping(out)
 
 
-def computeAdapterBatchLoss(
-    model: Any,
-    xBatch: torch.Tensor,
-    notesBatch: list[list[Note]],
-    pedalMask: torch.Tensor,
-    *,
-    useBf16: bool = False,
-) -> tuple[torch.Tensor, dict[str, float]]:
-    """Run `fp32` STFT -> optional `bf16` Backbone (`A-F3`) -> exact `fp32` Semi-CRF (`A-F4`) + `pedalMask` (`H-15`)."""
+@contextmanager
+def _adapterDisabled(model: Any) -> Iterator[None]:
+    savedSkip = getattr(model.backbone, "downConvSkip", None)
+    savedAlphas: list[tuple[Any, float]] = []
+    model.backbone.downConvSkip = None
+    for mod in model.modules():
+        if isinstance(mod, (LoraLinear, LoraMatrixDelta)):
+            savedAlphas.append((mod, float(mod.alpha)))
+            mod.alpha = 0.0
+    try:
+        yield
+    finally:
+        model.backbone.downConvSkip = savedSkip
+        for mod, alpha in savedAlphas:
+            mod.alpha = alpha
+
+
+def _extractFramesAndBackboneCtx(model: Any, xBatch: torch.Tensor, useBf16: bool) -> tuple[torch.Tensor, int]:
     nBatch = int(xBatch.shape[0])
     device = xBatch.device
     deviceType = "cuda" if device.type == "cuda" else "cpu"
-
     xT = xBatch.transpose(-1, -2).float()
     framesBatch = makeFrame(xT, model.hopSize, model.windowSize)
     if framesBatch.ndim == 3:
@@ -228,9 +264,50 @@ def computeAdapterBatchLoss(
     nCh = int(features.shape[1])
     featuresFlat = features.reshape(nBatch * nCh, *features.shape[-3:])
     targetIdx = torch.tensor(model.targetMIDIPitch, device=device)
-
     with torch.amp.autocast(device_type=deviceType, dtype=torch.bfloat16, enabled=bool(useBf16)):
         ctxRaw = model.backbone(featuresFlat, outputIndices=targetIdx)
+    return ctxRaw, nFrame
+
+
+def _binaryLogitForwardKl(refLogits: torch.Tensor, curLogits: torch.Tensor) -> torch.Tensor:
+    refClip = refLogits.float().clamp(-20.0, 20.0)
+    curClip = curLogits.float().clamp(-20.0, 20.0)
+    pRef = torch.sigmoid(refClip)
+    ceCur = F.binary_cross_entropy_with_logits(curClip, pRef, reduction="mean")
+    ceRef = F.binary_cross_entropy_with_logits(refClip, pRef, reduction="mean")
+    return torch.clamp(ceCur - ceRef, min=0.0)
+
+
+def _computeSingleDpForwardKlAnchor(model: Any, xCleanBatch: torch.Tensor, useBf16: bool) -> torch.Tensor:
+    deviceType = "cuda" if xCleanBatch.device.type == "cuda" else "cpu"
+    with torch.no_grad():
+        with _adapterDisabled(model):
+            refCtxRaw, _ = _extractFramesAndBackboneCtx(model, xCleanBatch, useBf16=useBf16)
+            with torch.amp.autocast(device_type=deviceType, enabled=False):
+                sRef, sSkipRef = model.scorer(refCtxRaw.float())
+                sRefDiag = sRef.diagonal(dim1=0, dim2=1)
+    curCtxRaw, _ = _extractFramesAndBackboneCtx(model, xCleanBatch, useBf16=useBf16)
+    with torch.amp.autocast(device_type=deviceType, enabled=False):
+        sCur, sSkipCur = model.scorer(curCtxRaw.float())
+        sCurDiag = sCur.diagonal(dim1=0, dim2=1)
+        return 0.5 * (_binaryLogitForwardKl(sRefDiag, sCurDiag) + _binaryLogitForwardKl(sSkipRef, sSkipCur))
+
+
+def computeAdapterBatchLoss(
+    model: Any,
+    xBatch: torch.Tensor,
+    notesBatch: list[list[Note]],
+    pedalMask: torch.Tensor,
+    *,
+    useBf16: bool = False,
+    klWeight: float = 0.0,
+    xCleanBatch: torch.Tensor | None = None,
+) -> tuple[torch.Tensor, dict[str, float]]:
+    """Run `fp32` STFT -> optional `bf16` Backbone (`A-F3`) -> exact `fp32` Semi-CRF (`A-F4`) + `pedalMask` (`H-15`) + KL anchor."""
+    nBatch = int(xBatch.shape[0])
+    device = xBatch.device
+    deviceType = "cuda" if device.type == "cuda" else "cpu"
+    ctxRaw, nFrame = _extractFramesAndBackboneCtx(model, xBatch, useBf16=useBf16)
 
     with torch.amp.autocast(device_type=deviceType, enabled=False):
         ctxBatch = ctxRaw.float()
@@ -255,8 +332,15 @@ def computeAdapterBatchLoss(
             lpPres = torch.distributions.Bernoulli(logits=ofPres).log_prob(ofPresT).sum(-1)
             logProb = logProb.reshape(-1).scatter_add(-1, scatterIdx, (lpVel + lpOf + lpPres).to(dtype=logProb.dtype))
         logProb = _applyPedalMask(logProb.reshape(nBatch, -1), model.targetMIDIPitch, pedalMask)
-        loss = -logProb.mean()
-    return loss, {"loss": float(loss.detach().item()), "nFrames": float(nFrame)}
+        nllLoss = -logProb.mean()
+        klVal = 0.0
+        if klWeight > 0.0 and xCleanBatch is not None:
+            klLoss = _computeSingleDpForwardKlAnchor(model, xCleanBatch, useBf16=useBf16)
+            klVal = float(klLoss.detach().item())
+            loss = nllLoss + float(klWeight) * klLoss
+        else:
+            loss = nllLoss
+    return loss, {"loss": float(loss.detach().item()), "kl": klVal, "nFrames": float(nFrame)}
 
 
 def synthesizeSmokeClip(
@@ -438,10 +522,27 @@ def _probeAudioDurationSec(audioPath: Path, sampleRate: int, durCache: dict[str,
     return dur
 
 
+def _parseMusicxmlToTranskunNotes(xmlPath: Path) -> list[Note]:
+    graph = parseExternalMusicxmlToGraph(xmlPath, loadPreset("solo_piano"), maxBars=4096)
+    if graph is None:
+        raise ValueError(f"Failed to parse MusicXML training target: {xmlPath}")
+    notes = [
+        Note(float(n.onsetSec), max(float(n.onsetSec) + 0.015, float(n.offsetSec)), int(n.midiPitch), int(n.velocity), True, True)
+        for n in graph.notes
+        if 21 <= int(n.midiPitch) <= 108
+    ]
+    notes.sort(key=lambda x: (x.start, x.end, x.pitch))
+    return resolveOverlapping(notes)
+
+
 def _loadCachedMidiNotes(ent: PairedTrackEntry, midiCache: dict[tuple[str, bool], list[Note]]) -> list[Note]:
-    key = (str(ent.midiPath), bool(ent.hasRealPedal))
+    key = (str(ent.midiPath), False)
     if key not in midiCache:
-        midiCache[key] = parseMIDIFile(str(ent.midiPath), extendSustainPedal=bool(ent.hasRealPedal))
+        sfx = ent.midiPath.suffix.lower()
+        if sfx in (".musicxml", ".xml", ".mxl"):
+            midiCache[key] = _parseMusicxmlToTranskunNotes(ent.midiPath)
+        else:
+            midiCache[key] = parseMIDIFile(str(ent.midiPath), extendSustainPedal=False)
     return midiCache[key]
 
 
@@ -489,6 +590,29 @@ def _sampleBatchFromEntries(
     return xBatch, notesBatch, torch.tensor(pMasks, dtype=torch.float32).unsqueeze(-1)
 
 
+def _restoreBestTrainableAdapter(model: Any, bestPath: Path) -> bool:
+    if not bestPath.is_file():
+        return False
+    payload = load_file(str(bestPath), device="cpu")
+    modelState = model.state_dict()
+    loraKeyMap: dict[str, str] = {}
+    for modName, mod in model.named_modules():
+        if isinstance(mod, LoraMatrixDelta) and ".loraAdapters." in modName:
+            basePref = modName.replace(".loraAdapters.", ".")
+            loraKeyMap[f"{basePref}.lora_A"] = f"{modName}.lora_A"
+            loraKeyMap[f"{basePref}.lora_B"] = f"{modName}.lora_B"
+    with torch.no_grad():
+        for k, tensor in payload.items():
+            if k in ("s0_temperature", "s0_bias") or k.endswith(".lora_alpha"):
+                continue
+            dstKey = loraKeyMap.get(k, k)
+            if dstKey not in modelState:
+                raise KeyError(f"Best checkpoint key '{k}' (mapped '{dstKey}') missing from live model")
+            dst = modelState[dstKey]
+            dst.copy_(tensor.to(device=dst.device, dtype=dst.dtype))
+    return True
+
+
 def _calibrateS0OnValidation(
     model: Any, valEntries: list[PairedTrackEntry], clipSec: float, sr: int, device: str,
     midiCache: dict[tuple[str, bool], list[Note]], durCache: dict[str, float],
@@ -502,23 +626,17 @@ def _calibrateS0OnValidation(
     with torch.no_grad():
         for _ in range(min(4, len(valEntries))):
             xB, notesB, _ = _sampleBatchFromEntries(valEntries, 1, clipSec, sr, rng, False, midiCache, durCache, augment=False)
-            xT = xB.to(device).transpose(-1, -2).float()
-            fr = makeFrame(xT, model.hopSize, model.windowSize)
-            if fr.ndim == 3:
-                fr = fr.unsqueeze(1)
-            frNorm = (fr - fr.mean(dim=[1, 2, 3], keepdim=True)) / torch.clamp(fr.std(dim=[1, 2, 3], keepdim=True), min=_MIN_NORM_STD)
-            ctx = model.backbone(model.framewiseFeatureExtractor(frNorm).contiguous(), model.targetMIDIPitch.to(device))
-            ctx = ctx[:, :88, :, :]
-            s0 = model.scorer(ctx)[0].diagonal(dim1=0, dim2=1).permute(1, 2, 0).detach().cpu().numpy()
-            nT = int(s0.shape[-1])
+            ctxRaw, _ = _extractFramesAndBackboneCtx(model, xB.to(device), useBf16=False)
+            sAll, sSkipAll = model.scorer(ctxRaw.float())
+            s0Grid = _extractSegmentFrameMarginS0(model, sAll.flatten(-2, -1), sSkipAll.flatten(-2, -1)).astype(np.float32)
+            nT = int(s0Grid.shape[1])
             frameDur = float(model.hopSize) / float(sr)
             yGrid = np.zeros((88, nT), dtype=np.float32)
             for nt in notesB[0]:
                 if 21 <= int(nt.pitch) <= 108:
                     i0 = max(0, min(nT - 1, int(round(nt.start / frameDur))))
-                    i1 = max(i0 + 1, min(nT, int(round(nt.end / frameDur))))
-                    yGrid[int(nt.pitch) - 21, i0:i1] = 1.0
-            s0Vals.append(s0[0].reshape(-1))
+                    yGrid[int(nt.pitch) - 21, i0] = 1.0
+            s0Vals.append(s0Grid.reshape(-1))
             tgtVals.append(yGrid.reshape(-1))
     if not s0Vals:
         return 1.0, 0.0
@@ -551,9 +669,14 @@ def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:
         valEntries = entries[-max(1, len(entries) // 10) :]
         entries = entries[: -len(valEntries)]
 
+    maestroReplay = [e for e in entries if e.sourceTag == "maestro"] or entries
     device = str(args.device)
     model, sr = _loadTranskunModel(device=device)
-    paramStats = attachTranskunTrainableAdapter(model, loraRank=args.lora_rank, loraAlpha=args.lora_alpha, loraLayerIndices=(4, 5))
+    unfreezeHeads = bool(getattr(args, "unfreeze_heads", False))
+    paramStats = attachTranskunTrainableAdapter(
+        model, loraRank=args.lora_rank, loraAlpha=args.lora_alpha, loraLayerIndices=(4, 5),
+        trainScorer=unfreezeHeads, trainVelocity=unfreezeHeads,
+    )
     _setAdapterTrainModes(model)
     model.backbone.useGradientCheckpoint = True
     trainParams = [p for p in model.parameters() if p.requires_grad]
@@ -561,10 +684,12 @@ def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:
     rng = np.random.default_rng(args.seed)
     valRng = np.random.default_rng(args.seed + 1000)
     useBf16 = bool(args.bf16 and (device.startswith("cuda") or args.allow_cpu_bf16))
+    klWeight = float(getattr(args, "kl_weight", 0.35))
     midiCache: dict[tuple[str, bool], list[Note]] = {}
     durCache: dict[str, float] = {}
     outPath = Path(args.output)
     outPath.parent.mkdir(parents=True, exist_ok=True)
+    bestPath = outPath.with_suffix(".best.safetensors")
     warmupSteps = max(1, int(args.warmup_steps))
     valEvery = max(1, int(args.val_every))
     saveEvery = max(1, int(args.save_every))
@@ -578,8 +703,15 @@ def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:
             pg["lr"] = stepLr
         _setAdapterTrainModes(model)
         xBatch, notesBatch, pMask = _sampleBatchFromEntries(entries, args.batch_size, args.clip_sec, sr, rng, args.codec_aug, midiCache, durCache)
+        xClean = None
+        if klWeight > 0.0:
+            xClean, _, _ = _sampleBatchFromEntries(maestroReplay, 1, args.clip_sec, sr, rng, False, midiCache, durCache, augment=False)
+            xClean = xClean.to(device)
         opt.zero_grad(set_to_none=True)
-        loss, _ = computeAdapterBatchLoss(model, xBatch.to(device), notesBatch, pMask.to(device), useBf16=useBf16)
+        loss, _ = computeAdapterBatchLoss(
+            model, xBatch.to(device), notesBatch, pMask.to(device),
+            useBf16=useBf16, klWeight=klWeight, xCleanBatch=xClean,
+        )
         if not bool(torch.isfinite(loss)):
             skippedNan += 1
             continue
@@ -598,10 +730,11 @@ def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:
             vVal = float(vLoss.detach().item())
             if math.isfinite(vVal) and vVal < bestValLoss:
                 bestValLoss = vVal
-                save_file(extractTranskunAdapterStateDict(model), str(outPath.with_suffix(".best.safetensors")))
+                save_file(extractTranskunAdapterStateDict(model), str(bestPath))
         if step % saveEvery == 0:
             save_file(extractTranskunAdapterStateDict(model), str(outPath))
 
+    _restoreBestTrainableAdapter(model, bestPath)
     s0Temp, s0Bias = _calibrateS0OnValidation(model, valEntries, args.clip_sec, sr, device, midiCache, durCache)
     save_file(extractTranskunAdapterStateDict(model, s0Temperature=s0Temp, s0Bias=s0Bias), str(outPath))
     return {
@@ -628,6 +761,8 @@ def buildArgParser() -> argparse.ArgumentParser:
     p.add_argument("--save-every", type=int, default=500)
     p.add_argument("--lora-rank", type=int, default=8)
     p.add_argument("--lora-alpha", type=float, default=16.0)
+    p.add_argument("--kl-weight", type=float, default=0.35)
+    p.add_argument("--unfreeze-heads", action="store_true", default=False)
     p.add_argument("--bf16", action="store_true", default=True)
     p.add_argument("--no-bf16", dest="bf16", action="store_false")
     p.add_argument("--allow-cpu-bf16", action="store_true")

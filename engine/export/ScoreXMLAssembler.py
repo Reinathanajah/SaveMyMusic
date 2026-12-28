@@ -6,30 +6,15 @@ import xml.etree.ElementTree as ET
 from engine.export.DirectionXMLBuilder import _appendWedgeDirection
 from engine.export.DurationDecomposer import _MeasureEvent
 from engine.export.EngravingLayoutPass import (
-    _rawBarClefTarget,
-    computeMultiVoiceOverlapDivs,
-    computePrintedKeyChanges,
-    estimateChromaticTension,
-    planGrandStaffBarClefs,
-    planMidMeasureClefs,
-    planSharedTupletBeats,
+    _rawBarClefTarget, computeMultiVoiceOverlapDivs, computePrintedKeyChanges, computeSecondaryActiveDivs,
+    estimateChromaticTension, planGrandStaffBarClefs, planMidMeasureClefs, planSharedTupletBeats,
 )
 from engine.export.MeasureXMLEmitter import _emitVoiceMeasure
 from engine.export.NoteXMLBuilder import _appendBarlineElements, _appendFormDirection, _appendTempoWordDirection
-from engine.export.OrnamentXMLBuilder import (
-    appendDivisionsChange,
-    computeCadenzaMeasureDivScale,
-    emitCadenzaMeasureVoice,
-)
+from engine.export.OrnamentXMLBuilder import appendDivisionsChange, computeCadenzaMeasureDivScale, emitCadenzaMeasureVoice
 from engine.export.ScoreMapBuilder import (  # noqa: F401
-    _MIN_TEMPO_BPM,
-    _ScoreMaps,
-    _bucketGraphEvents,
-    _buildBeatIndexedMap,
-    _collectMeasureMarkers,
-    _computeTotalMeasures,
-    _filterContradictoryTempoWords,
-    _prepareScoreMaps,
+    _MIN_TEMPO_BPM, _ScoreMaps, _bucketGraphEvents, _buildBeatIndexedMap, _collectMeasureMarkers,
+    _computeTotalMeasures, _filterContradictoryTempoWords, _prepareScoreMaps,
 )
 from engine.Schema import CandidateNoteGraph, FormMarkerEvent, InstrumentationPreset, InstrumentSpec
 
@@ -52,7 +37,9 @@ def _shouldCloseSlurAtBarEnd(
     if any(not e[8] for e in buckets.get((instId, otherVoice, mIdx), ())):
         return True
     nxtEvts = [e for e in buckets.get((instId, voiceIdx, mIdx + 1), ()) if not e[8]]
-    return (not nxtEvts) or (min(e[0] for e in nxtEvts) > 0)
+    if (not nxtEvts) or (min(e[0] for e in nxtEvts) > 0):
+        return True
+    return any(e[6] in ("staccato", "staccatissimo") for e in nxtEvts if e[0] == 0)
 
 
 def _writtenKeyFifths(concertFifths: int, transposeSemitones: int) -> int:
@@ -366,12 +353,12 @@ def _emitGrandStaffMeasureVoices(
     locFifths, locMode = locKey
     rhMidClefs = planMidMeasureClefs(rhV1, rhClef, smaps.measureDivs, smaps.divisions, nextBarClef=nextRhClef)
     lhMidClefs = planMidMeasureClefs(lhV1, lhClef, smaps.measureDivs, smaps.divisions, nextBarClef=nextLhClef)
-    rhMvOverlaps = computeMultiVoiceOverlapDivs(
-        rhV1, [smaps.buckets.get(("piano_rh", v, mIdx), []) for v in (2, 3, 4)], smaps.measureDivs
-    )
-    lhMvOverlaps = computeMultiVoiceOverlapDivs(
-        lhV1, [smaps.buckets.get(("piano_lh", v, mIdx), []) for v in (2, 3, 4)], smaps.measureDivs
-    )
+    rhSec = [smaps.buckets.get(("piano_rh", v, mIdx), []) for v in (2, 3, 4)]
+    lhSec = [smaps.buckets.get(("piano_lh", v, mIdx), []) for v in (2, 3, 4)]
+    rhMvOverlaps = computeMultiVoiceOverlapDivs(rhV1, rhSec, smaps.measureDivs)
+    lhMvOverlaps = computeMultiVoiceOverlapDivs(lhV1, lhSec, smaps.measureDivs)
+    rhSecSpans = computeSecondaryActiveDivs(rhSec, smaps.measureDivs)
+    lhSecSpans = computeSecondaryActiveDivs(lhSec, smaps.measureDivs)
     allOnsetDivs = _collectMeasureOnsetDivs(smaps.buckets, ("piano_rh", "piano_lh"), mIdx) if hasFerm else None
     mHid = smaps.hiddenDynByMeasure.get(mIdx)
     rhHid, lhHid, rhLpd, lhLpd, lhDyn = (mHid, None, lastPlaybackDyn, None, None) if rhHasAny else (None, mHid, None, lastPlaybackDyn, dynState)
@@ -388,7 +375,7 @@ def _emitGrandStaffMeasureVoices(
         arpMap=smaps.arpMaps.get(("piano_rh", 1, mIdx)), graceMap=smaps.graceMaps.get(("piano_rh", 1, mIdx)),
         transientDyns=smaps.transientDynMap.get(("piano_rh", mIdx)), scoreKeyFifths=scoreKeyFifths,
         openOctaveByStaff=openOctaveByStaff, midBarClefs=rhMidClefs, sharedTupletBeats=sharedTupletBeats,
-        tupletSimileState=simileRh, wedgeStaffNum=1, multiVoiceOverlaps=rhMvOverlaps,
+        tupletSimileState=simileRh, wedgeStaffNum=1, multiVoiceOverlaps=rhMvOverlaps, secActiveSpans=rhSecSpans,
         softDnaSummary=graph.softDnaSummary, measureOnsetDivs=allOnsetDivs,
     )
     _emitSecondaryVoices(
@@ -410,7 +397,7 @@ def _emitGrandStaffMeasureVoices(
         arpMap=smaps.arpMaps.get(("piano_lh", 1, mIdx)), graceMap=smaps.graceMaps.get(("piano_lh", 1, mIdx)),
         transientDyns=smaps.transientDynMap.get(("piano_lh", mIdx)), scoreKeyFifths=scoreKeyFifths,
         openOctaveByStaff=openOctaveByStaff, midBarClefs=lhMidClefs, sharedTupletBeats=sharedTupletBeats,
-        tupletSimileState=simileLh, wedgeStaffNum=2, multiVoiceOverlaps=lhMvOverlaps,
+        tupletSimileState=simileLh, wedgeStaffNum=2, multiVoiceOverlaps=lhMvOverlaps, secActiveSpans=lhSecSpans,
         softDnaSummary=graph.softDnaSummary,
     )
     _emitSecondaryVoices(
@@ -519,7 +506,9 @@ def _writeSingleEnsemblePart(
         mForms = smaps.formByMeasure.get(mIdx, [])
         _emitEnsembleMeasureHeaders(mEl, mIdx, pIdx, inst.id, mForms, smaps)
         v1Evts = _transposeMeasureEvents(smaps.buckets.get((inst.id, 1, mIdx), []), tSemi)
-        partMvOverlaps = computeMultiVoiceOverlapDivs(v1Evts, [smaps.buckets.get((inst.id, v, mIdx), []) for v in (2, 3, 4)], smaps.measureDivs)
+        partSec = [smaps.buckets.get((inst.id, v, mIdx), []) for v in (2, 3, 4)]
+        partMvOverlaps = computeMultiVoiceOverlapDivs(v1Evts, partSec, smaps.measureDivs)
+        partSecSpans = computeSecondaryActiveDivs(partSec, smaps.measureDivs)
         hasFermP = any(fm.markerType == "fermata" for fm in mForms)
         partOnsetDivs = _collectMeasureOnsetDivs(smaps.buckets, (inst.id,), mIdx) if (hasFermP and pIdx == 0) else None
         _emitVoiceMeasure(
@@ -537,7 +526,7 @@ def _writeSingleEnsemblePart(
             closeSlurAtMeasureEnd=_shouldCloseSlurAtBarEnd(smaps.buckets, inst.id, 1, mIdx, smaps.totalMeasures),
             arpMap=smaps.arpMaps.get((inst.id, 1, mIdx)), graceMap=smaps.graceMaps.get((inst.id, 1, mIdx)),
             transientDyns=smaps.transientDynMap.get((inst.id, mIdx)), scoreKeyFifths=curPrintedFifths,
-            openOctaveByStaff=openOctaveByStaff, multiVoiceOverlaps=partMvOverlaps,
+            openOctaveByStaff=openOctaveByStaff, multiVoiceOverlaps=partMvOverlaps, secActiveSpans=partSecSpans,
             softDnaSummary=graph.softDnaSummary, measureOnsetDivs=partOnsetDivs,
         )
         _emitSecondaryVoices(

@@ -168,6 +168,26 @@ def _selectSphereLeadInstrument(preset: InstrumentationPreset, notes: list[NoteE
     return None
 
 
+def _beatHasRawNoteMask(notes: list[NoteEvent], beatSpans: list[tuple[float, float]]) -> np.ndarray:
+    nBeats = len(beatSpans)
+    mask = np.zeros(nBeats, dtype=bool)
+    if nBeats == 0 or not notes:
+        return mask
+    bStarts = np.array([float(s[0]) for s in beatSpans], dtype=np.float64)
+    bEnds = np.array([float(s[1]) for s in beatSpans], dtype=np.float64)
+    for n in notes:
+        if n.isAdvisoryRedNote:
+            continue
+        onT, offT = float(n.onsetSec), float(n.offsetSec)
+        if offT <= bStarts[0] or onT >= bEnds[-1]:
+            continue
+        k0 = max(0, int(np.searchsorted(bEnds, onT, side="right")))
+        k1 = min(nBeats, int(np.searchsorted(bStarts, offT, side="left")))
+        if k1 > k0:
+            mask[k0:k1] = True
+    return mask
+
+
 def _buildSphereHairpinsForPreset(
     baseGraph: CandidateNoteGraph,
     preset: InstrumentationPreset,
@@ -181,6 +201,7 @@ def _buildSphereHairpinsForPreset(
     beatsPerBar: int,
     activeNotes: list[NoteEvent] | None = None,
     excCurveLDyn: np.ndarray | None = None,
+    hasNotes: np.ndarray | None = None,
 ) -> tuple[list[HairpinEvent], int, int, int]:
     notesForLead = activeNotes if activeNotes is not None else baseGraph.notes
     leadId = _selectSphereLeadInstrument(preset, notesForLead)
@@ -196,6 +217,7 @@ def _buildSphereHairpinsForPreset(
         beatsPerBar=beatsPerBar,
         leadInstrumentId=leadId,
         excCurveLDyn=excCurveLDyn,
+        hasNotes=hasNotes,
         softDnaSummary=baseGraph.softDnaSummary,
     )
 
@@ -310,10 +332,11 @@ def _solvePlaybackAndHairpins(
     leadId = _selectSphereLeadInstrument(preset, shapedNotes)
     transientDyns = detectTransientSpikes(shapedNotes, audio, sampleRate, beatSpans[:nBeats], leadId) if (leadId and nBeats >= 3) else []
     beatDynsByInst = {leadId: list(hiddenBeatDyns)} if (leadId and hiddenBeatDyns) else {}
+    hasRawNotes = _beatHasRawNoteMask(shapedNotes, beatSpans[:nBeats]) if nBeats > 0 else None
     sphereHairpins, nSpPrint, nSpPerf, nSpKnots = _buildSphereHairpinsForPreset(
         baseGraph, preset, hiddenBeatDyns, hiddenDynTransitions,
         beatSpans, smoothBeatRmsDb, printedBarDyns, suddenBeats, suddenBars, beatsPerBar,
-        activeNotes=shapedNotes, excCurveLDyn=excCurveLDyn if nBeats > 0 else None,
+        activeNotes=shapedNotes, excCurveLDyn=excCurveLDyn if nBeats > 0 else None, hasNotes=hasRawNotes,
     )
     return hiddenBeatDyns, hiddenDynTransitions, sphereHairpins, nSpPrint, nSpPerf, nSpKnots, transientDyns, beatDynsByInst
 

@@ -199,7 +199,7 @@ def _shouldMergeSamePitchNote(
         if curV > prevV - 22 or curDur >= 0.045:
             return False
     gap = float(curN.onsetSec) - float(prevN.offsetSec)
-    maxDt = min(0.32, max(0.18, 0.50 * spb))
+    maxDt = min(0.32, 0.50 * spb)
     shortDt = min(0.075, 0.12 * spb)
     if dt > maxDt or gap > _FRACTURE_MAX_GAP_SEC or curV > prevV + 2:
         return False

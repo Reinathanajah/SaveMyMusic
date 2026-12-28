@@ -217,6 +217,23 @@ def _computePhysicalPolyphony(
     return nPhys, hasNotes
 
 
+def _beatOnsetMask(notes: list[NoteEvent], beatSpans: list[tuple[float, float]]) -> np.ndarray:
+    nBeats = len(beatSpans)
+    hasOnset = np.zeros(nBeats, dtype=bool)
+    if nBeats == 0 or not notes:
+        return hasOnset
+    bStarts = np.array([float(s[0]) for s in beatSpans], dtype=np.float64)
+    bEnds = np.array([float(s[1]) for s in beatSpans], dtype=np.float64)
+    for n in notes:
+        onT = float(n.onsetSec)
+        if onT < bStarts[0] - 0.02 or onT >= bEnds[-1]:
+            continue
+        k = max(0, min(nBeats - 1, int(np.searchsorted(bEnds, onT + 1e-6, side="right"))))
+        if onT >= bStarts[k] - 0.02 and onT < bEnds[k]:
+            hasOnset[k] = True
+    return hasOnset
+
+
 def computeDeconfoundedExcitationCurve(
     notes: list[NoteEvent],
     pedals: list[PedalEvent],
@@ -226,7 +243,7 @@ def computeDeconfoundedExcitationCurve(
     sigmaBeats: float = 1.1,
     hallRt60Sec: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Plane-1 continuous de-confounded excitation curve `L_dyn(b) = E_audio(b) - 10 log10(max(0.15, N_phys(b)))`."""
+    """Plane-1 continuous de-confounded excitation curve `L_dyn(b) = E_audio(b) - 10 log10(max(floor, N_phys(b)))`."""
     nBeats = min(len(beatSpans), len(smoothBeatRmsDb))
     if nBeats == 0:
         empty = np.zeros(0, dtype=np.float64)
@@ -236,7 +253,8 @@ def computeDeconfoundedExcitationCurve(
         raise ValueError("Non-finite smoothBeatRmsDb in computeDeconfoundedExcitationCurve")
     nPhys, hasNotes = _computePhysicalPolyphony(notes, pedals, beatSpans[:nBeats], hallRt60Sec=hallRt60Sec)
     cuts = sorted({0, nBeats} | {b for b in breakBeats if 0 < b < nBeats})
-    nDb = np.where(hasNotes, 10.0 * np.log10(np.maximum(0.15, nPhys)), 0.0)
+    nFloor = np.where(_beatOnsetMask(notes, beatSpans[:nBeats]), 0.42, 0.15)
+    nDb = np.where(hasNotes, 10.0 * np.log10(np.maximum(nFloor, nPhys)), 0.0)
     nDbSmooth = _smoothSegmentArray(nDb, cuts, sigma=max(0.25, 0.5 * float(sigmaBeats)))
     return rmsArr - nDbSmooth, nPhys, hasNotes
 

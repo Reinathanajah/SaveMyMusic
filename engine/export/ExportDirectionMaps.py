@@ -158,6 +158,19 @@ def _measureNoteOnsets(buckets: dict, mIdx: int, staffIds: tuple[str, ...]) -> l
     return sorted(pts)
 
 
+def _snapUnaEofTick(
+    buckets: dict | None, measureDivs: int, totalMeasures: int, divisions: int, staffIds: tuple[str, ...],
+) -> tuple[int, int]:
+    lastM = totalMeasures - 1
+    if buckets is not None:
+        onsets = _measureNoteOnsets(buckets, lastM, staffIds)
+        if not onsets:
+            onsets = _measureNoteOnsets(buckets, lastM, tuple(sorted({str(k[0]) for k in buckets})))
+        if onsets:
+            return lastM, min(measureDivs - 1, onsets[-1])
+    return lastM, max(0, measureDivs - max(1, divisions))
+
+
 def _snapUnaTickToOnset(
     absDiv: int,
     buckets: dict | None,
@@ -169,7 +182,7 @@ def _snapUnaTickToOnset(
     maxTotal = totalMeasures * measureDivs
     clamped = max(0, min(maxTotal, int(absDiv)))
     if clamped >= maxTotal:
-        return totalMeasures - 1, measureDivs
+        return _snapUnaEofTick(buckets, measureDivs, totalMeasures, divisions, staffIds)
     mIdx = min(totalMeasures - 1, clamped // measureDivs)
     rel = clamped - mIdx * measureDivs
     if rel >= measureDivs - max(1, divisions // 2) and (mIdx + 1) < totalMeasures:

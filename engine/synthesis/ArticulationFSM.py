@@ -492,7 +492,7 @@ def _extractStreamSlurGroups(seq: list[NoteEvent], maxGapSec: float) -> list[tup
             if gap > maxGapSec:
                 break
             nxtArt = clusters[cIdx + 1][3]
-            if nxtArt == "staccato" and gap > 0.05:
+            if nxtArt in ("staccato", "staccatissimo"):
                 break
             cIdx += 1
             if nxtArt != "legato":

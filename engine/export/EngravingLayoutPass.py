@@ -179,7 +179,7 @@ def _rawRhClefTarget(curClef: tuple[str, str], p: list[int]) -> tuple[str, str]:
 
 def _rawLhClefTarget(curClef: tuple[str, str], p: list[int]) -> tuple[str, str]:
     minP, maxP, medP = p[0], p[-1], p[len(p) // 2]
-    if curClef == ("F", "4") and len(p) >= 3 and minP >= 58 and medP >= 66 and maxP >= 72:
+    if curClef == ("F", "4") and len(p) >= 3 and minP >= 56 and medP >= 64 and maxP >= 68:
         return ("G", "2")
     if curClef != ("F", "4") and (minP <= 52 or medP <= 57):
         return ("F", "4")
@@ -275,7 +275,7 @@ def _beatNeedsClefSwitch(pitches: list[int], curClef: tuple[str, str]) -> tuple[
     minP, maxP = min(pitches), max(pitches)
     if curClef == ("G", "2") and maxP <= 62 and minP <= 50:
         return ("F", "4")
-    if curClef == ("F", "4") and minP >= 56 and maxP >= 69:
+    if curClef == ("F", "4") and minP >= 56 and maxP >= 68:
         return ("G", "2")
     return None
 
@@ -286,7 +286,7 @@ def _beatExtremeLedgerClefSwitch(pitches: list[int], curClef: tuple[str, str]) -
     minP, maxP = min(pitches), max(pitches)
     if curClef == ("G", "2") and maxP <= 62 and minP <= 48:
         return ("F", "4")
-    if curClef == ("F", "4") and minP >= 56 and maxP >= 74:
+    if curClef == ("F", "4") and minP >= 56 and maxP >= 70:
         return ("G", "2")
     return None
 
@@ -405,9 +405,24 @@ def emitMidBarClefsUpTo(
             usedMidClefs.add(d)
 
 
+def _isUniformTupletGroup(
+    plan: list[tuple] | None, tokIdx: int | None, tupletMarks: list[str | None] | None,
+) -> bool:
+    if plan is None or tokIdx is None or tupletMarks is None or tokIdx >= len(plan):
+        return True
+    d0 = int(plan[tokIdx][2])
+    for k in range(tokIdx, len(plan)):
+        if plan[k][0] or int(plan[k][2]) != d0:
+            return False
+        if tupletMarks[k] == "stop":
+            return True
+    return False
+
+
 def resolveTokenTupletStyle(
     staffNum: int | None, divisions: int, sharedTupletBeats: set[int], simileState: list[object] | None,
     isRest: bool, isTrip: bool, tMark: str | None, tokPosDiv: int, tokBeams: list[tuple[int, str]], tAct: int, tNor: int,
+    plan: list[tuple] | None = None, tokIdx: int | None = None, tupletMarks: list[str | None] | None = None,
 ) -> tuple[str | None, str | None]:
     if not isTrip:
         if simileState is not None and not isRest:
@@ -416,6 +431,13 @@ def resolveTokenTupletStyle(
         return None, None
     if tMark != "start":
         return None, None
+    isUniform = _isUniformTupletGroup(plan, tokIdx, tupletMarks)
+    if not isUniform:
+        if simileState is not None:
+            simileState[0] = (1, 1)
+            simileState[1] = 0
+        place, _ = resolveTupletStyle(staffNum, tokPosDiv, divisions, sharedTupletBeats, False, (tAct, tNor), None)
+        return place, None
     return resolveTupletStyle(
         staffNum, tokPosDiv, divisions, sharedTupletBeats,
         bool(tokBeams) and not isRest, (tAct, tNor), simileState,
@@ -446,6 +468,24 @@ def _mergeActiveDivSpans(evts: list[_MeasureEvent], measureDivs: int) -> list[tu
         else:
             merged.append((s, e))
     return merged
+
+
+def computeSecondaryActiveDivs(
+    secondaryEvtsList: list[list[_MeasureEvent]], measureDivs: int,
+) -> list[tuple[int, int]]:
+    if not secondaryEvtsList:
+        return []
+    secAll: list[_MeasureEvent] = [e for seq in secondaryEvtsList for e in seq]
+    return _mergeActiveDivSpans(secAll, measureDivs) if secAll else []
+
+
+def isRestCoveredBySecondary(
+    tokStartDiv: int, tokDurDivs: int, secActiveSpans: list[tuple[int, int]] | None,
+) -> bool:
+    if not secActiveSpans or tokDurDivs <= 0:
+        return False
+    tokEnd = tokStartDiv + tokDurDivs
+    return any(lo <= tokStartDiv and tokEnd <= hi for lo, hi in secActiveSpans)
 
 
 def computeMultiVoiceOverlapDivs(
