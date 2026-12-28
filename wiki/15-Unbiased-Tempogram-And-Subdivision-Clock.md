@@ -30,8 +30,8 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `2` module(s) (`MotorTempoClock.py, TempogramViterbi.py`)
-- **Graphify Community Membership**: `Community 163`, `Community 186`
-- **Live AST Footprint**: `27` Graphify symbol nodes, `230` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 186`
+- **Live AST Footprint**: `32` Graphify symbol nodes, `273` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -45,7 +45,7 @@ flowchart LR
     OW_engine_structure_TempogramViterbi_py["TempogramViterbi.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (13)"]
+    DN_engine_Schema_py["Schema.py (15)"]
     DN_engine_structure_OnsetEnvelopes_py["OnsetEnvelopes.py (6)"]
   end
   OW_engine_structure_TempogramViterbi_py --> OW_engine_structure_MotorTempoClock_py
@@ -66,7 +66,7 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `13` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `15` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/structure/OnsetEnvelopes.py` | `6` | [14-Hybrid-Onset-Envelopes-And-Macro-Regimes](14-Hybrid-Onset-Envelopes-And-Macro-Regimes.md) |
 
 ### Verifying Test Suites (`tests/`)
@@ -74,14 +74,15 @@ flowchart LR
 | Test Suite | Graphify Reference Edges |
 |---|---:|
 | `tests/test_tempogram_viterbi_unit.py` | `23` |
+| `tests/test_t4_meter_tempo_stabilization.py` | `9` |
 | `tests/test_cp5_1_cpu_polish.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/MotorTempoClock.py` | `engine.structure.MotorTempoClock` | `174` | `15` | `C163` | `66` | `0` | `0` | `1` / `6` |
-| `engine/structure/TempogramViterbi.py` | `engine.structure.TempogramViterbi` | `448` | `13` | `C186` | `164` | `0` | `0` | `0` / `18` |
+| `engine/structure/MotorTempoClock.py` | `engine.structure.MotorTempoClock` | `181` | `15` | `C186` | `76` | `0` | `0` | `1` / `7` |
+| `engine/structure/TempogramViterbi.py` | `engine.structure.TempogramViterbi` | `536` | `13` | `C186` | `197` | `0` | `0` | `0` / `22` |
 
 ### `engine/structure/MotorTempoClock.py`
 
@@ -95,7 +96,8 @@ flowchart LR
 | `_extractCadenceIntervals` | internal | `L64` | `7` | `(winCt, minGap) -> np.ndarray` | - |
 | `_foldCadenceInterval` | internal | `L84` | `6` | `(dV, refBeatSec) -> float` | - |
 | `_sparseCadenceLocalBpm` | internal | `L94` | `4` | `(allCtReg, tC, refBeatSec, priorCenterBpm) -> float` | - |
-| `_estimateMotorSubdivisionClock` | internal | `L111` | `15` | `(clusters, regimeStartSec, regimeEndSec, nSteps, hopTg, fps, priorCenterBpm) -> tuple[np.nda...` | Pillar A (Sprint 5): Self-calibrating within-hand motor subdivision clock (O(S log N)). |
+| `_isUnimodalMotorClock` | internal | `L111` | `2` | `(fastPd, medFast, rawM, bestM) -> bool` | - |
+| `_estimateMotorSubdivisionClock` | internal | `L118` | `15` | `(clusters, regimeStartSec, regimeEndSec, nSteps, hopTg, fps, priorCenterBpm) -> tuple[np.nda...` | Pillar A (Sprint 5): Self-calibrating within-hand motor subdivision clock (O(S log N)). |
 
 ### `engine/structure/TempogramViterbi.py`
 
@@ -108,19 +110,23 @@ flowchart LR
 | `_hasSteadyBassIoi` | internal | `L54` | `10` | `(clean) -> bool` | - |
 | `_detectSustainedAccelerando` | internal | `L70` | `9` | `(clusters, regimeStartSec, regimeEndSec) -> bool` | - |
 | `_extractBassOnsetTimes` | internal | `L85` | `9` | `(clusters, regimeStartSec, regimeEndSec) -> np.ndarray` | - |
-| `_estimateBassPriorAndAccelerando` | internal | `L104` | `13` | `(clusters, regimeStartSec, regimeEndSec, bpmMin, bpmMax) -> tuple[float, float, bool]` | - |
-| `_sampleAcMultiple` | internal | `L135` | `1` | `(ac, lags, mult, limit) -> np.ndarray` | - |
-| `_scoreAcRow` | internal | `L141` | `3` | `(ac, W, bpms, lags, priorCenterBpm, hasSustainedAccelerando) -> np.ndarray` | - |
-| `_buildTempoGrid` | internal | `L180` | `2` | `(bpmMin, bpmMax, fps, nBins) -> tuple[np.ndarray, np.ndarray]` | Build strictly increasing BPM bins with deduplicated integer lags (0 lag collisions). |
-| `_computeUnbiasedTempogram` | internal | `L196` | `6` | `(useEnv, nSeg, nSteps, hopTg, winTg, bpms, lags, priorCenterBpm, hasSustainedAccelerando, fp...` | - |
-| `_refineSteadyPriorCenter` | internal | `L233` | `7` | `(rawMat, bpms, priorCenterBpm) -> float` | - |
-| `_detectAudioTempogramAccelerando` | internal | `L250` | `8` | `(rawMat, bpms) -> tuple[bool, float]` | Detect genuine sustained audio-only accelerando (e.g., Mountain King) from tempogram slices. |
-| `_buildTempogramScoreMatrix` | internal | `L274` | `9` | `(rawMat, bpms, logBpms, motorCenter, isSparseCadence, priorCenterBpm, priorSigmaOct, hasSust...` | - |
-| `_buildTempoTransitionPenalties` | internal | `L315` | `4` | `(logBpms, nBins, hasSustainedAccelerando) -> tuple[np.ndarray, np.ndarray]` | - |
-| `_viterbiTempoPath` | internal | `L326` | `11` | `(scoreMat, bpms, logBpms, isSparseCadence, hasSustainedAccelerando, hasMotorClock) -> np.nda...` | - |
-| `_validateRegimeArgs` | internal | `L362` | `10` | `(regimeStartSec, regimeEndSec, fps, bpmMin, bpmMax) -> int` | - |
-| `_selectRegimeEnv` | internal | `L377` | `7` | `(envMain, envBass, envHarm, regimeStartSec, regimeEndSec, rateHz, fpsInt) -> tuple[np.ndarra...` | Sanitize envelopes and extract the safe active slice for [regimeStartSec, regimeEndSec). |
-| `_estimateRegimeTempoCurve` | internal | `L402` | `13` | `(envMain, envBass, regimeStartSec, regimeEndSec, clusterRateHz, clusters, fps, bpmMin, bpmMa...` | Estimate smooth time-varying BPM trajectory `bpmCurve[f]` across one macro-regime. |
+| `_refineHalvedAsymmetricBassPrior` | internal | `L104` | `12` | `(medBBpm, validB, segClusterTimes, bpmMax) -> float` | - |
+| `_extractDeepBassOnsetTimes` | internal | `L132` | `6` | `(clusters, regimeStartSec, regimeEndSec) -> np.ndarray` | - |
+| `_selectBeatRangeBassIois` | internal | `L147` | `5` | `(clusters, regimeStartSec, regimeEndSec, ioiLo, ioiHi) -> np.ndarray` | - |
+| `_estimateBassPriorAndAccelerando` | internal | `L166` | `12` | `(clusters, regimeStartSec, regimeEndSec, bpmMin, bpmMax) -> tuple[float, float, bool]` | - |
+| `_sampleAcMultiple` | internal | `L196` | `1` | `(ac, lags, mult, limit) -> np.ndarray` | - |
+| `_scoreAcRow` | internal | `L202` | `3` | `(ac, W, bpms, lags, priorCenterBpm, hasSustainedAccelerando) -> np.ndarray` | - |
+| `_suppressDottedSubharmonicAlias` | internal | `L242` | `1` | `(val, ac, c1, valid, bpms, lags, W, priorCenterBpm) -> np.ndarray` | - |
+| `_buildTempoGrid` | internal | `L268` | `2` | `(bpmMin, bpmMax, fps, nBins) -> tuple[np.ndarray, np.ndarray]` | Build strictly increasing BPM bins with deduplicated integer lags (0 lag collisions). |
+| `_computeUnbiasedTempogram` | internal | `L284` | `6` | `(useEnv, nSeg, nSteps, hopTg, winTg, bpms, lags, priorCenterBpm, hasSustainedAccelerando, fp...` | - |
+| `_refineSteadyPriorCenter` | internal | `L321` | `7` | `(rawMat, bpms, priorCenterBpm) -> float` | - |
+| `_detectAudioTempogramAccelerando` | internal | `L338` | `8` | `(rawMat, bpms) -> tuple[bool, float]` | Detect genuine sustained audio-only accelerando (e.g., Mountain King) from tempogram slices. |
+| `_buildTempogramScoreMatrix` | internal | `L362` | `9` | `(rawMat, bpms, logBpms, motorCenter, isSparseCadence, priorCenterBpm, priorSigmaOct, hasSust...` | - |
+| `_buildTempoTransitionPenalties` | internal | `L403` | `4` | `(logBpms, nBins, hasSustainedAccelerando) -> tuple[np.ndarray, np.ndarray]` | - |
+| `_viterbiTempoPath` | internal | `L414` | `11` | `(scoreMat, bpms, logBpms, isSparseCadence, hasSustainedAccelerando, hasMotorClock) -> np.nda...` | - |
+| `_validateRegimeArgs` | internal | `L450` | `10` | `(regimeStartSec, regimeEndSec, fps, bpmMin, bpmMax) -> int` | - |
+| `_selectRegimeEnv` | internal | `L465` | `7` | `(envMain, envBass, envHarm, regimeStartSec, regimeEndSec, rateHz, fpsInt) -> tuple[np.ndarra...` | Sanitize envelopes and extract the safe active slice for [regimeStartSec, regimeEndSec). |
+| `_estimateRegimeTempoCurve` | internal | `L490` | `13` | `(envMain, envBass, regimeStartSec, regimeEndSec, clusterRateHz, clusters, fps, bpmMin, bpmMa...` | Estimate smooth time-varying BPM trajectory `bpmCurve[f]` across one macro-regime. |
 
 ---
 

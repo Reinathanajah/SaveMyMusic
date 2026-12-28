@@ -24,7 +24,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `1` module(s) (`MIDISeed.py`)
-- **Graphify Community Membership**: `Community 32`
+- **Graphify Community Membership**: `Community 32`, `Community 49`
 - **Live AST Footprint**: `23` Graphify symbol nodes, `174` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

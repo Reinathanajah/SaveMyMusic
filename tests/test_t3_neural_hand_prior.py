@@ -77,7 +77,7 @@ def test_t3_02_cluster_nll_exact_math_and_corruption_fail_loud(tmp_path: Path) -
     lam = 2.2
     costs = clusterNeuralPriorCosts(probs, lam)
     assert costs.shape == (4,)
-    tau = math.log(2.0)
+    tau = math.log(3.0)
     llrs = [math.log(p / (1.0 - p)) for p in probs]
     shrunk = [math.copysign(max(0.0, abs(v) - tau), v) for v in llrs]
     assert shrunk[1] == 0.0

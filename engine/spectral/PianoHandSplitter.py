@@ -208,23 +208,25 @@ def _streamFlags(
 
 
 def _heldSpanConflict(handPitches: list[int], held: _HeldSpan, tNow: float) -> float:
-    """Biomechanical held-finger stretch cost (smooth tension 5..12st, hard veto > 12st)."""
+    """Biomechanical held-finger stretch cost (smooth tension 7..12st, hard veto > 12st)."""
     if not handPitches or held is None or held[2] <= tNow + 0.03:
         return 0.0
     span = max(handPitches[-1], held[1]) - min(handPitches[0], held[0])
     if span > 12:
         return 28.0 + 2.5 * float(span - 12)
-    return (1.20 * float(span - 4)) if span >= 5 else 0.0
+    return (2.0 * float(span - 6)) if span >= 7 else 0.0
 
 
 def _intraChordReleaseDivCost(handPitches: list[int], handOffsets: list[float], tNow: float) -> float:
-    """Penalize releasing one finger early while sustaining another >= 5st away in the same hand."""
+    """Penalize sustaining an upper melody note >= 5st above an early-released lower note (not octaves or bass tails)."""
     if len(handPitches) < 2:
         return 0.0
-    durs = [max(0.025, float(o) - tNow) for o in handOffsets]
-    dMin, dMax = min(durs), max(durs)
     span = handPitches[-1] - handPitches[0]
-    if span >= 5 and dMax >= 2.5 * dMin and (dMax - dMin) >= 0.15:
+    if span < 5 or span == 12 or handPitches[-1] < 60:
+        return 0.0
+    dTop = max(0.025, float(handOffsets[-1]) - tNow)
+    dLowerMin = min(max(0.025, float(o) - tNow) for o in handOffsets[:-1])
+    if dTop >= 2.5 * dLowerMin and (dTop - dLowerMin) >= 0.15:
         return 4.8 + 0.45 * float(span - 5)
     return 0.0
 
@@ -240,7 +242,7 @@ def _updateHeldSpan(handPitches: list[int], handOffsets: list[float], prevHeld: 
 
 
 def _isFreeHandCrossing(own: list[int], other: list[int], oppHeld: _HeldSpan, ownPen: float, tNow: float) -> bool:
-    return bool(own and not other and ownPen == 0.0 and _heldSpanConflict(own, oppHeld, tNow) > 0.0)
+    return bool(own and not other and ownPen == 0.0 and _heldSpanConflict(own, oppHeld, tNow) >= 28.0)
 
 
 def _expandBeam(

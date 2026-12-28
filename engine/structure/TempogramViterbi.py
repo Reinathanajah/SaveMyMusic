@@ -101,6 +101,68 @@ def _extractBassOnsetTimes(
     return np.sort(np.array(bassList, dtype=np.float64))
 
 
+def _refineHalvedAsymmetricBassPrior(
+    medBBpm: float,
+    validB: np.ndarray,
+    segClusterTimes: np.ndarray,
+    bpmMax: float,
+) -> float:
+    if len(segClusterTimes) < 12 or len(validB) < 6 or medBBpm >= 95.0 or (2.0 * medBBpm) > bpmMax:
+        return medBBpm
+    allIois = np.diff(segClusterTimes)
+    allIois = allIois[(allIois >= 0.12) & (allIois <= 1.50)]
+    if len(allIois) < 8:
+        return medBBpm
+    medBassIoi = 60.0 / max(20.0, medBBpm)
+    halfTarget = 0.5 * medBassIoi
+    allMedIoi = float(np.median(allIois))
+    if abs(allMedIoi - halfTarget) > 0.15 * halfTarget:
+        return medBBpm
+    halfBassFrac = float(np.mean(np.abs(validB - halfTarget) <= 0.16 * halfTarget))
+    if halfBassFrac >= 0.22:
+        return 2.0 * medBBpm
+    q25, q75 = np.percentile(validB, [25.0, 75.0])
+    if q25 > 0.15 and 1.38 <= (q75 / q25) <= 1.62:
+        gcdStep = float(q75 - q25)
+        if abs(allMedIoi - gcdStep) <= 0.18 * max(0.15, gcdStep) and (60.0 / max(0.15, gcdStep)) <= bpmMax:
+            return 60.0 / gcdStep
+    return medBBpm
+
+
+def _extractDeepBassOnsetTimes(
+    clusters: list[tuple[float, list[NoteEvent]]],
+    regimeStartSec: float,
+    regimeEndSec: float,
+) -> np.ndarray:
+    deepList: list[float] = []
+    for tC, grp in clusters:
+        if not (regimeStartSec <= tC < regimeEndSec):
+            continue
+        cleanGrp = _nonRedNotes(grp)
+        if cleanGrp and min(n.midiPitch for n in cleanGrp) <= 52:
+            deepList.append(tC)
+    return np.sort(np.array(deepList, dtype=np.float64))
+
+
+def _selectBeatRangeBassIois(
+    clusters: list[tuple[float, list[NoteEvent]]],
+    regimeStartSec: float,
+    regimeEndSec: float,
+    ioiLo: float,
+    ioiHi: float,
+) -> np.ndarray:
+    bassT = _extractBassOnsetTimes(clusters, regimeStartSec, regimeEndSec)
+    validB = np.diff(bassT) if len(bassT) >= 8 else np.empty(0, dtype=np.float64)
+    validB = validB[(validB >= ioiLo) & (validB <= ioiHi)]
+    deepT = _extractDeepBassOnsetTimes(clusters, regimeStartSec, regimeEndSec)
+    if len(deepT) >= 13:
+        validDeep = np.diff(deepT)
+        validDeep = validDeep[(validDeep >= ioiLo) & (validDeep <= ioiHi)]
+        if len(validDeep) >= 12 and len(validDeep) > len(validB):
+            return validDeep
+    return validB
+
+
 def _estimateBassPriorAndAccelerando(
     clusters: list[tuple[float, list[NoteEvent]]],
     regimeStartSec: float,
@@ -111,24 +173,23 @@ def _estimateBassPriorAndAccelerando(
     if not clusters:
         return 110.0, 0.65, False
     priorCenterBpm, priorSigmaOct = 110.0, 0.65
-    bassT = _extractBassOnsetTimes(clusters, regimeStartSec, regimeEndSec)
-    if len(bassT) >= 8:
-        validB = np.diff(bassT)
-        ioiLo = max(0.28, 60.0 / bpmMax)
-        ioiHi = min(1.75, 60.0 / max(20.0, bpmMin))
-        validB = validB[(validB >= ioiLo) & (validB <= ioiHi)]
-        if len(validB) >= 5:
-            medBBpm = 60.0 / float(np.median(validB))
-            segClusterCount = sum(1 for c in clusters if regimeStartSec <= c[0] < regimeEndSec and _nonRedNotes(c[1]))
-            clusterRateHz = float(segClusterCount) / max(1.0, float(regimeEndSec - regimeStartSec))
-            if medBBpm < 54.0 and clusterRateHz >= 2.2 and (2.0 * medBBpm) <= bpmMax:
-                medBBpm *= 2.0
-            while medBBpm < bpmMin:
-                medBBpm *= 2.0
-            while medBBpm > bpmMax:
-                medBBpm *= 0.5
-            priorCenterBpm = medBBpm
-            priorSigmaOct = 0.48 if len(validB) >= 24 else 0.58
+    ioiLo = max(0.28, 60.0 / bpmMax)
+    ioiHi = min(1.75, 60.0 / max(20.0, bpmMin))
+    validB = _selectBeatRangeBassIois(clusters, regimeStartSec, regimeEndSec, ioiLo, ioiHi)
+    if len(validB) >= 5:
+        medBBpm = 60.0 / float(np.median(validB))
+        segTimes = np.sort(np.array([c[0] for c in clusters if regimeStartSec <= c[0] < regimeEndSec and _nonRedNotes(c[1])], dtype=np.float64))
+        clusterRateHz = float(len(segTimes)) / max(1.0, float(regimeEndSec - regimeStartSec))
+        if medBBpm < 43.0 and clusterRateHz >= 2.2 and (2.0 * medBBpm) <= bpmMax:
+            medBBpm *= 2.0
+        else:
+            medBBpm = _refineHalvedAsymmetricBassPrior(medBBpm, validB, segTimes, bpmMax)
+        while medBBpm < bpmMin:
+            medBBpm *= 2.0
+        while medBBpm > bpmMax:
+            medBBpm *= 0.5
+        priorCenterBpm = medBBpm
+        priorSigmaOct = 0.48 if len(validB) >= 24 else 0.58
     return priorCenterBpm, priorSigmaOct, _detectSustainedAccelerando(clusters, regimeStartSec, regimeEndSec)
 
 
@@ -174,7 +235,34 @@ def _scoreAcRow(
         l15Ok = valid & (bpms > 1.20 * priorCenterBpm) & (lag15 < W)
         ac15 = np.where(l15Ok, ac[np.where(l15Ok, lag15, 0)], 0.0)
         val = np.where(l15Ok & (ac15 >= 0.55 * np.maximum(c1, 1e-6)), val * 0.45, val)
+        val = _suppressDottedSubharmonicAlias(val, ac, c1, valid, bpms, lags, W, priorCenterBpm)
     return np.where(valid, val, 0.0)
+
+
+def _suppressDottedSubharmonicAlias(
+    val: np.ndarray,
+    ac: np.ndarray,
+    c1: np.ndarray,
+    valid: np.ndarray,
+    bpms: np.ndarray,
+    lags: np.ndarray,
+    W: int,
+    priorCenterBpm: float,
+) -> np.ndarray:
+    lag23 = np.rint((2.0 / 3.0) * lags).astype(int)
+    lag43 = np.rint((4.0 / 3.0) * lags).astype(int)
+    sub23Ok = (
+        valid
+        & (bpms < 0.85 * priorCenterBpm)
+        & (1.5 * bpms >= 0.72 * priorCenterBpm)
+        & (1.5 * bpms <= 1.25 * priorCenterBpm)
+        & (lag23 >= 2)
+        & (lag43 < W)
+    )
+    ac23 = np.where(sub23Ok, ac[np.where(sub23Ok, lag23, 0)], 0.0)
+    ac43 = np.where(sub23Ok, ac[np.where(sub23Ok, lag43, 0)], 0.0)
+    isAlias = sub23Ok & (ac43 >= 0.70 * np.maximum(c1, 1e-6)) & (ac43 >= 0.25) & (ac23 >= 0.40 * np.maximum(c1, 1e-6))
+    return np.where(isAlias, val * 0.45, val)
 
 
 def _buildTempoGrid(

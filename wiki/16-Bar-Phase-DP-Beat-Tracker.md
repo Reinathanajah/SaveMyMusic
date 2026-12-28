@@ -32,8 +32,8 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `2` module(s) (`BeatDPTracker.py, BeatTracker.py`)
-- **Graphify Community Membership**: `Community 41`, `Community 176`, `Community 180`
-- **Live AST Footprint**: `44` Graphify symbol nodes, `443` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 41`, `Community 126`, `Community 176`, `Community 180`
+- **Live AST Footprint**: `44` Graphify symbol nodes, `446` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -113,6 +113,7 @@ flowchart LR
 | `tests/test_cp4d_w2_rhythm_structure.py` | `5` |
 | `tests/test_cp5_1_cpu_polish.py` | `4` |
 | `tests/test_cp4d_w7a_rhythm_cadenza_unchord.py` | `3` |
+| `tests/test_t4_meter_tempo_stabilization.py` | `3` |
 | `tests/test_wp3_dual_clock_bus.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
@@ -120,7 +121,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/structure/BeatDPTracker.py` | `engine.structure.BeatDPTracker` | `459` | `14` | `C41` | `159` | `3` | `0` | `0` / `18` |
-| `engine/structure/BeatTracker.py` | `engine.structure.BeatTracker` | `477` | `15` | `C176` | `284` | `2` | `1` | `2` / `18` |
+| `engine/structure/BeatTracker.py` | `engine.structure.BeatTracker` | `477` | `15` | `C176` | `287` | `2` | `1` | `2` / `18` |
 
 ### `engine/structure/BeatDPTracker.py`
 

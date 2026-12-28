@@ -334,6 +334,17 @@ def test_cp2b_r08_dual_streaming_solo_upper_octave_not_stolen_by_faster_lh() -> 
     assert byOnsetPitch[(0.634, 64)] == "piano_rh", f"Solo E4(64) stolen by LH: {byOnsetPitch[(0.634, 64)]}"
 
 
+def test_t4_free_hand_crossing_requires_gt_octave_not_smooth_tension() -> None:
+    """Smooth 7..12st held tension must NOT trigger _isFreeHandCrossing (would cancel crossing cost on pedaled octaves)."""
+    from engine.spectral.PianoHandSplitter import _isFreeHandCrossing
+
+    heldB3 = (59, 59, 1.80)
+    assert not _isFreeHandCrossing([47, 56], [], heldB3, 0.0, 1.30), "12st octave triggered free-hand-crossing"
+    heldG4 = (67, 67, 1.20)
+    assert _isFreeHandCrossing([84], [], heldG4, 0.0, 0.25), "17st (>1 octave) crossing must still trigger free crossing"
+
+
+
 
 
 

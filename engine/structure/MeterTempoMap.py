@@ -174,6 +174,13 @@ def _mapPeriodToMeter(bestM: int, tripleRatio: float) -> tuple[int, int, int]:
     return bestM, 4, bestM
 
 
+def _isMeter2Eligible(corrs: dict[int, float], phaseScores: dict[int, float]) -> bool:
+    c2, c4 = corrs.get(2, 0.0), corrs.get(4, 0.0)
+    if c2 > max(0.18, c4 + 0.06):
+        return True
+    return c2 > 0.18 and phaseScores.get(2, -1e9) >= phaseScores.get(4, -1e9) - 0.05
+
+
 def _selectMeterWithBic(
     combined: np.ndarray, corrs: dict[int, float], phaseScores: dict[int, float],
     tripleRatio: float, regimeBoundaryBeats: list[int],
@@ -184,7 +191,7 @@ def _selectMeterWithBic(
     eligible = [4]
     if corrs.get(3, 0.0) > 0.15:
         eligible.append(3)
-    if corrs.get(2, 0.0) > 0.18 and phaseScores.get(2, -1e9) >= phaseScores.get(4, -1e9) - 0.05:
+    if _isMeter2Eligible(corrs, phaseScores):
         eligible.append(2)
     if nBeats >= 12 and corrs.get(6, 0.0) > 0.18 and corrs.get(6, 0.0) >= corrs.get(3, 0.0) - 0.05:
         eligible.append(6)

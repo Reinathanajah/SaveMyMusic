@@ -30,7 +30,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `4` module(s) (`ExcitationCurve.py, HairpinPlaSolver.py, SphereHairpinBuilder.py, TempoWaveSmoother.py`)
-- **Graphify Community Membership**: `Community 24`, `Community 90`, `Community 96`, `Community 114`
+- **Graphify Community Membership**: `Community 24`, `Community 90`, `Community 96`, `Community 114`, `Community 119`, `Community 133`
 - **Live AST Footprint**: `99` Graphify symbol nodes, `773` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

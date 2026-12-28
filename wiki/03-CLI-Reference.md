@@ -58,7 +58,7 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`CLI.py`)
-- **Graphify Community Membership**: `Community 135`, `Community 148`, `Community 197`
+- **Graphify Community Membership**: `Community 125`, `Community 197`
 - **Live AST Footprint**: `14` Graphify symbol nodes, `126` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

@@ -31,8 +31,8 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `1` module(s) (`OnsetEnvelopes.py`)
-- **Graphify Community Membership**: `Community 13`, `Community 118`, `Community 183`
-- **Live AST Footprint**: `29` Graphify symbol nodes, `248` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 13`, `Community 186`
+- **Live AST Footprint**: `29` Graphify symbol nodes, `251` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -77,12 +77,13 @@ flowchart LR
 | `tests/test_tempogram_viterbi_unit.py` | `10` |
 | `tests/test_cp4d_w2_rhythm_structure.py` | `6` |
 | `tests/test_s09_5a_forensic_repairs.py` | `3` |
+| `tests/test_t4_meter_tempo_stabilization.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/OnsetEnvelopes.py` | `engine.structure.OnsetEnvelopes` | `536` | `14` | `C13` | `248` | `5` | `0` | `0` / `28` |
+| `engine/structure/OnsetEnvelopes.py` | `engine.structure.OnsetEnvelopes` | `536` | `14` | `C13` | `251` | `5` | `0` | `0` / `28` |
 
 ### `engine/structure/OnsetEnvelopes.py`
 

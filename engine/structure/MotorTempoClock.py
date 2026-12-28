@@ -108,6 +108,13 @@ def _sparseCadenceLocalBpm(
     return float(np.clip(60.0 / float(np.median(folded)), priorCenterBpm * 0.54, priorCenterBpm * 1.02))
 
 
+def _isUnimodalMotorClock(fastPd: np.ndarray, medFast: float, rawM: float, bestM: int) -> bool:
+    if abs(rawM - bestM) / float(bestM) > 0.22:
+        return False
+    q25, q75 = np.percentile(fastPd, [25.0, 75.0])
+    return (float(q75 - q25) / max(1e-4, medFast)) <= 0.42
+
+
 def _estimateMotorSubdivisionClock(
     clusters: list[tuple[float, list[NoteEvent]]],
     regimeStartSec: float,
@@ -130,7 +137,7 @@ def _estimateMotorSubdivisionClock(
     medFast = float(np.median(fastPd))
     rawM = (60.0 / max(30.0, priorCenterBpm)) / max(1e-4, medFast)
     bestM = min((2, 3, 4, 6, 8), key=lambda m_v: abs(rawM - m_v))
-    if abs(rawM - bestM) / float(bestM) > 0.22:
+    if not _isUnimodalMotorClock(fastPd, medFast, rawM, bestM):
         return defaultCenter, isSparseCadence, False
 
     refBeatSec = 60.0 / max(30.0, priorCenterBpm)

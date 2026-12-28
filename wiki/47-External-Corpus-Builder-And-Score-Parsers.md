@@ -26,7 +26,7 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `5` module(s) (`CorpusBuilder.py, CorpusCatalog.py, ExternalFetcher.py, ScoreParsers.py, ScorePartRouting.py`)
-- **Graphify Community Membership**: `Community 85`, `Community 100`, `Community 111`, `Community 122`, `Community 126`, `Community 127`, `Community 136`, `Community 141`, `Community 142`
+- **Graphify Community Membership**: `Community 49`, `Community 85`, `Community 111`, `Community 127`, `Community 141`, `Community 142`, `Community 166`, `Community 169`, `Community 189`
 - **Live AST Footprint**: `126` Graphify symbol nodes, `1195` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -141,7 +141,7 @@ flowchart LR
 | `engine/dna/CorpusBuilder.py` | `engine.dna.CorpusBuilder` | `549` | `10` | `C141` | `303` | `4` | `0` | `2` / `21` |
 | `engine/dna/CorpusCatalog.py` | `engine.dna.CorpusCatalog` | `337` | `12` | `C127` | `136` | `12` | `2` | `2` / `11` |
 | `engine/dna/ExternalFetcher.py` | `engine.dna.ExternalFetcher` | `538` | `12` | `C111` | `310` | `1` | `0` | `6` / `24` |
-| `engine/dna/ScoreParsers.py` | `engine.dna.ScoreParsers` | `523` | `14` | `C126` | `273` | `6` | `0` | `2` / `30` |
+| `engine/dna/ScoreParsers.py` | `engine.dna.ScoreParsers` | `523` | `14` | `C85` | `273` | `6` | `0` | `2` / `30` |
 | `engine/dna/ScorePartRouting.py` | `engine.dna.ScorePartRouting` | `374` | `13` | `C142` | `173` | `11` | `0` | `1` / `19` |
 
 ### `engine/dna/CorpusBuilder.py`

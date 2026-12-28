@@ -30,7 +30,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `5` module(s) (`AcousticBleedAndEchoSanitizer.py, DamperOffsetRefiner.py, DualBandInterpolator.py, EigenNewton.py, PedalCleaner.py`)
-- **Graphify Community Membership**: `Community 37`, `Community 39`, `Community 48`, `Community 143`, `Community 167`, `Community 181`, `Community 189`, `Community 215`
+- **Graphify Community Membership**: `Community 12`, `Community 39`, `Community 48`, `Community 143`, `Community 215`
 - **Live AST Footprint**: `99` Graphify symbol nodes, `854` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -130,7 +130,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/spectral/AcousticBleedAndEchoSanitizer.py` | `engine.spectral.AcousticBleedAndEchoSanitizer` | `442` | `14` | `C39` | `164` | `18` | `1` | `1` / `20` |
-| `engine/spectral/DamperOffsetRefiner.py` | `engine.spectral.DamperOffsetRefiner` | `179` | `15` | `C181` | `51` | `6` | `0` | `2` / `5` |
+| `engine/spectral/DamperOffsetRefiner.py` | `engine.spectral.DamperOffsetRefiner` | `179` | `15` | `C12` | `51` | `6` | `0` | `2` / `5` |
 | `engine/spectral/DualBandInterpolator.py` | `engine.spectral.DualBandInterpolator` | `499` | `15` | `C48` | `162` | `5` | `1` | `1` / `20` |
 | `engine/spectral/EigenNewton.py` | `engine.spectral.EigenNewton` | `549` | `15` | `C215` | `319` | `1` | `1` | `1` / `21` |
 | `engine/spectral/PedalCleaner.py` | `engine.spectral.PedalCleaner` | `362` | `14` | `C143` | `158` | `0` | `0` | `0` / `18` |

@@ -35,7 +35,7 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `2` module(s) (`DurationDecomposer.py, __init__.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 115`, `Community 165`
+- **Graphify Community Membership**: `Community 63`, `Community 115`
 - **Live AST Footprint**: `23` Graphify symbol nodes, `144` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -100,7 +100,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/export/DurationDecomposer.py` | `engine.export.DurationDecomposer` | `413` | `13` | `C115` | `131` | `5` | `0` | `1` / `20` |
-| `engine/export/__init__.py` | `engine.export` | `31` | `0` | `C165` | `13` | `0` | `0` | `0` / `0` |
+| `engine/export/__init__.py` | `engine.export` | `31` | `0` | `C63` | `13` | `0` | `0` | `0` / `0` |
 
 ### `engine/export/DurationDecomposer.py`
 

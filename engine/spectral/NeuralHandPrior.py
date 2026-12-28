@@ -21,7 +21,7 @@ _PHRASE_HALF_WIN_SEC: float = 3.0
 _RHYTHM_HALF_WIN_SEC: float = 1.5
 _MAX_CLUSTER_SPAN: int = 24
 _MAX_POLY_LOOKBACK: int = 40
-_JEFFREYS_LOG_BF_MIN: float = math.log(2.0)
+_JEFFREYS_LOG_BF_MIN: float = math.log(3.0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -281,7 +281,7 @@ def loadNeuralHandPrior(modelPath: Path | None = None) -> DilatedTcnHandWeights 
         dilRaw = meta.get("dilations", ",".join(str(d) for d in HAND_PRIOR_DILATIONS))
         dilations = tuple(int(tok.strip()) for tok in dilRaw.split(",") if tok.strip())
         temperature = _parsePositiveMeta(meta, "temperature", "1.0", 0.05)
-        defaultLambda = _parsePositiveMeta(meta, "default_lambda", "1.5", 0.0)
+        defaultLambda = _parsePositiveMeta(meta, "default_lambda", "1.8", 0.0)
         stemW = _requireTensor(reader, "stem.weight", 2)
         stemB = _requireTensor(reader, "stem.bias", 1)
         if stemW.shape[1] != HAND_PRIOR_FEATURE_DIM:
