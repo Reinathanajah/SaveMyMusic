@@ -379,9 +379,10 @@ def _addFormMarker(
         markers.append(FormMarkerEvent(measureNumber=mClamped, markerType=mType, label=label, placement=placement))  # type: ignore[arg-type]
 
 
-def _localPrevBeatMedian(bts: list[float], bStart: int, bEnd: int) -> float | None:
+def _localPrevBeatMedian(bts: list[float], bStart: int, bEnd: int, excludePenultimate: bool = False) -> float | None:
     lo = max(0, bStart - 4)
-    prevDts = [float(bts[k + 1]) - float(bts[k]) for k in range(lo, bEnd - 1) if float(bts[k + 1]) - float(bts[k]) > 0.05]
+    hi = max(lo + 1, bEnd - 2) if (excludePenultimate and (bEnd - 1 - lo) >= 4) else (bEnd - 1)
+    prevDts = [float(bts[k + 1]) - float(bts[k]) for k in range(lo, hi) if float(bts[k + 1]) - float(bts[k]) > 0.05]
     return float(np.median(prevDts)) if prevDts else None
 
 
@@ -392,6 +393,11 @@ def _hasPreTransitionFermata(graph: CandidateNoteGraph, prevM: int, beatsPerBar:
     lastBeatDt = float(graph.beatTimesSec[bEnd]) - float(graph.beatTimesSec[bEnd - 1])
     medPrevDt = _localPrevBeatMedian(graph.beatTimesSec, max(0, (prevM - 1) * beatsPerBar), bEnd)
     return medPrevDt is not None and (lastBeatDt / medPrevDt) >= _FERMATA_REL_RATIO
+
+
+def _countBarAttackClusters(realOnsets: list[float], t0: float, t1: float) -> int:
+    bOn = sorted(t for t in realOnsets if t0 - 0.05 <= t < t1)
+    return sum(1 for k, t in enumerate(bOn) if k == 0 or (t - bOn[k - 1]) > 0.04)
 
 
 def _detectInteriorPhraseFermatas(
@@ -406,12 +412,13 @@ def _detectInteriorPhraseFermatas(
         if bEnd + 1 >= len(bts):
             break
         lastDt, nextDt = float(bts[bEnd] - bts[bEnd - 1]), float(bts[bEnd + 1] - bts[bEnd])
-        medPrevDt = _localPrevBeatMedian(bts, (mNum - 1) * beatsPerBar, bEnd)
-        if medPrevDt is None or (lastDt / medPrevDt) < _FERMATA_REL_RATIO or nextDt > 0.78 * lastDt:
+        medPrevDt = _localPrevBeatMedian(bts, (mNum - 1) * beatsPerBar, bEnd, excludePenultimate=True)
+        if medPrevDt is None or nextDt > 0.78 * lastDt:
             continue
-        t0, t1 = float(bts[(mNum - 1) * beatsPerBar]), float(bts[bEnd])
-        bOn = sorted(t for t in realOnsets if t0 - 0.05 <= t < t1)
-        if sum(1 for k, t in enumerate(bOn) if k == 0 or (t - bOn[k - 1]) > 0.04) <= 8:
+        ratio = lastDt / medPrevDt
+        if ratio < _FERMATA_REL_RATIO and not (ratio >= 1.45 and nextDt <= 0.72 * lastDt):
+            continue
+        if _countBarAttackClusters(realOnsets, float(bts[(mNum - 1) * beatsPerBar]), float(bts[bEnd])) <= 8:
             _addFormMarker(markers, seenKeys, totalMeasures, mNum, "fermata", placement="right")
 
 
@@ -425,7 +432,7 @@ def _detectTempoBoundaryMarkers(
         prevTc, curTc = tcs[idx - 1], tcs[idx]
         relJump = abs(curTc.tempoBpm - prevTc.tempoBpm) / max(20.0, prevTc.tempoBpm)
         if curTc.measureNumber > 1 and (bool(curTc.label.strip()) or relJump >= 0.45):
-            _addFormMarker(markers, seenKeys, totalMeasures, curTc.measureNumber, "double_barline", label=curTc.label, placement="left")
+            _addFormMarker(markers, seenKeys, totalMeasures, curTc.measureNumber - 1, "double_barline", label=curTc.label, placement="right")
             if _hasPreTransitionFermata(graph, curTc.measureNumber - 1, beatsPerBar):
                 _addFormMarker(markers, seenKeys, totalMeasures, curTc.measureNumber - 1, "fermata", placement="right")
     _detectInteriorPhraseFermatas(graph, beatsPerBar, markers, seenKeys, totalMeasures)
@@ -478,9 +485,12 @@ def _detectOrchestralRehearsalMarkers(
 
 
 def analyzeMusicalForm(
-    graph: CandidateNoteGraph, preset: InstrumentationPreset, stateTensor: StateTensor | None = None,
+    graph: CandidateNoteGraph,
+    preset: InstrumentationPreset,
+    stateTensor: StateTensor | None = None,
+    emitPlaybackRepeats: bool = False,
 ) -> tuple[list[FormMarkerEvent], list[OctaveShiftEvent]]:
-    """Unit 1F Form Analyzer: double/final barlines, relative fermatas, SSM repeats/voltas, rehearsal marks, and 8va/8vb."""
+    """Unit 1F Form Analyzer: double/final barlines, relative fermatas, optional SSM repeats, rehearsal marks, and 8va/8vb."""
     totalMeasures = _estimateTotalMeasures(graph)
     markers: list[FormMarkerEvent] = []
     seenKeys: set[tuple[int, str, str]] = set()
@@ -493,7 +503,8 @@ def analyzeMusicalForm(
             stateTensor.motifLedger = ledger
             stateTensor.commitSlot("motifLedger", "FormAnalyzer", ledger)
         if totalMeasures >= 16:
-            _detectSsmRepeatMarkers(ssm, totalMeasures, markers, seenKeys)
+            if emitPlaybackRepeats:
+                _detectSsmRepeatMarkers(ssm, totalMeasures, markers, seenKeys)
             if len(preset.instruments) >= 4 and totalMeasures >= 24:
                 _detectOrchestralRehearsalMarkers(ssm, totalMeasures, markers, seenKeys)
     _addFormMarker(markers, seenKeys, totalMeasures, totalMeasures, "final_barline", placement="right")

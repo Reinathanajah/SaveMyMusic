@@ -139,6 +139,21 @@ def _measureOutsideNoiseSec(
     return round(noisySec, 3)
 
 
+def _isBeatContaminated(
+    t0: float, t1: float, lDb: float, sDb: float, sCalDb: float,
+    flat: np.ndarray, harm: np.ndarray, hopSec: float,
+) -> bool:
+    nFr = len(flat)
+    f0 = max(0, min(nFr - 1, int(round(t0 / hopSec)))) if nFr > 0 else 0
+    f1 = max(f0 + 1, min(nFr, int(round(t1 / hopSec)))) if nFr > 0 else 0
+    medFlat = float(np.median(flat[f0:f1])) if f1 > f0 else 0.0
+    medHarm = float(np.median(harm[f0:f1])) if f1 > f0 else 1.0
+    missingSynth = (sDb <= _OUT_OF_SUPPORT_SYN_DBFS) and (lDb > _OUT_OF_SUPPORT_LIVE_DBFS)
+    outOfSupport = missingSynth and ((lDb - sCalDb) > 18.0) and (medHarm < 0.72 or sDb <= -68.0)
+    broadband = medFlat >= _APPLAUSE_FLATNESS_MIN and medHarm <= _APPLAUSE_HARMONIC_MAX and lDb > -52.0
+    return bool(outOfSupport or broadband)
+
+
 def _classifyMusicalBeats(
     liveMono: np.ndarray,
     synMono: np.ndarray,
@@ -149,21 +164,17 @@ def _classifyMusicalBeats(
     nBeats = len(liveSpans)
     liveDb = np.array([_segDb(liveMono, t0, t1, sampleRate) for t0, t1 in liveSpans], dtype=np.float64)
     synDb = np.array([_segDb(synMono, t0, t1, sampleRate) for t0, t1 in synSpans], dtype=np.float64)
+    bothAudible = (liveDb > -65.0) & (synDb > -65.0)
+    medOff = float(np.median(liveDb[bothAudible] - synDb[bothAudible])) if np.any(bothAudible) else 0.0
+    synCalDb = synDb + medOff
     flat, harm, hopSec = _computeFrameFlatnessAndHarmonicRatio(liveMono, sampleRate)
-    nFr = len(flat)
     contaminated = np.zeros(nBeats, dtype=bool)
     maskedSec = 0.0
     for k, (t0, t1) in enumerate(liveSpans):
-        outOfSupport = synDb[k] <= _OUT_OF_SUPPORT_SYN_DBFS and liveDb[k] > _OUT_OF_SUPPORT_LIVE_DBFS
-        f0 = max(0, min(nFr - 1, int(round(t0 / hopSec)))) if nFr > 0 else 0
-        f1 = max(f0 + 1, min(nFr, int(round(t1 / hopSec)))) if nFr > 0 else 0
-        medFlat = float(np.median(flat[f0:f1])) if f1 > f0 else 0.0
-        medHarm = float(np.median(harm[f0:f1])) if f1 > f0 else 1.0
-        broadband = medFlat >= _APPLAUSE_FLATNESS_MIN and medHarm <= _APPLAUSE_HARMONIC_MAX and liveDb[k] > -52.0
-        if outOfSupport or broadband:
+        if _isBeatContaminated(t0, t1, float(liveDb[k]), float(synDb[k]), float(synCalDb[k]), flat, harm, hopSec):
             contaminated[k] = True
             maskedSec += max(0.0, t1 - t0)
-    valid = (~contaminated) & (liveDb > _SILENCE_DBFS) & (synDb > _SILENCE_DBFS)
+    valid = (~contaminated) & (liveDb > _SILENCE_DBFS) & ((synDb > _SILENCE_DBFS) | (synCalDb > _SILENCE_DBFS))
     return liveDb, synDb, valid, contaminated, round(maskedSec, 3)
 
 
@@ -298,6 +309,69 @@ def _computePitchSpectralAxis(
     return octCos, chrCos
 
 
+def _unbiasedOnsetAc(oEnv: np.ndarray, hiLag: int) -> np.ndarray | None:
+    n = len(oEnv)
+    if n < max(16, hiLag + 2) or float(np.std(oEnv)) <= 1e-6:
+        return None
+    x = oEnv - float(np.mean(oEnv))
+    nFft = 1 << int(math.ceil(math.log2(2 * n)))
+    acRaw = np.fft.irfft(np.abs(np.fft.rfft(x, n=nFft)) ** 2, n=nFft)[: min(n, hiLag + 2)]
+    if acRaw[0] <= 1e-9 or hiLag >= len(acRaw):
+        return None
+    overlap = np.maximum(1.0, n - np.arange(len(acRaw), dtype=np.float64))
+    return (acRaw / overlap) / (acRaw[0] / float(n))
+
+
+def _firstStrongAcPeak(ac: np.ndarray, loLag: int, hiLag: int) -> tuple[float, float] | None:
+    sl = ac[loLag : hiLag + 1]
+    peakVal = float(np.max(sl)) if sl.size else 0.0
+    if peakVal <= 0.05:
+        return None
+    for idx in range(1, len(sl) - 1):
+        if sl[idx] >= 0.80 * peakVal and sl[idx] >= sl[idx - 1] and sl[idx] >= sl[idx + 1]:
+            return float(loLag + idx), peakVal
+    return float(loLag + int(np.argmax(sl))), peakVal
+
+
+def _estimateAcousticTempoAxis(
+    liveMono: np.ndarray,
+    synMono: np.ndarray,
+    liveSpans: list[tuple[float, float]],
+    synSpans: list[tuple[float, float]],
+    valid: np.ndarray,
+    sampleRate: int,
+) -> tuple[float, float]:
+    validIdx = np.flatnonzero(valid)
+    if len(validIdx) < 4:
+        return 0.0, 9.9
+    l0 = max(0, int(round(liveSpans[int(validIdx[0])][0] * sampleRate)))
+    l1 = min(len(liveMono), int(round(liveSpans[int(validIdx[-1])][1] * sampleRate)))
+    s0 = max(0, int(round(synSpans[int(validIdx[0])][0] * sampleRate)))
+    s1 = min(len(synMono), int(round(synSpans[int(validIdx[-1])][1] * sampleRate)))
+    if (l1 - l0) < 4 * _STFT_HOP or (s1 - s0) < 4 * _STFT_HOP:
+        return 0.0, 9.9
+    oLive = librosa.onset.onset_strength(y=liveMono[l0:l1].astype(np.float32), sr=sampleRate, hop_length=_STFT_HOP)
+    oSyn = librosa.onset.onset_strength(y=synMono[s0:s1].astype(np.float32), sr=sampleRate, hop_length=_STFT_HOP)
+    fps = float(sampleRate) / float(_STFT_HOP)
+    loLag = max(4, int(round(0.20 * fps)))
+    hiLag = min(max(8, int(round(1.80 * fps))), len(oLive) - 2, len(oSyn) - 2)
+    acL, acS = _unbiasedOnsetAc(oLive, hiLag), _unbiasedOnsetAc(oSyn, hiLag)
+    pkL = _firstStrongAcPeak(acL, loLag, hiLag) if acL is not None else None
+    pkS = _firstStrongAcPeak(acS, loLag, hiLag) if acS is not None else None
+    if acL is None or acS is None or pkL is None or pkS is None:
+        return 0.0, 9.9
+    pL, maxL = pkL
+    pS, maxS = pkS
+    logErr = abs(math.log(pL / pS))
+    acCorr = _safeCorr(acL[loLag : hiLag + 1], acS[loLag : hiLag + 1], minStd=1e-6)
+    sharedAtS = float(acL[int(round(pS))]) / max(1e-6, maxL)
+    sharedAtL = float(acS[int(round(pL))]) / max(1e-6, maxS)
+    if logErr > 0.30 and sharedAtS >= 0.55 and sharedAtL >= 0.55 and acCorr >= 0.65:
+        logErr = max(0.0, 0.20 * (1.0 - min(sharedAtS, sharedAtL)))
+    corr = float(np.clip(acCorr if logErr >= 0.04 else max(acCorr, 1.0 - logErr / 0.25), 0.0, 1.0))
+    return round(corr, 4), round(logErr, 4)
+
+
 def _computeTempoAxis(
     liveSpans: list[tuple[float, float]], synSpans: list[tuple[float, float]], valid: np.ndarray,
 ) -> tuple[float, float]:
@@ -313,6 +387,16 @@ def _computeTempoAxis(
     return round(corr, 4), round(logMae, 4)
 
 
+def _validateFlowArgs(sampleRate: int, beatsPerBar: int, leadInSec: float) -> tuple[int, int, float]:
+    if isinstance(sampleRate, bool) or int(sampleRate) <= 0:
+        raise ValueError(f"sampleRate must be > 0, got {sampleRate!r}")
+    if isinstance(beatsPerBar, bool) or int(beatsPerBar) <= 0:
+        raise ValueError(f"beatsPerBar must be > 0, got {beatsPerBar!r}")
+    if not math.isfinite(float(leadInSec)):
+        raise ValueError(f"leadInSec must be finite, got {leadInSec!r}")
+    return int(sampleRate), int(beatsPerBar), float(leadInSec)
+
+
 def evaluateAudioFlowPolar(
     liveAudio: np.ndarray,
     synAudio: np.ndarray,
@@ -326,28 +410,21 @@ def evaluateAudioFlowPolar(
     applyHallMatch: bool = True,
 ) -> AudioFlowPolarReport:
     """Measure applause-robust 4-axis musical flow parity (`Recovered.wav` vs live `.mp4`/`.m4a`)."""
-    if isinstance(sampleRate, bool) or int(sampleRate) <= 0:
-        raise ValueError(f"sampleRate must be > 0, got {sampleRate!r}")
-    if isinstance(beatsPerBar, bool) or int(beatsPerBar) <= 0:
-        raise ValueError(f"beatsPerBar must be > 0, got {beatsPerBar!r}")
-    if not math.isfinite(float(leadInSec)):
-        raise ValueError(f"leadInSec must be finite, got {leadInSec!r}")
-    liveMono = _toMonoFloat64(liveAudio)
-    synMono = _toMonoFloat64(synAudio)
-    nBeats = len(beatTemposBpm)
+    srInt, bpbInt, leadF = _validateFlowArgs(sampleRate, beatsPerBar, leadInSec)
+    liveMono, synMono, nBeats = _toMonoFloat64(liveAudio), _toMonoFloat64(synAudio), len(beatTemposBpm)
     if nBeats == 0 or len(liveMono) < _STFT_N_FFT or len(synMono) < _STFT_N_FFT:
         return AudioFlowPolarReport(totalBeats=nBeats)
 
     hallMatched = bool(applyHallMatch and hallProfile is not None and hallProfile.wetDryRatio > 1e-4)
     synEval = (
-        applyHallConvolution(synMono.astype(np.float32), hallProfile, sampleRate=int(sampleRate)).astype(np.float64)
+        applyHallConvolution(synMono.astype(np.float32), hallProfile, sampleRate=srInt).astype(np.float64)
         if hallMatched and hallProfile is not None
         else synMono
     )
-    liveSpans, synSpans = _resolveFlowBeatSpans(beatTemposBpm, float(leadInSec), liveBeatTimesSec, synBeatTimesSec)
-    outsideSec = _measureOutsideNoiseSec(liveMono, int(sampleRate), liveSpans[0][0], liveSpans[-1][1])
+    liveSpans, synSpans = _resolveFlowBeatSpans(beatTemposBpm, leadF, liveBeatTimesSec, synBeatTimesSec)
+    outsideSec = _measureOutsideNoiseSec(liveMono, srInt, liveSpans[0][0], liveSpans[-1][1])
     liveDb, synDb, valid, contaminated, maskedSec = _classifyMusicalBeats(
-        liveMono, synEval, liveSpans, synSpans, int(sampleRate),
+        liveMono, synEval, liveSpans, synSpans, srInt,
     )
     nValid, nContam = int(np.sum(valid)), int(np.sum(contaminated))
     if nValid < 4:
@@ -357,12 +434,23 @@ def evaluateAudioFlowPolar(
             applauseMaskedSec=maskedSec, outsideMusicNoiseSec=outsideSec, hallMatched=hallMatched,
         )
 
-    bCorr, bMae, barCorr, barMae, dynRatio = _computeLoudnessAxis(liveDb, synDb, valid, int(beatsPerBar))
+    bCorr, bMae, barCorr, barMae, dynRatio = _computeLoudnessAxis(liveDb, synDb, valid, bpbInt)
     hpCorr, hpSign, hpMoves, p95Cliff, maxCliff = _computeHairpinSlopeAxis(liveDb, synDb, valid)
-    octCos, chrCos = _computePitchSpectralAxis(liveMono, synEval, liveSpans, synSpans, valid, int(sampleRate))
-    tmpCorr, tmpLogMae = _computeTempoAxis(liveSpans, synSpans, valid)
+    octCos, chrCos = _computePitchSpectralAxis(liveMono, synEval, liveSpans, synSpans, valid, srInt)
+    hasIndepLive = liveBeatTimesSec is not None and len(liveBeatTimesSec) >= nBeats
+    tmpCorr, tmpLogMae = (
+        _computeTempoAxis(liveSpans, synSpans, valid)
+        if hasIndepLive
+        else _estimateAcousticTempoAxis(liveMono, synEval, liveSpans, synSpans, valid, srInt)
+    )
 
-    sLoud = round(0.50 * float(np.clip(barCorr, 0.0, 1.0)) + 0.50 * float(np.clip(1.0 - bMae / 8.0, 0.0, 1.0)), 4)
+    drScore = math.exp(-abs(math.log(max(0.05, dynRatio))) / 0.65)
+    sLoud = round(
+        0.40 * float(np.clip(barCorr, 0.0, 1.0))
+        + 0.35 * float(np.clip(1.0 - bMae / 8.0, 0.0, 1.0))
+        + 0.25 * float(np.clip(drScore, 0.0, 1.0)),
+        4,
+    )
     sHp = round(
         0.45 * float(np.clip(hpCorr, 0.0, 1.0))
         + 0.35 * float(np.clip(hpSign, 0.0, 1.0))

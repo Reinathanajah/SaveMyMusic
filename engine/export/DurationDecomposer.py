@@ -50,8 +50,9 @@ def computeTokenEffectiveTempo(
     fallbackBpm: float = 100.0,
     isFermata: bool = False,
     fermataStretch: float = MUSESCORE_FERMATA_STRETCH,
+    fermataSegDivs: int | None = None,
 ) -> float:
-    """F14 Exact Duration-Aware Token Tempo & Fermata Compensator (NaN/Inf/<=0 fail-loud)."""
+    """F14 Exact Duration-Aware Token Tempo & Multi-Voice Segment Fermata Compensator."""
     if isinstance(divisions, bool) or int(divisions) <= 0:
         raise ValueError(f"divisions must be a positive int, got {divisions!r}")
     divs = int(divisions)
@@ -74,7 +75,11 @@ def computeTokenEffectiveTempo(
 
     if targetSec <= 1e-6:
         return round(fb, 2)
-    msBeats = (durDivs / float(divs)) * (stretch if isFermata else 1.0)
+    if isFermata and fermataSegDivs is not None and 0 < int(fermataSegDivs) < durDivs:
+        segDivs = int(fermataSegDivs)
+        msBeats = (segDivs * stretch + (durDivs - segDivs)) / float(divs)
+    else:
+        msBeats = (durDivs / float(divs)) * (stretch if isFermata else 1.0)
     return round(max(12.0, min(480.0, 60.0 * msBeats / targetSec)), 2)
 
 

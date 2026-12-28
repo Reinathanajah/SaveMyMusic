@@ -74,6 +74,7 @@ class _MeasureEmitContext:
     dynState: list[str | None] | None
     slurState: list[bool] | None
     activeWedgeState: list[bool] | None
+    activeWedgeHidden: list[bool | None] | None
     lastSoundTempo: list[float | None] | None
     lastPlaybackDyn: list[str | None] | None
     pEvts: dict[int, list[str]]
@@ -95,6 +96,7 @@ class _MeasureEmitContext:
     wedgeStaffNum: int | None = None
     hideFillerRests: bool = False
     multiVoiceOverlaps: list[tuple[int, int]] = field(default_factory=list)
+    measureOnsetDivs: set[int] = field(default_factory=set)
     accidentalState: dict[tuple[int | None, str, int], int] = field(default_factory=dict)
     spelledByTok: dict[int, list[tuple[str, int, int]]] = field(default_factory=dict)
     usedPDivs: set[int] = field(default_factory=set)
@@ -106,18 +108,25 @@ class _MeasureEmitContext:
     usedWedgeStarts: set[int] = field(default_factory=set)
     usedWedgeStops: set[int] = field(default_factory=set)
 
+    def _fermataSegDivs(self, posDiv: int, durDivs: int, isFerm: bool) -> int | None:
+        if not isFerm or not self.measureOnsetDivs:
+            return None
+        nxt = min((d for d in self.measureOnsetDivs if posDiv < d < posDiv + durDivs), default=0)
+        return (nxt - posDiv) if nxt > posDiv else None
+
     def emitTokenTempo(self, tokIdxCur: int, posDiv: int, durDivs: int, isFerm: bool, isRest: bool = False) -> None:
         if isRest and tokIdxCur > 0:
             return
+        segDivs = self._fermataSegDivs(posDiv, durDivs, isFerm)
         if tokIdxCur == 0 and self.tempoChangeEvent is not None:
-            effBpm = computeTokenEffectiveTempo(posDiv, durDivs, self.tEvts, self.divisions, float(self.tempoChangeEvent.tempoBpm), isFerm, self.fermataStretch)
+            effBpm = computeTokenEffectiveTempo(posDiv, durDivs, self.tEvts, self.divisions, float(self.tempoChangeEvent.tempoBpm), isFerm, self.fermataStretch, fermataSegDivs=segDivs)
             _appendTempoChangeDirection(self.measureEl, float(self.tempoChangeEvent.tempoBpm), label=self.tempoChangeEvent.label, staffNum=self.staffNum, playbackTempoBpm=effBpm, timeSigNum=self.timeSigNum, timeSigDen=self.timeSigDen)
             if self.lastSoundTempo is not None:
                 self.lastSoundTempo[0] = None if isFerm else effBpm
             return
         if not self.tEvts:
             return
-        effBpm = computeTokenEffectiveTempo(posDiv, durDivs, self.tEvts, self.divisions, self.fallbackMeasureBpm, isFerm, self.fermataStretch)
+        effBpm = computeTokenEffectiveTempo(posDiv, durDivs, self.tEvts, self.divisions, self.fallbackMeasureBpm, isFerm, self.fermataStretch, fermataSegDivs=segDivs)
         prevBpm = self.lastSoundTempo[0] if self.lastSoundTempo is not None else None
         if prevBpm is None or isFerm or abs(effBpm - prevBpm) >= 0.20:
             ET.SubElement(self.measureEl, "sound", tempo=f"{effBpm:.2f}")
@@ -208,6 +217,17 @@ def _emitVisibleDyn(ctx: _MeasureEmitContext, emitDyn: str) -> None:
         ctx.lastPlaybackDyn[0] = emitDyn
 
 
+def _emitWedgeStop(ctx: _MeasureEmitContext, wStaff: int | None, payload: object, offsetDivs: int) -> None:
+    if ctx.activeWedgeState is not None and not ctx.activeWedgeState[0]:
+        return
+    openHid = ctx.activeWedgeHidden[0] if (ctx.activeWedgeHidden is not None and ctx.activeWedgeHidden[0] is not None) else bool(payload)
+    _appendWedgeDirection(ctx.measureEl, "stop", staffNum=wStaff, hidden=bool(openHid), offsetDivs=offsetDivs)
+    if ctx.activeWedgeState is not None:
+        ctx.activeWedgeState[0] = False
+    if ctx.activeWedgeHidden is not None:
+        ctx.activeWedgeHidden[0] = None
+
+
 def _emitWedgeAndDynGroup(
     ctx: _MeasureEmitContext, posDiv: int, wedges: list[tuple[int, int, object]], emitDyn: str | None,
     emitHiddenDyn: bool = True, offsetDivs: int = 0,
@@ -216,22 +236,22 @@ def _emitWedgeAndDynGroup(
     dynEmitted = False
     for wDiv, kind, payload in wedges:
         if kind == 0:
-            _appendWedgeDirection(ctx.measureEl, "stop", staffNum=wStaff, hidden=bool(payload), offsetDivs=offsetDivs)
-            if ctx.activeWedgeState is not None:
-                ctx.activeWedgeState[0] = False
+            _emitWedgeStop(ctx, wStaff, payload, offsetDivs)
             continue
+        wt, wHid = payload  # type: ignore[misc]
         if emitDyn is not None and not dynEmitted:
             _emitVisibleDyn(ctx, emitDyn)
             dynEmitted = True
         if emitHiddenDyn:
-            _maybeEmitHiddenPlaybackDyn(ctx, wDiv, emitDyn if dynEmitted else None, offsetDivs=offsetDivs)
+            _maybeEmitHiddenPlaybackDyn(ctx, wDiv, None if bool(wHid) else (emitDyn if dynEmitted else None), offsetDivs=offsetDivs)
         ctx.emitTransientDynsUpTo(wDiv, printedAtDiv=dynEmitted)
         if ctx.activeWedgeState is not None and ctx.activeWedgeState[0]:
             continue
-        wt, wHid = payload  # type: ignore[misc]
         _appendWedgeDirection(ctx.measureEl, str(wt), staffNum=wStaff, hidden=bool(wHid), offsetDivs=offsetDivs)
         if ctx.activeWedgeState is not None:
             ctx.activeWedgeState[0] = True
+        if ctx.activeWedgeHidden is not None:
+            ctx.activeWedgeHidden[0] = bool(wHid)
     if emitDyn is not None and not dynEmitted:
         _emitVisibleDyn(ctx, emitDyn)
     if emitHiddenDyn:
@@ -363,14 +383,14 @@ def _buildVoicePlan(ctx: _MeasureEmitContext, events: list[_MeasureEvent]) -> tu
     ordered = sorted(events, key=lambda e: (e[0], bool(e[8]), -e[2]))
     emittedTokens: list[BeamableToken] = []
     plan: list[tuple] = []
-    cursor, idx, seenSound = 0, 0, False
+    cursor, idx = 0, 0
 
     while idx < len(ordered) and cursor < ctx.measureDivs:
         s = max(cursor, min(ctx.measureDivs, ordered[idx][0]))
         if s >= ctx.measureDivs:
             break
         if s > cursor:
-            cursor = _appendRestGap(ctx, cursor, s - cursor, seenSound, emittedTokens, plan)
+            cursor = _appendRestGap(ctx, cursor, s - cursor, True, emittedTokens, plan)
 
         chordGroup, j = _collectSimultaneousChordGroup(ordered, idx, cursor, s, ctx.measureDivs)
         nextStart = max(cursor, min(ctx.measureDivs, ordered[j][0])) if j < len(ordered) else ctx.measureDivs
@@ -381,7 +401,6 @@ def _buildVoicePlan(ctx: _MeasureEmitContext, events: list[_MeasureEvent]) -> tu
             continue
 
         emitDyn, slStart, slStop = _resolveLeadDynAndSlur(ctx, chordGroup[0], plan)
-        seenSound = True
         allowFromPrev, allowToNext = (cursor == 0), ((cursor + dur) >= ctx.measureDivs)
         chunks = _decomposeWithMidpoint(cursor, dur, ctx.measureDivs, ctx.timeSigNum, ctx.timeSigDen, isRest=False)
         for cIdx, (cDivs, cType, cDots, isTrip, tNorm) in enumerate(chunks):
@@ -497,6 +516,8 @@ def _emitVoiceMeasure(
     accidentalState: dict[tuple[int | None, str, int], int] | None = None,
     hideFillerRests: bool = False, multiVoiceOverlaps: list[tuple[int, int]] | None = None,
     softDnaSummary: object | None = None,
+    activeWedgeHidden: list[bool | None] | None = None,
+    measureOnsetDivs: set[int] | None = None,
 ) -> None:
     _validateMeasureGrid(measureDivs, divisions)
     ctx = _MeasureEmitContext(
@@ -504,7 +525,7 @@ def _emitVoiceMeasure(
         divisions=divisions, staffNum=staffNum, keyFifths=keyFifths, keyMode=keyMode, emitDynamics=emitDynamics,
         slurNumber=slurNumber, emitNoteVelocity=emitNoteVelocity, fermataEnd=fermataEnd, tempoChangeEvent=tempoChangeEvent,
         fallbackMeasureBpm=fallbackMeasureBpm, fermataStretch=fermataStretch, dynState=dynState, slurState=slurState,
-        activeWedgeState=activeWedgeState, lastSoundTempo=lastSoundTempo, lastPlaybackDyn=lastPlaybackDyn,
+        activeWedgeState=activeWedgeState, activeWedgeHidden=activeWedgeHidden, lastSoundTempo=lastSoundTempo, lastPlaybackDyn=lastPlaybackDyn,
         pEvts=_d(pedalEvents), oEvts=_d(octaveEvents), uEvts=_d(unaCordaEvents), tEvts=_d(hiddenBeatTempos),
         hdEvts=_d(hiddenBeatDynamics), wStarts=_d(wedgeStarts), wStops=_d(wedgeStops),
         closeSlurAtMeasureEnd=closeSlurAtMeasureEnd, arpMap=_d(arpMap), graceMap=_d(graceMap), trEvts=_d(transientDyns),
@@ -512,6 +533,7 @@ def _emitVoiceMeasure(
         sharedTupletBeats=set() if sharedTupletBeats is None else sharedTupletBeats, tupletSimileState=tupletSimileState,
         wedgeStaffNum=(staffNum if wedgeStaffNum is None else wedgeStaffNum),
         hideFillerRests=hideFillerRests, multiVoiceOverlaps=[] if multiVoiceOverlaps is None else multiVoiceOverlaps,
+        measureOnsetDivs=set() if measureOnsetDivs is None else measureOnsetDivs,
         accidentalState=_d(accidentalState),
     )
     if not events:

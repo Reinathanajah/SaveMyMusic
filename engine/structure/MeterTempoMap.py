@@ -11,7 +11,7 @@ from engine.Schema import NoteEvent, TempoChangeEvent, TempoCurveEvent
 from engine.structure.MeterTempo import _prepareMonoFloatAudio, _unbiasedAutocorr
 
 _BPM_MIN: float = 36.0
-_BPM_MAX: float = 220.0
+_BPM_MAX: float = 252.0
 
 
 def _validatePositiveInt(val: int, name: str) -> int:
@@ -232,6 +232,15 @@ def _alignMeterAndDownbeats(
     return tsNum, tsDen, _buildPerRegimeDownbeats(combined, stepPeriod, phaseInfo[stepPeriod][1], regimeBoundaryBeats)
 
 
+def _resolveDownbeatStepPeriod(timeSigNum: int, downbeats: list[int] | None) -> int:
+    diffs = [int(b) - int(a) for a, b in zip(downbeats or (), (downbeats or ())[1:]) if int(b) > int(a)]
+    return max(1, int(round(float(np.median(diffs))))) if diffs else max(1, int(timeSigNum))
+
+
+def _measureBeatUnitScale(timeSigNum: int, timeSigDen: int, downbeats: list[int] | None) -> float:
+    return (float(timeSigNum) * (4.0 / float(timeSigDen))) / float(_resolveDownbeatStepPeriod(timeSigNum, downbeats))
+
+
 def _resolveMeasureBeatStarts(nBeats: int, timeSigNum: int, downbeats: list[int] | None) -> list[int]:
     if downbeats:
         valid = sorted({int(d) for d in downbeats if 0 <= int(d) < nBeats})
@@ -268,7 +277,6 @@ def _smoothRegimeBarBpms(barBpms: list[float], regimeBarBounds: list[int]) -> np
         if a == 0 and b >= 8:
             refMed = float(np.median(smoothBpms[2:6]))
             refDen = max(20.0, refMed)
-            # Only snap an isolated 1-bar Bar-0 transient when Bar 1 already agrees with refMed (preserves 2-bar Adagio intros)
             bar1Stable = abs(float(smoothBpms[1]) - refMed) / refDen < 0.12
             if float(np.std(smoothBpms[2:6])) / refDen < 0.08 and bar1Stable:
                 if abs(float(smoothBpms[0]) - refMed) / refDen >= 0.16:
@@ -277,19 +285,14 @@ def _smoothRegimeBarBpms(barBpms: list[float], regimeBarBounds: list[int]) -> np
 
 
 def _computeRawBarBpms(
-    bts: np.ndarray,
-    barBeatStarts: list[int],
-    unitScale: float,
-    fallbackBpm: float,
+    bts: np.ndarray, barBeatStarts: list[int], unitScale: float, fallbackBpm: float,
 ) -> tuple[list[float], list[float]]:
     nBeats, nMeasures = len(bts), len(barBeatStarts)
-    barBpms: list[float] = []
-    barStarts: list[float] = []
+    barBpms, barStarts = [], []
     for mIdx, b0 in enumerate(barBeatStarts):
         b1 = barBeatStarts[mIdx + 1] if (mIdx + 1 < nMeasures) else (nBeats - 1)
-        t0Raw = float(bts[min(b0, nBeats - 1)])
+        t0Raw, t1Raw = float(bts[min(b0, nBeats - 1)]), float(bts[min(b1, nBeats - 1)])
         barStarts.append(t0Raw if math.isfinite(t0Raw) else (barStarts[-1] if barStarts else 0.0))
-        t1Raw = float(bts[min(b1, nBeats - 1)])
         dt = (t1Raw - t0Raw) if (b1 > b0 and math.isfinite(t0Raw) and math.isfinite(t1Raw)) else 0.0
         if b1 > b0 and math.isfinite(dt) and dt > 1e-4:
             barBpms.append(float(np.clip(60.0 * (b1 - b0) * unitScale / dt, _BPM_MIN, _BPM_MAX)))
@@ -299,25 +302,17 @@ def _computeRawBarBpms(
 
 
 def _computeSmoothBarBpms(
-    bts: np.ndarray,
-    timeSigNum: int,
-    globalBpm: float,
-    regimeBoundaryBeats: list[int],
-    downbeats: list[int] | None = None,
-    timeSigDen: int = 4,
+    bts: np.ndarray, timeSigNum: int, globalBpm: float, regimeBoundaryBeats: list[int],
+    downbeats: list[int] | None = None, timeSigDen: int = 4,
 ) -> tuple[np.ndarray, list[float], list[int]]:
-    tsNum = _validatePositiveInt(timeSigNum, "timeSigNum")
-    tsDen = _validatePositiveInt(timeSigDen, "timeSigDen")
-    nBeats = len(bts)
+    tsNum, tsDen, nBeats = _validatePositiveInt(timeSigNum, "timeSigNum"), _validatePositiveInt(timeSigDen, "timeSigDen"), len(bts)
     if nBeats == 0:
         return np.array([float(np.clip(globalBpm, _BPM_MIN, _BPM_MAX))], dtype=np.float64), [0.0], []
-
-    unitScale = 4.0 / float(tsDen)
+    unitScale = _measureBeatUnitScale(tsNum, tsDen, downbeats)
     barBeatStarts = _resolveMeasureBeatStarts(nBeats, tsNum, downbeats)
-    nMeasures = len(barBeatStarts)
     fallbackBpm = float(np.clip(globalBpm, _BPM_MIN, _BPM_MAX))
     barBpms, barStarts = _computeRawBarBpms(bts, barBeatStarts, unitScale, fallbackBpm)
-    regimeBarBounds = _mapRegimeBarBounds(regimeBoundaryBeats, barBeatStarts, nMeasures)
+    regimeBarBounds = _mapRegimeBarBounds(regimeBoundaryBeats, barBeatStarts, len(barBeatStarts))
     return _smoothRegimeBarBpms(barBpms, regimeBarBounds), barStarts, regimeBarBounds
 
 
@@ -519,7 +514,7 @@ def _buildPiecewiseTempoMap(
         return 100.0, [TempoChangeEvent(measureNumber=1, timeSec=0.0, tempoBpm=100.0)], []
     bts = np.asarray(beatTimes, dtype=np.float64)
     dts = np.diff(bts)
-    unitScale = 4.0 / float(tsDen)
+    unitScale = _measureBeatUnitScale(tsNum, tsDen, downbeats)
     validDts = dts[np.isfinite(dts) & (dts >= 0.10) & (dts <= 2.50)]
     globalBpm = float(np.clip(60.0 * unitScale / float(np.median(validDts)), _BPM_MIN, _BPM_MAX)) if len(validDts) else 100.0
     barBeatStarts = _resolveMeasureBeatStarts(len(bts), tsNum, downbeats)

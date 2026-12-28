@@ -12,6 +12,7 @@ from engine.structure.MeterTempoMap import (  # noqa: F401
     _alignFinalCadenceAllargando,
     _alignMeterAndDownbeats,
     _buildPiecewiseTempoMap,
+    _resolveDownbeatStepPeriod,
 )
 from engine.structure.OnsetEnvelopes import (  # noqa: F401
     _buildHarmonicChangeEnvelope,
@@ -97,6 +98,44 @@ def _trimTailApplauseGlitches(notes: list[NoteEvent] | None, strictGap: bool = F
     return orderedN[:tailCut]
 
 
+def _estimateFastRegimeBarPhase(
+    envDownbeat: np.ndarray,
+    bpmCurve: np.ndarray,
+    rStart: float,
+    rEnd: float,
+    fps: int,
+) -> int:
+    i0, i1 = max(0, int(round(rStart * fps))), min(len(envDownbeat), int(round(rEnd * fps)))
+    ac = _unbiasedEnvAutocorr(envDownbeat[i0:i1]) if (i1 - i0) >= 64 else None
+    if ac is None or len(bpmCurve) == 0:
+        return 4
+    tauF = 60.0 * float(fps) / max(30.0, float(np.median(bpmCurve)))
+    n = len(ac)
+    scores: dict[int, float] = {}
+    for m in (2, 3, 4):
+        c1, c2 = int(round(m * tauF)), int(round(2 * m * tauF))
+        rad = max(2, int(round(0.18 * tauF)))
+        p1 = float(np.max(ac[max(1, c1 - rad) : min(n, c1 + rad + 1)])) if (c1 + 1 < n) else 0.0
+        p2 = float(np.max(ac[max(1, c2 - rad) : min(n, c2 + rad + 1)])) if (c2 + 1 < n) else p1
+        scores[m] = 0.70 * p1 + 0.30 * p2
+    if scores[3] > max(0.22, scores[4] + 0.12):
+        return 3
+    if scores[2] > max(0.25, scores[4] + 0.14) and scores[2] > scores[3] + 0.08:
+        return 2
+    return 4
+
+
+def _tryTrackSparseClusterBeats(
+    rStart: float, rEnd: float, clusters: list[tuple[float, list[NoteEvent]]], isFinalRegime: bool,
+) -> list[float] | None:
+    hiBound = rEnd + 1e-6 if isFinalRegime else (rEnd - 0.05)
+    segCl = [c for c in clusters if rStart - 0.05 <= c[0] < hiBound]
+    if len(segCl) < 4:
+        return None
+    anchorsArr, _ = _coalesceSparseBeatAnchors(np.array([c[0] for c in segCl], dtype=np.float64))
+    return [float(t) for t in anchorsArr] if len(anchorsArr) >= 4 else None
+
+
 def _trackSingleRegimeBeats(
     rStart: float,
     rEnd: float,
@@ -112,12 +151,9 @@ def _trackSingleRegimeBeats(
     isFinalRegime: bool = False,
 ) -> list[float]:
     if rRate < 2.2 and clusters:
-        hiBound = rEnd + 1e-6 if isFinalRegime else (rEnd - 0.05)
-        segCl = [c for c in clusters if rStart - 0.05 <= c[0] < hiBound]
-        if len(segCl) >= 4:
-            anchorsArr, _ = _coalesceSparseBeatAnchors(np.array([c[0] for c in segCl], dtype=np.float64))
-            if len(anchorsArr) >= 4:
-                return [float(t) for t in anchorsArr]
+        sparseBeats = _tryTrackSparseClusterBeats(rStart, rEnd, clusters, isFinalRegime)
+        if sparseBeats is not None:
+            return sparseBeats
 
     bpmCurve = _estimateRegimeTempoCurve(
         envMain=envBeat, envBass=envBass, regimeStartSec=rStart, regimeEndSec=rEnd,
@@ -127,11 +163,13 @@ def _trackSingleRegimeBeats(
         return _trackBeatsTimeVaryingDp(envBeat, bpmCurve, rStart, rEnd, clusters, fps=fps)
 
     useFastLock = (rRate >= 4.5) and bool(clusters)
+    phaseM = _estimateFastRegimeBarPhase(envDownbeat, bpmCurve, rStart, rEnd, fps) if useFastLock else 4
     trackEnv = (0.68 * envBass + 0.32 * envBeat) if rRate >= 4.5 else envBeat
     return _trackBeatsTimeVaryingDp(
         env=trackEnv, bpmCurve=bpmCurve, regimeStartSec=rStart, regimeEndSec=rEnd,
         clusters=clusters, fps=fps, tightness=28.0 if useFastLock else 18.0,
         downbeatEnv=envDownbeat if useFastLock else None, enablePhaseLock=useFastLock, downbeatWeight=0.85,
+        beatsPerBar=phaseM,
     )
 
 
@@ -245,13 +283,14 @@ def _stitchRegimeBeats(
             continue
         if rIdx > 0 and allBeats:
             prevBIdx = regimeBoundaryBeats[-1] if regimeBoundaryBeats else 0
-            preTsNum = 4
+            preStep = 4
             if len(allBeats) - prevBIdx >= 8:
-                preTsNum, _, _ = _alignMeterAndDownbeats(
+                preTsNum, _, preDbs = _alignMeterAndDownbeats(
                     beatTimes=allBeats[prevBIdx:], envBass=envBass, audio=mono,
                     sampleRate=sr, regimeBoundaryBeats=[], fps=fps,
                 )
-            _alignRegimeBoundaryBeats(allBeats, rBeats[0], envBeat, fps, beatsPerBar=preTsNum, prevBoundaryIdx=prevBIdx)
+                preStep = _resolveDownbeatStepPeriod(preTsNum, preDbs)
+            _alignRegimeBoundaryBeats(allBeats, rBeats[0], envBeat, fps, beatsPerBar=preStep, prevBoundaryIdx=prevBIdx)
             if len(allBeats) > prevBIdx:
                 regimeBoundaryBeats.append(len(allBeats))
                 regimeBoundariesSec.append(round(rBeats[0], 4))
@@ -350,7 +389,7 @@ def trackDynamicBeatsAndTempo(
     sampleRate: int = 44100,
     notes: list[NoteEvent] | None = None,
     bpmMin: float = 36.0,
-    bpmMax: float = 220.0,
+    bpmMax: float = 252.0,
 ) -> DynamicBeatResult:
     """Gate 2 Hybrid Symbolic + Acoustic Dynamic Beat, Downbeat & Multi-Tempo Tracker."""
     mono, sr = _sanitizeBeatAudio(audio, sampleRate)
@@ -389,10 +428,11 @@ def trackDynamicBeatsAndTempo(
         beatTimes=allBeats, envBass=envBass, audio=mono,
         sampleRate=sr, regimeBoundaryBeats=regimeBoundaryBeats, fps=fps,
     )
+    stepPeriod = _resolveDownbeatStepPeriod(tsNum, downbeats)
     allBeats, downbeats, regimeBoundaryBeats = _shiftBeatsForPickupDownbeat(
-        allBeats, downbeats, regimeBoundaryBeats, tsNum
+        allBeats, downbeats, regimeBoundaryBeats, stepPeriod
     )
-    allBeats, downbeats = _alignFinalCadenceAllargando(allBeats, downbeats, tsNum, musicalNotes)
+    allBeats, downbeats = _alignFinalCadenceAllargando(allBeats, downbeats, stepPeriod, musicalNotes)
     regimeBoundaryBeats = [rb for rb in regimeBoundaryBeats if 0 < rb < len(allBeats)]
     globalBpm, tempoChanges, tempoCurves = _buildPiecewiseTempoMap(
         allBeats, tsNum, regimeBoundaryBeats, downbeats=downbeats, timeSigDen=tsDen
