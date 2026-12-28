@@ -58,8 +58,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`CLI.py`)
-- **Graphify Community Membership**: `Community 197`
-- **Live AST Footprint**: `14` Graphify symbol nodes, `126` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 37`, `Community 87`, `Community 184`
+- **Live AST Footprint**: `14` Graphify symbol nodes, `128` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -94,13 +94,14 @@ flowchart LR
 | `tests/test_export_roundtrip.py` | `2` |
 | `tests/test_rope_tree.py` | `2` |
 | `tests/test_t1_octave_urtext_and_audio_flow.py` | `2` |
+| `tests/test_wave2_t2_t3_t5a_bugfixes.py` | `2` |
 | `tests/test_s09_urtext_dual_output.py` | `1` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/CLI.py` | `engine.CLI` | `485` | `13` | `C197` | `126` | `5` | `0` | `2` / `11` |
+| `engine/CLI.py` | `engine.CLI` | `490` | `13` | `C37` | `128` | `5` | `0` | `2` / `11` |
 
 ### `engine/CLI.py`
 
@@ -112,7 +113,7 @@ flowchart LR
 | `_CODEC_CHOICES` | `L40` | `list(get_args(CodecProfileName))` |
 | `_UNLIMITED_MAX_BARS` | `L41` | `1000000` |
 | `_STAGE2_FLAGS` | `L42` | `('--max-loop-iters', '--bars-per-slice', '--dna-db', '--no-dna', '--urtext', '--no-urtext', '--red-notes', '--no-red-notes', '--red-note-playback')` |
-| `_COMMAND_HANDLERS` | `L463` | `{'verify': _cmdVerify, 'calibrate': _cmdCalibrate, 'train-prior': _cmdTrainPrior, 'build-dna-universe': _cmdBuildDnaUniverse, 'analyze-dna': _cmdAnalyzeDna, 'recover': _cmdRecover}` |
+| `_COMMAND_HANDLERS` | `L468` | `{'verify': _cmdVerify, 'calibrate': _cmdCalibrate, 'train-prior': _cmdTrainPrior, 'build-dna-universe': _cmdBuildDnaUniverse, 'analyze-dna': _cmdAnalyzeDna, 'recover': _cmdRecover}` |
 
 #### All Functions (Public API + Internal Helpers)
 
@@ -121,16 +122,16 @@ flowchart LR
 | `_lazyAttr` | internal | `L55` | `2` | `(attrName, moduleName) -> Any` | - |
 | `_nonNegativeInt` | internal | `L62` | `3` | `(raw) -> int` | - |
 | `buildParser` | **public** | `L72` | `1` | `() -> argparse.ArgumentParser` | - |
-| `_emitJson` | internal | `L234` | `2` | `(payload) -> None` | - |
-| `_resolveValidBinary` | internal | `L239` | `4` | `(resolver, explicit, label) -> tuple[Path \| None, str \| None]` | - |
-| `_cmdVerify` | internal | `L256` | `6` | `(args, _rawTokens) -> int` | - |
-| `_cmdCalibrate` | internal | `L274` | `1` | `(args, _rawTokens) -> int` | - |
-| `_cmdTrainPrior` | internal | `L299` | `1` | `(args, _rawTokens) -> int` | - |
-| `_cmdBuildDnaUniverse` | internal | `L317` | `1` | `(args, _rawTokens) -> int` | - |
-| `_cmdAnalyzeDna` | internal | `L346` | `13` | `(args, _rawTokens) -> int` | - |
-| `_warnStage1IgnoredFlags` | internal | `L402` | `7` | `(args, rawTokens) -> None` | - |
-| `_cmdRecover` | internal | `L416` | `6` | `(args, rawTokens) -> int` | - |
-| `main` | **public** | `L473` | `3` | `(argv) -> int` | - |
+| `_emitJson` | internal | `L236` | `2` | `(payload) -> None` | - |
+| `_resolveValidBinary` | internal | `L241` | `4` | `(resolver, explicit, label) -> tuple[Path \| None, str \| None]` | - |
+| `_cmdVerify` | internal | `L258` | `6` | `(args, _rawTokens) -> int` | - |
+| `_cmdCalibrate` | internal | `L276` | `1` | `(args, _rawTokens) -> int` | - |
+| `_cmdTrainPrior` | internal | `L301` | `1` | `(args, _rawTokens) -> int` | - |
+| `_cmdBuildDnaUniverse` | internal | `L319` | `1` | `(args, _rawTokens) -> int` | - |
+| `_cmdAnalyzeDna` | internal | `L348` | `13` | `(args, _rawTokens) -> int` | - |
+| `_warnStage1IgnoredFlags` | internal | `L404` | `7` | `(args, rawTokens) -> None` | - |
+| `_cmdRecover` | internal | `L418` | `9` | `(args, rawTokens) -> int` | - |
+| `main` | **public** | `L478` | `3` | `(argv) -> int` | - |
 
 ---
 

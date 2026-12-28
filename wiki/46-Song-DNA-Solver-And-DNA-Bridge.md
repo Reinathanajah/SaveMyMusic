@@ -30,8 +30,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `3` module(s) (`Benchmark.py, DNABridge.py, DNASolver.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 33`, `Community 51`, `Community 97`, `Community 105`, `Community 191`
-- **Live AST Footprint**: `76` Graphify symbol nodes, `787` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 0`, `Community 20`, `Community 33`, `Community 83`, `Community 105`
+- **Live AST Footprint**: `77` Graphify symbol nodes, `795` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -147,6 +147,7 @@ flowchart LR
 | `tests/test_s13_wp_n5b_fixes_and_hygiene.py` | `3` |
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
 | `tests/test_t2_dna_dim11_variance_switchbar.py` | `3` |
+| `tests/test_wave2_t2_t3_t5a_bugfixes.py` | `3` |
 | `tests/test_real_world_blind_benchmarks.py` | `1` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
@@ -155,7 +156,7 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/dna/Benchmark.py` | `engine.dna.Benchmark` | `411` | `13` | `C105` | `211` | `2` | `2` | `2` / `17` |
 | `engine/dna/DNABridge.py` | `engine.dna.DNABridge` | `434` | `14` | `C33` | `243` | `0` | `1` | `5` / `21` |
-| `engine/dna/DNASolver.py` | `engine.dna.DNASolver` | `544` | `15` | `C0` | `333` | `5` | `4` | `2` / `19` |
+| `engine/dna/DNASolver.py` | `engine.dna.DNASolver` | `548` | `15` | `C0` | `341` | `5` | `4` | `2` / `20` |
 
 ### `engine/dna/Benchmark.py`
 
@@ -380,21 +381,22 @@ flowchart LR
 | `_accumulatePiecewiseBitstring` | internal | `L134` | `6` | `(weightedPairs) -> tuple[int, float]` | Symmetric 50/50 bipolar bit-votes across (targetU64, matchedU64, weight); strict > 0 tie-break. |
 | `_dijkstraStyleTrajectory` | internal | `L154` | `10` | `(barPosteriors, styles, switchPenalty, crossEraBonus) -> tuple[list[str], list[float], float]` | Exact min-cost style trajectory across bars using vectorized forward+backward NumPy Viterbi. |
 | `_blendTop2AndKde` | internal | `L179` | `1` | `(perTop2, perKde, priorVec) -> np.ndarray` | Blend prior-corrected sharpened top-2 with prior-corrected KDE using log-sum-exp stabilization. |
-| `_computeBarSoftAlpha` | internal | `L199` | `5` | `(dIntB1, rawKde, availableStyles, timeSigNum, totalNodes, timeSigDen) -> tuple[float, float,...` | - |
-| `_computeAllBarSoftMetrics` | internal | `L226` | `5` | `(measureNumbers, b1NormsByBar, rawB1KdeByBar, availableStyles, timeSigNum, totalNodes, timeS...` | - |
-| `_accumulateUniverseVotes` | internal | `L239` | `12` | `(orderedNodes, universeStore, availableStyles, stylePriorWeight, effTopKAll, effTopKB1, effV...` | - |
-| `_buildBarPosteriors` | internal | `L290` | `4` | `(measureNumbers, votesByBar, availableStyles) -> list[dict[str, float]]` | - |
-| `_barProtectsChromaticHarmony` | internal | `L305` | `8` | `(st, barNodes) -> bool` | - |
-| `_barRateStats` | internal | `L314` | `3` | `(barNodes) -> tuple[int, float, float]` | - |
-| `_barAcousticCharacterSymbol` | internal | `L321` | `4` | `(st, barNodes, tempoBpm, keyMode) -> str` | - |
-| `_buildBarLocalContext` | internal | `L336` | `14` | `(graph, measureNumbers) -> tuple[dict[int, float], dict[int, str]]` | - |
-| `_assemblePiecewiseDnaBars` | internal | `L360` | `15` | `(measureNumbers, chosenStyles, recursiveConfs, barPosteriors, matchesByBar, nodesByBar, avai...` | - |
-| `_universeSearchParams` | internal | `L412` | `9` | `(manifest, availableStyles, topK, vebKeyRadius) -> tuple[dict[str, float], int, int, int]` | - |
-| `_summarizeSongProfile` | internal | `L425` | `15` | `(pieceId, digest, chosenStyles, recursiveConfs, totalDijkstraCost, assembled, alphaBar) -> S...` | - |
-| `_loadValidatedManifest` | internal | `L458` | `10` | `(universeStore, preset) -> tuple[UniverseManifest, list[str]]` | - |
-| `_resolveEffectiveStyles` | internal | `L472` | `12` | `(universeStore, orderedNodes, availableStyles, allowedStyles) -> tuple[list[str], set[str] \...` | - |
-| `solveSongDna` | **public** | `L487` | `6` | `(graph, preset, universeStore, audio, sampleRate, calibrationStore, dynamicKey, cqtCfg, piec...` | Stage 3++ Part C: Dynamic Per-Song Queue + Masked Joint Universe Lookup + Dijkstra. |
-| `summarizeSoftDna` | **public** | `L534` | `4` | `(profile) -> SoftDnaSummary` | - |
+| `_computeSingleStyleConsensus` | internal | `L199` | `4` | `(dIntB1, rawKde, availableStyles, restrictedSingleStyle) -> float` | - |
+| `_computeBarSoftAlpha` | internal | `L210` | `5` | `(dIntB1, rawKde, availableStyles, timeSigNum, totalNodes, timeSigDen, restrictedSingleStyle)...` | - |
+| `_computeAllBarSoftMetrics` | internal | `L235` | `5` | `(measureNumbers, b1NormsByBar, rawB1KdeByBar, availableStyles, timeSigNum, totalNodes, timeS...` | - |
+| `_accumulateUniverseVotes` | internal | `L252` | `12` | `(orderedNodes, universeStore, availableStyles, stylePriorWeight, effTopKAll, effTopKB1, effV...` | - |
+| `_buildBarPosteriors` | internal | `L303` | `4` | `(measureNumbers, votesByBar, availableStyles) -> list[dict[str, float]]` | - |
+| `_barProtectsChromaticHarmony` | internal | `L318` | `8` | `(st, barNodes) -> bool` | - |
+| `_barRateStats` | internal | `L327` | `3` | `(barNodes) -> tuple[int, float, float]` | - |
+| `_barAcousticCharacterSymbol` | internal | `L334` | `4` | `(st, barNodes, tempoBpm, keyMode) -> str` | - |
+| `_buildBarLocalContext` | internal | `L349` | `14` | `(graph, measureNumbers) -> tuple[dict[int, float], dict[int, str]]` | - |
+| `_assemblePiecewiseDnaBars` | internal | `L373` | `15` | `(measureNumbers, chosenStyles, recursiveConfs, barPosteriors, matchesByBar, nodesByBar, avai...` | - |
+| `_universeSearchParams` | internal | `L415` | `9` | `(manifest, availableStyles, topK, vebKeyRadius) -> tuple[dict[str, float], int, int, int]` | - |
+| `_summarizeSongProfile` | internal | `L428` | `15` | `(pieceId, digest, chosenStyles, recursiveConfs, totalDijkstraCost, assembled, alphaBar) -> S...` | - |
+| `_loadValidatedManifest` | internal | `L461` | `10` | `(universeStore, preset) -> tuple[UniverseManifest, list[str]]` | - |
+| `_resolveEffectiveStyles` | internal | `L475` | `12` | `(universeStore, orderedNodes, availableStyles, allowedStyles) -> tuple[list[str], set[str] \...` | - |
+| `solveSongDna` | **public** | `L490` | `7` | `(graph, preset, universeStore, audio, sampleRate, calibrationStore, dynamicKey, cqtCfg, piec...` | Stage 3++ Part C: Dynamic Per-Song Queue + Masked Joint Universe Lookup + Dijkstra. |
+| `summarizeSoftDna` | **public** | `L538` | `4` | `(profile) -> SoftDnaSummary` | - |
 
 ---
 

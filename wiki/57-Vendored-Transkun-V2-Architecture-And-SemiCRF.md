@@ -39,8 +39,8 @@ $$
 
 - **Architectural Layer**: **Vendored Neural: Transkun V2 Semi-CRF**
 - **Owned Tree Nodes**: `12` module(s) (`NeuralSemiCRFInterval.py, __init__.py, Data.py, Evaluation.py, LayersTransformer.py, Layers_ablation.py, ModelTransformer.py, SyncBN.py, Util.py, __init__.py, __init__.py, transcribe.py`)
-- **Graphify Community Membership**: `Community 27`, `Community 31`, `Community 53`, `Community 102`, `Community 104`, `Community 136`, `Community 154`, `Community 173`
-- **Live AST Footprint**: `189` Graphify symbol nodes, `953` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 22`, `Community 27`, `Community 31`, `Community 53`, `Community 102`, `Community 104`, `Community 118`, `Community 130`, `Community 154`, `Community 175`, `Community 202`
+- **Live AST Footprint**: `189` Graphify symbol nodes, `967` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -103,6 +103,7 @@ flowchart LR
 | `tests/test_transkun_layers_unit.py` | `16` |
 | `tests/test_gate0_transkun_semicrf_parity.py` | `12` |
 | `tests/test_t5a_transkun_adapter_preflight.py` | `12` |
+| `tests/test_wave2_t2_t3_t5a_bugfixes.py` | `7` |
 | `tests/test_transkun_cache_bridge_unit.py` | `6` |
 | `tests/test_s04_statetensor_transkun_rob.py` | `3` |
 | `tests/test_s08_t5_stitching_r8.py` | `3` |
@@ -113,15 +114,15 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/neural/transkun/CRF/NeuralSemiCRFInterval.py` | `engine.neural.transkun.CRF.NeuralSemiCRFInterval` | `433` | `12` | `C27` | `177` | `0` | `2` | `6` / `8` |
-| `engine/neural/transkun/CRF/__init__.py` | `engine.neural.transkun.CRF` | `1` | `0` | `C27` | `3` | `0` | `0` | `0` / `0` |
-| `engine/neural/transkun/Data.py` | `engine.neural.transkun.Data` | `874` | `13` | `C102` | `273` | `0` | `6` | `20` / `2` |
-| `engine/neural/transkun/Evaluation.py` | `engine.neural.transkun.Evaluation` | `348` | `26` | `C173` | `54` | `0` | `0` | `11` / `1` |
-| `engine/neural/transkun/LayersTransformer.py` | `engine.neural.transkun.LayersTransformer` | `469` | `10` | `C31` | `124` | `0` | `9` | `0` / `1` |
-| `engine/neural/transkun/Layers_ablation.py` | `engine.neural.transkun.Layers_ablation` | `242` | `6` | `C154` | `47` | `0` | `4` | `0` / `0` |
+| `engine/neural/transkun/CRF/__init__.py` | `engine.neural.transkun.CRF` | `1` | `0` | `C53` | `3` | `0` | `0` | `0` / `0` |
+| `engine/neural/transkun/Data.py` | `engine.neural.transkun.Data` | `874` | `13` | `C102` | `282` | `0` | `6` | `20` / `2` |
+| `engine/neural/transkun/Evaluation.py` | `engine.neural.transkun.Evaluation` | `348` | `26` | `C53` | `54` | `0` | `0` | `11` / `1` |
+| `engine/neural/transkun/LayersTransformer.py` | `engine.neural.transkun.LayersTransformer` | `473` | `10` | `C31` | `128` | `0` | `9` | `0` / `1` |
+| `engine/neural/transkun/Layers_ablation.py` | `engine.neural.transkun.Layers_ablation` | `242` | `6` | `C118` | `47` | `0` | `4` | `0` / `0` |
 | `engine/neural/transkun/ModelTransformer.py` | `engine.neural.transkun.ModelTransformer` | `550` | `15` | `C53` | `146` | `2` | `2` | `0` / `8` |
 | `engine/neural/transkun/SyncBN.py` | `engine.neural.transkun.SyncBN` | `164` | `12` | `C154` | `39` | `0` | `5` | `0` / `0` |
-| `engine/neural/transkun/Util.py` | `engine.neural.transkun.Util` | `178` | `4` | `C154` | `73` | `0` | `3` | `5` / `0` |
-| `engine/neural/transkun/__init__.py` | `engine.neural.transkun` | `0` | `0` | `C173` | `2` | `0` | `0` | `0` / `0` |
+| `engine/neural/transkun/Util.py` | `engine.neural.transkun.Util` | `178` | `4` | `C175` | `74` | `0` | `3` | `5` / `0` |
+| `engine/neural/transkun/__init__.py` | `engine.neural.transkun` | `0` | `0` | `C53` | `2` | `0` | `0` | `0` / `0` |
 | `engine/neural/transkun/pretrained/__init__.py` | `engine.neural.transkun.pretrained` | `0` | `0` | `C104` | `0` | `0` | `0` | `0` / `0` |
 | `engine/neural/transkun/transcribe.py` | `engine.neural.transkun.transcribe` | `95` | `3` | `C102` | `15` | `0` | `0` | `2` / `0` |
 
@@ -338,8 +339,8 @@ flowchart LR
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
 | `__init__` | **public** | `L327` | `5` | `(inputSize, baseSize, posEmbedInitGamma, nHead, fourierSize, hiddenFactor, hiddenFactor...` | - |
-| `_applyDownConvSkip` | internal | `L415` | `3` | `(downSkip, hIn, tDown, fDown) -> Any` | - |
-| `forward` | **public** | `L424` | `6` | `(x, outputIndices) -> Any` | - |
+| `_applyDownConvSkip` | internal | `L415` | `4` | `(downSkip, hIn, tDown, fDown) -> Any` | - |
+| `forward` | **public** | `L428` | `6` | `(x, outputIndices) -> Any` | - |
 
 #### All Functions (Public API + Internal Helpers)
 

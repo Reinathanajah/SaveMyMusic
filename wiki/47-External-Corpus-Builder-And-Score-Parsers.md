@@ -26,8 +26,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `5` module(s) (`CorpusBuilder.py, CorpusCatalog.py, ExternalFetcher.py, ScoreParsers.py, ScorePartRouting.py`)
-- **Graphify Community Membership**: `Community 85`, `Community 111`, `Community 127`, `Community 141`, `Community 142`, `Community 159`, `Community 166`, `Community 189`
-- **Live AST Footprint**: `126` Graphify symbol nodes, `1198` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 1`, `Community 85`, `Community 111`, `Community 127`, `Community 141`, `Community 155`, `Community 177`
+- **Live AST Footprint**: `126` Graphify symbol nodes, `1201` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -129,6 +129,7 @@ flowchart LR
 | `tests/test_s09_urtext_dual_output.py` | `3` |
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
 | `tests/test_s14b_rednote_and_belief_reinforcement.py` | `3` |
+| `tests/test_wave2_t2_t3_t5a_bugfixes.py` | `3` |
 | `tests/test_dna_part_b.py` | `2` |
 | `tests/test_dna_part_c.py` | `2` |
 | `tests/test_dna_part_d.py` | `2` |
@@ -141,8 +142,8 @@ flowchart LR
 | `engine/dna/CorpusBuilder.py` | `engine.dna.CorpusBuilder` | `549` | `10` | `C141` | `303` | `4` | `0` | `2` / `21` |
 | `engine/dna/CorpusCatalog.py` | `engine.dna.CorpusCatalog` | `337` | `12` | `C127` | `139` | `12` | `2` | `2` / `11` |
 | `engine/dna/ExternalFetcher.py` | `engine.dna.ExternalFetcher` | `538` | `12` | `C111` | `310` | `1` | `0` | `6` / `24` |
-| `engine/dna/ScoreParsers.py` | `engine.dna.ScoreParsers` | `523` | `14` | `C159` | `273` | `6` | `0` | `2` / `30` |
-| `engine/dna/ScorePartRouting.py` | `engine.dna.ScorePartRouting` | `374` | `13` | `C142` | `173` | `11` | `0` | `1` / `19` |
+| `engine/dna/ScoreParsers.py` | `engine.dna.ScoreParsers` | `529` | `14` | `C85` | `276` | `6` | `0` | `2` / `30` |
+| `engine/dna/ScorePartRouting.py` | `engine.dna.ScorePartRouting` | `374` | `13` | `C1` | `173` | `11` | `0` | `1` / `19` |
 
 ### `engine/dna/CorpusBuilder.py`
 
@@ -329,14 +330,14 @@ flowchart LR
 | `_buildXmlNoteEvents` | internal | `L315` | `7` | `(rawPartNotes, partStaffSets, partPrograms, partNames, preset, *, allowStringsTranscription)...` | - |
 | `_reconcileSubitoEndDyn` | internal | `L331` | `5` | `(wt, d0, d1) -> str` | - |
 | `_finalizeXmlDecorations` | internal | `L338` | `10` | `(rawHairpins, staffInstMap, tempoCurves, actualDur) -> tuple[list[HairpinEvent], list[TempoC...` | - |
-| `_recordCanonicalMeasureTimeline` | internal | `L355` | `7` | `(mIdx, mStart, endSec, barQuarters, finalQ, segTempos, lastLoggedBpm, canonStarts, tempoChan...` | - |
-| `parseExternalMusicxmlToGraph` | **public** | `L370` | `10` | `(xmlPath, preset, maxBars, *, allowStringsTranscription) -> CandidateNoteGraph \| None` | Parse a real `.musicxml`, `.xml`, or `.mxl` score into a concert-pitch CandidateNoteGraph. |
-| `_buildMidiTempoTable` | internal | `L415` | `11` | `(mid) -> tuple[float, int, int, list[int], list[tuple[int, float, int]]]` | - |
-| `_midiTickToSec` | internal | `L438` | `1` | `(tick, tpb, ticks, table) -> float` | - |
-| `_handleTrackMidiMsg` | internal | `L443` | `12` | `(msg, trIdx, tSec, chProg, active, rawStreams) -> None` | - |
-| `_collectMidiTrackStreams` | internal | `L459` | `6` | `(mid, ticks, table) -> tuple[dict[tuple[int, int, int \| None], list[tuple[int, float, float...` | - |
-| `_buildMidiNotes` | internal | `L477` | `7` | `(rawStreams, trackNames, preset, maxSec, allowStringsTranscription) -> list[NoteEvent]` | - |
-| `parseExternalMidiToGraph` | **public** | `L491` | `12` | `(midiPath, preset, maxBars, *, allowStringsTranscription) -> CandidateNoteGraph \| None` | Parse a real `.mid`/`.midi` file into a CandidateNoteGraph with per-track isolation & dynamic tempo. |
+| `_recordCanonicalMeasureTimeline` | internal | `L355` | `10` | `(mIdx, mStart, endSec, barQuarters, finalQ, segTempos, lastLoggedBpm, canonStarts, tempoChan...` | - |
+| `parseExternalMusicxmlToGraph` | **public** | `L376` | `10` | `(xmlPath, preset, maxBars, *, allowStringsTranscription) -> CandidateNoteGraph \| None` | Parse a real `.musicxml`, `.xml`, or `.mxl` score into a concert-pitch CandidateNoteGraph. |
+| `_buildMidiTempoTable` | internal | `L421` | `11` | `(mid) -> tuple[float, int, int, list[int], list[tuple[int, float, int]]]` | - |
+| `_midiTickToSec` | internal | `L444` | `1` | `(tick, tpb, ticks, table) -> float` | - |
+| `_handleTrackMidiMsg` | internal | `L449` | `12` | `(msg, trIdx, tSec, chProg, active, rawStreams) -> None` | - |
+| `_collectMidiTrackStreams` | internal | `L465` | `6` | `(mid, ticks, table) -> tuple[dict[tuple[int, int, int \| None], list[tuple[int, float, float...` | - |
+| `_buildMidiNotes` | internal | `L483` | `7` | `(rawStreams, trackNames, preset, maxSec, allowStringsTranscription) -> list[NoteEvent]` | - |
+| `parseExternalMidiToGraph` | **public** | `L497` | `12` | `(midiPath, preset, maxBars, *, allowStringsTranscription) -> CandidateNoteGraph \| None` | Parse a real `.mid`/`.midi` file into a CandidateNoteGraph with per-track isolation & dynamic tempo. |
 
 ### `engine/dna/ScorePartRouting.py`
 

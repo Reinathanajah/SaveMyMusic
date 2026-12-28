@@ -44,8 +44,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `7` module(s) (`BarPacker.py, BarPackerFeatures.py, CSRIndex.py, CSRIndexIO.py, InstrumentTaxonomy.py, LaplaceShard.py, VEBUniverse.py`)
-- **Graphify Community Membership**: `Community 5`, `Community 14`, `Community 26`, `Community 51`, `Community 73`, `Community 83`, `Community 105`, `Community 135`, `Community 137`, `Community 161`
-- **Live AST Footprint**: `155` Graphify symbol nodes, `1488` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 0`, `Community 5`, `Community 14`, `Community 26`, `Community 73`, `Community 83`, `Community 137`, `Community 161`
+- **Live AST Footprint**: `155` Graphify symbol nodes, `1502` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -154,6 +154,7 @@ flowchart LR
 | `tests/test_s07_taxonomy_motif_graph_populis.py` | `20` |
 | `tests/test_t2_dna_dim11_variance_switchbar.py` | `19` |
 | `tests/test_dna_solver_unit.py` | `16` |
+| `tests/test_wave2_t2_t3_t5a_bugfixes.py` | `14` |
 | `tests/test_csr_index_unit.py` | `11` |
 | `tests/test_dna_part_b.py` | `9` |
 | `tests/test_dna_part_a.py` | `8` |
@@ -170,13 +171,13 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `481` | `13` | `C14` | `234` | `3` | `0` | `2` / `15` |
-| `engine/dna/BarPackerFeatures.py` | `engine.dna.BarPackerFeatures` | `531` | `13` | `C73` | `193` | `6` | `0` | `3` / `21` |
-| `engine/dna/CSRIndex.py` | `engine.dna.CSRIndex` | `472` | `13` | `C26` | `256` | `7` | `1` | `5` / `4` |
-| `engine/dna/CSRIndexIO.py` | `engine.dna.CSRIndexIO` | `222` | `14` | `C161` | `74` | `10` | `0` | `6` / `3` |
+| `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `483` | `13` | `C14` | `237` | `3` | `0` | `2` / `15` |
+| `engine/dna/BarPackerFeatures.py` | `engine.dna.BarPackerFeatures` | `531` | `13` | `C73` | `196` | `6` | `0` | `3` / `21` |
+| `engine/dna/CSRIndex.py` | `engine.dna.CSRIndex` | `474` | `13` | `C137` | `261` | `7` | `1` | `5` / `4` |
+| `engine/dna/CSRIndexIO.py` | `engine.dna.CSRIndexIO` | `222` | `14` | `C161` | `77` | `10` | `0` | `6` / `3` |
 | `engine/dna/InstrumentTaxonomy.py` | `engine.dna.InstrumentTaxonomy` | `547` | `15` | `C26` | `212` | `16` | `3` | `7` / `11` |
 | `engine/dna/LaplaceShard.py` | `engine.dna.LaplaceShard` | `547` | `14` | `C5` | `193` | `1` | `0` | `2` / `18` |
-| `engine/dna/VEBUniverse.py` | `engine.dna.VEBUniverse` | `542` | `14` | `C51` | `326` | `5` | `3` | `0` / `7` |
+| `engine/dna/VEBUniverse.py` | `engine.dna.VEBUniverse` | `542` | `14` | `C0` | `326` | `5` | `3` | `0` / `7` |
 
 ### `engine/dna/BarPacker.py`
 
@@ -184,31 +185,31 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_TERNARY_LOG_RATIOS` | `L43` | `(math.log(1.0 / 6.0), math.log(1.0 / 3.0), math.log(2.0 / 3.0))` |
-| `_BINARY_LOG_RATIOS` | `L48` | `(math.log(1.0 / 8.0), math.log(1.0 / 4.0), math.log(1.0 / 2.0), math.log(3.0 / 4.0), math.log(1.0), math.log(1.5), math.log(2.0))` |
-| `_TERNARY_LOG_TOL` | `L57` | `0.105` |
+| `_TERNARY_LOG_RATIOS` | `L43` | `(math.log(1.0 / 12.0), math.log(1.0 / 6.0), math.log(1.0 / 3.0), math.log(2.0 / 3.0))` |
+| `_BINARY_LOG_RATIOS` | `L49` | `(math.log(1.0 / 16.0), math.log(1.0 / 8.0), math.log(1.0 / 4.0), math.log(1.0 / 2.0), math.log(3.0 / 4.0), math.log(1.0), math.log(1.5), math.log(2.0))` |
+| `_TERNARY_LOG_TOL` | `L59` | `0.105` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_isTernaryBeatRatio` | internal | `L60` | `4` | `(ratio) -> bool` | - |
-| `estimateBarTripletRatioFromNotes` | **public** | `L67` | `12` | `(seq, secPerBeat) -> float` | Tempo-agnostic IOI-based ternary/tuplet subdivision fraction in [0.0, 1.0]. |
-| `_loadDetailRecordMap` | internal | `L94` | `6` | `(store, presetName, dynamicKey, cqtCfg) -> dict[tuple[str, int], DeTailRecord]` | - |
-| `_quarterScaleForBarWindows` | internal | `L118` | `4` | `(graph, beatsPerBar) -> float` | Convert `CanonicalBarWindow.actualBeatsInBar` (dotted-quarter/eighth/quarter step) to quarter-note units. |
-| `_buildTripletCounts` | internal | `L126` | `7` | `(graph, beatsPerBar, barWindows, divisionsPerQuarter) -> dict[tuple[int, str], list[int]]` | - |
-| `_interpBeatTime` | internal | `L160` | `1` | `(bts, beatPos, fallbackSpb) -> float` | Linearly interpolate wall-clock seconds at a fractional beat position (SSOT delegate). |
-| `_resolveFractionalDownbeats` | internal | `L165` | `1` | `(graph, nBeats, beatsPerBar) -> list[float]` | - |
-| `_buildDynamicBarWindows` | internal | `L173` | `1` | `(graph, beatsPerBar, secPerBeat, totalSec) -> list[CanonicalBarWindow]` | - |
-| `_buildBarWindows` | internal | `L193` | `1` | `(graph, beatsPerBar, barSec, secPerBeat, totalSec, totalBars) -> list[CanonicalBarWindow]` | - |
-| `_sliceBarNotes` | internal | `L205` | `10` | `(sortedNotes, noteStarts, t0, t1, *, maxNoteDurSec, onsetsOnly) -> list[NoteEvent]` | - |
-| `_toMono1d` | internal | `L232` | `6` | `(arr) -> np.ndarray` | - |
-| `_slicePrecomputedCqt` | internal | `L244` | `8` | `(vObsPrecomputed, t0, t1, ccfg) -> np.ndarray \| None` | - |
-| `_extractAudioSegment` | internal | `L269` | `11` | `(mNum, t0, t1, audio, sampleRate, barAudioSlices) -> np.ndarray \| None` | - |
-| `_extractBarAudioAndCqt` | internal | `L295` | `9` | `(mNum, t0, t1, audio, sampleRate, ccfg, barAudioSlices, vObsPrecomputed) -> tuple[np.ndarray...` | - |
-| `_packInstrumentBarNode` | internal | `L319` | `7` | `(spec, instNotes, allBarNotes, mNum, t0, t1, barSpb, beatsPerBar, diatonicPcs, tripletCounts...` | - |
-| `_packBarWindowFootprints` | internal | `L387` | `12` | `(win, sortedNotes, noteStarts, maxNoteDurSec, globalDiatonicPcs, tripletCounts, graph, prese...` | - |
-| `packGraphToBarFootprints` | **public** | `L435` | `13` | `(graph, preset, audio, sampleRate, store, dynamicKey, cqtCfg, pieceId, styleLabel, includeEm...` | Pack every active (measure, instrument) into a 3-Basis + Laplace BarFootprintNode. |
+| `_isTernaryBeatRatio` | internal | `L62` | `4` | `(ratio) -> bool` | - |
+| `estimateBarTripletRatioFromNotes` | **public** | `L69` | `12` | `(seq, secPerBeat) -> float` | Tempo-agnostic IOI-based ternary/tuplet subdivision fraction in [0.0, 1.0]. |
+| `_loadDetailRecordMap` | internal | `L96` | `6` | `(store, presetName, dynamicKey, cqtCfg) -> dict[tuple[str, int], DeTailRecord]` | - |
+| `_quarterScaleForBarWindows` | internal | `L120` | `4` | `(graph, beatsPerBar) -> float` | Convert `CanonicalBarWindow.actualBeatsInBar` (dotted-quarter/eighth/quarter step) to quarter-note units. |
+| `_buildTripletCounts` | internal | `L128` | `7` | `(graph, beatsPerBar, barWindows, divisionsPerQuarter) -> dict[tuple[int, str], list[int]]` | - |
+| `_interpBeatTime` | internal | `L162` | `1` | `(bts, beatPos, fallbackSpb) -> float` | Linearly interpolate wall-clock seconds at a fractional beat position (SSOT delegate). |
+| `_resolveFractionalDownbeats` | internal | `L167` | `1` | `(graph, nBeats, beatsPerBar) -> list[float]` | - |
+| `_buildDynamicBarWindows` | internal | `L175` | `1` | `(graph, beatsPerBar, secPerBeat, totalSec) -> list[CanonicalBarWindow]` | - |
+| `_buildBarWindows` | internal | `L195` | `1` | `(graph, beatsPerBar, barSec, secPerBeat, totalSec, totalBars) -> list[CanonicalBarWindow]` | - |
+| `_sliceBarNotes` | internal | `L207` | `10` | `(sortedNotes, noteStarts, t0, t1, *, maxNoteDurSec, onsetsOnly) -> list[NoteEvent]` | - |
+| `_toMono1d` | internal | `L234` | `6` | `(arr) -> np.ndarray` | - |
+| `_slicePrecomputedCqt` | internal | `L246` | `8` | `(vObsPrecomputed, t0, t1, ccfg) -> np.ndarray \| None` | - |
+| `_extractAudioSegment` | internal | `L271` | `11` | `(mNum, t0, t1, audio, sampleRate, barAudioSlices) -> np.ndarray \| None` | - |
+| `_extractBarAudioAndCqt` | internal | `L297` | `9` | `(mNum, t0, t1, audio, sampleRate, ccfg, barAudioSlices, vObsPrecomputed) -> tuple[np.ndarray...` | - |
+| `_packInstrumentBarNode` | internal | `L321` | `7` | `(spec, instNotes, allBarNotes, mNum, t0, t1, barSpb, beatsPerBar, diatonicPcs, tripletCounts...` | - |
+| `_packBarWindowFootprints` | internal | `L389` | `12` | `(win, sortedNotes, noteStarts, maxNoteDurSec, globalDiatonicPcs, tripletCounts, graph, prese...` | - |
+| `packGraphToBarFootprints` | **public** | `L437` | `13` | `(graph, preset, audio, sampleRate, store, dynamicKey, cqtCfg, pieceId, styleLabel, includeEm...` | Pack every active (measure, instrument) into a 3-Basis + Laplace BarFootprintNode. |
 
 ### `engine/dna/BarPackerFeatures.py`
 
@@ -240,7 +241,7 @@ flowchart LR
 | `_computePitchClassEntropy` | internal | `L239` | `4` | `(pitches) -> float` | - |
 | `computeLogNoteDensity` | **public** | `L250` | `2` | `(noteCount, beatsPerBar) -> float` | Log-scaled note density in [0, 1] preserving separation above 4 notes/beat (up to 12+ notes/beat). |
 | `_computeOverlapPolyphony` | internal | `L259` | `4` | `(ordered) -> float` | - |
-| `computeOnsetClusterPolyphony` | **public** | `L273` | `8` | `(seq, clusterWindowSec) -> float` | True polyphony ratio combining symmetric multi-voice balance, onset-cluster chords, and sustained overlaps. |
+| `computeOnsetClusterPolyphony` | **public** | `L273` | `9` | `(seq, clusterWindowSec) -> float` | True polyphony ratio combining symmetric multi-voice balance, onset-cluster chords, and sustained overlaps. |
 | `computeRelRegisterNorm` | **public** | `L300` | `5` | `(pitches, spec) -> float` | Instrument-relative register position (mean(p) - midiMin) / (midiMax - midiMin) in [0, 1]. |
 | `_buildBasis1` | internal | `L311` | `5` | `(barNotes, allBarNotes, barStart, secPerBeat, beatsPerBar, diatonicPcs, tripletFraction) ->...` | - |
 | `_detectBarHairpins` | internal | `L360` | `7` | `(hairpins, instId, barStart, barEnd) -> tuple[float, float]` | - |
@@ -304,14 +305,14 @@ flowchart LR
 | `_resolveAllowedPool` | internal | `L145` | `7` | `(allowedStyles) -> tuple[np.ndarray \| None, np.ndarray \| None]` | - |
 | `_buildRowPool` | internal | `L160` | `13` | `(dRow, nonEmpty, kEff, minPoolSize) -> np.ndarray` | - |
 | `_selectPerQueryPools` | internal | `L185` | `4` | `(qWeighted, nprobe, minPoolSize) -> list[np.ndarray]` | Select deterministic per-query candidate pools from non-empty clusters. |
-| `_iterRowPoolsAndDists` | internal | `L201` | `11` | `(qRaw48, maskInt, nprobe, minPoolSize, allowMask, allowedPool) -> list[tuple[np.ndarray...` | - |
+| `_iterRowPoolsAndDists` | internal | `L201` | `12` | `(qRaw48, maskInt, nprobe, minPoolSize, allowMask, allowedPool) -> list[tuple[np.ndarray...` | - |
 | `_computeMaskedDistMatrix` | internal | `L224` | `5` | `(qRaw48, basisMask, poolIdx) -> np.ndarray` | Single-GEMM Q @ U_x.T returning variance-masked symbolic internalNorm matrix [B, C] in [0, 1]. |
 | `_maskedHammingBatch` | internal | `L243` | `1` | `(qU64, candU64, basisMask) -> np.ndarray` | - |
 | `_rankRowTopK` | internal | `L250` | `2` | `(poolIdx, rowD, qU64Val, basisMask, kEff) -> tuple[np.ndarray, np.ndarray, np.ndarray]` | Exact deterministic tie-breaking by (roundedNorm, maskedHamming, nodeId). |
 | `_scoreRowPerIdiom` | internal | `L263` | `5` | `(poolIdx, rowD, invDen, kReq, qU64Val, basisMask) -> np.ndarray` | - |
 | `computeShelfCentroids` | **public** | `L284` | `3` | `() -> tuple[np.ndarray, np.ndarray]` | Return empirical per-style symbolic centroids [S, 32] (Basis1+Basis2) and node counts [S]. |
 | `queryBatchTopK` | **public** | `L297` | `6` | `(qRaw48, qU64, basisMask, topK, nprobe, allowedStyles) -> tuple[np.ndarray, np.ndarray,...` | Return (csrIdx [B, K], symNorm [B, K], maskedHamming [B, K]) sorted by (norm, hamming, nodeId). |
-| `queryBatchPerIdiom` | **public** | `L319` | `7` | `(qRaw48, qU64, basisMask, similarityTau, nprobe, topK, allowedStyles) -> tuple[np.ndarr...` | Deterministic per-idiom kernel scores [B, S] + uniform top-1 hit, optionally restricted to allowedStyles. |
+| `queryBatchPerIdiom` | **public** | `L319` | `8` | `(qRaw48, qU64, basisMask, similarityTau, nprobe, topK, allowedStyles) -> tuple[np.ndarr...` | Deterministic per-idiom kernel scores [B, S] + uniform top-1 hit, optionally restricted to allowedStyles. |
 
 #### All Functions (Public API + Internal Helpers)
 
@@ -320,12 +321,12 @@ flowchart LR
 | `_validateBasisMask` | internal | `L34` | `5` | `(basisMask) -> int` | - |
 | `_validateTopK` | internal | `L43` | `6` | `(topK, *, allowNone) -> int \| None` | - |
 | `_fitIvfCentroids` | internal | `L53` | `6` | `(xIvf, nClusters, nIters) -> tuple[np.ndarray, np.ndarray]` | Deterministic vectorized NumPy Lloyd k-means over [N, 32] float32 symbolic vectors. |
-| `_groupStylesByMacroFamily` | internal | `L347` | `5` | `(index, counts) -> dict[str, list[int]]` | - |
-| `selectActiveStyleShelves` | **public** | `L358` | `10` | `(index, qRaw48, explicitAllowed) -> set[str] \| None` | Data-driven multi-shelf Switchbar routing strictly by empirical shelf centroids. |
-| `buildCsrIndex` | **public** | `L386` | `7` | `(digest, styleNames, eraNames, rawVec48, nodeIds, styleIdx, mortonU24, bitstringU64, instFam...` | Build variance-masked CSR-sorted float16 IVF index from raw [N, 48] float32 footprint matrix. |
-| `saveCsrCache` | **public** | `L419` | `1` | `(index, cachePath) -> None` | Persist CSRHotIndex to a checksummed binary file with JSON metadata, active dim mask, and weight hash. |
-| `loadCsrCache` | **public** | `L432` | `2` | `(cachePath, expectedDigest, expectedTotalNodes) -> CSRHotIndex \| None` | Load checksummed CSRHotIndex cache; returns None cleanly on any corruption or mismatch. |
-| `viterbiStyleTrajectory` | **public** | `L444` | `5` | `(obsCost, trans) -> tuple[np.ndarray, list[int], float, np.ndarray]` | Exact vectorized NumPy forward+backward min-sum Viterbi DP. |
+| `_groupStylesByMacroFamily` | internal | `L348` | `5` | `(index, counts) -> dict[str, list[int]]` | - |
+| `selectActiveStyleShelves` | **public** | `L359` | `10` | `(index, qRaw48, explicitAllowed) -> set[str] \| None` | Data-driven multi-shelf Switchbar routing strictly by empirical shelf centroids. |
+| `buildCsrIndex` | **public** | `L388` | `7` | `(digest, styleNames, eraNames, rawVec48, nodeIds, styleIdx, mortonU24, bitstringU64, instFam...` | Build variance-masked CSR-sorted float16 IVF index from raw [N, 48] float32 footprint matrix. |
+| `saveCsrCache` | **public** | `L421` | `1` | `(index, cachePath) -> None` | Persist CSRHotIndex to a checksummed binary file with JSON metadata, active dim mask, and weight hash. |
+| `loadCsrCache` | **public** | `L434` | `2` | `(cachePath, expectedDigest, expectedTotalNodes) -> CSRHotIndex \| None` | Load checksummed CSRHotIndex cache; returns None cleanly on any corruption or mismatch. |
+| `viterbiStyleTrajectory` | **public** | `L446` | `5` | `(obsCost, trans) -> tuple[np.ndarray, list[int], float, np.ndarray]` | Exact vectorized NumPy forward+backward min-sum Viterbi DP. |
 
 ### `engine/dna/CSRIndexIO.py`
 
@@ -334,7 +335,7 @@ flowchart LR
 | Constant | Line | Value / Annotation |
 |---|---:|---|
 | `CSR_CACHE_MAGIC` | `L13` | `b'SMMCSR02'` |
-| `CSR_CACHE_VERSION` | `L14` | `4` |
+| `CSR_CACHE_VERSION` | `L14` | `5` |
 | `DIM_FULL` | `L15` | `48` |
 | `DIM_IVF` | `L16` | `32` |
 | `FULL_ACTIVE_MASK` | `L17` | `(1 << DIM_FULL) - 1` |

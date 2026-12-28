@@ -30,8 +30,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`NeuralPiano.py, TranskunAdapter.py`)
-- **Graphify Community Membership**: `Community 56`, `Community 106`, `Community 117`, `Community 136`
-- **Live AST Footprint**: `50` Graphify symbol nodes, `503` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 22`, `Community 117`, `Community 136`, `Community 174`
+- **Live AST Footprint**: `51` Graphify symbol nodes, `517` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -93,6 +93,7 @@ flowchart LR
 | `tests/test_t5a_transkun_adapter_preflight.py` | `12` |
 | `tests/test_cp4d_w1_p0_safety_and_tuning.py` | `11` |
 | `tests/test_piano_hand_splitter_unit.py` | `10` |
+| `tests/test_wave2_t2_t3_t5a_bugfixes.py` | `8` |
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `6` |
 | `tests/test_sprint7_hand_articulation_populis_key.py` | `5` |
 | `tests/test_cp5_1_cpu_polish.py` | `4` |
@@ -108,8 +109,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/NeuralPiano.py` | `engine.spectral.NeuralPiano` | `411` | `13` | `C106` | `356` | `7` | `2` | `5` / `17` |
-| `engine/spectral/TranskunAdapter.py` | `engine.spectral.TranskunAdapter` | `330` | `13` | `C136` | `147` | `4` | `2` | `5` / `11` |
+| `engine/spectral/NeuralPiano.py` | `engine.spectral.NeuralPiano` | `412` | `13` | `C174` | `359` | `7` | `2` | `5` / `17` |
+| `engine/spectral/TranskunAdapter.py` | `engine.spectral.TranskunAdapter` | `350` | `14` | `C136` | `158` | `4` | `2` | `5` / `12` |
 
 ### `engine/spectral/NeuralPiano.py`
 
@@ -181,7 +182,7 @@ flowchart LR
 | `_clampPedalSpans` | internal | `L356` | `3` | `(pedals, maxDur) -> list[PedalSpan]` | - |
 | `_pedalSpansToEvents` | internal | `L360` | `4` | `(pedals, maxDur) -> list[PedalEvent]` | - |
 | `_buildSingleStaffPianoNotes` | internal | `L365` | `5` | `(rawNotes, singleId, maxDur) -> list[NoteEvent]` | - |
-| `transcribeSoloPianoNeural` | **public** | `L381` | `8` | `(audio, structure, preset, sampleRate, device, prior, stateTensor, adapterPath, tuningCents)...` | Gate 1 Solo Piano Neural AMT Frontend preserving full `StructureMap` timing, 440Hz tuning & pedal events. |
+| `transcribeSoloPianoNeural` | **public** | `L381` | `11` | `(audio, structure, preset, sampleRate, device, prior, stateTensor, adapterPath, tuningCents)...` | Gate 1 Solo Piano Neural AMT Frontend preserving full `StructureMap` timing, 440Hz tuning & pedal events. |
 
 ### `engine/spectral/TranskunAdapter.py`
 
@@ -215,21 +216,22 @@ flowchart LR
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
 | `inferDownConvSkipSpec` | **public** | `L73` | `6` | `(model) -> tuple[int, int, tuple[int, int]]` | Derive exact `(inChannels, outChannels, (strideT, strideF))` directly from `backbone.downConv`. |
-| `attachDownConvSkip` | **public** | `L90` | `5` | `(model, device, bias) -> nn.Conv2d` | Attach zero-initialized space-to-depth `Conv2d` residual skip `(8, fStride)` onto `model.backbone`. |
-| `_attachLoraToBlock` | internal | `L104` | `8` | `(block, rank, alpha) -> None` | - |
-| `_unfreezeModule` | internal | `L131` | `3` | `(mod) -> None` | - |
-| `attachTranskunTrainableAdapter` | **public** | `L138` | `13` | `(model, *, loraRank, loraAlpha, loraLayerIndices, trainDownConvSkip, trainUpConvSkip, trainS...` | Freeze base Transkun weights and attach zero-init `downConvSkip` + LoRA on selected encoder layers. |
-| `_collectModuleTensors` | internal | `L170` | `3` | `(mod, prefix, out) -> None` | - |
-| `extractTranskunAdapterStateDict` | **public** | `L177` | `13` | `(model, *, s0Temperature, s0Bias) -> dict[str, torch.Tensor]` | Extract compact `fp32` CPU adapter state dict (`downConvSkip`, LoRA pairs, unfrozen heads, calibration). |
-| `_loadAdapterPayload` | internal | `L214` | `8` | `(adapterPath, device) -> dict[str, Any]` | - |
-| `_resolveLoraKeys` | internal | `L230` | `3` | `(pref, payload) -> tuple[str, str, str]` | - |
-| `_extractLoraAlpha` | internal | `L238` | `4` | `(val, pref) -> float` | - |
-| `_validateLoraMatrices` | internal | `L245` | `7` | `(pref, matA, matB, adapterPath) -> int` | - |
-| `_mergeOneLoraPair` | internal | `L253` | `10` | `(pref, payload, modelState, adapterPath) -> tuple[set[str], str]` | - |
-| `_applyCalScalarKey` | internal | `L273` | `6` | `(model, key, tensor, adapterPath) -> bool` | - |
-| `_configureDownConvSkip` | internal | `L284` | `10` | `(model, payload, device, adapterPath) -> None` | - |
-| `_copyDirectAdapterTensor` | internal | `L302` | `6` | `(k, tensor, modelState, loraTargets, adapterPath) -> None` | - |
-| `applyTranskunAdapter` | **public** | `L314` | `9` | `(model, adapterPath, device, payload) -> None` | Fail-loud Transkun adapter loader supporting `backbone.downConvSkip`, LoRA (Linear/Parameter), direct deltas & calibration. |
+| `_centeredKernelForStride` | internal | `L90` | `3` | `(stride) -> tuple[int, int]` | - |
+| `attachDownConvSkip` | **public** | `L94` | `6` | `(model, device, bias, kernelSize) -> nn.Conv2d` | Attach zero-initialized centered `Conv2d` residual skip `(9, 5)` (or explicit `kernelSize`) onto `model.backbone`. |
+| `_attachLoraToBlock` | internal | `L114` | `8` | `(block, rank, alpha) -> None` | - |
+| `_unfreezeModule` | internal | `L141` | `3` | `(mod) -> None` | - |
+| `attachTranskunTrainableAdapter` | **public** | `L148` | `14` | `(model, *, loraRank, loraAlpha, loraLayerIndices, trainDownConvSkip, trainUpConvSkip, trainS...` | Freeze base Transkun weights and attach zero-init `downConvSkip` + LoRA on selected encoder layers. |
+| `_collectModuleTensors` | internal | `L183` | `3` | `(mod, prefix, out) -> None` | - |
+| `extractTranskunAdapterStateDict` | **public** | `L190` | `13` | `(model, *, s0Temperature, s0Bias) -> dict[str, torch.Tensor]` | Extract compact `fp32` CPU adapter state dict (`downConvSkip`, LoRA pairs, unfrozen heads, calibration). |
+| `_loadAdapterPayload` | internal | `L227` | `8` | `(adapterPath, device) -> dict[str, Any]` | - |
+| `_resolveLoraKeys` | internal | `L243` | `3` | `(pref, payload) -> tuple[str, str, str]` | - |
+| `_extractLoraAlpha` | internal | `L251` | `4` | `(val, pref) -> float` | - |
+| `_validateLoraMatrices` | internal | `L258` | `7` | `(pref, matA, matB, adapterPath) -> int` | - |
+| `_mergeOneLoraPair` | internal | `L266` | `10` | `(pref, payload, modelState, adapterPath) -> tuple[set[str], str]` | - |
+| `_applyCalScalarKey` | internal | `L286` | `6` | `(model, key, tensor, adapterPath) -> bool` | - |
+| `_configureDownConvSkip` | internal | `L297` | `11` | `(model, payload, device, adapterPath) -> None` | - |
+| `_copyDirectAdapterTensor` | internal | `L322` | `6` | `(k, tensor, modelState, loraTargets, adapterPath) -> None` | - |
+| `applyTranskunAdapter` | **public** | `L334` | `9` | `(model, adapterPath, device, payload) -> None` | Fail-loud Transkun adapter loader supporting `backbone.downConvSkip`, LoRA (Linear/Parameter), direct deltas & calibration. |
 
 ---
 

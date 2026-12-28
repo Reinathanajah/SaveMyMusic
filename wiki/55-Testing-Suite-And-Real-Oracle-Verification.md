@@ -50,8 +50,8 @@ $$
 
 - **Architectural Layer**: **Layer 8: Polar Evaluation & Audits**
 - **Owned Tree Nodes**: `6` module(s) (`AudioFlowPolarEvaluator.py, EngravingForensicGate.py, ForensicPostAudit.py, ForensicVisualCropper.py, PolarEvaluator.py, __init__.py`)
-- **Graphify Community Membership**: `Community 25`, `Community 36`, `Community 101`, `Community 133`, `Community 139`
-- **Live AST Footprint**: `87` Graphify symbol nodes, `800` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 25`, `Community 55`, `Community 121`, `Community 139`
+- **Live AST Footprint**: `92` Graphify symbol nodes, `835` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -70,7 +70,7 @@ flowchart LR
   end
   subgraph Downstream["Downstream Dependencies"]
     DN_engine_Schema_py["Schema.py (23)"]
-    DN_engine_conductor_RmsEnvelopeMetrics_py["RmsEnvelopeMetrics.py (11)"]
+    DN_engine_conductor_RmsEnvelopeMetrics_py["RmsEnvelopeMetrics.py (12)"]
     DN_engine_spectral_HotSpectralDB_py["HotSpectralDB.py (8)"]
     DN_engine_ingress_HallReverb_py["HallReverb.py (5)"]
     DN_engine_SchemaBase_py["SchemaBase.py (3)"]
@@ -108,7 +108,7 @@ flowchart LR
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/Schema.py` | `23` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/conductor/RmsEnvelopeMetrics.py` | `11` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
+| `engine/conductor/RmsEnvelopeMetrics.py` | `12` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 | `engine/spectral/HotSpectralDB.py` | `8` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/ingress/HallReverb.py` | `5` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
 | `engine/SchemaBase.py` | `3` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
@@ -128,16 +128,17 @@ flowchart LR
 | `tests/test_cp4d_w1_p0_safety_and_tuning.py` | `4` |
 | `tests/test_cp4d_w8_tuplet_unchord_and_acl_hairpin.py` | `3` |
 | `tests/test_cp5_1_cpu_polish.py` | `3` |
+| `tests/test_wave1_t1_t4_bugfixes.py` | `3` |
 | `tests/test_cp4d_w7b_dynamics_spelling_clefs_hand.py` | `2` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/evaluation/AudioFlowPolarEvaluator.py` | `engine.evaluation.AudioFlowPolarEvaluator` | `386` | `14` | `C133` | `122` | `11` | `1` | `1` / `13` |
+| `engine/evaluation/AudioFlowPolarEvaluator.py` | `engine.evaluation.AudioFlowPolarEvaluator` | `474` | `15` | `C121` | `157` | `11` | `1` | `1` / `18` |
 | `engine/evaluation/EngravingForensicGate.py` | `engine.evaluation.EngravingForensicGate` | `475` | `15` | `C139` | `235` | `6` | `1` | `1` / `23` |
-| `engine/evaluation/ForensicPostAudit.py` | `engine.evaluation.ForensicPostAudit` | `308` | `14` | `C101` | `200` | `2` | `3` | `6` / `9` |
-| `engine/evaluation/ForensicVisualCropper.py` | `engine.evaluation.ForensicVisualCropper` | `286` | `13` | `C36` | `88` | `0` | `1` | `4` / `7` |
+| `engine/evaluation/ForensicPostAudit.py` | `engine.evaluation.ForensicPostAudit` | `308` | `14` | `C139` | `200` | `2` | `3` | `6` / `9` |
+| `engine/evaluation/ForensicVisualCropper.py` | `engine.evaluation.ForensicVisualCropper` | `286` | `13` | `C55` | `88` | `0` | `1` | `4` / `7` |
 | `engine/evaluation/PolarEvaluator.py` | `engine.evaluation.PolarEvaluator` | `340` | `14` | `C25` | `137` | `0` | `1` | `5` / `5` |
 | `engine/evaluation/__init__.py` | `engine.evaluation` | `41` | `0` | `C25` | `18` | `0` | `0` | `0` / `0` |
 
@@ -202,16 +203,21 @@ flowchart LR
 | `_resolveFlowBeatSpans` | internal | `L74` | `7` | `(beatTemposBpm, leadInSec, liveBeatTimesSec, synBeatTimesSec) -> tuple[list[tuple[float, flo...` | - |
 | `_computeFrameFlatnessAndHarmonicRatio` | internal | `L99` | `5` | `(mono, sampleRate) -> tuple[np.ndarray, np.ndarray, float]` | - |
 | `_measureOutsideNoiseSec` | internal | `L124` | `5` | `(liveMono, sampleRate, musicStartSec, musicEndSec) -> float` | - |
-| `_classifyMusicalBeats` | internal | `L142` | `13` | `(liveMono, synMono, liveSpans, synSpans, sampleRate) -> tuple[np.ndarray, np.ndarray, np.nda...` | - |
-| `_computeLoudnessAxis` | internal | `L170` | `4` | `(liveDb, synDb, valid, beatsPerBar) -> tuple[float, float, float, float, float]` | - |
-| `_smoothContiguousValid` | internal | `L197` | `5` | `(vals, valid) -> np.ndarray` | - |
-| `_computeHairpinSlopeAxis` | internal | `L206` | `13` | `(liveDb, synDb, valid) -> tuple[float, float, int, float, float]` | - |
-| `_computeBeatCqtVectors` | internal | `L238` | `4` | `(mono, spans, valid, sampleRate) -> np.ndarray` | - |
-| `_fold88ToChroma12` | internal | `L265` | `2` | `(vecs88) -> np.ndarray` | - |
-| `_meanRowCosine` | internal | `L272` | `3` | `(a, b, valid) -> float` | - |
-| `_computePitchSpectralAxis` | internal | `L286` | `1` | `(liveMono, synMono, liveSpans, synSpans, valid, sampleRate) -> tuple[float, float]` | - |
-| `_computeTempoAxis` | internal | `L301` | `7` | `(liveSpans, synSpans, valid) -> tuple[float, float]` | - |
-| `evaluateAudioFlowPolar` | **public** | `L316` | `14` | `(liveAudio, synAudio, beatTemposBpm, beatsPerBar, leadInSec, sampleRate, liveBeatTimesSec, h...` | Measure applause-robust 4-axis musical flow parity (`Recovered.wav` vs live `.mp4`/`.m4a`). |
+| `_isBeatContaminated` | internal | `L142` | `12` | `(t0, t1, lDb, sDb, sCalDb, flat, harm, hopSec) -> bool` | - |
+| `_classifyMusicalBeats` | internal | `L157` | `6` | `(liveMono, synMono, liveSpans, synSpans, sampleRate) -> tuple[np.ndarray, np.ndarray, np.nda...` | - |
+| `_computeLoudnessAxis` | internal | `L181` | `4` | `(liveDb, synDb, valid, beatsPerBar) -> tuple[float, float, float, float, float]` | - |
+| `_smoothContiguousValid` | internal | `L208` | `5` | `(vals, valid) -> np.ndarray` | - |
+| `_computeHairpinSlopeAxis` | internal | `L217` | `13` | `(liveDb, synDb, valid) -> tuple[float, float, int, float, float]` | - |
+| `_computeBeatCqtVectors` | internal | `L249` | `4` | `(mono, spans, valid, sampleRate) -> np.ndarray` | - |
+| `_fold88ToChroma12` | internal | `L276` | `2` | `(vecs88) -> np.ndarray` | - |
+| `_meanRowCosine` | internal | `L283` | `3` | `(a, b, valid) -> float` | - |
+| `_computePitchSpectralAxis` | internal | `L297` | `1` | `(liveMono, synMono, liveSpans, synSpans, valid, sampleRate) -> tuple[float, float]` | - |
+| `_unbiasedOnsetAc` | internal | `L312` | `5` | `(oEnv, hiLag) -> np.ndarray \| None` | - |
+| `_firstStrongAcPeak` | internal | `L325` | `7` | `(ac, loLag, hiLag) -> tuple[float, float] \| None` | - |
+| `_estimateAcousticTempoAxis` | internal | `L336` | `15` | `(liveMono, synMono, liveSpans, synSpans, valid, sampleRate) -> tuple[float, float]` | - |
+| `_computeTempoAxis` | internal | `L375` | `7` | `(liveSpans, synSpans, valid) -> tuple[float, float]` | - |
+| `_validateFlowArgs` | internal | `L390` | `6` | `(sampleRate, beatsPerBar, leadInSec) -> tuple[int, int, float]` | - |
+| `evaluateAudioFlowPolar` | **public** | `L400` | `11` | `(liveAudio, synAudio, beatTemposBpm, beatsPerBar, leadInSec, sampleRate, liveBeatTimesSec, h...` | Measure applause-robust 4-axis musical flow parity (`Recovered.wav` vs live `.mp4`/`.m4a`). |
 
 ### `engine/evaluation/EngravingForensicGate.py`
 

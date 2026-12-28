@@ -40,7 +40,7 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `5` module(s) (`SymbolicCatalog.py, GlobalController.py, RoutingPolicy.py, SymbolicLexicon.py, VoicingVelocityShaper.py`)
-- **Graphify Community Membership**: `Community 15`, `Community 24`, `Community 66`, `Community 81`, `Community 112`, `Community 119`, `Community 151`, `Community 191`
+- **Graphify Community Membership**: `Community 15`, `Community 81`, `Community 119`, `Community 191`
 - **Live AST Footprint**: `73` Graphify symbol nodes, `768` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

@@ -74,8 +74,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `2` module(s) (`Schema.py, SchemaBase.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 1`, `Community 4`, `Community 7`, `Community 8`, `Community 14`, `Community 17`, `Community 19`, `Community 20`, `Community 28`, `Community 57`, `Community 66`, `Community 69`, `Community 75`, `Community 83`, `Community 105`, `Community 106`, `Community 107`, `Community 143`, `Community 151`, `Community 155`, `Community 178`, `Community 191`, `Community 197`, `Community 215`
-- **Live AST Footprint**: `62` Graphify symbol nodes, `3861` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 0`, `Community 1`, `Community 7`, `Community 14`, `Community 19`, `Community 24`, `Community 28`, `Community 29`, `Community 40`, `Community 50`, `Community 69`, `Community 70`, `Community 74`, `Community 75`, `Community 79`, `Community 84`, `Community 93`, `Community 110`, `Community 119`, `Community 122`, `Community 150`, `Community 151`, `Community 153`, `Community 158`, `Community 180`, `Community 191`
+- **Live AST Footprint**: `62` Graphify symbol nodes, `3879` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -126,9 +126,9 @@ flowchart LR
 | `engine/synthesis/DynamicMixerSolver.py` | `27` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
 | `engine/calibration/VoiceAllocator.py` | `26` | [12-Voice-Allocator-And-Counterpoint-Splitting](12-Voice-Allocator-And-Counterpoint-Splitting.md) |
 | `engine/dna/ScoreParsers.py` | `26` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
+| `engine/export/ScoreXMLAssembler.py` | `25` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/ropetree/RopeTree.py` | `25` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/dna/CorpusBuilder.py` | `24` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
-| `engine/export/ScoreXMLAssembler.py` | `23` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/ropetree/SliceCandidateProposer.py` | `22` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/spectral/MIDISeed.py` | `21` | [23-MIDI-Seed-Fusion](23-MIDI-Seed-Fusion.md) |
 | `engine/Config.py` | `10` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
@@ -196,8 +196,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Schema.py` | `engine.Schema` | `465` | `9` | `C155` | `3588` | `0` | `19` | `0` / `0` |
-| `engine/SchemaBase.py` | `engine.SchemaBase` | `225` | `9` | `C17` | `273` | `7` | `9` | `2` / `3` |
+| `engine/Schema.py` | `engine.Schema` | `465` | `9` | `C158` | `3606` | `0` | `19` | `0` / `0` |
+| `engine/SchemaBase.py` | `engine.SchemaBase` | `225` | `9` | `C151` | `273` | `7` | `9` | `2` / `3` |
 
 ### `engine/Schema.py`
 

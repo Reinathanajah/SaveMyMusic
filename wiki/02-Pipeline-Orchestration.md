@@ -61,7 +61,7 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `4` module(s) (`Pipeline.py, PipelineFrontend.py, PipelineRMSExport.py, PipelineRefinement.py`)
-- **Graphify Community Membership**: `Community 8`, `Community 9`, `Community 29`, `Community 40`, `Community 191`, `Community 197`
+- **Graphify Community Membership**: `Community 9`, `Community 19`, `Community 29`, `Community 37`, `Community 40`, `Community 70`, `Community 113`, `Community 191`
 - **Live AST Footprint**: `50` Graphify symbol nodes, `804` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -191,8 +191,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Pipeline.py` | `engine.Pipeline` | `265` | `11` | `C197` | `165` | `0` | `0` | `6` / `1` |
-| `engine/PipelineFrontend.py` | `engine.PipelineFrontend` | `498` | `13` | `C29` | `270` | `0` | `2` | `4` / `10` |
+| `engine/Pipeline.py` | `engine.Pipeline` | `265` | `11` | `C70` | `165` | `0` | `0` | `6` / `1` |
+| `engine/PipelineFrontend.py` | `engine.PipelineFrontend` | `500` | `13` | `C29` | `270` | `0` | `2` | `4` / `10` |
 | `engine/PipelineRMSExport.py` | `engine.PipelineRMSExport` | `525` | `9` | `C191` | `210` | `3` | `1` | `5` / `6` |
 | `engine/PipelineRefinement.py` | `engine.PipelineRefinement` | `313` | `11` | `C9` | `159` | `2` | `1` | `1` / `8` |
 
@@ -255,7 +255,7 @@ flowchart LR
 | `_runNmfRopetreeFrontend` | internal | `L318` | `11` | `(audio, sr, structure, preset, store, prior, cfg, codecProfile, effectiveDynKey, effectiveRu...` | - |
 | `runFrontendStage` | **public** | `L395` | `13` | `(audio, sr, structure, preset, store, prior, hallProf, routingPlan, cfg, codecProfile, effec...` | - |
 | `_resolveUniversePath` | internal | `L448` | `6` | `(cfg, preset, soloPianoMode) -> Path` | - |
-| `runDnaBridgeStage` | **public** | `L461` | `8` | `(graph, preset, prior, cfg, audio, sr, store, effectiveDynKey, pieceStem, soloPianoMode, cod...` | - |
+| `runDnaBridgeStage` | **public** | `L461` | `9` | `(graph, preset, prior, cfg, audio, sr, store, effectiveDynKey, pieceStem, soloPianoMode, cod...` | - |
 
 ### `engine/PipelineRMSExport.py`
 

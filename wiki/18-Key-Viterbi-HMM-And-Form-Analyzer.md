@@ -35,8 +35,8 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `2` module(s) (`FormAnalyzer.py, KeyDetector.py`)
-- **Graphify Community Membership**: `Community 75`, `Community 76`, `Community 180`
-- **Live AST Footprint**: `50` Graphify symbol nodes, `476` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 7`, `Community 75`, `Community 76`, `Community 150`
+- **Live AST Footprint**: `51` Graphify symbol nodes, `483` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -109,6 +109,7 @@ flowchart LR
 | `tests/test_s12_coupled_graph_runner.py` | `3` |
 | `tests/test_sprint7_hand_articulation_populis_key.py` | `3` |
 | `tests/test_structure.py` | `3` |
+| `tests/test_wave1_t1_t4_bugfixes.py` | `3` |
 | `tests/test_bar_grid_ssot.py` | `2` |
 | `tests/test_meter_tempo_map_unit.py` | `2` |
 
@@ -116,7 +117,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/FormAnalyzer.py` | `engine.structure.FormAnalyzer` | `502` | `15` | `C75` | `310` | `5` | `0` | `2` / `30` |
+| `engine/structure/FormAnalyzer.py` | `engine.structure.FormAnalyzer` | `513` | `15` | `C75` | `317` | `5` | `0` | `2` / `31` |
 | `engine/structure/KeyDetector.py` | `engine.structure.KeyDetector` | `453` | `15` | `C76` | `166` | `8` | `0` | `3` / `13` |
 
 ### `engine/structure/FormAnalyzer.py`
@@ -160,13 +161,14 @@ flowchart LR
 | `_scanExtremeSingleBeat8vb` | internal | `L323` | `12` | `(clusters, instId, existing, graph, spb, effMaxSafeLow) -> list[OctaveShiftEvent]` | - |
 | `detectOctaveShifts` | **public** | `L342` | `7` | `(graph, preset, highTriggerMidi, highSustainMidi, lowTriggerMidi, lowSustainMidi, minNotes,...` | Detect publication-grade 8va/8vb spans plus 1-beat extreme-ledger (>=95 / <=27) tiers. |
 | `_addFormMarker` | internal | `L371` | `2` | `(markers, seenKeys, totalMeasures, mNum, mType, label, placement) -> None` | - |
-| `_localPrevBeatMedian` | internal | `L382` | `4` | `(bts, bStart, bEnd) -> float \| None` | - |
-| `_hasPreTransitionFermata` | internal | `L388` | `4` | `(graph, prevM, beatsPerBar) -> bool` | - |
-| `_detectInteriorPhraseFermatas` | internal | `L397` | `15` | `(graph, beatsPerBar, markers, seenKeys, totalMeasures) -> None` | - |
-| `_detectTempoBoundaryMarkers` | internal | `L418` | `6` | `(graph, markers, seenKeys, totalMeasures) -> None` | - |
-| `_detectSsmRepeatMarkers` | internal | `L434` | `9` | `(ssm, totalMeasures, markers, seenKeys) -> None` | - |
-| `_detectOrchestralRehearsalMarkers` | internal | `L457` | `11` | `(ssm, totalMeasures, markers, seenKeys) -> None` | - |
-| `analyzeMusicalForm` | **public** | `L480` | `8` | `(graph, preset, stateTensor) -> tuple[list[FormMarkerEvent], list[OctaveShiftEvent]]` | Unit 1F Form Analyzer: double/final barlines, relative fermatas, SSM repeats/voltas, rehearsal marks, and 8va/8vb. |
+| `_localPrevBeatMedian` | internal | `L382` | `6` | `(bts, bStart, bEnd, excludePenultimate) -> float \| None` | - |
+| `_hasPreTransitionFermata` | internal | `L389` | `4` | `(graph, prevM, beatsPerBar) -> bool` | - |
+| `_countBarAttackClusters` | internal | `L398` | `6` | `(realOnsets, t0, t1) -> int` | - |
+| `_detectInteriorPhraseFermatas` | internal | `L403` | `12` | `(graph, beatsPerBar, markers, seenKeys, totalMeasures) -> None` | - |
+| `_detectTempoBoundaryMarkers` | internal | `L425` | `6` | `(graph, markers, seenKeys, totalMeasures) -> None` | - |
+| `_detectSsmRepeatMarkers` | internal | `L441` | `9` | `(ssm, totalMeasures, markers, seenKeys) -> None` | - |
+| `_detectOrchestralRehearsalMarkers` | internal | `L464` | `11` | `(ssm, totalMeasures, markers, seenKeys) -> None` | - |
+| `analyzeMusicalForm` | **public** | `L487` | `9` | `(graph, preset, stateTensor, emitPlaybackRepeats) -> tuple[list[FormMarkerEvent], list[Octav...` | Unit 1F Form Analyzer: double/final barlines, relative fermatas, optional SSM repeats, rehearsal marks, and 8va/8vb. |
 
 ### `engine/structure/KeyDetector.py`
 

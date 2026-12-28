@@ -125,8 +125,8 @@ $$
 
 - **Architectural Layer**: **Layer 2.5: Coupled 3-Way Bus**
 - **Owned Tree Nodes**: `16` module(s) (`AcousticGrayZoneOracle.py, CoupledGraphRunner.py, DampedBeliefReinforcement.py, GapMotifWitness.py, PosteriorAttributeFuser.py, RedNoteSlotOverlay.py, ScoreMotifGraph.py, StateTensor.py, TranskunCacheBridge.py, UrtextArbitrator.py, UrtextDiffIO.py, UrtextIdiomPriors.py, UrtextTrackBuilder.py, YourMT3CacheBridge.py, YourMT3LogitController.py, __init__.py`)
-- **Graphify Community Membership**: `Community 7`, `Community 11`, `Community 14`, `Community 20`, `Community 21`, `Community 34`, `Community 37`, `Community 54`, `Community 67`, `Community 74`, `Community 79`, `Community 97`, `Community 99`, `Community 107`, `Community 119`, `Community 120`, `Community 125`, `Community 126`, `Community 134`, `Community 135`, `Community 149`, `Community 196`
-- **Live AST Footprint**: `392` Graphify symbol nodes, `3865` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 7`, `Community 11`, `Community 14`, `Community 21`, `Community 31`, `Community 34`, `Community 35`, `Community 47`, `Community 54`, `Community 56`, `Community 66`, `Community 67`, `Community 74`, `Community 79`, `Community 84`, `Community 97`, `Community 99`, `Community 119`, `Community 126`, `Community 129`, `Community 134`, `Community 149`, `Community 197`
+- **Live AST Footprint**: `392` Graphify symbol nodes, `3868` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -345,6 +345,7 @@ flowchart LR
 | `tests/test_populis_consensus_unit.py` | `3` |
 | `tests/test_s09_5a_forensic_repairs.py` | `3` |
 | `tests/test_synthesis_lazy_exports.py` | `3` |
+| `tests/test_wave2_t2_t3_t5a_bugfixes.py` | `3` |
 | `tests/test_cp4d_w6_matrix_wiring_and_forensic_gate.py` | `2` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
@@ -352,21 +353,21 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/coupled/AcousticGrayZoneOracle.py` | `engine.coupled.AcousticGrayZoneOracle` | `354` | `15` | `C149` | `180` | `13` | `1` | `1` / `17` |
-| `engine/coupled/CoupledGraphRunner.py` | `engine.coupled.CoupledGraphRunner` | `521` | `12` | `C120` | `272` | `5` | `2` | `2` / `11` |
-| `engine/coupled/DampedBeliefReinforcement.py` | `engine.coupled.DampedBeliefReinforcement` | `502` | `15` | `C67` | `296` | `6` | `2` | `5` / `20` |
+| `engine/coupled/CoupledGraphRunner.py` | `engine.coupled.CoupledGraphRunner` | `521` | `12` | `C197` | `272` | `5` | `2` | `2` / `11` |
+| `engine/coupled/DampedBeliefReinforcement.py` | `engine.coupled.DampedBeliefReinforcement` | `502` | `15` | `C129` | `296` | `6` | `2` | `5` / `20` |
 | `engine/coupled/GapMotifWitness.py` | `engine.coupled.GapMotifWitness` | `540` | `15` | `C21` | `329` | `9` | `3` | `1` / `31` |
 | `engine/coupled/PosteriorAttributeFuser.py` | `engine.coupled.PosteriorAttributeFuser` | `540` | `14` | `C54` | `231` | `5` | `1` | `6` / `16` |
 | `engine/coupled/RedNoteSlotOverlay.py` | `engine.coupled.RedNoteSlotOverlay` | `525` | `15` | `C79` | `271` | `5` | `3` | `2` / `26` |
 | `engine/coupled/ScoreMotifGraph.py` | `engine.coupled.ScoreMotifGraph` | `547` | `12` | `C34` | `277` | `1` | `1` | `4` / `20` |
-| `engine/coupled/StateTensor.py` | `engine.coupled.StateTensor` | `460` | `11` | `C120` | `456` | `3` | `7` | `1` / `4` |
-| `engine/coupled/TranskunCacheBridge.py` | `engine.coupled.TranskunCacheBridge` | `548` | `13` | `C74` | `238` | `3` | `1` | `4` / `21` |
+| `engine/coupled/StateTensor.py` | `engine.coupled.StateTensor` | `460` | `11` | `C197` | `456` | `3` | `7` | `1` / `4` |
+| `engine/coupled/TranskunCacheBridge.py` | `engine.coupled.TranskunCacheBridge` | `549` | `13` | `C74` | `241` | `3` | `1` | `4` / `21` |
 | `engine/coupled/UrtextArbitrator.py` | `engine.coupled.UrtextArbitrator` | `355` | `13` | `C97` | `187` | `0` | `0` | `1` / `17` |
 | `engine/coupled/UrtextDiffIO.py` | `engine.coupled.UrtextDiffIO` | `143` | `9` | `C7` | `88` | `3` | `1` | `2` / `7` |
 | `engine/coupled/UrtextIdiomPriors.py` | `engine.coupled.UrtextIdiomPriors` | `247` | `13` | `C97` | `153` | `3` | `3` | `3` / `9` |
 | `engine/coupled/UrtextTrackBuilder.py` | `engine.coupled.UrtextTrackBuilder` | `458` | `12` | `C7` | `302` | `5` | `0` | `1` / `28` |
 | `engine/coupled/YourMT3CacheBridge.py` | `engine.coupled.YourMT3CacheBridge` | `545` | `13` | `C11` | `277` | `7` | `1` | `6` / `21` |
-| `engine/coupled/YourMT3LogitController.py` | `engine.coupled.YourMT3LogitController` | `497` | `13` | `C20` | `267` | `5` | `4` | `4` / `17` |
-| `engine/coupled/__init__.py` | `engine.coupled` | `65` | `0` | `C54` | `41` | `0` | `0` | `0` / `0` |
+| `engine/coupled/YourMT3LogitController.py` | `engine.coupled.YourMT3LogitController` | `497` | `13` | `C35` | `267` | `5` | `4` | `4` / `17` |
+| `engine/coupled/__init__.py` | `engine.coupled` | `65` | `0` | `C74` | `41` | `0` | `0` | `0` / `0` |
 
 ### `engine/coupled/AcousticGrayZoneOracle.py`
 
@@ -1087,12 +1088,12 @@ flowchart LR
 | `_insertNoteChronological` | internal | `L364` | `12` | `(track, ev) -> None` | Insert an out-of-order earlier note while keeping `track` strictly chronological and non-overlapping. |
 | `_mergeContinuationAttrs` | internal | `L388` | `3` | `(dstEv, srcEv) -> None` | - |
 | `_mergePitchedSegmentEvent` | internal | `L399` | `13` | `(track, ev) -> None` | - |
-| `_mergeSegmentNotes` | internal | `L429` | `3` | `(eventsByType, segNotes, beginTime) -> None` | Shift segment notes by `beginTime` and stitch 8s boundaries preserving chronology and sustained spans. |
-| `_resolveOverlappingPreservingPosteriors` | internal | `L440` | `10` | `(rawEvents) -> list[Note]` | Run `resolveOverlapping` while guaranteeing dynamic posterior attributes survive note cloning. |
-| `_eventsToPosteriorRecords` | internal | `L459` | `6` | `(eventsAll) -> list[NotePosteriorRecord]` | - |
-| `_closeAndClampTrackEvents` | internal | `L477` | `7` | `(eventsByType, audioDurationSec) -> list[Note]` | - |
-| `_recordSegmentState` | internal | `L490` | `3` | `(stateTensor, fullFrameS0, segIdx, bundle, beginTime, startPos, hopSec) -> None` | - |
-| `transcribeWithCacheAndPosteriors` | **public** | `L500` | `11` | `(model, x, stateTensor, computeMarginals, deltaScoreBySeg, velocityCriterion, timeScale) ->...` | First-End-Read Transkun V2 transcription with `< 1e-5` parity, `hPreUp` caching, and calibrated posteriors. |
+| `_mergeSegmentNotes` | internal | `L430` | `3` | `(eventsByType, segNotes, beginTime) -> None` | Shift segment notes by `beginTime` and stitch 8s boundaries preserving chronology and sustained spans. |
+| `_resolveOverlappingPreservingPosteriors` | internal | `L441` | `10` | `(rawEvents) -> list[Note]` | Run `resolveOverlapping` while guaranteeing dynamic posterior attributes survive note cloning. |
+| `_eventsToPosteriorRecords` | internal | `L460` | `6` | `(eventsAll) -> list[NotePosteriorRecord]` | - |
+| `_closeAndClampTrackEvents` | internal | `L478` | `7` | `(eventsByType, audioDurationSec) -> list[Note]` | - |
+| `_recordSegmentState` | internal | `L491` | `3` | `(stateTensor, fullFrameS0, segIdx, bundle, beginTime, startPos, hopSec) -> None` | - |
+| `transcribeWithCacheAndPosteriors` | **public** | `L501` | `11` | `(model, x, stateTensor, computeMarginals, deltaScoreBySeg, velocityCriterion, timeScale) ->...` | First-End-Read Transkun V2 transcription with `< 1e-5` parity, `hPreUp` caching, and calibrated posteriors. |
 
 ### `engine/coupled/UrtextArbitrator.py`
 

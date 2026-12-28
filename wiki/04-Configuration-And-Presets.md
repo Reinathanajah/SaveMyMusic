@@ -54,8 +54,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Config.py`)
-- **Graphify Community Membership**: `Community 4`, `Community 10`, `Community 16`, `Community 17`, `Community 18`, `Community 19`, `Community 52`, `Community 78`, `Community 107`, `Community 130`, `Community 165`, `Community 180`, `Community 197`
-- **Live AST Footprint**: `35` Graphify symbol nodes, `1847` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 4`, `Community 16`, `Community 19`, `Community 20`, `Community 29`, `Community 37`, `Community 40`, `Community 46`, `Community 70`, `Community 87`, `Community 90`, `Community 150`, `Community 191`
+- **Live AST Footprint**: `35` Graphify symbol nodes, `1858` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -157,7 +157,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Config.py` | `engine.Config` | `460` | `13` | `C197` | `1847` | `6` | `11` | `4` / `5` |
+| `engine/Config.py` | `engine.Config` | `461` | `13` | `C29` | `1858` | `6` | `11` | `4` / `5` |
 
 ### `engine/Config.py`
 
@@ -312,15 +312,16 @@ flowchart LR
 | `autoFetchExternal` | `bool` | `True` |
 | `downloadLiveAudio` | `bool` | `True` |
 | `enableDnaBridge` | `bool` | `True` |
+| `allowedStyles` | `list[str] \| None` | `None` |
 | `vebCandidateRadius` | `int` | `Field(default=24, ge=1)` |
 | `topKMatches` | `int` | `Field(default=8, ge=1)` |
 | `_ownerRef` | `_OwnerRef \| None` | `PrivateAttr(default=None)` |
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__setattr__` | **public** | `L380` | `5` | `(name, value) -> None` | - |
+| `__setattr__` | **public** | `L381` | `5` | `(name, value) -> None` | - |
 
-##### `ExportConfig(CamelModel)` (`L389`)
+##### `ExportConfig(CamelModel)` (`L390`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -334,7 +335,7 @@ flowchart LR
 | `acousticStageBaseline` | `Literal['berlin_philharmonie', 'live_matched']` | `'berlin_philharmonie'` |
 | `externalVst3PluginPath` | `Path \| None` | `None` |
 
-##### `EngineConfig(CamelModel)` (`L401`)
+##### `EngineConfig(CamelModel)` (`L402`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -355,10 +356,10 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_validateCrossConfig` | internal | `L418` | `8` | `() -> EngineConfig` | - |
-| `_bindCodecSync` | internal | `L446` | `1` | `() -> None` | - |
-| `__deepcopy__` | **public** | `L451` | `1` | `(memo) -> EngineConfig` | - |
-| `model_copy` | **public** | `L456` | `2` | `(*, update, deep) -> EngineConfig` | - |
+| `_validateCrossConfig` | internal | `L419` | `8` | `() -> EngineConfig` | - |
+| `_bindCodecSync` | internal | `L447` | `1` | `() -> None` | - |
+| `__deepcopy__` | **public** | `L452` | `1` | `(memo) -> EngineConfig` | - |
+| `model_copy` | **public** | `L457` | `2` | `(*, update, deep) -> EngineConfig` | - |
 
 #### All Functions (Public API + Internal Helpers)
 

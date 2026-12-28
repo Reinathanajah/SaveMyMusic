@@ -24,7 +24,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`OrnamentPromoter.py, RhythmQuantizer.py`)
-- **Graphify Community Membership**: `Community 28`, `Community 107`, `Community 151`
+- **Graphify Community Membership**: `Community 28`, `Community 180`
 - **Live AST Footprint**: `55` Graphify symbol nodes, `470` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -114,7 +114,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/conductor/OrnamentPromoter.py` | `engine.conductor.OrnamentPromoter` | `531` | `14` | `C28` | `194` | `2` | `0` | `1` / `30` |
-| `engine/conductor/RhythmQuantizer.py` | `engine.conductor.RhythmQuantizer` | `540` | `15` | `C107` | `276` | `1` | `1` | `2` / `19` |
+| `engine/conductor/RhythmQuantizer.py` | `engine.conductor.RhythmQuantizer` | `540` | `15` | `C180` | `276` | `1` | `1` | `2` / `19` |
 
 ### `engine/conductor/OrnamentPromoter.py`
 
