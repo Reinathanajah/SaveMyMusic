@@ -34,8 +34,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `3` module(s) (`PopulisConsensus.py, RMSGainCalibrator.py, RmsEnvelopeMetrics.py`)
-- **Graphify Community Membership**: `Community 43`, `Community 121`, `Community 133`, `Community 162`
-- **Live AST Footprint**: `53` Graphify symbol nodes, `480` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 43`, `Community 133`
+- **Live AST Footprint**: `54` Graphify symbol nodes, `484` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -115,7 +115,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/conductor/PopulisConsensus.py` | `engine.conductor.PopulisConsensus` | `547` | `15` | `C43` | `237` | `2` | `1` | `0` / `26` |
-| `engine/conductor/RMSGainCalibrator.py` | `engine.conductor.RMSGainCalibrator` | `336` | `15` | `C133` | `129` | `0` | `0` | `1` / `11` |
+| `engine/conductor/RMSGainCalibrator.py` | `engine.conductor.RMSGainCalibrator` | `340` | `15` | `C133` | `133` | `0` | `0` | `1` / `12` |
 | `engine/conductor/RmsEnvelopeMetrics.py` | `engine.conductor.RmsEnvelopeMetrics` | `215` | `15` | `C133` | `114` | `0` | `1` | `1` / `9` |
 
 ### `engine/conductor/PopulisConsensus.py`
@@ -182,15 +182,16 @@ flowchart LR
 | `_buildAlignedBeatSpans` | internal | `L39` | `7` | `(graph, nBeats) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]` | - |
 | `_computeBlendedBeatRms` | internal | `L64` | `5` | `(aLive, bSyn, liveSpans, synSpans, beatsPerBar, sampleRate) -> tuple[np.ndarray, np.ndarray]` | - |
 | `_printedBarDynsFromNotes` | internal | `L88` | `10` | `(graph, beatsPerBar, nBars) -> list[str]` | - |
-| `_stepCalibratedBeatRank` | internal | `L111` | `15` | `(k, p1Idx, prevIdx, tgtDb, errVal, cShift, loB, hiB, isBreak, isSlowOrSparse, lastChgBeat, l...` | - |
-| `_resolveNeutralPass1Idx` | internal | `L145` | `5` | `(k, p1Lv, p1Dyns, p1Idx, prevIdx, loB, hiB, isBreak, lastChgBeat) -> int` | - |
-| `_resolveCalibratedBeatIdx` | internal | `L155` | `11` | `(k, p1Lv, p1Dyns, p1Idx, prevIdx, targetDb, errDb, cShift, isActive, loB, hiB, isBreak, isSp...` | - |
-| `_quantizeCalibratedLadder` | internal | `L176` | `7` | `(graph, targets, effErr, active, breakBeats, levelDbs, cShift, hysteresisDb, beatsPerBar, pr...` | - |
-| `_extractBreakBeatsFromReport` | internal | `L215` | `11` | `(gcRep, beatsPerBar, nBeats) -> tuple[set[int], list[int]]` | - |
-| `_smoothActiveError` | internal | `L226` | `4` | `(errDb, active, cuts, sigmaSmooth) -> np.ndarray` | Smooth active-beat error segments without bleeding 0.0 from adjacent silent beats. |
-| `_syncInstrumentDynamics` | internal | `L240` | `3` | `(byInst, newDyns) -> dict[str, list[str]]` | - |
-| `_computeHeadroomShiftDb` | internal | `L246` | `2` | `(actT, table) -> float` | - |
-| `calibrateBeatDynamicsClosedLoopRms` | **public** | `L252` | `14` | `(graph, liveAudio, synAudio, preset, sampleRate, damping, deadbandDb, hysteresisDb, sigmaSmo...` | Sprint 10 (`F25`) 1-Pass Deadband Closed-Loop Bar/Beat RMS Calibration against real MS4 WAV. |
+| `_minCalibDwellBeats` | internal | `L111` | `2` | `(errVal) -> int` | - |
+| `_stepCalibratedBeatRank` | internal | `L115` | `15` | `(k, p1Idx, prevIdx, tgtDb, errVal, cShift, loB, hiB, isBreak, isSlowOrSparse, lastChgBeat, l...` | - |
+| `_resolveNeutralPass1Idx` | internal | `L149` | `5` | `(k, p1Lv, p1Dyns, p1Idx, prevIdx, loB, hiB, isBreak, lastChgBeat) -> int` | - |
+| `_resolveCalibratedBeatIdx` | internal | `L159` | `11` | `(k, p1Lv, p1Dyns, p1Idx, prevIdx, targetDb, errDb, cShift, isActive, loB, hiB, isBreak, isSp...` | - |
+| `_quantizeCalibratedLadder` | internal | `L180` | `7` | `(graph, targets, effErr, active, breakBeats, levelDbs, cShift, hysteresisDb, beatsPerBar, pr...` | - |
+| `_extractBreakBeatsFromReport` | internal | `L219` | `11` | `(gcRep, beatsPerBar, nBeats) -> tuple[set[int], list[int]]` | - |
+| `_smoothActiveError` | internal | `L230` | `4` | `(errDb, active, cuts, sigmaSmooth) -> np.ndarray` | Smooth active-beat error segments without bleeding 0.0 from adjacent silent beats. |
+| `_syncInstrumentDynamics` | internal | `L244` | `3` | `(byInst, newDyns) -> dict[str, list[str]]` | - |
+| `_computeHeadroomShiftDb` | internal | `L250` | `2` | `(actT, table) -> float` | - |
+| `calibrateBeatDynamicsClosedLoopRms` | **public** | `L256` | `14` | `(graph, liveAudio, synAudio, preset, sampleRate, damping, deadbandDb, hysteresisDb, sigmaSmo...` | Sprint 10 (`F25`) 1-Pass Deadband Closed-Loop Bar/Beat RMS Calibration against real MS4 WAV. |
 
 ### `engine/conductor/RmsEnvelopeMetrics.py`
 

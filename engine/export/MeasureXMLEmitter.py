@@ -243,7 +243,7 @@ def _emitWedgeAndDynGroup(
             _emitVisibleDyn(ctx, emitDyn)
             dynEmitted = True
         if emitHiddenDyn:
-            _maybeEmitHiddenPlaybackDyn(ctx, wDiv, None if bool(wHid) else (emitDyn if dynEmitted else None), offsetDivs=offsetDivs)
+            _maybeEmitHiddenPlaybackDyn(ctx, wDiv, emitDyn if (not wHid or wDiv == posDiv) else None, offsetDivs=offsetDivs)
         ctx.emitTransientDynsUpTo(wDiv, printedAtDiv=dynEmitted)
         if ctx.activeWedgeState is not None and ctx.activeWedgeState[0]:
             continue

@@ -296,7 +296,9 @@ def _stepSingleInverseBeat(
 ) -> tuple[int, int, int, bool]:
     if isBreak:
         return bestIdx, int(seenActive and bestIdx != curIdx), k, True
-    if (k - lastChgBeat) >= 8 and abs(req1noteDb - float(levelDbs[curIdx])) >= effHyst and bestIdx != curIdx:
+    gapDb = abs(req1noteDb - float(levelDbs[curIdx]))
+    dwell = 2 if gapDb >= max(5.0, 1.5 * effHyst) else 8
+    if (k - lastChgBeat) >= dwell and gapDb >= effHyst and bestIdx != curIdx:
         nxt = max(loB, min(hiB, curIdx + int(np.clip(bestIdx - curIdx, -2, 2))))
         return nxt, 1, k, seenActive
     clamped = max(loB, min(hiB, curIdx))
@@ -446,7 +448,7 @@ def _computeRawPrintedRanks(
     activeRms = barRmsDb[:nBars][activeMask]
     rmsSrc = activeRms if len(activeRms) >= 2 else barRmsDb[:nBars]
     rmsP10, rmsP95 = float(np.percentile(rmsSrc, 10)), float(np.percentile(rmsSrc, 95))
-    rmsTrust, rmsSpan = float(np.clip((rmsP95 - rmsP10 - 1.5) / 3.5, 0.0, 1.0)), max(3.0, rmsP95 - rmsP10)
+    rmsTrust, rmsSpan = float(np.clip((rmsP95 - rmsP10 - 6.0) / 18.0, 0.0, 1.0)), max(3.0, rmsP95 - rmsP10)
 
     activeVels = barPeakVel[:nBars][activeMask]
     velP03, velP95 = (
@@ -454,7 +456,7 @@ def _computeRawPrintedRanks(
         if len(activeVels) >= 4
         else (42.0, 112.0)
     )
-    velTrust, velSpan = float(np.clip((velP95 - velP03 - 10.0) / 20.0, 0.0, 1.0)), max(12.0, velP95 - velP03)
+    velTrust, velSpan = float(np.clip((velP95 - velP03 - 15.0) / 50.0, 0.0, 1.0)), max(12.0, velP95 - velP03)
     isQuietTrack = rmsP95 < -28.0
     if isQuietTrack:
         velTrust *= float(np.clip((rmsP95 + 38.0) / 10.0, 0.0, 1.0))

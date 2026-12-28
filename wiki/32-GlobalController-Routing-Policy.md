@@ -40,8 +40,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `5` module(s) (`SymbolicCatalog.py, GlobalController.py, RoutingPolicy.py, SymbolicLexicon.py, VoicingVelocityShaper.py`)
-- **Graphify Community Membership**: `Community 15`, `Community 81`, `Community 119`, `Community 191`
-- **Live AST Footprint**: `73` Graphify symbol nodes, `768` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 0`, `Community 9`, `Community 15`, `Community 54`, `Community 69`, `Community 81`, `Community 87`, `Community 119`, `Community 153`, `Community 166`, `Community 169`
+- **Live AST Footprint**: `75` Graphify symbol nodes, `782` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -63,7 +63,7 @@ flowchart LR
     OW_engine_conductor_VoicingVelocityShaper_py["VoicingVelocityShaper.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (68)"]
+    DN_engine_Schema_py["Schema.py (70)"]
     DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (16)"]
     DN_engine_conductor_TempoWaveSmoother_py["TempoWaveSmoother.py (13)"]
     DN_engine_synthesis_SphereManifold_py["SphereManifold.py (11)"]
@@ -119,7 +119,7 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `68` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `70` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/structure/BarGridSSOT.py` | `16` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/conductor/TempoWaveSmoother.py` | `13` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/synthesis/SphereManifold.py` | `11` | [37-Sphere-Emotional-Manifold](37-Sphere-Emotional-Manifold.md) |
@@ -153,6 +153,7 @@ flowchart LR
 | `tests/test_s13_wp_n5b_fixes_and_hygiene.py` | `3` |
 | `tests/test_urtext_arbitrator_unit.py` | `3` |
 | `tests/test_urtext_track_builder_unit.py` | `3` |
+| `tests/test_wave3_risk_cleansing.py` | `3` |
 | `tests/test_dna_part_d.py` | `2` |
 | `tests/test_sprint10_dna_byok_closedloop_rms.py` | `2` |
 | `tests/test_cp4d_w7b_dynamics_spelling_clefs_hand.py` | `1` |
@@ -170,7 +171,7 @@ flowchart LR
 | `engine/SymbolicCatalog.py` | `engine.SymbolicCatalog` | `338` | `12` | `C15` | `84` | `10` | `1` | `6` / `3` |
 | `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `390` | `13` | `C119` | `231` | `0` | `1` | `1` / `10` |
 | `engine/conductor/RoutingPolicy.py` | `engine.conductor.RoutingPolicy` | `423` | `12` | `C81` | `179` | `11` | `1` | `2` / `14` |
-| `engine/conductor/SymbolicLexicon.py` | `engine.conductor.SymbolicLexicon` | `468` | `14` | `C15` | `190` | `3` | `2` | `3` / `15` |
+| `engine/conductor/SymbolicLexicon.py` | `engine.conductor.SymbolicLexicon` | `497` | `15` | `C15` | `204` | `3` | `2` | `3` / `17` |
 | `engine/conductor/VoicingVelocityShaper.py` | `engine.conductor.VoicingVelocityShaper` | `191` | `15` | `C119` | `84` | `0` | `0` | `0` / `9` |
 
 ### `engine/SymbolicCatalog.py`
@@ -385,13 +386,15 @@ flowchart LR
 | `_meanChordPolyphony` | internal | `L234` | `5` | `(bn) -> float` | - |
 | `_computeSingleBarFeat6d` | internal | `L247` | `13` | `(bn, dur, b0, b1, nStaves, fallbackBpm, beatBpms, excCurveLDyn) -> list[float]` | - |
 | `_extractBarFeatures6d` | internal | `L275` | `12` | `(graph, barBounds, excCurveLDyn) -> tuple[np.ndarray, list[str], set[int]]` | - |
-| `_detectMultibarDynamicTexts` | internal | `L313` | `14` | `(graph, barBounds) -> list[tuple[int, str]]` | Emit italic `cresc.` / `dim.` text for continuous monotone ramps or chained Gould sub-wedges spanning >= 3 bars. |
-| `_detectATempoResumptions` | internal | `L342` | `14` | `(graph, barBounds) -> list[TempoCurveEvent]` | Emit `a tempo` when tempo cleanly resumes after a `rit.`/`rall.` transition. |
-| `_selectLeadInstrumentId` | internal | `L370` | `2` | `(preset) -> str` | - |
-| `_mergeWave10aExpressions` | internal | `L374` | `9` | `(existing, leadId, spans, multibarTexts) -> list[ExpressionEvent]` | - |
-| `syncMultibarDynamicTexts` | **public** | `L393` | `8` | `(graph, preset) -> CandidateNoteGraph` | Re-synchronize multi-bar `cresc.`/`dim.` text directives after Wave-11 RMS hairpin calibration. |
-| `_extractBarDynamicRanks` | internal | `L413` | `8` | `(graph, barBounds) -> list[float]` | - |
-| `applySymbolicLexiconWave10a` | **public** | `L432` | `14` | `(graph, preset, songDna, stateTensor) -> tuple[CandidateNoteGraph, SymbolicRegimeLedger]` | Wave-10a feed-forward ABRSM Symbolic Lexicon pass (Lagrangian DP + multi-bar text + a tempo). |
+| `_collectBarDynRanks` | internal | `L313` | `5` | `(graph, t0, t1) -> list[tuple[float, float]]` | - |
+| `_multibarDynamicContradicts` | internal | `L325` | `11` | `(graph, barBounds, m0, m1, wType) -> bool` | - |
+| `_detectMultibarDynamicTexts` | internal | `L342` | `15` | `(graph, barBounds) -> list[tuple[int, str]]` | Emit italic `cresc.` / `dim.` text for continuous monotone ramps or chained Gould sub-wedges spanning >= 3 bars. |
+| `_detectATempoResumptions` | internal | `L371` | `14` | `(graph, barBounds) -> list[TempoCurveEvent]` | Emit `a tempo` when tempo cleanly resumes after a `rit.`/`rall.` transition. |
+| `_selectLeadInstrumentId` | internal | `L399` | `2` | `(preset) -> str` | - |
+| `_mergeWave10aExpressions` | internal | `L403` | `9` | `(existing, leadId, spans, multibarTexts) -> list[ExpressionEvent]` | - |
+| `syncMultibarDynamicTexts` | **public** | `L422` | `8` | `(graph, preset) -> CandidateNoteGraph` | Re-synchronize multi-bar `cresc.`/`dim.` text directives after Wave-11 RMS hairpin calibration. |
+| `_extractBarDynamicRanks` | internal | `L442` | `8` | `(graph, barBounds) -> list[float]` | - |
+| `applySymbolicLexiconWave10a` | **public** | `L461` | `14` | `(graph, preset, songDna, stateTensor) -> tuple[CandidateNoteGraph, SymbolicRegimeLedger]` | Wave-10a feed-forward ABRSM Symbolic Lexicon pass (Lagrangian DP + multi-bar text + a tempo). |
 
 ### `engine/conductor/VoicingVelocityShaper.py`
 

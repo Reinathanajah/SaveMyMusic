@@ -30,7 +30,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `5` module(s) (`AcousticBleedAndEchoSanitizer.py, DamperOffsetRefiner.py, DualBandInterpolator.py, EigenNewton.py, PedalCleaner.py`)
-- **Graphify Community Membership**: `Community 39`, `Community 48`, `Community 122`, `Community 143`, `Community 152`, `Community 169`, `Community 179`, `Community 215`
+- **Graphify Community Membership**: `Community 39`, `Community 48`, `Community 122`, `Community 143`, `Community 151`, `Community 152`, `Community 215`
 - **Live AST Footprint**: `99` Graphify symbol nodes, `854` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

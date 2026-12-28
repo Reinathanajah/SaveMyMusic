@@ -37,7 +37,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`EigenModels.py, HotSpectralDB.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 9`, `Community 32`, `Community 46`, `Community 58`, `Community 122`, `Community 149`
+- **Graphify Community Membership**: `Community 6`, `Community 32`, `Community 57`, `Community 58`, `Community 122`, `Community 149`, `Community 211`
 - **Live AST Footprint**: `34` Graphify symbol nodes, `445` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

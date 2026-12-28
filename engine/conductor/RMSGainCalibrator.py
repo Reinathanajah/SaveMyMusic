@@ -108,6 +108,10 @@ def _printedBarDynsFromNotes(graph: CandidateNoteGraph, beatsPerBar: int, nBars:
     return out
 
 
+def _minCalibDwellBeats(errVal: float) -> int:
+    return 4 if abs(errVal) >= 4.0 else 8
+
+
 def _stepCalibratedBeatRank(
     k: int,
     p1Idx: int,
@@ -133,7 +137,7 @@ def _stepCalibratedBeatRank(
     anchorIdx = max(loB, min(hiB, prevIdx))
     if k > 0 and bestIdx == anchorIdx:
         return anchorIdx
-    dwellOk = (k - lastChgBeat) >= 8
+    dwellOk = (k - lastChgBeat) >= _minCalibDwellBeats(errVal)
     if dwellOk and not isSlowOrSparse and abs(errVal) >= 4.0:
         return bestIdx
     refIdx = p1Idx if (bestIdx - p1Idx) * (anchorIdx - p1Idx) <= 0 else anchorIdx

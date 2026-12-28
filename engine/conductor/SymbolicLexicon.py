@@ -310,6 +310,35 @@ def _extractBarFeatures6d(
     return feats, barModes, _collectBreakBars(graph, starts, nBars)
 
 
+def _collectBarDynRanks(
+    graph: CandidateNoteGraph, t0: float, t1: float,
+) -> list[tuple[float, float]]:
+    out: list[tuple[float, float]] = []
+    for n in graph.notes:
+        if not n.isAdvisoryRedNote and str(n.dynamic) in _DYN_RANK_MAP:
+            tOn = float(n.onsetSec)
+            if t0 - 0.02 <= tOn < t1 - 0.02:
+                out.append((tOn, _DYN_RANK_MAP[str(n.dynamic)]))
+    return out
+
+
+def _multibarDynamicContradicts(
+    graph: CandidateNoteGraph, barBounds: list[tuple[int, float, float]], m0: int, m1: int, wType: str,
+) -> bool:
+    m0Ranks = sorted(_collectBarDynRanks(graph, float(barBounds[m0][1]), float(barBounds[m0][2])))
+    if not m0Ranks:
+        return False
+    m1Ranks = [r for _, r in _collectBarDynRanks(graph, float(barBounds[m1][1]), float(barBounds[m1][2]) + 0.04)]
+    r0First = m0Ranks[0][1]
+    r0Vals = [r for _, r in m0Ranks]
+    rEndMed = float(np.median(m1Ranks)) if m1Ranks else float(np.median(r0Vals))
+    if wType == "diminuendo":
+        return r0First >= 7.5 or max(r0Vals) > r0First or rEndMed > r0First
+    if wType == "crescendo":
+        return r0First <= 1.5 or min(r0Vals) < r0First or rEndMed < r0First
+    return False
+
+
 def _detectMultibarDynamicTexts(
     graph: CandidateNoteGraph, barBounds: list[tuple[int, float, float]],
 ) -> list[tuple[int, str]]:
@@ -333,7 +362,7 @@ def _detectMultibarDynamicTexts(
             continue
         m0 = max(0, min(len(barBounds) - 1, int(np.searchsorted(starts, float(sT) + 0.05, side="right")) - 1))
         m1 = max(0, min(len(barBounds) - 1, int(np.searchsorted(starts, float(eT) - 0.05, side="right")) - 1))
-        if (m1 - m0 + 1) >= 3 and (m0 + 1) not in seenBars:
+        if (m1 - m0 + 1) >= 3 and (m0 + 1) not in seenBars and not _multibarDynamicContradicts(graph, barBounds, m0, m1, wType):
             out.append((m0 + 1, "cresc." if wType == "crescendo" else "dim."))
             seenBars.add(m0 + 1)
     return out

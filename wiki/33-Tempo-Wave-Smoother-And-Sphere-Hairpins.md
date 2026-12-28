@@ -30,7 +30,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `4` module(s) (`ExcitationCurve.py, HairpinPlaSolver.py, SphereHairpinBuilder.py, TempoWaveSmoother.py`)
-- **Graphify Community Membership**: `Community 24`, `Community 96`, `Community 114`, `Community 119`
+- **Graphify Community Membership**: `Community 24`, `Community 69`, `Community 96`, `Community 114`, `Community 133`
 - **Live AST Footprint**: `99` Graphify symbol nodes, `773` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -120,7 +120,7 @@ flowchart LR
 | `engine/conductor/ExcitationCurve.py` | `engine.conductor.ExcitationCurve` | `422` | `15` | `C114` | `169` | `2` | `0` | `2` / `18` |
 | `engine/conductor/HairpinPlaSolver.py` | `engine.conductor.HairpinPlaSolver` | `518` | `14` | `C96` | `152` | `0` | `1` | `5` / `16` |
 | `engine/conductor/SphereHairpinBuilder.py` | `engine.conductor.SphereHairpinBuilder` | `547` | `14` | `C24` | `237` | `2` | `0` | `3` / `26` |
-| `engine/conductor/TempoWaveSmoother.py` | `engine.conductor.TempoWaveSmoother` | `522` | `15` | `C114` | `215` | `0` | `0` | `1` / `23` |
+| `engine/conductor/TempoWaveSmoother.py` | `engine.conductor.TempoWaveSmoother` | `524` | `15` | `C114` | `215` | `0` | `0` | `1` / `23` |
 
 ### `engine/conductor/ExcitationCurve.py`
 
@@ -262,18 +262,18 @@ flowchart LR
 | `_smoothConnectedEnergyWave` | internal | `L229` | `12` | `(beatRmsDb, suddenBeats, suddenBars, beatsPerBar, sigmaBeats) -> np.ndarray` | Piecewise-C^1 connected loudness wave across beats, preserving sharp subito contrasts. |
 | `_printedRankBoundsForBeat` | internal | `L259` | `4` | `(beatIdx, beatsPerBar, printedBarDyns, levels, maxDelta) -> tuple[int, int]` | Symmetric timbral ceiling guard clamping hidden rank to `[printedBarRank - maxDelta, printedBarRank + maxDelta]`. |
 | `_isPrintedBarTransition` | internal | `L277` | `5` | `(k, bpb, printedBarDyns) -> bool` | - |
-| `_stepSingleInverseBeat` | internal | `L284` | `6` | `(k, curIdx, bestIdx, req1noteDb, levelDbs, loB, hiB, isBreak, seenActive, lastChgBeat, effHy...` | - |
-| `_printedBarAnchorIdx` | internal | `L306` | `6` | `(k, bpb, printedBarDyns, levels) -> int \| None` | - |
-| `_stepInverseBeatDynamics` | internal | `L319` | `10` | `(hasNotes, smoothBeatRmsDb, boostDb, breakBeats, levelDbs, climaxTotalSynDb, liveP95Db, hyst...` | - |
-| `_resolveUnifiedClimaxAnchorDb` | internal | `L366` | `3` | `(liveP95Db, table, printedBarDyns) -> float` | - |
-| `solveMusesoundsInverseBeatDynamics` | **public** | `L378` | `9` | `(notes, pedals, beatSpans, smoothBeatRmsDb, suddenBeats, suddenBars, beatsPerBar, primaryArc...` | Unified Plane-1 MuseSounds Inverse Transfer Solver (`<dynamics print-object="no">`). |
-| `_blendAnchoredNorm` | internal | `L415` | `1` | `(val, pLo, span, trust, absLo, absSpan) -> float` | - |
-| `_barCombinedRank` | internal | `L421` | `5` | `(rmsN, velN, noteCount, mI, nBars, maxRank) -> float` | - |
-| `_smoothBarRankTrajectory` | internal | `L427` | `9` | `(rawRanks, activeMask, suddenBars, nBars) -> np.ndarray` | - |
-| `_computeRawPrintedRanks` | internal | `L438` | `9` | `(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars) -> tuple[np.ndarray, np.ndarray]` | - |
-| `_shouldStepPrintedDynamic` | internal | `L476` | `9` | `(mI, curRank, tgt, barsSince, isSudden, nxtConfirms, minHoldBars) -> bool` | - |
-| `_roundRank` | internal | `L488` | `1` | `(val, maxRank) -> int` | - |
-| `_solveGlobalPrintedDynamics` | internal | `L492` | `10` | `(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars, minHoldBars) -> tuple[list[str], int]` | Generalized Urtext Global Printed Dynamics Solver (8-level ppp..fff + subito + last-bar support). |
+| `_stepSingleInverseBeat` | internal | `L284` | `7` | `(k, curIdx, bestIdx, req1noteDb, levelDbs, loB, hiB, isBreak, seenActive, lastChgBeat, effHy...` | - |
+| `_printedBarAnchorIdx` | internal | `L308` | `6` | `(k, bpb, printedBarDyns, levels) -> int \| None` | - |
+| `_stepInverseBeatDynamics` | internal | `L321` | `10` | `(hasNotes, smoothBeatRmsDb, boostDb, breakBeats, levelDbs, climaxTotalSynDb, liveP95Db, hyst...` | - |
+| `_resolveUnifiedClimaxAnchorDb` | internal | `L368` | `3` | `(liveP95Db, table, printedBarDyns) -> float` | - |
+| `solveMusesoundsInverseBeatDynamics` | **public** | `L380` | `9` | `(notes, pedals, beatSpans, smoothBeatRmsDb, suddenBeats, suddenBars, beatsPerBar, primaryArc...` | Unified Plane-1 MuseSounds Inverse Transfer Solver (`<dynamics print-object="no">`). |
+| `_blendAnchoredNorm` | internal | `L417` | `1` | `(val, pLo, span, trust, absLo, absSpan) -> float` | - |
+| `_barCombinedRank` | internal | `L423` | `5` | `(rmsN, velN, noteCount, mI, nBars, maxRank) -> float` | - |
+| `_smoothBarRankTrajectory` | internal | `L429` | `9` | `(rawRanks, activeMask, suddenBars, nBars) -> np.ndarray` | - |
+| `_computeRawPrintedRanks` | internal | `L440` | `9` | `(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars) -> tuple[np.ndarray, np.ndarray]` | - |
+| `_shouldStepPrintedDynamic` | internal | `L478` | `9` | `(mI, curRank, tgt, barsSince, isSudden, nxtConfirms, minHoldBars) -> bool` | - |
+| `_roundRank` | internal | `L490` | `1` | `(val, maxRank) -> int` | - |
+| `_solveGlobalPrintedDynamics` | internal | `L494` | `10` | `(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars, minHoldBars) -> tuple[list[str], int]` | Generalized Urtext Global Printed Dynamics Solver (8-level ppp..fff + subito + last-bar support). |
 
 ---
 

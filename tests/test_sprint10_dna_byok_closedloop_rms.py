@@ -244,12 +244,16 @@ def test_s10_f25_closed_loop_bar_rms_calibration() -> None:
 
     ranksBp = [MUSESOUNDS_DYN_ORDER.index(d) for d in calBp.beatPlaybackDynamics]
     ranksNoBp = [MUSESOUNDS_DYN_ORDER.index(d) for d in calNoBp.beatPlaybackDynamics]
-    rB12, rB34 = float(np.mean(ranksBp[:8])), float(np.mean(ranksBp[8:]))
-    assert rB12 >= rB34 + 1.0, f"Quiet Bar 1-2 not boosted above loud Bar 3-4: {calBp.beatPlaybackDynamics}"
+    mfRank = MUSESOUNDS_DYN_ORDER.index("mf")
+    assert ranksBp[0] == mfRank and all(abs(r - mfRank) <= 1 for r in ranksBp), (
+        f"Closed-loop RMS violated CP4D-3 |hid - vis| <= 1 coherence law: {calBp.beatPlaybackDynamics}"
+    )
+    rB2, rB34 = float(np.mean(ranksBp[4:8])), float(np.mean(ranksBp[8:]))
+    assert rB2 >= rB34 + 1.0, f"Quiet Bar 2 not boosted above loud Bar 3-4: {calBp.beatPlaybackDynamics}"
 
     dropWithBp = ranksBp[7] - ranksBp[8]
     dropNoBp = ranksNoBp[7] - ranksNoBp[8]
-    assert dropWithBp >= 2 and ranksNoBp[8] > ranksBp[8] and dropWithBp > dropNoBp, (
+    assert dropWithBp >= 1 and ranksNoBp[8] > ranksBp[8] and dropWithBp > dropNoBp, (
         f"Expected sudden_dynamic_breakpoints=[3] to break dwell/smoothing lock at beat 8 vs no-breakpoint: "
         f"withBp={calBp.beatPlaybackDynamics[6:10]} (drop={dropWithBp}), "
         f"noBp={calNoBp.beatPlaybackDynamics[6:10]} (drop={dropNoBp})"

@@ -48,6 +48,26 @@ def _sanitizeBeatAudio(audio: np.ndarray, sampleRate: int) -> tuple[np.ndarray, 
     return _sanitizeAudioMono(audio), int(sampleRate)
 
 
+def _tailRecentMedIoi(orderedN: list[NoteEvent], idxG: int) -> float:
+    lo = max(0, idxG - 48)
+    iois = [
+        orderedN[i].onsetSec - orderedN[i - 1].onsetSec
+        for i in range(lo + 1, idxG)
+        if (orderedN[i].onsetSec - orderedN[i - 1].onsetSec) > 0.025
+    ]
+    return float(np.clip(float(np.median(iois)), 0.04, 0.80)) if iois else 0.25
+
+
+def _isRelativeApplauseGap(
+    tailSeg: list[NoteEvent], maxDur: float, prevEnd: float, gap: float, orderedN: list[NoteEvent], idxG: int,
+) -> bool:
+    if len(tailSeg) > 2 or maxDur > 0.10 or prevEnd < 15.0:
+        return False
+    if len(tailSeg) == 2 and (tailSeg[1].onsetSec - tailSeg[0].offsetSec) < 0.45:
+        return False
+    return gap >= max(1.05, 8.0 * _tailRecentMedIoi(orderedN, idxG))
+
+
 def _findTailCutPoint(
     orderedN: list[NoteEvent],
     prefixMaxEnd: list[float],
@@ -62,8 +82,8 @@ def _findTailCutPoint(
         tailSeg = orderedN[idxG:tailCut]
         maxDur = max((t.offsetSec - t.onsetSec) for t in tailSeg)
         shortTail = len(tailSeg) <= 3 and maxDur <= 0.14
-        isApplauseTail = maxDur <= 0.22
-        if (gap >= 2.2 and shortTail) or (strictGap and gap >= 3.5 and prevEnd >= 25.0 and isApplauseTail):
+        relGapOk = _isRelativeApplauseGap(tailSeg, maxDur, prevEnd, gap, orderedN, idxG)
+        if (gap >= 2.2 and shortTail) or relGapOk or (strictGap and gap >= 3.5 and prevEnd >= 25.0 and maxDur <= 0.22):
             return idxG
     return None
 

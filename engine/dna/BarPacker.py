@@ -318,6 +318,15 @@ def _extractBarAudioAndCqt(
     return seg, computePhaseInvariantCqt(seg, ccfg)
 
 
+def _canonicalQuarterBasisMeter(
+    barSpb: float, timeSigNum: int, timeSigDen: int, beatsPerBar: float,
+) -> tuple[float, float]:
+    isCompound = int(timeSigDen) == 8 and int(timeSigNum) >= 6 and int(timeSigNum) % 3 == 0
+    if isCompound and abs(float(beatsPerBar) - (float(timeSigNum) / 3.0)) <= 0.35:
+        return float(barSpb) / 1.5, float(beatsPerBar) * 1.5
+    return float(barSpb), float(beatsPerBar)
+
+
 def _packInstrumentBarNode(
     spec: InstrumentSpec,
     instNotes: list[NoteEvent],
@@ -342,14 +351,15 @@ def _packInstrumentBarNode(
 ) -> BarFootprintNode:
     onsetSeq = instNotes if instOnsetNotes is None else instOnsetNotes
     tc = tripletCounts.get((mNum, spec.id))
+    refSpb, refBeats = _canonicalQuarterBasisMeter(barSpb, int(graph.timeSigNum), int(graph.timeSigDen), beatsPerBar)
     tripFrac = (
         (tc[0] / float(tc[1]))
         if tc and tc[1] > 0
-        else estimateBarTripletRatioFromNotes(onsetSeq, barSpb)
+        else estimateBarTripletRatioFromNotes(onsetSeq, refSpb)
     )
     b1 = _buildBasis1(
         barNotes=onsetSeq, allBarNotes=allBarNotes, barStart=t0,
-        secPerBeat=barSpb, beatsPerBar=beatsPerBar,
+        secPerBeat=refSpb, beatsPerBar=refBeats,
         diatonicPcs=diatonicPcs, tripletFraction=tripFrac,
     )
     gain = 1.0 if graph.mixerBypassed else float(graph.instrumentGains.get(spec.id, 1.0))

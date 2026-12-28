@@ -44,8 +44,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `7` module(s) (`BarPacker.py, BarPackerFeatures.py, CSRIndex.py, CSRIndexIO.py, InstrumentTaxonomy.py, LaplaceShard.py, VEBUniverse.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 5`, `Community 14`, `Community 26`, `Community 73`, `Community 83`, `Community 137`, `Community 161`
-- **Live AST Footprint**: `155` Graphify symbol nodes, `1502` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 0`, `Community 5`, `Community 14`, `Community 16`, `Community 26`, `Community 73`, `Community 83`, `Community 88`, `Community 90`, `Community 137`, `Community 161`
+- **Live AST Footprint**: `156` Graphify symbol nodes, `1511` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -159,6 +159,7 @@ flowchart LR
 | `tests/test_dna_part_b.py` | `9` |
 | `tests/test_dna_part_a.py` | `8` |
 | `tests/test_dna_part_e_benchmark.py` | `5` |
+| `tests/test_wave3_risk_cleansing.py` | `5` |
 | `tests/test_dna_part_c.py` | `4` |
 | `tests/test_real_world_blind_benchmarks.py` | `4` |
 | `tests/test_s14b_rednote_and_belief_reinforcement.py` | `4` |
@@ -171,7 +172,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `483` | `13` | `C14` | `237` | `3` | `0` | `2` / `15` |
+| `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `493` | `13` | `C14` | `246` | `3` | `0` | `2` / `16` |
 | `engine/dna/BarPackerFeatures.py` | `engine.dna.BarPackerFeatures` | `531` | `13` | `C73` | `196` | `6` | `0` | `3` / `21` |
 | `engine/dna/CSRIndex.py` | `engine.dna.CSRIndex` | `474` | `13` | `C137` | `261` | `7` | `1` | `5` / `4` |
 | `engine/dna/CSRIndexIO.py` | `engine.dna.CSRIndexIO` | `222` | `14` | `C161` | `77` | `10` | `0` | `6` / `3` |
@@ -207,9 +208,10 @@ flowchart LR
 | `_slicePrecomputedCqt` | internal | `L246` | `8` | `(vObsPrecomputed, t0, t1, ccfg) -> np.ndarray \| None` | - |
 | `_extractAudioSegment` | internal | `L271` | `11` | `(mNum, t0, t1, audio, sampleRate, barAudioSlices) -> np.ndarray \| None` | - |
 | `_extractBarAudioAndCqt` | internal | `L297` | `9` | `(mNum, t0, t1, audio, sampleRate, ccfg, barAudioSlices, vObsPrecomputed) -> tuple[np.ndarray...` | - |
-| `_packInstrumentBarNode` | internal | `L321` | `7` | `(spec, instNotes, allBarNotes, mNum, t0, t1, barSpb, beatsPerBar, diatonicPcs, tripletCounts...` | - |
-| `_packBarWindowFootprints` | internal | `L389` | `12` | `(win, sortedNotes, noteStarts, maxNoteDurSec, globalDiatonicPcs, tripletCounts, graph, prese...` | - |
-| `packGraphToBarFootprints` | **public** | `L437` | `13` | `(graph, preset, audio, sampleRate, store, dynamicKey, cqtCfg, pieceId, styleLabel, includeEm...` | Pack every active (measure, instrument) into a 3-Basis + Laplace BarFootprintNode. |
+| `_canonicalQuarterBasisMeter` | internal | `L321` | `5` | `(barSpb, timeSigNum, timeSigDen, beatsPerBar) -> tuple[float, float]` | - |
+| `_packInstrumentBarNode` | internal | `L330` | `7` | `(spec, instNotes, allBarNotes, mNum, t0, t1, barSpb, beatsPerBar, diatonicPcs, tripletCounts...` | - |
+| `_packBarWindowFootprints` | internal | `L399` | `12` | `(win, sortedNotes, noteStarts, maxNoteDurSec, globalDiatonicPcs, tripletCounts, graph, prese...` | - |
+| `packGraphToBarFootprints` | **public** | `L447` | `13` | `(graph, preset, audio, sampleRate, store, dynamicKey, cqtCfg, pieceId, styleLabel, includeEm...` | Pack every active (measure, instrument) into a 3-Basis + Laplace BarFootprintNode. |
 
 ### `engine/dna/BarPackerFeatures.py`
 

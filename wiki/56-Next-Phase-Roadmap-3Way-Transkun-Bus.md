@@ -125,7 +125,7 @@ $$
 
 - **Architectural Layer**: **Layer 2.5: Coupled 3-Way Bus**
 - **Owned Tree Nodes**: `16` module(s) (`AcousticGrayZoneOracle.py, CoupledGraphRunner.py, DampedBeliefReinforcement.py, GapMotifWitness.py, PosteriorAttributeFuser.py, RedNoteSlotOverlay.py, ScoreMotifGraph.py, StateTensor.py, TranskunCacheBridge.py, UrtextArbitrator.py, UrtextDiffIO.py, UrtextIdiomPriors.py, UrtextTrackBuilder.py, YourMT3CacheBridge.py, YourMT3LogitController.py, __init__.py`)
-- **Graphify Community Membership**: `Community 7`, `Community 11`, `Community 14`, `Community 21`, `Community 31`, `Community 34`, `Community 35`, `Community 47`, `Community 54`, `Community 56`, `Community 66`, `Community 67`, `Community 74`, `Community 79`, `Community 84`, `Community 97`, `Community 99`, `Community 119`, `Community 126`, `Community 129`, `Community 134`, `Community 149`, `Community 197`
+- **Graphify Community Membership**: `Community 7`, `Community 11`, `Community 21`, `Community 29`, `Community 34`, `Community 35`, `Community 37`, `Community 47`, `Community 54`, `Community 56`, `Community 67`, `Community 74`, `Community 78`, `Community 79`, `Community 97`, `Community 99`, `Community 119`, `Community 126`, `Community 134`, `Community 149`, `Community 189`, `Community 197`
 - **Live AST Footprint**: `392` Graphify symbol nodes, `3868` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -354,7 +354,7 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/coupled/AcousticGrayZoneOracle.py` | `engine.coupled.AcousticGrayZoneOracle` | `354` | `15` | `C149` | `180` | `13` | `1` | `1` / `17` |
 | `engine/coupled/CoupledGraphRunner.py` | `engine.coupled.CoupledGraphRunner` | `521` | `12` | `C197` | `272` | `5` | `2` | `2` / `11` |
-| `engine/coupled/DampedBeliefReinforcement.py` | `engine.coupled.DampedBeliefReinforcement` | `502` | `15` | `C129` | `296` | `6` | `2` | `5` / `20` |
+| `engine/coupled/DampedBeliefReinforcement.py` | `engine.coupled.DampedBeliefReinforcement` | `502` | `15` | `C67` | `296` | `6` | `2` | `5` / `20` |
 | `engine/coupled/GapMotifWitness.py` | `engine.coupled.GapMotifWitness` | `540` | `15` | `C21` | `329` | `9` | `3` | `1` / `31` |
 | `engine/coupled/PosteriorAttributeFuser.py` | `engine.coupled.PosteriorAttributeFuser` | `540` | `14` | `C54` | `231` | `5` | `1` | `6` / `16` |
 | `engine/coupled/RedNoteSlotOverlay.py` | `engine.coupled.RedNoteSlotOverlay` | `525` | `15` | `C79` | `271` | `5` | `3` | `2` / `26` |
@@ -367,7 +367,7 @@ flowchart LR
 | `engine/coupled/UrtextTrackBuilder.py` | `engine.coupled.UrtextTrackBuilder` | `458` | `12` | `C7` | `302` | `5` | `0` | `1` / `28` |
 | `engine/coupled/YourMT3CacheBridge.py` | `engine.coupled.YourMT3CacheBridge` | `545` | `13` | `C11` | `277` | `7` | `1` | `6` / `21` |
 | `engine/coupled/YourMT3LogitController.py` | `engine.coupled.YourMT3LogitController` | `497` | `13` | `C35` | `267` | `5` | `4` | `4` / `17` |
-| `engine/coupled/__init__.py` | `engine.coupled` | `65` | `0` | `C74` | `41` | `0` | `0` | `0` / `0` |
+| `engine/coupled/__init__.py` | `engine.coupled` | `65` | `0` | `C54` | `41` | `0` | `0` | `0` / `0` |
 
 ### `engine/coupled/AcousticGrayZoneOracle.py`
 

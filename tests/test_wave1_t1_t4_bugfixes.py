@@ -119,8 +119,8 @@ def test_t1_b4_b5_leading_rest_wedge_order_no_orphan_stop_and_beat0_hidden_ancho
     )
     assert mOrph.findall(".//wedge") == [], f"Orphan <wedge type='stop'/> leaked: {ET.tostring(mOrph, 'unicode')}"
 
-    mBeat0 = ET.Element("measure", number="1")
-    dynSt, lastP, actW, actH = [None], [None], [False], [None]
+    mBeat0 = ET.Element("measure", number="2")
+    dynSt, lastP, actW, actH = ["f"], ["f"], [False], [None]
     _emitVoiceMeasure(
         mBeat0,
         events=[(k * 24, (k + 1) * 24, 60 + k, False, False, "f", "none", 85, False) for k in range(4)],
@@ -134,7 +134,7 @@ def test_t1_b4_b5_leading_rest_wedge_order_no_orphan_stop_and_beat0_hidden_ancho
         (next(iter(d)).tag, d.attrib.get("print-object") == "no")
         for d in mBeat0.findall("./direction/direction-type/dynamics")
     ]
-    assert ("f", False) in dirTags and ("p", True) in dirTags, f"Beat-0 hidden playback anchor swallowed: {dirTags}"
+    assert ("p", True) in dirTags, f"Beat-0 hidden playback anchor swallowed when no new printed dyn: {dirTags}"
 
 
 def test_bonus1_soft_dna_summary_reaches_harmonic_pitch_speller(tmp_path: Path) -> None:
