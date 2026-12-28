@@ -87,13 +87,23 @@ def inferDownConvSkipSpec(model: Any) -> tuple[int, int, tuple[int, int]]:
     return int(convs[0].in_channels), int(convs[-1].out_channels), (sT, sF)
 
 
-def attachDownConvSkip(model: Any, device: str | torch.device | None = None, bias: bool = True) -> nn.Conv2d:
-    """Attach zero-initialized space-to-depth `Conv2d` residual skip `(8, fStride)` onto `model.backbone`."""
+def _centeredKernelForStride(stride: tuple[int, int]) -> tuple[int, int]:
+    return (stride[0] + 1 if stride[0] > 1 else 1, stride[1] + 1 if stride[1] > 1 else 1)
+
+
+def attachDownConvSkip(
+    model: Any,
+    device: str | torch.device | None = None,
+    bias: bool = True,
+    kernelSize: tuple[int, int] | None = None,
+) -> nn.Conv2d:
+    """Attach zero-initialized centered `Conv2d` residual skip `(9, 5)` (or explicit `kernelSize`) onto `model.backbone`."""
     inCh, outCh, stride = inferDownConvSkipSpec(model)
+    kSize = _centeredKernelForStride(stride) if kernelSize is None else (int(kernelSize[0]), int(kernelSize[1]))
     refParam = next(model.parameters(), None)
     tgtDevice = torch.device(device) if device is not None else (refParam.device if refParam is not None else torch.device("cpu"))
     tgtDtype = refParam.dtype if refParam is not None else torch.float32
-    skip = nn.Conv2d(inCh, outCh, kernel_size=stride, stride=stride, bias=bias).to(device=tgtDevice, dtype=tgtDtype)
+    skip = nn.Conv2d(inCh, outCh, kernel_size=kSize, stride=stride, bias=bias).to(device=tgtDevice, dtype=tgtDtype)
     nn.init.zeros_(skip.weight)
     if skip.bias is not None:
         nn.init.zeros_(skip.bias)
@@ -147,6 +157,8 @@ def attachTranskunTrainableAdapter(
     trainVelocity: bool = True,
 ) -> dict[str, int]:
     """Freeze base Transkun weights and attach zero-init `downConvSkip` + LoRA on selected encoder layers."""
+    if getattr(model, "_smmAdapterAttached", False):
+        raise RuntimeError("Transkun trainable adapter is already attached to this model")
     for p in model.parameters():
         p.requires_grad = False
     if trainDownConvSkip:
@@ -162,6 +174,7 @@ def attachTranskunTrainableAdapter(
         _unfreezeModule(getattr(model, "scorer", None))
     if trainVelocity:
         _unfreezeModule(getattr(model, "velocityPredictor", None))
+    setattr(model, "_smmAdapterAttached", True)
     trainable = sum(int(p.numel()) for p in model.parameters() if p.requires_grad)
     frozen = sum(int(p.numel()) for p in model.parameters() if not p.requires_grad)
     return {"trainableParams": trainable, "frozenParams": frozen, "totalParams": trainable + frozen}
@@ -291,12 +304,19 @@ def _configureDownConvSkip(model: Any, payload: dict[str, Any], device: str, ada
     if not hasWeight:
         raise ValueError(f"backbone.downConvSkip.bias present without weight in {adapterPath}")
     inCh, outCh, stride = inferDownConvSkipSpec(model)
+    centeredK = _centeredKernelForStride(stride)
     w = payload["backbone.downConvSkip.weight"]
-    expectedShape = (outCh, inCh, stride[0], stride[1])
-    if not isinstance(w, torch.Tensor) or tuple(w.shape) != expectedShape:
-        raise ValueError(f"backbone.downConvSkip.weight shape {tuple(w.shape) if isinstance(w, torch.Tensor) else type(w)} != expected {expectedShape}")
-    if getattr(model.backbone, "downConvSkip", None) is None:
-        attachDownConvSkip(model, device=device, bias=hasBias)
+    legacyShape = (outCh, inCh, stride[0], stride[1])
+    centeredShape = (outCh, inCh, centeredK[0], centeredK[1])
+    if not isinstance(w, torch.Tensor) or tuple(w.shape) not in (legacyShape, centeredShape):
+        raise ValueError(
+            f"backbone.downConvSkip.weight shape {tuple(w.shape) if isinstance(w, torch.Tensor) else type(w)} "
+            f"!= expected {legacyShape} or centered {centeredShape}"
+        )
+    wKernel = (int(w.shape[2]), int(w.shape[3]))
+    curSkip = getattr(model.backbone, "downConvSkip", None)
+    if curSkip is None or tuple(curSkip.kernel_size) != wKernel:
+        attachDownConvSkip(model, device=device, bias=hasBias, kernelSize=wKernel)
 
 
 def _copyDirectAdapterTensor(k: str, tensor: Any, modelState: dict[str, Any], loraTargets: set[str], adapterPath: Path) -> None:

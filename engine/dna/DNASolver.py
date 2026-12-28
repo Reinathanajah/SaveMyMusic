@@ -196,16 +196,27 @@ def _blendTop2AndKde(perTop2: np.ndarray, perKde: np.ndarray, priorVec: np.ndarr
     return 0.55 * pTop2 + 0.45 * pKde
 
 
+def _computeSingleStyleConsensus(
+    dIntB1: float, rawKde: dict[str, float], availableStyles: list[str], restrictedSingleStyle: bool,
+) -> float:
+    if not availableStyles or float(rawKde.get(availableStyles[0], 0.0)) <= 1e-12:
+        return 0.0
+    if not restrictedSingleStyle:
+        return 1.0
+    excess = max(0.0, float(dIntB1) - 0.10)
+    return math.exp(-((excess / 0.06) ** 2))
+
+
 def _computeBarSoftAlpha(
-    dIntB1: float, rawKde: dict[str, float], availableStyles: list[str], timeSigNum: int, totalNodes: int = 2000, timeSigDen: int = 4,
+    dIntB1: float, rawKde: dict[str, float], availableStyles: list[str], timeSigNum: int,
+    totalNodes: int = 2000, timeSigDen: int = 4, restrictedSingleStyle: bool = False,
 ) -> tuple[float, float, float]:
     nScale = float(np.clip((2000.0 / float(max(totalNodes, 64))) ** (1.0 / 6.0), 0.75, 1.80))
-    excess = max(0.0, float(dIntB1) - 0.14 * nScale)
-    sigma = 0.07 * nScale
+    excess, sigma = max(0.0, float(dIntB1) - 0.14 * nScale), 0.07 * nScale
     betaOod = math.exp(-(excess * excess) / (2.0 * sigma * sigma)) * (0.15 if _isOddAsymmetricMeter(timeSigNum, timeSigDen) else 1.0)
     nStyles = len(availableStyles)
     if nStyles <= 1:
-        gammaCons = 1.0
+        gammaCons = _computeSingleStyleConsensus(dIntB1, rawKde, availableStyles, restrictedSingleStyle)
     else:
         raw = np.array([max(0.0, float(rawKde.get(st, 0.0))) for st in availableStyles], dtype=np.float64)
         total = float(np.sum(raw))
@@ -213,25 +224,27 @@ def _computeBarSoftAlpha(
             gammaCons = 0.0
         else:
             p = raw / total
-            pCubed = p * p * p
-            pTilde = pCubed / max(1e-12, float(np.sum(pCubed)))
+            pTilde = (p * p * p) / max(1e-12, float(np.sum(p * p * p)))
             pos = pTilde[pTilde > 1e-15]
             entTerm = max(0.0, min(1.0, 1.0 - float(-np.sum(pos * np.log(pos))) / math.log(float(nStyles))))
             topTwo = np.sort(p)[-2:]
-            marginTerm = min(1.0, max(0.0, (float(topTwo[1]) - float(topTwo[0])) / (0.25 * max(1e-12, float(topTwo[1])))))
-            gammaCons = entTerm * marginTerm
+            gammaCons = entTerm * min(1.0, max(0.0, (float(topTwo[1]) - float(topTwo[0])) / (0.25 * max(1e-12, float(topTwo[1])))))
     return round(float(np.clip(betaOod, 0.0, 1.0)), 4), round(float(np.clip(gammaCons, 0.0, 1.0)), 4), round(float(np.clip(betaOod * gammaCons, 0.0, 1.0)), 4)
 
 
 def _computeAllBarSoftMetrics(
     measureNumbers: list[int], b1NormsByBar: dict[int, list[float]],
-    rawB1KdeByBar: dict[int, dict[str, float]], availableStyles: list[str], timeSigNum: int, totalNodes: int = 2000, timeSigDen: int = 4,
+    rawB1KdeByBar: dict[int, dict[str, float]], availableStyles: list[str], timeSigNum: int,
+    totalNodes: int = 2000, timeSigDen: int = 4, restrictedSingleStyle: bool = False,
 ) -> tuple[dict[int, tuple[float, float, float]], float]:
     metrics: dict[int, tuple[float, float, float]] = {}
     for m in measureNumbers:
         norms = b1NormsByBar.get(m)
         dInt = float(np.median(norms)) if norms else 1.0
-        metrics[m] = _computeBarSoftAlpha(dInt, rawB1KdeByBar.get(m, {}), availableStyles, timeSigNum, totalNodes, timeSigDen)
+        metrics[m] = _computeBarSoftAlpha(
+            dInt, rawB1KdeByBar.get(m, {}), availableStyles, timeSigNum, totalNodes, timeSigDen,
+            restrictedSingleStyle=restrictedSingleStyle,
+        )
     alphaBar = float(np.mean([metrics[m][2] for m in measureNumbers])) if measureNumbers else 0.0
     return metrics, alphaBar
 
@@ -364,13 +377,8 @@ def _assemblePiecewiseDnaBars(
     tempoBpm: float = 96.0, keyMode: str = "major", barTempos: dict[int, float] | None = None,
     barKeyModes: dict[int, str] | None = None, barSoftMetrics: dict[int, tuple[float, float, float]] | None = None,
 ) -> tuple[list[BarDNAResult], list[tuple[int, int, float]], dict[str, float], list[StyleTransition], list[tuple[int, str]], list[int], list[float]]:
-    barResults: list[BarDNAResult] = []
-    allPairs: list[tuple[int, int, float]] = []
+    barResults, allPairs, transitions, recommendedExprs, protectionBars, allNorms = [], [], [], [], [], []
     affinityAcc: dict[str, float] = {st: 0.0 for st in availableStyles}
-    transitions: list[StyleTransition] = []
-    recommendedExprs: list[tuple[int, str]] = []
-    protectionBars: list[int] = []
-    allNorms: list[float] = []
     prevStyle: str | None = None
     prevExpr: str | None = None
 
@@ -384,28 +392,23 @@ def _assemblePiecewiseDnaBars(
         for sK, pK in post.items():
             affinityAcc[sK] = affinityAcc.get(sK, 0.0) + 0.35 * pK
         affinityAcc[st] = affinityAcc.get(st, 0.0) + 0.65 * max(0.25, recConf)
-
         protect = _barProtectsChromaticHarmony(st, barNodes)
         if protect:
             protectionBars.append(mNum)
-        localTempo = barTempos.get(mNum, tempoBpm) if barTempos else tempoBpm
-        localMode = barKeyModes.get(mNum, keyMode) if barKeyModes else keyMode
-        expr = _barAcousticCharacterSymbol(st, barNodes, localTempo, keyMode=localMode)
+        expr = _barAcousticCharacterSymbol(st, barNodes, barTempos.get(mNum, tempoBpm) if barTempos else tempoBpm, keyMode=barKeyModes.get(mNum, keyMode) if barKeyModes else keyMode)
         if prevExpr is None or expr != prevExpr:
             recommendedExprs.append((mNum, expr))
         if prevStyle is not None and st != prevStyle:
             transitions.append(StyleTransition(measureNumber=mNum, fromStyle=prevStyle, toStyle=st, confidence=recConf))
         prevStyle, prevExpr = st, expr
         betaOod, gammaCons, softAlpha = barSoftMetrics.get(mNum, (1.0, 1.0, 1.0)) if barSoftMetrics else (1.0, 1.0, 1.0)
-        barResults.append(
-            BarDNAResult(
-                measureNumber=mNum, dominantStyle=st, eraGroup=_styleEra(st),
-                localConfidence=round(float(post.get(st, 0.0)), 4), recursiveConfidence=recConf,
-                meanInternalNorm=round(float(np.mean([pm.internalNorm for pm in pMatches])), 5),
-                stylePosteriors=post, recommendedExpression=expr, protectChromaticHarmony=protect,
-                barDnaU64=barU64, pairMatches=pMatches, betaOod=betaOod, gammaCons=gammaCons, softAlpha=softAlpha,
-            )
-        )
+        barResults.append(BarDNAResult(
+            measureNumber=mNum, dominantStyle=st, eraGroup=_styleEra(st),
+            localConfidence=round(float(post.get(st, 0.0)), 4), recursiveConfidence=recConf,
+            meanInternalNorm=round(float(np.mean([pm.internalNorm for pm in pMatches])), 5),
+            stylePosteriors=post, recommendedExpression=expr, protectChromaticHarmony=protect,
+            barDnaU64=barU64, pairMatches=pMatches, betaOod=betaOod, gammaCons=gammaCons, softAlpha=softAlpha,
+        ))
     return barResults, allPairs, affinityAcc, transitions, recommendedExprs, protectionBars, allNorms
 
 
@@ -522,6 +525,7 @@ def solveSongDna(
     barTempos, barModes = _buildBarLocalContext(graph, measureNumbers)
     barSoftMetrics, alphaBar = _computeAllBarSoftMetrics(
         measureNumbers, b1NormsByBar, rawB1KdeByBar, activeStyles, int(graph.timeSigNum), manifest.totalNodes, int(graph.timeSigDen),
+        restrictedSingleStyle=(len(activeStyles) == 1 and len(availableStyles) > 1),
     )
     assembled = _assemblePiecewiseDnaBars(
         measureNumbers, chosenStyles, recursiveConfs, barPosteriors, matchesByBar, nodesByBar, activeStyles,

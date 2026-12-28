@@ -198,7 +198,8 @@ def _resolveWindowEndAndBeats(
         if allowFullBarDur and nB >= 0.75 * step and t1W > t0W + 0.05:
             fullBarDurs.append(t1W - t0W)
         return t1W, nB
-    medianBarDur = float(np.median(fullBarDurs)) if fullBarDurs else (step * medBeatDt)
+    tailDurs = fullBarDurs[-min(4, len(fullBarDurs)) :] if fullBarDurs else []
+    medianBarDur = float(np.median(tailDurs)) if tailDurs else (step * medBeatDt)
     expectedEnd = t0Raw + medianBarDur
     t1W = min(totalSec, expectedEnd) if totalSec > t0W + 0.05 else expectedEnd
     frac = min(1.0, max(0.0, t1W - t0Raw) / max(1e-4, medianBarDur))

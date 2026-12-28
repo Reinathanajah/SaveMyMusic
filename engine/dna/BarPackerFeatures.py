@@ -276,8 +276,9 @@ def computeOnsetClusterPolyphony(seq: list[NoteEvent], clusterWindowSec: float =
     if n == 0:
         return 0.0
     ordered = sorted(seq, key=lambda x: (x.onsetSec, x.offsetSec, -x.midiPitch))
+    overlapPoly = _computeOverlapPolyphony(ordered)
     voiceCounts = Counter(x.voice for x in ordered)
-    voicePoly = ((n - max(voiceCounts.values())) / float(n)) if len(voiceCounts) >= 2 else 0.0
+    voicePoly = ((n - max(voiceCounts.values())) / float(n)) if (len(voiceCounts) >= 2 and overlapPoly > 0.0) else 0.0
 
     weightedChordNotes = 0.0
     clusterStart = ordered[0].onsetSec
@@ -293,7 +294,6 @@ def computeOnsetClusterPolyphony(seq: list[NoteEvent], clusterWindowSec: float =
     if clusterSize >= 2:
         weightedChordNotes += min(1.0, (clusterSize - 1) / 3.0) * clusterSize
     chordPoly = weightedChordNotes / float(n)
-    overlapPoly = _computeOverlapPolyphony(ordered)
     return min(1.0, max(voicePoly, chordPoly, overlapPoly))
 
 

@@ -200,6 +200,7 @@ def buildParser() -> argparse.ArgumentParser:
         help="Compiled .smmdna vEB blackbox store for Stage 3++ Bidirectional Song DNA Bridge.",
     )
     pRec.add_argument("--no-dna", action="store_true", help="Disable Stage 3++ Dynamic Song DNA reinforcement bridge.")
+    pRec.add_argument("--dna-styles", default=None, help="Optional comma-separated DNA style shelf filter (e.g. baroque,classical).")
     pRec.add_argument("--urtext", action="store_true", help="Opt-in Track-B editorial Urtext output alongside Recovered score.")
     pRec.add_argument("--no-urtext", action="store_true", help="Keep default Recovered-only output (overrides --urtext).")
     pRec.add_argument("--red-notes", action="store_true", help="Opt-in advisory red-note imputation on Track-B Urtext (requires --urtext).")
@@ -212,6 +213,7 @@ def buildParser() -> argparse.ArgumentParser:
     )
     pRec.add_argument("--no-mscz", action="store_true", help="Write MusicXML 4.0 only (skip .mscz conversion).")
     pRec.add_argument("--title", default=None, help="Score title metadata.")
+    pRec.add_argument("--transkun-adapter", type=Path, default=None, help="Optional Transkun V2 LoRA/MoE adapter checkpoint path.")
     pRec.add_argument("--yourmt3-adapter", type=Path, default=None, help="Optional YourMT3+ LoRA/MoE adapter path.")
     pRec.add_argument("--musescore", type=Path, default=None, help="Explicit path to MuseScore4.exe.")
     pRec.add_argument("--ffmpeg", type=Path, default=None, help="Explicit path to ffmpeg.exe.")
@@ -417,6 +419,7 @@ def _cmdRecover(args: argparse.Namespace, rawTokens: list[str]) -> int:
     _warnStage1IgnoredFlags(args, rawTokens)
     enableUrtext = bool(args.urtext) and not bool(args.no_urtext)
     enableRedNotes = enableUrtext and bool(args.red_notes) and not bool(args.no_red_notes)
+    parsedStyles = [s.strip() for s in str(args.dna_styles).split(",") if s.strip()] if args.dna_styles else None
     cfg = EngineConfig(
         preset=args.preset,
         calibration=CalibrationConfig(
@@ -432,6 +435,7 @@ def _cmdRecover(args: argparse.Namespace, rawTokens: list[str]) -> int:
             universeDbPath=args.dna_db,
             codecProfile=args.youtube_codec,
             enableDnaBridge=not args.no_dna,
+            allowedStyles=parsedStyles,
         ),
         export=ExportConfig(
             enableDualUrtextOutput=enableUrtext,
@@ -440,6 +444,7 @@ def _cmdRecover(args: argparse.Namespace, rawTokens: list[str]) -> int:
         ),
         musescorePath=args.musescore,
         ffmpegPath=args.ffmpeg,
+        transkunAdapterPath=args.transkun_adapter,
         yourmt3AdapterPath=args.yourmt3_adapter,
     )
     runner = (

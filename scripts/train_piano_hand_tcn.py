@@ -52,51 +52,78 @@ def parseDualStaffMusicxml(xmlPath: Path) -> tuple[np.ndarray, np.ndarray, np.nd
     if len(parts) != 1 or parts[0].findtext(".//attributes/staves") != "2":
         return None
     curDiv, curBpm, tBar = 24, 120.0, 0.0
-    rows: list[tuple[float, int, float, int]] = []
+    rows: list[list[float | int]] = []
+    openTies: dict[tuple[str, str, int], int] = {}
     for meas in parts[0].findall("measure"):
         attr = meas.find("attributes")
         if attr is not None and attr.findtext("divisions"):
             curDiv = max(1, int(attr.findtext("divisions") or "24"))
-        for snd in meas.findall(".//sound"):
-            if snd.get("tempo"):
+        pos = maxPos = 0
+        posSec = 0.0
+        maxBarSec = 0.0
+        for child in meas:
+            if child.tag == "sound" and child.get("tempo"):
                 try:
-                    curBpm = max(25.0, min(320.0, float(snd.get("tempo") or "120")))
+                    curBpm = max(25.0, min(320.0, float(child.get("tempo") or "120")))
                 except ValueError:
                     pass
-        spb = 60.0 / curBpm
-        pos = maxPos = 0
-        for child in meas:
-            if child.tag == "backup":
-                pos = max(0, pos - int(child.findtext("duration") or "0"))
+            elif child.tag == "direction":
+                snd = child.find("sound[@tempo]")
+                if snd is not None and snd.get("tempo"):
+                    try:
+                        curBpm = max(25.0, min(320.0, float(snd.get("tempo") or "120")))
+                    except ValueError:
+                        pass
+            elif child.tag == "backup":
+                d = int(child.findtext("duration") or "0")
+                pos = max(0, pos - d)
+                posSec = max(0.0, posSec - (d / float(curDiv)) * (60.0 / curBpm))
             elif child.tag == "forward":
-                pos += int(child.findtext("duration") or "0")
+                d = int(child.findtext("duration") or "0")
+                pos += d
+                posSec += (d / float(curDiv)) * (60.0 / curBpm)
             elif child.tag == "note":
+                spb = 60.0 / curBpm
                 isChord = child.find("chord") is not None
                 isGrace = child.find("grace") is not None
                 dur = int(child.findtext("duration") or "0")
-                st = child.findtext("staff")
+                durSec = max(0.03, (max(1, dur) / float(curDiv)) * spb) if not isGrace else 0.04
+                st = child.findtext("staff") or ""
+                vStr = child.findtext("voice") or "1"
                 pEl = child.find("pitch")
-                isTieStop = any(t.get("type") == "stop" for t in child.findall("tie"))
-                if pEl is not None and child.find("rest") is None and st in ("1", "2") and not isTieStop:
+                tieTypes = {t.get("type") for t in child.findall("tie")}
+                isTieStop = "stop" in tieTypes
+                isTieStart = "start" in tieTypes
+                if pEl is not None and child.find("rest") is None and st in ("1", "2"):
                     step = pEl.findtext("step") or "C"
                     if step in STEP_PC:
                         midi = (int(pEl.findtext("octave") or "4") + 1) * 12 + STEP_PC[step] + int(float(pEl.findtext("alter") or "0"))
                         if 21 <= midi <= 108:
-                            tPos = max(0, pos - dur) if isChord else pos
-                            t0 = tBar + (tPos / float(curDiv)) * spb
-                            durSec = max(0.03, (max(1, dur) / float(curDiv)) * spb) if not isGrace else 0.04
-                            rows.append((t0, midi, t0 + durSec, 1 if st == "1" else 0))
+                            t0 = tBar + (max(0.0, posSec - durSec) if isChord else posSec)
+                            tKey = (st, vStr, midi)
+                            if isTieStop and tKey in openTies:
+                                origIdx = openTies[tKey]
+                                rows[origIdx][2] = max(float(rows[origIdx][2]), t0 + durSec)
+                                if not isTieStart:
+                                    openTies.pop(tKey, None)
+                            elif not isTieStop:
+                                rowIdx = len(rows)
+                                rows.append([t0, midi, t0 + durSec, 1 if st == "1" else 0])
+                                if isTieStart:
+                                    openTies[tKey] = rowIdx
                 if not isChord and not isGrace:
                     pos += dur
+                    posSec += (dur / float(curDiv)) * spb
                     maxPos = max(maxPos, pos)
-        tBar += (maxPos / float(curDiv)) * spb
+                    maxBarSec = max(maxBarSec, posSec)
+        tBar += maxBarSec if maxBarSec > 0.0 else (maxPos / float(curDiv)) * (60.0 / curBpm)
     if len(rows) < 40:
         return None
-    rows.sort(key=lambda r: (r[0], r[1]))
-    pitches = np.array([r[1] for r in rows], dtype=np.int32)
-    onsets = np.array([r[0] for r in rows], dtype=np.float64)
-    offsets = np.array([r[2] for r in rows], dtype=np.float64)
-    labels = np.array([r[3] for r in rows], dtype=np.float32)
+    rows.sort(key=lambda r: (float(r[0]), int(r[1])))
+    pitches = np.array([int(r[1]) for r in rows], dtype=np.int32)
+    onsets = np.array([float(r[0]) for r in rows], dtype=np.float64)
+    offsets = np.array([float(r[2]) for r in rows], dtype=np.float64)
+    labels = np.array([int(r[3]) for r in rows], dtype=np.float32)
     return pitches, onsets, offsets, labels
 
 
@@ -241,6 +268,13 @@ def _augmentAndExtractChunk(
         durs = np.maximum(0.025, (off - on) * tempoScale * rng.uniform(0.75, 1.25, size=len(p)))
         on = (on - tBase) * tempoScale + rng.normal(0.0, 0.012, size=len(p))
         off = on + durs
+        if rng.random() < 0.35 and len(p) >= 24:
+            tSpan = float(on[-1] - on[0])
+            if tSpan >= 2.0:
+                pStart = float(on[0]) + float(rng.uniform(0.0, max(0.2, tSpan - 1.5)))
+                pEnd = pStart + float(rng.uniform(1.5, 4.0))
+                inPed = (on >= pStart) & (on <= pEnd)
+                off = np.where(inPed, np.maximum(off, pEnd), off)
         if rng.random() < 0.50 and len(p) > 40:
             keep = rng.random(len(p)) >= 0.03
             if int(keep.sum()) >= 20:

@@ -412,6 +412,7 @@ def _mergePitchedSegmentEvent(track: list[Note], ev: Note) -> None:
     if abs(ev.start - lastEv.start) <= 0.045:
         if not ev.hasOffset or lastEv.hasOffset:
             ev.end = max(ev.end, lastEv.end)
+        _mergeContinuationAttrs(ev, lastEv)
         ev.hasOffset = bool(ev.hasOffset or lastEv.hasOffset)
         track[-1] = ev
         return

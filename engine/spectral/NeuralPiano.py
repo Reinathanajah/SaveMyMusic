@@ -388,11 +388,12 @@ def transcribeSoloPianoNeural(
         raise ValueError("preset.instruments must be non-empty")
     rawNotes, pedals = _runTunedRawTranskun(audio, sampleRate, device, stateTensor, adapterPath, tuningCents)
     instIds, maxDur = [i.id for i in preset.instruments], float(structure.durationSec)
+    sustainSpans = [(p.startSec, p.endSec) for p in pedals if p.ccNumber == 64 and p.endSec > p.startSec]
     if "piano_rh" in instIds and "piano_lh" in instIds:
-        notes = splitPianoHandsDp(rawNotes, rhId="piano_rh", lhId="piano_lh", prior=prior, durationSec=maxDur)
+        notes = splitPianoHandsDp(rawNotes, rhId="piano_rh", lhId="piano_lh", prior=prior, durationSec=maxDur, pedalIntervals=sustainSpans)
     elif len(instIds) == 2:
         sortedInsts = sorted(preset.instruments, key=lambda i: (i.midiMax, i.midiMin, i.id))
-        notes = splitPianoHandsDp(rawNotes, rhId=sortedInsts[1].id, lhId=sortedInsts[0].id, prior=prior, durationSec=maxDur)
+        notes = splitPianoHandsDp(rawNotes, rhId=sortedInsts[1].id, lhId=sortedInsts[0].id, prior=prior, durationSec=maxDur, pedalIntervals=sustainSpans)
     else:
         notes = _buildSingleStaffPianoNotes(rawNotes, instIds[0], maxDur)
     counts: dict[str, int] = {i.id: 0 for i in preset.instruments}

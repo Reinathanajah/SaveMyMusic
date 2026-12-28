@@ -209,7 +209,7 @@ class CSRHotIndex:
         if useIvf:
             qWFull = qRaw48.astype(np.float32, copy=False) * self.sqrtActiveW48[None, :]
             pools = self._selectPerQueryPools(qWFull, nprobe, minPoolSize=minPoolSize)
-            needMin = max(1, minPoolSize)
+            needMin = min(int(allowedPool.size), max(1, minPoolSize)) if allowedPool is not None else max(1, minPoolSize)
             rows: list[tuple[np.ndarray, np.ndarray]] = []
             for b, pool in enumerate(pools):
                 if allowMask is not None and allowedPool is not None:
@@ -336,7 +336,8 @@ class CSRHotIndex:
         if availNodes == 0 or nQ == 0 or nS == 0:
             return perIdiom, top1Idx, top1Norm, top1Ham
         invDen = -0.5 / (max(1e-4, float(similarityTau)) ** 2)
-        for b, (pool, rowD) in enumerate(self._iterRowPoolsAndDists(qRaw48, maskInt, nprobe, 0, allowMask, allowedPool)):
+        effMinPool = min(kReq, availNodes) if kReq is not None else min(16, availNodes)
+        for b, (pool, rowD) in enumerate(self._iterRowPoolsAndDists(qRaw48, maskInt, nprobe, effMinPool, allowMask, allowedPool)):
             qU64Val = int(qU64[b])
             idx1, nrm1, ham1 = self._rankRowTopK(pool, rowD, qU64Val, maskInt, 1)
             top1Idx[b], top1Norm[b], top1Ham[b] = int(idx1[0]), float(nrm1[0]), float(ham1[0])
@@ -369,12 +370,13 @@ def selectActiveStyleShelves(
     families = _groupStylesByMacroFamily(index, counts)
     if len(families) <= 1:
         return None
-    wSum12 = max(1e-12, index.wSumByBasis[0] + index.wSumByBasis[1])
-    qW = qRaw48[:, :_DIM_IVF].astype(np.float32, copy=False) * index.sqrtActiveW48[None, :_DIM_IVF]
+    wSumB1 = max(1e-12, index.wSumByBasis[0])
+    qW = qRaw48[:, :20].astype(np.float32, copy=False) * index.sqrtActiveW48[None, :20]
+    cB1 = centroids[:, :20]
     qNormSq = np.sum(qW * qW, axis=1, keepdims=True)
-    cNormSq = np.sum(centroids * centroids, axis=1)[None, :]
-    dSq = np.maximum(0.0, qNormSq + cNormSq - 2.0 * (qW @ centroids.T))
-    dists = np.clip(np.sqrt(dSq / np.float32(wSum12)) * np.float32(1.8), 0.0, 1.0)
+    cNormSq = np.sum(cB1 * cB1, axis=1)[None, :]
+    dSq = np.maximum(0.0, qNormSq + cNormSq - 2.0 * (qW @ cB1.T))
+    dists = np.clip(np.sqrt(dSq / np.float32(wSumB1)) * np.float32(1.8), 0.0, 1.0)
     dists[:, counts <= 0] = np.inf
     ranked = sorted((float(np.median(np.min(dists[:, sIdxs], axis=1))), fam, sIdxs) for fam, sIdxs in families.items())
     bestMed, _, bestIdxs = ranked[0]

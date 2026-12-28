@@ -41,11 +41,13 @@ from engine.structure.BarGridSSOT import (
 logger = logging.getLogger(__name__)
 
 _TERNARY_LOG_RATIOS: tuple[float, ...] = (
+    math.log(1.0 / 12.0),
     math.log(1.0 / 6.0),
     math.log(1.0 / 3.0),
     math.log(2.0 / 3.0),
 )
 _BINARY_LOG_RATIOS: tuple[float, ...] = (
+    math.log(1.0 / 16.0),
     math.log(1.0 / 8.0),
     math.log(1.0 / 4.0),
     math.log(1.0 / 2.0),
@@ -81,7 +83,7 @@ def estimateBarTripletRatioFromNotes(seq: list[NoteEvent], secPerBeat: float) ->
     totalDur = 0.0
     for i in range(len(clusters) - 1):
         ratio = (clusters[i + 1] - clusters[i]) / spb
-        if ratio < 0.10:
+        if ratio < 0.06:
             continue
         totalDur += ratio
         if _isTernaryBeatRatio(ratio):

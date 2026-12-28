@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
 
 import numpy as np
 from scipy.signal import butter, sosfilt
+import soundfile as sf
 import soxr
 import torch
 import torch.nn.functional as F
@@ -31,7 +32,7 @@ from engine.dna.CorpusCatalog import isHeldOutPath
 from engine.ingress.FFmpegLoader import decodeAudio
 from engine.ingress.HallReverb import HallAcousticProfile, applyHallConvolution
 from engine.neural.transkun.CRF.NeuralSemiCRFInterval import NeuralSemiCRFInterval
-from engine.neural.transkun.Data import Note, parseMIDIFile
+from engine.neural.transkun.Data import Note, parseMIDIFile, resolveOverlapping
 from engine.neural.transkun.ModelTransformer import _MIN_NORM_STD, _applyPedalMask, _prepareBatchIntervals
 from engine.neural.transkun.Util import makeFrame
 from engine.spectral.NeuralPiano import _loadTranskunModel
@@ -135,6 +136,7 @@ def augmentPianoAudioAndNotes(
         return y, augNotes
     if maxPitchShiftCents > 0.0 and rng.random() < 0.75:
         y = _applyPitchShift(y, augNotes, sampleRate, rng, maxPitchShiftCents)
+        augNotes = resolveOverlapping(augNotes)
     if enableEq and rng.random() < 0.75:
         y = _applyBiquadShelf(y, sampleRate, float(rng.uniform(120.0, 320.0)), float(rng.uniform(-4.5, 4.5)), highShelf=False)
         y = _applyBiquadShelf(y, sampleRate, float(rng.uniform(2200.0, 5200.0)), float(rng.uniform(-5.5, 4.5)), highShelf=True)
@@ -198,7 +200,7 @@ def _extractClipNotes(notes: list[Note], startSec: float, endSec: float) -> list
         hasOff = bool(n.hasOffset and n.end <= endSec + 1e-4)
         out.append(Note(s, e, int(n.pitch), int(n.velocity), hasOn, hasOff))
     out.sort(key=lambda x: (x.start, x.end, x.pitch))
-    return out
+    return resolveOverlapping(out)
 
 
 def computeAdapterBatchLoss(
@@ -399,29 +401,87 @@ def runCpuPreflightSmokeTest(outAdapterPath: Path, *, useBf16: bool = False) -> 
     }
 
 
+def _readAudioSliceFast(audioPath: Path, tStart: float, clipSec: float, sampleRate: int) -> np.ndarray:
+    targetLen = int(round(clipSec * sampleRate))
+    try:
+        with sf.SoundFile(str(audioPath)) as f:
+            fileSr = int(f.samplerate)
+            nFrames = int(f.frames)
+            f0 = max(0, min(nFrames, int(round(tStart * fileSr))))
+            needSrc = max(1, int(math.ceil(clipSec * fileSr)) + 64)
+            f.seek(f0)
+            raw = f.read(min(needSrc, max(0, nFrames - f0)), dtype="float32", always_2d=False)
+        if raw.ndim == 2:
+            raw = np.mean(raw, axis=1, dtype=np.float32)
+        if fileSr != sampleRate and raw.size > 0:
+            raw = soxr.resample(raw, float(fileSr), float(sampleRate), quality="HQ").astype(np.float32)
+    except (RuntimeError, OSError, ValueError):
+        yFull, _ = decodeAudio(audioPath, sampleRate=sampleRate)
+        i0 = max(0, int(round(tStart * sampleRate)))
+        raw = yFull[i0 : i0 + targetLen]
+    if raw.size >= targetLen:
+        return raw[:targetLen].astype(np.float32, copy=False)
+    return np.pad(raw.astype(np.float32, copy=False), (0, targetLen - raw.size))
+
+
+def _probeAudioDurationSec(audioPath: Path, sampleRate: int, durCache: dict[str, float]) -> float:
+    key = str(audioPath)
+    if key in durCache:
+        return durCache[key]
+    try:
+        info = sf.info(key)
+        dur = float(info.duration) if info.duration and info.duration > 0 else 0.0
+    except (RuntimeError, OSError, ValueError):
+        yFull, _ = decodeAudio(audioPath, sampleRate=sampleRate)
+        dur = float(yFull.size) / float(sampleRate)
+    durCache[key] = dur
+    return dur
+
+
+def _loadCachedMidiNotes(ent: PairedTrackEntry, midiCache: dict[tuple[str, bool], list[Note]]) -> list[Note]:
+    key = (str(ent.midiPath), bool(ent.hasRealPedal))
+    if key not in midiCache:
+        midiCache[key] = parseMIDIFile(str(ent.midiPath), extendSustainPedal=bool(ent.hasRealPedal))
+    return midiCache[key]
+
+
+def _setAdapterTrainModes(model: Any) -> None:
+    model.eval()
+    for mod in model.modules():
+        if any(p.requires_grad for p in mod.parameters(recurse=False)):
+            mod.train()
+
+
+def _computeStepLr(step: int, totalSteps: int, warmupSteps: int, baseLr: float) -> float:
+    if warmupSteps > 0 and step <= warmupSteps:
+        return baseLr * (float(step) / float(max(1, warmupSteps)))
+    prog = float(step - warmupSteps) / float(max(1, totalSteps - warmupSteps))
+    return baseLr * (0.05 + 0.95 * 0.5 * (1.0 + math.cos(math.pi * min(1.0, max(0.0, prog)))))
+
+
 def _sampleBatchFromEntries(
-    entries: list[PairedTrackEntry], batchSize: int, clipSec: float, sampleRate: int, rng: np.random.Generator, enableCodecAug: bool,
+    entries: list[PairedTrackEntry], batchSize: int, clipSec: float, sampleRate: int, rng: np.random.Generator,
+    enableCodecAug: bool, midiCache: dict[tuple[str, bool], list[Note]] | None = None,
+    durCache: dict[str, float] | None = None, augment: bool = True,
 ) -> tuple[torch.Tensor, list[list[Note]], torch.Tensor]:
     wavs: list[np.ndarray] = []
     notesBatch: list[list[Note]] = []
     pMasks: list[float] = []
     targetLen = int(round(clipSec * sampleRate))
+    mCache = {} if midiCache is None else midiCache
+    dCache = {} if durCache is None else durCache
     for _ in range(batchSize):
         ent = entries[int(rng.integers(0, len(entries)))]
-        yFull, _ = decodeAudio(ent.audioPath, sampleRate=sampleRate)
-        allNotes = parseMIDIFile(str(ent.midiPath), extendSustainPedal=False)
-        durSec = float(yFull.size) / float(sampleRate)
+        allNotes = _loadCachedMidiNotes(ent, mCache)
+        durSec = _probeAudioDurationSec(ent.audioPath, sampleRate, dCache)
         tStart = float(rng.uniform(0.0, max(0.0, durSec - clipSec))) if durSec > clipSec else 0.0
-        i0 = int(round(tStart * sampleRate))
-        clip = yFull[i0 : i0 + targetLen]
-        if clip.size < targetLen:
-            clip = np.pad(clip, (0, targetLen - clip.size))
+        clip = _readAudioSliceFast(ent.audioPath, tStart, clipSec, sampleRate)
         clipNotes = _extractClipNotes(allNotes, tStart, tStart + clipSec)
-        augClip, augNotes = augmentPianoAudioAndNotes(clip, clipNotes, sampleRate, rng, enableCodecAug=enableCodecAug)
-        if augClip.size >= targetLen:
-            augClip = augClip[:targetLen]
+        if augment:
+            augClip, augNotes = augmentPianoAudioAndNotes(clip, clipNotes, sampleRate, rng, enableCodecAug=enableCodecAug)
         else:
-            augClip = np.pad(augClip, (0, targetLen - augClip.size))
+            augClip, augNotes = clip, clipNotes
+        augClip = augClip[:targetLen] if augClip.size >= targetLen else np.pad(augClip, (0, targetLen - augClip.size))
         wavs.append(augClip)
         notesBatch.append(_extractClipNotes(augNotes, 0.0, clipSec))
         pMasks.append(1.0 if ent.hasRealPedal else 0.0)
@@ -429,41 +489,127 @@ def _sampleBatchFromEntries(
     return xBatch, notesBatch, torch.tensor(pMasks, dtype=torch.float32).unsqueeze(-1)
 
 
+def _calibrateS0OnValidation(
+    model: Any, valEntries: list[PairedTrackEntry], clipSec: float, sr: int, device: str,
+    midiCache: dict[tuple[str, bool], list[Note]], durCache: dict[str, float],
+) -> tuple[float, float]:
+    if not valEntries:
+        return 1.0, 0.0
+    model.eval()
+    rng = np.random.default_rng(777)
+    s0Vals: list[np.ndarray] = []
+    tgtVals: list[np.ndarray] = []
+    with torch.no_grad():
+        for _ in range(min(4, len(valEntries))):
+            xB, notesB, _ = _sampleBatchFromEntries(valEntries, 1, clipSec, sr, rng, False, midiCache, durCache, augment=False)
+            xT = xB.to(device).transpose(-1, -2).float()
+            fr = makeFrame(xT, model.hopSize, model.windowSize)
+            if fr.ndim == 3:
+                fr = fr.unsqueeze(1)
+            frNorm = (fr - fr.mean(dim=[1, 2, 3], keepdim=True)) / torch.clamp(fr.std(dim=[1, 2, 3], keepdim=True), min=_MIN_NORM_STD)
+            ctx = model.backbone(model.framewiseFeatureExtractor(frNorm).contiguous(), model.targetMIDIPitch.to(device))
+            ctx = ctx[:, :88, :, :]
+            s0 = model.scorer(ctx)[0].diagonal(dim1=0, dim2=1).permute(1, 2, 0).detach().cpu().numpy()
+            nT = int(s0.shape[-1])
+            frameDur = float(model.hopSize) / float(sr)
+            yGrid = np.zeros((88, nT), dtype=np.float32)
+            for nt in notesB[0]:
+                if 21 <= int(nt.pitch) <= 108:
+                    i0 = max(0, min(nT - 1, int(round(nt.start / frameDur))))
+                    i1 = max(i0 + 1, min(nT, int(round(nt.end / frameDur))))
+                    yGrid[int(nt.pitch) - 21, i0:i1] = 1.0
+            s0Vals.append(s0[0].reshape(-1))
+            tgtVals.append(yGrid.reshape(-1))
+    if not s0Vals:
+        return 1.0, 0.0
+    logits = torch.tensor(np.concatenate(s0Vals), dtype=torch.float32)
+    targets = torch.tensor(np.concatenate(tgtVals), dtype=torch.float32)
+    logT = torch.zeros((), requires_grad=True)
+    bias = torch.zeros((), requires_grad=True)
+    calOpt = torch.optim.LBFGS([logT, bias], lr=0.25, max_iter=25)
+    def _closure() -> torch.Tensor:
+        calOpt.zero_grad()
+        tEff = torch.exp(torch.clamp(logT, -1.0, 1.5))
+        lossC = torch.nn.functional.binary_cross_entropy_with_logits((logits / tEff) + bias, targets)
+        lossC.backward()
+        return lossC
+    calOpt.step(_closure)
+    return round(float(torch.exp(torch.clamp(logT.detach(), -1.0, 1.5)).item()), 4), round(float(torch.clamp(bias.detach(), -4.0, 4.0).item()), 4)
+
+
 def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:
     entries: list[PairedTrackEntry] = []
+    valEntries: list[PairedTrackEntry] = []
     if args.maestro_dir:
         entries.extend(collectMaestroEntries(Path(args.maestro_dir), split="train"))
+        valEntries.extend(collectMaestroEntries(Path(args.maestro_dir), split="validation"))
     if args.synthetic_dir:
         entries.extend(collectSyntheticPairedEntries(Path(args.synthetic_dir)))
     if not entries:
         raise ValueError("Provide at least one non-empty --maestro-dir or --synthetic-dir (or pass --smoke-test)")
+    if not valEntries and len(entries) >= 4:
+        valEntries = entries[-max(1, len(entries) // 10) :]
+        entries = entries[: -len(valEntries)]
 
     device = str(args.device)
     model, sr = _loadTranskunModel(device=device)
     paramStats = attachTranskunTrainableAdapter(model, loraRank=args.lora_rank, loraAlpha=args.lora_alpha, loraLayerIndices=(4, 5))
-    model.train()
+    _setAdapterTrainModes(model)
     model.backbone.useGradientCheckpoint = True
-    opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=args.lr, weight_decay=1e-2)
+    trainParams = [p for p in model.parameters() if p.requires_grad]
+    opt = torch.optim.AdamW(trainParams, lr=args.lr, weight_decay=1e-2)
     rng = np.random.default_rng(args.seed)
+    valRng = np.random.default_rng(args.seed + 1000)
     useBf16 = bool(args.bf16 and (device.startswith("cuda") or args.allow_cpu_bf16))
+    midiCache: dict[tuple[str, bool], list[Note]] = {}
+    durCache: dict[str, float] = {}
+    outPath = Path(args.output)
+    outPath.parent.mkdir(parents=True, exist_ok=True)
+    warmupSteps = max(1, int(args.warmup_steps))
+    valEvery = max(1, int(args.val_every))
+    saveEvery = max(1, int(args.save_every))
 
     history: list[float] = []
+    bestValLoss = float("inf")
+    skippedNan = 0
     for step in range(1, args.steps + 1):
-        xBatch, notesBatch, pMask = _sampleBatchFromEntries(entries, args.batch_size, args.clip_sec, sr, rng, args.codec_aug)
+        stepLr = _computeStepLr(step, args.steps, warmupSteps, float(args.lr))
+        for pg in opt.param_groups:
+            pg["lr"] = stepLr
+        _setAdapterTrainModes(model)
+        xBatch, notesBatch, pMask = _sampleBatchFromEntries(entries, args.batch_size, args.clip_sec, sr, rng, args.codec_aug, midiCache, durCache)
         opt.zero_grad(set_to_none=True)
         loss, _ = computeAdapterBatchLoss(model, xBatch.to(device), notesBatch, pMask.to(device), useBf16=useBf16)
+        if not bool(torch.isfinite(loss)):
+            skippedNan += 1
+            continue
         loss.backward()
-        torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.requires_grad], 1.0)
+        torch.nn.utils.clip_grad_norm_(trainParams, 1.0)
         opt.step()
         val = float(loss.detach().item())
         history.append(val)
         if step == 1 or step % max(1, args.log_every) == 0 or step == args.steps:
-            print(f"[T5] step={step}/{args.steps} loss={val:.4f}", flush=True)
+            print(f"[T5] step={step}/{args.steps} lr={stepLr:.2e} loss={val:.4f} nanSkip={skippedNan}", flush=True)
+        if valEntries and (step % valEvery == 0 or step == args.steps):
+            model.eval()
+            with torch.no_grad():
+                vX, vN, vM = _sampleBatchFromEntries(valEntries, min(args.batch_size, len(valEntries)), args.clip_sec, sr, valRng, False, midiCache, durCache, augment=False)
+                vLoss, _ = computeAdapterBatchLoss(model, vX.to(device), vN, vM.to(device), useBf16=useBf16)
+            vVal = float(vLoss.detach().item())
+            if math.isfinite(vVal) and vVal < bestValLoss:
+                bestValLoss = vVal
+                save_file(extractTranskunAdapterStateDict(model), str(outPath.with_suffix(".best.safetensors")))
+        if step % saveEvery == 0:
+            save_file(extractTranskunAdapterStateDict(model), str(outPath))
 
-    outPath = Path(args.output)
-    outPath.parent.mkdir(parents=True, exist_ok=True)
-    save_file(extractTranskunAdapterStateDict(model), str(outPath))
-    return {"status": "ok", "steps": args.steps, "entries": len(entries), "paramStats": paramStats, "finalLoss": history[-1], "output": str(outPath)}
+    s0Temp, s0Bias = _calibrateS0OnValidation(model, valEntries, args.clip_sec, sr, device, midiCache, durCache)
+    save_file(extractTranskunAdapterStateDict(model, s0Temperature=s0Temp, s0Bias=s0Bias), str(outPath))
+    return {
+        "status": "ok", "steps": args.steps, "entries": len(entries), "valEntries": len(valEntries),
+        "paramStats": paramStats, "finalLoss": history[-1] if history else float("nan"),
+        "bestValLoss": bestValLoss, "skippedNanSteps": skippedNan,
+        "s0Temperature": s0Temp, "s0Bias": s0Bias, "output": str(outPath),
+    }
 
 
 def buildArgParser() -> argparse.ArgumentParser:
@@ -477,6 +623,9 @@ def buildArgParser() -> argparse.ArgumentParser:
     p.add_argument("--batch-size", type=int, default=4)
     p.add_argument("--clip-sec", type=float, default=16.0)
     p.add_argument("--lr", type=float, default=2e-4)
+    p.add_argument("--warmup-steps", type=int, default=200)
+    p.add_argument("--val-every", type=int, default=200)
+    p.add_argument("--save-every", type=int, default=500)
     p.add_argument("--lora-rank", type=int, default=8)
     p.add_argument("--lora-alpha", type=float, default=16.0)
     p.add_argument("--bf16", action="store_true", default=True)

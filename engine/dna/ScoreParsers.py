@@ -352,13 +352,19 @@ def _finalizeXmlDecorations(rawHairpins: list[tuple[str, int, str, float, float,
     return hairpins, curves
 
 
-def _recordCanonicalMeasureTimeline(mIdx: int, mStart: float, endSec: float, barQuarters: float, finalQ: float, segTempos: list[tuple[float, float]], lastLoggedBpm: float, canonStarts: dict[int, float], tempoChanges: list[TempoChangeEvent], beatTimesSec: list[float]) -> float:
+def _recordCanonicalMeasureTimeline(
+    mIdx: int, mStart: float, endSec: float, barQuarters: float, finalQ: float,
+    segTempos: list[tuple[float, float]], lastLoggedBpm: float, canonStarts: dict[int, float],
+    tempoChanges: list[TempoChangeEvent], beatTimesSec: list[float],
+    tsNum: int = 4, tsDen: int = 4,
+) -> float:
     canonStarts[mIdx + 1] = endSec
     for qSeg, segBpm in segTempos:
         if abs(segBpm - lastLoggedBpm) > 1e-4:
             tempoChanges.append(TempoChangeEvent(measureNumber=mIdx + 1, timeSec=round(_qToSec(qSeg, mStart, segTempos), 4), tempoBpm=round(segBpm, 3)))
             lastLoggedBpm = segBpm
-    stepQ = 0.5 if abs(barQuarters - round(barQuarters)) > 1e-4 else 1.0
+    isCompound = tsDen == 8 and tsNum >= 6 and tsNum % 3 == 0
+    stepQ = 1.5 if isCompound else (0.5 if abs(barQuarters - round(barQuarters)) > 1e-4 else 1.0)
     nSteps = max(1, int(np.ceil((finalQ - 1e-6) / stepQ)))
     for k in range(nSteps):
         tB = _qToSec(k * stepQ, mStart, segTempos)
@@ -398,7 +404,7 @@ def parseExternalMusicxmlToGraph(xmlPath: Path, preset: InstrumentationPreset, m
             partBpm = segTempos[-1][1]
             if pIdx == 0:
                 canonSegTempos[mIdx] = list(segTempos)
-                lastBpm = _recordCanonicalMeasureTimeline(mIdx, mStart, cursorSec, barQ, finalQ, segTempos, lastBpm, canonStarts, tempoChanges, beatTimesSec)
+                lastBpm = _recordCanonicalMeasureTimeline(mIdx, mStart, cursorSec, barQ, finalQ, segTempos, lastBpm, canonStarts, tempoChanges, beatTimesSec, tsNum=tsNum, tsDen=tsDen)
 
     notes, staffInstMap = _buildXmlNoteEvents(rawPartNotes, partStaffSets, partPrograms, partNames, preset, allowStringsTranscription=allowStringsTranscription)
     if not notes:

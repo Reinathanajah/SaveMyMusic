@@ -481,10 +481,12 @@ def runDnaBridgeStage(
     )
     universeStore = DNAUniverseStore(universePath)
     try:
+        effAllowed = set(cfg.dna.allowedStyles) if cfg.dna.allowedStyles else None
         songDna = solveSongDna(
             graph=graph, preset=preset, universeStore=universeStore, audio=audio,
             sampleRate=sr, calibrationStore=store, dynamicKey=dnaDynKey, cqtCfg=cfg.cqt,
             pieceId=pieceStem, topK=cfg.dna.topKMatches, vebKeyRadius=cfg.dna.vebCandidateRadius,
+            allowedStyles=effAllowed,
         )
     finally:
         closeFn = getattr(universeStore, "close", None)

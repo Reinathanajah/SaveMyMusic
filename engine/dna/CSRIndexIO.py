@@ -11,7 +11,7 @@ import uuid
 import numpy as np
 
 CSR_CACHE_MAGIC = b"SMMCSR02"
-CSR_CACHE_VERSION = 4
+CSR_CACHE_VERSION = 5
 DIM_FULL = 48
 DIM_IVF = 32
 FULL_ACTIVE_MASK: int = (1 << DIM_FULL) - 1
@@ -47,9 +47,9 @@ def weightsFromActiveMask(
     activeW = np.where(bitMask, baseWeights48, np.float32(0.0)).astype(np.float32)
     sqrtW = np.sqrt(activeW).astype(np.float32)
     wSums = (
-        max(1e-12, float(np.sum(baseWeights48[0:20]))),
-        max(1e-12, float(np.sum(baseWeights48[20:32]))),
-        max(1e-12, float(np.sum(baseWeights48[32:48]))),
+        max(1e-12, float(np.sum(activeW[0:20]))),
+        max(1e-12, float(np.sum(activeW[20:32]))),
+        max(1e-12, float(np.sum(activeW[32:48]))),
     )
     return activeW, sqrtW, wSums
 

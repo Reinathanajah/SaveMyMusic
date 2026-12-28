@@ -373,6 +373,7 @@ class DNAUniverseConfig(CamelModel):
     autoFetchExternal: bool = True
     downloadLiveAudio: bool = True
     enableDnaBridge: bool = True
+    allowedStyles: list[str] | None = None
     vebCandidateRadius: int = Field(default=24, ge=1)
     topKMatches: int = Field(default=8, ge=1)
     _ownerRef: _OwnerRef | None = PrivateAttr(default=None)

@@ -416,9 +416,13 @@ class Backbone(nn.Module):
         padLayer = self.downConv[0]
         pL, pR, pT, pB = (int(v) for v in padLayer.padding)
         sT, sF = (int(v) for v in downSkip.stride)
-        extraT = max(0, int(tDown) * sT - (int(hIn.shape[-2]) + pT + pB))
-        extraF = max(0, int(fDown) * sF - (int(hIn.shape[-1]) + pL + pR))
-        hPad = F.pad(hIn, (pL, pR + extraF, pT, pB + extraT))
+        kT, kF = (int(v) for v in downSkip.kernel_size)
+        cT, cF = (kT - 1) // 2, (kF - 1) // 2
+        needT = max(0, (int(tDown) - 1) * sT + kT)
+        needF = max(0, (int(fDown) - 1) * sF + kF)
+        extraT = max(0, needT - (int(hIn.shape[-2]) + pT + cT + pB))
+        extraF = max(0, needF - (int(hIn.shape[-1]) + pL + cF + pR))
+        hPad = F.pad(hIn, (pL + cF, pR + extraF, pT + cT, pB + extraT))
         return downSkip(hPad)[..., :tDown, :fDown]
 
     def forward(self, x, outputIndices):
