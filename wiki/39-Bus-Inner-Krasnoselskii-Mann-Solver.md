@@ -31,7 +31,7 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `3` module(s) (`BusFeatureExtract.py, BusGramSolver.py, BusInnerSolver.py`)
-- **Graphify Community Membership**: `Community 23`, `Community 38`
+- **Graphify Community Membership**: `Community 23`, `Community 37`, `Community 38`, `Community 55`
 - **Live AST Footprint**: `26` Graphify symbol nodes, `388` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

@@ -125,8 +125,8 @@ $$
 
 - **Architectural Layer**: **Layer 2.5: Coupled 3-Way Bus**
 - **Owned Tree Nodes**: `16` module(s) (`AcousticGrayZoneOracle.py, CoupledGraphRunner.py, DampedBeliefReinforcement.py, GapMotifWitness.py, PosteriorAttributeFuser.py, RedNoteSlotOverlay.py, ScoreMotifGraph.py, StateTensor.py, TranskunCacheBridge.py, UrtextArbitrator.py, UrtextDiffIO.py, UrtextIdiomPriors.py, UrtextTrackBuilder.py, YourMT3CacheBridge.py, YourMT3LogitController.py, __init__.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 7`, `Community 11`, `Community 14`, `Community 21`, `Community 34`, `Community 46`, `Community 54`, `Community 67`, `Community 74`, `Community 79`, `Community 84`, `Community 97`, `Community 99`, `Community 119`, `Community 120`, `Community 138`, `Community 149`, `Community 152`, `Community 160`, `Community 180`, `Community 197`
-- **Live AST Footprint**: `392` Graphify symbol nodes, `3856` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 7`, `Community 11`, `Community 14`, `Community 20`, `Community 21`, `Community 34`, `Community 37`, `Community 54`, `Community 67`, `Community 74`, `Community 79`, `Community 97`, `Community 99`, `Community 107`, `Community 119`, `Community 120`, `Community 125`, `Community 126`, `Community 134`, `Community 135`, `Community 149`, `Community 196`
+- **Live AST Footprint**: `392` Graphify symbol nodes, `3865` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -358,15 +358,15 @@ flowchart LR
 | `engine/coupled/PosteriorAttributeFuser.py` | `engine.coupled.PosteriorAttributeFuser` | `540` | `14` | `C54` | `231` | `5` | `1` | `6` / `16` |
 | `engine/coupled/RedNoteSlotOverlay.py` | `engine.coupled.RedNoteSlotOverlay` | `525` | `15` | `C79` | `271` | `5` | `3` | `2` / `26` |
 | `engine/coupled/ScoreMotifGraph.py` | `engine.coupled.ScoreMotifGraph` | `547` | `12` | `C34` | `277` | `1` | `1` | `4` / `20` |
-| `engine/coupled/StateTensor.py` | `engine.coupled.StateTensor` | `460` | `11` | `C120` | `452` | `3` | `7` | `1` / `4` |
-| `engine/coupled/TranskunCacheBridge.py` | `engine.coupled.TranskunCacheBridge` | `548` | `13` | `C74` | `233` | `3` | `1` | `4` / `21` |
+| `engine/coupled/StateTensor.py` | `engine.coupled.StateTensor` | `460` | `11` | `C120` | `456` | `3` | `7` | `1` / `4` |
+| `engine/coupled/TranskunCacheBridge.py` | `engine.coupled.TranskunCacheBridge` | `548` | `13` | `C74` | `238` | `3` | `1` | `4` / `21` |
 | `engine/coupled/UrtextArbitrator.py` | `engine.coupled.UrtextArbitrator` | `355` | `13` | `C97` | `187` | `0` | `0` | `1` / `17` |
 | `engine/coupled/UrtextDiffIO.py` | `engine.coupled.UrtextDiffIO` | `143` | `9` | `C7` | `88` | `3` | `1` | `2` / `7` |
 | `engine/coupled/UrtextIdiomPriors.py` | `engine.coupled.UrtextIdiomPriors` | `247` | `13` | `C97` | `153` | `3` | `3` | `3` / `9` |
 | `engine/coupled/UrtextTrackBuilder.py` | `engine.coupled.UrtextTrackBuilder` | `458` | `12` | `C7` | `302` | `5` | `0` | `1` / `28` |
 | `engine/coupled/YourMT3CacheBridge.py` | `engine.coupled.YourMT3CacheBridge` | `545` | `13` | `C11` | `277` | `7` | `1` | `6` / `21` |
-| `engine/coupled/YourMT3LogitController.py` | `engine.coupled.YourMT3LogitController` | `497` | `13` | `C46` | `267` | `5` | `4` | `4` / `17` |
-| `engine/coupled/__init__.py` | `engine.coupled` | `65` | `0` | `C11` | `41` | `0` | `0` | `0` / `0` |
+| `engine/coupled/YourMT3LogitController.py` | `engine.coupled.YourMT3LogitController` | `497` | `13` | `C20` | `267` | `5` | `4` | `4` / `17` |
+| `engine/coupled/__init__.py` | `engine.coupled` | `65` | `0` | `C54` | `41` | `0` | `0` | `0` / `0` |
 
 ### `engine/coupled/AcousticGrayZoneOracle.py`
 
@@ -1072,21 +1072,21 @@ flowchart LR
 | `_applyBoundedDeltaScore` | internal | `L41` | `6` | `(score, deltaScore) -> torch.Tensor` | Apply optional `Delta S` strictly on `e >= b + 1` after validating shape and finiteness. |
 | `_modelDevice` | internal | `L57` | `3` | `(model) -> torch.device` | - |
 | `_validateDirtySyms` | internal | `L62` | `7` | `(dirtySyms, nSym) -> list[int]` | - |
-| `_resolveUpSkipModule` | internal | `L71` | `3` | `(model) -> Any` | - |
-| `reconstructScoresFromPreUp` | **public** | `L76` | `13` | `(model, hPreUp, nFrames, dirtySyms, deltaScore) -> tuple[torch.Tensor, torch.Tensor, torch.T...` | Reconstruct `(sSub, sSkipSub, ctxSub)` from cached `float32` `hPreUp` (`< 1e-5` parity when `deltaScore=0`). |
-| `_intervalBoundaryEntropy` | internal | `L110` | `6` | `(gradTrack, bLoc, eLoc, relStart, tEff) -> float` | Compute local boundary entropy strictly over valid lower-triangle cells; returns 1.0 on zero/NaN. |
-| `_collectTrackPosteriors` | internal | `L129` | `6` | `(scoreClean, gradTrack, gradNoiseTrack, symK, intervals, fMin, relStart, tEff, out) -> None` | - |
-| `_prepareBatchedFbInputs` | internal | `L150` | `3` | `(scoreClean, noiseScore, activeSyms, clampedStarts, fMin) -> tuple[torch.Tensor, torch.Tensor]` | - |
-| `computeCalibratedIntervalPosteriors` | **public** | `L165` | `12` | `(score, noiseScore, intervalsByTrack, forcedStartPos) -> dict[tuple[int, int, int], tuple[fl...` | Compute exact calibrated `(pOnset, pActive, hBound, s0Nat)` using a single batched `forward_backwardOld`. |
-| `_predictValidatedVelAndOffsets` | internal | `L202` | `7` | `(model, attrIn, velocityCriterion) -> tuple[list[Any], list[float], list[float], list[list[f...` | - |
-| `_decodeAttributesAndBuildNotes` | internal | `L226` | `10` | `(model, ctxBatch, path, lastFrameIdx, posteriors, velocityCriterion) -> tuple[list[Note], li...` | Decode Transkun velocity & continuous sub-frame offset attributes and attach calibrated posteriors. |
-| `_extractSegmentFrameMarginS0` | internal | `L267` | `11` | `(model, scoreEff, noiseScore, maxDurFrames) -> np.ndarray` | H-08: Compute full-duration `[88, T]` Semi-CRF onset margin `max_L (S[b+L, b] - sum noise)` using `p2sym`. |
-| `_mergeSegmentFrameS0` | internal | `L299` | `4` | `(fullS0, segS0, beginTimeSec, hopSec) -> None` | - |
-| `extractSegmentWithPreUpCache` | **public** | `L309` | `6` | `(model, framesBatch, forcedStartPos, lastFrameIdx, computeMarginals, deltaScore, velocityCri...` | Execute 1x Transkun forward pass capturing `hPreUp` (fp32) via `try...finally` hook and scoring on `scoreEff`. |
-| `_mergePedalSegmentEvent` | internal | `L347` | `8` | `(track, ev) -> None` | Coalesce continuous CC64/CC67 pedal spans across 8s seams without stub force-close. |
-| `_insertNoteChronological` | internal | `L365` | `12` | `(track, ev) -> None` | Insert an out-of-order earlier note while keeping `track` strictly chronological and non-overlapping. |
-| `_mergeContinuationAttrs` | internal | `L389` | `3` | `(dstEv, srcEv) -> None` | - |
-| `_mergePitchedSegmentEvent` | internal | `L400` | `11` | `(track, ev) -> None` | - |
+| `_resolveUpSkipModule` | internal | `L71` | `1` | `(model) -> Any` | - |
+| `reconstructScoresFromPreUp` | **public** | `L75` | `13` | `(model, hPreUp, nFrames, dirtySyms, deltaScore) -> tuple[torch.Tensor, torch.Tensor, torch.T...` | Reconstruct `(sSub, sSkipSub, ctxSub)` from cached `float32` `hPreUp` (`< 1e-5` parity when `deltaScore=0`). |
+| `_intervalBoundaryEntropy` | internal | `L109` | `6` | `(gradTrack, bLoc, eLoc, relStart, tEff) -> float` | Compute local boundary entropy strictly over valid lower-triangle cells; returns 1.0 on zero/NaN. |
+| `_collectTrackPosteriors` | internal | `L128` | `6` | `(scoreClean, gradTrack, gradNoiseTrack, symK, intervals, fMin, relStart, tEff, out) -> None` | - |
+| `_prepareBatchedFbInputs` | internal | `L149` | `3` | `(scoreClean, noiseScore, activeSyms, clampedStarts, fMin) -> tuple[torch.Tensor, torch.Tensor]` | - |
+| `computeCalibratedIntervalPosteriors` | **public** | `L164` | `12` | `(score, noiseScore, intervalsByTrack, forcedStartPos) -> dict[tuple[int, int, int], tuple[fl...` | Compute exact calibrated `(pOnset, pActive, hBound, s0Nat)` using a single batched `forward_backwardOld`. |
+| `_predictValidatedVelAndOffsets` | internal | `L201` | `7` | `(model, attrIn, velocityCriterion) -> tuple[list[Any], list[float], list[float], list[list[f...` | - |
+| `_decodeAttributesAndBuildNotes` | internal | `L225` | `10` | `(model, ctxBatch, path, lastFrameIdx, posteriors, velocityCriterion) -> tuple[list[Note], li...` | Decode Transkun velocity & continuous sub-frame offset attributes and attach calibrated posteriors. |
+| `_extractSegmentFrameMarginS0` | internal | `L266` | `11` | `(model, scoreEff, noiseScore, maxDurFrames) -> np.ndarray` | H-08: Compute full-duration `[88, T]` Semi-CRF onset margin `max_L (S[b+L, b] - sum noise)` using `p2sym`. |
+| `_mergeSegmentFrameS0` | internal | `L298` | `4` | `(fullS0, segS0, beginTimeSec, hopSec) -> None` | - |
+| `extractSegmentWithPreUpCache` | **public** | `L308` | `6` | `(model, framesBatch, forcedStartPos, lastFrameIdx, computeMarginals, deltaScore, velocityCri...` | Execute 1x Transkun forward pass capturing `hPreUp` (fp32) via `try...finally` hook and scoring on `scoreEff`. |
+| `_mergePedalSegmentEvent` | internal | `L346` | `8` | `(track, ev) -> None` | Coalesce continuous CC64/CC67 pedal spans across 8s seams without stub force-close. |
+| `_insertNoteChronological` | internal | `L364` | `12` | `(track, ev) -> None` | Insert an out-of-order earlier note while keeping `track` strictly chronological and non-overlapping. |
+| `_mergeContinuationAttrs` | internal | `L388` | `3` | `(dstEv, srcEv) -> None` | - |
+| `_mergePitchedSegmentEvent` | internal | `L399` | `13` | `(track, ev) -> None` | - |
 | `_mergeSegmentNotes` | internal | `L429` | `3` | `(eventsByType, segNotes, beginTime) -> None` | Shift segment notes by `beginTime` and stitch 8s boundaries preserving chronology and sustained spans. |
 | `_resolveOverlappingPreservingPosteriors` | internal | `L440` | `10` | `(rawEvents) -> list[Note]` | Run `resolveOverlapping` while guaranteeing dynamic posterior attributes survive note cloning. |
 | `_eventsToPosteriorRecords` | internal | `L459` | `6` | `(eventsAll) -> list[NotePosteriorRecord]` | - |

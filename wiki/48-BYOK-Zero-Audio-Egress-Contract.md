@@ -37,21 +37,21 @@ $$
 
 ## Graphify Tree Observability
 
-This engineering reference page governs the **global SaveMyMusic codebase tree** tracked by **Graphify** (`8769` AST nodes, `32439` directed edges, `208` Leiden communities, **`0` circular imports**).
+This engineering reference page governs the **global SaveMyMusic codebase tree** tracked by **Graphify** (`8841` AST nodes, `32690` directed edges, `209` Leiden communities, **`0` circular imports**).
 
 ### Top-10 Architectural God Nodes (Live Graphify Centrality)
 
 | Rank | Symbol | Owning Module | Community | Edges | Owning Wiki Page |
 |---:|---|---|---|---:|---|
-| `1` | `NoteEvent` | `engine/Schema.py` (`L136`) | `Community 6` | `1119` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `2` | `CandidateNoteGraph` | `engine/Schema.py` (`L304`) | `Community 75` | `695` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `3` | `CQTConfig` | `engine/Config.py` (`L209`) | `Community 18` | `449` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `4` | `InstrumentationPreset` | `engine/Schema.py` (`L56`) | `Community 3` | `384` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `5` | `loadPreset()` | `engine/Config.py` (`L193`) | `Community 180` | `360` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `6` | `engine/Schema.py` | `engine/Schema.py` (`L1`) | `Community 180` | `305` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `7` | `Config.py` | `engine/Config.py` (`L1`) | `Community 180` | `208` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `1` | `NoteEvent` | `engine/Schema.py` (`L136`) | `Community 151` | `1119` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `2` | `CandidateNoteGraph` | `engine/Schema.py` (`L304`) | `Community 151` | `695` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `3` | `CQTConfig` | `engine/Config.py` (`L209`) | `Community 10` | `449` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `4` | `InstrumentationPreset` | `engine/Schema.py` (`L56`) | `Community 57` | `384` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `5` | `loadPreset()` | `engine/Config.py` (`L193`) | `Community 17` | `360` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `6` | `engine/Schema.py` | `engine/Schema.py` (`L1`) | `Community 17` | `305` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `7` | `Config.py` | `engine/Config.py` (`L1`) | `Community 130` | `209` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `8` | `DeTailStore` | `engine/calibration/DeTailStore.py` (`L45`) | `Community 40` | `188` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
-| `9` | `HallAcousticProfile` | `engine/ingress/HallReverb.py` (`L18`) | `Community 6` | `168` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
+| `9` | `HallAcousticProfile` | `engine/ingress/HallReverb.py` (`L18`) | `Community 4` | `170` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
 | `10` | `EngineConfig` | `engine/Config.py` (`L401`) | `Community 197` | `149` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 
 ---

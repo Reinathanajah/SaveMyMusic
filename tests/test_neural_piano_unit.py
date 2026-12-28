@@ -375,8 +375,8 @@ def test_ghp30_transkun_c1_soft_knee_quiet_boost_and_hiss_floor(monkeypatch: pyt
     assert jumpDb < 1.0, f"Cliff at 0.25: {jumpDb:.2f} dB"
 
 
-def test_b5b_01_pixel_unshuffle_meta_and_device_key_norm(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """[B5B-01] _instantiateTranskunFromMeta loads PixelUnshuffle adapter metadata & normalizes cuda->cuda:0 key."""
+def test_b5b_01_down_conv_skip_meta_and_device_key_norm(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """[T5a / B5B-01] _instantiateTranskunFromMeta loads downConvSkip (8,4) adapter, rejects legacy PixelUnshuffle, normalizes cuda->cuda:0."""
     import torch.nn as nn
 
     assert hasattr(npMod, "_instantiateTranskunFromMeta"), "Missing extracted _instantiateTranskunFromMeta helper"
@@ -385,7 +385,13 @@ def test_b5b_01_pixel_unshuffle_meta_and_device_key_norm(monkeypatch: pytest.Mon
         def __init__(self) -> None:
             super().__init__()
             self.upsampleProjOnly = True
-            self.upConv1dSkip = nn.Conv1d(4, 4, kernel_size=1)
+            self.downConv = nn.Sequential(
+                nn.ConstantPad2d((2, 1, 4, 3), value=0.0),
+                nn.Conv2d(4, 8, 3, padding=1, stride=(2, 1)),
+                nn.Conv2d(8, 16, 3, padding=1, stride=(2, 2)),
+                nn.Conv2d(16, 16, 3, padding=1, stride=(2, 2)),
+            )
+            self.upConv1dSkip = nn.ConvTranspose1d(16, 16, kernel_size=8, stride=8)
             self.useGradientCheckpoint = True
 
     class _FakeTranskun(nn.Module):
@@ -398,12 +404,11 @@ def test_b5b_01_pixel_unshuffle_meta_and_device_key_norm(monkeypatch: pytest.Mon
     baseModel = _FakeTranskun()
     torch.save({"best_state_dict": baseModel.state_dict()}, fakeWeight)
 
-    adapterPath = tmp_path / "pix_adapter.pt"
+    adapterPath = tmp_path / "down_skip_adapter.pt"
     torch.save(
         {
-            "arch_meta": {"use_pixel_unshuffle": True},
-            "backbone.upConv1dPixelShuffle.weight": torch.full((4, 4, 1), 0.25),
-            "backbone.upConv1dPixelShuffle.bias": torch.full((4,), 0.1),
+            "backbone.downConvSkip.weight": torch.full((16, 4, 8, 4), 0.125),
+            "backbone.downConvSkip.bias": torch.full((16,), 0.05),
             "s0_temperature": torch.tensor(1.5),
             "s0_bias": torch.tensor(-0.25),
         },
@@ -416,13 +421,18 @@ def test_b5b_01_pixel_unshuffle_meta_and_device_key_norm(monkeypatch: pytest.Mon
     monkeypatch.setattr("moduleconf.parseFromFile", lambda _p: {"Model": SimpleNamespace(module=fakeMod, config=None)})
 
     loaded = npMod._instantiateTranskunFromMeta(fakeConf, fakeWeight, adapterPath, "cpu")
-    assert getattr(loaded.backbone, "usePixelUnshuffleSkip", False) is True
-    assert hasattr(loaded.backbone, "upConv1dPixelShuffle")
-    assert torch.allclose(loaded.backbone.upConv1dPixelShuffle.weight, torch.full((4, 4, 1), 0.25))
+    assert hasattr(loaded.backbone, "downConvSkip")
+    assert tuple(loaded.backbone.downConvSkip.weight.shape) == (16, 4, 8, 4)
+    assert torch.allclose(loaded.backbone.downConvSkip.weight, torch.full((16, 4, 8, 4), 0.125))
     assert getattr(loaded, "s0Temperature", None) == pytest.approx(1.5)
     assert getattr(loaded, "s0Bias", None) == pytest.approx(-0.25)
     assert npMod._normalizeDeviceKey("cuda") == "cuda:0"
     assert npMod._normalizeDeviceKey("cpu") == "cpu"
+
+    legacyAdapter = tmp_path / "legacy_pix.pt"
+    torch.save({"backbone.upConv1dPixelShuffle.weight": torch.zeros((4, 4, 1))}, legacyAdapter)
+    with pytest.raises(ValueError, match="upConv1dPixelShuffle"):
+        npMod._instantiateTranskunFromMeta(fakeConf, fakeWeight, legacyAdapter, "cpu")
 
 
 

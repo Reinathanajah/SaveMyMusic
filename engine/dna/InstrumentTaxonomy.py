@@ -17,7 +17,6 @@ from engine.dna.CorpusCatalog import isHeldOutPath
 from engine.dna.CSRIndex import (
     _SQRT_W_48,
     CSRHotIndex,
-    _maskSlicesAndWeightSum,
     buildCsrIndex,
 )
 
@@ -309,7 +308,7 @@ def _computeRhythmicMaskedDistMatrix(
     basisMask: int,
     poolIdx: np.ndarray,
 ) -> np.ndarray:
-    cols, _wFull, _ = _maskSlicesAndWeightSum(basisMask)
+    cols, _wFull, _ = idx._maskSlicesAndWeightSum(basisMask)
     activeCols = cols[UNPITCHED_RHYTHMIC_MASK_48[cols] > 0.0]
     if activeCols.size == 0 or poolIdx.size == 0:
         return np.zeros((qRaw48.shape[0], poolIdx.size), dtype=np.float32)

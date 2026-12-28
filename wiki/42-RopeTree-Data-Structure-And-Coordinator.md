@@ -32,7 +32,7 @@ $$
 
 - **Architectural Layer**: **Layer 5A: Adaptive RopeTree**
 - **Owned Tree Nodes**: `4` module(s) (`RopeCoordinator.py, RopeTree.py, SliceCandidateProposer.py, __init__.py`)
-- **Graphify Community Membership**: `Community 19`, `Community 57`
+- **Graphify Community Membership**: `Community 19`, `Community 38`, `Community 57`
 - **Live AST Footprint**: `70` Graphify symbol nodes, `647` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

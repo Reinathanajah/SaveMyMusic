@@ -29,9 +29,9 @@ $$
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
-- **Owned Tree Nodes**: `1` module(s) (`NeuralPiano.py`)
-- **Graphify Community Membership**: `Community 106`, `Community 117`, `Community 174`
-- **Live AST Footprint**: `37` Graphify symbol nodes, `410` incident edges, **`0` circular imports**
+- **Owned Tree Nodes**: `2` module(s) (`NeuralPiano.py, TranskunAdapter.py`)
+- **Graphify Community Membership**: `Community 56`, `Community 106`, `Community 117`, `Community 136`
+- **Live AST Footprint**: `50` Graphify symbol nodes, `503` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -43,6 +43,7 @@ flowchart LR
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_spectral_NeuralPiano_py["NeuralPiano.py"]
+    OW_engine_spectral_TranskunAdapter_py["TranskunAdapter.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
     DN_engine_Schema_py["Schema.py (12)"]
@@ -60,6 +61,7 @@ flowchart LR
   OW_engine_spectral_NeuralPiano_py --> DN_engine_spectral_PianoHandSplitter_py
   OW_engine_spectral_NeuralPiano_py --> DN_engine_coupled_StateTensor_py
   OW_engine_spectral_NeuralPiano_py --> DN_engine_SchemaBase_py
+  OW_engine_spectral_NeuralPiano_py --> OW_engine_spectral_TranskunAdapter_py
 ```
 
 ### Upstream Callers & Importers (`engine/`)
@@ -86,8 +88,9 @@ flowchart LR
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
-| `tests/test_neural_piano_unit.py` | `31` |
+| `tests/test_neural_piano_unit.py` | `29` |
 | `tests/test_s04_statetensor_transkun_rob.py` | `15` |
+| `tests/test_t5a_transkun_adapter_preflight.py` | `12` |
 | `tests/test_cp4d_w1_p0_safety_and_tuning.py` | `11` |
 | `tests/test_piano_hand_splitter_unit.py` | `10` |
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `6` |
@@ -100,13 +103,13 @@ flowchart LR
 | `tests/test_sprint5_structural_bass_and_phaselock.py` | `3` |
 | `tests/test_wp1_stateless_dual_sphere.py` | `3` |
 | `tests/test_wp3_dual_clock_bus.py` | `3` |
-| `tests/test_transkun_cache_bridge_unit.py` | `2` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/NeuralPiano.py` | `engine.spectral.NeuralPiano` | `544` | `13` | `C106` | `410` | `9` | `2` | `5` / `27` |
+| `engine/spectral/NeuralPiano.py` | `engine.spectral.NeuralPiano` | `411` | `13` | `C106` | `356` | `7` | `2` | `5` / `17` |
+| `engine/spectral/TranskunAdapter.py` | `engine.spectral.TranskunAdapter` | `330` | `13` | `C136` | `147` | `4` | `2` | `5` / `11` |
 
 ### `engine/spectral/NeuralPiano.py`
 
@@ -114,15 +117,13 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_CACHED_TRANSKUN` | `L26` | `None` |
-| `_CACHED_TRANSKUN_KEY` | `L27` | `None` |
-| `_FILE_SHA256_CACHE` | `L28` | `{}` |
-| `_MAX_SHA256_CACHE` | `L29` | `256` |
-| `_NON_PIANO_KEYS` | `L30` | `('harpsichord', 'organ', 'celesta', 'accordion', 'synth', 'clav')` |
-| `_HAND_HINTS` | `L31` | `('rh', 'lh', 'right', 'left', 'treble', 'bass', 'upper', 'lower')` |
-| `_CC_TO_PEDAL` | `L32` | `{64: 'sustain', 66: 'sostenuto', 67: 'una_corda'}` |
-| `_CAL_SCALAR_KEYS` | `L33` | `{'s0_temperature': 's0Temperature', 's0Temperature': 's0Temperature', 's0_bias': 's0Bias', 's0Bias': 's0Bias'}` |
-| `_ADAPTER_META_KEYS` | `L34` | `frozenset({'arch_meta', 'adapter_meta', 'upsample_mode', 'use_pixel_unshuffle', 'usePixelUnshuffleSkip'})` |
+| `_CACHED_TRANSKUN` | `L28` | `None` |
+| `_CACHED_TRANSKUN_KEY` | `L29` | `None` |
+| `_FILE_SHA256_CACHE` | `L30` | `{}` |
+| `_MAX_SHA256_CACHE` | `L31` | `256` |
+| `_NON_PIANO_KEYS` | `L32` | `('harpsichord', 'organ', 'celesta', 'accordion', 'synth', 'clav')` |
+| `_HAND_HINTS` | `L33` | `('rh', 'lh', 'right', 'left', 'treble', 'bass', 'upper', 'lower')` |
+| `_CC_TO_PEDAL` | `L34` | `{64: 'sustain', 66: 'sostenuto', 67: 'una_corda'}` |
 
 #### Classes & Complete Data Contracts
 
@@ -163,34 +164,72 @@ flowchart LR
 | `_computeFileSha256` | internal | `L74` | `5` | `(path) -> str` | Compute streamed SHA-256 digest cached with bounded LRU-like FIFO eviction. |
 | `getCachedTranskunKey` | **public** | `L95` | `1` | `() -> tuple[str, str, str] \| None` | Return active `(ckptSha256, adapterSha256, device)` cache key, or None if cold. |
 | `_resolveTranskunWeightPath` | internal | `L100` | `6` | `(pkgDir) -> Path` | Locate gitignored Transkun 2.0 weights in `data/models/transkun/` with venv fallback. |
-| `_loadAdapterPayload` | internal | `L114` | `8` | `(adapterPath, device) -> dict[str, Any]` | - |
-| `_resolveLoraKeys` | internal | `L127` | `3` | `(pref, payload) -> tuple[str, str, str]` | - |
-| `_extractLoraAlpha` | internal | `L135` | `4` | `(val, pref) -> float` | - |
-| `_validateLoraMatrices` | internal | `L143` | `7` | `(pref, matA, matB, adapterPath) -> int` | - |
-| `_mergeOneLoraPair` | internal | `L152` | `9` | `(pref, payload, modelState, adapterPath) -> tuple[set[str], str]` | - |
-| `_applyCalScalarKey` | internal | `L173` | `6` | `(model, key, tensor, adapterPath) -> bool` | - |
-| `_wantsPixelUnshuffle` | internal | `L185` | `9` | `(payload) -> bool` | - |
-| `_configurePixelUnshuffleSkip` | internal | `L196` | `7` | `(model, payload, device) -> None` | - |
-| `_copyDirectAdapterTensor` | internal | `L214` | `6` | `(k, tensor, modelState, loraTargets, adapterPath) -> None` | - |
-| `_applyTranskunAdapter` | internal | `L227` | `9` | `(model, adapterPath, device, payload) -> None` | H-11: Fail-loud Transkun adapter loader supporting LoRA (2D/Conv, PEFT/raw), PixelUnshuffle & direct deltas. |
-| `_instantiateTranskunFromMeta` | internal | `L247` | `8` | `(confPath, weightPath, adapterPath, device) -> Any` | - |
-| `_loadTranskunModel` | internal | `L262` | `8` | `(device, weightPath, adapterPath) -> tuple[Any, int]` | Load and cache in-repo Transkun 2.0 keyed by `(ckptSha256, adapterSha256, normalizedDevice)`. |
-| `_prepareMonoPianoAudio` | internal | `L283` | `9` | `(audio, sampleRate) -> np.ndarray` | Validate sampleRate & finiteness and downmix stereo `(2, N)` / `(N, 2)` to contiguous `float32`. |
-| `_safeOptFloat` | internal | `L302` | `5` | `(val, lo, hi) -> float \| None` | - |
-| `_rawEventToNoteOrPedal` | internal | `L311` | `9` | `(ev, minDurationSec, minVelocity) -> tuple[RawPianoNote \| None, PedalSpan \| None]` | - |
-| `_popNearestPosterior` | internal | `L328` | `6` | `(byPitch, midiPitch, onsetSec, tolSec) -> Any \| None` | - |
-| `_syncFilteredPosteriors` | internal | `L340` | `11` | `(rawEvents, rawPosteriors, minDurationSec, minVelocity, stateTensor) -> tuple[list[RawPianoN...` | Filter raw Transkun events and synchronize `stateTensor.posteriors` 1-to-1 with kept notes. |
-| `transcribePianoRawTranskun` | **public** | `L363` | `7` | `(audio, sampleRate, minDurationSec, minVelocity, device, stateTensor, adapterPath, computeMa...` | Transcribe unified 88-key piano using Transkun 2.0 with clean stereo downmix, clip-only norm & synced posteriors. |
-| `_resampleAudioForTuning` | internal | `L392` | `4` | `(yF32, sampleRate, tuningCents) -> tuple[np.ndarray, float]` | - |
-| `_rescaleViewNotes` | internal | `L403` | `2` | `(notes, invRatio) -> list[RawPianoNote]` | - |
-| `_rescaleTuningOutputs` | internal | `L411` | `5` | `(notes, pedals, stateTensor, invRatio) -> tuple[list[RawPianoNote], list[PedalSpan]]` | - |
-| `_runTunedRawTranskun` | internal | `L425` | `4` | `(audio, sampleRate, device, stateTensor, adapterPath, tuningCents) -> tuple[list[RawPianoNot...` | - |
-| `transcribePianoPhysicsMultiview` | **public** | `L438` | `11` | `(audio, sampleRate, tuningCents, hallRt60Sec, device, enableMultiview, precomputedViews, sta...` | - |
-| `isSoloPianoPreset` | **public** | `L470` | `13` | `(preset) -> bool` | Return True only when the preset represents a single solo acoustic piano (1 or 2 RH/LH staves). |
-| `_clampPedalSpans` | internal | `L489` | `3` | `(pedals, maxDur) -> list[PedalSpan]` | - |
-| `_pedalSpansToEvents` | internal | `L493` | `4` | `(pedals, maxDur) -> list[PedalEvent]` | - |
-| `_buildSingleStaffPianoNotes` | internal | `L498` | `5` | `(rawNotes, singleId, maxDur) -> list[NoteEvent]` | - |
-| `transcribeSoloPianoNeural` | **public** | `L514` | `8` | `(audio, structure, preset, sampleRate, device, prior, stateTensor, adapterPath, tuningCents)...` | Gate 1 Solo Piano Neural AMT Frontend preserving full `StructureMap` timing, 440Hz tuning & pedal events. |
+| `_instantiateTranskunFromMeta` | internal | `L114` | `8` | `(confPath, weightPath, adapterPath, device) -> Any` | - |
+| `_loadTranskunModel` | internal | `L129` | `8` | `(device, weightPath, adapterPath) -> tuple[Any, int]` | Load and cache in-repo Transkun 2.0 keyed by `(ckptSha256, adapterSha256, normalizedDevice)`. |
+| `_prepareMonoPianoAudio` | internal | `L150` | `9` | `(audio, sampleRate) -> np.ndarray` | Validate sampleRate & finiteness and downmix stereo `(2, N)` / `(N, 2)` to contiguous `float32`. |
+| `_safeOptFloat` | internal | `L169` | `5` | `(val, lo, hi) -> float \| None` | - |
+| `_rawEventToNoteOrPedal` | internal | `L178` | `9` | `(ev, minDurationSec, minVelocity) -> tuple[RawPianoNote \| None, PedalSpan \| None]` | - |
+| `_popNearestPosterior` | internal | `L195` | `6` | `(byPitch, midiPitch, onsetSec, tolSec) -> Any \| None` | - |
+| `_syncFilteredPosteriors` | internal | `L207` | `11` | `(rawEvents, rawPosteriors, minDurationSec, minVelocity, stateTensor) -> tuple[list[RawPianoN...` | Filter raw Transkun events and synchronize `stateTensor.posteriors` 1-to-1 with kept notes. |
+| `transcribePianoRawTranskun` | **public** | `L230` | `7` | `(audio, sampleRate, minDurationSec, minVelocity, device, stateTensor, adapterPath, computeMa...` | Transcribe unified 88-key piano using Transkun 2.0 with clean stereo downmix, clip-only norm & synced posteriors. |
+| `_resampleAudioForTuning` | internal | `L259` | `4` | `(yF32, sampleRate, tuningCents) -> tuple[np.ndarray, float]` | - |
+| `_rescaleViewNotes` | internal | `L270` | `2` | `(notes, invRatio) -> list[RawPianoNote]` | - |
+| `_rescaleTuningOutputs` | internal | `L278` | `5` | `(notes, pedals, stateTensor, invRatio) -> tuple[list[RawPianoNote], list[PedalSpan]]` | - |
+| `_runTunedRawTranskun` | internal | `L292` | `4` | `(audio, sampleRate, device, stateTensor, adapterPath, tuningCents) -> tuple[list[RawPianoNot...` | - |
+| `transcribePianoPhysicsMultiview` | **public** | `L305` | `11` | `(audio, sampleRate, tuningCents, hallRt60Sec, device, enableMultiview, precomputedViews, sta...` | - |
+| `isSoloPianoPreset` | **public** | `L337` | `13` | `(preset) -> bool` | Return True only when the preset represents a single solo acoustic piano (1 or 2 RH/LH staves). |
+| `_clampPedalSpans` | internal | `L356` | `3` | `(pedals, maxDur) -> list[PedalSpan]` | - |
+| `_pedalSpansToEvents` | internal | `L360` | `4` | `(pedals, maxDur) -> list[PedalEvent]` | - |
+| `_buildSingleStaffPianoNotes` | internal | `L365` | `5` | `(rawNotes, singleId, maxDur) -> list[NoteEvent]` | - |
+| `transcribeSoloPianoNeural` | **public** | `L381` | `8` | `(audio, structure, preset, sampleRate, device, prior, stateTensor, adapterPath, tuningCents)...` | Gate 1 Solo Piano Neural AMT Frontend preserving full `StructureMap` timing, 440Hz tuning & pedal events. |
+
+### `engine/spectral/TranskunAdapter.py`
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_CAL_SCALAR_KEYS` | `L11` | `{'s0_temperature': 's0Temperature', 's0Temperature': 's0Temperature', 's0_bias': 's0Bias', 's0Bias': 's0Bias'}` |
+| `_ADAPTER_META_KEYS` | `L17` | `frozenset({'arch_meta', 'adapter_meta', 'use_down_conv_skip', 'useDownConvSkip'})` |
+| `_LEGACY_UNSUPPORTED_PREFIX` | `L23` | `'backbone.upConv1dPixelShuffle.'` |
+| `_MHA_PARAM_NAMES` | `L24` | `('q_proj_weight', 'k_proj_weight', 'v_proj_weight')` |
+
+#### Classes & Complete Data Contracts
+
+##### `LoraMatrixDelta(nn.Module)` (`L27`) — Training-time low-rank delta `(alpha / rank) * (lora_B @ lora_A)` for raw `nn.Parameter` projections.
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `__init__` | **public** | `L30` | `6` | `(rows, cols, rank, alpha) -> None` | - |
+| `forward` | **public** | `L42` | `1` | `(baseWeight) -> torch.Tensor` | - |
+
+##### `LoraLinear(nn.Module)` (`L48`) — Training-time LoRA wrapper around a frozen `nn.Linear` preserving exact merge parity.
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `__init__` | **public** | `L51` | `5` | `(base, rank, alpha) -> None` | - |
+| `forward` | **public** | `L66` | `1` | `(x) -> torch.Tensor` | - |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `inferDownConvSkipSpec` | **public** | `L73` | `6` | `(model) -> tuple[int, int, tuple[int, int]]` | Derive exact `(inChannels, outChannels, (strideT, strideF))` directly from `backbone.downConv`. |
+| `attachDownConvSkip` | **public** | `L90` | `5` | `(model, device, bias) -> nn.Conv2d` | Attach zero-initialized space-to-depth `Conv2d` residual skip `(8, fStride)` onto `model.backbone`. |
+| `_attachLoraToBlock` | internal | `L104` | `8` | `(block, rank, alpha) -> None` | - |
+| `_unfreezeModule` | internal | `L131` | `3` | `(mod) -> None` | - |
+| `attachTranskunTrainableAdapter` | **public** | `L138` | `13` | `(model, *, loraRank, loraAlpha, loraLayerIndices, trainDownConvSkip, trainUpConvSkip, trainS...` | Freeze base Transkun weights and attach zero-init `downConvSkip` + LoRA on selected encoder layers. |
+| `_collectModuleTensors` | internal | `L170` | `3` | `(mod, prefix, out) -> None` | - |
+| `extractTranskunAdapterStateDict` | **public** | `L177` | `13` | `(model, *, s0Temperature, s0Bias) -> dict[str, torch.Tensor]` | Extract compact `fp32` CPU adapter state dict (`downConvSkip`, LoRA pairs, unfrozen heads, calibration). |
+| `_loadAdapterPayload` | internal | `L214` | `8` | `(adapterPath, device) -> dict[str, Any]` | - |
+| `_resolveLoraKeys` | internal | `L230` | `3` | `(pref, payload) -> tuple[str, str, str]` | - |
+| `_extractLoraAlpha` | internal | `L238` | `4` | `(val, pref) -> float` | - |
+| `_validateLoraMatrices` | internal | `L245` | `7` | `(pref, matA, matB, adapterPath) -> int` | - |
+| `_mergeOneLoraPair` | internal | `L253` | `10` | `(pref, payload, modelState, adapterPath) -> tuple[set[str], str]` | - |
+| `_applyCalScalarKey` | internal | `L273` | `6` | `(model, key, tensor, adapterPath) -> bool` | - |
+| `_configureDownConvSkip` | internal | `L284` | `10` | `(model, payload, device, adapterPath) -> None` | - |
+| `_copyDirectAdapterTensor` | internal | `L302` | `6` | `(k, tensor, modelState, loraTargets, adapterPath) -> None` | - |
+| `applyTranskunAdapter` | **public** | `L314` | `9` | `(model, adapterPath, device, payload) -> None` | Fail-loud Transkun adapter loader supporting `backbone.downConvSkip`, LoRA (Linear/Parameter), direct deltas & calibration. |
 
 ---
 

@@ -35,7 +35,7 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `13` module(s) (`DirectionXMLBuilder.py, EngravingLayoutPass.py, ExportDirectionMaps.py, HarmonicPitchSpeller.py, MeasureXMLEmitter.py, MscxLayoutPatcher.py, MusicXMLWriter.py, NoteXMLBuilder.py, OctaveShiftPlanner.py, OrnamentXMLBuilder.py, ScoreMapBuilder.py, ScoreXMLAssembler.py, WedgeDirectionPlanner.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 42`, `Community 69`, `Community 110`, `Community 115`, `Community 116`, `Community 123`, `Community 145`, `Community 146`, `Community 151`, `Community 165`, `Community 180`
+- **Graphify Community Membership**: `Community 2`, `Community 7`, `Community 42`, `Community 44`, `Community 69`, `Community 93`, `Community 107`, `Community 110`, `Community 115`, `Community 116`, `Community 123`, `Community 145`, `Community 146`, `Community 151`, `Community 165`, `Community 171`, `Community 191`
 - **Live AST Footprint**: `251` Graphify symbol nodes, `2008` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -210,7 +210,7 @@ flowchart LR
 | `engine/export/OrnamentXMLBuilder.py` | `engine.export.OrnamentXMLBuilder` | `371` | `13` | `C110` | `119` | `4` | `0` | `6` / `9` |
 | `engine/export/ScoreMapBuilder.py` | `engine.export.ScoreMapBuilder` | `253` | `15` | `C69` | `105` | `2` | `1` | `0` / `8` |
 | `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `524` | `14` | `C116` | `223` | `1` | `0` | `0` / `22` |
-| `engine/export/WedgeDirectionPlanner.py` | `engine.export.WedgeDirectionPlanner` | `271` | `15` | `C151` | `69` | `4` | `0` | `1` / `12` |
+| `engine/export/WedgeDirectionPlanner.py` | `engine.export.WedgeDirectionPlanner` | `271` | `15` | `C44` | `69` | `4` | `0` | `1` / `12` |
 
 ### `engine/export/DirectionXMLBuilder.py`
 

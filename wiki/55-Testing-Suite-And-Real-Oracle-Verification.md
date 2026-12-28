@@ -50,7 +50,7 @@ $$
 
 - **Architectural Layer**: **Layer 8: Polar Evaluation & Audits**
 - **Owned Tree Nodes**: `6` module(s) (`AudioFlowPolarEvaluator.py, EngravingForensicGate.py, ForensicPostAudit.py, ForensicVisualCropper.py, PolarEvaluator.py, __init__.py`)
-- **Graphify Community Membership**: `Community 25`, `Community 36`, `Community 101`, `Community 139`, `Community 170`, `Community 178`
+- **Graphify Community Membership**: `Community 25`, `Community 36`, `Community 101`, `Community 133`, `Community 139`
 - **Live AST Footprint**: `87` Graphify symbol nodes, `800` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -134,7 +134,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/evaluation/AudioFlowPolarEvaluator.py` | `engine.evaluation.AudioFlowPolarEvaluator` | `386` | `14` | `C170` | `122` | `11` | `1` | `1` / `13` |
+| `engine/evaluation/AudioFlowPolarEvaluator.py` | `engine.evaluation.AudioFlowPolarEvaluator` | `386` | `14` | `C133` | `122` | `11` | `1` | `1` / `13` |
 | `engine/evaluation/EngravingForensicGate.py` | `engine.evaluation.EngravingForensicGate` | `475` | `15` | `C139` | `235` | `6` | `1` | `1` / `23` |
 | `engine/evaluation/ForensicPostAudit.py` | `engine.evaluation.ForensicPostAudit` | `308` | `14` | `C101` | `200` | `2` | `3` | `6` / `9` |
 | `engine/evaluation/ForensicVisualCropper.py` | `engine.evaluation.ForensicVisualCropper` | `286` | `13` | `C36` | `88` | `0` | `1` | `4` / `7` |

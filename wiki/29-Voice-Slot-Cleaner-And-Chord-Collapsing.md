@@ -32,7 +32,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `4` module(s) (`ChordClusterMerger.py, ChordSlotHelpers.py, VoiceSlotCleaner.py, VoiceSlotFillHelpers.py`)
-- **Graphify Community Membership**: `Community 68`, `Community 121`, `Community 124`, `Community 184`
+- **Graphify Community Membership**: `Community 44`, `Community 68`, `Community 121`, `Community 124`, `Community 190`
 - **Live AST Footprint**: `72` Graphify symbol nodes, `572` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

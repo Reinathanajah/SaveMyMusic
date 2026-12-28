@@ -19,6 +19,8 @@ from engine.spectral.PianoHandSplitter import (  # noqa: F401  (re-exported hand
     splitPianoHandsDp,
 )
 
+from engine.spectral.TranskunAdapter import applyTranskunAdapter as _applyTranskunAdapter
+
 if TYPE_CHECKING:
     from engine.coupled.StateTensor import StateTensor
     from engine.ropetree.OrchestrationPrior import OrchestrationPrior
@@ -30,8 +32,6 @@ _MAX_SHA256_CACHE = 256
 _NON_PIANO_KEYS = ("harpsichord", "organ", "celesta", "accordion", "synth", "clav")
 _HAND_HINTS = ("rh", "lh", "right", "left", "treble", "bass", "upper", "lower")
 _CC_TO_PEDAL: dict[int, Literal["sustain", "sostenuto", "una_corda"]] = {64: "sustain", 66: "sostenuto", 67: "una_corda"}
-_CAL_SCALAR_KEYS: dict[str, str] = {"s0_temperature": "s0Temperature", "s0Temperature": "s0Temperature", "s0_bias": "s0Bias", "s0Bias": "s0Bias"}
-_ADAPTER_META_KEYS: frozenset[str] = frozenset({"arch_meta", "adapter_meta", "upsample_mode", "use_pixel_unshuffle", "usePixelUnshuffleSkip"})
 
 
 def _normalizeDeviceKey(device: str) -> str:
@@ -109,139 +109,6 @@ def _resolveTranskunWeightPath(pkgDir: Path) -> Path:
         if extWeight.exists():
             return extWeight
     raise FileNotFoundError(f"Transkun 2.0 weight missing; place `2.0.pt` at {candidates[0]}")
-
-
-def _loadAdapterPayload(adapterPath: Path, device: str) -> dict[str, Any]:
-    import torch
-    if adapterPath.suffix.lower() == ".safetensors":
-        from safetensors.torch import load_file
-        payload = load_file(str(adapterPath), device=str(device))
-    else:
-        raw = torch.load(str(adapterPath), map_location=device, weights_only=True)
-        payload = raw["best_state_dict"] if isinstance(raw, dict) and isinstance(raw.get("best_state_dict"), dict) else (raw["state_dict"] if isinstance(raw, dict) and isinstance(raw.get("state_dict"), dict) else raw)
-    if not isinstance(payload, dict) or not payload:
-        raise ValueError(f"Transkun adapter at {adapterPath} must be a non-empty tensor dict")
-    return payload
-
-
-def _resolveLoraKeys(pref: str, payload: dict[str, Any]) -> tuple[str, str, str]:
-    return (
-        f"{pref}.lora_A.weight" if f"{pref}.lora_A.weight" in payload else f"{pref}.lora_A",
-        f"{pref}.lora_B.weight" if f"{pref}.lora_B.weight" in payload else f"{pref}.lora_B",
-        f"{pref}.lora_alpha",
-    )
-
-
-def _extractLoraAlpha(val: Any, pref: str) -> float:
-    import torch
-    alpha = float(val.item()) if isinstance(val, torch.Tensor) else float(val)
-    if not math.isfinite(alpha) or alpha < 0.0:
-        raise ValueError(f"Invalid LoRA alpha {alpha} for '{pref}'")
-    return alpha
-
-
-def _validateLoraMatrices(pref: str, matA: Any, matB: Any, adapterPath: Path) -> int:
-    import torch
-    if matA.ndim != 2 or matB.ndim != 2 or int(matA.shape[0]) <= 0 or int(matB.shape[1]) != int(matA.shape[0]):
-        raise ValueError(f"Invalid LoRA matrix shapes for '{pref}': A={tuple(matA.shape)}, B={tuple(matB.shape)}")
-    if not (bool(torch.isfinite(matA).all()) and bool(torch.isfinite(matB).all())):
-        raise ValueError(f"Non-finite LoRA tensor for '{pref}' in {adapterPath}")
-    return int(matA.shape[0])
-
-
-def _mergeOneLoraPair(pref: str, payload: dict[str, Any], modelState: dict[str, Any], adapterPath: Path) -> tuple[set[str], str]:
-    import torch
-    kA, kB, kAlpha = _resolveLoraKeys(pref, payload)
-    if kA not in payload or kB not in payload:
-        raise ValueError(f"Incomplete LoRA pair for '{pref}' in {adapterPath}")
-    targetKey = f"{pref}.weight"
-    if targetKey not in modelState:
-        raise KeyError(f"LoRA target '{targetKey}' not found in Transkun model")
-    tgt = modelState[targetKey]
-    matA, matB = payload[kA].to(device=tgt.device, dtype=tgt.dtype), payload[kB].to(device=tgt.device, dtype=tgt.dtype)
-    rank = _validateLoraMatrices(pref, matA, matB, adapterPath)
-    alpha = _extractLoraAlpha(payload[kAlpha], pref) if kAlpha in payload else float(rank)
-    delta = (alpha / float(rank)) * (matB @ matA)
-    if tgt.ndim > 2 and tuple(delta.shape) == (int(tgt.shape[0]), int(tgt[0].numel())):
-        delta = delta.reshape(tgt.shape)
-    if tuple(delta.shape) != tuple(tgt.shape) or not bool(torch.isfinite(delta).all()):
-        raise ValueError(f"LoRA shape/finiteness mismatch for '{targetKey}': delta={tuple(delta.shape)} vs {tuple(tgt.shape)}")
-    tgt.add_(delta)
-    return {kA, kB, kAlpha}, targetKey
-
-
-def _applyCalScalarKey(model: Any, key: str, tensor: Any, adapterPath: Path) -> bool:
-    import torch
-    calAttr = _CAL_SCALAR_KEYS.get(key)
-    if calAttr is None:
-        return False
-    val = float(tensor.item()) if isinstance(tensor, torch.Tensor) else float(tensor)
-    if not math.isfinite(val) or (calAttr == "s0Temperature" and val <= 0.0):
-        raise ValueError(f"Invalid Transkun calibration '{key}'={val} in {adapterPath}")
-    setattr(model, calAttr, val)
-    return True
-
-
-def _wantsPixelUnshuffle(payload: dict[str, Any]) -> bool:
-    if any(str(k).startswith("backbone.upConv1dPixelShuffle.") for k in payload):
-        return True
-    meta = payload.get("arch_meta") or payload.get("adapter_meta")
-    sources = (meta, payload) if isinstance(meta, dict) else (payload,)
-    for src in sources:
-        if src.get("use_pixel_unshuffle") or src.get("usePixelUnshuffleSkip") or src.get("upsample_mode") == "pixel_unshuffle":
-            return True
-    return False
-
-
-def _configurePixelUnshuffleSkip(model: Any, payload: dict[str, Any], device: str) -> None:
-    import torch.nn as nn
-    if not _wantsPixelUnshuffle(payload) or not hasattr(model, "backbone"):
-        return
-    bb = model.backbone
-    bb.usePixelUnshuffleSkip = True
-    if hasattr(bb, "upConv1dPixelShuffle"):
-        return
-    w = payload.get("backbone.upConv1dPixelShuffle.weight")
-    if hasattr(w, "shape") and len(w.shape) == 3:
-        bb.upConv1dPixelShuffle = nn.Conv1d(
-            int(w.shape[1]), int(w.shape[0]), kernel_size=int(w.shape[2]), bias=("backbone.upConv1dPixelShuffle.bias" in payload)
-        ).to(device)
-    elif hasattr(bb, "upConv1dSkip"):
-        sk = bb.upConv1dSkip
-        bb.upConv1dPixelShuffle = nn.Conv1d(sk.in_channels, sk.out_channels, kernel_size=sk.kernel_size, bias=sk.bias is not None).to(device)
-
-
-def _copyDirectAdapterTensor(k: str, tensor: Any, modelState: dict[str, Any], loraTargets: set[str], adapterPath: Path) -> None:
-    import torch
-    if k in loraTargets:
-        raise ValueError(f"Conflicting LoRA and direct weight override for '{k}' in {adapterPath}")
-    if k not in modelState:
-        raise KeyError(f"Unknown Transkun adapter key '{k}' in {adapterPath}")
-    if not isinstance(tensor, torch.Tensor) or tuple(tensor.shape) != tuple(modelState[k].shape):
-        raise ValueError(f"Adapter tensor shape mismatch for '{k}' in {adapterPath}")
-    if not bool(torch.isfinite(tensor).all()):
-        raise ValueError(f"Non-finite adapter tensor for '{k}' in {adapterPath}")
-    modelState[k].copy_(tensor.to(device=modelState[k].device, dtype=modelState[k].dtype))
-
-
-def _applyTranskunAdapter(model: Any, adapterPath: Path, device: str, payload: dict[str, Any] | None = None) -> None:
-    """H-11: Fail-loud Transkun adapter loader supporting LoRA (2D/Conv, PEFT/raw), PixelUnshuffle & direct deltas."""
-    import torch
-    data = _loadAdapterPayload(adapterPath, device) if payload is None else payload
-    _configurePixelUnshuffleSkip(model, data, device)
-    modelState = model.state_dict()
-    sfxList = (".lora_A.weight", ".lora_B.weight", ".lora_A", ".lora_B")
-    loraPrefixes = {k[: -len(sfx)] for k in data for sfx in sfxList if k.endswith(sfx)}
-    consumed: set[str] = set(_ADAPTER_META_KEYS)
-    loraTargets: set[str] = set()
-    with torch.no_grad():
-        for pref in sorted(loraPrefixes):
-            keysUsed, targetKey = _mergeOneLoraPair(pref, data, modelState, adapterPath)
-            consumed.update(keysUsed)
-            loraTargets.add(targetKey)
-        for k, tensor in data.items():
-            if k not in consumed and not _applyCalScalarKey(model, k, tensor, adapterPath):
-                _copyDirectAdapterTensor(k, tensor, modelState, loraTargets, adapterPath)
 
 
 def _instantiateTranskunFromMeta(confPath: Path, weightPath: Path, adapterPath: Path | None, device: str) -> Any:

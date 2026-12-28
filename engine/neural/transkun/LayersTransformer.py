@@ -141,15 +141,22 @@ class MultiHeadAttentionKernel(nn.Module):
         nn.init.xavier_uniform_(self.q_proj_weight)
         nn.init.xavier_uniform_(self.v_proj_weight)
 
+    def _effectiveWeight(self, name: str):
+        w = getattr(self, name)
+        adapters = getattr(self, "loraAdapters", None)
+        if adapters is None or name not in adapters:
+            return w
+        return adapters[name](w)
+
     def forward(self, query, key = None, value = None):
         if key is None:
             key = query
         if value is None:
             value = key
 
-        q = query @ self.q_proj_weight
-        k = key @ self.k_proj_weight
-        v = value @ self.v_proj_weight
+        q = query @ self._effectiveWeight("q_proj_weight")
+        k = key @ self._effectiveWeight("k_proj_weight")
+        v = value @ self._effectiveWeight("v_proj_weight")
 
         q = q.unflatten(-1, (self.num_heads, self.head_dim)).transpose(-2, -3)
         k = k.unflatten(-1, (self.num_heads, self.head_dim)).transpose(-2, -3)
@@ -405,6 +412,15 @@ class Backbone(nn.Module):
         self.useGradientCheckpoint = useGradientCheckpoint
         self.dropout = nn.Dropout(dropoutProb)
 
+    def _applyDownConvSkip(self, downSkip, hIn, tDown: int, fDown: int):
+        padLayer = self.downConv[0]
+        pL, pR, pT, pB = (int(v) for v in padLayer.padding)
+        sT, sF = (int(v) for v in downSkip.stride)
+        extraT = max(0, int(tDown) * sT - (int(hIn.shape[-2]) + pT + pB))
+        extraF = max(0, int(fDown) * sF - (int(hIn.shape[-1]) + pL + pR))
+        hPad = F.pad(hIn, (pL, pR + extraF, pT, pB + extraT))
+        return downSkip(hPad)[..., :tDown, :fDown]
+
     def forward(self, x, outputIndices):
         # x: [N, T, F, D] -> [N, D, T, F]
         x = x.permute(0, 3, 1, 2)
@@ -413,8 +429,11 @@ class Backbone(nn.Module):
         coord_F = torch.arange(x.shape[-1], device = x.device, dtype = x.dtype)
         posEmbedInputConv = self.posEmbedBuilder(coord_F).transpose(-1, -2).unsqueeze(-2)
 
-        h = self.inputConv(x) + posEmbedInputConv
-        h = self.downConv(h)
+        hIn = self.inputConv(x) + posEmbedInputConv
+        h = self.downConv(hIn)
+        downSkip = getattr(self, "downConvSkip", None)
+        if downSkip is not None:
+            h = h + self._applyDownConvSkip(downSkip, hIn, int(h.shape[-2]), int(h.shape[-1]))
 
         # [N, T_down, F_down, D] + 1 time & 1 frequency aggregation track
         h = h.permute(0, 2, 3, 1)

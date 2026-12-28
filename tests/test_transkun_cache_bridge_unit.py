@@ -368,41 +368,55 @@ def test_rf2b4_16_17_continuation_preserves_onset_attrs_and_chronological_dedup_
     assert byType4[60][0].end <= byType4[60][1].start
 
 
-def test_b5_02b_pixel_unshuffle_skip_and_s0_calibration_in_state_tensor(tmp_path) -> None:
-    """[B5-02b] Config-driven PixelUnshuffle skip & s0Temperature/s0Bias persistence in StateTensor."""
+def test_b5_02b_down_conv_skip_and_s0_calibration_in_state_tensor(tmp_path) -> None:
+    """[T5a / B5-02b] downConvSkip keeps upConv1dSkip hook intact & persists s0Temperature/s0Bias in StateTensor."""
     from engine.coupled.StateTensor import StateTensor
     from engine.spectral.NeuralPiano import _applyTranskunAdapter
 
-    class _PixelUnshuffleBackbone(nn.Module):
+    class _DownSkipBackbone(nn.Module):
         def __init__(self, dim: int = 4) -> None:
             super().__init__()
             self.upsampleProjOnly = True
-            self.usePixelUnshuffleSkip = True
-            self.upConv1dPixelShuffle = nn.Conv1d(dim, dim, kernel_size=1)
+            self.downConv = nn.Sequential(
+                nn.ConstantPad2d((2, 1, 4, 3), value=0.0),
+                nn.Conv2d(2, 4, 3, padding=1, stride=(2, 1)),
+                nn.Conv2d(4, dim, 3, padding=1, stride=(2, 2)),
+                nn.Conv2d(dim, dim, 3, padding=1, stride=(2, 2)),
+            )
+            self.upConv1dSkip = nn.Conv1d(dim, dim, kernel_size=1)
 
     model = _MockTranskunModel(segSec=1.0, hopSec=0.5, dim=4)
-    model.backbone = _PixelUnshuffleBackbone(dim=4)
+    model.backbone = _DownSkipBackbone(dim=4)
 
-    def _procPix(framesBatch: torch.Tensor):
+    def _procDownSkip(framesBatch: torch.Tensor):
         nFrame = int(framesBatch.shape[-2])
         nSym = len(model.targetMIDIPitch)
         hPre = torch.zeros((nSym, model.dim, nFrame), dtype=torch.float32)
-        up = model.backbone.upConv1dPixelShuffle(hPre)
+        up = model.backbone.upConv1dSkip(hPre)
         ctxBatch = up.unsqueeze(0).permute(0, 1, 3, 2)
         score = torch.full((nFrame, nFrame, nSym), -12.0, dtype=torch.float32)
         noise = torch.zeros((nFrame - 1, nSym), dtype=torch.float32)
         return _FakeCrf(score, noise), ctxBatch
 
-    model.processFramesBatch = _procPix  # type: ignore[method-assign]
+    model.processFramesBatch = _procDownSkip  # type: ignore[method-assign]
 
     calAdapter = tmp_path / "cal_adapter.pt"
-    torch.save({"s0_temperature": torch.tensor(1.35), "s0_bias": torch.tensor(-0.25)}, calAdapter)
+    torch.save(
+        {
+            "backbone.downConvSkip.weight": torch.zeros((4, 2, 8, 4)),
+            "backbone.downConvSkip.bias": torch.zeros((4,)),
+            "s0_temperature": torch.tensor(1.35),
+            "s0_bias": torch.tensor(-0.25),
+        },
+        calAdapter,
+    )
     _applyTranskunAdapter(model, calAdapter, "cpu")
+    assert hasattr(model.backbone, "downConvSkip")
     assert getattr(model, "s0Temperature", None) == pytest.approx(1.35)
     assert getattr(model, "s0Bias", None) == pytest.approx(-0.25)
 
     x = torch.zeros((44100, 1), dtype=torch.float32)
-    with StateTensor.openRun("b5_02b_pix", sampleRate=44100, durationSec=1.0, scratchRoot=tmp_path) as z:
+    with StateTensor.openRun("b5_02b_downskip", sampleRate=44100, durationSec=1.0, scratchRoot=tmp_path) as z:
         transcribeWithCacheAndPosteriors(model=model, x=x, stateTensor=z, computeMarginals=False, timeScale=1.0)
         assert z.s0Temperature == pytest.approx(1.35)
         assert z.s0Bias == pytest.approx(-0.25)
@@ -410,5 +424,5 @@ def test_b5_02b_pixel_unshuffle_skip_and_s0_calibration_in_state_tensor(tmp_path
         seg0 = z.loadTranskunPreUp(0)
         sSub, sSkip, _ = reconstructScoresFromPreUp(model, seg0, z.transkunSegments[0].nFrames)
         assert sSub.ndim == 3 and sSkip.ndim == 2
-        assert len(model.backbone.upConv1dPixelShuffle._forward_pre_hooks) == 0
+        assert len(model.backbone.upConv1dSkip._forward_pre_hooks) == 0
 

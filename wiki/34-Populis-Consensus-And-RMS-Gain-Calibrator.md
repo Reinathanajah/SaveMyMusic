@@ -34,7 +34,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `3` module(s) (`PopulisConsensus.py, RMSGainCalibrator.py, RmsEnvelopeMetrics.py`)
-- **Graphify Community Membership**: `Community 43`, `Community 133`, `Community 137`
+- **Graphify Community Membership**: `Community 43`, `Community 114`, `Community 133`, `Community 138`
 - **Live AST Footprint**: `53` Graphify symbol nodes, `479` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

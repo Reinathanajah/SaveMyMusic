@@ -69,8 +69,7 @@ def _validateDirtySyms(dirtySyms: list[int], nSym: int) -> list[int]:
 
 
 def _resolveUpSkipModule(model: Any) -> Any:
-    bb = model.backbone
-    return bb.upConv1dPixelShuffle if (getattr(bb, "usePixelUnshuffleSkip", False) or hasattr(bb, "upConv1dPixelShuffle")) else bb.upConv1dSkip
+    return model.backbone.upConv1dSkip
 
 
 def reconstructScoresFromPreUp(
@@ -411,7 +410,8 @@ def _mergePitchedSegmentEvent(track: list[Note], ev: Note) -> None:
             lastEv.hasOffset = True
         return
     if abs(ev.start - lastEv.start) <= 0.045:
-        ev.end = max(ev.end, lastEv.end)
+        if not ev.hasOffset or lastEv.hasOffset:
+            ev.end = max(ev.end, lastEv.end)
         ev.hasOffset = bool(ev.hasOffset or lastEv.hasOffset)
         track[-1] = ev
         return
