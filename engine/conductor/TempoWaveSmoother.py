@@ -297,7 +297,7 @@ def _stepSingleInverseBeat(
     if isBreak:
         return bestIdx, int(seenActive and bestIdx != curIdx), k, True
     gapDb = abs(req1noteDb - float(levelDbs[curIdx]))
-    dwell = 2 if gapDb >= max(5.0, 1.5 * effHyst) else 8
+    dwell = 2 if gapDb >= max(5.0, 1.5 * effHyst) else 4
     if (k - lastChgBeat) >= dwell and gapDb >= effHyst and bestIdx != curIdx:
         nxt = max(loB, min(hiB, curIdx + int(np.clip(bestIdx - curIdx, -2, 2))))
         return nxt, 1, k, seenActive

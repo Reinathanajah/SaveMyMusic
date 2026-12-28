@@ -50,8 +50,8 @@ $$
 
 - **Architectural Layer**: **Layer 8: Polar Evaluation & Audits**
 - **Owned Tree Nodes**: `6` module(s) (`AudioFlowPolarEvaluator.py, EngravingForensicGate.py, ForensicPostAudit.py, ForensicVisualCropper.py, PolarEvaluator.py, __init__.py`)
-- **Graphify Community Membership**: `Community 25`, `Community 55`, `Community 125`, `Community 133`, `Community 139`, `Community 142`
-- **Live AST Footprint**: `92` Graphify symbol nodes, `835` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 25`, `Community 55`, `Community 133`, `Community 139`, `Community 142`
+- **Live AST Footprint**: `92` Graphify symbol nodes, `838` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -129,6 +129,7 @@ flowchart LR
 | `tests/test_cp4d_w8_tuplet_unchord_and_acl_hairpin.py` | `3` |
 | `tests/test_cp5_1_cpu_polish.py` | `3` |
 | `tests/test_wave1_t1_t4_bugfixes.py` | `3` |
+| `tests/test_wave3_risk_cleansing.py` | `3` |
 | `tests/test_cp4d_w7b_dynamics_spelling_clefs_hand.py` | `2` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
@@ -136,7 +137,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/evaluation/AudioFlowPolarEvaluator.py` | `engine.evaluation.AudioFlowPolarEvaluator` | `474` | `15` | `C133` | `157` | `11` | `1` | `1` / `18` |
-| `engine/evaluation/EngravingForensicGate.py` | `engine.evaluation.EngravingForensicGate` | `475` | `15` | `C139` | `235` | `6` | `1` | `1` / `23` |
+| `engine/evaluation/EngravingForensicGate.py` | `engine.evaluation.EngravingForensicGate` | `475` | `15` | `C139` | `238` | `6` | `1` | `1` / `23` |
 | `engine/evaluation/ForensicPostAudit.py` | `engine.evaluation.ForensicPostAudit` | `308` | `14` | `C142` | `200` | `2` | `3` | `6` / `9` |
 | `engine/evaluation/ForensicVisualCropper.py` | `engine.evaluation.ForensicVisualCropper` | `286` | `13` | `C55` | `88` | `0` | `1` | `4` / `7` |
 | `engine/evaluation/PolarEvaluator.py` | `engine.evaluation.PolarEvaluator` | `340` | `14` | `C25` | `137` | `0` | `1` | `5` / `5` |

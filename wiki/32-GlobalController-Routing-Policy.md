@@ -40,8 +40,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `5` module(s) (`SymbolicCatalog.py, GlobalController.py, RoutingPolicy.py, SymbolicLexicon.py, VoicingVelocityShaper.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 9`, `Community 15`, `Community 54`, `Community 69`, `Community 81`, `Community 87`, `Community 119`, `Community 153`, `Community 166`, `Community 169`
-- **Live AST Footprint**: `75` Graphify symbol nodes, `782` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 9`, `Community 15`, `Community 24`, `Community 81`, `Community 119`, `Community 153`
+- **Live AST Footprint**: `76` Graphify symbol nodes, `793` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -63,8 +63,8 @@ flowchart LR
     OW_engine_conductor_VoicingVelocityShaper_py["VoicingVelocityShaper.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (70)"]
-    DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (16)"]
+    DN_engine_Schema_py["Schema.py (73)"]
+    DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (17)"]
     DN_engine_conductor_TempoWaveSmoother_py["TempoWaveSmoother.py (13)"]
     DN_engine_synthesis_SphereManifold_py["SphereManifold.py (11)"]
     DN_engine_coupled_PosteriorAttributeFuser_py["PosteriorAttributeFuser.py (9)"]
@@ -119,14 +119,14 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `70` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/structure/BarGridSSOT.py` | `16` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
+| `engine/Schema.py` | `73` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/structure/BarGridSSOT.py` | `17` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/conductor/TempoWaveSmoother.py` | `13` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/synthesis/SphereManifold.py` | `11` | [37-Sphere-Emotional-Manifold](37-Sphere-Emotional-Manifold.md) |
 | `engine/coupled/PosteriorAttributeFuser.py` | `9` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/coupled/StateTensor.py` | `9` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/conductor/PopulisConsensus.py` | `7` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
-| `engine/conductor/ExcitationCurve.py` | `5` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
+| `engine/conductor/ExcitationCurve.py` | `6` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/conductor/SphereHairpinBuilder.py` | `5` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/SchemaBase.py` | `4` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/coupled/ScoreMotifGraph.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
@@ -169,7 +169,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/SymbolicCatalog.py` | `engine.SymbolicCatalog` | `338` | `12` | `C15` | `84` | `10` | `1` | `6` / `3` |
-| `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `390` | `13` | `C119` | `231` | `0` | `1` | `1` / `10` |
+| `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `421` | `13` | `C119` | `242` | `0` | `1` | `1` / `11` |
 | `engine/conductor/RoutingPolicy.py` | `engine.conductor.RoutingPolicy` | `423` | `12` | `C81` | `179` | `11` | `1` | `2` / `14` |
 | `engine/conductor/SymbolicLexicon.py` | `engine.conductor.SymbolicLexicon` | `497` | `15` | `C15` | `204` | `3` | `2` | `3` / `17` |
 | `engine/conductor/VoicingVelocityShaper.py` | `engine.conductor.VoicingVelocityShaper` | `191` | `15` | `C119` | `84` | `0` | `0` | `0` / `9` |
@@ -262,7 +262,8 @@ flowchart LR
 | `_countNotesByInst` | internal | `L227` | `6` | `(notes, preset) -> tuple[dict[str, int], float]` | - |
 | `_assembleGcOutput` | internal | `L236` | `9` | `(baseGraph, baseProfile, preset, finalNotes, sphereHairpins, smoothBeatBpms, hiddenBeatDyns,...` | - |
 | `_solvePlaybackAndHairpins` | internal | `L278` | `9` | `(baseGraph, audio, preset, sampleRate, shapedNotes, beatSpans, smoothBeatRmsDb, printedBarDy...` | - |
-| `runGlobalController` | **public** | `L321` | `12` | `(graph, audio, preset, sampleRate, hallProfile, referenceDryAudio, stateTensor, mixerSolutio...` | Central Captain (`GlobalController`) coordinating expressive & structural internal features. |
+| `_computeBlendedPrintedBarDb` | internal | `L321` | `6` | `(notes, pedals, beatSpans, smoothBeatRmsDb, barRmsDb, barBeatRanges, suddenBeats, suddenBars...` | - |
+| `runGlobalController` | **public** | `L348` | `12` | `(graph, audio, preset, sampleRate, hallProfile, referenceDryAudio, stateTensor, mixerSolutio...` | Central Captain (`GlobalController`) coordinating expressive & structural internal features. |
 
 ### `engine/conductor/RoutingPolicy.py`
 

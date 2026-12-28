@@ -43,7 +43,7 @@ from engine.coupled.StateTensor import StateTensor
 from engine.ingress.HallReverb import HallAcousticProfile
 from engine.Schema import (
     CamelModel, CandidateNoteGraph, FormMarkerEvent, HairpinEvent,
-    InstrumentationPreset, MixerSolution, NoteEvent, TransientDynamicEvent,
+    InstrumentationPreset, MixerSolution, NoteEvent, PedalEvent, TransientDynamicEvent,
 )
 from engine.structure.BarGridSSOT import (
     canonicalBarBeatRanges,
@@ -318,6 +318,33 @@ def _solvePlaybackAndHairpins(
     return hiddenBeatDyns, hiddenDynTransitions, sphereHairpins, nSpPrint, nSpPerf, nSpKnots, transientDyns, beatDynsByInst
 
 
+def _computeBlendedPrintedBarDb(
+    notes: list[NoteEvent],
+    pedals: list[PedalEvent],
+    beatSpans: list[tuple[float, float]],
+    smoothBeatRmsDb: np.ndarray,
+    barRmsDb: np.ndarray,
+    barBeatRanges: list[tuple[int, int]],
+    suddenBeats: set[int],
+    suddenBars: set[int],
+    nBeats: int,
+    beatsPerBar: int,
+    nBars: int,
+) -> np.ndarray:
+    if nBeats <= 0 or len(beatSpans) == 0:
+        return barRmsDb
+    breakBeats = canonicalSuddenBreakBeats(suddenBeats, suddenBars, barBeatRanges, nBeats, beatsPerBar)
+    lDyn, _, hasNotes = computeDeconfoundedExcitationCurve(notes, pedals, beatSpans[:nBeats], smoothBeatRmsDb[:nBeats], breakBeats)
+    out = barRmsDb.copy()
+    for mI in range(min(nBars, len(barBeatRanges))):
+        b0, b1 = barBeatRanges[mI]
+        b0c, b1c = max(0, min(nBeats, b0)), max(0, min(nBeats, b1))
+        if b1c > b0c and bool(np.any(hasNotes[b0c:b1c])):
+            barExc = float(np.mean(lDyn[b0c:b1c][hasNotes[b0c:b1c]]))
+            out[mI] = 0.5 * float(barRmsDb[mI]) + 0.5 * barExc
+    return out
+
+
 def runGlobalController(
     graph: CandidateNoteGraph, audio: np.ndarray, preset: InstrumentationPreset,
     sampleRate: int = 44100, hallProfile: HallAcousticProfile | None = None,
@@ -359,7 +386,11 @@ def runGlobalController(
     beatSpans, rawBeatRmsDb = _measureBeatSpansAndRms(audio, sampleRate, bts, baseGraph.durationSec, baseGraph.tempoBpm, max(1, nBeats))
     smoothBeatRmsDb = _smoothConnectedEnergyWave(rawBeatRmsDb, suddenBeats, suddenBars, beatsPerBar, 1.35)
     connectedBars, phisArr = _smoothSphereBarNodes(baseProfile.bars, smoothBeatBpms, suddenBars, nBars, beatsPerBar)
-    printedBarDyns, dynChanges = _solveGlobalPrintedDynamics(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars, minHoldBars=4)
+    barPrintedDb = _computeBlendedPrintedBarDb(
+        ergNotes, baseGraph.pedals, beatSpans, smoothBeatRmsDb, barRmsDb, barBeatRanges,
+        suddenBeats, suddenBars, nBeats, beatsPerBar, nBars,
+    )
+    printedBarDyns, dynChanges = _solveGlobalPrintedDynamics(nBars, barPrintedDb, barPeakVel, barNoteCounts, suddenBars, minHoldBars=4)
 
     posteriorView = _buildAlignedPosteriorProxy(graph.notes, ergNotes, stateTensor)
     shapedNotes = _shapeConnectedNoteVelocities(

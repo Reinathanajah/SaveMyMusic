@@ -30,8 +30,8 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `3` module(s) (`BarGridSSOT.py, ClosingCadenceAligner.py, MeterTempoMap.py`)
-- **Graphify Community Membership**: `Community 14`, `Community 24`, `Community 88`, `Community 153`, `Community 166`, `Community 169`, `Community 176`
-- **Live AST Footprint**: `57` Graphify symbol nodes, `623` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 0`, `Community 7`, `Community 15`, `Community 24`, `Community 75`, `Community 97`, `Community 119`, `Community 153`, `Community 176`
+- **Live AST Footprint**: `57` Graphify symbol nodes, `624` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -40,7 +40,7 @@ flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_coupled_UrtextTrackBuilder_py["UrtextTrackBuilder.py (17)"]
     UP_engine_dna_BarPacker_py["BarPacker.py (14)"]
-    UP_engine_conductor_GlobalController_py["GlobalController.py (9)"]
+    UP_engine_conductor_GlobalController_py["GlobalController.py (10)"]
     UP_engine_conductor_SphereHairpinBuilder_py["SphereHairpinBuilder.py (9)"]
     UP_engine_coupled_GapMotifWitness_py["GapMotifWitness.py (9)"]
     UP_engine_structure_BeatTracker_py["BeatTracker.py (9)"]
@@ -74,7 +74,7 @@ flowchart LR
 |---|---:|---|
 | `engine/coupled/UrtextTrackBuilder.py` | `17` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/dna/BarPacker.py` | `14` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
-| `engine/conductor/GlobalController.py` | `9` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
+| `engine/conductor/GlobalController.py` | `10` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/conductor/SphereHairpinBuilder.py` | `9` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/coupled/GapMotifWitness.py` | `9` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/structure/BeatTracker.py` | `9` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
@@ -126,7 +126,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/BarGridSSOT.py` | `engine.structure.BarGridSSOT` | `342` | `11` | `C88` | `303` | `0` | `1` | `10` / `6` |
+| `engine/structure/BarGridSSOT.py` | `engine.structure.BarGridSSOT` | `342` | `11` | `C0` | `304` | `0` | `1` | `10` / `6` |
 | `engine/structure/ClosingCadenceAligner.py` | `engine.structure.ClosingCadenceAligner` | `123` | `15` | `C153` | `44` | `0` | `0` | `0` / `6` |
 | `engine/structure/MeterTempoMap.py` | `engine.structure.MeterTempoMap` | `542` | `12` | `C153` | `276` | `2` | `0` | `0` / `31` |
 

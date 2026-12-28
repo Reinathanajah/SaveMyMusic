@@ -74,8 +74,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `2` module(s) (`Schema.py, SchemaBase.py`)
-- **Graphify Community Membership**: `Community 1`, `Community 14`, `Community 16`, `Community 19`, `Community 29`, `Community 35`, `Community 37`, `Community 40`, `Community 69`, `Community 70`, `Community 75`, `Community 79`, `Community 83`, `Community 130`, `Community 153`, `Community 158`, `Community 180`, `Community 191`, `Community 215`
-- **Live AST Footprint**: `62` Graphify symbol nodes, `3892` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 1`, `Community 8`, `Community 19`, `Community 24`, `Community 29`, `Community 33`, `Community 40`, `Community 57`, `Community 66`, `Community 75`, `Community 79`, `Community 83`, `Community 84`, `Community 116`, `Community 119`, `Community 120`, `Community 122`, `Community 143`, `Community 153`, `Community 158`, `Community 180`, `Community 215`
+- **Live AST Footprint**: `62` Graphify symbol nodes, `3898` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -87,7 +87,7 @@ flowchart LR
     UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (40)"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (39)"]
     UP_engine_conductor_ConductorPass_py["ConductorPass.py (38)"]
-    UP_engine_coupled_RedNoteSlotOverlay_py["RedNoteSlotOverlay.py (36)"]
+    UP_engine_conductor_GlobalController_py["GlobalController.py (37)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_Schema_py["Schema.py"]
@@ -98,8 +98,9 @@ flowchart LR
   UP_engine_ropetree_HybridRefiner_py --> OW_engine_Schema_py
   UP_engine_PipelineFrontend_py --> OW_engine_Schema_py
   UP_engine_conductor_ConductorPass_py --> OW_engine_Schema_py
-  UP_engine_coupled_RedNoteSlotOverlay_py --> OW_engine_Schema_py
+  UP_engine_conductor_GlobalController_py --> OW_engine_Schema_py
   OW_engine_Schema_py --> OW_engine_SchemaBase_py
+  UP_engine_conductor_GlobalController_py --> OW_engine_SchemaBase_py
 ```
 
 ### Upstream Callers & Importers (`engine/`)
@@ -111,8 +112,8 @@ flowchart LR
 | `engine/ropetree/HybridRefiner.py` | `40` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 | `engine/PipelineFrontend.py` | `39` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/conductor/ConductorPass.py` | `38` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
+| `engine/conductor/GlobalController.py` | `37` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/coupled/RedNoteSlotOverlay.py` | `36` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
-| `engine/conductor/GlobalController.py` | `34` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/conductor/RhythmQuantizer.py` | `34` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
 | `engine/PipelineRMSExport.py` | `32` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/spectral/EigenNewton.py` | `32` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
@@ -196,8 +197,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Schema.py` | `engine.Schema` | `465` | `9` | `C158` | `3619` | `0` | `19` | `0` / `0` |
-| `engine/SchemaBase.py` | `engine.SchemaBase` | `225` | `9` | `C69` | `273` | `7` | `9` | `2` / `3` |
+| `engine/Schema.py` | `engine.Schema` | `465` | `9` | `C158` | `3625` | `0` | `19` | `0` / `0` |
+| `engine/SchemaBase.py` | `engine.SchemaBase` | `225` | `9` | `C66` | `273` | `7` | `9` | `2` / `3` |
 
 ### `engine/Schema.py`
 

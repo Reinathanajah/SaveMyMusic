@@ -30,15 +30,15 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `4` module(s) (`ExcitationCurve.py, HairpinPlaSolver.py, SphereHairpinBuilder.py, TempoWaveSmoother.py`)
-- **Graphify Community Membership**: `Community 24`, `Community 69`, `Community 96`, `Community 114`, `Community 133`
-- **Live AST Footprint**: `99` Graphify symbol nodes, `773` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 24`, `Community 96`, `Community 114`, `Community 121`
+- **Live AST Footprint**: `99` Graphify symbol nodes, `777` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_conductor_GlobalController_py["GlobalController.py (23)"]
+    UP_engine_conductor_GlobalController_py["GlobalController.py (24)"]
     UP_engine_conductor_RMSGainCalibrator_py["RMSGainCalibrator.py (12)"]
     UP_engine_conductor_PopulisConsensus_py["PopulisConsensus.py (3)"]
   end
@@ -57,8 +57,8 @@ flowchart LR
     DN_engine_conductor_RoutingPolicy_py["RoutingPolicy.py (2)"]
   end
   OW_engine_conductor_TempoWaveSmoother_py --> OW_engine_conductor_ExcitationCurve_py
-  OW_engine_conductor_SphereHairpinBuilder_py --> OW_engine_conductor_ExcitationCurve_py
   UP_engine_conductor_GlobalController_py --> OW_engine_conductor_ExcitationCurve_py
+  OW_engine_conductor_SphereHairpinBuilder_py --> OW_engine_conductor_ExcitationCurve_py
   UP_engine_conductor_RMSGainCalibrator_py --> OW_engine_conductor_ExcitationCurve_py
   OW_engine_conductor_ExcitationCurve_py --> DN_engine_Schema_py
   OW_engine_conductor_ExcitationCurve_py --> DN_engine_SchemaBase_py
@@ -81,7 +81,7 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/conductor/GlobalController.py` | `23` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
+| `engine/conductor/GlobalController.py` | `24` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/conductor/RMSGainCalibrator.py` | `12` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 | `engine/conductor/PopulisConsensus.py` | `3` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 
@@ -112,12 +112,13 @@ flowchart LR
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
 | `tests/test_s12_coupled_graph_runner.py` | `3` |
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
+| `tests/test_wave3_risk_cleansing.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/ExcitationCurve.py` | `engine.conductor.ExcitationCurve` | `422` | `15` | `C114` | `169` | `2` | `0` | `2` / `18` |
+| `engine/conductor/ExcitationCurve.py` | `engine.conductor.ExcitationCurve` | `426` | `15` | `C121` | `173` | `2` | `0` | `2` / `18` |
 | `engine/conductor/HairpinPlaSolver.py` | `engine.conductor.HairpinPlaSolver` | `518` | `14` | `C96` | `152` | `0` | `1` | `5` / `16` |
 | `engine/conductor/SphereHairpinBuilder.py` | `engine.conductor.SphereHairpinBuilder` | `547` | `14` | `C24` | `237` | `2` | `0` | `3` / `26` |
 | `engine/conductor/TempoWaveSmoother.py` | `engine.conductor.TempoWaveSmoother` | `524` | `15` | `C114` | `215` | `0` | `0` | `1` / `23` |
@@ -146,17 +147,17 @@ flowchart LR
 | `_measureBeatSpansAndRms` | internal | `L118` | `14` | `(audio, sampleRate, bts, durationSec, tempoBpm, nBeats) -> tuple[list[tuple[float, float]],...` | - |
 | `_pitchDecayTauSec` | internal | `L155` | `4` | `(midiPitch, hallRt60Sec) -> float` | - |
 | `_meanDecayIntegral` | internal | `L163` | `2` | `(tA, tB, onT, tau) -> float` | - |
-| `_computePhysicalPolyphony` | internal | `L170` | `12` | `(notes, pedals, beatSpans, hallRt60Sec) -> tuple[np.ndarray, np.ndarray]` | - |
-| `computeDeconfoundedExcitationCurve` | **public** | `L216` | `5` | `(notes, pedals, beatSpans, smoothBeatRmsDb, breakBeats, sigmaBeats, hallRt60Sec) -> tuple[np...` | Plane-1 continuous de-confounded excitation curve `L_dyn(b) = E_audio(b) - 10 log10(max(1, N_phys(b)))`. |
-| `_segmentRmsDb` | internal | `L240` | `4` | `(mono, sr, t0, t1) -> float` | - |
-| `_collectBeatChordClusters` | internal | `L251` | `13` | `(notes, beatSpans) -> tuple[list[tuple[float, int, int, float] \| None], list[list[int]]]` | - |
-| `_measureClusterImpulse` | internal | `L282` | `4` | `(k, cluster, mono, sampleRate, beatSpans, beatRms) -> tuple[float, float, float, float]` | - |
-| `_classifyDropTransient` | internal | `L304` | `5` | `(impDb, zImp, isOffBeat) -> str` | - |
-| `_classifyTransientMark` | internal | `L310` | `15` | `(impDb, zImp, maxVelK, isDrop, isOffBeat, chordSize, maxDurSec, spb) -> str` | - |
-| `_measureAllBeatImpulses` | internal | `L333` | `5` | `(clusters, mono, sampleRate, beatSpans, beatRms) -> tuple[dict[int, tuple[float, float, floa...` | - |
-| `_evaluateTransientCandidate` | internal | `L353` | `13` | `(k, cl, stat, beatStartSec, beatVels, medImp, madImp, velP85, globalMedVel, leadInstrumentId...` | - |
-| `_validateTransientInputs` | internal | `L380` | `6` | `(notes, audio, sampleRate, beatSpans, leadInstrumentId) -> np.ndarray \| None` | - |
-| `detectTransientSpikes` | **public** | `L389` | `12` | `(notes, audio, sampleRate, beatSpans, leadInstrumentId, cooldownBeats) -> list[TransientDyna...` | Per-chord-cluster beat-relative local-MAD 7-symbol transient impulse detector. |
+| `_computePhysicalPolyphony` | internal | `L170` | `11` | `(notes, pedals, beatSpans, hallRt60Sec) -> tuple[np.ndarray, np.ndarray]` | - |
+| `computeDeconfoundedExcitationCurve` | **public** | `L220` | `5` | `(notes, pedals, beatSpans, smoothBeatRmsDb, breakBeats, sigmaBeats, hallRt60Sec) -> tuple[np...` | Plane-1 continuous de-confounded excitation curve `L_dyn(b) = E_audio(b) - 10 log10(max(0.15, N_phys(b)))`. |
+| `_segmentRmsDb` | internal | `L244` | `4` | `(mono, sr, t0, t1) -> float` | - |
+| `_collectBeatChordClusters` | internal | `L255` | `13` | `(notes, beatSpans) -> tuple[list[tuple[float, int, int, float] \| None], list[list[int]]]` | - |
+| `_measureClusterImpulse` | internal | `L286` | `4` | `(k, cluster, mono, sampleRate, beatSpans, beatRms) -> tuple[float, float, float, float]` | - |
+| `_classifyDropTransient` | internal | `L308` | `5` | `(impDb, zImp, isOffBeat) -> str` | - |
+| `_classifyTransientMark` | internal | `L314` | `15` | `(impDb, zImp, maxVelK, isDrop, isOffBeat, chordSize, maxDurSec, spb) -> str` | - |
+| `_measureAllBeatImpulses` | internal | `L337` | `5` | `(clusters, mono, sampleRate, beatSpans, beatRms) -> tuple[dict[int, tuple[float, float, floa...` | - |
+| `_evaluateTransientCandidate` | internal | `L357` | `13` | `(k, cl, stat, beatStartSec, beatVels, medImp, madImp, velP85, globalMedVel, leadInstrumentId...` | - |
+| `_validateTransientInputs` | internal | `L384` | `6` | `(notes, audio, sampleRate, beatSpans, leadInstrumentId) -> np.ndarray \| None` | - |
+| `detectTransientSpikes` | **public** | `L393` | `12` | `(notes, audio, sampleRate, beatSpans, leadInstrumentId, cooldownBeats) -> list[TransientDyna...` | Per-chord-cluster beat-relative local-MAD 7-symbol transient impulse detector. |
 
 ### `engine/conductor/HairpinPlaSolver.py`
 

@@ -3,9 +3,12 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 
 from engine.Config import loadPreset
+from engine.conductor.ExcitationCurve import computeDeconfoundedExcitationCurve
 from engine.conductor.SymbolicLexicon import _detectMultibarDynamicTexts
 from engine.dna.BarPacker import _canonicalQuarterBasisMeter, estimateBarTripletRatioFromNotes
+from engine.evaluation.EngravingForensicGate import evaluateEngravingForensics
 from engine.export.MeasureXMLEmitter import _MeasureEmitContext, _emitWedgeAndDynGroup
+from engine.export.MusicXMLWriter import writeMusicxmlScore
 from engine.Schema import CandidateNoteGraph, HairpinEvent, NoteEvent
 from engine.structure.BeatTracker import _trimTailApplauseGlitches
 
@@ -94,3 +97,32 @@ def test_fix4_tempo_relative_tail_applause_trims_prestissimo_blips_preserves_ada
     adagioNotes.append(NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=codaT, offsetSec=codaT + 0.09, velocity=48))
     trimmedAdagio = _trimTailApplauseGlitches(adagioNotes, strictGap=True)
     assert len(trimmedAdagio) == len(adagioNotes)
+
+
+def test_fix5_empty_rh_sounding_lh_emits_zero_beat0_hidden_visible_clash(tmp_path) -> None:
+    preset = loadPreset("solo_piano")
+    notes = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=72, onsetSec=0.0, offsetSec=0.45, velocity=82, dynamic="mf"),
+        NoteEvent(instrumentId="piano_rh", midiPitch=74, onsetSec=0.5, offsetSec=0.95, velocity=82, dynamic="mf"),
+        NoteEvent(instrumentId="piano_lh", midiPitch=48, onsetSec=1.0, offsetSec=1.45, velocity=62, dynamic="mp"),
+        NoteEvent(instrumentId="piano_lh", midiPitch=50, onsetSec=1.5, offsetSec=1.95, velocity=62, dynamic="mp"),
+    ]
+    g = CandidateNoteGraph(
+        presetName="solo_piano", durationSec=2.0, tempoBpm=120.0, timeSigNum=2, timeSigDen=4,
+        notes=notes, beatTimesSec=[0.0, 0.5, 1.0, 1.5], beatPlaybackDynamics=["mf", "mf", "mp", "mp"],
+    )
+    xmlP = tmp_path / "empty_rh_lh_dyn.musicxml"
+    writeMusicxmlScore(g, preset, xmlP, title="Empty RH Dynamic Ownership")
+    rep = evaluateEngravingForensics(xmlP)
+    assert rep.beat0HiddenVisInversions == 0, f"Empty-RH bar leaked beat-0 hidden/vis clash: {rep.beat0HiddenVisIssues}"
+
+
+def test_fix6_weinreich_coupled_string_decay_attenuates_held_piano_beat() -> None:
+    import numpy as np
+
+    halfNote = [NoteEvent(instrumentId="piano_rh", midiPitch=64, onsetSec=0.0, offsetSec=0.98, velocity=70)]
+    spans = [(0.0, 0.5), (0.5, 1.0)]
+    lDyn, nPhys, hasNotes = computeDeconfoundedExcitationCurve(halfNote, [], spans, np.array([-27.5, -27.5]), set())
+    assert bool(np.all(hasNotes))
+    assert float(nPhys[0]) > float(nPhys[1]) * 2.0, f"Held beat must decay physically below attack beat: {nPhys}"
+    assert float(lDyn[1]) > float(lDyn[0]) + 1.5, f"Deconfounded L_dyn must compensate held-beat decay: {lDyn}"

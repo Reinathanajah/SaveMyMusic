@@ -373,7 +373,8 @@ def _emitGrandStaffMeasureVoices(
         lhV1, [smaps.buckets.get(("piano_lh", v, mIdx), []) for v in (2, 3, 4)], smaps.measureDivs
     )
     allOnsetDivs = _collectMeasureOnsetDivs(smaps.buckets, ("piano_rh", "piano_lh"), mIdx) if hasFerm else None
-
+    mHid = smaps.hiddenDynByMeasure.get(mIdx)
+    rhHid, lhHid, rhLpd, lhLpd, lhDyn = (mHid, None, lastPlaybackDyn, None, None) if rhHasAny else (None, mHid, None, lastPlaybackDyn, dynState)
     _emitVoiceMeasure(
         mEl, rhV1, smaps.measureDivs, voice=1, timeSigNum=graph.timeSigNum, timeSigDen=graph.timeSigDen,
         divisions=smaps.divisions, dynState=dynState, slurState=slurs[0],
@@ -381,9 +382,8 @@ def _emitGrandStaffMeasureVoices(
         activeWedgeState=activeWedgeRh, activeWedgeHidden=activeWedgeRhHid, octaveEvents=smaps.octaveMap.get(("piano_rh", mIdx)),
         fermataEnd=rhFerm, staffNum=1, keyFifths=locFifths, keyMode=locMode, emitDynamics=True, slurNumber=1,
         hiddenBeatTempos=smaps.hiddenTempoByMeasure.get(mIdx), lastSoundTempo=lastSoundTempo,
-        hiddenBeatDynamics=smaps.hiddenDynByMeasure.get(mIdx), lastPlaybackDyn=lastPlaybackDyn,
-        emitNoteVelocity=smaps.useSphereVelocity, tempoChangeEvent=smaps.tempoChangeByMeasure.get(mIdx),
-        fallbackMeasureBpm=float(graph.tempoBpm),
+        hiddenBeatDynamics=rhHid, lastPlaybackDyn=rhLpd, emitNoteVelocity=smaps.useSphereVelocity,
+        tempoChangeEvent=smaps.tempoChangeByMeasure.get(mIdx), fallbackMeasureBpm=float(graph.tempoBpm),
         closeSlurAtMeasureEnd=_shouldCloseSlurAtBarEnd(smaps.buckets, "piano_rh", 1, mIdx, smaps.totalMeasures),
         arpMap=smaps.arpMaps.get(("piano_rh", 1, mIdx)), graceMap=smaps.graceMaps.get(("piano_rh", 1, mIdx)),
         transientDyns=smaps.transientDynMap.get(("piano_rh", mIdx)), scoreKeyFifths=scoreKeyFifths,
@@ -399,12 +399,13 @@ def _emitGrandStaffMeasureVoices(
     _appendBackup(mEl, smaps.measureDivs)
     _emitVoiceMeasure(
         mEl, lhV1, smaps.measureDivs, voice=5, timeSigNum=graph.timeSigNum, timeSigDen=graph.timeSigDen,
-        divisions=smaps.divisions, dynState=(dynState if not rhHasAny else None), slurState=slurs[4],
+        divisions=smaps.divisions, dynState=lhDyn, slurState=slurs[4],
         wedgeStarts=smaps.wedgeStartsMap.get(("piano_lh", mIdx)), wedgeStops=smaps.wedgeStopsMap.get(("piano_lh", mIdx)),
         activeWedgeState=activeWedgeLh, activeWedgeHidden=activeWedgeLhHid, pedalEvents=smaps.pedalMapByMeasure.get(mIdx),
         octaveEvents=smaps.octaveMap.get(("piano_lh", mIdx)), unaCordaEvents=smaps.unaCordaMapByMeasure.get(mIdx),
         fermataEnd=lhFerm, staffNum=2, keyFifths=locFifths, keyMode=locMode,
         emitDynamics=(not rhHasAny), slurNumber=5, emitNoteVelocity=smaps.useSphereVelocity,
+        hiddenBeatDynamics=lhHid, lastPlaybackDyn=lhLpd,
         closeSlurAtMeasureEnd=_shouldCloseSlurAtBarEnd(smaps.buckets, "piano_lh", 1, mIdx, smaps.totalMeasures),
         arpMap=smaps.arpMaps.get(("piano_lh", 1, mIdx)), graceMap=smaps.graceMaps.get(("piano_lh", 1, mIdx)),
         transientDyns=smaps.transientDynMap.get(("piano_lh", mIdx)), scoreKeyFifths=scoreKeyFifths,
@@ -417,9 +418,7 @@ def _emitGrandStaffMeasureVoices(
         graph=graph, smaps=smaps, slurs=slurs, scoreKeyFifths=scoreKeyFifths,
         sharedTupletBeats=sharedTupletBeats, multiVoiceOverlaps=lhMvOverlaps,
     )
-    endRh = rhMidClefs[max(rhMidClefs)] if rhMidClefs else rhClef
-    endLh = lhMidClefs[max(lhMidClefs)] if lhMidClefs else lhClef
-    return endRh, endLh
+    return (rhMidClefs[max(rhMidClefs)] if rhMidClefs else rhClef), (lhMidClefs[max(lhMidClefs)] if lhMidClefs else lhClef)
 
 
 def _partAcceptsPedals(inst: InstrumentSpec, preset: InstrumentationPreset) -> bool:

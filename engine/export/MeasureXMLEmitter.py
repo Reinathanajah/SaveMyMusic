@@ -15,8 +15,7 @@ from engine.export.EngravingLayoutPass import (
 from engine.export.HarmonicPitchSpeller import spellMeasurePlan
 from engine.export.NoteXMLBuilder import (
     _appendDynamicDirection, _appendHiddenTempoDirection, _appendNoteElement, _appendOctaveShiftDirection,
-    _appendPedalDirection, _appendTempoChangeDirection, _appendTempoWordDirection,
-    _appendWedgeDirection,
+    _appendPedalDirection, _appendTempoChangeDirection, _appendTempoWordDirection, _appendWedgeDirection,
 )
 from engine.export.OrnamentXMLBuilder import appendLeadingGraces, attachArpeggiateToLastNote
 from engine.Schema import GraceNoteSpec, TempoChangeEvent
@@ -228,30 +227,32 @@ def _emitWedgeStop(ctx: _MeasureEmitContext, wStaff: int | None, payload: object
         ctx.activeWedgeHidden[0] = None
 
 
+def _emitWedgeStart(ctx: _MeasureEmitContext, wStaff: int | None, wt: str, wHid: bool, offsetDivs: int) -> None:
+    if ctx.activeWedgeState is not None and ctx.activeWedgeState[0]:
+        return
+    _appendWedgeDirection(ctx.measureEl, wt, staffNum=wStaff, hidden=wHid, offsetDivs=offsetDivs)
+    if ctx.activeWedgeState is not None:
+        ctx.activeWedgeState[0] = True
+    if ctx.activeWedgeHidden is not None:
+        ctx.activeWedgeHidden[0] = wHid
+
+
 def _emitWedgeAndDynGroup(
     ctx: _MeasureEmitContext, posDiv: int, wedges: list[tuple[int, int, object]], emitDyn: str | None,
     emitHiddenDyn: bool = True, offsetDivs: int = 0,
 ) -> None:
-    wStaff = ctx.wedgeStaffNum
-    dynEmitted = False
+    wStaff, dynEmitted = ctx.wedgeStaffNum, False
     for wDiv, kind, payload in wedges:
         if kind == 0:
             _emitWedgeStop(ctx, wStaff, payload, offsetDivs)
             continue
         wt, wHid = payload  # type: ignore[misc]
         if emitDyn is not None and not dynEmitted:
-            _emitVisibleDyn(ctx, emitDyn)
-            dynEmitted = True
-        if emitHiddenDyn:
+            _emitVisibleDyn(ctx, emitDyn); dynEmitted = True
+        if emitHiddenDyn or wDiv < ctx.measureDivs:
             _maybeEmitHiddenPlaybackDyn(ctx, wDiv, emitDyn if (not wHid or wDiv == posDiv) else None, offsetDivs=offsetDivs)
         ctx.emitTransientDynsUpTo(wDiv, printedAtDiv=dynEmitted)
-        if ctx.activeWedgeState is not None and ctx.activeWedgeState[0]:
-            continue
-        _appendWedgeDirection(ctx.measureEl, str(wt), staffNum=wStaff, hidden=bool(wHid), offsetDivs=offsetDivs)
-        if ctx.activeWedgeState is not None:
-            ctx.activeWedgeState[0] = True
-        if ctx.activeWedgeHidden is not None:
-            ctx.activeWedgeHidden[0] = bool(wHid)
+        _emitWedgeStart(ctx, wStaff, str(wt), bool(wHid), offsetDivs)
     if emitDyn is not None and not dynEmitted:
         _emitVisibleDyn(ctx, emitDyn)
     if emitHiddenDyn:
@@ -478,10 +479,8 @@ def _emitPlannedToken(
 
 
 def _validateMeasureGrid(measureDivs: int, divisions: int) -> None:
-    if isinstance(measureDivs, bool) or int(measureDivs) <= 0:
-        raise ValueError(f"measureDivs must be positive, got {measureDivs!r}")
-    if isinstance(divisions, bool) or int(divisions) <= 0:
-        raise ValueError(f"divisions must be positive, got {divisions!r}")
+    if isinstance(measureDivs, bool) or int(measureDivs) <= 0 or isinstance(divisions, bool) or int(divisions) <= 0:
+        raise ValueError(f"measureDivs/divisions must be positive, got {measureDivs!r}/{divisions!r}")
 
 
 def _resolveFermataTokenIdx(plan: list[tuple], fermataEnd: bool) -> int:

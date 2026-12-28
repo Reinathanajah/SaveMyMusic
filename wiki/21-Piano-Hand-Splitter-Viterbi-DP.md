@@ -31,7 +31,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `3` module(s) (`HandAnatomyCosts.py, NeuralHandPrior.py, PianoHandSplitter.py`)
-- **Graphify Community Membership**: `Community 44`, `Community 82`
+- **Graphify Community Membership**: `Community 44`, `Community 51`, `Community 82`
 - **Live AST Footprint**: `61` Graphify symbol nodes, `457` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
