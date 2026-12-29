@@ -37,8 +37,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `4` module(s) (`CadenzaAndGraceHelpers.py, NeuralOrnamentPrior.py, OrnamentPromoter.py, RhythmQuantizer.py`)
-- **Graphify Community Membership**: `Community 28`, `Community 75`, `Community 110`, `Community 155`, `Community 185`, `Community 191`
-- **Live AST Footprint**: `96` Graphify symbol nodes, `765` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 28`, `Community 110`, `Community 155`, `Community 165`, `Community 185`
+- **Live AST Footprint**: `99` Graphify symbol nodes, `787` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -59,8 +59,8 @@ flowchart LR
     OW_engine_conductor_RhythmQuantizer_py["RhythmQuantizer.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (77)"]
-    DN_engine_SchemaBase_py["SchemaBase.py (14)"]
+    DN_engine_Schema_py["Schema.py (80)"]
+    DN_engine_SchemaBase_py["SchemaBase.py (15)"]
     DN_engine_conductor_GridViterbiDP_py["GridViterbiDP.py (11)"]
     DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (8)"]
     DN_engine_Config_py["Config.py (6)"]
@@ -105,8 +105,8 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `77` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/SchemaBase.py` | `14` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `80` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/SchemaBase.py` | `15` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/conductor/GridViterbiDP.py` | `11` | [27-Grid-Viterbi-DP-Quantizer](27-Grid-Viterbi-DP-Quantizer.md) |
 | `engine/structure/BarGridSSOT.py` | `8` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/Config.py` | `6` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
@@ -132,6 +132,7 @@ flowchart LR
 | `tests/test_cp4d_6_5a_layout_accents_wiring.py` | `3` |
 | `tests/test_cp5_1_cpu_polish.py` | `3` |
 | `tests/test_w2_chord_ssot_and_grid_cascade.py` | `3` |
+| `tests/test_w4b_domain3_dna_matrix_and_kmgat.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
@@ -139,7 +140,7 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/conductor/CadenzaAndGraceHelpers.py` | `engine.conductor.CadenzaAndGraceHelpers` | `395` | `15` | `C28` | `138` | `2` | `0` | `3` / `22` |
 | `engine/conductor/NeuralOrnamentPrior.py` | `engine.conductor.NeuralOrnamentPrior` | `257` | `11` | `C155` | `119` | `6` | `2` | `4` / `8` |
-| `engine/conductor/OrnamentPromoter.py` | `engine.conductor.OrnamentPromoter` | `546` | `16` | `C110` | `226` | `2` | `0` | `1` / `30` |
+| `engine/conductor/OrnamentPromoter.py` | `engine.conductor.OrnamentPromoter` | `550` | `15` | `C110` | `248` | `2` | `0` | `1` / `33` |
 | `engine/conductor/RhythmQuantizer.py` | `engine.conductor.RhythmQuantizer` | `540` | `15` | `C185` | `282` | `1` | `1` | `2` / `19` |
 
 ### `engine/conductor/CadenzaAndGraceHelpers.py`
@@ -253,35 +254,38 @@ flowchart LR
 |---|---|---:|---:|---|---|
 | `_resolveBarBounds` | internal | `L27` | `3` | `(graph, barBounds) -> list[tuple[int, float, float]]` | - |
 | `_barForTime` | internal | `L38` | `4` | `(tSec, bounds) -> int` | - |
-| `_localSpb` | internal | `L45` | `3` | `(tSec, beatTimes, fallbackSpb) -> float` | - |
-| `_nearestBeatAnchor` | internal | `L53` | `3` | `(tFirst, tLast, beatTimes) -> float` | - |
-| `_sustainSpans` | internal | `L60` | `4` | `(graph) -> list[tuple[float, float]]` | - |
-| `_effectiveSoundingOffset` | internal | `L64` | `4` | `(note, sustainSpans, nextSamePitchOnset) -> float` | - |
-| `_clusterNoteIndices` | internal | `L72` | `4` | `(notes, indices, gapSec) -> list[list[int]]` | - |
-| `_contourTurnRatioAndSpan` | internal | `L85` | `10` | `(notes, clusters) -> tuple[float, int, str]` | - |
-| `_scanCadenzaCandidates` | internal | `L97` | `11` | `(notes, byStaff, bounds, capClusters, companionMin) -> tuple[dict[tuple[str, int], tuple[lis...` | - |
-| `_filterYoungGenPersistence` | internal | `L117` | `10` | `(staffIds, rawHits) -> tuple[dict[tuple[str, int], tuple[list[int], str]], set[int]]` | - |
-| `_detectCadenzaBars` | internal | `L137` | `14` | `(graph, bounds) -> tuple[list[OrnamentEvent], set[int]]` | - |
-| `_barMedianClusterIoi` | internal | `L171` | `5` | `(notes, stages, bounds) -> dict[int, float]` | - |
-| `_stagePitchBounds` | internal | `L186` | `2` | `(notes, stage) -> tuple[int, int]` | - |
-| `_nextSamePitchLookup` | internal | `L191` | `5` | `(notes, staffIndices) -> dict[int, float \| None]` | - |
-| `_arpTimeCaps` | internal | `L202` | `4` | `(nPitches, span, spb) -> tuple[float, float]` | - |
-| `_passesArpSpanShape` | internal | `L210` | `7` | `(nStages, nPitches, span, direction, tRoll, minDelta, spb) -> bool` | - |
-| `_hasIsolatedHighLeak` | internal | `L224` | `9` | `(notes, chainStages, stageOnsets) -> bool` | - |
-| `_passesArpStreamRate` | internal | `L238` | `8` | `(medDelta, barMedIoi, span, direction, spb) -> bool` | - |
-| `_checkArpTimingAndIsolation` | internal | `L252` | `10` | `(stageOnsets, nPitches, span, direction, nextStageOnset, barMedIoi, spb) -> tuple[bool, float]` | - |
-| `_passesArpHoldContinuity` | internal | `L276` | `5` | `(span, tRoll, stageOnsets, stageOffs, minOn, maxOn, minEffOff, maxEffOff, spb) -> bool` | - |
-| `_validateArpeggiateCandidate` | internal | `L287` | `14` | `(notes, chainStages, direction, nextStageOnset, barMedIoi, sustainSpans, nxtSamePitch, spb)...` | - |
-| `_canAppendArpStage` | internal | `L311` | `8` | `(notes, prevStage, nxtStage, seenPitches, t0, direction, spb) -> tuple[bool, set[int]]` | - |
-| `_extendMonotonicRoll` | internal | `L327` | `6` | `(notes, stages, startIdx, direction, spb) -> int` | - |
-| `_tryMatchArpAtStage` | internal | `L342` | `16` | `(graph, instId, stages, k, bounds, barMedIoi, sustainSpans, nxtSame, fallbackSpb, arpSeq, st...` | - |
-| `_detectStaffArpeggiates` | internal | `L379` | `6` | `(graph, instId, idxs, bounds, sustainSpans, fallbackSpb, seqStart, ornamentPriorPath) -> tup...` | - |
-| `_detectArpeggiates` | internal | `L408` | `5` | `(graph, bounds, claimed, sustainSpans, ornamentPriorPath) -> tuple[list[OrnamentEvent], set[...` | - |
-| `_passesBoundedGraceTiming` | internal | `L427` | `9` | `(gNote, hNotes, stageOnsets, idx, hOn, dt, spb, gBias) -> bool` | - |
-| `_tryBoundedGraceRescue` | internal | `L441` | `12` | `(gNote, hNotes, stageOnsets, idx, spb, gBias) -> tuple[str, bool, int] \| None` | - |
-| `_detectStaffGraces` | internal | `L458` | `15` | `(graph, instId, idxs, bounds, firstBarStart, fallbackSpb, seqStart, ornamentPriorPath) -> tu...` | - |
-| `_detectGraces` | internal | `L505` | `8` | `(graph, bounds, claimed, ornamentPriorPath) -> tuple[list[OrnamentEvent], set[int]]` | - |
-| `promoteHigherOrderOrnaments` | **public** | `L526` | `12` | `(graph, *, barBounds, stateTensor, ornamentPriorPath) -> tuple[CandidateNoteGraph, list[Orna...` | Wave-4 SSA Higher-Order Ornament Promoter (`localSpb`-scaled arpeggiate, grace, cadenza; 0 onsetSec mutation). |
+| `_localSpb` | internal | `L42` | `3` | `(tSec, beatTimes, fallbackSpb) -> float` | - |
+| `_nearestBeatAnchor` | internal | `L50` | `3` | `(tFirst, tLast, beatTimes) -> float` | - |
+| `_sustainSpans` | internal | `L57` | `4` | `(graph) -> list[tuple[float, float]]` | - |
+| `_effectiveSoundingOffset` | internal | `L61` | `4` | `(note, sustainSpans, nextSamePitchOnset) -> float` | - |
+| `_clusterNoteIndices` | internal | `L69` | `4` | `(notes, indices, gapSec) -> list[list[int]]` | - |
+| `_contourTurnRatioAndSpan` | internal | `L82` | `10` | `(notes, clusters) -> tuple[float, int, str]` | - |
+| `_scanCadenzaCandidates` | internal | `L93` | `11` | `(notes, byStaff, bounds, capClusters, companionMin) -> tuple[dict[tuple[str, int], tuple[lis...` | - |
+| `_filterYoungGenPersistence` | internal | `L113` | `10` | `(staffIds, rawHits) -> tuple[dict[tuple[str, int], tuple[list[int], str]], set[int]]` | - |
+| `_detectCadenzaBars` | internal | `L133` | `14` | `(graph, bounds) -> tuple[list[OrnamentEvent], set[int]]` | - |
+| `_barMedianClusterIoi` | internal | `L167` | `5` | `(notes, stages, bounds) -> dict[int, float]` | - |
+| `_stagePitchBounds` | internal | `L182` | `2` | `(notes, stage) -> tuple[int, int]` | - |
+| `_nextSamePitchLookup` | internal | `L187` | `5` | `(notes, staffIndices) -> dict[int, float \| None]` | - |
+| `_arpTimeCaps` | internal | `L198` | `4` | `(nPitches, span, spb) -> tuple[float, float]` | - |
+| `_passesArpSpanShape` | internal | `L206` | `7` | `(nStages, nPitches, span, direction, tRoll, minDelta, spb) -> bool` | - |
+| `_hasIsolatedHighLeak` | internal | `L220` | `9` | `(notes, chainStages, stageOnsets) -> bool` | - |
+| `_passesArpStreamRate` | internal | `L234` | `8` | `(medDelta, barMedIoi, span, direction, spb) -> bool` | - |
+| `_checkArpTimingAndIsolation` | internal | `L248` | `10` | `(stageOnsets, nPitches, span, direction, nextStageOnset, barMedIoi, spb) -> tuple[bool, float]` | - |
+| `_passesArpHoldContinuity` | internal | `L272` | `5` | `(span, tRoll, stageOnsets, stageOffs, minOn, maxOn, minEffOff, maxEffOff, spb) -> bool` | - |
+| `_validateArpeggiateCandidate` | internal | `L283` | `14` | `(notes, chainStages, direction, nextStageOnset, barMedIoi, sustainSpans, nxtSamePitch, spb)...` | - |
+| `_canAppendArpStage` | internal | `L307` | `8` | `(notes, prevStage, nxtStage, seenPitches, t0, direction, spb) -> tuple[bool, set[int]]` | - |
+| `_extendMonotonicRoll` | internal | `L323` | `6` | `(notes, stages, startIdx, direction, spb) -> int` | - |
+| `_barNodeOrnamentBias` | internal | `L338` | `4` | `(graph, barNum, kind) -> float` | - |
+| `_buildArpOrnamentEvent` | internal | `L344` | `5` | `(graph, instId, chain, direction, minOn, maxEffOff, bNum, arpSeq) -> OrnamentEvent` | - |
+| `_arpRejectedByPriors` | internal | `L359` | `5` | `(graph, bNum, bIoi, stageProbs, k, endK) -> bool` | - |
+| `_tryMatchArpAtStage` | internal | `L369` | `8` | `(graph, instId, stages, k, bounds, barMedIoi, sustainSpans, nxtSame, fallbackSpb, arpSeq, st...` | - |
+| `_detectStaffArpeggiates` | internal | `L390` | `6` | `(graph, instId, idxs, bounds, sustainSpans, fallbackSpb, seqStart, ornamentPriorPath) -> tup...` | - |
+| `_detectArpeggiates` | internal | `L414` | `5` | `(graph, bounds, claimed, sustainSpans, ornamentPriorPath) -> tuple[list[OrnamentEvent], set[...` | - |
+| `_passesBoundedGraceTiming` | internal | `L431` | `9` | `(gNote, hNotes, stageOnsets, idx, hOn, dt, spb, gBias) -> bool` | - |
+| `_tryBoundedGraceRescue` | internal | `L445` | `12` | `(gNote, hNotes, stageOnsets, idx, spb, gBias) -> tuple[str, bool, int] \| None` | - |
+| `_detectStaffGraces` | internal | `L462` | `15` | `(graph, instId, idxs, bounds, firstBarStart, fallbackSpb, seqStart, ornamentPriorPath) -> tu...` | - |
+| `_detectGraces` | internal | `L509` | `8` | `(graph, bounds, claimed, ornamentPriorPath) -> tuple[list[OrnamentEvent], set[int]]` | - |
+| `promoteHigherOrderOrnaments` | **public** | `L530` | `12` | `(graph, *, barBounds, stateTensor, ornamentPriorPath) -> tuple[CandidateNoteGraph, list[Orna...` | Wave-4 SSA Higher-Order Ornament Promoter (`localSpb`-scaled arpeggiate, grace, cadenza; 0 onsetSec mutation). |
 
 ### `engine/conductor/RhythmQuantizer.py`
 

@@ -13,7 +13,10 @@ from engine.structure.BarGridSSOT import buildCanonicalBarWindows, canonicalBarB
 
 
 def effectiveChromaticTolerance(dna: SongDNAProfile | SoftDnaSummary) -> float:
-    effAlpha = math.tanh(float(min(1.0, max(0.0, getattr(dna, "alphaBar", 1.0)))) / 0.15)
+    rawAlpha = float(min(1.0, max(0.0, getattr(dna, "alphaBar", 1.0))))
+    if rawAlpha < 0.15:
+        return 0.35
+    effAlpha = math.tanh(rawAlpha / 0.15)
     return round(float(min(1.0, max(0.0, 0.35 + effAlpha * (float(dna.chromaticTolerance) - 0.35)))), 4)
 
 
@@ -274,6 +277,12 @@ def _judgeSpuriousNote(
     )
 
 
+def _externalDnaProtectedBars(songDna: SongDNAProfile | None) -> set[int]:
+    if songDna is None or float(songDna.alphaBar) < 0.15:
+        return set()
+    return set(songDna.dissonanceProtectionBars)
+
+
 def judgeAnomaliesWithDnaAndPopulis(
     graph: CandidateNoteGraph,
     eigenByokCtx: dict[str, Any] | None,
@@ -284,7 +293,7 @@ def judgeAnomaliesWithDnaAndPopulis(
         return [], []
     barMidis, barPcs = _barPitchClasses(graph)
     ornProtected = {int(b) for b in (getattr(graph, "ornamentProtectedBars", None) or ())}
-    protectedBars = (set(songDna.dissonanceProtectionBars) if songDna is not None else set()) | ornProtected
+    protectedBars = _externalDnaProtectedBars(songDna) | ornProtected
     anchors = graph.populisMotifAnchors or {}
 
     judgments: list[DNAHarmonicJudgment] = []

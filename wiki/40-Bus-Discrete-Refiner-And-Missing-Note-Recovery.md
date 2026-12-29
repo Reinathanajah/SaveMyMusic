@@ -33,7 +33,7 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`BusDiscreteRefiner.py, BusMissingNoteRecovery.py`)
-- **Graphify Community Membership**: `Community 9`, `Community 34`, `Community 76`
+- **Graphify Community Membership**: `Community 34`, `Community 76`
 - **Live AST Footprint**: `44` Graphify symbol nodes, `437` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

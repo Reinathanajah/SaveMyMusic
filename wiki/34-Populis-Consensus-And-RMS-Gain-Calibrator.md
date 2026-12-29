@@ -28,7 +28,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `3` module(s) (`PopulisConsensus.py, RMSGainCalibrator.py, RmsEnvelopeMetrics.py`)
-- **Graphify Community Membership**: `Community 43`, `Community 55`, `Community 128`, `Community 133`, `Community 194`
+- **Graphify Community Membership**: `Community 43`, `Community 128`, `Community 153`
 - **Live AST Footprint**: `54` Graphify symbol nodes, `487` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -110,8 +110,8 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/conductor/PopulisConsensus.py` | `engine.conductor.PopulisConsensus` | `550` | `15` | `C43` | `240` | `2` | `1` | `0` / `26` |
-| `engine/conductor/RMSGainCalibrator.py` | `engine.conductor.RMSGainCalibrator` | `340` | `15` | `C133` | `133` | `0` | `0` | `1` / `12` |
-| `engine/conductor/RmsEnvelopeMetrics.py` | `engine.conductor.RmsEnvelopeMetrics` | `215` | `15` | `C194` | `114` | `0` | `1` | `1` / `9` |
+| `engine/conductor/RMSGainCalibrator.py` | `engine.conductor.RMSGainCalibrator` | `340` | `15` | `C128` | `133` | `0` | `0` | `1` / `12` |
+| `engine/conductor/RmsEnvelopeMetrics.py` | `engine.conductor.RmsEnvelopeMetrics` | `215` | `15` | `C128` | `114` | `0` | `1` | `1` / `9` |
 
 ### `engine/conductor/PopulisConsensus.py`
 

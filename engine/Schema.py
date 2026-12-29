@@ -302,6 +302,27 @@ class QuantizedSlot(CamelModel):
         return self
 
 
+class BarNodeStructuralPriors(CamelModel):
+    """Domain-3 bounded soft structural priors propagated via KM-damped Banach GAT (0 pitch mutation)."""
+
+    level0Dim: int = Field(default=0, ge=0)
+    level1Dim: int = Field(default=0, ge=0)
+    totalBars: int = Field(default=0, ge=0)
+    sectionRoots: list[int] = Field(default_factory=list)
+    exemplarBarByBar: dict[int, int] = Field(default_factory=dict)
+    anchorScores: dict[int, float] = Field(default_factory=dict)
+    preferredGrids: dict[int, str] = Field(default_factory=dict)
+    gridBiases: dict[int, dict[str, float]] = Field(default_factory=dict)
+    chordCardPriors: dict[int, float] = Field(default_factory=dict)
+    handSymmetryBiases: dict[int, float] = Field(default_factory=dict)
+    handSplitPitchPriors: dict[int, float] = Field(default_factory=dict)
+    ornamentBiases: dict[int, dict[str, float]] = Field(default_factory=dict)
+    externalOodClamped: bool = False
+    kmIterations: int = Field(default=0, ge=0)
+    maxContractionRatio: float = Field(default=0.0, ge=0.0)
+    empiricalLipschitz: float = Field(default=0.0, ge=0.0)
+
+
 class CandidateNoteGraph(CamelModel):
     presetName: NonEmptyStr
     durationSec: float = Field(gt=0.0)
@@ -340,6 +361,7 @@ class CandidateNoteGraph(CamelModel):
     globalControllerReport: dict[str, Any] | None = None
     featureRoutingPlan: dict[str, Any] | None = None
     softDnaSummary: SoftDnaSummary | None = None
+    barNodePriors: BarNodeStructuralPriors | None = None
     ornaments: list[OrnamentEvent] = Field(default_factory=list)
     ornamentProtectedBars: list[int] = Field(default_factory=list)
 

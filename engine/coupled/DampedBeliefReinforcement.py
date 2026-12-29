@@ -12,7 +12,7 @@ from engine.coupled.AcousticGrayZoneOracle import AcousticGrayZoneResult, queryA
 from engine.coupled.GapMotifWitness import GapWitnessProposal, findGapMotifWitnesses
 from engine.coupled.StateTensor import StateTensor
 from engine.coupled.UrtextArbitrator import UrtextArbitrationResult
-from engine.Schema import CandidateNoteGraph
+from engine.Schema import BarNodeStructuralPriors, CandidateNoteGraph
 from engine.SchemaBase import SoftDnaSummary
 from engine.spectral.HotSpectralDB import HotSpectralDB
 from engine.structure.BarGridSSOT import beatsPerBarForMeter, buildCanonicalBarWindows, resolveBeatStepForMeter
@@ -500,3 +500,30 @@ def runDampedBeliefReinforcement(
     status = "applied" if chosen else "abstained"
     ledger = _buildLedgerDict(status, cleanedAnchors, len(proposals), len(accepted), chosen, MAX_BP_ITERS, maxContraction, vetoCounts)
     return BeliefReinforcementOutput(chosen, ledger, False, len(proposals), MAX_BP_ITERS, maxContraction)
+
+
+def runTrackABarNodeBeliefPropagation(
+    graph: CandidateNoteGraph, barMatrix: Any, *,
+    songDna: Any | None = None, stateTensor: StateTensor | None = None,
+    dnaHeads: Any | None = None, nIters: int = MAX_BP_ITERS, dampingLambda: float = KM_LAMBDA,
+) -> tuple[BarNodeStructuralPriors, list[dict[str, Any]]]:
+    """Track-A KM-damped Banach-contractive DNA-H3 propagation (4 bounded soft priors, 0 pitch mutation)."""
+    heads = dnaHeads if dnaHeads is not None else barMatrix.dnaHeads
+    x0 = np.asarray(barMatrix.barFeaturesX0, dtype=np.float32)
+    aff, embZ = barMatrix.fusedAffinity, barMatrix.barEmbeddingsZ
+    pMat = heads.computeAttentionMatrix(aff, embZ)
+    xCur, kEff, lam = x0.copy(), min(MAX_BP_ITERS, max(1, int(nIters))), float(dampingLambda)
+    prevStep, maxCont = None, 0.0
+    for _ in range(kEff):
+        msg = heads.propagateGatH3(xCur, aff, embZ, precomputedP=pMat)
+        xNext = (1.0 - lam) * xCur + lam * ((1.0 - BETA_SUM) * x0 + BETA_SUM * msg)
+        step = float(np.max(np.abs(xNext - xCur))) if xNext.size > 0 else 0.0
+        if prevStep is not None and prevStep > 1e-12:
+            maxCont = max(maxCont, step / prevStep)
+        prevStep, xCur = step, xNext
+    extOodClamped = (songDna is None) or (float(getattr(songDna, "alphaBar", 0.0)) < 0.15)
+    priors = barMatrix.decodeStructuralPriors(xCur, extOodClamped, kEff, maxCont, float(heads.empiricalLipschitz))
+    probes = barMatrix.extractSiblingConflictProbes(graph)
+    if stateTensor is not None:
+        stateTensor.dnaSiblingConflictProbes = list(probes)
+    return priors, probes

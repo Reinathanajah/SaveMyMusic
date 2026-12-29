@@ -93,8 +93,8 @@ $$
 
 - **Architectural Layer**: **Layer 2.5: Coupled 3-Way Bus**
 - **Owned Tree Nodes**: `16` module(s) (`AcousticGrayZoneOracle.py, CoupledGraphRunner.py, DampedBeliefReinforcement.py, GapMotifWitness.py, PosteriorAttributeFuser.py, RedNoteSlotOverlay.py, ScoreMotifGraph.py, StateTensor.py, TranskunCacheBridge.py, UrtextArbitrator.py, UrtextDiffIO.py, UrtextIdiomPriors.py, UrtextTrackBuilder.py, YourMT3CacheBridge.py, YourMT3LogitController.py, __init__.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 11`, `Community 21`, `Community 35`, `Community 54`, `Community 67`, `Community 74`, `Community 78`, `Community 88`, `Community 97`, `Community 102`, `Community 109`, `Community 119`, `Community 135`, `Community 149`, `Community 151`, `Community 156`, `Community 166`, `Community 170`, `Community 180`, `Community 181`, `Community 191`
-- **Live AST Footprint**: `393` Graphify symbol nodes, `3893` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 11`, `Community 21`, `Community 54`, `Community 67`, `Community 74`, `Community 78`, `Community 84`, `Community 88`, `Community 94`, `Community 97`, `Community 119`, `Community 131`, `Community 149`, `Community 151`, `Community 166`, `Community 167`, `Community 180`, `Community 181`, `Community 197`
+- **Live AST Footprint**: `396` Graphify symbol nodes, `3940` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -127,7 +127,7 @@ flowchart LR
     OW_engine_coupled___init___py["__init__.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (182)"]
+    DN_engine_Schema_py["Schema.py (186)"]
     DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (60)"]
     DN_engine_spectral_HotSpectralDB_py["HotSpectralDB.py (31)"]
     DN_engine_neural_yourmt3_YourMT3Runner_py["YourMT3Runner.py (17)"]
@@ -142,6 +142,7 @@ flowchart LR
   OW_engine_coupled_CoupledGraphRunner_py --> DN_engine_structure_BarGridSSOT_py
   OW_engine_coupled_CoupledGraphRunner_py --> DN_engine_spectral_HotSpectralDB_py
   OW_engine_coupled_RedNoteSlotOverlay_py --> OW_engine_coupled_DampedBeliefReinforcement_py
+  OW_engine_coupled_CoupledGraphRunner_py --> OW_engine_coupled_DampedBeliefReinforcement_py
   OW_engine_coupled_UrtextTrackBuilder_py --> OW_engine_coupled_DampedBeliefReinforcement_py
   OW_engine_coupled_DampedBeliefReinforcement_py --> DN_engine_Schema_py
   OW_engine_coupled_DampedBeliefReinforcement_py --> DN_engine_structure_BarGridSSOT_py
@@ -175,8 +176,8 @@ flowchart LR
   OW_engine_coupled_TranskunCacheBridge_py --> OW_engine_coupled_StateTensor_py
   OW_engine_coupled___init___py --> OW_engine_coupled_StateTensor_py
   UP_engine_structure_FormAnalyzer_py --> OW_engine_coupled_StateTensor_py
-  UP_engine_conductor_GlobalController_py --> OW_engine_coupled_StateTensor_py
   OW_engine_coupled_DampedBeliefReinforcement_py --> OW_engine_coupled_StateTensor_py
+  UP_engine_conductor_GlobalController_py --> OW_engine_coupled_StateTensor_py
   UP_engine_conductor_VoicingVelocityShaper_py --> OW_engine_coupled_StateTensor_py
   UP_engine_PipelineRMSExport_py --> OW_engine_coupled_StateTensor_py
   OW_engine_coupled_UrtextArbitrator_py --> OW_engine_coupled_StateTensor_py
@@ -233,7 +234,7 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `182` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `186` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/structure/BarGridSSOT.py` | `60` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/spectral/HotSpectralDB.py` | `31` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/neural/yourmt3/YourMT3Runner.py` | `17` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
@@ -242,22 +243,22 @@ flowchart LR
 | `engine/neural/transkun/Data.py` | `15` | [57-Vendored-Transkun-V2-Architecture-And-SemiCRF](57-Vendored-Transkun-V2-Architecture-And-SemiCRF.md) |
 | `engine/structure/BeatTracker.py` | `14` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
 | `engine/calibration/DeTailStore.py` | `10` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
-| `engine/conductor/RhythmQuantizer.py` | `10` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
 | `engine/PipelineFrontend.py` | `9` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/structure/FormAnalyzer.py` | `9` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
+| `engine/ropetree/OrchestrationPrior.py` | `8` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 | `engine/PipelineRMSExport.py` | `7` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/ropetree/OrchestrationPrior.py` | `7` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
+| `engine/conductor/RhythmQuantizer.py` | `7` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
 | `engine/dna/DNASolver.py` | `6` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/neural/transkun/CRF/NeuralSemiCRFInterval.py` | `6` | [57-Vendored-Transkun-V2-Architecture-And-SemiCRF](57-Vendored-Transkun-V2-Architecture-And-SemiCRF.md) |
+| `engine/spectral/PianoHandSplitter.py` | `6` | [21-Piano-Hand-Splitter-Viterbi-DP](21-Piano-Hand-Splitter-Viterbi-DP.md) |
 | `engine/synthesis/ArticulationFSM.py` | `6` | [35-Articulation-FSM-Lookahead](35-Articulation-FSM-Lookahead.md) |
 | `engine/ingress/HallReverb.py` | `5` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
-| `engine/conductor/GlobalController.py` | `4` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/conductor/RoutingPolicy.py` | `4` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/PipelineRefinement.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/conductor/ConductorPass.py` | `3` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
 | `engine/conductor/OrnamentPromoter.py` | `3` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
 | `engine/conductor/PopulisConsensus.py` | `3` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 | `engine/conductor/SymbolicLexicon.py` | `3` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
+| `engine/dna/BarNodeMatrix.py` | `3` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/export/ScoreXMLAssembler.py` | `3` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/ingress/CodecProfile.py` | `3` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
 | `engine/ingress/FFmpegLoader.py` | `3` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
@@ -265,10 +266,10 @@ flowchart LR
 | `engine/spectral/DamperOffsetRefiner.py` | `3` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
 | `engine/spectral/DualBandInterpolator.py` | `3` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
 | `engine/spectral/MIDISeed.py` | `3` | [23-MIDI-Seed-Fusion](23-MIDI-Seed-Fusion.md) |
-| `engine/spectral/PianoHandSplitter.py` | `3` | [21-Piano-Hand-Splitter-Viterbi-DP](21-Piano-Hand-Splitter-Viterbi-DP.md) |
 | `engine/structure/__init__.py` | `3` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
 | `engine/synthesis/DynamicMixerSolver.py` | `3` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
 | `engine/neural/yourmt3/model/ff_layer.py` | `2` | [58-Vendored-YourMT3-MoE-Architecture](58-Vendored-YourMT3-MoE-Architecture.md) |
+| `engine/conductor/GlobalController.py` | `1` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/conductor/GridViterbiDP.py` | `1` | [27-Grid-Viterbi-DP-Quantizer](27-Grid-Viterbi-DP-Quantizer.md) |
 
 ### Verifying Test Suites (`tests/`)
@@ -299,11 +300,11 @@ flowchart LR
 | `tests/test_neural_piano_unit.py` | `9` |
 | `tests/test_pipeline_frontend_contracts.py` | `9` |
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `9` |
+| `tests/test_w4b_domain3_dna_matrix_and_kmgat.py` | `9` |
 | `tests/test_global_controller_unit.py` | `8` |
 | `tests/test_bar_grid_ssot.py` | `7` |
 | `tests/test_cp4d_w1_p0_safety_and_tuning.py` | `7` |
 | `tests/test_hairpin_pla_and_excitation_unit.py` | `6` |
-| `tests/test_ornament_promoter_unit.py` | `6` |
 | `tests/test_pipeline_refinement_contracts.py` | `6` |
 | `tests/test_symbolic_lexicon_unit.py` | `6` |
 | `tests/test_w1_foundation_and_physics_parity.py` | `5` |
@@ -312,6 +313,7 @@ flowchart LR
 | `tests/test_bus_outer_loop_unit.py` | `3` |
 | `tests/test_cp4d_w3_dynamics_hairpins_lexicon.py` | `3` |
 | `tests/test_cpu_trainer_bugfixes.py` | `3` |
+| `tests/test_ornament_promoter_unit.py` | `3` |
 | `tests/test_populis_consensus_unit.py` | `3` |
 | `tests/test_s09_5a_forensic_repairs.py` | `3` |
 | `tests/test_wave2_t2_t3_t5a_bugfixes.py` | `3` |
@@ -322,20 +324,20 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/coupled/AcousticGrayZoneOracle.py` | `engine.coupled.AcousticGrayZoneOracle` | `354` | `15` | `C149` | `180` | `13` | `1` | `1` / `17` |
-| `engine/coupled/CoupledGraphRunner.py` | `engine.coupled.CoupledGraphRunner` | `531` | `12` | `C78` | `289` | `5` | `2` | `2` / `12` |
-| `engine/coupled/DampedBeliefReinforcement.py` | `engine.coupled.DampedBeliefReinforcement` | `502` | `15` | `C67` | `296` | `6` | `2` | `5` / `20` |
+| `engine/coupled/CoupledGraphRunner.py` | `engine.coupled.CoupledGraphRunner` | `545` | `12` | `C131` | `312` | `5` | `2` | `2` / `14` |
+| `engine/coupled/DampedBeliefReinforcement.py` | `engine.coupled.DampedBeliefReinforcement` | `529` | `15` | `C67` | `314` | `6` | `2` | `6` / `20` |
 | `engine/coupled/GapMotifWitness.py` | `engine.coupled.GapMotifWitness` | `540` | `15` | `C21` | `329` | `9` | `3` | `1` / `31` |
 | `engine/coupled/PosteriorAttributeFuser.py` | `engine.coupled.PosteriorAttributeFuser` | `540` | `14` | `C54` | `231` | `5` | `1` | `6` / `16` |
 | `engine/coupled/RedNoteSlotOverlay.py` | `engine.coupled.RedNoteSlotOverlay` | `525` | `15` | `C88` | `271` | `5` | `3` | `2` / `26` |
 | `engine/coupled/ScoreMotifGraph.py` | `engine.coupled.ScoreMotifGraph` | `547` | `12` | `C151` | `277` | `1` | `1` | `4` / `20` |
-| `engine/coupled/StateTensor.py` | `engine.coupled.StateTensor` | `460` | `11` | `C181` | `462` | `3` | `7` | `1` / `4` |
+| `engine/coupled/StateTensor.py` | `engine.coupled.StateTensor` | `461` | `11` | `C181` | `468` | `3` | `7` | `1` / `4` |
 | `engine/coupled/TranskunCacheBridge.py` | `engine.coupled.TranskunCacheBridge` | `549` | `13` | `C74` | `243` | `3` | `1` | `4` / `21` |
 | `engine/coupled/UrtextArbitrator.py` | `engine.coupled.UrtextArbitrator` | `355` | `13` | `C97` | `187` | `0` | `0` | `1` / `17` |
 | `engine/coupled/UrtextDiffIO.py` | `engine.coupled.UrtextDiffIO` | `143` | `9` | `C166` | `88` | `3` | `1` | `2` / `7` |
 | `engine/coupled/UrtextIdiomPriors.py` | `engine.coupled.UrtextIdiomPriors` | `247` | `13` | `C97` | `153` | `3` | `3` | `3` / `9` |
 | `engine/coupled/UrtextTrackBuilder.py` | `engine.coupled.UrtextTrackBuilder` | `458` | `12` | `C166` | `302` | `5` | `0` | `1` / `28` |
 | `engine/coupled/YourMT3CacheBridge.py` | `engine.coupled.YourMT3CacheBridge` | `545` | `13` | `C11` | `277` | `7` | `1` | `6` / `21` |
-| `engine/coupled/YourMT3LogitController.py` | `engine.coupled.YourMT3LogitController` | `497` | `13` | `C35` | `267` | `5` | `4` | `4` / `17` |
+| `engine/coupled/YourMT3LogitController.py` | `engine.coupled.YourMT3LogitController` | `497` | `13` | `C11` | `267` | `5` | `4` | `4` / `17` |
 | `engine/coupled/__init__.py` | `engine.coupled` | `65` | `0` | `C54` | `41` | `0` | `0` | `0` / `0` |
 
 ### `engine/coupled/AcousticGrayZoneOracle.py`
@@ -408,15 +410,15 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_LOGGER` | `L53` | `logging.getLogger(__name__)` |
-| `PURE_GLOBAL_FEATURES` | `L67` | `('A1', 'A2', 'A5', 'A6', 'A11', 'A12', 'A13', 'A15', 'A17', 'A21', 'A22', 'A23', 'A24', 'A25', 'A31')` |
-| `PURE_PER_LINE_FEATURES` | `L71` | `('A3', 'A7', 'A8', 'A10', 'A14', 'A18', 'A19', 'A27', 'A29')` |
-| `HYBRID_FEATURES` | `L74` | `('A4', 'A9', 'A16', 'A20', 'A26', 'A28', 'A30', 'A32')` |
-| `TWELVE_WAVE_SPECS` | `L103` | `(WaveSpec(1, 'ingress_acoustics', ('A1', 'A2', 'A21', 'A22', 'A23'), (), ('audioMeta', 'hotSpectralDb', 'structurePre', 'routingPlan'), ('R15',)), WaveSpec(2, 'frontend_decode_and_cache', ('A3', 'A4', 'A8', 'A14', 'A1...` |
+| `_LOGGER` | `L56` | `logging.getLogger(__name__)` |
+| `PURE_GLOBAL_FEATURES` | `L70` | `('A1', 'A2', 'A5', 'A6', 'A11', 'A12', 'A13', 'A15', 'A17', 'A21', 'A22', 'A23', 'A24', 'A25', 'A31')` |
+| `PURE_PER_LINE_FEATURES` | `L74` | `('A3', 'A7', 'A8', 'A10', 'A14', 'A18', 'A19', 'A27', 'A29')` |
+| `HYBRID_FEATURES` | `L77` | `('A4', 'A9', 'A16', 'A20', 'A26', 'A28', 'A30', 'A32')` |
+| `TWELVE_WAVE_SPECS` | `L106` | `(WaveSpec(1, 'ingress_acoustics', ('A1', 'A2', 'A21', 'A22', 'A23'), (), ('audioMeta', 'hotSpectralDb', 'structurePre', 'routingPlan'), ('R15',)), WaveSpec(2, 'frontend_decode_and_cache', ('A3', 'A4', 'A8', 'A14', 'A1...` |
 
 #### Classes & Complete Data Contracts
 
-##### `WaveSpec` (`L80`) — Static SSA contract for one wave of the 12-Wave Hazard-Free Coupled DAG.
+##### `WaveSpec` (`L83`) — Static SSA contract for one wave of the 12-Wave Hazard-Free Coupled DAG.
 
 | Field | Type | Default |
 |---|---|---|
@@ -427,7 +429,7 @@ flowchart LR
 | `writesSlots` | `tuple[str, ...]` | `-` |
 | `channels` | `tuple[str, ...]` | `()` |
 
-##### `DagAuditSummary` (`L92`)
+##### `DagAuditSummary` (`L95`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -444,20 +446,22 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_managedStore` | internal | `L57` | `2` | `(store) -> Iterator[_TStore]` | Close SQLite-backed stores deterministically on exit (prevents Windows file locks). |
-| `_validateFeaturePartition` | internal | `L118` | `10` | `(specs) -> tuple[int, int, int]` | - |
-| `validateTwelveWaveDag` | **public** | `L129` | `12` | `(specs) -> DagAuditSummary` | Statically verify the coupled wave DAG for exact 15/9/8 partition and 0 RAW/WAR/WAW hazards. |
-| `_buildBarBoundsForBus` | internal | `L155` | `2` | `(structure, durationSec) -> list[tuple[int, float, float]]` | Derive measure `(measureNumber, startSec, endSec)` spans via `BarGridSSOT.buildCanonicalBarWindows`. |
-| `_commitSlotIfUnwritten` | internal | `L169` | `2` | `(stateTensor, slot, writer, value) -> None` | - |
-| `_capturePipelineBusBaseline` | internal | `L174` | `12` | `(stateTensor, graph, structure, hotDb, preset, store, hallProf, cfg, codecProfile) -> None` | Wave 3 `R1` Pass-1 DualClockBus baseline: snapshots frozen `(alpha0, beta0, gamma0, eq0, diag_0)`. |
-| `_runWave4ArticulationMixerForm` | internal | `L225` | `11` | `(stateTensor, graph, fe, structure, hotDb, audio, preset, store, hallProf, routingPlan, cfg,...` | - |
-| `_runWave6DualBandAndController` | internal | `L266` | `3` | `(stateTensor, graph, fe, structure, hotDb, audio, sr, preset, hallProf, routingPlan, cfg, mi...` | - |
-| `_runWave7HybridRopetree` | internal | `L290` | `5` | `(stateTensor, graph, isNeuralMode, audio, sr, preset, store, prior, hallProf, cfg, effective...` | - |
-| `_resolveCodecBandwidthHz` | internal | `L316` | `2` | `(sr, codecProfile) -> float` | - |
-| `_syncCodecConfig` | internal | `L324` | `1` | `(cfg, codecProfile) -> EngineConfig` | - |
-| `_buildMotifGraphWithBarBounds` | internal | `L333` | `11` | `(graph, barBounds, nBars, beatsPerBar) -> Any` | - |
-| `_refreshPostRefinementArtifacts` | internal | `L356` | `7` | `(graph, preset, stateTensor, residualBars) -> tuple[CandidateNoteGraph, Any]` | Recompute formMarkers, octaveShifts, notesPerInstrument, barFeats16/ssm, and SSOT motifGraph after Wave 7/8. |
-| `runCoupled12WaveGraph` | **public** | `L387` | `11` | `(inputAudio, outDir, cfg, seedMidi, exportMscz, autoCalibrate, title, runId) -> RecoveryResult` | Execute the 12-Wave Hazard-Free Coupled DAG over a run-local `StateTensor Z`. |
+| `_managedStore` | internal | `L60` | `2` | `(store) -> Iterator[_TStore]` | Close SQLite-backed stores deterministically on exit (prevents Windows file locks). |
+| `_validateFeaturePartition` | internal | `L121` | `10` | `(specs) -> tuple[int, int, int]` | - |
+| `validateTwelveWaveDag` | **public** | `L132` | `12` | `(specs) -> DagAuditSummary` | Statically verify the coupled wave DAG for exact 15/9/8 partition and 0 RAW/WAR/WAW hazards. |
+| `_buildBarBoundsForBus` | internal | `L158` | `2` | `(structure, durationSec) -> list[tuple[int, float, float]]` | Derive measure `(measureNumber, startSec, endSec)` spans via `BarGridSSOT.buildCanonicalBarWindows`. |
+| `_commitSlotIfUnwritten` | internal | `L172` | `2` | `(stateTensor, slot, writer, value) -> None` | - |
+| `_capturePipelineBusBaseline` | internal | `L177` | `12` | `(stateTensor, graph, structure, hotDb, preset, store, hallProf, cfg, codecProfile) -> None` | Wave 3 `R1` Pass-1 DualClockBus baseline: snapshots frozen `(alpha0, beta0, gamma0, eq0, diag_0)`. |
+| `_runWave4ArticulationMixerForm` | internal | `L220` | `11` | `(stateTensor, graph, fe, structure, hotDb, audio, preset, store, hallProf, routingPlan, cfg,...` | - |
+| `_runWave6DualBandAndController` | internal | `L261` | `3` | `(stateTensor, graph, fe, structure, hotDb, audio, sr, preset, hallProf, routingPlan, cfg, mi...` | - |
+| `_runWave7HybridRopetree` | internal | `L285` | `5` | `(stateTensor, graph, isNeuralMode, audio, sr, preset, store, prior, hallProf, cfg, effective...` | - |
+| `_resolveCodecBandwidthHz` | internal | `L311` | `2` | `(sr, codecProfile) -> float` | - |
+| `_syncCodecConfig` | internal | `L319` | `1` | `(cfg, codecProfile) -> EngineConfig` | - |
+| `_buildMotifGraphWithBarBounds` | internal | `L328` | `11` | `(graph, barBounds, nBars, beatsPerBar) -> Any` | - |
+| `_refreshPostRefinementArtifacts` | internal | `L351` | `8` | `(graph, preset, stateTensor, residualBars) -> tuple[CandidateNoteGraph, Any]` | Recompute formMarkers, octaveShifts, notesPerInstrument, barFeats16/ssm, and SSOT motifGraph after Wave 7/8. |
+| `_patchScopedBarHands` | internal | `L382` | `9` | `(notes, reSplit, barBounds, activeBars) -> list[Any]` | - |
+| `_applyWave5BarNodeDnaPriors` | internal | `L395` | `10` | `(graph, preset, prior, songDna, stateTensor, soloPianoMode) -> CandidateNoteGraph` | - |
+| `runCoupled12WaveGraph` | **public** | `L413` | `11` | `(inputAudio, outDir, cfg, seedMidi, exportMscz, autoCalibrate, title, runId) -> RecoveryResult` | Execute the 12-Wave Hazard-Free Coupled DAG over a run-local `StateTensor Z`. |
 
 ### `engine/coupled/DampedBeliefReinforcement.py`
 
@@ -536,6 +540,7 @@ flowchart LR
 | `_earlyOutput` | internal | `L458` | `1` | `(status, tripped, cleanedAnchors, rawCount, vetoCounts) -> BeliefReinforcementOutput` | - |
 | `_shouldTripPostOracleBreaker` | internal | `L464` | `6` | `(nBlack, proposals, vetoes, cbLimit) -> bool` | - |
 | `runDampedBeliefReinforcement` | **public** | `L469` | `15` | `(graphCleaned, arb, *, hotDb, stateTensor, totalMeasures, isTutti, codecBandwidthHz, proposa...` | Run WP-E2 Dual-Evidence KM-damped CSR SpMM BP (zero `.smmdna` mutation, deterministic ledger). |
+| `runTrackABarNodeBeliefPropagation` | **public** | `L505` | `8` | `(graph, barMatrix, *, songDna, stateTensor, dnaHeads, nIters, dampingLambda) -> tuple[BarNod...` | Track-A KM-damped Banach-contractive DNA-H3 propagation (4 bounded soft priors, 0 pitch mutation). |
 
 ### `engine/coupled/GapMotifWitness.py`
 
@@ -977,6 +982,7 @@ flowchart LR
 | `eigenPitchEnergy` | `np.ndarray \| None` | `None` |
 | `cqtHopLength` | `int` | `512` |
 | `eigenFrameSec` | `float` | `0.0` |
+| `dnaSiblingConflictProbes` | `list[dict[str, Any]]` | `field(default_factory=list)` |
 | `slots` | `dict[str, Any]` | `field(default_factory=dict)` |
 | `_transkunTimeScaleExplicit` | `bool` | `field(default=False, repr=False)` |
 | `_writtenSlots` | `dict[str, str]` | `field(default_factory=dict, repr=False)` |
@@ -988,19 +994,19 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__setattr__` | **public** | `L242` | `10` | `(name, value) -> None` | - |
-| `_validateFloatFields` | internal | `L265` | `3` | `() -> None` | - |
-| `__post_init__` | **public** | `L276` | `11` | `() -> None` | - |
-| `_ensureOpen` | internal | `L296` | `2` | `() -> None` | - |
-| `openRun` | **public** | `L302` | `4` | `(runId, sampleRate, durationSec, leadInSec, tuningCents, codecBandwidthHz, primaryArche...` | Open run-local StateTensor backed by an auto-cleaned portable memmap directory. |
-| `commitSlot` | **public** | `L339` | `5` | `(slot, writer, value) -> None` | Enforce single-writer SSA ownership on canonical StateTensor slots (fail-loud on WAW). |
-| `readSlot` | **public** | `L354` | `3` | `(slot, reader) -> Any` | Enforce RAW ownership guard when reading a canonical StateTensor slot. |
-| `allocateMemmap` | **public** | `L364` | `10` | `(name, shape, dtype) -> np.memmap` | - |
-| `storeTranskunPreUp` | **public** | `L387` | `11` | `(segIdx, hPreUp, nFrames, beginTimeSec, forcedStartPos) -> TranskunSegmentCacheEntry` | Store `hTarget_pre_up` strictly in `float32` (`[1, nSym, D, T_down]`, ~8.11 MB/seg). |
-| `loadTranskunPreUp` | **public** | `L411` | `1` | `(segIdx) -> np.ndarray` | - |
-| `storeYourmt3EncRaw` | **public** | `L415` | `8` | `(segIdx, encRaw) -> str` | Store pre-`pre_decoder` YourMT3+ active latent pairs strictly in `float16` (finite & range-checked). |
-| `loadYourmt3EncRaw` | **public** | `L438` | `1` | `(segIdx) -> np.ndarray` | - |
-| `close` | **public** | `L442` | `6` | `() -> None` | - |
+| `__setattr__` | **public** | `L243` | `10` | `(name, value) -> None` | - |
+| `_validateFloatFields` | internal | `L266` | `3` | `() -> None` | - |
+| `__post_init__` | **public** | `L277` | `11` | `() -> None` | - |
+| `_ensureOpen` | internal | `L297` | `2` | `() -> None` | - |
+| `openRun` | **public** | `L303` | `4` | `(runId, sampleRate, durationSec, leadInSec, tuningCents, codecBandwidthHz, primaryArche...` | Open run-local StateTensor backed by an auto-cleaned portable memmap directory. |
+| `commitSlot` | **public** | `L340` | `5` | `(slot, writer, value) -> None` | Enforce single-writer SSA ownership on canonical StateTensor slots (fail-loud on WAW). |
+| `readSlot` | **public** | `L355` | `3` | `(slot, reader) -> Any` | Enforce RAW ownership guard when reading a canonical StateTensor slot. |
+| `allocateMemmap` | **public** | `L365` | `10` | `(name, shape, dtype) -> np.memmap` | - |
+| `storeTranskunPreUp` | **public** | `L388` | `11` | `(segIdx, hPreUp, nFrames, beginTimeSec, forcedStartPos) -> TranskunSegmentCacheEntry` | Store `hTarget_pre_up` strictly in `float32` (`[1, nSym, D, T_down]`, ~8.11 MB/seg). |
+| `loadTranskunPreUp` | **public** | `L412` | `1` | `(segIdx) -> np.ndarray` | - |
+| `storeYourmt3EncRaw` | **public** | `L416` | `8` | `(segIdx, encRaw) -> str` | Store pre-`pre_decoder` YourMT3+ active latent pairs strictly in `float16` (finite & range-checked). |
+| `loadYourmt3EncRaw` | **public** | `L439` | `1` | `(segIdx) -> np.ndarray` | - |
+| `close` | **public** | `L443` | `6` | `() -> None` | - |
 
 #### All Functions (Public API + Internal Helpers)
 

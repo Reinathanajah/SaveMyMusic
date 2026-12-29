@@ -29,14 +29,15 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `3` module(s) (`HandAnatomyCosts.py, NeuralHandPrior.py, PianoHandSplitter.py`)
-- **Graphify Community Membership**: `Community 44`, `Community 57`, `Community 82`, `Community 150`, `Community 162`
-- **Live AST Footprint**: `65` Graphify symbol nodes, `501` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 44`, `Community 82`, `Community 150`, `Community 162`
+- **Live AST Footprint**: `66` Graphify symbol nodes, `511` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
+    UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (3)"]
     UP_engine_coupled_UrtextTrackBuilder_py["UrtextTrackBuilder.py (3)"]
     UP_engine_ropetree_SliceCandidateProposer_py["SliceCandidateProposer.py (3)"]
     UP_engine_spectral_NeuralPiano_py["NeuralPiano.py (3)"]
@@ -59,6 +60,7 @@ flowchart LR
   OW_engine_spectral_HandAnatomyCosts_py --> DN_engine_ropetree_OrchestrationPrior_py
   OW_engine_spectral_PianoHandSplitter_py --> OW_engine_spectral_NeuralHandPrior_py
   OW_engine_spectral_NeuralHandPrior_py --> DN_engine_Config_py
+  UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_spectral_PianoHandSplitter_py
   UP_engine_coupled_UrtextTrackBuilder_py --> OW_engine_spectral_PianoHandSplitter_py
   UP_engine_ropetree_SliceCandidateProposer_py --> OW_engine_spectral_PianoHandSplitter_py
   UP_engine_spectral_NeuralPiano_py --> OW_engine_spectral_PianoHandSplitter_py
@@ -74,6 +76,7 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
+| `engine/coupled/CoupledGraphRunner.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/coupled/UrtextTrackBuilder.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/ropetree/SliceCandidateProposer.py` | `3` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/spectral/NeuralPiano.py` | `3` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
@@ -106,14 +109,15 @@ flowchart LR
 | `tests/test_s09_5a_forensic_repairs.py` | `3` |
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
 | `tests/test_w2_chord_ssot_and_grid_cascade.py` | `3` |
+| `tests/test_w4b_domain3_dna_matrix_and_kmgat.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/HandAnatomyCosts.py` | `engine.spectral.HandAnatomyCosts` | `275` | `15` | `C44` | `131` | `0` | `0` | `0` / `19` |
+| `engine/spectral/HandAnatomyCosts.py` | `engine.spectral.HandAnatomyCosts` | `275` | `15` | `C150` | `131` | `0` | `0` | `0` / `19` |
 | `engine/spectral/NeuralHandPrior.py` | `engine.spectral.NeuralHandPrior` | `376` | `12` | `C82` | `125` | `13` | `2` | `4` / `8` |
-| `engine/spectral/PianoHandSplitter.py` | `engine.spectral.PianoHandSplitter` | `537` | `14` | `C44` | `245` | `0` | `0` | `2` / `27` |
+| `engine/spectral/PianoHandSplitter.py` | `engine.spectral.PianoHandSplitter` | `543` | `14` | `C44` | `255` | `0` | `0` | `2` / `28` |
 
 ### `engine/spectral/HandAnatomyCosts.py`
 
@@ -232,18 +236,19 @@ flowchart LR
 | `_isFreeHandCrossing` | internal | `L251` | `4` | `(own, other, oppHeld, ownPen, tNow) -> bool` | - |
 | `_heldAndReleaseCost` | internal | `L255` | `3` | `(lhP, rhP, lhOffs, rhOffs, hLh, hRh, tNow, isPedaled, lhStreaming) -> tuple[float, bool, bool]` | - |
 | `_shouldWaiveRhDom` | internal | `L269` | `5` | `(waiveRhDomLhEntry, rhDomFast, m, k, pRh, p0) -> bool` | - |
-| `_expandBeam` | internal | `L273` | `12` | `(prevBeam, pitches, tNow, fDual, prior, offsets, prevHeld, outHeld, lhId, rhId, neuralCosts,...` | - |
-| `_ioiRegime` | internal | `L317` | `3` | `(ioi) -> int` | - |
-| `_heldSpanBucket` | internal | `L321` | `6` | `(held) -> int` | - |
-| `_pruneBeam` | internal | `L328` | `10` | `(candidates, beamWidth, heldMap) -> list[BeamState]` | Deduplicate states by centers, runs, IOI regimes, and held-finger span buckets before pruning. |
-| `_backtrackSplits` | internal | `L361` | `2` | `(trellis, nCl) -> list[int]` | - |
-| `_emitSplitEvents` | internal | `L371` | `9` | `(clusters, splits, lhId, rhId, durationSec) -> list[NoteEvent]` | Emit NoteEvents cleanly (1-to-1 bijection with valid raw_notes, clamped to `durationSec`). |
-| `_sustainedNeuralLhEntryMask` | internal | `L406` | `8` | `(clusters, clTimes, clProbs) -> list[bool]` | - |
-| `_computeClusterNeuralPriors` | internal | `L421` | `14` | `(ordered, clusters, clTimes, clusterWindowSec, neuralPriorWeight) -> tuple[list[np.ndarray]...` | - |
-| `_isSustainPedalDown` | internal | `L447` | `3` | `(tNow, pedalIntervals) -> bool` | - |
-| `_solveHandSplits` | internal | `L453` | `8` | `(ordered, clusterWindowSec, beamWidth, prior, lhId, rhId, neuralPriorWeight, pedalIntervals)...` | - |
-| `reassignPianoHandsOnNotes` | **public** | `L489` | `11` | `(notes, rhId, lhId, clusterWindowSec, beamWidth, prior, neuralPriorWeight, pedalIntervals) -...` | Metadata-preserving Beam-Viterbi hand split on Track-A NoteEvents (isolates Track-B red notes & resets voice). |
-| `splitPianoHandsDp` | **public** | `L518` | `2` | `(rawNotes, rhId, lhId, clusterWindowSec, beamWidth, prior, durationSec, neuralPriorWeight, p...` | Voice-Stream Continuity Beam-Viterbi Ergonomic Piano Hand Splitter. |
+| `_barNodeHandPriorCosts` | internal | `L273` | `12` | `(pitches, tNow, barBounds, barNodeHandPriors) -> list[float] \| None` | - |
+| `_expandBeam` | internal | `L293` | `13` | `(prevBeam, pitches, tNow, fDual, prior, offsets, prevHeld, outHeld, lhId, rhId, neuralCosts,...` | - |
+| `_ioiRegime` | internal | `L332` | `3` | `(ioi) -> int` | - |
+| `_heldSpanBucket` | internal | `L336` | `6` | `(held) -> int` | - |
+| `_pruneBeam` | internal | `L343` | `10` | `(candidates, beamWidth, heldMap) -> list[BeamState]` | Deduplicate states by centers, runs, IOI regimes, and held-finger span buckets before pruning. |
+| `_backtrackSplits` | internal | `L376` | `2` | `(trellis, nCl) -> list[int]` | - |
+| `_emitSplitEvents` | internal | `L386` | `9` | `(clusters, splits, lhId, rhId, durationSec) -> list[NoteEvent]` | Emit NoteEvents cleanly (1-to-1 bijection with valid raw_notes, clamped to `durationSec`). |
+| `_sustainedNeuralLhEntryMask` | internal | `L421` | `8` | `(clusters, clTimes, clProbs) -> list[bool]` | - |
+| `_computeClusterNeuralPriors` | internal | `L436` | `14` | `(ordered, clusters, clTimes, clusterWindowSec, neuralPriorWeight) -> tuple[list[np.ndarray]...` | - |
+| `_isSustainPedalDown` | internal | `L462` | `3` | `(tNow, pedalIntervals) -> bool` | - |
+| `_solveHandSplits` | internal | `L468` | `8` | `(ordered, clusterWindowSec, beamWidth, prior, lhId, rhId, neuralPriorWeight, pedalIntervals,...` | - |
+| `reassignPianoHandsOnNotes` | **public** | `L499` | `11` | `(notes, rhId, lhId, clusterWindowSec, beamWidth, prior, neuralPriorWeight, pedalIntervals, b...` | Metadata-preserving Beam-Viterbi hand split on Track-A NoteEvents (isolates Track-B red notes & resets voice). |
+| `splitPianoHandsDp` | **public** | `L526` | `2` | `(rawNotes, rhId, lhId, clusterWindowSec, beamWidth, prior, durationSec, neuralPriorWeight, p...` | Voice-Stream Continuity Beam-Viterbi Ergonomic Piano Hand Splitter. |
 
 ---
 

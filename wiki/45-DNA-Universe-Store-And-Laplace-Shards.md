@@ -32,14 +32,14 @@ $$
 \alpha_{\text{inst}} = \frac{N_{\text{inst}}}{N_{\text{inst}} + 250}, \qquad S_{\text{EB}} = \alpha_{\text{inst}} \, S_{\text{inst}} + (1 - \alpha_{\text{inst}}) \, S_{\text{family}}
 $$
 
-- **Domain-3 Target Upgrade (`DNA-H1` Multi-Shelf Contrastive Switchbar, `PRE_GPU_B.md`)**: Wires `compileUniverseV2` live (`0` callers today; disk `.smmdna` DBs are legacy 6-style v1) and learns a `~120K`-param 64D unit-hypersphere contrastive encoder $z_m \in \mathbb{S}^{63}$ selecting only relevant instrument/style shelves per piece.
+- **Domain-3 Live Implementation (`W4B-02`, `NeuralDnaHeads.py` + `scripts/TrainDnaDomain3Heads.py`)**: Trains `DNA-H1` (`114.7K` params, 64D contrastive Switchbar + full 18-shelf hard-negative mining), `DNA-H3` (`82.4K` params, spectral-normed symmetric-attention KM-GAT with empirical Lipschitz $L \le 0.75 < 1$), and `DNA-H4` (`37.2K` params, 24D pitch-interval-invariant transposition-tolerant motif encoder) exported to pure-NumPy `data/models/dna_domain3_v2.npz` (`< 15 ms` CPU inference) and compiles `data/dna_universe_v2.smmdna` via `compileUniverseV2` (`0%` holdout leaks).
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `7` module(s) (`BarPacker.py, BarPackerFeatures.py, CSRIndex.py, CSRIndexIO.py, InstrumentTaxonomy.py, LaplaceShard.py, VEBUniverse.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 5`, `Community 26`, `Community 36`, `Community 73`, `Community 83`, `Community 85`, `Community 90`, `Community 161`, `Community 191`
-- **Live AST Footprint**: `156` Graphify symbol nodes, `1511` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 5`, `Community 26`, `Community 73`, `Community 83`, `Community 95`, `Community 161`, `Community 166`, `Community 169`
+- **Live AST Footprint**: `156` Graphify symbol nodes, `1534` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -151,6 +151,7 @@ flowchart LR
 | `tests/test_wave2_t2_t3_t5a_bugfixes.py` | `14` |
 | `tests/test_csr_index_unit.py` | `11` |
 | `tests/test_dna_part_b.py` | `9` |
+| `tests/test_w4b_domain3_dna_matrix_and_kmgat.py` | `9` |
 | `tests/test_dna_part_a.py` | `8` |
 | `tests/test_dna_part_e_benchmark.py` | `5` |
 | `tests/test_wave3_risk_cleansing.py` | `5` |
@@ -166,13 +167,13 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `493` | `13` | `C0` | `246` | `3` | `0` | `2` / `16` |
+| `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `493` | `13` | `C161` | `246` | `3` | `0` | `2` / `16` |
 | `engine/dna/BarPackerFeatures.py` | `engine.dna.BarPackerFeatures` | `531` | `13` | `C73` | `196` | `6` | `0` | `3` / `21` |
-| `engine/dna/CSRIndex.py` | `engine.dna.CSRIndex` | `474` | `13` | `C161` | `261` | `7` | `1` | `5` / `4` |
-| `engine/dna/CSRIndexIO.py` | `engine.dna.CSRIndexIO` | `222` | `14` | `C36` | `77` | `10` | `0` | `6` / `3` |
-| `engine/dna/InstrumentTaxonomy.py` | `engine.dna.InstrumentTaxonomy` | `547` | `15` | `C26` | `212` | `16` | `3` | `7` / `11` |
+| `engine/dna/CSRIndex.py` | `engine.dna.CSRIndex` | `474` | `13` | `C26` | `261` | `7` | `1` | `5` / `4` |
+| `engine/dna/CSRIndexIO.py` | `engine.dna.CSRIndexIO` | `222` | `14` | `C169` | `77` | `10` | `0` | `6` / `3` |
+| `engine/dna/InstrumentTaxonomy.py` | `engine.dna.InstrumentTaxonomy` | `547` | `15` | `C26` | `227` | `16` | `3` | `7` / `11` |
 | `engine/dna/LaplaceShard.py` | `engine.dna.LaplaceShard` | `547` | `14` | `C5` | `193` | `1` | `0` | `2` / `18` |
-| `engine/dna/VEBUniverse.py` | `engine.dna.VEBUniverse` | `542` | `14` | `C90` | `326` | `5` | `3` | `0` / `7` |
+| `engine/dna/VEBUniverse.py` | `engine.dna.VEBUniverse` | `542` | `14` | `C83` | `334` | `5` | `3` | `0` / `7` |
 
 ### `engine/dna/BarPacker.py`
 

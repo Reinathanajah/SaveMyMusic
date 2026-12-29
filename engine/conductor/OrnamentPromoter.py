@@ -36,10 +36,7 @@ def _resolveBarBounds(graph: CandidateNoteGraph, barBounds: list[tuple[int, floa
 
 
 def _barForTime(tSec: float, bounds: list[tuple[int, float, float]]) -> int:
-    for bNum, _, bEnd in bounds:
-        if tSec < bEnd - 0.015:
-            return bNum
-    return bounds[-1][0] if bounds else 1
+    return next((bNum for bNum, _, bEnd in bounds if tSec < bEnd - 0.015), bounds[-1][0] if bounds else 1)
 
 
 def _localSpb(tSec: float, beatTimes: list[float], fallbackSpb: float) -> float:
@@ -86,8 +83,7 @@ def _contourTurnRatioAndSpan(notes: list[NoteEvent], clusters: list[list[int]]) 
     topP = [max(notes[i].midiPitch for i in cl) for cl in clusters]
     if len(topP) < 3:
         return 1.0, 0, "none"
-    span = max(topP) - min(topP)
-    diffs = [topP[i + 1] - topP[i] for i in range(len(topP) - 1) if topP[i + 1] != topP[i]]
+    span, diffs = max(topP) - min(topP), [topP[i + 1] - topP[i] for i in range(len(topP) - 1) if topP[i + 1] != topP[i]]
     if len(diffs) < 2:
         return 1.0, span, "none"
     turns = sum(1 for i in range(len(diffs) - 1) if diffs[i] * diffs[i + 1] < 0)
@@ -339,6 +335,37 @@ def _extendMonotonicRoll(
     return endIdx
 
 
+def _barNodeOrnamentBias(graph: CandidateNoteGraph, barNum: int, kind: str) -> float:
+    priors = getattr(graph, "barNodePriors", None)
+    barMap = getattr(priors, "ornamentBiases", {}).get(barNum) if priors is not None else None
+    return max(-0.35, min(0.35, float(barMap[kind]))) if (barMap and kind in barMap) else 0.0
+
+
+def _buildArpOrnamentEvent(
+    graph: CandidateNoteGraph, instId: str, chain: list[list[int]], direction: str,
+    minOn: float, maxEffOff: float, bNum: int, arpSeq: int,
+) -> OrnamentEvent:
+    memIdxs = tuple(sorted((i for st in chain for i in st), key=lambda x: (graph.notes[x].onsetSec, graph.notes[x].midiPitch)))
+    anchor = _nearestBeatAnchor(minOn, max(float(graph.notes[i].onsetSec) for i in memIdxs), graph.beatTimesSec)
+    return OrnamentEvent(
+        ornamentId=f"orn_arp_{arpSeq + 1}", ornamentType="arpeggiate", instrumentId=instId,
+        voice=int(graph.notes[memIdxs[0]].voice), startSec=round(minOn, 4),
+        endSec=round(max(minOn + 0.04, maxEffOff), 4), anchorOnsetSec=anchor,
+        memberNoteIndices=memIdxs, memberPitches=tuple(int(graph.notes[i].midiPitch) for i in memIdxs),
+        direction=direction, realizedNoteCount=len(memIdxs), barNumber=bNum,
+    )
+
+
+def _arpRejectedByPriors(
+    graph: CandidateNoteGraph, bNum: int, bIoi: float | None,
+    stageProbs: np.ndarray | None, k: int, endK: int,
+) -> bool:
+    if bIoi is None or bIoi > 0.16:
+        return False
+    nnBias = (sum(ornamentStageUnaryBias(stageProbs, s, 2) for s in range(k, endK + 1)) / float(endK - k + 1)) if stageProbs is not None else 0.0
+    return (nnBias + _barNodeOrnamentBias(graph, bNum, "arpeggiate")) <= -0.32
+
+
 def _tryMatchArpAtStage(
     graph: CandidateNoteGraph, instId: str, stages: list[list[int]], k: int,
     bounds: list[tuple[int, float, float]], barMedIoi: dict[int, float],
@@ -353,26 +380,10 @@ def _tryMatchArpAtStage(
             continue
         chain = stages[k : endK + 1]
         tNext = min(float(graph.notes[i].onsetSec) for i in stages[endK + 1]) if (endK + 1 < len(stages)) else None
-        bNum = _barForTime(tStage, bounds)
-        bIoi = barMedIoi.get(bNum)
-        ok, minOn, maxEffOff = _validateArpeggiateCandidate(
-            graph.notes, chain, direction, tNext, bIoi, sustainSpans, nxtSame, spb
-        )
-        if not ok:
-            continue
-        if stageProbs is not None and bIoi is not None and bIoi <= 0.16:
-            arpBias = sum(ornamentStageUnaryBias(stageProbs, s, 2) for s in range(k, endK + 1)) / float(endK - k + 1)
-            if arpBias <= -0.32:
-                continue
-        memIdxs = tuple(sorted((i for st in chain for i in st), key=lambda x: (graph.notes[x].onsetSec, graph.notes[x].midiPitch)))
-        anchor = _nearestBeatAnchor(minOn, max(float(graph.notes[i].onsetSec) for i in memIdxs), graph.beatTimesSec)
-        return OrnamentEvent(
-            ornamentId=f"orn_arp_{arpSeq + 1}", ornamentType="arpeggiate", instrumentId=instId,
-            voice=int(graph.notes[memIdxs[0]].voice), startSec=round(minOn, 4),
-            endSec=round(max(minOn + 0.04, maxEffOff), 4), anchorOnsetSec=anchor,
-            memberNoteIndices=memIdxs, memberPitches=tuple(int(graph.notes[i].midiPitch) for i in memIdxs),
-            direction=direction, realizedNoteCount=len(memIdxs), barNumber=bNum,
-        ), endK
+        bNum, bIoi = _barForTime(tStage, bounds), barMedIoi.get(_barForTime(tStage, bounds))
+        ok, minOn, maxEffOff = _validateArpeggiateCandidate(graph.notes, chain, direction, tNext, bIoi, sustainSpans, nxtSame, spb)
+        if ok and not _arpRejectedByPriors(graph, bNum, bIoi, stageProbs, k, endK):
+            return _buildArpOrnamentEvent(graph, instId, chain, direction, minOn, maxEffOff, bNum, arpSeq), endK
     return None
 
 
@@ -384,16 +395,11 @@ def _detectStaffArpeggiates(
     stages = _clusterNoteIndices(graph.notes, idxs, _ARP_STAGE_GAP_SEC)
     if len(stages) < 2:
         return [], set(), seqStart
-    stageProbs = (
-        predictOrnamentPosteriors(graph.notes, stages, graph.beatTimesSec, bounds, fallbackSpb, modelPath=ornamentPriorPath)
-        if (ornamentPriorPath is not None and len(stages) >= 4) else None
-    )
+    stageProbs = predictOrnamentPosteriors(graph.notes, stages, graph.beatTimesSec, bounds, fallbackSpb, modelPath=ornamentPriorPath) if (ornamentPriorPath is not None and len(stages) >= 4) else None
     barMedIoi, nxtSame = _barMedianClusterIoi(graph.notes, stages, bounds), _nextSamePitchLookup(graph.notes, idxs)
     out, claimed, arpSeq, k = [], set(), seqStart, 0
     while k + 1 < len(stages):
-        hit = _tryMatchArpAtStage(
-            graph, instId, stages, k, bounds, barMedIoi, sustainSpans, nxtSame, fallbackSpb, arpSeq, stageProbs
-        )
+        hit = _tryMatchArpAtStage(graph, instId, stages, k, bounds, barMedIoi, sustainSpans, nxtSame, fallbackSpb, arpSeq, stageProbs)
         if hit is None:
             k += 1
             continue
@@ -416,9 +422,7 @@ def _detectArpeggiates(
             byStaff.setdefault(n.instrumentId, []).append(idx)
     ornaments, arpClaimed, arpSeq = [], set(), 0
     for instId, idxs in byStaff.items():
-        stOrns, stClaimed, arpSeq = _detectStaffArpeggiates(
-            graph, instId, idxs, bounds, sustainSpans, fallbackSpb, arpSeq, ornamentPriorPath
-        )
+        stOrns, stClaimed, arpSeq = _detectStaffArpeggiates(graph, instId, idxs, bounds, sustainSpans, fallbackSpb, arpSeq, ornamentPriorPath)
         ornaments.extend(stOrns)
         arpClaimed.update(stClaimed)
     return ornaments, arpClaimed
@@ -479,7 +483,7 @@ def _detectStaffGraces(
             k += 1
             continue
         bNum, spb = _barForTime(hOn, bounds), _localSpb(hOn, graph.beatTimesSec, fallbackSpb)
-        gBias = ornamentStageUnaryBias(stageProbs, k, 1)
+        gBias = max(-0.35, min(0.35, ornamentStageUnaryBias(stageProbs, k, 1) + _barNodeOrnamentBias(graph, bNum, "acciaccatura")))
         res = matchDtAcciaccatura(graph.notes[gIdx], hNotes, stageOnsets, k, spb, barMedIoi.get(bNum))
         if res is not None and abs(res[2] - int(graph.notes[gIdx].midiPitch)) <= 2 and gBias <= -0.32:
             res = None

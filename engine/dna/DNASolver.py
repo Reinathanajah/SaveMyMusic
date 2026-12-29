@@ -536,13 +536,12 @@ def solveSongDna(
 
 
 def summarizeSoftDna(profile: SongDNAProfile) -> SoftDnaSummary:
+    if float(profile.alphaBar) < 0.15:
+        return SoftDnaSummary(dominantStyle="unknown", alphaBar=0.0, chromaticTolerance=0.35)
     barAlphas = dict(profile.barAlphas) if profile.barAlphas else {b.measureNumber: b.softAlpha for b in profile.barDna}
     barStyles = {b.measureNumber: b.dominantStyle for b in profile.barDna}
     return SoftDnaSummary(
-        dominantStyle=profile.dominantStyle,
-        alphaBar=profile.alphaBar,
-        chromaticTolerance=profile.chromaticTolerance,
-        barAlphas=barAlphas,
-        barStyles=barStyles,
-        styleAffinities=dict(profile.composerAffinity),
+        dominantStyle=profile.dominantStyle, alphaBar=profile.alphaBar,
+        chromaticTolerance=profile.chromaticTolerance, barAlphas=barAlphas,
+        barStyles=barStyles, styleAffinities=dict(profile.composerAffinity),
     )

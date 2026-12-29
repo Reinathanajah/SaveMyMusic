@@ -225,6 +225,26 @@ def _resolveCrossHandSyncForBeat(
     return _computeCrossHandSyncBonus(bIdx, gName, attacks, partnerBeatGrids, partnerBeatAttacks)
 
 
+def _computeBarNodeGridBias(
+    bIdx: int,
+    gName: GridName,
+    barNodeGridPriors: dict[int, dict[str, float]] | None,
+    beatsPerMeasure: float,
+    attacks: list[float] | None = None,
+    downbeatBeatIndices: list[int] | None = None,
+) -> float:
+    if not barNodeGridPriors:
+        return 0.0
+    mNum = _resolveMeasureNumber(bIdx, beatsPerMeasure, attacks=attacks, downbeatBeatIndices=downbeatBeatIndices)
+    barMap = barNodeGridPriors.get(mNum)
+    if not barMap or gName not in barMap:
+        return 0.0
+    val = float(barMap[gName])
+    if not math.isfinite(val):
+        raise ValueError(f"Non-finite barNodeGridPriors[{mNum}][{gName!r}]: {val!r}")
+    return max(-0.045, min(0.045, val))
+
+
 def _beatGridEmissionCost(
     bIdx: int,
     gName: GridName,
@@ -240,6 +260,7 @@ def _beatGridEmissionCost(
     partnerBeatGrids: list[GridName] | None = None,
     partnerBeatAttacks: list[list[float]] | None = None,
     neuralAdj: float = 0.0,
+    barNodeGridPriors: dict[int, dict[str, float]] | None = None,
 ) -> float:
     attacks = beatAttacks[bIdx]
     cnt = len(attacks)
@@ -278,7 +299,10 @@ def _beatGridEmissionCost(
         bIdx, gName, cnt, isGenuine32nd, isClearTriplet[bIdx],
         populisPreferredGrids, beatsPerMeasure, attacks=attacks, downbeatBeatIndices=downbeatBeatIndices,
     )
-    return err + basePen + collPen + popBonus + syncBonus + float(neuralAdj)
+    barNodeAdj = _computeBarNodeGridBias(
+        bIdx, gName, barNodeGridPriors, beatsPerMeasure, attacks=attacks, downbeatBeatIndices=downbeatBeatIndices,
+    )
+    return err + basePen + collPen + popBonus + syncBonus + float(neuralAdj) + barNodeAdj
 
 
 def _viterbiTransitionCost(
@@ -319,6 +343,7 @@ def _runViterbiGridDp(
     downbeatBeatIndices: list[int] | None = None,
     partnerBeatGrids: list[GridName] | None = None,
     partnerBeatAttacks: list[list[float]] | None = None,
+    barNodeGridPriors: dict[int, dict[str, float]] | None = None,
 ) -> list[GridName]:
     _validateViterbiInputs(nBeats, switchPen, medianSpb, beatsPerMeasure, beatDurs, beatAttacks)
     neuralPots = predictBeatGridPotentials(beatAttacks, beatDurs, medianSpb) if nBeats >= 12 else None
@@ -330,7 +355,8 @@ def _runViterbiGridDp(
         em0 = _beatGridEmissionCost(
             0, g, beatAttacks, nAttacks, medDts, isClearTriplet,
             populisPreferredGrids, beatsPerMeasure, beatDurs, medianSpb, downbeatBeatIndices,
-            partnerBeatGrids=partnerBeatGrids, partnerBeatAttacks=partnerBeatAttacks, neuralAdj=nAdj0,
+            partnerBeatGrids=partnerBeatGrids, partnerBeatAttacks=partnerBeatAttacks,
+            neuralAdj=nAdj0, barNodeGridPriors=barNodeGridPriors,
         )
         if not math.isfinite(em0):
             raise ValueError(f"Non-finite Viterbi emission cost at beat 0 ({g}): {em0!r}")
@@ -341,7 +367,8 @@ def _runViterbiGridDp(
             em = _beatGridEmissionCost(
                 b, g, beatAttacks, nAttacks, medDts, isClearTriplet,
                 populisPreferredGrids, beatsPerMeasure, beatDurs, medianSpb, downbeatBeatIndices,
-                partnerBeatGrids=partnerBeatGrids, partnerBeatAttacks=partnerBeatAttacks, neuralAdj=nAdj,
+                partnerBeatGrids=partnerBeatGrids, partnerBeatAttacks=partnerBeatAttacks,
+                neuralAdj=nAdj, barNodeGridPriors=barNodeGridPriors,
             )
             if not math.isfinite(em):
                 raise ValueError(f"Non-finite Viterbi emission cost at beat {b} ({g}): {em!r}")
@@ -376,6 +403,7 @@ def selectOptimalBeatGridsDp(
     divisionsPerQuarter: int = DIVISIONS_PER_QUARTER, downbeatBeatIndices: list[int] | None = None,
     partnerBeatGrids: list[GridName] | None = None,
     partnerBeatAttacks: list[list[float]] | None = None,
+    barNodeGridPriors: dict[int, dict[str, float]] | None = None,
 ) -> list[GridName]:
     """Per-staff deterministic Viterbi DP beat-grid selector with optional bilateral cross-hand sync."""
     if int(divisionsPerQuarter) <= 0:
@@ -391,6 +419,7 @@ def selectOptimalBeatGridsDp(
         beatsPerMeasure=beatsPerMeasure, beatDurs=beatDurs, medianSpb=medianSpb,
         downbeatBeatIndices=downbeatBeatIndices,
         partnerBeatGrids=partnerBeatGrids, partnerBeatAttacks=partnerBeatAttacks,
+        barNodeGridPriors=barNodeGridPriors,
     )
 
 

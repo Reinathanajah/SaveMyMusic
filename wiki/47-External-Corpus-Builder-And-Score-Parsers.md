@@ -25,8 +25,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `5` module(s) (`CorpusBuilder.py, CorpusCatalog.py, ExternalFetcher.py, ScoreParsers.py, ScorePartRouting.py`)
-- **Graphify Community Membership**: `Community 85`, `Community 100`, `Community 111`, `Community 117`, `Community 127`, `Community 141`
-- **Live AST Footprint**: `126` Graphify symbol nodes, `1201` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 85`, `Community 86`, `Community 87`, `Community 111`, `Community 117`, `Community 127`, `Community 141`, `Community 187`
+- **Live AST Footprint**: `126` Graphify symbol nodes, `1208` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -138,10 +138,10 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/dna/CorpusBuilder.py` | `engine.dna.CorpusBuilder` | `549` | `10` | `C141` | `303` | `4` | `0` | `2` / `21` |
-| `engine/dna/CorpusCatalog.py` | `engine.dna.CorpusCatalog` | `337` | `12` | `C127` | `136` | `12` | `2` | `2` / `11` |
-| `engine/dna/ExternalFetcher.py` | `engine.dna.ExternalFetcher` | `538` | `12` | `C111` | `310` | `1` | `0` | `6` / `24` |
-| `engine/dna/ScoreParsers.py` | `engine.dna.ScoreParsers` | `529` | `14` | `C85` | `279` | `6` | `0` | `2` / `30` |
+| `engine/dna/CorpusBuilder.py` | `engine.dna.CorpusBuilder` | `549` | `10` | `C141` | `304` | `4` | `0` | `2` / `21` |
+| `engine/dna/CorpusCatalog.py` | `engine.dna.CorpusCatalog` | `337` | `12` | `C127` | `139` | `12` | `2` | `2` / `11` |
+| `engine/dna/ExternalFetcher.py` | `engine.dna.ExternalFetcher` | `538` | `12` | `C86` | `310` | `1` | `0` | `6` / `24` |
+| `engine/dna/ScoreParsers.py` | `engine.dna.ScoreParsers` | `529` | `14` | `C85` | `282` | `6` | `0` | `2` / `30` |
 | `engine/dna/ScorePartRouting.py` | `engine.dna.ScorePartRouting` | `374` | `13` | `C117` | `173` | `11` | `0` | `1` / `19` |
 
 ### `engine/dna/CorpusBuilder.py`

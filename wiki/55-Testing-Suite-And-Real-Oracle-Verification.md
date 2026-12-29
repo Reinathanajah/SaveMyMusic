@@ -56,7 +56,7 @@ Evaluates precision `P`, recall `R`, `F1 = 2PR / (P+R)`, `mirOnF1`, `mirOffF1`, 
 
 - **Architectural Layer**: **Layer 8: Polar Evaluation & Audits**
 - **Owned Tree Nodes**: `6` module(s) (`AudioFlowPolarEvaluator.py, EngravingForensicGate.py, ForensicPostAudit.py, ForensicVisualCropper.py, PolarEvaluator.py, __init__.py`)
-- **Graphify Community Membership**: `Community 29`, `Community 32`, `Community 55`, `Community 94`, `Community 130`
+- **Graphify Community Membership**: `Community 32`, `Community 130`, `Community 153`
 - **Live AST Footprint**: `97` Graphify symbol nodes, `879` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -144,9 +144,9 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/evaluation/AudioFlowPolarEvaluator.py` | `engine.evaluation.AudioFlowPolarEvaluator` | `486` | `15` | `C55` | `159` | `11` | `1` | `1` / `18` |
-| `engine/evaluation/EngravingForensicGate.py` | `engine.evaluation.EngravingForensicGate` | `538` | `15` | `C29` | `286` | `7` | `2` | `1` / `27` |
-| `engine/evaluation/ForensicPostAudit.py` | `engine.evaluation.ForensicPostAudit` | `308` | `14` | `C94` | `189` | `2` | `3` | `6` / `9` |
+| `engine/evaluation/AudioFlowPolarEvaluator.py` | `engine.evaluation.AudioFlowPolarEvaluator` | `486` | `15` | `C153` | `159` | `11` | `1` | `1` / `18` |
+| `engine/evaluation/EngravingForensicGate.py` | `engine.evaluation.EngravingForensicGate` | `538` | `15` | `C130` | `286` | `7` | `2` | `1` / `27` |
+| `engine/evaluation/ForensicPostAudit.py` | `engine.evaluation.ForensicPostAudit` | `308` | `14` | `C130` | `189` | `2` | `3` | `6` / `9` |
 | `engine/evaluation/ForensicVisualCropper.py` | `engine.evaluation.ForensicVisualCropper` | `286` | `13` | `C130` | `89` | `0` | `1` | `4` / `7` |
 | `engine/evaluation/PolarEvaluator.py` | `engine.evaluation.PolarEvaluator` | `340` | `14` | `C32` | `137` | `0` | `1` | `5` / `5` |
 | `engine/evaluation/__init__.py` | `engine.evaluation` | `41` | `0` | `C32` | `19` | `0` | `0` | `0` / `0` |

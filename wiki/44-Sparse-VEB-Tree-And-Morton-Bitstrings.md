@@ -25,21 +25,21 @@ $$
 d_{\text{norm}}(\mathbf{x}, \mathbf{y}) = \sqrt{\sum_{j=0}^{47} w_j \, (x_j - y_j)^2}, \qquad w_8 = w_9 = 8.0
 $$
 
-- **Domain-3 Target Upgrade — Rooted Multi-Scale Square Bar-Node Affinity Matrix & Real vEB Section Hierarchy (`DNA-H2`, `PRE_GPU_B.md`)**: Replaces isolated bar-by-bar quantization with two zero-padded square within-piece matrices rooted at Macro Root **Bar 1**:
-  1. **Level 0 (`1`-Bar Power-of-2 Square Matrix $A^{(0)} \in \mathbb{R}^{N_{\text{sq}} \times N_{\text{sq}}}$, $N_{\text{sq}} = 2^{\lceil \log_2 M \rceil}$)**: Captures 1-bar repeats (`B22 == B24`, `B37–42`, `B148 == B154`), zero-padded with `0` for $i, j > M$:
+- **Domain-3 Live Implementation (`W4B-01`) — Rooted Bar-1 `O(log log U)` vEB Hierarchy (`RootedVebHierarchy` in `VEBTree.py`) & Multi-Scale Square Bar-Node Affinity Matrix (`BarNodeMatrix.py`, `DNA-H2`)**: Replaces isolated bar-by-bar quantization with two zero-padded square within-piece matrices rooted at Macro Root **Bar 1**:
+  1. **Level 0 (`1`-Bar Power-of-2 Square Matrix $A^{(0)} \in \mathbb{R}^{N_{\text{sq}} \times N_{\text{sq}}}$, $N_{\text{sq}} = 2^{\lceil \log_2 M \rceil}$)**: Captures 1-bar repeats (`B22 == B24`, `B37–42`, `B148 == B154`), strictly zero-padded with `0` for $i, j > M$:
 
 $$
 A^{(0)}_{i,j} = \mathbb{1}[i, j \le M] \cdot \operatorname{ReLU}\!\Big(0.45\,\langle z_i, z_j \rangle + 0.35\,\cos(c_i, c_j) + 0.20\,\cos(r_i, r_j) - \tau_A\Big)
 $$
 
-  2. **Level 1 (Half-Length Zero-Padded Phrase-Pair Square Matrix $A^{(1)} \in \mathbb{R}^{N \times N}$, $N = \lceil M/2 \rceil$)**: Concatenates $(z_{2u-1}, z_{2u})$ per node to capture alternating odd/even 2-bar hyper-measures (`[B145,B146] == [B147,B148]`) without erasing odd/even parity, partitioned from Bar 1 into contiguous Variation/Section Sub-Roots via diagonal Foote checkerboard novelty and recursive $O(\log\log N_{\text{sq}})$ vEB cluster summaries.
+  2. **Level 1 (Half-Length Zero-Padded Phrase-Pair Square Matrix $A^{(1)} \in \mathbb{R}^{N \times N}$, $N = \lceil M/2 \rceil$)**: Concatenates $(z_{2u-1}, z_{2u})$ per node to capture alternating odd/even 2-bar hyper-measures (`[B21,B22] == [B23,B24]`, `[B157,B158] == [B159,B160]`) without erasing odd/even parity, partitioned from Bar 1 into contiguous Variation/Section Sub-Roots via diagonal Foote checkerboard novelty + `FormAnalyzer` double barlines and recursive $O(\log\log N_{\text{sq}})$ `RootedVebHierarchy` (`insert`, `member`, `successor`, `predecessor`, `sectionForBar`) alongside backward-compatible `packNodeBlob` / `unpackNodeBlob`.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `4` module(s) (`BitstringCodec.py, Schema.py, VEBTree.py, __init__.py`)
-- **Graphify Community Membership**: `Community 83`
-- **Live AST Footprint**: `44` Graphify symbol nodes, `572` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 83`, `Community 135`, `Community 142`
+- **Live AST Footprint**: `64` Graphify symbol nodes, `708` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -48,10 +48,10 @@ flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_dna_VEBUniverse_py["VEBUniverse.py (19)"]
     UP_engine_dna_BarPacker_py["BarPacker.py (14)"]
+    UP_engine_dna_BarNodeMatrix_py["BarNodeMatrix.py (10)"]
     UP_engine_dna_CorpusBuilder_py["CorpusBuilder.py (10)"]
     UP_engine_dna_DNASolver_py["DNASolver.py (10)"]
     UP_engine_dna_BarPackerFeatures_py["BarPackerFeatures.py (7)"]
-    UP_engine_dna_LaplaceShard_py["LaplaceShard.py (6)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_dna_BitstringCodec_py["BitstringCodec.py"]
@@ -79,9 +79,9 @@ flowchart LR
   UP_engine_dna_VEBUniverse_py --> OW_engine_dna_Schema_py
   UP_engine_dna_DNASolver_py --> OW_engine_dna_Schema_py
   UP_engine_dna_BarPackerFeatures_py --> OW_engine_dna_Schema_py
-  UP_engine_dna_LaplaceShard_py --> OW_engine_dna_Schema_py
   OW_engine_dna___init___py --> OW_engine_dna_Schema_py
   OW_engine_dna_Schema_py --> DN_engine_SchemaBase_py
+  UP_engine_dna_BarNodeMatrix_py --> OW_engine_dna_VEBTree_py
   UP_engine_dna_VEBUniverse_py --> OW_engine_dna_VEBTree_py
   OW_engine_dna___init___py --> DN_engine_dna_InstrumentTaxonomy_py
   OW_engine_dna___init___py --> DN_engine_dna_DNASolver_py
@@ -96,6 +96,7 @@ flowchart LR
 |---|---:|---|
 | `engine/dna/VEBUniverse.py` | `19` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/dna/BarPacker.py` | `14` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
+| `engine/dna/BarNodeMatrix.py` | `10` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/dna/CorpusBuilder.py` | `10` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/dna/DNASolver.py` | `10` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/dna/BarPackerFeatures.py` | `7` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
@@ -128,6 +129,7 @@ flowchart LR
 | `tests/test_dna_schema_contracts.py` | `33` |
 | `tests/test_bitstring_codec_unit.py` | `26` |
 | `tests/test_dna_solver_unit.py` | `26` |
+| `tests/test_w4b_domain3_dna_matrix_and_kmgat.py` | `24` |
 | `tests/test_t2_dna_dim11_variance_switchbar.py` | `17` |
 | `tests/test_veb_universe_unit.py` | `16` |
 | `tests/test_corpus_builder_unit.py` | `11` |
@@ -149,9 +151,9 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/dna/BitstringCodec.py` | `engine.dna.BitstringCodec` | `273` | `9` | `C83` | `148` | `17` | `0` | `5` / `7` |
-| `engine/dna/Schema.py` | `engine.dna.Schema` | `358` | `8` | `C83` | `319` | `8` | `5` | `0` / `2` |
-| `engine/dna/VEBTree.py` | `engine.dna.VEBTree` | `70` | `8` | `C83` | `29` | `2` | `0` | `2` / `0` |
+| `engine/dna/BitstringCodec.py` | `engine.dna.BitstringCodec` | `273` | `9` | `C83` | `158` | `17` | `0` | `5` / `7` |
+| `engine/dna/Schema.py` | `engine.dna.Schema` | `358` | `8` | `C83` | `346` | `8` | `5` | `0` / `2` |
+| `engine/dna/VEBTree.py` | `engine.dna.VEBTree` | `231` | `15` | `C135` | `128` | `2` | `2` | `3` / `0` |
 | `engine/dna/__init__.py` | `engine.dna` | `190` | `2` | `C83` | `76` | `1` | `0` | `0` / `2` |
 
 ### `engine/dna/BitstringCodec.py`
@@ -334,15 +336,49 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_PACKED_FLOAT_COUNT` | `L16` | `75` |
-| `_PACKED_STRUCT` | `L17` | `struct.Struct(f'<{_PACKED_FLOAT_COUNT}f')` |
+| `_PACKED_FLOAT_COUNT` | `L17` | `75` |
+| `_PACKED_STRUCT` | `L18` | `struct.Struct(f'<{_PACKED_FLOAT_COUNT}f')` |
+
+#### Classes & Complete Data Contracts
+
+##### `_VebNode` (`L80`) — Sparse recursive van Emde Boas tree over [0, U) with O(log log U) ops.
+
+| Field | Type | Default |
+|---|---|---|
+| `__slots__` | `tuple` | `('u', 'lowerBits', 'lowerMask', 'minVal', 'maxVal', 'summary', 'clusters')` |
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `__init__` | **public** | `L85` | `1` | `(universeSize) -> None` | - |
+| `_high` | internal | `L95` | `1` | `(x) -> int` | - |
+| `_low` | internal | `L98` | `1` | `(x) -> int` | - |
+| `_index` | internal | `L101` | `1` | `(hi, lo) -> int` | - |
+| `member` | **public** | `L104` | `8` | `(x) -> bool` | - |
+| `insert` | **public** | `L114` | `9` | `(x) -> None` | - |
+| `successor` | **public** | `L136` | `14` | `(x) -> int \| None` | - |
+| `predecessor` | **public** | `L156` | `15` | `(x) -> int \| None` | - |
+
+##### `RootedVebHierarchy` (`L175`) — Rooted Bar-1 van Emde Boas section, motif-class, and reprise-bridge hierarchy.
+
+| Method | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `__init__` | **public** | `L178` | `3` | `(totalBars, universeSize) -> None` | - |
+| `_validateBar` | internal | `L191` | `4` | `(barNumber) -> int` | - |
+| `insert` | **public** | `L197` | `1` | `(barNumber) -> None` | - |
+| `member` | **public** | `L202` | `1` | `(barNumber) -> bool` | - |
+| `successor` | **public** | `L206` | `2` | `(barNumber) -> int \| None` | - |
+| `predecessor` | **public** | `L211` | `2` | `(barNumber) -> int \| None` | - |
+| `sectionForBar` | **public** | `L216` | `3` | `(barNumber) -> int` | - |
+| `sectionSubRoots` | **public** | `L223` | `1` | `() -> tuple[int, ...]` | - |
+| `registerMotifClass` | **public** | `L226` | `3` | `(classId, bars, exemplarBar) -> None` | - |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `packNodeBlob` | **public** | `L20` | `1` | `(node) -> bytes` | Serialize a BarFootprintNode's 48D planar vector + 27D Laplace shard into compressed binary. |
-| `unpackNodeBlob` | **public** | `L31` | `8` | `(blob, styleLabel, measureNumber, noteCount, mortonU24, bitstringU64, instrumentFamily) -> B...` | Reconstruct a verified BarFootprintNode from its compiled blackbox binary blob. |
+| `packNodeBlob` | **public** | `L21` | `1` | `(node) -> bytes` | Serialize a BarFootprintNode's 48D planar vector + 27D Laplace shard into compressed binary. |
+| `unpackNodeBlob` | **public** | `L32` | `8` | `(blob, styleLabel, measureNumber, noteCount, mortonU24, bitstringU64, instrumentFamily) -> B...` | Reconstruct a verified BarFootprintNode from its compiled blackbox binary blob. |
+| `nextPowerOfTwo` | **public** | `L74` | `1` | `(n) -> int` | Return smallest power-of-2 universe size U >= max(2, n). |
 
 ### `engine/dna/__init__.py`
 

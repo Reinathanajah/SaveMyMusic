@@ -33,8 +33,8 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `3` module(s) (`BarGridSSOT.py, ClosingCadenceAligner.py, MeterTempoMap.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 15`, `Community 24`, `Community 69`, `Community 70`, `Community 133`, `Community 163`, `Community 176`, `Community 183`, `Community 191`
-- **Live AST Footprint**: `58` Graphify symbol nodes, `640` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 15`, `Community 70`, `Community 75`, `Community 119`, `Community 131`, `Community 140`, `Community 161`, `Community 166`
+- **Live AST Footprint**: `58` Graphify symbol nodes, `643` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -101,7 +101,7 @@ flowchart LR
 | `engine/conductor/RMSGainCalibrator.py` | `3` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 | `engine/conductor/RmsEnvelopeMetrics.py` | `3` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 | `engine/coupled/ScoreMotifGraph.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
-| `engine/dna/DNASolver.py` | `3` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
+| `engine/dna/BarNodeMatrix.py` | `3` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -132,7 +132,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/BarGridSSOT.py` | `engine.structure.BarGridSSOT` | `342` | `11` | `C0` | `304` | `0` | `1` | `10` / `6` |
+| `engine/structure/BarGridSSOT.py` | `engine.structure.BarGridSSOT` | `342` | `11` | `C161` | `307` | `0` | `1` | `10` / `6` |
 | `engine/structure/ClosingCadenceAligner.py` | `engine.structure.ClosingCadenceAligner` | `166` | `15` | `C70` | `55` | `0` | `0` | `1` / `6` |
 | `engine/structure/MeterTempoMap.py` | `engine.structure.MeterTempoMap` | `545` | `12` | `C70` | `281` | `2` | `0` | `0` / `31` |
 

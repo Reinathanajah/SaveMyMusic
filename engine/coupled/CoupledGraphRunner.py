@@ -19,8 +19,10 @@ from engine.conductor.OrnamentPromoter import promoteHigherOrderOrnaments
 from engine.conductor.RhythmQuantizer import quantizeGraphDp
 from engine.conductor.SymbolicLexicon import applySymbolicLexiconWave10a
 from engine.Config import EngineConfig, loadPreset
+from engine.coupled.DampedBeliefReinforcement import runTrackABarNodeBeliefPropagation
 from engine.coupled.ScoreMotifGraph import _noteWeight, buildScoreMotifGraph, buildScoreMotifGraphFromArrays
 from engine.coupled.StateTensor import SINGLE_WRITER_OWNERS, BeatClockLedger, StateTensor, T5FusionSummary
+from engine.dna.BarNodeMatrix import buildBarNodeMatrix
 from engine.ingress.CodecProfile import _CODEC_CURVE_PARAMS, resolveEffectiveCodecProfile
 from engine.ingress.FFmpegLoader import decodeAudio
 from engine.ingress.HallReverb import estimateHallAcoustics
@@ -42,6 +44,7 @@ from engine.Schema import CandidateNoteGraph, RecoveryResult, StructureMap
 from engine.spectral.DualBandInterpolator import applyDualBandPerNoteInterpolation
 from engine.spectral.EigenNewton import HotSpectralDB, buildHotSpectralDb
 from engine.spectral.MIDISeed import loadSeedMidi
+from engine.spectral.PianoHandSplitter import reassignPianoHandsOnNotes
 from engine.structure import analyzeMusicalForm, analyzeStructure
 from engine.structure.BarGridSSOT import beatsPerBarForMeter, buildCanonicalBarWindows
 from engine.structure.FormAnalyzer import _buildBarChromaRhythmFeatures
@@ -206,17 +209,9 @@ def _capturePipelineBusBaseline(
     empLoaded = store.loadCodecWeights(preset.name, codecProfile, cqtCfg=cfg.cqt)
     empW = empLoaded[0] if empLoaded is not None else None
     runDualClockBus(
-        graph=graph,
-        hotDb=hotDbEff,
-        multiBasis=multiBasis,
-        barBounds=barBounds,
-        hallProfile=hallProf,
-        cqtCfg=cfg.cqt,
-        codecProfile=codecProfile,
-        empiricalWeights=empW,
-        config=DualClockBusConfig(
-            enableDiscreteRefinement=False, enableOuterMs4=False, enableEqTilt=False
-        ),
+        graph=graph, hotDb=hotDbEff, multiBasis=multiBasis, barBounds=barBounds,
+        hallProfile=hallProf, cqtCfg=cfg.cqt, codecProfile=codecProfile, empiricalWeights=empW,
+        config=DualClockBusConfig(enableDiscreteRefinement=False, enableOuterMs4=False, enableEqTilt=False),
         stateTensor=stateTensor,
     )
     _commitSlotIfUnwritten(stateTensor, "busBaseline", "DualClockBus", stateTensor.busBaseline)
@@ -374,25 +369,51 @@ def _refreshPostRefinementArtifacts(
         stateTensor.motifLedger.barFeats16 = feats
         stateTensor.motifLedger.ssm = (feats @ feats.T).astype(np.float32)
         stateTensor.motifLedger.motifGraph = motifGraph
-    upd: dict[str, Any] = {
-        "notesPerInstrument": counts,
-        "formMarkers": formMarkers,
-        "octaveShifts": octaveShifts,
-    }
+    upd: dict[str, Any] = {"notesPerInstrument": counts, "formMarkers": formMarkers, "octaveShifts": octaveShifts}
     if residualBars is not None:
         upd["residualBars"] = residualBars
+    if graph.barNodePriors is not None:
+        mergedGrids = {**graph.barNodePriors.preferredGrids, **graph.populisPreferredGrids}
+        mergedAnchors = {**graph.barNodePriors.exemplarBarByBar, **graph.populisMotifAnchors}
+        upd.update({"populisPreferredGrids": mergedGrids, "populisMotifAnchors": mergedAnchors})
     return graph.model_copy(update=upd), motifGraph
 
 
+def _patchScopedBarHands(
+    notes: list[Any], reSplit: list[Any], barBounds: tuple[tuple[int, float, float], ...], activeBars: set[int],
+) -> list[Any]:
+    newHand = {(round(n.onsetSec, 4), n.midiPitch, n.velocity): n.instrumentId for n in reSplit}
+    starts = np.fromiter((b[1] for b in barBounds), dtype=np.float64, count=len(barBounds))
+    out = []
+    for n in notes:
+        mNum = barBounds[max(0, min(len(barBounds) - 1, int(np.searchsorted(starts, n.onsetSec + 1e-4, side="right")) - 1))][0]
+        tgt = newHand.get((round(n.onsetSec, 4), n.midiPitch, n.velocity)) if (mNum in activeBars and n.ornamentId is None and not n.isAdvisoryRedNote) else None
+        out.append(n.model_copy(update={"instrumentId": tgt, "voice": 1}) if (tgt is not None and tgt != n.instrumentId) else n)
+    return out
+
+
+def _applyWave5BarNodeDnaPriors(
+    graph: CandidateNoteGraph, preset: Any, prior: OrchestrationPrior,
+    songDna: Any, stateTensor: StateTensor, soloPianoMode: bool,
+) -> CandidateNoteGraph:
+    if not graph.notes:
+        return graph
+    barMat = buildBarNodeMatrix(graph, preset, songDna=songDna, stateTensor=stateTensor)
+    priors, _ = runTrackABarNodeBeliefPropagation(graph, barMat, songDna=songDna, stateTensor=stateTensor)
+    upd: dict[str, Any] = {"barNodePriors": priors}
+    activeBars = {m for m, b in priors.handSymmetryBiases.items() if abs(b) >= 1.5} if soloPianoMode else set()
+    if activeBars:
+        handPriors = {m: (priors.handSymmetryBiases[m], priors.handSplitPitchPriors.get(m, 60.0)) for m in activeBars}
+        pedSpans = [(float(p.startSec), float(p.endSec)) for p in graph.pedals if int(p.ccNumber) == 64]
+        reSplit = reassignPianoHandsOnNotes(graph.notes, prior=prior, pedalIntervals=pedSpans or None, barBounds=list(barMat.barBounds), barNodeHandPriors=handPriors)
+        upd["notes"] = _patchScopedBarHands(graph.notes, reSplit, barMat.barBounds, activeBars)
+    return graph.model_copy(update=upd)
+
+
 def runCoupled12WaveGraph(
-    inputAudio: str | Path,
-    outDir: str | Path,
-    cfg: EngineConfig,
-    seedMidi: str | Path | None = None,
-    exportMscz: bool = True,
-    autoCalibrate: bool = True,
-    title: str | None = None,
-    runId: str | None = None,
+    inputAudio: str | Path, outDir: str | Path, cfg: EngineConfig,
+    seedMidi: str | Path | None = None, exportMscz: bool = True,
+    autoCalibrate: bool = True, title: str | None = None, runId: str | None = None,
 ) -> RecoveryResult:
     """Execute the 12-Wave Hazard-Free Coupled DAG over a run-local `StateTensor Z`."""
     t0 = time.perf_counter()
@@ -401,24 +422,16 @@ def runCoupled12WaveGraph(
         raise FileNotFoundError(f"Input audio file not found: {src}")
     if seedMidi is not None and not Path(seedMidi).is_file():
         raise FileNotFoundError(f"Seed MIDI file not found: {seedMidi}")
-
-    preset = loadPreset(cfg.preset)
-    outRoot = Path(outDir).resolve()
+    preset, outRoot = loadPreset(cfg.preset), Path(outDir).resolve()
     outRoot.mkdir(parents=True, exist_ok=True)
     effectiveRunId = runId or f"{src.stem}_{uuid.uuid4().hex[:8]}"
-
     with _managedStore(DeTailStore(cfg.calibration.calibrationDbPath)) as store:
         codecProfile = resolveEffectiveCodecProfile(src, cfg.calibration.youtubeCodec)
         syncedCfg = _syncCodecConfig(cfg, codecProfile)
         effectiveDynKey = ensureCalibrationTemplates(preset, store, syncedCfg, codecProfile, autoCalibrate)
-
         audio, sr = decodeAudio(src, sampleRate=syncedCfg.cqt.sampleRate, ffmpegPath=syncedCfg.ffmpegPath)
         hallProf = estimateHallAcoustics(audio, sampleRate=sr, cqtCfg=syncedCfg.cqt)
-        hotDb: HotSpectralDB | None = (
-            buildHotSpectralDb(audio=audio, cqtCfg=syncedCfg.cqt, hallProfile=hallProf)
-            if len(audio) >= 4096
-            else None
-        )
+        hotDb: HotSpectralDB | None = buildHotSpectralDb(audio=audio, cqtCfg=syncedCfg.cqt, hallProfile=hallProf) if len(audio) >= 4096 else None
         structure = analyzeStructure(audio, sr, sourcePath=src, cfg=syncedCfg.structure)
         routingPlan = computeRoutingPlan(preset, audio, sr, syncedCfg, hallProf, structure.durationSec)
         prior = OrchestrationPrior.loadFromSqlite(syncedCfg.calibration.calibrationDbPath, preset.name)
@@ -469,6 +482,7 @@ def runCoupled12WaveGraph(
             with _managedStore(dnaOut.universeStore):
                 stateTensor.commitSlot("dnaPrior", "DNASolver", dnaOut.songDna)
                 graph, prior = dnaOut.graph, dnaOut.prior
+                graph = _applyWave5BarNodeDnaPriors(graph, preset, prior, dnaOut.songDna, stateTensor, fe.soloPianoMode)
                 graph, sphereProf, conductorReport = _runWave6DualBandAndController(
                     stateTensor, graph, fe, structure, hotDb, audio, sr, preset,
                     hallProf, routingPlan, syncedCfg, mixerSol,

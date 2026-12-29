@@ -31,15 +31,15 @@ $$
 
 - **Architectural Layer**: **Layer 5A: Adaptive RopeTree**
 - **Owned Tree Nodes**: `2` module(s) (`HybridRefiner.py, OrchestrationPrior.py`)
-- **Graphify Community Membership**: `Community 8`, `Community 19`, `Community 58`, `Community 86`
-- **Live AST Footprint**: `64` Graphify symbol nodes, `682` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 4`, `Community 8`, `Community 9`, `Community 19`, `Community 95`, `Community 117`
+- **Live AST Footprint**: `64` Graphify symbol nodes, `686` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (8)"]
+    UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (9)"]
     UP_engine_spectral_EigenNewton_py["EigenNewton.py (8)"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (7)"]
     UP_engine_PipelineRefinement_py["PipelineRefinement.py (6)"]
@@ -66,8 +66,8 @@ flowchart LR
   OW_engine_ropetree_HybridRefiner_py --> DN_engine_ropetree_RopeTree_py
   UP_engine_spectral_EigenNewton_py --> OW_engine_ropetree_OrchestrationPrior_py
   UP_engine_PipelineFrontend_py --> OW_engine_ropetree_OrchestrationPrior_py
-  UP_engine_PipelineRefinement_py --> OW_engine_ropetree_OrchestrationPrior_py
   UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_ropetree_OrchestrationPrior_py
+  UP_engine_PipelineRefinement_py --> OW_engine_ropetree_OrchestrationPrior_py
   UP_engine_Pipeline_py --> OW_engine_ropetree_OrchestrationPrior_py
   OW_engine_ropetree_HybridRefiner_py --> OW_engine_ropetree_OrchestrationPrior_py
   UP_engine_ropetree_RopeCoordinator_py --> OW_engine_ropetree_OrchestrationPrior_py
@@ -79,7 +79,7 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/coupled/CoupledGraphRunner.py` | `8` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| `engine/coupled/CoupledGraphRunner.py` | `9` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/spectral/EigenNewton.py` | `8` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
 | `engine/PipelineFrontend.py` | `7` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineRefinement.py` | `6` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
@@ -127,6 +127,7 @@ flowchart LR
 | `tests/test_s04_statetensor_transkun_rob.py` | `3` |
 | `tests/test_s09_5a_forensic_repairs.py` | `3` |
 | `tests/test_s13_wp_n5b_fixes_and_hygiene.py` | `3` |
+| `tests/test_w4b_domain3_dna_matrix_and_kmgat.py` | `3` |
 | `tests/test_bar_grid_ssot.py` | `2` |
 | `tests/test_detail_store_contracts.py` | `2` |
 | `tests/test_dna_bridge_unit.py` | `2` |
@@ -135,8 +136,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ropetree/HybridRefiner.py` | `engine.ropetree.HybridRefiner` | `520` | `13` | `C58` | `334` | `2` | `1` | `2` / `22` |
-| `engine/ropetree/OrchestrationPrior.py` | `engine.ropetree.OrchestrationPrior` | `539` | `15` | `C8` | `348` | `7` | `1` | `0` / `9` |
+| `engine/ropetree/HybridRefiner.py` | `engine.ropetree.HybridRefiner` | `520` | `13` | `C4` | `334` | `2` | `1` | `2` / `22` |
+| `engine/ropetree/OrchestrationPrior.py` | `engine.ropetree.OrchestrationPrior` | `539` | `15` | `C8` | `352` | `7` | `1` | `0` / `9` |
 
 ### `engine/ropetree/HybridRefiner.py`
 

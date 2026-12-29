@@ -270,20 +270,34 @@ def _shouldWaiveRhDom(waiveRhDomLhEntry: bool, rhDomFast: bool, m: int, k: int, 
     return waiveRhDomLhEntry and rhDomFast and m == 1 and k == 1 and (pRh - float(p0)) >= 8.0
 
 
+def _barNodeHandPriorCosts(
+    pitches: list[int], tNow: float, barBounds: list[tuple[int, float, float]] | None,
+    barNodeHandPriors: dict[int, tuple[float, float]] | None,
+) -> list[float] | None:
+    if not barNodeHandPriors or not barBounds:
+        return None
+    mNum = next((bNum for bNum, _, bEnd in barBounds if tNow < bEnd - 0.015), barBounds[-1][0])
+    entry = barNodeHandPriors.get(mNum)
+    if entry is None:
+        return None
+    strength, splitPitch = max(-2.5, min(2.5, float(entry[0]))), float(entry[1])
+    if abs(strength) <= 1e-6:
+        return None
+    nP = float(max(1, len(pitches)))
+    return [
+        max(-2.5, min(2.5, -strength * ((sum(1.0 if p <= splitPitch else -1.0 for p in pitches[:k]) + sum(1.0 if p >= splitPitch else -1.0 for p in pitches[k:])) / nP)))
+        for k in range(len(pitches) + 1)
+    ]
+
+
 def _expandBeam(
-    prevBeam: list[BeamState],
-    pitches: list[int],
-    tNow: float,
-    fDual: bool,
-    prior: "OrchestrationPrior | None",
-    offsets: list[float] | None = None,
+    prevBeam: list[BeamState], pitches: list[int], tNow: float, fDual: bool,
+    prior: "OrchestrationPrior | None", offsets: list[float] | None = None,
     prevHeld: list[tuple[_HeldNotes, _HeldNotes]] | None = None,
     outHeld: dict[int, tuple[_HeldNotes, _HeldNotes]] | None = None,
-    lhId: str = "piano_lh",
-    rhId: str = "piano_rh",
-    neuralCosts: np.ndarray | None = None,
-    isPedaled: bool = False,
-    waiveRhDomLhEntry: bool = False,
+    lhId: str = "piano_lh", rhId: str = "piano_rh", neuralCosts: np.ndarray | None = None,
+    isPedaled: bool = False, waiveRhDomLhEntry: bool = False,
+    barNodeCosts: list[float] | None = None,
 ) -> list[BeamState]:
     candidates: list[BeamState] = []
     m = len(pitches)
@@ -298,11 +312,12 @@ def _expandBeam(
                 lhP, rhP, offs[:k], offs[k:], hLh, hRh, tNow, isPedaled, lhStreaming=lhStreaming,
             )
             effRhDom = False if _shouldWaiveRhDom(waiveRhDomLhEntry, rhDomFast, m, k, pRh, pitches[0]) else rhDomFast
+            bnCost = float(barNodeCosts[k]) if barNodeCosts is not None else 0.0
             stepCost = _handPartitionCost(
                 lhP, rhP, pLh, pRh, dtLh, dtRh, prior=prior, isFastParallelOctave=fDual,
                 lhStreaming=lhStreaming or lhCross, rhStreaming=rhStreaming or rhCross,
                 lhDominantFast=lhDomFast, rhDominantFast=effRhDom, lhId=lhId, rhId=rhId,
-            ) + heldPen + (float(neuralCosts[k]) if neuralCosts is not None else 0.0)
+            ) + heldPen + (float(neuralCosts[k]) if neuralCosts is not None else 0.0) + bnCost
             if lhCross or rhCross:
                 stepCost -= _handCrossingCost(lhP, rhP, pLh, pRh, dtLh, dtRh)
             newLh, newTl, newRl, newIl = _advanceHandState(lhP, pLh, tLh, rLh, ioiLh, dtLh, tNow)
@@ -451,50 +466,42 @@ def _isSustainPedalDown(tNow: float, pedalIntervals: list[tuple[float, float]] |
 
 
 def _solveHandSplits(
-    ordered: list,
-    clusterWindowSec: float,
-    beamWidth: int,
-    prior: "OrchestrationPrior | None",
-    lhId: str = "piano_lh",
-    rhId: str = "piano_rh",
-    neuralPriorWeight: float | None = None,
+    ordered: list, clusterWindowSec: float, beamWidth: int, prior: "OrchestrationPrior | None",
+    lhId: str = "piano_lh", rhId: str = "piano_rh", neuralPriorWeight: float | None = None,
     pedalIntervals: list[tuple[float, float]] | None = None,
+    barBounds: list[tuple[int, float, float]] | None = None,
+    barNodeHandPriors: dict[int, tuple[float, float]] | None = None,
 ) -> tuple[list[list], list[int]]:
     clusters = _clusterPianoOnsets(ordered, clusterWindowSec)
     clTimes = [float(np.mean([n.onsetSec for n in cl])) for cl in clusters]
     fastDualVoice = _fastDualVoiceMask(clusters, clTimes)
     neuralByCl, sustainedLh = _computeClusterNeuralPriors(ordered, clusters, clTimes, clusterWindowSec, neuralPriorWeight)
-
     firstT = clTimes[0]
     initState: BeamState = (0.0, 48.0, 68.0, firstT - 4.0, firstT - 4.0, 0, 0, 0.40, 0.40, -1, 0)
     trellis: list[list[BeamState]] = [[initState]]
     curHeld: list[tuple[_HeldNotes, _HeldNotes]] = [((), ())]
     for cIdx, cluster in enumerate(clusters):
-        pitches = [n.midiPitch for n in cluster]
-        offsets = [n.offsetSec for n in cluster]
+        pitches, offsets = [n.midiPitch for n in cluster], [n.offsetSec for n in cluster]
         heldMap: dict[int, tuple[_HeldNotes, _HeldNotes]] = {}
         cNeural = neuralByCl[cIdx] if neuralByCl is not None else None
-        isPed = _isSustainPedalDown(clTimes[cIdx], pedalIntervals)
+        bnCosts = _barNodeHandPriorCosts(pitches, clTimes[cIdx], barBounds, barNodeHandPriors)
         candidates = _expandBeam(
             trellis[-1], pitches, clTimes[cIdx], fastDualVoice[cIdx], prior, offsets, curHeld, heldMap,
-            lhId=lhId, rhId=rhId, neuralCosts=cNeural, isPedaled=isPed, waiveRhDomLhEntry=sustainedLh[cIdx],
+            lhId=lhId, rhId=rhId, neuralCosts=cNeural, isPedaled=_isSustainPedalDown(clTimes[cIdx], pedalIntervals),
+            waiveRhDomLhEntry=sustainedLh[cIdx], barNodeCosts=bnCosts,
         )
         pruned = _pruneBeam(candidates, beamWidth, heldMap=heldMap)
         trellis.append(pruned)
         curHeld = [heldMap.get(id(s), ((), ())) for s in pruned]
-
     return clusters, _backtrackSplits(trellis, len(clusters))
 
 
 def reassignPianoHandsOnNotes(
-    notes: list[NoteEvent],
-    rhId: str = "piano_rh",
-    lhId: str = "piano_lh",
-    clusterWindowSec: float = 0.035,
-    beamWidth: int = 24,
-    prior: "OrchestrationPrior | None" = None,
-    neuralPriorWeight: float | None = None,
-    pedalIntervals: list[tuple[float, float]] | None = None,
+    notes: list[NoteEvent], rhId: str = "piano_rh", lhId: str = "piano_lh",
+    clusterWindowSec: float = 0.035, beamWidth: int = 24, prior: "OrchestrationPrior | None" = None,
+    neuralPriorWeight: float | None = None, pedalIntervals: list[tuple[float, float]] | None = None,
+    barBounds: list[tuple[int, float, float]] | None = None,
+    barNodeHandPriors: dict[int, tuple[float, float]] | None = None,
 ) -> list[NoteEvent]:
     """Metadata-preserving Beam-Viterbi hand split on Track-A NoteEvents (isolates Track-B red notes & resets voice)."""
     if not notes:
@@ -506,6 +513,7 @@ def reassignPianoHandsOnNotes(
         clusters, splits = _solveHandSplits(
             trackA, clusterWindowSec, beamWidth, prior, lhId=lhId, rhId=rhId,
             neuralPriorWeight=neuralPriorWeight, pedalIntervals=pedalIntervals,
+            barBounds=barBounds, barNodeHandPriors=barNodeHandPriors,
         )
         for cluster, k in zip(clusters, splits):
             for idxInC, nt in enumerate(cluster):
@@ -516,15 +524,12 @@ def reassignPianoHandsOnNotes(
 
 
 def splitPianoHandsDp(
-    rawNotes: list["RawPianoNote"],
-    rhId: str = "piano_rh",
-    lhId: str = "piano_lh",
-    clusterWindowSec: float = 0.035,
-    beamWidth: int = 24,
-    prior: "OrchestrationPrior | None" = None,
-    durationSec: float | None = None,
-    neuralPriorWeight: float | None = None,
+    rawNotes: list["RawPianoNote"], rhId: str = "piano_rh", lhId: str = "piano_lh",
+    clusterWindowSec: float = 0.035, beamWidth: int = 24, prior: "OrchestrationPrior | None" = None,
+    durationSec: float | None = None, neuralPriorWeight: float | None = None,
     pedalIntervals: list[tuple[float, float]] | None = None,
+    barBounds: list[tuple[int, float, float]] | None = None,
+    barNodeHandPriors: dict[int, tuple[float, float]] | None = None,
 ) -> list[NoteEvent]:
     """Voice-Stream Continuity Beam-Viterbi Ergonomic Piano Hand Splitter."""
     if not rawNotes:
@@ -533,5 +538,6 @@ def splitPianoHandsDp(
     clusters, splits = _solveHandSplits(
         ordered, clusterWindowSec, beamWidth, prior, lhId=lhId, rhId=rhId,
         neuralPriorWeight=neuralPriorWeight, pedalIntervals=pedalIntervals,
+        barBounds=barBounds, barNodeHandPriors=barNodeHandPriors,
     )
     return _emitSplitEvents(clusters, splits, lhId, rhId, durationSec=durationSec)

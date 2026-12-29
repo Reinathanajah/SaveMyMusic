@@ -29,8 +29,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `4` module(s) (`GridGateRules.py, GridViterbiDP.py, NeuralGridPrior.py, __init__.py`)
-- **Graphify Community Membership**: `Community 23`, `Community 126`, `Community 157`, `Community 159`, `Community 185`
-- **Live AST Footprint**: `63` Graphify symbol nodes, `534` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 126`, `Community 155`, `Community 157`, `Community 159`, `Community 185`
+- **Live AST Footprint**: `64` Graphify symbol nodes, `545` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -115,6 +115,7 @@ flowchart LR
 | `tests/test_pre_t5b_blok1_blok2.py` | `5` |
 | `tests/test_cpu_trainer_bugfixes.py` | `3` |
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
+| `tests/test_w4b_domain3_dna_matrix_and_kmgat.py` | `3` |
 | `tests/test_cp4d_w7a_rhythm_cadenza_unchord.py` | `2` |
 | `tests/test_rhythm_quantizer_hardening.py` | `2` |
 | `tests/test_conductor_pass_and_rtree_unit.py` | `1` |
@@ -125,7 +126,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/conductor/GridGateRules.py` | `engine.conductor.GridGateRules` | `359` | `14` | `C157` | `176` | `6` | `0` | `0` / `27` |
-| `engine/conductor/GridViterbiDP.py` | `engine.conductor.GridViterbiDP` | `487` | `15` | `C157` | `230` | `3` | `0` | `4` / `16` |
+| `engine/conductor/GridViterbiDP.py` | `engine.conductor.GridViterbiDP` | `516` | `15` | `C157` | `241` | `3` | `0` | `4` / `17` |
 | `engine/conductor/NeuralGridPrior.py` | `engine.conductor.NeuralGridPrior` | `289` | `9` | `C159` | `106` | `7` | `2` | `3` / `7` |
 | `engine/conductor/__init__.py` | `engine.conductor` | `49` | `0` | `C126` | `22` | `0` | `0` | `0` / `0` |
 
@@ -200,16 +201,17 @@ flowchart LR
 | `_computePopulisGridBonus` | internal | `L170` | `12` | `(bIdx, gName, cnt, isGenuine32nd, isTriplet, populisPreferredGrids, beatsPerMeasure, attacks...` | Per-staff compatibility guard preventing RH sextuplets from forcing 1/24 onto sparse LH beats. |
 | `_isPopulisSextupletBar` | internal | `L198` | `6` | `(populisPreferredGrids, mNum) -> bool` | - |
 | `_resolveCrossHandSyncForBeat` | internal | `L207` | `9` | `(bIdx, gName, beatAttacks, nAttacks, isClearTriplet, partnerBeatGrids, partnerBeatAttacks) -...` | - |
-| `_beatGridEmissionCost` | internal | `L228` | `12` | `(bIdx, gName, beatAttacks, nAttacks, medDts, isClearTriplet, populisPreferredGrids, beatsPer...` | - |
-| `_viterbiTransitionCost` | internal | `L284` | `8` | `(ps, s, g, b, isClearTriplet, switchPen) -> float` | - |
-| `_validateViterbiInputs` | internal | `L297` | `14` | `(nBeats, switchPen, medianSpb, beatsPerMeasure, beatDurs, beatAttacks) -> None` | - |
-| `_runViterbiGridDp` | internal | `L315` | `15` | `(nBeats, beatAttacks, nAttacks, medDts, isClearTriplet, switchPen, populisPreferredGrids, be...` | - |
-| `extractBeatAttackGrid` | **public** | `L361` | `2` | `(notes, tempoBpm, totalBeats, beatTimesSec) -> list[list[float]]` | Extract per-beat dominant-voice chord-atomic fractional onset attacks for DP and cross-hand sync. |
-| `selectOptimalBeatGridsDp` | **public** | `L372` | `4` | `(notes, tempoBpm, totalBeats, cfg, beatTimesSec, populisPreferredGrids, beatsPerMeasure, div...` | Per-staff deterministic Viterbi DP beat-grid selector with optional bilateral cross-hand sync. |
-| `resolvePairedHandMap` | **public** | `L397` | `4` | `(instIds) -> dict[str, str]` | - |
-| `precomputeBilateralPartnerGrids` | **public** | `L408` | `2` | `(normalNotesByInst, pairMap, tempoBpm, totalBeats, cfg, beatTimesSec, populisPreferredGrids,...` | - |
-| `_snapBeatPosToGrid` | internal | `L432` | `7` | `(beatPos, beatGrids, beatsPerMeasure, isRunNote, clampEof, divisionsPerQuarter) -> tuple[int...` | - |
-| `_snapDivToOwnBeatGrid` | internal | `L466` | `5` | `(absDiv, beatGrids, clampEof, divisionsPerQuarter) -> tuple[int, GridName]` | Guarantee `absDiv` lies strictly on the grid step of the beat it inhabits. |
+| `_computeBarNodeGridBias` | internal | `L228` | `5` | `(bIdx, gName, barNodeGridPriors, beatsPerMeasure, attacks, downbeatBeatIndices) -> float` | - |
+| `_beatGridEmissionCost` | internal | `L248` | `12` | `(bIdx, gName, beatAttacks, nAttacks, medDts, isClearTriplet, populisPreferredGrids, beatsPer...` | - |
+| `_viterbiTransitionCost` | internal | `L308` | `8` | `(ps, s, g, b, isClearTriplet, switchPen) -> float` | - |
+| `_validateViterbiInputs` | internal | `L321` | `14` | `(nBeats, switchPen, medianSpb, beatsPerMeasure, beatDurs, beatAttacks) -> None` | - |
+| `_runViterbiGridDp` | internal | `L339` | `15` | `(nBeats, beatAttacks, nAttacks, medDts, isClearTriplet, switchPen, populisPreferredGrids, be...` | - |
+| `extractBeatAttackGrid` | **public** | `L388` | `2` | `(notes, tempoBpm, totalBeats, beatTimesSec) -> list[list[float]]` | Extract per-beat dominant-voice chord-atomic fractional onset attacks for DP and cross-hand sync. |
+| `selectOptimalBeatGridsDp` | **public** | `L399` | `4` | `(notes, tempoBpm, totalBeats, cfg, beatTimesSec, populisPreferredGrids, beatsPerMeasure, div...` | Per-staff deterministic Viterbi DP beat-grid selector with optional bilateral cross-hand sync. |
+| `resolvePairedHandMap` | **public** | `L426` | `4` | `(instIds) -> dict[str, str]` | - |
+| `precomputeBilateralPartnerGrids` | **public** | `L437` | `2` | `(normalNotesByInst, pairMap, tempoBpm, totalBeats, cfg, beatTimesSec, populisPreferredGrids,...` | - |
+| `_snapBeatPosToGrid` | internal | `L461` | `7` | `(beatPos, beatGrids, beatsPerMeasure, isRunNote, clampEof, divisionsPerQuarter) -> tuple[int...` | - |
+| `_snapDivToOwnBeatGrid` | internal | `L495` | `5` | `(absDiv, beatGrids, clampEof, divisionsPerQuarter) -> tuple[int, GridName]` | Guarantee `absDiv` lies strictly on the grid step of the beat it inhabits. |
 
 ### `engine/conductor/NeuralGridPrior.py`
 

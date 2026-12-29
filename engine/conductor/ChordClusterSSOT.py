@@ -94,13 +94,27 @@ def _chordSpanLimits(localMedIoi: float | None, nCur: int, spb: float) -> tuple[
     maxSpan = min(0.046 if isSlow else 0.042, 0.16 * spb)
     return maxSpan, maxSpan if (isSlow or nCur > 1) else min(0.038, 0.16 * spb)
 
-def shouldMergeCanonicalPair(curNotes: Sequence[_NoteDesc], nextNote: _NoteDesc, localMedIoi: float | None = None, localSpb: float = 0.5, bh1Prob: float | None = None) -> bool:
+def _applyChordCardPriorToHarmCap(harmCap: float, nCur: int, prior: float | None, spb: float) -> float:
+    if prior is None:
+        return harmCap
+    val = float(prior)
+    if not math.isfinite(val) or val <= 0.0:
+        raise ValueError(f"barNodeChordCardPrior must be finite and > 0, got {prior!r}")
+    if val >= 2.2 and nCur < int(round(val)):
+        return min(min(0.052, 0.18 * spb), harmCap * 1.18)
+    if val <= 1.15:
+        return harmCap * 0.85
+    return harmCap
+
+def shouldMergeCanonicalPair(curNotes: Sequence[_NoteDesc], nextNote: _NoteDesc, localMedIoi: float | None = None, localSpb: float = 0.5, bh1Prob: float | None = None, barNodeChordCardPrior: float | None = None) -> bool:
     """Tempo-scaled canonical chord-merge predicate separating monophonic runs from harmonic chords."""
     if bh1Prob is not None:
         _validateSpbAndBh1(localSpb, {(0, 1): bh1Prob})
         return float(bh1Prob) >= 0.5
     spb, dt, dtPrev = _validateSpbAndBh1(localSpb), nextNote[0] - curNotes[0][0], nextNote[0] - curNotes[-1][0]
     maxSpan, harmCap = _chordSpanLimits(localMedIoi, len(curNotes), spb)
+    harmCap = _applyChordCardPriorToHarmCap(harmCap, len(curNotes), barNodeChordCardPrior, spb)
+    maxSpan = max(maxSpan, harmCap)
     minDp, maxOv = _pitchGapAndOverlap(curNotes, nextNote)
     if dt < 0.0 or dt > maxSpan or minDp == 0 or _isBlockedByFastIoi(curNotes, nextNote, dt, dtPrev, minDp, localMedIoi, spb):
         return False
@@ -108,7 +122,7 @@ def shouldMergeCanonicalPair(curNotes: Sequence[_NoteDesc], nextNote: _NoteDesc,
         return not _isTightStepwiseScalePair(curNotes, nextNote, dt, minDp, localMedIoi, spb)
     return _isStepwiseChordMerge(curNotes, nextNote, dt, minDp, maxOv, localMedIoi, spb) if minDp in (1, 2) else dt <= harmCap
 
-def _clusterIndexedNotes(indexed: list[tuple[int, NoteEvent]], spb: float, bh1PairProbs: dict[tuple[int, int], float] | None, localSpbs: Sequence[float] | None) -> list[list[tuple[int, NoteEvent]]]:
+def _clusterIndexedNotes(indexed: list[tuple[int, NoteEvent]], spb: float, bh1PairProbs: dict[tuple[int, int], float] | None, localSpbs: Sequence[float] | None, barNodeChordCardPrior: float | None = None) -> list[list[tuple[int, NoteEvent]]]:
     iois = computePreClusteredLocalIoi([n.onsetSec for _, n in indexed], [n.midiPitch for _, n in indexed], localSpb=spb)
     clusters, cur = [], [indexed[0]]
     curDesc: list[_NoteDesc] = [(indexed[0][1].onsetSec, indexed[0][1].offsetSec, indexed[0][1].midiPitch)]
@@ -117,7 +131,7 @@ def _clusterIndexedNotes(indexed: list[tuple[int, NoteEvent]], spb: float, bh1Pa
         desc: _NoteDesc = (note.onsetSec, note.offsetSec, note.midiPitch)
         nSpb = float(localSpbs[oIdx]) if localSpbs is not None else spb
         prob = _lookupBh1Prob(bh1PairProbs, cur[0][0], cur[-1][0], oIdx)
-        if shouldMergeCanonicalPair(curDesc, desc, localMedIoi=iois[pos], localSpb=nSpb, bh1Prob=prob):
+        if shouldMergeCanonicalPair(curDesc, desc, localMedIoi=iois[pos], localSpb=nSpb, bh1Prob=prob, barNodeChordCardPrior=barNodeChordCardPrior):
             cur.append((oIdx, note))
             curDesc.append(desc)
         else:
@@ -126,15 +140,15 @@ def _clusterIndexedNotes(indexed: list[tuple[int, NoteEvent]], spb: float, bh1Pa
     clusters.append(cur)
     return clusters
 
-def resolveCanonicalChordClusters(notes: Sequence[NoteEvent], localSpb: float = 0.5, bh1PairProbs: dict[tuple[int, int], float] | None = None, localSpbs: Sequence[float] | None = None) -> list[list[NoteEvent]]:
+def resolveCanonicalChordClusters(notes: Sequence[NoteEvent], localSpb: float = 0.5, bh1PairProbs: dict[tuple[int, int], float] | None = None, localSpbs: Sequence[float] | None = None, barNodeChordCardPrior: float | None = None) -> list[list[NoteEvent]]:
     """Partition notes into canonical atomic chord clusters using tempo-scaled physics or `B-H1` probs."""
     spb = _validateSpbAndBh1(localSpb, bh1PairProbs)
     if not notes:
         return []
     indexed = sorted(enumerate(notes), key=lambda p: (p[1].onsetSec, -p[1].midiPitch))
-    return [[n for _, n in cl] for cl in _clusterIndexedNotes(indexed, spb, bh1PairProbs, localSpbs)]
+    return [[n for _, n in cl] for cl in _clusterIndexedNotes(indexed, spb, bh1PairProbs, localSpbs, barNodeChordCardPrior)]
 
-def assignChordClusterIds(notes: Sequence[NoteEvent], localSpb: float = 0.5, bh1PairProbs: dict[tuple[int, int], float] | None = None) -> list[NoteEvent]:
+def assignChordClusterIds(notes: Sequence[NoteEvent], localSpb: float = 0.5, bh1PairProbs: dict[tuple[int, int], float] | None = None, barNodeChordCardPrior: float | None = None) -> list[NoteEvent]:
     """Return non-mutating copies of `notes` stamped with canonical chronological `chordClusterId`s."""
     spb = _validateSpbAndBh1(localSpb, bh1PairProbs)
     if not notes:
@@ -142,7 +156,7 @@ def assignChordClusterIds(notes: Sequence[NoteEvent], localSpb: float = 0.5, bh1
     byStream: dict[tuple[str, int], list[tuple[int, NoteEvent]]] = {}
     for idx, n in enumerate(notes):
         byStream.setdefault((n.instrumentId, int(n.voice)), []).append((idx, n))
-    rawCl = sorted(((cl[0][1].onsetSec, instId, voice, cl) for (instId, voice), items in byStream.items() for cl in _clusterIndexedNotes(sorted(items, key=lambda p: (p[1].onsetSec, -p[1].midiPitch)), spb, bh1PairProbs, None)), key=lambda x: (x[0], x[1], x[2]))
+    rawCl = sorted(((cl[0][1].onsetSec, instId, voice, cl) for (instId, voice), items in byStream.items() for cl in _clusterIndexedNotes(sorted(items, key=lambda p: (p[1].onsetSec, -p[1].midiPitch)), spb, bh1PairProbs, None, barNodeChordCardPrior)), key=lambda x: (x[0], x[1], x[2]))
     stamped: list[NoteEvent | None] = [None] * len(notes)
     for cid, (_, _, _, cl) in enumerate(rawCl):
         for origIdx, n in cl:

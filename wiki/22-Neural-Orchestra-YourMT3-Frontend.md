@@ -95,7 +95,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/NeuralOrchestra.py` | `engine.spectral.NeuralOrchestra` | `320` | `15` | `C7` | `169` | `6` | `1` | `4` / `8` |
+| `engine/spectral/NeuralOrchestra.py` | `engine.spectral.NeuralOrchestra` | `320` | `15` | `C1` | `169` | `6` | `1` | `4` / `8` |
 | `engine/spectral/NeuralOrchestraRouting.py` | `engine.spectral.NeuralOrchestraRouting` | `449` | `14` | `C1` | `179` | `2` | `0` | `2` / `19` |
 
 ### `engine/spectral/NeuralOrchestra.py`

@@ -26,8 +26,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `5` module(s) (`ChordClusterMerger.py, ChordClusterSSOT.py, ChordSlotHelpers.py, VoiceSlotCleaner.py, VoiceSlotFillHelpers.py`)
-- **Graphify Community Membership**: `Community 23`, `Community 30`, `Community 124`, `Community 142`, `Community 175`, `Community 182`
-- **Live AST Footprint**: `91` Graphify symbol nodes, `753` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 23`, `Community 30`, `Community 124`, `Community 185`
+- **Live AST Footprint**: `92` Graphify symbol nodes, `763` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -113,6 +113,7 @@ flowchart LR
 | `tests/test_pre_t5b_blok1_blok2.py` | `11` |
 | `tests/test_cp4d_w7a_rhythm_cadenza_unchord.py` | `10` |
 | `tests/test_cp4d_6_5b_rhythm_anatomy_downbeat.py` | `5` |
+| `tests/test_w4b_domain3_dna_matrix_and_kmgat.py` | `5` |
 | `tests/test_cp4d_w6_matrix_wiring_and_forensic_gate.py` | `3` |
 | `tests/test_cp5_1_cpu_polish.py` | `3` |
 
@@ -120,8 +121,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/ChordClusterMerger.py` | `engine.conductor.ChordClusterMerger` | `300` | `13` | `C142` | `135` | `0` | `0` | `0` / `15` |
-| `engine/conductor/ChordClusterSSOT.py` | `engine.conductor.ChordClusterSSOT` | `177` | `9` | `C30` | `138` | `1` | `0` | `6` / `10` |
+| `engine/conductor/ChordClusterMerger.py` | `engine.conductor.ChordClusterMerger` | `300` | `13` | `C23` | `135` | `0` | `0` | `0` / `15` |
+| `engine/conductor/ChordClusterSSOT.py` | `engine.conductor.ChordClusterSSOT` | `191` | `9` | `C30` | `148` | `1` | `0` | `6` / `11` |
 | `engine/conductor/ChordSlotHelpers.py` | `engine.conductor.ChordSlotHelpers` | `518` | `14` | `C23` | `218` | `0` | `0` | `0` / `21` |
 | `engine/conductor/VoiceSlotCleaner.py` | `engine.conductor.VoiceSlotCleaner` | `459` | `15` | `C124` | `168` | `4` | `0` | `0` / `19` |
 | `engine/conductor/VoiceSlotFillHelpers.py` | `engine.conductor.VoiceSlotFillHelpers` | `265` | `12` | `C124` | `94` | `4` | `0` | `0` / `15` |
@@ -174,12 +175,13 @@ flowchart LR
 | `_isTightStepwiseScalePair` | internal | `L79` | `7` | `(curNotes, nxt, dt, minDp, localMedIoi, spb) -> bool` | - |
 | `_isStepwiseChordMerge` | internal | `L85` | `9` | `(curNotes, nxt, dt, minDp, maxOv, localMedIoi, spb) -> bool` | - |
 | `_chordSpanLimits` | internal | `L92` | `5` | `(localMedIoi, nCur, spb) -> tuple[float, float]` | - |
-| `shouldMergeCanonicalPair` | **public** | `L97` | `8` | `(curNotes, nextNote, localMedIoi, localSpb, bh1Prob) -> bool` | Tempo-scaled canonical chord-merge predicate separating monophonic runs from harmonic chords. |
-| `_clusterIndexedNotes` | internal | `L111` | `6` | `(indexed, spb, bh1PairProbs, localSpbs) -> list[list[tuple[int, NoteEvent]]]` | - |
-| `resolveCanonicalChordClusters` | **public** | `L129` | `4` | `(notes, localSpb, bh1PairProbs, localSpbs) -> list[list[NoteEvent]]` | Partition notes into canonical atomic chord clusters using tempo-scaled physics or `B-H1` probs. |
-| `assignChordClusterIds` | **public** | `L137` | `9` | `(notes, localSpb, bh1PairProbs) -> list[NoteEvent]` | Return non-mutating copies of `notes` stamped with canonical chronological `chordClusterId`s. |
-| `_canJoinWindowed` | internal | `L152` | `5` | `(cur, item, prevT0, windowSec, maxSpanSec, gapFromPrev, onsetFn, joinPredicate) -> bool` | - |
-| `clusterNotesByOnset` | **public** | `L158` | `9` | `(items, windowSec, *, maxSpanSec, gapFromPrev, onsetKey, joinPredicate, bh1PairProbs) -> lis...` | Shared onset-window chord clustering engine replacing duplicated `BUG-4` loops across modules. |
+| `_applyChordCardPriorToHarmCap` | internal | `L97` | `7` | `(harmCap, nCur, prior, spb) -> float` | - |
+| `shouldMergeCanonicalPair` | **public** | `L109` | `8` | `(curNotes, nextNote, localMedIoi, localSpb, bh1Prob, barNodeChordCardPrior) -> bool` | Tempo-scaled canonical chord-merge predicate separating monophonic runs from harmonic chords. |
+| `_clusterIndexedNotes` | internal | `L125` | `6` | `(indexed, spb, bh1PairProbs, localSpbs, barNodeChordCardPrior) -> list[list[tuple[int, NoteE...` | - |
+| `resolveCanonicalChordClusters` | **public** | `L143` | `4` | `(notes, localSpb, bh1PairProbs, localSpbs, barNodeChordCardPrior) -> list[list[NoteEvent]]` | Partition notes into canonical atomic chord clusters using tempo-scaled physics or `B-H1` probs. |
+| `assignChordClusterIds` | **public** | `L151` | `9` | `(notes, localSpb, bh1PairProbs, barNodeChordCardPrior) -> list[NoteEvent]` | Return non-mutating copies of `notes` stamped with canonical chronological `chordClusterId`s. |
+| `_canJoinWindowed` | internal | `L166` | `5` | `(cur, item, prevT0, windowSec, maxSpanSec, gapFromPrev, onsetFn, joinPredicate) -> bool` | - |
+| `clusterNotesByOnset` | **public** | `L172` | `9` | `(items, windowSec, *, maxSpanSec, gapFromPrev, onsetKey, joinPredicate, bh1PairProbs) -> lis...` | Shared onset-window chord clustering engine replacing duplicated `BUG-4` loops across modules. |
 
 ### `engine/conductor/ChordSlotHelpers.py`
 
