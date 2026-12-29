@@ -29,7 +29,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `3` module(s) (`HandAnatomyCosts.py, NeuralHandPrior.py, PianoHandSplitter.py`)
-- **Graphify Community Membership**: `Community 44`, `Community 63`, `Community 82`, `Community 121`
+- **Graphify Community Membership**: `Community 7`, `Community 44`, `Community 82`, `Community 121`
 - **Live AST Footprint**: `65` Graphify symbol nodes, `498` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -49,10 +49,10 @@ flowchart LR
     OW_engine_spectral_PianoHandSplitter_py["PianoHandSplitter.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
+    DN_engine_Schema_py["Schema.py (5)"]
     DN_engine_ropetree_OrchestrationPrior_py["OrchestrationPrior.py (4)"]
-    DN_engine_Schema_py["Schema.py (3)"]
+    DN_engine_spectral_NeuralPiano_py["NeuralPiano.py (2)"]
     DN_engine_Config_py["Config.py (1)"]
-    DN_engine_spectral_NeuralPiano_py["NeuralPiano.py (1)"]
   end
   OW_engine_spectral_PianoHandSplitter_py --> OW_engine_spectral_HandAnatomyCosts_py
   OW_engine_spectral_HandAnatomyCosts_py --> DN_engine_ropetree_OrchestrationPrior_py
@@ -82,10 +82,10 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
+| `engine/Schema.py` | `5` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/ropetree/OrchestrationPrior.py` | `4` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
-| `engine/Schema.py` | `3` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/spectral/NeuralPiano.py` | `2` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
 | `engine/Config.py` | `1` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `engine/spectral/NeuralPiano.py` | `1` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
 
 ### Verifying Test Suites (`tests/`)
 

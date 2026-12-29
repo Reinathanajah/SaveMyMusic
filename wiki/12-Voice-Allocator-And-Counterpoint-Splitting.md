@@ -39,7 +39,7 @@ $$
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
 - **Owned Tree Nodes**: `1` module(s) (`VoiceAllocator.py`)
-- **Graphify Community Membership**: `Community 32`, `Community 92`, `Community 152`, `Community 182`
+- **Graphify Community Membership**: `Community 77`, `Community 92`, `Community 152`, `Community 187`
 - **Live AST Footprint**: `32` Graphify symbol nodes, `248` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

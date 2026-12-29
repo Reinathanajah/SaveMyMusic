@@ -18,7 +18,7 @@ from engine.spectral.TranskunAdapter import (
     extractTranskunAdapterStateDict,
     inferDownConvSkipSpec,
 )
-from scripts.train_transkun_adapter import (
+from scripts.TrainTranskunAdapter import (
     augmentPianoAudioAndNotes,
     computeAdapterBatchLoss,
     isTranskunHoldoutPath,

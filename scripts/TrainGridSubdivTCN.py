@@ -24,7 +24,7 @@ from engine.conductor.NeuralGridPrior import (
     GRID_PRIOR_FEATURE_DIM,
     extractBeatGridFeatures,
 )
-from scripts.train_transkun_adapter import isTranskunHoldoutPath
+from scripts.TrainTranskunAdapter import isTranskunHoldoutPath
 
 CORPUS_ROOTS: tuple[Path, ...] = (
     ROOT / "data/external_corpus",

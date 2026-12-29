@@ -48,7 +48,7 @@ from engine.structure.ClosingCadenceAligner import detectBassReentryPhaseResets
 from engine.structure.FormAnalyzer import detectOctaveShifts
 from engine.structure.MeterTempoMap import _alignMeterAndDownbeats
 from engine.synthesis.ArticulationFSM import _extractStreamSlurGroups
-from scripts import train_transkun_adapter as trainer
+from scripts import TrainTranskunAdapter as trainer
 
 
 def _n(inst: str, pitch: int, t0: float, t1: float, vel: int = 84, art: str = "none", voice: int = 1) -> NoteEvent:

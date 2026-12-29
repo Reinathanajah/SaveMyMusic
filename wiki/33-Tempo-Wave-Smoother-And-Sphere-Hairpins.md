@@ -68,7 +68,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `4` module(s) (`ExcitationCurve.py, HairpinPlaSolver.py, SphereHairpinBuilder.py, TempoWaveSmoother.py`)
-- **Graphify Community Membership**: `Community 24`, `Community 93`, `Community 114`, `Community 119`, `Community 133`, `Community 136`
+- **Graphify Community Membership**: `Community 24`, `Community 93`, `Community 114`, `Community 133`, `Community 136`, `Community 176`
 - **Live AST Footprint**: `99` Graphify symbol nodes, `784` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -87,7 +87,7 @@ flowchart LR
     OW_engine_conductor_TempoWaveSmoother_py["TempoWaveSmoother.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (39)"]
+    DN_engine_Schema_py["Schema.py (40)"]
     DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (9)"]
     DN_engine_structure_BeatTracker_py["BeatTracker.py (4)"]
     DN_engine_conductor_SymbolicLexicon_py["SymbolicLexicon.py (3)"]
@@ -127,7 +127,7 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `39` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `40` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/structure/BarGridSSOT.py` | `9` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/structure/BeatTracker.py` | `4` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
 | `engine/conductor/SymbolicLexicon.py` | `3` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |

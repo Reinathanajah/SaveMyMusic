@@ -35,8 +35,8 @@ from engine.spectral.TranskunAdapter import (
     attachTranskunTrainableAdapter,
 )
 from engine.structure.BarGridSSOT import buildCanonicalBarWindows
-from scripts.train_piano_hand_tcn import parseDualStaffMusicxml
-from scripts.train_transkun_adapter import (
+from scripts.TrainPianoHandTCN import parseDualStaffMusicxml
+from scripts.TrainTranskunAdapter import (
     _computeStepLr,
     _extractClipNotes,
     _readAudioSliceFast,

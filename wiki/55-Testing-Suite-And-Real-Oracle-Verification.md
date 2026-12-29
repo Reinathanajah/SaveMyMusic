@@ -56,7 +56,7 @@ Evaluates precision `P`, recall `R`, `F1 = 2PR / (P+R)`, `mirOnF1`, `mirOffF1`, 
 
 - **Architectural Layer**: **Layer 8: Polar Evaluation & Audits**
 - **Owned Tree Nodes**: `6` module(s) (`AudioFlowPolarEvaluator.py, EngravingForensicGate.py, ForensicPostAudit.py, ForensicVisualCropper.py, PolarEvaluator.py, __init__.py`)
-- **Graphify Community Membership**: `Community 32`, `Community 55`, `Community 142`
+- **Graphify Community Membership**: `Community 55`, `Community 130`, `Community 133`, `Community 135`, `Community 142`
 - **Live AST Footprint**: `92` Graphify symbol nodes, `840` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -143,12 +143,12 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/evaluation/AudioFlowPolarEvaluator.py` | `engine.evaluation.AudioFlowPolarEvaluator` | `486` | `15` | `C55` | `159` | `11` | `1` | `1` / `18` |
-| `engine/evaluation/EngravingForensicGate.py` | `engine.evaluation.EngravingForensicGate` | `475` | `15` | `C142` | `238` | `6` | `1` | `1` / `23` |
-| `engine/evaluation/ForensicPostAudit.py` | `engine.evaluation.ForensicPostAudit` | `308` | `14` | `C142` | `200` | `2` | `3` | `6` / `9` |
+| `engine/evaluation/AudioFlowPolarEvaluator.py` | `engine.evaluation.AudioFlowPolarEvaluator` | `486` | `15` | `C133` | `159` | `11` | `1` | `1` / `18` |
+| `engine/evaluation/EngravingForensicGate.py` | `engine.evaluation.EngravingForensicGate` | `475` | `15` | `C130` | `238` | `6` | `1` | `1` / `23` |
+| `engine/evaluation/ForensicPostAudit.py` | `engine.evaluation.ForensicPostAudit` | `308` | `14` | `C135` | `200` | `2` | `3` | `6` / `9` |
 | `engine/evaluation/ForensicVisualCropper.py` | `engine.evaluation.ForensicVisualCropper` | `286` | `13` | `C142` | `88` | `0` | `1` | `4` / `7` |
-| `engine/evaluation/PolarEvaluator.py` | `engine.evaluation.PolarEvaluator` | `340` | `14` | `C32` | `137` | `0` | `1` | `5` / `5` |
-| `engine/evaluation/__init__.py` | `engine.evaluation` | `41` | `0` | `C142` | `18` | `0` | `0` | `0` / `0` |
+| `engine/evaluation/PolarEvaluator.py` | `engine.evaluation.PolarEvaluator` | `340` | `14` | `C55` | `137` | `0` | `1` | `5` / `5` |
+| `engine/evaluation/__init__.py` | `engine.evaluation` | `41` | `0` | `C55` | `18` | `0` | `0` | `0` / `0` |
 
 ### `engine/evaluation/AudioFlowPolarEvaluator.py`
 

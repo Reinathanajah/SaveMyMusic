@@ -291,10 +291,10 @@ SaveMyMusic/
 │       ├── transkun/                   # Transkun V2 Transformer + CRF/NeuralSemiCRFInterval.py (MIT)
 │       └── yourmt3/                    # YourMT3+ YPTF.MoE+Multi + native YourMT3Runner.py (GPL-3.0 / Apache-2.0)
 ├── scripts/
-│   ├── train_piano_hand_tcn.py         # $0 CPU trainer for PianoHandPrior v2.1 (T2)
-│   ├── train_key_modulation_tcn.py     # $0 CPU trainer for KeyModPrior v2 (T3)
-│   ├── train_grid_subdiv_tcn.py        # $0 CPU trainer for GridSubdivPrior v2 (T4)
-│   └── train_transkun_adapter.py       # GPU/CPU trainer for Transkun downConvSkip + LoRA + Forward KL (T5a/T5b)
+│   ├── TrainPianoHandTCN.py            # $0 CPU trainer for PianoHandPrior v2.1 (T2)
+│   ├── TrainKeyModulationTCN.py        # $0 CPU trainer for KeyModPrior v2 (T3)
+│   ├── TrainGridSubdivTCN.py           # $0 CPU trainer for GridSubdivPrior v2 (T4)
+│   └── TrainTranskunAdapter.py         # GPU/CPU trainer for Transkun downConvSkip + LoRA + Forward KL (T5a/T5b)
 ├── data/
 │   └── instrumentation_presets/
 │       ├── full_orchestra.json         # Orchestra instruments, ranges, MIDI programs & families

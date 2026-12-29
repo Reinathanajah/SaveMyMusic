@@ -54,7 +54,7 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `13` module(s) (`DirectionXMLBuilder.py, EngravingLayoutPass.py, ExportDirectionMaps.py, HarmonicPitchSpeller.py, MeasureXMLEmitter.py, MscxLayoutPatcher.py, MusicXMLWriter.py, NoteXMLBuilder.py, OctaveShiftPlanner.py, OrnamentXMLBuilder.py, ScoreMapBuilder.py, ScoreXMLAssembler.py, WedgeDirectionPlanner.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 7`, `Community 29`, `Community 30`, `Community 38`, `Community 42`, `Community 68`, `Community 113`, `Community 116`, `Community 123`, `Community 145`, `Community 146`
+- **Graphify Community Membership**: `Community 2`, `Community 7`, `Community 15`, `Community 16`, `Community 29`, `Community 30`, `Community 38`, `Community 42`, `Community 69`, `Community 116`, `Community 123`, `Community 144`, `Community 145`, `Community 146`
 - **Live AST Footprint**: `264` Graphify symbol nodes, `2147` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -229,7 +229,7 @@ flowchart LR
 | `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `429` | `15` | `C29` | `361` | `3` | `1` | `4` / `14` |
 | `engine/export/NoteXMLBuilder.py` | `engine.export.NoteXMLBuilder` | `317` | `15` | `C123` | `121` | `6` | `0` | `0` / `16` |
 | `engine/export/OctaveShiftPlanner.py` | `engine.export.OctaveShiftPlanner` | `174` | `9` | `C38` | `54` | `3` | `0` | `1` / `8` |
-| `engine/export/OrnamentXMLBuilder.py` | `engine.export.OrnamentXMLBuilder` | `371` | `13` | `C2` | `119` | `4` | `0` | `6` / `9` |
+| `engine/export/OrnamentXMLBuilder.py` | `engine.export.OrnamentXMLBuilder` | `371` | `13` | `C144` | `119` | `4` | `0` | `6` / `9` |
 | `engine/export/ScoreMapBuilder.py` | `engine.export.ScoreMapBuilder` | `253` | `15` | `C38` | `106` | `2` | `1` | `0` / `8` |
 | `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `550` | `15` | `C116` | `250` | `1` | `0` | `0` / `25` |
 | `engine/export/WedgeDirectionPlanner.py` | `engine.export.WedgeDirectionPlanner` | `297` | `15` | `C30` | `86` | `4` | `0` | `1` / `14` |

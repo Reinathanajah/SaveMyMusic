@@ -10,7 +10,7 @@ When `isSoloPianoPreset(preset)` detects a 2-staff Grand Piano preset (`piano_rh
 
 ## Trainable Adapter & GPU Multi-Task Readiness (`TranskunAdapter.py`)
 
-`engine/spectral/TranskunAdapter.py` implements `LoraLinear`, `LoraMatrixDelta`, `attachDownConvSkip` (zero-initialized centered `(9, 5)` Conv2d residual skip bridging the `8x` temporal `downConv` bottleneck), and `attachTranskunTrainableAdapter` (`2,000,769` trainable params across `downConvSkip`, `upConv1dSkip`, and `encoderLayers[4..5]` LoRA `rank=8, alpha=16`), verified live on `HEAD 7134099` (`scripts/train_transkun_adapter.py --smoke-test`: `zeroInitMaxAbsDiff = 0.0`, `mergeScoreRelDiff = 1.03e-6`, `48/48` finite LoRA gradients).
+`engine/spectral/TranskunAdapter.py` implements `LoraLinear`, `LoraMatrixDelta`, `attachDownConvSkip` (zero-initialized centered `(9, 5)` Conv2d residual skip bridging the `8x` temporal `downConv` bottleneck), and `attachTranskunTrainableAdapter` (`2,000,769` trainable params across `downConvSkip`, `upConv1dSkip`, and `encoderLayers[4..5]` LoRA `rank=8, alpha=16`), verified live on `HEAD 7134099` (`scripts/TrainTranskunAdapter.py --smoke-test`: `zeroInitMaxAbsDiff = 0.0`, `mergeScoreRelDiff = 1.03e-6`, `48/48` finite LoRA gradients).
 
 ## Mathematical Formulations & Transkun V2 Semi-CRF + Track-2 `T5a/T5b` Adapter
 
@@ -27,7 +27,7 @@ $$
 W' = W_0 + \frac{\alpha}{r}\, B A, \qquad h_{\text{down}} = \operatorname{downConv}(x) + \operatorname{Conv2d}_{9 \times 5}^{(0)}(x)
 $$
 
-- **Exact Single-DP Full-Sequence Semi-CRF Forward KL Anchor & LBFGS `S0` Calibration (`scripts/train_transkun_adapter.py`)**: Prevents catastrophic forgetting on clean MAESTRO passages while calibrating onset margins to exact `StateTensor.normalizeCalibratedS0` parity (`fp32` Semi-CRF mandatory; `bf16` Backbone only on L4/A100/G4):
+- **Exact Single-DP Full-Sequence Semi-CRF Forward KL Anchor & LBFGS `S0` Calibration (`scripts/TrainTranskunAdapter.py`)**: Prevents catastrophic forgetting on clean MAESTRO passages while calibrating onset margins to exact `StateTensor.normalizeCalibratedS0` parity (`fp32` Semi-CRF mandatory; `bf16` Backbone only on L4/A100/G4):
 
 $$
 D_{\text{KL}}\!\big(P_{\text{ref}} \,\|\, P_{\text{cur}}\big) = \sum_{e \ge b} \mu_{\text{ref}}(e, b)\big(S_{\text{ref}}(e, b) - S_{\text{cur}}(e, b)\big) + \sum_{t} \nu_{\text{ref}}(t)\big(S_{\text{skip,ref}}(t) - S_{\text{skip,cur}}(t)\big) + \log Z_{\text{cur}} - \log Z_{\text{ref}}
@@ -41,8 +41,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`NeuralPiano.py, TranskunAdapter.py`)
-- **Graphify Community Membership**: `Community 22`, `Community 120`, `Community 155`, `Community 174`
-- **Live AST Footprint**: `51` Graphify symbol nodes, `526` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 22`, `Community 62`, `Community 147`, `Community 155`, `Community 174`, `Community 177`
+- **Live AST Footprint**: `51` Graphify symbol nodes, `527` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -50,7 +50,7 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (5)"]
-    UP_engine_spectral_PianoHandSplitter_py["PianoHandSplitter.py (1)"]
+    UP_engine_spectral_PianoHandSplitter_py["PianoHandSplitter.py (2)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_spectral_NeuralPiano_py["NeuralPiano.py"]
@@ -80,7 +80,7 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/PipelineFrontend.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/spectral/PianoHandSplitter.py` | `1` | [21-Piano-Hand-Splitter-Viterbi-DP](21-Piano-Hand-Splitter-Viterbi-DP.md) |
+| `engine/spectral/PianoHandSplitter.py` | `2` | [21-Piano-Hand-Splitter-Viterbi-DP](21-Piano-Hand-Splitter-Viterbi-DP.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -121,7 +121,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/NeuralPiano.py` | `engine.spectral.NeuralPiano` | `412` | `13` | `C174` | `358` | `7` | `2` | `5` / `17` |
+| `engine/spectral/NeuralPiano.py` | `engine.spectral.NeuralPiano` | `412` | `13` | `C174` | `359` | `7` | `2` | `5` / `17` |
 | `engine/spectral/TranskunAdapter.py` | `engine.spectral.TranskunAdapter` | `350` | `14` | `C22` | `168` | `4` | `2` | `5` / `12` |
 
 ### `engine/spectral/NeuralPiano.py`

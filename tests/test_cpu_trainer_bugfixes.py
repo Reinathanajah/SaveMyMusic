@@ -19,10 +19,10 @@ from engine.coupled.StateTensor import normalizeCalibratedS0
 from engine.neural.transkun.ModelTransformer import ModelConfig, TransKun
 from engine.spectral.TranskunAdapter import attachTranskunTrainableAdapter
 from engine.structure.NeuralKeyPrior import KEY_PRIOR_FEATURE_DIM, extractBarKeyFeatures
-from scripts import train_grid_subdiv_tcn as gridTr
-from scripts import train_key_modulation_tcn as keyTr
-from scripts import train_piano_hand_tcn as handTr
-from scripts import train_transkun_adapter as adapTr
+from scripts import TrainGridSubdivTCN as gridTr
+from scripts import TrainKeyModulationTCN as keyTr
+from scripts import TrainPianoHandTCN as handTr
+from scripts import TrainTranskunAdapter as adapTr
 
 
 def _makeMiniTranskun() -> TransKun:

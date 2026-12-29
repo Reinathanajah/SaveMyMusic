@@ -29,7 +29,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `4` module(s) (`GridGateRules.py, GridViterbiDP.py, NeuralGridPrior.py, __init__.py`)
-- **Graphify Community Membership**: `Community 16`, `Community 65`, `Community 140`, `Community 159`
+- **Graphify Community Membership**: `Community 16`, `Community 65`, `Community 140`, `Community 157`, `Community 159`
 - **Live AST Footprint**: `59` Graphify symbol nodes, `491` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

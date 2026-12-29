@@ -19,13 +19,13 @@ p_{\text{concert}} = p_{\text{written}} + \Delta_{\text{chromatic}} + 12\, \Delt
 $$
 
 - **Post-B8 & B9 Parser Invariants**: Lifted tempo clamp `BPM in [20, 360]`, meter `[1, 32]`, minimum duration `15 ms`, MIDI channel-9 percussion exclusion, fail-loud error handling (`P4D-03`), and exact DTW warped bar timestamps `(t0, t1)` into `CorpusBuilder`.
-- **Unified Holdout Firewall (`CorpusCatalog.py` + `scripts/train_transkun_adapter.py::isTranskunHoldoutPath`)**: Blocks all blind concert & ASAP holdout benchmarks via accent-folded regex + SHA-256 (`43/1,276` MAESTRO v3.0.0 tracks blocked pre-extraction).
+- **Unified Holdout Firewall (`CorpusCatalog.py` + `scripts/TrainTranskunAdapter.py::isTranskunHoldoutPath`)**: Blocks all blind concert & ASAP holdout benchmarks via accent-folded regex + SHA-256 (`43/1,276` MAESTRO v3.0.0 tracks blocked pre-extraction).
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `5` module(s) (`CorpusBuilder.py, CorpusCatalog.py, ExternalFetcher.py, ScoreParsers.py, ScorePartRouting.py`)
-- **Graphify Community Membership**: `Community 85`, `Community 111`, `Community 127`, `Community 129`, `Community 141`, `Community 156`, `Community 175`
+- **Graphify Community Membership**: `Community 85`, `Community 111`, `Community 117`, `Community 127`, `Community 129`, `Community 141`, `Community 156`, `Community 175`
 - **Live AST Footprint**: `126` Graphify symbol nodes, `1201` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

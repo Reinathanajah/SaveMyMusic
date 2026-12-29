@@ -25,7 +25,7 @@ from engine.spectral.NeuralHandPrior import (
     HAND_PRIOR_FEATURE_DIM,
     extractNoteHandFeatures,
 )
-from scripts.train_transkun_adapter import isTranskunHoldoutPath
+from scripts.TrainTranskunAdapter import isTranskunHoldoutPath
 
 STEP_PC: dict[str, int] = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 CORPUS_ROOTS: tuple[Path, ...] = (
