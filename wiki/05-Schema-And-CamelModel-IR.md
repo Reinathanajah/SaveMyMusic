@@ -76,8 +76,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `2` module(s) (`Schema.py, SchemaBase.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 1`, `Community 6`, `Community 9`, `Community 16`, `Community 19`, `Community 28`, `Community 33`, `Community 57`, `Community 68`, `Community 69`, `Community 75`, `Community 78`, `Community 83`, `Community 105`, `Community 116`, `Community 119`, `Community 136`, `Community 139`, `Community 144`, `Community 158`, `Community 166`, `Community 174`, `Community 178`, `Community 215`
-- **Live AST Footprint**: `62` Graphify symbol nodes, `3928` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 0`, `Community 1`, `Community 6`, `Community 7`, `Community 16`, `Community 19`, `Community 45`, `Community 68`, `Community 69`, `Community 70`, `Community 75`, `Community 83`, `Community 84`, `Community 105`, `Community 116`, `Community 120`, `Community 136`, `Community 139`, `Community 158`, `Community 166`, `Community 168`
+- **Live AST Footprint**: `62` Graphify symbol nodes, `3946` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -191,6 +191,7 @@ flowchart LR
 | `tests/test_cp4b_core_acoustics_unit.py` | `3` |
 | `tests/test_cp4d_w6_matrix_wiring_and_forensic_gate.py` | `3` |
 | `tests/test_cp4d_w8_tuplet_unchord_and_acl_hairpin.py` | `3` |
+| `tests/test_w1_foundation_and_physics_parity.py` | `3` |
 | `tests/test_damped_bp_unit.py` | `2` |
 | `tests/test_dna_bridge_unit.py` | `2` |
 | `tests/test_yourmt3_runner_unit.py` | `2` |
@@ -199,8 +200,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Schema.py` | `engine.Schema` | `465` | `9` | `C158` | `3655` | `0` | `19` | `0` / `0` |
-| `engine/SchemaBase.py` | `engine.SchemaBase` | `225` | `9` | `C105` | `273` | `7` | `9` | `2` / `3` |
+| `engine/Schema.py` | `engine.Schema` | `465` | `9` | `C158` | `3670` | `0` | `19` | `0` / `0` |
+| `engine/SchemaBase.py` | `engine.SchemaBase` | `225` | `9` | `C105` | `276` | `7` | `9` | `2` / `3` |
 
 ### `engine/Schema.py`
 

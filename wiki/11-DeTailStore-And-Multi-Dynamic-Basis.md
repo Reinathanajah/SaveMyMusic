@@ -66,8 +66,8 @@ $$
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
 - **Owned Tree Nodes**: `2` module(s) (`DeTailBasis.py, DeTailStore.py`)
-- **Graphify Community Membership**: `Community 40`, `Community 68`, `Community 101`, `Community 163`, `Community 168`, `Community 218`
-- **Live AST Footprint**: `36` Graphify symbol nodes, `619` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 18`, `Community 70`, `Community 78`, `Community 163`, `Community 168`, `Community 211`
+- **Live AST Footprint**: `36` Graphify symbol nodes, `625` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -164,6 +164,7 @@ flowchart LR
 | `tests/test_residual_evaluator_unit.py` | `6` |
 | `tests/test_s01_hygiene_bugs_polar.py` | `6` |
 | `tests/test_s04_statetensor_transkun_rob.py` | `6` |
+| `tests/test_w1_foundation_and_physics_parity.py` | `6` |
 | `tests/test_dna_part_a.py` | `5` |
 | `tests/conftest.py` | `4` |
 | `tests/test_articulation_fsm.py` | `4` |
@@ -178,7 +179,6 @@ flowchart LR
 | `tests/test_bus_feature_extract_unit.py` | `3` |
 | `tests/test_coupled_runner_coherence.py` | `3` |
 | `tests/test_dna_part_d.py` | `3` |
-| `tests/test_hybrid_refiner_unit.py` | `3` |
 | `tests/test_gauss_newton_unit.py` | `1` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
@@ -186,7 +186,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/calibration/DeTailBasis.py` | `engine.calibration.DeTailBasis` | `267` | `10` | `C163` | `136` | `4` | `1` | `0` / `8` |
-| `engine/calibration/DeTailStore.py` | `engine.calibration.DeTailStore` | `358` | `11` | `C218` | `483` | `0` | `1` | `0` / `1` |
+| `engine/calibration/DeTailStore.py` | `engine.calibration.DeTailStore` | `358` | `11` | `C70` | `489` | `0` | `1` | `0` / `1` |
 
 ### `engine/calibration/DeTailBasis.py`
 

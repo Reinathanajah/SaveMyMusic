@@ -56,8 +56,8 @@ Evaluates precision `P`, recall `R`, `F1 = 2PR / (P+R)`, `mirOnF1`, `mirOffF1`, 
 
 - **Architectural Layer**: **Layer 8: Polar Evaluation & Audits**
 - **Owned Tree Nodes**: `6` module(s) (`AudioFlowPolarEvaluator.py, EngravingForensicGate.py, ForensicPostAudit.py, ForensicVisualCropper.py, PolarEvaluator.py, __init__.py`)
-- **Graphify Community Membership**: `Community 55`, `Community 130`, `Community 133`, `Community 135`, `Community 142`
-- **Live AST Footprint**: `92` Graphify symbol nodes, `840` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 55`, `Community 69`, `Community 122`, `Community 130`, `Community 142`
+- **Live AST Footprint**: `97` Graphify symbol nodes, `876` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -92,7 +92,6 @@ flowchart LR
   OW_engine_evaluation_ForensicVisualCropper_py --> OW_engine_evaluation_EngravingForensicGate_py
   OW_engine_evaluation_EngravingForensicGate_py --> DN_engine_Schema_py
   OW_engine_evaluation_EngravingForensicGate_py --> OW_engine_evaluation_ForensicPostAudit_py
-  OW_engine_evaluation_ForensicVisualCropper_py --> OW_engine_evaluation_ForensicPostAudit_py
   OW_engine_evaluation_ForensicPostAudit_py --> DN_engine_Schema_py
   OW_engine_evaluation_ForensicPostAudit_py --> DN_engine_SchemaBase_py
   OW_engine_evaluation___init___py --> OW_engine_evaluation_ForensicVisualCropper_py
@@ -130,6 +129,7 @@ flowchart LR
 | `tests/test_s01_hygiene_bugs_polar.py` | `6` |
 | `tests/test_t1_octave_urtext_and_audio_flow.py` | `6` |
 | `tests/test_engraving_layout_pass_unit.py` | `5` |
+| `tests/test_w1_foundation_and_physics_parity.py` | `5` |
 | `tests/test_cp4d_6_5a_layout_accents_wiring.py` | `4` |
 | `tests/test_cp4d_w1_p0_safety_and_tuning.py` | `4` |
 | `tests/test_cp4d_w8_tuplet_unchord_and_acl_hairpin.py` | `3` |
@@ -143,12 +143,12 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/evaluation/AudioFlowPolarEvaluator.py` | `engine.evaluation.AudioFlowPolarEvaluator` | `486` | `15` | `C133` | `159` | `11` | `1` | `1` / `18` |
-| `engine/evaluation/EngravingForensicGate.py` | `engine.evaluation.EngravingForensicGate` | `475` | `15` | `C130` | `238` | `6` | `1` | `1` / `23` |
-| `engine/evaluation/ForensicPostAudit.py` | `engine.evaluation.ForensicPostAudit` | `308` | `14` | `C135` | `200` | `2` | `3` | `6` / `9` |
-| `engine/evaluation/ForensicVisualCropper.py` | `engine.evaluation.ForensicVisualCropper` | `286` | `13` | `C142` | `88` | `0` | `1` | `4` / `7` |
+| `engine/evaluation/AudioFlowPolarEvaluator.py` | `engine.evaluation.AudioFlowPolarEvaluator` | `486` | `15` | `C122` | `159` | `11` | `1` | `1` / `18` |
+| `engine/evaluation/EngravingForensicGate.py` | `engine.evaluation.EngravingForensicGate` | `538` | `15` | `C130` | `283` | `7` | `2` | `1` / `27` |
+| `engine/evaluation/ForensicPostAudit.py` | `engine.evaluation.ForensicPostAudit` | `308` | `14` | `C130` | `189` | `2` | `3` | `6` / `9` |
+| `engine/evaluation/ForensicVisualCropper.py` | `engine.evaluation.ForensicVisualCropper` | `286` | `13` | `C142` | `89` | `0` | `1` | `4` / `7` |
 | `engine/evaluation/PolarEvaluator.py` | `engine.evaluation.PolarEvaluator` | `340` | `14` | `C55` | `137` | `0` | `1` | `5` / `5` |
-| `engine/evaluation/__init__.py` | `engine.evaluation` | `41` | `0` | `C55` | `18` | `0` | `0` | `0` / `0` |
+| `engine/evaluation/__init__.py` | `engine.evaluation` | `41` | `0` | `C55` | `19` | `0` | `0` | `0` / `0` |
 
 ### `engine/evaluation/AudioFlowPolarEvaluator.py`
 
@@ -240,11 +240,18 @@ flowchart LR
 | `_DYN_RANK` | `L24` | `{'ppp': 1, 'pp': 2, 'p': 3, 'mp': 4, 'mf': 5, 'f': 6, 'ff': 7, 'fff': 8}` |
 | `_REGIME_WORDS` | `L25` | `('lento', 'adagio', 'andante', 'moderato', 'allegro', 'vivace', 'presto', 'a tempo', 'tempo i')` |
 | `_STD_REST_24` | `L26` | `frozenset({3, 6, 12, 24, 48, 96})` |
-| `_CLEF_BASE_DIA` | `L48` | `{'G': 32, 'F': 24, 'C': 28}` |
+| `_CONSONANT_INTERVAL_PCS` | `L27` | `frozenset({0, 3, 4, 5, 7, 8, 9})` |
+| `_CLEF_BASE_DIA` | `L55` | `{'G': 32, 'F': 24, 'C': 28}` |
 
 #### Classes & Complete Data Contracts
 
-##### `_MeasureBuf` (`L30`)
+##### `ForensicGateReport(_BaseForensicGateReport)` (`L30`) — Piece-agnostic `E1..E7` + `E3b` forensic audit report + `E8` target bars.
+
+| Field | Type | Default |
+|---|---|---|
+| `brokenChordPairs` | `int` | `0` |
+
+##### `_MeasureBuf` (`L37`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -268,30 +275,34 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_isFiveLedgerNote` | internal | `L51` | `3` | `(step, octave, clefSpec, octShift) -> bool` | - |
-| `_crossesMetricUnit` | internal | `L61` | `3` | `(posDiv, durDiv, unit) -> bool` | - |
-| `_isCompoundIllegalRest` | internal | `L65` | `9` | `(posDiv, durDiv, divPerQ, beats, beatType) -> bool` | - |
-| `_isSimpleIllegalRest` | internal | `L77` | `9` | `(posDiv, durDiv, divPerQ, beats, beatType) -> bool` | - |
-| `_isGouldIllegalRest` | internal | `L88` | `10` | `(posDiv, durDiv, divPerQ, beats, beatType) -> bool` | - |
-| `_canMergeRestPair` | internal | `L102` | `14` | `(pos, dur, nPos, nDur, divPerQ, beats, beatType) -> bool` | - |
-| `_auditMeasureRests` | internal | `L121` | `15` | `(buf, mNum, st, rep) -> None` | - |
-| `_handleOctaveShift` | internal | `L145` | `10` | `(osh, placement, dirStaff, mNum, curDiv, st, rep) -> None` | - |
-| `_auditWedgeAndDynOverlap` | internal | `L172` | `7` | `(dt, dirStaff, mNum, effDiv, st, rep) -> None` | - |
-| `_auditDirectionType` | internal | `L189` | `13` | `(dt, placement, dirStaff, offsetDiv, mNum, buf, st, rep) -> None` | - |
-| `_auditDirectionEl` | internal | `L214` | `9` | `(ch, mNum, buf, st, rep) -> None` | - |
-| `_processMeasureAttributes` | internal | `L233` | `15` | `(ch, mNum, st) -> None` | - |
-| `_updateTupletState` | internal | `L252` | `14` | `(nots, vKey, notePos, dur, isRest, divPerQ, buf) -> None` | - |
-| `_updateSlurAndArp` | internal | `L268` | `6` | `(nots, vKey, st, rep) -> tuple[bool, bool, bool]` | - |
-| `_tieFlags` | internal | `L286` | `2` | `(ch) -> tuple[bool, bool]` | - |
-| `_recordPitchedAttack` | internal | `L291` | `6` | `(pEl, mNum, stInt, voice, notePos, dur, isChord, isGrace, hasArp, st, rep) -> None` | - |
-| `_auditPitchedNote` | internal | `L309` | `12` | `(ch, nots, mNum, stInt, voice, notePos, dur, isChord, isGrace, buf, st, rep) -> None` | - |
-| `_advanceCursor` | internal | `L329` | `2` | `(buf, voice, dur, st) -> None` | - |
-| `_auditNoteEl` | internal | `L338` | `13` | `(ch, mNum, buf, st, rep) -> None` | - |
-| `_finalizeMeasureChecks` | internal | `L366` | `11` | `(mNum, buf, st, rep, isImplicit) -> list[tuple[int, int]]` | - |
-| `_finalizeTupletsAndRests` | internal | `L392` | `11` | `(mNum, buf, st, rep) -> list[tuple[int, int]]` | - |
-| `_auditSingleMeasure` | internal | `L411` | `13` | `(mEl, mNum, st, rep) -> list[tuple[int, int]]` | - |
-| `_mergePartState` | internal | `L441` | `4` | `(agg, partSt) -> None` | - |
-| `evaluateEngravingForensics` | **public** | `L450` | `9` | `(xmlPath, rawNotes) -> ForensicGateReport` | - |
+| `_isFiveLedgerNote` | internal | `L58` | `3` | `(step, octave, clefSpec, octShift) -> bool` | - |
+| `_crossesMetricUnit` | internal | `L68` | `3` | `(posDiv, durDiv, unit) -> bool` | - |
+| `_isCompoundIllegalRest` | internal | `L72` | `9` | `(posDiv, durDiv, divPerQ, beats, beatType) -> bool` | - |
+| `_isSimpleIllegalRest` | internal | `L84` | `9` | `(posDiv, durDiv, divPerQ, beats, beatType) -> bool` | - |
+| `_isGouldIllegalRest` | internal | `L95` | `10` | `(posDiv, durDiv, divPerQ, beats, beatType) -> bool` | - |
+| `_canMergeRestPair` | internal | `L109` | `14` | `(pos, dur, nPos, nDur, divPerQ, beats, beatType) -> bool` | - |
+| `_auditMeasureRests` | internal | `L128` | `15` | `(buf, mNum, st, rep) -> None` | - |
+| `_handleOctaveShift` | internal | `L152` | `10` | `(osh, placement, dirStaff, mNum, curDiv, st, rep) -> None` | - |
+| `_auditWedgeAndDynOverlap` | internal | `L179` | `7` | `(dt, dirStaff, mNum, effDiv, st, rep) -> None` | - |
+| `_auditDirectionType` | internal | `L196` | `13` | `(dt, placement, dirStaff, offsetDiv, mNum, buf, st, rep) -> None` | - |
+| `_auditDirectionEl` | internal | `L221` | `9` | `(ch, mNum, buf, st, rep) -> None` | - |
+| `_processMeasureAttributes` | internal | `L240` | `15` | `(ch, mNum, st) -> None` | - |
+| `_updateTupletState` | internal | `L259` | `14` | `(nots, vKey, notePos, dur, isRest, divPerQ, buf) -> None` | - |
+| `_updateSlurAndArp` | internal | `L275` | `6` | `(nots, vKey, st, rep) -> tuple[bool, bool, bool]` | - |
+| `_tieFlags` | internal | `L293` | `2` | `(ch) -> tuple[bool, bool]` | - |
+| `_recordPitchedAttack` | internal | `L298` | `6` | `(pEl, mNum, stInt, voice, notePos, dur, isChord, isGrace, hasArp, st, rep) -> None` | - |
+| `_auditPitchedNote` | internal | `L316` | `12` | `(ch, nots, mNum, stInt, voice, notePos, dur, isChord, isGrace, buf, st, rep) -> None` | - |
+| `_advanceCursor` | internal | `L336` | `2` | `(buf, voice, dur, st) -> None` | - |
+| `_auditNoteEl` | internal | `L345` | `13` | `(ch, mNum, buf, st, rep) -> None` | - |
+| `_finalizeMeasureChecks` | internal | `L373` | `11` | `(mNum, buf, st, rep, isImplicit) -> list[tuple[int, int]]` | - |
+| `_finalizeTupletsAndRests` | internal | `L399` | `11` | `(mNum, buf, st, rep) -> list[tuple[int, int]]` | - |
+| `_auditSingleMeasure` | internal | `L418` | `13` | `(mEl, mNum, st, rep) -> list[tuple[int, int]]` | - |
+| `_isConsonantBrokenPair` | internal | `L448` | `9` | `(p1, p2) -> bool` | - |
+| `_isUniformBeatRun` | internal | `L457` | `9` | `(clusters, sixteenth) -> bool` | - |
+| `_countBeatBrokenChordPairs` | internal | `L468` | `9` | `(clusters, sixteenth) -> int` | - |
+| `_auditBrokenChordPairs` | internal | `L482` | `10` | `(st, rep) -> None` | - |
+| `_mergePartState` | internal | `L503` | `4` | `(agg, partSt) -> None` | - |
+| `evaluateEngravingForensics` | **public** | `L512` | `9` | `(xmlPath, rawNotes) -> ForensicGateReport` | - |
 
 ### `engine/evaluation/ForensicPostAudit.py`
 

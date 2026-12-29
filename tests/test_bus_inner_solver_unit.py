@@ -330,18 +330,18 @@ def test_no_circular_bus_discrete_refiner_import_no_double_eq_and_cc_hygiene(
     )
 
     calls = 0
-    origHallDecay = bis._hallDecayPerBin
+    origHallDecay = bis._hallDecayFromProfile
 
     def _countingHallDecay(*args, **kwargs):
         nonlocal calls
         calls += 1
         return origHallDecay(*args, **kwargs)
 
-    monkeypatch.setattr(bis, "_hallDecayPerBin", _countingHallDecay)
+    monkeypatch.setattr(bis, "_hallDecayFromProfile", _countingHallDecay)
     bis._maybeApplyEqTilt(
         solve0, [n0, n1], 0.0, tiltedObs, carry, weights, cal, basis, cqtCfg, hallProf, cfg, {}
     )
-    assert calls <= 1, f"_maybeApplyEqTilt computed _hallDecayPerBin {calls} times (expected <= 1)"
+    assert calls <= 1, f"_maybeApplyEqTilt computed _hallDecayFromProfile {calls} times (expected <= 1)"
 
 
 def test_rf2b3_08_inner_solver_forwards_preset_and_guards_nonfinite_bar_bounds(

@@ -32,6 +32,7 @@ from engine.synthesis.BusPhysics import (
     _buildCarryoverMatrix,
     _evaluateBarState,
     _fitBarEqTiltDb,
+    _hallDecayFromProfile,
     _hallDecayPerBin,
     _makeEqGainCurve,
     _materializeSpecOutputs,
@@ -82,7 +83,7 @@ def _solveInnerKrasnoselskiiMann(
     """Core Inner Fast Bus solver implementing Krasnoselskii-Mann `I/2` fixed-point exchange."""
     F, tBar = _validateSpectralInputs(vObsBar, weights, carryVecIn, calGainCurve)
     if gammaF is None or hfCurve is None:
-        gammaF, hfCurve = _hallDecayPerBin(F, cqtCfg.frameDurationSec, hallProfile.rt60Sec, hallProfile.hfDampingRatio)
+        gammaF, hfCurve = _hallDecayFromProfile(F, cqtCfg.frameDurationSec, hallProfile)
     gainCurve = calGainCurve * _makeEqGainCurve(F, eqTiltDb)
     yW = weights[:, None] * vObsBar
     if vCarryRaw is None:
@@ -121,7 +122,7 @@ def _maybeApplyEqTilt(
     if abs(tiltDb) < 0.35:
         return solve
     F, tBar = vObsBar.shape
-    gammaFEq, hfCurveEq = _hallDecayPerBin(F, cqtCfg.frameDurationSec, hallProfile.rt60Sec, hallProfile.hfDampingRatio)
+    gammaFEq, hfCurveEq = _hallDecayFromProfile(F, cqtCfg.frameDurationSec, hallProfile)
     vCarryEq = _buildCarryoverMatrix(carryIn, gammaFEq, tBar)
     solveEq = _solveInnerKrasnoselskiiMann(
         barNotes=barNotes, barStartSec=barStartSec, vObsBar=vObsBar, carryVecIn=carryIn,

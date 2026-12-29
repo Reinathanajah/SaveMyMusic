@@ -33,8 +33,7 @@ from engine.Config import (
     loadPreset,
     resolveMusescorePath,
 )
-from engine.dna.DNABridge import applyDnaConductorReinforcement
-from engine.dna.DNASolver import solveSongDna
+from engine.dna.DNASolver import solveSongDna, summarizeSoftDna
 from engine.dna.VEBUniverse import DNAUniverseStore
 from engine.export.MusicXMLWriter import exportCandidateGraph
 from engine.ingress.FFmpegLoader import decodeAudio
@@ -153,7 +152,7 @@ def runUnit1f() -> dict:
         cqtCfg=cqtCfg,
         pieceId="winter_wind_unit1f",
     )
-    graph, _ = applyDnaConductorReinforcement(graph, preset, songDna)
+    graph = graph.model_copy(update={"softDnaSummary": summarizeSoftDna(songDna)})
     graph, _ = quantizeGraphDp(graph, cfg=ConductorConfig())
 
     outDir = ROOT / "out" / "fase1_ablation" / "unit1f_winter_wind"

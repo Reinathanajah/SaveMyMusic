@@ -41,7 +41,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`NeuralPiano.py, TranskunAdapter.py`)
-- **Graphify Community Membership**: `Community 22`, `Community 62`, `Community 147`, `Community 155`, `Community 174`, `Community 177`
+- **Graphify Community Membership**: `Community 47`, `Community 120`, `Community 155`, `Community 174`
 - **Live AST Footprint**: `51` Graphify symbol nodes, `527` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -122,7 +122,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/spectral/NeuralPiano.py` | `engine.spectral.NeuralPiano` | `412` | `13` | `C174` | `359` | `7` | `2` | `5` / `17` |
-| `engine/spectral/TranskunAdapter.py` | `engine.spectral.TranskunAdapter` | `350` | `14` | `C22` | `168` | `4` | `2` | `5` / `12` |
+| `engine/spectral/TranskunAdapter.py` | `engine.spectral.TranskunAdapter` | `350` | `14` | `C47` | `168` | `4` | `2` | `5` / `12` |
 
 ### `engine/spectral/NeuralPiano.py`
 

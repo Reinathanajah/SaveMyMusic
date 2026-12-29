@@ -37,8 +37,8 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`BusOuterLoop.py, ResidualEvaluator.py`)
-- **Graphify Community Membership**: `Community 70`, `Community 86`, `Community 211`
-- **Live AST Footprint**: `42` Graphify symbol nodes, `532` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 19`, `Community 70`, `Community 211`
+- **Live AST Footprint**: `42` Graphify symbol nodes, `536` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -57,8 +57,8 @@ flowchart LR
     DN_engine_Schema_py["Schema.py (57)"]
     DN_engine_Config_py["Config.py (29)"]
     DN_engine_synthesis_BusModels_py["BusModels.py (23)"]
+    DN_engine_synthesis_BusPhysics_py["BusPhysics.py (13)"]
     DN_engine_ingress_CodecProfile_py["CodecProfile.py (12)"]
-    DN_engine_synthesis_BusPhysics_py["BusPhysics.py (12)"]
     DN_engine_calibration_DeTailStore_py["DeTailStore.py (11)"]
   end
   UP_engine_synthesis_BusFeatureExtract_py --> OW_engine_synthesis_BusOuterLoop_py
@@ -91,8 +91,8 @@ flowchart LR
 | `engine/Schema.py` | `57` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/Config.py` | `29` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/synthesis/BusModels.py` | `23` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/synthesis/BusPhysics.py` | `13` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/ingress/CodecProfile.py` | `12` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
-| `engine/synthesis/BusPhysics.py` | `12` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/calibration/DeTailStore.py` | `11` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/ingress/HallReverb.py` | `8` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
 | `engine/spectral/HotSpectralDB.py` | `8` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
@@ -114,13 +114,14 @@ flowchart LR
 | `tests/test_real_world_blind_benchmarks.py` | `4` |
 | `tests/test_full_e2e_live_cli.py` | `3` |
 | `tests/test_sprint8_tuning_detail_codec.py` | `3` |
+| `tests/test_w1_foundation_and_physics_parity.py` | `3` |
 | `tests/test_synthesis_lazy_exports.py` | `1` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/BusOuterLoop.py` | `engine.synthesis.BusOuterLoop` | `548` | `15` | `C211` | `299` | `0` | `0` | `1` / `21` |
+| `engine/synthesis/BusOuterLoop.py` | `engine.synthesis.BusOuterLoop` | `548` | `15` | `C211` | `303` | `0` | `0` | `1` / `21` |
 | `engine/synthesis/ResidualEvaluator.py` | `engine.synthesis.ResidualEvaluator` | `503` | `15` | `C70` | `233` | `3` | `0` | `2` / `16` |
 
 ### `engine/synthesis/BusOuterLoop.py`

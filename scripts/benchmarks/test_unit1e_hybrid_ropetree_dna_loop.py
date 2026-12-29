@@ -32,8 +32,8 @@ from engine.Config import (
     loadPreset,
 )
 from engine.dna.CorpusBuilder import parseExternalMusicxmlToGraph
-from engine.dna.DNABridge import adaptPriorToDna, applyDnaConductorReinforcement
-from engine.dna.DNASolver import solveSongDna
+from engine.dna.DNABridge import adaptPriorToDna
+from engine.dna.DNASolver import solveSongDna, summarizeSoftDna
 from engine.dna.VEBUniverse import DNAUniverseStore
 from engine.export.ResidualHeatmap import exportResidualHeatmap
 from engine.ingress.FFmpegLoader import decodeAudio
@@ -155,7 +155,7 @@ def runUnit1e() -> dict:
         pieceId="winter_wind_unit1e",
     )
     adaptedPrior = adaptPriorToDna(prior, songDna)
-    graph, _ = applyDnaConductorReinforcement(graph, preset, songDna)
+    graph = graph.model_copy(update={"softDnaSummary": summarizeSoftDna(songDna)})
     graph, _ = quantizeGraphDp(graph, cfg=ConductorConfig())
 
     gtGraph = parseExternalMusicxmlToGraph(gtXml, preset, maxBars=200)

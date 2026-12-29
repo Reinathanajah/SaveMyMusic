@@ -40,17 +40,17 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `4` module(s) (`BusModels.py, BusPhysics.py, BusRobGate.py, DualClockBus.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 34`, `Community 46`, `Community 101`, `Community 118`, `Community 169`, `Community 211`
-- **Live AST Footprint**: `74` Graphify symbol nodes, `1003` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 6`, `Community 34`, `Community 40`, `Community 46`, `Community 95`, `Community 99`, `Community 101`, `Community 106`, `Community 169`, `Community 211`
+- **Live AST Footprint**: `75` Graphify symbol nodes, `1023` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_synthesis_BusDiscreteRefiner_py["BusDiscreteRefiner.py (45)"]
-    UP_engine_synthesis_BusInnerSolver_py["BusInnerSolver.py (42)"]
-    UP_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py (35)"]
+    UP_engine_synthesis_BusDiscreteRefiner_py["BusDiscreteRefiner.py (46)"]
+    UP_engine_synthesis_BusInnerSolver_py["BusInnerSolver.py (43)"]
+    UP_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py (36)"]
     UP_engine_synthesis_BusGramSolver_py["BusGramSolver.py (23)"]
     UP_engine_synthesis_BusFeatureExtract_py["BusFeatureExtract.py (20)"]
     UP_engine_synthesis_BusMissingNoteRecovery_py["BusMissingNoteRecovery.py (11)"]
@@ -64,7 +64,7 @@ flowchart LR
   subgraph Downstream["Downstream Dependencies"]
     DN_engine_Schema_py["Schema.py (37)"]
     DN_engine_Config_py["Config.py (23)"]
-    DN_engine_ingress_HallReverb_py["HallReverb.py (12)"]
+    DN_engine_ingress_HallReverb_py["HallReverb.py (13)"]
     DN_engine_spectral_HotSpectralDB_py["HotSpectralDB.py (12)"]
     DN_engine_calibration_DeTailBasis_py["DeTailBasis.py (10)"]
     DN_engine_coupled_StateTensor_py["StateTensor.py (9)"]
@@ -87,8 +87,8 @@ flowchart LR
   OW_engine_synthesis_BusRobGate_py --> OW_engine_synthesis_BusPhysics_py
   UP_engine_synthesis_BusMissingNoteRecovery_py --> OW_engine_synthesis_BusPhysics_py
   OW_engine_synthesis_BusPhysics_py --> DN_engine_Config_py
-  OW_engine_synthesis_BusPhysics_py --> DN_engine_Schema_py
   OW_engine_synthesis_BusPhysics_py --> DN_engine_ingress_HallReverb_py
+  OW_engine_synthesis_BusPhysics_py --> DN_engine_Schema_py
   OW_engine_synthesis_BusPhysics_py --> DN_engine_calibration_DeTailBasis_py
   UP_engine_synthesis_BusInnerSolver_py --> OW_engine_synthesis_BusRobGate_py
   OW_engine_synthesis_BusRobGate_py --> DN_engine_Schema_py
@@ -103,9 +103,9 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/synthesis/BusDiscreteRefiner.py` | `45` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
-| `engine/synthesis/BusInnerSolver.py` | `42` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
-| `engine/synthesis/BusOuterLoop.py` | `35` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/synthesis/BusDiscreteRefiner.py` | `46` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
+| `engine/synthesis/BusInnerSolver.py` | `43` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
+| `engine/synthesis/BusOuterLoop.py` | `36` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/synthesis/BusGramSolver.py` | `23` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/synthesis/BusFeatureExtract.py` | `20` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/synthesis/BusMissingNoteRecovery.py` | `11` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
@@ -117,7 +117,7 @@ flowchart LR
 |---|---:|---|
 | `engine/Schema.py` | `37` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/Config.py` | `23` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `engine/ingress/HallReverb.py` | `12` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
+| `engine/ingress/HallReverb.py` | `13` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
 | `engine/spectral/HotSpectralDB.py` | `12` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/calibration/DeTailBasis.py` | `10` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/coupled/StateTensor.py` | `9` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
@@ -137,6 +137,7 @@ flowchart LR
 | `tests/test_bus_models_unit.py` | `18` |
 | `tests/test_bus_feature_extract_unit.py` | `14` |
 | `tests/test_bus_missing_note_unit.py` | `12` |
+| `tests/test_w1_foundation_and_physics_parity.py` | `10` |
 | `tests/test_cp4b_core_acoustics_unit.py` | `3` |
 | `tests/test_ornament_promoter_unit.py` | `3` |
 | `tests/test_s04_statetensor_transkun_rob.py` | `1` |
@@ -146,10 +147,10 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/BusModels.py` | `engine.synthesis.BusModels` | `546` | `9` | `C211` | `364` | `7` | `9` | `2` / `4` |
-| `engine/synthesis/BusPhysics.py` | `engine.synthesis.BusPhysics` | `491` | `13` | `C46` | `367` | `1` | `0` | `1` / `22` |
+| `engine/synthesis/BusModels.py` | `engine.synthesis.BusModels` | `546` | `9` | `C169` | `367` | `7` | `9` | `2` / `4` |
+| `engine/synthesis/BusPhysics.py` | `engine.synthesis.BusPhysics` | `500` | `13` | `C95` | `384` | `1` | `0` | `1` / `23` |
 | `engine/synthesis/BusRobGate.py` | `engine.synthesis.BusRobGate` | `541` | `12` | `C6` | `261` | `0` | `0` | `5` / `17` |
-| `engine/synthesis/DualClockBus.py` | `engine.synthesis.DualClockBus` | `61` | `3` | `C118` | `11` | `2` | `0` | `0` / `2` |
+| `engine/synthesis/DualClockBus.py` | `engine.synthesis.DualClockBus` | `61` | `3` | `C99` | `11` | `2` | `0` | `0` / `2` |
 
 ### `engine/synthesis/BusModels.py`
 
@@ -420,26 +421,27 @@ flowchart LR
 | `_isPercussiveInstrument` | internal | `L22` | `2` | `(instrumentId) -> bool` | - |
 | `_midiToCqtBin` | internal | `L27` | `7` | `(midiPitch, cqtCfg, hotDb) -> int` | Map MIDI pitch to clamped non-negative CQT bin index, following `hotDb` when supplied. |
 | `_hallDecayPerBin` | internal | `L40` | `10` | `(nBins, frameSec, rt60Sec, hfDampingRatio, alreadyDereverbedFraction) -> tuple[np.ndarray, n...` | Compute per-CQT-bin causal exponential hall decay `gammaF` and HF air-absorption `hfCurve`. |
-| `_causalExpFilter1d` | internal | `L65` | `3` | `(env, gamma) -> np.ndarray` | Causal first-order exponential hall accumulator along a 1D envelope (C-compiled SciPy). |
-| `_causalExpFilterMatrix` | internal | `L75` | `7` | `(vDry, gammaF) -> np.ndarray` | Causal per-bin exponential hall filter across `[F, T]` using C-compiled `scipy.signal.lfilter`. |
-| `_makeEqGainCurve` | internal | `L91` | `2` | `(nBins, eqTiltDb) -> np.ndarray` | Smooth 1-DOF linear dB tilt across log-frequency CQT bins (cannot absorb single notes). |
-| `_solveSubGramNnls` | internal | `L99` | `2` | `(gSub, bSub) -> np.ndarray` | Solve PSD Gram NNLS via truncated ridge-stabilized eigenfactorization. |
-| `_solveGramNnls3x3` | internal | `L113` | `12` | `(gFull, bFull, yNorm2) -> tuple[float, float, float, float]` | Exact 3x3 Gram NNLS with NaN guard, null-space ridge, and 2x2 re-solve on `coeffs[2] > 1.6`. |
-| `_solveSmallNnls` | internal | `L136` | `3` | `(yW, xDryW, xTailHallW, xCarryW) -> tuple[float, float, float, float]` | Exact 3-var NNLS for `(alphaDry, betaHall, betaCarry)` minimizing Frobenius norm. |
-| `_buildCarryoverMatrix` | internal | `L149` | `4` | `(carryVecIn, gammaF, tBar) -> np.ndarray` | Expand non-negative previous-bar carryover vector `[F]` into decaying `[F, T_bar]` matrix. |
-| `_velocityExtrapolationFactor` | internal | `L161` | `5` | `(dynAnchors, velocity) -> float` | Gentle physical velocity scaling relative to sorted calibrated dynamic anchors. |
-| `_fallbackSameInstrumentLayer` | internal | `L176` | `7` | `(multiBasis, instrumentId, midiPitch) -> tuple[np.ndarray, np.ndarray, float] \| None` | Fallback to any other calibrated layer of the exact same `instrumentId` (preferring `mf`). |
-| `_interpolateCalibratedTemplate` | internal | `L192` | `11` | `(multiBasis, instrumentId, midiPitch, velocity) -> tuple[np.ndarray, np.ndarray, float] \| None` | Return instrument-isolated loudness-calibrated `(uSPhys, uTPhys, tailDecaySec)`. |
-| `_resolveNoteTemplateForSpec` | internal | `L225` | `13` | `(note, multiBasis, cqtCfg, hfCurve, tplCache, hallProfile) -> tuple[np.ndarray, np.ndarray,...` | Resolve instrument-isolated template (piano hand fallback only) with hall-aware `tplCache` key. |
-| `_computeNoteEnvelopes` | internal | `L259` | `12` | `(note, barStartSec, tBar, fsec, tailDecaySec, gammaF, cqtCfg) -> tuple[int, int, np.ndarray,...` | Compute `(f0, f1, eDry, eTail, eHall)` guarding out-of-bar notes, orchestra sustain, and release reverb. |
-| `_buildBarFactors` | internal | `L294` | `9` | `(barNotes, barStartSec, tBar, yW, weights, gainCurve, multiBasis, cqtCfg, hallProfile, gamma...` | Construct factorized rank-1 dry/tail/hall matrices and Hadamard Gram blocks for a bar. |
-| `_evaluateBarState` | internal | `L344` | `2` | `(s, fac, yW, vCarryW) -> tuple[float, float, float, float, np.ndarray, np.ndarray]` | Evaluate weighted residual + exact 3-var NNLS `(alpha, beta, gamma)` for state `s`. |
-| `_fitBarEqTiltDb` | internal | `L357` | `8` | `(vObsBar, vHatUnweighted, weights, maxTiltDb) -> float` | Estimate exact 1-DOF linear dB spectral tilt (`y_f = tiltDb * u_f + c`) over shared active bins. |
-| `_sliceBarFactors` | internal | `L383` | `1` | `(fac, keep) -> _BarAcousticFactors` | Zero-rebuild O(N^2) factor slice for instant ghost-pruning trials (~0.05 ms). |
-| `_materializeSpecOutputs` | internal | `L397` | `4` | `(fac, sK, alpha, beta, gamma, gainCurve, vCarryRaw, gammaF) -> tuple[np.ndarray, np.ndarray,...` | - |
-| `_synthesizeFrozenRawSpec` | internal | `L421` | `4` | `(barNotes, barStartSec, tBar, multiBasis, cqtCfg, gammaF, hfCurve, tplCache, hallProfile) ->...` | Build raw `(vDryRaw, vTailRaw, vHallRaw)` at nominal `s == 1.0` without computing Gram blocks. |
-| `_resolveFrozenWhitenedWeights` | internal | `L441` | `6` | `(weights, diag0, nBins) -> np.ndarray` | - |
-| `evaluateFrozenNuisanceResidual` | **public** | `L456` | `10` | `(barNotes, barStartSec, vObsBar, weights, multiBasis, cqtCfg, hallProfile, frozenState, carr...` | Evaluate un-gameable `r_CQT_frozen` using Pass-1 frozen nuisances and `1/diag0` whitening. |
+| `_hallDecayFromProfile` | internal | `L65` | `1` | `(nBins, frameSec, hallProfile) -> tuple[np.ndarray, np.ndarray]` | Derive per-bin causal hall decay `(gammaF, hfCurve)` from `hallProfile` with dereverb parity. |
+| `_causalExpFilter1d` | internal | `L75` | `3` | `(env, gamma) -> np.ndarray` | Causal first-order exponential hall accumulator along a 1D envelope (C-compiled SciPy). |
+| `_causalExpFilterMatrix` | internal | `L85` | `7` | `(vDry, gammaF) -> np.ndarray` | Causal per-bin exponential hall filter across `[F, T]` using C-compiled `scipy.signal.lfilter`. |
+| `_makeEqGainCurve` | internal | `L101` | `2` | `(nBins, eqTiltDb) -> np.ndarray` | Smooth 1-DOF linear dB tilt across log-frequency CQT bins (cannot absorb single notes). |
+| `_solveSubGramNnls` | internal | `L109` | `2` | `(gSub, bSub) -> np.ndarray` | Solve PSD Gram NNLS via truncated ridge-stabilized eigenfactorization. |
+| `_solveGramNnls3x3` | internal | `L123` | `12` | `(gFull, bFull, yNorm2) -> tuple[float, float, float, float]` | Exact 3x3 Gram NNLS with NaN guard, null-space ridge, and 2x2 re-solve on `coeffs[2] > 1.6`. |
+| `_solveSmallNnls` | internal | `L146` | `3` | `(yW, xDryW, xTailHallW, xCarryW) -> tuple[float, float, float, float]` | Exact 3-var NNLS for `(alphaDry, betaHall, betaCarry)` minimizing Frobenius norm. |
+| `_buildCarryoverMatrix` | internal | `L159` | `4` | `(carryVecIn, gammaF, tBar) -> np.ndarray` | Expand non-negative previous-bar carryover vector `[F]` into decaying `[F, T_bar]` matrix. |
+| `_velocityExtrapolationFactor` | internal | `L171` | `5` | `(dynAnchors, velocity) -> float` | Gentle physical velocity scaling relative to sorted calibrated dynamic anchors. |
+| `_fallbackSameInstrumentLayer` | internal | `L186` | `7` | `(multiBasis, instrumentId, midiPitch) -> tuple[np.ndarray, np.ndarray, float] \| None` | Fallback to any other calibrated layer of the exact same `instrumentId` (preferring `mf`). |
+| `_interpolateCalibratedTemplate` | internal | `L202` | `11` | `(multiBasis, instrumentId, midiPitch, velocity) -> tuple[np.ndarray, np.ndarray, float] \| None` | Return instrument-isolated loudness-calibrated `(uSPhys, uTPhys, tailDecaySec)`. |
+| `_resolveNoteTemplateForSpec` | internal | `L235` | `13` | `(note, multiBasis, cqtCfg, hfCurve, tplCache, hallProfile) -> tuple[np.ndarray, np.ndarray,...` | Resolve instrument-isolated template (piano hand fallback only) with hall-aware `tplCache` key. |
+| `_computeNoteEnvelopes` | internal | `L269` | `12` | `(note, barStartSec, tBar, fsec, tailDecaySec, gammaF, cqtCfg) -> tuple[int, int, np.ndarray,...` | Compute `(f0, f1, eDry, eTail, eHall)` guarding out-of-bar notes, orchestra sustain, and release reverb. |
+| `_buildBarFactors` | internal | `L304` | `9` | `(barNotes, barStartSec, tBar, yW, weights, gainCurve, multiBasis, cqtCfg, hallProfile, gamma...` | Construct factorized rank-1 dry/tail/hall matrices and Hadamard Gram blocks for a bar. |
+| `_evaluateBarState` | internal | `L354` | `2` | `(s, fac, yW, vCarryW) -> tuple[float, float, float, float, np.ndarray, np.ndarray]` | Evaluate weighted residual + exact 3-var NNLS `(alpha, beta, gamma)` for state `s`. |
+| `_fitBarEqTiltDb` | internal | `L367` | `8` | `(vObsBar, vHatUnweighted, weights, maxTiltDb) -> float` | Estimate exact 1-DOF linear dB spectral tilt (`y_f = tiltDb * u_f + c`) over shared active bins. |
+| `_sliceBarFactors` | internal | `L393` | `1` | `(fac, keep) -> _BarAcousticFactors` | Zero-rebuild O(N^2) factor slice for instant ghost-pruning trials (~0.05 ms). |
+| `_materializeSpecOutputs` | internal | `L407` | `4` | `(fac, sK, alpha, beta, gamma, gainCurve, vCarryRaw, gammaF) -> tuple[np.ndarray, np.ndarray,...` | - |
+| `_synthesizeFrozenRawSpec` | internal | `L431` | `4` | `(barNotes, barStartSec, tBar, multiBasis, cqtCfg, gammaF, hfCurve, tplCache, hallProfile) ->...` | Build raw `(vDryRaw, vTailRaw, vHallRaw)` at nominal `s == 1.0` without computing Gram blocks. |
+| `_resolveFrozenWhitenedWeights` | internal | `L451` | `6` | `(weights, diag0, nBins) -> np.ndarray` | - |
+| `evaluateFrozenNuisanceResidual` | **public** | `L466` | `10` | `(barNotes, barStartSec, vObsBar, weights, multiBasis, cqtCfg, hallProfile, frozenState, carr...` | Evaluate un-gameable `r_CQT_frozen` using Pass-1 frozen nuisances and `1/diag0` whitening. |
 
 ### `engine/synthesis/BusRobGate.py`
 

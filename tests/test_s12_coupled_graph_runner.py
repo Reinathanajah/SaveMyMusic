@@ -57,9 +57,9 @@ def _makeBarFootprintNode(noteCount: int, startSec: float = 0.0, endSec: float =
 
 
 def test_12wave_dag_single_writer_zero_hazards_and_32_partition() -> None:
-    """Static SSA proof: 12 waves, 15/9/8=32 partition, 0 RAW/WAR/WAW hazards across all slots."""
+    """Static SSA proof: 11 active waves (ghost Wave 9 purged), 15/9/8=32 partition, 0 RAW/WAR/WAW hazards."""
     summary = validateTwelveWaveDag(TWELVE_WAVE_SPECS)
-    assert summary.waves == 12
+    assert summary.waves == 11
     assert summary.globalCount == 15
     assert summary.perLineCount == 9
     assert summary.hybridCount == 8
@@ -269,9 +269,9 @@ def test_b5_04_t5_fusion_single_writer_wave2_and_frozen_summary(tmp_path: Path) 
     from engine.coupled.StateTensor import T5FusionSummary
 
     w2 = TWELVE_WAVE_SPECS[1]
-    w5 = TWELVE_WAVE_SPECS[4]
+    w6 = TWELVE_WAVE_SPECS[5]
     assert "t5Fusion" in w2.writesSlots, f"Wave 2 must own t5Fusion write: {w2}"
-    assert "t5Fusion" not in w5.writesSlots and "t5Fusion" in w5.readsSlots, f"Wave 5 must read (not write) t5Fusion: {w5}"
+    assert "t5Fusion" not in w6.writesSlots and "t5Fusion" in w6.readsSlots, f"Wave 6 must read (not write) t5Fusion: {w6}"
     dag = validateTwelveWaveDag(TWELVE_WAVE_SPECS)
     assert dag.rawHazards == 0 and dag.warHazards == 0 and dag.wawHazards == 0
 

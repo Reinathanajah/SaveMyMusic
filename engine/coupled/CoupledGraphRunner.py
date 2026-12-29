@@ -105,14 +105,13 @@ TWELVE_WAVE_SPECS: tuple[WaveSpec, ...] = (
     WaveSpec(2, "frontend_decode_and_cache", ("A3", "A4", "A8", "A14", "A17"), ("audioMeta", "hotSpectralDb", "structurePre", "routingPlan"), ("transkunCache", "yourmt3Cache", "posteriors", "t5Fusion"), ("R2", "R3", "R12", "R14", "R15")),
     WaveSpec(3, "beat_clock_and_bus_baseline", ("A5", "A6", "A24", "A25"), ("audioMeta", "hotSpectralDb", "structurePre", "posteriors"), ("beatClockLedger", "busBaseline"), ("R1", "R15", "R16")),
     WaveSpec(4, "articulation_mixer_form", ("A7", "A10", "A11", "A15", "A16", "A20"), ("audioMeta", "hotSpectralDb", "routingPlan", "beatClockLedger", "busBaseline"), ("ornamentLedger", "mixerSolution", "motifLedger"), ("R6", "R15")),
-    WaveSpec(5, "dual_band_and_global_controller", ("A9", "A12", "A13", "A26"), ("hotSpectralDb", "routingPlan", "beatClockLedger", "ornamentLedger", "mixerSolution", "motifLedger", "t5Fusion"), ("excCurveLDyn",), ("R8", "R11", "R14", "R15")),
-    WaveSpec(6, "conductor_rtree_and_dna_bridge", ("A18", "A19", "A27"), ("routingPlan", "beatClockLedger", "ornamentLedger", "motifLedger", "mixerSolution"), ("dnaPrior",), ("R7", "R15")),
+    WaveSpec(5, "dna_bridge_prior", ("A27",), ("routingPlan", "beatClockLedger", "ornamentLedger", "motifLedger", "mixerSolution"), ("dnaPrior",), ("R7", "R15")),
+    WaveSpec(6, "dual_band_global_controller_and_conductor", ("A9", "A12", "A13", "A18", "A19", "A26"), ("hotSpectralDb", "routingPlan", "beatClockLedger", "ornamentLedger", "mixerSolution", "motifLedger", "t5Fusion", "dnaPrior"), ("excCurveLDyn",), ("R8", "R11", "R14", "R15")),
     WaveSpec(7, "hybrid_ropetree_ms4_residuals", ("A28", "A29"), ("hotSpectralDb", "beatClockLedger", "dnaPrior", "busBaseline"), ("ropeResidualOverrides",), ("R4", "R5", "R15", "R16")),
     WaveSpec(8, "eigen_newton_and_dna_judge", ("A30",), ("hotSpectralDb", "routingPlan", "ornamentLedger", "dnaPrior", "ropeResidualOverrides"), ("eigenReport",), ("R4", "R5", "R15")),
-    WaveSpec(9, "byok_symbolic_refiner", ("A31",), ("dnaPrior", "eigenReport"), (), ("R4",)),
-    WaveSpec(10, "track_a_commit_and_urtext", ("A32",), ("routingPlan", "beatClockLedger", "ornamentLedger", "motifLedger", "excCurveLDyn", "dnaPrior", "eigenReport"), ("symbolicRegimeLedger", "trackAPreQuant"), ("R10",)),
-    WaveSpec(11, "engraving_and_dual_export", (), ("trackAPreQuant", "beatClockLedger", "ornamentLedger", "motifLedger", "excCurveLDyn", "symbolicRegimeLedger"), (), ("R10",)),
-    WaveSpec(12, "heatmap_audit_and_result", (), ("mixerSolution", "eigenReport", "trackAPreQuant"), (), ()),
+    WaveSpec(9, "track_a_commit_and_urtext", ("A31", "A32"), ("routingPlan", "beatClockLedger", "ornamentLedger", "motifLedger", "excCurveLDyn", "dnaPrior", "eigenReport"), ("symbolicRegimeLedger", "trackAPreQuant"), ("R10",)),
+    WaveSpec(10, "engraving_and_dual_export", (), ("trackAPreQuant", "beatClockLedger", "ornamentLedger", "motifLedger", "excCurveLDyn", "symbolicRegimeLedger"), (), ("R10",)),
+    WaveSpec(11, "heatmap_audit_and_result", (), ("mixerSolution", "eigenReport", "trackAPreQuant"), (), ()),
 )
 
 
@@ -128,9 +127,9 @@ def _validateFeaturePartition(specs: tuple[WaveSpec, ...]) -> tuple[int, int, in
 
 
 def validateTwelveWaveDag(specs: tuple[WaveSpec, ...] = TWELVE_WAVE_SPECS) -> DagAuditSummary:
-    """Statically verify the 12-Wave DAG for exact 15/9/8 partition and 0 RAW/WAR/WAW hazards."""
-    if len(specs) != 12 or [w.waveId for w in specs] != list(range(1, 13)):
-        raise ValueError("TWELVE_WAVE_SPECS must contain sequential waveIds 1..12")
+    """Statically verify the coupled wave DAG for exact 15/9/8 partition and 0 RAW/WAR/WAW hazards."""
+    if not specs or [w.waveId for w in specs] != list(range(1, len(specs) + 1)):
+        raise ValueError("Wave specs must contain sequential waveIds 1..N")
     gCnt, pCnt, hCnt = _validateFeaturePartition(specs)
     writeWave: dict[str, int] = {}
     readWaves: dict[str, list[int]] = {}
@@ -223,11 +222,11 @@ def _capturePipelineBusBaseline(
     _commitSlotIfUnwritten(stateTensor, "busBaseline", "DualClockBus", stateTensor.busBaseline)
 
 
-def _runWave4And5(
+def _runWave4ArticulationMixerForm(
     stateTensor: StateTensor, graph: CandidateNoteGraph, fe: Any, structure: StructureMap,
-    hotDb: HotSpectralDB | None, audio: np.ndarray, sr: int, preset: Any,
+    hotDb: HotSpectralDB | None, audio: np.ndarray, preset: Any,
     store: DeTailStore, hallProf: Any, routingPlan: Any, cfg: EngineConfig, effectiveDynKey: str,
-) -> tuple[CandidateNoteGraph, Any, Any, list[Any]]:
+) -> tuple[CandidateNoteGraph, Any, list[Any]]:
     planEff = stateTensor.readSlot("routingPlan", "DynamicMixerSolver") if "routingPlan" in stateTensor.slots else routingPlan
     barBoundsW4 = None
     if "beatClockLedger" in stateTensor.slots:
@@ -261,7 +260,15 @@ def _runWave4And5(
     formMarkers, octaveShifts = analyzeMusicalForm(graph=graph, preset=preset, stateTensor=stateTensor)
     _commitSlotIfUnwritten(stateTensor, "motifLedger", "FormAnalyzer", stateTensor.motifLedger)
     graph = graph.model_copy(update={"formMarkers": formMarkers, "octaveShifts": octaveShifts})
+    return graph, mixerSol, residualBars
 
+
+def _runWave6DualBandAndController(
+    stateTensor: StateTensor, graph: CandidateNoteGraph, fe: Any, structure: StructureMap,
+    hotDb: HotSpectralDB | None, audio: np.ndarray, sr: int, preset: Any,
+    hallProf: Any, routingPlan: Any, cfg: EngineConfig, mixerSol: Any,
+) -> tuple[CandidateNoteGraph, Any, Any]:
+    planEff = stateTensor.readSlot("routingPlan", "GlobalController") if "routingPlan" in stateTensor.slots else routingPlan
     if hotDb is not None:
         graph, _ = applyDualBandPerNoteInterpolation(
             graph=graph, hotDb=hotDb, audio=audio, sampleRate=sr, cqtCfg=cfg.cqt,
@@ -273,7 +280,11 @@ def _runWave4And5(
         graph=graph, audio=audio, preset=preset, sampleRate=sr, hallProfile=hallProf,
         stateTensor=stateTensor, mixerSolution=mixerSol,
     )
-    return graph, mixerSol, sphereProf, residualBars
+    graph, conductorReport = runConductorPass(
+        graph=graph, preset=preset, structure=structure, cfg=cfg.conductor,
+        enableCircle2FamilyPromotion=planEff.enableRtreeCircle2FamilyPromotion,
+    )
+    return graph, sphereProf, conductorReport
 
 
 def _runWave7HybridRopetree(
@@ -446,14 +457,9 @@ def runCoupled12WaveGraph(
             _capturePipelineBusBaseline(
                 stateTensor, graph, structure, hotDb, preset, store, hallProf, syncedCfg, codecProfile
             )
-            graph, mixerSol, sphereProf, residualBars = _runWave4And5(
-                stateTensor, graph, fe, structure, hotDb, audio, sr, preset, store,
+            graph, mixerSol, residualBars = _runWave4ArticulationMixerForm(
+                stateTensor, graph, fe, structure, hotDb, audio, preset, store,
                 hallProf, routingPlan, syncedCfg, effectiveDynKey,
-            )
-
-            graph, conductorReport = runConductorPass(
-                graph=graph, preset=preset, structure=structure, cfg=syncedCfg.conductor,
-                enableCircle2FamilyPromotion=routingPlan.enableRtreeCircle2FamilyPromotion,
             )
             dnaOut = runDnaBridgeStage(
                 graph=graph, preset=preset, prior=prior, cfg=syncedCfg, audio=audio, sr=sr,
@@ -463,6 +469,10 @@ def runCoupled12WaveGraph(
             with _managedStore(dnaOut.universeStore):
                 stateTensor.commitSlot("dnaPrior", "DNASolver", dnaOut.songDna)
                 graph, prior = dnaOut.graph, dnaOut.prior
+                graph, sphereProf, conductorReport = _runWave6DualBandAndController(
+                    stateTensor, graph, fe, structure, hotDb, audio, sr, preset,
+                    hallProf, routingPlan, syncedCfg, mixerSol,
+                )
 
                 isNeuralMode = fe.soloPianoMode or fe.neuralOrchMode
                 graph, residualBars, meanSliceRes, itersDone, ms4Specs = _runWave7HybridRopetree(

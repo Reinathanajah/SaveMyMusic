@@ -48,9 +48,9 @@ def _makeGraph(notes: list[NoteEvent]) -> CandidateNoteGraph:
 
 
 def test_fx10_3_validate_twelve_wave_dag_war_and_unregistered_read() -> None:
-    """[FX10.3] validateTwelveWaveDag must detect WAR hazards and reject unregistered read slots while keeping 12-wave 15/9/8 intact."""
+    """[FX10.3] validateTwelveWaveDag must detect WAR hazards and reject unregistered read slots while keeping 11-wave 15/9/8 intact."""
     clean = validateTwelveWaveDag(TWELVE_WAVE_SPECS)
-    assert clean.waves == 12
+    assert clean.waves == 11
     assert (clean.globalCount, clean.perLineCount, clean.hybridCount) == (15, 9, 8)
     assert (clean.rawHazards, clean.warHazards, clean.wawHazards) == (0, 0, 0)
 
@@ -307,7 +307,7 @@ def test_rf16_r2_17_r2_18_r2_19_motif_ledger_refresh_ssot_bars_codec_bw_cqtcfg_a
         _capturePipelineBusBaseline,
         _refreshPostRefinementArtifacts,
         _resolveCodecBandwidthHz,
-        _runWave4And5,
+        _runWave4ArticulationMixerForm,
     )
     from engine.coupled.StateTensor import BeatClockLedger, MotifLedger
 
@@ -357,9 +357,9 @@ def test_rf16_r2_17_r2_18_r2_19_motif_ledger_refresh_ssot_bars_codec_bw_cqtcfg_a
         z4.commitSlot("routingPlan", "RoutingPolicy", SimpleNamespace(enableLsqMultitrackMixer=False, enablePedalDemudder=False, model_dump=lambda: {}))
         z4.commitSlot("beatClockLedger", "BeatTracker", BeatClockLedger())
         z4.commitSlot("busBaseline", "DualClockBus", {})
-        _runWave4And5(
+        _runWave4ArticulationMixerForm(
             z4, gWave4, staleFe, _makeStructure(tmp_path / "a.wav"), None,
-            np.zeros(44100, dtype=np.float32), 44100, preset, SimpleNamespace(),  # type: ignore[arg-type]
+            np.zeros(44100, dtype=np.float32), preset, SimpleNamespace(),  # type: ignore[arg-type]
             SimpleNamespace(rt60Sec=0.2), z4.slots["routingPlan"], EngineConfig(preset="solo_piano"), "mf",
         )
         assert seenArtNotes == [77], f"Wave 4 used stale fe.refinedNotes instead of graph.notes: {seenArtNotes}"

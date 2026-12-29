@@ -62,6 +62,16 @@ def _hallDecayPerBin(
     return np.exp(-float(frameSec) / tauF), hfCurve
 
 
+def _hallDecayFromProfile(
+    nBins: int,
+    frameSec: float,
+    hallProfile: HallAcousticProfile,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Derive per-bin causal hall decay `(gammaF, hfCurve)` from `hallProfile` with dereverb parity."""
+    derevFrac = float(getattr(hallProfile, "alreadyDereverbedFraction", 0.0))
+    return _hallDecayPerBin(nBins, frameSec, hallProfile.rt60Sec, hallProfile.hfDampingRatio, derevFrac)
+
+
 def _causalExpFilter1d(env: np.ndarray, gamma: float) -> np.ndarray:
     """Causal first-order exponential hall accumulator along a 1D envelope (C-compiled SciPy)."""
     if len(env) == 0:
@@ -467,8 +477,7 @@ def evaluateFrozenNuisanceResidual(
         raise ValueError(f"Dimension mismatch in evaluateFrozenNuisanceResidual: F={F}, weights={len(weights)}, gain={len(gainCurve)}, carry={len(carryIn)}")
     if not (np.all(np.isfinite(vObsBar)) and np.all(np.isfinite(weights))):
         raise ValueError("vObsBar and weights must contain only finite values in evaluateFrozenNuisanceResidual")
-    derevFrac = float(getattr(hallProfile, "alreadyDereverbedFraction", 0.0))
-    gammaF, hfCurve = _hallDecayPerBin(F, cqtCfg.frameDurationSec, hallProfile.rt60Sec, hallProfile.hfDampingRatio, derevFrac)
+    gammaF, hfCurve = _hallDecayFromProfile(F, cqtCfg.frameDurationSec, hallProfile)
     vCarryRaw = _buildCarryoverMatrix(carryIn, gammaF, tBar)
     vDryRaw, vTailRaw, vHallRaw = _synthesizeFrozenRawSpec(
         barNotes, barStartSec, tBar, multiBasis, cqtCfg, gammaF, hfCurve, tplCache, hallProfile

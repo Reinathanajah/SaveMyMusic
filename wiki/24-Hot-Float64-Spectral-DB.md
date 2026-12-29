@@ -33,8 +33,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`EigenModels.py, HotSpectralDB.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 10`, `Community 32`, `Community 57`, `Community 63`, `Community 149`, `Community 215`
-- **Live AST Footprint**: `34` Graphify symbol nodes, `445` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 6`, `Community 10`, `Community 32`, `Community 37`, `Community 57`, `Community 63`, `Community 86`, `Community 149`, `Community 215`
+- **Live AST Footprint**: `34` Graphify symbol nodes, `449` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -89,10 +89,10 @@ flowchart LR
 | `engine/synthesis/BusFeatureExtract.py` | `7` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/spectral/DamperOffsetRefiner.py` | `6` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
 | `engine/spectral/GaussNewtonSolver.py` | `6` | [25-Continuous-Gauss-Newton-Optimizer](25-Continuous-Gauss-Newton-Optimizer.md) |
+| `engine/coupled/CoupledGraphRunner.py` | `5` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/coupled/DampedBeliefReinforcement.py` | `5` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/spectral/DualBandInterpolator.py` | `5` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
 | `engine/synthesis/BusInnerSolver.py` | `5` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
-| `engine/coupled/CoupledGraphRunner.py` | `4` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/ropetree/HybridRefiner.py` | `4` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 | `engine/synthesis/BusDiscreteRefiner.py` | `4` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
 | `engine/PipelineRMSExport.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
@@ -133,6 +133,7 @@ flowchart LR
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
 | `tests/test_slice_candidate_proposer_unit.py` | `3` |
+| `tests/test_w1_foundation_and_physics_parity.py` | `3` |
 | `tests/test_bus_inner_solver_unit.py` | `2` |
 | `tests/test_bus_outer_loop_unit.py` | `2` |
 | `tests/test_urtext_arbitrator_unit.py` | `2` |
@@ -143,7 +144,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/spectral/EigenModels.py` | `engine.spectral.EigenModels` | `212` | `8` | `C63` | `123` | `0` | `5` | `0` / `3` |
-| `engine/spectral/HotSpectralDB.py` | `engine.spectral.HotSpectralDB` | `528` | `13` | `C32` | `322` | `8` | `1` | `2` / `7` |
+| `engine/spectral/HotSpectralDB.py` | `engine.spectral.HotSpectralDB` | `528` | `13` | `C32` | `326` | `8` | `1` | `2` / `7` |
 
 ### `engine/spectral/EigenModels.py`
 

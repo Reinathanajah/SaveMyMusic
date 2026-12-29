@@ -29,7 +29,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `3` module(s) (`HandAnatomyCosts.py, NeuralHandPrior.py, PianoHandSplitter.py`)
-- **Graphify Community Membership**: `Community 7`, `Community 44`, `Community 82`, `Community 121`
+- **Graphify Community Membership**: `Community 44`, `Community 82`, `Community 121`
 - **Live AST Footprint**: `65` Graphify symbol nodes, `498` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -109,7 +109,7 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/spectral/HandAnatomyCosts.py` | `engine.spectral.HandAnatomyCosts` | `275` | `15` | `C44` | `131` | `0` | `0` | `0` / `19` |
 | `engine/spectral/NeuralHandPrior.py` | `engine.spectral.NeuralHandPrior` | `376` | `12` | `C82` | `125` | `13` | `2` | `4` / `8` |
-| `engine/spectral/PianoHandSplitter.py` | `engine.spectral.PianoHandSplitter` | `547` | `14` | `C121` | `242` | `0` | `0` | `2` / `27` |
+| `engine/spectral/PianoHandSplitter.py` | `engine.spectral.PianoHandSplitter` | `547` | `14` | `C44` | `242` | `0` | `0` | `2` / `27` |
 
 ### `engine/spectral/HandAnatomyCosts.py`
 

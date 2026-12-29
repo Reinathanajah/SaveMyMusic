@@ -25,7 +25,7 @@ from engine.synthesis.BusOuterLoop import _buildBusReport, _normalizeBarBounds
 from engine.synthesis.BusPhysics import (
     _buildCarryoverMatrix,
     _evaluateBarState,
-    _hallDecayPerBin,
+    _hallDecayFromProfile,
     _midiToCqtBin,
 )
 
@@ -77,7 +77,10 @@ def _bassSteadyCombLift(hotDb: HotSpectralDB, midiPitch: int, onsetSec: float, o
         return 0.0
     m0 = max(0, min(steady.shape[1] - 1, int(round(onsetSec / mSec))))
     m1 = max(m0 + 1, min(steady.shape[1], int(round(offsetSec / mSec))))
-    eWin = np.maximum(0.0, np.nan_to_num(np.mean(steady[:, m0:m1], axis=1).astype(np.float64), nan=0.0))
+    sliceSteady = steady[:, m0:m1]
+    if not np.all(np.isfinite(sliceSteady)):
+        raise ValueError("Non-finite pitchSteadyMagH1 in _bassSteadyCombLift")
+    eWin = np.maximum(0.0, np.mean(sliceSteady, axis=1).astype(np.float64))
     eTgt = float(eWin[pIdx])
     if eTgt <= max(1e-5, 0.005 * float(getattr(hotDb, "_globalH1P95", 0.0))):
         return 0.0
@@ -229,7 +232,7 @@ def extractBusNoteFeatures(
     fsec = float(cqtCfg.frameDurationSec)
     normBounds = _normalizeBarBounds(barBounds)
     onsetBarMap, activeBarMap, noteValidMask = _mapNoteIndicesToBars(notes, normBounds)
-    gammaF, _ = _hallDecayPerBin(F, fsec, hallProfile.rt60Sec, hallProfile.hfDampingRatio)
+    gammaF, _ = _hallDecayFromProfile(F, fsec, hallProfile)
 
     carryVec = np.zeros(F, dtype=np.float64)
     traces: list[BusBarTrace] = []

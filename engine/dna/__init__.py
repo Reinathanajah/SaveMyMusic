@@ -42,7 +42,6 @@ if TYPE_CHECKING:
     )
     from engine.dna.DNABridge import (
         adaptPriorToDna,
-        applyDnaConductorReinforcement,
         isProtectedNoteOvercorrection,
     )
     from engine.dna.DNASolver import (
@@ -127,7 +126,6 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "parseExternalMidiToGraph": ("engine.dna.CorpusBuilder", "parseExternalMidiToGraph"),
     "parseExternalMusicxmlToGraph": ("engine.dna.CorpusBuilder", "parseExternalMusicxmlToGraph"),
     "adaptPriorToDna": ("engine.dna.DNABridge", "adaptPriorToDna"),
-    "applyDnaConductorReinforcement": ("engine.dna.DNABridge", "applyDnaConductorReinforcement"),
     "isProtectedNoteOvercorrection": ("engine.dna.DNABridge", "isProtectedNoteOvercorrection"),
     "BarDNAResult": ("engine.dna.DNASolver", "BarDNAResult"),
     "BarPairMatch": ("engine.dna.DNASolver", "BarPairMatch"),

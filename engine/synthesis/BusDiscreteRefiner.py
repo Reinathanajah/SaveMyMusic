@@ -27,6 +27,7 @@ from engine.synthesis.BusPhysics import (
     _buildBarFactors,
     _buildCarryoverMatrix,
     _evaluateBarState,
+    _hallDecayFromProfile,
     _hallDecayPerBin,
     _makeEqGainCurve,
     _materializeSpecOutputs,
@@ -123,9 +124,7 @@ class _RefineContext:
     def evalCandidate(self, candNotes: list[NoteEvent]) -> _InnerSolveResult:
         if self.solveCandidateFn is not None:
             return self.solveCandidateFn(candNotes)
-        gammaF, hfCurve = _hallDecayPerBin(
-            self.F, self.fsec, self.hallProfile.rt60Sec, self.hallProfile.hfDampingRatio
-        )
+        gammaF, hfCurve = _hallDecayFromProfile(self.F, self.fsec, self.hallProfile)
         fac = _buildBarFactors(
             candNotes, self.barStartSec, self.tBar, self.yW, self.weights, self.gainCurve,
             self.multiBasis, self.cqtCfg, hallProfile=self.hallProfile,
@@ -446,7 +445,7 @@ def _refineDirtyBarDiscrete(
     notes = [n.model_copy() for n in barNotes]
     if tBar == 0 or not np.all(np.isfinite(vObsBar)):
         return notes, solveCur, 0, 0, 0
-    gammaF, _ = _hallDecayPerBin(F, cqtCfg.frameDurationSec, hallProfile.rt60Sec, hallProfile.hfDampingRatio)
+    gammaF, _ = _hallDecayFromProfile(F, cqtCfg.frameDurationSec, hallProfile)
     gainCurve = calGainCurve * _makeEqGainCurve(F, solveCur.eqTiltDb)
     vCarryRaw = _buildCarryoverMatrix(carryVecIn, gammaF, tBar)
     ctx = _RefineContext(

@@ -22,8 +22,8 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `3` module(s) (`BusFeatureExtract.py, BusGramSolver.py, BusInnerSolver.py`)
-- **Graphify Community Membership**: `Community 86`, `Community 101`
-- **Live AST Footprint**: `26` Graphify symbol nodes, `388` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 86`, `Community 95`, `Community 101`, `Community 169`
+- **Live AST Footprint**: `26` Graphify symbol nodes, `395` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -40,7 +40,7 @@ flowchart LR
   end
   subgraph Downstream["Downstream Dependencies"]
     DN_engine_synthesis_BusModels_py["BusModels.py (44)"]
-    DN_engine_synthesis_BusPhysics_py["BusPhysics.py (38)"]
+    DN_engine_synthesis_BusPhysics_py["BusPhysics.py (39)"]
     DN_engine_Config_py["Config.py (16)"]
     DN_engine_Schema_py["Schema.py (16)"]
     DN_engine_spectral_HotSpectralDB_py["HotSpectralDB.py (12)"]
@@ -58,8 +58,8 @@ flowchart LR
   OW_engine_synthesis_BusGramSolver_py --> DN_engine_synthesis_BusPhysics_py
   UP_engine_synthesis_BusOuterLoop_py --> OW_engine_synthesis_BusInnerSolver_py
   OW_engine_synthesis_BusFeatureExtract_py --> OW_engine_synthesis_BusInnerSolver_py
-  OW_engine_synthesis_BusInnerSolver_py --> DN_engine_synthesis_BusModels_py
   OW_engine_synthesis_BusInnerSolver_py --> DN_engine_synthesis_BusPhysics_py
+  OW_engine_synthesis_BusInnerSolver_py --> DN_engine_synthesis_BusModels_py
   OW_engine_synthesis_BusInnerSolver_py --> DN_engine_Schema_py
   OW_engine_synthesis_BusInnerSolver_py --> DN_engine_Config_py
   OW_engine_synthesis_BusInnerSolver_py --> DN_engine_ingress_HallReverb_py
@@ -78,7 +78,7 @@ flowchart LR
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/synthesis/BusModels.py` | `44` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
-| `engine/synthesis/BusPhysics.py` | `38` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/synthesis/BusPhysics.py` | `39` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/Config.py` | `16` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/Schema.py` | `16` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/spectral/HotSpectralDB.py` | `12` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
@@ -98,6 +98,7 @@ flowchart LR
 |---|---:|
 | `tests/test_bus_feature_extract_unit.py` | `16` |
 | `tests/test_bus_inner_solver_unit.py` | `10` |
+| `tests/test_w1_foundation_and_physics_parity.py` | `6` |
 | `tests/test_bus_discrete_refiner_unit.py` | `4` |
 | `tests/test_synthesis_lazy_exports.py` | `4` |
 
@@ -105,9 +106,9 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/BusFeatureExtract.py` | `engine.synthesis.BusFeatureExtract` | `305` | `14` | `C86` | `126` | `0` | `0` | `4` / `4` |
-| `engine/synthesis/BusGramSolver.py` | `engine.synthesis.BusGramSolver` | `218` | `11` | `C101` | `86` | `0` | `0` | `0` / `7` |
-| `engine/synthesis/BusInnerSolver.py` | `engine.synthesis.BusInnerSolver` | `337` | `12` | `C101` | `176` | `0` | `0` | `2` / `7` |
+| `engine/synthesis/BusFeatureExtract.py` | `engine.synthesis.BusFeatureExtract` | `308` | `14` | `C86` | `127` | `0` | `0` | `4` / `4` |
+| `engine/synthesis/BusGramSolver.py` | `engine.synthesis.BusGramSolver` | `218` | `11` | `C95` | `86` | `0` | `0` | `0` / `7` |
+| `engine/synthesis/BusInnerSolver.py` | `engine.synthesis.BusInnerSolver` | `338` | `12` | `C101` | `182` | `0` | `0` | `2` / `7` |
 
 ### `engine/synthesis/BusFeatureExtract.py`
 
@@ -117,12 +118,12 @@ flowchart LR
 |---|---|---:|---:|---|---|
 | `_mapNoteIndicesToBars` | internal | `L33` | `12` | `(notes, barBounds) -> tuple[dict[int, list[int]], dict[int, list[int]], np.ndarray]` | Map non-advisory note indices to onset bars and cross-bar active bars. |
 | `_computeGaugeScale` | internal | `L58` | `5` | `(solve, yW, vCarryW) -> float` | Compute dimensionless bilinear gauge normalization factor `\\|\\|a,b\\|\\| / \\|\\|a_nom,b_nom\\|\\|`. |
-| `_bassSteadyCombLift` | internal | `L68` | `11` | `(hotDb, midiPitch, onsetSec, offsetSec) -> float` | - |
-| `_fillBarNoteFeatures` | internal | `L90` | `14` | `(feats, notes, idxs, bS, f0G, vObsBar, solve, dResBar, hotDb, cqtCfg, weights, tuningCents,...` | Populate `[N, 6]` codec-weighted, tuning-aligned, gauge-invariant Bus note features for one bar. |
-| `extractBusNoteFeatures` | **public** | `L164` | `1` | `(notes, hotDb, multiBasis, barBounds, hallProfile, cqtCfg, codecProfile, empiricalWeights, c...` | - |
-| `extractBusNoteFeatures` | **public** | `L180` | `1` | `(notes, hotDb, multiBasis, barBounds, hallProfile, cqtCfg, codecProfile, empiricalWeights, c...` | - |
-| `extractBusNoteFeatures` | **public** | `L196` | `11` | `(notes, hotDb, multiBasis, barBounds, hallProfile, cqtCfg, codecProfile, empiricalWeights, c...` | Stateless Bus feature extractor returning `(busFeats [N, 6] float32, report[, noteValidMask])`: |
-| `computeBusSelfSupervisedTargets` | **public** | `L266` | `3` | `(notes, hotDb, multiBasis, barBounds, hallProfile, cqtCfg, codecProfile, empiricalWeights, c...` | Physics-derived self-supervised acoustic consistency targets with explicit `note_valid_mask`. |
+| `_bassSteadyCombLift` | internal | `L68` | `12` | `(hotDb, midiPitch, onsetSec, offsetSec) -> float` | - |
+| `_fillBarNoteFeatures` | internal | `L93` | `14` | `(feats, notes, idxs, bS, f0G, vObsBar, solve, dResBar, hotDb, cqtCfg, weights, tuningCents,...` | Populate `[N, 6]` codec-weighted, tuning-aligned, gauge-invariant Bus note features for one bar. |
+| `extractBusNoteFeatures` | **public** | `L167` | `1` | `(notes, hotDb, multiBasis, barBounds, hallProfile, cqtCfg, codecProfile, empiricalWeights, c...` | - |
+| `extractBusNoteFeatures` | **public** | `L183` | `1` | `(notes, hotDb, multiBasis, barBounds, hallProfile, cqtCfg, codecProfile, empiricalWeights, c...` | - |
+| `extractBusNoteFeatures` | **public** | `L199` | `11` | `(notes, hotDb, multiBasis, barBounds, hallProfile, cqtCfg, codecProfile, empiricalWeights, c...` | Stateless Bus feature extractor returning `(busFeats [N, 6] float32, report[, noteValidMask])`: |
+| `computeBusSelfSupervisedTargets` | **public** | `L269` | `3` | `(notes, hotDb, multiBasis, barBounds, hallProfile, cqtCfg, codecProfile, empiricalWeights, c...` | Physics-derived self-supervised acoustic consistency targets with explicit `note_valid_mask`. |
 
 ### `engine/synthesis/BusGramSolver.py`
 
@@ -146,15 +147,15 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_validateSpectralInputs` | internal | `L43` | `7` | `(vObsBar, weights, carryIn, calCurve) -> tuple[int, int]` | Validate `[F, T]` observation and `[F]` vectors for shape parity and finiteness. |
-| `_solveInnerKrasnoselskiiMann` | internal | `L64` | `4` | `(barNotes, barStartSec, vObsBar, carryVecIn, weights, calGainCurve, multiBasis, cqtCfg, hall...` | Core Inner Fast Bus solver implementing Krasnoselskii-Mann `I/2` fixed-point exchange. |
-| `_maybeApplyEqTilt` | internal | `L103` | `8` | `(solve, barNotes, barStartSec, vObsBar, carryIn, weights, calCurve, multiBasis, cqtCfg, hall...` | Optional 1-DOF smooth acoustic EQ tilt fit (computes hall decay & carryover once). |
-| `_computeGaugeScale` | internal | `L149` | `6` | `(solve) -> float` | Normalize bilinear `(k*s, alpha/k, beta/k)` gauge drift back to nominal `s == 1.0`. |
-| `captureFrozenBarNuisance` | **public** | `L160` | `6` | `(measureNumber, barStartSec, barEndSec, solve, carryIn, calGainCurve, baselineJRob) -> Froze...` | Snapshot gauge-normalized Pass-1 frozen nuisance scalars `(alpha0, beta0, gamma0, eq0, diag_0)`. |
-| `_notesDiffer` | internal | `L198` | `3` | `(baseNotes, candNotes) -> bool` | - |
-| `_runDirtyRefinementWithRob` | internal | `L202` | `7` | `(barNotes, solve, measureNumber, barStartSec, barEndSec, f0G, vObsBar, hotDb, carryIn, weigh...` | Run dirty-bar discrete refinement gated by 4-Gate Frozen-Nuisance ROB with atomic rollback. |
-| `_sliceValidatedBarObs` | internal | `L252` | `7` | `(hotDb, barStartSec, barEndSec, fsec) -> tuple[int, np.ndarray]` | Validate bar time bounds and slice `[F, T_bar]` from `hotDb.vCqt`. |
-| `runInnerFastBusBar` | **public** | `L268` | `12` | `(barNotes, measureNumber, barStartSec, barEndSec, hotDb, multiBasis, cqtCfg, hallProfile, we...` | Execute the complete Inner Fast Bus (`I/2` Krasnoselskii-Mann continuous exchange + clean-bar freeze + dirty-bar polar/transient-gated re... |
+| `_validateSpectralInputs` | internal | `L44` | `7` | `(vObsBar, weights, carryIn, calCurve) -> tuple[int, int]` | Validate `[F, T]` observation and `[F]` vectors for shape parity and finiteness. |
+| `_solveInnerKrasnoselskiiMann` | internal | `L65` | `4` | `(barNotes, barStartSec, vObsBar, carryVecIn, weights, calGainCurve, multiBasis, cqtCfg, hall...` | Core Inner Fast Bus solver implementing Krasnoselskii-Mann `I/2` fixed-point exchange. |
+| `_maybeApplyEqTilt` | internal | `L104` | `8` | `(solve, barNotes, barStartSec, vObsBar, carryIn, weights, calCurve, multiBasis, cqtCfg, hall...` | Optional 1-DOF smooth acoustic EQ tilt fit (computes hall decay & carryover once). |
+| `_computeGaugeScale` | internal | `L150` | `6` | `(solve) -> float` | Normalize bilinear `(k*s, alpha/k, beta/k)` gauge drift back to nominal `s == 1.0`. |
+| `captureFrozenBarNuisance` | **public** | `L161` | `6` | `(measureNumber, barStartSec, barEndSec, solve, carryIn, calGainCurve, baselineJRob) -> Froze...` | Snapshot gauge-normalized Pass-1 frozen nuisance scalars `(alpha0, beta0, gamma0, eq0, diag_0)`. |
+| `_notesDiffer` | internal | `L199` | `3` | `(baseNotes, candNotes) -> bool` | - |
+| `_runDirtyRefinementWithRob` | internal | `L203` | `7` | `(barNotes, solve, measureNumber, barStartSec, barEndSec, f0G, vObsBar, hotDb, carryIn, weigh...` | Run dirty-bar discrete refinement gated by 4-Gate Frozen-Nuisance ROB with atomic rollback. |
+| `_sliceValidatedBarObs` | internal | `L253` | `7` | `(hotDb, barStartSec, barEndSec, fsec) -> tuple[int, np.ndarray]` | Validate bar time bounds and slice `[F, T_bar]` from `hotDb.vCqt`. |
+| `runInnerFastBusBar` | **public** | `L269` | `12` | `(barNotes, measureNumber, barStartSec, barEndSec, hotDb, multiBasis, cqtCfg, hallProfile, we...` | Execute the complete Inner Fast Bus (`I/2` Krasnoselskii-Mann continuous exchange + clean-bar freeze + dirty-bar polar/transient-gated re... |
 
 ---
 

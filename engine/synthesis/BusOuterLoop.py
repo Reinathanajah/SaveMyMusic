@@ -22,7 +22,7 @@ from engine.synthesis.BusInnerSolver import captureFrozenBarNuisance, runInnerFa
 from engine.synthesis.BusModels import (
     BusBarTrace, DualClockBusConfig, DualClockBusReport, _InnerSolveResult, resolveRobCodecBandwidthHz,
 )
-from engine.synthesis.BusPhysics import _buildCarryoverMatrix, _causalExpFilterMatrix, _hallDecayPerBin, _solveSmallNnls
+from engine.synthesis.BusPhysics import _buildCarryoverMatrix, _causalExpFilterMatrix, _hallDecayFromProfile, _hallDecayPerBin, _solveSmallNnls
 
 
 def _sliceTimeWindow(events: list[Any], bStart: float, sliceDur: float) -> list[Any]:
@@ -143,7 +143,7 @@ def _evaluateMs4CqtWithHallOperator(
     vObs, vDry = vObsBar[:, :T], vMs4Dry[:, :T]
     if not (np.all(np.isfinite(vObs)) and np.all(np.isfinite(vDry)) and np.all(np.isfinite(weights)) and np.all(np.isfinite(carryVecIn))):
         return float("nan")
-    gammaF, hfCurve = _hallDecayPerBin(F, cqtCfg.frameDurationSec, hallProfile.rt60Sec, hallProfile.hfDampingRatio)
+    gammaF, hfCurve = _hallDecayFromProfile(F, cqtCfg.frameDurationSec, hallProfile)
     vHall = _causalExpFilterMatrix(vDry * hfCurve[:, None], gammaF)
     vCarry = _buildCarryoverMatrix(carryVecIn, gammaF, T)
     wCol = weights[:, None]
@@ -371,7 +371,7 @@ def _runClock2OuterCheckpoint(
         synTuningBins=multiBasis.synTuningBins, exportCfg=exportCfg, musescorePath=musescorePath, ffmpegPath=ffmpegPath,
     )
     ms4ResBefore, surrOrig = {}, {}
-    gammaF, hfCurve = _hallDecayPerBin(F, fsec, hallProfile.rt60Sec, hallProfile.hfDampingRatio)
+    gammaF, hfCurve = _hallDecayFromProfile(F, fsec, hallProfile)
     onesF = np.ones(F, dtype=np.float64)
     for _, m, bS, bE in selected:
         f0G = max(0, min(tTot - 1, int(round(bS / fsec))))

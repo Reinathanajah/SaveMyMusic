@@ -187,6 +187,7 @@ def collectMaestroEntries(maestroDir: Path, split: str = "train") -> list[Paired
             if str(row.get("split", "")).strip() != split:
                 continue
             aud = maestroDir / str(row["audio_filename"])
+            aud = aud if aud.is_file() else aud.with_suffix(".flac")
             mid = maestroDir / str(row["midi_filename"])
             tag = f"{row.get('canonical_composer', '')} {row.get('canonical_title', '')} {aud.name}"
             if isTranskunHoldoutPath(tag) or not (aud.is_file() and mid.is_file()):

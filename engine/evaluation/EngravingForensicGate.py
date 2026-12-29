@@ -8,7 +8,7 @@ from pathlib import Path
 
 from engine.evaluation.ForensicPostAudit import (
     AttackRec,
-    ForensicGateReport,
+    ForensicGateReport as _BaseForensicGateReport,
     ParseState,
     auditKeysAndClefs,
     auditRawDependentGates,
@@ -24,6 +24,13 @@ STEP_DIATONIC: dict[str, int] = {"C": 0, "D": 1, "E": 2, "F": 3, "G": 4, "A": 5,
 _DYN_RANK: dict[str, int] = {"ppp": 1, "pp": 2, "p": 3, "mp": 4, "mf": 5, "f": 6, "ff": 7, "fff": 8}
 _REGIME_WORDS = ("lento", "adagio", "andante", "moderato", "allegro", "vivace", "presto", "a tempo", "tempo i")
 _STD_REST_24 = frozenset({3, 6, 12, 24, 48, 96})
+_CONSONANT_INTERVAL_PCS = frozenset({0, 3, 4, 5, 7, 8, 9})
+
+
+class ForensicGateReport(_BaseForensicGateReport):
+    """Piece-agnostic `E1..E7` + `E3b` forensic audit report + `E8` target bars."""
+
+    brokenChordPairs: int = 0
 
 
 @dataclass
@@ -438,6 +445,61 @@ def _auditSingleMeasure(mEl: ET.Element, mNum: int, st: ParseState, rep: Forensi
     return _finalizeMeasureChecks(mNum, buf, st, rep, isImplicit=isImplicit)
 
 
+def _isConsonantBrokenPair(p1: tuple[int, ...], p2: tuple[int, ...]) -> bool:
+    if not p1 or not p2 or not set(p1).isdisjoint(p2):
+        return False
+    diffs = [abs(a - b) for a in p1 for b in p2]
+    if min(diffs) < 3:
+        return False
+    return any(3 <= d <= 24 and (d % 12) in _CONSONANT_INTERVAL_PCS for d in diffs)
+
+
+def _isUniformBeatRun(clusters: list[tuple[int, int, tuple[int, ...], bool]], sixteenth: int) -> bool:
+    if len(clusters) < 4:
+        return False
+    if not all(clusters[i + 1][0] - clusters[i][0] == clusters[i][1] for i in range(len(clusters) - 1)):
+        return False
+    durs = [c[1] for c in clusters]
+    if max(durs) - min(durs) <= 1:
+        return True
+    return all(len(c[2]) == 1 for c in clusters) and sum(d <= sixteenth for d in durs) >= 3
+
+
+def _countBeatBrokenChordPairs(
+    clusters: list[tuple[int, int, tuple[int, ...], bool]], sixteenth: int,
+) -> int:
+    if len(clusters) < 2 or _isUniformBeatRun(clusters, sixteenth):
+        return 0
+    hits = 0
+    for i in range(len(clusters) - 1):
+        posA, durA, pA, arpA = clusters[i]
+        posB, durB, pB, arpB = clusters[i + 1]
+        if not (arpA or arpB) and durA <= sixteenth and (posB - posA) == durA and durB >= durA:
+            hits += int(_isConsonantBrokenPair(pA, pB))
+    return hits
+
+
+def _auditBrokenChordPairs(st: ParseState, rep: ForensicGateReport) -> None:
+    byStream: dict[tuple[int, int, str], dict[int, list[AttackRec]]] = defaultdict(lambda: defaultdict(list))
+    for att in st.attacks:
+        if not att.isGrace and att.durDiv > 0:
+            byStream[(att.bar, att.staff, att.voice)][att.posDiv].append(att)
+    for (mNum, _, _), posMap in byStream.items():
+        divQ = max(1, st.barDivPerQ.get(mNum, 24))
+        sixteenth = max(1, divQ // 4)
+        byBeat: dict[int, list[tuple[int, int, tuple[int, ...], bool]]] = defaultdict(list)
+        for pos in sorted(posMap):
+            grp = posMap[pos]
+            byBeat[pos // divQ].append((
+                pos,
+                min(a.durDiv for a in grp),
+                tuple(sorted({a.midi for a in grp})),
+                any(a.hasArp for a in grp),
+            ))
+        for clusters in byBeat.values():
+            rep.brokenChordPairs += _countBeatBrokenChordPairs(clusters, sixteenth)
+
+
 def _mergePartState(agg: ParseState, partSt: ParseState) -> None:
     for mNum, flist in partSt.findings.items():
         agg.findings[mNum].extend(flist)
@@ -468,6 +530,7 @@ def evaluateEngravingForensics(xmlPath: Path, rawNotes: list[NoteEvent] | None =
         auditKeysAndClefs(st, rep)
         auditTemposAndOverflows(st, rep)
         auditSpikesAndEchoes(st, rep)
+        _auditBrokenChordPairs(st, rep)
         if rawNotes and pIdx == 0:
             auditRawDependentGates(st, rep, mixedByBar, rawNotes)
         _mergePartState(agg, st)

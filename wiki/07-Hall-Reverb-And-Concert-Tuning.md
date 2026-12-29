@@ -50,8 +50,8 @@ $$
 
 - **Architectural Layer**: **Layer 0: Ingress & Acoustics**
 - **Owned Tree Nodes**: `1` module(s) (`HallReverb.py`)
-- **Graphify Community Membership**: `Community 12`
-- **Live AST Footprint**: `23` Graphify symbol nodes, `474` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 12`, `Community 46`, `Community 174`
+- **Live AST Footprint**: `23` Graphify symbol nodes, `478` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -62,8 +62,8 @@ flowchart LR
     UP_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py (8)"]
     UP_engine_export_AcousticLayer_py["AcousticLayer.py (7)"]
     UP_engine_ingress___init___py["__init__.py (7)"]
+    UP_engine_synthesis_BusPhysics_py["BusPhysics.py (7)"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (6)"]
-    UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (6)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_ingress_HallReverb_py["HallReverb.py"]
@@ -79,8 +79,8 @@ flowchart LR
   UP_engine_synthesis_BusOuterLoop_py --> OW_engine_ingress_HallReverb_py
   UP_engine_ingress___init___py --> OW_engine_ingress_HallReverb_py
   UP_engine_export_AcousticLayer_py --> OW_engine_ingress_HallReverb_py
+  UP_engine_synthesis_BusPhysics_py --> OW_engine_ingress_HallReverb_py
   UP_engine_PipelineFrontend_py --> OW_engine_ingress_HallReverb_py
-  UP_engine_PipelineRMSExport_py --> OW_engine_ingress_HallReverb_py
   OW_engine_ingress_HallReverb_py --> DN_engine_spectral_CQTNMF_py
   OW_engine_ingress_HallReverb_py --> DN_engine_Config_py
   OW_engine_ingress_HallReverb_py --> DN_engine_ingress_CodecProfile_py
@@ -96,11 +96,11 @@ flowchart LR
 | `engine/synthesis/BusOuterLoop.py` | `8` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/export/AcousticLayer.py` | `7` | [53-Virtual-Acoustic-Layer-And-MuseScore-Adapter](53-Virtual-Acoustic-Layer-And-MuseScore-Adapter.md) |
 | `engine/ingress/__init__.py` | `7` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
+| `engine/synthesis/BusPhysics.py` | `7` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/PipelineFrontend.py` | `6` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineRMSExport.py` | `6` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/spectral/NeuralPiano.py` | `6` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
 | `engine/synthesis/BusInnerSolver.py` | `6` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
-| `engine/synthesis/BusPhysics.py` | `6` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/synthesis/BusRobGate.py` | `6` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/evaluation/AudioFlowPolarEvaluator.py` | `5` | [55-Testing-Suite-And-Real-Oracle-Verification](55-Testing-Suite-And-Real-Oracle-Verification.md) |
 | `engine/synthesis/SphereManifold.py` | `5` | [37-Sphere-Emotional-Manifold](37-Sphere-Emotional-Manifold.md) |
@@ -157,7 +157,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ingress/HallReverb.py` | `engine.ingress.HallReverb` | `522` | `13` | `C12` | `474` | `1` | `1` | `6` / `15` |
+| `engine/ingress/HallReverb.py` | `engine.ingress.HallReverb` | `522` | `13` | `C12` | `478` | `1` | `1` | `6` / `15` |
 
 ### `engine/ingress/HallReverb.py`
 
