@@ -56,7 +56,7 @@ Evaluates precision `P`, recall `R`, `F1 = 2PR / (P+R)`, `mirOnF1`, `mirOffF1`, 
 
 - **Architectural Layer**: **Layer 8: Polar Evaluation & Audits**
 - **Owned Tree Nodes**: `6` module(s) (`AudioFlowPolarEvaluator.py, EngravingForensicGate.py, ForensicPostAudit.py, ForensicVisualCropper.py, PolarEvaluator.py, __init__.py`)
-- **Graphify Community Membership**: `Community 16`, `Community 29`, `Community 32`, `Community 55`, `Community 94`, `Community 130`
+- **Graphify Community Membership**: `Community 29`, `Community 32`, `Community 55`, `Community 94`, `Community 130`
 - **Live AST Footprint**: `97` Graphify symbol nodes, `879` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

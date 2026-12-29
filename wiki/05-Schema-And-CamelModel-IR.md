@@ -76,8 +76,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `2` module(s) (`Schema.py, SchemaBase.py`)
-- **Graphify Community Membership**: `Community 1`, `Community 4`, `Community 13`, `Community 16`, `Community 17`, `Community 19`, `Community 45`, `Community 68`, `Community 75`, `Community 83`, `Community 87`, `Community 116`, `Community 119`, `Community 120`, `Community 134`, `Community 138`, `Community 139`, `Community 152`, `Community 158`, `Community 164`, `Community 188`, `Community 215`
-- **Live AST Footprint**: `62` Graphify symbol nodes, `3998` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 1`, `Community 6`, `Community 19`, `Community 35`, `Community 46`, `Community 75`, `Community 81`, `Community 116`, `Community 119`, `Community 122`, `Community 143`, `Community 158`, `Community 174`, `Community 183`, `Community 185`, `Community 199`, `Community 215`
+- **Live AST Footprint**: `62` Graphify symbol nodes, `4019` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -118,8 +118,8 @@ flowchart LR
 | `engine/coupled/RedNoteSlotOverlay.py` | `36` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/conductor/RhythmQuantizer.py` | `34` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
 | `engine/PipelineRMSExport.py` | `32` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/conductor/OrnamentPromoter.py` | `32` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
 | `engine/spectral/EigenNewton.py` | `32` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
-| `engine/conductor/OrnamentPromoter.py` | `30` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
 | `engine/ropetree/RopeCoordinator.py` | `30` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/synthesis/ResidualEvaluator.py` | `29` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/dna/BarPackerFeatures.py` | `28` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
@@ -200,8 +200,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Schema.py` | `engine.Schema` | `466` | `9` | `C158` | `3720` | `0` | `19` | `0` / `0` |
-| `engine/SchemaBase.py` | `engine.SchemaBase` | `225` | `9` | `C16` | `278` | `7` | `9` | `2` / `3` |
+| `engine/Schema.py` | `engine.Schema` | `466` | `9` | `C158` | `3741` | `0` | `19` | `0` / `0` |
+| `engine/SchemaBase.py` | `engine.SchemaBase` | `225` | `9` | `C183` | `278` | `7` | `9` | `2` / `3` |
 
 ### `engine/Schema.py`
 

@@ -4,14 +4,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 from pathlib import Path
+import zipfile
 
 import numpy as np
 from safetensors import safe_open
 
 from engine.Config import DATA_DIR
-from engine.conductor.GridGateRules import _snapBeatFractionError
 
-DEFAULT_GRID_PRIOR_MODEL_PATH: Path = DATA_DIR / "models" / "edge_heads" / "grid_subdiv_tcn_v1.safetensors"
+DEFAULT_GRID_PRIOR_MODEL_PATH: Path = DATA_DIR / "models" / "edge_heads" / "grid_subdiv_tcn_v3.npz"
 GRID_PRIOR_FEATURE_DIM: int = 24
 GRID_PRIOR_DILATIONS: tuple[int, ...] = (1, 2, 4, 8, 16)
 GRID_PRIOR_CLASSES: tuple[str, ...] = ("1/16", "1/12", "1/24", "1/32")
@@ -44,38 +44,53 @@ class DilatedTcnGridWeights:
 _GRID_WEIGHT_CACHE: dict[tuple[str, int, int], DilatedTcnGridWeights] = {}
 
 
-def _fillExclusiveTupletHits(row: np.ndarray, att: list[float], invCnt: float) -> None:
-    t3 = sum(1 for f in att if abs(f - 1.0 / 3.0) <= 0.045 or abs(f - 2.0 / 3.0) <= 0.045)
-    t6 = sum(1 for f in att if abs(f - 1.0 / 6.0) <= 0.035 or abs(f - 5.0 / 6.0) <= 0.035)
-    t8 = sum(1 for f in att if any(abs(f - t) <= 0.030 for t in (0.125, 0.375, 0.625, 0.875)))
-    row[21], row[22], row[23] = float(t3) * invCnt, float(t6) * invCnt, float(t8) * invCnt
-
-
-def _singleBeatGridFeatures(att: list[float], spb: float, localMedSpb: float) -> np.ndarray:
-    row = np.zeros(GRID_PRIOR_FEATURE_DIM, dtype=np.float32)
-    cnt = len(att)
-    row[12] = min(1.0, float(cnt) / 8.0)
-    row[13] = 1.0 if cnt == 0 else 0.0
-    row[19] = float(np.clip(math.log2(max(0.12, spb) / 0.50) / 2.0, -1.5, 1.5))
-    row[20] = float(np.clip((spb / max(0.12, localMedSpb)) - 1.0, -1.0, 1.0))
-    if cnt == 0:
-        return row
-    invCnt = 1.0 / float(cnt)
+def _fillVectorizedSnapAndTuplets(
+    feats: np.ndarray, bIds: np.ndarray, flat: np.ndarray, invCnt: np.ndarray, nBeats: int,
+) -> None:
+    p24 = flat * 24.0
+    sameBeat = (bIds[1:] == bIds[:-1]) if bIds.size > 1 else np.empty(0, dtype=bool)
     for gIdx, step in enumerate(_GRID_PRIOR_STEPS):
-        errs = [_snapBeatFractionError(f, step) for f in att]
-        row[gIdx] = float(sum(errs) * invCnt)
-        row[4 + gIdx] = float(max(errs))
-        snapped = {int(round(f * 24.0 / float(step))) * step for f in att}
-        row[8 + gIdx] = float(cnt - len(snapped)) * invCnt
-    if cnt >= 2:
-        dts = sorted(max(0.0, att[k + 1] - att[k]) for k in range(cnt - 1))
-        mid = len(dts) // 2
-        med = dts[mid] if len(dts) % 2 == 1 else 0.5 * (dts[mid - 1] + dts[mid])
-        row[14], row[15], row[16] = min(1.0, float(med)), min(1.0, float(dts[0])), min(1.0, float(dts[-1]))
-        row[17] = min(1.0, max(0.0, float(att[-1] - att[0])))
-    row[18] = float(np.clip(att[0], 0.0, 1.0))
-    _fillExclusiveTupletHits(row, att, invCnt)
-    return row
+        snapped = np.rint(p24 / float(step)) * float(step)
+        errs = np.abs(p24 - snapped) * (1.0 / 24.0)
+        feats[:, gIdx] = (np.bincount(bIds, weights=errs, minlength=nBeats) * invCnt).astype(np.float32)
+        maxErr = np.zeros(nBeats, dtype=np.float64)
+        np.maximum.at(maxErr, bIds, errs)
+        feats[:, 4 + gIdx] = maxErr.astype(np.float32)
+        if sameBeat.size:
+            coll = (sameBeat & (snapped[1:] == snapped[:-1])).astype(np.float64)
+            feats[:, 8 + gIdx] = (np.bincount(bIds[1:], weights=coll, minlength=nBeats) * invCnt).astype(np.float32)
+    t3 = ((np.abs(flat - 1.0 / 3.0) <= 0.045) | (np.abs(flat - 2.0 / 3.0) <= 0.045)).astype(np.float64)
+    t6 = ((np.abs(flat - 1.0 / 6.0) <= 0.035) | (np.abs(flat - 5.0 / 6.0) <= 0.035)).astype(np.float64)
+    t8 = (
+        (np.abs(flat - 0.125) <= 0.030) | (np.abs(flat - 0.375) <= 0.030)
+        | (np.abs(flat - 0.625) <= 0.030) | (np.abs(flat - 0.875) <= 0.030)
+    ).astype(np.float64)
+    feats[:, 21] = (np.bincount(bIds, weights=t3, minlength=nBeats) * invCnt).astype(np.float32)
+    feats[:, 22] = (np.bincount(bIds, weights=t6, minlength=nBeats) * invCnt).astype(np.float32)
+    feats[:, 23] = (np.bincount(bIds, weights=t8, minlength=nBeats) * invCnt).astype(np.float32)
+
+
+def _fillBeatIntervalStats(feats: np.ndarray, beatAttacks: list[list[float]]) -> tuple[list[int], list[float]]:
+    bIdList: list[int] = []
+    flatList: list[float] = []
+    r14, r15, r16, r17, r18 = [0.0] * len(beatAttacks), [0.0] * len(beatAttacks), [0.0] * len(beatAttacks), [0.0] * len(beatAttacks), [0.0] * len(beatAttacks)
+    for bIdx, rawAtt in enumerate(beatAttacks):
+        cnt = len(rawAtt)
+        if cnt == 0:
+            continue
+        att = sorted(rawAtt) if cnt >= 2 else rawAtt
+        bIdList.extend([bIdx] * cnt)
+        flatList.extend(att)
+        f0 = att[0]
+        r18[bIdx] = 0.0 if f0 < 0.0 else (1.0 if f0 > 1.0 else f0)
+        if cnt >= 2:
+            dts = sorted(max(0.0, att[k + 1] - att[k]) for k in range(cnt - 1))
+            mid = len(dts) // 2
+            med = dts[mid] if (len(dts) & 1) else 0.5 * (dts[mid - 1] + dts[mid])
+            r14[bIdx], r15[bIdx], r16[bIdx] = min(1.0, med), min(1.0, dts[0]), min(1.0, dts[-1])
+            r17[bIdx] = min(1.0, max(0.0, att[-1] - att[0]))
+    feats[:, 14], feats[:, 15], feats[:, 16], feats[:, 17], feats[:, 18] = r14, r15, r16, r17, r18
+    return bIdList, flatList
 
 
 def extractBeatGridFeatures(
@@ -89,12 +104,27 @@ def extractBeatGridFeatures(
         return np.zeros((0, GRID_PRIOR_FEATURE_DIM), dtype=np.float32)
     feats = np.zeros((nBeats, GRID_PRIOR_FEATURE_DIM), dtype=np.float32)
     fbSpb = max(0.12, float(medianSpb))
-    for bIdx in range(nBeats):
-        spb = float(beatDurs[bIdx]) if bIdx < len(beatDurs) else fbSpb
-        lo, hi = max(0, bIdx - 2), min(len(beatDurs), bIdx + 3)
-        win = sorted(beatDurs[lo:hi]) if hi > lo else [fbSpb]
-        locMed = float(win[len(win) // 2])
-        feats[bIdx] = _singleBeatGridFeatures(beatAttacks[bIdx], spb, locMed)
+    nD = len(beatDurs)
+    spbs = np.full(nBeats, fbSpb, dtype=np.float64)
+    if nD > 0:
+        spbs[: min(nBeats, nD)] = np.asarray(beatDurs[: min(nBeats, nD)], dtype=np.float64)
+    if nD >= 5:
+        medW = np.median(np.lib.stride_tricks.sliding_window_view(np.pad(spbs[: min(nBeats, nD)], 2, mode="edge"), 5), axis=1)
+        locMed = np.full(nBeats, fbSpb, dtype=np.float64)
+        locMed[: len(medW)] = medW
+    else:
+        locMed = np.full(nBeats, float(np.median(spbs[:nD])) if nD > 0 else fbSpb, dtype=np.float64)
+    cnts = np.fromiter((len(a) for a in beatAttacks), dtype=np.float64, count=nBeats)
+    feats[:, 12] = np.minimum(1.0, cnts * 0.125).astype(np.float32)
+    feats[:, 13] = (cnts == 0.0).astype(np.float32)
+    feats[:, 19] = np.clip(np.log2(np.maximum(0.12, spbs) / 0.50) * 0.5, -1.5, 1.5).astype(np.float32)
+    feats[:, 20] = np.clip((spbs / np.maximum(0.12, locMed)) - 1.0, -1.0, 1.0).astype(np.float32)
+    bIdList, flatList = _fillBeatIntervalStats(feats, beatAttacks)
+    if flatList:
+        invCnt = np.where(cnts > 0.0, 1.0 / np.maximum(1.0, cnts), 0.0)
+        _fillVectorizedSnapAndTuplets(
+            feats, np.asarray(bIdList, dtype=np.intp), np.asarray(flatList, dtype=np.float64), invCnt, nBeats,
+        )
     return feats
 
 
@@ -122,8 +152,10 @@ def _forwardGridTcn(feats: np.ndarray, w: DilatedTcnGridWeights) -> np.ndarray:
     return (h @ w.headWeightT + w.headBias).astype(np.float64)
 
 
-def _requireTensor(reader: safe_open, key: str, expectedNdim: int) -> np.ndarray:
-    arr = np.asarray(reader.get_tensor(key), dtype=np.float32)
+def _requireTensor(tensors: dict[str, np.ndarray], key: str, expectedNdim: int) -> np.ndarray:
+    if key not in tensors:
+        raise ValueError(f"Missing GridTCN tensor '{key}'")
+    arr = np.asarray(tensors[key], dtype=np.float32)
     if arr.ndim != expectedNdim or not bool(np.all(np.isfinite(arr))):
         raise ValueError(f"Invalid GridTCN tensor '{key}': shape={arr.shape}, expected ndim={expectedNdim}")
     return arr
@@ -136,13 +168,13 @@ def _parsePosMeta(meta: dict[str, str], key: str, defaultVal: str, minVal: float
     return val
 
 
-def _loadGridBlocks(reader: safe_open, dilations: tuple[int, ...]) -> tuple[GridTcnBlockWeights, ...]:
+def _loadGridBlocks(tensors: dict[str, np.ndarray], dilations: tuple[int, ...]) -> tuple[GridTcnBlockWeights, ...]:
     blocks: list[GridTcnBlockWeights] = []
     for idx, dil in enumerate(dilations):
-        dwW = _requireTensor(reader, f"blocks.{idx}.dw.weight", 3)[:, 0, :]
-        dwB = _requireTensor(reader, f"blocks.{idx}.dw.bias", 1)
-        pwW = _requireTensor(reader, f"blocks.{idx}.pw.weight", 3)[:, :, 0]
-        pwB = _requireTensor(reader, f"blocks.{idx}.pw.bias", 1)
+        dwW = _requireTensor(tensors, f"blocks.{idx}.dw.weight", 3)[:, 0, :]
+        dwB = _requireTensor(tensors, f"blocks.{idx}.dw.bias", 1)
+        pwW = _requireTensor(tensors, f"blocks.{idx}.pw.weight", 3)[:, :, 0]
+        pwB = _requireTensor(tensors, f"blocks.{idx}.pw.bias", 1)
         blocks.append(
             GridTcnBlockWeights(
                 dilation=dil,
@@ -157,8 +189,31 @@ def _loadGridBlocks(reader: safe_open, dilations: tuple[int, ...]) -> tuple[Grid
     return tuple(blocks)
 
 
+def _readGridPayload(path: Path) -> tuple[dict[str, np.ndarray], dict[str, str]]:
+    if path.suffix.lower() == ".npz":
+        try:
+            with np.load(str(path), allow_pickle=False) as archive:
+                tensors: dict[str, np.ndarray] = {}
+                meta: dict[str, str] = {}
+                for k in archive.files:
+                    arr = np.asarray(archive[k])
+                    if k == "meta_dilations":
+                        meta["dilations"] = ",".join(str(int(v)) for v in arr.reshape(-1))
+                    elif k.startswith("meta_"):
+                        meta[k[5:]] = str(float(arr.reshape(-1)[0]))
+                    else:
+                        tensors[k] = arr
+                return tensors, meta
+        except (OSError, ValueError, zipfile.BadZipFile) as exc:
+            raise ValueError(f"Corrupt GridTCN .npz artifact '{path}': {exc}") from exc
+    with safe_open(str(path), framework="numpy") as reader:
+        meta = dict(reader.metadata() or {})
+        tensors = {k: np.asarray(reader.get_tensor(k)) for k in reader.keys()}
+        return tensors, meta
+
+
 def loadNeuralGridPrior(modelPath: Path | None = None) -> DilatedTcnGridWeights | None:
-    """Load cached folded-BN Beat-Subdivision TCN weights; return None if absent, fail loud on corruption."""
+    """Load cached folded-BN Beat-Subdivision TCN weights (.npz or .safetensors); fail loud on corruption."""
     path = Path(modelPath) if modelPath is not None else DEFAULT_GRID_PRIOR_MODEL_PATH
     if not path.is_file():
         return None
@@ -167,21 +222,20 @@ def loadNeuralGridPrior(modelPath: Path | None = None) -> DilatedTcnGridWeights 
     cached = _GRID_WEIGHT_CACHE.get(cacheKey)
     if cached is not None:
         return cached
-    with safe_open(str(path), framework="numpy") as reader:
-        meta = reader.metadata() or {}
-        dilRaw = meta.get("dilations", ",".join(str(d) for d in GRID_PRIOR_DILATIONS))
-        dilations = tuple(int(tok.strip()) for tok in dilRaw.split(",") if tok.strip())
-        temperature = _parsePosMeta(meta, "temperature", "1.0", 0.05)
-        defaultLambda = _parsePosMeta(meta, "default_lambda", "0.024", 0.0)
-        stemW = _requireTensor(reader, "stem.weight", 2)
-        stemB = _requireTensor(reader, "stem.bias", 1)
-        if stemW.shape[1] != GRID_PRIOR_FEATURE_DIM:
-            raise ValueError(f"Expected {GRID_PRIOR_FEATURE_DIM} grid features, got {stemW.shape[1]}")
-        blocks = _loadGridBlocks(reader, dilations)
-        headW = _requireTensor(reader, "head.weight", 2)
-        headB = _requireTensor(reader, "head.bias", 1)
-        if headW.shape[0] != _GRID_PRIOR_NUM_CLASSES:
-            raise ValueError(f"Expected {_GRID_PRIOR_NUM_CLASSES} grid classes, got {headW.shape}")
+    tensors, meta = _readGridPayload(path)
+    dilRaw = meta.get("dilations", ",".join(str(d) for d in GRID_PRIOR_DILATIONS))
+    dilations = tuple(int(tok.strip()) for tok in dilRaw.split(",") if tok.strip())
+    temperature = _parsePosMeta(meta, "temperature", "1.0", 0.05)
+    defaultLambda = _parsePosMeta(meta, "default_lambda", "0.024", 0.0)
+    stemW = _requireTensor(tensors, "stem.weight", 2)
+    stemB = _requireTensor(tensors, "stem.bias", 1)
+    if stemW.shape[1] != GRID_PRIOR_FEATURE_DIM:
+        raise ValueError(f"Expected {GRID_PRIOR_FEATURE_DIM} grid features, got {stemW.shape[1]}")
+    blocks = _loadGridBlocks(tensors, dilations)
+    headW = _requireTensor(tensors, "head.weight", 2)
+    headB = _requireTensor(tensors, "head.bias", 1)
+    if headW.shape[0] != _GRID_PRIOR_NUM_CLASSES:
+        raise ValueError(f"Expected {_GRID_PRIOR_NUM_CLASSES} grid classes, got {headW.shape}")
     loaded = DilatedTcnGridWeights(
         stemWeightT=np.ascontiguousarray(stemW.T),
         stemBias=np.ascontiguousarray(stemB),

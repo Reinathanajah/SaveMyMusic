@@ -23,14 +23,14 @@ B_{\text{sync}}(b, g) = \begin{cases} -0.028 & g = g_{\text{partner}} \;\land\; 
 $$
 
 - **Shift-Invariant Relative-IOI Triplet & Neighbor-Binary Context Guard (`GridGateRules.py`, `P4D-13`)**: Evaluates triplet beat regularity via relative inter-onset ratios (invariant to rubato onset shift) while rejecting false `3:2` beats sitting on binary `{0, 0.25, 0.50, 0.75}` slots inside neighboring `4x16th` bars; offset-centered uniform subdivision veto (`1.65x`) blocks gap-collapse artifacts.
-- **Track-2 `T4` `GridSubdivPrior v2` Folded-BN Dilated-TCN (`NeuralGridPrior.py`, `15,204` params, `90.77%` Val)**: Processes `[B, 24]` tempo-aware snap-error, collision-rate, IOI, and exclusive `{3, 6, 8}` tuplet-hit features across `5` dilated blocks `d in (1, 2, 4, 8, 16)` in pure NumPy.
+- **Domain-2 `E-H3` `GridSubdivPrior v3` Folded-BN Dilated-TCN (`NeuralGridPrior.py`, `W4A-01`, `15,172` params, `62.9 KB` `.npz`, `91.57%` Val)**: Trained directly on `W2` `ChordClusterSSOT` chord-atomic beat streams with Bayes-corrected checkpoint selection (`vLog - ln(clsW)`), executing vectorized `[B, 24]` feature extraction and `5` dilated blocks `d in (1, 2, 4, 8, 16)` in `< 2 ms` pure NumPy (`default_lambda = 0.0240`, bounded unary adjustment in `[-0.036, +0.052]`, retaining `.safetensors` backward compatibility).
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `4` module(s) (`GridGateRules.py, GridViterbiDP.py, NeuralGridPrior.py, __init__.py`)
-- **Graphify Community Membership**: `Community 16`, `Community 30`, `Community 126`, `Community 157`, `Community 159`, `Community 187`
-- **Live AST Footprint**: `62` Graphify symbol nodes, `522` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 23`, `Community 126`, `Community 157`, `Community 159`, `Community 185`
+- **Live AST Footprint**: `63` Graphify symbol nodes, `534` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -59,7 +59,6 @@ flowchart LR
     DN_engine_structure_BeatTracker_py["BeatTracker.py (4)"]
   end
   OW_engine_conductor_GridViterbiDP_py --> OW_engine_conductor_GridGateRules_py
-  OW_engine_conductor_NeuralGridPrior_py --> OW_engine_conductor_GridGateRules_py
   UP_engine_conductor_ChordClusterMerger_py --> OW_engine_conductor_GridGateRules_py
   OW_engine_conductor_GridGateRules_py --> DN_engine_structure_BeatTracker_py
   OW_engine_conductor_GridGateRules_py --> DN_engine_Schema_py
@@ -107,6 +106,7 @@ flowchart LR
 | Test Suite | Graphify Reference Edges |
 |---|---:|
 | `tests/test_grid_viterbi_dp_unit.py` | `27` |
+| `tests/test_w4a_domain2_cpu_edge_heads.py` | `11` |
 | `tests/test_blok3_edge_neural_heads.py` | `10` |
 | `tests/test_cp4d_6_5b_rhythm_anatomy_downbeat.py` | `7` |
 | `tests/test_cp4d_w4_rhythm_quantization_flow.py` | `6` |
@@ -124,9 +124,9 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/GridGateRules.py` | `engine.conductor.GridGateRules` | `359` | `14` | `C157` | `179` | `6` | `0` | `0` / `27` |
-| `engine/conductor/GridViterbiDP.py` | `engine.conductor.GridViterbiDP` | `487` | `15` | `C157` | `225` | `3` | `0` | `4` / `16` |
-| `engine/conductor/NeuralGridPrior.py` | `engine.conductor.NeuralGridPrior` | `235` | `10` | `C159` | `96` | `7` | `2` | `3` / `6` |
+| `engine/conductor/GridGateRules.py` | `engine.conductor.GridGateRules` | `359` | `14` | `C157` | `176` | `6` | `0` | `0` / `27` |
+| `engine/conductor/GridViterbiDP.py` | `engine.conductor.GridViterbiDP` | `487` | `15` | `C157` | `230` | `3` | `0` | `4` / `16` |
+| `engine/conductor/NeuralGridPrior.py` | `engine.conductor.NeuralGridPrior` | `289` | `9` | `C159` | `106` | `7` | `2` | `3` / `7` |
 | `engine/conductor/__init__.py` | `engine.conductor` | `49` | `0` | `C126` | `22` | `0` | `0` | `0` / `0` |
 
 ### `engine/conductor/GridGateRules.py`
@@ -219,7 +219,7 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `DEFAULT_GRID_PRIOR_MODEL_PATH` | `L14` | `DATA_DIR / 'models' / 'edge_heads' / 'grid_subdiv_tcn_v1.safetensors'` |
+| `DEFAULT_GRID_PRIOR_MODEL_PATH` | `L14` | `DATA_DIR / 'models' / 'edge_heads' / 'grid_subdiv_tcn_v3.npz'` |
 | `GRID_PRIOR_FEATURE_DIM` | `L15` | `24` |
 | `GRID_PRIOR_DILATIONS` | `L16` | `(1, 2, 4, 8, 16)` |
 | `GRID_PRIOR_CLASSES` | `L17` | `('1/16', '1/12', '1/24', '1/32')` |
@@ -257,15 +257,16 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_fillExclusiveTupletHits` | internal | `L47` | `10` | `(row, att, invCnt) -> None` | - |
-| `_singleBeatGridFeatures` | internal | `L54` | `9` | `(att, spb, localMedSpb) -> np.ndarray` | - |
-| `extractBeatGridFeatures` | **public** | `L81` | `5` | `(beatAttacks, beatDurs, medianSpb) -> np.ndarray` | Extract 24-D tempo-aware subdivision features `[B, 24]` for a beat sequence. |
-| `_forwardGridTcn` | internal | `L101` | `3` | `(feats, w) -> np.ndarray` | - |
-| `_requireTensor` | internal | `L125` | `3` | `(reader, key, expectedNdim) -> np.ndarray` | - |
-| `_parsePosMeta` | internal | `L132` | `3` | `(meta, key, defaultVal, minVal) -> float` | - |
-| `_loadGridBlocks` | internal | `L139` | `2` | `(reader, dilations) -> tuple[GridTcnBlockWeights, ...]` | - |
-| `loadNeuralGridPrior` | **public** | `L160` | `10` | `(modelPath) -> DilatedTcnGridWeights \| None` | Load cached folded-BN Beat-Subdivision TCN weights; return None if absent, fail loud on corruption. |
-| `predictBeatGridPotentials` | **public** | `L198` | `6` | `(beatAttacks, beatDurs, medianSpb, *, weights, modelPath) -> np.ndarray \| None` | Return bounded per-beat unary cost adjustments `[B, 4]` for `("1/16","1/12","1/24","1/32")` or None. |
+| `_fillVectorizedSnapAndTuplets` | internal | `L47` | `4` | `(feats, bIds, flat, invCnt, nBeats) -> None` | - |
+| `_fillBeatIntervalStats` | internal | `L73` | `9` | `(feats, beatAttacks) -> tuple[list[int], list[float]]` | - |
+| `extractBeatGridFeatures` | **public** | `L96` | `7` | `(beatAttacks, beatDurs, medianSpb) -> np.ndarray` | Extract 24-D tempo-aware subdivision features `[B, 24]` for a beat sequence. |
+| `_forwardGridTcn` | internal | `L131` | `3` | `(feats, w) -> np.ndarray` | - |
+| `_requireTensor` | internal | `L155` | `4` | `(tensors, key, expectedNdim) -> np.ndarray` | - |
+| `_parsePosMeta` | internal | `L164` | `3` | `(meta, key, defaultVal, minVal) -> float` | - |
+| `_loadGridBlocks` | internal | `L171` | `2` | `(tensors, dilations) -> tuple[GridTcnBlockWeights, ...]` | - |
+| `_readGridPayload` | internal | `L192` | `9` | `(path) -> tuple[dict[str, np.ndarray], dict[str, str]]` | - |
+| `loadNeuralGridPrior` | **public** | `L215` | `9` | `(modelPath) -> DilatedTcnGridWeights \| None` | Load cached folded-BN Beat-Subdivision TCN weights (.npz or .safetensors); fail loud on corruption. |
+| `predictBeatGridPotentials` | **public** | `L252` | `6` | `(beatAttacks, beatDurs, medianSpb, *, weights, modelPath) -> np.ndarray \| None` | Return bounded per-beat unary cost adjustments `[B, 4]` for `("1/16","1/12","1/24","1/32")` or None. |
 
 ### `engine/conductor/__init__.py`
 

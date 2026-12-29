@@ -3,9 +3,16 @@ from __future__ import annotations
 import bisect
 from collections.abc import Iterable, Sequence
 import math
+from pathlib import Path
 import re
 from typing import TYPE_CHECKING
 
+from engine.calibration.NeuralVoicePrior import (
+    DEFAULT_VOICE_PRIOR_MODEL_PATH,
+    predictVoiceAllocationProbs,
+    resolveNeuralCounterpointFlags,
+    resolveNeuralSplitTier,
+)
 from engine.Schema import NoteEvent
 from engine.structure.BarGridSSOT import buildCanonicalBarWindows, canonicalBarBoundsFromGraph
 
@@ -34,15 +41,13 @@ def _partitionCluster(cluster: list[NoteEvent], primaryIdx: set[int]) -> tuple[l
 
 
 def _collectContiguousSustainedIndices(
-    cluster: list[NoteEvent],
-    orderedIndices: Iterable[int],
-    refDur: float,
+    cluster: list[NoteEvent], orderedIndices: Iterable[int], refDur: float, minDiff: float = 0.50, minRatio: float = 2.5,
 ) -> set[int]:
-    """Collect a contiguous prefix of indices whose duration exceeds `refDur` by >= 0.50s and >= 2.5x."""
+    """Collect a contiguous prefix of indices whose duration exceeds `refDur` by >= `minDiff` and >= `minRatio`x."""
     selected: set[int] = set()
     for i in orderedIndices:
         dur = float(cluster[i].durationSec)
-        if (dur - refDur) >= 0.50 and dur >= 2.5 * refDur:
+        if (dur - refDur) >= minDiff and dur >= minRatio * refDur:
             selected.add(i)
         else:
             break
@@ -54,21 +59,15 @@ def _clusterOrnamentIds(cluster: list[NoteEvent]) -> set[str]:
 
 
 def _splitClusterPedalNotes(
-    cluster: list[NoteEvent],
+    cluster: list[NoteEvent], minDiff: float = 0.50, minRatio: float = 2.5,
 ) -> tuple[list[NoteEvent], list[NoteEvent]] | None:
-    """
-    Detect a simultaneous/rolled cluster mixing two distinct duration tiers:
-      - Sustained lower pedal (>= 0.50s longer AND >= 2.5x duration) under shorter upper melody, OR
-      - Sustained upper soprano melody (>= 0.50s longer AND >= 2.5x duration) over shorter accompaniment.
-    Both branches scan contiguously from their respective pitch extremes so Voice 1 never drops below Voice 2.
-    Never splits notes sharing an `ornamentId`. Returns `(upperNotes, lowerNotes)` when split, else `None`.
-    """
+    """Detect a simultaneous/rolled cluster mixing two distinct duration tiers without splitting shared ornaments."""
     if len(cluster) < 2:
         return None
     byPitchDesc = sorted(range(len(cluster)), key=lambda i: (-cluster[i].midiPitch, cluster[i].onsetSec))
     topDur = max(0.02, float(cluster[byPitchDesc[0]].durationSec))
 
-    pedalIdxSet = _collectContiguousSustainedIndices(cluster, reversed(byPitchDesc[1:]), topDur)
+    pedalIdxSet = _collectContiguousSustainedIndices(cluster, reversed(byPitchDesc[1:]), topDur, minDiff, minRatio)
     if pedalIdxSet:
         pedalNotes, upperNotes = _partitionCluster(cluster, pedalIdxSet)
         if not (_clusterOrnamentIds(upperNotes) & _clusterOrnamentIds(pedalNotes)):
@@ -76,13 +75,12 @@ def _splitClusterPedalNotes(
         return None
 
     botMinDur = min(max(0.02, float(cluster[i].durationSec)) for i in byPitchDesc[1:])
-    if (topDur - botMinDur) >= 0.50 and topDur >= 2.5 * botMinDur:
-        upperIdxSet = _collectContiguousSustainedIndices(cluster, byPitchDesc, botMinDur)
+    if (topDur - botMinDur) >= minDiff and topDur >= minRatio * botMinDur:
+        upperIdxSet = _collectContiguousSustainedIndices(cluster, byPitchDesc, botMinDur, minDiff, minRatio)
         if upperIdxSet and len(upperIdxSet) < len(cluster):
             upperNotes, lowerNotes = _partitionCluster(cluster, upperIdxSet)
             if not (_clusterOrnamentIds(upperNotes) & _clusterOrnamentIds(lowerNotes)):
                 return upperNotes, lowerNotes
-
     return None
 
 
@@ -402,60 +400,79 @@ def _recordOrnamentVoices(ornamentVoice: dict[str, int], notes: list[NoteEvent],
             ornamentVoice[oid] = voice
 
 
+def _isNeuralTailCont(
+    cOnset: float, cMaxPitch: int, v1Onset: float, v1Offset: float, v1MinPitch: int,
+    v2OpenedForV1: bool, localSpb: float | None,
+) -> bool:
+    if not v2OpenedForV1 or cMaxPitch >= v1MinPitch:
+        return False
+    minTailRem = max(0.08, 0.25 * (float(localSpb) if localSpb is not None else 0.50))
+    return (cOnset - v1Onset) >= 0.08 and (v1Offset - cOnset) >= minTailRem
+
+
 def _selectUnsplitClusterVoice(
     clusters: list[list[NoteEvent]], cIdx: int, cluster: list[NoteEvent], cOnset: float, cMaxPitch: int,
     lockedVoice: int | None, isLhStaff: bool, v2Offset: float, overlapToleranceSec: float,
     v1Onset: float, v1Offset: float, v1MinPitch: int, v2OpenedForV1: bool,
-    effTempo: float | None, localSpb: float | None,
+    effTempo: float | None, localSpb: float | None, neuralBoost: bool = False, neuralVeto: bool = False,
 ) -> int:
     if lockedVoice is not None:
         return lockedVoice
-    v2Free = cOnset >= v2Offset - overlapToleranceSec
-    isHeldBassPedal = v2Free and isLhStaff and _pianoLhPedalHasMovingUpperVoice(clusters, cIdx, cluster, effTempo)
-    allowCounterpoint = (not isLhStaff) or v2OpenedForV1
-    isCounterpoint = v2Free and allowCounterpoint and _isTrueCounterpointEntry(
-        cOnset, cMaxPitch, v1Onset, v1Offset, v1MinPitch, localSpb=localSpb
-    )
-    return 2 if (isHeldBassPedal or isCounterpoint) else 1
+    if cOnset < v2Offset - overlapToleranceSec:
+        return 1
+    if isLhStaff and _pianoLhPedalHasMovingUpperVoice(clusters, cIdx, cluster, effTempo):
+        return 2
+    nSafe = neuralBoost and not _hasPitchRestrikeBeforeEnd(clusters, cIdx, cluster)
+    if (not isLhStaff or v2OpenedForV1 or nSafe) and not neuralVeto:
+        if _isTrueCounterpointEntry(cOnset, cMaxPitch, v1Onset, v1Offset, v1MinPitch, localSpb=localSpb):
+            return 2
+    if nSafe and _isNeuralTailCont(cOnset, cMaxPitch, v1Onset, v1Offset, v1MinPitch, v2OpenedForV1, localSpb):
+        return 2
+    return 1
 
 
 def _assignValidatedInstrumentVoices(
-    instNotes: list[NoteEvent],
-    effChordWindow: float,
-    instrumentId: str,
-    overlapToleranceSec: float,
-    tempoBpm: float | None,
-    beatTimesSec: Sequence[float] | None = None,
-    beatsPerBar: int = 4,
+    instNotes: list[NoteEvent], effChordWindow: float, instrumentId: str, overlapToleranceSec: float,
+    tempoBpm: float | None, beatTimesSec: Sequence[float] | None = None, beatsPerBar: int = 4,
     barBounds: Sequence[tuple[int, float, float]] | None = None,
+    voicePriorPath: Path | None = DEFAULT_VOICE_PRIOR_MODEL_PATH,
 ) -> list[NoteEvent]:
     """Core single-instrument voice allocator assuming timing params are pre-validated."""
     if not instNotes:
         return []
-
     blackNotes, redNotes = _partitionAdvisoryNotes(instNotes)
     if not blackNotes:
         return redNotes
-
     sortedNotes = sorted(blackNotes, key=lambda x: (x.onsetSec, -x.midiPitch))
     clusters = _clusterChordOnsets(sortedNotes, effChordWindow)
     isLhStaff = _isLeftHandStaff(instrumentId)
+    initSpb = _localSpbAt(float(sortedNotes[0].onsetSec), beatTimesSec, tempoBpm) or 0.50
+    voicePriors = (
+        predictVoiceAllocationProbs(sortedNotes, effChordWindow=effChordWindow, localSpb=initSpb, modelPath=voicePriorPath)
+        if (voicePriorPath is not None and len(sortedNotes) >= 4)
+        else None
+    )
 
     assigned: list[NoteEvent] = []
     ornamentVoice: dict[str, int] = {}
     v1Onset, v1Offset, v1MinPitch = -10.0, -10.0, 128
-    v2Offset, v2OpenedForV1 = -10.0, False
+    v2Offset, v2OpenedForV1, noteCursor = -10.0, False, 0
 
     for cIdx, cluster in enumerate(clusters):
+        cLen = len(cluster)
         cOnset, cOffset, cMinPitch, cMaxPitch = _clusterBounds(cluster)
         localSpb = _localSpbAt(cOnset, beatTimesSec, tempoBpm) if beatTimesSec is not None else None
         effTempo = (60.0 / localSpb) if localSpb is not None else tempoBpm
         lockedVoice = _resolveLockedOrnamentVoice(cluster, ornamentVoice)
+        minDiff, minRatio = resolveNeuralSplitTier(voicePriors, noteCursor, cLen, localSpb)
+        nBoost, nVeto = resolveNeuralCounterpointFlags(voicePriors, noteCursor, cLen)
+        noteCursor += cLen
         splitPair = (
             None
             if lockedVoice is not None
             else _canSplitCluster(
-                clusters, cIdx, _splitClusterPedalNotes(cluster), instrumentId, v2Offset, overlapToleranceSec, effTempo
+                clusters, cIdx, _splitClusterPedalNotes(cluster, minDiff, minRatio),
+                instrumentId, v2Offset, overlapToleranceSec, effTempo,
             )
         )
         if splitPair is not None:
@@ -472,11 +489,10 @@ def _assignValidatedInstrumentVoices(
 
         targetVoice = _selectUnsplitClusterVoice(
             clusters, cIdx, cluster, cOnset, cMaxPitch, lockedVoice, isLhStaff, v2Offset,
-            overlapToleranceSec, v1Onset, v1Offset, v1MinPitch, v2OpenedForV1, effTempo, localSpb,
+            overlapToleranceSec, v1Onset, v1Offset, v1MinPitch, v2OpenedForV1, effTempo, localSpb, nBoost, nVeto,
         )
         _appendClusterVoice(assigned, cluster, targetVoice)
         _recordOrnamentVoices(ornamentVoice, cluster, targetVoice, overwrite=False)
-
         if targetVoice == 2:
             v2Offset = max(v2Offset, cOffset)
         else:
@@ -485,9 +501,7 @@ def _assignValidatedInstrumentVoices(
             if v1Onset != prevV1On:
                 v2OpenedForV1 = False
 
-    assigned = _ensureNonEmptyPrimaryVoice(
-        assigned, beatTimesSec, beatsPerBar=beatsPerBar, barBounds=barBounds, tempoBpm=tempoBpm
-    )
+    assigned = _ensureNonEmptyPrimaryVoice(assigned, beatTimesSec, beatsPerBar=beatsPerBar, barBounds=barBounds, tempoBpm=tempoBpm)
     assigned.extend(redNotes)
     return assigned
 
@@ -497,12 +511,13 @@ def _assignInstrumentVoices(
     overlapToleranceSec: float = 0.04, tempoBpm: float | None = None,
     beatTimesSec: Sequence[float] | None = None, beatsPerBar: int = 4,
     barBounds: Sequence[tuple[int, float, float]] | None = None,
+    voicePriorPath: Path | None = DEFAULT_VOICE_PRIOR_MODEL_PATH,
 ) -> list[NoteEvent]:
     """Assign Voice 1 / Voice 2 across sorted clusters of a single instrument without in-place mutation."""
     _validateTimingParams(chordWindowSec, overlapToleranceSec)
     return _assignValidatedInstrumentVoices(
         instNotes, _resolveEffectiveChordWindow(chordWindowSec, tempoBpm),
-        instrumentId, overlapToleranceSec, tempoBpm, beatTimesSec, beatsPerBar, barBounds,
+        instrumentId, overlapToleranceSec, tempoBpm, beatTimesSec, beatsPerBar, barBounds, voicePriorPath,
     )
 
 
@@ -511,6 +526,7 @@ def assignDuplicateTailVoices(
     overlapToleranceSec: float = 0.04, chordWindowSec: float = 0.045, tempoBpm: float | None = None,
     beatTimesSec: Sequence[float] | None = None, beatsPerBar: int = 4,
     barBounds: Sequence[tuple[int, float, float]] | None = None, graph: object | None = None,
+    voicePriorPath: Path | None = DEFAULT_VOICE_PRIOR_MODEL_PATH,
 ) -> list[NoteEvent]:
     """Tempo-aware, chord-preserving Voice 1 / Voice 2 splitter returning notes in chronological order."""
     _validateTimingParams(chordWindowSec, overlapToleranceSec)
@@ -526,7 +542,8 @@ def assignDuplicateTailVoices(
         assigned.extend(
             _assignValidatedInstrumentVoices(
                 instNotes, effChordWindow, instrumentId=instId, overlapToleranceSec=overlapToleranceSec,
-                tempoBpm=tempoBpm, beatTimesSec=beatTimesSec, beatsPerBar=beatsPerBar, barBounds=resolvedBounds,
+                tempoBpm=tempoBpm, beatTimesSec=beatTimesSec, beatsPerBar=beatsPerBar,
+                barBounds=resolvedBounds, voicePriorPath=voicePriorPath,
             )
         )
     assigned.sort(key=lambda x: (x.onsetSec, x.instrumentId, x.voice, -x.midiPitch))

@@ -38,7 +38,7 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `7` module(s) (`BarPacker.py, BarPackerFeatures.py, CSRIndex.py, CSRIndexIO.py, InstrumentTaxonomy.py, LaplaceShard.py, VEBUniverse.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 5`, `Community 26`, `Community 73`, `Community 90`, `Community 105`, `Community 161`, `Community 166`
+- **Graphify Community Membership**: `Community 0`, `Community 5`, `Community 26`, `Community 36`, `Community 73`, `Community 83`, `Community 85`, `Community 90`, `Community 161`, `Community 191`
 - **Live AST Footprint**: `156` Graphify symbol nodes, `1511` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -169,7 +169,7 @@ flowchart LR
 | `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `493` | `13` | `C0` | `246` | `3` | `0` | `2` / `16` |
 | `engine/dna/BarPackerFeatures.py` | `engine.dna.BarPackerFeatures` | `531` | `13` | `C73` | `196` | `6` | `0` | `3` / `21` |
 | `engine/dna/CSRIndex.py` | `engine.dna.CSRIndex` | `474` | `13` | `C161` | `261` | `7` | `1` | `5` / `4` |
-| `engine/dna/CSRIndexIO.py` | `engine.dna.CSRIndexIO` | `222` | `14` | `C161` | `77` | `10` | `0` | `6` / `3` |
+| `engine/dna/CSRIndexIO.py` | `engine.dna.CSRIndexIO` | `222` | `14` | `C36` | `77` | `10` | `0` | `6` / `3` |
 | `engine/dna/InstrumentTaxonomy.py` | `engine.dna.InstrumentTaxonomy` | `547` | `15` | `C26` | `212` | `16` | `3` | `7` / `11` |
 | `engine/dna/LaplaceShard.py` | `engine.dna.LaplaceShard` | `547` | `14` | `C5` | `193` | `1` | `0` | `2` / `18` |
 | `engine/dna/VEBUniverse.py` | `engine.dna.VEBUniverse` | `542` | `14` | `C90` | `326` | `5` | `3` | `0` / `7` |

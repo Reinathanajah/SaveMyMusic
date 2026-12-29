@@ -28,7 +28,7 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `3` module(s) (`MeterTempo.py, SilenceSegmenter.py, __init__.py`)
-- **Graphify Community Membership**: `Community 56`, `Community 68`, `Community 89`, `Community 122`
+- **Graphify Community Membership**: `Community 52`, `Community 56`, `Community 89`, `Community 122`
 - **Live AST Footprint**: `29` Graphify symbol nodes, `270` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

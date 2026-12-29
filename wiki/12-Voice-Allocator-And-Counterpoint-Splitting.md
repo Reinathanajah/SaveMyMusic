@@ -35,12 +35,18 @@ $$
 d_{\text{ped}} \ge \max(0.70\,\text{s},\; 1.75 \cdot \text{spb}), \qquad \Delta p_{\text{gap}} \ge 5\text{ semitones}
 $$
 
+- **Domain-2 `E-H5` `VoiceAllocationHead` Folded-BN Dual-Head Dilated-TCN (`NeuralVoicePrior.py`, `W4A-03`, `20,334` params, `76.8 KB` `.npz`)**: Processes `[N, 20]` vectorized overlap, restrike, register, cluster duration-ratio, and melodic-continuity features across `6` dilated blocks `d in (1, 2, 4, 8, 16, 32)` (`~3.1 ms` pure NumPy) to output calibrated `(P_split, P_v2)` (`split_F1 = 0.884`, `v2_F1 = 0.790`), modulating simultaneous duration-tier splits (`resolveNeuralSplitTier`), staggered counterpoint (`resolveNeuralCounterpointFlags`), and held-V1 tail continuation (`_isNeuralTailCont`) with exact bit-for-bit fallback when `.npz` is absent:
+
+$$
+\big(P_{\text{split}},\, P_{v2}\big) = \left(\sigma\!\left(\frac{z_{\text{split}}}{T_s}\right),\; \sigma\!\left(\frac{z_{v2}}{T_v}\right)\right), \qquad d_{\text{tail}} = t_{\text{off}}^{(v1)} - t_{\text{on}} \ge \max(0.08\,\text{s},\; 0.25\,\text{spb})
+$$
+
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
-- **Owned Tree Nodes**: `1` module(s) (`VoiceAllocator.py`)
-- **Graphify Community Membership**: `Community 77`, `Community 92`, `Community 184`, `Community 191`
-- **Live AST Footprint**: `32` Graphify symbol nodes, `253` incident edges, **`0` circular imports**
+- **Owned Tree Nodes**: `2` module(s) (`NeuralVoicePrior.py, VoiceAllocator.py`)
+- **Graphify Community Membership**: `Community 54`, `Community 77`, `Community 92`, `Community 152`
+- **Live AST Footprint**: `47` Graphify symbol nodes, `383` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -54,14 +60,19 @@ flowchart LR
     UP_engine_spectral_CQTNMF_py["CQTNMF.py (2)"]
   end
   subgraph Owned["This Wiki Page Scope"]
+    OW_engine_calibration_NeuralVoicePrior_py["NeuralVoicePrior.py"]
     OW_engine_calibration_VoiceAllocator_py["VoiceAllocator.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (26)"]
+    DN_engine_Schema_py["Schema.py (30)"]
     DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (5)"]
     DN_engine_calibration_DeTailStore_py["DeTailStore.py (2)"]
     DN_engine_conductor_ChordClusterSSOT_py["ChordClusterSSOT.py (2)"]
+    DN_engine_Config_py["Config.py (1)"]
   end
+  OW_engine_calibration_VoiceAllocator_py --> OW_engine_calibration_NeuralVoicePrior_py
+  OW_engine_calibration_NeuralVoicePrior_py --> DN_engine_Schema_py
+  OW_engine_calibration_NeuralVoicePrior_py --> DN_engine_Config_py
   UP_engine_ropetree_RopeCoordinator_py --> OW_engine_calibration_VoiceAllocator_py
   UP_engine_synthesis_ArticulationFSM_py --> OW_engine_calibration_VoiceAllocator_py
   UP_engine_spectral_CQTNMF_py --> OW_engine_calibration_VoiceAllocator_py
@@ -87,16 +98,18 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `26` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `30` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/structure/BarGridSSOT.py` | `5` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/calibration/DeTailStore.py` | `2` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/conductor/ChordClusterSSOT.py` | `2` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
+| `engine/Config.py` | `1` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 
 ### Verifying Test Suites (`tests/`)
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
 | `tests/test_voice_allocator.py` | `19` |
+| `tests/test_w4a_domain2_cpu_edge_heads.py` | `9` |
 | `tests/test_cp4c_multivoice_l3_unit.py` | `5` |
 | `tests/test_cp4d_w1_p0_safety_and_tuning.py` | `3` |
 | `tests/test_cp4d_w2_rhythm_structure.py` | `3` |
@@ -108,7 +121,66 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/calibration/VoiceAllocator.py` | `engine.calibration.VoiceAllocator` | `533` | `13` | `C92` | `253` | `1` | `0` | `1` / `30` |
+| `engine/calibration/NeuralVoicePrior.py` | `engine.calibration.NeuralVoicePrior` | `259` | `9` | `C152` | `110` | `5` | `2` | `5` / `6` |
+| `engine/calibration/VoiceAllocator.py` | `engine.calibration.VoiceAllocator` | `550` | `13` | `C92` | `273` | `1` | `0` | `1` / `31` |
+
+### `engine/calibration/NeuralVoicePrior.py`
+
+> Pure-NumPy zero-alloc folded-BN Dilated-TCN voice-allocation prior (`E-H5`).
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `DEFAULT_VOICE_PRIOR_MODEL_PATH` | `L15` | `DATA_DIR / 'models' / 'edge_heads' / 'voice_alloc_tcn_v1.npz'` |
+| `VOICE_PRIOR_FEATURE_DIM` | `L16` | `20` |
+| `VOICE_PRIOR_DILATIONS` | `L17` | `(1, 2, 4, 8, 16, 32)` |
+| `_MAX_OVERLAP_LOOK` | `L18` | `24` |
+| `_VOICE_WEIGHT_CACHE` | `L45` | `{}` |
+
+#### Classes & Complete Data Contracts
+
+##### `VoiceTcnBlockWeights` (`L22`)
+
+| Field | Type | Default |
+|---|---|---|
+| `dilation` | `int` | `-` |
+| `dwW0` | `np.ndarray` | `-` |
+| `dwW1` | `np.ndarray` | `-` |
+| `dwW2` | `np.ndarray` | `-` |
+| `dwBias` | `np.ndarray` | `-` |
+| `pwWeightT` | `np.ndarray` | `-` |
+| `pwBias` | `np.ndarray` | `-` |
+
+##### `DilatedTcnVoiceWeights` (`L33`)
+
+| Field | Type | Default |
+|---|---|---|
+| `stemWeightT` | `np.ndarray` | `-` |
+| `stemBias` | `np.ndarray` | `-` |
+| `blocks` | `tuple[VoiceTcnBlockWeights, ...]` | `-` |
+| `splitHeadWeightT` | `np.ndarray` | `-` |
+| `splitHeadBias` | `np.ndarray` | `-` |
+| `v2HeadWeightT` | `np.ndarray` | `-` |
+| `v2HeadBias` | `np.ndarray` | `-` |
+| `splitTemperature` | `float` | `-` |
+| `v2Temperature` | `float` | `-` |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_overlapAndRestrikeFeatures` | internal | `L48` | `3` | `(p, on, off, spb) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.nd...` | - |
+| `_clusterNoteStats` | internal | `L75` | `5` | `(p, on, dur, effChordWindow) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.nda...` | - |
+| `extractVoiceNoteFeatures` | **public** | `L101` | `6` | `(notes, effChordWindow, localSpb) -> np.ndarray` | Extract 20 overlap, register, duration-ratio, and melodic-continuity features `[N, 20]` (float32). |
+| `_forwardVoiceTcn` | internal | `L135` | `3` | `(feats, w) -> tuple[np.ndarray, np.ndarray]` | - |
+| `_requireTensor` | internal | `L160` | `4` | `(archive, key, expectedNdim) -> np.ndarray` | - |
+| `_loadVoiceBlocks` | internal | `L169` | `2` | `(archive, dilations) -> tuple[VoiceTcnBlockWeights, ...]` | - |
+| `_readPosScalar` | internal | `L182` | `4` | `(archive, key, defaultVal) -> float` | - |
+| `loadNeuralVoicePrior` | **public** | `L189` | `8` | `(modelPath) -> DilatedTcnVoiceWeights \| None` | Load cached folded-BN Voice Allocation TCN `.npz` weights; return None if absent, fail loud on corruption. |
+| `predictVoiceAllocationProbs` | **public** | `L220` | `4` | `(notes, effChordWindow, localSpb, *, weights, modelPath) -> tuple[np.ndarray, np.ndarray] \|...` | Return calibrated `(P(split_v1_v2)[N], P(voice_2_member)[N])` in `[0, 1]` or None when absent. |
+| `resolveNeuralSplitTier` | **public** | `L235` | `9` | `(voicePriors, startIdx, clLen, localSpb) -> tuple[float, float]` | Return bounded `(minDiff, minRatio)` duration split thresholds modulated by `E-H5` (default `(0.50, 2.5)`). |
+| `resolveNeuralCounterpointFlags` | **public** | `L251` | `5` | `(voicePriors, startIdx, clLen) -> tuple[bool, bool]` | Return bounded `(boostLhCounterpoint, vetoFalseCounterpoint)` flags from `E-H5`. |
 
 ### `engine/calibration/VoiceAllocator.py`
 
@@ -116,43 +188,44 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_LH_TOKEN_RE` | `L15` | `re.compile('[^a-z0-9]+')` |
+| `_LH_TOKEN_RE` | `L22` | `re.compile('[^a-z0-9]+')` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_clusterChordOnsets` | internal | `L18` | `1` | `(instNotes, chordWindowSec) -> list[list[NoteEvent]]` | Group simultaneous or near-simultaneous onsets into chord clusters via `ChordClusterSSOT`. |
-| `_partitionCluster` | internal | `L28` | `3` | `(cluster, primaryIdx) -> tuple[list[NoteEvent], list[NoteEvent]]` | - |
-| `_collectContiguousSustainedIndices` | internal | `L36` | `4` | `(cluster, orderedIndices, refDur) -> set[int]` | Collect a contiguous prefix of indices whose duration exceeds `refDur` by >= 0.50s and >= 2.5x. |
-| `_clusterOrnamentIds` | internal | `L52` | `3` | `(cluster) -> set[str]` | - |
-| `_splitClusterPedalNotes` | internal | `L56` | `10` | `(cluster) -> tuple[list[NoteEvent], list[NoteEvent]] \| None` | Detect a simultaneous/rolled cluster mixing two distinct duration tiers: |
-| `_localSpbAt` | internal | `L89` | `6` | `(tSec, beatTimesSec, tempoBpm) -> float \| None` | - |
-| `_isTrueCounterpointEntry` | internal | `L103` | `5` | `(cOnset, cMaxPitch, v1Onset, v1Offset, v1MinPitch, localSpb) -> bool` | Return True when Voice 1 holds a genuinely long sustained note while an independent inner/bass voice moves. |
-| `_isLeftHandStaff` | internal | `L131` | `10` | `(instrumentId) -> bool` | - |
-| `_resolveEffectiveChordWindow` | internal | `L140` | `6` | `(chordWindowSec, tempoBpm) -> float` | - |
-| `_pianoLhPedalHasMovingUpperVoice` | internal | `L151` | `12` | `(clusters, cIdx, pedalNotes, tempoBpm) -> bool` | Split a left-hand pedal into Voice 2 when it holds under >= 2 moving upper attacks (Waltz 3/4 & 4/4). |
-| `_pianoLhUpperHasMovingLowerVoice` | internal | `L179` | `13` | `(clusters, cIdx, upperNotes, tempoBpm) -> bool` | Split a left-hand upper held note only when >= 2 independent lower attacks move beneath it. |
-| `_appendClusterVoice` | internal | `L205` | `2` | `(assigned, notes, voice) -> None` | - |
-| `_updateV1State` | internal | `L210` | `3` | `(cOnset, cOffset, cMinPitch, v1Onset, v1Offset, v1MinPitch) -> tuple[float, float, int]` | Update Voice 1 envelope without letting a shorter overlapping note clobber a held v1Offset. |
-| `_clusterBounds` | internal | `L227` | `5` | `(notes) -> tuple[float, float, int, int]` | Return (meanOnset, maxOffset >= meanOnset+0.03, minPitch, maxPitch) for a non-empty note group. |
-| `_validateTimingParams` | internal | `L236` | `5` | `(chordWindowSec, overlapToleranceSec) -> None` | - |
-| `_hasPitchRestrikeBeforeEnd` | internal | `L243` | `7` | `(clusters, cIdx, heldNotes) -> bool` | - |
-| `_rhPedalHasMovingUpperVoice` | internal | `L257` | `7` | `(clusters, cIdx, lowerCand) -> bool` | - |
-| `_canSplitRhCluster` | internal | `L274` | `9` | `(clusters, cIdx, upperCand, lowerCand, maxUpperDur, maxLowerDur, tempoBpm) -> bool` | - |
-| `_canSplitCluster` | internal | `L289` | `11` | `(clusters, cIdx, pedalSplit, instrumentId, v2Offset, overlapToleranceSec, tempoBpm) -> tuple...` | - |
-| `_partitionAdvisoryNotes` | internal | `L314` | `5` | `(instNotes) -> tuple[list[NoteEvent], list[NoteEvent]]` | - |
-| `_buildBarSpansFromBeats` | internal | `L327` | `11` | `(beatTimesSec, beatsPerBar, barBounds, tempoBpm) -> list[tuple[float, float]]` | - |
-| `_barHasPrimaryVoice` | internal | `L351` | `6` | `(assigned, b0, b1) -> bool` | - |
-| `_collectBarV2PromotionIndices` | internal | `L358` | `5` | `(assigned, b0, b1) -> set[int]` | - |
-| `_promoteVoicesToPrimary` | internal | `L366` | `6` | `(assigned, indices) -> list[NoteEvent]` | - |
-| `_ensureNonEmptyPrimaryVoice` | internal | `L372` | `11` | `(assigned, beatTimesSec, beatsPerBar, barBounds, tempoBpm) -> list[NoteEvent]` | - |
-| `_resolveLockedOrnamentVoice` | internal | `L392` | `3` | `(cluster, ornamentVoice) -> int \| None` | - |
-| `_recordOrnamentVoices` | internal | `L399` | `4` | `(ornamentVoice, notes, voice, overwrite) -> None` | - |
-| `_selectUnsplitClusterVoice` | internal | `L405` | `9` | `(clusters, cIdx, cluster, cOnset, cMaxPitch, lockedVoice, isLhStaff, v2Offset, overlapTolera...` | - |
-| `_assignValidatedInstrumentVoices` | internal | `L422` | `10` | `(instNotes, effChordWindow, instrumentId, overlapToleranceSec, tempoBpm, beatTimesSec, beats...` | Core single-instrument voice allocator assuming timing params are pre-validated. |
-| `_assignInstrumentVoices` | internal | `L495` | `1` | `(instNotes, chordWindowSec, instrumentId, overlapToleranceSec, tempoBpm, beatTimesSec, beats...` | Assign Voice 1 / Voice 2 across sorted clusters of a single instrument without in-place mutation. |
-| `assignDuplicateTailVoices` | **public** | `L509` | `6` | `(notes, store, presetName, overlapToleranceSec, chordWindowSec, tempoBpm, beatTimesSec, beat...` | Tempo-aware, chord-preserving Voice 1 / Voice 2 splitter returning notes in chronological order. |
+| `_clusterChordOnsets` | internal | `L25` | `1` | `(instNotes, chordWindowSec) -> list[list[NoteEvent]]` | Group simultaneous or near-simultaneous onsets into chord clusters via `ChordClusterSSOT`. |
+| `_partitionCluster` | internal | `L35` | `3` | `(cluster, primaryIdx) -> tuple[list[NoteEvent], list[NoteEvent]]` | - |
+| `_collectContiguousSustainedIndices` | internal | `L43` | `4` | `(cluster, orderedIndices, refDur, minDiff, minRatio) -> set[int]` | Collect a contiguous prefix of indices whose duration exceeds `refDur` by >= `minDiff` and >= `minRatio`x. |
+| `_clusterOrnamentIds` | internal | `L57` | `3` | `(cluster) -> set[str]` | - |
+| `_splitClusterPedalNotes` | internal | `L61` | `10` | `(cluster, minDiff, minRatio) -> tuple[list[NoteEvent], list[NoteEvent]] \| None` | Detect a simultaneous/rolled cluster mixing two distinct duration tiers without splitting shared ornaments. |
+| `_localSpbAt` | internal | `L87` | `6` | `(tSec, beatTimesSec, tempoBpm) -> float \| None` | - |
+| `_isTrueCounterpointEntry` | internal | `L101` | `5` | `(cOnset, cMaxPitch, v1Onset, v1Offset, v1MinPitch, localSpb) -> bool` | Return True when Voice 1 holds a genuinely long sustained note while an independent inner/bass voice moves. |
+| `_isLeftHandStaff` | internal | `L129` | `10` | `(instrumentId) -> bool` | - |
+| `_resolveEffectiveChordWindow` | internal | `L138` | `6` | `(chordWindowSec, tempoBpm) -> float` | - |
+| `_pianoLhPedalHasMovingUpperVoice` | internal | `L149` | `12` | `(clusters, cIdx, pedalNotes, tempoBpm) -> bool` | Split a left-hand pedal into Voice 2 when it holds under >= 2 moving upper attacks (Waltz 3/4 & 4/4). |
+| `_pianoLhUpperHasMovingLowerVoice` | internal | `L177` | `13` | `(clusters, cIdx, upperNotes, tempoBpm) -> bool` | Split a left-hand upper held note only when >= 2 independent lower attacks move beneath it. |
+| `_appendClusterVoice` | internal | `L203` | `2` | `(assigned, notes, voice) -> None` | - |
+| `_updateV1State` | internal | `L208` | `3` | `(cOnset, cOffset, cMinPitch, v1Onset, v1Offset, v1MinPitch) -> tuple[float, float, int]` | Update Voice 1 envelope without letting a shorter overlapping note clobber a held v1Offset. |
+| `_clusterBounds` | internal | `L225` | `5` | `(notes) -> tuple[float, float, int, int]` | Return (meanOnset, maxOffset >= meanOnset+0.03, minPitch, maxPitch) for a non-empty note group. |
+| `_validateTimingParams` | internal | `L234` | `5` | `(chordWindowSec, overlapToleranceSec) -> None` | - |
+| `_hasPitchRestrikeBeforeEnd` | internal | `L241` | `7` | `(clusters, cIdx, heldNotes) -> bool` | - |
+| `_rhPedalHasMovingUpperVoice` | internal | `L255` | `7` | `(clusters, cIdx, lowerCand) -> bool` | - |
+| `_canSplitRhCluster` | internal | `L272` | `9` | `(clusters, cIdx, upperCand, lowerCand, maxUpperDur, maxLowerDur, tempoBpm) -> bool` | - |
+| `_canSplitCluster` | internal | `L287` | `11` | `(clusters, cIdx, pedalSplit, instrumentId, v2Offset, overlapToleranceSec, tempoBpm) -> tuple...` | - |
+| `_partitionAdvisoryNotes` | internal | `L312` | `5` | `(instNotes) -> tuple[list[NoteEvent], list[NoteEvent]]` | - |
+| `_buildBarSpansFromBeats` | internal | `L325` | `11` | `(beatTimesSec, beatsPerBar, barBounds, tempoBpm) -> list[tuple[float, float]]` | - |
+| `_barHasPrimaryVoice` | internal | `L349` | `6` | `(assigned, b0, b1) -> bool` | - |
+| `_collectBarV2PromotionIndices` | internal | `L356` | `5` | `(assigned, b0, b1) -> set[int]` | - |
+| `_promoteVoicesToPrimary` | internal | `L364` | `6` | `(assigned, indices) -> list[NoteEvent]` | - |
+| `_ensureNonEmptyPrimaryVoice` | internal | `L370` | `11` | `(assigned, beatTimesSec, beatsPerBar, barBounds, tempoBpm) -> list[NoteEvent]` | - |
+| `_resolveLockedOrnamentVoice` | internal | `L390` | `3` | `(cluster, ornamentVoice) -> int \| None` | - |
+| `_recordOrnamentVoices` | internal | `L397` | `4` | `(ornamentVoice, notes, voice, overwrite) -> None` | - |
+| `_isNeuralTailCont` | internal | `L403` | `5` | `(cOnset, cMaxPitch, v1Onset, v1Offset, v1MinPitch, v2OpenedForV1, localSpb) -> bool` | - |
+| `_selectUnsplitClusterVoice` | internal | `L413` | `13` | `(clusters, cIdx, cluster, cOnset, cMaxPitch, lockedVoice, isLhStaff, v2Offset, overlapTolera...` | - |
+| `_assignValidatedInstrumentVoices` | internal | `L434` | `13` | `(instNotes, effChordWindow, instrumentId, overlapToleranceSec, tempoBpm, beatTimesSec, beats...` | Core single-instrument voice allocator assuming timing params are pre-validated. |
+| `_assignInstrumentVoices` | internal | `L509` | `1` | `(instNotes, chordWindowSec, instrumentId, overlapToleranceSec, tempoBpm, beatTimesSec, beats...` | Assign Voice 1 / Voice 2 across sorted clusters of a single instrument without in-place mutation. |
+| `assignDuplicateTailVoices` | **public** | `L524` | `6` | `(notes, store, presetName, overlapToleranceSec, chordWindowSec, tempoBpm, beatTimesSec, beat...` | Tempo-aware, chord-preserving Voice 1 / Voice 2 splitter returning notes in chronological order. |
 
 ---
 

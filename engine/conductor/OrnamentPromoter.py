@@ -1,14 +1,21 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from engine.conductor.CadenzaAndGraceHelpers import (
     GRACE_STAGE_GAP_SEC,
+    _isInsideUniformFastRun,
     detectFreeCadenzaRuns,
     detectIsolatedFlourishes,
     matchDtAcciaccatura,
+)
+from engine.conductor.NeuralOrnamentPrior import (
+    DEFAULT_ORNAMENT_PRIOR_MODEL_PATH,
+    ornamentStageUnaryBias,
+    predictOrnamentPosteriors,
 )
 from engine.Schema import CandidateNoteGraph, NoteEvent, OrnamentEvent
 from engine.structure.BarGridSSOT import buildCanonicalBarWindows
@@ -151,17 +158,13 @@ def _detectCadenzaBars(graph: CandidateNoteGraph, bounds: list[tuple[int, float,
         bStart, bEnd = boundsByBar[bNum]
         ordered = sorted(bIdxs, key=lambda i: (graph.notes[i].onsetSec, graph.notes[i].midiPitch))
         claimed.update(ordered)
-        ornaments.append(
-            OrnamentEvent(
-                ornamentId=f"orn_cad_{bNum}_{instId}", ornamentType="cadenza_fioritura",
-                instrumentId=instId, voice=int(graph.notes[ordered[0]].voice),
-                startSec=round(bStart, 4), endSec=round(max(bStart + 0.05, bEnd), 4),
-                anchorOnsetSec=round(bStart, 4), memberNoteIndices=tuple(ordered),
-                memberPitches=tuple(int(graph.notes[i].midiPitch) for i in ordered),
-                direction=direction if direction in ("up", "down") else "up",
-                realizedNoteCount=len(ordered), barNumber=bNum,
-            )
-        )
+        ornaments.append(OrnamentEvent(
+            ornamentId=f"orn_cad_{bNum}_{instId}", ornamentType="cadenza_fioritura", instrumentId=instId,
+            voice=int(graph.notes[ordered[0]].voice), startSec=round(bStart, 4), endSec=round(max(bStart + 0.05, bEnd), 4),
+            anchorOnsetSec=round(bStart, 4), memberNoteIndices=tuple(ordered),
+            memberPitches=tuple(int(graph.notes[i].midiPitch) for i in ordered),
+            direction=direction if direction in ("up", "down") else "up", realizedNoteCount=len(ordered), barNumber=bNum,
+        ))
     return ornaments, claimed
 
 
@@ -340,7 +343,7 @@ def _tryMatchArpAtStage(
     graph: CandidateNoteGraph, instId: str, stages: list[list[int]], k: int,
     bounds: list[tuple[int, float, float]], barMedIoi: dict[int, float],
     sustainSpans: list[tuple[float, float]], nxtSame: dict[int, float | None],
-    fallbackSpb: float, arpSeq: int,
+    fallbackSpb: float, arpSeq: int, stageProbs: np.ndarray | None = None,
 ) -> tuple[OrnamentEvent, int] | None:
     tStage = min(float(graph.notes[i].onsetSec) for i in stages[k])
     spb = _localSpb(tStage, graph.beatTimesSec, fallbackSpb)
@@ -351,41 +354,46 @@ def _tryMatchArpAtStage(
         chain = stages[k : endK + 1]
         tNext = min(float(graph.notes[i].onsetSec) for i in stages[endK + 1]) if (endK + 1 < len(stages)) else None
         bNum = _barForTime(tStage, bounds)
+        bIoi = barMedIoi.get(bNum)
         ok, minOn, maxEffOff = _validateArpeggiateCandidate(
-            graph.notes, chain, direction, tNext, barMedIoi.get(bNum), sustainSpans, nxtSame, spb
+            graph.notes, chain, direction, tNext, bIoi, sustainSpans, nxtSame, spb
         )
         if not ok:
             continue
+        if stageProbs is not None and bIoi is not None and bIoi <= 0.16:
+            arpBias = sum(ornamentStageUnaryBias(stageProbs, s, 2) for s in range(k, endK + 1)) / float(endK - k + 1)
+            if arpBias <= -0.32:
+                continue
         memIdxs = tuple(sorted((i for st in chain for i in st), key=lambda x: (graph.notes[x].onsetSec, graph.notes[x].midiPitch)))
         anchor = _nearestBeatAnchor(minOn, max(float(graph.notes[i].onsetSec) for i in memIdxs), graph.beatTimesSec)
-        return (
-            OrnamentEvent(
-                ornamentId=f"orn_arp_{arpSeq + 1}", ornamentType="arpeggiate", instrumentId=instId,
-                voice=int(graph.notes[memIdxs[0]].voice), startSec=round(minOn, 4),
-                endSec=round(max(minOn + 0.04, maxEffOff), 4), anchorOnsetSec=anchor,
-                memberNoteIndices=memIdxs, memberPitches=tuple(int(graph.notes[i].midiPitch) for i in memIdxs),
-                direction=direction, realizedNoteCount=len(memIdxs), barNumber=bNum,
-            ),
-            endK,
-        )
+        return OrnamentEvent(
+            ornamentId=f"orn_arp_{arpSeq + 1}", ornamentType="arpeggiate", instrumentId=instId,
+            voice=int(graph.notes[memIdxs[0]].voice), startSec=round(minOn, 4),
+            endSec=round(max(minOn + 0.04, maxEffOff), 4), anchorOnsetSec=anchor,
+            memberNoteIndices=memIdxs, memberPitches=tuple(int(graph.notes[i].midiPitch) for i in memIdxs),
+            direction=direction, realizedNoteCount=len(memIdxs), barNumber=bNum,
+        ), endK
     return None
 
 
 def _detectStaffArpeggiates(
     graph: CandidateNoteGraph, instId: str, idxs: list[int],
     bounds: list[tuple[int, float, float]], sustainSpans: list[tuple[float, float]],
-    fallbackSpb: float, seqStart: int,
+    fallbackSpb: float, seqStart: int, ornamentPriorPath: Path | None = DEFAULT_ORNAMENT_PRIOR_MODEL_PATH,
 ) -> tuple[list[OrnamentEvent], set[int], int]:
     stages = _clusterNoteIndices(graph.notes, idxs, _ARP_STAGE_GAP_SEC)
     if len(stages) < 2:
         return [], set(), seqStart
-    barMedIoi = _barMedianClusterIoi(graph.notes, stages, bounds)
-    nxtSame = _nextSamePitchLookup(graph.notes, idxs)
-    out: list[OrnamentEvent] = []
-    claimed: set[int] = set()
-    arpSeq, k = seqStart, 0
+    stageProbs = (
+        predictOrnamentPosteriors(graph.notes, stages, graph.beatTimesSec, bounds, fallbackSpb, modelPath=ornamentPriorPath)
+        if (ornamentPriorPath is not None and len(stages) >= 4) else None
+    )
+    barMedIoi, nxtSame = _barMedianClusterIoi(graph.notes, stages, bounds), _nextSamePitchLookup(graph.notes, idxs)
+    out, claimed, arpSeq, k = [], set(), seqStart, 0
     while k + 1 < len(stages):
-        hit = _tryMatchArpAtStage(graph, instId, stages, k, bounds, barMedIoi, sustainSpans, nxtSame, fallbackSpb, arpSeq)
+        hit = _tryMatchArpAtStage(
+            graph, instId, stages, k, bounds, barMedIoi, sustainSpans, nxtSame, fallbackSpb, arpSeq, stageProbs
+        )
         if hit is None:
             k += 1
             continue
@@ -398,7 +406,8 @@ def _detectStaffArpeggiates(
 
 
 def _detectArpeggiates(
-    graph: CandidateNoteGraph, bounds: list[tuple[int, float, float]], claimed: set[int], sustainSpans: list[tuple[float, float]],
+    graph: CandidateNoteGraph, bounds: list[tuple[int, float, float]], claimed: set[int],
+    sustainSpans: list[tuple[float, float]], ornamentPriorPath: Path | None = DEFAULT_ORNAMENT_PRIOR_MODEL_PATH,
 ) -> tuple[list[OrnamentEvent], set[int]]:
     fallbackSpb = 60.0 / max(20.0, float(graph.tempoBpm))
     byStaff: dict[str, list[int]] = {}
@@ -407,38 +416,75 @@ def _detectArpeggiates(
             byStaff.setdefault(n.instrumentId, []).append(idx)
     ornaments, arpClaimed, arpSeq = [], set(), 0
     for instId, idxs in byStaff.items():
-        stOrns, stClaimed, arpSeq = _detectStaffArpeggiates(graph, instId, idxs, bounds, sustainSpans, fallbackSpb, arpSeq)
+        stOrns, stClaimed, arpSeq = _detectStaffArpeggiates(
+            graph, instId, idxs, bounds, sustainSpans, fallbackSpb, arpSeq, ornamentPriorPath
+        )
         ornaments.extend(stOrns)
         arpClaimed.update(stClaimed)
     return ornaments, arpClaimed
 
 
+def _passesBoundedGraceTiming(
+    gNote: NoteEvent, hNotes: list[NoteEvent], stageOnsets: list[float], idx: int, hOn: float, dt: float, spb: float, gBias: float,
+) -> bool:
+    hVel = max(int(h.velocity) for h in hNotes)
+    if not (max(24, int(round(0.45 * hVel))) <= int(gNote.velocity) <= hVel + 12):
+        return False
+    relax = 1.0 - min(0.25, gBias)
+    prevIoi = (float(gNote.onsetSec) - stageOnsets[idx - 1]) if idx > 0 else 9.9
+    nextIoi = (stageOnsets[idx + 2] - hOn) if (idx + 2 < len(stageOnsets)) else 9.9
+    dwell = max(max(float(h.offsetSec) - float(h.onsetSec) for h in hNotes), nextIoi)
+    okGapDwell = (hOn - float(gNote.offsetSec)) <= min(0.055, 0.095 * spb) and dwell >= max(1.8 * dt, 0.24 * relax * spb)
+    return okGapDwell and prevIoi >= max(1.8 * dt, min(0.16, 0.34 * spb) * relax) and nextIoi >= max(1.8 * dt, min(0.15, 0.30 * spb) * relax)
+
+
+def _tryBoundedGraceRescue(
+    gNote: NoteEvent, hNotes: list[NoteEvent], stageOnsets: list[float], idx: int, spb: float, gBias: float,
+) -> tuple[str, bool, int] | None:
+    if gBias < 0.14 or len(hNotes) > 4 or _isInsideUniformFastRun(stageOnsets, idx, spb):
+        return None
+    gP = int(gNote.midiPitch)
+    stepTargets = [int(h.midiPitch) for h in hNotes if 1 <= abs(int(h.midiPitch) - gP) <= 2]
+    hOn = min(float(h.onsetSec) for h in hNotes)
+    dt, maxDt = hOn - float(gNote.onsetSec), (min(0.068, 0.145 * spb) if spb < 0.36 else min(0.085, 0.24 * spb))
+    if not stepTargets or not (0.014 <= dt <= maxDt):
+        return None
+    if not _passesBoundedGraceTiming(gNote, hNotes, stageOnsets, idx, hOn, dt, spb, gBias):
+        return None
+    slash = dt <= min(0.065, 0.16 * spb)
+    return ("acciaccatura" if slash else "appoggiatura"), slash, min(stepTargets, key=lambda hp: abs(hp - gP))
+
+
 def _detectStaffGraces(
     graph: CandidateNoteGraph, instId: str, idxs: list[int],
     bounds: list[tuple[int, float, float]], firstBarStart: float, fallbackSpb: float, seqStart: int,
+    ornamentPriorPath: Path | None = DEFAULT_ORNAMENT_PRIOR_MODEL_PATH,
 ) -> tuple[list[OrnamentEvent], set[int], int]:
     stages = _clusterNoteIndices(graph.notes, idxs, GRACE_STAGE_GAP_SEC)
     if len(stages) < 2:
         return [], set(), seqStart
+    stageProbs = (
+        predictOrnamentPosteriors(graph.notes, stages, graph.beatTimesSec, bounds, fallbackSpb, modelPath=ornamentPriorPath)
+        if (ornamentPriorPath is not None and len(stages) >= 4) else None
+    )
     barMedIoi = _barMedianClusterIoi(graph.notes, stages, bounds)
     stageOnsets = [min(float(graph.notes[i].onsetSec) for i in st) for st in stages]
-    out: list[OrnamentEvent] = []
-    claimed: set[int] = set()
-    gSeq, k = seqStart, 0
+    out, claimed, gSeq, k = [], set(), seqStart, 0
     while k + 1 < len(stages):
         if len(stages[k]) != 1:
             k += 1
             continue
-        gIdx = stages[k][0]
-        hNotes = [graph.notes[i] for i in stages[k + 1]]
-        hOn = stageOnsets[k + 1]
+        gIdx, hNotes, hOn = stages[k][0], [graph.notes[i] for i in stages[k + 1]], stageOnsets[k + 1]
         if hOn <= firstBarStart + 0.08:
             k += 1
             continue
-        bNum = _barForTime(hOn, bounds)
-        res = matchDtAcciaccatura(
-            graph.notes[gIdx], hNotes, stageOnsets, k, _localSpb(hOn, graph.beatTimesSec, fallbackSpb), barMedIoi.get(bNum),
-        )
+        bNum, spb = _barForTime(hOn, bounds), _localSpb(hOn, graph.beatTimesSec, fallbackSpb)
+        gBias = ornamentStageUnaryBias(stageProbs, k, 1)
+        res = matchDtAcciaccatura(graph.notes[gIdx], hNotes, stageOnsets, k, spb, barMedIoi.get(bNum))
+        if res is not None and abs(res[2] - int(graph.notes[gIdx].midiPitch)) <= 2 and gBias <= -0.32:
+            res = None
+        elif res is None:
+            res = _tryBoundedGraceRescue(graph.notes[gIdx], hNotes, stageOnsets, k, spb, gBias)
         if res is None:
             k += 1
             continue
@@ -446,20 +492,20 @@ def _detectStaffGraces(
         gNote = graph.notes[gIdx]
         gSeq += 1
         claimed.add(gIdx)
-        out.append(
-            OrnamentEvent(
-                ornamentId=f"orn_grc_{gSeq}", ornamentType=oType, instrumentId=instId,
-                voice=int(gNote.voice), startSec=round(float(gNote.onsetSec), 4),
-                endSec=round(max(float(gNote.onsetSec) + 0.02, hOn), 4), anchorOnsetSec=round(hOn, 4),
-                memberNoteIndices=(gIdx,), memberPitches=(int(gNote.midiPitch),),
-                slash=slash, auxPitch=hostPitch, realizedNoteCount=1, barNumber=bNum,
-            )
-        )
+        out.append(OrnamentEvent(
+            ornamentId=f"orn_grc_{gSeq}", ornamentType=oType, instrumentId=instId, voice=int(gNote.voice),
+            startSec=round(float(gNote.onsetSec), 4), endSec=round(max(float(gNote.onsetSec) + 0.02, hOn), 4),
+            anchorOnsetSec=round(hOn, 4), memberNoteIndices=(gIdx,), memberPitches=(int(gNote.midiPitch),),
+            slash=slash, auxPitch=hostPitch, realizedNoteCount=1, barNumber=bNum,
+        ))
         k += 2
     return out, claimed, gSeq
 
 
-def _detectGraces(graph: CandidateNoteGraph, bounds: list[tuple[int, float, float]], claimed: set[int]) -> tuple[list[OrnamentEvent], set[int]]:
+def _detectGraces(
+    graph: CandidateNoteGraph, bounds: list[tuple[int, float, float]], claimed: set[int],
+    ornamentPriorPath: Path | None = DEFAULT_ORNAMENT_PRIOR_MODEL_PATH,
+) -> tuple[list[OrnamentEvent], set[int]]:
     fallbackSpb = 60.0 / max(20.0, float(graph.tempoBpm))
     firstBarStart = bounds[0][1] if bounds else 0.0
     byStaff: dict[str, list[int]] = {}
@@ -469,14 +515,17 @@ def _detectGraces(graph: CandidateNoteGraph, bounds: list[tuple[int, float, floa
     ornaments, graceClaimed, gSeq = detectIsolatedFlourishes(graph, byStaff, bounds, fallbackSpb, 0)
     for instId, idxs in byStaff.items():
         remIdxs = [i for i in idxs if i not in graceClaimed]
-        stOrns, stClaimed, gSeq = _detectStaffGraces(graph, instId, remIdxs, bounds, firstBarStart, fallbackSpb, gSeq)
+        stOrns, stClaimed, gSeq = _detectStaffGraces(
+            graph, instId, remIdxs, bounds, firstBarStart, fallbackSpb, gSeq, ornamentPriorPath
+        )
         ornaments.extend(stOrns)
         graceClaimed.update(stClaimed)
     return ornaments, graceClaimed
 
 
 def promoteHigherOrderOrnaments(
-    graph: CandidateNoteGraph, *, barBounds: list[tuple[int, float, float]] | None = None, stateTensor: Any = None,
+    graph: CandidateNoteGraph, *, barBounds: list[tuple[int, float, float]] | None = None,
+    stateTensor: Any = None, ornamentPriorPath: Path | None = DEFAULT_ORNAMENT_PRIOR_MODEL_PATH,
 ) -> tuple[CandidateNoteGraph, list[OrnamentEvent]]:
     """Wave-4 SSA Higher-Order Ornament Promoter (`localSpb`-scaled arpeggiate, grace, cadenza; 0 onsetSec mutation)."""
     if not graph.notes:
@@ -485,8 +534,8 @@ def promoteHigherOrderOrnaments(
         return graph, []
     bounds, sustainSpans = _resolveBarBounds(graph, barBounds), _sustainSpans(graph)
     cadOrns, cadClaimed = _detectCadenzaBars(graph, bounds)
-    arpOrns, arpClaimed = _detectArpeggiates(graph, bounds, cadClaimed, sustainSpans)
-    grcOrns, _ = _detectGraces(graph, bounds, cadClaimed | arpClaimed)
+    arpOrns, arpClaimed = _detectArpeggiates(graph, bounds, cadClaimed, sustainSpans, ornamentPriorPath)
+    grcOrns, _ = _detectGraces(graph, bounds, cadClaimed | arpClaimed, ornamentPriorPath)
     allOrns = sorted(cadOrns + arpOrns + grcOrns, key=lambda o: (o.startSec, o.instrumentId, o.ornamentId))
     idxToOrnId = {mIdx: orn.ornamentId for orn in allOrns for mIdx in orn.memberNoteIndices}
     updatedNotes = [(n.model_copy(update={"ornamentId": idxToOrnId[i]}) if i in idxToOrnId else n) for i, n in enumerate(graph.notes)]
