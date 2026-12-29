@@ -38,7 +38,7 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `7` module(s) (`BarPacker.py, BarPackerFeatures.py, CSRIndex.py, CSRIndexIO.py, InstrumentTaxonomy.py, LaplaceShard.py, VEBUniverse.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 4`, `Community 5`, `Community 26`, `Community 73`, `Community 83`, `Community 90`, `Community 161`, `Community 198`
+- **Graphify Community Membership**: `Community 0`, `Community 5`, `Community 26`, `Community 73`, `Community 90`, `Community 105`, `Community 161`, `Community 166`
 - **Live AST Footprint**: `156` Graphify symbol nodes, `1511` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

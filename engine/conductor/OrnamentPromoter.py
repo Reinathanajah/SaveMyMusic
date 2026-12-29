@@ -4,6 +4,12 @@ from typing import Any
 
 import numpy as np
 
+from engine.conductor.CadenzaAndGraceHelpers import (
+    GRACE_STAGE_GAP_SEC,
+    detectFreeCadenzaRuns,
+    detectIsolatedFlourishes,
+    matchDtAcciaccatura,
+)
 from engine.Schema import CandidateNoteGraph, NoteEvent, OrnamentEvent
 from engine.structure.BarGridSSOT import buildCanonicalBarWindows
 
@@ -135,6 +141,8 @@ def _detectCadenzaBars(graph: CandidateNoteGraph, bounds: list[tuple[int, float,
             st = barStats.get((instId, bNum))
             if (instId, bNum) not in keptHits and st is not None and st[1] >= companionMin and st[3] >= 18 and st[2] <= 0.35:
                 keptHits[(instId, bNum)] = (st[0], st[4])
+    freeHits = detectFreeCadenzaRuns(graph.notes, byStaff, bounds, beatsPerBar, keptBars)
+    keptHits = {**freeHits, **keptHits}
 
     boundsByBar = {bNum: (bStart, bEnd) for bNum, bStart, bEnd in bounds}
     ornaments: list[OrnamentEvent] = []
@@ -199,16 +207,14 @@ def _arpTimeCaps(nPitches: int, span: int, spb: float) -> tuple[float, float]:
 def _passesArpSpanShape(
     nStages: int, nPitches: int, span: int, direction: str, tRoll: float, minDelta: float, spb: float,
 ) -> bool:
-    if span > 22:
+    if span > 22 or nStages < 3:
         return False
     minNarrowRoll = max(0.038, min(0.055, 0.11 * spb))
     minNarrowStep = max(0.015, min(0.022, 0.044 * spb))
     if span <= 12:
-        return nPitches >= 3 and nStages >= 3 and tRoll >= minNarrowRoll and minDelta >= minNarrowStep
-    if spb < 0.36 and nStages < 3:
-        return False
+        return nPitches >= 3 and tRoll >= minNarrowRoll and minDelta >= minNarrowStep
     if direction == "down":
-        return nStages >= 3 and tRoll >= minNarrowRoll
+        return tRoll >= minNarrowRoll
     return True
 
 
@@ -407,56 +413,15 @@ def _detectArpeggiates(
     return ornaments, arpClaimed
 
 
-def _matchStepwiseGrace(
-    gP: int, hostPitches: list[int], dt: float, gDur: float, hOn: float, gOff: float,
-    hDur: float, prevIoi: float, spb: float, barMedIoi: float | None,
-) -> tuple[str, bool, int] | None:
-    stepTargets = [hp for hp in hostPitches if 1 <= abs(hp - gP) <= 2]
-    if not stepTargets or dt > min(0.12, 0.22 * spb) or gDur > min(0.11, 0.20 * spb):
-        return None
-    gapMax = min(0.045, 0.075 * spb)
-    prevFloor = max(1.8 * dt, min(0.14, 0.28 * spb))
-    if (hOn - gOff) > gapMax or hDur < max(2.2 * gDur, 0.25 * spb) or prevIoi < prevFloor:
-        return None
-    if barMedIoi is not None and barMedIoi < min(0.16, 0.32 * spb) and prevIoi < min(0.22, 0.44 * spb):
-        return None
-    slash = gDur <= min(0.065, 0.14 * spb)
-    return ("acciaccatura" if slash else "appoggiatura"), slash, stepTargets[0]
-
-
-def _classifyGracePair(
-    graceNote: NoteEvent, hostStage: list[NoteEvent], prevOn: float | None,
-    nextOn: float | None, spb: float, barMedIoi: float | None,
-) -> tuple[str, bool, int] | None:
-    gOn, gOff = float(graceNote.onsetSec), float(graceNote.offsetSec)
-    hOn = min(float(h.onsetSec) for h in hostStage)
-    dt = hOn - gOn
-    if dt <= 0.008:
-        return None
-    gDur = max(0.01, gOff - gOn)
-    hDur = max(float(h.offsetSec) - float(h.onsetSec) for h in hostStage)
-    prevIoi = (gOn - prevOn) if prevOn is not None else 9.9
-    nextIoi = (nextOn - hOn) if nextOn is not None else 9.9
-    gP = int(graceNote.midiPitch)
-    hostPitches = [int(h.midiPitch) for h in hostStage]
-    stepHit = _matchStepwiseGrace(gP, hostPitches, dt, gDur, hOn, gOff, hDur, prevIoi, spb, barMedIoi)
-    if stepHit is not None:
-        return stepHit
-    isBassOctave = (
-        gP <= 44 and (gP + 12) in hostPitches and 0.015 <= dt <= min(0.38, 0.72 * spb)
-        and prevIoi >= max(0.36, 0.90 * spb) and hDur >= max(1.60 * spb, 0.65) and nextIoi >= max(1.20 * spb, 0.50)
-    )
-    return ("acciaccatura", True, gP + 12) if isBassOctave else None
-
-
 def _detectStaffGraces(
     graph: CandidateNoteGraph, instId: str, idxs: list[int],
     bounds: list[tuple[int, float, float]], firstBarStart: float, fallbackSpb: float, seqStart: int,
 ) -> tuple[list[OrnamentEvent], set[int], int]:
-    stages = _clusterNoteIndices(graph.notes, idxs, _ARP_STAGE_GAP_SEC)
+    stages = _clusterNoteIndices(graph.notes, idxs, GRACE_STAGE_GAP_SEC)
     if len(stages) < 2:
         return [], set(), seqStart
     barMedIoi = _barMedianClusterIoi(graph.notes, stages, bounds)
+    stageOnsets = [min(float(graph.notes[i].onsetSec) for i in st) for st in stages]
     out: list[OrnamentEvent] = []
     claimed: set[int] = set()
     gSeq, k = seqStart, 0
@@ -466,14 +431,14 @@ def _detectStaffGraces(
             continue
         gIdx = stages[k][0]
         hNotes = [graph.notes[i] for i in stages[k + 1]]
-        hOn = min(float(h.onsetSec) for h in hNotes)
+        hOn = stageOnsets[k + 1]
         if hOn <= firstBarStart + 0.08:
             k += 1
             continue
-        prevOn = min(float(graph.notes[i].onsetSec) for i in stages[k - 1]) if k > 0 else None
-        nextOn = min(float(graph.notes[i].onsetSec) for i in stages[k + 2]) if (k + 2 < len(stages)) else None
         bNum = _barForTime(hOn, bounds)
-        res = _classifyGracePair(graph.notes[gIdx], hNotes, prevOn, nextOn, _localSpb(hOn, graph.beatTimesSec, fallbackSpb), barMedIoi.get(bNum))
+        res = matchDtAcciaccatura(
+            graph.notes[gIdx], hNotes, stageOnsets, k, _localSpb(hOn, graph.beatTimesSec, fallbackSpb), barMedIoi.get(bNum),
+        )
         if res is None:
             k += 1
             continue
@@ -501,9 +466,10 @@ def _detectGraces(graph: CandidateNoteGraph, bounds: list[tuple[int, float, floa
     for idx, n in enumerate(graph.notes):
         if not n.isAdvisoryRedNote and idx not in claimed:
             byStaff.setdefault(n.instrumentId, []).append(idx)
-    ornaments, graceClaimed, gSeq = [], set(), 0
+    ornaments, graceClaimed, gSeq = detectIsolatedFlourishes(graph, byStaff, bounds, fallbackSpb, 0)
     for instId, idxs in byStaff.items():
-        stOrns, stClaimed, gSeq = _detectStaffGraces(graph, instId, idxs, bounds, firstBarStart, fallbackSpb, gSeq)
+        remIdxs = [i for i in idxs if i not in graceClaimed]
+        stOrns, stClaimed, gSeq = _detectStaffGraces(graph, instId, remIdxs, bounds, firstBarStart, fallbackSpb, gSeq)
         ornaments.extend(stOrns)
         graceClaimed.update(stClaimed)
     return ornaments, graceClaimed

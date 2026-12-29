@@ -44,10 +44,11 @@ def _soloPianoGraph(
 
 def test_cp2a_arpeggiate_detection_pedal_overlap_and_bach_anti_fp() -> None:
     """Rolled wide/multi-stage chords promote to <arpeggiate/> without shifting Wave-4 onsetSec; Bach broken 16ths do NOT."""
-    # 1. Wide 2-stage rolled chord under CC64 sustain (C2 key-off 47ms < E4 onset 55ms, held by pedal) + 3-stage roll
+    # 1. Wide 3-stage rolled chord under CC64 sustain (C2->G2->Ab3, span=20st, held by pedal) + narrow 3-stage roll
     notes = [
         NoteEvent(instrumentId="piano_lh", midiPitch=36, onsetSec=0.000, offsetSec=0.047, velocity=72),
-        NoteEvent(instrumentId="piano_lh", midiPitch=64, onsetSec=0.055, offsetSec=0.110, velocity=78),
+        NoteEvent(instrumentId="piano_lh", midiPitch=43, onsetSec=0.030, offsetSec=0.075, velocity=75),
+        NoteEvent(instrumentId="piano_lh", midiPitch=56, onsetSec=0.065, offsetSec=0.120, velocity=78),
         NoteEvent(instrumentId="piano_lh", midiPitch=40, onsetSec=2.000, offsetSec=2.500, velocity=75),
         NoteEvent(instrumentId="piano_lh", midiPitch=47, onsetSec=2.035, offsetSec=2.500, velocity=80),
         NoteEvent(instrumentId="piano_lh", midiPitch=55, onsetSec=2.095, offsetSec=2.500, velocity=88),
@@ -60,7 +61,7 @@ def test_cp2a_arpeggiate_detection_pedal_overlap_and_bach_anti_fp() -> None:
     st = StateTensor(runId="test_cp2a")
     promoted, ornaments = promoteHigherOrderOrnaments(graph, stateTensor=st)
     arps = [o for o in ornaments if o.ornamentType == "arpeggiate"]
-    assert len(arps) == 2, f"Expected 2 arpeggiate chords (wide 2-stage + 3-stage), got {arps}"
+    assert len(arps) == 2, f"Expected 2 arpeggiate chords (wide 3-stage + narrow 3-stage), got {arps}"
     assert all(o.direction == "up" for o in arps)
     assert [n.onsetSec for n in promoted.notes] == origOnsets, "Wave-4 OrnamentPromoter MUST NOT mutate NoteEvent.onsetSec!"
     assert "ornamentLedger" in st.slots
@@ -99,10 +100,10 @@ def test_cp2a_arpeggiate_detection_pedal_overlap_and_bach_anti_fp() -> None:
     _, vOrns = promoteHigherOrderOrnaments(_soloPianoGraph(voicingNotes, tempoBpm=60.0, durationSec=4.0))
     assert [o for o in vOrns if o.ornamentType == "arpeggiate"] == [], f"False arpeggiate on melody-lead chord: {vOrns}"
 
-    # 4. Unpedaled wide 16-st wrist-pivot roll ([C2,G2] -> E3 +80ms, pinky releases 30ms before thumb lands) -> detected!
+    # 4. Unpedaled wide 16-st 3-stage wrist-pivot roll (C2 -> G2 +35ms -> E3 +80ms) -> detected; 2-stage rejected!
     widePivot = [
         NoteEvent(instrumentId="piano_lh", midiPitch=36, onsetSec=1.000, offsetSec=1.050, velocity=85),
-        NoteEvent(instrumentId="piano_lh", midiPitch=43, onsetSec=1.005, offsetSec=1.055, velocity=86),
+        NoteEvent(instrumentId="piano_lh", midiPitch=43, onsetSec=1.035, offsetSec=1.085, velocity=86),
         NoteEvent(instrumentId="piano_lh", midiPitch=52, onsetSec=1.080, offsetSec=1.135, velocity=90),
         NoteEvent(instrumentId="piano_lh", midiPitch=41, onsetSec=1.500, offsetSec=1.600, velocity=82),
     ]

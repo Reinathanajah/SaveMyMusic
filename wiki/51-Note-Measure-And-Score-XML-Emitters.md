@@ -46,7 +46,7 @@ $$
 
 ### 3. Dynamic LCM Cadenza Divisions, Clef Lookahead, 1-Beat `8va` & ACL Layout
 
-- **LCM Cadenza Divisions & EOF Pedal Flush (`OrnamentXMLBuilder.py`, `P4D-01`)**: Resolves cadenza notes strictly by `n.ornamentId == orn.ornamentId` (immune to Wave 5/7/8 index mutation), computes dynamic `<divisions>` via `lcm` (`0` mixed `[77,76]` tuplets), flushes all pedals `d >= measureDivs` (`0` unclosed EOF pedals), and carries `(endRhClef, endLhClef)` across barlines.
+- **LCM Cadenza Divisions, Full-Bar Companion Chords, Flourish Beaming & Clef Carry-Over (`OrnamentXMLBuilder.py`, `P4D-01`, `W3-03`)**: Resolves cadenza notes strictly by `n.ornamentId == orn.ornamentId`, computes dynamic `<divisions>` via `lcm` up to `_MAX_CADENZA_DIV_SCALE = 4096` without discarding valid single-staff scale on overflow, renders 1-group sustained companion chords under solo free cadenzas as clean full-measure notes (`_appendFullBarCompanionNoteXml`, preventing `divScale`-mismatched rest shattering), emits dual-beamed 16th `<grace slash="no"/>` groups for `>= 4`-note flourishes (`appendLeadingGraces`), flushes all pedals `d >= measureDivs` (`0` unclosed EOF pedals), and carries `(endRhClef, endLhClef)` across multi-bar & extreme-register `>= 2`-group plunges (`_resolveCadenzaMidClef`).
 - **1-Beat Extreme-Ledger `8va` & Cross-Bar Clef Lookahead (`OctaveShiftPlanner.py`, `EngravingLayoutPass.py`, `P4D-18`, `P4D-21`)**: Activates 1-beat `8va` when `maxPitch >= 95` with `>= 3` notes and safe bucket `>= 67`; applies `effectiveChromaticTolerance` key hysteresis (`0` spurious key changes!) and Beat-4 cross-bar clef lookahead.
 - **ACL Hairpin-Dynamic Non-Overlap & `.mscx` Patching (`WedgeDirectionPlanner.py`, `MscxLayoutPatcher.py`, `ExportDirectionMaps.py`, `CP4D-7B`)**: Enforces monotonic dynamic barriers (`E7:dynamicWedgeOverlaps == 0`), sets `snapToDynamics=1`, `dynamicsHairpinsAutoCenterOnGrandStaff=1`, `autoplaceHairpinDynamicsDistance=0.5`, invisible-dynamic clearance `_INVIS_DYN_CLEAR_SP`, beam-side tuplet placement (`0` false brackets!), lane separation (`character / dynamic-text / playing-technique`), and 16th-note pedal release floor `max(divisions // 4, ...)`.
 
@@ -54,8 +54,8 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `13` module(s) (`DirectionXMLBuilder.py, EngravingLayoutPass.py, ExportDirectionMaps.py, HarmonicPitchSpeller.py, MeasureXMLEmitter.py, MscxLayoutPatcher.py, MusicXMLWriter.py, NoteXMLBuilder.py, OctaveShiftPlanner.py, OrnamentXMLBuilder.py, ScoreMapBuilder.py, ScoreXMLAssembler.py, WedgeDirectionPlanner.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 16`, `Community 61`, `Community 69`, `Community 86`, `Community 116`, `Community 123`, `Community 144`, `Community 145`, `Community 146`, `Community 163`, `Community 192`
-- **Live AST Footprint**: `264` Graphify symbol nodes, `2147` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 2`, `Community 16`, `Community 61`, `Community 69`, `Community 75`, `Community 86`, `Community 116`, `Community 123`, `Community 140`, `Community 144`, `Community 145`, `Community 146`, `Community 163`, `Community 172`, `Community 181`, `Community 194`
+- **Live AST Footprint**: `268` Graphify symbol nodes, `2172` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -85,7 +85,7 @@ flowchart LR
     OW_engine_export_WedgeDirectionPlanner_py["WedgeDirectionPlanner.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (105)"]
+    DN_engine_Schema_py["Schema.py (106)"]
     DN_engine_export_DurationDecomposer_py["DurationDecomposer.py (15)"]
     DN_engine_Config_py["Config.py (13)"]
     DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (9)"]
@@ -163,7 +163,7 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `105` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `106` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/export/DurationDecomposer.py` | `15` | [50-Duration-Decomposer-And-Tuplet-Rules](50-Duration-Decomposer-And-Tuplet-Rules.md) |
 | `engine/Config.py` | `13` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/structure/BarGridSSOT.py` | `9` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
@@ -221,16 +221,16 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/export/DirectionXMLBuilder.py` | `engine.export.DirectionXMLBuilder` | `267` | `13` | `C123` | `100` | `8` | `0` | `0` / `16` |
-| `engine/export/EngravingLayoutPass.py` | `engine.export.EngravingLayoutPass` | `544` | `14` | `C116` | `247` | `5` | `0` | `15` / `21` |
+| `engine/export/EngravingLayoutPass.py` | `engine.export.EngravingLayoutPass` | `544` | `14` | `C140` | `247` | `5` | `0` | `15` / `21` |
 | `engine/export/ExportDirectionMaps.py` | `engine.export.ExportDirectionMaps` | `494` | `14` | `C69` | `213` | `6` | `0` | `0` / `22` |
 | `engine/export/HarmonicPitchSpeller.py` | `engine.export.HarmonicPitchSpeller` | `277` | `15` | `C146` | `80` | `9` | `0` | `3` / `11` |
 | `engine/export/MeasureXMLEmitter.py` | `engine.export.MeasureXMLEmitter` | `548` | `14` | `C2` | `256` | `0` | `1` | `0` / `25` |
 | `engine/export/MscxLayoutPatcher.py` | `engine.export.MscxLayoutPatcher` | `368` | `14` | `C145` | `154` | `5` | `0` | `1` / `22` |
-| `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `429` | `15` | `C86` | `361` | `3` | `1` | `4` / `14` |
-| `engine/export/NoteXMLBuilder.py` | `engine.export.NoteXMLBuilder` | `317` | `15` | `C123` | `121` | `6` | `0` | `0` / `16` |
-| `engine/export/OctaveShiftPlanner.py` | `engine.export.OctaveShiftPlanner` | `174` | `9` | `C69` | `54` | `3` | `0` | `1` / `8` |
-| `engine/export/OrnamentXMLBuilder.py` | `engine.export.OrnamentXMLBuilder` | `371` | `13` | `C144` | `119` | `4` | `0` | `6` / `9` |
-| `engine/export/ScoreMapBuilder.py` | `engine.export.ScoreMapBuilder` | `253` | `15` | `C69` | `106` | `2` | `1` | `0` / `8` |
+| `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `429` | `15` | `C86` | `364` | `3` | `1` | `4` / `14` |
+| `engine/export/NoteXMLBuilder.py` | `engine.export.NoteXMLBuilder` | `317` | `15` | `C123` | `123` | `6` | `0` | `0` / `16` |
+| `engine/export/OctaveShiftPlanner.py` | `engine.export.OctaveShiftPlanner` | `174` | `9` | `C194` | `54` | `3` | `0` | `1` / `8` |
+| `engine/export/OrnamentXMLBuilder.py` | `engine.export.OrnamentXMLBuilder` | `437` | `13` | `C144` | `139` | `4` | `0` | `6` / `13` |
+| `engine/export/ScoreMapBuilder.py` | `engine.export.ScoreMapBuilder` | `253` | `15` | `C181` | `106` | `2` | `1` | `0` / `8` |
 | `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `550` | `15` | `C116` | `250` | `1` | `0` | `0` / `25` |
 | `engine/export/WedgeDirectionPlanner.py` | `engine.export.WedgeDirectionPlanner` | `297` | `15` | `C163` | `86` | `4` | `0` | `1` / `14` |
 
@@ -656,7 +656,7 @@ flowchart LR
 |---|---:|---|
 | `CADENZA_DIV_SCALE` | `L17` | `20` |
 | `CADENZA_DIVISIONS` | `L18` | `480` |
-| `_MAX_CADENZA_DIV_SCALE` | `L19` | `2048` |
+| `_MAX_CADENZA_DIV_SCALE` | `L19` | `4096` |
 | `_CADENZA_CHORD_GAP_SEC` | `L20` | `0.022` |
 
 #### All Functions (Public API + Internal Helpers)
@@ -664,20 +664,24 @@ flowchart LR
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
 | `buildOrnamentEmitMaps` | **public** | `L23` | `13` | `(graph, measureDivs, totalMeasures) -> tuple[dict[tuple[str, int, int], dict[tuple[int, int]...` | Index per-(staff, voice, measure) arpeggiates, leading graces, and cadenza bars. |
-| `appendLeadingGraces` | **public** | `L64` | `10` | `(measureEl, graces, voice, staffNum, keyFifths, keyMode, scoreKeyFifths) -> None` | Emit zero-duration MusicXML 4.0 `<grace slash='yes\\|no'/>` notes right before their host. |
-| `attachArpeggiateToLastNote` | **public** | `L91` | `6` | `(measureEl, direction, number) -> None` | Attach `<arpeggiate direction='up\\|down' number='N'/>` to the just-emitted `<note>`. |
-| `appendDivisionsChange` | **public** | `L108` | `1` | `(measureEl, divisions) -> None` | Switch `<attributes><divisions>` locally at a measure boundary. |
-| `_groupCadenzaStrikes` | internal | `L114` | `6` | `(notes) -> list[list[NoteEvent]]` | - |
-| `_emitCadenzaTempoDir` | internal | `L128` | `9` | `(measureEl, staffNum, timeSigNum, timeSigDen, fallbackBpm, tempoChangeEvent, hiddenBeatTempo...` | - |
-| `_resolveCadenzaNotes` | internal | `L156` | `7` | `(orn, graph) -> list[NoteEvent]` | - |
-| `computeCadenzaMeasureDivScale` | **public** | `L164` | `5` | `(rhCad, lhCad, graph, measureDivs) -> int` | Compute minimal exact LCM division scale so all cadenza voices have uniform integer durations. |
-| `_emitCadenzaPedalAndUna` | internal | `L183` | `13` | `(measureEl, staffNum, pedalEvents, unaCordaEvents, usedPed, usedUna, curScaledDiv, divScale,...` | - |
-| `_groupsPitchBounds` | internal | `L208` | `5` | `(groups) -> tuple[int, int]` | - |
-| `_resolveCadenzaMidClef` | internal | `L220` | `11` | `(curClef, groups, grpIdx) -> tuple[str, str] \| None` | - |
-| `_appendCadenzaClefChange` | internal | `L236` | `2` | `(measureEl, staffNum, clef) -> None` | - |
-| `_emitCadenzaHeaderDirections` | internal | `L242` | `6` | `(measureEl, staffNum, timeSigNum, timeSigDen, fallbackBpm, tempoChangeEvent, hiddenBeatTempo...` | - |
-| `_appendCadenzaNoteXml` | internal | `L265` | `13` | `(measureEl, note, dur, voice, staffNum, isChord, nGroups, normalSixteenths, grpIdx, keyFifth...` | - |
-| `emitCadenzaMeasureVoice` | **public** | `L309` | `8` | `(measureEl, orn, graph, measureDivs, voice, staffNum, keyFifths, keyMode, scoreKeyFifths, dy...` | Emit a `cadenza_fioritura` staff with LCM-scaled divisions, proportional pedals, and mid-bar clef carry-over. |
+| `appendLeadingGraces` | **public** | `L64` | `12` | `(measureEl, graces, voice, staffNum, keyFifths, keyMode, scoreKeyFifths) -> None` | Emit zero-duration MusicXML 4.0 `<grace slash='yes\\|no'/>` notes right before their host. |
+| `attachArpeggiateToLastNote` | **public** | `L94` | `6` | `(measureEl, direction, number) -> None` | Attach `<arpeggiate direction='up\\|down' number='N'/>` to the just-emitted `<note>`. |
+| `appendDivisionsChange` | **public** | `L111` | `1` | `(measureEl, divisions) -> None` | Switch `<attributes><divisions>` locally at a measure boundary. |
+| `_groupCadenzaStrikes` | internal | `L117` | `6` | `(notes) -> list[list[NoteEvent]]` | - |
+| `_emitCadenzaTempoDir` | internal | `L131` | `9` | `(measureEl, staffNum, timeSigNum, timeSigDen, fallbackBpm, tempoChangeEvent, hiddenBeatTempo...` | - |
+| `_resolveCadenzaNotes` | internal | `L159` | `7` | `(orn, graph) -> list[NoteEvent]` | - |
+| `computeCadenzaMeasureDivScale` | **public** | `L167` | `6` | `(rhCad, lhCad, graph, measureDivs) -> int` | Compute minimal exact LCM division scale so all cadenza voices have uniform integer durations. |
+| `_emitCadenzaPedalAndUna` | internal | `L189` | `13` | `(measureEl, staffNum, pedalEvents, unaCordaEvents, usedPed, usedUna, curScaledDiv, divScale,...` | - |
+| `_groupsPitchBounds` | internal | `L214` | `5` | `(groups) -> tuple[int, int]` | - |
+| `_shouldSwitchCadenzaToTreble` | internal | `L226` | `6` | `(remCount, curLo, remLo, remHi) -> bool` | - |
+| `_shouldSwitchCadenzaToBass` | internal | `L232` | `6` | `(remCount, curHi, remLo, remHi) -> bool` | - |
+| `_resolveCadenzaMidClef` | internal | `L238` | `7` | `(curClef, groups, grpIdx) -> tuple[str, str] \| None` | - |
+| `_appendCadenzaClefChange` | internal | `L255` | `2` | `(measureEl, staffNum, clef) -> None` | - |
+| `_emitCadenzaHeaderDirections` | internal | `L261` | `6` | `(measureEl, staffNum, timeSigNum, timeSigDen, fallbackBpm, tempoChangeEvent, hiddenBeatTempo...` | - |
+| `_fullBarNoteType` | internal | `L284` | `4` | `(beatsPerMeasure) -> tuple[str, bool]` | - |
+| `_appendFullBarCompanionNoteXml` | internal | `L294` | `6` | `(measureEl, note, dur, voice, staffNum, isChord, beatsPerMeasure, keyFifths, keyMode, scoreK...` | - |
+| `_appendCadenzaNoteXml` | internal | `L324` | `13` | `(measureEl, note, dur, voice, staffNum, isChord, nGroups, normalSixteenths, grpIdx, keyFifth...` | - |
+| `emitCadenzaMeasureVoice` | **public** | `L368` | `9` | `(measureEl, orn, graph, measureDivs, voice, staffNum, keyFifths, keyMode, scoreKeyFifths, dy...` | Emit a `cadenza_fioritura` staff with LCM-scaled divisions, proportional pedals, and mid-bar clef carry-over. |
 
 ### `engine/export/ScoreMapBuilder.py`
 

@@ -56,8 +56,8 @@ Evaluates precision `P`, recall `R`, `F1 = 2PR / (P+R)`, `mirOnF1`, `mirOffF1`, 
 
 - **Architectural Layer**: **Layer 8: Polar Evaluation & Audits**
 - **Owned Tree Nodes**: `6` module(s) (`AudioFlowPolarEvaluator.py, EngravingForensicGate.py, ForensicPostAudit.py, ForensicVisualCropper.py, PolarEvaluator.py, __init__.py`)
-- **Graphify Community Membership**: `Community 32`, `Community 55`, `Community 61`, `Community 130`
-- **Live AST Footprint**: `97` Graphify symbol nodes, `876` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 16`, `Community 29`, `Community 32`, `Community 55`, `Community 94`, `Community 130`
+- **Live AST Footprint**: `97` Graphify symbol nodes, `879` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -134,6 +134,7 @@ flowchart LR
 | `tests/test_cp4d_w1_p0_safety_and_tuning.py` | `4` |
 | `tests/test_cp4d_w8_tuplet_unchord_and_acl_hairpin.py` | `3` |
 | `tests/test_cp5_1_cpu_polish.py` | `3` |
+| `tests/test_w3_pickup_cadenza_and_ornaments.py` | `3` |
 | `tests/test_wave1_t1_t4_bugfixes.py` | `3` |
 | `tests/test_wave3_risk_cleansing.py` | `3` |
 | `tests/test_cp4d_w7b_dynamics_spelling_clefs_hand.py` | `2` |
@@ -144,8 +145,8 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/evaluation/AudioFlowPolarEvaluator.py` | `engine.evaluation.AudioFlowPolarEvaluator` | `486` | `15` | `C55` | `159` | `11` | `1` | `1` / `18` |
-| `engine/evaluation/EngravingForensicGate.py` | `engine.evaluation.EngravingForensicGate` | `538` | `15` | `C130` | `283` | `7` | `2` | `1` / `27` |
-| `engine/evaluation/ForensicPostAudit.py` | `engine.evaluation.ForensicPostAudit` | `308` | `14` | `C130` | `189` | `2` | `3` | `6` / `9` |
+| `engine/evaluation/EngravingForensicGate.py` | `engine.evaluation.EngravingForensicGate` | `538` | `15` | `C29` | `286` | `7` | `2` | `1` / `27` |
+| `engine/evaluation/ForensicPostAudit.py` | `engine.evaluation.ForensicPostAudit` | `308` | `14` | `C94` | `189` | `2` | `3` | `6` / `9` |
 | `engine/evaluation/ForensicVisualCropper.py` | `engine.evaluation.ForensicVisualCropper` | `286` | `13` | `C130` | `89` | `0` | `1` | `4` / `7` |
 | `engine/evaluation/PolarEvaluator.py` | `engine.evaluation.PolarEvaluator` | `340` | `14` | `C32` | `137` | `0` | `1` | `5` / `5` |
 | `engine/evaluation/__init__.py` | `engine.evaluation` | `41` | `0` | `C32` | `19` | `0` | `0` | `0` / `0` |

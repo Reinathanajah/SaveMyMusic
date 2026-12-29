@@ -31,7 +31,7 @@ $$
 
 - **Architectural Layer**: **Layer 0: Ingress & Acoustics**
 - **Owned Tree Nodes**: `2` module(s) (`FFmpegLoader.py, __init__.py`)
-- **Graphify Community Membership**: `Community 12`, `Community 66`, `Community 68`, `Community 133`
+- **Graphify Community Membership**: `Community 7`, `Community 12`, `Community 66`, `Community 68`, `Community 133`
 - **Live AST Footprint**: `27` Graphify symbol nodes, `398` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

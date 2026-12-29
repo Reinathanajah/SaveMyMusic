@@ -5,6 +5,7 @@ import math
 import numpy as np
 
 from engine.Schema import NoteEvent
+from engine.structure.PickupAndCadenzaHelpers import isOpeningAnacrusisPulse
 
 _MIN_BEAT_SPACING_SEC: float = 0.15
 _DP_NEG_INF: float = -1e9
@@ -190,7 +191,8 @@ def _solve4stateBarPhaseDp(
     prevCnt4 = np.zeros((nDp, nPhases), dtype=np.float64)
     emaCnt4 = np.zeros((nDp, nPhases), dtype=np.float64)
     D4[0, :] = obsClean[0] + pBonus[0, :]
-    D4[0, 0] += 0.25 * downbeatWeight
+    if not isOpeningAnacrusisPulse(segDb100, tauClean, nPhases, decim):
+        D4[0, 0] += 0.25 * downbeatWeight
     prevPhaseOrder = np.roll(np.arange(nPhases, dtype=np.int32), 1)
     tightFast = float(tightness)
     tightSlowMid = max(6.0, 0.45 * tightFast)

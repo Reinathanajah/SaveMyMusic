@@ -22,6 +22,10 @@ from engine.structure.OnsetEnvelopes import (  # noqa: F401
     _detectMacroRegimes,
     _sanitizeAudioMono,
 )
+from engine.structure.PickupAndCadenzaHelpers import (
+    detectAnacrusisPickupDownbeats,
+    shiftBeatsForPickupWithMedianDt,
+)
 from engine.structure.TempogramViterbi import _estimateRegimeTempoCurve  # noqa: F401
 
 
@@ -247,20 +251,7 @@ def _shiftBeatsForPickupDownbeat(
     regimeBoundaryBeats: list[int],
     tsNum: int,
 ) -> tuple[list[float], list[int], list[int]]:
-    if tsNum <= 0 or not downbeats or len(allBeats) < 4:
-        return allBeats, downbeats, regimeBoundaryBeats
-    firstDb = downbeats[0]
-    if not (0 < firstDb < tsNum):
-        return allBeats, downbeats, regimeBoundaryBeats
-    dt0 = max(0.25, min(1.5, allBeats[1] - allBeats[0]))
-    leadNeeded = tsNum - firstDb
-    if allBeats[0] > leadNeeded * dt0 + 0.05:
-        leadBeats = [max(0.0, allBeats[0] - (leadNeeded - k) * dt0) for k in range(leadNeeded)]
-        allBeats = leadBeats + allBeats
-        shiftedDbs = [0] + [db + leadNeeded for db in downbeats if 0 <= db + leadNeeded < len(allBeats)]
-        regimeBoundaryBeats = [rb + leadNeeded for rb in regimeBoundaryBeats]
-        return allBeats, shiftedDbs, regimeBoundaryBeats
-    return allBeats, list(downbeats), regimeBoundaryBeats
+    return shiftBeatsForPickupWithMedianDt(allBeats, downbeats, regimeBoundaryBeats, tsNum)
 
 
 def _extendTailBeatsToMusicalEnd(
@@ -452,6 +443,9 @@ def trackDynamicBeatsAndTempo(
         sampleRate=sr, regimeBoundaryBeats=phaseResetBeats, fps=fps,
     )
     stepPeriod = _resolveDownbeatStepPeriod(tsNum, downbeats)
+    downbeats = detectAnacrusisPickupDownbeats(
+        allBeats, downbeats, phaseResetBeats, envDeepBass, envBass, envHarm, stepPeriod, fps=fps,
+    )
     allBeats, downbeats, regimeBoundaryBeats = _shiftBeatsForPickupDownbeat(
         allBeats, downbeats, regimeBoundaryBeats, stepPeriod
     )

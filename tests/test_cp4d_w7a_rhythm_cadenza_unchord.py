@@ -265,14 +265,14 @@ def test_rc11b_rapid_running_stream_arpeggiation_not_promoted_to_rolled_chord() 
     arps = [o for o in orns if o.ornamentType == "arpeggiate"]
     assert arps == [], f"Continuous running sextuplet arpeggiation falsely promoted to <arpeggiate/>: {arps}"
 
-    # Counter-test: 4 consecutive wide 2-stage rolled chords across 1 bar (8 stages, bimodal 0.07s / 0.41s IOIs)
-    # MUST ALL still promote to <arpeggiate/> (p75=0.41s distinguishes bimodal rolls from uniform running streams!).
+    # Counter-test: 4 consecutive wide 3-stage rolled chords across 1 bar (12 stages, bimodal 0.04s / 0.40s IOIs)
+    # MUST ALL still promote to <arpeggiate/> (p75=0.40s distinguishes bimodal rolls from uniform running streams!).
     rollNotes: list[NoteEvent] = []
     for bi in range(4):
         tB = bi * spb
         rollNotes.append(_n("piano_lh", 36 + bi * 2, tB, tB + 0.06, 86))
-        rollNotes.append(_n("piano_lh", 43 + bi * 2, tB + 0.004, tB + 0.064, 86))
-        rollNotes.append(_n("piano_lh", 52 + bi * 2, tB + 0.070, tB + 0.140, 90))
+        rollNotes.append(_n("piano_lh", 43 + bi * 2, tB + 0.035, tB + 0.095, 86))
+        rollNotes.append(_n("piano_lh", 52 + bi * 2, tB + 0.075, tB + 0.140, 90))
     gRolls = CandidateNoteGraph(
         presetName="solo_piano",
         durationSec=4 * spb + 0.5,

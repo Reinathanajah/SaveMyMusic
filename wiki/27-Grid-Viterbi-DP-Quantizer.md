@@ -29,7 +29,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `4` module(s) (`GridGateRules.py, GridViterbiDP.py, NeuralGridPrior.py, __init__.py`)
-- **Graphify Community Membership**: `Community 16`, `Community 110`, `Community 140`, `Community 157`, `Community 159`
+- **Graphify Community Membership**: `Community 16`, `Community 30`, `Community 126`, `Community 157`, `Community 159`, `Community 187`
 - **Live AST Footprint**: `62` Graphify symbol nodes, `522` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -124,10 +124,10 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/GridGateRules.py` | `engine.conductor.GridGateRules` | `359` | `14` | `C140` | `179` | `6` | `0` | `0` / `27` |
+| `engine/conductor/GridGateRules.py` | `engine.conductor.GridGateRules` | `359` | `14` | `C157` | `179` | `6` | `0` | `0` / `27` |
 | `engine/conductor/GridViterbiDP.py` | `engine.conductor.GridViterbiDP` | `487` | `15` | `C157` | `225` | `3` | `0` | `4` / `16` |
 | `engine/conductor/NeuralGridPrior.py` | `engine.conductor.NeuralGridPrior` | `235` | `10` | `C159` | `96` | `7` | `2` | `3` / `6` |
-| `engine/conductor/__init__.py` | `engine.conductor` | `49` | `0` | `C110` | `22` | `0` | `0` | `0` / `0` |
+| `engine/conductor/__init__.py` | `engine.conductor` | `49` | `0` | `C126` | `22` | `0` | `0` | `0` / `0` |
 
 ### `engine/conductor/GridGateRules.py`
 

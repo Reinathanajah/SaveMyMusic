@@ -27,7 +27,7 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `2` module(s) (`MotorTempoClock.py, TempogramViterbi.py`)
-- **Graphify Community Membership**: `Community 153`, `Community 186`
+- **Graphify Community Membership**: `Community 186`
 - **Live AST Footprint**: `33` Graphify symbol nodes, `283` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -79,7 +79,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/MotorTempoClock.py` | `engine.structure.MotorTempoClock` | `181` | `15` | `C153` | `76` | `0` | `0` | `1` / `7` |
+| `engine/structure/MotorTempoClock.py` | `engine.structure.MotorTempoClock` | `181` | `15` | `C186` | `76` | `0` | `0` | `1` / `7` |
 | `engine/structure/TempogramViterbi.py` | `engine.structure.TempogramViterbi` | `542` | `14` | `C186` | `207` | `0` | `0` | `0` / `23` |
 
 ### `engine/structure/MotorTempoClock.py`

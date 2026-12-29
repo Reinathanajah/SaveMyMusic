@@ -16,7 +16,7 @@ from engine.Schema import CandidateNoteGraph, GraceNoteSpec, NoteEvent, Ornament
 
 CADENZA_DIV_SCALE: int = 20
 CADENZA_DIVISIONS: int = 480
-_MAX_CADENZA_DIV_SCALE: int = 2048
+_MAX_CADENZA_DIV_SCALE: int = 4096
 _CADENZA_CHORD_GAP_SEC: float = 0.022
 
 
@@ -77,7 +77,8 @@ def appendLeadingGraces(
         ET.SubElement(noteEl, "grace", slash="yes" if g.slash else "no")
         pitchInfo = _appendPitchOrRest(noteEl, int(g.midiPitch), False, keyFifths, keyMode, 0)
         ET.SubElement(noteEl, "voice").text = str(voice)
-        ET.SubElement(noteEl, "type").text = "16th" if g.slash else "eighth"
+        useSixteenth = g.slash or len(graces) >= 4
+        ET.SubElement(noteEl, "type").text = "16th" if useSixteenth else "eighth"
         accText = _resolveAccidentalText(measureEl, pitchInfo, refFifths, False, staffNum)
         if accText:
             ET.SubElement(noteEl, "accidental").text = accText
@@ -86,6 +87,8 @@ def appendLeadingGraces(
         if len(graces) >= 2:
             bState = "begin" if idx == 0 else ("end" if idx == len(graces) - 1 else "continue")
             ET.SubElement(noteEl, "beam", number="1").text = bState
+            if useSixteenth:
+                ET.SubElement(noteEl, "beam", number="2").text = bState
 
 
 def attachArpeggiateToLastNote(
@@ -176,7 +179,10 @@ def computeCadenzaMeasureDivScale(
         if nGroups > 0:
             req = nGroups // math.gcd(measureDivs, nGroups)
             cand = math.lcm(scale, req)
-            scale = cand if cand <= _MAX_CADENZA_DIV_SCALE else CADENZA_DIV_SCALE
+            if cand <= _MAX_CADENZA_DIV_SCALE:
+                scale = cand
+            elif scale == 1:
+                scale = CADENZA_DIV_SCALE
     return max(1, scale)
 
 
@@ -217,18 +223,31 @@ def _groupsPitchBounds(groups: list[list[NoteEvent]]) -> tuple[int, int]:
     return lo, hi
 
 
+def _shouldSwitchCadenzaToTreble(remCount: int, curLo: int, remLo: int, remHi: int) -> bool:
+    if remCount >= 3 and curLo >= 60 and remLo >= 57 and remHi >= 72:
+        return True
+    return curLo >= 70 and remLo >= 64
+
+
+def _shouldSwitchCadenzaToBass(remCount: int, curHi: int, remLo: int, remHi: int) -> bool:
+    if remCount >= 3 and curHi <= 60 and remHi <= 64 and remLo <= 48:
+        return True
+    return curHi <= 50 and remHi <= 55
+
+
 def _resolveCadenzaMidClef(
     curClef: tuple[str, str] | None,
     groups: list[list[NoteEvent]],
     grpIdx: int,
 ) -> tuple[str, str] | None:
-    if curClef is None or (len(groups) - grpIdx) < 3:
+    remCount = len(groups) - grpIdx
+    if curClef is None or remCount < 2:
         return curClef
     curLo, curHi = _groupsPitchBounds([groups[grpIdx]])
     remLo, remHi = _groupsPitchBounds(groups[grpIdx:])
-    if curClef == ("F", "4") and curLo >= 60 and remLo >= 57 and remHi >= 72:
+    if curClef == ("F", "4") and _shouldSwitchCadenzaToTreble(remCount, curLo, remLo, remHi):
         return ("G", "2")
-    if curClef == ("G", "2") and curHi <= 60 and remHi <= 64 and remLo <= 48:
+    if curClef == ("G", "2") and _shouldSwitchCadenzaToBass(remCount, curHi, remLo, remHi):
         return ("F", "4")
     return curClef
 
@@ -260,6 +279,46 @@ def _emitCadenzaHeaderDirections(
         _appendDynamicDirection(measureEl, firstDyn, staffNum=staffNum)
         if dynState is not None:
             dynState[0] = firstDyn
+
+
+def _fullBarNoteType(beatsPerMeasure: float) -> tuple[str, bool]:
+    if beatsPerMeasure >= 3.5:
+        return "whole", False
+    if beatsPerMeasure >= 2.5:
+        return "half", True
+    if beatsPerMeasure >= 1.5:
+        return "half", False
+    return "quarter", False
+
+
+def _appendFullBarCompanionNoteXml(
+    measureEl: ET.Element,
+    note: NoteEvent,
+    dur: int,
+    voice: int,
+    staffNum: int | None,
+    isChord: bool,
+    beatsPerMeasure: float,
+    keyFifths: int,
+    keyMode: str,
+    scoreKeyFifths: int | None,
+) -> None:
+    noteEl = ET.SubElement(measureEl, "note")
+    if isChord:
+        ET.SubElement(noteEl, "chord")
+    pitchInfo = _appendPitchOrRest(noteEl, int(note.midiPitch), False, keyFifths, keyMode, 0)
+    ET.SubElement(noteEl, "duration").text = str(int(dur))
+    ET.SubElement(noteEl, "voice").text = str(voice)
+    barType, isDotted = _fullBarNoteType(beatsPerMeasure)
+    ET.SubElement(noteEl, "type").text = barType
+    if isDotted:
+        ET.SubElement(noteEl, "dot")
+    refFifths = scoreKeyFifths if scoreKeyFifths is not None else keyFifths
+    accText = _resolveAccidentalText(measureEl, pitchInfo, refFifths, False, staffNum)
+    if accText:
+        ET.SubElement(noteEl, "accidental").text = accText
+    if staffNum is not None:
+        ET.SubElement(noteEl, "staff").text = str(staffNum)
 
 
 def _appendCadenzaNoteXml(
@@ -362,10 +421,17 @@ def emitCadenzaMeasureVoice(
         dur = (totalDivs - prevEdge) if grpIdx == nGroups - 1 else max(1, nxtEdge - prevEdge)
         prevEdge += dur
         for nIdx, note in enumerate(grp):
-            _appendCadenzaNoteXml(
-                measureEl, note, dur, voice, staffNum, isChord=(nIdx > 0),
-                nGroups=nGroups, normalSixteenths=normalSixteenths, grpIdx=grpIdx,
-                keyFifths=keyFifths, keyMode=keyMode, scoreKeyFifths=scoreKeyFifths,
-            )
+            if nGroups == 1:
+                _appendFullBarCompanionNoteXml(
+                    measureEl, note, dur, voice, staffNum, isChord=(nIdx > 0),
+                    beatsPerMeasure=beatsPerMeasure, keyFifths=keyFifths,
+                    keyMode=keyMode, scoreKeyFifths=scoreKeyFifths,
+                )
+            else:
+                _appendCadenzaNoteXml(
+                    measureEl, note, dur, voice, staffNum, isChord=(nIdx > 0),
+                    nGroups=nGroups, normalSixteenths=normalSixteenths, grpIdx=grpIdx,
+                    keyFifths=keyFifths, keyMode=keyMode, scoreKeyFifths=scoreKeyFifths,
+                )
     _emitCadenzaPedalAndUna(measureEl, staffNum, pedalEvents, unaCordaEvents, usedPed, usedUna, totalDivs, effScale, flushAll=True)
     return curClef

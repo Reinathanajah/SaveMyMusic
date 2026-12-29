@@ -30,7 +30,7 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `2` module(s) (`AcousticLayer.py, MuseScoreAdapter.py`)
-- **Graphify Community Membership**: `Community 106`, `Community 138`
+- **Graphify Community Membership**: `Community 68`, `Community 106`, `Community 138`
 - **Live AST Footprint**: `34` Graphify symbol nodes, `308` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
