@@ -455,7 +455,7 @@ class Backbone(nn.Module):
         hAll = torch.cat([h, hTarget], dim = -2)
 
         for layer in self.encoderLayers:
-            if self.useGradientCheckpoint and self.training:
+            if self.useGradientCheckpoint and torch.is_grad_enabled():
                 hAll = torch.utils.checkpoint.checkpoint(layer, hAll, use_reentrant=False)
             else:
                 hAll = layer(hAll)

@@ -201,7 +201,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/export/DirectionXMLBuilder.py` | `engine.export.DirectionXMLBuilder` | `267` | `13` | `C123` | `100` | `8` | `0` | `0` / `16` |
-| `engine/export/EngravingLayoutPass.py` | `engine.export.EngravingLayoutPass` | `486` | `14` | `C42` | `207` | `5` | `0` | `13` / `19` |
+| `engine/export/EngravingLayoutPass.py` | `engine.export.EngravingLayoutPass` | `544` | `14` | `C42` | `215` | `5` | `0` | `13` / `21` |
 | `engine/export/ExportDirectionMaps.py` | `engine.export.ExportDirectionMaps` | `481` | `14` | `C69` | `202` | `6` | `0` | `0` / `21` |
 | `engine/export/HarmonicPitchSpeller.py` | `engine.export.HarmonicPitchSpeller` | `274` | `13` | `C146` | `77` | `9` | `0` | `3` / `11` |
 | `engine/export/MeasureXMLEmitter.py` | `engine.export.MeasureXMLEmitter` | `549` | `14` | `C2` | `253` | `0` | `1` | `0` / `25` |
@@ -211,7 +211,7 @@ flowchart LR
 | `engine/export/OctaveShiftPlanner.py` | `engine.export.OctaveShiftPlanner` | `167` | `8` | `C69` | `54` | `1` | `0` | `1` / `8` |
 | `engine/export/OrnamentXMLBuilder.py` | `engine.export.OrnamentXMLBuilder` | `371` | `13` | `C116` | `119` | `4` | `0` | `6` / `9` |
 | `engine/export/ScoreMapBuilder.py` | `engine.export.ScoreMapBuilder` | `253` | `15` | `C116` | `105` | `2` | `1` | `0` / `8` |
-| `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `548` | `15` | `C116` | `239` | `1` | `0` | `0` / `24` |
+| `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `550` | `15` | `C116` | `241` | `1` | `0` | `0` / `25` |
 | `engine/export/WedgeDirectionPlanner.py` | `engine.export.WedgeDirectionPlanner` | `271` | `15` | `C175` | `69` | `4` | `0` | `1` / `12` |
 
 ### `engine/export/DirectionXMLBuilder.py`
@@ -267,10 +267,11 @@ flowchart LR
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
 | `_dnaEffectiveChromaticTolerance` | internal | `L29` | `5` | `(softDnaSummary) -> float` | - |
-| `_requiredKeyRunBars` | internal | `L40` | `5` | `(candFifths, curFifths, globalFifths, runEnd, totalMeasures, minRun, dnaCt) -> int` | - |
-| `estimateChromaticTension` | **public** | `L48` | `6` | `(graph) -> float` | - |
-| `_extendedKeyRunEnd` | internal | `L56` | `14` | `(seq, mIdx, totalMeasures, candFifths, curFifths, globalFifths) -> tuple[int, int]` | - |
-| `computePrintedKeyChanges` | **public** | `L81` | `8` | `(barLocalKeys, totalMeasures, globalKey, ctEff, softDnaSummary) -> dict[int, tuple[int, str]]` | - |
+| `_requiredKeyRunBars` | internal | `L40` | `8` | `(candFifths, curFifths, globalFifths, runEnd, totalMeasures, minRun, dnaCt) -> int` | Enforces Romantic DNA 1-fifth hysteresis and Gould remote (`|Δfifths| >= 4`) interior run floor `minRun + 2*(dFifths - 2)`. |
+| `estimateChromaticTension` | **public** | `L52` | `6` | `(graph) -> float` | - |
+| `_extendedKeyRunEnd` | internal | `L60` | `14` | `(seq, mIdx, totalMeasures, candFifths, curFifths, globalFifths) -> tuple[int, int]` | - |
+| `_resolveOpeningPrintedKey` | internal | `L85` | `8` | `(seq, totalMeasures, globalKey, minRun, dnaCt) -> tuple[int, str]` | Validates Bar-1 opening key persistence (`preCnt >= reqOpen`) and aligns matching-fifths Bar-1 mode to `globalKey[1]`. |
+| `computePrintedKeyChanges` | **public** | `L99` | `8` | `(barLocalKeys, totalMeasures, globalKey, ctEff, softDnaSummary) -> dict[int, tuple[int, str]]` | - |
 | `_barTupletBeatSet` | internal | `L120` | `5` | `(evts, divisions) -> set[int]` | - |
 | `planSharedTupletBeats` | **public** | `L130` | `6` | `(buckets, totalMeasures, divisions) -> dict[int, set[int]]` | - |
 | `resolveTupletStyle` | **public** | `L150` | `10` | `(staffNum, posDiv, divisions, sharedTupletBeats, isBeamed, ratio, simileState) -> tuple[str...` | - |
@@ -713,7 +714,8 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_isGrandStaffPiano` | internal | `L40` | `3` | `(preset) -> bool` | - |
+| `_joinUniqueWords` | internal | `L25` | `6` | `(groups) -> str` | Deduplicate and merge same-bar below-staff expressions (e.g. `"brillante, dim."`) into one direction to prevent ink overlap. |
+| `_isGrandStaffPiano` | internal | `L38` | `3` | `(preset) -> bool` | - |
 | `_shouldCloseSlurAtBarEnd` | internal | `L44` | `9` | `(buckets, instId, voiceIdx, mIdx, totalMeasures) -> bool` | R10: Close open slurs cleanly at EOF, polyphonic bar splits, or when next bar starts with a rest. |
 | `_writtenKeyFifths` | internal | `L58` | `5` | `(concertFifths, transposeSemitones) -> int` | - |
 | `_appendScorePart` | internal | `L71` | `1` | `(partList, pid, name, abbr, sound, channel, program, volume) -> None` | - |

@@ -179,7 +179,7 @@ def _computeGlobalNeuralKeyBonus(realNotes: list[NoteEvent]) -> np.ndarray | Non
     if not bool(np.any(active)) or globLam <= 0.0:
         return None
     meanP = np.mean(kProbs[active], axis=0)
-    return float(globLam) * np.clip(np.log(np.maximum(meanP, 1e-3) * 24.0), -1.2, 1.8)
+    return float(globLam) * np.clip(np.log(np.maximum(meanP, 1e-3) * 24.0), -1.2, 3.2)
 
 
 def detectKeyFromNotes(
@@ -397,6 +397,12 @@ def _computeBarKeyEmissions(
     return em
 
 
+def _neuralPosteriorConfidence(probs: np.ndarray) -> float:
+    safe = np.maximum(probs, 1e-12)
+    normH = float(-np.sum(safe * np.log(safe))) / math.log(24.0)
+    return float(np.clip(1.0 - normH, 0.0, 1.0))
+
+
 def _viterbiDecodeBarKeys(
     barChroma: np.ndarray,
     barBass: np.ndarray,
@@ -422,13 +428,14 @@ def _viterbiDecodeBarKeys(
         em = _computeBarKeyEmissions(
             barChroma, barBass, mI, nBars, states, templates, globalIdx, globalKeyPrior
         )
+        barConf = _neuralPosteriorConfidence(kProbs[mI]) if kProbs is not None else 0.0
         if kProbs is not None and locLam > 0.0 and float(np.sum(barChroma[mI])) > 1e-9:
-            em = em + locLam * np.clip(np.log(np.maximum(kProbs[mI], 1e-3) * 24.0), -1.2, 1.8)
+            em = em + (locLam * barConf) * np.clip(np.log(np.maximum(kProbs[mI], 1e-3) * 24.0), -1.2, 2.4)
         if mI == 0:
             em[globalIdx] += max(0.35, 1.2 * float(globalKeyPrior))
             dp[0] = em
         else:
-            stepScale = (1.0 - 0.35 * float(mProbs[mI])) if mProbs is not None else 1.0
+            stepScale = (1.0 - 0.35 * float(mProbs[mI]) * barConf) if mProbs is not None else 1.0
             vals = dp[mI - 1][:, None] + (transMat * stepScale) + em[None, :]
             bestPrev = np.argmax(vals, axis=0)
             bptr[mI] = bestPrev

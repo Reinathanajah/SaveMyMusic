@@ -1,4 +1,4 @@
-"""Train, fold BatchNorm, and temperature-calibrate the CPU Dilated-TCN hand-split prior (`Wave T3`)."""
+"""Train, fold BatchNorm, and temperature-calibrate the CPU Dilated-TCN hand-split prior (`Wave T3` v2.1)."""
 from __future__ import annotations
 
 import hashlib
@@ -19,22 +19,15 @@ import torch
 import torch.nn as nn
 from safetensors.torch import save_file
 
-from engine.dna.CorpusCatalog import isHeldOutPath
-from scripts.train_transkun_adapter import isTranskunHoldoutPath
 from engine.spectral.NeuralHandPrior import (
     DEFAULT_HAND_PRIOR_MODEL_PATH,
     HAND_PRIOR_DILATIONS,
     HAND_PRIOR_FEATURE_DIM,
     extractNoteHandFeatures,
 )
+from scripts.train_transkun_adapter import isTranskunHoldoutPath
 
 STEP_PC: dict[str, int] = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
-HOLDOUT_TOKENS: tuple[str, ...] = (
-    "bwv_846", "bwv_856", "bwv_866", "beethoven_14_3", "beethoven_piano_sonatas_14_3",
-    "moonlight", "op_27_2", "pour_le_piano", "winter_wind", "25_11", "volodos",
-    "turkish_march", "k331", "yuja", "bumblebee", "mozart_12_1", "mozart_12_2", "mozart_12_3",
-    "mozart_piano_sonatas_12_", "k332", "ballades_1", "ballade_1", "op_23",
-)
 CORPUS_ROOTS: tuple[Path, ...] = (
     ROOT / "data/external_corpus",
     ROOT / "data/external_corpus_scaled",
@@ -56,6 +49,24 @@ def _parseTempoVal(raw: str | None, fallback: float) -> float:
     return max(25.0, min(320.0, val)) if math.isfinite(val) else fallback
 
 
+def _divPosToBarSec(divPos: int, curDiv: int, tempoChanges: list[tuple[int, float]]) -> float:
+    """Exact piecewise division-to-second integral inside a measure (immune to `<backup>` after tempo change)."""
+    if divPos <= 0:
+        return 0.0
+    sec = 0.0
+    prevD, prevBpm = 0, tempoChanges[0][1]
+    for chD, chBpm in tempoChanges[1:]:
+        if chD >= divPos:
+            break
+        if chD > prevD:
+            sec += ((chD - prevD) / float(curDiv)) * (60.0 / prevBpm)
+            prevD = chD
+        prevBpm = chBpm
+    if divPos > prevD:
+        sec += ((divPos - prevD) / float(curDiv)) * (60.0 / prevBpm)
+    return sec
+
+
 def parseDualStaffMusicxml(xmlPath: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
     """Parse 2-staff piano MusicXML into sorted `(pitches, onsets, offsets, isRh)` arrays."""
     try:
@@ -72,30 +83,40 @@ def parseDualStaffMusicxml(xmlPath: Path) -> tuple[np.ndarray, np.ndarray, np.nd
         attr = meas.find("attributes")
         if attr is not None and attr.findtext("divisions"):
             curDiv = max(1, int(attr.findtext("divisions") or "24"))
-        pos = maxPos = 0
-        posSec = 0.0
-        maxBarSec = 0.0
+        # First scan tempo map across exact division timeline so <backup> never drifts
+        tempoEvents: dict[int, float] = {0: curBpm}
+        scanPos = 0
         for child in meas:
             if child.tag == "sound" and child.get("tempo"):
                 curBpm = _parseTempoVal(child.get("tempo"), curBpm)
+                tempoEvents[scanPos] = curBpm
             elif child.tag == "direction":
                 snd = child.find("sound[@tempo]")
                 if snd is not None and snd.get("tempo"):
                     curBpm = _parseTempoVal(snd.get("tempo"), curBpm)
+                    tempoEvents[scanPos] = curBpm
             elif child.tag == "backup":
-                d = int(child.findtext("duration") or "0")
-                pos = max(0, pos - d)
-                posSec = max(0.0, posSec - (d / float(curDiv)) * (60.0 / curBpm))
+                scanPos = max(0, scanPos - int(child.findtext("duration") or "0"))
             elif child.tag == "forward":
-                d = int(child.findtext("duration") or "0")
-                pos += d
-                posSec += (d / float(curDiv)) * (60.0 / curBpm)
+                scanPos += int(child.findtext("duration") or "0")
+            elif child.tag == "note" and child.find("chord") is None and child.find("grace") is None:
+                scanPos += int(child.findtext("duration") or "0")
+        tempoList = sorted(tempoEvents.items())
+
+        pos = maxPos = 0
+        for child in meas:
+            if child.tag == "backup":
+                pos = max(0, pos - int(child.findtext("duration") or "0"))
+            elif child.tag == "forward":
+                pos += int(child.findtext("duration") or "0")
             elif child.tag == "note":
-                spb = 60.0 / curBpm
                 isChord = child.find("chord") is not None
                 isGrace = child.find("grace") is not None
                 dur = int(child.findtext("duration") or "0")
-                durSec = max(0.03, (max(1, dur) / float(curDiv)) * spb) if not isGrace else 0.04
+                startDiv = max(0, pos - dur) if isChord else pos
+                endDiv = startDiv + max(1, dur) if not isGrace else startDiv
+                t0Rel = _divPosToBarSec(startDiv, curDiv, tempoList)
+                t1Rel = (t0Rel + 0.04) if isGrace else max(t0Rel + 0.03, _divPosToBarSec(endDiv, curDiv, tempoList))
                 st = child.findtext("staff") or ""
                 vStr = child.findtext("voice") or "1"
                 pEl = child.find("pitch")
@@ -107,24 +128,22 @@ def parseDualStaffMusicxml(xmlPath: Path) -> tuple[np.ndarray, np.ndarray, np.nd
                     if step in STEP_PC:
                         midi = (int(pEl.findtext("octave") or "4") + 1) * 12 + STEP_PC[step] + int(float(pEl.findtext("alter") or "0"))
                         if 21 <= midi <= 108:
-                            t0 = tBar + (max(0.0, posSec - durSec) if isChord else posSec)
+                            t0, t1 = tBar + t0Rel, tBar + t1Rel
                             tKey = (st, vStr, midi)
                             if isTieStop and tKey in openTies:
                                 origIdx = openTies[tKey]
-                                rows[origIdx][2] = max(float(rows[origIdx][2]), t0 + durSec)
+                                rows[origIdx][2] = max(float(rows[origIdx][2]), t1)
                                 if not isTieStart:
                                     openTies.pop(tKey, None)
                             elif not isTieStop:
                                 rowIdx = len(rows)
-                                rows.append([t0, midi, t0 + durSec, 1 if st == "1" else 0])
+                                rows.append([t0, midi, t1, 1 if st == "1" else 0])
                                 if isTieStart:
                                     openTies[tKey] = rowIdx
                 if not isChord and not isGrace:
                     pos += dur
-                    posSec += (dur / float(curDiv)) * spb
                     maxPos = max(maxPos, pos)
-                    maxBarSec = max(maxBarSec, posSec)
-        tBar += maxBarSec if maxBarSec > 0.0 else (maxPos / float(curDiv)) * (60.0 / curBpm)
+        tBar += _divPosToBarSec(maxPos, curDiv, tempoList)
     if len(rows) < 40:
         return None
     rows.sort(key=lambda r: (float(r[0]), int(r[1])))
@@ -250,6 +269,31 @@ def exportFoldedStateDict(model: DilatedTCNHandSplitter) -> dict[str, torch.Tens
     return out
 
 
+def _applySafeRegisterShift(p: np.ndarray, y: np.ndarray, rng: np.random.Generator, forceHighTreble: bool = False) -> np.ndarray:
+    """Apply guaranteed in-bounds transposition including genuine high-treble & low-bass two-hand duets."""
+    pMin, pMax = int(p.min()), int(p.max())
+    maxUp = max(0, 108 - pMax)
+    maxDn = max(0, pMin - 21)
+    rTrans = 0.0 if forceHighTreble else rng.random()
+    if rTrans < 0.28:
+        # Guaranteed high-treble two-hand duet shift (pushes both hands into C5..E7 whenever headroom allows)
+        if maxUp >= 12:
+            shift = int(rng.integers(12, min(28, maxUp) + 1))
+            return p + shift
+        if maxUp >= 6:
+            return p + maxUp
+        return p
+    if rTrans < 0.40 and maxDn >= 6:
+        shift = -int(rng.integers(6, min(18, maxDn) + 1))
+        return p + shift
+    if rTrans < 0.88:
+        loS = -min(6, maxDn)
+        hiS = min(6, maxUp)
+        if hiS > loS:
+            return p + int(rng.integers(loS, hiS + 1))
+    return p
+
+
 def _augmentAndExtractChunk(
     pitches: np.ndarray,
     onsets: np.ndarray,
@@ -258,24 +302,19 @@ def _augmentAndExtractChunk(
     rng: np.random.Generator,
     chunkLen: int,
     augment: bool,
+    forceHighTreble: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
     n = int(pitches.shape[0])
-    if n > chunkLen:
-        s0 = int(rng.integers(0, n - chunkLen + 1))
-        s1 = s0 + chunkLen
+    # Shorter 192..512 chunks for high-treble duet draws have smaller span -> guaranteed +12..+24 headroom!
+    effLen = int(rng.integers(160, 320)) if (augment and (forceHighTreble or rng.random() < 0.22)) else chunkLen
+    if n > effLen:
+        s0 = int(rng.integers(0, n - effLen + 1))
+        s1 = s0 + effLen
         p, on, off, y = pitches[s0:s1].copy(), onsets[s0:s1].copy(), offsets[s0:s1].copy(), labels[s0:s1].copy()
     else:
         p, on, off, y = pitches.copy(), onsets.copy(), offsets.copy(), labels.copy()
     if augment and len(p) >= 20:
-        rTrans = rng.random()
-        if rTrans < 0.28:
-            octShift = int(rng.choice([12, 24, -12], p=[0.50, 0.25, 0.25]))
-            if int(p.min()) + octShift >= 21 and int(p.max()) + octShift <= 108:
-                p = p + octShift
-        elif rTrans < 0.85:
-            shift = int(rng.integers(-6, 7))
-            if int(p.min()) + shift >= 21 and int(p.max()) + shift <= 108:
-                p = p + shift
+        p = _applySafeRegisterShift(p, y, rng, forceHighTreble=forceHighTreble)
         tempoScale = float(rng.uniform(0.55, 1.55))
         tBase = float(on[0])
         durs = np.maximum(0.025, (off - on) * tempoScale * rng.uniform(0.75, 1.25, size=len(p)))
@@ -288,8 +327,8 @@ def _augmentAndExtractChunk(
                 pEnd = pStart + float(rng.uniform(1.5, 4.0))
                 inPed = (on >= pStart) & (on <= pEnd)
                 off = np.where(inPed, np.maximum(off, pEnd), off)
-        if rng.random() < 0.60 and len(p) > 40:
-            dropProb = float(rng.uniform(0.03, 0.55))
+        if rng.random() < 0.55 and len(p) > 40:
+            dropProb = float(rng.uniform(0.03, 0.50))
             keep = rng.random(len(p)) >= dropProb
             if int(keep.sum()) >= 20:
                 p, on, off, y = p[keep], on[keep], off[keep], y[keep]
@@ -336,6 +375,37 @@ def _evalWorksLogits(
     return np.concatenate(allLogits), np.concatenate(allLabels)
 
 
+def _buildFixedAugValChunks(
+    valWorks: list[tuple[str, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]],
+    chunkLen: int = 512,
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    rngVal = np.random.default_rng(777)
+    chunks: list[tuple[np.ndarray, np.ndarray]] = []
+    for _, (p, on, off, lab) in valWorks:
+        chunks.append(_augmentAndExtractChunk(p, on, off, lab, rngVal, chunkLen, augment=True, forceHighTreble=True))
+        chunks.append(_augmentAndExtractChunk(p, on, off, lab, rngVal, chunkLen, augment=True, forceHighTreble=False))
+    return chunks
+
+
+@torch.no_grad()
+def _evalFixedAugChunks(model: nn.Module, chunks: list[tuple[np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
+    model.eval()
+    allLogits: list[np.ndarray] = []
+    allLabels: list[np.ndarray] = []
+    for feats, lab in chunks:
+        logits = model(torch.from_numpy(feats[None, :, :]))[0].numpy().astype(np.float64)
+        allLogits.append(logits)
+        allLabels.append(lab.astype(np.float64))
+    return np.concatenate(allLogits), np.concatenate(allLabels)
+
+
+def _bceAndAcc(logits: np.ndarray, labels: np.ndarray) -> tuple[float, float]:
+    prob = 1.0 / (1.0 + np.exp(-np.clip(logits, -30.0, 30.0)))
+    loss = float(-np.mean(labels * np.log(np.clip(prob, 1e-7, 1.0)) + (1.0 - labels) * np.log(np.clip(1.0 - prob, 1e-7, 1.0))))
+    acc = float(np.mean((prob >= 0.5) == (labels >= 0.5)))
+    return loss, acc
+
+
 def _calibrateTemperature(logits: np.ndarray, labels: np.ndarray) -> float:
     logT = torch.zeros(1, requires_grad=True, dtype=torch.float64)
     lT = torch.from_numpy(logits)
@@ -361,7 +431,7 @@ def main() -> None:
     torch.set_num_threads(max(1, min(8, torch.get_num_threads())))
 
     works, holdouts = collectDeduplicatedDataset()
-    print(f"[T3 v2 Train] Deduped non-holdout works={len(works)} ({sum(len(w[1][0]) for w in works):,} notes) | Blind holdouts={len(holdouts)} ({sum(len(h[2][0]) for h in holdouts):,} notes)", flush=True)
+    print(f"[T3 v2.1 Train] Deduped non-holdout works={len(works)} ({sum(len(w[1][0]) for w in works):,} notes) | Blind holdouts={len(holdouts)} ({sum(len(h[2][0]) for h in holdouts):,} notes)", flush=True)
     if len(works) < 40:
         raise RuntimeError(f"Insufficient non-holdout dual-staff works: {len(works)}")
 
@@ -372,11 +442,12 @@ def main() -> None:
     valWorks = [works[i] for i in range(len(works)) if i in valIdx]
     lengths = np.array([math.sqrt(float(len(w[1][0]))) for w in trainWorks], dtype=np.float64)
     workWeights = lengths / lengths.sum()
-    print(f"[T3 v2 Train] Split: train={len(trainWorks)} works, val={len(valWorks)} works", flush=True)
+    augValChunks = _buildFixedAugValChunks(valWorks, chunkLen=512)
+    print(f"[T3 v2.1 Train] Split: train={len(trainWorks)} works, val={len(valWorks)} works (+{len(augValChunks)} aug/high-treble val chunks)", flush=True)
 
     model = DilatedTCNHandSplitter(inCh=HAND_PRIOR_FEATURE_DIM, hid=64, dilations=HAND_PRIOR_DILATIONS, dropout=0.08)
     nParams = sum(p.numel() for p in model.parameters())
-    print(f"[T3 v2 Train] Model params={nParams:,} | in_ch={HAND_PRIOR_FEATURE_DIM} | dilations={HAND_PRIOR_DILATIONS}", flush=True)
+    print(f"[T3 v2.1 Train] Model params={nParams:,} | in_ch={HAND_PRIOR_FEATURE_DIM} | dilations={HAND_PRIOR_DILATIONS}", flush=True)
 
     nEpochs = 36
     stepsPerEpoch = 85
@@ -386,7 +457,7 @@ def main() -> None:
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=nEpochs, eta_min=1e-4)
     bceRaw = nn.BCEWithLogitsLoss(reduction="none")
 
-    bestValLoss = float("inf")
+    bestCompLoss = float("inf")
     bestState: dict[str, torch.Tensor] | None = None
     for ep in range(1, nEpochs + 1):
         model.train()
@@ -410,24 +481,27 @@ def main() -> None:
             trLoss += float(loss.item())
         sched.step()
 
-        vLogits, vLabels = _evalWorksLogits(model, valWorks)
-        vProb = 1.0 / (1.0 + np.exp(-np.clip(vLogits, -30.0, 30.0)))
-        vLoss = float(-np.mean(vLabels * np.log(np.clip(vProb, 1e-7, 1.0)) + (1.0 - vLabels) * np.log(np.clip(1.0 - vProb, 1e-7, 1.0))))
-        vAcc = float(np.mean((vProb >= 0.5) == (vLabels >= 0.5)))
-        if vLoss < bestValLoss:
-            bestValLoss = vLoss
+        vLogClean, vLabClean = _evalWorksLogits(model, valWorks)
+        vLogAug, vLabAug = _evalFixedAugChunks(model, augValChunks)
+        cLoss, cAcc = _bceAndAcc(vLogClean, vLabClean)
+        aLoss, aAcc = _bceAndAcc(vLogAug, vLabAug)
+        compLoss = 0.5 * cLoss + 0.5 * aLoss
+        if compLoss < bestCompLoss:
+            bestCompLoss = compLoss
             bestState = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
-        if ep in (1, 5, 10, 15, 20, 25, 30, 35, nEpochs):
-            print(f"  ep {ep:2d}/{nEpochs} | tr_bce={trLoss/stepsPerEpoch:.4f} | val_bce={vLoss:.4f} | val_acc={vAcc*100:.2f}% | elapsed={time.perf_counter()-tStart:.1f}s", flush=True)
+        if ep in (1, 6, 12, 18, 24, 30, nEpochs):
+            print(f"  ep {ep:2d}/{nEpochs} | tr={trLoss/stepsPerEpoch:.4f} | clean={cLoss:.4f}({cAcc*100:.2f}%) | aug_duet={aLoss:.4f}({aAcc*100:.2f}%) | {time.perf_counter()-tStart:.1f}s", flush=True)
 
     assert bestState is not None
     model.load_state_dict(bestState)
-    vLogits, vLabels = _evalWorksLogits(model, valWorks)
-    temperature = _calibrateTemperature(vLogits, vLabels)
-    vProbCal = 1.0 / (1.0 + np.exp(-np.clip(vLogits / temperature, -30.0, 30.0)))
-    vNllCal = float(-np.mean(vLabels * np.log(np.clip(vProbCal, 1e-7, 1.0)) + (1.0 - vLabels) * np.log(np.clip(1.0 - vProbCal, 1e-7, 1.0))))
-    vAccCal = float(np.mean((vProbCal >= 0.5) == (vLabels >= 0.5)))
-    print(f"[T3 v2 Calib] Optimal T={temperature:.4f} | Val NLL: {bestValLoss:.4f} -> {vNllCal:.4f} | Val Raw TCN Acc={vAccCal*100:.2f}%", flush=True)
+    vLogClean, vLabClean = _evalWorksLogits(model, valWorks)
+    vLogAug, vLabAug = _evalFixedAugChunks(model, augValChunks)
+    combLog = np.concatenate([vLogClean, vLogAug])
+    combLab = np.concatenate([vLabClean, vLabAug])
+    temperature = _calibrateTemperature(combLog, combLab)
+    cLossCal, cAccCal = _bceAndAcc(vLogClean / temperature, vLabClean)
+    aLossCal, aAccCal = _bceAndAcc(vLogAug / temperature, vLabAug)
+    print(f"[T3 v2.1 Calib] Optimal T={temperature:.4f} | Clean NLL={cLossCal:.4f} Acc={cAccCal*100:.2f}% | Aug/Duet NLL={aLossCal:.4f} Acc={aAccCal*100:.2f}%", flush=True)
 
     outPath = DEFAULT_HAND_PRIOR_MODEL_PATH
     outPath.parent.mkdir(parents=True, exist_ok=True)
@@ -442,8 +516,9 @@ def main() -> None:
         "default_lambda": "1.8000",
         "train_works": str(len(trainWorks)),
         "val_works": str(len(valWorks)),
-        "val_nll": f"{vNllCal:.5f}",
-        "val_acc": f"{vAccCal:.5f}",
+        "val_nll": f"{cLossCal:.5f}",
+        "val_acc": f"{cAccCal:.5f}",
+        "val_aug_duet_acc": f"{aAccCal:.5f}",
     }
     save_file(folded, str(outPath), metadata=meta)
     summaryPath = Path(r"D:\SaveMyMusicScratch\t3_train\t3_train_report.json")
@@ -457,12 +532,13 @@ def main() -> None:
         "val_works": len(valWorks),
         "holdout_works_excluded": [h[0] for h in holdouts],
         "temperature": temperature,
-        "val_nll_raw": round(bestValLoss, 5),
-        "val_nll_calibrated": round(vNllCal, 5),
-        "val_raw_tcn_acc": round(vAccCal, 5),
+        "val_nll_clean_cal": round(cLossCal, 5),
+        "val_acc_clean_cal": round(cAccCal, 5),
+        "val_nll_aug_duet_cal": round(aLossCal, 5),
+        "val_acc_aug_duet_cal": round(aAccCal, 5),
     }
     summaryPath.write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    print(f"[T3 v2 Saved] {outPath} ({outPath.stat().st_size/1024:.1f} KB) in {summary['elapsed_sec']}s", flush=True)
+    print(f"[T3 v2.1 Saved] {outPath} ({outPath.stat().st_size/1024:.1f} KB) in {summary['elapsed_sec']}s", flush=True)
 
 
 if __name__ == "__main__":

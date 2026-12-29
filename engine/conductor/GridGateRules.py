@@ -322,4 +322,4 @@ def _isBinary16thWithGrace(attacks: list[float]) -> bool:
     e24 = sum(_snapBeatFractionError(f, 4) for f in attacks) / 5.0
     minDt = min(attacks[k + 1] - attacks[k] for k in range(4))
     on16 = sum(1 for f in attacks if _snapBeatFractionError(f, 6) <= 0.045)
-    return on16 >= 4 and minDt <= 0.11 and e16 < e24
+    return on16 >= 4 and minDt <= 0.14 and e16 < e24

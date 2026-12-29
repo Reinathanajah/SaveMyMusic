@@ -11,10 +11,31 @@ from safetensors import safe_open
 from engine.Config import DATA_DIR
 
 DEFAULT_KEY_PRIOR_MODEL_PATH: Path = DATA_DIR / "models" / "edge_heads" / "key_mod_tcn_v1.safetensors"
-KEY_PRIOR_FEATURE_DIM: int = 28
+KEY_PRIOR_FEATURE_DIM: int = 52
 KEY_PRIOR_DILATIONS: tuple[int, ...] = (1, 2, 4, 8, 16)
 KEY_PRIOR_NUM_STATES: int = 24
 _LOG12: float = math.log(12.0)
+_TEMPERLEY_MAJOR = np.array(
+    [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88],
+    dtype=np.float64,
+)
+_TEMPERLEY_MINOR = np.array(
+    [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.45],
+    dtype=np.float64,
+)
+
+
+def _buildKsTemplateMatrixT() -> np.ndarray:
+    rows: list[np.ndarray] = []
+    for base in (_TEMPERLEY_MAJOR, _TEMPERLEY_MINOR):
+        for pc in range(12):
+            v = np.roll(base, pc)
+            v0 = v - float(np.mean(v))
+            rows.append(v0 / max(1e-12, float(np.linalg.norm(v0))))
+    return np.ascontiguousarray(np.vstack(rows).T)
+
+
+_KS_TEMPLATES_24_T: np.ndarray = _buildKsTemplateMatrixT()
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,7 +77,7 @@ def _l1NormRows(mat: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def extractBarKeyFeatures(barChroma: np.ndarray, barBass: np.ndarray) -> np.ndarray:
-    """Extract 28-D key/modulation features `[M, 28]` from per-bar 12-PC chroma & bass matrices."""
+    """Extract 52-D key/modulation features `[M, 52]` from per-bar 12-PC chroma & bass matrices."""
     cArr = np.asarray(barChroma, dtype=np.float64)
     bArr = np.asarray(barBass, dtype=np.float64)
     if cArr.ndim != 2 or bArr.ndim != 2 or cArr.shape != bArr.shape or cArr.shape[1] != 12:
@@ -84,6 +105,12 @@ def extractBarKeyFeatures(barChroma: np.ndarray, barBass: np.ndarray) -> np.ndar
         change = np.where(bothOk, 1.0 - cosAdj, 0.0).astype(np.float32)
         feats[1:, 26] = change
         feats[:-1, 27] = change
+
+    cZeroMean = cNorm - np.mean(cNorm, axis=1, keepdims=True)
+    cStdNorm = np.linalg.norm(cZeroMean, axis=1, keepdims=True)
+    cCentered = np.where(cStdNorm > 1e-9, cZeroMean / np.maximum(cStdNorm, 1e-9), 0.0)
+    ksCorr = np.clip(cCentered @ _KS_TEMPLATES_24_T, -1.0, 1.0)
+    feats[:, 28:52] = np.where(cAct[:, None], ksCorr, 0.0).astype(np.float32)
     return feats
 
 

@@ -22,6 +22,19 @@ from engine.Schema import CandidateNoteGraph, FormMarkerEvent, InstrumentationPr
 _MELODIC_MIDI_CHANNELS: tuple[int, ...] = (1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16)
 
 
+def _joinUniqueWords(groups: list[list[str]]) -> str:
+    seen: set[str] = set()
+    out: list[str] = []
+    for grp in groups:
+        for txt in grp:
+            clean = txt.strip()
+            key = clean.lower()
+            if clean and key not in seen:
+                seen.add(key)
+                out.append(clean)
+    return ", ".join(out)
+
+
 def _isGrandStaffPiano(preset: InstrumentationPreset) -> bool:
     return len(preset.instruments) == 2 and {i.id for i in preset.instruments} == {"piano_rh", "piano_lh"}
 
@@ -244,9 +257,9 @@ def _writeGrandStaffPiano(
                 _appendFormDirection(mEl, fm, staffNum=1)
         for label in smaps.tempoWordsByMeasure.get(mIdx, []):
             _appendTempoWordDirection(mEl, label, staffNum=1, placement="above")
-        for iid in ("all", "piano_rh", "piano_lh"):
-            for txt in smaps.exprWordsMap.get((iid, mIdx), []):
-                _appendTempoWordDirection(mEl, txt, staffNum=1, placement="below")
+        barExpr = _joinUniqueWords([smaps.exprWordsMap.get((iid, mIdx), []) for iid in ("all", "piano_rh", "piano_lh")])
+        if barExpr:
+            _appendTempoWordDirection(mEl, barExpr, staffNum=1, placement="below")
         if isCadM:
             rhClef, lhClef = _emitGrandStaffCadenzaVoices(
                 mEl, mIdx, rhCad, lhCad, graph, smaps, dynState, lastSoundTempo, curLocalKey, curPrintedFifths,
@@ -458,10 +471,10 @@ def _emitEnsembleMeasureHeaders(
                 _appendFormDirection(mEl, fm)
         for label in smaps.tempoWordsByMeasure.get(mIdx, []):
             _appendTempoWordDirection(mEl, label)
-        for txt in smaps.exprWordsMap.get(("all", mIdx), []):
-            _appendTempoWordDirection(mEl, txt)
-    for txt in smaps.exprWordsMap.get((instId, mIdx), []):
-        _appendTempoWordDirection(mEl, txt)
+    exprGroups = ([smaps.exprWordsMap.get(("all", mIdx), [])] if pIdx == 0 else []) + [smaps.exprWordsMap.get((instId, mIdx), [])]
+    barExpr = _joinUniqueWords(exprGroups)
+    if barExpr:
+        _appendTempoWordDirection(mEl, barExpr)
 
 
 def _emitEnsembleMeasureAttrs(

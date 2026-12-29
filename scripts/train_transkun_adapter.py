@@ -39,7 +39,11 @@ from engine.dna.CorpusCatalog import isHeldOutPath
 from engine.dna.ScoreParsers import parseExternalMusicxmlToGraph
 from engine.ingress.FFmpegLoader import decodeAudio
 from engine.ingress.HallReverb import HallAcousticProfile, applyHallConvolution
-from engine.neural.transkun.CRF.NeuralSemiCRFInterval import NeuralSemiCRFInterval
+from engine.neural.transkun.CRF.NeuralSemiCRFInterval import (
+    NeuralSemiCRFInterval,
+    computeLogZFasterGrad,
+    forward_backward,
+)
 from engine.neural.transkun.Data import Note, parseMIDIFile, resolveOverlapping
 from engine.neural.transkun.ModelTransformer import _MIN_NORM_STD, _applyPedalMask, _prepareBatchIntervals
 from engine.neural.transkun.Util import makeFrame
@@ -301,33 +305,41 @@ def _extractFramesAndBackboneCtx(model: Any, xBatch: torch.Tensor, useBf16: bool
     return ctxRaw, nFrame
 
 
-def _binaryLogitForwardKl(refLogits: torch.Tensor, curLogits: torch.Tensor) -> torch.Tensor:
-    refClip = refLogits.float().clamp(-20.0, 20.0)
-    curClip = curLogits.float().clamp(-20.0, 20.0)
-    pRef = torch.sigmoid(refClip)
-    ceCur = F.binary_cross_entropy_with_logits(curClip, pRef, reduction="mean")
-    ceRef = F.binary_cross_entropy_with_logits(refClip, pRef, reduction="mean")
-    return torch.clamp(ceCur - ceRef, min=0.0)
-
-
 def _computeSingleDpForwardKlAnchor(
     model: Any,
     xCleanBatch: torch.Tensor,
     useBf16: bool,
     baseRefSnap: dict[str, torch.Tensor] | None = None,
 ) -> torch.Tensor:
+    """Exact single-DP full-sequence Semi-CRF Forward KL `D_KL(P_ref || P_cur)` over all O(T^2) intervals."""
     deviceType = "cuda" if xCleanBatch.device.type == "cuda" else "cpu"
-    with torch.no_grad():
-        with _adapterDisabled(model, baseRefSnap=baseRefSnap):
-            refCtxRaw, _ = _extractFramesAndBackboneCtx(model, xCleanBatch, useBf16=useBf16)
-            with torch.amp.autocast(device_type=deviceType, enabled=False):
-                sRef, sSkipRef = model.scorer(refCtxRaw.float())
-                sRefDiag = sRef.diagonal(dim1=0, dim2=1)
-    curCtxRaw, _ = _extractFramesAndBackboneCtx(model, xCleanBatch, useBf16=useBf16)
-    with torch.amp.autocast(device_type=deviceType, enabled=False):
-        sCur, sSkipCur = model.scorer(curCtxRaw.float())
-        sCurDiag = sCur.diagonal(dim1=0, dim2=1)
-        return 0.5 * (_binaryLogitForwardKl(sRefDiag, sCurDiag) + _binaryLogitForwardKl(sSkipRef, sSkipCur))
+    wasTrain = [(m, bool(m.training)) for m in model.modules()]
+    model.eval()
+    try:
+        with torch.no_grad():
+            with _adapterDisabled(model, baseRefSnap=baseRefSnap):
+                refCtxRaw, _ = _extractFramesAndBackboneCtx(model, xCleanBatch, useBf16=useBf16)
+                with torch.amp.autocast(device_type=deviceType, enabled=False):
+                    sRef, sSkipRef = model.scorer(refCtxRaw.float())
+                    sRefFlat = sRef.flatten(-2, -1)
+                    sSkipRefFlat = sSkipRef.flatten(-2, -1)
+                    tLen = int(sRefFlat.shape[0])
+                    trilMask = torch.ones((tLen, tLen), dtype=torch.bool, device=sRefFlat.device).tril().unsqueeze(-1)
+                    sRefMasked = torch.where(trilMask, sRefFlat, torch.zeros_like(sRefFlat))
+                    logZRef, muRef, nuRef = forward_backward(sRefMasked, sSkipRefFlat)
+        curCtxRaw, _ = _extractFramesAndBackboneCtx(model, xCleanBatch, useBf16=useBf16)
+        with torch.amp.autocast(device_type=deviceType, enabled=False):
+            sCur, sSkipCur = model.scorer(curCtxRaw.float())
+            sCurFlat = sCur.flatten(-2, -1)
+            sSkipCurFlat = sSkipCur.flatten(-2, -1)
+            sCurMasked = torch.where(trilMask, sCurFlat, torch.zeros_like(sCurFlat))
+            logZCur = computeLogZFasterGrad(sCurMasked, sSkipCurFlat)
+            deltaPhi = (muRef * (sRefMasked - sCurMasked)).sum(dim=(0, 1)) + (nuRef * (sSkipRefFlat - sSkipCurFlat)).sum(dim=0)
+            klPerTrack = torch.clamp(deltaPhi + (logZCur - logZRef), min=0.0)
+            return klPerTrack.mean()
+    finally:
+        for m, isTr in wasTrain:
+            m.train(isTr)
 
 
 def computeAdapterBatchLoss(
@@ -370,7 +382,12 @@ def computeAdapterBatchLoss(
             lpPres = torch.distributions.Bernoulli(logits=ofPres).log_prob(ofPresT).sum(-1)
             logProb = logProb.reshape(-1).scatter_add(-1, scatterIdx, (lpVel + lpOf + lpPres).to(dtype=logProb.dtype))
         logProb = _applyPedalMask(logProb.reshape(nBatch, -1), model.targetMIDIPitch, pedalMask)
-        nllLoss = -logProb.mean()
+        nPedalTracks = sum(1 for mp in model.targetMIDIPitch if int(mp) < 0)
+        nNoteTracks = len(model.targetMIDIPitch) - nPedalTracks
+        pmFloat = pedalMask.to(device=device, dtype=logProb.dtype).reshape(nBatch, -1)
+        pedActive = pmFloat[:, :nPedalTracks].sum() if pmFloat.shape[1] >= nPedalTracks else (pmFloat[:, 0].sum() * float(nPedalTracks))
+        activeTracks = torch.clamp(torch.tensor(float(nBatch * nNoteTracks), device=device, dtype=logProb.dtype) + pedActive, min=1.0)
+        nllLoss = -logProb.sum() / activeTracks
         klVal = 0.0
         if klWeight > 0.0 and xCleanBatch is not None:
             klLoss = _computeSingleDpForwardKlAnchor(model, xCleanBatch, useBf16=useBf16, baseRefSnap=baseRefSnap)
@@ -620,7 +637,17 @@ def _sampleBatchFromEntries(
         ent = entries[int(rng.integers(0, len(entries)))]
         allNotes = _loadCachedMidiNotes(ent, mCache)
         durSec = _probeAudioDurationSec(ent.audioPath, sampleRate, dCache)
-        tStart = float(rng.uniform(0.0, max(0.0, durSec - clipSec))) if durSec > clipSec else 0.0
+        if durSec > clipSec:
+            noteOnsets = [float(n.start) for n in allNotes if int(n.pitch) >= 21]
+            noteOffsets = [float(n.end) for n in allNotes if int(n.pitch) >= 21]
+            if noteOnsets and noteOffsets:
+                loT = max(0.0, min(durSec - clipSec, min(noteOnsets) - 0.5))
+                hiT = max(loT, min(durSec - clipSec, max(noteOffsets) - clipSec + 0.5))
+            else:
+                loT, hiT = 0.0, durSec - clipSec
+            tStart = float(rng.uniform(loT, hiT)) if hiT > loT else loT
+        else:
+            tStart = 0.0
         clip = _readAudioSliceFast(ent.audioPath, tStart, clipSec, sampleRate)
         clipNotes = _extractClipNotes(allNotes, tStart, tStart + clipSec)
         if augment:
@@ -662,45 +689,79 @@ def _calibrateS0OnValidation(
     model: Any, valEntries: list[PairedTrackEntry], clipSec: float, sr: int, device: str,
     midiCache: dict[tuple[str, bool], list[Note]], durCache: dict[str, float],
     nValClips: int = 32,
+    baseRefSnap: dict[str, torch.Tensor] | None = None,
 ) -> tuple[float, float]:
+    """Calibrate `(s0Temperature, s0Bias)` matching exact `normalizeCalibratedS0 = (rawS0 - bias) / temp`."""
     if not valEntries:
         return 1.0, 0.0
     model.eval()
     rng = np.random.default_rng(777)
-    s0Vals: list[np.ndarray] = []
+    s0CurVals: list[np.ndarray] = []
+    s0RefVals: list[np.ndarray] = []
     tgtVals: list[np.ndarray] = []
     nDraws = max(1, min(int(nValClips), max(len(valEntries), 1)))
     with torch.no_grad():
         for _ in range(nDraws):
             xB, notesB, _ = _sampleBatchFromEntries(valEntries, 1, clipSec, sr, rng, False, midiCache, durCache, augment=False)
-            ctxRaw, _ = _extractFramesAndBackboneCtx(model, xB.to(device), useBf16=False)
-            sAll, sSkipAll = model.scorer(ctxRaw.float())
-            s0Grid = _extractSegmentFrameMarginS0(model, sAll.flatten(-2, -1), sSkipAll.flatten(-2, -1)).astype(np.float32)
-            nT = int(s0Grid.shape[1])
+            xDev = xB.to(device)
+            ctxCur, _ = _extractFramesAndBackboneCtx(model, xDev, useBf16=False)
+            sCur, sSkipCur = model.scorer(ctxCur.float())
+            s0Cur = _extractSegmentFrameMarginS0(model, sCur.flatten(-2, -1), sSkipCur.flatten(-2, -1)).astype(np.float32)
+            if baseRefSnap is not None:
+                with _adapterDisabled(model, baseRefSnap=baseRefSnap):
+                    ctxRef, _ = _extractFramesAndBackboneCtx(model, xDev, useBf16=False)
+                    sRef, sSkipRef = model.scorer(ctxRef.float())
+                    s0Ref = _extractSegmentFrameMarginS0(model, sRef.flatten(-2, -1), sSkipRef.flatten(-2, -1)).astype(np.float32)
+                activeMask = (s0Ref > -29.0) & (s0Cur > -29.0)
+                if bool(np.any(activeMask)):
+                    s0CurVals.append(s0Cur[activeMask])
+                    s0RefVals.append(s0Ref[activeMask])
+                continue
+            nT = int(s0Cur.shape[1])
+            s0Pad = np.pad(s0Cur, ((0, 0), (1, 1)), mode="edge")
+            s0Pool = np.maximum(s0Pad[:, :-2], np.maximum(s0Pad[:, 1:-1], s0Pad[:, 2:]))
             frameDur = float(model.hopSize) / float(sr)
             yGrid = np.zeros((88, nT), dtype=np.float32)
             for nt in notesB[0]:
                 if 21 <= int(nt.pitch) <= 108:
                     i0 = max(0, min(nT - 1, int(round(nt.start / frameDur))))
                     yGrid[int(nt.pitch) - 21, i0] = 1.0
-            s0Vals.append(s0Grid.reshape(-1))
+            s0CurVals.append(s0Pool.reshape(-1))
             tgtVals.append(yGrid.reshape(-1))
-    if not s0Vals:
+    if not s0CurVals:
         return 1.0, 0.0
-    logits = torch.tensor(np.concatenate(s0Vals), dtype=torch.float32)
-    targets = torch.tensor(np.concatenate(tgtVals), dtype=torch.float32)
-    if not (bool(torch.isfinite(logits).all()) and bool(torch.isfinite(targets).all())):
-        raise RuntimeError("Non-finite logits or targets encountered during S0 temperature calibration")
+    logits = torch.tensor(np.concatenate(s0CurVals), dtype=torch.float32)
+    if not bool(torch.isfinite(logits).all()):
+        raise RuntimeError("Non-finite S0 logits encountered during S0 temperature calibration")
     logT = torch.zeros((), requires_grad=True)
     bias = torch.zeros((), requires_grad=True)
-    calOpt = torch.optim.LBFGS([logT, bias], lr=0.25, max_iter=25)
-    def _closure() -> torch.Tensor:
-        calOpt.zero_grad()
-        tEff = torch.exp(torch.clamp(logT, -1.0, 1.5))
-        lossC = torch.nn.functional.binary_cross_entropy_with_logits((logits / tEff) + bias, targets)
-        lossC.backward()
-        return lossC
-    calOpt.step(_closure)
+    calOpt = torch.optim.LBFGS([logT, bias], lr=0.25, max_iter=35)
+    if baseRefSnap is not None and s0RefVals:
+        refT = torch.tensor(np.concatenate(s0RefVals), dtype=torch.float32)
+        if not bool(torch.isfinite(refT).all()):
+            raise RuntimeError("Non-finite reference S0 encountered during S0 alignment calibration")
+        def _alignClosure() -> torch.Tensor:
+            calOpt.zero_grad()
+            tEff = torch.exp(torch.clamp(logT, -1.0, 1.5))
+            normCur = (logits - bias) / tEff
+            lossC = F.huber_loss(normCur, refT, delta=2.0)
+            lossC.backward()
+            return lossC
+        calOpt.step(_alignClosure)
+    else:
+        targets = torch.tensor(np.concatenate(tgtVals), dtype=torch.float32)
+        if not bool(torch.isfinite(targets).all()):
+            raise RuntimeError("Non-finite targets encountered during S0 calibration")
+        nPos = float(targets.sum().item())
+        nNeg = float(targets.numel()) - nPos
+        posW = torch.tensor(max(1.0, min(200.0, nNeg / max(1.0, nPos))), dtype=torch.float32)
+        def _bceClosure() -> torch.Tensor:
+            calOpt.zero_grad()
+            tEff = torch.exp(torch.clamp(logT, -1.0, 1.5))
+            lossC = F.binary_cross_entropy_with_logits((logits - bias) / tEff, targets, pos_weight=posW)
+            lossC.backward()
+            return lossC
+        calOpt.step(_bceClosure)
     tRaw, bRaw = float(logT.detach().item()), float(bias.detach().item())
     if not (math.isfinite(tRaw) and math.isfinite(bRaw)):
         raise RuntimeError(f"Non-finite LBFGS S0 calibration result: logT={tRaw!r}, bias={bRaw!r}")
@@ -740,8 +801,12 @@ def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:
     if not entries:
         raise ValueError("Provide at least one non-empty --maestro-dir or --synthetic-dir (or pass --smoke-test)")
     if not valEntries and len(entries) >= 4:
-        valEntries = entries[-max(1, len(entries) // 10) :]
-        entries = entries[: -len(valEntries)]
+        splitRng = np.random.default_rng(args.seed + 17)
+        perm = splitRng.permutation(len(entries))
+        nValSplit = max(1, len(entries) // 10)
+        valSet = set(int(i) for i in perm[:nValSplit])
+        valEntries = [entries[i] for i in range(len(entries)) if i in valSet]
+        entries = [entries[i] for i in range(len(entries)) if i not in valSet]
 
     maestroReplay = [e for e in entries if e.sourceTag == "maestro"] or entries
     device = str(args.device)
@@ -758,16 +823,22 @@ def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:
     opt = torch.optim.AdamW(trainParams, lr=args.lr, weight_decay=1e-2)
     rng = np.random.default_rng(args.seed)
     valRng = np.random.default_rng(args.seed + 1000)
+    valAugRng = np.random.default_rng(args.seed + 2000)
     useBf16 = bool(args.bf16 and (device.startswith("cuda") or args.allow_cpu_bf16))
     klWeight = float(getattr(args, "kl_weight", 0.35))
     midiCache: dict[tuple[str, bool], list[Note]] = {}
     durCache: dict[str, float] = {}
     fixedValBatches: list[tuple[torch.Tensor, list[list[Note]], torch.Tensor]] = []
+    fixedAugValBatches: list[tuple[torch.Tensor, list[list[Note]], torch.Tensor]] = []
     if valEntries:
         nFixedVal = max(1, min(8, (32 + args.batch_size - 1) // max(1, args.batch_size)))
+        vBs = min(args.batch_size, len(valEntries))
         for _ in range(nFixedVal):
             fixedValBatches.append(
-                _sampleBatchFromEntries(valEntries, min(args.batch_size, len(valEntries)), args.clip_sec, sr, valRng, False, midiCache, durCache, augment=False)
+                _sampleBatchFromEntries(valEntries, vBs, args.clip_sec, sr, valRng, False, midiCache, durCache, augment=False)
+            )
+            fixedAugValBatches.append(
+                _sampleBatchFromEntries(valEntries, vBs, args.clip_sec, sr, valAugRng, False, midiCache, durCache, augment=True)
             )
     outPath = Path(args.output)
     outPath.parent.mkdir(parents=True, exist_ok=True)
@@ -779,6 +850,7 @@ def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:
 
     history: list[float] = []
     bestValLoss = float("inf")
+    bestSaved = False
     skippedNan, consecNan = 0, 0
     for step in range(1, args.steps + 1):
         stepLr = _computeStepLr(step, args.steps, warmupSteps, float(args.lr))
@@ -819,17 +891,23 @@ def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:
         if step == 1 or step % max(1, args.log_every) == 0 or step == args.steps:
             print(f"[T5] step={step}/{args.steps} lr={stepLr:.2e} loss={val:.4f} nanSkip={skippedNan}", flush=True)
         if fixedValBatches and (step % valEvery == 0 or step == args.steps):
-            vVal = _evaluateFixedValidationSet(model, fixedValBatches, device, useBf16)
-            if vVal < bestValLoss:
-                bestValLoss = vVal
+            vClean = _evaluateFixedValidationSet(model, fixedValBatches, device, useBf16)
+            vAug = _evaluateFixedValidationSet(model, fixedAugValBatches, device, useBf16) if fixedAugValBatches else vClean
+            vComp = 0.5 * vClean + 0.5 * vAug
+            print(f"[T5-VAL] step={step}/{args.steps} clean={vClean:.4f} aug={vAug:.4f} composite={vComp:.4f}", flush=True)
+            if vComp < bestValLoss:
+                bestValLoss = vComp
                 save_file(extractTranskunAdapterStateDict(model), str(bestPath))
+                bestSaved = True
         if step % saveEvery == 0:
             save_file(extractTranskunAdapterStateDict(model), str(outPath))
 
-    restored = _restoreBestTrainableAdapter(model, bestPath)
+    restored = _restoreBestTrainableAdapter(model, bestPath) if bestSaved else False
     if fixedValBatches and not restored:
         raise RuntimeError(f"Expected best validation checkpoint at {bestPath}, but none was saved")
-    s0Temp, s0Bias = _calibrateS0OnValidation(model, valEntries, args.clip_sec, sr, device, midiCache, durCache)
+    s0Temp, s0Bias = _calibrateS0OnValidation(
+        model, valEntries, args.clip_sec, sr, device, midiCache, durCache, baseRefSnap=baseRefSnap,
+    )
     save_file(extractTranskunAdapterStateDict(model, s0Temperature=s0Temp, s0Bias=s0Bias), str(outPath))
     return {
         "status": "ok", "steps": args.steps, "entries": len(entries), "valEntries": len(valEntries),

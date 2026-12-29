@@ -7,6 +7,7 @@ and ZERO stale `brain/` fixture fallbacks.
 from __future__ import annotations
 
 import json
+import math
 import os
 import xml.etree.ElementTree as ET
 import zipfile

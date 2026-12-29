@@ -156,14 +156,17 @@ def _meterPeriodBic(combined: np.ndarray, m: int, regimeBoundaryBeats: list[int]
     nBeats = len(combined)
     validRbs = sorted({int(rb) for rb in regimeBoundaryBeats if m <= int(rb) < nBeats - m + 1})
     rss = 0.0
+    kParams = 0
     for a, b in zip([0] + validRbs, validRbs + [nBeats]):
         seg = combined[a:b]
         for r in range(m):
             vals = seg[r::m]
+            if len(vals) > 0:
+                kParams += 1
             if len(vals) > 1:
                 diff = vals - float(np.mean(vals))
                 rss += float(np.dot(diff, diff))
-    return float(nBeats) * math.log(max(rss / float(max(1, nBeats)), 1e-4)) + float(m) * math.log(float(max(2, nBeats)))
+    return float(nBeats) * math.log(max(rss / float(max(1, nBeats)), 1e-4)) + float(kParams) * math.log(float(max(2, nBeats)))
 
 
 def _mapPeriodToMeter(bestM: int, tripleRatio: float) -> tuple[int, int, int]:

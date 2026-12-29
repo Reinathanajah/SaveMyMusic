@@ -215,7 +215,11 @@ def predictBeatGridPotentials(
     probs = np.clip(probs, 0.01, 0.99)
     logOdds = np.log(probs / 0.25)
     rawAdj = -float(w.defaultLambda) * logOdds
-    return np.clip(rawAdj, -0.036, 0.052)
+    out = np.clip(rawAdj, -0.036, 0.052)
+    emptyMask = np.array([len(att) == 0 for att in beatAttacks], dtype=bool)
+    if bool(np.any(emptyMask)):
+        out[emptyMask] = 0.0
+    return out
 
 
 __all__ = [

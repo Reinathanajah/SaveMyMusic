@@ -40,8 +40,11 @@ def _dnaEffectiveChromaticTolerance(softDnaSummary: object | None) -> float:
 def _requiredKeyRunBars(
     candFifths: int, curFifths: int, globalFifths: int, runEnd: int, totalMeasures: int, minRun: int, dnaCt: float,
 ) -> int:
-    if dnaCt >= 0.45 and abs(candFifths - curFifths) == 1 and candFifths != globalFifths and runEnd < totalMeasures:
+    dFifths = abs(candFifths - curFifths)
+    if dnaCt >= 0.45 and dFifths == 1 and candFifths != globalFifths and runEnd < totalMeasures:
         return max(minRun, int(round((0.20 + 0.70 * dnaCt) * float(totalMeasures))))
+    if dFifths >= 4 and candFifths != globalFifths and runEnd < totalMeasures:
+        return max(minRun, minRun + 2 * (dFifths - 2))
     return minRun
 
 
@@ -78,6 +81,20 @@ def _extendedKeyRunEnd(
     return runEnd, candCnt
 
 
+def _resolveOpeningPrintedKey(
+    seq: list[tuple[int, str]], totalMeasures: int, globalKey: tuple[int, str], minRun: int, dnaCt: float,
+) -> tuple[int, str]:
+    if seq[0][0] == globalKey[0]:
+        return (globalKey[0], globalKey[1])
+    openEnd, openCnt = _extendedKeyRunEnd(seq, 0, totalMeasures, seq[0][0], globalKey[0], globalKey[0])
+    reqOpen = _requiredKeyRunBars(seq[0][0], globalKey[0], globalKey[0], openEnd, totalMeasures, minRun, dnaCt)
+    preLimit = next((i for i, k in enumerate(seq) if k[0] == globalKey[0]), totalMeasures)
+    preCnt = sum(1 for k in seq[:preLimit] if k[0] == seq[0][0])
+    if openCnt >= reqOpen or preCnt >= reqOpen or openEnd >= totalMeasures:
+        return seq[0]
+    return (globalKey[0], globalKey[1])
+
+
 def computePrintedKeyChanges(
     barLocalKeys: dict[int, tuple[int, str]],
     totalMeasures: int,
@@ -94,14 +111,15 @@ def computePrintedKeyChanges(
             curLocal = barLocalKeys[m]
         seq.append(curLocal)
 
-    printed: dict[int, tuple[int, str]] = {1: seq[0]}
-    curFifths = seq[0][0]
     dnaCt = _dnaEffectiveChromaticTolerance(softDnaSummary)
     effCt = max(float(ctEff), dnaCt)
     minRun = 1 if totalMeasures < _MIN_PERSISTENT_KEY_BARS else max(
         _MIN_PERSISTENT_KEY_BARS,
         int(round(8.0 + 4.0 * max(0.0, min(1.0, effCt)))),
     )
+    startKey = _resolveOpeningPrintedKey(seq, totalMeasures, globalKey, minRun, dnaCt)
+    printed: dict[int, tuple[int, str]] = {1: startKey}
+    curFifths = startKey[0]
     mIdx = 1
     while mIdx < totalMeasures:
         candFifths, candMode = seq[mIdx]

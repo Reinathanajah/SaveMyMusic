@@ -8,7 +8,7 @@ Acoustic chromagrams often misclassify minor keys as their dominant or relative 
 
 1. **`detectKey`**: Audio-domain Krumhansl-Schmuckler chromagram correlation for Stage 1 audio-only segmentation.
 2. **`detectKeyFromNotes`**: Symbolic key estimation weighted by note duration, bass-register prominence (`midiPitch <= 55`), and final-cadence tonic weighting (accurately identifying A minor on Chopin *Winter Wind* and B minor on Grieg *Hall of the Mountain King*).
-3. **`detectLocalBarKeysViterbi`**: 24-state Hidden Markov Model (`12 major + 12 minor` keys) across measures with Circle-of-Fifths transition probabilities, fused with the pure-NumPy **`NeuralKeyPrior` Edge Head** (`engine/structure/NeuralKeyPrior.py`, `data/models/edge_heads/key_mod_tcn_v1.safetensors`, `62.2 KB`, `16,393` params, `dilations=(1, 2, 4, 8, 16)`) providing per-bar key posteriors `keyProbs[M, 24]` and modulation boundary probabilities `modProbs[M]` (`[M, 28]` bar chroma/bass/shift features). Local per-bar key signatures drive key-aware enharmonic accidental spelling in `NoteXMLBuilder.py` & `HarmonicPitchSpeller.py`.
+3. **`detectLocalBarKeysViterbi`**: 24-state Hidden Markov Model (`12 major + 12 minor` keys) across measures with Circle-of-Fifths transition probabilities, fused with the pure-NumPy **`NeuralKeyPrior` Edge Head** (`engine/structure/NeuralKeyPrior.py`, `data/models/edge_heads/key_mod_tcn_v1.safetensors`, `108.1 KB`, `28,505` params, `hid=64`, `dilations=(1, 2, 4, 8, 16)`) providing per-bar key posteriors `keyProbs[M, 24]` and modulation boundary probabilities `modProbs[M]` (`[M, 52]` bar chroma/bass/shift + 24D Temperley/KS template features), gated by normalized **Shannon confidence** $c_t = \operatorname{clip}(1 - H(p_t)/\ln 24, 0, 1)$ (`_neuralPosteriorConfidence`). Local per-bar key signatures drive key-aware enharmonic accidental spelling in `NoteXMLBuilder.py` & `HarmonicPitchSpeller.py`.
 
 ## Structural Form & Octave Shift Engraving (`FormAnalyzer.py`)
 
@@ -118,8 +118,8 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/structure/FormAnalyzer.py` | `engine.structure.FormAnalyzer` | `513` | `15` | `C75` | `317` | `5` | `0` | `2` / `31` |
-| `engine/structure/KeyDetector.py` | `engine.structure.KeyDetector` | `493` | `15` | `C23` | `174` | `8` | `0` | `3` / `14` |
-| `engine/structure/NeuralKeyPrior.py` | `engine.structure.NeuralKeyPrior` | `236` | `11` | `C173` | `86` | `6` | `2` | `3` / `5` |
+| `engine/structure/KeyDetector.py` | `engine.structure.KeyDetector` | `500` | `14` | `C23` | `176` | `8` | `0` | `3` / `16` |
+| `engine/structure/NeuralKeyPrior.py` | `engine.structure.NeuralKeyPrior` | `263` | `10` | `C173` | `90` | `8` | `2` | `3` / `6` |
 
 ### `engine/structure/FormAnalyzer.py`
 
@@ -204,19 +204,21 @@ flowchart LR
 | `_resolveGlobalStateIdx` | internal | `L292` | `3` | `(globalFifths, globalMode) -> int` | Map any fifths value (including enharmonic +-6/+-7 Gb/Cb/C#/D#m/A#m/Abm) to exact 24-state index. |
 | `_buildCircleOfFifthsTransMat` | internal | `L299` | `10` | `(states, switchPenalty) -> np.ndarray` | Build 24x24 Circle-of-Fifths transition log-penalty matrix (favors relative/parallel/5th-adjacent keys). |
 | `_computeBarKeyEmissions` | internal | `L324` | `11` | `(barChroma, barBass, mI, nBars, states, templates, globalIdx, globalKeyPrior) -> np.ndarray` | - |
-| `_viterbiDecodeBarKeys` | internal | `L367` | `5` | `(barChroma, barBass, nBars, states, templates, globalIdx, switchPenalty, globalKeyPrior) ->...` | - |
+| `_computeGlobalNeuralKeyBonus` | internal | `L158` | `9` | `(realNotes) -> np.ndarray \| None` | Compute global 24-state neural key prior bonus over 2s windows (`len >= 48, span >= 8s`). |
+| `_neuralPosteriorConfidence` | internal | `L400` | `1` | `(probs) -> float` | Normalized Shannon confidence $1 - H(p)/\ln 24 \in [0, 1]$ gating local neural key emissions & transition discount. |
+| `_viterbiDecodeBarKeys` | internal | `L406` | `14` | `(barChroma, barBass, nBars, states, templates, globalIdx, switchPenalty, globalKeyPrior) -> list[int]` | Shannon-entropy-gated 24-state Viterbi key decoder fusing KS emissions with `NeuralKeyPrior`. |
 | `detectLocalBarKeysViterbi` | **public** | `L444` | `15` | `(notes, beatTimesSec, tempoBpm, beatsPerMeasure, globalFifths, globalMode, switchPenalty, gl...` | Sprint 7 (`F11`) Conservative 24-State Local Key / Modulation Viterbi HMM with `NeuralKeyPrior` Edge Head fusion. |
 
 ### `engine/structure/NeuralKeyPrior.py`
 
-> Pure-NumPy zero-alloc folded-BN Dilated-TCN bar-level key & modulation boundary prior (`[M, 28] -> (keyProbs[M, 24], modProbs[M])`).
+> Pure-NumPy zero-alloc folded-BN Dilated-TCN bar-level key & modulation boundary prior (`[M, 52] -> (keyProbs[M, 24], modProbs[M])`, `val_acc = 77.21%`, `17` holdouts excluded).
 
 #### Module Constants
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
 | `DEFAULT_KEY_PRIOR_MODEL_PATH` | `L13` | `DATA_DIR / 'models' / 'edge_heads' / 'key_mod_tcn_v1.safetensors'` |
-| `KEY_PRIOR_FEATURE_DIM` | `L14` | `28` |
+| `KEY_PRIOR_FEATURE_DIM` | `L14` | `52` |
 | `KEY_PRIOR_DILATIONS` | `L15` | `(1, 2, 4, 8, 16)` |
 | `KEY_PRIOR_NUM_STATES` | `L16` | `24` |
 | `_LOG12` | `L17` | `math.log(12.0)` |

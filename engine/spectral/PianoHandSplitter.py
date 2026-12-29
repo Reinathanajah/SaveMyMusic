@@ -228,17 +228,19 @@ def _heldSpanConflict(handPitches: list[int], held: _HeldNotes | tuple[int, int,
     return (2.0 * float(span - 6)) if span >= 7 else 0.0
 
 
-def _intraChordReleaseDivCost(handPitches: list[int], handOffsets: list[float], tNow: float) -> float:
-    """Penalize sustaining an upper melody note >= 5st above an early-released lower note (not octaves or bass tails)."""
+def _intraChordReleaseDivCost(
+    handPitches: list[int], handOffsets: list[float], tNow: float, minSpan: int = 5,
+) -> float:
+    """Penalize sustaining an upper melody note above an early-released lower note (not octaves or bass tails)."""
     if len(handPitches) < 2:
         return 0.0
     span = handPitches[-1] - handPitches[0]
-    if span < 5 or span == 12 or handPitches[-1] < 60:
+    if span < minSpan or span == 12 or handPitches[-1] < 60:
         return 0.0
     dTop = max(0.025, float(handOffsets[-1]) - tNow)
     dLowerMin = min(max(0.025, float(o) - tNow) for o in handOffsets[:-1])
     if dTop >= 2.5 * dLowerMin and (dTop - dLowerMin) >= 0.15:
-        return 4.8 + 0.45 * float(span - 5)
+        return 4.8 + 0.45 * float(max(0, span - 5))
     return 0.0
 
 
@@ -262,12 +264,13 @@ def _isFreeHandCrossing(own: list[int], other: list[int], oppHeld: _HeldNotes, o
 
 def _heldAndReleaseCost(
     lhP: list[int], rhP: list[int], lhOffs: list[float], rhOffs: list[float],
-    hLh: _HeldNotes, hRh: _HeldNotes, tNow: float, isPedaled: bool,
+    hLh: _HeldNotes, hRh: _HeldNotes, tNow: float, isPedaled: bool, lhStreaming: bool = False,
 ) -> tuple[float, bool, bool]:
     if isPedaled:
         return 0.0, False, False
     lhPen, rhPen = _heldSpanConflict(lhP, hLh, tNow), _heldSpanConflict(rhP, hRh, tNow)
-    relPen = _intraChordReleaseDivCost(lhP, lhOffs, tNow) + _intraChordReleaseDivCost(rhP, rhOffs, tNow)
+    rhMinSpan = 3 if lhStreaming else 5
+    relPen = _intraChordReleaseDivCost(lhP, lhOffs, tNow) + _intraChordReleaseDivCost(rhP, rhOffs, tNow, minSpan=rhMinSpan)
     lhCross = _isFreeHandCrossing(lhP, rhP, hRh, lhPen, tNow)
     rhCross = _isFreeHandCrossing(rhP, lhP, hLh, rhPen, tNow)
     return lhPen + rhPen + relPen, lhCross, rhCross
@@ -296,7 +299,9 @@ def _expandBeam(
         lhStreaming, rhStreaming, lhDomFast, rhDomFast = _streamFlags(rLh, rRh, dtLh, dtRh, ioiLh, ioiRh)
         for k in range(m + 1):
             lhP, rhP = pitches[:k], pitches[k:]
-            heldPen, lhCross, rhCross = _heldAndReleaseCost(lhP, rhP, offs[:k], offs[k:], hLh, hRh, tNow, isPedaled)
+            heldPen, lhCross, rhCross = _heldAndReleaseCost(
+                lhP, rhP, offs[:k], offs[k:], hLh, hRh, tNow, isPedaled, lhStreaming=lhStreaming,
+            )
             stepCost = _handPartitionCost(
                 lhP, rhP, pLh, pRh, dtLh, dtRh, prior=prior, isFastParallelOctave=fDual,
                 lhStreaming=lhStreaming or lhCross, rhStreaming=rhStreaming or rhCross,

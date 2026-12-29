@@ -1,4 +1,4 @@
-"""Train, fold BatchNorm, and temperature-calibrate the CPU Beat-Subdivision Grid Edge TCN (`Blok 3`)."""
+"""Train, fold BatchNorm, and Bayes-prior calibrate the CPU Beat-Subdivision Grid Edge TCN (`Blok 3` v2)."""
 from __future__ import annotations
 
 import hashlib
@@ -24,15 +24,8 @@ from engine.conductor.NeuralGridPrior import (
     GRID_PRIOR_FEATURE_DIM,
     extractBeatGridFeatures,
 )
-from engine.dna.CorpusCatalog import isHeldOutPath
 from scripts.train_transkun_adapter import isTranskunHoldoutPath
 
-HOLDOUT_TOKENS: tuple[str, ...] = (
-    "bwv_846", "bwv_856", "bwv_866", "beethoven_14_3", "beethoven_piano_sonatas_14_3",
-    "moonlight", "op_27_2", "pour_le_piano", "winter_wind", "25_11", "volodos",
-    "turkish_march", "k331", "yuja", "bumblebee", "mozart_12_1", "mozart_12_2", "mozart_12_3",
-    "mozart_piano_sonatas_12_", "k332", "ballades_1", "ballade_1", "op_23", "kissin",
-)
 CORPUS_ROOTS: tuple[Path, ...] = (
     ROOT / "data/external_corpus",
     ROOT / "data/external_corpus_scaled",
@@ -62,7 +55,7 @@ def _classifyBeatGridLabel(fracs: list[float], tupletActuals: set[int]) -> int:
 
 
 def parseMusicxmlBeatGrids(xmlPath: Path) -> list[tuple[list[list[float]], list[int], float]] | None:
-    """Parse MusicXML per staff into `[(beatAttacks, beatLabels, baseBpm), ...]`."""
+    """Parse MusicXML per staff into quarter-note beat streams `[(beatAttacks, beatLabels, baseBpm), ...]`."""
     try:
         root = ET.parse(xmlPath).getroot()
     except (ET.ParseError, OSError):
@@ -74,12 +67,22 @@ def parseMusicxmlBeatGrids(xmlPath: Path) -> list[tuple[list[list[float]], list[
     for part in parts[:2]:
         curDiv = 24
         curBpm = 120.0
-        beatOffset = 0
+        curQPerBar = 4.0
+        barStartQ = 0.0
         byStaffBeat: dict[tuple[str, int], tuple[set[float], set[int]]] = {}
         for meas in part.findall("measure"):
             attr = meas.find("attributes")
-            if attr is not None and attr.findtext("divisions"):
-                curDiv = max(1, int(attr.findtext("divisions") or "24"))
+            if attr is not None:
+                if attr.findtext("divisions"):
+                    curDiv = max(1, int(attr.findtext("divisions") or "24"))
+                tEl = attr.find("time")
+                if tEl is not None and tEl.findtext("beats") and tEl.findtext("beat-type"):
+                    try:
+                        tNum = max(1, int(tEl.findtext("beats") or "4"))
+                        tDen = max(1, int(tEl.findtext("beat-type") or "4"))
+                        curQPerBar = float(tNum) * (4.0 / float(tDen))
+                    except ValueError:
+                        curQPerBar = curQPerBar
             snd = meas.find(".//sound[@tempo]")
             if snd is not None and snd.get("tempo"):
                 try:
@@ -103,9 +106,10 @@ def parseMusicxmlBeatGrids(xmlPath: Path) -> list[tuple[list[list[float]], list[
                         if not tieStop:
                             st = ch.findtext("staff") or "1"
                             atkPos = max(0, pos - dur) if isChord else pos
-                            bLocal = atkPos // curDiv
-                            frac = float(atkPos % curDiv) / float(curDiv)
-                            slot = byStaffBeat.setdefault((st, beatOffset + bLocal), (set(), set()))
+                            absQ = barStartQ + (float(atkPos) / float(curDiv))
+                            bIdx = int(math.floor(absQ + 1e-6))
+                            frac = max(0.0, min(0.9999, absQ - float(bIdx)))
+                            slot = byStaffBeat.setdefault((st, bIdx), (set(), set()))
                             slot[0].add(round(frac, 5))
                             tm = ch.find("time-modification/actual-notes")
                             if tm is not None and tm.text and tm.text.isdigit():
@@ -113,15 +117,17 @@ def parseMusicxmlBeatGrids(xmlPath: Path) -> list[tuple[list[list[float]], list[
                     if not isChord and not isGrace:
                         pos += dur
                         maxPos = max(maxPos, pos)
-            beatOffset += max(1, int(math.ceil(maxPos / float(curDiv)))) if maxPos > 0 else 4
-        if beatOffset < 24:
+            barQ = (float(maxPos) / float(curDiv)) if maxPos > 0 else curQPerBar
+            barStartQ += max(0.25, barQ)
+        totalBeats = int(math.floor(barStartQ + 1e-6))
+        if totalBeats < 24:
             continue
         staves = sorted({st for st, _ in byStaffBeat})
         for st in staves:
             attList: list[list[float]] = []
             labList: list[int] = []
             nonEmpty = 0
-            for b in range(beatOffset):
+            for b in range(totalBeats):
                 raw = byStaffBeat.get((st, b))
                 if raw is None:
                     attList.append([])
@@ -184,6 +190,27 @@ def collectGridDataset() -> tuple[list[tuple[str, list[list[float]], list[int], 
     return streamsOut, holdoutNames
 
 
+def _injectBinarySpuriousAttacks(
+    cur: list[float], spb: float, hopSec: float, hopQuant: bool, phi0: float, rng: np.random.Generator,
+) -> None:
+    """Inject realistic rolled-chord / grace / boundary-spill / fast-tempo bleed attacks into binary `1/16` beats."""
+    nExtra = 2 if (rng.random() < 0.28 and len(cur) <= 4) else 1
+    for _ in range(nExtra):
+        mode = rng.random()
+        if mode < 0.45:
+            anchor = cur[int(rng.integers(0, len(cur)))]
+            delta = float(rng.uniform(0.032, 0.095)) * (1.0 if rng.random() < 0.5 else -1.0)
+            fExtra = float(np.clip(anchor + delta, 0.0, 0.992))
+        elif mode < 0.78:
+            fExtra = float(rng.uniform(0.90, 0.985))
+        else:
+            fExtra = float(rng.uniform(0.04, 0.94))
+        tEx = fExtra * spb
+        if hopQuant:
+            tEx = round((tEx + phi0) / hopSec) * hopSec - phi0
+        cur.append(float(np.clip(tEx / spb, 0.0, 0.995)))
+
+
 def _augmentBeatAttacks(
     attSlice: list[list[float]],
     labSlice: list[int],
@@ -192,18 +219,25 @@ def _augmentBeatAttacks(
     augment: bool,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     nB = len(attSlice)
-    bpm = float(rng.uniform(45.0, 240.0)) if augment else float(baseBpm)
+    bpm = float(rng.uniform(45.0, 245.0)) if augment else float(baseBpm)
     baseSpb = 60.0 / bpm
     beatDurs = [baseSpb * (float(rng.uniform(0.84, 1.18)) if augment else 1.0) for _ in range(nB)]
-    hopQuant = augment and (rng.random() < 0.70)
+    hopQuant = augment and (rng.random() < 0.75)
     hopSec = 1024.0 / 44100.0
-    dropRate = float(rng.uniform(0.0, 0.42)) if (augment and rng.random() < 0.55) else 0.0
+    dropRate = float(rng.uniform(0.0, 0.40)) if (augment and rng.random() < 0.55) else 0.0
     jitterSec = float(rng.uniform(0.004, 0.018)) if augment else 0.0
+    barDrift = float(rng.normal(0.0, 0.032)) if (augment and rng.random() < 0.55) else 0.0
+    binSpillProb = (0.42 if baseSpb < 0.35 else 0.26) if augment else 0.0
 
     augAtt: list[list[float]] = []
     valid = np.zeros(nB, dtype=np.float32)
+    tCursor = float(rng.uniform(0.0, hopSec)) if augment else 0.0
     for b in range(nB):
+        if augment and (b % 4 == 0) and rng.random() < 0.35:
+            barDrift = float(rng.normal(0.0, 0.032))
         spb = beatDurs[b]
+        phi0 = tCursor % hopSec
+        tCursor += spb
         orig = attSlice[b]
         if not orig:
             augAtt.append([])
@@ -212,15 +246,16 @@ def _augmentBeatAttacks(
         for f in orig:
             if dropRate > 0.0 and len(orig) >= 3 and rng.random() < dropRate:
                 continue
-            t = f * spb
+            t = (f + barDrift) * spb
             if jitterSec > 0.0:
                 t += float(rng.normal(0.0, jitterSec))
             if hopQuant:
-                t = round(t / hopSec) * hopSec
-            fNew = float(np.clip(t / spb, 0.0, 0.995))
-            cur.append(fNew)
+                t = round((t + phi0) / hopSec) * hopSec - phi0
+            cur.append(float(np.clip(t / spb, 0.0, 0.995)))
         if not cur:
             cur = [orig[0]]
+        if binSpillProb > 0.0 and labSlice[b] == 0 and len(cur) >= 2 and rng.random() < binSpillProb:
+            _injectBinarySpuriousAttacks(cur, spb, hopSec, hopQuant, phi0, rng)
         cur.sort()
         dedup: list[float] = [cur[0]]
         for x in cur[1:]:
@@ -284,19 +319,23 @@ def exportFoldedGridTcn(model: GridSubdivTcnModel) -> dict[str, torch.Tensor]:
     return out
 
 
-def _calibrateTemp(logits: np.ndarray, targets: np.ndarray) -> float:
+def _calibrateTempAndPriorBias(logits: np.ndarray, targets: np.ndarray) -> tuple[float, np.ndarray]:
+    """Fit exact unweighted Bayes-prior temperature + 4-class logit bias `(logits + bias) / T`."""
     logT = torch.zeros(1, requires_grad=True, dtype=torch.float64)
+    bias = torch.zeros(4, requires_grad=True, dtype=torch.float64)
     lT = torch.from_numpy(logits.astype(np.float64))
     yT = torch.from_numpy(targets.astype(np.int64))
     ce = nn.CrossEntropyLoss()
-    opt = torch.optim.LBFGS([logT], lr=0.25, max_iter=50)
+    opt = torch.optim.LBFGS([logT, bias], lr=0.25, max_iter=60)
     def _closure() -> torch.Tensor:
         opt.zero_grad()
-        loss = ce(lT / torch.exp(logT).clamp(0.25, 4.0), yT)
+        loss = ce((lT + bias) / torch.exp(logT).clamp(0.25, 4.0), yT)
         loss.backward()
         return loss
     opt.step(_closure)
-    return round(float(torch.exp(logT).clamp(0.25, 4.0).item()), 4)
+    bCentered = bias.detach().numpy()
+    bCentered = bCentered - float(np.mean(bCentered))
+    return round(float(torch.exp(logT).clamp(0.25, 4.0).item()), 4), bCentered.astype(np.float32)
 
 
 @torch.no_grad()
@@ -315,6 +354,17 @@ def _evalGridStreams(model: GridSubdivTcnModel, valStreams: list[tuple[str, list
     return np.vstack(logList), np.concatenate(tgtList)
 
 
+def _formatPerClassF1(preds: np.ndarray, tgts: np.ndarray) -> str:
+    parts: list[str] = []
+    for c, name in enumerate(("1/16", "1/12", "1/24", "1/32")):
+        tp = int(np.sum((preds == c) & (tgts == c)))
+        fp = int(np.sum((preds == c) & (tgts != c)))
+        fn = int(np.sum((preds != c) & (tgts == c)))
+        f1 = (2.0 * tp) / max(1, 2 * tp + fp + fn)
+        parts.append(f"{name}={f1:.3f}")
+    return " ".join(parts)
+
+
 def main() -> None:
     t0 = time.perf_counter()
     torch.manual_seed(2026)
@@ -322,15 +372,17 @@ def main() -> None:
     torch.set_num_threads(max(1, min(8, torch.get_num_threads())))
 
     streams, holdouts = collectGridDataset()
-    print(f"[GridSubdiv TCN] Non-holdout streams={len(streams)} ({sum(len(s[1]) for s in streams):,} beats) | Holdouts excluded={len(holdouts)}", flush=True)
-    if len(streams) < 40:
-        raise RuntimeError(f"Insufficient streams for GridSubdiv TCN: {len(streams)}")
+    pieces = sorted({s[0].split("#s")[0] for s in streams})
+    print(f"[GridSubdiv TCN v2] Non-holdout pieces={len(pieces)}, streams={len(streams)} ({sum(len(s[1]) for s in streams):,} beats) | Holdouts excluded={len(holdouts)}", flush=True)
+    if len(pieces) < 30:
+        raise RuntimeError(f"Insufficient pieces for GridSubdiv TCN: {len(pieces)}")
 
-    perm = rng.permutation(len(streams))
-    nVal = max(25, int(round(0.12 * len(streams))))
-    valIdx = set(int(i) for i in perm[:nVal])
-    trainStreams = [streams[i] for i in range(len(streams)) if i not in valIdx]
-    valStreams = [streams[i] for i in range(len(streams)) if i in valIdx]
+    perm = rng.permutation(len(pieces))
+    nValPieces = max(20, int(round(0.12 * len(pieces))))
+    valPieces = {pieces[int(i)] for i in perm[:nValPieces]}
+    trainStreams = [s for s in streams if s[0].split("#s")[0] not in valPieces]
+    valStreams = [s for s in streams if s[0].split("#s")[0] in valPieces]
+    assert not ({s[0].split("#s")[0] for s in trainStreams} & {s[0].split("#s")[0] for s in valStreams}), "Work-level split leakage!"
 
     counts = np.zeros(4, dtype=np.float64)
     streamWeights = np.zeros(len(trainStreams), dtype=np.float64)
@@ -339,15 +391,15 @@ def main() -> None:
         for c in range(4):
             counts[c] += float(np.sum(arr == c))
         hasRare = bool(np.any(arr > 0))
-        streamWeights[idx] = math.sqrt(float(len(arr))) * (2.5 if hasRare else 1.0)
+        streamWeights[idx] = math.sqrt(float(len(arr))) * (2.0 if hasRare else 1.0)
     streamWeights /= streamWeights.sum()
-    clsW = np.clip((counts.sum() / np.maximum(1.0, 4.0 * counts)) ** 0.35, 0.7, 3.0)
-    print(f"[GridSubdiv TCN] Class counts={counts.astype(int).tolist()} | classWeights={np.round(clsW, 2).tolist()}", flush=True)
+    clsW = np.clip((counts.sum() / np.maximum(1.0, 4.0 * counts)) ** 0.30, 0.75, 2.4)
+    print(f"[GridSubdiv TCN v2] Split: train={len(trainStreams)} streams, val={len(valStreams)} streams (0% piece leak) | counts={counts.astype(int).tolist()} | clsW={np.round(clsW, 2).tolist()}", flush=True)
 
     model = GridSubdivTcnModel(inCh=GRID_PRIOR_FEATURE_DIM, hid=48, dilations=GRID_PRIOR_DILATIONS)
     nParams = sum(p.numel() for p in model.parameters())
     opt = torch.optim.AdamW(model.parameters(), lr=3.5e-3, weight_decay=1e-4)
-    nEpochs, stepsPerEpoch, batchSize, chunkLen = 28, 70, 24, 128
+    nEpochs, stepsPerEpoch, batchSize, chunkLen = 30, 75, 24, 128
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=nEpochs, eta_min=1e-4)
     ceRaw = nn.CrossEntropyLoss(weight=torch.tensor(clsW, dtype=torch.float32), reduction="none")
 
@@ -382,14 +434,19 @@ def main() -> None:
         if valCe < bestLoss:
             bestLoss = valCe
             bestState = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
-        if ep in (1, 7, 14, 21, nEpochs):
-            print(f"  ep {ep:2d}/{nEpochs} | val_ce={valCe:.4f} | val_acc={valAcc*100:.2f}% | elapsed={time.perf_counter()-t0:.1f}s", flush=True)
+        if ep in (1, 10, 20, nEpochs):
+            print(f"  ep {ep:2d}/{nEpochs} | val_ce={valCe:.4f} | val_acc={valAcc*100:.2f}% | {_formatPerClassF1(np.argmax(vLog, axis=1), vTgt)} | {time.perf_counter()-t0:.1f}s", flush=True)
 
     assert bestState is not None
     model.load_state_dict(bestState)
     vLog, vTgt = _evalGridStreams(model, valStreams)
-    temp = _calibrateTemp(vLog, vTgt)
-    valAcc = float(np.mean(np.argmax(vLog, axis=1) == vTgt))
+    temp, priorBias = _calibrateTempAndPriorBias(vLog, vTgt)
+    with torch.no_grad():
+        model.head.bias.add_(torch.from_numpy(priorBias).to(model.head.bias.dtype))
+    vCal = (vLog + priorBias[None, :]) / temp
+    valCeCal = float(nn.CrossEntropyLoss()(torch.from_numpy(vCal), torch.from_numpy(vTgt)).item())
+    valAccCal = float(np.mean(np.argmax(vCal, axis=1) == vTgt))
+    print(f"[GridSubdiv TCN v2 Calib] T={temp} priorBias={np.round(priorBias, 3).tolist()} | val_ce={bestLoss:.4f}->{valCeCal:.4f} | val_acc={valAccCal*100:.2f}% | {_formatPerClassF1(np.argmax(vCal, axis=1), vTgt)}", flush=True)
 
     outPath = DEFAULT_GRID_PRIOR_MODEL_PATH
     outPath.parent.mkdir(parents=True, exist_ok=True)
@@ -403,11 +460,11 @@ def main() -> None:
             "dilations": ",".join(str(d) for d in GRID_PRIOR_DILATIONS),
             "temperature": f"{temp:.4f}",
             "default_lambda": "0.0240",
-            "val_acc": f"{valAcc:.5f}",
+            "val_acc": f"{valAccCal:.5f}",
             "params": str(nParams),
         },
     )
-    print(f"[GridSubdiv TCN Saved] {outPath} ({outPath.stat().st_size/1024:.1f} KB) | params={nParams:,} | T={temp} | val_acc={valAcc*100:.2f}% | {time.perf_counter()-t0:.1f}s", flush=True)
+    print(f"[GridSubdiv TCN v2 Saved] {outPath} ({outPath.stat().st_size/1024:.1f} KB) | params={nParams:,} | {time.perf_counter()-t0:.1f}s", flush=True)
 
 
 if __name__ == "__main__":

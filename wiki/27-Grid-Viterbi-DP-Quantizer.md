@@ -123,9 +123,9 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/GridGateRules.py` | `engine.conductor.GridGateRules` | `310` | `15` | `C140` | `148` | `6` | `0` | `0` / `24` |
+| `engine/conductor/GridGateRules.py` | `engine.conductor.GridGateRules` | `325` | `13` | `C140` | `152` | `6` | `0` | `0` / `26` |
 | `engine/conductor/GridViterbiDP.py` | `engine.conductor.GridViterbiDP` | `475` | `15` | `C140` | `204` | `3` | `0` | `4` / `14` |
-| `engine/conductor/NeuralGridPrior.py` | `engine.conductor.NeuralGridPrior` | `231` | `10` | `C159` | `93` | `7` | `2` | `3` / `6` |
+| `engine/conductor/NeuralGridPrior.py` | `engine.conductor.NeuralGridPrior` | `235` | `9` | `C159` | `95` | `7` | `2` | `3` / `6` |
 | `engine/conductor/__init__.py` | `engine.conductor` | `49` | `0` | `C150` | `22` | `0` | `0` | `0` / `0` |
 
 ### `engine/conductor/GridGateRules.py`
@@ -207,7 +207,7 @@ flowchart LR
 
 ### `engine/conductor/NeuralGridPrior.py`
 
-> Pure-NumPy zero-alloc folded-BN Dilated-TCN per-beat rhythmic subdivision prior (`[B, 24] -> bounded potentials [B, 4]` in `[-0.036, +0.052]`, suppressing `23.2 ms` hop-aliasing sextuplets).
+> Pure-NumPy zero-alloc folded-BN Dilated-TCN per-beat rhythmic subdivision prior (`[B, 24] -> bounded potentials [B, 4]` in `[-0.036, +0.052]`, empty beats strictly `0.0`, calibrated unweighted Bayes `(T=1.4759, priorBias)`, `val_acc = 90.77%`, `0%` piece-leak split, `17` holdouts excluded, suppressing `23.2 ms` hop-aliasing sextuplets).
 
 #### Module Constants
 
