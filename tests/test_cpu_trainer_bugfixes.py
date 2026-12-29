@@ -362,3 +362,78 @@ def test_audio_flow_first_strong_ac_peak_folds_octaves_only() -> None:
     acWrongTempo[25] = 0.120
     pkWrong = _firstStrongAcPeak(acWrongTempo, loLag=15, hiLag=70)
     assert pkWrong is not None and pkWrong[0] == pytest.approx(18.0), f"True wrong-tempo peak masked: {pkWrong}"
+
+
+def test_volodos_dynamics_range_hidden_swells_and_bass_cluster_hand_split() -> None:
+    """Mastered concert dynamics span p..ff without flat over-expansion; hidden-to-hidden swells survive; 3-note bass stays LH."""
+    from engine.conductor.TempoWaveSmoother import _solveGlobalPrintedDynamics
+    from engine.export.WedgeDirectionPlanner import _contradictsExprWords, _selectNonOverlappingWedges
+    from engine.Schema import NoteEvent
+    from engine.spectral.PianoHandSplitter import reassignPianoHandsOnNotes
+
+    rmsConcert = np.concatenate([np.full(12, -16.0), np.full(12, -11.5), np.full(12, -6.5), np.full(12, -17.5)])
+    velConcert = np.concatenate([np.full(12, 58.0), np.full(12, 80.0), np.full(12, 95.0), np.full(12, 50.0)])
+    labs, _ = _solveGlobalPrintedDynamics(48, rmsConcert, velConcert, [16] * 48, set())
+    assert any(d in ("pp", "p", "mp") for d in labs), f"Mastered concert audio lost soft dynamics: {set(labs)}"
+    assert any(d in ("ff", "fff") for d in labs), f"Mastered concert climax capped below ff: {set(labs)}"
+
+    rmsQuietMaster = np.concatenate([np.full(12, -33.0), np.full(12, -24.0)])
+    velQuietMaster = np.concatenate([np.full(12, 60.0), np.full(12, 96.0)])
+    labsQm, _ = _solveGlobalPrintedDynamics(24, rmsQuietMaster, velQuietMaster, [16] * 24, set())
+    assert any(d in ("pp", "p", "mp") for d in labsQm[:12]) and any(d in ("ff", "fff") for d in labsQm[12:]), (
+        f"Low-mastered concert climax lost ff/fff: {labsQm}"
+    )
+
+    rmsSatie = np.full(24, -36.0)
+    velSatie = np.full(24, 46.0)
+    labsSatie, _ = _solveGlobalPrintedDynamics(24, rmsSatie, velSatie, [8] * 24, set())
+    assert all(d in ("ppp", "pp", "p") for d in labsSatie), f"Quiet Satie inflated above p: {set(labsSatie)}"
+
+    rmsFlat = np.full(32, -22.0) + np.sin(np.arange(32)) * 0.8
+    velFlat = np.full(32, 74.0) + np.sin(np.arange(32)) * 2.0
+    labsFlat, _ = _solveGlobalPrintedDynamics(32, rmsFlat, velFlat, [12] * 32, set())
+    assert all(d in ("mp", "mf", "f") for d in labsFlat), f"Flat 2dB clip over-expanded: {set(labsFlat)}"
+
+    selHid = _selectNonOverlappingWedges(
+        [(0, 48, "crescendo", True), (48, 96, "diminuendo", True)], minSpan=24, anchorDivs=set(),
+    )
+    assert len(selHid) == 2, f"Hidden-to-hidden phrasing swell was dropped: {selHid}"
+    assert _contradictsExprWords("piano_rh", 48, 144, "diminuendo", 48, {("piano_rh", 0): ["dim."]}, isHid=False) is True
+
+    notesBass = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=73, onsetSec=0.00, offsetSec=0.10, velocity=85),
+        NoteEvent(instrumentId="piano_rh", midiPitch=85, onsetSec=0.00, offsetSec=0.10, velocity=85),
+        NoteEvent(instrumentId="piano_lh", midiPitch=33, onsetSec=0.00, offsetSec=0.10, velocity=85),
+        NoteEvent(instrumentId="piano_lh", midiPitch=45, onsetSec=0.00, offsetSec=0.10, velocity=85),
+        NoteEvent(instrumentId="piano_lh", midiPitch=35, onsetSec=0.12, offsetSec=0.22, velocity=85),
+        NoteEvent(instrumentId="piano_lh", midiPitch=47, onsetSec=0.12, offsetSec=0.22, velocity=85),
+        NoteEvent(instrumentId="piano_lh", midiPitch=33, onsetSec=0.20, offsetSec=0.35, velocity=85),
+        NoteEvent(instrumentId="piano_lh", midiPitch=35, onsetSec=0.20, offsetSec=0.35, velocity=85),
+        NoteEvent(instrumentId="piano_lh", midiPitch=45, onsetSec=0.20, offsetSec=0.35, velocity=85),
+        NoteEvent(instrumentId="piano_lh", midiPitch=47, onsetSec=0.20, offsetSec=0.35, velocity=85),
+        NoteEvent(instrumentId="piano_rh", midiPitch=73, onsetSec=0.35, offsetSec=0.45, velocity=85),
+        NoteEvent(instrumentId="piano_rh", midiPitch=81, onsetSec=0.35, offsetSec=0.45, velocity=85),
+    ]
+    split = reassignPianoHandsOnNotes(notesBass)
+    bassAt020 = [n for n in split if abs(n.onsetSec - 0.20) < 0.01 and n.midiPitch in (45, 47)]
+    assert bassAt020 and all(n.instrumentId == "piano_lh" for n in bassAt020), (
+        f"Merged bass octave cluster [33,35,45,47] stolen by RH: {bassAt020}"
+    )
+
+    from engine.conductor.SymbolicLexicon import solveSymbolicRegimeSpans
+    feats = np.tile(np.array([0.5, -2.5, 3.2, -0.5, 0.2, 2.5]), (32, 1))
+    feats[0] = np.array([0.0, -5.0, 1.5, 0.6, 0.0, 1.5])
+    spans = solveSymbolicRegimeSpans(
+        feats, breakBars=set(), barModes=["minor"] * 32, dominantEra="romantic", alphaBar=0.8,
+        barDynRanks=[3.0] + [5.5] * 31,
+    )
+    assert all(sp.startBar != 2 for sp in spans), f"Degenerate 1-bar Bar-1 split emitted Bar-2 character word: {spans}"
+
+    from engine.spectral.PianoHandSplitter import _sustainedNeuralLhEntryMask
+    clDummy = [[None]] * 6
+    timesDummy = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5]
+    isoProbs = [np.array([0.92]), np.array([0.28]), np.array([0.94]), np.array([0.95]), np.array([0.93]), np.array([0.91])]
+    assert not any(_sustainedNeuralLhEntryMask(clDummy, timesDummy, isoProbs)), "Isolated 1-note dip falsely waived rhDomFast"
+    susProbs = [np.array([0.45]), np.array([0.22]), np.array([0.18]), np.array([0.15]), np.array([0.25]), np.array([0.90])]
+    maskSus = _sustainedNeuralLhEntryMask(clDummy, timesDummy, susProbs)
+    assert maskSus[0] and maskSus[1], f"Sustained LH voice entry failed to waive rhDomFast: {maskSus}"

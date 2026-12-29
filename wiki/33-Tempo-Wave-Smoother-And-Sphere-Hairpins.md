@@ -30,8 +30,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `4` module(s) (`ExcitationCurve.py, HairpinPlaSolver.py, SphereHairpinBuilder.py, TempoWaveSmoother.py`)
-- **Graphify Community Membership**: `Community 24`, `Community 96`, `Community 114`, `Community 121`
-- **Live AST Footprint**: `99` Graphify symbol nodes, `777` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 24`, `Community 93`, `Community 114`, `Community 133`, `Community 136`, `Community 176`
+- **Live AST Footprint**: `99` Graphify symbol nodes, `784` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -49,7 +49,7 @@ flowchart LR
     OW_engine_conductor_TempoWaveSmoother_py["TempoWaveSmoother.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (39)"]
+    DN_engine_Schema_py["Schema.py (40)"]
     DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (9)"]
     DN_engine_structure_BeatTracker_py["BeatTracker.py (4)"]
     DN_engine_conductor_SymbolicLexicon_py["SymbolicLexicon.py (3)"]
@@ -89,7 +89,7 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `39` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `40` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/structure/BarGridSSOT.py` | `9` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/structure/BeatTracker.py` | `4` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
 | `engine/conductor/SymbolicLexicon.py` | `3` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
@@ -109,19 +109,21 @@ flowchart LR
 | `tests/test_cp4d_w2_rhythm_structure.py` | `3` |
 | `tests/test_cp4d_w6_matrix_wiring_and_forensic_gate.py` | `3` |
 | `tests/test_cp5_1_cpu_polish.py` | `3` |
+| `tests/test_pre_t5b_blok1_blok2.py` | `3` |
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
 | `tests/test_s12_coupled_graph_runner.py` | `3` |
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
 | `tests/test_wave3_risk_cleansing.py` | `3` |
+| `tests/test_cpu_trainer_bugfixes.py` | `2` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/ExcitationCurve.py` | `engine.conductor.ExcitationCurve` | `426` | `15` | `C121` | `173` | `2` | `0` | `2` / `18` |
-| `engine/conductor/HairpinPlaSolver.py` | `engine.conductor.HairpinPlaSolver` | `518` | `14` | `C96` | `152` | `0` | `1` | `5` / `16` |
+| `engine/conductor/ExcitationCurve.py` | `engine.conductor.ExcitationCurve` | `444` | `15` | `C136` | `183` | `2` | `0` | `2` / `19` |
+| `engine/conductor/HairpinPlaSolver.py` | `engine.conductor.HairpinPlaSolver` | `518` | `14` | `C93` | `152` | `0` | `1` | `5` / `16` |
 | `engine/conductor/SphereHairpinBuilder.py` | `engine.conductor.SphereHairpinBuilder` | `547` | `14` | `C24` | `237` | `2` | `0` | `3` / `26` |
-| `engine/conductor/TempoWaveSmoother.py` | `engine.conductor.TempoWaveSmoother` | `524` | `15` | `C114` | `215` | `0` | `0` | `1` / `23` |
+| `engine/conductor/TempoWaveSmoother.py` | `engine.conductor.TempoWaveSmoother` | `520` | `15` | `C114` | `212` | `0` | `0` | `1` / `22` |
 
 ### `engine/conductor/ExcitationCurve.py`
 
@@ -148,16 +150,17 @@ flowchart LR
 | `_pitchDecayTauSec` | internal | `L155` | `4` | `(midiPitch, hallRt60Sec) -> float` | - |
 | `_meanDecayIntegral` | internal | `L163` | `2` | `(tA, tB, onT, tau) -> float` | - |
 | `_computePhysicalPolyphony` | internal | `L170` | `11` | `(notes, pedals, beatSpans, hallRt60Sec) -> tuple[np.ndarray, np.ndarray]` | - |
-| `computeDeconfoundedExcitationCurve` | **public** | `L220` | `5` | `(notes, pedals, beatSpans, smoothBeatRmsDb, breakBeats, sigmaBeats, hallRt60Sec) -> tuple[np...` | Plane-1 continuous de-confounded excitation curve `L_dyn(b) = E_audio(b) - 10 log10(max(0.15, N_phys(b)))`. |
-| `_segmentRmsDb` | internal | `L244` | `4` | `(mono, sr, t0, t1) -> float` | - |
-| `_collectBeatChordClusters` | internal | `L255` | `13` | `(notes, beatSpans) -> tuple[list[tuple[float, int, int, float] \| None], list[list[int]]]` | - |
-| `_measureClusterImpulse` | internal | `L286` | `4` | `(k, cluster, mono, sampleRate, beatSpans, beatRms) -> tuple[float, float, float, float]` | - |
-| `_classifyDropTransient` | internal | `L308` | `5` | `(impDb, zImp, isOffBeat) -> str` | - |
-| `_classifyTransientMark` | internal | `L314` | `15` | `(impDb, zImp, maxVelK, isDrop, isOffBeat, chordSize, maxDurSec, spb) -> str` | - |
-| `_measureAllBeatImpulses` | internal | `L337` | `5` | `(clusters, mono, sampleRate, beatSpans, beatRms) -> tuple[dict[int, tuple[float, float, floa...` | - |
-| `_evaluateTransientCandidate` | internal | `L357` | `13` | `(k, cl, stat, beatStartSec, beatVels, medImp, madImp, velP85, globalMedVel, leadInstrumentId...` | - |
-| `_validateTransientInputs` | internal | `L384` | `6` | `(notes, audio, sampleRate, beatSpans, leadInstrumentId) -> np.ndarray \| None` | - |
-| `detectTransientSpikes` | **public** | `L393` | `12` | `(notes, audio, sampleRate, beatSpans, leadInstrumentId, cooldownBeats) -> list[TransientDyna...` | Per-chord-cluster beat-relative local-MAD 7-symbol transient impulse detector. |
+| `_beatOnsetMask` | internal | `L220` | `10` | `(notes, beatSpans) -> np.ndarray` | - |
+| `computeDeconfoundedExcitationCurve` | **public** | `L237` | `5` | `(notes, pedals, beatSpans, smoothBeatRmsDb, breakBeats, sigmaBeats, hallRt60Sec) -> tuple[np...` | Plane-1 continuous de-confounded excitation curve `L_dyn(b) = E_audio(b) - 10 log10(max(floor, N_phys(b)))`. |
+| `_segmentRmsDb` | internal | `L262` | `4` | `(mono, sr, t0, t1) -> float` | - |
+| `_collectBeatChordClusters` | internal | `L273` | `13` | `(notes, beatSpans) -> tuple[list[tuple[float, int, int, float] \| None], list[list[int]]]` | - |
+| `_measureClusterImpulse` | internal | `L304` | `4` | `(k, cluster, mono, sampleRate, beatSpans, beatRms) -> tuple[float, float, float, float]` | - |
+| `_classifyDropTransient` | internal | `L326` | `5` | `(impDb, zImp, isOffBeat) -> str` | - |
+| `_classifyTransientMark` | internal | `L332` | `15` | `(impDb, zImp, maxVelK, isDrop, isOffBeat, chordSize, maxDurSec, spb) -> str` | - |
+| `_measureAllBeatImpulses` | internal | `L355` | `5` | `(clusters, mono, sampleRate, beatSpans, beatRms) -> tuple[dict[int, tuple[float, float, floa...` | - |
+| `_evaluateTransientCandidate` | internal | `L375` | `13` | `(k, cl, stat, beatStartSec, beatVels, medImp, madImp, velP85, globalMedVel, leadInstrumentId...` | - |
+| `_validateTransientInputs` | internal | `L402` | `6` | `(notes, audio, sampleRate, beatSpans, leadInstrumentId) -> np.ndarray \| None` | - |
+| `detectTransientSpikes` | **public** | `L411` | `12` | `(notes, audio, sampleRate, beatSpans, leadInstrumentId, cooldownBeats) -> list[TransientDyna...` | Per-chord-cluster beat-relative local-MAD 7-symbol transient impulse detector. |
 
 ### `engine/conductor/HairpinPlaSolver.py`
 
@@ -268,13 +271,12 @@ flowchart LR
 | `_stepInverseBeatDynamics` | internal | `L321` | `10` | `(hasNotes, smoothBeatRmsDb, boostDb, breakBeats, levelDbs, climaxTotalSynDb, liveP95Db, hyst...` | - |
 | `_resolveUnifiedClimaxAnchorDb` | internal | `L368` | `3` | `(liveP95Db, table, printedBarDyns) -> float` | - |
 | `solveMusesoundsInverseBeatDynamics` | **public** | `L380` | `9` | `(notes, pedals, beatSpans, smoothBeatRmsDb, suddenBeats, suddenBars, beatsPerBar, primaryArc...` | Unified Plane-1 MuseSounds Inverse Transfer Solver (`<dynamics print-object="no">`). |
-| `_blendAnchoredNorm` | internal | `L417` | `1` | `(val, pLo, span, trust, absLo, absSpan) -> float` | - |
-| `_barCombinedRank` | internal | `L423` | `5` | `(rmsN, velN, noteCount, mI, nBars, maxRank) -> float` | - |
-| `_smoothBarRankTrajectory` | internal | `L429` | `9` | `(rawRanks, activeMask, suddenBars, nBars) -> np.ndarray` | - |
-| `_computeRawPrintedRanks` | internal | `L440` | `9` | `(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars) -> tuple[np.ndarray, np.ndarray]` | - |
-| `_shouldStepPrintedDynamic` | internal | `L478` | `9` | `(mI, curRank, tgt, barsSince, isSudden, nxtConfirms, minHoldBars) -> bool` | - |
-| `_roundRank` | internal | `L490` | `1` | `(val, maxRank) -> int` | - |
-| `_solveGlobalPrintedDynamics` | internal | `L494` | `10` | `(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars, minHoldBars) -> tuple[list[str], int]` | Generalized Urtext Global Printed Dynamics Solver (8-level ppp..fff + subito + last-bar support). |
+| `_barCombinedRank` | internal | `L417` | `5` | `(rmsN, velN, noteCount, mI, nBars, maxRank) -> float` | - |
+| `_smoothBarRankTrajectory` | internal | `L423` | `9` | `(rawRanks, activeMask, suddenBars, nBars) -> np.ndarray` | - |
+| `_computeRawPrintedRanks` | internal | `L434` | `11` | `(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars) -> tuple[np.ndarray, np.ndarray]` | - |
+| `_shouldStepPrintedDynamic` | internal | `L474` | `9` | `(mI, curRank, tgt, barsSince, isSudden, nxtConfirms, minHoldBars) -> bool` | - |
+| `_roundRank` | internal | `L486` | `1` | `(val, maxRank) -> int` | - |
+| `_solveGlobalPrintedDynamics` | internal | `L490` | `10` | `(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars, minHoldBars) -> tuple[list[str], int]` | Generalized Urtext Global Printed Dynamics Solver (8-level ppp..fff + subito + last-bar support). |
 
 ---
 

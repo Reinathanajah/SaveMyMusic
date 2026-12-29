@@ -32,8 +32,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `4` module(s) (`ChordClusterMerger.py, ChordSlotHelpers.py, VoiceSlotCleaner.py, VoiceSlotFillHelpers.py`)
-- **Graphify Community Membership**: `Community 76`, `Community 110`, `Community 124`, `Community 162`
-- **Live AST Footprint**: `72` Graphify symbol nodes, `572` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 23`, `Community 76`, `Community 124`
+- **Live AST Footprint**: `75` Graphify symbol nodes, `596` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -94,6 +94,7 @@ flowchart LR
 | `tests/test_voice_slot_cleaner_unit.py` | `21` |
 | `tests/test_cp4d_w4_rhythm_quantization_flow.py` | `12` |
 | `tests/test_cp4d_w8_tuplet_unchord_and_acl_hairpin.py` | `11` |
+| `tests/test_pre_t5b_blok1_blok2.py` | `11` |
 | `tests/test_cp4d_w7a_rhythm_cadenza_unchord.py` | `10` |
 | `tests/test_cp4d_6_5b_rhythm_anatomy_downbeat.py` | `5` |
 | `tests/test_cp4d_w6_matrix_wiring_and_forensic_gate.py` | `3` |
@@ -103,10 +104,10 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/ChordClusterMerger.py` | `engine.conductor.ChordClusterMerger` | `335` | `13` | `C110` | `128` | `0` | `0` | `0` / `17` |
-| `engine/conductor/ChordSlotHelpers.py` | `engine.conductor.ChordSlotHelpers` | `528` | `14` | `C76` | `211` | `0` | `0` | `0` / `21` |
-| `engine/conductor/VoiceSlotCleaner.py` | `engine.conductor.VoiceSlotCleaner` | `448` | `15` | `C124` | `159` | `4` | `0` | `0` / `18` |
-| `engine/conductor/VoiceSlotFillHelpers.py` | `engine.conductor.VoiceSlotFillHelpers` | `240` | `14` | `C162` | `74` | `4` | `0` | `0` / `12` |
+| `engine/conductor/ChordClusterMerger.py` | `engine.conductor.ChordClusterMerger` | `342` | `13` | `C76` | `138` | `0` | `0` | `0` / `18` |
+| `engine/conductor/ChordSlotHelpers.py` | `engine.conductor.ChordSlotHelpers` | `528` | `14` | `C23` | `211` | `0` | `0` | `0` / `21` |
+| `engine/conductor/VoiceSlotCleaner.py` | `engine.conductor.VoiceSlotCleaner` | `459` | `15` | `C124` | `166` | `4` | `0` | `0` / `19` |
+| `engine/conductor/VoiceSlotFillHelpers.py` | `engine.conductor.VoiceSlotFillHelpers` | `251` | `14` | `C124` | `81` | `4` | `0` | `0` / `13` |
 
 ### `engine/conductor/ChordClusterMerger.py`
 
@@ -119,20 +120,21 @@ flowchart LR
 | `_isTightStepwiseScalePair` | internal | `L14` | `9` | `(curCluster, nextItem, pNext, dt, minDp, localMedIoi) -> bool` | - |
 | `_isFastShortMelodicPair` | internal | `L31` | `5` | `(curCluster, nextItem, dt, minDp) -> bool` | - |
 | `_isBlockedByFastLocalIoi` | internal | `L44` | `3` | `(curCluster, dt, localMedIoi) -> bool` | - |
-| `_shouldMergeIntoChord` | internal | `L50` | `12` | `(curCluster, nextItem, localMedIoi) -> bool` | Adaptive pitch-motion-aware chord window with beat-relative fast-run un-chording (`dt > 0.30 * slotDur`). |
-| `_localMedianIoiSec` | internal | `L74` | `4` | `(rawSlots, idx) -> float \| None` | - |
-| `_canAbsorbInteriorLateTone` | internal | `L87` | `11` | `(prevCl, curItem, nextCl) -> bool` | - |
-| `_absorbInteriorLateChordTones` | internal | `L108` | `6` | `(clusters) -> list[list[_RawSlot]]` | - |
-| `_bucketClustersByBeat` | internal | `L123` | `5` | `(clusters, nBeats, beatTimesSec, tempoBpm) -> tuple[list[float], dict[int, list[int]]]` | - |
-| `_leftAlignLeadingSextupletBeat` | internal | `L146` | `10` | `(aligned, cIndices, clBeats, bIdx, prevBeatDense) -> None` | Left-align 4-5 attack 1/24 beats when slot @0 is empty (up to f0 <= 0.34 after dense beat). |
-| `_isUniformSubdivisionBeat` | internal | `L176` | `9` | `(cIndices, clBeats, bIdx, kReq) -> bool` | Offset-centered uniformity check with 1.65x gap-collapse veto protecting syncopation & echoes. |
-| `_isShiftedUniformSextuplet` | internal | `L196` | `10` | `(cIndices, clBeats, bIdx) -> bool` | - |
-| `_snapBeatClustersToSlots` | internal | `L213` | `4` | `(aligned, cIndices, bIdx, step, gName) -> None` | - |
-| `_alignEqualCardinalityBeatClusters` | internal | `L230` | `13` | `(clusters, beatGrids, beatTimesSec, tempoBpm, beatsPerMeasure) -> list[list[_RawSlot]]` | Snap exact-cardinality sextuplet/triplet/32nd/16th beats onto exact equal slots. |
-| `_findInBeatFreeLeftPackStart` | internal | `L264` | `9` | `(chords, beatStart, step, endIdx) -> int` | - |
-| `_leftPackBeatSuffix` | internal | `L279` | `3` | `(chords, runStart, endIdx, step, gridName) -> None` | - |
-| `_mergeNotesByPitchKeepLoudest` | internal | `L293` | `6` | `(baseNotes, extraNotes) -> list[NoteEvent]` | - |
-| `_applySpilledTailPlacement` | internal | `L302` | `10` | `(chords, prevS, prevBp, targetBeat, prevBeatG, prevStep, prevNotes, clampedE, gName, notesU,...` | - |
+| `_isSustainedStepwiseChord` | internal | `L50` | `10` | `(curCluster, nextItem, dt, minDp, localMedIoi) -> bool` | - |
+| `_shouldMergeIntoChord` | internal | `L63` | `8` | `(curCluster, nextItem, localMedIoi) -> bool` | Adaptive pitch-motion-aware chord window with beat-relative fast-run un-chording (`dt > 0.30 * slotDur`). |
+| `_localMedianIoiSec` | internal | `L81` | `5` | `(rawSlots, idx) -> float \| None` | - |
+| `_canAbsorbInteriorLateTone` | internal | `L94` | `11` | `(prevCl, curItem, nextCl) -> bool` | - |
+| `_absorbInteriorLateChordTones` | internal | `L115` | `6` | `(clusters) -> list[list[_RawSlot]]` | - |
+| `_bucketClustersByBeat` | internal | `L130` | `5` | `(clusters, nBeats, beatTimesSec, tempoBpm) -> tuple[list[float], dict[int, list[int]]]` | - |
+| `_leftAlignLeadingSextupletBeat` | internal | `L153` | `10` | `(aligned, cIndices, clBeats, bIdx, prevBeatDense) -> None` | Left-align 4-5 attack 1/24 beats when slot @0 is empty (up to f0 <= 0.34 after dense beat). |
+| `_isUniformSubdivisionBeat` | internal | `L183` | `9` | `(cIndices, clBeats, bIdx, kReq) -> bool` | Offset-centered uniformity check with 1.65x gap-collapse veto protecting syncopation & echoes. |
+| `_isShiftedUniformSextuplet` | internal | `L203` | `10` | `(cIndices, clBeats, bIdx) -> bool` | - |
+| `_snapBeatClustersToSlots` | internal | `L220` | `4` | `(aligned, cIndices, bIdx, step, gName) -> None` | - |
+| `_alignEqualCardinalityBeatClusters` | internal | `L237` | `13` | `(clusters, beatGrids, beatTimesSec, tempoBpm, beatsPerMeasure) -> list[list[_RawSlot]]` | Snap exact-cardinality sextuplet/triplet/32nd/16th beats onto exact equal slots. |
+| `_findInBeatFreeLeftPackStart` | internal | `L271` | `9` | `(chords, beatStart, step, endIdx) -> int` | - |
+| `_leftPackBeatSuffix` | internal | `L286` | `3` | `(chords, runStart, endIdx, step, gridName) -> None` | - |
+| `_mergeNotesByPitchKeepLoudest` | internal | `L300` | `6` | `(baseNotes, extraNotes) -> list[NoteEvent]` | - |
+| `_applySpilledTailPlacement` | internal | `L309` | `10` | `(chords, prevS, prevBp, targetBeat, prevBeatG, prevStep, prevNotes, clampedE, gName, notesU,...` | - |
 
 ### `engine/conductor/ChordSlotHelpers.py`
 
@@ -181,20 +183,21 @@ flowchart LR
 | `_roundIsolatedDuration` | internal | `L54` | `13` | `(durDivs, gridStep) -> int` | Round an isolated/phrase-end note duration to a clean standard value matching `gridStep`'s family. |
 | `_computeChordRawDurDivs` | internal | `L73` | `5` | `(notesU, sDiv, bts, spbFallback) -> tuple[float, float, float]` | - |
 | `_isSextupletMicroBridge` | internal | `L97` | `11` | `(step, gap, spanToNext, isPedaled, rawDivs, bridgeCrossesBarline) -> bool` | - |
-| `_canBridgeMicroGap` | internal | `L112` | `15` | `(eDiv, nxtS, gap, spanToNext, step, rawDivs, isPedaled, bridgeCrossesBarline, rawCrossesBarl...` | - |
-| `_canBridgeAlignedBeatGap` | internal | `L136` | `15` | `(sDiv, eDiv, nxtS, gap, spanToNext, rawDivs, isPedaled, measureDivs, bridgeCrossesBarline) -...` | - |
-| `_snapNonBarlineEndDiv` | internal | `L170` | `4` | `(eDiv, mEndStart, measureDivs, beatGrids) -> int` | - |
-| `_bridgeDurationToNext` | internal | `L182` | `8` | `(sDiv, eDiv, nxtS, step, rawDivs, isPedaled, mEndStart, rawCrossesBarline, beatGrids, measur...` | - |
-| `_mapSecToAbsDiv` | internal | `L216` | `5` | `(tSec, bts, spbFallback) -> int` | - |
-| `_normalizeMonotonicChords` | internal | `L227` | `8` | `(chords) -> list[_ChordSlot]` | Guarantee strictly increasing chord start divisions with deduplicated pitches per chord. |
-| `_clampSlotEndBound` | internal | `L247` | `6` | `(sDiv, eDiv, step, origNxtS, maxTotalDivs) -> int` | - |
-| `_snapBarlineEndDiv` | internal | `L258` | `6` | `(sDiv, eDiv, measureDivs, origNxtS, maxTotalDivs, rawDivs) -> int` | - |
-| `_snapTrailingTupletEnd` | internal | `L272` | `10` | `(sDiv, eDiv, origNxtS, mEndStart, maxTotalDivs) -> int` | - |
-| `_snapAndBoundEndDiv` | internal | `L286` | `3` | `(sDiv, eDiv, step, origNxtS, mEndStart, maxTotalDivs, rawCrossesBarline, beatGrids, measureD...` | - |
-| `_effectivePedaledRawDur` | internal | `L297` | `7` | `(notesU, rDurSec, rawDivs, localSpb, isPedaled) -> tuple[float, float]` | - |
-| `_applySlotFillOrCap` | internal | `L316` | `4` | `(sDiv, eDiv, origNxtS, mEndStart, pedEndDiv, localSpb, effDurSec, effRawDivs, notesU, step,...` | - |
-| `_cleanSingleChordSlot` | internal | `L337` | `12` | `(sDiv, eDiv, gName, notesU, nxtS, measureDivs, beatGrids, bts, pedSpans, spbFallback, baroqu...` | - |
-| `_cleanVoiceSlots` | internal | `L403` | `14` | `(rawSlots, measureDivs, beatGrids, beatTimesSec, tempoBpm, sustainSpansSec, softDnaSummary)...` | Zero-loss engraving, tuplet-family conservation, and Gould beat-unit staccato pass for one voice. |
+| `_isOffbeat16thCrossBlocked` | internal | `L112` | `10` | `(sDiv, nxtS, gap, spanToNext, step, rawDivs, isPedaled, bridgeCrossesBarline) -> bool` | - |
+| `_canBridgeMicroGap` | internal | `L124` | `12` | `(eDiv, nxtS, gap, spanToNext, step, rawDivs, isPedaled, bridgeCrossesBarline, rawCrossesBarl...` | - |
+| `_canBridgeAlignedBeatGap` | internal | `L147` | `15` | `(sDiv, eDiv, nxtS, gap, spanToNext, rawDivs, isPedaled, measureDivs, bridgeCrossesBarline) -...` | - |
+| `_snapNonBarlineEndDiv` | internal | `L181` | `4` | `(eDiv, mEndStart, measureDivs, beatGrids) -> int` | - |
+| `_bridgeDurationToNext` | internal | `L193` | `8` | `(sDiv, eDiv, nxtS, step, rawDivs, isPedaled, mEndStart, rawCrossesBarline, beatGrids, measur...` | - |
+| `_mapSecToAbsDiv` | internal | `L227` | `5` | `(tSec, bts, spbFallback) -> int` | - |
+| `_normalizeMonotonicChords` | internal | `L238` | `8` | `(chords) -> list[_ChordSlot]` | Guarantee strictly increasing chord start divisions with deduplicated pitches per chord. |
+| `_clampSlotEndBound` | internal | `L258` | `6` | `(sDiv, eDiv, step, origNxtS, maxTotalDivs) -> int` | - |
+| `_snapBarlineEndDiv` | internal | `L269` | `6` | `(sDiv, eDiv, measureDivs, origNxtS, maxTotalDivs, rawDivs) -> int` | - |
+| `_snapTrailingTupletEnd` | internal | `L283` | `10` | `(sDiv, eDiv, origNxtS, mEndStart, maxTotalDivs) -> int` | - |
+| `_snapAndBoundEndDiv` | internal | `L297` | `3` | `(sDiv, eDiv, step, origNxtS, mEndStart, maxTotalDivs, rawCrossesBarline, beatGrids, measureD...` | - |
+| `_effectivePedaledRawDur` | internal | `L308` | `7` | `(notesU, rDurSec, rawDivs, localSpb, isPedaled) -> tuple[float, float]` | - |
+| `_applySlotFillOrCap` | internal | `L327` | `4` | `(sDiv, eDiv, origNxtS, mEndStart, pedEndDiv, localSpb, effDurSec, effRawDivs, notesU, step,...` | - |
+| `_cleanSingleChordSlot` | internal | `L348` | `12` | `(sDiv, eDiv, gName, notesU, nxtS, measureDivs, beatGrids, bts, pedSpans, spbFallback, baroqu...` | - |
+| `_cleanVoiceSlots` | internal | `L414` | `14` | `(rawSlots, measureDivs, beatGrids, beatTimesSec, tempoBpm, sustainSpansSec, softDnaSummary)...` | Zero-loss engraving, tuplet-family conservation, and Gould beat-unit staccato pass for one voice. |
 
 ### `engine/conductor/VoiceSlotFillHelpers.py`
 
@@ -223,8 +226,9 @@ flowchart LR
 | `_applyPedaledDurationCap` | internal | `L138` | `12` | `(sDiv, eDiv, step, rawDivs, rDurSec, isPedaled, measureDivs, origNxtS, mEndStart, isStaccato...` | Raw-duration cap preventing unpedaled short strikes from stretching into drones while preserving tuplet bridges. |
 | `_gouldBinaryOriginTarget` | internal | `L165` | `12` | `(sDiv, curDur, nxtS, beatCap) -> tuple[int, bool] \| None` | - |
 | `_gouldTargetAtBeatOrigin` | internal | `L176` | `6` | `(sDiv, curDur, nxtS, beatCap, isBinaryGroup) -> tuple[int, bool] \| None` | - |
-| `_gouldTargetForBeatStartGroup` | internal | `L185` | `13` | `(sDiv, curEnd, nxtS, measureDivs, maxTotalDivs, isBinaryGroup) -> tuple[int, bool] \| None` | - |
-| `_applyGouldBeatUnitStaccatoPass` | internal | `L208` | `14` | `(cleanedSlots, measureDivs, maxTotalDivs) -> list[tuple[QuantizedSlot, float]]` | Gould (Behind Bars p.117) beat-unit staccato conservation eliminating choppy `16th + 16th-rest + 8th-rest`. |
+| `_gouldTargetAtHalfBeat` | internal | `L185` | `10` | `(sDiv, curDur, nxtS, beatCap, isBinaryGroup) -> tuple[int, bool] \| None` | - |
+| `_gouldTargetForBeatStartGroup` | internal | `L197` | `9` | `(sDiv, curEnd, nxtS, measureDivs, maxTotalDivs, isBinaryGroup) -> tuple[int, bool] \| None` | - |
+| `_applyGouldBeatUnitStaccatoPass` | internal | `L219` | `14` | `(cleanedSlots, measureDivs, maxTotalDivs) -> list[tuple[QuantizedSlot, float]]` | Gould (Behind Bars p.117) beat-unit staccato conservation eliminating choppy `16th + 16th-rest + 8th-rest`. |
 
 ---
 

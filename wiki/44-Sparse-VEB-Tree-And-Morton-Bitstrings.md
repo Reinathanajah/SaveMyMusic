@@ -38,7 +38,7 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `4` module(s) (`BitstringCodec.py, Schema.py, VEBTree.py, __init__.py`)
-- **Graphify Community Membership**: `Community 26`, `Community 83`, `Community 90`, `Community 192`, `Community 193`
+- **Graphify Community Membership**: `Community 26`, `Community 83`
 - **Live AST Footprint**: `44` Graphify symbol nodes, `571` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

@@ -46,12 +46,12 @@ def _leftHandCost(
     if not lhPitches:
         return 0.0
     cost = _handAnatomyCost(lhPitches)
-    regScale = 0.08 if (lhStreaming or (isFastParallelOctave and hasRh)) else 1.0
+    regScale = 0.08 if (lhStreaming or (isFastParallelOctave and hasRh)) else (0.30 if hasRh else 0.55)
     for p in lhPitches:
         if p >= 60:
-            cost += regScale * 0.40 * float(p - 59)
+            cost += regScale * min(5.0, 0.40 * float(p - 59))
         if p >= 67:
-            cost += regScale * 0.90 * float(p - 66)
+            cost += regScale * min(4.5, 0.90 * float(p - 66))
         if p <= 52 and not rhDominantFast and abs(float(p) - prevLh) < 10.0:
             cost -= 0.25
     cLh = 0.5 * (lhPitches[0] + lhPitches[-1])

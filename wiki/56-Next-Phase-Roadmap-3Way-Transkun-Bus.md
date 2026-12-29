@@ -125,8 +125,8 @@ $$
 
 - **Architectural Layer**: **Layer 2.5: Coupled 3-Way Bus**
 - **Owned Tree Nodes**: `16` module(s) (`AcousticGrayZoneOracle.py, CoupledGraphRunner.py, DampedBeliefReinforcement.py, GapMotifWitness.py, PosteriorAttributeFuser.py, RedNoteSlotOverlay.py, ScoreMotifGraph.py, StateTensor.py, TranskunCacheBridge.py, UrtextArbitrator.py, UrtextDiffIO.py, UrtextIdiomPriors.py, UrtextTrackBuilder.py, YourMT3CacheBridge.py, YourMT3LogitController.py, __init__.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 7`, `Community 11`, `Community 21`, `Community 34`, `Community 35`, `Community 54`, `Community 56`, `Community 67`, `Community 74`, `Community 78`, `Community 79`, `Community 84`, `Community 97`, `Community 99`, `Community 134`, `Community 149`, `Community 151`
-- **Live AST Footprint**: `392` Graphify symbol nodes, `3868` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 0`, `Community 7`, `Community 11`, `Community 21`, `Community 35`, `Community 47`, `Community 51`, `Community 54`, `Community 67`, `Community 68`, `Community 74`, `Community 78`, `Community 95`, `Community 97`, `Community 98`, `Community 119`, `Community 122`, `Community 134`, `Community 149`, `Community 151`, `Community 165`, `Community 166`, `Community 167`, `Community 174`, `Community 176`, `Community 180`
+- **Live AST Footprint**: `392` Graphify symbol nodes, `3873` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -342,9 +342,9 @@ flowchart LR
 | `tests/test_yourmt3_runner_unit.py` | `4` |
 | `tests/test_bus_outer_loop_unit.py` | `3` |
 | `tests/test_cp4d_w3_dynamics_hairpins_lexicon.py` | `3` |
+| `tests/test_cpu_trainer_bugfixes.py` | `3` |
 | `tests/test_populis_consensus_unit.py` | `3` |
 | `tests/test_s09_5a_forensic_repairs.py` | `3` |
-| `tests/test_synthesis_lazy_exports.py` | `3` |
 | `tests/test_wave2_t2_t3_t5a_bugfixes.py` | `3` |
 | `tests/test_cp4d_w6_matrix_wiring_and_forensic_gate.py` | `2` |
 
@@ -357,10 +357,10 @@ flowchart LR
 | `engine/coupled/DampedBeliefReinforcement.py` | `engine.coupled.DampedBeliefReinforcement` | `502` | `15` | `C67` | `296` | `6` | `2` | `5` / `20` |
 | `engine/coupled/GapMotifWitness.py` | `engine.coupled.GapMotifWitness` | `540` | `15` | `C21` | `329` | `9` | `3` | `1` / `31` |
 | `engine/coupled/PosteriorAttributeFuser.py` | `engine.coupled.PosteriorAttributeFuser` | `540` | `14` | `C54` | `231` | `5` | `1` | `6` / `16` |
-| `engine/coupled/RedNoteSlotOverlay.py` | `engine.coupled.RedNoteSlotOverlay` | `525` | `15` | `C79` | `271` | `5` | `3` | `2` / `26` |
+| `engine/coupled/RedNoteSlotOverlay.py` | `engine.coupled.RedNoteSlotOverlay` | `525` | `15` | `C180` | `271` | `5` | `3` | `2` / `26` |
 | `engine/coupled/ScoreMotifGraph.py` | `engine.coupled.ScoreMotifGraph` | `547` | `12` | `C151` | `277` | `1` | `1` | `4` / `20` |
-| `engine/coupled/StateTensor.py` | `engine.coupled.StateTensor` | `460` | `11` | `C78` | `456` | `3` | `7` | `1` / `4` |
-| `engine/coupled/TranskunCacheBridge.py` | `engine.coupled.TranskunCacheBridge` | `549` | `13` | `C74` | `241` | `3` | `1` | `4` / `21` |
+| `engine/coupled/StateTensor.py` | `engine.coupled.StateTensor` | `460` | `11` | `C78` | `459` | `3` | `7` | `1` / `4` |
+| `engine/coupled/TranskunCacheBridge.py` | `engine.coupled.TranskunCacheBridge` | `549` | `13` | `C74` | `243` | `3` | `1` | `4` / `21` |
 | `engine/coupled/UrtextArbitrator.py` | `engine.coupled.UrtextArbitrator` | `355` | `13` | `C97` | `187` | `0` | `0` | `1` / `17` |
 | `engine/coupled/UrtextDiffIO.py` | `engine.coupled.UrtextDiffIO` | `143` | `9` | `C7` | `88` | `3` | `1` | `2` / `7` |
 | `engine/coupled/UrtextIdiomPriors.py` | `engine.coupled.UrtextIdiomPriors` | `247` | `13` | `C97` | `153` | `3` | `3` | `3` / `9` |

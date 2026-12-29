@@ -41,8 +41,8 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `4` module(s) (`BusModels.py, BusPhysics.py, BusRobGate.py, DualClockBus.py`)
-- **Graphify Community Membership**: `Community 4`, `Community 6`, `Community 14`, `Community 17`, `Community 56`, `Community 188`, `Community 211`
-- **Live AST Footprint**: `74` Graphify symbol nodes, `1001` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 6`, `Community 34`, `Community 46`, `Community 101`, `Community 118`, `Community 169`, `Community 211`
+- **Live AST Footprint**: `74` Graphify symbol nodes, `1003` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -129,7 +129,7 @@ flowchart LR
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
-| `tests/test_bus_rob_gate_unit.py` | `48` |
+| `tests/test_bus_rob_gate_unit.py` | `50` |
 | `tests/test_bus_physics_unit.py` | `45` |
 | `tests/test_bus_discrete_refiner_unit.py` | `29` |
 | `tests/test_bus_outer_loop_unit.py` | `27` |
@@ -148,9 +148,9 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/synthesis/BusModels.py` | `engine.synthesis.BusModels` | `546` | `9` | `C211` | `364` | `7` | `9` | `2` / `4` |
-| `engine/synthesis/BusPhysics.py` | `engine.synthesis.BusPhysics` | `491` | `13` | `C14` | `367` | `1` | `0` | `1` / `22` |
-| `engine/synthesis/BusRobGate.py` | `engine.synthesis.BusRobGate` | `541` | `12` | `C6` | `259` | `0` | `0` | `5` / `17` |
-| `engine/synthesis/DualClockBus.py` | `engine.synthesis.DualClockBus` | `61` | `3` | `C188` | `11` | `2` | `0` | `0` / `2` |
+| `engine/synthesis/BusPhysics.py` | `engine.synthesis.BusPhysics` | `491` | `13` | `C46` | `367` | `1` | `0` | `1` / `22` |
+| `engine/synthesis/BusRobGate.py` | `engine.synthesis.BusRobGate` | `541` | `12` | `C6` | `261` | `0` | `0` | `5` / `17` |
+| `engine/synthesis/DualClockBus.py` | `engine.synthesis.DualClockBus` | `61` | `3` | `C118` | `11` | `2` | `0` | `0` / `2` |
 
 ### `engine/synthesis/BusModels.py`
 

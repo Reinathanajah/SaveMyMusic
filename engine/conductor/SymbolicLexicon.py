@@ -137,7 +137,7 @@ def _runSpanDp(
     for m in range(1, nBars + 1):
         for r in range(0, m):
             isBreak = r == 0 or (r in breakBars)
-            if (not isBreak) and (m - r) < minInteriorSpan and m < nBars:
+            if (m - r) < minInteriorSpan and m < nBars and not (isBreak and (m in breakBars)):
                 continue
             kBest, segCost = _spanBestArchetype(r, m, p1, p2, minorPrefix, era, dynPrefix=dynPrefix)
             cand = float(dp[r]) + segCost + (0.0 if isBreak else betaSpan)

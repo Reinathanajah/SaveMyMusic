@@ -30,8 +30,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `5` module(s) (`AcousticBleedAndEchoSanitizer.py, DamperOffsetRefiner.py, DualBandInterpolator.py, EigenNewton.py, PedalCleaner.py`)
-- **Graphify Community Membership**: `Community 8`, `Community 39`, `Community 48`, `Community 143`, `Community 152`, `Community 215`
-- **Live AST Footprint**: `99` Graphify symbol nodes, `854` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 39`, `Community 48`, `Community 143`, `Community 170`, `Community 215`
+- **Live AST Footprint**: `99` Graphify symbol nodes, `857` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -118,6 +118,7 @@ flowchart LR
 | `tests/test_cp4d_w4_rhythm_quantization_flow.py` | `3` |
 | `tests/test_cp4d_w6_matrix_wiring_and_forensic_gate.py` | `3` |
 | `tests/test_cp4d_w8_tuplet_unchord_and_acl_hairpin.py` | `3` |
+| `tests/test_pre_t5b_blok1_blok2.py` | `3` |
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
 | `tests/test_bar_grid_ssot.py` | `2` |
@@ -129,8 +130,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/AcousticBleedAndEchoSanitizer.py` | `engine.spectral.AcousticBleedAndEchoSanitizer` | `442` | `14` | `C39` | `164` | `18` | `1` | `1` / `20` |
-| `engine/spectral/DamperOffsetRefiner.py` | `engine.spectral.DamperOffsetRefiner` | `179` | `15` | `C152` | `51` | `6` | `0` | `2` / `5` |
+| `engine/spectral/AcousticBleedAndEchoSanitizer.py` | `engine.spectral.AcousticBleedAndEchoSanitizer` | `442` | `14` | `C39` | `167` | `18` | `1` | `1` / `20` |
+| `engine/spectral/DamperOffsetRefiner.py` | `engine.spectral.DamperOffsetRefiner` | `179` | `15` | `C170` | `51` | `6` | `0` | `2` / `5` |
 | `engine/spectral/DualBandInterpolator.py` | `engine.spectral.DualBandInterpolator` | `499` | `15` | `C48` | `162` | `5` | `1` | `1` / `20` |
 | `engine/spectral/EigenNewton.py` | `engine.spectral.EigenNewton` | `549` | `15` | `C215` | `319` | `1` | `1` | `1` / `21` |
 | `engine/spectral/PedalCleaner.py` | `engine.spectral.PedalCleaner` | `362` | `14` | `C143` | `158` | `0` | `0` | `0` / `18` |

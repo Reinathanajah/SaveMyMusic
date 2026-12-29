@@ -50,8 +50,8 @@ $$
 
 - **Architectural Layer**: **Layer 8: Polar Evaluation & Audits**
 - **Owned Tree Nodes**: `6` module(s) (`AudioFlowPolarEvaluator.py, EngravingForensicGate.py, ForensicPostAudit.py, ForensicVisualCropper.py, PolarEvaluator.py, __init__.py`)
-- **Graphify Community Membership**: `Community 25`, `Community 55`, `Community 133`, `Community 139`, `Community 142`
-- **Live AST Footprint**: `92` Graphify symbol nodes, `838` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 55`, `Community 133`, `Community 135`, `Community 142`, `Community 144`
+- **Live AST Footprint**: `92` Graphify symbol nodes, `840` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -131,17 +131,18 @@ flowchart LR
 | `tests/test_wave1_t1_t4_bugfixes.py` | `3` |
 | `tests/test_wave3_risk_cleansing.py` | `3` |
 | `tests/test_cp4d_w7b_dynamics_spelling_clefs_hand.py` | `2` |
+| `tests/test_cpu_trainer_bugfixes.py` | `2` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/evaluation/AudioFlowPolarEvaluator.py` | `engine.evaluation.AudioFlowPolarEvaluator` | `486` | `15` | `C133` | `157` | `11` | `1` | `1` / `18` |
-| `engine/evaluation/EngravingForensicGate.py` | `engine.evaluation.EngravingForensicGate` | `475` | `15` | `C139` | `238` | `6` | `1` | `1` / `23` |
-| `engine/evaluation/ForensicPostAudit.py` | `engine.evaluation.ForensicPostAudit` | `308` | `14` | `C142` | `200` | `2` | `3` | `6` / `9` |
-| `engine/evaluation/ForensicVisualCropper.py` | `engine.evaluation.ForensicVisualCropper` | `286` | `13` | `C55` | `88` | `0` | `1` | `4` / `7` |
-| `engine/evaluation/PolarEvaluator.py` | `engine.evaluation.PolarEvaluator` | `340` | `14` | `C25` | `137` | `0` | `1` | `5` / `5` |
-| `engine/evaluation/__init__.py` | `engine.evaluation` | `41` | `0` | `C25` | `18` | `0` | `0` | `0` / `0` |
+| `engine/evaluation/AudioFlowPolarEvaluator.py` | `engine.evaluation.AudioFlowPolarEvaluator` | `486` | `15` | `C133` | `159` | `11` | `1` | `1` / `18` |
+| `engine/evaluation/EngravingForensicGate.py` | `engine.evaluation.EngravingForensicGate` | `475` | `15` | `C135` | `238` | `6` | `1` | `1` / `23` |
+| `engine/evaluation/ForensicPostAudit.py` | `engine.evaluation.ForensicPostAudit` | `308` | `14` | `C144` | `200` | `2` | `3` | `6` / `9` |
+| `engine/evaluation/ForensicVisualCropper.py` | `engine.evaluation.ForensicVisualCropper` | `286` | `13` | `C142` | `88` | `0` | `1` | `4` / `7` |
+| `engine/evaluation/PolarEvaluator.py` | `engine.evaluation.PolarEvaluator` | `340` | `14` | `C55` | `137` | `0` | `1` | `5` / `5` |
+| `engine/evaluation/__init__.py` | `engine.evaluation` | `41` | `0` | `C55` | `18` | `0` | `0` | `0` / `0` |
 
 ### `engine/evaluation/AudioFlowPolarEvaluator.py`
 
@@ -214,11 +215,11 @@ flowchart LR
 | `_meanRowCosine` | internal | `L283` | `3` | `(a, b, valid) -> float` | - |
 | `_computePitchSpectralAxis` | internal | `L297` | `1` | `(liveMono, synMono, liveSpans, synSpans, valid, sampleRate) -> tuple[float, float]` | - |
 | `_unbiasedOnsetAc` | internal | `L312` | `5` | `(oEnv, hiLag) -> np.ndarray \| None` | - |
-| `_firstStrongAcPeak` | internal | `L325` | `7` | `(ac, loLag, hiLag) -> tuple[float, float] \| None` | - |
-| `_estimateAcousticTempoAxis` | internal | `L336` | `15` | `(liveMono, synMono, liveSpans, synSpans, valid, sampleRate) -> tuple[float, float]` | - |
-| `_computeTempoAxis` | internal | `L375` | `7` | `(liveSpans, synSpans, valid) -> tuple[float, float]` | - |
-| `_validateFlowArgs` | internal | `L390` | `6` | `(sampleRate, beatsPerBar, leadInSec) -> tuple[int, int, float]` | - |
-| `evaluateAudioFlowPolar` | **public** | `L400` | `11` | `(liveAudio, synAudio, beatTemposBpm, beatsPerBar, leadInSec, sampleRate, liveBeatTimesSec, h...` | Measure applause-robust 4-axis musical flow parity (`Recovered.wav` vs live `.mp4`/`.m4a`). |
+| `_firstStrongAcPeak` | internal | `L325` | `10` | `(ac, loLag, hiLag) -> tuple[float, float] \| None` | - |
+| `_estimateAcousticTempoAxis` | internal | `L348` | `15` | `(liveMono, synMono, liveSpans, synSpans, valid, sampleRate) -> tuple[float, float]` | - |
+| `_computeTempoAxis` | internal | `L387` | `7` | `(liveSpans, synSpans, valid) -> tuple[float, float]` | - |
+| `_validateFlowArgs` | internal | `L402` | `6` | `(sampleRate, beatsPerBar, leadInSec) -> tuple[int, int, float]` | - |
+| `evaluateAudioFlowPolar` | **public** | `L412` | `11` | `(liveAudio, synAudio, beatTemposBpm, beatsPerBar, leadInSec, sampleRate, liveBeatTimesSec, h...` | Measure applause-robust 4-axis musical flow parity (`Recovered.wav` vs live `.mp4`/`.m4a`). |
 
 ### `engine/evaluation/EngravingForensicGate.py`
 

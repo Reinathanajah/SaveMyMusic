@@ -30,8 +30,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`NeuralPiano.py, TranskunAdapter.py`)
-- **Graphify Community Membership**: `Community 22`, `Community 117`, `Community 174`
-- **Live AST Footprint**: `51` Graphify symbol nodes, `517` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 22`, `Community 62`, `Community 147`, `Community 155`, `Community 174`, `Community 177`
+- **Live AST Footprint**: `51` Graphify symbol nodes, `527` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -95,6 +95,7 @@ flowchart LR
 | `tests/test_piano_hand_splitter_unit.py` | `10` |
 | `tests/test_wave2_t2_t3_t5a_bugfixes.py` | `8` |
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `6` |
+| `tests/test_cpu_trainer_bugfixes.py` | `5` |
 | `tests/test_sprint7_hand_articulation_populis_key.py` | `5` |
 | `tests/test_cp5_1_cpu_polish.py` | `4` |
 | `tests/test_t3_neural_hand_prior.py` | `4` |
@@ -110,7 +111,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/spectral/NeuralPiano.py` | `engine.spectral.NeuralPiano` | `412` | `13` | `C174` | `359` | `7` | `2` | `5` / `17` |
-| `engine/spectral/TranskunAdapter.py` | `engine.spectral.TranskunAdapter` | `350` | `14` | `C22` | `158` | `4` | `2` | `5` / `12` |
+| `engine/spectral/TranskunAdapter.py` | `engine.spectral.TranskunAdapter` | `350` | `14` | `C22` | `168` | `4` | `2` | `5` / `12` |
 
 ### `engine/spectral/NeuralPiano.py`
 

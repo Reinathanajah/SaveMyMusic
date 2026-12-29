@@ -204,19 +204,22 @@ def _contradictsExprWords(
         return False
     mStart = sAbs // measureDivs
     mEnd = max(mStart, (eAbs - 1) // measureDivs)
-    for mIdx in range(mStart, mEnd + 1):
+    mLo = max(0, mStart - 1) if (not isHid) else mStart
+    for mIdx in range(mLo, mEnd + 1):
         words = list(exprWordsMap.get((iid, mIdx), ())) + list(exprWordsMap.get(("all", mIdx), ()))
-        if any(_wordClashesWithWedge(txt, wType, isHid, mIdx == mStart) for txt in words):
+        if any(_wordClashesWithWedge(txt, wType, isHid, mIdx <= mStart) for txt in words):
             return True
     return False
 
 
 def _hasUnanchoredOppositeAbutment(
-    sAbs: int, eAbs: int, wType: str, accepted: list[tuple[int, int, str, bool]], anchorDivs: set[int] | None,
+    sAbs: int, eAbs: int, wType: str, isHid: bool, accepted: list[tuple[int, int, str, bool]], anchorDivs: set[int] | None,
 ) -> bool:
     if anchorDivs is None:
         return False
-    for aS, aE, aType, _ in accepted:
+    for aS, aE, aType, aHid in accepted:
+        if isHid and aHid:
+            continue
         if aType != wType:
             if (sAbs == aE and sAbs not in anchorDivs) or (eAbs == aS and eAbs not in anchorDivs):
                 return True
@@ -233,7 +236,7 @@ def _selectNonOverlappingWedges(
             continue
         if any(not (eAbs <= aS or sAbs >= aE) for aS, aE, _, _ in accepted):
             continue
-        if _hasUnanchoredOppositeAbutment(sAbs, eAbs, wType, accepted, anchorDivs):
+        if _hasUnanchoredOppositeAbutment(sAbs, eAbs, wType, isHid, accepted, anchorDivs):
             continue
         accepted.append((sAbs, eAbs, wType, isHid))
     return sorted(accepted, key=lambda x: x[0])

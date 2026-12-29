@@ -32,8 +32,8 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `2` module(s) (`BeatDPTracker.py, BeatTracker.py`)
-- **Graphify Community Membership**: `Community 41`, `Community 176`, `Community 180`
-- **Live AST Footprint**: `48` Graphify symbol nodes, `480` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 16`, `Community 41`, `Community 131`, `Community 176`
+- **Live AST Footprint**: `48` Graphify symbol nodes, `483` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -55,6 +55,7 @@ flowchart LR
     DN_engine_Schema_py["Schema.py (28)"]
     DN_engine_structure_OnsetEnvelopes_py["OnsetEnvelopes.py (11)"]
     DN_engine_structure_MeterTempoMap_py["MeterTempoMap.py (9)"]
+    DN_engine_structure_ClosingCadenceAligner_py["ClosingCadenceAligner.py (3)"]
     DN_engine_structure_TempogramViterbi_py["TempogramViterbi.py (3)"]
   end
   OW_engine_structure_BeatTracker_py --> OW_engine_structure_BeatDPTracker_py
@@ -68,6 +69,7 @@ flowchart LR
   OW_engine_structure_BeatTracker_py --> DN_engine_Schema_py
   OW_engine_structure_BeatTracker_py --> DN_engine_structure_OnsetEnvelopes_py
   OW_engine_structure_BeatTracker_py --> DN_engine_structure_MeterTempoMap_py
+  OW_engine_structure_BeatTracker_py --> DN_engine_structure_ClosingCadenceAligner_py
   OW_engine_structure_BeatTracker_py --> DN_engine_structure_TempogramViterbi_py
 ```
 
@@ -99,6 +101,7 @@ flowchart LR
 | `engine/Schema.py` | `28` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/structure/OnsetEnvelopes.py` | `11` | [14-Hybrid-Onset-Envelopes-And-Macro-Regimes](14-Hybrid-Onset-Envelopes-And-Macro-Regimes.md) |
 | `engine/structure/MeterTempoMap.py` | `9` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
+| `engine/structure/ClosingCadenceAligner.py` | `3` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/structure/TempogramViterbi.py` | `3` | [15-Unbiased-Tempogram-And-Subdivision-Clock](15-Unbiased-Tempogram-And-Subdivision-Clock.md) |
 
 ### Verifying Test Suites (`tests/`)
@@ -123,7 +126,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/structure/BeatDPTracker.py` | `engine.structure.BeatDPTracker` | `459` | `14` | `C41` | `159` | `3` | `0` | `0` / `18` |
-| `engine/structure/BeatTracker.py` | `engine.structure.BeatTracker` | `537` | `14` | `C176` | `321` | `2` | `1` | `2` / `22` |
+| `engine/structure/BeatTracker.py` | `engine.structure.BeatTracker` | `540` | `14` | `C176` | `324` | `2` | `1` | `2` / `22` |
 
 ### `engine/structure/BeatDPTracker.py`
 
@@ -164,12 +167,12 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_BEAT_GRID_CACHE` | `L473` | `{}` |
-| `_MAX_BEAT_GRID_CACHE` | `L474` | `32` |
+| `_BEAT_GRID_CACHE` | `L476` | `{}` |
+| `_MAX_BEAT_GRID_CACHE` | `L477` | `32` |
 
 #### Classes & Complete Data Contracts
 
-##### `DynamicBeatResult` (`L28`)
+##### `DynamicBeatResult` (`L29`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -184,36 +187,36 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__post_init__` | **public** | `L38` | `5` | `() -> None` | - |
+| `__post_init__` | **public** | `L39` | `5` | `() -> None` | - |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_sanitizeBeatAudio` | internal | `L45` | `4` | `(audio, sampleRate) -> tuple[np.ndarray, int]` | - |
-| `_tailRecentMedIoi` | internal | `L51` | `4` | `(orderedN, idxG) -> float` | - |
-| `_isRelativeApplauseGap` | internal | `L61` | `6` | `(tailSeg, maxDur, prevEnd, gap, orderedN, idxG) -> bool` | - |
-| `_findTailCutPoint` | internal | `L71` | `12` | `(orderedN, prefixMaxEnd, tailCut, strictGap) -> int \| None` | - |
-| `_trimTailApplauseGlitches` | internal | `L91` | `12` | `(notes, strictGap) -> list[NoteEvent]` | Deterministic O(N) tail applause / chair-noise trimmer that preserves sustained pedals and fermata codas. |
-| `_estimateFastRegimeBarPhase` | internal | `L121` | `10` | `(envDownbeat, bpmCurve, rStart, rEnd, fps) -> int` | - |
-| `_tryTrackSparseClusterBeats` | internal | `L148` | `8` | `(rStart, rEnd, clusters, isFinalRegime) -> list[float] \| None` | - |
-| `_trackSingleRegimeBeats` | internal | `L159` | `10` | `(rStart, rEnd, rRate, envBeat, envBass, envHarm, envDownbeat, clusters, fps, bpmMin, bpmMax,...` | - |
-| `_popWeakTailBeats` | internal | `L196` | `6` | `(allBeats, floorIdx, beatsPerBar, nPop, envBeat, fps) -> None` | - |
-| `_alignRegimeBoundaryBeats` | internal | `L220` | `11` | `(allBeats, newT0, envBeat, fps, beatsPerBar, prevBoundaryIdx) -> None` | - |
-| `_shiftBeatsForPickupDownbeat` | internal | `L243` | `10` | `(allBeats, downbeats, regimeBoundaryBeats, tsNum) -> tuple[list[float], list[int], list[int]]` | - |
-| `_extendTailBeatsToMusicalEnd` | internal | `L265` | `7` | `(allBeats, musicalNotes, durationSec) -> None` | - |
-| `_stitchRegimeBeats` | internal | `L281` | `8` | `(regimes, envBeat, envBass, envHarm, envDownbeat, clusters, mono, sr, fps, bpmMin, bpmMax) -...` | - |
-| `_unbiasedEnvAutocorr` | internal | `L321` | `4` | `(sig) -> np.ndarray \| None` | - |
-| `_findStrongestTatumLag` | internal | `L336` | `7` | `(acBeat, loLag, maxScan) -> float \| None` | - |
-| `_detectAsymmetricSevenEightTatum` | internal | `L349` | `13` | `(envBeat, envBass, fps) -> float \| None` | - |
-| `_trackSevenEightTatumBeats` | internal | `L376` | `1` | `(tatumLag7, regime, envBeat, envBass, envDownbeat, clusters, fps, bpmMin, bpmMax) -> list[fl...` | - |
-| `_computeTrackDurationSec` | internal | `L392` | `4` | `(mono, sr, cleanNotes) -> float` | - |
-| `_emptyDynamicBeatResult` | internal | `L399` | `1` | `() -> DynamicBeatResult` | - |
-| `trackDynamicBeatsAndTempo` | **public** | `L407` | `14` | `(audio, sampleRate, notes, bpmMin, bpmMax) -> DynamicBeatResult` | Gate 2 Hybrid Symbolic + Acoustic Dynamic Beat, Downbeat & Multi-Tempo Tracker. |
-| `_lookupCachedBeatGrid` | internal | `L477` | `5` | `(beatTimesSec) -> list[float] \| None` | - |
-| `_sanitizeBeatGridCached` | internal | `L486` | `13` | `(beatTimesSec) -> list[float]` | - |
-| `_medianPositiveInterval` | internal | `L503` | `4` | `(bts, startIdx, endIdx, fallbackDt) -> float` | - |
-| `mapTimeToFractionalBeat` | **public** | `L508` | `9` | `(timeSec, beatTimesSec, fallbackTempoBpm) -> float` | Map any continuous audio timestamp `timeSec` into musical beat coordinates via piecewise linear interp. |
+| `_sanitizeBeatAudio` | internal | `L46` | `4` | `(audio, sampleRate) -> tuple[np.ndarray, int]` | - |
+| `_tailRecentMedIoi` | internal | `L52` | `4` | `(orderedN, idxG) -> float` | - |
+| `_isRelativeApplauseGap` | internal | `L62` | `6` | `(tailSeg, maxDur, prevEnd, gap, orderedN, idxG) -> bool` | - |
+| `_findTailCutPoint` | internal | `L72` | `12` | `(orderedN, prefixMaxEnd, tailCut, strictGap) -> int \| None` | - |
+| `_trimTailApplauseGlitches` | internal | `L92` | `12` | `(notes, strictGap) -> list[NoteEvent]` | Deterministic O(N) tail applause / chair-noise trimmer that preserves sustained pedals and fermata codas. |
+| `_estimateFastRegimeBarPhase` | internal | `L122` | `10` | `(envDownbeat, bpmCurve, rStart, rEnd, fps) -> int` | - |
+| `_tryTrackSparseClusterBeats` | internal | `L149` | `8` | `(rStart, rEnd, clusters, isFinalRegime) -> list[float] \| None` | - |
+| `_trackSingleRegimeBeats` | internal | `L160` | `10` | `(rStart, rEnd, rRate, envBeat, envBass, envHarm, envDownbeat, clusters, fps, bpmMin, bpmMax,...` | - |
+| `_popWeakTailBeats` | internal | `L197` | `6` | `(allBeats, floorIdx, beatsPerBar, nPop, envBeat, fps) -> None` | - |
+| `_alignRegimeBoundaryBeats` | internal | `L221` | `11` | `(allBeats, newT0, envBeat, fps, beatsPerBar, prevBoundaryIdx) -> None` | - |
+| `_shiftBeatsForPickupDownbeat` | internal | `L244` | `10` | `(allBeats, downbeats, regimeBoundaryBeats, tsNum) -> tuple[list[float], list[int], list[int]]` | - |
+| `_extendTailBeatsToMusicalEnd` | internal | `L266` | `7` | `(allBeats, musicalNotes, durationSec) -> None` | - |
+| `_stitchRegimeBeats` | internal | `L282` | `8` | `(regimes, envBeat, envBass, envHarm, envDownbeat, clusters, mono, sr, fps, bpmMin, bpmMax) -...` | - |
+| `_unbiasedEnvAutocorr` | internal | `L322` | `4` | `(sig) -> np.ndarray \| None` | - |
+| `_findStrongestTatumLag` | internal | `L337` | `7` | `(acBeat, loLag, maxScan) -> float \| None` | - |
+| `_detectAsymmetricSevenEightTatum` | internal | `L350` | `13` | `(envBeat, envBass, fps) -> float \| None` | - |
+| `_trackSevenEightTatumBeats` | internal | `L377` | `1` | `(tatumLag7, regime, envBeat, envBass, envDownbeat, clusters, fps, bpmMin, bpmMax) -> list[fl...` | - |
+| `_computeTrackDurationSec` | internal | `L393` | `4` | `(mono, sr, cleanNotes) -> float` | - |
+| `_emptyDynamicBeatResult` | internal | `L400` | `1` | `() -> DynamicBeatResult` | - |
+| `trackDynamicBeatsAndTempo` | **public** | `L408` | `14` | `(audio, sampleRate, notes, bpmMin, bpmMax) -> DynamicBeatResult` | Gate 2 Hybrid Symbolic + Acoustic Dynamic Beat, Downbeat & Multi-Tempo Tracker. |
+| `_lookupCachedBeatGrid` | internal | `L480` | `5` | `(beatTimesSec) -> list[float] \| None` | - |
+| `_sanitizeBeatGridCached` | internal | `L489` | `13` | `(beatTimesSec) -> list[float]` | - |
+| `_medianPositiveInterval` | internal | `L506` | `4` | `(bts, startIdx, endIdx, fallbackDt) -> float` | - |
+| `mapTimeToFractionalBeat` | **public** | `L511` | `9` | `(timeSec, beatTimesSec, fallbackTempoBpm) -> float` | Map any continuous audio timestamp `timeSec` into musical beat coordinates via piecewise linear interp. |
 
 ---
 

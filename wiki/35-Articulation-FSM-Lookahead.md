@@ -37,8 +37,8 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`ArticulationFSM.py, __init__.py`)
-- **Graphify Community Membership**: `Community 16`, `Community 54`, `Community 188`
-- **Live AST Footprint**: `36` Graphify symbol nodes, `286` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 69`, `Community 98`, `Community 118`
+- **Live AST Footprint**: `36` Graphify symbol nodes, `289` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -91,6 +91,7 @@ flowchart LR
 | `tests/test_cp4d_6_5a_layout_accents_wiring.py` | `3` |
 | `tests/test_cp4d_w5_harmony_engraving_biomechanics.py` | `3` |
 | `tests/test_ornament_promoter_unit.py` | `3` |
+| `tests/test_pre_t5b_blok1_blok2.py` | `3` |
 | `tests/test_s08_t5_stitching_r8.py` | `3` |
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
 | `tests/test_sprint7_hand_articulation_populis_key.py` | `3` |
@@ -101,8 +102,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/ArticulationFSM.py` | `engine.synthesis.ArticulationFSM` | `525` | `15` | `C16` | `278` | `2` | `0` | `2` / `30` |
-| `engine/synthesis/__init__.py` | `engine.synthesis` | `45` | `2` | `C188` | `8` | `1` | `0` | `0` / `2` |
+| `engine/synthesis/ArticulationFSM.py` | `engine.synthesis.ArticulationFSM` | `525` | `15` | `C98` | `281` | `2` | `0` | `2` / `30` |
+| `engine/synthesis/__init__.py` | `engine.synthesis` | `45` | `2` | `C118` | `8` | `1` | `0` | `0` / `2` |
 
 ### `engine/synthesis/ArticulationFSM.py`
 
@@ -147,7 +148,7 @@ flowchart LR
 | `_extractValidSustainSpans` | internal | `L393` | `7` | `(pedals) -> list[tuple[float, float]]` | - |
 | `applyArticulationFsm` | **public** | `L405` | `11` | `(notes, tempoBpm, synthCfg, store, presetName, hallRt60Sec, pedals, beatTimesSec, beatsPerBa...` | Two-step Articulation & Voice Assignment FSM (non-mutating, tempo-scaled, instrument-isolated): |
 | `_clusterSeqWithLeadIndices` | internal | `L461` | `9` | `(seq) -> list[tuple[int, float, float, str]]` | Group sorted `seq` into chord clusters returning `(leadSeqIdx, minOnset, maxOffset, leadArt)`. |
-| `_extractStreamSlurGroups` | internal | `L480` | `10` | `(seq, maxGapSec) -> list[tuple[int, int]]` | Link contiguous legato clusters by lead index (zero intra-chord vertical slurs). |
+| `_extractStreamSlurGroups` | internal | `L480` | `9` | `(seq, maxGapSec) -> list[tuple[int, int]]` | Link contiguous legato clusters by lead index (zero intra-chord vertical slurs). |
 | `extractLegatoSlurGroups` | **public** | `L506` | `4` | `(notes, maxGapSec) -> dict[tuple[str, int], list[tuple[int, int]]]` | Identify contiguous cluster-level runs of `'legato'` notes within each `(instrumentId, voice)` stream (linking cluster leads across chord... |
 
 ### `engine/synthesis/__init__.py`
