@@ -242,8 +242,14 @@ def test_cp4a_l6_4lane_contract_onset_snapped_pedals_and_midbar_clef_beam_break(
         f"L6 failed: piano character word 'mesto' not in Lane 2 (st=1, below): {ET.tostring(mestoDir, 'unicode')}"
     )
     lhWedgeDir = next(d for d in root.findall(".//direction") if d.find(".//wedge[@type='crescendo']") is not None)
-    assert lhWedgeDir.findtext("staff") == "1" and lhWedgeDir.attrib.get("placement") == "below", (
-        f"L6 failed: piano_lh visible wedge crashed into Lane 4 Ped. instead of Lane 2 (st=1, below): {ET.tostring(lhWedgeDir, 'unicode')}"
+    lhWedgeEl = lhWedgeDir.find(".//wedge[@type='crescendo']")
+    assert (
+        lhWedgeDir.findtext("staff") == "2"
+        and lhWedgeEl is not None
+        and lhWedgeEl.attrib.get("number") == "2"
+        and lhWedgeDir.attrib.get("placement") == "below"
+    ), (
+        f"Wave 1 LH wedge isolation failed (must use staff=2, number=2 so RH number=1 is not clobbered): {ET.tostring(lhWedgeDir, 'unicode')}"
     )
 
     # #18 Mid-measure clef plan + BeamableToken.breakBefore

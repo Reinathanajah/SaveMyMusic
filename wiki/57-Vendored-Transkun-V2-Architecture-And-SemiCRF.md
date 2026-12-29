@@ -21,26 +21,26 @@ flowchart LR
 
 ## Mathematical Formulations & In-Repo Transkun V2 Semi-CRF Internals
 
-`engine/neural/transkun/` owns the complete **Transkun V2 Transformer + Neural Semi-CRF** architecture directly inside SaveMyMusic (`ModelTransformer.py`, `LayersTransformer.py`, `CRF/NeuralSemiCRFInterval.py`). For audio `x` at `fs = 44100 Hz` (`windowSize = 4096`, `hopSize = 1024`, `n_mels = 229`, `6` frequency-time attention layers, `nHead = 8`), the inner-product interval scorer computes pairwise segment potentials `S(i, j, k)` over start frame `i`, end frame `j`, and key `k in {1, ..., 88}`:
+`engine/neural/transkun/` owns the complete **Transkun V2 Transformer + Neural Semi-CRF** architecture (`13,613,711` base params; `ModelTransformer.py`, `LayersTransformer.py`, `CRF/NeuralSemiCRFInterval.py`). For audio `x` at `fs = 44100 Hz` (`windowSize = 4096`, `hopSize = 1024`, `6` `BasicBlock` `encoderLayers`, `targetMIDIPitch = [-64, -67, 21..108]`), the inner-product interval scorer computes pairwise potentials `S(i, j, k)`:
 
 $$
 S(i, j, k) = \big\langle \mathbf{q}_{\text{start}}(i, k),\; \mathbf{k}_{\text{end}}(j, k) \big\rangle + b_{\text{dur}}(j - i, k)
 $$
 
-- **Exact Neural Semi-CRF Forward-Backward & Viterbi Path Decoding (`NeuralSemiCRFInterval.py`)**: Over all valid non-overlapping note/rest interval partitions `y` of sequence length `T`, the **log-partition function** `log Z(x)` and **optimal decoded sequence** `y*` satisfy:
+- **Exact `fp32` Neural Semi-CRF Forward-Backward & Viterbi Path Decoding (`NeuralSemiCRFInterval.py`)**: Over all valid non-overlapping note/rest partitions `y` of length `T`, `log Z(x)` and optimal path `y*` MUST always execute in strict `float32` (`autocast(enabled=False)` — `fp16` causes log-sum-exp underflow):
 
 $$
 \log Z(x) = \log \sum_{y \in \mathcal{Y}(T)} \exp\!\left( \sum_{(s, e, c) \in y} \big[ S(s, e, c) + A(c_{\text{prev}} \to c) \big] \right), \qquad y^* = \arg\max_{y \in \mathcal{Y}(T)} \Phi_{\text{SemiCRF}}(y \mid x)
 $$
 
-- **State-Dict Parity & Gate-0 `NO-GO` Invariants (`S02`)**: All PyTorch `nn.Module` attribute names in `engine/neural/transkun/` stay verbatim so gitignored `data/models/transkun/2.0.pt` loads with **100% parameter alignment** (`targetMIDIPitch = [-64, -67, 21..108]`, `90` tracks). Verified by `tests/test_gate0_transkun_semicrf_parity.py` (`Delta S = 0` bit-exact `0.00e+00` diff vs `TransKun.transcribe()`, bit-exact dirty-symbol `viterbiBackward` slicing, zero-NaN `forward_backwardOld` with `0.0` upper triangle). Following Gate-0 `NO-GO` (see [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md)), Transkun V2 runs as **1× `First End Read`** (`backbone.useGradientCheckpoint = False`, `P_onset(±1)` + `T5` fusion + `8s` stitching).
+- **State-Dict Parity & `T5a` Gradient Checkpointing Invariant**: All PyTorch `nn.Module` attributes remain verbatim (`data/models/transkun/2.0.pt` loads with 100% parity; `LayersTransformer.py` gradient-checkpointing fix verified in `8669889` and live `HEAD 7134099` smoke-test `48/48` finite LoRA grads).
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Vendored Neural: Transkun V2 Semi-CRF**
 - **Owned Tree Nodes**: `12` module(s) (`NeuralSemiCRFInterval.py, __init__.py, Data.py, Evaluation.py, LayersTransformer.py, Layers_ablation.py, ModelTransformer.py, SyncBN.py, Util.py, __init__.py, __init__.py, transcribe.py`)
-- **Graphify Community Membership**: `Community 27`, `Community 31`, `Community 53`, `Community 102`, `Community 104`, `Community 154`
-- **Live AST Footprint**: `189` Graphify symbol nodes, `967` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 27`, `Community 31`, `Community 47`, `Community 53`, `Community 62`, `Community 80`, `Community 102`, `Community 104`
+- **Live AST Footprint**: `189` Graphify symbol nodes, `976` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -105,6 +105,7 @@ flowchart LR
 | `tests/test_t5a_transkun_adapter_preflight.py` | `12` |
 | `tests/test_wave2_t2_t3_t5a_bugfixes.py` | `7` |
 | `tests/test_transkun_cache_bridge_unit.py` | `6` |
+| `tests/test_cpu_trainer_bugfixes.py` | `5` |
 | `tests/test_s04_statetensor_transkun_rob.py` | `3` |
 | `tests/test_s08_t5_stitching_r8.py` | `3` |
 | `tests/test_s09_5a_forensic_repairs.py` | `3` |
@@ -113,18 +114,18 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/neural/transkun/CRF/NeuralSemiCRFInterval.py` | `engine.neural.transkun.CRF.NeuralSemiCRFInterval` | `433` | `12` | `C27` | `177` | `0` | `2` | `6` / `8` |
+| `engine/neural/transkun/CRF/NeuralSemiCRFInterval.py` | `engine.neural.transkun.CRF.NeuralSemiCRFInterval` | `433` | `12` | `C27` | `179` | `0` | `2` | `6` / `8` |
 | `engine/neural/transkun/CRF/__init__.py` | `engine.neural.transkun.CRF` | `1` | `0` | `C27` | `3` | `0` | `0` | `0` / `0` |
-| `engine/neural/transkun/Data.py` | `engine.neural.transkun.Data` | `874` | `13` | `C102` | `282` | `0` | `6` | `20` / `2` |
+| `engine/neural/transkun/Data.py` | `engine.neural.transkun.Data` | `874` | `13` | `C102` | `285` | `0` | `6` | `20` / `2` |
 | `engine/neural/transkun/Evaluation.py` | `engine.neural.transkun.Evaluation` | `348` | `26` | `C53` | `54` | `0` | `0` | `11` / `1` |
 | `engine/neural/transkun/LayersTransformer.py` | `engine.neural.transkun.LayersTransformer` | `473` | `10` | `C31` | `128` | `0` | `9` | `0` / `1` |
-| `engine/neural/transkun/Layers_ablation.py` | `engine.neural.transkun.Layers_ablation` | `242` | `6` | `C154` | `47` | `0` | `4` | `0` / `0` |
-| `engine/neural/transkun/ModelTransformer.py` | `engine.neural.transkun.ModelTransformer` | `550` | `15` | `C53` | `146` | `2` | `2` | `0` / `8` |
-| `engine/neural/transkun/SyncBN.py` | `engine.neural.transkun.SyncBN` | `164` | `12` | `C154` | `39` | `0` | `5` | `0` / `0` |
-| `engine/neural/transkun/Util.py` | `engine.neural.transkun.Util` | `178` | `4` | `C53` | `74` | `0` | `3` | `5` / `0` |
+| `engine/neural/transkun/Layers_ablation.py` | `engine.neural.transkun.Layers_ablation` | `242` | `6` | `C53` | `47` | `0` | `4` | `0` / `0` |
+| `engine/neural/transkun/ModelTransformer.py` | `engine.neural.transkun.ModelTransformer` | `550` | `15` | `C53` | `151` | `2` | `2` | `0` / `8` |
+| `engine/neural/transkun/SyncBN.py` | `engine.neural.transkun.SyncBN` | `164` | `12` | `C80` | `39` | `0` | `5` | `0` / `0` |
+| `engine/neural/transkun/Util.py` | `engine.neural.transkun.Util` | `178` | `4` | `C53` | `73` | `0` | `3` | `5` / `0` |
 | `engine/neural/transkun/__init__.py` | `engine.neural.transkun` | `0` | `0` | `C53` | `2` | `0` | `0` | `0` / `0` |
 | `engine/neural/transkun/pretrained/__init__.py` | `engine.neural.transkun.pretrained` | `0` | `0` | `C104` | `0` | `0` | `0` | `0` / `0` |
-| `engine/neural/transkun/transcribe.py` | `engine.neural.transkun.transcribe` | `95` | `3` | `C53` | `15` | `0` | `0` | `2` / `0` |
+| `engine/neural/transkun/transcribe.py` | `engine.neural.transkun.transcribe` | `95` | `3` | `C102` | `15` | `0` | `0` | `2` / `0` |
 
 ### `engine/neural/transkun/CRF/NeuralSemiCRFInterval.py`
 

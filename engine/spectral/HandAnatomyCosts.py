@@ -46,12 +46,12 @@ def _leftHandCost(
     if not lhPitches:
         return 0.0
     cost = _handAnatomyCost(lhPitches)
-    regScale = 0.08 if (lhStreaming or (isFastParallelOctave and hasRh)) else 1.0
+    regScale = 0.08 if (lhStreaming or (isFastParallelOctave and hasRh)) else (0.30 if hasRh else 0.55)
     for p in lhPitches:
         if p >= 60:
-            cost += regScale * 0.40 * float(p - 59)
+            cost += regScale * min(5.0, 0.40 * float(p - 59))
         if p >= 67:
-            cost += regScale * 0.90 * float(p - 66)
+            cost += regScale * min(4.5, 0.90 * float(p - 66))
         if p <= 52 and not rhDominantFast and abs(float(p) - prevLh) < 10.0:
             cost -= 0.25
     cLh = 0.5 * (lhPitches[0] + lhPitches[-1])
@@ -153,6 +153,21 @@ def _isCompactSingleHandUnderDistantOpp(
     )
 
 
+def _isCompactSingleHandDyad(
+    allP: list[int], prevLh: float, prevRh: float, isFastParallelOctave: bool,
+) -> bool:
+    if isFastParallelOctave or len(allP) < 2:
+        return False
+    span = allP[-1] - allP[0]
+    if len(allP) >= 3 and span <= 8 and (allP[-1] <= 56 or allP[0] >= 60):
+        return True
+    if len(allP) != 2 or span > 4:
+        return False
+    d0Lh, d0Rh = abs(allP[0] - prevLh), abs(allP[0] - prevRh)
+    d1Lh, d1Rh = abs(allP[1] - prevLh), abs(allP[1] - prevRh)
+    return (d0Rh + 4.0 <= d0Lh and d1Rh <= d1Lh) or (d1Lh + 4.0 <= d1Rh and d0Lh <= d0Rh)
+
+
 def _streamContinuityCost(
     lhPitches: list[int], rhPitches: list[int], prevLh: float, prevRh: float,
     flags: tuple[bool, bool, bool, bool], isFastParallelOctave: bool = False,
@@ -172,7 +187,11 @@ def _streamContinuityCost(
         pen = _dominantStreamCost(lhPitches, allP, prevLh, m, 0)
         return pen + _fastStreamChordPenalty(lhPitches, rhPitches, lhStreaming, True) + _fastLhStreamAbsorptionPenalty(lhPitches, rhPitches, prevRh, True)
     if rhStreaming and lhStreaming and m >= 2:
-        if _isSingleHandBassOctave(allP, isFastParallelOctave) or _isCompactSingleHandUnderDistantOpp(allP, prevLh, prevRh, isFastParallelOctave):
+        if (
+            _isSingleHandBassOctave(allP, isFastParallelOctave)
+            or _isCompactSingleHandUnderDistantOpp(allP, prevLh, prevRh, isFastParallelOctave)
+            or _isCompactSingleHandDyad(allP, prevLh, prevRh, isFastParallelOctave)
+        ):
             return 0.0
         return -4.5 if (lhPitches and rhPitches) else 5.5
     return 0.0

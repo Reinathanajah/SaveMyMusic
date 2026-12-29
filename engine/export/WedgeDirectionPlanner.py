@@ -182,6 +182,15 @@ def _trimSpanAtCadenzaBars(
     return (sAbs, eAbs) if eAbs > sAbs else None
 
 
+def _wordClashesWithWedge(txt: str, wType: str, isHid: bool, atStartBar: bool) -> bool:
+    low = txt.strip().lower()
+    hasCresc = "cresc" in low
+    hasDim = any(k in low for k in _DIM_TEXT_KEYS)
+    if (wType == "diminuendo" and hasCresc) or (wType == "crescendo" and hasDim):
+        return True
+    return (not isHid) and atStartBar and ((wType == "crescendo" and hasCresc) or (wType == "diminuendo" and hasDim))
+
+
 def _contradictsExprWords(
     iid: str,
     sAbs: int,
@@ -189,32 +198,47 @@ def _contradictsExprWords(
     wType: str,
     measureDivs: int,
     exprWordsMap: dict[tuple[str, int], list[str]] | None,
+    isHid: bool = False,
 ) -> bool:
     if not exprWordsMap or measureDivs <= 0:
         return False
     mStart = sAbs // measureDivs
     mEnd = max(mStart, (eAbs - 1) // measureDivs)
-    for mIdx in range(mStart, mEnd + 1):
+    mLo = max(0, mStart - 1) if (not isHid) else mStart
+    for mIdx in range(mLo, mEnd + 1):
         words = list(exprWordsMap.get((iid, mIdx), ())) + list(exprWordsMap.get(("all", mIdx), ()))
-        for txt in words:
-            low = txt.strip().lower()
-            if wType == "diminuendo" and "cresc" in low:
-                return True
-            if wType == "crescendo" and any(k in low for k in _DIM_TEXT_KEYS):
+        if any(_wordClashesWithWedge(txt, wType, isHid, mIdx <= mStart) for txt in words):
+            return True
+    return False
+
+
+def _hasUnanchoredOppositeAbutment(
+    sAbs: int, eAbs: int, wType: str, isHid: bool, accepted: list[tuple[int, int, str, bool]], anchorDivs: set[int] | None,
+) -> bool:
+    if anchorDivs is None:
+        return False
+    for aS, aE, aType, aHid in accepted:
+        if isHid and aHid:
+            continue
+        if aType != wType:
+            if (sAbs == aE and sAbs not in anchorDivs) or (eAbs == aS and eAbs not in anchorDivs):
                 return True
     return False
 
 
 def _selectNonOverlappingWedges(
-    spans: list[tuple[int, int, str, bool]], minSpan: int,
+    spans: list[tuple[int, int, str, bool]], minSpan: int, anchorDivs: set[int] | None = None,
 ) -> list[tuple[int, int, str, bool]]:
     spans.sort(key=lambda x: (1 if x[3] else 0, x[0], -(x[1] - x[0])))
     accepted: list[tuple[int, int, str, bool]] = []
     for sAbs, eAbs, wType, isHid in spans:
         if (eAbs - sAbs) < minSpan:
             continue
-        if not any(not (eAbs <= aS or sAbs >= aE) for aS, aE, _, _ in accepted):
-            accepted.append((sAbs, eAbs, wType, isHid))
+        if any(not (eAbs <= aS or sAbs >= aE) for aS, aE, _, _ in accepted):
+            continue
+        if _hasUnanchoredOppositeAbutment(sAbs, eAbs, wType, isHid, accepted, anchorDivs):
+            continue
+        accepted.append((sAbs, eAbs, wType, isHid))
     return sorted(accepted, key=lambda x: x[0])
 
 
@@ -251,19 +275,21 @@ def planWedgeMaps(
 
     hasBarriers = any(x is not None for x in (buckets, transientDynMap, hiddenDynByMeasure, hiddenDynByInstMeasure))
     for iid, spans in byInst.items():
+        anchorDivs: set[int] | None = None
         if hasBarriers:
             visB, hidB, trDivs = _collectDynamicBarriers(
                 iid, buckets, transientDynMap, hiddenDynByMeasure, hiddenDynByInstMeasure, measureDivs, totalMeasures
             )
+            anchorDivs = set(visB) | set(hidB)
             splitSpans: list[tuple[int, int, str, bool]] = []
             for sAbs, eAbs, wType, isHid in spans:
                 splitSpans.extend(_splitSingleWedgeAtBarriers(sAbs, eAbs, wType, isHid, divisions, visB, hidB, trDivs))
             spans = splitSpans
         spans = [
             sp for sp in spans
-            if not _contradictsExprWords(iid, sp[0], sp[1], sp[2], measureDivs, exprWordsMap)
+            if not _contradictsExprWords(iid, sp[0], sp[1], sp[2], measureDivs, exprWordsMap, isHid=sp[3])
         ]
-        for sAbs, eAbs, wType, isHid in _selectNonOverlappingWedges(spans, minSpan):
+        for sAbs, eAbs, wType, isHid in _selectNonOverlappingWedges(spans, minSpan, anchorDivs=anchorDivs):
             sm = min(totalMeasures - 1, sAbs // measureDivs)
             em = min(totalMeasures - 1, max(0, eAbs - 1) // measureDivs)
             startsMap.setdefault((iid, sm), {})[sAbs - sm * measureDivs] = (wType, isHid)

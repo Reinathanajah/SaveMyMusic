@@ -9,7 +9,7 @@ from engine.export.DurationDecomposer import (
     _computeTupletMarks, _decomposeWithMidpoint, computeTokenEffectiveTempo,
 )
 from engine.export.EngravingLayoutPass import (
-    emitMidBarClefsUpTo, reducePedalActionsAtDiv as _reducePedalActionsAtDiv,
+    emitMidBarClefsUpTo, isRestCoveredBySecondary, reducePedalActionsAtDiv as _reducePedalActionsAtDiv,
     resolveChordArticulation, resolveMultiVoiceStemAndSlur, resolveTokenTupletStyle,
 )
 from engine.export.HarmonicPitchSpeller import spellMeasurePlan
@@ -95,6 +95,7 @@ class _MeasureEmitContext:
     wedgeStaffNum: int | None = None
     hideFillerRests: bool = False
     multiVoiceOverlaps: list[tuple[int, int]] = field(default_factory=list)
+    secActiveSpans: list[tuple[int, int]] = field(default_factory=list)
     measureOnsetDivs: set[int] = field(default_factory=set)
     accidentalState: dict[tuple[int | None, str, int], int] = field(default_factory=dict)
     spelledByTok: dict[int, list[tuple[str, int, int]]] = field(default_factory=dict)
@@ -312,27 +313,26 @@ def _resolveSlurTransition(ctx: _MeasureEmitContext, art: str, plan: list[tuple]
         return False, False
     isOpen = ctx.slurState[0]
     if art == "legato" and not isOpen:
-        ctx.slurState[0] = True
-        return True, False
+        ctx.slurState[0] = True; return True, False
     if not isOpen or art == "legato":
         return False, False
-    if art == "staccato" and any(not p[0] and p[10] and not p[10][0][8] for p in plan):
-        _closeOpenSlurBeforeRest(ctx, plan)
-        return False, False
-    ctx.slurState[0] = False
-    return False, True
+    if art in ("staccato", "staccatissimo") and any(not p[0] and p[10] and not p[10][0][8] for p in plan):
+        _closeOpenSlurBeforeRest(ctx, plan); return False, False
+    ctx.slurState[0] = False; return False, True
 
 
-def _resolveLeadDynAndSlur(
-    ctx: _MeasureEmitContext, lead: _MeasureEvent, plan: list[tuple],
-) -> tuple[str | None, bool, bool]:
+def _resolveLeadDynAndSlur(ctx: _MeasureEmitContext, chordGroup: list[_MeasureEvent], plan: list[tuple]) -> tuple[str | None, bool, bool]:
+    lead = chordGroup[0]
     if lead[8] or lead[3]:
         return None, False, False
     emitDyn: str | None = None
     if ctx.emitDynamics and ctx.dynState is not None and lead[5] in _VALID_DYNAMICS and ctx.dynState[0] != lead[5]:
-        emitDyn = lead[5]
-        ctx.dynState[0] = lead[5]
-    slurStart, slurStop = _resolveSlurTransition(ctx, lead[6], plan)
+        emitDyn = lead[5]; ctx.dynState[0] = lead[5]
+    chordArt = resolveChordArticulation(chordGroup) if len(chordGroup) > 1 else str(lead[6])
+    slurArt = chordArt if chordArt in ("staccato", "staccatissimo") else (
+        "legato" if any(str(ev[6]) == "legato" for ev in chordGroup) else str(lead[6])
+    )
+    slurStart, slurStop = _resolveSlurTransition(ctx, slurArt, plan)
     return emitDyn, slurStart, slurStop
 
 
@@ -401,7 +401,7 @@ def _buildVoicePlan(ctx: _MeasureEmitContext, events: list[_MeasureEvent]) -> tu
             idx = j
             continue
 
-        emitDyn, slStart, slStop = _resolveLeadDynAndSlur(ctx, chordGroup[0], plan)
+        emitDyn, slStart, slStop = _resolveLeadDynAndSlur(ctx, chordGroup, plan)
         allowFromPrev, allowToNext = (cursor == 0), ((cursor + dur) >= ctx.measureDivs)
         chunks = _decomposeWithMidpoint(cursor, dur, ctx.measureDivs, ctx.timeSigNum, ctx.timeSigDen, isRest=False)
         for cIdx, (cDivs, cType, cDots, isTrip, tNorm) in enumerate(chunks):
@@ -470,10 +470,11 @@ def _emitPlannedToken(
     tokBeams = beamMap[tokIdx]
     tPlace, tShow = resolveTokenTupletStyle(
         ctx.staffNum, ctx.divisions, ctx.sharedTupletBeats, ctx.tupletSimileState,
-        isRest, isTrip, tMark, tokPosDiv, tokBeams, tAct, tNor,
+        isRest, isTrip, tMark, tokPosDiv, tokBeams, tAct, tNor, plan=plan, tokIdx=tokIdx, tupletMarks=tupletMarks,
     )
     if isRest:
-        _appendNoteElement(ctx.measureEl, None, cDivs, cType, cDots, ctx.voice, isTriplet=isTrip, tripletNormalType=tNorm, tupletMark=tMark, tupletActual=tAct, tupletNormal=tNor, fermata=isFermTok, staffNum=ctx.staffNum, tupletPlacement=tPlace, tupletShowNumber=tShow, hideRest=ctx.hideFillerRests)
+        hideThisRest = ctx.hideFillerRests or isRestCoveredBySecondary(tokPosDiv, cDivs, ctx.secActiveSpans)
+        _appendNoteElement(ctx.measureEl, None, cDivs, cType, cDots, ctx.voice, isTriplet=isTrip, tripletNormalType=tNorm, tupletMark=tMark, tupletActual=tAct, tupletNormal=tNor, fermata=isFermTok, staffNum=ctx.staffNum, tupletPlacement=tPlace, tupletShowNumber=tShow, hideRest=hideThisRest)
         return
     _emitChordNotes(ctx, tokIdx, tokPosDiv, cDivs, cType, cDots, isTrip, tMark, tNorm, tAct, tNor, tokBeams, isFermTok, tPlace, tShow, chordSpecs)
 
@@ -514,9 +515,8 @@ def _emitVoiceMeasure(
     tupletSimileState: list[object] | None = None, wedgeStaffNum: int | None = None,
     accidentalState: dict[tuple[int | None, str, int], int] | None = None,
     hideFillerRests: bool = False, multiVoiceOverlaps: list[tuple[int, int]] | None = None,
-    softDnaSummary: object | None = None,
-    activeWedgeHidden: list[bool | None] | None = None,
-    measureOnsetDivs: set[int] | None = None,
+    softDnaSummary: object | None = None, activeWedgeHidden: list[bool | None] | None = None,
+    measureOnsetDivs: set[int] | None = None, secActiveSpans: list[tuple[int, int]] | None = None,
 ) -> None:
     _validateMeasureGrid(measureDivs, divisions)
     ctx = _MeasureEmitContext(
@@ -532,12 +532,11 @@ def _emitVoiceMeasure(
         sharedTupletBeats=set() if sharedTupletBeats is None else sharedTupletBeats, tupletSimileState=tupletSimileState,
         wedgeStaffNum=(staffNum if wedgeStaffNum is None else wedgeStaffNum),
         hideFillerRests=hideFillerRests, multiVoiceOverlaps=[] if multiVoiceOverlaps is None else multiVoiceOverlaps,
-        measureOnsetDivs=set() if measureOnsetDivs is None else measureOnsetDivs,
-        accidentalState=_d(accidentalState),
+        secActiveSpans=[] if secActiveSpans is None else secActiveSpans,
+        measureOnsetDivs=set() if measureOnsetDivs is None else measureOnsetDivs, accidentalState=_d(accidentalState),
     )
     if not events:
-        _emitEmptyVoiceMeasure(ctx)
-        return
+        _emitEmptyVoiceMeasure(ctx); return
     emittedTokens, plan = _buildVoicePlan(ctx, events)
     ctx.spelledByTok = spellMeasurePlan(plan, keyFifths=ctx.keyFifths, keyMode=ctx.keyMode, softDnaSummary=softDnaSummary)
     beamMap = computeMeasureBeams(emittedTokens, timeSigNum=timeSigNum, timeSigDen=timeSigDen, divisions=divisions)

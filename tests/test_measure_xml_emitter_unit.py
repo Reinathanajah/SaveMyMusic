@@ -152,9 +152,10 @@ def test_fx166_3_red_vs_black_safety_slur_tie_no_mutation_and_guards() -> None:
     pitchedNotes = [n for n in mRed.findall("note") if n.find("pitch") is not None]
     assert pitchedNotes[0].attrib.get("color") is None, "Advisory red note overwrote real black note at same pitch!"
     # Red note at div 24..48 must NOT receive a slur stop (Track-A/B slur symmetry)
-    for n in pitchedNotes:
-        if n.attrib.get("color") == "#CC0000":
-            assert n.find(".//notations/slur") is None, f"Advisory red note received illegal slur: {ET.tostring(n, 'unicode')}"
+    redNotes = [n for n in pitchedNotes if n.attrib.get("color") == "#CC0000"]
+    assert len(redNotes) == 1, f"Expected 1 advisory red note, got {len(redNotes)}"
+    for n in redNotes:
+        assert n.find(".//notations/slur") is None, f"Advisory red note received illegal slur: {ET.tostring(n, 'unicode')}"
 
     # (b) Slur stop on a multi-chunk tied note (dur=60 -> 48+12) MUST sit on the FINAL chunk (not chunk 0!)
     #     AND staccato MUST NOT be attached to the first chunk of a tied note!
@@ -175,7 +176,9 @@ def test_fx166_3_red_vs_black_safety_slur_tie_no_mutation_and_guards() -> None:
     assert cChunks[-1].find(".//notations/slur[@type='stop']") is not None, "Slur stop missing on final chunk of tied note!"
 
     dChunks = [n for n in mTieSlur.findall("note") if n.findtext("./pitch/step") == "D"]
-    assert all(n.find(".//notations/articulations/staccato") is None for n in dChunks if any(t.attrib.get("type") == "start" for t in n.findall("tie"))), (
+    dTieStarts = [n for n in dChunks if any(t.attrib.get("type") == "start" for t in n.findall("tie"))]
+    assert len(dTieStarts) >= 1, "Expected tied-start D chunk"
+    assert all(n.find(".//notations/articulations/staccato") is None for n in dTieStarts), (
         "Staccato attached to tied-start chunk!"
     )
 
@@ -233,23 +236,17 @@ def test_rf2b4_42_43_no_rest_slur_stop_red_bar_boundary_and_empty_tuplet_rest(tm
         if nEl.find("rest") is not None:
             assert nEl.find(".//notations/slur") is None, "Slur tag attached to <rest/>!"
 
-    # RF2B4-43: Empty voice measure split at div=8 (triplet boundary) must keep <time-modification> on div=8 rest!
+    # Empty voice measure with mid-bar wedge stop at div=8 uses <offset>8</offset> + clean whole-measure rest (no triplet rest shatter)
     mEmptyTrip = ET.Element("measure", number="2")
     _emitVoiceMeasure(
         mEmptyTrip, events=[], measureDivs=96, voice=1, divisions=24,
         wedgeStops={8: False}, staffNum=2,
     )
     rests = mEmptyTrip.findall("note")
-    assert sum(int(r.findtext("duration") or "0") for r in rests) == 96
-    div8Rests = [r for r in rests if int(r.findtext("duration") or "0") == 8]
-    assert len(div8Rests) >= 1, f"Expected div=8 rest chunk: {ET.tostring(mEmptyTrip, 'unicode')}"
-    for r8 in div8Rests:
-        tm = r8.find("time-modification")
-        assert tm is not None and tm.findtext("actual-notes") == "3" and tm.findtext("normal-notes") == "2", (
-            f"div=8 rest lost <time-modification>: {ET.tostring(r8, 'unicode')}"
-        )
-    tups = [t.attrib["type"] for t in mEmptyTrip.findall(".//tuplet")]
-    assert tups == ["start", "stop"], f"Unbalanced tuplet marks on empty measure rest: {tups}"
+    assert len(rests) == 1 and sum(int(r.findtext("duration") or "0") for r in rests) == 96
+    assert rests[0].find("rest") is not None and rests[0].find("rest").attrib.get("measure") == "yes"
+    wDirs = [d for d in mEmptyTrip.findall("direction") if d.find(".//wedge[@type='stop']") is not None]
+    assert len(wDirs) == 1 and wDirs[0].findtext("offset") == "8"
 
 
 def test_rf2b4_59_mid_note_and_empty_bar_pedals_emit_negative_offset_and_whole_rest() -> None:
@@ -383,7 +380,7 @@ def test_cp3a_zero_gap_touching_transient_fz_fp_and_tie_slur_clash() -> None:
     assert seqKinds.index("w:stop") < seqKinds.index("w:diminuendo"), f"0-div touching wedge order inverted: {seqKinds}"
     assert "d:fz" in seqKinds and "d:fp" in seqKinds, f"Transient fz/fp missing from MusicXML: {seqKinds}"
     assert dynState[0] == "f", f"Transient fp/fz corrupted dynState: {dynState}"
-    assert lastPlaybackDyn[0] in ("f", "ff", "mf"), f"Transient fp/fz corrupted lastPlaybackDyn: {lastPlaybackDyn}"
+    assert lastPlaybackDyn[0] == "p", f"Transient fp at div 72 did not lower lastPlaybackDyn to 'p': {lastPlaybackDyn}"
     assert activeWedge[0] is False
 
     # E7:tie_slur_clash fix: multi-chunk legato note [0..60] (48+12) starting a slur MUST NOT collide with tie="start" on chunk 0
@@ -398,7 +395,10 @@ def test_cp3a_zero_gap_touching_transient_fz_fp_and_tie_slur_clash() -> None:
         slurState=slurState,
         staffNum=1,
     )
-    fSharpChunks = [n for n in mClash.findall("note") if n.findtext("./pitch/step") == "F" and n.findtext("./pitch/alter") == "1"]
+    fSharpChunks = [
+        n for n in mClash.findall("note")
+        if (n.findtext("./pitch/step"), n.findtext("./pitch/alter")) in {("F", "1"), ("G", "-1")}
+    ]
     assert len(fSharpChunks) >= 2
     assert fSharpChunks[0].find(".//notations/slur[@type='start']") is None, (
         f"E7:tie_slur_clash on chunk 0 (tie=start + slur=start): {ET.tostring(fSharpChunks[0], 'unicode')}"

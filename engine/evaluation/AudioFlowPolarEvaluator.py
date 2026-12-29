@@ -327,10 +327,22 @@ def _firstStrongAcPeak(ac: np.ndarray, loLag: int, hiLag: int) -> tuple[float, f
     peakVal = float(np.max(sl)) if sl.size else 0.0
     if peakVal <= 0.05:
         return None
+    bestLag = float(loLag + int(np.argmax(sl)))
     for idx in range(1, len(sl) - 1):
-        if sl[idx] >= 0.80 * peakVal and sl[idx] >= sl[idx - 1] and sl[idx] >= sl[idx + 1]:
-            return float(loLag + idx), peakVal
-    return float(loLag + int(np.argmax(sl))), peakVal
+        candLag = float(loLag + idx)
+        if candLag >= 0.65 * bestLag:
+            break
+        ratio = bestLag / candLag
+        kMult = round(ratio)
+        if (
+            kMult >= 2
+            and abs(ratio - float(kMult)) <= 0.08 * float(kMult)
+            and sl[idx] >= 0.80 * peakVal
+            and sl[idx] >= sl[idx - 1]
+            and sl[idx] >= sl[idx + 1]
+        ):
+            return candLag, peakVal
+    return bestLag, peakVal
 
 
 def _estimateAcousticTempoAxis(

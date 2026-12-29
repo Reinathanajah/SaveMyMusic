@@ -414,12 +414,6 @@ def solveMusesoundsInverseBeatDynamics(
     )
 
 
-def _blendAnchoredNorm(val: float, pLo: float, span: float, trust: float, absLo: float, absSpan: float) -> float:
-    rel = float(np.clip((val - pLo) / span, 0.0, 1.0))
-    ab = float(np.clip((val - absLo) / absSpan, 0.0, 1.0))
-    return (1.0 - trust) * ab + trust * rel
-
-
 def _barCombinedRank(rmsN: float, velN: float, noteCount: int, mI: int, nBars: int, maxRank: float) -> float:
     isPeak = noteCount > 0 and (mI == nBars - 1 or (mI >= 1 and rmsN < velN - 0.25))
     comb = (0.35 * rmsN + 0.65 * velN) if isPeak else (0.58 * rmsN + 0.42 * velN)
@@ -447,24 +441,26 @@ def _computeRawPrintedRanks(
     activeMask = np.asarray(barNoteCounts[:nBars]) > 0
     activeRms = barRmsDb[:nBars][activeMask]
     rmsSrc = activeRms if len(activeRms) >= 2 else barRmsDb[:nBars]
-    rmsP10, rmsP95 = float(np.percentile(rmsSrc, 10)), float(np.percentile(rmsSrc, 95))
-    rmsTrust, rmsSpan = float(np.clip((rmsP95 - rmsP10 - 6.0) / 18.0, 0.0, 1.0)), max(3.0, rmsP95 - rmsP10)
+    rmsP95 = float(np.percentile(rmsSrc, 95))
 
     activeVels = barPeakVel[:nBars][activeMask]
-    velP03, velP95 = (
-        (float(np.percentile(activeVels, 3)), float(np.percentile(activeVels, 95)))
+    velP95 = (
+        float(np.percentile(activeVels, 95))
         if len(activeVels) >= 4
-        else (42.0, 112.0)
+        else (float(np.max(activeVels)) if len(activeVels) else 96.0)
     )
-    velTrust, velSpan = float(np.clip((velP95 - velP03 - 15.0) / 50.0, 0.0, 1.0)), max(12.0, velP95 - velP03)
     isQuietTrack = rmsP95 < -28.0
-    if isQuietTrack:
-        velTrust *= float(np.clip((rmsP95 + 38.0) / 10.0, 0.0, 1.0))
+    velTopN = float(np.clip((velP95 - 34.0) / 72.0, 0.15, 0.98))
+    absTopN = float(np.clip((rmsP95 + 48.0) / 36.0, 0.0, 1.0))
+    topRmsN = min(velTopN, absTopN) if isQuietTrack else max(velTopN, 0.55 * velTopN + 0.45 * absTopN)
+    fullDbRange = 2.1 * maxRank
 
     rawRanks = np.zeros(nBars, dtype=np.float64)
     for mI in range(nBars):
-        rmsN = _blendAnchoredNorm(float(barRmsDb[mI]), rmsP10, rmsSpan, rmsTrust, -48.0, 36.0)
-        velN = _blendAnchoredNorm(float(barPeakVel[mI]), velP03, velSpan, velTrust, 24.0, 96.0)
+        rmsN = float(np.clip(topRmsN - max(0.0, rmsP95 - float(barRmsDb[mI])) / fullDbRange, 0.0, 1.0))
+        velN = float(np.clip((float(barPeakVel[mI]) - 34.0) / 72.0, 0.0, 1.0))
+        if isQuietTrack:
+            velN = min(velN, rmsN + 0.12)
         rank = _barCombinedRank(rmsN, velN, barNoteCounts[mI], mI, nBars, maxRank)
         if isQuietTrack:
             absCeil = float(np.clip((float(barRmsDb[mI]) + 46.0) / 5.0 + 1.5, 1.0, maxRank))

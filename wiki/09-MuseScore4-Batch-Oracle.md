@@ -1,36 +1,35 @@
-# 09. MuseScore 4 Batch Oracle
+# 09. MuseScore 4 Batch Oracle & Probe XML Generator
 
-> Headless single-invocation `MuseScore4.exe -j batch.json` synthesis and chromatic calibration driver.
+> Headless single-invocation `MuseScore4.exe -j batch.json` synthesis driver (`MuseScoreOracle.py`) and deterministic calibration probe XML builder (`OracleProbeXml.py`).
 
 ## Headless Batch Rendering Architecture
 
-Launching MuseScore 4 once per note or once per measure would incur massive Qt/MuseSounds startup latency (`~5-8 seconds` per process). `engine/calibration/MuseScoreOracle.py` eliminates this overhead using MuseScore 4's native JSON batch queue (`MuseScore4.exe -j batch.json`), rendering dozens of probe scores or dirty-slice MusicXML files inside **one single process invocation**.
+Launching MuseScore 4 concurrently on Windows triggers Qt single-instance IPC contention and `~5-8 s` cold-start overhead per process. `engine/calibration/MuseScoreOracle.py` paired with `engine/calibration/OracleProbeXml.py` eliminates both hazards using MuseScore 4's native JSON batch queue (`MuseScore4.exe -j batch.json`):
 
 ```mermaid
 flowchart LR
-  P["InstrumentationPreset"] --> XML["buildCalibrationProbeMusicxml (1 score per instrument x dynamic)"]
+  P["InstrumentationPreset"] --> XML["OracleProbeXml.py (build probe MusicXML + validate WAV)"]
   XML --> BJ["batch.json job list"]
   BJ --> MS4["MuseScore4.exe -j batch.json (MuseSounds Core)"]
   MS4 --> WAV["Probe WAV renders"]
   WAV --> COD["Optional Forward Codec (social_lossy_mix / opus128)"]
-  COD --> TPL["OracleTemplates extraction + DeTailStore SQLite"]
+  COD --> TPL["OracleTemplates extraction + 264-bin DeTailStore SQLite"]
 ```
 
 ## Calibration Workflows
 
-1. **`calibratePreset`**: Standard single-dynamic (`mf`) calibration across all instruments in a preset with configurable chromatic `pitchStepSemitones` (`1` = full chromatic, `2-3` = fast probe + automatic shifted-CQT chromatic interpolation).
-2. **`calibratePresetMultiDynamic`**: Full 3-dynamic (`p`, `mf`, `f`) MuseSounds Core calibration storing both lossless (`p`, `mf`, `f`) and lossy (`p@social_lossy_mix`, `mf@social_lossy_mix`, `f@social_lossy_mix`) layers plus the oracle's own measured `syn_tuning_bins` metadata.
-3. **`runMusescoreBatch`**: Generic fault-tolerant batch runner shared by Calibration, RopeTree dirty-slice evaluation, Dual-Clock Bus outer verification, and MusicXML-to-`.mscz` export.
+1. **`OracleProbeXml.py`**: Generates deterministic probe MusicXML files across chromatic instrument ranges (`_resolveProbePitches`, `_appendProbeSetupAttributes`) and enforces strict post-render WAV integrity (`_validateRenderedOutput`).
+2. **`MuseScoreOracle.py`**: Orchestrates `calibratePreset`, `calibratePresetMultiDynamic` (`p`, `mf`, `f` + lossy codec profiles + `syn_tuning_bins` measurement), and fault-tolerant `runMusescoreBatch` shared across Calibration, RopeTree, Dual-Clock Bus outer verification, Closed-Loop RMS, and `.mscz` export.
 
 ## Mathematical Formulations & Single-Invocation Batch Oracle
 
-`MuseScoreOracle.py` eliminates Qt/MuseSounds cold-start overhead (`T_boot ~ 6s`) by packing `M` instrument-dynamic probe scores into a **single headless `MuseScore4.exe -j batch.json` call**. Total calibration runtime scales as:
+`MuseScoreOracle.py` and `OracleProbeXml.py` eliminate Qt/MuseSounds cold-start overhead (`T_boot ~ 6 s`) and Windows single-instance Qt IPC contention by packing `M` probe scores or dirty-slice MusicXML renders into **one headless `MuseScore4.exe -j batch.json` invocation**:
 
 $$
 T_{\text{batch}}(M) = T_{\text{boot}} + \sum_{j=1}^{M} T_{\text{render}}(j) \ll M \cdot T_{\text{boot}} + \sum_{j=1}^{M} T_{\text{render}}(j)
 $$
 
-- **Deterministic Probe Grid Timing**: Each chromatic probe pitch `p` occupies one measure of `noteBeats` sustain plus `tailRestBeats` release at tempo `bpm`:
+- **Deterministic Probe Grid Timing (`OracleProbeXml.py`)**: Each chromatic probe pitch `p` occupies one measure of `noteBeats` sustain plus `tailRestBeats` release at tempo `bpm`, validated strictly via `_validateRenderedOutput` (`> 44 bytes` finite WAV):
 
 $$
 t_{\text{start}}(i) = i \cdot \frac{60}{\texttt{bpm}} (\texttt{noteBeats} + \texttt{tailRestBeats}), \qquad t_{\text{off}}(i) = t_{\text{start}}(i) + \frac{60}{\texttt{bpm}} \cdot \texttt{noteBeats}
@@ -39,9 +38,9 @@ $$
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
-- **Owned Tree Nodes**: `2` module(s) (`MuseScoreOracle.py, __init__.py`)
-- **Graphify Community Membership**: `Community 40`, `Community 66`, `Community 178`
-- **Live AST Footprint**: `13` Graphify symbol nodes, `277` incident edges, **`0` circular imports**
+- **Owned Tree Nodes**: `3` module(s) (`MuseScoreOracle.py, OracleProbeXml.py, __init__.py`)
+- **Graphify Community Membership**: `Community 68`, `Community 148`, `Community 178`, `Community 218`
+- **Live AST Footprint**: `22` Graphify symbol nodes, `334` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -57,15 +56,16 @@ flowchart LR
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_calibration_MuseScoreOracle_py["MuseScoreOracle.py"]
+    OW_engine_calibration_OracleProbeXml_py["OracleProbeXml.py"]
     OW_engine_calibration___init___py["__init__.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
+    DN_engine_Schema_py["Schema.py (17)"]
     DN_engine_Config_py["Config.py (15)"]
-    DN_engine_calibration_OracleProbeXml_py["OracleProbeXml.py (15)"]
-    DN_engine_Schema_py["Schema.py (12)"]
     DN_engine_calibration_DeTailStore_py["DeTailStore.py (11)"]
-    DN_engine_calibration_OracleTemplates_py["OracleTemplates.py (7)"]
+    DN_engine_calibration_OracleTemplates_py["OracleTemplates.py (10)"]
     DN_engine_ingress_CodecProfile_py["CodecProfile.py (5)"]
+    DN_engine_spectral_CQTNMF_py["CQTNMF.py (5)"]
   end
   UP_engine_export_MusicXMLWriter_py --> OW_engine_calibration_MuseScoreOracle_py
   OW_engine_calibration___init___py --> OW_engine_calibration_MuseScoreOracle_py
@@ -75,11 +75,14 @@ flowchart LR
   UP_engine_ropetree_HybridRefiner_py --> OW_engine_calibration_MuseScoreOracle_py
   UP_engine_PipelineFrontend_py --> OW_engine_calibration_MuseScoreOracle_py
   OW_engine_calibration_MuseScoreOracle_py --> DN_engine_Config_py
-  OW_engine_calibration_MuseScoreOracle_py --> DN_engine_calibration_OracleProbeXml_py
   OW_engine_calibration_MuseScoreOracle_py --> DN_engine_Schema_py
   OW_engine_calibration_MuseScoreOracle_py --> DN_engine_calibration_DeTailStore_py
   OW_engine_calibration_MuseScoreOracle_py --> DN_engine_calibration_OracleTemplates_py
+  OW_engine_calibration_MuseScoreOracle_py --> DN_engine_spectral_CQTNMF_py
   OW_engine_calibration_MuseScoreOracle_py --> DN_engine_ingress_CodecProfile_py
+  OW_engine_calibration_MuseScoreOracle_py --> OW_engine_calibration_OracleProbeXml_py
+  OW_engine_calibration_OracleProbeXml_py --> DN_engine_Schema_py
+  OW_engine_calibration_OracleProbeXml_py --> DN_engine_calibration_OracleTemplates_py
 ```
 
 ### Upstream Callers & Importers (`engine/`)
@@ -101,14 +104,13 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
+| `engine/Schema.py` | `17` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/Config.py` | `15` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `engine/calibration/OracleProbeXml.py` | `15` | [01-Architecture-Overview](01-Architecture-Overview.md) |
-| `engine/Schema.py` | `12` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/calibration/DeTailStore.py` | `11` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
-| `engine/calibration/OracleTemplates.py` | `7` | [10-Oracle-Templates-And-Shifted-CQT](10-Oracle-Templates-And-Shifted-CQT.md) |
+| `engine/calibration/OracleTemplates.py` | `10` | [10-Oracle-Templates-And-Shifted-CQT](10-Oracle-Templates-And-Shifted-CQT.md) |
 | `engine/ingress/CodecProfile.py` | `5` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
 | `engine/spectral/CQTNMF.py` | `5` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
-| `engine/calibration/DeTailBasis.py` | `2` | [01-Architecture-Overview](01-Architecture-Overview.md) |
+| `engine/calibration/DeTailBasis.py` | `2` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/calibration/VoiceAllocator.py` | `2` | [12-Voice-Allocator-And-Counterpoint-Splitting](12-Voice-Allocator-And-Counterpoint-Splitting.md) |
 
 ### Verifying Test Suites (`tests/`)
@@ -141,8 +143,9 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/calibration/MuseScoreOracle.py` | `engine.calibration.MuseScoreOracle` | `413` | `13` | `C66` | `268` | `1` | `0` | `4` / `7` |
-| `engine/calibration/__init__.py` | `engine.calibration` | `19` | `0` | `C66` | `9` | `0` | `0` | `0` / `0` |
+| `engine/calibration/MuseScoreOracle.py` | `engine.calibration.MuseScoreOracle` | `413` | `13` | `C148` | `268` | `1` | `0` | `4` / `7` |
+| `engine/calibration/OracleProbeXml.py` | `engine.calibration.OracleProbeXml` | `200` | `10` | `C148` | `57` | `4` | `0` | `1` / `7` |
+| `engine/calibration/__init__.py` | `engine.calibration` | `19` | `0` | `C148` | `9` | `0` | `0` | `0` / `0` |
 
 ### `engine/calibration/MuseScoreOracle.py`
 
@@ -167,6 +170,30 @@ flowchart LR
 | `_prepareMultiDynamicJobs` | internal | `L288` | `6` | `(preset, dynamics, step, baseKcfg, pitchesByInstrument, tmp) -> tuple[list[tuple[Path, Path]...` | - |
 | `_saveCalibratedCodecWeights` | internal | `L319` | `11` | `(store, presetName, codecProfiles, socialEntries, ccfg) -> None` | - |
 | `calibratePresetMultiDynamic` | **public** | `L351` | `10` | `(preset, store, dynamics, codecProfiles, cqtCfg, calCfg, musescorePath, ffmpegPath, pitchesB...` | Calibrate every instrument in `preset` across dynamic layers onto canonical A4=440 CQT grid. |
+
+### `engine/calibration/OracleProbeXml.py`
+
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_BEAT_TYPE_MAP` | `L13` | `{1: ('quarter', False), 2: ('half', False), 3: ('half', True), 4: ('whole', False)}` |
+| `_DYNAMIC_MIDI_VEL` | `L19` | `{'ppp': 24, 'pp': 40, 'p': 54, 'mp': 70, 'mf': 86, 'f': 112, 'ff': 118, 'fff': 127}` |
+| `DEFAULT_MS4_BATCH_TIMEOUT_SEC` | `L22` | `300` |
+| `DEFAULT_MS4_CONVERT_TIMEOUT_SEC` | `L23` | `120` |
+
+#### All Functions (Public API + Internal Helpers)
+
+| Function | Visibility | Line | CC | Signature | Summary |
+|---|---|---:|---:|---|---|
+| `_sanitizeFilenameToken` | internal | `L26` | `2` | `(token) -> str` | - |
+| `_validateTimeoutSec` | internal | `L31` | `3` | `(timeoutSec) -> float` | - |
+| `_resolveProbePitches` | internal | `L38` | `7` | `(inst, step, pitchesByInstrument) -> tuple[list[int], list[int]]` | - |
+| `_appendDurationAndType` | internal | `L57` | `3` | `(el, beats, divisions) -> None` | - |
+| `_appendProbeSetupAttributes` | internal | `L68` | `2` | `(measure, divisions, beatsPerMeasure, instrument, bpm, dynamic, transposeSemitones) -> None` | - |
+| `_validateProbeInputs` | internal | `L109` | `9` | `(pitches, bpm, noteBeats, tailRestBeats, dynamic) -> None` | - |
+| `buildCalibrationProbeMusicxml` | **public** | `L122` | `8` | `(instrument, pitches, bpm, noteBeats, tailRestBeats, dynamic) -> str` | Build a MusicXML 4.0 multi-measure probe score (1 pitch + release tail per measure). |
+| `_validateRenderedOutput` | internal | `L176` | `10` | `(dst) -> str \| None` | - |
 
 ### `engine/calibration/__init__.py`
 

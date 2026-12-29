@@ -318,4 +318,5 @@ def test_cp4d_w8_t2_mscx_hairpin_patcher_baseline_clearance_and_multisystem(tmp_
         outMscx = ET.fromstring(zin.read("score.mscx"))
     assert "<snapToDynamics>1</snapToDynamics>" in mss
     assert "<dynamicsHairpinsAutoCenterOnGrandStaff>1</dynamicsHairpinsAutoCenterOnGrandStaff>" in mss
-    assert all(off.attrib.get("y") == "0" for off in outMscx.findall(".//HairPin/Segment/offset"))
+    hpOffs = outMscx.findall(".//HairPin/Segment/offset")
+    assert len(hpOffs) >= 2 and all(off.attrib.get("y") == "0" for off in hpOffs)

@@ -1,37 +1,28 @@
-# 39. Bus Inner Krasnoselskii-Mann (I/2) Fixed-Point Solver
+# 39. Bus Inner Krasnoselskii-Mann (`I/2`) Solver, Gram Blocks & Bus Feature Extract
 
-> Contractive non-oscillatory inner fixed-point solver (`BusInnerSolver.py`) executing in under 50 ms/bar on CPU.
+> Contractive inner fixed-point solver (`BusInnerSolver.py`), Gram-block normal solver (`BusGramSolver.py`), and per-note physical bus telemetry + self-supervised targets (`BusFeatureExtract.py`).
 
-## Why Krasnoselskii-Mann Damping ($\lambda = 0.5$)?
+## Three-Module Fast Inner Clock Stack
 
-Undamped Gauss-Seidel or alternating projection updates ($\lambda = 1.0$) on overlapping polyphonic templates can oscillate between competing chord voicings or shared harmonics. `engine/synthesis/BusInnerSolver.py` applies a **Krasnoselskii-Mann averaged fixed-point operator**:
+1. **`engine/synthesis/BusGramSolver.py`**: Constructs weighted Gram blocks (`_buildGramBlocks`) and executes averaged Krasnoselskii-Mann `I/2` steps (`_kmGramStep`) guaranteeing non-oscillatory descent (`monotonicBarsRatio = 1.0`).
+2. **`engine/synthesis/BusInnerSolver.py`**: Orchestrates `runInnerFastBusBar`, optional 1-DOF smooth EQ tilt (`_maybeApplyEqTilt`), and Pass-1 frozen nuisance capture (`captureFrozenBarNuisance`) for `StateTensor.busBaseline`.
+3. **`engine/synthesis/BusFeatureExtract.py`**: Extracts `BUS_NOTE_FEAT_DIM` physical features per note (including `HotSpectralDB.pitchSteadyMagH1` steady-state bass comb lift for `MIDI 21..53`, `P4D-22`) and self-supervised keep/prune targets (`computeBusSelfSupervisedTargets`) ready for Domain-1 bidirectional GPU coupling (`B-H4`).
 
-$$
-x^{(k+1)} = (1 - \lambda) x^{(k)} + \lambda T\!\left(x^{(k)}\right), \quad \lambda \in (0, 1), \text{ default } \lambda = 0.5
-$$
+## Mathematical Formulations & Krasnoselskii-Mann `I/2` Gram Solver + Physical Bus Features
 
-By the Krasnoselskii-Mann fixed-point theorem for nonexpansive operators $T$, half-averaging ($I/2$) guarantees **asymptotic regularity** $\|x^{(k+1)} - x^{(k)}\| \to 0$ and eliminates 2-cycle oscillation on densely voiced piano chords and reverberant passages.
-
-## Performance & Convergence Guarantees
-
-- Operates strictly on precomputed `HotSpectralDB` float64 slices and unit templates in RAM (`< 50 ms/bar` on CPU).
-- Clean bars whose initial weighted CQT residual already sits below `cleanFreezeResidual` are frozen immediately (`0` inner iterations), focusing CPU budget exclusively on dirty bars.
-
-## Mathematical Formulations & Krasnoselskii-Mann `I/2` Fixed-Point Solver
-
-`BusInnerSolver.py` solves the per-bar continuous amplitude state vector `s in R_+^N` using **Krasnoselskii-Mann `I/2` averaged non-expansive iteration** (`dampingLambda = 0.5`), guaranteeing **strict monotonic convergence** (`monotonicBarsRatio = 1.0`) without undamped oscillation:
+`BusInnerSolver.py` and `BusGramSolver.py` solve the per-bar continuous amplitude state vector `s in R_+^N` via **Gram-block Krasnoselskii-Mann `I/2` averaged non-expansive iteration** (`dampingLambda = 0.5`), guaranteeing strict monotonic convergence (`monotonicBarsRatio = 1.0`) without 2-cycle oscillation:
 
 $$
 \mathbf{s}^{(k+1)} = (1 - \lambda)\, \mathbf{s}^{(k)} + \lambda \, \Pi_{[0, s_{\max}]}\!\Big( \mathbf{s}^{(k)} - \gamma \nabla_{\mathbf{s}} \mathcal{L}_m(\mathbf{s}^{(k)}) \Big), \qquad \lambda = \frac{1}{2}
 $$
 
-- **Physical Bus Telemetry (`BusFeatureExtract.py`)**: Extracts `BUS_NOTE_FEAT_DIM` finite per-note physical features (polar coherence, nominal residual drop, dry/hall attribution ratio, and `soft_keep_prob` in `[0, 1]`) for every bar.
+- **Physical Bus Telemetry (`BusFeatureExtract.py`, `P4D-22`)**: Extracts `BUS_NOTE_FEAT_DIM` finite per-note physical features including `HotSpectralDB.pitchSteadyMagH1` steady-state bass comb lift (`MIDI 21..53`), nominal residual drop, dry/hall attribution ratio, and self-supervised `soft_keep_prob in [0, 1]` targets for Stage-2/3 GPU coupling (`B-H4`).
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `3` module(s) (`BusFeatureExtract.py, BusGramSolver.py, BusInnerSolver.py`)
-- **Graphify Community Membership**: `Community 14`, `Community 17`, `Community 46`, `Community 56`, `Community 101`
+- **Graphify Community Membership**: `Community 86`, `Community 101`
 - **Live AST Footprint**: `26` Graphify symbol nodes, `388` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -92,7 +83,7 @@ flowchart LR
 | `engine/Schema.py` | `16` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/spectral/HotSpectralDB.py` | `12` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/ingress/HallReverb.py` | `10` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
-| `engine/calibration/DeTailBasis.py` | `6` | [01-Architecture-Overview](01-Architecture-Overview.md) |
+| `engine/calibration/DeTailBasis.py` | `6` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/synthesis/BusOuterLoop.py` | `5` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/SchemaBase.py` | `3` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/ingress/CodecProfile.py` | `3` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
@@ -114,8 +105,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/BusFeatureExtract.py` | `engine.synthesis.BusFeatureExtract` | `305` | `14` | `C46` | `126` | `0` | `0` | `4` / `4` |
-| `engine/synthesis/BusGramSolver.py` | `engine.synthesis.BusGramSolver` | `218` | `11` | `C14` | `86` | `0` | `0` | `0` / `7` |
+| `engine/synthesis/BusFeatureExtract.py` | `engine.synthesis.BusFeatureExtract` | `305` | `14` | `C86` | `126` | `0` | `0` | `4` / `4` |
+| `engine/synthesis/BusGramSolver.py` | `engine.synthesis.BusGramSolver` | `218` | `11` | `C101` | `86` | `0` | `0` | `0` / `7` |
 | `engine/synthesis/BusInnerSolver.py` | `engine.synthesis.BusInnerSolver` | `337` | `12` | `C101` | `176` | `0` | `0` | `2` / `7` |
 
 ### `engine/synthesis/BusFeatureExtract.py`

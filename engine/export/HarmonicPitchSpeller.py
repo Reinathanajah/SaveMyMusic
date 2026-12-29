@@ -79,7 +79,7 @@ def _unaryPitchCost(
     if abs(alter) == 1:
         cost += 0.10 + (0.25 if (step, alter) in _WHITE_ENHARMONICS else 0.0)
     elif abs(alter) == 2:
-        cost += 0.65 - dnaBonus
+        cost += 0.85 - dnaBonus
     return cost
 
 
@@ -152,7 +152,10 @@ def _chromaticHalfStepCost(dp: int, dLet: int, prevAlt: int, curAlt: int) -> flo
     if dLet != 0:
         return 3.00
     introduces = (dp > 0 and prevAlt >= 0 and curAlt > prevAlt) or (dp < 0 and prevAlt <= 0 and curAlt < prevAlt)
-    return (0.05 if introduces else 1.65) + dirBias
+    if introduces:
+        return 0.05 + dirBias
+    cancels = (dp < 0 and prevAlt > 0 and curAlt == prevAlt - 1) or (dp > 0 and prevAlt < 0 and curAlt == prevAlt + 1)
+    return (0.65 if cancels else 1.65) + dirBias
 
 
 def _pairTransitionCost(pPrev: int, cPrev: SpellingCand, pCur: int, cCur: SpellingCand) -> float:

@@ -179,17 +179,16 @@ def _isContextualTriplet2(att: list[float], bothBinNbr: bool, hasTripletNbr: boo
 
 def _isCompactSextupletCell(att: list[float]) -> bool:
     cnt = len(att)
-    if cnt not in (3, 4) or att[0] > 0.12:
+    if cnt != 4 or att[0] > 0.12:
         return False
     dts = sorted(att[k + 1] - att[k] for k in range(cnt - 1))
-    mid = len(dts) // 2
-    med = float(dts[mid]) if len(dts) % 2 == 1 else 0.5 * (dts[mid - 1] + dts[mid])
+    med = float(dts[1])
     span = att[-1] - att[0]
-    if not (0.115 <= med <= 0.200 and dts[-1] <= 0.230 and span <= (cnt - 1) * 0.195):
+    if not (0.115 <= med <= 0.195 and dts[-1] <= 0.220 and span <= 0.56):
         return False
     e24 = sum(_snapBeatFractionError(f, 4) for f in att) / float(cnt)
     e16 = sum(_snapBeatFractionError(f, 6) for f in att) / float(cnt)
-    return e24 <= 0.032 and e24 < 0.65 * e16
+    return e24 <= 0.025 and e24 < 0.55 * e16
 
 
 def _detectClearTripletBeats(beatAttacks: list[list[float]]) -> list[bool]:
@@ -276,6 +275,25 @@ def _isMetronomic32ndAttacks(attacks: list[float] | None) -> bool:
     return e32 <= 0.015
 
 
+def _isCleanAlternating32nd(cnt: int, mdt: float, attacks: list[float] | None) -> bool:
+    if cnt != 8 or attacks is None or len(attacks) != 8 or mdt > 0.140:
+        return False
+    e32 = sum(_snapBeatFractionError(f, 3) for f in attacks) / 8.0
+    e24 = sum(_snapBeatFractionError(f, 4) for f in attacks) / 8.0
+    return e32 <= 0.022 and e32 < 0.55 * e24
+
+
+def _isSextupletCtx32ndCandidate(
+    bIdx: int, cnt: int, mdt: float, nAttacks: list[int], attacks: list[float] | None,
+) -> bool:
+    if _isCleanAlternating32nd(cnt, mdt, attacks):
+        return True
+    bothNbr7 = _hasBothDenseNeighbors(bIdx, nAttacks, 7)
+    nbr7 = _hasAnyDenseNeighbor(bIdx, nAttacks, 7)
+    cand = (cnt >= 8 and (mdt <= 0.1255 or (mdt <= 0.128 and nbr7))) or (cnt == 7 and mdt <= 0.115 and bothNbr7)
+    return cand and _isMetronomic32ndAttacks(attacks)
+
+
 def _isGenuine32ndBeat(
     bIdx: int,
     cnt: int,
@@ -292,10 +310,7 @@ def _isGenuine32ndBeat(
     if beatDurs and beatDurs[bIdx] > 1.12 * limitSpb:
         return False
     if inSextupletCtx:
-        bothNbr7 = _hasBothDenseNeighbors(bIdx, nAttacks, 7)
-        nbr7 = _hasAnyDenseNeighbor(bIdx, nAttacks, 7)
-        cand = (cnt >= 8 and (mdt <= 0.1255 or (mdt <= 0.128 and nbr7))) or (cnt == 7 and mdt <= 0.115 and bothNbr7)
-        return cand and _isMetronomic32ndAttacks(attacks)
+        return _isSextupletCtx32ndCandidate(bIdx, cnt, mdt, nAttacks, attacks)
     return (cnt >= 8 and mdt <= 0.142) or (cnt >= 7 and mdt <= 0.128)
 
 
@@ -307,4 +322,4 @@ def _isBinary16thWithGrace(attacks: list[float]) -> bool:
     e24 = sum(_snapBeatFractionError(f, 4) for f in attacks) / 5.0
     minDt = min(attacks[k + 1] - attacks[k] for k in range(4))
     on16 = sum(1 for f in attacks if _snapBeatFractionError(f, 6) <= 0.045)
-    return on16 >= 4 and minDt <= 0.11 and e16 < e24
+    return on16 >= 4 and minDt <= 0.14 and e16 < e24

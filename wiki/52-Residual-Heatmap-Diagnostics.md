@@ -11,10 +11,10 @@ Automated transcription of lossy or reverberant recordings inevitably leaves a s
 
 ## Mathematical Formulations & Per-Measure Confidence & Triage
 
-`ResidualHeatmap.py` maps each measure's **CQT residual** `r_m in [0, 1]` to a **calibrated confidence score** `c_m = 1 - r_m` and triages every measure into `clean`, `review`, or `flagged`:
+`ResidualHeatmap.py` maps each measure's **gain-invariant `264`-bin CQT residual** `r_m in [0, 1]` to a **calibrated confidence score** `c_m = 1 - r_m` and triages every measure into `clean`, `review`, or `flagged` (neural-mode thresholds `0.66 / 0.76`, NMF-mode `0.25 / 0.38`):
 
 $$
-c_m = \text{clip}(1 - r_m, 0, 1), \qquad \text{status}(m) = \begin{cases} \texttt{clean} & r_m < 0.25 \\ \texttt{review} & 0.25 \le r_m < 0.40 \\ \texttt{flagged} & r_m \ge 0.40 \end{cases}
+c_m = \operatorname{clip}(1 - r_m, 0, 1), \qquad \text{status}(m) = \begin{cases} \texttt{clean} & r_m < \tau_{\text{review}} \\ \texttt{review} & \tau_{\text{review}} \le r_m < \tau_{\text{flag}} \\ \texttt{flagged} & r_m \ge \tau_{\text{flag}} \end{cases}
 $$
 
 ## Graphify Tree Observability

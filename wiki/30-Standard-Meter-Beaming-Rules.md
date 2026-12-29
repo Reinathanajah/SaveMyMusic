@@ -15,13 +15,13 @@ Standard orchestral and piano engraving breaks beams strictly at metrical beat b
 
 ## Mathematical Formulations & Metric Beat-Group Beaming
 
-`BeamingRules.py` partitions each measure into **canonical metric beam groups** `G_m` determined by `(timeSigNum, timeSigDen)`:
+`BeamingRules.py` partitions each measure into **canonical metric beam groups** `G_m` determined by `(timeSigNum, timeSigDen)` across simple (`2/4, 3/4, 4/4`), compound (`6/8, 9/8, 12/8`), and additive asymmetric (`5/4, 5/8, 7/8`) meters:
 
 $$
 \text{groupIndex}(q) = \left\lfloor \frac{q}{D_{\text{group}}(\texttt{timeSigNum}, \texttt{timeSigDen})} \right\rfloor
 $$
 
-- **Compound vs Simple Meter**: Compound meters (`6/8`, `9/8`, `12/8`) group by **dotted quarters** (`3` eighths), whereas simple meters (`2/4`, `3/4`, `4/4`) break beams strictly across **half-bar and beat boundaries** so eighth/sixteenth/sextuplet beams stay sight-readable.
+- **Tuplet & Metric Boundary Preservation**: Never beams across half-bar boundaries in `4/4` or across compound dotted-quarter beats in `6/8`/`9/8`, and isolates tuplet beam brackets cleanly by `(tupletKey, groupIndex)`.
 
 ## Graphify Tree Observability
 

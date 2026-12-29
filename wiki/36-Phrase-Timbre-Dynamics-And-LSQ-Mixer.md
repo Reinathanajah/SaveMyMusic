@@ -23,19 +23,19 @@ If symbolic dynamics alone (`g = 1.0`) already match target ensemble loudness wi
 
 ## Mathematical Formulations & Centroid Timbre Dynamics + Regularized LSQ Mixer
 
-`PhraseDynamics.py` and `DynamicMixerSolver.py` resolve **musical dynamic marks** (`pp .. ff`) from **spectral centroid brightness** `C_s` BEFORE solving **global regularized least-squares mixer gains** `g in R^I`:
+`PhraseDynamics.py` and `DynamicMixerSolver.py` resolve **musical dynamic marks** (`pp .. ff`) from **harmonic-comb spectral centroid brightness** `C_s` BEFORE solving **global regularized least-squares mixer gains** `g in R_+^I`:
 
 $$
 \mathbf{g}^* = \arg\min_{\mathbf{g} > 0} \left\{ \left\| \sum_{i=1}^{I} g_i \mathbf{e}_i - \mathbf{e}_{\text{obs}} \right\|_2^2 + \lambda_{\text{reg}} \|\mathbf{g} - \mathbf{1}\|_2^2 \right\}
 $$
 
-- **Mixer Bypass Rule**: Whenever native dynamic markings already align total energy within tolerance `tolBypass`, `mixerBypassed = True` keeps the MuseScore 4 mixer clean at `0 dB` default gain.
+- **Mixer Bypass Rule**: Whenever native dynamic markings already align total energy within tolerance `tolBypass` (or on solo piano per `RoutingPolicy`), `mixerBypassed = True` keeps the MuseScore 4 mixer neutral at `0 dB`.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`DynamicMixerSolver.py, PhraseDynamics.py`)
-- **Graphify Community Membership**: `Community 3`, `Community 107`, `Community 148`
+- **Graphify Community Membership**: `Community 3`, `Community 107`, `Community 176`
 - **Live AST Footprint**: `44` Graphify symbol nodes, `425` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

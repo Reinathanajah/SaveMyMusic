@@ -1,36 +1,49 @@
-# 46. Dynamic Song DNA Solver & Bidirectional DNA Bridge
+# 46. Dynamic Song DNA Solver, Soft Governor 1R Bridge & DNA Benchmark
 
-> Bidirectional Dijkstra confidence trajectory (`DNASolver.py`) and overcorrection guardrails / prior adaptation (`DNABridge.py`).
+> Vectorized Viterbi style trajectory solver (`DNASolver.py`), Soft DNA Governor 1R & anti-overcorrection bridge (`DNABridge.py`), and DNA retrieval benchmark (`Benchmark.py`).
 
-## Bidirectional Dijkstra Song DNA Solver (`DNASolver.py`)
+## Three-Module Song DNA Reasoning Stack
 
-Identifying a piece's musical idiom bar-by-bar in isolation suffers from single-bar noise (e.g., one diatonic cadence bar inside a chromatic Chopin Etude). `solveSongDna` solves a **bidirectional Dijkstra shortest-path style trajectory** across the piece's bars using inverse-frequency class balancing against `DNAUniverseStore`:
-- Produces a deterministic `SongDNAProfile` containing `dominantStyle`, `isHybrid`, compact `songDnaHex` fingerprint, normalized `composerAffinity` distribution, continuous `chromaticTolerance`, and `dissonanceProtectedBars`.
-- Smooths isolated single-bar glitches while cleanly detecting genuine multi-section style hybrids (e.g., Baroque exposition transitioning into Extended-Modern development in `tests/test_dna_part_c.py`).
+1. **`engine/dna/DNASolver.py`**: Aggregates single-GEMM `CSRIndex` kernel votes with exact vectorized min-sum Viterbi DP (`viterbiStyleTrajectory`) to emit `SongDNAProfile` and `SoftDnaSummary` (`alphaBar`, `styleAffinities`, `chromaticTolerance`, `dissonanceProtectionBars`).
+2. **`engine/dna/DNABridge.py`**: Implements **Soft DNA Governor 1R** (`effectiveChromaticTolerance`, `adaptPriorToDna`, `isProtectedNoteOvercorrection`, `judgeAnomaliesWithDnaAndPopulis` respecting `ornamentProtectedBars`), feeding live bounded priors to `EngravingLayoutPass` (key hysteresis), `SphereHairpinBuilder` (Baroque terraced hairpins), `VoiceSlotCleaner`/`ExportDirectionMaps` (Baroque pedal fill), and `HarmonicPitchSpeller` (10% double-accidental prior) — with **strict OOD neutrality (`alphaBar < 0.15 -> 0.0`)**. *(Deleted legacy `applyDnaConductorReinforcement` was purged; `BUG-2` tracks removing its stale export from `engine/dna/__init__.py`.)*
+3. **`engine/dna/Benchmark.py`**: Evaluates live Stage 3++ DNA retrieval accuracy, MusicXML expression parity, and latency.
 
-## Bidirectional DNA Bridge (`DNABridge.py`)
+## Mathematical Formulations & Song DNA Viterbi Solver, Soft DNA Governor 1R & Canonical Exemplar Anchors
 
-`DNABridge.py` wires `SongDNAProfile` back into four downstream subsystems:
-1. **Prior Adaptation (`adaptPriorToDna`)**: Modulates `OrchestrationPrior` chromatic tolerance so Chopin/Liszt/Debussy chromaticism is not penalized like diatonic Mozart.
-2. **Hard Anti-Overcorrection Guard (`isProtectedNoteOvercorrection`)**: Protects chromatic passing tones and intentional polychords in `dissonanceProtectedBars` from being "corrected" into bland diatonic triads by downstream refiners.
-3. **Conductor Expression Reinforcement (`applyDnaConductorReinforcement`)**: Injects idiomatic section expression markings (`espressivo`, `con fuoco`, `grazioso`, `molto colorato`).
-4. **Deterministic Eigen-DNA Judge**: Cross-validates `EigenNewton` anomalies against Populis anchor bars and harmonic DNA context before handing compact summaries to optional BYOK refinement.
-
-## Mathematical Formulations & Vectorized Viterbi Song DNA Solver & Guardrail Bridge
-
-`DNASolver.py`, `DNABridge.py`, and `Benchmark.py` aggregate **single-GEMM batch kernel votes** (`wComplex = 0.0`, audio-free `MASK_ALL` + `MASK_BASIS1`) with **exact vectorized NumPy forward-backward min-sum Viterbi DP** (`viterbiStyleTrajectory`, `0.0e+00` diff vs layered Dijkstra):
+`DNASolver.py`, `DNABridge.py`, and `Benchmark.py` aggregate **single-GEMM batch kernel votes** (`wComplex = 0.0`, audio-free `MASK_ALL` + `MASK_BASIS1`) with **exact vectorized min-sum Viterbi DP** (`viterbiStyleTrajectory`, `0.0e+00` diff vs layered Dijkstra):
 
 $$
 S_{\text{DNA}}(b, c) = \sum_{r \in \operatorname{topK}(b)} \mathbb{1}[\text{class}(r) = c] \cdot \exp\!\left(-\frac{d_{M}(q_b, r)^2}{2 \tau^2}\right), \qquad \delta_t(j) = o_t(j) + \min_{i} \big(\delta_{t-1}(i) + T_{i,j}\big)
 $$
 
-- **Information Weighting & Virtuoso Guard**: Bars are weighted by note count and harmonic richness `w_info = (0.25 + log1p(max(0, N_b - 1))) * (1 + 0.55*(chrom + tens + sync))`, and fast passages (`nps > 10` or `bpm > 135`) emit `"con fuoco"` instead of slow lyrical markings.
+- **Information-Weighted Bar Saliency**: Weights each bar by note density and harmonic richness `w_info = (0.25 + log1p(max(0, N_b - 1))) * (1 + 0.55 * (chrom + tens + sync))`. *(Legacy hardcoded `nps > 10 -> "con fuoco"` and deleted `applyDnaConductorReinforcement` were purged; expressive words now come from `SymbolicLexicon.py` `P4D-12`.)*
+
+### Soft DNA Governor 1R & Strict OOD Neutrality Constraint (`P4D-21`, `P4D-22`)
+
+`SoftDnaSummary` (`alphaBar`, `styleAffinities`, `chromaticTolerance`) governs **5 live downstream subsystems** under an **unconditional Out-of-Distribution (OOD) Abstention Law** guaranteeing **byte-exact zero distortion (`w_DNA == 0.0`)** on Jazz, Pop, or unfamiliar modern idioms:
+
+$$
+w_{\text{DNA}}(\alpha_{\text{bar}}) = \begin{cases} 0.0 & \alpha_{\text{bar}} < 0.15 \quad (\text{Strict OOD Neutrality / Arm-A Parity}) \\ \min(1.0,\; \alpha_{\text{bar}}) & \alpha_{\text{bar}} \ge 0.15 \end{cases}
+$$
+
+1. **Key-Change Hysteresis (`EngravingLayoutPass.computePrintedKeyChanges`)**: Scales printed key-change persistence by `effectiveChromaticTolerance` (`DNABridge.py`), preventing spurious transient key signatures in chromatic Romantic works.
+2. **Baroque Terraced Hairpins (`SphereHairpinBuilder`) & Pedal-Fill Suppression (`VoiceSlotCleaner`, `ExportDirectionMaps`)**: Weighted by `w_baroque = w_DNA(alphaBar) * sum_{k in Baroque} a_k`.
+3. **10% Orthographic Double-Accidental Prior (`HarmonicPitchSpeller`)**: `b_DNA = 0.10 * w_DNA(alphaBar) * clShare` (disables `##`/`bb` when `alphaBar < 0.15`).
+4. **Ornament-Protected Bars (`DNABridge.judgeAnomaliesWithDnaAndPopulis`)**: Respects `graph.ornamentProtectedBars` so cadenzas and trills are never pruned as anomalies.
+
+### Domain-3 Canonical Exemplar Election & KM-Damped GAT Contraction (`DNA-H3`, `PRE_GPU_B.md`)
+
+Inside each section equivalence class $\mathcal{C}_g$ of the rooted Bar-Node matrix $A^{(0)} / A^{(1)}$, elects the **cleanest canonical writing anchor bar** $m^* = \arg\max_{m \in \mathcal{C}_g} w_{\text{anchor}}(m)$ and diffuses strictly bounded soft priors (`Grid +-0.045`, `Hand +-2.5`, `ChordCardinality`, `Ornament`) + targeted dirty-bar probes to Domain-1 Bus Pass-2 under Banach contraction ($L \le 0.75 < 1$ via `DampedBeliefReinforcement`):
+
+$$
+w_{\text{anchor}}(m) = \underbrace{\exp\!\big(-d_{\text{DNA}}(m)/\tau_{\text{DNA}}\big)}_{\text{External DNA Cleanliness}} \cdot \underbrace{\bar{P}_{\text{onset}}(m)}_{\text{Transkun Confidence}} \cdot \underbrace{\exp\!\big(-r_{\text{CQT}}(m)/\tau_r\big)}_{\text{Bus Residual Cleanliness}} \cdot \underbrace{\frac{\sum_{k \in \mathcal{C}_g} A^{(0)}_{m,k}}{|\mathcal{C}_g|}}_{\text{Graph Centrality}}
+$$
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `3` module(s) (`Benchmark.py, DNABridge.py, DNASolver.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 33`, `Community 50`, `Community 83`, `Community 90`, `Community 105`
+- **Graphify Community Membership**: `Community 4`, `Community 33`, `Community 83`, `Community 90`, `Community 105`
 - **Live AST Footprint**: `77` Graphify symbol nodes, `795` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -156,7 +169,7 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/dna/Benchmark.py` | `engine.dna.Benchmark` | `411` | `13` | `C105` | `211` | `2` | `2` | `2` / `17` |
 | `engine/dna/DNABridge.py` | `engine.dna.DNABridge` | `434` | `14` | `C33` | `243` | `0` | `1` | `5` / `21` |
-| `engine/dna/DNASolver.py` | `engine.dna.DNASolver` | `548` | `15` | `C83` | `341` | `5` | `4` | `2` / `20` |
+| `engine/dna/DNASolver.py` | `engine.dna.DNASolver` | `548` | `15` | `C4` | `341` | `5` | `4` | `2` / `20` |
 
 ### `engine/dna/Benchmark.py`
 

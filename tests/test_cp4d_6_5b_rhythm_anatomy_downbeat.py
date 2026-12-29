@@ -143,7 +143,8 @@ def test_p65_08_downbeat_protected_from_previous_beat_tail_spill() -> None:
         [[(0.0, 0.1, _n("piano_rh", 60, 0.0, 0.1), 0, 6, "1/16")], [(0.94, 1.00, nRestBefore, 48, 54, "1/16")], [(1.005, 1.06, nAfter, 48, 54, "1/16")]],
         measureDivs=96, beatGrids=["1/16", "1/16", "1/16", "1/16"], bts=bts, tempoBpm=120.0, spbFallback=0.5,
     )
-    assert all(s >= 48 for s, _e, _g, ns in chordsAnt if any(n.midiPitch == 76 for n in ns))
+    p76Starts = [s for s, _e, _g, ns in chordsAnt if any(n.midiPitch == 76 for n in ns)]
+    assert len(p76Starts) >= 1 and all(s >= 48 for s in p76Starts)
 
     # Half-beat relBeat==12 sextuplet note followed by beat rest extends to 12-div 8th (0 tuplet rest!)
     from engine.conductor.VoiceSlotFillHelpers import _applyGouldBeatUnitStaccatoPass

@@ -1,32 +1,28 @@
-# 10. Oracle Templates & Shifted-CQT Interpolation
+# 10. Oracle Templates & 264-Bin Shifted-CQT Interpolation
 
-> Attack/sustain/release slicing, harmonic ratio H1..H10 measurement, and chromatic template interpolation in `OracleTemplates.py`.
+> Attack/sustain/release slicing, harmonic ratio H1..H10 measurement, diatonic pitch helpers, and chromatic 264-bin template interpolation in `OracleTemplates.py`.
 
 ## Probe Slicing & Acoustic Fingerprinting
 
 Each MuseScore 4 calibration probe emits evenly spaced notes at `probeBpm = 60.0` (`2.0 s` sounding duration + `2.0 s` release rest = `4.0 s` stride per pitch). `engine/calibration/OracleTemplates.py` extracts four deterministic acoustic measurements per `(instrument, pitch, dynamic)`:
 
 1. **Attack Window (`[0.00, 0.20] s`)**: Captures transient bow bite or piano hammer impact (`attackRms`).
-2. **Sustain Window (`[0.25, 1.80] s`)**: Computes mean unit-L2 CQT spectral template `sustainCqt` (`252` bins at `36` bins/octave), raw `sustainCqtNorm`, `sustainRms`, `spectralCentroidHz`, and normalized harmonic peak ratios `H1..H10`.
+2. **Sustain Window (`[0.25, 1.80] s`)**: Computes mean unit-L2 CQT spectral template `sustainCqt` across all **`264` bins (`A0..C8`, `36` bins/octave)**, raw `sustainCqtNorm`, `sustainRms`, `spectralCentroidHz`, and normalized harmonic peak ratios `H1..H10`.
 3. **Release / De-Tail Window (`[2.05, 3.85] s`)**: Computes the decay spectral template `tailCqt` and exponential release time `tailDecaySec` (`-20 dB` drop time).
-4. **Chromatic Shifted-CQT Interpolation (`interpolateMissingTemplates`)**: When `pitchStepSemitones > 1`, unprobed intermediate pitches are synthesized by shifting the nearest probed CQT templates along the log-frequency axis by exactly `3 * delta_semitones` bins (`36 bpo = 3 bins/semitone`) and blending smoothly.
+4. **Chromatic Shifted-CQT Interpolation (`interpolateMissingTemplates`)**: When `pitchStepSemitones > 1`, unprobed intermediate pitches are synthesized by shifting the nearest probed CQT templates along the `264`-bin log-frequency axis by exactly `3 * delta_semitones` bins (`36 bpo = 3 bins/semitone`) and blending smoothly.
 
-## Verified MuseSounds 1-Note Fidelity
+## Mathematical Formulations & 264-Bin Shifted-CQT Chromatic Interpolation
 
-Across real MuseScore 4.7.8 MuseSounds Core renders (`tests/test_sprint8_tuning_detail_codec.py`), calibrated 3-dynamic piano templates achieve single-note CQT projection residuals **below `0.08`** across all three dynamics (`p`, `mf`, `f`) with strictly monotonic spectral brightness (`centroid(p) < centroid(mf) < centroid(f)` on C4).
-
-## Mathematical Formulations & Shifted-CQT Chromatic Interpolation
-
-When `pitchStepSemitones > 1`, `OracleTemplates.py` synthesizes **unprobed semitone templates** `w_{p + delta}` by **exact logarithmic bin shifting** of the nearest rendered anchor template `w_p` along the `36`-bpo CQT axis (`3` bins per semitone):
+When `pitchStepSemitones > 1`, `OracleTemplates.py` synthesizes **unprobed semitone templates** `w_{p + delta}` by **exact logarithmic bin shifting** of the nearest rendered anchor template `w_p` along the **full 88-key `264`-bin `36`-bpo CQT axis** (`A0..C8`, `3` bins per semitone):
 
 $$
-w_{p + \Delta p}[k] = \frac{w_p[k - 3\Delta p]}{\sum_{j=0}^{251} w_p[j - 3\Delta p] + \epsilon}
+w_{p + \Delta p}[k] = \frac{w_p[k - 3\Delta p]}{\sum_{j=0}^{263} w_p[j - 3\Delta p] + \epsilon}, \qquad k \in \{0, \dots, 263\}
 $$
 
 - **Harmonic Ratios & Spectral Centroid**: From each probe's sustain window `V_sus`, `OracleTemplates.py` extracts **first-10 harmonic amplitudes** `H_1 .. H_10`, **spectral centroid** `C_s`, and **exponential release de-tail time** `tau_tail`:
 
 $$
-C_s = \frac{\sum_{k=0}^{251} f_k \, \bar{V}_k}{\sum_{k=0}^{251} \bar{V}_k + \epsilon}, \qquad R_h = \frac{\bar{V}(k(h f_0))}{\bar{V}(k(f_0)) + \epsilon} \quad (h = 1, \dots, 10)
+C_s = \frac{\sum_{k=0}^{263} f_k \, \bar{V}_k}{\sum_{k=0}^{263} \bar{V}_k + \epsilon}, \qquad R_h = \frac{\bar{V}(k(h f_0))}{\bar{V}(k(f_0)) + \epsilon} \quad (h = 1, \dots, 10)
 $$
 
 ## Graphify Tree Observability
@@ -64,7 +60,7 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/calibration/MuseScoreOracle.py` | `7` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
-| `engine/calibration/OracleProbeXml.py` | `3` | [01-Architecture-Overview](01-Architecture-Overview.md) |
+| `engine/calibration/OracleProbeXml.py` | `3` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 

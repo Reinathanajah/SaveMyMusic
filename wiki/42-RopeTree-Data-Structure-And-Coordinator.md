@@ -23,10 +23,10 @@ Full-orchestra scores can span hundreds of measures, but acoustic difficulty is 
 `RopeTree.py`, `RopeCoordinator.py`, and `SliceCandidateProposer.py` represent the score as a **balanced binary Rope-Tree** of `2-4` bar leaves (`N` total slices), supporting **`O(log N)` dirty-slice priority updates** and **tutti-density-driven depth expansion**:
 
 $$
-\text{depth}(s) = \text{clip}\!\Big( d_{\min} + \lfloor \alpha_{\text{tutti}} \cdot \rho_{\text{poly}}(s) \rfloor,\; d_{\min},\; d_{\max} \Big), \qquad T_{\text{update}}(N) = O(\log N)
+\text{depth}(s) = \operatorname{clip}\!\Big( d_{\min} + \lfloor \alpha_{\text{tutti}} \cdot \rho_{\text{poly}}(s) \rfloor,\; d_{\min},\; d_{\max} \Big), \qquad T_{\text{update}}(N) = O(\log N)
 $$
 
-- **Compute Allocation**: Solo passages contract to minimal depth (`O(1)` verification), concentrating high-resolution CQT and beam search onto **high-residual tutti leaves**.
+- **Compute Allocation**: Solo passages contract to minimal depth (`O(1)` verification), concentrating high-resolution CQT and candidate hand-resplit / beam search onto high-residual tutti leaves.
 
 ## Graphify Tree Observability
 

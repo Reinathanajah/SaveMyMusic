@@ -13,25 +13,25 @@ In dense solo piano (such as Chopin *Winter Wind* Op. 25 No. 11) or legato orche
 
 Romantic and classical works frequently shift abruptly between slow introductions and fast main sections (e.g., Bar 1-4 *Lento* at ~58 BPM -> Bar 5 *Allegro con brio* at ~128 BPM). `OnsetEnvelopes.py` computes sliding local note-density and IOI envelopes to detect sharp regime cliffs, enabling the downstream tempogram and beat DP tracker to lock onto each macro tempo regime independently without smearing BPM across the transition barline.
 
-## Mathematical Formulations & Hybrid Onset Function
+## Mathematical Formulations & 264-Bin Hybrid Onset Envelope + Expressive Pickup Classifier
 
-`OnsetEnvelopes.py` fuses **positive log-CQT spectral flux** `O_flux[t]`, **high-frequency content** `O_hfc[t]`, and **symbolic neural note density** `O_note[t]` into a unified **hybrid onset strength envelope** `O_hyb[t]`:
-
-$$
-O_{\text{flux}}[t] = \sum_{k=0}^{251} \max\!\big(0,\; \log(1 + \gamma V_{k,t}) - \log(1 + \gamma V_{k,t-1})\big)
-$$
+`OnsetEnvelopes.py` fuses **positive log-CQT spectral flux** `O_flux[t]` (over all `264` bins `A0..C8`), **high-frequency content** `O_hfc[t]`, and **symbolic neural note density** `O_note[t]` into a unified **hybrid onset strength envelope** `O_hyb[t]`:
 
 $$
-O_{\text{hyb}}[t] = w_{\text{flux}} \tilde{O}_{\text{flux}}[t] + w_{\text{hfc}} \tilde{O}_{\text{hfc}}[t] + w_{\text{note}} \tilde{O}_{\text{note}}[t]
+O_{\text{flux}}[t] = \sum_{k=0}^{263} \max\!\big(0,\; \log(1 + \gamma V_{k,t}) - \log(1 + \gamma V_{k,t-1})\big), \qquad O_{\text{hyb}}[t] = w_{\text{flux}} \tilde{O}_{\text{flux}}[t] + w_{\text{hfc}} \tilde{O}_{\text{hfc}}[t] + w_{\text{note}} \tilde{O}_{\text{note}}[t]
 $$
 
-- **Macro-Regime Segmentation**: Detects sharp **tempo-character transitions** (e.g., *Lento* introduction to *Allegro con fuoco* in Chopin Op. 25 No. 11) via **novelty peaks** in local onset density so downstream DP tracking resets cleanly across regime boundaries.
+- **Beat-Relative Expressive Pre-Downbeat Bass Pickup (`_classifySingleBassRole`, `P4D-05`)**: Classifies rubato pre-downbeat octave/harmonic pickups strictly in **local beat-fraction coordinates** (never raw seconds!) so pickups stay invariant from Adagio to Presto:
+
+$$
+\text{pickup}(i) \iff \Delta t_{\text{next}} < 0.36 \;\land\; \Delta t_{\text{prev}} \ge 1.20 \;\land\; \Delta t_{\text{next}} < 0.35\,\Delta t_{\text{prev}} \;\land\; \Delta t_{\text{next2}} \ge 0.22 \;\land\; \text{resolvesOctaveOrHarmony}(i, i+1)
+$$
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `1` module(s) (`OnsetEnvelopes.py`)
-- **Graphify Community Membership**: `Community 13`
+- **Graphify Community Membership**: `Community 13`, `Community 186`
 - **Live AST Footprint**: `29` Graphify symbol nodes, `251` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

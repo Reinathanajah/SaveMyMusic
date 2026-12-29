@@ -138,8 +138,8 @@ def _assertT4DeterministicLedger(tmp_path: Path) -> None:
     s1, s2 = json.dumps(out1.ledger, sort_keys=True), json.dumps(out2.ledger, sort_keys=True)
     assert s1 == s2 and "uuid" not in s1.lower() and "timestamp" not in s1.lower()
     assert len(out1.decisions) == 1 and out1.decisions[0].posteriorProb >= 0.80
-    if dnaDb.exists():
-        assert hashlib.sha256(dnaDb.read_bytes()).hexdigest() == shaBefore and DNAUniverseStore(dnaDb).verifyIntegrity()
+    assert dnaDb.exists(), f"Missing required DNA DB: {dnaDb}"
+    assert hashlib.sha256(dnaDb.read_bytes()).hexdigest() == shaBefore and DNAUniverseStore(dnaDb).verifyIntegrity()
 
 
 def test_s14b_four_stability_theorems_and_zero_smmdna_mutation(tmp_path: Path) -> None:

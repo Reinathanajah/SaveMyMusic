@@ -8,6 +8,7 @@ import numpy as np
 
 from engine.Schema import NoteEvent, TempoChangeEvent, TempoCurveEvent
 from engine.structure.BeatDPTracker import _trackBeatsTimeVaryingDp  # noqa: F401
+from engine.structure.ClosingCadenceAligner import detectBassReentryPhaseResets
 from engine.structure.MeterTempoMap import (  # noqa: F401
     _alignFinalCadenceAllargando,
     _alignMeterAndDownbeats,
@@ -444,9 +445,11 @@ def trackDynamicBeatsAndTempo(
     musicalNotes = _trimTailApplauseGlitches(cleanNotes, strictGap=True)
     _extendTailBeatsToMusicalEnd(allBeats, musicalNotes, durationSec)
 
+    cadenzaResets = detectBassReentryPhaseResets(allBeats, envDeepBass, fps=fps)
+    phaseResetBeats = sorted(set(regimeBoundaryBeats) | set(cadenzaResets))
     tsNum, tsDen, downbeats = _alignMeterAndDownbeats(
         beatTimes=allBeats, envBass=envBass, audio=mono,
-        sampleRate=sr, regimeBoundaryBeats=regimeBoundaryBeats, fps=fps,
+        sampleRate=sr, regimeBoundaryBeats=phaseResetBeats, fps=fps,
     )
     stepPeriod = _resolveDownbeatStepPeriod(tsNum, downbeats)
     allBeats, downbeats, regimeBoundaryBeats = _shiftBeatsForPickupDownbeat(

@@ -1,44 +1,44 @@
-# 44. Sparse van Emde Boas Tree & 3-Basis Morton Bitstrings
+# 44. DNA Schemas, 64-Bit Morton Bitstrings & Bar-Node Blob Codec
 
-> Lazy O(log log U) integer universe tree (`VEBTree.py`), 64-bit partitioned SimHash + Internal Norm (`BitstringCodec.py`), and 48D bar packing (`BarPacker.py`).
+> DNA 3-Basis schemas (`dna/Schema.py`), 64-bit partitioned SimHash + 24-bit Morton Z-order + saliency norm (`BitstringCodec.py`), and deterministic `zlib` node blob packing (`VEBTree.py`).
 
-## 3-Basis Planar Bar Representation (`BarPacker.py`)
+## 3-Basis Planar Bar Representation (`dna/Schema.py`)
 
-Every active `(measure, instrument)` bar is packed into a compact, zero-raw-score-leakage `BarFootprintNode` spanning **48 continuous features** across three orthogonal bases:
+Every active `(measure, instrument)` bar packs **48 continuous features** across three orthogonal bases:
+1. **Basis 1 (`Basis1MelodicVector`, 20D)**: Log-compressed note density, pitch center/span, contour, stepwise/leap ratios, `chromaticRatio`, `harmonicTension`, syncopation, triplet fraction, onset-cluster polyphony, pitch-class entropy, and 6-bucket interval histogram.
+2. **Basis 2 (`Basis2OrnamentVector`, 12D)**: Dynamic level & variance, crescendo/diminuendo flags, staccato/legato/tenuto/accent/ornament ratios, tempo curve, mixer gain, and duty cycle.
+3. **Basis 3 (`Basis3SoundVector`, 16D)**: 5D family one-hot, register norm, log spectral centroid, tail decay norm, and 8D harmonic profile (audio-free family profile during style matching; complex partial damping in `LaplaceComplexShard`).
 
-1. **Basis 1 (20D Melodic & Harmonic Structure)**: Note density, pitch center/span, up/down/repeat contour, stepwise/leap ratios, **`chromaticRatio`**, **`harmonicTension`**, syncopation, triplet fraction, polyphony, pitch-class entropy, and 6-bucket interval histogram.
-2. **Basis 2 (12D Articulation & Expressive Dynamics)**: Dynamic level & variance, crescendo/diminuendo flags, staccato/legato/tenuto/accent/appoggiatura ratios, tempo curve, mixer gain, and duty cycle.
-3. **Basis 3 (16D Timbre & Register)**: 5D family one-hot, register norm, log spectral centroid, tail decay norm, and 8D harmonic profile.
+## Partitioned 64-Bit SimHash, Morton Codec & `VEBTree.py` Reality
 
-## Partitioned 64-Bit SimHash & 24-Bit Morton Z-Order (`BitstringCodec.py`)
+- **`engine/dna/BitstringCodec.py`**: Packs `24 + 20 + 20 = 64` SimHash bits (`encodeBitstringU64`), `24`-bit 3D Morton Z-order keys (`mortonU24`), and computes `computeInternalNorm` with `8.0x` harmonic saliency on `chromaticRatio` & `harmonicTension`.
+- **`engine/dna/VEBTree.py` (Audited Reality)**: Currently provides deterministic `zlib` binary blob serialization (`packNodeBlob` / `unpackNodeBlob`) for `DNAUniverseStore`; fast retrieval is handled by `CSRIndex.py` (`fp16` GEMM), while true rooted multi-scale $2^k \times 2^k$ + $N \times N$ vEB bar-node structuring is specified as Domain-3 `DNA-H2` in [PRE_GPU_B.md](../PRE_GPU_B.md).
 
-- **`encodeBitstringU64`**: Packs 24 bits (Basis 1) + 20 bits (Basis 2) + 20 bits (Basis 3) into a single `uint64` enabling $O(1)$ bitwise masked Hamming search (`MASK_BASIS1`, `MASK_BASIS2`, `MASK_BASIS3`, `MASK_ALL`).
-- **`encodeMortonU24`**: Interleaves 8-bit principal summaries of `(Basis1, Basis2, Basis3)` onto a 24-bit 3D Morton Z-order space-filling key $k \in [0, 2^{24}-1]$.
-- **`computeInternalNorm`**: Combines weighted continuous feature RMS distance (with `8.0x` musical saliency weighting on `chromaticRatio` and `harmonicTension` so diatonic Baroque bars never outrank polychordal modern bars purely due to shared concert-hall reverberation) with complex Laplace shard distance $\|z_a - z_b\|_{\mathbb{C}}$.
+## Mathematical Formulations & 64-Bit Morton Codec + Domain-3 Rooted Multi-Scale Bar-Node Matrix (`DNA-H2`)
 
-## Sparse van Emde Boas Tree (`VEBTree.py`)
+`engine/dna/Schema.py`, `BitstringCodec.py`, and `VEBTree.py` define the 3-Basis bar footprint representation and compact binary persistence:
 
-`SparseVEBTree(bits=24)` implements a lazy recursive vEB integer universe tree over $U = 2^{24}$ (`16,777,216` possible keys) allocating clusters strictly on demand, supporting $O(\log \log U)$ `insert`, `member`, `predecessor`, `successor`, and `kNearestKeys` (verified exhaustively against a sorted `bisect` oracle across `2,013` random + boundary keys in `tests/test_dna_part_b.py`).
-
-## Mathematical Formulations & Sparse vEB Tree + 64-Bit Morton Codec
-
-`VEBTree.py` implements a **hash-backed Sparse van Emde Boas tree** over `64`-bit integer universe `U = 2^64` achieving **double-logarithmic successor/predecessor complexity**:
+- **Honest Implementation Status (`HEAD 7134099`)**: `VEBTree.py` (`70 LOC`) currently implements **only deterministic `zlib` binary blob serialization** (`packNodeBlob` / `unpackNodeBlob` over the `75`-float planar+Laplace node payload), while fast corpus retrieval is performed by `CSRIndex.py` (`fp16` single-GEMM IVF). *(Legacy doc claim of an active `O(log log 2^64)` integer vEB tree inside `VEBTree.py` was audited and pruned.)*
+- **64-Bit Partitioned SimHash & Harmonic Saliency Norm (`BitstringCodec.py`)**: Interleaves Basis 1 (`24` bits) + Basis 2 (`20` bits) + Basis 3 (`20` bits) into `uint64`, plus `24`-bit 3D Morton Z-order keys `mortonU24`, with `8.0x` harmonic saliency weights on `chromaticRatio` and `harmonicTension`:
 
 $$
-T(u) = T(\sqrt{u}) + O(1) \implies T(U) = O(\log \log U)
+d_{\text{norm}}(\mathbf{x}, \mathbf{y}) = \sqrt{\sum_{j=0}^{47} w_j \, (x_j - y_j)^2}, \qquad w_8 = w_9 = 8.0
 $$
 
-- **64-Bit Z-Order Morton Interleaving (`BitstringCodec.py`)**: Interleaves quantized multi-basis musical descriptor bits into `code64`, with **harmonic saliency weighting** (`w_8 = w_9 = 8.0` for `chromaticRatio` and `harmonicTension`) inside `computeInternalNorm`:
+- **Domain-3 Target Upgrade — Rooted Multi-Scale Square Bar-Node Affinity Matrix & Real vEB Section Hierarchy (`DNA-H2`, `PRE_GPU_B.md`)**: Replaces isolated bar-by-bar quantization with two zero-padded square within-piece matrices rooted at Macro Root **Bar 1**:
+  1. **Level 0 (`1`-Bar Power-of-2 Square Matrix $A^{(0)} \in \mathbb{R}^{N_{\text{sq}} \times N_{\text{sq}}}$, $N_{\text{sq}} = 2^{\lceil \log_2 M \rceil}$)**: Captures 1-bar repeats (`B22 == B24`, `B37–42`, `B148 == B154`), zero-padded with `0` for $i, j > M$:
 
 $$
-d_{\text{norm}}(\mathbf{x}, \mathbf{y}) = \sqrt{\sum_{j} w_j \, (x_j - y_j)^2}, \qquad w_8 = w_9 = 8.0
+A^{(0)}_{i,j} = \mathbb{1}[i, j \le M] \cdot \operatorname{ReLU}\!\Big(0.45\,\langle z_i, z_j \rangle + 0.35\,\cos(c_i, c_j) + 0.20\,\cos(r_i, r_j) - \tau_A\Big)
 $$
+
+  2. **Level 1 (Half-Length Zero-Padded Phrase-Pair Square Matrix $A^{(1)} \in \mathbb{R}^{N \times N}$, $N = \lceil M/2 \rceil$)**: Concatenates $(z_{2u-1}, z_{2u})$ per node to capture alternating odd/even 2-bar hyper-measures (`[B145,B146] == [B147,B148]`) without erasing odd/even parity, partitioned from Bar 1 into contiguous Variation/Section Sub-Roots via diagonal Foote checkerboard novelty and recursive $O(\log\log N_{\text{sq}})$ vEB cluster summaries.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `4` module(s) (`BitstringCodec.py, Schema.py, VEBTree.py, __init__.py`)
-- **Graphify Community Membership**: `Community 26`, `Community 83`, `Community 90`, `Community 192`, `Community 193`
+- **Graphify Community Membership**: `Community 26`, `Community 83`
 - **Live AST Footprint**: `44` Graphify symbol nodes, `571` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

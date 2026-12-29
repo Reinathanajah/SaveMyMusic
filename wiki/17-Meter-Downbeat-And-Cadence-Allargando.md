@@ -1,37 +1,40 @@
-# 17. Meter, Downbeat Alignment & Final Cadence Allargando
+# 17. Generalized Meter BIC, BarGridSSOT & Final Cadence Allargando
 
-> Downbeat phase inference, structural tempo-change markers, and post-concert applause / cadence barline alignment in `MeterTempoMap.py`.
+> 6-meter BIC selector & downbeat alignment (`MeterTempoMap.py`), canonical bar-window single source of truth (`BarGridSSOT.py`), and final-cadence allargando alignment (`ClosingCadenceAligner.py`).
 
-## Metrical Downbeat & Tempo Map Assembly
+## Metrical Grid & Downbeat Architecture
 
-Once raw beat times are extracted, `engine/structure/MeterTempoMap.py` converts them into a score-ready metrical structure:
+1. **`engine/structure/MeterTempoMap.py`**: Selects meters across `{2/4, 3/4, 4/4, 6/8, 5/4, 7/8}` via unbiased autocorrelation + sub-beat duple/triple ratio + multi-segment Schwarz BIC (`P4D-07`), aligns per-regime downbeats, and universally emits Bar-1 tempo headings scaled by `_metronomeBeatUnitQuarters`.
+2. **`engine/structure/BarGridSSOT.py`**: Provides `CanonicalBarWindow`, `beatsPerBarForMeter`, `buildCanonicalBarWindows`, and `canonicalBarBoundsFromGraph` (`P4D-08`) as the single source of truth for bar timing across `CoupledGraphRunner`, `SymbolicLexicon`, `GlobalController`, `SphereHairpinBuilder`, and `VoiceAllocator` (eliminating integer-rounding drift on `6/8`, `9/8`, `5/4`, `7/8`, and anacrusis pickups).
+3. **`engine/structure/ClosingCadenceAligner.py`**: Detects rapid penultimate runs leading into final held cadential chords (`_alignFinalCadenceAllargando`) and rescales penultimate bars cleanly so closing cadences land on the exact final downbeat without phantom trailing bars.
 
-1. **Downbeat Phase Inference**: Scores every candidate bar phase offset $r \in \{0..M-1\}$ against bass harmonic-change density, chord-root stability, and macro-regime cliff alignment (ensuring a *Lento -> Allegro* cliff lands strictly on Beat 1 of a new measure).
-2. **Tempo-Change Event Extraction (`TempoChangeEvent`)**: Emits clean editorial metronome transitions (e.g., `Lento`, `Allegro`) at verified macro cliffs rather than cluttering every measure with noisy BPM labels.
-3. **Final Cadence *Allargando* & Post-Concert Applause Guard (`_alignFinalCadenceAllargando`)**:
-   - Detects dramatic final-bar ritardando/fermata deceleration so the final tonic chord aligns cleanly on the last measure's downbeat rather than spilling into phantom trailing bars.
-   - Rejects post-concert audience applause tails so closing cadences stay crisp (verified in `tests/test_wp1_stateless_dual_sphere.py`: exact `96/96` bars on Kissin *Winter Wind*, Bar 96 `<= 3` attacks, `F1 >= 0.85`).
+## Mathematical Formulations & 6-Meter BIC Selector + BarGridSSOT + Cadence Allargando
 
-## Mathematical Formulations & Meter Scoring + Cadential Allargando
-
-`MeterTempoMap.py` infers **time signature** `M in {2, 3, 4, 6}` by comparing **periodic bass/harmonic accent autocorrelation** at lag `M` beats against competing meters:
+`MeterTempoMap.py` infers **time signature across 6 generalized meters `{2/4, 3/4, 4/4, 6/8, 5/4, 7/8}` (`P4D-07`)** from a standardized bass + harmonic-change composite signal `c[k] = 0.55 * beatBass[k] + 0.45 * beatHarm[k]`, using unbiased autocorrelation `r(m)`, sub-beat duple-vs-triple ratio `rho_3`, and **BIC period selection** across regime segments:
 
 $$
-M^* = \arg\max_{M \in \{2,3,4,6\}} \frac{1}{|\mathcal{B}_M|} \sum_{k} \Big( A_{\text{bass}}(kM) + w_{\text{harm}} \Delta C_{\text{chroma}}(kM) \Big)
+\text{BIC}(m) = N_{\text{beats}} \ln\!\left(\max\!\left(\frac{\text{RSS}(m)}{N_{\text{beats}}},\, 10^{-4}\right)\right) + k_m \ln N_{\text{beats}}, \qquad m^* = \arg\min_{m \in \mathcal{E}} \text{BIC}(m)
 $$
 
-- **Cadential Allargando Detection**: Phrase-ending **ritardando / fermata stretches** are detected when consecutive **inter-beat intervals** `IBI_k = b_{k+1} - b_k` expand monotonically beyond threshold `rho_allarg`:
+$$
+(N_{\text{sig}}, D_{\text{sig}}) = \begin{cases} (6, 8) & m^* = 2 \;\land\; \rho_3 > 0.58 \\ (2, 4) & m^* = 2 \;\land\; \rho_3 \le 0.58 \\ (m^*, 8) & m^* \in \{6, 7\} \\ (m^*, 4) & m^* \in \{3, 4, 5\} \end{cases}
+$$
+
+- **Universal Bar-1 Tempo Heading (`P4D-07`)**: Always emits Bar-1 `classifyTempoHeading` scaled by `_metronomeBeatUnitQuarters(timeSigNum, timeSigDen)` (`1.5` for compound `6/8, 9/8, 12/8`; `0.5` for `7/8`; `2.0` for `2/2`; `1.0` for quarter meters) with zero piece-specific BPM hardcoding.
+- **Canonical Bar Bounds SSOT (`BarGridSSOT.py`, `P4D-08`)**: Single source of truth consumed by `CoupledGraphRunner`, `SymbolicLexicon`, `GlobalController`, `SphereHairpinBuilder`, and `VoiceAllocator`, eliminating integer-rounded `beatsPerBar` drift on `6/8`, `9/8`, `5/4`, `7/8`, and anacrusis pickups:
 
 $$
-\frac{\text{IBI}_k}{\text{median}(\text{IBI}_{k-4:k-1})} \ge \rho_{\text{allarg}} \implies \text{emit } \texttt{allargando / fermata}
+\text{beatsPerBar}(N_{\text{sig}}, D_{\text{sig}}) = N_{\text{sig}} \cdot \frac{4}{D_{\text{sig}}}
 $$
+
+- **Final Cadence Allargando (`ClosingCadenceAligner.py`)**: Detects rapid penultimate runs approaching a held final tonic chord and rescales the penultimate measure cleanly onto the closing downbeat.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `3` module(s) (`BarGridSSOT.py, ClosingCadenceAligner.py, MeterTempoMap.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 7`, `Community 15`, `Community 24`, `Community 75`, `Community 97`, `Community 119`, `Community 153`, `Community 176`
-- **Live AST Footprint**: `57` Graphify symbol nodes, `624` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 0`, `Community 3`, `Community 15`, `Community 24`, `Community 38`, `Community 45`, `Community 97`, `Community 119`, `Community 139`, `Community 176`
+- **Live AST Footprint**: `58` Graphify symbol nodes, `640` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -40,10 +43,10 @@ flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_coupled_UrtextTrackBuilder_py["UrtextTrackBuilder.py (17)"]
     UP_engine_dna_BarPacker_py["BarPacker.py (14)"]
+    UP_engine_structure_BeatTracker_py["BeatTracker.py (12)"]
     UP_engine_conductor_GlobalController_py["GlobalController.py (10)"]
     UP_engine_conductor_SphereHairpinBuilder_py["SphereHairpinBuilder.py (9)"]
     UP_engine_coupled_GapMotifWitness_py["GapMotifWitness.py (9)"]
-    UP_engine_structure_BeatTracker_py["BeatTracker.py (9)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_structure_BarGridSSOT_py["BarGridSSOT.py"]
@@ -61,6 +64,7 @@ flowchart LR
   UP_engine_conductor_SphereHairpinBuilder_py --> OW_engine_structure_BarGridSSOT_py
   UP_engine_coupled_GapMotifWitness_py --> OW_engine_structure_BarGridSSOT_py
   OW_engine_structure_MeterTempoMap_py --> OW_engine_structure_ClosingCadenceAligner_py
+  UP_engine_structure_BeatTracker_py --> OW_engine_structure_ClosingCadenceAligner_py
   OW_engine_structure_ClosingCadenceAligner_py --> DN_engine_Schema_py
   UP_engine_structure_BeatTracker_py --> OW_engine_structure_MeterTempoMap_py
   OW_engine_structure_MeterTempoMap_py --> DN_engine_Schema_py
@@ -74,10 +78,10 @@ flowchart LR
 |---|---:|---|
 | `engine/coupled/UrtextTrackBuilder.py` | `17` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/dna/BarPacker.py` | `14` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
+| `engine/structure/BeatTracker.py` | `12` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
 | `engine/conductor/GlobalController.py` | `10` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/conductor/SphereHairpinBuilder.py` | `9` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/coupled/GapMotifWitness.py` | `9` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
-| `engine/structure/BeatTracker.py` | `9` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
 | `engine/structure/FormAnalyzer.py` | `9` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
 | `engine/coupled/UrtextIdiomPriors.py` | `8` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/conductor/SymbolicLexicon.py` | `7` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
@@ -114,11 +118,13 @@ flowchart LR
 | `tests/test_meter_tempo_map_unit.py` | `31` |
 | `tests/test_bar_grid_ssot.py` | `14` |
 | `tests/test_cp4d_w2_rhythm_structure.py` | `12` |
+| `tests/test_pre_t5b_blok1_blok2.py` | `6` |
 | `tests/test_t4_meter_tempo_stabilization.py` | `5` |
 | `tests/test_wave1_t1_t4_bugfixes.py` | `5` |
 | `tests/test_s12_coupled_graph_runner.py` | `3` |
 | `tests/test_wave2_t2_t3_t5a_bugfixes.py` | `3` |
 | `tests/test_wp3_dual_clock_bus.py` | `3` |
+| `tests/test_cpu_trainer_bugfixes.py` | `2` |
 | `tests/test_meter_tempo_unit.py` | `2` |
 | `tests/test_wp1_stateless_dual_sphere.py` | `1` |
 
@@ -127,8 +133,8 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/structure/BarGridSSOT.py` | `engine.structure.BarGridSSOT` | `342` | `11` | `C0` | `304` | `0` | `1` | `10` / `6` |
-| `engine/structure/ClosingCadenceAligner.py` | `engine.structure.ClosingCadenceAligner` | `123` | `15` | `C153` | `44` | `0` | `0` | `0` / `6` |
-| `engine/structure/MeterTempoMap.py` | `engine.structure.MeterTempoMap` | `542` | `12` | `C153` | `276` | `2` | `0` | `0` / `31` |
+| `engine/structure/ClosingCadenceAligner.py` | `engine.structure.ClosingCadenceAligner` | `166` | `15` | `C139` | `55` | `0` | `0` | `1` / `6` |
+| `engine/structure/MeterTempoMap.py` | `engine.structure.MeterTempoMap` | `545` | `12` | `C139` | `281` | `2` | `0` | `0` / `31` |
 
 ### `engine/structure/BarGridSSOT.py`
 
@@ -179,6 +185,7 @@ flowchart LR
 | `_detectClosingCadenceRun` | internal | `L53` | `13` | `(ordered) -> tuple[float, float] \| None` | Return `(tCad, gapToCad)` if the piece ends with a rapid run into a closing cadence, else None. |
 | `_rescalePenultimateBar` | internal | `L72` | `9` | `(allBeats, downbeats, dbIdx, tsNum, tAnchor, shift, medDt) -> tuple[list[float], list[int]]` | - |
 | `_alignFinalCadenceAllargando` | internal | `L98` | `15` | `(allBeats, downbeats, tsNum, cleanNotes) -> tuple[list[float], list[int]]` | WP1 Generalized Final Cadence *Allargando* Barline Alignment. |
+| `detectBassReentryPhaseResets` | **public** | `L126` | `14` | `(beatTimes, envDeepBass, fps, minSilentBeats, minSilentSec) -> list[int]` | Detect strong bass re-entry beats after extended bassless solo cadenzas to reset downbeat phase. |
 
 ### `engine/structure/MeterTempoMap.py`
 
@@ -201,29 +208,29 @@ flowchart LR
 | `_metronomeBeatUnitQuarters` | internal | `L121` | `6` | `(timeSigNum, timeSigDen) -> float` | - |
 | `_sampleEnvWindowMax` | internal | `L131` | `2` | `(sig, centerSec, fpsInt, rad) -> float` | - |
 | `_subBeatTripleRatio` | internal | `L137` | `6` | `(beatTimes, bassClean, fpsInt) -> float` | - |
-| `_meterPeriodBic` | internal | `L155` | `6` | `(combined, m, regimeBoundaryBeats) -> float` | - |
-| `_mapPeriodToMeter` | internal | `L169` | `4` | `(bestM, tripleRatio) -> tuple[int, int, int]` | - |
-| `_isMeter2Eligible` | internal | `L177` | `3` | `(corrs, phaseScores) -> bool` | - |
-| `_selectMeterWithBic` | internal | `L184` | `12` | `(combined, corrs, phaseScores, tripleRatio, regimeBoundaryBeats) -> tuple[int, int, int]` | - |
-| `_alignMeterAndDownbeats` | internal | `L207` | `10` | `(beatTimes, envBass, audio, sampleRate, regimeBoundaryBeats, fps) -> tuple[int, int, list[int]]` | Estimate meter ({2/4, 3/4, 4/4, 6/8, 5/4, 7/8}) and per-regime downbeats via autocorr + sub-beat grouping + BIC. |
-| `_resolveDownbeatStepPeriod` | internal | `L235` | `6` | `(timeSigNum, downbeats) -> int` | - |
-| `_measureBeatUnitScale` | internal | `L240` | `1` | `(timeSigNum, timeSigDen, downbeats) -> float` | - |
-| `_resolveMeasureBeatStarts` | internal | `L244` | `6` | `(nBeats, timeSigNum, downbeats) -> list[int]` | - |
-| `_mapRegimeBarBounds` | internal | `L252` | `7` | `(regimeBoundaryBeats, barBeatStarts, nMeasures) -> list[int]` | - |
-| `_smoothRegimeBarBpms` | internal | `L271` | `8` | `(barBpms, regimeBarBounds) -> np.ndarray` | - |
-| `_computeRawBarBpms` | internal | `L287` | `12` | `(bts, barBeatStarts, unitScale, fallbackBpm) -> tuple[list[float], list[float]]` | - |
-| `_computeSmoothBarBpms` | internal | `L304` | `2` | `(bts, timeSigNum, globalBpm, regimeBoundaryBeats, downbeats, timeSigDen) -> tuple[np.ndarray...` | - |
-| `_tempoJumpLabel` | internal | `L319` | `4` | `(isJump, curBpm, activeBpm, unitQuarters) -> str` | - |
-| `_isSustainedInteriorTempoShift` | internal | `L327` | `8` | `(smoothBpms, mIdx, activeBpm, regimeBarSet, minBars) -> bool` | - |
-| `_filterConflictingChangesInCurves` | internal | `L344` | `8` | `(changes, curves) -> list[TempoChangeEvent]` | - |
-| `_emitTempoChangeEvents` | internal | `L360` | `8` | `(smoothBpms, barStarts, regimeBarBounds, curves, timeSigNum, timeSigDen) -> list[TempoChange...` | - |
-| `_tempoChangeDirectionByBar` | internal | `L384` | `6` | `(changes) -> dict[int, int]` | Map 0-based measure index -> +1 (faster BPM) / -1 (slower BPM) for metronome changes. |
-| `_isLinearMonotonicCurve` | internal | `L400` | `6` | `(vals, direction) -> bool` | Require OLS R^2 >= 0.72 and sustained directional progression (rejects flat jumps & oscillations). |
-| `_extendTempoCurveEnd` | internal | `L421` | `8` | `(smoothBpms, m, direction, regimeBarSet) -> int` | - |
-| `_buildCurveEvent` | internal | `L441` | `10` | `(smoothBpms, barStarts, startM, endM, direction, timeSigNum, unitScale, rawBarBpms) -> Tempo...` | - |
-| `_skipRawOppositeCurveStart` | internal | `L463` | `6` | `(rawBarBpms, startM, endM, direction) -> int` | Never open an `accel.`/`rit.` on a bar whose raw unsmoothed tempo moves strongly opposite. |
-| `_detectTempoCurves` | internal | `L475` | `12` | `(smoothBpms, barStarts, timeSigNum, regimeBarSet, tempoChanges, timeSigDen, rawBarBpms) -> l...` | - |
-| `_buildPiecewiseTempoMap` | internal | `L506` | `3` | `(beatTimes, timeSigNum, regimeBoundaryBeats, downbeats, timeSigDen) -> tuple[float, list[Tem...` | Build clean human-readable MusicXML measure-level `TempoChangeEvent`s and `TempoCurveEvent`s. |
+| `_meterPeriodBic` | internal | `L155` | `7` | `(combined, m, regimeBoundaryBeats) -> float` | - |
+| `_mapPeriodToMeter` | internal | `L172` | `4` | `(bestM, tripleRatio) -> tuple[int, int, int]` | - |
+| `_isMeter2Eligible` | internal | `L180` | `3` | `(corrs, phaseScores) -> bool` | - |
+| `_selectMeterWithBic` | internal | `L187` | `12` | `(combined, corrs, phaseScores, tripleRatio, regimeBoundaryBeats) -> tuple[int, int, int]` | - |
+| `_alignMeterAndDownbeats` | internal | `L210` | `10` | `(beatTimes, envBass, audio, sampleRate, regimeBoundaryBeats, fps) -> tuple[int, int, list[int]]` | Estimate meter ({2/4, 3/4, 4/4, 6/8, 5/4, 7/8}) and per-regime downbeats via autocorr + sub-beat grouping + BIC. |
+| `_resolveDownbeatStepPeriod` | internal | `L238` | `6` | `(timeSigNum, downbeats) -> int` | - |
+| `_measureBeatUnitScale` | internal | `L243` | `1` | `(timeSigNum, timeSigDen, downbeats) -> float` | - |
+| `_resolveMeasureBeatStarts` | internal | `L247` | `6` | `(nBeats, timeSigNum, downbeats) -> list[int]` | - |
+| `_mapRegimeBarBounds` | internal | `L255` | `7` | `(regimeBoundaryBeats, barBeatStarts, nMeasures) -> list[int]` | - |
+| `_smoothRegimeBarBpms` | internal | `L274` | `8` | `(barBpms, regimeBarBounds) -> np.ndarray` | - |
+| `_computeRawBarBpms` | internal | `L290` | `12` | `(bts, barBeatStarts, unitScale, fallbackBpm) -> tuple[list[float], list[float]]` | - |
+| `_computeSmoothBarBpms` | internal | `L307` | `2` | `(bts, timeSigNum, globalBpm, regimeBoundaryBeats, downbeats, timeSigDen) -> tuple[np.ndarray...` | - |
+| `_tempoJumpLabel` | internal | `L322` | `4` | `(isJump, curBpm, activeBpm, unitQuarters) -> str` | - |
+| `_isSustainedInteriorTempoShift` | internal | `L330` | `8` | `(smoothBpms, mIdx, activeBpm, regimeBarSet, minBars) -> bool` | - |
+| `_filterConflictingChangesInCurves` | internal | `L347` | `8` | `(changes, curves) -> list[TempoChangeEvent]` | - |
+| `_emitTempoChangeEvents` | internal | `L363` | `8` | `(smoothBpms, barStarts, regimeBarBounds, curves, timeSigNum, timeSigDen) -> list[TempoChange...` | - |
+| `_tempoChangeDirectionByBar` | internal | `L387` | `6` | `(changes) -> dict[int, int]` | Map 0-based measure index -> +1 (faster BPM) / -1 (slower BPM) for metronome changes. |
+| `_isLinearMonotonicCurve` | internal | `L403` | `6` | `(vals, direction) -> bool` | Require OLS R^2 >= 0.72 and sustained directional progression (rejects flat jumps & oscillations). |
+| `_extendTempoCurveEnd` | internal | `L424` | `8` | `(smoothBpms, m, direction, regimeBarSet) -> int` | - |
+| `_buildCurveEvent` | internal | `L444` | `10` | `(smoothBpms, barStarts, startM, endM, direction, timeSigNum, unitScale, rawBarBpms) -> Tempo...` | - |
+| `_skipRawOppositeCurveStart` | internal | `L466` | `6` | `(rawBarBpms, startM, endM, direction) -> int` | Never open an `accel.`/`rit.` on a bar whose raw unsmoothed tempo moves strongly opposite. |
+| `_detectTempoCurves` | internal | `L478` | `12` | `(smoothBpms, barStarts, timeSigNum, regimeBarSet, tempoChanges, timeSigDen, rawBarBpms) -> l...` | - |
+| `_buildPiecewiseTempoMap` | internal | `L509` | `3` | `(beatTimes, timeSigNum, regimeBoundaryBeats, downbeats, timeSigDen) -> tuple[float, list[Tem...` | Build clean human-readable MusicXML measure-level `TempoChangeEvent`s and `TempoCurveEvent`s. |
 
 ---
 

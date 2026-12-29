@@ -47,6 +47,19 @@ def _isBlockedByFastLocalIoi(curCluster: list[_RawSlot], dt: float, localMedIoi:
     return dt > max(0.012, 0.30 * localMedIoi)
 
 
+def _isSustainedStepwiseChord(
+    curCluster: list[_RawSlot], nextItem: _RawSlot, dt: float, minDp: int, localMedIoi: float | None,
+) -> bool:
+    allLongSustained = all((x[1] - x[0]) >= 0.30 for x in curCluster) and (nextItem[1] - nextItem[0]) >= 0.30
+    stepCap = 0.018 if (minDp == 1 and (localMedIoi is not None or not allLongSustained)) else 0.032
+    return (
+        len(curCluster) >= 2
+        and dt <= stepCap
+        and (nextItem[1] - nextItem[0]) >= 0.14
+        and all((x[1] - x[0]) >= 0.14 for x in curCluster)
+    )
+
+
 def _shouldMergeIntoChord(
     curCluster: list[_RawSlot], nextItem: _RawSlot, localMedIoi: float | None = None,
 ) -> bool:
@@ -61,13 +74,7 @@ def _shouldMergeIntoChord(
     if dt <= 0.016:
         return not _isTightStepwiseScalePair(curCluster, nextItem, pNext, dt, minDp, localMedIoi=localMedIoi)
     if minDp in (1, 2):
-        isSustainedChord = (
-            len(curCluster) >= 2
-            and dt <= 0.032
-            and (nextItem[1] - nextItem[0]) >= 0.14
-            and all((x[1] - x[0]) >= 0.14 for x in curCluster)
-        )
-        return isSustainedChord
+        return _isSustainedStepwiseChord(curCluster, nextItem, dt, minDp, localMedIoi)
     return not _isFastShortMelodicPair(curCluster, nextItem, dt, minDp)
 
 
@@ -79,9 +86,9 @@ def _localMedianIoiSec(rawSlots: list[_RawSlot], idx: int) -> float | None:
         for k in range(lo, hi)
         if (rawSlots[k + 1][0] - rawSlots[k][0]) > 0.008
     )
-    if len(dts) < 3:
+    if len(dts) < 2:
         return None
-    return dts[len(dts) // 2]
+    return dts[len(dts) // 2] if len(dts) >= 3 else 0.5 * (dts[0] + dts[1])
 
 
 def _canAbsorbInteriorLateTone(

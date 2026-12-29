@@ -6,6 +6,7 @@ import time
 
 import mido
 import numpy as np
+import pytest
 
 from engine.Config import DATA_DIR, loadPreset
 from engine.dna.BarPacker import _buildDynamicBarWindows, packGraphToBarFootprints
@@ -242,28 +243,27 @@ def test_s06_bar_packer_fractional_meter_log_density_polyphony_relreg_and_zero_a
     assert abs(nNoAud.relRegisterNorm - round(computeRelRegisterNorm([n.midiPitch for n in chords], rhSpec), 4)) < 1e-4
 
 
+@pytest.mark.live_assets
 def test_s06_polluted_orchestra_db_deleted_and_yuja_not_mahler() -> None:
-    # Check <45ms loadHotIndex on scaled v1 DBs
+    assert not (DATA_DIR / "dna_universe_orchestra.smmdna").exists(), "Polluted orchestra DNA DB re-appeared!"
     for dbName in ("dna_universe.smmdna", "dna_universe_piano.smmdna"):
         db = DATA_DIR / dbName
-        if not db.exists():
-            continue
+        assert db.exists(), f"Missing required DNA DB: {db}"
         store = DNAUniverseStore(db)
-        store.loadHotIndex()  # ensure CSR cache warmed on D:\
+        store.loadHotIndex()
         fresh = DNAUniverseStore(db)
         t0 = time.perf_counter()
         n = fresh.loadHotIndex()
         ms = (time.perf_counter() - t0) * 1000.0
         assert n > 0 and ms < 45.0, f"{dbName} loadHotIndex={ms:.2f}ms >= 45ms"
 
-    # Yuja Wang Bumblebee MIDI must NOT misclassify to mahler
     pianoDb = DATA_DIR / "dna_universe_piano.smmdna"
     yujaMid = DATA_DIR / "blind_benchmarks" / "hidden_eval_external" / "cziffra_bumblebee_v1.mid"
-    if pianoDb.exists() and yujaMid.exists():
-        piano = loadPreset("solo_piano")
-        gMid = parseExternalMidiToGraph(yujaMid, piano, maxBars=48)
-        assert gMid is not None
-        assert gMid.keyMode == "minor" and gMid.keyFifths == -1
-        dna = solveSongDna(gMid, piano, DNAUniverseStore(pianoDb), audio=None, pieceId="yuja_s06")
-        assert dna.dominantStyle != "mahler", f"Yuja misclassified to mahler: {dna.composerAffinity}"
-        assert dna.dominantStyle in ("liszt", "chopin"), f"Unexpected Yuja style: {dna.dominantStyle} ({dna.composerAffinity})"
+    assert pianoDb.exists() and yujaMid.exists(), f"Missing pianoDb/yujaMid: {pianoDb}, {yujaMid}"
+    piano = loadPreset("solo_piano")
+    gMid = parseExternalMidiToGraph(yujaMid, piano, maxBars=48)
+    assert gMid is not None
+    assert gMid.keyMode == "minor" and gMid.keyFifths == -1
+    dna = solveSongDna(gMid, piano, DNAUniverseStore(pianoDb), audio=None, pieceId="yuja_s06")
+    assert dna.dominantStyle != "mahler", f"Yuja misclassified to mahler: {dna.composerAffinity}"
+    assert dna.dominantStyle in ("liszt", "chopin"), f"Unexpected Yuja style: {dna.dominantStyle} ({dna.composerAffinity})"

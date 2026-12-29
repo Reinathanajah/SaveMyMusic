@@ -1,45 +1,41 @@
-# 49. BYOK Symbolic Patch Applier & Anti-Hallucination Guardrails
+# 49. [Archived] BYOK Symbolic Patch Applier & Guardrails
 
-> Strict Pydantic patch validation, Viterbi spine lock, DNA overcorrection blocking, and monotonic rollback in `PatchApplier.py`.
+> **Archived Reference Specification (`0` active modules in `engine/refiner/`)**: `engine/refiner/PatchApplier.py` was removed alongside `engine/refiner/`. Preserved here as the formal safety floor for any future external symbolic patcher.
 
-## Defensive Symbolic Patching (`PatchApplier.py`)
+## Five Mandatory Defensive Guards
 
-LLMs can hallucinate musically plausible but acoustically wrong notes if given unrestricted edit power over a score. `engine/refiner/PatchApplier.py` treats every returned `SymbolicPatchSet` as an untrusted proposal subjected to five deterministic guards:
+1. **Viterbi Spine Lock**: Reject any pitch alteration to notes already inside `[midiMin, midiMax]`.
+2. **DNA Protected-Bar Guard**: Block chromatic flattening inside `dissonanceProtectedBars` via `isProtectedNoteOvercorrection`.
+3. **Acoustic Corroboration**: Require `EigenNewton` / `BusRobGate` corroboration for any deletion or swap.
+4. **Playable-Range & Bounds Check**: Keep inpainted notes strictly inside flagged bars and playable spans.
+5. **Monotonic Post-Patch Rollback**: Atomically roll back any patch set that regresses acoustic residual or violates note conservation.
 
-1. **Hard Non-Destructive Viterbi Spine Lock (`_applyRangeFixes`)**: If a note is ALREADY strictly within its instrument's playable range `[midiMin, midiMax]`, any LLM attempt to transpose or alter its pitch is unconditionally rejected (`dnaOvercorrectionsBlocked += 1`).
-2. **DNA Protected-Bar Guard**: In bars flagged by `SongDNAProfile.dissonanceProtectedBars`, chromatic alterations are blocked via `isProtectedNoteOvercorrection`.
-3. **Acoustic-Corroborated Paired Swaps & Deletions**: `PairedSwapPatch` and `DeleteNotePatch` require corroboration from `EigenNewton` (`surplusDb`, `deficitDb`, `coherenceDelta`) so verified acoustic notes cannot be deleted on linguistic speculation.
-4. **Playable-Range & Bounds Validation for Inpainting**: `InpaintNotePatch` must fall inside a flagged high-residual bar, stay strictly inside `[midiMin, midiMax]`, and respect valid onset/offset timing.
-5. **Monotonic Post-Patch Rollback**: In `PipelineRefinement.py`, if applying the patch set degrades DNA norm or violates note-count conservation bounds, the graph rolls back cleanly and logs full audit receipts (`*_byok_receipts.json`).
+## Mathematical Formulations & Archived Guarded Patch Verification Invariants
 
-## Mathematical Formulations & Guarded Patch Verification Invariants
-
-`PatchApplier.py` validates every LLM-returned `SymbolicPatch` against **deterministic hard guardrails** before applying edits:
+> **Archived Reference Specification (`0` active modules in `engine/refiner/`)**: Preserved as the mandatory formal safety floor for any future optional symbolic refiner. Every external symbolic proposal `Delta G` MUST satisfy playable range, polyphony cap, DNA protected-bar invariance, and bounded edit ratio:
 
 $$
-\text{accept}(\Delta G) \iff \text{inRange}(\Delta G) \;\land\; \text{polyphony}(\Delta G) \le P_{\max} \;\land\; \frac{|\Delta G|}{|G|} \le \eta_{\max}
+\text{accept}(\Delta G) \iff \text{inRange}(\Delta G) \;\land\; \text{polyphony}(\Delta G) \le P_{\max} \;\land\; \frac{|\Delta G|}{|G|} \le \eta_{\max} \;\land\; \neg\text{dnaOvercorrection}(\Delta G)
 $$
-
-- **Zero Hallucination Spillover**: Any patch violating instrument range `[minMidi, maxMidi]`, altering unflagged clean bars, or exceeding change ratio `etaMax` is **atomically rejected**.
 
 ## Graphify Tree Observability
 
-This engineering reference page governs the **global SaveMyMusic codebase tree** tracked by **Graphify** (`8921` AST nodes, `33056` directed edges, `205` Leiden communities, **`0` circular imports**).
+This engineering reference page governs the **global SaveMyMusic codebase tree** tracked by **Graphify** (`9126` AST nodes, `33827` directed edges, `201` Leiden communities, **`0` circular imports**).
 
 ### Top-10 Architectural God Nodes (Live Graphify Centrality)
 
 | Rank | Symbol | Owning Module | Community | Edges | Owning Wiki Page |
 |---:|---|---|---|---:|---|
-| `1` | `NoteEvent` | `engine/Schema.py` (`L136`) | `Community 57` | `1134` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `2` | `CandidateNoteGraph` | `engine/Schema.py` (`L304`) | `Community 79` | `704` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `3` | `CQTConfig` | `engine/Config.py` (`L209`) | `Community 40` | `449` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `4` | `InstrumentationPreset` | `engine/Schema.py` (`L56`) | `Community 8` | `384` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `5` | `loadPreset()` | `engine/Config.py` (`L193`) | `Community 50` | `367` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `6` | `engine/Schema.py` | `engine/Schema.py` (`L1`) | `Community 66` | `308` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `7` | `Config.py` | `engine/Config.py` (`L1`) | `Community 66` | `212` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `8` | `DeTailStore` | `engine/calibration/DeTailStore.py` (`L45`) | `Community 40` | `188` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `1` | `NoteEvent` | `engine/Schema.py` (`L136`) | `Community 6` | `1145` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `2` | `CandidateNoteGraph` | `engine/Schema.py` (`L304`) | `Community 69` | `710` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `3` | `CQTConfig` | `engine/Config.py` (`L209`) | `Community 17` | `450` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `4` | `InstrumentationPreset` | `engine/Schema.py` (`L56`) | `Community 57` | `384` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `5` | `loadPreset()` | `engine/Config.py` (`L193`) | `Community 16` | `375` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `6` | `engine/Schema.py` | `engine/Schema.py` (`L1`) | `Community 68` | `310` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `7` | `Config.py` | `engine/Config.py` (`L1`) | `Community 68` | `215` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `8` | `DeTailStore` | `engine/calibration/DeTailStore.py` (`L45`) | `Community 218` | `188` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `9` | `HallAcousticProfile` | `engine/ingress/HallReverb.py` (`L18`) | `Community 12` | `170` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
-| `10` | `EngineConfig` | `engine/Config.py` (`L402`) | `Community 37` | `151` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `10` | `EngineConfig` | `engine/Config.py` (`L402`) | `Community 134` | `151` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 
 ---
 

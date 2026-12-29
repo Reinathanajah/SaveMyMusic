@@ -1,67 +1,67 @@
 # 02. Pipeline Orchestration
 
-> Stage 1 and Stage 2 end-to-end execution split across Pipeline, PipelineFrontend, PipelineRefinement, and PipelineRMSExport.
+> End-to-end execution across `Pipeline`, `PipelineFrontend`, `PipelineRefinement`, `PipelineRMSExport`, and the 12-Wave Hazard-Free Coupled DAG (`CoupledGraphRunner`).
 
 ## Decomposition of the Pipeline Coordinator
 
-To keep McCabe complexity bounded (`<= 13` across all root pipeline modules) while supporting three distinct transcription frontends (`calibrated_cqt_nmf`, `neural_piano_transkun`, `neural_orchestra_yourmt3`), the orchestration layer is decomposed into four focused modules:
+To keep Standard McCabe complexity strictly bounded (`<= 15`) and every module `<= 550 LOC` while supporting three distinct transcription frontends (`calibrated_cqt_nmf`, `neural_piano_transkun`, `neural_orchestra_yourmt3`), the orchestration layer is decomposed into four focused root modules driving `engine/coupled/CoupledGraphRunner.py`:
 
-1. **`engine/Pipeline.py`**: Public entrypoints (`runCalibration`, `runTrainPrior`, `runBuildDnaUniverse`, `runAnalyzeSongDna`, `runRecoveryStage1`, `runRecoveryStage2`).
-2. **`engine/PipelineFrontend.py`**: Calibration template validation, `FeatureRoutingPlan` generation, neural/NMF frontend execution, beat/key synchronization, and Stage 3++ DNA bridge initialization.
-3. **`engine/PipelineRefinement.py`**: Continuous Gauss-Newton + Eigen-anomaly diagnostics (`runEigenAndDnaJudgeStage`) and guarded BYOK symbolic patching (`runByokRefinerStage`).
-4. **`engine/PipelineRMSExport.py`**: Closed-loop dry-WAV RMS gain calibration (`F25`), BYOK audit receipt writing, interactive heatmap export, and final `RecoveryResult` assembly.
+1. **`engine/Pipeline.py`**: Public entrypoints (`runCalibration`, `runTrainPrior`, `runBuildDnaUniverse`, `runAnalyzeSongDna`, `runRecoveryStage1`, `runRecoveryStage2`), delegating Stage 2 recovery directly to the 12-Wave Coupled DAG (`runCoupled12WaveGraph`).
+2. **`engine/PipelineFrontend.py`**: Calibration template validation, `FeatureRoutingPlan` generation, 440 Hz tuning-calibrated neural/NMF frontend execution (`Transkun V2 + Adapter`, `YourMT3+`, `CQT-NMF`), beat/key/form synchronization (`MeterTempoMap`, `KeyDetector + NeuralKeyPrior`, `FormAnalyzer`), and Stage 3++ CSR-IVF DNA bridge initialization.
+3. **`engine/PipelineRefinement.py`**: Continuous Gauss-Newton + Eigen-anomaly diagnostics (`runEigenAndDnaJudgeStage`), `ScoreMotifGraph` anchor consensus, and Stage 3++ DNA harmonic pruning (`applyDnaHarmonicPruning`). *(Legacy Wave-9 BYOK symbolic refiner `engine/refiner/` was purged in Wave 28.)*
+4. **`engine/PipelineRMSExport.py`**: Deterministic DP quantization (`quantizeGraphDp`), closed-loop dry-WAV RMS gain calibration (`F25`) with dynamic-to-hairpin reconciliation, batched `1x MuseScore4.exe -j` `.mscz` export, interactive heatmap generation, and final `RecoveryResult` assembly.
 
-## Stage 2 Execution Sequence
+## 12-Wave Coupled Execution Sequence
 
 ```mermaid
 sequenceDiagram
   participant User as CLI / Caller
   participant Pipe as Pipeline.runRecoveryStage2
+  participant DAG as CoupledGraphRunner (StateTensor Z)
   participant FE as PipelineFrontend
   participant Cond as GlobalController & Conductor
-  participant Ref as PipelineRefinement
+  participant Ref as PipelineRefinement & DNA
   participant Exp as PipelineRMSExport & MusicXMLWriter
 
   User->>Pipe: audio path + EngineConfig
-  Pipe->>Pipe: decodeAudio + estimateHallAcoustics + buildHotSpectralDb
-  Pipe->>FE: computeRoutingPlan + runFrontendStage
-  FE-->>Pipe: FrontendStageOutput (notes, structure, residualBars)
-  Pipe->>Cond: applyArticulationFsm + solveDynamicsAndMixer + runConductorPass
-  Pipe->>Cond: applyDualBandPerNoteInterpolation + runGlobalController
-  Pipe->>FE: runDnaBridgeStage (vEB Song DNA + prior adaptation)
-  Pipe->>Pipe: runHybridRopetreeDnaLoop (neural modes)
-  Pipe->>Ref: runEigenAndDnaJudgeStage + runByokRefinerStage
-  Pipe->>Exp: quantizeGraphDp + runClosedLoopRmsCalibration + exportCandidateGraph
+  Pipe->>DAG: runCoupled12WaveGraph (W1..W12)
+  DAG->>FE: W1-W2 Ingress, HallReverb, HotSpectralDB & Neural/NMF Frontend
+  FE-->>DAG: FrontendStageOutput (notes, structure, residualBars)
+  DAG->>Cond: W3-W5 ArticulationFSM, DualClockBus, LSQ Mixer & GlobalController
+  DAG->>Ref: W6-W8 CSR-IVF DNA Governor 1R, RopeTree & Eigen/Gauss-Newton
+  DAG->>Exp: W10-W12 SymbolicLexicon, GridViterbiDP, Closed-Loop RMS & MS4 Export
   Exp-->>User: RecoveryResult (.musicxml, .mscz, heatmap.html)
 ```
 
 ## Stage 1 vs Stage 2 Mode Selection
 
 - **Stage 1 (`runRecoveryStage1`)**: Fast deterministic baseline (`FFmpeg -> Structure -> CQT-NMF -> Optional MIDI Seed Fusion -> MusicXML 4.0 / .mscz`). Used for rapid calibration verification and unit roundtrips.
-- **Stage 2 (`runRecoveryStage2`)**: Full closed-loop pipeline. Automatically selects:
-  - `neural_piano_transkun` when `isSoloPianoPreset(preset)` is true (2-staff Grand Piano).
+- **Stage 2 (`runRecoveryStage2`)**: Full 12-Wave closed-loop pipeline (`Track A` Recovered-only default; optional `--urtext` / `--red-notes` Track B isolated behind a strict firewall). Automatically selects:
+  - `neural_piano_transkun` when `isSoloPianoPreset(preset)` is true (2-staff Grand Piano with `Transkun V2 + Adapter` + `PianoHandPrior v2.1`).
   - `neural_orchestra_yourmt3` when multi-instrument orchestral preset is active and `DEFAULT_YOURMT3_CKPT` exists.
   - `calibrated_cqt_nmf` with Adaptive RopeTree dirty-slice MS4 refinement for calibrated chamber/duet ensembles or when neural orchestra weights are absent.
 
-## Mathematical Formulations & Pipeline Stage Contracts
+## Mathematical Formulations & 12-Wave Coupled DAG Contracts
 
-`runRecoveryStage2` (`engine/Pipeline.py`, slimmed to `204 LOC` in S12) delegates execution directly to the **12-Wave Hazard-Free Coupled DAG** (`runCoupled12WaveGraph` in `engine/coupled/CoupledGraphRunner.py`) over a run-local `StateTensor Z`, orchestrating `PipelineFrontend.py`, `PipelineRefinement.py`, and `PipelineRMSExport.py`. Each measure `m` transitions from **raw acoustic proposal** `G^(0)` through **Dual-Clock Bus baseline** `G^(bus)`, **RopeTree + DNA grounding** `G^(dna)`, and **engraving quantization** `G^(eng)`:
+`runRecoveryStage1` (`engine/Pipeline.py`) delegates directly to the **12-Wave Hazard-Free Coupled DAG** (`runCoupled12WaveGraph` in `engine/coupled/CoupledGraphRunner.py`) over a run-local `StateTensor Z`, orchestrating `PipelineFrontend.py`, `PipelineRefinement.py`, and `PipelineRMSExport.py`. All `32` musical features `A1..A32` are partitioned into `15` Global + `9` Per-Line + `8` Hybrid features with single-writer SSA slots (`0` RAW/WAR/WAW hazards):
 
 $$
-G^{(0)} \xrightarrow{\text{W1--W2 Frontend}} G^{(1)} \xrightarrow{\text{W3--W5 Bus/Mixer/Sphere}} G^{(2)} \xrightarrow{\text{W6--W8 DNA/Rope/Eigen}} G^{(3)} \xrightarrow{\text{W9--W12 BYOK/Dual/Export}} \texttt{.mscz}
+G^{(0)} \xrightarrow{\text{W1--W2 Ingress + Frontend}} G^{(1)} \xrightarrow{\text{W3--W5 Bus/Mixer/Global}} G^{(2)} \xrightarrow{\text{W6--W8 DNA/Rope/Eigen}} G^{(3)} \xrightarrow{\text{W10--W12 Lexicon/RMS/Export}} \texttt{Recovered.mscz}
 $$
 
-- **Monotonic Bar-Residual Guard**: At every outer checkpoint, a refined measure `m` is committed **if and only if** its **gain-invariant CQT residual** `r_m` strictly decreases beyond hysteresis `eps`:
+- **Monotonic Bar-Residual & Closed-Loop RMS Guard**: Outer checkpoints and closed-loop MuseScore dry-WAV RMS passes commit a candidate score `G'` **if and only if** discrepancy improves beyond strict hysteresis without degrading fine-envelope correlation:
 
 $$
 \text{commit}(m) \iff r_m^{\text{after}} < r_m^{\text{before}} - \varepsilon_{\text{hyst}}
 $$
 
+- **Known Architectural Ordering Defect Logged (`BUG-5` in `PRE_GPU_B.md`)**: On `HEAD 7134099`, Wave 5 (`runGlobalController` / `SphereHairpinBuilder`) currently executes before Wave 6 (`runDnaBridgeStage`), leaving `graph.softDnaSummary = None` on the initial Wave-5 pass; Stage 0 swaps Domain-3 DNA ahead of `GlobalController` and removes ghost Wave 9 (`byok_symbolic_refiner`).
+
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `4` module(s) (`Pipeline.py, PipelineFrontend.py, PipelineRMSExport.py, PipelineRefinement.py`)
-- **Graphify Community Membership**: `Community 9`, `Community 37`, `Community 50`, `Community 66`, `Community 113`, `Community 122`, `Community 179`, `Community 191`, `Community 215`
+- **Graphify Community Membership**: `Community 37`, `Community 63`, `Community 68`, `Community 70`, `Community 134`, `Community 147`, `Community 166`, `Community 218`
 - **Live AST Footprint**: `50` Graphify symbol nodes, `804` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -191,10 +191,10 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Pipeline.py` | `engine.Pipeline` | `265` | `11` | `C37` | `165` | `0` | `0` | `6` / `1` |
-| `engine/PipelineFrontend.py` | `engine.PipelineFrontend` | `500` | `13` | `C122` | `270` | `0` | `2` | `4` / `10` |
-| `engine/PipelineRMSExport.py` | `engine.PipelineRMSExport` | `525` | `9` | `C191` | `210` | `3` | `1` | `5` / `6` |
-| `engine/PipelineRefinement.py` | `engine.PipelineRefinement` | `313` | `11` | `C9` | `159` | `2` | `1` | `1` / `8` |
+| `engine/Pipeline.py` | `engine.Pipeline` | `265` | `11` | `C134` | `165` | `0` | `0` | `6` / `1` |
+| `engine/PipelineFrontend.py` | `engine.PipelineFrontend` | `500` | `13` | `C147` | `270` | `0` | `2` | `4` / `10` |
+| `engine/PipelineRMSExport.py` | `engine.PipelineRMSExport` | `525` | `9` | `C166` | `210` | `3` | `1` | `5` / `6` |
+| `engine/PipelineRefinement.py` | `engine.PipelineRefinement` | `313` | `11` | `C37` | `159` | `2` | `1` | `1` / `8` |
 
 ### `engine/Pipeline.py`
 

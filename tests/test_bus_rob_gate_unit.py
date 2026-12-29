@@ -566,9 +566,16 @@ def test_ghp33_compute_j_rob_crf_term_scaled_by_note_count_density_invariant() -
 
 def test_b5b_01_bus_rob_gate_s0_calibration_invariance() -> None:
     """[B5B-01] BusRobGate normalizes S0 via (rawS0 - s0Bias)/max(1e-3, s0Temperature) in J_ROB and Gate G2."""
+    from engine.Config import CQTConfig
+    from engine.synthesis.BusRobGate import _checkGate2AddNote
+
     dt = 256 / 44100.0
-    hotDb = _fakeHotDb(np.zeros((88, 350), dtype=np.float32), dt=dt)
-    robCfg = RobConfig(lambdaFlux=0.0, lambdaMdl=0.0, lambdaCrf=0.025, tauS0Floor=4.0)
+    cqtCfg = CQTConfig()
+    fluxMat = np.zeros((88, 350), dtype=np.float32)
+    atkF = int(round(0.2 / dt))
+    fluxMat[60 - 21, atkF : atkF + 20] = 1.0
+    hotDb = _fakeHotDb(fluxMat, dt=dt)
+    robCfg = RobConfig(lambdaFlux=0.0, lambdaMdl=0.0, lambdaCrf=0.025, tauS0Floor=4.0, tauFluxDb=0.0)
     note = NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.2, offsetSec=0.5, velocity=86)
     bucket = int(round(0.2 / 0.025))
     temp, bias = 1.5, -0.25
@@ -579,5 +586,21 @@ def test_b5b_01_bus_rob_gate_s0_calibration_invariance() -> None:
         s0Temperature=temp, s0Bias=bias,
     )
     assert jCal == pytest.approx(jBase, abs=1e-6)
+
+    vObs = np.ones((cqtCfg.nBins, 120), dtype=np.float64)
+    vBase = np.zeros_like(vObs)
+    vSpec = vObs.copy()
+    okBasePass, _ = _checkGate2AddNote(note, 0.0, vObs, vBase, vSpec, hotDb, cqtCfg, {(60, bucket): -3.5}, robCfg)
+    okCalPass, _ = _checkGate2AddNote(
+        note, 0.0, vObs, vBase, vSpec, hotDb, cqtCfg, {(60, bucket): -3.5 * temp + bias}, robCfg,
+        s0Temperature=temp, s0Bias=bias,
+    )
+    okBaseFail, msgBase = _checkGate2AddNote(note, 0.0, vObs, vBase, vSpec, hotDb, cqtCfg, {(60, bucket): -4.5}, robCfg)
+    okCalFail, msgCal = _checkGate2AddNote(
+        note, 0.0, vObs, vBase, vSpec, hotDb, cqtCfg, {(60, bucket): -4.5 * temp + bias}, robCfg,
+        s0Temperature=temp, s0Bias=bias,
+    )
+    assert okBasePass is True and okCalPass is True
+    assert okBaseFail is False and okCalFail is False and "s0_below_floor" in msgBase and "s0_below_floor" in msgCal
 
 

@@ -182,6 +182,18 @@ def _gouldTargetAtBeatOrigin(
     return _gouldBinaryOriginTarget(sDiv, curDur, nxtS, beatCap) if isBinaryGroup else None
 
 
+def _gouldTargetAtHalfBeat(
+    sDiv: int, curDur: int, nxtS: int | None, beatCap: int, isBinaryGroup: bool,
+) -> tuple[int, bool] | None:
+    if (sDiv + 12) > beatCap:
+        return None
+    if isBinaryGroup and curDur == 6 and (nxtS is None or nxtS >= sDiv + 12):
+        return sDiv + 12, True
+    if (not isBinaryGroup) and curDur in (4, 8) and (nxtS is None or nxtS >= sDiv + 24):
+        return sDiv + 12, True
+    return None
+
+
 def _gouldTargetForBeatStartGroup(
     sDiv: int,
     curEnd: int,
@@ -197,11 +209,10 @@ def _gouldTargetForBeatStartGroup(
     beatCap = min(((sDiv // measureDivs) + 1) * measureDivs, maxTotalDivs)
     if relBeat == 0:
         return _gouldTargetAtBeatOrigin(sDiv, curDur, nxtS, beatCap, isBinaryGroup)
-    if relBeat == 12 and (sDiv + 12) <= beatCap:
-        if isBinaryGroup and curDur == 6 and (nxtS is None or nxtS >= sDiv + 12):
-            return sDiv + 12, True
-        if (not isBinaryGroup) and curDur in (4, 8) and (nxtS is None or nxtS >= sDiv + 24):
-            return sDiv + 12, True
+    if relBeat == 6 and isBinaryGroup and curDur == 6 and nxtS == sDiv + 12 and (sDiv + 12) <= beatCap:
+        return sDiv + 12, True
+    if relBeat == 12:
+        return _gouldTargetAtHalfBeat(sDiv, curDur, nxtS, beatCap, isBinaryGroup)
     return None
 
 

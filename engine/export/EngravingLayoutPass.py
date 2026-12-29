@@ -40,8 +40,11 @@ def _dnaEffectiveChromaticTolerance(softDnaSummary: object | None) -> float:
 def _requiredKeyRunBars(
     candFifths: int, curFifths: int, globalFifths: int, runEnd: int, totalMeasures: int, minRun: int, dnaCt: float,
 ) -> int:
-    if dnaCt >= 0.45 and abs(candFifths - curFifths) == 1 and candFifths != globalFifths and runEnd < totalMeasures:
+    dFifths = abs(candFifths - curFifths)
+    if dnaCt >= 0.45 and dFifths == 1 and candFifths != globalFifths and runEnd < totalMeasures:
         return max(minRun, int(round((0.20 + 0.70 * dnaCt) * float(totalMeasures))))
+    if dFifths >= 4 and candFifths != globalFifths and runEnd < totalMeasures:
+        return max(minRun, minRun + 2 * (dFifths - 2))
     return minRun
 
 
@@ -78,6 +81,20 @@ def _extendedKeyRunEnd(
     return runEnd, candCnt
 
 
+def _resolveOpeningPrintedKey(
+    seq: list[tuple[int, str]], totalMeasures: int, globalKey: tuple[int, str], minRun: int, dnaCt: float,
+) -> tuple[int, str]:
+    if seq[0][0] == globalKey[0]:
+        return (globalKey[0], globalKey[1])
+    openEnd, openCnt = _extendedKeyRunEnd(seq, 0, totalMeasures, seq[0][0], globalKey[0], globalKey[0])
+    reqOpen = _requiredKeyRunBars(seq[0][0], globalKey[0], globalKey[0], openEnd, totalMeasures, minRun, dnaCt)
+    preLimit = next((i for i, k in enumerate(seq) if k[0] == globalKey[0]), totalMeasures)
+    preCnt = sum(1 for k in seq[:preLimit] if k[0] == seq[0][0])
+    if openCnt >= reqOpen or preCnt >= reqOpen or openEnd >= totalMeasures:
+        return seq[0]
+    return (globalKey[0], globalKey[1])
+
+
 def computePrintedKeyChanges(
     barLocalKeys: dict[int, tuple[int, str]],
     totalMeasures: int,
@@ -94,14 +111,15 @@ def computePrintedKeyChanges(
             curLocal = barLocalKeys[m]
         seq.append(curLocal)
 
-    printed: dict[int, tuple[int, str]] = {1: seq[0]}
-    curFifths = seq[0][0]
     dnaCt = _dnaEffectiveChromaticTolerance(softDnaSummary)
     effCt = max(float(ctEff), dnaCt)
     minRun = 1 if totalMeasures < _MIN_PERSISTENT_KEY_BARS else max(
         _MIN_PERSISTENT_KEY_BARS,
         int(round(8.0 + 4.0 * max(0.0, min(1.0, effCt)))),
     )
+    startKey = _resolveOpeningPrintedKey(seq, totalMeasures, globalKey, minRun, dnaCt)
+    printed: dict[int, tuple[int, str]] = {1: startKey}
+    curFifths = startKey[0]
     mIdx = 1
     while mIdx < totalMeasures:
         candFifths, candMode = seq[mIdx]
@@ -179,7 +197,7 @@ def _rawRhClefTarget(curClef: tuple[str, str], p: list[int]) -> tuple[str, str]:
 
 def _rawLhClefTarget(curClef: tuple[str, str], p: list[int]) -> tuple[str, str]:
     minP, maxP, medP = p[0], p[-1], p[len(p) // 2]
-    if curClef == ("F", "4") and len(p) >= 3 and minP >= 58 and medP >= 66 and maxP >= 72:
+    if curClef == ("F", "4") and len(p) >= 3 and minP >= 56 and medP >= 64 and maxP >= 68:
         return ("G", "2")
     if curClef != ("F", "4") and (minP <= 52 or medP <= 57):
         return ("F", "4")
@@ -275,7 +293,7 @@ def _beatNeedsClefSwitch(pitches: list[int], curClef: tuple[str, str]) -> tuple[
     minP, maxP = min(pitches), max(pitches)
     if curClef == ("G", "2") and maxP <= 62 and minP <= 50:
         return ("F", "4")
-    if curClef == ("F", "4") and minP >= 56 and maxP >= 69:
+    if curClef == ("F", "4") and minP >= 56 and maxP >= 68:
         return ("G", "2")
     return None
 
@@ -286,7 +304,7 @@ def _beatExtremeLedgerClefSwitch(pitches: list[int], curClef: tuple[str, str]) -
     minP, maxP = min(pitches), max(pitches)
     if curClef == ("G", "2") and maxP <= 62 and minP <= 48:
         return ("F", "4")
-    if curClef == ("F", "4") and minP >= 56 and maxP >= 74:
+    if curClef == ("F", "4") and minP >= 56 and maxP >= 70:
         return ("G", "2")
     return None
 
@@ -405,9 +423,24 @@ def emitMidBarClefsUpTo(
             usedMidClefs.add(d)
 
 
+def _isUniformTupletGroup(
+    plan: list[tuple] | None, tokIdx: int | None, tupletMarks: list[str | None] | None,
+) -> bool:
+    if plan is None or tokIdx is None or tupletMarks is None or tokIdx >= len(plan):
+        return True
+    d0 = int(plan[tokIdx][2])
+    for k in range(tokIdx, len(plan)):
+        if plan[k][0] or int(plan[k][2]) != d0:
+            return False
+        if tupletMarks[k] == "stop":
+            return True
+    return False
+
+
 def resolveTokenTupletStyle(
     staffNum: int | None, divisions: int, sharedTupletBeats: set[int], simileState: list[object] | None,
     isRest: bool, isTrip: bool, tMark: str | None, tokPosDiv: int, tokBeams: list[tuple[int, str]], tAct: int, tNor: int,
+    plan: list[tuple] | None = None, tokIdx: int | None = None, tupletMarks: list[str | None] | None = None,
 ) -> tuple[str | None, str | None]:
     if not isTrip:
         if simileState is not None and not isRest:
@@ -416,6 +449,13 @@ def resolveTokenTupletStyle(
         return None, None
     if tMark != "start":
         return None, None
+    isUniform = _isUniformTupletGroup(plan, tokIdx, tupletMarks)
+    if not isUniform:
+        if simileState is not None:
+            simileState[0] = (1, 1)
+            simileState[1] = 0
+        place, _ = resolveTupletStyle(staffNum, tokPosDiv, divisions, sharedTupletBeats, False, (tAct, tNor), None)
+        return place, None
     return resolveTupletStyle(
         staffNum, tokPosDiv, divisions, sharedTupletBeats,
         bool(tokBeams) and not isRest, (tAct, tNor), simileState,
@@ -446,6 +486,24 @@ def _mergeActiveDivSpans(evts: list[_MeasureEvent], measureDivs: int) -> list[tu
         else:
             merged.append((s, e))
     return merged
+
+
+def computeSecondaryActiveDivs(
+    secondaryEvtsList: list[list[_MeasureEvent]], measureDivs: int,
+) -> list[tuple[int, int]]:
+    if not secondaryEvtsList:
+        return []
+    secAll: list[_MeasureEvent] = [e for seq in secondaryEvtsList for e in seq]
+    return _mergeActiveDivSpans(secAll, measureDivs) if secAll else []
+
+
+def isRestCoveredBySecondary(
+    tokStartDiv: int, tokDurDivs: int, secActiveSpans: list[tuple[int, int]] | None,
+) -> bool:
+    if not secActiveSpans or tokDurDivs <= 0:
+        return False
+    tokEnd = tokStartDiv + tokDurDivs
+    return any(lo <= tokStartDiv and tokEnd <= hi for lo, hi in secActiveSpans)
 
 
 def computeMultiVoiceOverlapDivs(

@@ -1,35 +1,24 @@
 # 37. Sphere Emotional Manifold ($S^2 \times \mathbb{R}_+$)
 
-> Continuous musical expression manifold and virtual acoustic mix projection (`SphereManifold.py`).
+> Continuous musical expression manifold, harmonic-mean beat tempo, and virtual acoustic mix projection in `SphereManifold.py`.
 
 ## Geometric Formulation on $S^2 \times \mathbb{R}_+$
 
-Musical phrasing evolves continuously across interrelated perceptual dimensions rather than isolated scalar bars. `engine/synthesis/SphereManifold.py` maps each beat's acoustic and symbolic cues onto a smooth trajectory in spherical expression coordinates $(x, y, z) \in S^2$ scaled by radial acoustic energy $r \in \mathbb{R}_+$:
-
-- **Valence / Brightness ($x$)**: Derived from spectral centroid, harmonic brightness, and major/minor mode polarity.
-- **Arousal / Drive ($y$)**: Derived from onset density, local tempo acceleration, and rhythmic subdivision energy.
-- **Harmonic Tension ($z$)**: Derived from chromatic dissonance, bass-to-treble span, and cadential expectation.
-- **Radial Intensity ($r$)**: Derived from log-RMS acoustic energy calibrated against hall wet/dry profile.
-
-## Virtual Mix Target (`_buildVirtualAcousticMix`)
-
-`SphereManifold.py` constructs the smooth spherical manifold (`SphereManifoldProfile`) and computes a `VirtualAcousticMixTarget` (`reverbAuxSend`, `trebleShelfDb`, `stereoWidth`) consumed by `AcousticLayer.py` and `MuseScoreAdapter.py`. (The redundant `SphereVelocityShaper.py` module was deleted in `S01 / WP-N1a`.)
+`engine/synthesis/SphereManifold.py` maps each bar's acoustic and symbolic cues onto a smooth trajectory in spherical expression coordinates $(x, y, z) \in S^2$ scaled by radial acoustic energy $r \in \mathbb{R}_+$ (`SphereBarNode`), plus computes harmonic-mean beat tempos (`_computeBeatTemposFromGrid`) and 3-band spectral mix targets (`VirtualAcousticMixTarget`: `reverbAuxSend`, `trebleShelfDb`, `stereoWidth`) consumed by `AcousticLayer.py` and `MuseScoreAdapter.py`. *(Legacy `SphereVelocityShaper.py` was purged in `S01 / WP-N1a`; melody voicing now lives in `VoicingVelocityShaper.py`.)*
 
 ## Mathematical Formulations & Continuous Emotional Sphere Manifold
 
-`SphereManifold.py` and `SphereVelocityShaper.py` embed each phrase's **loudness**, **spectral brightness**, **rhythmic density**, and **harmonic tension** onto a **unit emotional manifold** `S^2` parameterized by **arousal** `a`, **valence/tension** `v`, and **energy radius** `r`:
+`SphereManifold.py` embeds each bar's **loudness**, **3-band spectral brightness**, **rhythmic density**, and **harmonic tension** onto a **unit emotional manifold** `S^2 x R_+` (`SphereBarNode`), plus computes **harmonic-mean beat tempo** and a `VirtualAcousticMixTarget` (`reverbAuxSend`, `trebleShelfDb`, `stereoWidth`) consumed by `AcousticLayer.py` and `MuseScoreAdapter.py` *(redundant `SphereVelocityShaper.py` was purged in `S01 / WP-N1a`)*:
 
 $$
-\mathbf{u}(t) = \big(r(t)\cos\theta(t)\cos\phi(t),\; r(t)\sin\theta(t)\cos\phi(t),\; r(t)\sin\phi(t)\big) \in \mathbb{R}^3
+\mathbf{u}(t) = \big(r(t)\cos\theta(t)\cos\phi(t),\; r(t)\sin\theta(t)\cos\phi(t),\; r(t)\sin\phi(t)\big) \in \mathbb{R}^3, \qquad \bar{B}_{\text{harm}} = \frac{K}{\sum_{k=1}^{K} \frac{1}{B_k}}
 $$
-
-- **Expressive Velocity Shaping**: Maps smooth geodesic trajectories on `S^2` into **calibrated MIDI velocities** `v_i in [1, 127]` aligned with **MuseSounds Core gain curves**, eliminating flat robotic playback.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `1` module(s) (`SphereManifold.py`)
-- **Graphify Community Membership**: `Community 9`, `Community 58`, `Community 112`, `Community 119`
+- **Graphify Community Membership**: `Community 37`, `Community 61`, `Community 112`, `Community 119`
 - **Live AST Footprint**: `19` Graphify symbol nodes, `227` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

@@ -18,13 +18,13 @@ $$
 H^{(0)}_{k, t} = (1 - \alpha_{\text{seed}}) H_{\text{uniform}} + \alpha_{\text{seed}} \cdot \mathbb{1}\big[t \in [t_{\text{on}}^{(k)}, t_{\text{off}}^{(k)}]\big] \cdot \frac{v_k}{127}
 $$
 
-- **Acoustic Override Safety**: Because `H_seed` initializes `runSupervisedNmf` rather than locking output notes, **ghost notes lacking CQT energy** decay rapidly under KL multiplicative updates.
+- **Acoustic Override Safety**: Because `H_seed` initializes `runSupervisedNmf` rather than locking output notes, ghost notes lacking CQT energy decay rapidly under KL multiplicative updates.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `1` module(s) (`MIDISeed.py`)
-- **Graphify Community Membership**: `Community 49`, `Community 156`
+- **Graphify Community Membership**: `Community 68`, `Community 85`
 - **Live AST Footprint**: `23` Graphify symbol nodes, `174` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -80,7 +80,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/MIDISeed.py` | `engine.spectral.MIDISeed` | `468` | `13` | `C49` | `174` | `3` | `1` | `2` / `19` |
+| `engine/spectral/MIDISeed.py` | `engine.spectral.MIDISeed` | `468` | `13` | `C85` | `174` | `3` | `1` | `2` / `19` |
 
 ### `engine/spectral/MIDISeed.py`
 

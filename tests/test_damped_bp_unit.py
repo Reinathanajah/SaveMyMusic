@@ -360,8 +360,8 @@ def test_b5_05b_acoustic_uncertainty_bell_vacuum_firewall_and_bounded_dna_bias(t
             )
         assert outWithDna.maxContractionRatio < 1.0
         assert len(outWithDna.decisions) == 1
-        if outNoDna.decisions:
-            assert outWithDna.decisions[0].finalLogOdds > outNoDna.decisions[0].finalLogOdds
+        assert len(outNoDna.decisions) == 1
+        assert outWithDna.decisions[0].finalLogOdds > outNoDna.decisions[0].finalLogOdds
 
 
 def test_b5b_03_soft_dna_summary_leaf_wiring_zero_dna_imports(tmp_path: Path) -> None:

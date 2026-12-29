@@ -1,37 +1,48 @@
-# 20. Neural Piano (Transkun V2 Semi-CRF) Frontend
+# 20. Neural Piano (Transkun V2 Semi-CRF) & T5a/T5b Adapter
 
-> CPU solo piano transcription with sustain (CC64) and una corda (CC67) extraction in `NeuralPiano.py`.
+> CPU/GPU solo piano transcription with 440 Hz tuning roundtrip, sustain/una-corda extraction (`NeuralPiano.py`), and zero-init `downConvSkip (9,5)` + LoRA adapter (`TranskunAdapter.py`).
 
-## Transkun V2 Transformer + Neural Semi-CRF Integration
+## Transkun V2 Transformer + Neural Semi-CRF Integration (`NeuralPiano.py`)
 
-When `isSoloPianoPreset(preset)` detects a 2-staff Grand Piano preset (`piano_rh` + `piano_lh`), `engine/spectral/NeuralPiano.py` runs the pretrained **Transkun V2 (MAESTRO v3)** model directly on CPU:
+When `isSoloPianoPreset(preset)` detects a 2-staff Grand Piano preset (`piano_rh` + `piano_lh`), `engine/spectral/NeuralPiano.py` runs **Transkun V2** (`13,613,711` base params, `sr = 44100`, `hop = 1024`, `90` tracks = `88` keys + `CC64` sustain + `CC67` una corda) via `TranskunCacheBridge.transcribeWithCacheAndPosteriors`:
+- **440 Hz Concert Tuning Roundtrip (`P4D-04`)**: Whenever `abs(tuningCents) >= 6.0`, resamples audio **1x** via `soxr` to `A4 = 440 Hz` and maps decoded note/pedal timestamps back by `1 / ratio` (zero extra inference passes; works generically for `415 Hz`, `432 Hz`, and `444+ Hz` grands).
+- **Dereverb Anti-Double-Damping (`P4D-22`)**: Sets `alreadyDereverbedFraction = alphaSub` on temporary dereverbed profiles.
 
-- **Input**: 44.1 kHz audio chunked into overlapping 16-second windows (`segmentHopSizeInSecond = 8 s`) via Transkun's internal framewise Mel-spectrum + Transformer + Neural Semi-CRF interval decoder.
-- **Outputs**:
-  - `RawPianoNote(FrozenCamelModel)`: Exact continuous `(midiPitch, onsetSec, offsetSec, velocity)` for all 88 piano keys (`MIDI 21..108`).
-  - `PedalSpan(FrozenCamelModel)`: Decoded damper sustain (`CC64`) and soft una corda (`CC67`) intervals (`pedalType` mapped directly to `PedalEvent` on `CandidateNoteGraph`).
+## Trainable Adapter & GPU Multi-Task Readiness (`TranskunAdapter.py`)
 
-## Dereverberated / Dual-Pass Hygiene & Removed Post-Hoc Hacks
+`engine/spectral/TranskunAdapter.py` implements `LoraLinear`, `LoraMatrixDelta`, `attachDownConvSkip` (zero-initialized centered `(9, 5)` Conv2d residual skip bridging the `8x` temporal `downConv` bottleneck), and `attachTranskunTrainableAdapter` (`2,000,769` trainable params across `downConvSkip`, `upConv1dSkip`, and `encoderLayers[4..5]` LoRA `rank=8, alpha=16`), verified live on `HEAD 7134099` (`scripts/TrainTranskunAdapter.py --smoke-test`: `zeroInitMaxAbsDiff = 0.0`, `mergeScoreRelDiff = 1.03e-6`, `48/48` finite LoRA gradients).
 
-As mandated by the pre-next-phase architectural cleanup, legacy post-hoc `catch_and_grab.py` / `hybrid_merger.py` note-pasting modules were removed because pasting raw NMF peaks after Transkun finished lacked neural onset/velocity coherence and introduced ghost notes. `NeuralPiano.py` now delivers clean `RawPianoNote` + `PedalSpan` outputs directly into `PianoHandSplitter.py`, `GlobalController`, and `DualClockBus` (setting the clean foundation for the planned 3-way fused Transkun Semi-CRF feedback bus in [Page 56](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md)).
+## Mathematical Formulations & Transkun V2 Semi-CRF + Track-2 `T5a/T5b` Adapter
 
-## Mathematical Formulations & Transkun V2 Semi-CRF Decoding
-
-`NeuralPiano.py` invokes **Transkun V2** (`transcribePianoRawTranskun` / `transcribePianoPhysicsMultiview`), which models each of the `88` piano keys (`A0..C8`) as an **independent Semi-Markov Conditional Random Field (Semi-CRF)** over segment sequences `y = {(s_j, e_j, state_j)}`:
+`NeuralPiano.py` and `TranskunAdapter.py` wrap **Transkun V2 (`13,613,711` base params, `sr=44100`, `hop=1024`, `nTarget=90`)**, modeling each key/pedal as an independent Semi-Markov CRF over interval sequences `y = {(s_j, e_j, state_j)}`:
 
 $$
 P(y \mid x) = \frac{1}{Z(x)} \exp\!\left( \sum_{j} \Big[ \psi_{\text{emit}}(x, s_j, e_j, \text{state}_j) + \psi_{\text{trans}}(\text{state}_{j-1}, \text{state}_j) \Big] \right)
 $$
 
-- **Physics-Aware Multi-View Alignment**: Before inference, `transcribePianoPhysicsMultiview` optionally pitch-shifts input audio `y` by `-tuningCents` to match **A4 = 440 Hz training alignment**, and suppresses **hall-tail false sustains** using `hallRt60Sec`.
-- **Next-Phase Direct Fusion Target**: Exposing `psi_emit` and `psi_trans` directly to SaveMyMusic's **3-Way Bus** eliminates systemic upstream hallucinations (such as the Winter Wind Bar 5 right-hand double+persist defect).
+- **Generic A4=440 Hz Tuning Roundtrip (`P4D-04`)**: Whenever `|tuningCents| >= 6.0`, `transcribeSoloPianoNeural` resamples **1x** via `soxr` to `A4 = 440 Hz` (`r = 2^{tuningCents/1200}`) and rescales decoded note/pedal timestamps by `1 / r` (`0` extra inference passes); causal dereverb propagates `alreadyDereverbedFraction = alphaSub` onto the temporary profile (`P4D-22`).
+- **Track-2 `T5a/T5b` Zero-Init `downConvSkip (9, 5)` + `encoderLayers[4..5]` LoRA (`TranskunAdapter.py`)**: Adds a zero-initialized centered residual skip convolution across the `8x` temporal `downConv` bottleneck plus low-rank adapters (`rank = 8`, `alpha = 16`, `2,000,769` trainable / `14,498,703` total params, `8.01 MB` `.safetensors`, live smoke-test `zeroInitMaxAbsDiff = 0.0`, `mergeScoreRelDiff = 1.03e-6`):
+
+$$
+W' = W_0 + \frac{\alpha}{r}\, B A, \qquad h_{\text{down}} = \operatorname{downConv}(x) + \operatorname{Conv2d}_{9 \times 5}^{(0)}(x)
+$$
+
+- **Exact Single-DP Full-Sequence Semi-CRF Forward KL Anchor & LBFGS `S0` Calibration (`scripts/TrainTranskunAdapter.py`)**: Prevents catastrophic forgetting on clean MAESTRO passages while calibrating onset margins to exact `StateTensor.normalizeCalibratedS0` parity (`fp32` Semi-CRF mandatory; `bf16` Backbone only on L4/A100/G4):
+
+$$
+D_{\text{KL}}\!\big(P_{\text{ref}} \,\|\, P_{\text{cur}}\big) = \sum_{e \ge b} \mu_{\text{ref}}(e, b)\big(S_{\text{ref}}(e, b) - S_{\text{cur}}(e, b)\big) + \sum_{t} \nu_{\text{ref}}(t)\big(S_{\text{skip,ref}}(t) - S_{\text{skip,cur}}(t)\big) + \log Z_{\text{cur}} - \log Z_{\text{ref}}
+$$
+
+$$
+\tilde{S}_0 = \frac{S_0^{\text{raw}} - b_{S_0}}{T_{S_0}}, \qquad \mathcal{L}_{\text{T5}} = \mathcal{L}_{\text{Semi-CRF}} + 0.35\, D_{\text{KL}}\!\big(P_{\text{ref}} \,\|\, P_{\text{cur}}\big)
+$$
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`NeuralPiano.py, TranskunAdapter.py`)
-- **Graphify Community Membership**: `Community 22`, `Community 117`, `Community 174`
-- **Live AST Footprint**: `51` Graphify symbol nodes, `517` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 22`, `Community 62`, `Community 147`, `Community 155`, `Community 174`, `Community 177`
+- **Live AST Footprint**: `51` Graphify symbol nodes, `527` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -95,6 +106,7 @@ flowchart LR
 | `tests/test_piano_hand_splitter_unit.py` | `10` |
 | `tests/test_wave2_t2_t3_t5a_bugfixes.py` | `8` |
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `6` |
+| `tests/test_cpu_trainer_bugfixes.py` | `5` |
 | `tests/test_sprint7_hand_articulation_populis_key.py` | `5` |
 | `tests/test_cp5_1_cpu_polish.py` | `4` |
 | `tests/test_t3_neural_hand_prior.py` | `4` |
@@ -110,7 +122,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/spectral/NeuralPiano.py` | `engine.spectral.NeuralPiano` | `412` | `13` | `C174` | `359` | `7` | `2` | `5` / `17` |
-| `engine/spectral/TranskunAdapter.py` | `engine.spectral.TranskunAdapter` | `350` | `14` | `C22` | `158` | `4` | `2` | `5` / `12` |
+| `engine/spectral/TranskunAdapter.py` | `engine.spectral.TranskunAdapter` | `350` | `14` | `C22` | `168` | `4` | `2` | `5` / `12` |
 
 ### `engine/spectral/NeuralPiano.py`
 

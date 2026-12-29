@@ -28,6 +28,7 @@ from engine.conductor.GridGateRules import (  # noqa: F401
     _shouldSplitAttackGroup,
     _snapBeatFractionError,
 )
+from engine.conductor.NeuralGridPrior import predictBeatGridPotentials
 from engine.Config import ConductorConfig
 from engine.Schema import NoteEvent
 
@@ -225,6 +226,7 @@ def _beatGridEmissionCost(
     downbeatBeatIndices: list[int] | None = None,
     partnerBeatGrids: list[GridName] | None = None,
     partnerBeatAttacks: list[list[float]] | None = None,
+    neuralAdj: float = 0.0,
 ) -> float:
     attacks = beatAttacks[bIdx]
     cnt = len(attacks)
@@ -263,7 +265,7 @@ def _beatGridEmissionCost(
         bIdx, gName, cnt, isGenuine32nd, isClearTriplet[bIdx],
         populisPreferredGrids, beatsPerMeasure, attacks=attacks, downbeatBeatIndices=downbeatBeatIndices,
     )
-    return err + basePen + collPen + popBonus + syncBonus
+    return err + basePen + collPen + popBonus + syncBonus + float(neuralAdj)
 
 
 def _viterbiTransitionCost(
@@ -306,24 +308,27 @@ def _runViterbiGridDp(
     partnerBeatAttacks: list[list[float]] | None = None,
 ) -> list[GridName]:
     _validateViterbiInputs(nBeats, switchPen, medianSpb, beatsPerMeasure, beatDurs, beatAttacks)
+    neuralPots = predictBeatGridPotentials(beatAttacks, beatDurs, medianSpb) if nBeats >= 12 else None
     nStates = len(_GRIDS)
     dp = [[0.0] * nStates for _ in range(nBeats)]
     backptr = [[0] * nStates for _ in range(nBeats)]
     for s, g in enumerate(_GRIDS):
+        nAdj0 = float(neuralPots[0, s]) if neuralPots is not None else 0.0
         em0 = _beatGridEmissionCost(
             0, g, beatAttacks, nAttacks, medDts, isClearTriplet,
             populisPreferredGrids, beatsPerMeasure, beatDurs, medianSpb, downbeatBeatIndices,
-            partnerBeatGrids=partnerBeatGrids, partnerBeatAttacks=partnerBeatAttacks,
+            partnerBeatGrids=partnerBeatGrids, partnerBeatAttacks=partnerBeatAttacks, neuralAdj=nAdj0,
         )
         if not math.isfinite(em0):
             raise ValueError(f"Non-finite Viterbi emission cost at beat 0 ({g}): {em0!r}")
         dp[0][s] = em0
     for b in range(1, nBeats):
         for s, g in enumerate(_GRIDS):
+            nAdj = float(neuralPots[b, s]) if neuralPots is not None else 0.0
             em = _beatGridEmissionCost(
                 b, g, beatAttacks, nAttacks, medDts, isClearTriplet,
                 populisPreferredGrids, beatsPerMeasure, beatDurs, medianSpb, downbeatBeatIndices,
-                partnerBeatGrids=partnerBeatGrids, partnerBeatAttacks=partnerBeatAttacks,
+                partnerBeatGrids=partnerBeatGrids, partnerBeatAttacks=partnerBeatAttacks, neuralAdj=nAdj,
             )
             if not math.isfinite(em):
                 raise ValueError(f"Non-finite Viterbi emission cost at beat {b} ({g}): {em!r}")

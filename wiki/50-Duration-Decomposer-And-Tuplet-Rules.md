@@ -25,7 +25,7 @@ Using `divisionsPerQuarter = 24` (`96` divisions per `4/4` measure) gives exact 
 
 ## Mathematical Formulations & Exact Greedy-Exact Duration Decomposition
 
-`DurationDecomposer.py` decomposes any positive integer division count `D > 0` into a **minimal sequence of valid MusicXML notehead durations** `\{d_1, \dots, d_k\}` (including dotted notes and exact tuplet ratios `a : b`):
+`DurationDecomposer.py` decomposes any positive integer division count `D > 0` into a **minimal sequence of valid MusicXML notehead durations** `\{d_1, \dots, d_k\}` (including dotted durations, midpoint barline splits, half-beat triplet spans, and exact tuplet ratios `a : b`):
 
 $$
 D = \sum_{j=1}^{k} d_j, \qquad d_j \in \mathcal{D}_{\text{valid}}(\texttt{divisions}) \implies \text{exact visual sum with } 0 \text{ rounding error}
@@ -35,7 +35,7 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `2` module(s) (`DurationDecomposer.py, __init__.py`)
-- **Graphify Community Membership**: `Community 93`, `Community 115`
+- **Graphify Community Membership**: `Community 61`, `Community 115`
 - **Live AST Footprint**: `23` Graphify symbol nodes, `147` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -101,7 +101,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/export/DurationDecomposer.py` | `engine.export.DurationDecomposer` | `418` | `13` | `C115` | `134` | `5` | `0` | `1` / `20` |
-| `engine/export/__init__.py` | `engine.export` | `31` | `0` | `C93` | `13` | `0` | `0` | `0` / `0` |
+| `engine/export/__init__.py` | `engine.export` | `31` | `0` | `C61` | `13` | `0` | `0` | `0` / `0` |
 
 ### `engine/export/DurationDecomposer.py`
 

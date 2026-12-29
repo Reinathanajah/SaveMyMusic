@@ -1,47 +1,33 @@
-# 32. GlobalController & 4-Tier x 5-Archetype Routing Policy
+# 32. GlobalController, Routing Policy, Symbolic Lexicon & Voicing Shaper
 
-> Self-aware feature routing (`RoutingPolicy.py`) and unified global phrase/tempo/sphere/Populis orchestration (`GlobalController.py`).
+> Adaptive feature routing (`RoutingPolicy.py`), 42-entry ABRSM expressive catalog & Lagrangian DP (`SymbolicCatalog.py`, `SymbolicLexicon.py`), melody voicing (`VoicingVelocityShaper.py`), and unified global orchestration (`GlobalController.py`).
 
-## Why Adaptive Routing Matters
+## Five-Module Global Control Stack
 
-Not every musical feature applies equally to every recording. For example, Circle-2 same-family dynamic promotion helps a 4-part string quartet blend, but would destroy solo piano RH/LH voicing contrast; similarly, LSQ multi-track gain solving is essential for NMF-separated stems but unnecessary on single-instrument solo piano.
+1. **`engine/conductor/RoutingPolicy.py`**: Emits deterministic `FeatureRoutingPlan` classifying instrument archetypes (`hammered_plucked_poly`, `bowed_string`, etc.) and ensemble tiers (`tier_1a_solo_melodic` .. `tier_3_orchestra`) so LSQ mixing, pedal demudding, and Circle-2 promotion activate strictly where acoustically valid.
+2. **`engine/conductor/GlobalController.py`**: Coordinates `TempoWaveSmoother`, `SphereManifold`, `SphereHairpinBuilder`, `PopulisConsensus`, `VoicingVelocityShaper`, and `RMSGainCalibrator` over canonical `BarGridSSOT` measure bounds.
+3. **`engine/SymbolicCatalog.py` & `engine/conductor/SymbolicLexicon.py`**: Maintain the 42-entry ABRSM expressive character/tempo catalog and run Wave-10a O(1) prefix-sum regime DP with Lagrangian span bisection (`_bisectLagrangianBeta`, zero `-11.5 dB` re-centering, multi-bar `cresc.`/`dim.` synchronization, `P4D-12`).
+4. **`engine/conductor/VoicingVelocityShaper.py`**: Flags top melodic chord voices and applies bounded voicing deltas coupled with mixer gains (replacing deleted `SphereVelocityShaper.py`).
 
-## 4-Tier x 5-Archetype Routing Matrix (`RoutingPolicy.py`)
+## Mathematical Formulations & Routing Policy, 42-Entry Symbolic Lexicon & Voicing Shaper
 
-`planFeatureRouting` inspects the preset, audio duration, hall RT60, tuning deviation, and neural backend availability to emit a deterministic, auditable `FeatureRoutingPlan`:
+`GlobalController.py`, `RoutingPolicy.py`, `SymbolicCatalog.py`, `SymbolicLexicon.py`, and `VoicingVelocityShaper.py` govern adaptive feature routing, expressive character words, and melody voicing:
 
-- **5 Acoustic/Ensemble Archetypes**: `solo_piano_dry`, `solo_piano_concert_hall`, `chamber_acoustic`, `orchestra_neural`, `orchestra_nmf`.
-- **4 Feature Tiers**:
-  - **Tier 1 (Always-On Core)**: Unwrapped concert tuning, DP beat/tempo tracking, key HMM, zero-loss DP quantization, beaming.
-  - **Tier 2 (Acoustic-Gated)**: Hall RT60 operator & pedal demudding (activated when `hallRt60Sec >= 0.45 s`).
-  - **Tier 3 (Ensemble-Gated)**: Circle-2 family promotion & SciPy LSQ mixer (activated strictly for multi-instrument presets).
-  - **Tier 4 (Closed-Loop Refinement)**: Hybrid RopeTree-DNA loop, Dual-Entity 3D Sphere hairpins, Populis thematic consensus, F25 closed-loop dry-WAV RMS calibration, and optional BYOK patching.
-
-## GlobalController Execution (`GlobalController.py`)
-
-`runGlobalController` coordinates five extracted specialist submodules:
-1. `TempoWaveSmoother.py`: Beat-level tempo & energy waves plus MuseSounds inverse dynamics calibration.
-2. `SphereManifold.py` + `SphereVelocityShaper.py`: 3D emotional trajectory on $S^2 \times \mathbb{R}_+$ and per-note velocity shaping.
-3. `SphereHairpinBuilder.py`: Dual-entity visible (`Sphere_Print`) + hidden (`Sphere_Perform`) hairpin geometry.
-4. `PopulisConsensus.py`: Thematic motif consistency across repeated sections.
-5. `RMSGainCalibrator.py`: Closed-loop MuseScore 4 dry-WAV envelope alignment (`F25`).
-
-## Mathematical Formulations & Per-Bar Routing Policy
-
-`GlobalController.py` and `RoutingPolicy.py` compute a **composite per-bar health score** `Q_m` combining **CQT spectral residual** `r_m`, **polyphonic density** `rho_m`, and **anomalous onset conflict** `c_m` to classify each measure into `CLEAN`, `REFINE_INNER`, or `REFINE_OUTER_MS4`:
+- **Adaptive Feature Routing (`RoutingPolicy.py`)**: Maps `(preset, durationSec, hallRt60Sec, archetype)` to a deterministic `FeatureRoutingPlan` controlling ensemble tier (`tier_1a_solo_melodic`, `tier_1b_solo_polyphonic`, `tier_2_chamber`, `tier_3_orchestra`), LSQ mixer, pedal demudding, and Circle-2 promotion.
+- **42-Entry Multi-Axis Continuous ABRSM Character DP + Lagrangian Span Bisection (`SymbolicCatalog.py` + `SymbolicLexicon.py`, `P4D-12`)**: Purges legacy `-11.5 dB` re-centering (so quiet `pp` Satie stays *dolce*/*tranquillo*, never *con fuoco*!) and partitions the score into expressive character regimes using exact `O(1)` prefix-sum variance + weighted archetype distance with bisected Lagrangian span penalty `betaSpan` (no `[:k]` truncation!):
 
 $$
-Q_m = w_r (1 - r_m) + w_d \, \sigma(-\rho_m) + w_c (1 - c_m), \qquad \text{route}(m) = \begin{cases} \texttt{FREEZE} & r_m < \tau_{\text{clean}} \\ \texttt{INNER\_BUS} & \tau_{\text{clean}} \le r_m < \tau_{\text{outer}} \\ \texttt{OUTER\_MS4} & r_m \ge \tau_{\text{outer}} \end{cases}
+\text{Cost}(r, m) = \sum_{j=1}^{d} w_j \, \text{Var}_{[r, m)}(z_j) + (m - r)\min_{k}\!\left(\sum_{j=1}^{d} w_j (\bar{z}_{[r,m),j} - \mu_{k,j})^2 + B_{\text{era}}(k)\right) + \beta_{\text{span}} \cdot \mathbb{1}\big[r \notin \mathcal{B}_{\text{break}}\big]
 $$
 
-- **Zero-Regression Freeze**: Bars classified as `FREEZE` are **locked immutable** so refining dirty bars never degrades already-clean passages.
+- **Top-Voice Projection (`VoicingVelocityShaper.py`)**: Flags upper-register chord melody voices (`_flagTopVoiceNotes`) and applies bounded positive voicing delta `Delta_voice` relative to mixer-scaled accompaniment velocities.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `5` module(s) (`SymbolicCatalog.py, GlobalController.py, RoutingPolicy.py, SymbolicLexicon.py, VoicingVelocityShaper.py`)
-- **Graphify Community Membership**: `Community 9`, `Community 15`, `Community 24`, `Community 81`, `Community 119`, `Community 153`
-- **Live AST Footprint**: `76` Graphify symbol nodes, `793` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 15`, `Community 24`, `Community 81`, `Community 119`, `Community 166`
+- **Live AST Footprint**: `77` Graphify symbol nodes, `805` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -63,7 +49,7 @@ flowchart LR
     OW_engine_conductor_VoicingVelocityShaper_py["VoicingVelocityShaper.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (73)"]
+    DN_engine_Schema_py["Schema.py (74)"]
     DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (17)"]
     DN_engine_conductor_TempoWaveSmoother_py["TempoWaveSmoother.py (13)"]
     DN_engine_synthesis_SphereManifold_py["SphereManifold.py (11)"]
@@ -119,7 +105,7 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `73` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `74` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/structure/BarGridSSOT.py` | `17` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/conductor/TempoWaveSmoother.py` | `13` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/synthesis/SphereManifold.py` | `11` | [37-Sphere-Emotional-Manifold](37-Sphere-Emotional-Manifold.md) |
@@ -150,10 +136,12 @@ flowchart LR
 | `tests/test_cp5_1_cpu_polish.py` | `3` |
 | `tests/test_hairpin_pla_and_excitation_unit.py` | `3` |
 | `tests/test_pipeline_rms_export_contracts.py` | `3` |
+| `tests/test_pre_t5b_blok1_blok2.py` | `3` |
 | `tests/test_s13_wp_n5b_fixes_and_hygiene.py` | `3` |
 | `tests/test_urtext_arbitrator_unit.py` | `3` |
 | `tests/test_urtext_track_builder_unit.py` | `3` |
 | `tests/test_wave3_risk_cleansing.py` | `3` |
+| `tests/test_cpu_trainer_bugfixes.py` | `2` |
 | `tests/test_dna_part_d.py` | `2` |
 | `tests/test_sprint10_dna_byok_closedloop_rms.py` | `2` |
 | `tests/test_cp4d_w7b_dynamics_spelling_clefs_hand.py` | `1` |
@@ -169,9 +157,9 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/SymbolicCatalog.py` | `engine.SymbolicCatalog` | `338` | `12` | `C15` | `84` | `10` | `1` | `6` / `3` |
-| `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `421` | `13` | `C119` | `242` | `0` | `1` | `1` / `11` |
+| `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `444` | `13` | `C119` | `252` | `0` | `1` | `1` / `12` |
 | `engine/conductor/RoutingPolicy.py` | `engine.conductor.RoutingPolicy` | `423` | `12` | `C81` | `179` | `11` | `1` | `2` / `14` |
-| `engine/conductor/SymbolicLexicon.py` | `engine.conductor.SymbolicLexicon` | `497` | `15` | `C15` | `204` | `3` | `2` | `3` / `17` |
+| `engine/conductor/SymbolicLexicon.py` | `engine.conductor.SymbolicLexicon` | `497` | `15` | `C15` | `206` | `3` | `2` | `3` / `17` |
 | `engine/conductor/VoicingVelocityShaper.py` | `engine.conductor.VoicingVelocityShaper` | `191` | `15` | `C119` | `84` | `0` | `0` | `0` / `9` |
 
 ### `engine/SymbolicCatalog.py`
@@ -256,14 +244,15 @@ flowchart LR
 | `_collectBarVelocityStats` | internal | `L128` | `7` | `(ergNotes, bts, tempoBpm, nBars, beatsPerBar) -> tuple[list[int], np.ndarray]` | - |
 | `_twoStaffPairIds` | internal | `L146` | `10` | `(preset) -> tuple[str, str] \| None` | Return `(rhId, lhId)` for any solo 2-staff keyboard/harp/organ preset, else None. |
 | `_selectSphereLeadInstrument` | internal | `L158` | `9` | `(preset, notes) -> str \| None` | Choose a non-empty staff for dual-entity sphere hairpins on solo 1- or 2-staff presets. |
-| `_buildSphereHairpinsForPreset` | internal | `L171` | `3` | `(baseGraph, preset, hiddenBeatDyns, hiddenDynTransitions, beatSpans, smoothBeatRmsDb, printe...` | - |
-| `_resolveDominantArchetype` | internal | `L203` | `6` | `(preset, notes) -> InstrumentArchetype` | Select dominant active instrument archetype so mixed ensembles do not lock onto `instruments[0]`. |
-| `_fermataBeatIndices` | internal | `L219` | `4` | `(formMarkers, beatsPerBar, nBeats) -> set[int]` | - |
-| `_countNotesByInst` | internal | `L227` | `6` | `(notes, preset) -> tuple[dict[str, int], float]` | - |
-| `_assembleGcOutput` | internal | `L236` | `9` | `(baseGraph, baseProfile, preset, finalNotes, sphereHairpins, smoothBeatBpms, hiddenBeatDyns,...` | - |
-| `_solvePlaybackAndHairpins` | internal | `L278` | `9` | `(baseGraph, audio, preset, sampleRate, shapedNotes, beatSpans, smoothBeatRmsDb, printedBarDy...` | - |
-| `_computeBlendedPrintedBarDb` | internal | `L321` | `6` | `(notes, pedals, beatSpans, smoothBeatRmsDb, barRmsDb, barBeatRanges, suddenBeats, suddenBars...` | - |
-| `runGlobalController` | **public** | `L348` | `12` | `(graph, audio, preset, sampleRate, hallProfile, referenceDryAudio, stateTensor, mixerSolutio...` | Central Captain (`GlobalController`) coordinating expressive & structural internal features. |
+| `_beatHasRawNoteMask` | internal | `L171` | `10` | `(notes, beatSpans) -> np.ndarray` | - |
+| `_buildSphereHairpinsForPreset` | internal | `L191` | `3` | `(baseGraph, preset, hiddenBeatDyns, hiddenDynTransitions, beatSpans, smoothBeatRmsDb, printe...` | - |
+| `_resolveDominantArchetype` | internal | `L225` | `6` | `(preset, notes) -> InstrumentArchetype` | Select dominant active instrument archetype so mixed ensembles do not lock onto `instruments[0]`. |
+| `_fermataBeatIndices` | internal | `L241` | `4` | `(formMarkers, beatsPerBar, nBeats) -> set[int]` | - |
+| `_countNotesByInst` | internal | `L249` | `6` | `(notes, preset) -> tuple[dict[str, int], float]` | - |
+| `_assembleGcOutput` | internal | `L258` | `9` | `(baseGraph, baseProfile, preset, finalNotes, sphereHairpins, smoothBeatBpms, hiddenBeatDyns,...` | - |
+| `_solvePlaybackAndHairpins` | internal | `L300` | `10` | `(baseGraph, audio, preset, sampleRate, shapedNotes, beatSpans, smoothBeatRmsDb, printedBarDy...` | - |
+| `_computeBlendedPrintedBarDb` | internal | `L344` | `6` | `(notes, pedals, beatSpans, smoothBeatRmsDb, barRmsDb, barBeatRanges, suddenBeats, suddenBars...` | - |
+| `runGlobalController` | **public** | `L371` | `12` | `(graph, audio, preset, sampleRate, hallProfile, referenceDryAudio, stateTensor, mixerSolutio...` | Central Captain (`GlobalController`) coordinating expressive & structural internal features. |
 
 ### `engine/conductor/RoutingPolicy.py`
 
@@ -380,7 +369,7 @@ flowchart LR
 | `_spanBestArchetype` | internal | `L63` | `3` | `(r, m, p1, p2, minorPrefix, era, dynPrefix) -> tuple[int, float]` | - |
 | `_mergeAdjacentDuplicateSpans` | internal | `L91` | `4` | `(spans) -> list[SymbolicRegimeSpan]` | - |
 | `_reconstructSpans` | internal | `L102` | `2` | `(nBars, back, p1, era, dynPrefix) -> list[SymbolicRegimeSpan]` | - |
-| `_runSpanDp` | internal | `L123` | `9` | `(nBars, p1, p2, minorPrefix, breakBars, era, betaSpan, minInteriorSpan, dynPrefix) -> list[t...` | - |
+| `_runSpanDp` | internal | `L123` | `10` | `(nBars, p1, p2, minorPrefix, breakBars, era, betaSpan, minInteriorSpan, dynPrefix) -> list[t...` | - |
 | `_bisectLagrangianBeta` | internal | `L150` | `6` | `(nBars, p1, p2, minorPrefix, breakBars, era, initBeta, minInteriorSpan, maxSpans, dynPrefix)...` | - |
 | `solveSymbolicRegimeSpans` | **public** | `L185` | `11` | `(barFeats6d, breakBars, barModes, dominantEra, alphaBar, minInteriorSpan, barDynRanks) -> li...` | Exact prefix-sum fastest-span DP over 6D features with Lagrangian `betaSpan` bisection & OOD guard. |
 | `_collectBreakBars` | internal | `L219` | `10` | `(graph, starts, nBars) -> set[int]` | - |

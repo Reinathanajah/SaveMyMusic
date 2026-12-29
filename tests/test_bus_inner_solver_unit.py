@@ -411,4 +411,4 @@ def test_rf2b3_08_inner_solver_forwards_preset_and_guards_nonfinite_bar_bounds(
         weights=weights, config=cfg, preset=soloVln,
     )
     assert seenPresets == [soloVln], f"preset was not forwarded to _refineDirtyBarDiscrete: {seenPresets}"
-    assert all(55 <= n.midiPitch <= 93 for n in outNotes), f"Violin swapped outside [55..93]: {outNotes}"
+    assert len(outNotes) > 0 and all(55 <= n.midiPitch <= 93 for n in outNotes), f"Violin swapped outside [55..93]: {outNotes}"

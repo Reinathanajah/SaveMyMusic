@@ -1,132 +1,100 @@
-# 56. Next-Phase Roadmap: 3-Way Fused Transkun Neural Bus
+# 56. Coupled 12-Wave Engine (`engine/coupled/`) & 3-Domain Bidirectional GPU Architecture
 
-> Architectural lessons from purged post-hoc components and the next-phase 3-way fused SaveMyMusic <-> Transkun Semi-CRF feedback bus.
+> Complete 15-module coupled infrastructure (`CoupledGraphRunner`, `StateTensor`, `TranskunCacheBridge`, `YourMT3CacheBridge`, `YourMT3LogitController`, `PosteriorAttributeFuser`, `ScoreMotifGraph`, `DampedBeliefReinforcement`, `AcousticGrayZoneOracle`, `GapMotifWitness`, `RedNoteSlotOverlay`, `UrtextArbitrator`, `UrtextIdiomPriors`, `UrtextTrackBuilder`, `UrtextDiffIO`) and the unified 3-Domain Bidirectional GPU Blueprint ([PRE_GPU_B.md](../PRE_GPU_B.md)).
 
-## Why Post-Hoc Wrappers Were Purged
+## Active Coupled Modules (`engine/coupled/`, `6,848 LOC`)
 
-Before entering the next development phase, empirical evaluation across blind virtuoso benchmarks (Chopin *Winter Wind* by Kissin, Volodos *Turkish March*, Yuja Wang *Flight of the Bumblebee*) exposed two dead-end patterns that have now been **cleanly purged from the repository**:
+- **SSA Scheduling & Caching**: `CoupledGraphRunner.py` (12-Wave DAG, `0` RAW/WAR/WAW), `StateTensor.py` (memmap-backed single-writer SSA ledger), `TranskunCacheBridge.py` (`< 1e-5` parity, calibrated `P_onset(+-1)`, `reconstructScoresFromPreUp`), `YourMT3CacheBridge.py` (`fp16` `enc_raw`, `50%` stride, MoE entropy), `YourMT3LogitController.py` (per-`(b, c)` Token Grammar FSM).
+- **Bayesian Fusion & Motif Graph**: `PosteriorAttributeFuser.py` (entropy-gated `T5` velocity/onset/dual-offset fusion), `ScoreMotifGraph.py` (`O(1)` SoA + Factor Oracle + CSR hubs), `AcousticGrayZoneOracle.py` (`s0` + steady bass comb verification), `GapMotifWitness.py`, `DampedBeliefReinforcement.py` (KM-damped Banach-contractive CSR SpMM BP, `BETA_SUM = 0.80 < 1`).
+- **Optional Editorial Track B (Disabled on Track A Recovered-Only)**: `UrtextArbitrator.py`, `UrtextIdiomPriors.py`, `UrtextTrackBuilder.py`, `UrtextDiffIO.py`, `RedNoteSlotOverlay.py`.
 
-1. **Removed: Standalone Post-Hoc `MusicAIAdapter` (`engine/ml/`, `engine/training/`)**: Training an isolated 56-shard classifier after transcription suffered majority-class collapse (`0.7358` static accuracy), remained blind to audio spectra and Transkun's internal logits, and yielded `0%` improvement on real concert recordings.
-2. **Removed: Post-Transkun `catch_and_grab.py` / `hybrid_merger.py`**: Crudely pasting NMF-detected peaks onto Transkun's finished output lacked neural onset/offset/velocity calibration and introduced persistent ghost notes (such as doubled right-hand notes on Bar 5 of *Winter Wind*).
+## Ending the 1-Way "Pipeline Semu": The 3-Domain Bidirectional Blueprint (`PRE_GPU_B.md`)
 
-## Next-Phase Architecture: 3-Way Fused Von Neumann Bus
-
-Instead of a one-way `Transkun -> SaveMyMusic` waterfall, the next development phase fuses SaveMyMusic's physical, structural, and musical-DNA signals **directly back into Transkun's internal Semi-CRF scoring and decoding path** (excluding BYOK, which retains its independent symbolic musicologist role):
+Empirically audited across all `213` modules (`HEAD 7134099`), SaveMyMusic transitions from a 1-way waterfall into **3 mutually constrained domains** executable within `38-75 / 200` monthly Google AI Pro Colab compute units (`L4` + `G4 RTX PRO 6000`):
 
 ```mermaid
-flowchart TB
-  Audio["Audio PCM + Hall RT60 + Unwrapped Tuning"] --> TK["Transkun V2 Feature Extractor & Transformer Context"]
-  TK --> CRF["Neural Semi-CRF Interval Scorer & Viterbi Decoder"]
-  CRF --> SMM["SaveMyMusic Physical & Structural Bus"]
-  SMM --> B1["Branch 1: HotSpectralDB + MultiDynamicBasis Hall Residual & Phase Coherence"]
-  SMM --> B2["Branch 2: Beat/Meter Phase, Hand Ergonomics & Populis Anchor Priors"]
-  SMM --> B3["Branch 3: Stage 3++ vEB Song DNA Harmonic/Chromatic Manifold"]
-  B1 -- "Score bias delta_S(pitch, t0, t1)" --> CRF
-  B2 -- "Transition & onset-phase bias" --> CRF
-  B3 -- "Harmonic plausibility prior" --> CRF
-  CRF --> Out["Fused Note & Pedal Posterior -> Engraving & Optional BYOK"]
+flowchart TD
+  D1["Domain 1: Transkun V2 LoRA+Skip / YourMT3+ + Selective Dirty-Bar Bus & 4-Gate ROB"]
+  D2["Domain 2: 4 GPU Heads B-H1..B-H4 + 6 CPU Edge Heads E-H1..E-H6 -> Exact DP & Engraving"]
+  D3["Domain 3: Dedicated DNA Switchbar (CompiledUniverseV2) + Rooted Multi-Scale Bar-Node Matrix (L0 2^k x 2^k, L1 N x N) & KM-GAT"]
+  D1 -->|"Calibrated Posteriors & Pass-1 Bus"| D3
+  D1 -->|"Backbone Context ctx"| D2
+  D2 -->|"Joint Multi-Task GPU Gradients (B-H1..B-H3)"| D1
+  D3 -->|"Bounded Soft Priors (Grid, Chord, Hand, Ornament)"| D2
+  D3 -->|"Targeted Sibling-Bar Conflict Probes (Gated Stage-3 A/B)"| D1
 ```
 
-### Key Research & Engineering Milestones
+## Mathematical Formulations & Coupled Core (`S02..S14`) + Track-1/2 Edge Heads + 3-Domain Bidirectional GPU Architecture (`PRE_GPU_B`)
 
-1. **Direct Semi-CRF Logit Injection (`ModelTransformer` / `NeuralSemiCRFInterval`)**: Map SaveMyMusic's physical residual surplus/deficit (`HotSpectralDB`), carry-in reverb suppression (`BusPhysics`), and Populis motif corroboration directly onto Transkun's internal interval score matrix **prior** to Viterbi decoding — eliminating ghost-note doubling at the source rather than patching notes afterwards.
-2. **Head-to-Head Subsystem Mapping**: Pair individual SaveMyMusic features with their corresponding neural internal layers (e.g., `HallReverb` & tuning alignment before framewise Mel/CQT extraction; `DualClockBus` residual gradients guiding Semi-CRF span pruning; `PianoHandSplitter` & `VoiceAllocator` coupling with interval offsets).
-3. **Orchestral Generalization**: Apply the exact same bidirectional bus coupling pattern to multi-instrument `YourMT3+` MoE decoding for full-orchestra concert recordings.
+### 1. S02 Gate-0 Empirical Law (`WP-N1b`: Linear $\Delta S$ on Frozen `2.0.pt` = `NO-GO`)
 
-## Mathematical Formulations & Gate-0 Empirical Truth Audit (`WP-N1b / S02`: Pass-2 Linear $\Delta S$ = `NO-GO`)
-
-Before building production Pass-2 Semi-CRF logit-injection loops, **Gate 0 (`S02`)** tested bounded length-invariant nat-scale LLR injection directly on `NeuralSemiCRFInterval.score` (zero weight edits to `2.0.pt`, **bit-exact parity** `maxDiff = 0.00e+00` vs `TransKun.transcribe()` at $\Delta S = 0$, with `backbone.useGradientCheckpoint = False` and `HotSpectralDB` `hop=256` features) across **4 real piano benchmarks** (`30s` Kissin *Winter Wind* Bar 5, `30s` Yuja Wang *Bumblebee*, `ASAP` Chopin Op. 10 No. 1, `ASAP` Bach BWV 866) and **12 configurations** ($\Psi_{A3}, \Psi_{\text{ovt}}, \Psi_{\text{tail}} \in [-4.0, +3.0]$ nats strictly on $e \ge b + 1$):
-
-| Benchmark Clip | Baseline `mirOnF1` | Baseline `mirOffF1` | Baseline `dtw88KeyF1` | Best $\Delta S$ `dOnF1` | Best $\Delta S$ `dDtw88` | Combined `C8/C9` `dOnF1` | Gate-0 Outcome (`>+0.01`) |
-|---|---:|---:|---:|---:|---:|---:|---|
-| **Kissin 30s** (*Bar 5 `D7`*) | `0.8399` | `0.6042` | `0.7635` | `+0.0077` *(`-0.0093` bag88)* | `+0.0032` | `-0.0010` / `+0.0041` | **FAIL** (`0/9` `D7` suppressed) |
-| **Yuja Wang 30s** (*24.3 nps*) | `0.6004` | `0.5303` | `0.5214` | `+0.0010` *(`F2`: `-0.0022`)* | `+0.0052` | `-0.0078` / `-0.0080` | **FAIL** (`90%` $S_0 \le -6.97$) |
-| **ASAP Chopin Op. 10 No. 1** | `0.9870` | `0.9125` | `0.7510` | `+0.0018` *(`+1` TP, `0` FP)* | `+0.0022` | `-0.0096` / `-0.0151` | **FAIL** (`0` FP base, `7` FN) |
-| **ASAP Bach Fugue BWV 866** | `0.9927` | `0.6960` | `0.8268` | `0.0000` | `0.0000` | `0.0000` / `-0.0019` | **FAIL** (`0` FP base, `4` FN) |
-
-- **Physical & Architectural Proofs Locked by Gate 0**:
-  - **Kissin Bar 5 `D7(98)` is Physically Struck**: Measured `S_0_max = +4.798 nats`, `SNR_local = +17.88 dB`, `atkJumpDb = +25.98 dB`. Track A (`KissinRecovered.mscz`) MUST keep it; Track B (`KissinUrtext.mscz`, 6-Gate Arbitrator in `WP-U1`) removes verified lockstep split-key slips.
-  - **Yuja `>22 nps` Bottleneck is Upstream `Backbone.downConv` (`8x` Stride = `185.76 ms`/token)**: `90%` of high-flux short intervals ($L \in \{1, 2, 3\}$) sit at $S_0 \le -6.97$ nats (median `-19.7`); aggressive positive boosts drop `mirEvalOnsetF1` by `-0.0022..-0.0107`. Only `Gate P-ESC -> WP-FT-A1` (`PixelUnshuffle` skip + LoRA) can fix `8x` compression if later needed.
-  - **Frozen-Nuisance `r_CQT_frozen` ROB Validated**: `BusPhysics` frozen-nuisance residual strongly tracks transcription quality:
+Testing bounded nat-scale LLR injection directly on frozen `2.0.pt` `NeuralSemiCRFInterval.score` (`maxDiff = 0.00e+00` at $\Delta S = 0$) across 4 real benchmarks x 12 configs proved `0/4` clips beat `+0.01` F1 (combined `C8/C9` regressed Yuja `-0.0080` & Chopin `-0.0151`) because `90%` of high-speed missed notes (`> 20 nps`) are crushed upstream by `Backbone.downConv` (`8x` stride = `185.76 ms`/token) to $S_0 \le -6.97$ nats. Conversely, frozen-nuisance `BusPhysics` residual strongly validated the **4-Gate ROB**:
 
 $$
-\rho_{\text{Spearman}}(\Delta r_{\text{CQT}}^{\text{frozen}},\; \Delta \text{dtw88KeyF1}) = -0.8167 \;\; (p < 10^{-6},\; n = 36), \qquad \rho_{\text{Spearman}}(\Delta r_{\text{CQT}}^{\text{frozen}},\; \Delta \text{mirOnF1}) = -0.5859 \;\; (p = 0.0106,\; n = 18)
+\rho_{\text{Spearman}}(\Delta r_{\text{CQT}}^{\text{frozen}},\, \Delta \text{dtw88KeyF1}) = -0.8167 \;\; (p < 10^{-6},\, n = 36), \qquad \rho_{\text{Spearman}}(\Delta r_{\text{CQT}}^{\text{frozen}},\, \Delta \text{mirOnF1}) = -0.5859 \;\; (p = 0.0106,\, n = 18)
 $$
 
-- **Locked Architectural Pivot (`Gate 0 = NO-GO`)**: Cancel Pass-2 `TranskunSemiCRFController` $\Delta S$ loops in `WP-N2`; **merge `WP-N3` into `WP-N2` (`First End Read`)** focusing on calibrated `P_onset(±1)` (`forward_backwardOld`), `T5` posterior fusion (`pVelocity` `"mse"`, `ofValue` + `5.8ms` onset, dual `acousticOffsetSec`/`notatedOffsetSec` targeting the `mirOffF1` gap), `8s` stitching fixes (`ModelTransformer.py:781,813`), and the validated **4-Gate Frozen-Nuisance ROB** (`BusPhysics`/`BusInnerSolver`), while **YourMT3+ FSM decoding (`WP-N4`)**, **Fast DNA (`WP-U2`)**, and **Solo Cello (`WP-C1`)** proceed in parallel.
-- **S04 (`WP-N2`) Live Coupled Core (`StateTensor.py` + `TranskunCacheBridge.py`)**:
-  - **`StateTensor.openRun(...)` (`engine/coupled/StateTensor.py`)**: Run-local channel carrier backed by auto-cleaned `np.memmap` scratch on `D:\` (`0` temp leak, preserving `WP1-1` cross-run byte-determinism) with **Single-Writer SSA slot ownership** (`SINGLE_WRITER_OWNERS`) and `float32` `hTarget_pre_up` (`[1, 90, 256, T_down]`, `~8.11 MB/seg`) / `float16` YourMT3+ `enc_raw` storage.
-  - **`TranskunCacheBridge.py` (`0.00e+00` Score Parity & Calibrated `P_onset(±1)`)**: Captures `hTarget_pre_up` (`fp32`) via `model.backbone.upConv1dSkip.register_forward_pre_hook` strictly inside `try...finally: hook.remove()`, disables `backbone.useGradientCheckpoint = False` in eval, keys `_CACHED_TRANSKUN` by `(ckpt_sha256, adapter_sha256, device)`, and computes calibrated `P_onset(±1)` on active tracks grouped by `forcedStartPos` via zero-NaN `forward_backwardOld`:
+### 2. Active Coupled Infrastructure (`S04..S14` — `engine/coupled/`)
+
+- **Calibrated Transkun `P_onset(+-1)` (`TranskunCacheBridge.py`, `StateTensor.py`)**:
 
 $$
 P_{\text{onset}}(\pm 1) = \operatorname{clip}\!\left(\sum_{|b' - b| \le 1,\; e' \ge b'} \frac{\partial \log Z}{\partial S[e', b', k]},\; 0,\; 1\right)
 $$
 
-  - **Bug `B2` Fixed & Channel `R3` Resurrected**: Static `0.92/0.88` confidences removed from `NeuralPiano.py` and `PianoHandSplitter.py` in favor of calibrated `P_onset(±1)`; `OrchestrationPrior` (`R3`) is wired from `PipelineFrontend.py` -> `NeuralPiano.transcribeSoloPianoNeural` -> `splitPianoHandsDp`.
-- **S05 (`WP-N4`) YourMT3+ Core (`YourMT3LogitController.py` + `YourMT3CacheBridge.py`)**:
-  - **Calibrated `512**-0.5` Logit Scale (`t5mod_helper.py:85,108`)**: Inference multiplies `dec_hs` by `d_model**-0.5` prior to `lm_head` when `tie_word_embeddings = True`, matching `YourMT3.forward()` within **`maxAbsDiff = 2.00e-05 < 1e-4`** (eliminating the `22.63x` inference overheating bug) and yielding finite calibrated onset `tokenLogProb`.
-  - **Per-`(b, c)` Token Grammar FSM (`YourMT3LogitController.py`)**: Hooked at BOTH Step 0 (`L86`) and Step `t > 0` (`L109`) preserving YourMT3+'s `program -> velocity -> pitch` ordering, guaranteeing `0` `Err/Note off without note on`, `0` `Err/Missing tie`, `0` `Err/Shift out of range`, and `0` out-of-preset ghosts while restricting `gm_plus` active channels safely (`{0,4,5,7,8,11,12}` solo strings preserving `ch 11` vibrato + `ch 12` snap; `{0,4,5,11}` chamber strings; `{0,2,4,5,6,7,8,9}` full orchestra).
-  - **Pre-`pre_decoder` `fp16` Cache, `50%` Solo Stride & MoE Entropy Hook (`YourMT3CacheBridge.py`)**: Caches active-channel latent pairs `[1, 110, 2*C_active, 128]` in `float16` inside `StateTensor.storeYourmt3EncRaw`, decodes `50%` overlapping solo stride (`1.024s` hop) via tie-preserving Even/Odd grids, and taps all `6` temporal `MixtralSparseMoeBlock` layers strictly inside `try...finally: hook.remove()` to compute per-frame routing entropy:
+- **YourMT3+ Calibrated `512**-0.5` Logits, Token Grammar FSM & MoE Routing Entropy (`YourMT3LogitController.py`, `YourMT3CacheBridge.py`)**:
 
 $$
-H_{b, t} = -rac{1}{K} \sum_{k=1}^{K} \sum_{e=1}^{8} p_{b, k, t, e} \log\!ig(p_{b, k, t, e} + \epsilonig) \in \mathbb{R}^{B 	imes 110}
+H_{b, t} = -\frac{1}{K} \sum_{k=1}^{K} \sum_{e=1}^{8} p_{b, k, t, e} \log\!\big(p_{b, k, t, e} + \epsilon\big) \in \mathbb{R}^{B \times 110}
 $$
 
-- **S07 (`WP-E1`) `O(1)` `ScoreMotifGraph` (`engine/coupled/ScoreMotifGraph.py`)**: Flat SoA lattice (`u = (m - 1)I + i`, `O(1)` temporal `u +- I`, vertical `barActiveInstMask: uint32[M]`, and `prevActive`/`nextActive` multi-bar rest skipping) paired with bijective `uint32` `q=4` exact chromatic + `log2-IOI` and `q=5` 9-class contour + coarse-rhythm hashes, IDF-capped CSR motif hubs (`2 <= B <= 32`), and verified per-stream **Factor Oracle** (`lrs >= 5` + exact `Delta-p` + transposition-aligned `chroma >= 0.85` -> `0%` FO FP):
+- **O(1) `ScoreMotifGraph` Flat SoA Lattice & Bijective Motif Hashes (`ScoreMotifGraph.py`, `0.058 us/query` on 25-stave symphony)**:
 
 $$
 u = (m - 1) I + i, \qquad K_{\text{exact}}^{(4)} = \big|_{j=0}^{3} \big((\Delta p_j + 15) \ll 3 \mid r_j\big) \in \mathbb{Z}_{2^{32}}, \qquad K_{\text{contour}}^{(5)} = \sum_{j=0}^{4} (3 c_j + t_j)\, 27^{4-j} < 27^5 < 2^{24}
 $$
 
-  - **Verified 40-Min 25-Stave Symphony Benchmark (`M=1,200, I=25, N=149,985`)**: `build = 0.329 s (< 0.5 s)`, `RAM = 4.23 MB (<= 12 MB)`, `lookup = 0.058 us/query (< 1 us)`, `CSR hop = 153.8 ns/hop (< 1 us)`, `32,441` hubs, `116` verified FO matches.
-- **S08 (`WP-N3`) Single Canonical `T5` Posterior Fusion (`PosteriorAttributeFuser.py`), `8s` Stitching & `Gate P-ESC` Verdict**:
-  - **Entropy-Gated `A9 + A20` Velocity Fusion (`fuseVelocityA9A20`)**: Fuses Transkun's `"mse"` posterior expectation `velocityMean` (skipping `pitch < 0` pedals) with `GlobalController` `A20` RMS target `v_A20` weighted by normalized softmax entropy `u_vel = H(p_vel) / ln(128) in [0, 1]`:
+- **Entropy-Gated `T5` Velocity Fusion (`PosteriorAttributeFuser.py`)**:
 
 $$
 w_{A20}(i) = \operatorname{clip}\!\big(0.22 + 0.30\, u_{\text{vel}}(i),\; 0.22,\; 0.52\big), \qquad v_{\text{fused}}(i) = \operatorname{clip}\!\Big(\operatorname{round}\big((1 - w_{A20})\,\mu_{\text{vel}, A9} + w_{A20}\,v_{A20} + \Delta_\phi + \Delta_{\text{voice}}\big),\; 42,\; 116\Big)
 $$
 
-  - **Entropy-Gated `A9 + A3` Sub-Frame Onset Refinement (`refineOnsetA9A3`)**: Preserves Transkun's `4.4–7.5 ms` `ofValue` accuracy when boundary uncertainty is low (`hBound <= 0.35`, `pOnset >= 0.90`), and refines uncertain attacks toward the `hop = 256` (`5.805 ms`) early-rise `35%` flux inflection point bounded to `+-14 ms` (`atkJumpDb >= 8 dB`, `gTonal > 0`).
-  - **`A7` Dual `notatedOffsetSec` / `acousticOffsetSec` (`computeDualOffsetsA7`)**: Keeps `NoteEvent.offsetSec = notatedOffsetSec` (key-release score duration with dead unpedaled hall-tail trim when `hallRt60Sec >= 0.8 s`, preserving clean `<pedal>` notation) while storing physical pedaled string sustain `acousticOffsetSec` in `StateTensor.posteriors` (`137/164` Kissin notes & `516/726` Yuja notes cleanly split; `mirOffF1` stays `0.6103` notated vs `0.3142` if pedal were baked into notes).
-  - **`8s` Window Stitching (`ModelTransformer.py:781,813` + `TranskunCacheBridge._mergeSegmentNotes`)**: Fixed `discardSecondHalf` unit bug (`stepSize // hopSize`) and destructive `L813` overwrite (distinct overlapping re-strikes truncate `lastEv.end` instead of deleting `lastEv`; continuation tails tolerate `<= 50 ms` sub-frame jitter; unclosed earlier notes close cleanly instead of being silently dropped).
-  - **S08 `PolarEvaluator` Piano Benchmark & `Gate P-ESC` Verdict**: `asap_bach_bwv866` `mirOnF1 = 0.9927`, `mirOffF1 = 0.6960`, `dtw88 = 0.8276` (`mae = 4.7 ms`); `asap_chopin_op10_1` `mirOnF1 = 0.9870`, `mirOffF1 = 0.9125`, `mae = 7.7 ms`; `kissin_30s` `mirOnF1 = 0.8399`, `mirOffF1 = 0.6103` (`+0.0061` vs S02), `polarRes = 0.1852`; `yuja_30s` (`24.20 nps`) `mirOnF1 = 0.6035` (`+0.0031`), `mirOffF1 = 0.5333` (`+0.0030`), `polarRes = 0.2418`; `volodos_30s` (`18.90 nps`) `polarRes = 0.2661`. **`Gate P-ESC = TRIGGERED` (non-blocking eligible for optional `S11b / WP-FT-A1` GPU `PixelUnshuffle` skip + LoRA)** because `yuja_30s` (`0.6035 < 0.88`, `90%` missed short intervals at `S_0 <= -6.97` nats) and `kissin_30s` (`0.8399 < 0.92`, `liveDrop = 0.1500 > 0.04`) meet Blueprint 04 §3.1 Criteria 1 & 2, without blocking `S09 (WP-U1)` or higher-ROI `WP-FT-B1`.
-- **S09 (`WP-U1`) Stage-1A Dual-Output `Recovered` + `Urtext` (`UrtextArbitrator.py` + `UrtextTrackBuilder.py`)**:
-  - **6-Gate Hard Abstention Bayesian Arbitrator (`UrtextArbitrator.py`, strictly dispatched on `routingPlan.primaryArchetype == "hammered_plucked_poly"` & `urtextArbitratorMode == "single_instrument"`)**: Enforces `G1` strict `1 -> 2` cardinality inside local monophony (`f_mono >= 0.88`), `G2` strictly permutation-symmetric IOI-adaptive lockstep strike (`|dt_on| <= min(12 ms, 0.22 * IOI)`) and lockstep release (`|dt_off| <= 25 ms`, `|dp| in {1, 2}`), `G3` bidirectional multi-witness unanimous slot consensus (`N_wit >= 2`, `Sim_seq >= 0.90`, accompaniment chroma lock `>= 0.75`) queried via `ScoreMotifGraph`, `G4` zero-recurrence intent shield (`N_contra == 0`), `G5` zero-shot piece-wide cluster self-calibration (`hat_pi_m2 <= 0.015`), and `G6` calibrated log-odds threshold (`Lambda_del >= +3.89` nats `<=> P >= 0.980`, global piece cap `<= 2%`) parameterized by **4 decoupled idiom priors** `theta(G) = (rho_vert, rho_mel, rho_imp, rho_odd)`:
-
-$$
-\Lambda_{\text{del}}(p_{\text{drop}}) = -6.50 + \min(N_{\text{wit}}, 4)\cdot 3.48 + \phi_{\text{phys}}^{\text{sym}}(\Delta t_{\text{on}}, \Delta t_{\text{off}}, |\Delta p|) + \min\!\left(2.5,\; \ln\frac{1 - \rho_{\text{vert}}}{\rho_{\text{vert}}}\right) - 4.5\,\rho_{\text{imp}} \ge +3.89
-$$
-
-  - **Minimal Track-B Phase-3 Tail (`UrtextTrackBuilder.py`, `49.59 ms < 80 ms` on full 96-bar 3,069-note Kissin)**: Unidirectional Copy-on-Write fork of `trackAPreQuant` (`quantizedSlots=[]`, `octaveShifts=[]`, zero mutation to Track A) with dirty `+-1`-bar halo metadata-preserving hand split (`reassignPianoHandsOnNotes`, never wiping `P_onset`), `applyArticulationFsm`, top-voice lift + Track A printed bar dynamics, `detectOctaveShifts`, Populis edited-bar grid refresh, Track-A post-RMS `(beatPlaybackDynamics, hairpins)` copy + `reconcileHairpinsToCalibratedDynamics`, and beat-sliced `quantizeGraphDp` locked strictly to `totalMeasuresA`.
-  - **Single-Process `1x MuseScore4.exe -j` Batched `PascalCase` Export (`exportCandidateGraphBatch`, `--no-urtext`)**: Emits `<PascalStem>Recovered.{musicxml,mscz}`, `<PascalStem>Urtext.{musicxml,mscz}`, and byte-deterministic `<PascalStem>UrtextDiff.json` (zero UUID/timestamps); verified on real Kissin *Winter Wind* (`Bar 5 D7` & `Bar 69 G7` cleanly deleted in `KissinUrtext.mscz` & preserved in `KissinRecovered.mscz`), **`0 / 810` (`0.00%`) FP** across 7 real classical scores, and **`0` FP** on Jazz & Dream Theater suites.
-- **S12 (`WP-N5a`) 12-Wave Hazard-Free Coupled DAG (`CoupledGraphRunner.py`, `405/420 LOC`, `max_CC=10/12`, `0` cycles)**:
-  - **Exact `15 / 9 / 8` 32-Feature Partition & Zero-Hazard SSA Invariant (`TWELVE_WAVE_SPECS`, `validateTwelveWaveDag`)**: Partitioned all `32` musical features `A1..A32` into **`15` Pure Global** (`PURE_GLOBAL_FEATURES`), **`9` Pure Per-Line** (`PURE_PER_LINE_FEATURES`), and **`8` Hybrid** (`HYBRID_FEATURES`) scheduled across `12` sequential waves over `StateTensor Z` (`16` single-writer slots in `SINGLE_WRITER_OWNERS`) proving **`0` RAW, `0` WAR, and `0` WAW** hazards:
+- **12-Wave Zero-Hazard SSA DAG (`CoupledGraphRunner.py`, `15 Global / 9 Per-Line / 8 Hybrid`, `0` RAW/WAR/WAW)**:
 
 $$
 \forall s \in \mathcal{S}_{\text{SSA}},\; \exists!\, w_s \in \{1,\dots,12\} : s \in W(w_s) \quad \land \quad \forall w' \text{ with } s \in R(w'),\; w_s < w'
 $$
 
-  - **Active Cross-Layer Channels Wired (`R1..R16`)**: Wired `R4` (DTW-warped MS4 spectrograms `vSynDry`/`vSynWet` -> `EigenNewton` + removed destructive `missing_note_candidates` wipe), `R10` (S09.5B bounded legato slurs + hard rest-barrier preserved 100%), `R11` (`MixerSolution.instrumentDynamics` -> `GlobalController` on multi-instrument ensembles), `R12` (`keyConfidence` -> `globalKeyPrior` in `detectLocalBarKeysViterbi`), `R14` (`regimeBoundariesSec` -> `TempoWaveSmoother` breakpoints), `R15` (1x tuning-aligned `HotSpectralDB.vCqt` reuse with tuning-safety gating for uncalibrated synthetic NMF templates), and `R16` (`applyForwardCodecArray` on outer residual paths).
-- **S14a & S14b (`WP-E2`) Advisory Red-Note `#CC0000`, Constructive KM-Damped BP & Dual-Mode `Stage 3.3b` (`AcousticGrayZoneOracle.py`, `GapMotifWitness.py`, `DampedBeliefReinforcement.py`, `RedNoteSlotOverlay.py`)**:
-  - **Double-Normalized Cavity-Excluded KM-Damped BP (`DampedBeliefReinforcement.py`, SciPy CSR SpMM, `K <= 3`, `lambda = 0.5`, `beta_sum = 0.80 < 1`)**:
+- **6-Gate Bayesian Urtext Arbitrator (`UrtextArbitrator.py`) & KM-Damped Banach-Contractive BP (`DampedBeliefReinforcement.py`, `BETA_SUM = 0.80 < 1`, `KM_LAMBDA = 0.5`, `K <= 3`)**:
 
 $$
-q_{u \to f}^{(k)} = \phi_{\text{ac}}(u) + \operatorname{clip}_{[-2.5,\, +2.5]}\!\left(\sum_{g \in \{\text{temp, vert, mot}\}} \beta_g \,\bar{\mu}_{g \to u \setminus \{f\}}^{(k)}\right), \qquad \beta_{\text{sum}} = 0.20 + 0.25 + 0.35 = 0.80 < 1
+\Lambda_{\text{del}}(p_{\text{drop}}) = -6.50 + \min(N_{\text{wit}}, 4)\cdot 3.48 + \phi_{\text{phys}}^{\text{sym}}(\Delta t_{\text{on}}, \Delta t_{\text{off}}, |\Delta p|) + \min\!\left(2.5,\; \ln\frac{1 - \rho_{\text{vert}}}{\rho_{\text{vert}}}\right) - 4.5\,\rho_{\text{imp}} \ge +3.89
 $$
 
 $$
-\tilde{\mu}_{f \to u}^{(k+1)} = \operatorname{clip}_{[-1.5,\, +1.5]}\!\left(\frac{1}{d_f - 1}\sum_{v \in \partial f \setminus \{u\}} w_f(u, v)\,\tanh\!\left(\frac{q_{v \to f}^{(k)}}{2}\right)\right), \qquad \mu_{f \to u}^{(k+1)} = 0.5\,\mu_{f \to u}^{(k)} + 0.5\,\tilde{\mu}_{f \to u}^{(k+1)}
+q_{u \to f}^{(k)} = \phi_{\text{ac}}(u) + \operatorname{clip}_{[-2.5,\, +2.5]}\!\left(\sum_{g \in \{\text{temp, vert, mot}\}} \beta_g \,\bar{\mu}_{g \to u \setminus \{f\}}^{(k)}\right), \qquad \mu_{f \to u}^{(k+1)} = 0.5\,\mu_{f \to u}^{(k)} + 0.5\,\tilde{\mu}_{f \to u}^{(k+1)}
 $$
 
-  - **Dual-Evidence Law, 4 Stability Theorems & Hard Track-A Firewall**: Every advisory `#CC0000` note requires **BOTH** Channel S (`GapMotifWitness` Sources `1/2A/2B/2C/3`, `N_contra == 0`, passing V1/V2/V3 rest vetoes) **AND** Channel A (`AcousticGrayZoneOracle` `A1_signal OR A2_masked`, `zScore >= -2.5`; else `phi_ac = -inf` hard abstain), strictly satisfying T1 Banach contraction (`<= 0.80`), T2 KM 4-cycle collapse, T3 silence veto & Gray-Zone confinement, and T4 deterministic `PersistentScoreBeliefLedger` in `<PascalStem>UrtextDiff.json` (`0` `.smmdna` mutation).
-  - **Dual-Mode `Stage 3.3b` Post-Quantization Overlay (`RedNoteSlotOverlay.py`) & `<play>0</play>` Mute**: Runs strictly AFTER Track B's black `quantizeGraphDp` (locked `totalMeasuresA`, zero `Q1..Q4` hazards) across Mode 3 (mixed black-first chord), Mode 1 (rest split), **Mode 2 (stretched-note split `dur=8 -> 4+4`, `12 -> 4+4+4` with `0` Voice-2 collisions)**, and Mode 4 (Voice-2 fallback), with `applyRedNotePlaybackPolicyToMscz` injecting `<play>0</play>` (`default: --red-note-playback off`, `> 20 dB` mute drop & `<= 0.5 dB` WAV RMS parity) and fail-loud Track-A Firewall assert (`0` red notes on Track A).
+### 3. Unified 3-Domain Bidirectional GPU Architecture (`PRE_GPU_B.md`, Google AI Pro `~200 Units/Mo`)
+
+Ends the current 1-way "pipeline semu" (`2,004 LOC` of `DualClockBus` idle, `243 MB` unused `hPreUp`, `0`-caller `deltaScoreBySeg` / `acousticBias` / `BusFeatureExtract` / `compileUniverseV2`) by uniting **3 Domains**:
+
+1. **Domain 1 + Domain 2 Joint Multi-Task Bidirectional GPU Objective (`Stage 2`, `25-55` Colab L4/G4 units)**: Co-trains `Transkun V2` `downConvSkip (9,5)` + `encoder[4..5]` LoRA (`2,000,769` trainable params) jointly with audio-coupled **`B-H1` (ChordAtomicity — replaces 20 divergent heuristic clusterers!)**, **`B-H2` (Beat/Downbeat/Pickup/Cadenza)**, **`B-H3` (Articulation/Transient/Pedal)** (`+130K` params), and **`BusPhysics` self-supervised loss**, anchored by exact Single-DP Forward KL (`0.35`):
+
+$$
+\mathcal{L}_{\text{total}} = \mathcal{L}_{\text{Semi-CRF}} + 0.35\, D_{\text{KL}}\!\big(P_{\text{ref}} \,\|\, P_{\text{cur}}\big) + \lambda_1 \mathcal{L}_{\text{B-H1}} + \lambda_2 \mathcal{L}_{\text{B-H2}} + \lambda_3 \mathcal{L}_{\text{B-H3}} + \lambda_{\text{bus}} \mathcal{L}_{\text{BusPhys}}
+$$
+
+2. **Stage-3 Gated Selective Dirty-Bar Pass-2 (`B-H4`, `10-15` L4 units, S02 Kill Switch)**: Tested ONLY post-`downConvSkip` on `<= 12-15%` dirty/DNA-conflicted bars inside the calibrated gray zone ($S_0 \in [-3.0, +1.0]$ nats), verified by 4-Gate Frozen-Nuisance ROB (`BUG-1` fixed first); cleanly cut (`0 MB` `hPreUp`) if Stage-3 fails to beat Stage-2 1-Pass on Tier 1A/1B/2!
+3. **Domain 3 Dedicated DNA & Rooted Bar-Node Structural Reconstruction (`DNA-H1..H4`, `3-5` L4 units)**: Multi-shelf Switchbar `CompiledUniverseV2` + Level-0 $2^k \times 2^k$ & Level-1 $N \times N$ ($N=\lceil M/2\rceil$) rooted Bar-1 vEB matrix + Canonical Exemplar Anchor $w_{\text{anchor}}(m)$ + Spectral-Normed KM-GAT ($L \le 0.75$) feeding Domain 2 soft priors and Domain 1 targeted dirty-bar probes (`total Piano 3-Domain spend = 38-75 / 200 monthly Colab Pro units`).
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 2.5: Coupled 3-Way Bus**
 - **Owned Tree Nodes**: `16` module(s) (`AcousticGrayZoneOracle.py, CoupledGraphRunner.py, DampedBeliefReinforcement.py, GapMotifWitness.py, PosteriorAttributeFuser.py, RedNoteSlotOverlay.py, ScoreMotifGraph.py, StateTensor.py, TranskunCacheBridge.py, UrtextArbitrator.py, UrtextDiffIO.py, UrtextIdiomPriors.py, UrtextTrackBuilder.py, YourMT3CacheBridge.py, YourMT3LogitController.py, __init__.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 7`, `Community 11`, `Community 21`, `Community 34`, `Community 35`, `Community 54`, `Community 56`, `Community 67`, `Community 74`, `Community 78`, `Community 79`, `Community 84`, `Community 97`, `Community 99`, `Community 134`, `Community 149`, `Community 151`
-- **Live AST Footprint**: `392` Graphify symbol nodes, `3868` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 0`, `Community 7`, `Community 11`, `Community 21`, `Community 35`, `Community 47`, `Community 54`, `Community 67`, `Community 68`, `Community 74`, `Community 78`, `Community 88`, `Community 95`, `Community 96`, `Community 97`, `Community 98`, `Community 119`, `Community 122`, `Community 134`, `Community 149`, `Community 151`, `Community 165`, `Community 166`, `Community 167`, `Community 174`, `Community 176`
+- **Live AST Footprint**: `392` Graphify symbol nodes, `3873` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -342,9 +310,9 @@ flowchart LR
 | `tests/test_yourmt3_runner_unit.py` | `4` |
 | `tests/test_bus_outer_loop_unit.py` | `3` |
 | `tests/test_cp4d_w3_dynamics_hairpins_lexicon.py` | `3` |
+| `tests/test_cpu_trainer_bugfixes.py` | `3` |
 | `tests/test_populis_consensus_unit.py` | `3` |
 | `tests/test_s09_5a_forensic_repairs.py` | `3` |
-| `tests/test_synthesis_lazy_exports.py` | `3` |
 | `tests/test_wave2_t2_t3_t5a_bugfixes.py` | `3` |
 | `tests/test_cp4d_w6_matrix_wiring_and_forensic_gate.py` | `2` |
 
@@ -357,10 +325,10 @@ flowchart LR
 | `engine/coupled/DampedBeliefReinforcement.py` | `engine.coupled.DampedBeliefReinforcement` | `502` | `15` | `C67` | `296` | `6` | `2` | `5` / `20` |
 | `engine/coupled/GapMotifWitness.py` | `engine.coupled.GapMotifWitness` | `540` | `15` | `C21` | `329` | `9` | `3` | `1` / `31` |
 | `engine/coupled/PosteriorAttributeFuser.py` | `engine.coupled.PosteriorAttributeFuser` | `540` | `14` | `C54` | `231` | `5` | `1` | `6` / `16` |
-| `engine/coupled/RedNoteSlotOverlay.py` | `engine.coupled.RedNoteSlotOverlay` | `525` | `15` | `C79` | `271` | `5` | `3` | `2` / `26` |
+| `engine/coupled/RedNoteSlotOverlay.py` | `engine.coupled.RedNoteSlotOverlay` | `525` | `15` | `C95` | `271` | `5` | `3` | `2` / `26` |
 | `engine/coupled/ScoreMotifGraph.py` | `engine.coupled.ScoreMotifGraph` | `547` | `12` | `C151` | `277` | `1` | `1` | `4` / `20` |
-| `engine/coupled/StateTensor.py` | `engine.coupled.StateTensor` | `460` | `11` | `C78` | `456` | `3` | `7` | `1` / `4` |
-| `engine/coupled/TranskunCacheBridge.py` | `engine.coupled.TranskunCacheBridge` | `549` | `13` | `C74` | `241` | `3` | `1` | `4` / `21` |
+| `engine/coupled/StateTensor.py` | `engine.coupled.StateTensor` | `460` | `11` | `C78` | `459` | `3` | `7` | `1` / `4` |
+| `engine/coupled/TranskunCacheBridge.py` | `engine.coupled.TranskunCacheBridge` | `549` | `13` | `C74` | `243` | `3` | `1` | `4` / `21` |
 | `engine/coupled/UrtextArbitrator.py` | `engine.coupled.UrtextArbitrator` | `355` | `13` | `C97` | `187` | `0` | `0` | `1` / `17` |
 | `engine/coupled/UrtextDiffIO.py` | `engine.coupled.UrtextDiffIO` | `143` | `9` | `C7` | `88` | `3` | `1` | `2` / `7` |
 | `engine/coupled/UrtextIdiomPriors.py` | `engine.coupled.UrtextIdiomPriors` | `247` | `13` | `C97` | `153` | `3` | `3` | `3` / `9` |

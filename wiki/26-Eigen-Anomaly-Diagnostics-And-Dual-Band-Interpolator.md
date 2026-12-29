@@ -1,37 +1,35 @@
-# 26. Eigen-Anomaly Diagnostics & Dual-Band Pedal Interpolator
+# 26. Eigen-Anomaly Diagnostics, Dual-Band Interpolation, Pedal & Damper Hygiene
 
-> Residual eigen-decomposition (`EigenNewton.py`, `EigenModels.py`) and dual-band per-note pedal demudding (`DualBandInterpolator.py`).
+> Five-module post-frontend spectral refinement stack: `EigenNewton.py`, `DualBandInterpolator.py`, `PedalCleaner.py`, `DamperOffsetRefiner.py`, and `AcousticBleedAndEchoSanitizer.py`.
 
-## Eigen-Anomaly Diagnostics (`EigenNewton.py` & `EigenModels.py`)
+## Five-Module Spectral Refinement Stack
 
-After Gauss-Newton continuous alignment, remaining high-residual bars contain discrete transcription errors (missing notes, spurious ghost notes, or +-1 semitone / octave pitch swaps). `engine/spectral/EigenNewton.py` analyzes the signed residual spectrogram $R = V_{\text{obs}} - \hat{V}$ and its principal spectral modes to produce strictly typed `EigenAnomalyReport` diagnostics (models extracted into `engine/spectral/EigenModels.py`):
+1. **`engine/spectral/EigenNewton.py`**: Audits high-residual bars via signed residual spectrogram $R = V_{\text{obs}} - \hat{V}$ and pitch eigenmodes/harmonic combs (`_buildPitchEigenmodes`, `_isSympatheticOvertone`), emitting `MissingNoteEigenCandidate`, `SpuriousNoteEigenCandidate`, and `PairedSwapEigenCandidate`.
+2. **`engine/spectral/DualBandInterpolator.py`**: Separates transient attack energy from hall/pedal sustain tails (`hallRt60Sec` overhang trim, `_demudPedalsHarmonicHalfpedal`, `skipOnsetShift = True` on solo piano).
+3. **`engine/spectral/PedalCleaner.py`**: Merges tiny sustain fragments (`_mergeTinySustainFragments`) and inserts harmonic bass pedal cuts (`_harmonicBassCuts`) while preserving same-harmony arpeggios and stepwise scales.
+4. **`engine/spectral/DamperOffsetRefiner.py`**: Collision-guarded multi-partial damper-kink offset refiner (`_uncollidedPartialMask`, RT60-scaled thresholds, `P4D-22`).
+5. **`engine/spectral/AcousticBleedAndEchoSanitizer.py`**: Beat-relative (`localSpb`) disjoint-partial bleed and sympathetic echo sanitizer (`_countDisjointPartialHits`, `P4D-16`).
 
-- **`MissingNoteCandidate`**: Positive residual surplus (`surplusDb >= +4.5 dB`) backed by strong `HotSpectralDB.pitchPhaseCoherence` and local onset flux.
-- **`SpuriousNoteCandidate`**: Negative residual deficit (`deficitDb <= -6.0 dB`) with weak fundamental `h1Support`.
-- **`PairedSwapCandidate`**: Simultaneous nearby deficit on predicted pitch $p_{\text{from}}$ and surplus on pitch $p_{\text{to}}$ with positive `coherenceDelta`, pinpointing exact semitone/octave mis-assignments for DNA-verified or BYOK symbolic review.
+## Mathematical Formulations & Spectral Anomalies, Pedal Demudding, Damper-Kink & Bleed Sanitizing
 
-## Dual-Band Per-Note Interpolation & Pedal Demudder (`DualBandInterpolator.py`)
+`EigenNewton.py`, `DualBandInterpolator.py`, `PedalCleaner.py`, `DamperOffsetRefiner.py`, and `AcousticBleedAndEchoSanitizer.py` govern post-frontend spectral hygiene:
 
-Heavy concert-hall reverberation and sustain pedal (`CC64`) wash together sustained harmonic decay with crisp foreground note attacks. `engine/spectral/DualBandInterpolator.py` separates each note's acoustic evidence into:
-- **Transient / Attack Band**: Drives sharp articulation and onset energy measurements.
-- **Sustain / Decay Band**: Compensates for `hallRt60Sec` tail overlap and active sustain pedal de-mudding (`enablePedalDemudder`), refining per-note effective duration and dynamic energy without erasing genuine legato phrasing.
-
-## Mathematical Formulations & Spectral Hessian Eigen-Anomalies
-
-`EigenNewton.py` and `DualBandInterpolator.py` inspect the **local Gauss-Newton Hessian** `H_GN = J^T W J` to flag **ill-conditioned pitch collisions** (e.g., octave/fifth masking or hall smear) via its **condition number** `kappa(H_GN)` and **minimum eigenvalue** `lambda_min`:
+- **Residual Eigen-Mode Audit (`EigenNewton.py`)**: Inspects the local Gauss-Newton Hessian condition number `kappa(H_GN) = lambda_max / (lambda_min + eps)` and signed residual `R = V_obs - V_hat` to emit `MissingNoteEigenCandidate`, `SpuriousNoteEigenCandidate`, and `PairedSwapEigenCandidate` proposals.
+- **Dual-Band Envelope Interpolation & `R8` RT60 Pedal Consolidation (`DualBandInterpolator.py`, `PedalCleaner.py`)**: Trims concert-hall sustain overhang `min(0.18, 0.08 * hallRt60Sec)` when `hallRt60Sec >= 1.0 s`, adds causal hall-decay compensation `hallBias = min(0.16, 0.08 * max(0, hallRt60Sec - 0.8))`, and preserves `skipOnsetShift = True` on solo piano so `T5` stays sole onset writer.
+- **Multi-Partial Collision-Guarded Damper-Kink Refiner (`DamperOffsetRefiner.py`, `P4D-22`)**: Refines unpedaled key-release offsets only on **uncollided partials** `h in {1..H}` (masking partials colliding within `+-0.5 st` of concurrent sounding notes) when multi-partial dB decay slope exhibits a sharp damper-felt kink exceeding an `RT60`-scaled threshold:
 
 $$
-\kappa(H_{\text{GN}}) = \frac{\lambda_{\max}(H_{\text{GN}})}{\lambda_{\min}(H_{\text{GN}}) + \epsilon}
+\text{damperKink}(p, t) \iff \frac{1}{|\mathcal{H}_{\text{free}}|} \sum_{h \in \mathcal{H}_{\text{free}}} \mathbb{1}\!\left[\frac{d E_{\text{dB}}(h f_0, t)}{dt} \le -\theta_{\text{kink}}(\text{RT}_{60})\right] \ge \rho_{\text{cons}}
 $$
 
-- **Dual-Band Envelope Interpolation & `R8` RT60 Pedal Consolidation (`S08 / WP-N3`)**: Separates **low-frequency harmonic fundamental energy** (`f <= fSplit`) from **high-frequency attack transient brilliance** (`f > fSplit`), removes concert-hall sustain overhang (`min(0.18, 0.08 * hallRt60Sec)` when `hallRt60Sec >= 1.0 s`) + RT60-scaled harmonic flush gap (`flushGapSec`) inside `_demudPedalsHarmonicHalfpedal`, adds causal hall-decay threshold compensation (`hallBias = min(0.16, 0.08 * max(0, hallRt60Sec - 0.8))`) to gap-bridge articulation refinement, and supports `skipOnsetShift = True` on solo piano so `T5` remains the sole onset writer.
+- **Beat-Relative Harmonic Bleed & Echo Sanitizer (`AcousticBleedAndEchoSanitizer.py`, `P4D-16`)**: Scales echo/bleed temporal windows strictly by `localSpb` and requires disjoint partial support (`_countDisjointPartialHits`) to separate genuine rapid re-strikes from reverberant sympathetic echoes.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `5` module(s) (`AcousticBleedAndEchoSanitizer.py, DamperOffsetRefiner.py, DualBandInterpolator.py, EigenNewton.py, PedalCleaner.py`)
-- **Graphify Community Membership**: `Community 8`, `Community 39`, `Community 48`, `Community 143`, `Community 152`, `Community 215`
-- **Live AST Footprint**: `99` Graphify symbol nodes, `854` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 39`, `Community 48`, `Community 143`, `Community 171`, `Community 215`
+- **Live AST Footprint**: `99` Graphify symbol nodes, `857` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -118,6 +116,7 @@ flowchart LR
 | `tests/test_cp4d_w4_rhythm_quantization_flow.py` | `3` |
 | `tests/test_cp4d_w6_matrix_wiring_and_forensic_gate.py` | `3` |
 | `tests/test_cp4d_w8_tuplet_unchord_and_acl_hairpin.py` | `3` |
+| `tests/test_pre_t5b_blok1_blok2.py` | `3` |
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
 | `tests/test_bar_grid_ssot.py` | `2` |
@@ -129,8 +128,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/AcousticBleedAndEchoSanitizer.py` | `engine.spectral.AcousticBleedAndEchoSanitizer` | `442` | `14` | `C39` | `164` | `18` | `1` | `1` / `20` |
-| `engine/spectral/DamperOffsetRefiner.py` | `engine.spectral.DamperOffsetRefiner` | `179` | `15` | `C152` | `51` | `6` | `0` | `2` / `5` |
+| `engine/spectral/AcousticBleedAndEchoSanitizer.py` | `engine.spectral.AcousticBleedAndEchoSanitizer` | `442` | `14` | `C39` | `167` | `18` | `1` | `1` / `20` |
+| `engine/spectral/DamperOffsetRefiner.py` | `engine.spectral.DamperOffsetRefiner` | `179` | `15` | `C171` | `51` | `6` | `0` | `2` / `5` |
 | `engine/spectral/DualBandInterpolator.py` | `engine.spectral.DualBandInterpolator` | `499` | `15` | `C48` | `162` | `5` | `1` | `1` / `20` |
 | `engine/spectral/EigenNewton.py` | `engine.spectral.EigenNewton` | `549` | `15` | `C215` | `319` | `1` | `1` | `1` / `21` |
 | `engine/spectral/PedalCleaner.py` | `engine.spectral.PedalCleaner` | `362` | `14` | `C143` | `158` | `0` | `0` | `0` / `18` |

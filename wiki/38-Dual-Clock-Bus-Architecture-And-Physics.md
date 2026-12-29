@@ -1,48 +1,47 @@
-# 38. Dual-Clock Von Neumann Bus: Architecture & Physics
+# 38. Dual-Clock Von Neumann Bus: Architecture, Physics & 4-Gate ROB
 
-> Fast/slow coupled convergence loop (`DualClockBus.py`, `BusModels.py`) and causal hall transfer operator (`BusPhysics.py`).
+> Fast/slow coupled convergence bus (`DualClockBus.py`, `BusModels.py`), causal hall transfer operator (`BusPhysics.py`), and un-gameable 4-Gate Frozen-Nuisance Reorder Buffer (`BusRobGate.py`).
 
 ## Dual-Clock Architecture
 
-Directly wrapping every single gradient step inside a full `MuseScore4.exe` audio render would take hours on CPU. `engine/synthesis/DualClockBus.py` separates optimization into **two coupled clocks** (a Von Neumann fast-memory / slow-oracle bus):
+`engine/synthesis/DualClockBus.py`, `BusModels.py`, `BusPhysics.py`, and `BusRobGate.py` separate fast inner spectral optimization (`< 50 ms/bar`) from slow outer `MuseScore4.exe -j` checkpoints, guarded by the S02-validated 4-Gate Frozen-Nuisance ROB (`Spearman rho = -0.8167, p < 1e-6` vs `dtw88KeyF1`):
 
 ```mermaid
 flowchart TD
-  Obs["Observed Audio + HotSpectralDB"] --> Fast["Fast Inner Clock (< 50 ms/bar): BusPhysics + Krasnoselskii-Mann I/2 Solver"]
+  Obs["Observed Audio + 264-bin HotSpectralDB"] --> Fast["Fast Inner Clock (< 50 ms/bar): BusPhysics + KM I/2 Gram Solver"]
   Fast --> Disc["Dirty-Bar Discrete Refiner + Missing-Note Recovery"]
-  Disc --> Slow["Slow Outer Clock: Batched MuseScore 4 (-j) Ground-Truth Render"]
-  Slow --> Guard{"Monotonic Rollback Guard (CQT residual improved?)"}
-  Guard -- Yes --> Commit["Commit Updated Bar Notes & Velocities"]
-  Guard -- No --> Rollback["Rollback Bar to Best Verified Checkpoint"]
+  Disc --> ROB["BusRobGate.py (4-Gate Frozen-Nuisance ROB + Cycle-Safe Hash)"]
+  ROB --> Slow["Slow Outer Clock: Batched MuseScore 4 (-j) Verification"]
+  Slow --> Guard{"All 4 ROB Gates + Outer Residual Improved?"}
+  Guard -- Yes --> Commit["Commit Verified Bar Notes & Carry-Out"]
+  Guard -- No --> Rollback["Atomic Rollback to Best Verified Checkpoint"]
 ```
 
-## Causal Hall Transfer Operator (`BusPhysics.py`)
-
-Inside the fast inner clock, `BusPhysics.py` synthesizes bar spectrograms directly from `MultiDynamicBasis` templates and convolves them with a **causal exponential concert-hall transfer kernel** parameterized by `(rt60Sec, wetDryRatio, hfDampingRatio)` from `HallReverb.py`. Critically, it propagates **bar-to-bar carry-in reverb tails** (`carryInByBar[m]`) from measure $m-1$ into measure $m$, eliminating false "missing note" hallucinations caused by decaying reverberation tails spilling across barlines (`test_wp3_3_zero_reverb_tail_hallucination`).
+> **Live Wiring Note (`PRE_GPU_B.md` `BUG-1` & `BUG-7`)**: On `HEAD 7134099`, Track A runs Pass-1 baseline capture (`enableDiscreteRefinement=False, enableOuterMs4=False, enableEqTilt=False`), and `_hallDecayPerBin` requires `alreadyDereverbedFraction` parity across all 7 non-ROB call sites (`BUG-1`) before activating Selective Dirty-Bar Pass-2.
 
 ## Mathematical Formulations & Causal Concert-Hall Forward Physics + 4-Gate Frozen-Nuisance ROB
 
-`DualClockBus.py`, `BusModels.py`, `BusPhysics.py`, and `BusRobGate.py` couple a **fast inner acoustic bus** (`< 50 ms/bar`) to a **slow outer MuseScore 4 oracle**, resurrected into `Pipeline.py` (`R1`) to populate `StateTensor.busBaseline`. Inside measure `m`, `BusPhysics.py` models the observed CQT spectrogram `V_m` via **factorized rank-1 dry, tail, and causal hall components** plus **carry-in reverb** `C_{m-1}` from measure `m - 1`:
+`DualClockBus.py`, `BusModels.py`, `BusPhysics.py`, and `BusRobGate.py` couple a **fast inner acoustic bus** (`< 50 ms/bar`) to a **slow outer MuseScore 4 oracle** over `StateTensor.busBaseline`. Inside measure `m`, `BusPhysics.py` models the `264`-bin observed CQT spectrogram `V_m` via **factorized rank-1 dry, tail, and causal hall components** plus **carry-in reverb** `C_{m-1}` from measure `m - 1`:
 
 $$
 \hat{V}_m(\mathbf{s}) = \alpha_{\text{dry}} \sum_{j} s_j \, \mathbf{u}_j^{\text{dry}} \mathbf{e}_j^{\text{dry}\top} + \beta_{\text{tail}} \sum_{j} s_j \, \mathbf{u}_j^{\text{tail}} \mathbf{e}_j^{\text{tail}\top} + \beta_{\text{hall}} \sum_{j} s_j \, \mathbf{u}_j^{\text{hall}} \mathbf{e}_j^{\text{hall}\top} + \beta_{\text{carry}} C_{m-1}
 $$
 
-- **4-Gate Frozen-Nuisance ROB (`BusRobGate.py`, `S04 / WP-N2`)**: Holding Pass-1 nuisance scalars `(\alpha_m^{(0)}, \beta_m^{(0)}, \gamma_m^{(0)}, g_{\text{eq},m}^{(0)}, \text{diag}_0)` strictly frozen with nominal amplitudes `s == 1` and anchoring strictly to **un-gated Pass-1 `S_0`**, every speculative bar edit `Y_m^{\text{spec}}` is scored by:
+- **4-Gate Frozen-Nuisance ROB (`BusRobGate.py`, validated `Spearman rho = -0.8167, p < 1e-6` vs `dtw88KeyF1` in `S02`)**: Holding Pass-1 nuisance scalars `(\alpha_m^{(0)}, \beta_m^{(0)}, \gamma_m^{(0)}, g_{\text{eq},m}^{(0)}, \text{diag}_0)` strictly frozen with nominal amplitudes `s == 1` and anchoring to un-gated Pass-1 `S_0`, every speculative bar edit `Y_m^{\text{spec}}` is scored by:
 
 $$
 J_{\text{ROB}}(Y_m) = r_{\text{CQT}}^{\text{frozen}}(Y_m) + \lambda_{\text{flux}} \, r_{\text{5.8ms-flux}}(Y_m) + \lambda_{\text{MDL}} \frac{|Y_m|}{T_m} - \lambda_{\text{CRF}} \frac{\operatorname{evalPath}(Y_m;\, S_0)}{|Y_m| + 1}
 $$
 
-- **Commit IFF All 4 Gates Hold**: **(G1)** frozen global drop `J_ROB(Y_spec) < J_ROB(Y_base) - epsRob`; **(G2)** per-changed-note local `[t_on - 15ms, t_on + 45ms]` `(f0, 2f0, 3f0)` narrowband drop + `5.8ms` micro-flux jump `>= tauFluxDb` + `S_0 > -tauS0Floor` + `codecBandwidthHz` & `extrapolatedPitches` delete immunity; **(G3)** preset `[midiMin, midiMax]`, hand span `<= maxHandSpanSemitones`, and zero `< 35ms` un-attacked fragmentation; **(G4)** downstream `carryOut(m -> m+1)` non-regression under `RT60 >= 0.8s`. `runCycleSafeRobBar` enforces **`seenHashes`**, **`bestCandidate`**, and **`R_max <= 3`** to break discrete limit cycles deterministically.
-- **Zero Hall-Tail Hallucination**: Propagating `carryOut -> carryInByBar[m + 1]` accounts for decaying `RT60 = 2.0 s` reverb across barlines so decaying tails never spawn false ghost notes.
+- **Commit IFF All 4 Gates Hold**: **(G1)** frozen global drop `J_ROB(Y_spec) < J_ROB(Y_base) - epsRob`; **(G2)** local `[t_on - 15ms, t_on + 45ms]` `(f0, 2f0, 3f0)` narrowband drop + `5.8ms` micro-flux jump + `S_0 > -tauS0Floor` + `codecBandwidthHz` delete immunity; **(G3)** preset `[midiMin, midiMax]`, hand span `<= maxHandSpanSemitones`, zero `< 35ms` fragmentation; **(G4)** downstream `carryOut(m -> m+1)` non-regression under `RT60 >= 0.8s`. `runCycleSafeRobBar` enforces `seenHashes`, `bestCandidate`, and `R_max <= 3`.
+- **Anti-Double-Damping Consistency Invariant (`BUG-1` Tracked in `PRE_GPU_B.md`)**: `_hallDecayPerBin` MUST receive `alreadyDereverbedFraction` uniformly across `BusPhysics.evaluateFrozenNuisanceResidual`, `BusInnerSolver`, `BusOuterLoop`, `BusDiscreteRefiner`, and `BusFeatureExtract` so solver and ROB never mismatch when causal dereverb (`alphaSub > 0`) runs.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `4` module(s) (`BusModels.py, BusPhysics.py, BusRobGate.py, DualClockBus.py`)
-- **Graphify Community Membership**: `Community 4`, `Community 6`, `Community 14`, `Community 17`, `Community 56`, `Community 188`, `Community 211`
-- **Live AST Footprint**: `74` Graphify symbol nodes, `1001` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 6`, `Community 34`, `Community 46`, `Community 101`, `Community 118`, `Community 169`, `Community 211`
+- **Live AST Footprint**: `74` Graphify symbol nodes, `1003` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -120,7 +119,7 @@ flowchart LR
 | `engine/Config.py` | `23` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/ingress/HallReverb.py` | `12` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
 | `engine/spectral/HotSpectralDB.py` | `12` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
-| `engine/calibration/DeTailBasis.py` | `10` | [01-Architecture-Overview](01-Architecture-Overview.md) |
+| `engine/calibration/DeTailBasis.py` | `10` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/coupled/StateTensor.py` | `9` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/SchemaBase.py` | `5` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/calibration/DeTailStore.py` | `2` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
@@ -129,7 +128,7 @@ flowchart LR
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
-| `tests/test_bus_rob_gate_unit.py` | `48` |
+| `tests/test_bus_rob_gate_unit.py` | `50` |
 | `tests/test_bus_physics_unit.py` | `45` |
 | `tests/test_bus_discrete_refiner_unit.py` | `29` |
 | `tests/test_bus_outer_loop_unit.py` | `27` |
@@ -148,9 +147,9 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/synthesis/BusModels.py` | `engine.synthesis.BusModels` | `546` | `9` | `C211` | `364` | `7` | `9` | `2` / `4` |
-| `engine/synthesis/BusPhysics.py` | `engine.synthesis.BusPhysics` | `491` | `13` | `C14` | `367` | `1` | `0` | `1` / `22` |
-| `engine/synthesis/BusRobGate.py` | `engine.synthesis.BusRobGate` | `541` | `12` | `C6` | `259` | `0` | `0` | `5` / `17` |
-| `engine/synthesis/DualClockBus.py` | `engine.synthesis.DualClockBus` | `61` | `3` | `C188` | `11` | `2` | `0` | `0` / `2` |
+| `engine/synthesis/BusPhysics.py` | `engine.synthesis.BusPhysics` | `491` | `13` | `C46` | `367` | `1` | `0` | `1` / `22` |
+| `engine/synthesis/BusRobGate.py` | `engine.synthesis.BusRobGate` | `541` | `12` | `C6` | `261` | `0` | `0` | `5` / `17` |
+| `engine/synthesis/DualClockBus.py` | `engine.synthesis.DualClockBus` | `61` | `3` | `C118` | `11` | `2` | `0` | `0` / `2` |
 
 ### `engine/synthesis/BusModels.py`
 

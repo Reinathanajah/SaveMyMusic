@@ -109,6 +109,18 @@ def _isSextupletMicroBridge(
     return step == 8 and gap == 8 and spanToNext == 16 and (isPedaled or rawDivs >= 5.0)
 
 
+def _isOffbeat16thCrossBlocked(
+    sDiv: int, nxtS: int, gap: int, spanToNext: int, step: int, rawDivs: float,
+    isPedaled: bool, bridgeCrossesBarline: bool,
+) -> bool:
+    if step != 6 or (sDiv % 12 != 6) or ((sDiv // 12) == ((nxtS - 1) // 12)):
+        return False
+    sameBeat = (sDiv // DIVISIONS_PER_QUARTER) == ((nxtS - 1) // DIVISIONS_PER_QUARTER)
+    if sameBeat and gap <= 6 and (spanToNext <= max(step, rawDivs * 1.65) or (isPedaled and not bridgeCrossesBarline)):
+        return False
+    return not (gap <= 6 and spanToNext <= max(step, rawDivs * 1.35))
+
+
 def _canBridgeMicroGap(
     eDiv: int,
     nxtS: int,
@@ -123,9 +135,8 @@ def _canBridgeMicroGap(
 ) -> bool:
     if eDiv >= nxtS or gap <= 4:
         return True
-    offbeat16thCross = step == 6 and (sDiv % 12 == 6) and ((sDiv // 12) != ((nxtS - 1) // 12))
-    if offbeat16thCross:
-        return gap <= 6 and spanToNext <= max(step, rawDivs * 1.35)
+    if _isOffbeat16thCrossBlocked(sDiv, nxtS, gap, spanToNext, step, rawDivs, isPedaled, bridgeCrossesBarline):
+        return False
     if gap <= 6 and (spanToNext <= max(step, rawDivs * 1.65) or (isPedaled and not bridgeCrossesBarline)):
         return True
     if _isSextupletMicroBridge(step, gap, spanToNext, isPedaled, rawDivs, bridgeCrossesBarline):

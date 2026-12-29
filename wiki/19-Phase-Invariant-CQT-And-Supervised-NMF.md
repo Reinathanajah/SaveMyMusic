@@ -1,35 +1,24 @@
-# 19. Phase-Invariant CQT & BLAS Supervised NMF
+# 19. Phase-Invariant 264-Bin CQT & BLAS Supervised NMF
 
-> 36-bpo 7-octave CQT, locked-basis KL-NMF, overtone peeling (+12/+19/+28), sustained-peak clamping, and bow-attack onset backtracking.
+> Full 88-key 264-bin 36-bpo CQT + locked-basis KL-NMF (`CQTNMF.py`) and physical de-ghosting + bow-attack backtracking decoder (`NMFActivationDecoder.py`).
 
-## Phase-Invariant Multi-Resolution CQT
+## Phase-Invariant Multi-Resolution CQT (`CQTNMF.py`)
 
-`engine/spectral/CQTNMF.py` transforms mono 44.1 kHz audio into a non-negative, phase-invariant Constant-Q magnitude spectrogram $V \in \mathbb{R}_+^{252 \times T}$ (`fmin = C1 = 32.70 Hz`, `binsPerOctave = 36` = 3 bins/semitone, `nOctaves = 7`, `hopLength = 512` = `11.61 ms/frame`). Zero-padding guarantees `_MIN_CQT_SAMPLES = 131072` so lowest-octave windows never underflow on short clips.
+`engine/spectral/CQTNMF.py` transforms mono 44.1 kHz audio into a non-negative, phase-invariant Constant-Q magnitude spectrogram $V \in \mathbb{R}_+^{264 \times T}$ (`fminMidi = 21 = A0 = 27.500 Hz` through `C8`, `binsPerOctave = 36` = 3 bins/semitone, `hopLength = 512` = `11.61 ms/frame`), estimates unwrapped tuning cents (`tuningBinsToCents`, `tuningBinsToA4Hz`), and solves BLAS-accelerated locked-basis KL-NMF against calibrated `264`-bin `DeTailStore` templates (`wFixed` strictly locked; only `wNoise` adapts under `2.5x` sparsity penalty).
 
-## BLAS-Vectorized Locked-Basis Supervised NMF
+## Acoustic De-Ghosting & Slow-Attack Decoding (`NMFActivationDecoder.py`)
 
-Given calibrated instrument sustain basis $W_{\text{fixed}} \in \mathbb{R}_+^{252 \times K}$ from `DeTailStore` (each column L1-normalized) plus $K_{\text{noise}}$ free adaptive noise columns $W_{\text{noise}}$, `runSupervisedNmf` minimizes KL divergence with L1 sparsity $\lambda_1$ via pure BLAS `dgemm` multiplicative updates:
+`engine/spectral/NMFActivationDecoder.py` (`decodeActivationsToNotes`) converts continuous activations `H` into clean `NoteEvent` objects through six physical stages:
+1. Low-register `f0` anchoring (`_applyLowAnchorAndHarmonicPeeling`);
+2. Top-down `+12/+19/+28` overtone peeling (`_peelHarmonicOvertones`);
+3. Cross-instrument bleed suppression (`_suppressCrossInstrumentBleed`) & `+-1 st` vibrato sideband pruning (`_suppressVibratoSidebands`);
+4. Transient-clamped sustained peaks (`minimum_filter1d`);
+5. Coherent per-instrument thresholding preventing loud Cello lines from starving Violin;
+6. Hysteresis (`0.40 * threshOn`) + bow-attack onset backtracking (`0.25 * threshOn`) and polyphony capping (`_enforcePolyphonyCap`).
 
-$$
-H \leftarrow H \odot \frac{W^\top (V / (WH + \epsilon))}{W^\top \mathbf{1} + \lambda_1 + \epsilon}
-$$
+## Mathematical Formulations & 264-Bin Locked-Basis Supervised NMF
 
-$W_{\text{fixed}}$ stays strictly locked while only $W_{\text{noise}}$ adapts (under stronger `2.5x` sparsity penalty so real pitched energy prefers calibrated instrument columns).
-
-## Acoustic De-Ghosting & Slow-Attack Decoding
-
-`decodeActivationsToNotes` converts continuous activations $H$ into clean `NoteEvent` objects through six physical stages:
-
-1. **Bottom-Up Low-Register Anchoring**: Attenuates bass templates (`midi <= 55`) lacking local $f_0$ energy (`< 4%` of frame peak).
-2. **Top-Down Harmonic Overtone Peeling (`_peelHarmonicOvertones`)**: Suppresses cross-instrument `+12/+19` overtones (`< 0.42x`), same-instrument `+12/+19` self-overtones (`< 0.58x`), and ultra-weak `+28` bass 5th-harmonic bleed (`< 0.09x`) by `0.10x`.
-3. **7-Frame Median Smoothing + Cross-Instrument & Vibrato Sideband Pruning**: Removes transient jitter, same-pitch cross-instrument bleed (`< 58%`), and $\pm 1$ semitone vibrato sidebands (`< 50%`).
-4. **Transient-Clamped Sustained Peaks (`_effectiveInstrumentPeaks`)**: Uses `minimum_filter1d` of width `minFrames` to cap single-frame boundary/click spikes at `2.0x` sustained peak so brief clicks cannot inflate thresholds and erase steady notes.
-5. **Coherent Per-Instrument Thresholding**: Active instruments passing `instPeak >= instrumentActivityRatio * globalPeak` use `threshOn = max(absFloor, activationRelThreshold * instrumentActivityRatio * gpEff, activationRelThreshold * instPeak)` so loud bass instruments (e.g., MuseSounds Cello) never starve quieter upper melodies (Violin).
-6. **Hysteresis (`0.40 * threshOn`) + Bow-Attack Onset Backtracking (`_backtrackAttackRamps`)**: Walks confirmed spans leftward down to `0.25 * threshOn` to recover true string/wind bow-touch onsets without introducing false positives.
-
-## Mathematical Formulations & Physical De-Ghosting Equations
-
-`CQTNMF.py` solves **locked-basis KL-divergence Supervised NMF** minimizing `D_KL(V || W H) + lambda_1 ||H||_1` with fixed calibrated templates `W_fixed` (`252 x K`) and adaptive residual noise basis `W_noise`:
+`CQTNMF.py` and `NMFActivationDecoder.py` solve **locked-basis KL-divergence Supervised NMF** over the native **`264`-bin (`A0..C8`)** CQT spectrogram `V`, minimizing `D_KL(V || W H) + lambda_1 ||H||_1` with fixed calibrated templates `W_fixed` (`264 x K`) and adaptive residual noise basis `W_noise`:
 
 $$
 H \leftarrow H \odot \frac{W^\top \big(V \oslash (W H + \epsilon)\big)}{W^\top \mathbf{1} + \lambda_1 + \epsilon}, \qquad W_{\text{noise}} \leftarrow W_{\text{noise}} \odot \frac{\big(V \oslash (W H + \epsilon)\big) H_{\text{noise}}^\top}{\mathbf{1} H_{\text{noise}}^\top + 2.5 \lambda_1 + \epsilon}
@@ -41,7 +30,7 @@ $$
 p_i^{\text{sus}} = \max_t \big(\operatorname{min\_filter}_{L_{\min}}(H_i)[t]\big), \qquad \tilde{p}_i = \min\big(p_i^{\text{raw}},\; 2.0 \cdot p_i^{\text{sus}}\big)
 $$
 
-- **Coherent Per-Instrument Onset Gate**: Prevents loud instruments (MuseSounds Cello) from starving quiet upper lines (Violin):
+- **Coherent Per-Instrument Onset Gate & Harmonic Peeling (`NMFActivationDecoder.py`)**: Prevents loud bass instruments (MuseSounds Cello) from starving quiet upper lines (Violin), while peeling `+12/+19/+28` overtones and `+-1 st` vibrato sidebands before `0.25 * threshOn` bow-attack backtracking:
 
 $$
 \theta_{\text{on}}(i) = \max\!\big(\theta_{\text{abs}},\; \alpha_{\text{rel}} \cdot r_{\text{act}} \cdot g_{\text{eff}},\; \alpha_{\text{rel}} \cdot \tilde{p}_i\big), \qquad \theta_{\text{off}}(i) = 0.40\,\theta_{\text{on}}(i), \qquad \theta_{\text{ramp}}(i) = 0.25\,\theta_{\text{on}}(i)
@@ -51,7 +40,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `3` module(s) (`CQTNMF.py, NMFActivationDecoder.py, __init__.py`)
-- **Graphify Community Membership**: `Community 18`, `Community 32`, `Community 136`, `Community 184`, `Community 188`
+- **Graphify Community Membership**: `Community 18`, `Community 118`
 - **Live AST Footprint**: `29` Graphify symbol nodes, `360` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -140,9 +129,9 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/CQTNMF.py` | `engine.spectral.CQTNMF` | `306` | `13` | `C184` | `234` | `2` | `0` | `6` / `6` |
+| `engine/spectral/CQTNMF.py` | `engine.spectral.CQTNMF` | `306` | `13` | `C18` | `234` | `2` | `0` | `6` / `6` |
 | `engine/spectral/NMFActivationDecoder.py` | `engine.spectral.NMFActivationDecoder` | `267` | `14` | `C18` | `116` | `1` | `0` | `1` / `11` |
-| `engine/spectral/__init__.py` | `engine.spectral` | `34` | `2` | `C188` | `10` | `1` | `0` | `0` / `2` |
+| `engine/spectral/__init__.py` | `engine.spectral` | `34` | `2` | `C118` | `10` | `1` | `0` | `0` / `2` |
 
 ### `engine/spectral/CQTNMF.py`
 

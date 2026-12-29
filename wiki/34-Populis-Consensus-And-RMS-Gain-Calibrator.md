@@ -1,41 +1,35 @@
-# 34. Populis Consensus & Closed-Loop Dry-WAV RMS Calibrator (F25)
+# 34. Populis Consensus & Closed-Loop Dry-WAV RMS Calibrator
 
-> Cross-bar thematic motif consensus (`PopulisConsensus.py`) and MuseScore 4 dry-WAV envelope alignment (`RMSGainCalibrator.py`).
+> Cross-bar thematic motif consensus (`PopulisConsensus.py`), closed-loop MuseScore dry-WAV beat calibration (`RMSGainCalibrator.py`), and RMS envelope telemetry (`RmsEnvelopeMetrics.py`).
 
-## Populis Node Thematic Consensus (`PopulisConsensus.py`)
+## Three-Module Consensus & Loudness Alignment Stack
 
-Classical and Romantic scores repeat thematic motifs across expositions, developments, and recapitulations (e.g., Chopin *Winter Wind* opening A-minor motif recurring throughout the Etude). When audio compression or reverberation degrades one occurrence of a motif, `engine/conductor/PopulisConsensus.py`:
-1. Computes pitch-class and rhythmic similarity signatures across all measures to cluster recurrent thematic passages.
-2. Identifies high-confidence **Populis motif anchor bars** (`populisMotifAnchors`) and preferred rhythmic grids (`populisPreferredGrids`).
-3. Provides cross-bar evidence to `DNABridge` and `EigenNewton` so missing pitches in a noisy reprise are corroborated against their clean anchor bar, while genuine harmonic variations remain protected.
+1. **`engine/conductor/PopulisConsensus.py`**: Queries `ScoreMotifGraph` in `O(1)` (`<= 32` IDF-capped hubs + Factor Oracle) to extract thematic motif anchors, preferred rhythmic grids, and per-instrument staccato cleanup (`B20`).
+2. **`engine/conductor/RMSGainCalibrator.py`**: Runs closed-loop deadband/hysteresis beat-dynamic calibration against real `MuseScore4.exe` dry WAV renders while strictly preserving Print–Hidden Coherence (`|r_hid - r_vis| <= 1`).
+3. **`engine/conductor/RmsEnvelopeMetrics.py`**: Measures `raw_20ms_env_corr`, `bar_rms_corr`, `bar_db_corr`, and `bar_rms_mae_db` (`ClosedLoopRMSCalibrationReport`) to gate monotonic acceptance/rollback of each RMS polish pass.
 
-## Closed-Loop Dry-WAV RMS Calibration (`RMSGainCalibrator.py`, F25)
+## Mathematical Formulations & Populis Consensus + Closed-Loop Dry-WAV RMS Calibration
 
-Even after exact symbolic pitch recovery, MuseScore 4's MuseSounds playback loudness can deviate from the live recording's dynamic contour (e.g., an overly loud *Lento* intro or compressed climax). `RMSGainCalibrator.py`:
-- Evaluates 20 ms fine envelope correlation (`raw_20ms_env_corr`), per-bar linear/dB RMS correlation (`bar_rms_corr`, `bar_db_corr`), per-bar MAE in dB (`bar_rms_mae_db`), and intro loudness balance (`intro_diff_db`) directly between live audio and real `MuseScore4.exe` dry WAV renders.
-- Runs bounded closed-loop beat dynamic calibration iterations (`calibrateBeatDynamicsClosedLoop`) with strict monotonic rollback protection (`tests/test_wp1_stateless_dual_sphere.py` verifies `raw_20ms_env_corr >= 0.655`, `bar_rms_mae_db <= 1.45 dB`, `bar_db_corr >= 0.800` on real Kissin audio).
+`PopulisConsensus.py`, `RMSGainCalibrator.py`, and `RmsEnvelopeMetrics.py` enforce cross-bar thematic consistency and MuseSounds dry-WAV loudness parity:
 
-## Mathematical Formulations & Populis Consensus + Closed-Loop RMS Calibration
-
-`PopulisConsensus.py` combines multi-view note hypotheses `\{V_1, \dots, V_M\}` via **weighted democratic voting** keeping notes whose **consensus support** exceeds quorum `theta_pop`:
+- **Populis Consensus & `O(1)` `ScoreMotifGraph` Anchor Lookup (`S07 / WP-E1`)**: `_findMotifAnchor` queries `ScoreMotifGraph.candidateBarsForMeasure` (`<= 32` IDF-capped CSR hub + Factor Oracle witness bars in `O(1)`), while `_clearBarStaccatoGlitches` groups strictly by `instrumentId` (`B20` fix):
 
 $$
 \text{keep}(n) \iff \frac{\sum_{m=1}^{M} w_m \, \mathbb{1}[n \in V_m]}{\sum_{m=1}^{M} w_m} \ge \theta_{\text{pop}}
 $$
 
-- **O(1) `ScoreMotifGraph` Anchor Lookup & `B20` Per-Instrument `nxtDt` (`S07 / WP-E1`)**: `_findMotifAnchor` queries `ScoreMotifGraph.candidateBarsForMeasure` (`<= 32` IDF-capped CSR hub + Factor Oracle witness bars in `O(1)`) instead of brute-force `O(12 M^2)` scanning across all prior bars, and `_clearBarStaccatoGlitches` groups bar indices strictly by `instrumentId` so cross-instrument notes never wipe genuine staccatos (`B20`).
-- **Closed-Loop RMS Alignment (`RMSGainCalibrator.py`)**: Matches rendered MuseScore 4 loudness `RMS_syn` to target concert audio `RMS_obs` via **log-domain gain adjustment**:
+- **Closed-Loop Dry-WAV RMS Alignment & Print–Hidden Coherence (`RMSGainCalibrator.py`, `RmsEnvelopeMetrics.py`, `P4D-10`)**: Measures 20 ms fine envelope correlation, bar-level linear/dB RMS correlation, and bar MAE (dB) between live audio and headless `MuseScore4.exe` dry WAV renders, applying deadband/hysteresis beat-rank updates bounded to `|r_hid - r_vis| <= 1` outside *subito* breaks:
 
 $$
-\Delta G_{\text{dB}} = \text{clip}\!\left( 20 \log_{10} \frac{\text{RMS}_{\text{obs}} + \epsilon}{\text{RMS}_{\text{syn}} + \epsilon},\; -18,\; +18 \right)
+\Delta G_{\text{dB}}(b) = \operatorname{clip}\!\left( 20 \log_{10} \frac{\text{RMS}_{\text{obs}}(b) + \epsilon}{\text{RMS}_{\text{syn}}(b) + \epsilon},\; -18,\; +18 \right)
 $$
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `3` module(s) (`PopulisConsensus.py, RMSGainCalibrator.py, RmsEnvelopeMetrics.py`)
-- **Graphify Community Membership**: `Community 43`, `Community 133`, `Community 137`
-- **Live AST Footprint**: `54` Graphify symbol nodes, `484` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 43`, `Community 133`
+- **Live AST Footprint**: `54` Graphify symbol nodes, `487` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -106,6 +100,7 @@ flowchart LR
 | `tests/test_rms_gain_calibrator_unit.py` | `10` |
 | `tests/test_sprint7_hand_articulation_populis_key.py` | `5` |
 | `tests/test_cp5_1_cpu_polish.py` | `3` |
+| `tests/test_pre_t5b_blok1_blok2.py` | `3` |
 | `tests/test_s07_taxonomy_motif_graph_populis.py` | `3` |
 | `tests/test_s09_5a_forensic_repairs.py` | `3` |
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
@@ -114,7 +109,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/PopulisConsensus.py` | `engine.conductor.PopulisConsensus` | `547` | `15` | `C43` | `237` | `2` | `1` | `0` / `26` |
+| `engine/conductor/PopulisConsensus.py` | `engine.conductor.PopulisConsensus` | `550` | `15` | `C43` | `240` | `2` | `1` | `0` / `26` |
 | `engine/conductor/RMSGainCalibrator.py` | `engine.conductor.RMSGainCalibrator` | `340` | `15` | `C133` | `133` | `0` | `0` | `1` / `12` |
 | `engine/conductor/RmsEnvelopeMetrics.py` | `engine.conductor.RmsEnvelopeMetrics` | `215` | `15` | `C133` | `114` | `0` | `1` | `1` / `9` |
 
@@ -156,22 +151,22 @@ flowchart LR
 | `_smoothMonophonicScaleHandFlips` | internal | `L163` | `10` | `(work, clusters, cTimes) -> int` | - |
 | `_runPairErgonomics` | internal | `L191` | `6` | `(pairNotes, lhId, rhId) -> tuple[int, int]` | - |
 | `_enforceScalarRunErgonomics` | internal | `L201` | `12` | `(notes, isTwoHandPiano) -> tuple[list[NoteEvent], int, int]` | Generalized Populis Scalar-Run & Two-Hand Ergonomics Engine. |
-| `_inferGridFromDensity` | internal | `L221` | `12` | `(maxInstPerBeat, ioisSec, tempoBpm) -> GridLabel` | - |
+| `_inferGridFromDensity` | internal | `L221` | `14` | `(maxInstPerBeat, ioisSec, tempoBpm) -> GridLabel` | - |
 | `_barChromaAndInstGroups` | internal | `L250` | `3` | `(bNotes) -> tuple[np.ndarray, dict[str, list[NoteEvent]]]` | - |
 | `_textureSimilarity` | internal | `L264` | `3` | `(tA, tB) -> float` | - |
-| `_collectInstAttackIois` | internal | `L270` | `6` | `(byInst) -> tuple[int, list[float]]` | - |
-| `_computeBarThematicFeatures` | internal | `L284` | `12` | `(bNotes, beatsPerBar, tempoBpm) -> tuple[np.ndarray, np.ndarray, np.ndarray, GridLabel, tupl...` | - |
-| `_motifCandidateBars` | internal | `L327` | `5` | `(mNum, barVecs, motifGraph) -> list[int]` | - |
-| `_scoreMotifCandidate` | internal | `L334` | `5` | `(cCur, tCur, cPrev, tPrev) -> float` | - |
-| `_findMotifAnchor` | internal | `L344` | `8` | `(mNum, barVecs, barChromas, barTexVecs, motifGraph) -> int \| None` | - |
-| `_clearInstBarStaccatoGlitches` | internal | `L361` | `14` | `(grp, workNotes) -> int` | - |
-| `_clearBarStaccatoGlitches` | internal | `L381` | `4` | `(bIdxs, workNotes) -> int` | Clear isolated rapid staccato glitches per instrument chord-atomically (B20). |
-| `_clearChainStaccatoGlitches` | internal | `L390` | `9` | `(ch, barNotesIdx, workNotes) -> int` | - |
-| `_propagateChainConsensus` | internal | `L404` | `13` | `(chains, barInferredGrid, barNotesIdx, descriptors, workNotes) -> tuple[dict[int, GridLabel]...` | - |
-| `_indexNotesByBarAndFeatures` | internal | `L438` | `8` | `(notes, nBars, beatTimesSec, tempoBpm, beatsPerBar) -> tuple[dict[int, list[int]], dict[int,...` | - |
-| `_adjacentBarSimilarity` | internal | `L473` | `3` | `(mNum, barChromas, barTexVecs, barInferredGrid) -> float` | - |
-| `_buildPopulisChainsAndDescriptors` | internal | `L487` | `9` | `(nBars, barVecs, barChromas, barTexVecs, barInferredGrid, barStats, suddenBars, graph) -> tu...` | - |
-| `_runPopulisNodeConsensus` | internal | `L523` | `11` | `(notes, nBars, beatTimesSec, tempoBpm, beatsPerBar, suddenBars, motifGraph) -> tuple[list[No...` | Populis Node: 16D thematic descriptors, chains, O(1) ScoreMotifGraph reprises, and consensus grids. |
+| `_collectInstAttackIois` | internal | `L270` | `6` | `(byInst, windowSec) -> tuple[int, list[float]]` | - |
+| `_computeBarThematicFeatures` | internal | `L286` | `12` | `(bNotes, beatsPerBar, tempoBpm) -> tuple[np.ndarray, np.ndarray, np.ndarray, GridLabel, tupl...` | - |
+| `_motifCandidateBars` | internal | `L330` | `5` | `(mNum, barVecs, motifGraph) -> list[int]` | - |
+| `_scoreMotifCandidate` | internal | `L337` | `5` | `(cCur, tCur, cPrev, tPrev) -> float` | - |
+| `_findMotifAnchor` | internal | `L347` | `8` | `(mNum, barVecs, barChromas, barTexVecs, motifGraph) -> int \| None` | - |
+| `_clearInstBarStaccatoGlitches` | internal | `L364` | `14` | `(grp, workNotes) -> int` | - |
+| `_clearBarStaccatoGlitches` | internal | `L384` | `4` | `(bIdxs, workNotes) -> int` | Clear isolated rapid staccato glitches per instrument chord-atomically (B20). |
+| `_clearChainStaccatoGlitches` | internal | `L393` | `9` | `(ch, barNotesIdx, workNotes) -> int` | - |
+| `_propagateChainConsensus` | internal | `L407` | `13` | `(chains, barInferredGrid, barNotesIdx, descriptors, workNotes) -> tuple[dict[int, GridLabel]...` | - |
+| `_indexNotesByBarAndFeatures` | internal | `L441` | `8` | `(notes, nBars, beatTimesSec, tempoBpm, beatsPerBar) -> tuple[dict[int, list[int]], dict[int,...` | - |
+| `_adjacentBarSimilarity` | internal | `L476` | `3` | `(mNum, barChromas, barTexVecs, barInferredGrid) -> float` | - |
+| `_buildPopulisChainsAndDescriptors` | internal | `L490` | `9` | `(nBars, barVecs, barChromas, barTexVecs, barInferredGrid, barStats, suddenBars, graph) -> tu...` | - |
+| `_runPopulisNodeConsensus` | internal | `L526` | `11` | `(notes, nBars, beatTimesSec, tempoBpm, beatsPerBar, suddenBars, motifGraph) -> tuple[list[No...` | Populis Node: 16D thematic descriptors, chains, O(1) ScoreMotifGraph reprises, and consensus grids. |
 
 ### `engine/conductor/RMSGainCalibrator.py`
 

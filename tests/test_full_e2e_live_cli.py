@@ -245,7 +245,7 @@ def test_full_stack_live_cli_stages_1_to_3c_4_instruments(
         raise RuntimeError(f"Expected G major, got {recOut['structure']['global_key_tonic']} {recOut['structure']['global_key_mode']}")
     if recOut["structure"]["global_time_sig_num"] != 4:
         raise RuntimeError(f"Expected 4/4 meter, got {recOut['structure']['global_time_sig_num']}/{recOut['structure']['global_time_sig_den']}")
-    if rec < 0.85:
-        raise RuntimeError(f"4-instrument recall too low: {rec:.3f}")
+    if rec < 0.85 or prec < 0.70 or f1 < 0.75:
+        raise RuntimeError(f"4-instrument pitch metrics too low: P={prec:.3f} R={rec:.3f} F1={f1:.3f}")
     if fullCqtRes > 0.50:
         raise RuntimeError(f"Re-rendered .mscz CQT residual too high: {fullCqtRes:.4f}")

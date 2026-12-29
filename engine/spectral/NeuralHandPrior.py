@@ -44,6 +44,7 @@ class DilatedTcnHandWeights:
     headBias: np.ndarray
     temperature: float
     defaultLambda: float
+    featureVersion: int = 1
 
 
 _WEIGHT_CACHE: dict[tuple[str, int, int], DilatedTcnHandWeights] = {}
@@ -145,11 +146,26 @@ def _computePhraseContextFeatures(
     return phraseOff, phraseZ, relDur, relIoi
 
 
+def _computeSmoothRegisterFeatures(
+    p: np.ndarray, on: np.ndarray, csP: np.ndarray, csP2: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    rLo = np.searchsorted(on, on - _RHYTHM_HALF_WIN_SEC, side="left")
+    rHi = np.searchsorted(on, on + _RHYTHM_HALF_WIN_SEC, side="right")
+    rCnt = np.maximum(1, rHi - rLo).astype(np.float64)
+    rMean = (csP[rHi] - csP[rLo]) / rCnt
+    rStd = np.sqrt(np.maximum(0.0, (csP2[rHi] - csP2[rLo]) / rCnt - rMean * rMean))
+    relTanh = np.tanh((p - rMean) / 8.0).astype(np.float32)
+    z = np.clip((p - rMean) / np.maximum(4.0, rStd), -12.0, 12.0)
+    relPct = (1.0 / (1.0 + np.exp(-z))).astype(np.float32)
+    return relTanh, relPct
+
+
 def extractNoteHandFeatures(
     pitches: np.ndarray,
     onsets: np.ndarray,
     offsets: np.ndarray,
     clusterWindowSec: float = _CLUSTER_WIN_SEC,
+    featureVersion: int = 1,
 ) -> np.ndarray:
     """Extract 24 tempo- and key-invariant float32 features `[N, 24]` for notes sorted by `(onset, pitch)`."""
     p = np.asarray(pitches, dtype=np.float64)
@@ -165,8 +181,9 @@ def extractNoteHandFeatures(
 
     feats = np.zeros((n, HAND_PRIOR_FEATURE_DIM), dtype=np.float32)
     feats[:, 0] = ((p - 60.0) / 24.0).astype(np.float32)
-    feats[:, 1] = (p < 60.0).astype(np.float32)
-    feats[:, 2] = (p >= 60.0).astype(np.float32)
+    if int(featureVersion) < 2:
+        feats[:, 1] = (p < 60.0).astype(np.float32)
+        feats[:, 2] = (p >= 60.0).astype(np.float32)
 
     dtPrev = np.empty(n, dtype=np.float64)
     dtNext = np.empty(n, dtype=np.float64)
@@ -195,6 +212,8 @@ def extractNoteHandFeatures(
     cnt = np.maximum(1, hiIdx - loIdx).astype(np.float64)
     csP = np.concatenate(([0.0], np.cumsum(p)))
     csP2 = np.concatenate(([0.0], np.cumsum(p * p)))
+    if int(featureVersion) >= 2:
+        feats[:, 1], feats[:, 2] = _computeSmoothRegisterFeatures(p, on, csP, csP2)
     locMean = (csP[hiIdx] - csP[loIdx]) / cnt
     locVar = np.maximum(0.0, (csP2[hiIdx] - csP2[loIdx]) / cnt - locMean * locMean)
     feats[:, 13] = np.clip((p - locMean) / 12.0, -3.0, 3.0).astype(np.float32)
@@ -282,6 +301,7 @@ def loadNeuralHandPrior(modelPath: Path | None = None) -> DilatedTcnHandWeights 
         dilations = tuple(int(tok.strip()) for tok in dilRaw.split(",") if tok.strip())
         temperature = _parsePositiveMeta(meta, "temperature", "1.0", 0.05)
         defaultLambda = _parsePositiveMeta(meta, "default_lambda", "1.8", 0.0)
+        featureVersion = int(meta.get("feature_version", "1"))
         stemW = _requireTensor(reader, "stem.weight", 2)
         stemB = _requireTensor(reader, "stem.bias", 1)
         if stemW.shape[1] != HAND_PRIOR_FEATURE_DIM:
@@ -297,6 +317,7 @@ def loadNeuralHandPrior(modelPath: Path | None = None) -> DilatedTcnHandWeights 
         headBias=np.ascontiguousarray(headB),
         temperature=temperature,
         defaultLambda=defaultLambda,
+        featureVersion=featureVersion,
     )
     _WEIGHT_CACHE[cacheKey] = loaded
     return loaded
@@ -315,7 +336,9 @@ def predictRightHandProbs(
     w = weights if weights is not None else loadNeuralHandPrior(modelPath)
     if w is None:
         return None
-    feats = extractNoteHandFeatures(pitches, onsets, offsets, clusterWindowSec=clusterWindowSec)
+    feats = extractNoteHandFeatures(
+        pitches, onsets, offsets, clusterWindowSec=clusterWindowSec, featureVersion=w.featureVersion,
+    )
     if feats.shape[0] == 0:
         return np.zeros(0, dtype=np.float64), w.defaultLambda
     scaledLogits = np.clip(_forwardDilatedTcnLogits(feats, w) / w.temperature, -40.0, 40.0)

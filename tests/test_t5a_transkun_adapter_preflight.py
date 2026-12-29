@@ -18,7 +18,7 @@ from engine.spectral.TranskunAdapter import (
     extractTranskunAdapterStateDict,
     inferDownConvSkipSpec,
 )
-from scripts.train_transkun_adapter import (
+from scripts.TrainTranskunAdapter import (
     augmentPianoAudioAndNotes,
     computeAdapterBatchLoss,
     isTranskunHoldoutPath,
@@ -149,6 +149,11 @@ def test_t5a_03_bf16_backbone_fp32_semicrf_pedalmask_and_augmentation() -> None:
     assert isTranskunHoldoutPath("chopin_winter_wind_kissin/live_recording.m4a") is True
     assert isTranskunHoldoutPath("virtuoso_holdout/yuja_wang_bumblebee.m4a") is True
     assert isTranskunHoldoutPath("virtuoso_holdout/volodos_turkish_march.m4a") is True
+    assert isTranskunHoldoutPath("Ludwig van Beethoven Sonata No. 14 in C-sharp Minor, Op. 27, No. 2") is True
+    assert isTranskunHoldoutPath("Frédéric Chopin Ballade No. 1 in G Minor, Op. 23") is True
+    assert isTranskunHoldoutPath("Wolfgang Amadeus Mozart Sonata in F Major, K. 332") is True
+    assert isTranskunHoldoutPath("Wolfgang Amadeus Mozart Sonata in A Major, K. 331") is True
+    assert isTranskunHoldoutPath("Chopin/Ballades/1/xml_score.musicxml") is True
     assert isTranskunHoldoutPath("maestro/2018/MIDI-Unprocessed_Recital1_MID--AUDIO_01.wav") is False
 
 

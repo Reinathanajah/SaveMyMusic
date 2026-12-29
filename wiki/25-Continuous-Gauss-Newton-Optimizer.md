@@ -21,19 +21,19 @@ Every Gauss-Newton pass emits `GaussNewtonReport` (`objectiveBefore`, `objective
 
 ## Mathematical Formulations & Levenberg-Marquardt Gauss-Newton Solver
 
-`GaussNewtonSolver.py` refines continuous **note onset offsets** `delta_t` and **log-amplitudes** `a_j` by minimizing the **weighted spectral residual** `r(theta) = W^{1/2} (V_obs - V_hat(theta))` via **damped Gauss-Newton normal equations**:
+`GaussNewtonSolver.py` refines continuous **acoustic mix parameters**, **3-band EQ tilt**, and **causal hall RT60** by minimizing the **weighted spectral residual** `r(theta) = W^{1/2}(V_obs - V_hat(theta))` via **damped Gauss-Newton normal equations**:
 
 $$
 \big(J(\theta)^\top W J(\theta) + \mu I\big)\, \Delta\theta = -J(\theta)^\top W r(\theta), \qquad \theta^{(k+1)} = \theta^{(k)} + \alpha_k \Delta\theta
 $$
 
-- **Trust-Region Bound**: Backtracking line search guarantees **strict residual descent** `||r(theta^(k+1))||_2 <= ||r(theta^(k))||_2` while clamping onset shifts within `|delta_t| <= maxShiftSec`.
+- **Trust-Region Bound**: Backtracking line search guarantees strict residual descent `||r(theta^(k+1))||_2 <= ||r(theta^(k))||_2` over finite positive-power spectral envelopes.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `1` module(s) (`GaussNewtonSolver.py`)
-- **Graphify Community Membership**: `Community 58`
+- **Graphify Community Membership**: `Community 10`
 - **Live AST Footprint**: `19` Graphify symbol nodes, `189` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -79,7 +79,7 @@ flowchart LR
 | `engine/Config.py` | `7` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/Schema.py` | `7` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/spectral/EigenModels.py` | `6` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
-| `engine/calibration/DeTailBasis.py` | `3` | [01-Architecture-Overview](01-Architecture-Overview.md) |
+| `engine/calibration/DeTailBasis.py` | `3` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/synthesis/SphereManifold.py` | `3` | [37-Sphere-Emotional-Manifold](37-Sphere-Emotional-Manifold.md) |
 | `engine/calibration/DeTailStore.py` | `1` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 
@@ -96,7 +96,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/GaussNewtonSolver.py` | `engine.spectral.GaussNewtonSolver` | `405` | `11` | `C58` | `189` | `1` | `0` | `2` / `15` |
+| `engine/spectral/GaussNewtonSolver.py` | `engine.spectral.GaussNewtonSolver` | `405` | `11` | `C10` | `189` | `1` | `0` | `2` / `15` |
 
 ### `engine/spectral/GaussNewtonSolver.py`
 

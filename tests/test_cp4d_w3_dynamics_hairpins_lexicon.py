@@ -323,5 +323,6 @@ def test_p4d12_lagrangian_beta_bisection_covers_coda_and_post_rms_cresc_resync()
         suddenBeats=set(), suddenBars=set(), beatsPerBar=4, leadInstrumentId="piano_rh",
         excCurveLDyn=yDip, hasNotes=np.ones(nDip, dtype=bool),
     )
-    assert all((h.endSec - h.startSec) / 0.5 <= 10.0 + 1e-6 for h in hpsDip if not h.hidden)
+    visDip = [h for h in hpsDip if not h.hidden]
+    assert len(visDip) >= 1 and all((h.endSec - h.startSec) / 0.5 <= 10.0 + 1e-6 for h in visDip)
 
