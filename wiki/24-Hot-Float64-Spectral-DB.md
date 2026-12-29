@@ -1,43 +1,39 @@
-# 24. Pitch-Compressed Float32 Multi-Res Hot Spectral DB
+# 24. Pitch-Compressed Float32 Multi-Res Hot Spectral DB & Eigen Models
 
-> Tuning-shifted pitch-compressed `float32` 3-band Gabor STFT (`hop=256`, `5.805 ms`) + CQT (`A0..C8`, `264` bins) and fixed `A10` tonal coherence (`coh_s4` + `SNR_local`) in `HotSpectralDB.py`.
+> Tuning-shifted pitch-compressed `float32` 3-band Gabor STFT (`hop=256`, `5.805 ms`) + `264`-bin CQT (`HotSpectralDB.py`) and structured eigen-anomaly dataclasses (`EigenModels.py`).
 
-## Motivation: Zero-Recomputation Acoustic Evidence (Zero OOM on Long Symphonies)
+## Architecture of `HotSpectralDB.py` & `EigenModels.py`
 
-During coupled refinement, multiple subsystems (`DualBandInterpolator`, `GaussNewtonSolver`, `EigenNewton`, `DualClockBus`, and `PolarEvaluator`) need fast magnitude, attack-flux, and tonal-coherence queries at arbitrary `(midiPitch, timeRange)` slices without holding giant `[2049, T]` `float64` STFT tensors in RAM (~`67x` RAM reduction on 20-minute symphonies).
+`engine/spectral/HotSpectralDB.py` precomputes **once per recovery run** in `30 s` streaming `float32` chunks (`~67x` RAM reduction vs dense `[2049, T]` `float64` STFTs):
+1. **Tuning-Shifted 88-Key CQT (`vCqt`, `264` bins `A0..C8`)**: Shifted continuously by `hallProfile.tuningBins`.
+2. **3-Band Gabor Pitch-Compressed Bank (`hop = 256 = 5.805 ms`)**: Band L+M (`n_fft=4096`), Band H (`n_fft=2048`), fast attack flux (`n_fft=1024`), Railsback `+-40c` + `H2` locking (`pitchMagH1`, `pitchMagH2`), plus **steady-state bass `pitchSteadyMagH1` (`MIDI 21..53`, `P4D-22`)** consumed by `AcousticGrayZoneOracle` & `BusFeatureExtract`.
+3. **Fixed `A10` Tonal Coherence (`pitchTonalMetrics`)**: Local spectral prominence `SNR_local` + critical-overlap stride-`s` phase coherence `pitchD2PhiS4`, plus exact `transkunFrameToWallSec`.
+4. **`engine/spectral/EigenModels.py`**: Defines typed `GaussNewtonAcousticSolution`, `MissingNoteEigenCandidate`, `SpuriousNoteEigenCandidate`, `PairedSwapEigenCandidate`, and `EigenAnomalyReport` consumed by `EigenNewton.py` and `PipelineRefinement.py`.
 
-## Architecture of `HotSpectralDB`
+## Mathematical Formulations & Pitch-Compressed 3-Band Gabor + 264-Bin Spectral DB
 
-`engine/spectral/HotSpectralDB.py` precomputes **once per recovery run** in `30 s` streaming `float32` chunks:
+`HotSpectralDB.py` and `EigenModels.py` precompute **once per run** in streaming `30 s` `float32` chunks (`~67x` lower RAM than dense `[2049, T]` `float64` STFTs):
 
-1. **Tuning-Shifted 88-Key CQT (`vCqt`, `cqtFreqsHz`)**: Computed in `float32` across full `A0..C8` (`fminMidi=21..108`, `264` bins) shifted precisely by `hallProfile.tuningBins`.
-2. **3-Band Gabor Pitch-Compressed Bank (`hop=256` = `5.805 ms`, exact `4:1` Transkun / `2:1` CQT sub-clock)**:
-   - **Band L+M (`MIDI 21..77`, `n_fft=4096`, `df=10.77 Hz`)** and **Band H (`MIDI 78..108`, `n_fft=2048`, `df=21.53 Hz`)** with **Railsback `±max(1 bin, 40c)`** fundamental tracking (`pitchMagH1`) and full-bandwidth `H2` locking (`pitchMagH2`, `[2*f1, 2*f1*1.035]`), plus `n_fft=1024` fast attack flux (`pitchAttackFlux`).
-3. **Fixed `A10` Tonal Gate (`pitchTonalMetrics` & `pitchPhaseCoherence`)**:
-   - **Local Spectral Prominence `SNR_local` (`pitchSnrDb`)**: Peak vs median of sidebands `[lo-6..lo-2] U [hi+2..hi+6]` (with `1e-4` silence floor).
-   - **Critical-Overlap (50%) Stride-`s` Phase Coherence (`pitchD2PhiS4`)**: Differenced along fixed FFT bins (`s = n_fft / (2 * hop_micro)`) before peak-bin selection, eliminating white-noise false positives (`< 0.20`) while preserving pure tones (`~1.00`) and bypassing `coh_s4` on vibrated `bowed_strings` (`medFrameSnrDb >= 10 dB`).
+1. **Tuning-Shifted 88-Key CQT (`vCqt`, `264` bins `A0..C8`)**: Shifted continuously by `hallProfile.tuningBins` so harmonic-comb queries operate in zero-detuning concert coordinates:
+
+$$
+E_{\text{harm}}(p, t) = \sum_{h=1}^{H} w_h \, V\!\big(k(p) + \lfloor 36 \log_2 h \rceil,\; t\big), \qquad k(p) = 3(p - 21) + \texttt{tuningBins}
+$$
+
+2. **3-Band Gabor Pitch-Compressed Bank (`hop = 256 = 5.805 ms`)**:
+   - **STFT Attack (`pitchMagH1`) & Fast Flux (`pitchAttackFlux`, `n_fft = 1024`)**: Tracks Railsback `+-max(1 bin, 40c)` fundamental + full-band `H2` (`[2 f_1, 2.035 f_1]`).
+   - **Steady-State Bass Magnitudes (`pitchSteadyMagH1`, `MIDI 21..53`, `P4D-22`)**: Provides long-window steady-state bass SNR/masking to `AcousticGrayZoneOracle` & `BusFeatureExtract` without smearing fast STFT attack transients.
+3. **Fixed `A10` Tonal Coherence (`pitchSnrDb` + `pitchD2PhiS4`)**: Critical-overlap (`50%`) stride-`s` second phase difference along fixed FFT bins (`s = n_fft / (2 * hop_micro)`) rejects white noise (`< 0.20`) while preserving pure tones (`>= 0.95`):
 
 $$
 \Delta^2_s \phi_k(t) = \operatorname{wrap}\!\big(\phi_k(t + s) - 2\phi_k(t) + \phi_k(t - s)\big), \qquad \text{Coh}_s(p) = \left|\frac{1}{M}\sum_{m} e^{j \Delta^2_s \phi(t_m)}\right| \in [0, 1]
 $$
 
-4. **Exact Transkun Frame-Center Clock (`transkunFrameToWallSec`)**: Maps Transkun `(segIdx, frameIdx)` to exact wall-clock seconds (`0` drift for `|tuningCents| <= 25c`).
-
-## Mathematical Formulations & Float64 Hot Spectral Cache
-
-`HotSpectralDB.py` and `EigenModels.py` precompute **float64 Constant-Q energy tensors**, **log-magnitude gradients**, and **harmonic-comb projections** once per recording so inner-bus and Gauss-Newton queries run in `$O(1)$` slice lookups:
-
-$$
-E_{\text{harm}}(p, t) = \sum_{h=1}^{H} w_h \, V\big(k(p) + \lfloor 36 \log_2 h \rceil,\; t\big), \qquad \nabla_t V_{k,t} = \frac{V_{k, t+1} - V_{k, t-1}}{2 \Delta t_{\text{frame}}}
-$$
-
-- **Tuning-Shifted Lookup**: Shifts `k(p)` continuously by `hallProfile.tuningBins` so every downstream energy query operates in **zero-detuning concert coordinates**.
-
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`EigenModels.py, HotSpectralDB.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 10`, `Community 32`, `Community 57`, `Community 149`, `Community 160`, `Community 215`
+- **Graphify Community Membership**: `Community 6`, `Community 10`, `Community 32`, `Community 37`, `Community 57`, `Community 215`
 - **Live AST Footprint**: `34` Graphify symbol nodes, `445` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -146,8 +142,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/EigenModels.py` | `engine.spectral.EigenModels` | `212` | `8` | `C160` | `123` | `0` | `5` | `0` / `3` |
-| `engine/spectral/HotSpectralDB.py` | `engine.spectral.HotSpectralDB` | `528` | `13` | `C32` | `322` | `8` | `1` | `2` / `7` |
+| `engine/spectral/EigenModels.py` | `engine.spectral.EigenModels` | `212` | `8` | `C215` | `123` | `0` | `5` | `0` / `3` |
+| `engine/spectral/HotSpectralDB.py` | `engine.spectral.HotSpectralDB` | `528` | `13` | `C57` | `322` | `8` | `1` | `2` / `7` |
 
 ### `engine/spectral/EigenModels.py`
 

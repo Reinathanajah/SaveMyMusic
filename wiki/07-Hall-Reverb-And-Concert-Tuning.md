@@ -24,18 +24,26 @@ $$
 - `BusPhysics`: Applies a causal exponential hall transfer operator parameterized by `rt60Sec`, `wetDryRatio`, and `hfDampingRatio` during Dual-Clock Bus synthesis comparisons.
 - `MuseScoreAdapter` & `AcousticLayer`: Configures post-notation reverb aux send and treble-shelf damping.
 
-## Mathematical Formulations & Concert Hall Acoustics
+## Mathematical Formulations & 4-Band Concert Hall Acoustics + Tuning Alignment
 
-`HallReverb.py` estimates **reverberation time** `rt60Sec` via **Schroeder backward energy integration** over decaying note tails, fitting the **log-energy decay slope** `alpha` in dB/s:
+`HallReverb.py` estimates **global and 4-band reverberation times** (`rt60Sec`, `rt60BandsSec` across `low <250 Hz`, `low_mid 250-1000 Hz`, `high_mid 1000-4000 Hz`, `high >4000 Hz`), **Direct-to-Reverberant Ratio** (`drrDb`), and **concert pitch deviation** (`tuningCents`, `referenceA4Hz`).
 
-$$
-E_{\text{Schroeder}}(t) = \int_{t}^{T} y^2(\tau)\,d\tau, \qquad \texttt{rt60Sec} = \frac{-60}{\text{slope}_{\text{dB/s}}\big(10 \log_{10} E_{\text{Schroeder}}(t)\big)}
-$$
-
-- **Concert Pitch Deviation**: Given **unwrapped CQT bin shift** `tuningBins` at `binsPerOctave = 36`, `tuningCents` and **concert reference frequency** `a4Hz` follow:
+- **Multi-Band Diffuse RIR & Effective Wet Ratio (`synthesizeHallRir`, `P4D-22`)**: Blends base `wetDryRatio` with `drrDb` and decays each frequency band `b` at its own measured `RT60_b` (`-60 dB` corresponds to `ln(1000) = 6.907755`):
 
 $$
-\texttt{tuningCents} = \frac{1200 \cdot \texttt{tuningBins}}{B}, \qquad f_{A4} = 440 \cdot 2^{\texttt{tuningCents} / 1200}
+w_{\text{drr}} = \frac{1}{1 + 10^{\texttt{drrDb}/20}}, \qquad w_{\text{eff}} = \operatorname{clip}\!\big(0.55\,w_{\text{base}} + 0.45\,w_{\text{drr}},\, 0,\, 0.80\big), \qquad h_{\text{diff}}(t) = \sum_{b=1}^{4} g_b \, \mathcal{F}_b(\eta)(t) \, e^{-6.907755\, t / \text{RT}_{60,b}}
+$$
+
+- **Anti-Double-Damping Causal Dereverb Gain (`computeDereverbAlphaSub`, `P4D-22`)**: Scales spectral-subtraction factor `alphaSub` by remaining reverberant fraction `(1 - alreadyDereverbedFraction)` and `drrDb` adjustment:
+
+$$
+\alpha_{\text{sub}} = \operatorname{clip}\!\Big(\operatorname{clip}\big(0.28 + 0.12(\text{RT}_{60} - 1.0) + \operatorname{clip}(0.015(4 - \text{DRR}_{\text{dB}}), -0.10, 0.14),\, 0.18,\, 0.52\big) \cdot (1 - f_{\text{derev}}),\; 0,\; 0.52\Big)
+$$
+
+- **Concert Pitch Deviation & 440 Hz Resampling Roundtrip (`P4D-04`)**: Given unwrapped CQT shift `tuningBins` at `B = 36`, whenever `|tuningCents| >= 6.0` (e.g., Baroque `415 Hz`, `432 Hz`, or concert grand `444+ Hz`), `NeuralPiano.py` resamples **1x** via `soxr` by ratio `r` to `A4 = 440 Hz` and maps decoded note timestamps back by `1 / r`:
+
+$$
+\texttt{tuningCents} = \frac{1200 \cdot \texttt{tuningBins}}{36}, \qquad r = 2^{\texttt{tuningCents}/1200}, \qquad f_{A4} = 440 \cdot r, \qquad t_{\text{wall}} = \frac{t_{440}}{r}
 $$
 
 ## Graphify Tree Observability

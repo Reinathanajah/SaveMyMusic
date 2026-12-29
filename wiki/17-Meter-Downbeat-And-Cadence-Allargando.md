@@ -1,36 +1,39 @@
-# 17. Meter, Downbeat Alignment & Final Cadence Allargando
+# 17. Generalized Meter BIC, BarGridSSOT & Final Cadence Allargando
 
-> Downbeat phase inference, structural tempo-change markers, and post-concert applause / cadence barline alignment in `MeterTempoMap.py`.
+> 6-meter BIC selector & downbeat alignment (`MeterTempoMap.py`), canonical bar-window single source of truth (`BarGridSSOT.py`), and final-cadence allargando alignment (`ClosingCadenceAligner.py`).
 
-## Metrical Downbeat & Tempo Map Assembly
+## Metrical Grid & Downbeat Architecture
 
-Once raw beat times are extracted, `engine/structure/MeterTempoMap.py` converts them into a score-ready metrical structure:
+1. **`engine/structure/MeterTempoMap.py`**: Selects meters across `{2/4, 3/4, 4/4, 6/8, 5/4, 7/8}` via unbiased autocorrelation + sub-beat duple/triple ratio + multi-segment Schwarz BIC (`P4D-07`), aligns per-regime downbeats, and universally emits Bar-1 tempo headings scaled by `_metronomeBeatUnitQuarters`.
+2. **`engine/structure/BarGridSSOT.py`**: Provides `CanonicalBarWindow`, `beatsPerBarForMeter`, `buildCanonicalBarWindows`, and `canonicalBarBoundsFromGraph` (`P4D-08`) as the single source of truth for bar timing across `CoupledGraphRunner`, `SymbolicLexicon`, `GlobalController`, `SphereHairpinBuilder`, and `VoiceAllocator` (eliminating integer-rounding drift on `6/8`, `9/8`, `5/4`, `7/8`, and anacrusis pickups).
+3. **`engine/structure/ClosingCadenceAligner.py`**: Detects rapid penultimate runs leading into final held cadential chords (`_alignFinalCadenceAllargando`) and rescales penultimate bars cleanly so closing cadences land on the exact final downbeat without phantom trailing bars.
 
-1. **Downbeat Phase Inference**: Scores every candidate bar phase offset $r \in \{0..M-1\}$ against bass harmonic-change density, chord-root stability, and macro-regime cliff alignment (ensuring a *Lento -> Allegro* cliff lands strictly on Beat 1 of a new measure).
-2. **Tempo-Change Event Extraction (`TempoChangeEvent`)**: Emits clean editorial metronome transitions (e.g., `Lento`, `Allegro`) at verified macro cliffs rather than cluttering every measure with noisy BPM labels.
-3. **Final Cadence *Allargando* & Post-Concert Applause Guard (`_alignFinalCadenceAllargando`)**:
-   - Detects dramatic final-bar ritardando/fermata deceleration so the final tonic chord aligns cleanly on the last measure's downbeat rather than spilling into phantom trailing bars.
-   - Rejects post-concert audience applause tails so closing cadences stay crisp (verified in `tests/test_wp1_stateless_dual_sphere.py`: exact `96/96` bars on Kissin *Winter Wind*, Bar 96 `<= 3` attacks, `F1 >= 0.85`).
+## Mathematical Formulations & 6-Meter BIC Selector + BarGridSSOT + Cadence Allargando
 
-## Mathematical Formulations & Meter Scoring + Cadential Allargando
-
-`MeterTempoMap.py` infers **time signature** `M in {2, 3, 4, 6}` by comparing **periodic bass/harmonic accent autocorrelation** at lag `M` beats against competing meters:
+`MeterTempoMap.py` infers **time signature across 6 generalized meters `{2/4, 3/4, 4/4, 6/8, 5/4, 7/8}` (`P4D-07`)** from a standardized bass + harmonic-change composite signal `c[k] = 0.55 * beatBass[k] + 0.45 * beatHarm[k]`, using unbiased autocorrelation `r(m)`, sub-beat duple-vs-triple ratio `rho_3`, and **BIC period selection** across regime segments:
 
 $$
-M^* = \arg\max_{M \in \{2,3,4,6\}} \frac{1}{|\mathcal{B}_M|} \sum_{k} \Big( A_{\text{bass}}(kM) + w_{\text{harm}} \Delta C_{\text{chroma}}(kM) \Big)
+\text{BIC}(m) = N_{\text{beats}} \ln\!\left(\max\!\left(\frac{\text{RSS}(m)}{N_{\text{beats}}},\, 10^{-4}\right)\right) + k_m \ln N_{\text{beats}}, \qquad m^* = \arg\min_{m \in \mathcal{E}} \text{BIC}(m)
 $$
 
-- **Cadential Allargando Detection**: Phrase-ending **ritardando / fermata stretches** are detected when consecutive **inter-beat intervals** `IBI_k = b_{k+1} - b_k` expand monotonically beyond threshold `rho_allarg`:
+$$
+(N_{\text{sig}}, D_{\text{sig}}) = \begin{cases} (6, 8) & m^* = 2 \;\land\; \rho_3 > 0.58 \\ (2, 4) & m^* = 2 \;\land\; \rho_3 \le 0.58 \\ (m^*, 8) & m^* \in \{6, 7\} \\ (m^*, 4) & m^* \in \{3, 4, 5\} \end{cases}
+$$
+
+- **Universal Bar-1 Tempo Heading (`P4D-07`)**: Always emits Bar-1 `classifyTempoHeading` scaled by `_metronomeBeatUnitQuarters(timeSigNum, timeSigDen)` (`1.5` for compound `6/8, 9/8, 12/8`; `0.5` for `7/8`; `2.0` for `2/2`; `1.0` for quarter meters) with zero piece-specific BPM hardcoding.
+- **Canonical Bar Bounds SSOT (`BarGridSSOT.py`, `P4D-08`)**: Single source of truth consumed by `CoupledGraphRunner`, `SymbolicLexicon`, `GlobalController`, `SphereHairpinBuilder`, and `VoiceAllocator`, eliminating integer-rounded `beatsPerBar` drift on `6/8`, `9/8`, `5/4`, `7/8`, and anacrusis pickups:
 
 $$
-\frac{\text{IBI}_k}{\text{median}(\text{IBI}_{k-4:k-1})} \ge \rho_{\text{allarg}} \implies \text{emit } \texttt{allargando / fermata}
+\text{beatsPerBar}(N_{\text{sig}}, D_{\text{sig}}) = N_{\text{sig}} \cdot \frac{4}{D_{\text{sig}}}
 $$
+
+- **Final Cadence Allargando (`ClosingCadenceAligner.py`)**: Detects rapid penultimate runs approaching a held final tonic chord and rescales the penultimate measure cleanly onto the closing downbeat.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `3` module(s) (`BarGridSSOT.py, ClosingCadenceAligner.py, MeterTempoMap.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 3`, `Community 15`, `Community 24`, `Community 38`, `Community 45`, `Community 97`, `Community 119`, `Community 139`, `Community 176`
+- **Graphify Community Membership**: `Community 0`, `Community 38`, `Community 75`, `Community 97`, `Community 119`, `Community 135`, `Community 139`, `Community 176`, `Community 184`
 - **Live AST Footprint**: `58` Graphify symbol nodes, `640` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -129,8 +132,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/BarGridSSOT.py` | `engine.structure.BarGridSSOT` | `342` | `11` | `C0` | `304` | `0` | `1` | `10` / `6` |
-| `engine/structure/ClosingCadenceAligner.py` | `engine.structure.ClosingCadenceAligner` | `166` | `15` | `C139` | `55` | `0` | `0` | `1` / `6` |
+| `engine/structure/BarGridSSOT.py` | `engine.structure.BarGridSSOT` | `342` | `11` | `C135` | `304` | `0` | `1` | `10` / `6` |
+| `engine/structure/ClosingCadenceAligner.py` | `engine.structure.ClosingCadenceAligner` | `166` | `15` | `C184` | `55` | `0` | `0` | `1` / `6` |
 | `engine/structure/MeterTempoMap.py` | `engine.structure.MeterTempoMap` | `545` | `12` | `C139` | `281` | `2` | `0` | `0` / `31` |
 
 ### `engine/structure/BarGridSSOT.py`

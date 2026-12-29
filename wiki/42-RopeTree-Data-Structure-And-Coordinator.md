@@ -23,16 +23,16 @@ Full-orchestra scores can span hundreds of measures, but acoustic difficulty is 
 `RopeTree.py`, `RopeCoordinator.py`, and `SliceCandidateProposer.py` represent the score as a **balanced binary Rope-Tree** of `2-4` bar leaves (`N` total slices), supporting **`O(log N)` dirty-slice priority updates** and **tutti-density-driven depth expansion**:
 
 $$
-\text{depth}(s) = \text{clip}\!\Big( d_{\min} + \lfloor \alpha_{\text{tutti}} \cdot \rho_{\text{poly}}(s) \rfloor,\; d_{\min},\; d_{\max} \Big), \qquad T_{\text{update}}(N) = O(\log N)
+\text{depth}(s) = \operatorname{clip}\!\Big( d_{\min} + \lfloor \alpha_{\text{tutti}} \cdot \rho_{\text{poly}}(s) \rfloor,\; d_{\min},\; d_{\max} \Big), \qquad T_{\text{update}}(N) = O(\log N)
 $$
 
-- **Compute Allocation**: Solo passages contract to minimal depth (`O(1)` verification), concentrating high-resolution CQT and beam search onto **high-residual tutti leaves**.
+- **Compute Allocation**: Solo passages contract to minimal depth (`O(1)` verification), concentrating high-resolution CQT and candidate hand-resplit / beam search onto high-residual tutti leaves.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 5A: Adaptive RopeTree**
 - **Owned Tree Nodes**: `4` module(s) (`RopeCoordinator.py, RopeTree.py, SliceCandidateProposer.py, __init__.py`)
-- **Graphify Community Membership**: `Community 19`, `Community 57`
+- **Graphify Community Membership**: `Community 4`, `Community 19`, `Community 57`
 - **Live AST Footprint**: `70` Graphify symbol nodes, `647` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -117,10 +117,10 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ropetree/RopeCoordinator.py` | `engine.ropetree.RopeCoordinator` | `485` | `14` | `C19` | `242` | `2` | `0` | `5` / `13` |
+| `engine/ropetree/RopeCoordinator.py` | `engine.ropetree.RopeCoordinator` | `485` | `14` | `C4` | `242` | `2` | `0` | `5` / `13` |
 | `engine/ropetree/RopeTree.py` | `engine.ropetree.RopeTree` | `472` | `13` | `C19` | `244` | `2` | `2` | `1` / `5` |
 | `engine/ropetree/SliceCandidateProposer.py` | `engine.ropetree.SliceCandidateProposer` | `286` | `13` | `C57` | `148` | `0` | `0` | `0` / `15` |
-| `engine/ropetree/__init__.py` | `engine.ropetree` | `21` | `0` | `C19` | `13` | `0` | `0` | `0` / `0` |
+| `engine/ropetree/__init__.py` | `engine.ropetree` | `21` | `0` | `C4` | `13` | `0` | `0` | `0` / `0` |
 
 ### `engine/ropetree/RopeCoordinator.py`
 

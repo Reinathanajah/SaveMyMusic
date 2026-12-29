@@ -34,7 +34,7 @@
 - [21. Piano Hand Splitter (Viterbi DP)](21-Piano-Hand-Splitter-Viterbi-DP.md)
 - [22. Neural Orchestra (YourMT3+ MoE)](22-Neural-Orchestra-YourMT3-Frontend.md)
 - [23. MIDI Seed Fusion](23-MIDI-Seed-Fusion.md)
-- [24. Hot Float64 Spectral DB](24-Hot-Float64-Spectral-DB.md)
+- [24. Hot Float32 Multi-Band Spectral DB](24-Hot-Float64-Spectral-DB.md)
 - [25. Continuous Gauss-Newton Optimizer](25-Continuous-Gauss-Newton-Optimizer.md)
 - [26. Eigen Anomalies & Dual-Band Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md)
 
@@ -65,12 +65,12 @@
 - [46. Song DNA Solver & DNA Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md)
 - [47. External Corpus Builder & Parsers](47-External-Corpus-Builder-And-Score-Parsers.md)
 
-### Layers 6-7: BYOK & MusicXML Export
-- [48. BYOK Zero-Audio-Egress Contract](48-BYOK-Zero-Audio-Egress-Contract.md)
-- [49. BYOK Patch Applier & Guardrails](49-BYOK-Symbolic-Patch-Applier-And-Guardrails.md)
-- [50. Duration Decomposer & Tuplet Rules](50-Duration-Decomposer-And-Tuplet-Rules.md)
-- [51. Note, Measure & Score XML Emitters](51-Note-Measure-And-Score-XML-Emitters.md)
-- [52. Residual Heatmap Diagnostics](52-Residual-Heatmap-Diagnostics.md)
+### Layers 6-7: BYOK (Archived), MusicXML Export & Evaluation
+- [48. BYOK Zero-Audio-Egress Contract (Archived)](48-BYOK-Zero-Audio-Egress-Contract.md)
+- [49. BYOK Patch Applier & Guardrails (Archived)](49-BYOK-Symbolic-Patch-Applier-And-Guardrails.md)
+- [50. Duration Decomposer, Speller & Layout](50-Duration-Decomposer-And-Tuplet-Rules.md)
+- [51. Note, Measure, Wedge & Score XML Emitters](51-Note-Measure-And-Score-XML-Emitters.md)
+- [52. Residual Heatmap, Forensic Gate & Audio Flow](52-Residual-Heatmap-Diagnostics.md)
 - [53. Virtual Acoustic Layer & MS4 Adapter](53-Virtual-Acoustic-Layer-And-MuseScore-Adapter.md)
 
 ### Engineering & Roadmap

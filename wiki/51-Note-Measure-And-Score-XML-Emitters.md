@@ -1,41 +1,60 @@
-# 51. Note, Measure & Score MusicXML 4.0 Emitters
+# 51. Concert MusicXML 4.0 & MSCX Engraving Stack (`13` Modules)
 
-> Four-module MusicXML 4.0 serialization stack (`NoteXMLBuilder`, `MeasureXMLEmitter`, `ScoreXMLAssembler`, `MusicXMLWriter`) and native `.mscz` export.
+> Complete 13-module deterministic engraving pipeline from `HarmonicPitchSpeller` and `EngravingLayoutPass` through `MusicXMLWriter` and `MscxLayoutPatcher`.
 
-## Modular MusicXML 4.0 Architecture
-
-To maintain `LOC <= 550` and `McCabe CC <= 15` across every engraving helper, MusicXML 4.0 serialization is decomposed into four cleanly layered modules:
+## 13-Module Modular Engraving Architecture
 
 ```mermaid
 flowchart LR
-  W["MusicXMLWriter.py (Public Facade + MS4 .mscz CLI)"] --> A["ScoreXMLAssembler.py (Parts, Grand Staff Braces, Clefs, Measures)"]
-  A --> M["MeasureXMLEmitter.py (Voice Streams, Dual-Entity Dynamics/Wedges, Backup)"]
-  M --> D["DurationDecomposer.py (Midpoint Splits, 6:4 Sextuplets)"]
-  M --> N["NoteXMLBuilder.py (Key-Aware Enharmonic Spelling, Ties, Slurs, Pedals, 8va)"]
+  HPS["HarmonicPitchSpeller.py (90% Tonal DP + 10% DNA)"] --> LAY["EngravingLayoutPass.py + OctaveShiftPlanner.py"]
+  LAY --> MAP["ScoreMapBuilder.py + ExportDirectionMaps.py + WedgeDirectionPlanner.py"]
+  MAP --> ASM["ScoreXMLAssembler.py + OrnamentXMLBuilder.py"]
+  ASM --> MEAS["MeasureXMLEmitter.py + DirectionXMLBuilder.py + NoteXMLBuilder.py"]
+  MEAS --> WR["MusicXMLWriter.py (1x MS4 -j) -> MscxLayoutPatcher.py (.mscz)"]
 ```
 
-### Key Engraving Features
+### Module Responsibilities
 
-- **Key-Aware & Melodic-Direction Enharmonic Spelling (`NoteXMLBuilder.py`)**: Spells accidentals according to local bar key signatures (`barLocalKeys`) and ascending/descending chromatic passing-tone direction (`_passingToneMelodicDir`).
-- **Dual-Entity Playback Control (`MeasureXMLEmitter.py`)**: Emits visible engraving directions alongside hidden `<direction print-object="no">` beat-level tempo and playback-dynamic markings (strictly skipping hidden dynamics inside active wedges so MuseScore 4 hairpins interpolate smoothly).
-- **Braced Piano Grand Staff (`ScoreXMLAssembler.py`)**: Merges `piano_rh` (Staff 1, G2 clef) and `piano_lh` (Staff 2, F4 clef) into a single braced `<part id="P1">` with `<staves>2</staves>`, `<pedal line="yes"/>`, `una corda`, and automatic `8va`/`8vb` octave shifts.
-- **Measure Duration Conservation Invariant**: Every voice in every measure is guaranteed to sum strictly to `measureDivs` (`0` duration errors verified by `test_musicxml_measure_durations_invariant` and real `MuseScore4.exe --score-meta` sanity checks).
+- **`HarmonicPitchSpeller.py`**: 90% music-theory Viterbi DP (`alter in {-2..+2}`, line-of-fifths, tertian stacking, chromatic resolution `F## -> G#`) + 10% Soft DNA orthographic prior (`P4D-17`).
+- **`EngravingLayoutPass.py` & `OctaveShiftPlanner.py`**: DNA-governed printed key-change hysteresis (`P4D-21`), cross-bar Beat-4 clef lookahead, mid-bar clef switches, and 1-beat extreme-ledger `8va`/`8vb` (`P4D-18`).
+- **`ScoreMapBuilder.py`, `ExportDirectionMaps.py`, & `WedgeDirectionPlanner.py`**: Pre-bucket events, separate character/dynamic-text/technique lanes (`>= divisions//4` pedal release), enforce ACL hairpin-to-dynamic non-overlap, and filter contradictory hidden tempo words (`P4D-12`, `P4D-22`).
+- **`OrnamentXMLBuilder.py`**: Resolves cadenza notes by `ornamentId`, computes dynamic `lcm` `<divisions>` (`0` mixed `[77,76]`), flushes EOF pedals (`0` unclosed pedals), and carries `(endRhClef, endLhClef)` across barlines (`P4D-01`).
+- **`ScoreXMLAssembler.py`, `MeasureXMLEmitter.py`, `DirectionXMLBuilder.py`, & `NoteXMLBuilder.py`**: Emit braced grand-staff MusicXML 4.0 preserving all 7 transient marks (`{sf..rfz}`), single-writer graces, and exact `measureDivs` conservation (`E0:durErr == 0`).
+- **`MusicXMLWriter.py` & `MscxLayoutPatcher.py`**: Run single-process `1x MuseScore4.exe -j` `.mscz` export, assert Track-A Firewall (`0` red notes), and patch `.mscx` style (`snapToDynamics`, `autoplaceHairpinDynamicsDistance`, `_INVIS_DYN_CLEAR_SP`, beam-side tuplet placement).
 
-## Mathematical Formulations & MusicXML 4.0 Cursor Conservation Law
+## Mathematical Formulations & Concert Engraving Stack (`13` Active Modules)
 
-`MusicXMLWriter.py`, `NoteXMLBuilder.py`, `MeasureXMLEmitter.py`, and `ScoreXMLAssembler.py` enforce **exact MusicXML measure duration conservation** across every part `p`, measure `m`, and voice `v`:
+`MusicXMLWriter.py`, `ScoreXMLAssembler.py`, `MeasureXMLEmitter.py`, `NoteXMLBuilder.py`, `HarmonicPitchSpeller.py`, `OrnamentXMLBuilder.py`, `DirectionXMLBuilder.py`, `ExportDirectionMaps.py`, `EngravingLayoutPass.py`, `OctaveShiftPlanner.py`, `WedgeDirectionPlanner.py`, `ScoreMapBuilder.py`, and `MscxLayoutPatcher.py` enforce concert-grade MusicXML 4.0 and `.mscz` engraving:
+
+### 1. Exact Measure Duration Conservation Law (`E0:durErr == 0`)
 
 $$
 \forall p, m, v : \quad \sum_{e \in \text{stream}(p, m, v)} \text{dur}(e) = D_{\text{measure}}(m) = \texttt{divisions} \cdot \texttt{timeSigNum} \cdot \frac{4}{\texttt{timeSigDen}}
 $$
 
-- **Backup/Forward Integrity**: Transitions between voices emit exact `<backup><duration>D_measure</duration></backup>` offsets so MuseScore 4 imports every measure with **zero corrupted barlines**.
+### 2. Harmonic Pitch-Spelling Viterbi DP (`HarmonicPitchSpeller.py`, `P4D-17`)
+
+Decodes exact `alter in {-2, -1, 0, +1, +2}` (clamped to `{-1, 0, +1}` when OOD `alphaBar < 0.15`) minimizing **90% tonal harmony** (line-of-fifths TPC distance `0.24 * |tpc - keyCenter|`, diatonic `-0.55`, leading-tone `-1.45`, vertical tertian stacking `-1.35` vs `+1.50`, and adjacent-letter chromatic resolution `-1.55` e.g. `F## -> G#`) + **10% Soft DNA orthographic double-accidental prior**:
+
+$$
+E_{\text{spell}}(c_{1:N}) = \sum_{t=1}^{N} \Big( C_{\text{unary}}(c_t;\, K_t, b_{\text{DNA}}) + \sum_{i < j} C_{\text{vert}}(c_{t,i}, c_{t,j}) + C_{\text{trans}}(c_{t-1}, c_t) \Big)
+$$
+
+$$
+b_{\text{DNA}} = 0.10 \cdot \mathbb{1}[\alpha_{\text{bar}} \ge 0.15] \cdot \min(1, \alpha_{\text{bar}}) \cdot \min\!\Big(1,\; \sum_{k \in \text{Classical/Romantic}} a_k\Big)
+$$
+
+### 3. Dynamic LCM Cadenza Divisions, Clef Lookahead, 1-Beat `8va` & ACL Layout
+
+- **LCM Cadenza Divisions & EOF Pedal Flush (`OrnamentXMLBuilder.py`, `P4D-01`)**: Resolves cadenza notes strictly by `n.ornamentId == orn.ornamentId` (immune to Wave 5/7/8 index mutation), computes dynamic `<divisions>` via `lcm` (`0` mixed `[77,76]` tuplets), flushes all pedals `d >= measureDivs` (`0` unclosed EOF pedals), and carries `(endRhClef, endLhClef)` across barlines.
+- **1-Beat Extreme-Ledger `8va` & Cross-Bar Clef Lookahead (`OctaveShiftPlanner.py`, `EngravingLayoutPass.py`, `P4D-18`, `P4D-21`)**: Activates 1-beat `8va` when `maxPitch >= 95` with `>= 3` notes and safe bucket `>= 67`; applies `effectiveChromaticTolerance` key hysteresis (`0` spurious key changes!) and Beat-4 cross-bar clef lookahead.
+- **ACL Hairpin-Dynamic Non-Overlap & `.mscx` Patching (`WedgeDirectionPlanner.py`, `MscxLayoutPatcher.py`, `ExportDirectionMaps.py`, `CP4D-7B`)**: Enforces monotonic dynamic barriers (`E7:dynamicWedgeOverlaps == 0`), sets `snapToDynamics=1`, `dynamicsHairpinsAutoCenterOnGrandStaff=1`, `autoplaceHairpinDynamicsDistance=0.5`, invisible-dynamic clearance `_INVIS_DYN_CLEAR_SP`, beam-side tuplet placement (`0` false brackets!), lane separation (`character / dynamic-text / playing-technique`), and 16th-note pedal release floor `max(divisions // 4, ...)`.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `13` module(s) (`DirectionXMLBuilder.py, EngravingLayoutPass.py, ExportDirectionMaps.py, HarmonicPitchSpeller.py, MeasureXMLEmitter.py, MscxLayoutPatcher.py, MusicXMLWriter.py, NoteXMLBuilder.py, OctaveShiftPlanner.py, OrnamentXMLBuilder.py, ScoreMapBuilder.py, ScoreXMLAssembler.py, WedgeDirectionPlanner.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 7`, `Community 15`, `Community 16`, `Community 29`, `Community 30`, `Community 38`, `Community 42`, `Community 69`, `Community 110`, `Community 116`, `Community 123`, `Community 145`, `Community 146`
+- **Graphify Community Membership**: `Community 2`, `Community 7`, `Community 29`, `Community 30`, `Community 38`, `Community 42`, `Community 68`, `Community 113`, `Community 116`, `Community 123`, `Community 145`, `Community 146`
 - **Live AST Footprint**: `264` Graphify symbol nodes, `2147` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -210,7 +229,7 @@ flowchart LR
 | `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `429` | `15` | `C29` | `361` | `3` | `1` | `4` / `14` |
 | `engine/export/NoteXMLBuilder.py` | `engine.export.NoteXMLBuilder` | `317` | `15` | `C123` | `121` | `6` | `0` | `0` / `16` |
 | `engine/export/OctaveShiftPlanner.py` | `engine.export.OctaveShiftPlanner` | `174` | `9` | `C38` | `54` | `3` | `0` | `1` / `8` |
-| `engine/export/OrnamentXMLBuilder.py` | `engine.export.OrnamentXMLBuilder` | `371` | `13` | `C110` | `119` | `4` | `0` | `6` / `9` |
+| `engine/export/OrnamentXMLBuilder.py` | `engine.export.OrnamentXMLBuilder` | `371` | `13` | `C2` | `119` | `4` | `0` | `6` / `9` |
 | `engine/export/ScoreMapBuilder.py` | `engine.export.ScoreMapBuilder` | `253` | `15` | `C38` | `106` | `2` | `1` | `0` / `8` |
 | `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `550` | `15` | `C116` | `250` | `1` | `0` | `0` / `25` |
 | `engine/export/WedgeDirectionPlanner.py` | `engine.export.WedgeDirectionPlanner` | `297` | `15` | `C30` | `86` | `4` | `0` | `1` / `14` |

@@ -1,56 +1,62 @@
-# 55. Testing Suite & Real-Oracle Verification
+# 55. Anti-Goodhart Verification & Evaluation Suite (`engine/evaluation/`)
 
-> Zero-mock verification pyramid covering unit DSP invariants, real MuseScore 4.7.8 roundtrips, social lossy codecs, DNA vEB, and concert recordings.
+> Zero-mock real-oracle verification pyramid (`195` test files) governed by Priority #1A Visual PNG + `E0..E8` Forensic Gate (`EngravingForensicGate.py`, `ForensicPostAudit.py`, `ForensicVisualCropper.py`), Priority #1B Applause-Robust 4-Axis WAV-to-MP4 Flow (`AudioFlowPolarEvaluator.py`), and Priority #2 Symbolic Guardrails (`PolarEvaluator.py`).
 
-## Zero-Mock Real-Oracle Testing Philosophy
+## Five-Module Evaluation Engine (`engine/evaluation/`)
 
-SaveMyMusic tests avoid mocked synthesis or synthetic audio fakes wherever the real local toolchain (`MuseScore4.exe` + `ffmpeg` + `Transkun` + `SQLite`) can verify ground truth directly.
+1. **`EngravingForensicGate.py` & `ForensicPostAudit.py`**: Piece-agnostic Gould-exact MusicXML audit across all `<part>` elements and meters `2/4..15/8` emitting `ForensicGateReport` (`E0:durErr`, `E1a/b` tuplets, `E2` Gould/choppy rests, `E3` `shatteredRolledChords`, `E4a/b` ledger5/spikes, `E5a/b`, `E6` tempo/fermata cliffs, `E7` slurs/octaves/pedals/echoes/dyn-wedge overlaps).
+2. **`ForensicVisualCropper.py`**: Staff-space-normalized barline detector generating side-by-side `E8` PNG audit crops (`GT vs Baseline vs Candidate`) for mandatory manual high-res visual inspection.
+3. **`AudioFlowPolarEvaluator.py`**: Applause-robust 4-axis WAV-to-MP4 evaluator (`Loudness`, `Hairpin Slope`, `88-Key CQT / 12-D Chroma`, `Tempo/Rubato`) after spectral-flatness + HPSS crowd/applause masking.
+4. **`PolarEvaluator.py`**: Symbolic & acoustic residual guardrails (`dtw88KeyF1`, `mirOnF1`, `mirOffF1`, `BarF1`, `polarResidual`, strictly ZERO `pc_cosine`).
 
-## Verification Pyramid (`tests/`)
+## Live Real-Oracle Commands
 
-| Layer | Representative Test Suites | Verified Assertions |
-|---|---|---|
-| **DSP & Structure Units** | `test_structure.py`, `test_spectral.py`, `test_rhythm_quantizer.py`, `test_articulation_fsm.py`, `test_dynamic_mixer_solver.py`, `test_conductor_rtree.py` | Phase-invariant CQT, locked-basis NMF recovery, beat/key detection, look-ahead FSM, ridge LSQ mixer, 2D R-Tree hairpins & family promotion |
-| **Calibration & Roundtrip** | `test_calibration.py`, `test_rope_tree.py`, `test_export_roundtrip.py` | Real MS4 `-j` batch probes, chord-preserving Voice 1/2 split, `O(log N)` RopeTree convergence, lossless duet roundtrip (`pitch_F1 = 0.960`, `onset+pitch+inst_F1 = 0.880`, `R = 1.000`) |
-| **Cross-Platform Lossy** | `test_stage3b_heatmap_and_ensemble.py` | Single `social_lossy_mix` calibration generalizing to unseen TikTok AAC 96k (`pitch_F1 = 0.923`, `R = 1.000`) & Repost MP3 128k (`pitch_F1 = 0.923`, `R = 1.000`) + interactive HTML heatmap |
-| **Stage 3++ vEB DNA** | `test_dna_part_a.py`, `test_dna_part_b.py`, `test_dna_part_c.py`, `test_dna_part_d.py` | 2,013-key exact vEB oracle, SHA-256 tamper rejection, real MS4 + Opus 128k Laplace invariance, Bach vs Extended-Modern top-1 retrieval |
-| **Stateless & Concert Gates** | `test_wp1_stateless_dual_sphere.py`, `test_sprint4..8*.py`, `test_refiner.py` | Byte-identical `stateless=True` determinism, zero-audio-egress firewall, real Kissin & Neeman 96-bar Chopin *Winter Wind* (`Global F1 >= 0.978`, `0` duration errors, `0` hidden dynamics inside hairpins, `RAW_Env >= 0.655`) |
+```powershell
+# Live Kissin 96-bar truth gate (fresh HEAD output only; static caches forbidden!)
+.venv\Scripts\python.exe -m pytest tests/test_live_kissin_truth_gate.py -q
 
-## Running the Test Suite
-
-```bash
-# Core unit & live MuseScore 4 verification
-.venv/Scripts/python.exe -m pytest tests/test_calibration.py tests/test_spectral.py tests/test_rope_tree.py tests/test_export_roundtrip.py tests/test_stage3b_heatmap_and_ensemble.py -q
-
-# Stateless WP1 + Sprint engraving/physics gates
-.venv/Scripts/python.exe -m pytest tests/test_wp1_stateless_dual_sphere.py tests/test_sprint5_structural_bass_and_phaselock.py tests/test_sprint6_zero_loss_quantizer.py tests/test_sprint7_hand_articulation_populis_key.py -q
+# Real-oracle calibration, roundtrip, forensic gate & AudioFlow unit suites
+.venv\Scripts\python.exe -m pytest tests/test_calibration.py tests/test_export_roundtrip.py tests/test_cp4d_w6_matrix_wiring_and_forensic_gate.py -q
 ```
 
-## Mathematical Formulations & Real-Oracle Evaluation Metrics
+## Mathematical Formulations & Two-Tier Anti-Goodhart Live Promotion Gate
 
-All transcription and roundtrip suites evaluate **precision** `P`, **recall** `R`, and **harmonic `F_1` score** against ground-truth notes from real `MuseScore4.exe` renders and blind concert recordings:
+SaveMyMusic strictly bans static pre-saved JSONs, validation loss alone, and `pc_cosine` as proof of pipeline or GPU progress. Every evaluation enforces the **Two-Tier Anti-Goodhart Benchmark Priority Law** across fresh live `HEAD` renders (`Volodos`, `Kissin`, `Yuja`, `Blind ASAP`, and `OOD`):
+
+### Priority #1A — Visual Engraving Truth & Verbatim `E0..E8` Forensic Gate (`EngravingForensicGate.py`, `ForensicPostAudit.py`, `ForensicVisualCropper.py`, `P4D-24`)
+
+Piece-agnostic Gould-exact XML audit across ALL `<part>` elements and meters `2/4..15/8` (`ForensicGateReport`):
+- **`E0`**: `durErr` (bar duration conservation — MUST equal `0`);
+- **`E1a / E1b`**: `totalMixedTups`, `uniformRawMixedTups`, `restInTuplets`;
+- **`E2`**: `gouldIllegalRests`, `choppyMicroRests`, `adjacentUnconsolidatedRests`;
+- **`E3`**: `shatteredRolledChords`;
+- **`E4a / E4b`**: `ledger5PlusNotes`, `intraRunOutlierSpikes`;
+- **`E5a / E5b`**: `barlineScaleOverflows`, `emptyRestSoundTempos`, `trailingRestTempos`, `beat0HiddenVisInversions`;
+- **`E6`**: `tempoWordBpmContradictions`, `unmotivatedBpmPlunges` (2x fermata normalized + log-ratio BPM);
+- **`E7`**: `tieSlurCollisions`, `unclosedSlurs`, `floatingCrossRestSlurs`, `phantomZeroDurOctShifts`, `octaveShiftPlacementErrors`, `octaveFlickers`, `simultaneousTupletCollisions`, `negativeOffsetPedals`, `stackedPedals`, `oneBarClefPingPongs`, `spuriousKeyChanges`, `samePitchEchoes` (`<= 55 ms`), `dynamicWedgeOverlaps`;
+- **`E8`**: Staff-space-normalized side-by-side PNG visual crops (`ForensicVisualCropper.py`) for mandatory manual plate audit vs GT PNG!
+
+### Priority #1B — Applause-Robust 4-Axis WAV-to-MP4 Flow Parity (`AudioFlowPolarEvaluator.py`, Wave `T1-04`)
+
+Convolves rendered `Recovered.wav` via `HallReverb.applyHallConvolution`, masks out applause/crowd/speech beats via Wiener spectral flatness $S_{\text{flat}}(t) \ge 0.035$ and vectorized STFT HPSS harmonic ratio $\eta_H(t) \le 0.58$ (plus out-of-support rest noise), and scores 4 orthogonal unmasked axes (`Loudness`, `Hairpin Slope`, `88-Key CQT / 12-D Chroma`, and `Tempo/Rubato`):
 
 $$
-P = \frac{\text{TP}}{\text{TP} + \text{FP}}, \qquad R = \frac{\text{TP}}{\text{TP} + \text{FN}}, \qquad F_1 = \frac{2 P R}{P + R}
-$$
-
-- **Verified Post-Migration Baseline**: `62/62` (`100%`) fresh real-oracle + unit tests passing across `18` suites, `test_export_roundtrip` `pitch_F1 = 0.960` (`R = 1.000`), and `test_stage3b` TikTok AAC 96k + Repost MP3 128k `pitch_F1 = 0.923` (`R = 1.000`).
-- **Priority #1B Applause-Robust Acoustic WAV-to-MP4 Flow Parity (`AudioFlowPolarEvaluator`, Wave `T1-04`)**: Convolves rendered `Recovered.wav` via `HallReverb.applyHallConvolution` to match concert acoustics, masks out non-musical applause/crowd/speech beats via Wiener spectral flatness $S_{\text{flat}}(t) \ge 0.035$ and vectorized STFT HPSS harmonic ratio $\eta_H(t) \le 0.58$ (plus out-of-support rest noise `synDb <= -55 dBFS` with `liveDb > -46 dBFS`), and evaluates four orthogonal unmasked axes (`Loudness`, `Hairpin Slope`, `88-Key CQT / 12-D Chroma`, and `Tempo/Rubato`):
-
-$$
-S_{\text{flat}}(t) = \frac{\exp\!\left(\frac{1}{F}\sum_f \ln(P[f,t] + \epsilon)\right)}{\frac{1}{F}\sum_f P[f,t] + \epsilon}, \qquad
-\eta_H(t) = \frac{\sum_f \frac{M_H^2}{M_H^2 + M_P^2 + \epsilon} P[f,t]}{\sum_f P[f,t] + \epsilon}
+S_{\text{flat}}(t) = \frac{\exp\!\left(\frac{1}{F}\sum_f \ln(P[f,t] + \epsilon)\right)}{\frac{1}{F}\sum_f P[f,t] + \epsilon}, \qquad \eta_H(t) = \frac{\sum_f \frac{M_H^2}{M_H^2 + M_P^2 + \epsilon} P[f,t]}{\sum_f P[f,t] + \epsilon}
 $$
 
 $$
 \text{polarAudioFlowScore} = 0.30\,S_{\text{loud}} + 0.25\,S_{\text{hairpin}} + 0.30\,S_{\text{pitch}} + 0.15\,S_{\text{tempo}}
 $$
 
+### Priority #2 — Regime-Stratified Symbolic Guardrails & Calibration (`PolarEvaluator.py`)
+
+Evaluates precision `P`, recall `R`, `F1 = 2PR / (P+R)`, `mirOnF1`, `mirOffF1`, `dtw88KeyF1`, and `BarF1` stratified across virtuoso speed (`> 15 nps`), masked inner voices (`SNR < -3 dB`), rolled chords (`20-50 ms`), and pedaled releases, plus `ECE <= 0.05` calibration and `0%` holdout firewall verification.
+
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 8: Polar Evaluation & Audits**
 - **Owned Tree Nodes**: `6` module(s) (`AudioFlowPolarEvaluator.py, EngravingForensicGate.py, ForensicPostAudit.py, ForensicVisualCropper.py, PolarEvaluator.py, __init__.py`)
-- **Graphify Community Membership**: `Community 55`, `Community 133`, `Community 135`, `Community 142`, `Community 144`
+- **Graphify Community Membership**: `Community 32`, `Community 55`, `Community 142`
 - **Live AST Footprint**: `92` Graphify symbol nodes, `840` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -137,12 +143,12 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/evaluation/AudioFlowPolarEvaluator.py` | `engine.evaluation.AudioFlowPolarEvaluator` | `486` | `15` | `C133` | `159` | `11` | `1` | `1` / `18` |
-| `engine/evaluation/EngravingForensicGate.py` | `engine.evaluation.EngravingForensicGate` | `475` | `15` | `C135` | `238` | `6` | `1` | `1` / `23` |
-| `engine/evaluation/ForensicPostAudit.py` | `engine.evaluation.ForensicPostAudit` | `308` | `14` | `C144` | `200` | `2` | `3` | `6` / `9` |
+| `engine/evaluation/AudioFlowPolarEvaluator.py` | `engine.evaluation.AudioFlowPolarEvaluator` | `486` | `15` | `C55` | `159` | `11` | `1` | `1` / `18` |
+| `engine/evaluation/EngravingForensicGate.py` | `engine.evaluation.EngravingForensicGate` | `475` | `15` | `C142` | `238` | `6` | `1` | `1` / `23` |
+| `engine/evaluation/ForensicPostAudit.py` | `engine.evaluation.ForensicPostAudit` | `308` | `14` | `C142` | `200` | `2` | `3` | `6` / `9` |
 | `engine/evaluation/ForensicVisualCropper.py` | `engine.evaluation.ForensicVisualCropper` | `286` | `13` | `C142` | `88` | `0` | `1` | `4` / `7` |
-| `engine/evaluation/PolarEvaluator.py` | `engine.evaluation.PolarEvaluator` | `340` | `14` | `C55` | `137` | `0` | `1` | `5` / `5` |
-| `engine/evaluation/__init__.py` | `engine.evaluation` | `41` | `0` | `C55` | `18` | `0` | `0` | `0` / `0` |
+| `engine/evaluation/PolarEvaluator.py` | `engine.evaluation.PolarEvaluator` | `340` | `14` | `C32` | `137` | `0` | `1` | `5` / `5` |
+| `engine/evaluation/__init__.py` | `engine.evaluation` | `41` | `0` | `C142` | `18` | `0` | `0` | `0` / `0` |
 
 ### `engine/evaluation/AudioFlowPolarEvaluator.py`
 

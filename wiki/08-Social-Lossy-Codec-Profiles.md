@@ -26,19 +26,19 @@ In `tests/test_stage3b_heatmap_and_ensemble.py::test_live_musescore4_cross_platf
 
 ## Mathematical Formulations & Cross-Codec Empirical Weights
 
-`CodecProfile.py` passes calibration probes through **four real social-media lossy channels** (`youtube_opus128`, `youtube_aac128`, `tiktok_aac96`, `repost_mp3_128`) and computes **empirical per-bin stability weights** `wEmp[f]` from the **normalized cross-codec spectral stack** `S[c, f]`:
+`CodecProfile.py` passes calibration probes through **four real social-media lossy channels** (`youtube_opus128`, `youtube_aac128`, `tiktok_aac96`, `repost_mp3_128`) and computes **empirical per-bin stability weights** `wEmp[f]` across all `264` CQT bins from the **normalized cross-codec spectral stack** `S[c, f]`:
 
 $$
-\mu_f = \frac{1}{C} \sum_{c=1}^{C} S_{c,f}, \qquad \sigma_f = \sqrt{\frac{1}{C} \sum_{c=1}^{C} (S_{c,f} - \mu_f)^2}, \qquad w_{\text{emp}}(f) = \text{clip}\!\left(\frac{\mu_f}{\mu_f + \kappa \sigma_f + \epsilon},\; w_{\min},\; 1.0\right)
+\mu_f = \frac{1}{C} \sum_{c=1}^{C} S_{c,f}, \qquad \sigma_f = \sqrt{\frac{1}{C} \sum_{c=1}^{C} (S_{c,f} - \mu_f)^2}, \qquad w_{\text{emp}}(f) = \operatorname{clip}\!\left(\frac{\mu_f}{\mu_f + \kappa \sigma_f + \epsilon},\; w_{\min},\; 1.0\right)
 $$
 
-- **Artifact Suppression**: Bins exhibiting **high inter-codec variance** (`sigma_f >> 0`, e.g., SBR/MDCT high-frequency ringing above `2.8 kHz`) are down-weighted toward `wMin = 0.12`, while **harmonic core bins** preserve weight `> 0.85`.
+- **Bandwidth Ceiling & Artifact Suppression**: Bins exhibiting **high inter-codec variance** (`sigma_f >> 0`, e.g., SBR/MDCT high-frequency ringing above `codecBandwidthCeilingHz`) are attenuated toward `wMin = 0.12`, while harmonic core bins retain weight `> 0.85` and ROB Gate G2 grants delete-immunity above `codecBandwidthHz`.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 0: Ingress & Acoustics**
 - **Owned Tree Nodes**: `1` module(s) (`CodecProfile.py`)
-- **Graphify Community Membership**: `Community 17`, `Community 68`, `Community 84`
+- **Graphify Community Membership**: `Community 17`, `Community 84`, `Community 141`, `Community 183`
 - **Live AST Footprint**: `14` Graphify symbol nodes, `242` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -120,7 +120,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ingress/CodecProfile.py` | `engine.ingress.CodecProfile` | `484` | `13` | `C68` | `242` | `10` | `0` | `8` / `5` |
+| `engine/ingress/CodecProfile.py` | `engine.ingress.CodecProfile` | `484` | `13` | `C183` | `242` | `10` | `0` | `8` / `5` |
 
 ### `engine/ingress/CodecProfile.py`
 

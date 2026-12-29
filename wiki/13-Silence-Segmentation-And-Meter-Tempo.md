@@ -22,17 +22,13 @@ $$
 \text{Split}(t_a, t_b) \iff (t_b - t_a) \ge 1.5\,\text{s} \;\land\; \forall t \in [t_a, t_b],\; 20 \log_{10}(\text{RMS}(t)) \le -50\,\text{dBFS}
 $$
 
-- **1-Beat-Hop Overlapping Windows (`MeterTempo.py`)**: For meter numerator `M` (`beatsPerBar`), sliding windows advance by **1 beat** (`hop = 1`) with span `M` beats so measure boundaries remain smooth across tempo fluctuations:
-
-$$
-W_k = \big[ b_k,\; b_{k + M} \big], \qquad k = 0, 1, 2, \dots
-$$
+- **Unbiased Autocorrelation & Tempo Sweet-Spot Folding (`MeterTempo.py`)**: Detrends onset envelopes linearly and folds raw autocorrelation BPM candidates into the canonical perceptual tactus range via octave-ratio multipliers `2^k`.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `3` module(s) (`MeterTempo.py, SilenceSegmenter.py, __init__.py`)
-- **Graphify Community Membership**: `Community 9`, `Community 16`, `Community 56`, `Community 89`
+- **Graphify Community Membership**: `Community 56`, `Community 89`
 - **Live AST Footprint**: `29` Graphify symbol nodes, `270` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -113,7 +109,7 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/structure/MeterTempo.py` | `engine.structure.MeterTempo` | `295` | `13` | `C56` | `113` | `0` | `0` | `2` / `10` |
 | `engine/structure/SilenceSegmenter.py` | `engine.structure.SilenceSegmenter` | `281` | `11` | `C89` | `84` | `8` | `0` | `1` / `10` |
-| `engine/structure/__init__.py` | `engine.structure` | `138` | `11` | `C9` | `73` | `0` | `0` | `1` / `2` |
+| `engine/structure/__init__.py` | `engine.structure` | `138` | `11` | `C56` | `73` | `0` | `0` | `1` / `2` |
 
 ### `engine/structure/MeterTempo.py`
 

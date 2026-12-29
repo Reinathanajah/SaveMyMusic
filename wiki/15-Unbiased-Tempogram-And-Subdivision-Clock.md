@@ -1,30 +1,27 @@
-# 15. Unbiased Tempogram & Motor Subdivision Clock
+# 15. Unbiased Tempogram & Bilateral Motor Subdivision Clock
 
-> Octave-unbiased Viterbi tempogram tracking and motor-rhythm subdivision clock inference in `TempogramViterbi.py`.
+> Octave-unbiased Viterbi tempogram tracking (`TempogramViterbi.py`) and within-hand motor subdivision clock + 1D bilateral tempo smoothing (`MotorTempoClock.py`).
 
-## Solving the Tempo Octave-Drift Problem
+## Solving Tempo Octave-Drift & Preserving Macro Cliffs
 
-Standard librosa tempograms exhibit a well-known harmonic bias: during rapid continuous 16th-note or sextuplet motor passages, the highest autocorrelation peak shifts up by `1.5x` or `2.0x` (e.g., drifting from 128 BPM up to 170-187 BPM, inflating a 96-bar work into 112+ bars).
+Standard librosa tempograms shift up by `1.5x` or `2.0x` during continuous 16th-note or sextuplet motor runs. SaveMyMusic solves this via two specialized modules:
 
-`engine/structure/TempogramViterbi.py` solves this via three coupled mechanisms:
+1. **`engine/structure/TempogramViterbi.py`**: Computes an octave-unbiased autocorrelation tempogram, refines halved asymmetric bass priors (`_refineHalvedAsymmetricBassPrior`), detects sustained accelerandi, and decodes a continuous log-BPM Viterbi trajectory broken cleanly at macro-regime cliffs (`Lento -> Allegro`).
+2. **`engine/structure/MotorTempoClock.py`**: Extracts within-hand IOI cadence intervals (`_estimateMotorSubdivisionClock`) to recover the true quarter-note tactus from dense motor subdivisions and applies edge-preserving 1D bilateral smoothing (`bilateralSmoothTempo1d`) so intra-regime rubato smooths cleanly without blurring macro tempo jumps.
 
-1. **Octave-Unbiased Local Autocorrelation Tempogram**: Penalizes spurious harmonic over-multiples when strong sub-harmonic bar-level periodicity (4-beat or 3-beat bass anchors) is present.
-2. **Motor Subdivision Clock Detection**: Analyzes the inter-onset interval (IOI) histogram of dense notes to identify the finest repeating motor pulse (e.g., 6 notes/beat for sextuplets or 4 notes/beat for 16ths) and maps it back to the true quarter-note tactus.
-3. **Viterbi Continuous Tempo Trajectory**: Solves a dynamic-programming path across BPM states with smoothness transition costs broken cleanly at macro-regime cliffs (`Lento -> Allegro`), yielding a continuous per-second tempo trajectory immune to single-bar rubato spikes.
+## Mathematical Formulations & Unbiased Fourier Tempogram + Bilateral Motor Clock
 
-## Mathematical Formulations & Unbiased Fourier Tempogram
-
-`TempogramViterbi.py` estimates **instantaneous tempo trajectories** without octave-doubling bias via the **short-time Fourier tempogram** `T(t, omega)` of `O_hyb[t]` decoded by a **Viterbi state sequence** over log-BPM bins `b_t`:
+`TempogramViterbi.py` estimates **instantaneous tempo trajectories** without octave-doubling bias via the **short-time Fourier tempogram** `T(t, omega)` decoded by a **Viterbi log-BPM DP**:
 
 $$
-T(t, \omega) = \left| \sum_{\tau=-L/2}^{L/2} w(\tau)\, O_{\text{hyb}}[t + \tau]\, e^{-j 2\pi \omega \tau} \right|
+T(t, \omega) = \left| \sum_{\tau=-L/2}^{L/2} w(\tau)\, O_{\text{hyb}}[t + \tau]\, e^{-j 2\pi \omega \tau} \right|, \qquad b_{1:N}^* = \arg\max_{b_{1:N}} \sum_{t=1}^{N} \Big[ \log P_{\text{emit}}(T_t \mid b_t) - \lambda_{\text{jump}} \big(\log_2 b_t - \log_2 b_{t-1}\big)^2 \Big]
 $$
 
-$$
-b_{1:N}^* = \arg\max_{b_{1:N}} \sum_{t=1}^{N} \Big[ \log P_{\text{emit}}(T_t \mid b_t) - \lambda_{\text{jump}} \big(\log_2 b_t - \log_2 b_{t-1}\big)^2 \Big]
-$$
+- **1D Bilateral Tempo Smoother & Motor Subdivision Clock (`MotorTempoClock.py`)**: Preserves sharp macro tempo cliffs (`Lento -> Allegro`) while smoothing intra-regime rubato jitter via edge-preserving bilateral weights over within-hand IOI cadence intervals:
 
-- **Subdivision Clock Coupling**: Resolves harmonic ambiguity (`BPM` vs `2 * BPM` vs `BPM / 2`) using **note IOI histograms** so virtuoso 16th/sextuplet runs never trick the tracker into double-tempo engraving.
+$$
+\tilde{b}_i = \frac{\sum_{j} w_s(|i - j|) \, w_r(|\log_2 b_j - \log_2 b_i|) \, b_j}{\sum_{j} w_s(|i - j|) \, w_r(|\log_2 b_j - \log_2 b_i|)}, \qquad w_s(d) = e^{-d^2 / (2\sigma_s^2)}, \qquad w_r(\delta) = e^{-\delta^2 / (2\sigma_r^2)}
+$$
 
 ## Graphify Tree Observability
 

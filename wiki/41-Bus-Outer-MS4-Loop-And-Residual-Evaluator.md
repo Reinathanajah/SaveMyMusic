@@ -25,19 +25,19 @@ Projection onto optimal gain $\alpha^*$ guarantees that global playback volume d
 
 ## Mathematical Formulations & Gain-Invariant CQT Residual & Rollback Guard
 
-`BusOuterLoop.py` and `ResidualEvaluator.py` render **only dirty slices** via batched `MuseScore4.exe -j` and evaluate the **gain-invariant cosine-weighted CQT residual** `r_CQT` between observed spectrogram `V_obs` and rendered oracle `V_syn`:
+`BusOuterLoop.py` and `ResidualEvaluator.py` render **only dirty slices** via batched `MuseScore4.exe -j` and evaluate the **gain-invariant cosine-weighted `264`-bin CQT residual** `r_CQT` between observed spectrogram `V_obs` and rendered oracle `V_syn`:
 
 $$
 r_{\text{CQT}}(V_{\text{obs}}, V_{\text{syn}}) = 1 - \frac{\langle \tilde{W} \odot V_{\text{obs}},\; \tilde{W} \odot V_{\text{syn}} \rangle_F}{\|\tilde{W} \odot V_{\text{obs}}\|_F \, \|\tilde{W} \odot V_{\text{syn}}\|_F + \epsilon} \in [0, 1]
 $$
 
-- **Strict Monotonic Rollback**: Every outer checkpoint compares `r_CQT_after` against `r_CQT_before`; any bar whose real MuseScore 4 render worsens is **immediately rolled back** to its last verified checkpoint.
+- **Strict Monotonic Rollback**: Every outer checkpoint compares `r_CQT_after` against `r_CQT_before`; any bar whose real MuseScore 4 render worsens is immediately rolled back to its last verified checkpoint.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`BusOuterLoop.py, ResidualEvaluator.py`)
-- **Graphify Community Membership**: `Community 70`, `Community 88`, `Community 211`
+- **Graphify Community Membership**: `Community 40`, `Community 70`, `Community 211`
 - **Live AST Footprint**: `42` Graphify symbol nodes, `532` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -101,7 +101,7 @@ flowchart LR
 | `engine/spectral/CQTNMF.py` | `6` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
 | `engine/synthesis/BusInnerSolver.py` | `6` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/structure/BarGridSSOT.py` | `5` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
-| `engine/calibration/DeTailBasis.py` | `4` | [01-Architecture-Overview](01-Architecture-Overview.md) |
+| `engine/calibration/DeTailBasis.py` | `4` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/coupled/StateTensor.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/ingress/FFmpegLoader.py` | `3` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
 

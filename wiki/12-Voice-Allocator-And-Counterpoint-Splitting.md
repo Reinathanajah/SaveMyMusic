@@ -19,25 +19,27 @@ Naive overlap-based voice splitters push every simultaneous chord tone or legato
 
 Legato overlaps and normal chord stacks stay cleanly in Voice 1 with zero rest clutter.
 
-## Mathematical Formulations & Counterpoint vs Chord Criterion
+## Mathematical Formulations & Symmetrical Counterpoint + Pedal-Bass Allocation
 
-`VoiceAllocator.py` separates **true polyphonic counterpoint** into `voice = 2` while preserving **equal-duration homophonic chords** inside `voice = 1`. Two simultaneous notes `i` and `j` on the same staff share Voice 1 if and only if both their **onset** and **offset** match within quantization tolerance `tau`:
+`VoiceAllocator.py` separates **true polyphonic counterpoint** into `voice = 2` while preventing false V2 collisions on homophonic chords and moving single-voice melodies. Bar boundaries strictly consume **`BarGridSSOT.canonicalBarBoundsFromGraph` (`P4D-08`)**.
+
+- **Homophonic Chord vs Contrapuntal Split**: Simultaneous notes share Voice 1 when onsets and offsets match within tolerance `tau`, while a mid-sustain entry or sustained pedal bass under a moving upper line promotes cleanly to Voice 2:
 
 $$
 \text{sameChord}(i, j) \iff |t_{\text{on}}^{(i)} - t_{\text{on}}^{(j)}| \le \tau \;\land\; |t_{\text{off}}^{(i)} - t_{\text{off}}^{(j)}| \le \tau
 $$
 
-- **Mid-Sustain Contrapuntal Entry**: Whenever note `j` begins strictly during the active sustain of note `i` (or terminates asynchronously), it is promoted to **Voice 2**:
+- **Symmetrical Moving-Upper + Restrike Veto & Beat-Relative LH Pedal Polyphony (`P4D-19`)**: Suppresses false RH Voice-2 collisions when an upper line moves cleanly against a restrike, while enabling genuine polyphonic LH pedal basses when duration and pitch separation satisfy beat-relative bounds:
 
 $$
-\text{voice}(j) = 2 \iff \exists i \in \text{Voice}_1 : t_{\text{on}}^{(i)} < t_{\text{on}}^{(j)} < t_{\text{off}}^{(i)} - \tau
+d_{\text{ped}} \ge \max(0.70\,\text{s},\; 1.75 \cdot \text{spb}), \qquad \Delta p_{\text{gap}} \ge 5\text{ semitones}
 $$
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
 - **Owned Tree Nodes**: `1` module(s) (`VoiceAllocator.py`)
-- **Graphify Community Membership**: `Community 77`, `Community 92`, `Community 152`, `Community 172`
+- **Graphify Community Membership**: `Community 32`, `Community 92`, `Community 152`, `Community 182`
 - **Live AST Footprint**: `32` Graphify symbol nodes, `248` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

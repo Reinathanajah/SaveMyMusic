@@ -1,36 +1,74 @@
-# 33. Tempo Wave Smoother & Dual-Entity Sphere Hairpins
+# 33. Excitation Curve, Tempo Wave Smoother & 3-Law Gradual Sphere Hairpins
 
-> Connected beat-tempo/energy wave smoothing (`TempoWaveSmoother.py`) and Dual-Entity Print/Perform hairpins (`SphereHairpinBuilder.py`).
+> Unified Plane-1 excitation & 7-symbol transients (`ExcitationCurve.py`), connected tempo & unified dynamics (`TempoWaveSmoother.py`), exact 3-Law PAVA/BIC hairpin solver (`HairpinPlaSolver.py`), and Gould sub-wedge builder (`SphereHairpinBuilder.py`).
 
-## Connected Tempo & Energy Wave Smoothing (`TempoWaveSmoother.py`)
+## Four-Module Unified Dynamics & Hairpin Architecture (`CP4D-3`)
 
-Raw beat-to-beat durations fluctuate slightly from micro-rubato and onset jitter. `TempoWaveSmoother.py`:
-- Computes smooth, connected beat-level tempo waves (`beatTemposBpm`) while preserving **sudden tempo breakpoints** (e.g., *Lento -> Allegro* cliffs) and **sudden dynamic breakpoints** (*subito ff* / *subito p*) without blurring across structural edges.
-- Maps continuous acoustic RMS envelopes through an **empirical MuseSounds Core inverse dynamics curve**, translating target dB loudness into exact MuseScore 4 dynamic steps (`ppp..fff`) and per-note playback velocity percentages so MuseSounds playback reproduces the concert recording's true macro dynamic arc.
+1. **`engine/conductor/ExcitationCurve.py`**: Computes physical pitch-dependent string-decay polyphony `N_phys(b)`, Plane-1 deconfounded excitation `L_dyn(b)`, and beat-relative local-MAD 7-symbol transient spikes (`{sf, sfz, sffz, fz, fp, sfp, rfz}`, `P4D-09`).
+2. **`engine/conductor/TempoWaveSmoother.py`**: Smooths beat tempo waves preserving form/regime/cliff breakpoints and derives **BOTH printed and hidden beat dynamics** from Plane-1 `L_dyn(b)` with peak-referenced hot-master protection and Print–Hidden Coherence (`|r_hid - r_vis| <= 1` outside *subito* breaks, `P4D-10`).
+3. **`engine/conductor/HairpinPlaSolver.py`**: Implements the **3 Laws of Gradual Hairpins (`P4D-11`)** — phrase cutting (`B_sudden | B_rest | B_inflection`), exact Isotonic/Unimodal PAVA + topological persistence (`>= max(2*sigma, 1.8 dB)`), and noise-adaptive BIC over half-open `[s, e)` prefix-sum SSE (`0` alternating `< > < >` zigzags!).
+4. **`engine/conductor/SphereHairpinBuilder.py`**: Decomposes long structural ramps via **Gould `<= 10`-beat sub-wedges**, emits both visible (`hidden=False`) and continuous hidden (`hidden=True`, `<wedge print-object="no"/>`) hairpins anchored monotonically, and applies Baroque DNA terraced weighting (`P4D-21`).
 
-## Dual-Entity 3D Sphere Hairpins (`SphereHairpinBuilder.py`)
+## Mathematical Formulations & Physical Excitation Curve, Unified Plane-1 Dynamics & 3-Law Gradual Hairpins
 
-Studio engraving and realistic acoustic playback have opposing needs:
-- **Engraving (`Sphere_Print`, `hidden=False`)**: A performer wants clean, readable crescendo/diminuendo wedges at major phrase swells (typically `14-40` visible hairpins in a 96-bar Etude).
-- **Acoustic Playback (`Sphere_Perform`, `hidden=True`)**: MuseSounds Core interpolates dynamic loudness continuously along hidden hairpins between inflection knots, eliminating blocky step-function loudness jumps between bars.
+`ExcitationCurve.py`, `TempoWaveSmoother.py`, `HairpinPlaSolver.py`, and `SphereHairpinBuilder.py` form SaveMyMusic's **unified physics-to-expression dynamics engine** (`CP4D-3`, `P4D-09..P4D-11`):
 
-`buildDualEntitySphereHairpins` generates BOTH streams cleanly while enforcing the **strict interior dynamic invariant**: no hidden dynamic mark is ever emitted strictly inside an active `<HairPin>` span (`hidden_dyn_inside_hairpin == 0`, verified directly on `.mscx` XML inside `.mscz` archives in `tests/test_wp1_stateless_dual_sphere.py`).
+### 1. Plane-1 Physical De-Confounded Excitation Curve (`ExcitationCurve.py`, `P4D-09`)
 
-## Mathematical Formulations & Smooth Tempo Waves + Manifold Hairpins
-
-`TempoWaveSmoother.py` filters raw beat-to-beat BPM jitter `bpmRaw[b]` into a **musically readable expressive tempo curve** `bpmSmooth[b]` minimizing **second-difference curvature**:
+Replaces hardcoded `_ART_ENERGY_WEIGHT` and fixed `2.0 s` tau with **pitch-dependent string decay** `tau(p)` (`2.6 s` at `A0` down to `0.65 s` at `C8`, bounded below by `0.35 * RT60`), dual-exponential prompt (`80%`) + sustain (`20%`) mean decay integral, and velocity power `_VELOCITY_POWER_EXP = 1.30`:
 
 $$
-\mathbf{b}^* = \arg\min_{\mathbf{b}} \left\{ \|\mathbf{b} - \mathbf{b}_{\text{raw}}\|_2^2 + \lambda_{\text{curv}} \|D_2 \mathbf{b}\|_2^2 \right\}
+\tau(p) = \max\!\left(0.35,\; 2.6 - 1.95\,\frac{p - 21}{87},\; 0.35\,\text{RT}_{60}\right), \qquad w_{\text{reg}}(p) = \left(\frac{\tau(p)}{\tau(60)}\right)^{0.95}, \qquad \tau_{\text{prompt}}(p) = \max\!\left(0.14,\; 0.25\,\frac{\tau(p)}{\tau(60)}\right)
 $$
 
-- **Sphere-Driven Hairpins (`SphereHairpinBuilder.py`)**: Emits `<wedge>` hairpins whenever the **radial arousal gradient** `dR/dt` on the emotional sphere sustains monotonic growth or decay for `>= 2` beats above threshold `deltaRMin`.
+$$
+\bar{D}_{\tau}(t_A, t_B; t_{\text{on}}) = \frac{\tau}{t_B - t_A}\Big(e^{-(t_A - t_{\text{on}})/\tau} - e^{-(t_B - t_{\text{on}})/\tau}\Big)
+$$
+
+$$
+N_{\text{phys}}(b) = \sum_{n \in b} \text{effOv}_{n,b} \cdot w_{\text{reg}}(p_n) \cdot \left(\frac{v_n}{v_{\max,b}}\right)^{1.30} \cdot \Big(0.80\,\bar{D}_{\tau_{\text{prompt}}}(n, b) + 0.20\,\bar{D}_{\tau}(n, b)\Big)
+$$
+
+$$
+L_{\text{dyn}}(b) = E_{\text{audio}}(b) - \mathcal{G}_{\sigma/2}\!\Big(10 \log_{10} \max\big(n_{\text{floor}}(b),\, N_{\text{phys}}(b)\big)\Big), \qquad n_{\text{floor}}(b) = \begin{cases} 0.42 & \text{beat } b \text{ has onset} \\ 0.15 & \text{sustain-only beat} \end{cases}
+$$
+
+- **7-Symbol Beat-Relative Local-MAD Transient Detector (`detectTransientSpikes`, `P4D-09`)**: Evaluates per-chord-cluster impulses over beat-relative attack/pre windows (`wAtk = min(0.08, 0.25 * spb)`, `wPre = 0.35 * spb`, `t1 > t0 + 0.015` guard eliminating Presto `-100 dB` false `fp`) normalized by robust global MAD to classify all **7 MusicXML 4.0 transients `{sf, sfz, sffz, fz, fp, sfp, rfz}`**:
+
+$$
+z_{\text{imp}}(k) = \frac{\Delta_{\text{imp}}(k) - \operatorname{median}(\Delta_{\text{imp}})}{\max\big(1.0,\; 1.4826 \cdot \operatorname{MAD}(\Delta_{\text{imp}})\big)}
+$$
+
+### 2. Unified Plane-1 Dynamics & Print–Hidden Coherence Law (`TempoWaveSmoother.py`, `P4D-10`)
+
+Derives **BOTH visible printed dynamics and hidden playback dynamics** from the single calibrated Plane-1 curve `L_dyn(b)` (purging the legacy `0.45*mf + 0.55*f` climax cap and magic spline `(0, 0.06, 0.50, 0.90, 1.0)`), enforcing smooth tempo curves broken cleanly at regime/form cliffs and **strict Print–Hidden Coherence** outside true *subito* `suddenBeats`:
+
+$$
+\mathbf{b}^* = \arg\min_{\mathbf{b}} \left\{ \|\mathbf{b} - \mathbf{b}_{\text{raw}}\|_2^2 + \lambda_{\text{curv}} \|D_2 \mathbf{b}\|_2^2 \right\}, \qquad \forall b \notin \mathcal{B}_{\text{sudden}} : \big| r_{\text{hid}}(b) - r_{\text{vis}}(b) \big| \le 1
+$$
+
+- **Peak-Referenced Rung Scaling (Hot-Master Protection)**: Prevents hot-mastered concert audio (`p95 ~ -6.5 dBFS`, narrow `8-9 dB` span) from collapsing into monotone `{f, ff, fff}` by anchoring top rung to velocity/RMS peak (`v_norm = (v - 34) / 72`, `fullDbRange = 2.1 * maxRank`, blending `0.55 * velTopN + 0.45 * absTopN` when `rmsP95 >= -28 dBFS` and `min(velTopN, absTopN)` on quiet `pp` recordings).
+
+### 3. The 3 Mathematical Laws of Gradual Hairpins (`HairpinPlaSolver.py` + `SphereHairpinBuilder.py`, `P4D-11`)
+
+1. **Law 1 — Phrase Segmentation & Half-Open `[s, e)` SSE**: Cuts `L_dyn(b)` at `B_sudden U B_rest U B_inflection` using real `hasNotes` weights (`1.0` active, `0.05` rest) and half-open `[s, e)` prefix-sum SSE (`0` knot double-counting).
+2. **Law 2 — Exact Isotonic/Unimodal PAVA + Topological Persistence + Noise-Adaptive BIC**: Estimates 1st-difference robust noise `sigma_eps`, detects persistent inflections (`>= Delta_prom`), applies exact Pool-Adjacent-Violators isotonic regression on every sub-phrase (`0` alternating `< > < >` zigzags!), and scores plateau vs ramp transitions via noise-adaptive BIC:
+
+$$
+\sigma_\varepsilon = \max\!\left(0.35,\; \frac{1.4826 \cdot \operatorname{median}_{k}(|L_{k+1} - L_k|)}{\sqrt{2}}\right), \qquad \Delta_{\text{prom}} = \max(2.0\,\sigma_\varepsilon,\; 1.8\,\text{dB})
+$$
+
+$$
+\lambda_P = \max\big(2.0,\; 2\sigma_\varepsilon^2 \ln N_{\text{act}}\big), \qquad \lambda_R = \max\big(\lambda_P + 1.5,\; 3\sigma_\varepsilon^2 \ln N_{\text{act}}\big)
+$$
+
+3. **Law 3 — Gould `<= 10`-Beat Sub-Wedge Decomposition & Baroque Terraced DNA Coupling (`P4D-21`)**: Limits printed `<wedge>` spans to `_MAX_VISIBLE_WEDGE_BEATS = 10` beats (splitting structural ramps `> 10` beats cleanly at intermediate dynamic anchors or `cresc.`/`dim.` text while hidden `<wedge print-object="no"/>` sub-wedges track continuous sub-phrase slopes), weighted by Baroque DNA terraced affinity `w_baroque = 1[alphaBar >= 0.15] * min(1, alphaBar) * sum_{k in Baroque} a_k`.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `4` module(s) (`ExcitationCurve.py, HairpinPlaSolver.py, SphereHairpinBuilder.py, TempoWaveSmoother.py`)
-- **Graphify Community Membership**: `Community 24`, `Community 93`, `Community 114`, `Community 133`, `Community 136`, `Community 176`
+- **Graphify Community Membership**: `Community 24`, `Community 93`, `Community 114`, `Community 119`, `Community 133`, `Community 136`
 - **Live AST Footprint**: `99` Graphify symbol nodes, `784` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -49,7 +87,7 @@ flowchart LR
     OW_engine_conductor_TempoWaveSmoother_py["TempoWaveSmoother.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (40)"]
+    DN_engine_Schema_py["Schema.py (39)"]
     DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (9)"]
     DN_engine_structure_BeatTracker_py["BeatTracker.py (4)"]
     DN_engine_conductor_SymbolicLexicon_py["SymbolicLexicon.py (3)"]
@@ -89,7 +127,7 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `40` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `39` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/structure/BarGridSSOT.py` | `9` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/structure/BeatTracker.py` | `4` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
 | `engine/conductor/SymbolicLexicon.py` | `3` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |

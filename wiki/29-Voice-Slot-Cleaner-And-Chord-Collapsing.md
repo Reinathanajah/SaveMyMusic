@@ -1,38 +1,32 @@
-# 29. Voice Slot Cleaner & Chord Collapsing
+# 29. Voice Slot Cleaner, Gould Staccato Conservation & Chord Collapsing
 
-> Simultaneous chord snapping, micro-overlap trimming, and multi-voice slot hygiene in `VoiceSlotCleaner.py` and `ChordSlotHelpers.py`.
+> Four-module post-quantization slot hygiene stack: `ChordClusterMerger.py`, `ChordSlotHelpers.py`, `VoiceSlotCleaner.py`, and `VoiceSlotFillHelpers.py`.
 
-## Clean Engraving from Dense Neural Chords
+## Four-Module Decomposition
 
-Human pianists roll chords slightly (`15-40 ms` spread between thumb and fifth finger) and overlap legato releases. Without post-quantization slot hygiene, rolled chord notes land on adjacent 32nd-note slots and shatter clean block chords into unreadable tied fragments.
+1. **`engine/conductor/ChordClusterMerger.py`**: Merges simultaneous rolled chords while applying beat-relative fast-run un-chording (`dt > 0.30 * slotDur` in runs `>= 4` attacks/beat, `P4D-15`) and equal-cardinality beat cluster alignment. *(Note: `PRE_GPU_B.md` `BUG-4` / `RC-A` tracks replacing static chord IOI thresholds with the unified `B-H1 ChordAtomicityHead`.)*
+2. **`engine/conductor/ChordSlotHelpers.py`**: Groups onset clusters, deduplicates same-pitch collisions, guards barline scale spillover (`_guardBarlineScaleSpillover`), and detects fast-slot collisions.
+3. **`engine/conductor/VoiceSlotCleaner.py`**: Enforces monotonic non-overlapping voice timelines, cleans sextuplet micro-bridges, and applies Baroque DNA pedal-fill suppression (`_baroquePedalFillSuppression`, `P4D-21`).
+4. **`engine/conductor/VoiceSlotFillHelpers.py`**: Implements **Gould Beat-Unit Staccato Conservation (`_applyGouldBeatUnitStaccatoPass`, `P4D-14`)** turning isolated `pos % 24 == 0, dur <= 12` notes into clean staccato quarter notes (`dur = 24`) and conserving tuplet metric families under sustain pedal fill.
 
-## Two-Module Decomposition
+## Mathematical Formulations & Gould Beat-Unit Staccato Conservation + Fast-Run Un-Chording
 
-To maintain strict McCabe CC `<= 15`, slot cleaning is decomposed into:
+`VoiceSlotCleaner.py`, `VoiceSlotFillHelpers.py`, `ChordSlotHelpers.py`, and `ChordClusterMerger.py` guarantee strict voice monotonicity (`startDiv(C_r) + durDiv(C_r) <= startDiv(C_{r+1})`) and Gould-readable note durations:
 
-1. **`engine/conductor/ChordSlotHelpers.py`**:
-   - Clusters near-simultaneous quantized onsets within chord snapping tolerances.
-   - Aligns simultaneous chord attacks to a shared `startDiv` and reconciles mismatched micro-tails while protecting distinct contrapuntal voices.
-   - Deduplicates identical `(instrumentId, voice, midiPitch, startDiv)` collisions by retaining the stronger/longer note.
-2. **`engine/conductor/VoiceSlotCleaner.py`**:
-   - Enforces non-overlapping monotonic timelines within each `(instrumentId, voice)` stream.
-   - Trims subtle legato tails cleanly before the next attack on the same voice without shortening staccato notes or deleting short ornament notes.
-
-## Mathematical Formulations & Non-Overlapping Voice Slot Invariant
-
-`VoiceSlotCleaner.py` and `ChordSlotHelpers.py` guarantee **strict temporal monotonicity** within every `(partId, staff, voice)` stream. For consecutive chord slots `C_r` and `C_{r+1}` in the same voice:
+- **Gould Beat-Unit Staccato Conservation (`VoiceSlotFillHelpers._applyGouldBeatUnitStaccatoPass`, `P4D-14`)**: Following Elaine Gould (*Behind Bars*, p. 117), an isolated downbeat/on-beat note (`pos % 24 == 0`, `dur <= 12` divs, with no subsequent note before the next beat/barline) is engraved as a **quarter note staccato (`dur = 24`, `articulation = "staccato"`)** rather than choppy `16th + 16th-rest + 8th-rest`:
 
 $$
-\text{startDiv}(C_r) + \text{durDiv}(C_r) \le \text{startDiv}(C_{r+1}) \quad \forall r
+\big(\text{pos} \bmod 24 = 0\big) \;\land\; \big(\text{dur} \le 12\big) \;\land\; \big(\text{nextPos} \ge \text{pos} + 24\big) \implies (\text{dur} \leftarrow 24,\; \text{art} \leftarrow \texttt{staccato})
 $$
 
-- **Chord Collapsing**: Simultaneous notes sharing `(staff, voice, startDiv, durDiv)` merge into a single **chord slot** (`isChord = True` on secondary notes), preventing corrupt MusicXML `<backup>` cursor drift.
+- **Baroque DNA Pedal-Fill Suppression (`VoiceSlotCleaner._baroquePedalFillSuppression`, `P4D-21`)**: Suppresses Romantic sustain-pedal metric fill proportionally to `baroqueDnaWeight` (`0.0` when `alphaBar < 0.15`), preserving crisp Bach detachments.
+- **Beat-Relative Fast-Run Un-Chording (`ChordClusterMerger.py`, `P4D-15`)**: Inside dense melodic runs (`>= 4` attacks/beat), refuses to crush 2 distinct pitches into a vertical chord when `dt > 0.30 * slotDur`. *(Note: `PRE_GPU_B.md` `BUG-4` / `RC-A` tracks replacing all 20 heuristic chord windows with the unified `B-H1 ChordAtomicityHead`.)*
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `4` module(s) (`ChordClusterMerger.py, ChordSlotHelpers.py, VoiceSlotCleaner.py, VoiceSlotFillHelpers.py`)
-- **Graphify Community Membership**: `Community 23`, `Community 76`, `Community 124`
+- **Graphify Community Membership**: `Community 23`, `Community 42`, `Community 76`, `Community 124`
 - **Live AST Footprint**: `75` Graphify symbol nodes, `596` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

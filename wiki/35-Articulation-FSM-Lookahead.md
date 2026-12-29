@@ -1,43 +1,48 @@
-# 35. Look-Ahead Articulation FSM
+# 35. Beat-Relative Look-Ahead Articulation FSM
 
-> 1-step look-ahead duty-cycle (`D_i / IOI`) finite state machine for staccato, legato, tenuto, accent, and appoggiatura in `ArticulationFSM.py`.
+> Local-SPB duty-cycle (`D_i / IOI`), local velocity z-score accents, fast-run micro-slur suppression, and `R8` RT60/sustain awareness in `ArticulationFSM.py`.
 
 ## Duty-Cycle Finite State Machine
 
-Note articulation cannot be judged from absolute duration alone: a `120 ms` note is *legato* in a fast 16th-note run (`IOI = 125 ms`) but *staccato* in a slow Adagio (`IOI = 600 ms`). `engine/synthesis/ArticulationFSM.py` runs a 1-step look-ahead FSM over each instrument's voice-sorted note sequence using the dimensionless ratio $r_i = D_i / \text{IOI}_i$:
+`engine/synthesis/ArticulationFSM.py` evaluates immutable `rawDurationSec` and `rawVelocity` against `localSpb` (from `beatTimesSec`) and inter-onset interval `IOI_i` *(legacy corrupt `appoggiatura` branch was purged in `CP4D-1 / P4D-02`; single writer for graces is `OrnamentPromoter -> leadingGraces -> OrnamentXMLBuilder`)*:
 
 ```mermaid
 stateDiagram-v2
-  [*] --> EvaluateNote
-  EvaluateNote --> Appoggiatura: rawDurationSec <= 0.080s and next interval <= 2st
-  EvaluateNote --> Staccato: D_i / IOI <= 0.50 (fast-run guarded)
-  EvaluateNote --> Legato: 0.88 <= D_i / IOI <= 1.18
-  EvaluateNote --> Tenuto: 0.72 <= D_i / IOI < 0.88
-  EvaluateNote --> Accent: velocity >= accentVelocityMin (105)
-  EvaluateNote --> Neutral: otherwise
+  [*] --> EvaluateCluster
+  EvaluateCluster --> Staccato: D_eff / IOI <= 0.50 (pedaled & fast-run guarded)
+  EvaluateCluster --> Tenuto: 0.72 <= D_eff / IOI < 0.88
+  EvaluateCluster --> Legato: D_eff / IOI >= 0.88 (1-note fast-island suppressed)
+  EvaluateCluster --> Accent: local sliding-window velocity z-score >= threshold
+  EvaluateCluster --> Neutral: otherwise
 ```
 
-### Fast-Run & Sustain-Pedal Guards
+### Physical & Expressive Guards (`P4D-20`, `R8`)
 
-- **Raw Anchor Usage**: Evaluates `rawDurationSec` and `rawVelocity` rather than post-quantized slot durations so rhythmic snapping never erases true staccato detachments.
-- **Fast-Run Staccato Guard**: Prevents rapid virtuoso 16th/sextuplet runs from receiving wall-to-wall staccato dots when short physical key-release gaps are merely mechanical finger transitions.
-- **Voice Assignment Integration**: Automatically invokes `assignDuplicateTailVoices` when needed so slurs track coherent single-voice lines cleanly.
+- **Local Velocity Z-Score Accents**: Replaces static absolute velocity cutoffs with sliding-window local z-scores so quiet lyrical accents and loud *ff* passages both calibrate naturally.
+- **1-Note Fast-Run Legato Island Suppression**: Eliminates spurious micro-slurs inside rapid 16th/sextuplet runs.
+- **Hall RT60 & `CC64` Sustain Awareness**: Subtracts causal hall smear strictly for ratio classification when `hallRt60Sec >= 0.8 s` and prevents false staccatos under active sustain pedals.
 
-## Mathematical Formulations & 1-Step Look-Ahead Articulation FSM
+## Mathematical Formulations & Beat-Relative Look-Ahead Articulation FSM
 
-`ArticulationFSM.py` classifies each note `n_i` (`duration = D_i`) relative to its **inter-onset interval** `IOI_i = onset_{i+1} - onset_i` using a **deterministic 1-step look-ahead finite-state machine**:
+`ArticulationFSM.py` classifies each note/chord cluster (`rawDuration = D_i`, `rawVelocity = v_i`) relative to **local beat period `localSpb`** and **inter-onset interval** `IOI_i = onset_{i+1} - onset_i` *(legacy corrupt `appoggiatura` branch was purged in `CP4D-1 / P4D-02`; single writer for graces is `OrnamentPromoter -> leadingGraces -> OrnamentXMLBuilder`)*:
 
 $$
-\rho_i = \frac{D_i}{\text{IOI}_i + \epsilon}, \qquad \text{art}(n_i) = \begin{cases} \texttt{appoggiatura} & D_i \le 0.080\,\text{s} \land \text{IOI}_i \le 0.095\,\text{s} \\ \texttt{staccato} & \rho_i \le 0.50 \\ \texttt{legato\_slur} & \rho_i \ge 0.92 \\ \texttt{normal} & \text{otherwise} \end{cases}
+\rho_i = \frac{D_i^{\text{eff}}}{\text{IOI}_i + \epsilon}, \qquad \text{art}(n_i) = \begin{cases} \texttt{staccato} & \rho_i \le 0.50 \;\land\; \neg\text{pedaledSlow}(i) \;\land\; \neg\text{fastRunGuard}(i) \\ \texttt{tenuto} & 0.72 \le \rho_i < 0.88 \\ \texttt{legato\_slur} & \rho_i \ge 0.88 \;\land\; \neg\text{isolatedFastIsland}(i) \\ \texttt{normal} & \text{otherwise} \end{cases}
 $$
 
-- **Accent Promotion & `R8` RT60 / Sustain-Pedal Awareness (`S08 / WP-N3`)**: Notes whose **velocity excess** above the local phrase median exceeds `deltaVelAccent` receive explicit `<accent/>` markings. When `hallRt60Sec >= 0.8 s`, unpedaled cluster durations subtract causal hall smear `hallPad = min(0.085, 0.045 * (hallRt60Sec - 0.6))` strictly for ratio classification (never mutating `NoteEvent.offsetSec`), while active `CC64` sustain spans suppress spurious slow-note `staccato` marks on pedaled legatissimo unless sharp martellato (`cDur <= 0.10 s`).
+- **Local Sliding-Window Velocity Z-Score Accents & Fast-Run Island Suppression (`P4D-20`)**: Computes accents strictly relative to the local phrase velocity distribution (never a static global velocity threshold!) and suppresses 1-note isolated `"legato"` islands inside rapid runs so micro-slur clutter cannot form:
+
+$$
+z_{\text{vel}}(i) = \frac{v_i - \mu_{\text{win}}(i)}{\sigma_{\text{win}}(i) + \epsilon} \ge \tau_{\text{accent}} \implies \text{emit } \texttt{<accent/>}
+$$
+
+- **`R8` Hall RT60 & Sustain-Pedal Compensation (`S08 / WP-N3`)**: When `hallRt60Sec >= 0.8 s`, unpedaled cluster durations subtract causal hall smear `hallPad = min(0.085, 0.045 * (hallRt60Sec - 0.6))` strictly for ratio classification (preserving immutable `NoteEvent.offsetSec`), while active `CC64` sustain spans prevent false staccato dots on pedaled legatissimo unless sharp martellato (`cDur <= 0.10 s`).
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`ArticulationFSM.py, __init__.py`)
-- **Graphify Community Membership**: `Community 69`, `Community 98`, `Community 118`
+- **Graphify Community Membership**: `Community 32`, `Community 42`, `Community 98`, `Community 187`, `Community 218`
 - **Live AST Footprint**: `36` Graphify symbol nodes, `289` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -103,7 +108,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/synthesis/ArticulationFSM.py` | `engine.synthesis.ArticulationFSM` | `525` | `15` | `C98` | `281` | `2` | `0` | `2` / `30` |
-| `engine/synthesis/__init__.py` | `engine.synthesis` | `45` | `2` | `C118` | `8` | `1` | `0` | `0` / `2` |
+| `engine/synthesis/__init__.py` | `engine.synthesis` | `45` | `2` | `C187` | `8` | `1` | `0` | `0` / `2` |
 
 ### `engine/synthesis/ArticulationFSM.py`
 

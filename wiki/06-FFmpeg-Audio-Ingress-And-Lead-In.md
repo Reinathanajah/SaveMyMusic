@@ -17,21 +17,21 @@
 
 Accurate `leadInSec` estimation feeds into both `StructureMap.leadInSec` and MusicXML metadata (`<miscellaneous-field name="savemymusic:lead-in-sec">`), enabling `evaluateDryWavEnvelopeMetrics` to align MuseScore 4 dry playback against live concert recordings down to 20 ms resolution.
 
-## Mathematical Formulations & Lead-In Alignment
+## Mathematical Formulations & Tonal Lead-In Alignment
 
-`FFmpegLoader.py` decodes arbitrary media containers to **44.1 kHz mono float32 PCM** `y[n]` and detects **true musical onset lead-in** `tLeadIn` (`detectAudioLeadInSec`) by locating the earliest frame whose **short-time RMS energy** exceeds the **adaptive noise floor** `rmsFloor` by margin `deltaDb`:
+`FFmpegLoader.py` decodes arbitrary media containers to **44.1 kHz mono float32 PCM** `y[n]` and detects **true musical onset lead-in** `tLeadIn` (`detectAudioLeadInSec`) by locating the earliest tonal candidate window whose **high-passed short-time RMS energy** exceeds the **adaptive noise floor** `rmsFloor` by margin `deltaDb` while rejecting pre-performance room thumps and applause:
 
 $$
-\text{RMS}[t] = \sqrt{\frac{1}{W} \sum_{n=0}^{W-1} y[t \cdot H + n]^2}, \qquad t_{\text{lead}} = \min\Big\{ t \cdot \Delta t \;\Big|\; 20 \log_{10}\!\left(\frac{\text{RMS}[t]}{\text{RMS}_{\text{floor}} + \epsilon}\right) \ge \Delta_{\text{dB}} \Big\}
+\text{RMS}[t] = \sqrt{\frac{1}{W} \sum_{n=0}^{W-1} y_{\text{hp}}[t \cdot H + n]^2}, \qquad t_{\text{lead}} = \min\Big\{ t \cdot \Delta t \;\Big|\; 20 \log_{10}\!\left(\frac{\text{RMS}[t]}{\text{RMS}_{\text{floor}} + \epsilon}\right) \ge \Delta_{\text{dB}} \;\land\; \text{tonal}(t) \Big\}
 $$
 
-- **Zero-Drift Alignment**: `alignAudioToLeadIn` slices `y` starting at `sampleStart = round(tLeadIn * sampleRate)` so Measure 1 Beat 1 aligns cleanly with the **true acoustic attack** without clipping upbeat anacruses.
+- **Zero-Drift Alignment**: `alignAudioToLeadIn` trims pre-music silence cleanly while preserving upbeat anacruses and passing exact `leadInSec` into `StructureMap` and `BarGridSSOT`.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 0: Ingress & Acoustics**
 - **Owned Tree Nodes**: `2` module(s) (`FFmpegLoader.py, __init__.py`)
-- **Graphify Community Membership**: `Community 9`, `Community 12`, `Community 58`, `Community 66`, `Community 133`
+- **Graphify Community Membership**: `Community 9`, `Community 12`, `Community 58`, `Community 66`, `Community 68`, `Community 133`
 - **Live AST Footprint**: `27` Graphify symbol nodes, `398` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

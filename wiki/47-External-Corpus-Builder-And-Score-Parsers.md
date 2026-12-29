@@ -1,32 +1,31 @@
-# 47. External Corpus Builder, Score Parsers & Anti-Leakage Filter
+# 47. External Corpus Builder, Score Parsers, Part Routing & Holdout Firewall
 
-> ASAP/OpenScore ingestion (`CorpusBuilder.py`, `CorpusCatalog.py`, `ExternalFetcher.py`, `ScoreParsers.py`) and retrieval benchmarks (`Benchmark.py`).
+> Five-module zero-leakage external corpus stack: `CorpusCatalog.py`, `ExternalFetcher.py`, `ScorePartRouting.py`, `ScoreParsers.py`, and `CorpusBuilder.py`.
 
 ## Zero-Leakage Real External Corpus Pipeline
 
-Stage 3++ DNA universes are compiled strictly from real open-source musical scores (ASAP, OpenScore, Public Domain MusicXML/MIDI) and aligned Wikimedia live performances — never synthetic toy placeholders:
+1. **`engine/dna/CorpusCatalog.py`**: Canonical accent-folded holdout regex & SHA-256 firewall (`isHeldOutPath`) protecting blind concert & ASAP benchmarks from every corpus and training build.
+2. **`engine/dna/ExternalFetcher.py`**: Fetches Tier-A public-domain OpenScore/Wikimedia scores & paired live audio with holdout filtering.
+3. **`engine/dna/ScorePartRouting.py`**: Maps arbitrary MusicXML part names & GM programs to canonical SaveMyMusic instruments and piano hands (`_matchPresetByPartName`, `_inferPianoHandByLabel`).
+4. **`engine/dna/ScoreParsers.py`**: Parses `.musicxml`, `.mxl`, and `.mid` into concert-pitch, KS key-estimated `CandidateNoteGraph` instances (post-B8 tempo/meter bounds, fail-loud error handling `P4D-03`).
+5. **`engine/dna/CorpusBuilder.py`**: Orchestrates batched `MuseScore4.exe -j` rendering, DTW bar alignment (post-B9), `BarPacker`, and atomic `.smmdna` universe compilation.
 
-- **`ExternalFetcher.py` & `CorpusCatalog.py`**: Manages public-domain score manifests, downloads paired live concert audio, computes DTW score-to-audio bar alignment (`alignLiveAudioToScoreBars`), and enforces `isHeldOutPath` so blind benchmark pieces (e.g., Chopin Op. 25 No. 11 *Winter Wind*, Grieg *Mountain King*, Strauss *Don Juan*) are **strictly excluded** from every corpus and prior build.
-- **`ScoreParsers.py`**: Parses `.musicxml`, compressed `.mxl` archives (reading `META-INF/container.xml`), and `.mid` files into normalized `CandidateNoteGraph` instances with automatic instrument folding onto target presets.
-- **`CorpusBuilder.py`**: Orchestrates batched `MuseScore4.exe -j` rendering + forward lossy codec matching (`youtube_opus128` / `social_lossy_mix`) + `BarPacker` -> atomic `DNAUniverseStore.writeCompiledUniverse`.
-- **`Benchmark.py`**: Evaluates retrieval latency, vEB exactness, and style classification precision/recall on unseen held-out test sets.
+## Mathematical Formulations & Concert-Pitch Score Parsers, Holdout Firewall & DTW Corpus Alignment
 
-## Mathematical Formulations & Post-B8 Concert-Pitch Score Parsers & B9 DTW Corpus Alignment
-
-`ScoreParsers.py`, `CorpusCatalog.py`, `ExternalFetcher.py`, and `CorpusBuilder.py` parse `.musicxml`, `.mxl`, and `.mid` scores into **concert-pitch, Krumhansl-Schmuckler key-estimated, DTW-aligned bar footprints** with zero piano-into-orchestra pitch-range guessing:
+`ScoreParsers.py`, `ScorePartRouting.py`, `CorpusCatalog.py`, `ExternalFetcher.py`, and `CorpusBuilder.py` parse `.musicxml`, `.mxl`, and `.mid` scores into **concert-pitch, Krumhansl-Schmuckler key-estimated, DTW-aligned bar footprints** with strict zero-leakage holdout blocking:
 
 $$
 p_{\text{concert}} = p_{\text{written}} + \Delta_{\text{chromatic}} + 12\, \Delta_{\text{octave}}, \qquad (k^*, m^*) = \arg\max_{k \in \mathbb{Z}_{12},\, m \in \{\text{maj},\text{min}\}} \operatorname{corr}\!\big(\mathbf{h}_{\text{dur}},\; \mathbf{p}_{k,m}\big)
 $$
 
-- **Post-B8 Parser Invariants**: Lifted tempo clamp `BPM in [20, 360]`, meter numerator/denominator `[1, 32]`, minimum note duration `15 ms`, MIDI channel-9 percussion exclusion, and first-event tempo/meter retention.
-- **Post-B9 DTW Bar Timestamps**: Live audio alignments propagate true DTW warped bar spans `(t0, t1)` into `CorpusBuilder` instead of resetting bar cursors to `0.0`.
+- **Post-B8 & B9 Parser Invariants**: Lifted tempo clamp `BPM in [20, 360]`, meter `[1, 32]`, minimum duration `15 ms`, MIDI channel-9 percussion exclusion, fail-loud error handling (`P4D-03`), and exact DTW warped bar timestamps `(t0, t1)` into `CorpusBuilder`.
+- **Unified Holdout Firewall (`CorpusCatalog.py` + `scripts/train_transkun_adapter.py::isTranskunHoldoutPath`)**: Blocks all blind concert & ASAP holdout benchmarks via accent-folded regex + SHA-256 (`43/1,276` MAESTRO v3.0.0 tracks blocked pre-extraction).
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `5` module(s) (`CorpusBuilder.py, CorpusCatalog.py, ExternalFetcher.py, ScoreParsers.py, ScorePartRouting.py`)
-- **Graphify Community Membership**: `Community 85`, `Community 111`, `Community 127`, `Community 129`, `Community 130`, `Community 141`, `Community 156`, `Community 175`
+- **Graphify Community Membership**: `Community 85`, `Community 111`, `Community 127`, `Community 129`, `Community 141`, `Community 156`, `Community 175`
 - **Live AST Footprint**: `126` Graphify symbol nodes, `1201` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -143,7 +142,7 @@ flowchart LR
 | `engine/dna/CorpusCatalog.py` | `engine.dna.CorpusCatalog` | `337` | `12` | `C127` | `136` | `12` | `2` | `2` / `11` |
 | `engine/dna/ExternalFetcher.py` | `engine.dna.ExternalFetcher` | `538` | `12` | `C111` | `310` | `1` | `0` | `6` / `24` |
 | `engine/dna/ScoreParsers.py` | `engine.dna.ScoreParsers` | `529` | `14` | `C85` | `279` | `6` | `0` | `2` / `30` |
-| `engine/dna/ScorePartRouting.py` | `engine.dna.ScorePartRouting` | `374` | `13` | `C130` | `173` | `11` | `0` | `1` / `19` |
+| `engine/dna/ScorePartRouting.py` | `engine.dna.ScorePartRouting` | `374` | `13` | `C129` | `173` | `11` | `0` | `1` / `19` |
 
 ### `engine/dna/CorpusBuilder.py`
 

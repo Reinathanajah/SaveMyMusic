@@ -1,43 +1,35 @@
-# 27. Grid Viterbi DP Quantizer
+# 27. Grid Viterbi DP Quantizer, Gate Rules & `GridSubdivPrior v2`
 
-> Bar-adaptive Viterbi dynamic programming across 1/16, 1/12, 1/24 (sextuplet), and 1/32 rhythmic grids in `GridViterbiDP.py`.
+> Per-beat 4-state Viterbi DP (`GridViterbiDP.py`), shift-invariant tuplet/binary gate rules (`GridGateRules.py`), and pure-NumPy dilated-TCN `GridSubdivPrior v2` (`NeuralGridPrior.py`).
 
-## Adaptive Rhythmic Grid Selection
+## Adaptive Rhythmic Grid Architecture
 
-A single fixed 16th-note grid destroys triplets and Chopin/Liszt sextuplets (`1/24`), whereas an unconstrained `1/32` grid turns slight human rubato into unreadable 32nd-note rest soup. `engine/conductor/GridViterbiDP.py` models rhythmic grid selection per measure (and per staff/instrument) as a **4-state Viterbi Dynamic Program** over exact integer division grids (`divisionsPerQuarter = 24`):
+1. **`engine/conductor/GridGateRules.py`**: Performs attack clustering, shift-invariant relative-IOI triplet detection with neighbor-binary context guard (`P4D-13`), binary 16th-with-grace detection (`minDt = 0.14`), compact sextuplet checks, and genuine 32nd-note gating.
+2. **`engine/conductor/NeuralGridPrior.py` (Track-2 `T4` Edge Head)**: Runs pure-NumPy folded-BN Dilated-TCN `GridSubdivPrior v2` (`15,172` params, `57.2 KB`, `24D` beat snap/collision/IOI/exclusive-tuplet features, `dilations=(1,2,4,8,16)`, `90.77%` Val, empty-beat potentials zeroed).
+3. **`engine/conductor/GridViterbiDP.py`**: Solves exact 4-state Viterbi DP across `{"1/16", "1/12", "1/24", "1/32"}` (`divisionsPerQuarter = 24`, steps `{6, 8, 4, 3}`) fusing `GridGateRules`, `NeuralGridPrior` potentials, Populis anchors, and **bilateral cross-hand subdivision synchrony coupling** (`_computeCrossHandSyncBonus`, `rhoSync >= 0.65 -> -0.028`, `0.0` on true polyrhythms, `P4D-15`).
 
-| Grid State | Division Step (`div`) | Musical Meaning | Complexity Prior |
-|---|---:|---|---|
-| `1/16` | `6` | Standard duple 16th-note grid | Baseline (`0.0`) |
-| `1/12` | `8` | Triplet 8th-note grid (3 per quarter) | Mild penalty |
-| `1/24` | `4` | Sextuplet 16th-note grid (6 per quarter) | Density-gated |
-| `1/32` | `3` | Virtuoso 32nd-note subdivision | Density-gated + `dpComplexityPenalty` |
+## Mathematical Formulations & Subdivision Grid Viterbi DP + Track-2 `T4` `GridSubdivPrior v2`
 
-## Objective Formulation
-
-For bar $m$ and candidate grid $g \in \{\text{1/16}, \text{1/12}, \text{1/24}, \text{1/32}\}$:
+`GridViterbiDP.py`, `GridGateRules.py`, and `NeuralGridPrior.py` select the optimal per-beat rhythmic grid `g_b in {1/16, 1/12, 1/24, 1/32}` (`divisionsPerQuarter = 24`, steps `{6, 8, 4, 3}`) by minimizing **snap RMSE**, **density-gated complexity**, **cross-hand synchrony**, **switch penalty**, and **neural log-prior**:
 
 $$
-J(m, g) = \text{SnapRMSE}(m, g) + \lambda_{\text{complex}}(g) + \min_{g'} \left[ J(m-1, g') + \lambda_{\text{switch}} \cdot \mathbb{I}[g \neq g'] \right]
+E(g_{1:B}) = \sum_{b=1}^{B} \left[ \text{SnapRMSE}(b, g_b) + C_{\text{gate}}(b, g_b) + B_{\text{sync}}(b, g_b) - \lambda_{\text{NN}} \ln p_{\text{TCN}}(g_b \mid X_b) + \lambda_{\text{sw}} \mathbb{1}[g_b \neq g_{b-1}] \right]
 $$
 
-where `dpSwitchPenalty = 0.025` prevents jittery bar-by-bar oscillation between duple and tuple grids, and Populis thematic motif anchors (`populisPreferredGrids`) reinforce consistent rhythmic notation across recapitulated phrases.
-
-## Mathematical Formulations & Subdivision Grid Viterbi DP
-
-`GridViterbiDP.py` selects the **optimal per-beat rhythmic grid** `g_b in {1/4, 1/8, 1/12, 1/16, 1/24, 1/32}` (binary vs triplet/sextuplet) by minimizing **timing snap error** plus **subdivision complexity** and **grid-switching penalty**:
+- **Bilateral Cross-Hand Subdivision Synchrony Coupling (`GridViterbiDP._computeCrossHandSyncBonus`, `P4D-15`)**: Computes the fraction `rho_sync` of the sparser hand's attacks falling within `+-0.22 * slotDur` of the denser partner hand's locked grid (`1/24`, `1/12`, or `1/16`) with exclusive-tuplet verification:
 
 $$
-E(g_{1:B}) = \sum_{b=1}^{B} \left[ \sum_{n \in b} \left(\frac{t_n - Q_{g_b}(t_n)}{\Delta_b}\right)^2 + \lambda_{\text{comp}} C(g_b) + \lambda_{\text{sw}} \mathbb{1}[g_b \neq g_{b-1}] \right]
+B_{\text{sync}}(b, g) = \begin{cases} -0.028 & g = g_{\text{partner}} \;\land\; \rho_{\text{sync}} \ge 0.65 \;\land\; \text{exclusiveTupletSync}(b, g) \\ 0.0 & \text{otherwise (preserves true 3:4 / 2:3 polyrhythms!)} \end{cases}
 $$
 
-- **Tuplet Preservation**: Explicit `1/12` (triplet) and `1/24` (sextuplet) states prevent virtuoso Chopin/Liszt sextuplets from collapsing onto ragged `1/16` grids.
+- **Shift-Invariant Relative-IOI Triplet & Neighbor-Binary Context Guard (`GridGateRules.py`, `P4D-13`)**: Evaluates triplet beat regularity via relative inter-onset ratios (invariant to rubato onset shift) while rejecting false `3:2` beats sitting on binary `{0, 0.25, 0.50, 0.75}` slots inside neighboring `4x16th` bars; offset-centered uniform subdivision veto (`1.65x`) blocks gap-collapse artifacts.
+- **Track-2 `T4` `GridSubdivPrior v2` Folded-BN Dilated-TCN (`NeuralGridPrior.py`, `15,204` params, `90.77%` Val)**: Processes `[B, 24]` tempo-aware snap-error, collision-rate, IOI, and exclusive `{3, 6, 8}` tuplet-hit features across `5` dilated blocks `d in (1, 2, 4, 8, 16)` in pure NumPy.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `4` module(s) (`GridGateRules.py, GridViterbiDP.py, NeuralGridPrior.py, __init__.py`)
-- **Graphify Community Membership**: `Community 16`, `Community 63`, `Community 65`, `Community 140`, `Community 159`
+- **Graphify Community Membership**: `Community 16`, `Community 65`, `Community 140`, `Community 159`
 - **Live AST Footprint**: `59` Graphify symbol nodes, `491` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

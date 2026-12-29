@@ -25,7 +25,7 @@ Using `divisionsPerQuarter = 24` (`96` divisions per `4/4` measure) gives exact 
 
 ## Mathematical Formulations & Exact Greedy-Exact Duration Decomposition
 
-`DurationDecomposer.py` decomposes any positive integer division count `D > 0` into a **minimal sequence of valid MusicXML notehead durations** `\{d_1, \dots, d_k\}` (including dotted notes and exact tuplet ratios `a : b`):
+`DurationDecomposer.py` decomposes any positive integer division count `D > 0` into a **minimal sequence of valid MusicXML notehead durations** `\{d_1, \dots, d_k\}` (including dotted durations, midpoint barline splits, half-beat triplet spans, and exact tuplet ratios `a : b`):
 
 $$
 D = \sum_{j=1}^{k} d_j, \qquad d_j \in \mathcal{D}_{\text{valid}}(\texttt{divisions}) \implies \text{exact visual sum with } 0 \text{ rounding error}

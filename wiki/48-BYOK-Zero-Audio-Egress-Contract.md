@@ -1,35 +1,14 @@
-# 48. BYOK Zero-Audio-Egress Contract & Stateless HTTPS Client
+# 48. [Archived] BYOK Zero-Audio-Egress Contract
 
-> Strict symbolic-only serialization (`Prompts.py`) and direct stateless HTTPS client (`LLMClient.py`) for DeepSeek, OpenAI, Gemini, Anthropic, and generic endpoints.
+> **Archived Reference Specification (`0` active modules in `engine/refiner/`)**: `engine/refiner/LLMClient.py` and `engine/refiner/Prompts.py` were removed from the active local CPU recovery pipeline during Track-A architecture purification. This page preserves the non-negotiable privacy contract if an optional symbolic musicologist is ever re-enabled.
 
 ## Hard Zero-Audio-Egress Security Boundary
 
-Stage 3C (BYOK Symbolic Musicologist) is **100% optional** (`--byok`) and enforces a hard programmatic firewall before every network call:
+Any future optional `--byok` symbolic client MUST serialize **strictly compact symbolic JSON** for high-residual flagged bars only and enforce `assertZeroAudioEgress` (blocking all raw PCM, spectrograms, audio paths, or binary payloads) before making direct HTTPS requests using local `.env` API keys (never logged or committed).
 
-```mermaid
-flowchart LR
-  G["CandidateNoteGraph + Flagged Bars + Eigen/DNA Context"] --> SER["buildSymbolicRefinerPayload (symbolic JSON only)"]
-  SER --> FW["assertZeroAudioEgress (recursive key + size + binary guard)"]
-  FW -- Rejects PCM/WAV/CQT/bytes --> ERR["ValueError: Audio egress blocked"]
-  FW -- Clean symbolic JSON --> HTTP["httpx.Client direct HTTPS (local .env key)"]
-  HTTP --> VAL["Pydantic SymbolicPatchSet strict schema validation + JSON repair"]
-```
+## Mathematical Formulations & Archived Zero-Audio-Egress Contract
 
-### Supported Providers (`LLMClient.py`)
-
-| Provider Key | Environment Variable(s) | Default Endpoint |
-|---|---|---|
-| `deepseek` | `DEEPSEEK_API_KEY` | `https://api.deepseek.com/chat/completions` |
-| `openai` | `OPENAI_API_KEY` | `https://api.openai.com/v1/chat/completions` |
-| `gemini` | `GEMINI_API_KEY` | Google Generative Language REST endpoint |
-| `anthropic` | `ANTHROPIC_API_KEY` | `https://api.anthropic.com/v1/messages` |
-| `generic` | `BYOK_API_KEY` + `BYOK_BASE_URL` (+ optional `BYOK_MODEL`) | Any OpenAI-compatible local/remote server |
-
-API keys are read strictly from local process environment or `.env` (`.gitignore`d) and are never logged, persisted to receipts, or transmitted anywhere except the chosen provider's HTTPS authorization header.
-
-## Mathematical Formulations & Zero-Audio-Egress Privacy Boundary
-
-`LLMClient.py` and `Prompts.py` enforce a **strict information-theoretic firewall**: only compact symbolic JSON (`payload_sym`) for **high-residual flagged bars** (`r_m >= tau_flag`) crosses HTTPS directly to the user's chosen provider (`OpenAI`, `Gemini`, `Anthropic`, `DeepSeek`):
+> **Archived Reference Specification (`0` active modules in `engine/refiner/`)**: `engine/refiner/` (`LLMClient.py`, `Prompts.py`, `PatchApplier.py`) was cleanly removed from the active Track-A CPU recovery path during the `BugsCleansing` / `Track1Track2` architecture consolidation. Any future optional symbolic musicologist re-introduction MUST obey this hard information-theoretic egress invariant:
 
 $$
 \text{Egress}(G, y_{\text{obs}}) = \text{JSON}\big(\{m \mid r_m \ge \tau_{\text{flag}}\}\big), \qquad I(\text{Egress};\; y_{\text{raw}}) = 0 \text{ bytes transmitted}
@@ -37,22 +16,22 @@ $$
 
 ## Graphify Tree Observability
 
-This engineering reference page governs the **global SaveMyMusic codebase tree** tracked by **Graphify** (`9126` AST nodes, `33827` directed edges, `201` Leiden communities, **`0` circular imports**).
+This engineering reference page governs the **global SaveMyMusic codebase tree** tracked by **Graphify** (`9128` AST nodes, `33827` directed edges, `204` Leiden communities, **`0` circular imports**).
 
 ### Top-10 Architectural God Nodes (Live Graphify Centrality)
 
 | Rank | Symbol | Owning Module | Community | Edges | Owning Wiki Page |
 |---:|---|---|---|---:|---|
-| `1` | `NoteEvent` | `engine/Schema.py` (`L136`) | `Community 6` | `1145` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `2` | `CandidateNoteGraph` | `engine/Schema.py` (`L304`) | `Community 69` | `710` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `1` | `NoteEvent` | `engine/Schema.py` (`L136`) | `Community 6` | `1142` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `2` | `CandidateNoteGraph` | `engine/Schema.py` (`L304`) | `Community 75` | `710` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `3` | `CQTConfig` | `engine/Config.py` (`L209`) | `Community 17` | `450` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `4` | `InstrumentationPreset` | `engine/Schema.py` (`L56`) | `Community 57` | `384` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `5` | `loadPreset()` | `engine/Config.py` (`L193`) | `Community 16` | `375` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `6` | `engine/Schema.py` | `engine/Schema.py` (`L1`) | `Community 68` | `310` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `4` | `InstrumentationPreset` | `engine/Schema.py` (`L56`) | `Community 8` | `384` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `5` | `loadPreset()` | `engine/Config.py` (`L193`) | `Community 68` | `375` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `6` | `engine/Schema.py` | `engine/Schema.py` (`L1`) | `Community 105` | `310` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `7` | `Config.py` | `engine/Config.py` (`L1`) | `Community 68` | `215` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `8` | `DeTailStore` | `engine/calibration/DeTailStore.py` (`L45`) | `Community 218` | `188` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `8` | `DeTailStore` | `engine/calibration/DeTailStore.py` (`L45`) | `Community 40` | `188` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `9` | `HallAcousticProfile` | `engine/ingress/HallReverb.py` (`L18`) | `Community 12` | `170` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
-| `10` | `EngineConfig` | `engine/Config.py` (`L402`) | `Community 134` | `151` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `10` | `EngineConfig` | `engine/Config.py` (`L402`) | `Community 37` | `151` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 
 ---
 

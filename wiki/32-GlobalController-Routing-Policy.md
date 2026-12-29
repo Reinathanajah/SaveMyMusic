@@ -1,46 +1,32 @@
-# 32. GlobalController & 4-Tier x 5-Archetype Routing Policy
+# 32. GlobalController, Routing Policy, Symbolic Lexicon & Voicing Shaper
 
-> Self-aware feature routing (`RoutingPolicy.py`) and unified global phrase/tempo/sphere/Populis orchestration (`GlobalController.py`).
+> Adaptive feature routing (`RoutingPolicy.py`), 42-entry ABRSM expressive catalog & Lagrangian DP (`SymbolicCatalog.py`, `SymbolicLexicon.py`), melody voicing (`VoicingVelocityShaper.py`), and unified global orchestration (`GlobalController.py`).
 
-## Why Adaptive Routing Matters
+## Five-Module Global Control Stack
 
-Not every musical feature applies equally to every recording. For example, Circle-2 same-family dynamic promotion helps a 4-part string quartet blend, but would destroy solo piano RH/LH voicing contrast; similarly, LSQ multi-track gain solving is essential for NMF-separated stems but unnecessary on single-instrument solo piano.
+1. **`engine/conductor/RoutingPolicy.py`**: Emits deterministic `FeatureRoutingPlan` classifying instrument archetypes (`hammered_plucked_poly`, `bowed_string`, etc.) and ensemble tiers (`tier_1a_solo_melodic` .. `tier_3_orchestra`) so LSQ mixing, pedal demudding, and Circle-2 promotion activate strictly where acoustically valid.
+2. **`engine/conductor/GlobalController.py`**: Coordinates `TempoWaveSmoother`, `SphereManifold`, `SphereHairpinBuilder`, `PopulisConsensus`, `VoicingVelocityShaper`, and `RMSGainCalibrator` over canonical `BarGridSSOT` measure bounds.
+3. **`engine/SymbolicCatalog.py` & `engine/conductor/SymbolicLexicon.py`**: Maintain the 42-entry ABRSM expressive character/tempo catalog and run Wave-10a O(1) prefix-sum regime DP with Lagrangian span bisection (`_bisectLagrangianBeta`, zero `-11.5 dB` re-centering, multi-bar `cresc.`/`dim.` synchronization, `P4D-12`).
+4. **`engine/conductor/VoicingVelocityShaper.py`**: Flags top melodic chord voices and applies bounded voicing deltas coupled with mixer gains (replacing deleted `SphereVelocityShaper.py`).
 
-## 4-Tier x 5-Archetype Routing Matrix (`RoutingPolicy.py`)
+## Mathematical Formulations & Routing Policy, 42-Entry Symbolic Lexicon & Voicing Shaper
 
-`planFeatureRouting` inspects the preset, audio duration, hall RT60, tuning deviation, and neural backend availability to emit a deterministic, auditable `FeatureRoutingPlan`:
+`GlobalController.py`, `RoutingPolicy.py`, `SymbolicCatalog.py`, `SymbolicLexicon.py`, and `VoicingVelocityShaper.py` govern adaptive feature routing, expressive character words, and melody voicing:
 
-- **5 Acoustic/Ensemble Archetypes**: `solo_piano_dry`, `solo_piano_concert_hall`, `chamber_acoustic`, `orchestra_neural`, `orchestra_nmf`.
-- **4 Feature Tiers**:
-  - **Tier 1 (Always-On Core)**: Unwrapped concert tuning, DP beat/tempo tracking, key HMM, zero-loss DP quantization, beaming.
-  - **Tier 2 (Acoustic-Gated)**: Hall RT60 operator & pedal demudding (activated when `hallRt60Sec >= 0.45 s`).
-  - **Tier 3 (Ensemble-Gated)**: Circle-2 family promotion & SciPy LSQ mixer (activated strictly for multi-instrument presets).
-  - **Tier 4 (Closed-Loop Refinement)**: Hybrid RopeTree-DNA loop, Dual-Entity 3D Sphere hairpins, Populis thematic consensus, F25 closed-loop dry-WAV RMS calibration, and optional BYOK patching.
-
-## GlobalController Execution (`GlobalController.py`)
-
-`runGlobalController` coordinates five extracted specialist submodules:
-1. `TempoWaveSmoother.py`: Beat-level tempo & energy waves plus MuseSounds inverse dynamics calibration.
-2. `SphereManifold.py` + `SphereVelocityShaper.py`: 3D emotional trajectory on $S^2 \times \mathbb{R}_+$ and per-note velocity shaping.
-3. `SphereHairpinBuilder.py`: Dual-entity visible (`Sphere_Print`) + hidden (`Sphere_Perform`) hairpin geometry.
-4. `PopulisConsensus.py`: Thematic motif consistency across repeated sections.
-5. `RMSGainCalibrator.py`: Closed-loop MuseScore 4 dry-WAV envelope alignment (`F25`).
-
-## Mathematical Formulations & Per-Bar Routing Policy
-
-`GlobalController.py` and `RoutingPolicy.py` compute a **composite per-bar health score** `Q_m` combining **CQT spectral residual** `r_m`, **polyphonic density** `rho_m`, and **anomalous onset conflict** `c_m` to classify each measure into `CLEAN`, `REFINE_INNER`, or `REFINE_OUTER_MS4`:
+- **Adaptive Feature Routing (`RoutingPolicy.py`)**: Maps `(preset, durationSec, hallRt60Sec, archetype)` to a deterministic `FeatureRoutingPlan` controlling ensemble tier (`tier_1a_solo_melodic`, `tier_1b_solo_polyphonic`, `tier_2_chamber`, `tier_3_orchestra`), LSQ mixer, pedal demudding, and Circle-2 promotion.
+- **42-Entry Multi-Axis Continuous ABRSM Character DP + Lagrangian Span Bisection (`SymbolicCatalog.py` + `SymbolicLexicon.py`, `P4D-12`)**: Purges legacy `-11.5 dB` re-centering (so quiet `pp` Satie stays *dolce*/*tranquillo*, never *con fuoco*!) and partitions the score into expressive character regimes using exact `O(1)` prefix-sum variance + weighted archetype distance with bisected Lagrangian span penalty `betaSpan` (no `[:k]` truncation!):
 
 $$
-Q_m = w_r (1 - r_m) + w_d \, \sigma(-\rho_m) + w_c (1 - c_m), \qquad \text{route}(m) = \begin{cases} \texttt{FREEZE} & r_m < \tau_{\text{clean}} \\ \texttt{INNER\_BUS} & \tau_{\text{clean}} \le r_m < \tau_{\text{outer}} \\ \texttt{OUTER\_MS4} & r_m \ge \tau_{\text{outer}} \end{cases}
+\text{Cost}(r, m) = \sum_{j=1}^{d} w_j \, \text{Var}_{[r, m)}(z_j) + (m - r)\min_{k}\!\left(\sum_{j=1}^{d} w_j (\bar{z}_{[r,m),j} - \mu_{k,j})^2 + B_{\text{era}}(k)\right) + \beta_{\text{span}} \cdot \mathbb{1}\big[r \notin \mathcal{B}_{\text{break}}\big]
 $$
 
-- **Zero-Regression Freeze**: Bars classified as `FREEZE` are **locked immutable** so refining dirty bars never degrades already-clean passages.
+- **Top-Voice Projection (`VoicingVelocityShaper.py`)**: Flags upper-register chord melody voices (`_flagTopVoiceNotes`) and applies bounded positive voicing delta `Delta_voice` relative to mixer-scaled accompaniment velocities.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `5` module(s) (`SymbolicCatalog.py, GlobalController.py, RoutingPolicy.py, SymbolicLexicon.py, VoicingVelocityShaper.py`)
-- **Graphify Community Membership**: `Community 15`, `Community 24`, `Community 81`, `Community 119`, `Community 166`
+- **Graphify Community Membership**: `Community 15`, `Community 37`, `Community 54`, `Community 81`, `Community 119`, `Community 139`, `Community 147`
 - **Live AST Footprint**: `77` Graphify symbol nodes, `805` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -174,7 +160,7 @@ flowchart LR
 | `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `444` | `13` | `C119` | `252` | `0` | `1` | `1` / `12` |
 | `engine/conductor/RoutingPolicy.py` | `engine.conductor.RoutingPolicy` | `423` | `12` | `C81` | `179` | `11` | `1` | `2` / `14` |
 | `engine/conductor/SymbolicLexicon.py` | `engine.conductor.SymbolicLexicon` | `497` | `15` | `C15` | `206` | `3` | `2` | `3` / `17` |
-| `engine/conductor/VoicingVelocityShaper.py` | `engine.conductor.VoicingVelocityShaper` | `191` | `15` | `C119` | `84` | `0` | `0` | `0` / `9` |
+| `engine/conductor/VoicingVelocityShaper.py` | `engine.conductor.VoicingVelocityShaper` | `191` | `15` | `C54` | `84` | `0` | `0` | `0` / `9` |
 
 ### `engine/SymbolicCatalog.py`
 

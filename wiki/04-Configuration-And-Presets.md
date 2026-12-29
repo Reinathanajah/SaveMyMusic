@@ -1,30 +1,29 @@
 # 04. Configuration & Instrumentation Presets
 
-> Typed Pydantic configuration hierarchy in `engine/Config.py` and instrumentation presets in `data/instrumentation_presets/`.
+> Typed Pydantic configuration hierarchy in `engine/Config.py` (`264`-bin `A0..C8` CQT lattice) and instrumentation presets in `data/instrumentation_presets/`.
 
 ## Configuration Hierarchy
 
-`EngineConfig` composes nine specialized `CamelModel` sub-configurations so every subsystem exposes explicit, validated numeric thresholds with zero hidden globals:
+`EngineConfig` composes specialized `CamelModel` sub-configurations so every subsystem exposes explicit, validated numeric thresholds with zero hidden globals:
 
 ```mermaid
 flowchart LR
-  EC["EngineConfig"] --> CQT["CQTConfig (44.1kHz, 36 bpo, 7 oct)"]
+  EC["EngineConfig"] --> CQT["CQTConfig (44.1kHz, 36 bpo, 264 bins A0..C8)"]
   EC --> STR["StructureConfig (silence, BPM bounds)"]
   EC --> CAL["CalibrationConfig (probe BPM, dynamic, codec)"]
   EC --> NMF["NMFConfig (L1 sparsity, polyphony, floors)"]
   EC --> ROP["RopeTreeConfig (slice bars, density gates, beam)"]
   EC --> SYN["SynthesisConfig (dynamics, LSQ ridge, FSM ratios)"]
   EC --> CND["ConductorConfig (R-Tree radius, DP grid penalties)"]
-  EC --> REF["RefinerConfig (BYOK provider, timeout, flagged bars)"]
-  EC --> DNA["DNAUniverseConfig (.smmdna path, vEB radius, topK)"]
-  EC --> EXP["ExportConfig (24 divs/quarter, acoustic baseline)"]
+  EC --> DNA["DNAUniverseConfig (.smmdna path, CSR-IVF topK)"]
+  EC --> EXP["ExportConfig (24 divs/quarter, acoustic layer, Urtext flag)"]
 ```
 
 ## Tool Path Discovery
 
 - `resolveMusescorePath`: Checks explicit CLI override, `MUSESCORE4_PATH` env var, local `.env`, `PATH`, and standard Windows/macOS/Linux installation directories.
 - `resolveFfmpegPath` & `resolveFfprobePath`: Resolves `ffmpeg` and sibling `ffprobe` executables identically.
-- `_loadDotenv`: Lightweight zero-dependency `.env` parser used strictly for local executable paths and optional BYOK keys (never committed to Git).
+- `_loadDotenv`: Lightweight zero-dependency `.env` parser used strictly for local executable paths (never committed to Git).
 
 ## Built-In Instrumentation Presets
 
@@ -32,29 +31,29 @@ Located under `data/instrumentation_presets/`:
 
 | Preset File | Instruments | MIDI Pitch Span | Primary Frontend |
 |---|---|---|---|
-| `solo_piano.json` | `piano_rh` (G2), `piano_lh` (F4) | 21..108 (full 88-key) | Transkun V2 Semi-CRF + Beam-Viterbi Hand Splitter |
-| `chamber_strings.json` | `violin`, `viola`, `cello`, `contrabass` | 28..93 | Calibrated CQT-NMF / YourMT3+ MoE |
-| `full_orchestra.json` | Strings, Woodwinds, Brass, Timpani/Percussion | 24..103 | YourMT3+ MoE + Calibrated CQT-NMF + RopeTree |
+| `solo_piano.json` | `piano_rh` (G2), `piano_lh` (F4) | `21..108` (full 88-key `A0..C8`) | Transkun V2 Semi-CRF + `PianoHandPrior v2.1` Viterbi DP |
+| `chamber_strings.json` | `violin`, `viola`, `cello`, `contrabass` | `28..93` | YourMT3+ MoE (`b80_ps2`) / Calibrated 264-bin CQT-NMF |
+| `full_orchestra.json` | Strings, Woodwinds, Brass, Timpani/Percussion | `24..103` | YourMT3+ MoE (`b80_ps2`) + Calibrated CQT-NMF + RopeTree |
 
-## Mathematical Formulations & Frequency Grid Geometry
+## Mathematical Formulations & Full 88-Key Frequency Grid Geometry
 
-`CQTConfig` anchors the **canonical logarithmic frequency lattice** shared by `CQTNMF.py`, `DeTailStore.py`, `HotSpectralDB.py`, and `ResidualEvaluator.py`. For bin index `k` in `[0, nBins - 1]` (`nBins = 252`, `binsPerOctave = 36`, `fminMidi = 24`):
-
-$$
-f_k = f_{\min} \cdot 2^{k / B}, \qquad f_{\min} = 440 \cdot 2^{(24 - 69)/12} \approx 32.703\,\text{Hz}, \qquad B = 36
-$$
-
-- **Time-Resolution Hop**: With `sampleRate = 44100` and `hopLength = 512`, each **spectral frame step** `dtFrame` equals:
+`CQTConfig` anchors the **canonical logarithmic frequency lattice** shared across `CQTNMF.py`, `DeTailStore.py`, `HotSpectralDB.py`, `BusPhysics.py`, and `ResidualEvaluator.py`. For bin index `k` in `[0, nBins - 1]` (`nBins = 264`, `binsPerOctave = 36`, `fminMidi = 21` = `A0` through `C8`, `3` bins/semitone):
 
 $$
-\Delta t_{\text{frame}} = \frac{\texttt{hopLength}}{\texttt{sampleRate}} = \frac{512}{44100} \approx 11.610\,\text{ms}
+f_k = f_{\min} \cdot 2^{k / B}, \qquad f_{\min} = 440 \cdot 2^{(21 - 69)/12} = 27.500\,\text{Hz}, \qquad B = 36, \qquad k \in \{0, \dots, 263\}
+$$
+
+- **Multi-Clock Time-Resolution Hops**: With `sampleRate = 44100`, CQT frame step `dtCqt`, `HotSpectralDB` 3-band Gabor micro-hop `dtMicro`, and `Transkun V2` frame hop `dtTk` form an exact **`1 : 2 : 4` harmonic clock hierarchy**:
+
+$$
+\Delta t_{\text{micro}} = \frac{256}{44100} \approx 5.805\,\text{ms}, \qquad \Delta t_{\text{CQT}} = \frac{512}{44100} \approx 11.610\,\text{ms}, \qquad \Delta t_{\text{Transkun}} = \frac{1024}{44100} \approx 23.220\,\text{ms}
 $$
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Config.py`)
-- **Graphify Community Membership**: `Community 9`, `Community 16`, `Community 17`, `Community 18`, `Community 19`, `Community 29`, `Community 46`, `Community 68`, `Community 98`, `Community 134`
+- **Graphify Community Membership**: `Community 4`, `Community 17`, `Community 18`, `Community 29`, `Community 37`, `Community 46`, `Community 68`, `Community 98`, `Community 126`, `Community 134`, `Community 188`, `Community 193`
 - **Live AST Footprint**: `35` Graphify symbol nodes, `1877` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -157,7 +156,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Config.py` | `engine.Config` | `461` | `13` | `C134` | `1877` | `6` | `11` | `4` / `5` |
+| `engine/Config.py` | `engine.Config` | `461` | `13` | `C37` | `1877` | `6` | `11` | `4` / `5` |
 
 ### `engine/Config.py`
 

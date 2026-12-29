@@ -18,21 +18,22 @@ where Beat 1 (`phase == 0`) rewards strong bass-register harmonic changes and ba
 - `trackDynamicBeatsAndTempo`: Full 4-stage pipeline (`OnsetEnvelopes -> TempogramViterbi -> BeatDPTracker -> MeterTempoMap`) returning `DynamicBeatResult`.
 - `mapTimeToFractionalBeat`: Piecewise-linear interpolation mapping any continuous timestamp `t_sec` onto fractional musical beats `b` (anchored strictly to the tracked dynamic beat array `beatTimesSec`, with monotonic extrapolation beyond the first/last beat).
 
-## Mathematical Formulations & Bar-Phase Rubato Beat DP
+## Mathematical Formulations & 4-State Bar-Phase Motor-Lock Beat DP
 
-`BeatDPTracker.py` and `BeatTracker.py` solve **Ellis-style dynamic programming with phase-locked bar priors**, maximizing cumulative **onset alignment** minus **quadratic log-period rubato penalty** relative to the local target beat period `tauStar(t)`:
+`BeatDPTracker.py` and `BeatTracker.py` solve **4-state bar-phase dynamic programming**, maximizing cumulative onset alignment minus quadratic log-period rubato penalty relative to local target period `tauStar(t)`:
 
 $$
-V(t) = O_{\text{hyb}}[t] + \max_{\tau \in [\tau_{\min}, \tau_{\max}]} \left\{ V(t - \tau) - \alpha_{\text{rubato}} \left( \ln \frac{\tau}{\tau^*(t)} \right)^2 + \beta_{\text{phase}} \Phi_{\text{bar}}(t) \right\}
+V(t, \phi) = O_{\text{hyb}}[t] + \max_{\tau \in [\tau_{\min}, \tau_{\max}]} \left\{ V\big(t - \tau,\, (\phi - 1)\bmod M\big) - \alpha_{\text{rubato}}(\phi) \left( \ln \frac{\tau}{\tau^*(t)} \right)^2 + \beta_{\text{phase}} \Phi_{\text{bar}}(t, \phi) - \lambda_{\text{sub}} \Delta N_{\text{sub}}(t, \tau) \right\}
 $$
 
-- **Structural Bass Phase-Lock**: Low-register bass attacks (`midiPitch <= 52`) inject positive **downbeat phase bonus** `Phi_bar(t)` so expressive concert rubato (Kissin / Volodos) stays phase-locked to authentic barlines.
+- **Motor-Lock Tightening (`P4D-06`)**: Inside continuous motor passages (`not isSparseCadence` and `M >= 4`), `tightSlowBar/Mid >= 0.75 * tightFast` combined with soft adjacent subdivision-count consistency `lambda_sub * Delta N_sub` prevents 5 real motor beats from compressing into 4 beats (eliminating false BPM plunges while leaving sparse rubato cadences free).
+- **Relative Tail Applause Cutoff (`BeatTracker.py`)**: Trims post-concert applause bursts via relative inter-onset gap ratio (`_isRelativeApplauseGap`) before barline finalization.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `2` module(s) (`BeatDPTracker.py, BeatTracker.py`)
-- **Graphify Community Membership**: `Community 16`, `Community 41`, `Community 131`, `Community 176`
+- **Graphify Community Membership**: `Community 23`, `Community 41`, `Community 176`
 - **Live AST Footprint**: `48` Graphify symbol nodes, `483` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

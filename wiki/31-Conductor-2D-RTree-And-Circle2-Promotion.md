@@ -20,19 +20,19 @@ flowchart LR
 
 ## Mathematical Formulations & Dual-Circle 2D Spatial R-Tree
 
-`RTree2D.py` and `ConductorPass.py` index every musical event as a **2D minimum bounding rectangle** `R_i = ([t_start, t_end], [instIdx, instIdx])` enabling `$O(\log N + k)$` spatiotemporal neighborhood queries:
+`RTree2D.py` and `ConductorPass.py` index every musical event as a **2D minimum bounding rectangle** `R_i = ([t_start, t_end], [instIdx, instIdx])` via STR bulk-packing, enabling `$O(\log N + k)$` spatiotemporal neighborhood queries:
 
 $$
 \mathcal{N}_{\text{C2}}(e) = \Big\{ e' \;\Big|\; |t_{e'} - t_e| \le \Delta t_{\text{win}} \;\land\; \text{family}(e') = \text{family}(e) \Big\}
 $$
 
-- **Circle-2 Same-Family Promotion**: Consolidates local dynamic slopes into `<wedge type="crescendo|diminuendo">` hairpins and promotes **unanimous family dynamic shifts** across strings, woodwinds, and brass.
+- **Circle-2 Same-Family Promotion**: Consolidates local dynamic slopes into `<wedge>` hairpins and promotes unanimous family dynamic shifts across multi-instrument strings, woodwinds, and brass (bypassed on solo piano to protect RH/LH voicing contrast).
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`ConductorPass.py, RTree2D.py`)
-- **Graphify Community Membership**: `Community 16`, `Community 126`, `Community 148`, `Community 150`, `Community 166`, `Community 184`
+- **Graphify Community Membership**: `Community 126`, `Community 150`, `Community 166`
 - **Live AST Footprint**: `47` Graphify symbol nodes, `406` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -90,7 +90,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/conductor/ConductorPass.py` | `engine.conductor.ConductorPass` | `548` | `15` | `C126` | `241` | `3` | `2` | `1` / `20` |
-| `engine/conductor/RTree2D.py` | `engine.conductor.RTree2D` | `305` | `11` | `C150` | `165` | `1` | `4` | `1` / `1` |
+| `engine/conductor/RTree2D.py` | `engine.conductor.RTree2D` | `305` | `11` | `C126` | `165` | `1` | `4` | `1` / `1` |
 
 ### `engine/conductor/ConductorPass.py`
 

@@ -1,37 +1,35 @@
-# 21. Piano Hand Splitter (Beam-Viterbi DP)
+# 21. Piano Hand Splitter (Beam-Viterbi DP + `PianoHandPrior v2.1`)
 
-> Anatomical two-hand separation for 88-key solo piano in `PianoHandSplitter.py`.
+> Anatomical two-hand separation combining exact biomechanical Viterbi DP (`PianoHandSplitter.py`, `HandAnatomyCosts.py`) with the pure-NumPy dilated-TCN `PianoHandPrior v2.1` edge head (`NeuralHandPrior.py`).
 
-## Ergonomic Hand Separation Problem
+## Three-Module Ergonomic + Neural Architecture
 
-A fixed split point (such as Middle C `MIDI 60`) fails catastrophically on virtuoso piano repertoire where the right hand descends into the bass clef or the left hand crosses over into treble arpeggios. `engine/spectral/PianoHandSplitter.py` solves RH/LH assignment as a **Beam-Viterbi Dynamic Program** over simultaneous onset clusters.
+1. **`engine/spectral/HandAnatomyCosts.py`**: Evaluates exact ergonomic hand-span costs, voice-leading leaps, register crossover penalties, two-hand middle-register streaming parity (`P4D-19`), and initial velocity-to-dynamic mapping.
+2. **`engine/spectral/NeuralHandPrior.py` (Track-2 `T2` Edge Head)**: Runs pure-NumPy folded-BN Dilated-TCN `PianoHandPrior v2.1` (`34,497` params, `130 KB`, `24D` cluster/polyphony/phrase/register features, `dilations=(1,2,4,8,16,32,64)`, `94.86%` Aug/Duet Val) gated by Jeffreys Bayes Factor (`ln 3`) and clamped to `[0.02, 0.98]`.
+3. **`engine/spectral/PianoHandSplitter.py`**: Runs Beam-Viterbi DP fusing `HandAnatomyCosts`, `NeuralHandPrior` unary log-priors, `OrchestrationPrior` (`R3`), `_intraChordReleaseDivCost`, and `_sustainedNeuralLhEntryMask` (curing empty-LH high-treble codas without introducing single-note dip swaps).
 
-## Cost Model (`_handPartitionCost`)
+## Mathematical Formulations & Biomechanical Viterbi DP + Track-2 `T2` `PianoHandPrior v2.1`
 
-At each onset cluster $C_t$, candidate partitions $(R_t, L_t)$ are scored against previous hand states $(R_{t-1}, L_{t-1})$ using four ergonomic and musical terms:
-
-1. **Anatomical Span Cost**: Strongly penalizes any single hand span exceeding a comfortable 10th (`16` semitones) and forbids impossible chords exceeding `19` semitones unless forced.
-2. **Voice-Leading Continuity**: Rewards smooth hand-centroid motion from $t-1 \to t$, keeping rapid arpeggio cascades (such as *Winter Wind* right-hand chromatic sextuplets) locked to one hand even when sweeping below C4.
-3. **Hand-Crossing & Register Prior**: Mildly prefers `mean(R_t) >= mean(L_t)` and anchors bass octaves (`<= MIDI 48`) to `piano_lh` and high treble (`>= MIDI 76`) to `piano_rh`.
-4. **Velocity & Dynamic Seeding (`_velocityToInitialDynamic`)**: Initializes per-note dynamic marks cleanly from raw Transkun velocities before GlobalController phrase shaping.
-
-Verified in `tests/test_sprint7_hand_articulation_populis_key.py` on both synthetic RH/LH crossover cascades and real Chopin *Winter Wind* (`hand_split_accuracy > 96%`).
-
-## Mathematical Formulations & Two-Hand Biomechanical Viterbi DP
-
-`PianoHandSplitter.py` assigns every piano note `n_i` (`midiPitch = p_i`, `onsetSec = t_i`) to `hand in {LH, RH}` by minimizing **biomechanical stretch cost**, **register crossover penalty**, and **voice-continuity jumps** via **Viterbi dynamic programming**:
+`PianoHandSplitter.py` and `HandAnatomyCosts.py` assign every piano note `n_i` (`midiPitch = p_i`, `onsetSec = t_i`) to `hand in {LH, RH}` by minimizing **biomechanical stretch**, **register crossover**, **streaming parity**, and **calibrated neural log-prior costs** via Beam-Viterbi DP:
 
 $$
-J(h_{1:N}) = \sum_{i=1}^{N} \Big[ C_{\text{reg}}(p_i, h_i) + C_{\text{span}}(p_i, \mathcal{A}_{h_i}(t_i)) + \lambda_{\text{jump}} |p_i - p_{\text{prev}}(h_i)| \cdot e^{-\Delta t_i / \tau_h} \Big]
+J(h_{1:N}) = \sum_{i=1}^{N} \Big[ C_{\text{reg}}(p_i, h_i) + C_{\text{span}}(p_i, \mathcal{A}_{h_i}(t_i)) + C_{\text{stream}}(h_i, h_{i-1}) + \lambda_{\text{jump}} |p_i - p_{\text{prev}}(h_i)| \, e^{-\Delta t_i / \tau_h} - \lambda_{\text{NN}} \ln \tilde{p}_{\text{TCN}}(h_i \mid X) \Big]
 $$
 
-- **Hand-Span Invariant**: Simultaneous notes assigned to the same hand incur steep **octave-plus stretch penalty** when `max(p) - min(p) > 14` semitones (`> 9th`), cleanly routing wide arpeggios and bass octaves to `piano_lh` and melodic figurations to `piano_rh`.
+- **Two-Hand Streaming Parity Conservation (`HandAnatomyCosts.py`, `P4D-19`)**: When `rhStreaming and lhStreaming` on a 2-note cluster (`m == 2`), removes arbitrary `allP[-1] > 60` register gating so middle-register two-hand passages (`C4..G5`) stay balanced 1 note per hand; enforces `regScale >= 0.50` for `p <= 48` non-parallel octaves and removes `not rhPitches` bypass in `_fastStreamChordPenalty`.
+- **Track-2 `T2` `PianoHandPrior v2.1` Folded-BN Dilated-TCN (`NeuralHandPrior.py`, `34.5K` params, `94.86%` Val)**: Processes `[N, 24]` cluster, active-polyphony, phrase-context (`+-3.0 s`), and smooth-register features across `7` dilated blocks `d in (1, 2, 4, 8, 16, 32, 64)` (`receptive field = 255` notes), clamped strictly to `[0.02, 0.98]` and gated by Jeffreys Bayes Factor `|log(p / (1 - p))| >= ln 3`:
+
+$$
+\tilde{p}_{\text{RH}}(i) = \operatorname{clip}\!\left(\sigma\!\left(\frac{\ell_i}{T_{\text{hand}}}\right),\; 0.02,\; 0.98\right), \qquad \text{active}(i) \iff \left|\ln \frac{\tilde{p}_{\text{RH}}(i)}{1 - \tilde{p}_{\text{RH}}(i)}\right| \ge \ln 3
+$$
+
+- **Sustained Neural LH-Entry Waiver (`_sustainedNeuralLhEntryMask`)**: When `>= 3` strong-LH clusters (`pRh <= 0.30`) cluster within `0.70 s` (or `8` clusters), waives the right-hand-dominant fast-stream penalty on single-note high-treble bass entries (`pRh - p >= 8`), curing empty-LH codas without causing single-note dip swaps.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `3` module(s) (`HandAnatomyCosts.py, NeuralHandPrior.py, PianoHandSplitter.py`)
-- **Graphify Community Membership**: `Community 7`, `Community 44`, `Community 82`, `Community 121`
+- **Graphify Community Membership**: `Community 44`, `Community 63`, `Community 82`, `Community 121`
 - **Live AST Footprint**: `65` Graphify symbol nodes, `498` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -51,10 +49,10 @@ flowchart LR
     OW_engine_spectral_PianoHandSplitter_py["PianoHandSplitter.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (5)"]
     DN_engine_ropetree_OrchestrationPrior_py["OrchestrationPrior.py (4)"]
-    DN_engine_spectral_NeuralPiano_py["NeuralPiano.py (2)"]
+    DN_engine_Schema_py["Schema.py (3)"]
     DN_engine_Config_py["Config.py (1)"]
+    DN_engine_spectral_NeuralPiano_py["NeuralPiano.py (1)"]
   end
   OW_engine_spectral_PianoHandSplitter_py --> OW_engine_spectral_HandAnatomyCosts_py
   OW_engine_spectral_HandAnatomyCosts_py --> DN_engine_ropetree_OrchestrationPrior_py
@@ -84,10 +82,10 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `5` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/ropetree/OrchestrationPrior.py` | `4` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
-| `engine/spectral/NeuralPiano.py` | `2` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
+| `engine/Schema.py` | `3` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/Config.py` | `1` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/spectral/NeuralPiano.py` | `1` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
 
 ### Verifying Test Suites (`tests/`)
 

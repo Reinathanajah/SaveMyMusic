@@ -1,30 +1,30 @@
-# 28. Rhythm Quantizer & Zero-Loss Tie Splitting
+# 28. Rhythm Quantizer, Ornament Promotion & Tie Splitting
 
-> Beat-relative quantization, zero-note-drop re-articulation preservation, and exact division conservation in `RhythmQuantizer.py`.
+> Beat-relative zero-loss quantization & leading-grace attachment (`RhythmQuantizer.py`) paired with higher-order grace, arpeggiate, and cadenza promotion (`OrnamentPromoter.py`).
 
-## Zero-Loss Beat-Relative Quantization
+## Two-Module Rhythmic & Ornament Pipeline
 
-`engine/conductor/RhythmQuantizer.py` transforms continuous `NoteEvent` timestamps into exact integer `QuantizedSlot(startDiv, endDiv, gridName)` records at `24 divisions/quarter` (`96 divisions` per `4/4` bar):
+1. **`engine/conductor/OrnamentPromoter.py`**: Promotes structural leading graces (`ornamentId`), wide rolled arpeggiates (`span >= 14 st`, beat-relative `maxTotal = min(0.22, 0.39 * spb)`, `P4D-16`), and free cadenza bars (`_detectCadenzaBars`, populating `graph.ornamentProtectedBars`).
+2. **`engine/conductor/RhythmQuantizer.py`**: Converts continuous timestamps onto exact integer divisions (`24` divs/quarter) via `mapTimeToFractionalBeat`, attaches leading graces (`_attachLeadingGraces`, allowing Bar-1 Beat-1 `startDiv >= 0`, tempo-scaled `dt <= min(0.38, 0.72 * localSpb)`, zero silent deletion, `P4D-02`), packs cadenza slots (`_packCadenzaOrnamentSlots`), and enforces zero-note-drop barline tie splitting (`len(quantizedSlots) == len(notes)`).
 
-1. **Dynamic Beat Anchoring**: Converts each note's `onsetSec` and `offsetSec` to fractional beats via `mapTimeToFractionalBeat` so expressive rubato and *ritardandi* stay locked to musical beats rather than drifting across barlines.
-2. **Zero-Loss Re-Articulation Invariant**: Rapid same-pitch re-articulations (`35 ms` apart) and dense cross-hand repeated notes (`piano_lh` -> `piano_rh`) are guaranteed **never to be dropped** during grid snapping (`tests/test_sprint6_zero_loss_quantizer.py` strictly verifies `len(quantizedSlots) == len(notes)`).
-3. **Barline Tie Splitting**: Notes crossing barlines are split cleanly during MusicXML emission with paired `<tie type="start"/>` / `<tie type="stop"/>` elements so every measure in every voice sums strictly to `measureDivs` (`0` duration errors).
+## Mathematical Formulations & Beat-Relative Ornaments + Zero-Loss Barline Tie Splitting
 
-## Mathematical Formulations & Zero-Loss Barline Tie Splitting
+`RhythmQuantizer.py` and `OrnamentPromoter.py` map continuous note spans onto exact integer divisions (`24` divs/quarter) while promoting structural graces, arpeggiates, and cadenzas without ever dropping notes:
 
-`RhythmQuantizer.py` maps every quantized note span `[s_i, e_i]` in **integer MusicXML divisions** (`divisions = 24` or `48` per quarter note) across measure boundaries `M_k = [k D_{\text{bar}}, (k+1) D_{\text{bar}})` via **exact interval partitioning**:
+- **Zero-Loss Barline Interval Partitioning**: Every note span `[s_i, e_i]` splits across bar boundaries `M_k = [k D_bar, (k+1) D_bar)` conserving exact total duration (`sum(d_j) == e_i - s_i`) with paired `<tie type="start"/>` / `<tie type="stop"/>`:
 
 $$
 [s_i, e_i] = \bigsqcup_{k=k_0}^{k_1} \Big( [s_i, e_i] \cap [k D_{\text{bar}}, (k+1) D_{\text{bar}}) \Big), \qquad \sum_{j} d_j = e_i - s_i
 $$
 
-- **Zero-Loss Duration Conservation**: Every split segment preserves **exact cumulative duration** (`sum(d_j) == e_i - s_i`) and links adjacent segments with paired `<tie type="start"/>` and `<tie type="stop"/>` elements.
+- **Beat-Relative Leading-Grace Attachment (`RhythmQuantizer._attachLeadingGraces`, `P4D-02`)**: Allows `sl.startDiv >= 0` (including Bar-1 Beat-1!), scales attachment tolerance to local tempo `dt <= min(0.38, 0.72 * localSpb)`, allows same-staff fallback, and **never deletes** unattached grace notes (emitting them cleanly as normal short slots; single writer = `OrnamentPromoter -> leadingGraces -> OrnamentXMLBuilder`).
+- **Beat-Relative Wide-Roll Arpeggiate & Cadenza Promotion (`OrnamentPromoter.py`, `P4D-16`)**: Detects wide `>= 3`-note rolled chords (`span >= 14 st`, `maxTotal = min(0.22, 0.39 * spb)`, `maxStep = min(0.14, 0.26 * spb)`) and free cadenza bars (`ornamentProtectedBars`).
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`OrnamentPromoter.py, RhythmQuantizer.py`)
-- **Graphify Community Membership**: `Community 3`, `Community 16`, `Community 28`
+- **Graphify Community Membership**: `Community 16`, `Community 28`
 - **Live AST Footprint**: `55` Graphify symbol nodes, `470` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

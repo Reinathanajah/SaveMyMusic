@@ -17,9 +17,9 @@ Adding notes purely from spectral surplus is dangerous in reverberant halls beca
 3. Complex CQT phase coherence from `HotSpectralDB` exceeds `addPolarCohMin`.
 4. Pitch falls within playable instrument bounds and is not explained by carry-in reverberation from the preceding bar.
 
-## Mathematical Formulations & Discrete Prune / Pitch-Swap / Add Gates
+## Mathematical Formulations & Discrete Prune / Pitch-Swap / Missing-Note Gates
 
-`BusDiscreteRefiner.py` and `BusMissingNoteRecovery.py` apply **strict physical verification gates** on dirty bars (`dirty = True`) to prune ghost notes, repair semitone/octave swaps, or recover missing notes **only when nominal CQT residual strictly drops**:
+`BusDiscreteRefiner.py` and `BusMissingNoteRecovery.py` propose targeted prune, semitone/octave swap, and missing-note candidates strictly on dirty bars (`dirty = True`), verified by nominal CQT residual drop and 4-Gate ROB:
 
 $$
 \text{prune}(j) \iff \frac{s_j^{\text{final}}}{s_j^{\text{nom}}} \le \tau_{\text{prune}} \;\land\; \Delta r_{\text{nom}}^{(-j)} \ge \delta_{\text{prune}}
@@ -33,7 +33,7 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`BusDiscreteRefiner.py, BusMissingNoteRecovery.py`)
-- **Graphify Community Membership**: `Community 17`, `Community 34`, `Community 101`
+- **Graphify Community Membership**: `Community 34`, `Community 101`
 - **Live AST Footprint**: `44` Graphify symbol nodes, `433` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -89,7 +89,7 @@ flowchart LR
 | `engine/ingress/HallReverb.py` | `4` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
 | `engine/spectral/HotSpectralDB.py` | `4` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/synthesis/BusGramSolver.py` | `3` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
-| `engine/calibration/DeTailBasis.py` | `1` | [01-Architecture-Overview](01-Architecture-Overview.md) |
+| `engine/calibration/DeTailBasis.py` | `1` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/calibration/DeTailStore.py` | `1` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 
 ### Verifying Test Suites (`tests/`)

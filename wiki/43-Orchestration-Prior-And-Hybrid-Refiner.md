@@ -19,13 +19,13 @@ In neural modes (`solo_piano` / `neural_orchestra`), `runHybridRopetreeDnaLoop` 
 
 ## Mathematical Formulations & Empirical Bayesian Orchestration Prior
 
-`OrchestrationPrior.py` and `HybridRefiner.py` score candidate polyphonic configurations using **Laplace-smoothed co-occurrence** `P(i_a, i_b)` and **voice-leading interval transition log-probabilities** learned from open MIDI/MusicXML reference scores:
+`OrchestrationPrior.py` and `HybridRefiner.py` score candidate polyphonic configurations using **Laplace-smoothed co-occurrence** `P(i_a, i_b)` and **voice-leading interval transition log-probabilities** learned from open MIDI/MusicXML reference scores, paired with lag-aligned Hall CQT verification (`outMs4Spectrograms`):
 
 $$
 \log P_{\text{prior}}(G) = \sum_{t} \sum_{(a,b) \in \text{sim}(t)} \log \frac{c(i_a, i_b) + \alpha}{N_{\text{pairs}} + \alpha |\mathcal{I}|^2} + \sum_{i, k} \log P_{\text{VL}}(\Delta p_{i,k})
 $$
 
-- **Acoustic Anchoring**: Prior log-probabilities act strictly as a **bounded tie-breaker** (`lambda_prior`) so impossible doublings are discouraged without overriding strong acoustic evidence.
+- **Acoustic & DNA Anchoring**: Prior log-probabilities act strictly as a bounded tie-breaker modulated by DNA `effectiveChromaticTolerance` (`adaptPriorToDna`) so intentional chromaticism is never overcorrected.
 
 ## Graphify Tree Observability
 

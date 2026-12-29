@@ -1,50 +1,44 @@
-# 45. DNA Universe Blackbox Store & Complex Laplace Shards
+# 45. DNA Universe Store, CSR-IVF Index, 18-Instrument Taxonomy, BarPacker & Laplace Shards
 
-> SHA-256 verified binary `.smmdna` store (`VEBUniverse.py`), complex damping/vibrato shards (`LaplaceShard.py`), and DNA schemas (`dna/Schema.py`).
+> Seven-module Stage 3++ DNA storage & indexing core: `VEBUniverse.py`, `CSRIndex.py`, `CSRIndexIO.py`, `InstrumentTaxonomy.py`, `BarPacker.py`, `BarPackerFeatures.py`, and `LaplaceShard.py`.
 
-## Phase-Invariant 3D Laplace Complex Shards (`LaplaceShard.py`)
+## Seven-Module Stage 3++ DNA Storage & Feature Core
 
-Fourier magnitudes discard temporal attack/decay physics. `extractLaplaceShard` models the top 8 partials of each bar in the complex Laplace plane $s_k = \sigma_k + j \Delta\omega_k$:
-- **Magnitude ($|A_k|$)**: Normalized harmonic amplitude across partials `1..8`.
-- **Damping Rate ($\sigma_k < 0$)**: Exponential decay slope distinguishing crisp *staccato* (`sigma ~ -6.7`) from sustained *legato* (`sigma ~ -4.6`) robustly even after YouTube Opus 128k compression (`tests/test_dna_part_a.py`).
-- **Frequency Modulation ($\Delta\omega_k$)**: Instantaneous vibrato excursion in cents (`meanVibratoCents`) and `onsetSharpness`.
+1. **`engine/dna/BarPacker.py` & `engine/dna/BarPackerFeatures.py`**: Pack every measure into audio-free 48D 3-Basis footprints with fractional downbeat interpolation, log-compressed density, onset-cluster polyphony, contour/interval histograms, and zero Basis-3 live-audio leakage.
+2. **`engine/dna/LaplaceShard.py`**: Models top-8 partial amplitudes, exponential damping rates $\sigma_k < 0$, vibrato excursions $\Delta\omega_k$, and `onsetSharpness` in the complex Laplace plane.
+3. **`engine/dna/VEBUniverse.py`**: Manages SHA-256 tamper-evident `.smmdna` SQLite stores (`dna_universe.smmdna` `37,614` rows; `dna_universe_piano.smmdna` `28,174` rows).
+4. **`engine/dna/CSRIndex.py` & `engine/dna/CSRIndexIO.py`**: Compile and cache uncompressed binary CSR-sorted `float16` IVF indices (`< 10 ms` cold load, single-GEMM batch Euclidean distance, macro-family shelf selection `selectActiveStyleShelves`).
+5. **`engine/dna/InstrumentTaxonomy.py`**: Defines `18` canonical physical instruments (`TOTAL_PROTOTYPE_BUDGET = 43,800`, `UNPITCHED_RHYTHMIC_MASK_48`), Tier-A Public Domain & `0%` holdout gating, Empirical-Bayes shrinkage, and `compileUniverseV2` (ready to wire live as Domain-3 `DNA-H1` Multi-Shelf Switchbar!).
 
-## Compact Binary `.smmdna` Blackbox (`VEBUniverse.py`)
+## Mathematical Formulations & CSR-IVF `fp16` Single-GEMM Retrieval, 18-Instrument Taxonomy & Multi-Shelf Switchbar
 
-`DNAUniverseStore` stores compiled external corpora purely as compressed `75-float` binary blobs (`packNodeBlob` / `unpackNodeBlob`) + integer Morton/SimHash indices with **zero raw MusicXML, MIDI, or audio leakage**:
-- **Compact Storage**: ~`650 bytes/node` on disk (loads 100k+ nodes into RAM in milliseconds).
-- **Tamper-Evident SHA-256 Manifest**: `verifyIntegrity()` hashes every `(morton_u24, b1, b2, b3, style_id, family, packed_blob)` in deterministic `node_id` order against `universe_manifest.sha256_digest`.
-- **Masked Joint Retrieval (`queryMaskedUniverse`)**: Combines `SparseVEBTree.kNearestKeys` with vectorized NumPy `uint64` masked-XOR popcount LUT shortlisting and exact `computeInternalNorm` ranking.
-
-## Mathematical Formulations & CSR-IVF `fp16` Single-GEMM Retrieval, BarPacker Features & Laplace Shards
-
-`VEBUniverse.py`, `CSRIndex.py`, `LaplaceShard.py`, `BarPacker.py`, and `BarPackerFeatures.py` pack musical measures into `48`-D planar footprints (`3pp.v1` compatible) and index them in a **CSR-sorted `float16` IVF matrix** `U_x` backed by an uncompressed flat binary cache (`D:\SaveMyMusicCache\dna_csr\`) for `<10 ms` cold loads:
+`VEBUniverse.py`, `CSRIndex.py`, `CSRIndexIO.py`, `InstrumentTaxonomy.py`, `LaplaceShard.py`, `BarPacker.py`, and `BarPackerFeatures.py` pack measures into `48`-D audio-free planar footprints (`Basis1` 20D melody/rhythm + `Basis2` 12D ornament/dynamics + `Basis3` 16D family/timbre) indexed in a **CSR-sorted `float16` IVF matrix** `U_x` (`< 10 ms` cold load):
 
 $$
 D_{M}(Q, U_x)^2 = \frac{1}{W_M} \left( \|Q_M\|_2^2 + \|U_{x,M}\|_2^2 - 2\, Q_M U_{x,M}^\top \right), \qquad Q_M = \tilde{Q} \odot \sqrt{\mathbf{w}_M}
 $$
 
 - **Audio-Free Symbolic Feature Packing (`BarPacker.py` & `BarPackerFeatures.py`)**:
-  - **Fractional Downbeat Windows**: Interpolates exact bar boundaries across odd meters (`7/8`, `13/16`, `5/8`) using `beatsPerBar = tsNum * (4 / tsDen)` over `beatTimesSec`.
   - **Log-Compressed Note Density**: Prevents virtuoso passages from saturating at `1.0`:
 
 $$
 \rho_{\log}(m) = \operatorname{clip}\!\left(\frac{\log(1 + N_{\text{bar}})}{\log(1 + 32)},\; 0,\; 1\right)
 $$
 
-  - **True Onset-Cluster Polyphony**: Computes simultaneous chordal + contrapuntal voices via `35 ms` onset clusters plus `distinctVoices >= 2` rather than assuming `voice=1` is monophonic.
-  - **Zero `Basis3` Live-Audio Leak**: `BarPacker` builds deterministic family-profile harmonics without reading live `shard.magnitudes`, eliminating the `+73.4%` Basis3 live-vs-MS4 distance drift (`wComplex = 0.0` during style matching).
-- **18-Instrument Branched Taxonomy & `3pp.v2` Compiler (`InstrumentTaxonomy.py`, `S07 / WP-E1`)**: Defines `18` canonical `uint8` physical instruments (`43,800 <= 50k` prototype budget, cleanly separating `17 pitched_percussion` from `18 unpitched_percussion` with rhythmic-only mask `UNPITCHED_RHYTHMIC_MASK_48` and preserving `10 saxophone`), enforces **Tier-A Global Public Domain** (`deathYear <= 1955` and `pubYear <= 1930`, or `CC0`), `0%` holdout leakage, **`K >= 5` cross-era pioneers as a FLOOR** (never a cap), per-`(instrument, composer)` cap `<= 150-250`, and **Empirical-Bayes family shrinkage** when `N_inst < 400` (`8.60 MB` RAM at `43.8k` inst + `25k` `64D` ensemble scale):
+  - **Zero `Basis3` Live-Audio Leak**: Builds deterministic family-profile harmonics (`wComplex = 0.0` during style matching), eliminating `+73.4%` live-vs-MS4 distance drift; `LaplaceShard.py` extracts complex partial damping `s_k = sigma_k + j Delta_omega_k` separately for acoustic timbre diagnostics.
+- **18-Instrument Branched Taxonomy & `CompiledUniverseV2` (`InstrumentTaxonomy.py`, `S07 / WP-E1`)**: Defines `18` canonical `uint8` physical instruments (`TOTAL_PROTOTYPE_BUDGET = 43,800 <= 50,000`, `UNPITCHED_RHYTHMIC_MASK_48` for `instId = 18`), enforces **Tier-A Global Public Domain** (`deathYear <= 1955` and `pubYear <= 1930`, or `CC0`), `0%` holdout leakage, `K >= 5` pioneer floor, `<= 250/composer` cap, and **Empirical-Bayes family shrinkage** when `N_inst < 400`:
 
 $$
 \alpha_{\text{inst}} = \frac{N_{\text{inst}}}{N_{\text{inst}} + 250}, \qquad S_{\text{EB}} = \alpha_{\text{inst}} \, S_{\text{inst}} + (1 - \alpha_{\text{inst}}) \, S_{\text{family}}
 $$
 
+- **Domain-3 Target Upgrade (`DNA-H1` Multi-Shelf Contrastive Switchbar, `PRE_GPU_B.md`)**: Wires `compileUniverseV2` live (`0` callers today; disk `.smmdna` DBs are legacy 6-style v1) and learns a `~120K`-param 64D unit-hypersphere contrastive encoder $z_m \in \mathbb{S}^{63}$ selecting only relevant instrument/style shelves per piece.
+
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `7` module(s) (`BarPacker.py, BarPackerFeatures.py, CSRIndex.py, CSRIndexIO.py, InstrumentTaxonomy.py, LaplaceShard.py, VEBUniverse.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 3`, `Community 5`, `Community 20`, `Community 26`, `Community 73`, `Community 90`, `Community 161`
+- **Graphify Community Membership**: `Community 0`, `Community 5`, `Community 26`, `Community 73`, `Community 83`, `Community 90`, `Community 135`, `Community 161`, `Community 163`
 - **Live AST Footprint**: `156` Graphify symbol nodes, `1511` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -174,7 +168,7 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `493` | `13` | `C0` | `246` | `3` | `0` | `2` / `16` |
 | `engine/dna/BarPackerFeatures.py` | `engine.dna.BarPackerFeatures` | `531` | `13` | `C73` | `196` | `6` | `0` | `3` / `21` |
-| `engine/dna/CSRIndex.py` | `engine.dna.CSRIndex` | `474` | `13` | `C161` | `261` | `7` | `1` | `5` / `4` |
+| `engine/dna/CSRIndex.py` | `engine.dna.CSRIndex` | `474` | `13` | `C26` | `261` | `7` | `1` | `5` / `4` |
 | `engine/dna/CSRIndexIO.py` | `engine.dna.CSRIndexIO` | `222` | `14` | `C161` | `77` | `10` | `0` | `6` / `3` |
 | `engine/dna/InstrumentTaxonomy.py` | `engine.dna.InstrumentTaxonomy` | `547` | `15` | `C26` | `212` | `16` | `3` | `7` / `11` |
 | `engine/dna/LaplaceShard.py` | `engine.dna.LaplaceShard` | `547` | `14` | `C5` | `193` | `1` | `0` | `2` / `18` |

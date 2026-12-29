@@ -1,17 +1,17 @@
-# 05. Schema & CamelModel IR
+# 05. Schema, SchemaBase & CamelModel IR
 
-> Typed Intermediate Representation (IR) contracts and dual camelCase/snake_case wire compatibility via `CamelModel`.
+> Typed Intermediate Representation (IR) contracts (`engine/Schema.py`) and dual `camelCase`/`snake_case` wire compatibility, finite guards, and transient enums (`engine/SchemaBase.py`).
 
-## `CamelModel` and `FrozenCamelModel`
+## `CamelModel`, `FrozenCamelModel` & `SchemaBase.py`
 
-Following the codebase migration to Transkun-style `PascalCase`/`camelCase`, every Pydantic model in `engine/` inherits from `CamelModel` (or immutable `FrozenCamelModel` for hashable raw neural notes `RawPianoNote`, `PedalSpan`, `RawMT3Note`) defined in `engine/Schema.py`.
+Every Pydantic model in `engine/` inherits from `CamelModel` (or immutable `FrozenCamelModel` for hashable neural notes `RawPianoNote`, `PedalSpan`, `RawMT3Note`) defined in `engine/SchemaBase.py` and composed across `engine/Schema.py`. `SchemaBase.py` also centralizes `_validateNoNonFiniteAny`, `SoftDnaSummary`, `CodecMetadataVersion`, `AudioMetadata`, `isAdvisoryNote`, and `toPascalStem`.
 
 ### Wire Compatibility Contract
 
 `CamelModel` configures Pydantic v2 with:
-- `alias_generator = _camelToSnakeAlias` (with explicit exact mapping for 6 digit-boundary keys such as `raw20msEnvCorr -> raw_20ms_env_corr`, `topKMatches -> top_k_matches`, `familyOnehot5 -> family_onehot_5`).
-- `populate_by_name = True` so constructors and `model_validate(...)` accept **both** `camelCase` (`NoteEvent(midiPitch=72, ...)`) and legacy `snake_case` (`NoteEvent.model_validate({"midiPitch": 72, ...})`).
-- `model_dump()` and `model_dump_json()` default to `by_alias=True`, guaranteeing 100% backwards compatibility with existing JSON instrumentation presets, CLI JSON contracts, cached disk fixtures, and BYOK LLM JSON schemas.
+- `alias_generator = _camelToSnakeAlias` (with explicit exact mapping for digit-boundary keys such as `raw20msEnvCorr -> raw_20ms_env_corr`, `topKMatches -> top_k_matches`, `familyOnehot5 -> family_onehot_5`).
+- `populate_by_name = True` so constructors and `model_validate(...)` accept **both** `camelCase` and legacy `snake_case`.
+- `model_dump()` and `model_dump_json()` default to `by_alias=True`, guaranteeing 100% backwards compatibility with JSON presets, CLI JSON contracts, and SQLite fixtures.
 
 ## Core IR Entity Graph
 
@@ -27,9 +27,11 @@ classDiagram
     +list~NoteEvent~ notes
     +list~QuantizedSlot~ quantizedSlots
     +list~HairpinEvent~ hairpins
+    +list~TransientDynamicEvent~ transientDynamics
     +list~PedalEvent~ pedals
     +list~FormMarkerEvent~ formMarkers
     +list~OctaveShiftEvent~ octaveShifts
+    +SoftDnaSummary softDnaSummary
     +list~ResidualBar~ residualBars
   }
   class NoteEvent {
@@ -57,25 +59,25 @@ classDiagram
 
 ### Non-Destructive Raw Anchor Invariant (`NoteEvent`)
 
-`NoteEvent._validateTimes` automatically captures `rawVelocity` and `rawDurationSec` at creation time if omitted. Downstream quantization, articulation, and velocity-shaping passes read these immutable raw anchors so repeated refinement passes never suffer cumulative drift or quantization erosion.
+`NoteEvent` captures immutable `rawVelocity` and `rawDurationSec` at creation time so downstream quantization, articulation, and velocity-shaping passes never suffer cumulative drift.
 
 ## Mathematical Formulations & Bijective Wire-Schema Mapping
 
-`CamelModel` and `FrozenCamelModel` enforce a **bijective naming isomorphism** `phi` between **internal Transkun-aligned Python fields** (`camelCase`) and **external JSON/SQLite wire keys** (`snake_case`), with `populate_by_name = True` and default `by_alias = True`:
+`CamelModel` and `FrozenCamelModel` (`engine/SchemaBase.py`) enforce a **bijective naming isomorphism** `phi` between **internal Transkun-aligned Python fields** (`camelCase`) and **external JSON/SQLite wire keys** (`snake_case`), with `populate_by_name = True`, default `by_alias = True`, and recursive non-finite (`NaN`/`Inf`) rejection (`_validateNoNonFiniteAny`):
 
 $$
-\phi : \mathcal{K}_{\text{camel}} \xrightarrow{\sim} \mathcal{K}_{\text{snake}}, \qquad \text{dump}(\text{validate}(\phi(x))) = \phi(x)
+\phi : \mathcal{K}_{\text{camel}} \xrightarrow{\sim} \mathcal{K}_{\text{snake}}, \qquad \text{dump}\big(\text{validate}(\phi(x))\big) = \phi(x)
 $$
 
-- **Explicit Exception Table**: `_EXPLICIT_SNAKE_ALIASES` protects the **6 digit-adjacent fields** (`familyOnehot5`, `harmonicProfile8`, `intervalHist6`, `raw20msEnvCorr`, `topKDirtyBars`, `topKMatches`) so **zero wire-contract breakage** occurs across cached SQLite/JSON artifacts.
-- **Note Geometry Invariant**: Every `NoteEvent` enforces `onsetSec < offsetSec`, `21 <= midiPitch <= 108`, and `1 <= velocity <= 127`.
+- **Explicit Digit-Boundary Alias Table**: `_EXPLICIT_SNAKE_ALIASES` locks digit-adjacent fields (`familyOnehot5`, `harmonicProfile8`, `intervalHist6`, `raw20msEnvCorr`, `topKDirtyBars`, `topKMatches`) so **zero wire-contract breakage** occurs across cached SQLite/JSON artifacts.
+- **Note & Transient Contracts (`Schema.py`, `SchemaBase.py`)**: Every `NoteEvent` enforces `onsetSec < offsetSec`, `21 <= midiPitch <= 108`, `1 <= velocity <= 127`, and preserves immutable `rawVelocity` / `rawDurationSec`; `TransientDynamicEvent` supports all **7 MusicXML 4.0 transient marks** `{sf, sfz, sffz, fz, fp, sfp, rfz}`.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `2` module(s) (`Schema.py, SchemaBase.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 1`, `Community 6`, `Community 9`, `Community 16`, `Community 19`, `Community 28`, `Community 33`, `Community 57`, `Community 68`, `Community 69`, `Community 75`, `Community 78`, `Community 83`, `Community 105`, `Community 110`, `Community 116`, `Community 119`, `Community 136`, `Community 139`, `Community 158`, `Community 166`, `Community 174`, `Community 178`, `Community 215`
-- **Live AST Footprint**: `62` Graphify symbol nodes, `3928` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 1`, `Community 6`, `Community 8`, `Community 16`, `Community 19`, `Community 35`, `Community 38`, `Community 70`, `Community 75`, `Community 95`, `Community 105`, `Community 116`, `Community 119`, `Community 120`, `Community 126`, `Community 139`, `Community 143`, `Community 158`, `Community 163`, `Community 166`, `Community 181`, `Community 190`, `Community 215`
+- **Live AST Footprint**: `62` Graphify symbol nodes, `3925` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -197,7 +199,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Schema.py` | `engine.Schema` | `465` | `9` | `C158` | `3655` | `0` | `19` | `0` / `0` |
+| `engine/Schema.py` | `engine.Schema` | `465` | `9` | `C158` | `3652` | `0` | `19` | `0` / `0` |
 | `engine/SchemaBase.py` | `engine.SchemaBase` | `225` | `9` | `C105` | `273` | `7` | `9` | `2` / `3` |
 
 ### `engine/Schema.py`

@@ -1,39 +1,33 @@
-# 22. Neural Orchestra (YourMT3+ MoE) Frontend
+# 22. Neural Orchestra (YourMT3+ MoE) & Preset Routing
 
-> Multi-instrument Mixture-of-Experts neural transcription and preset slot mapping in `NeuralOrchestra.py`.
+> Multi-instrument Mixture-of-Experts neural transcription (`NeuralOrchestra.py`) and strict GM-to-preset family/twin disambiguation (`NeuralOrchestraRouting.py`).
 
 ## Pretrained YourMT3+ Mixture-of-Experts Integration
 
-For large multi-family ensembles (`full_orchestra`, `chamber_strings`) where dense tutti masking challenges pure CQT-NMF, `engine/spectral/NeuralOrchestra.py` integrates **YourMT3+ MoE** (`mc13_256_g4_all_v7_mt3f_sqr_rms_moe_wf4_n8k2_silu_rope_rp_b36_nops`, checkpoint stored locally outside Git under `data/models/yourmt3/`).
+For large multi-family ensembles (`full_orchestra`, `chamber_strings`), `engine/spectral/NeuralOrchestra.py` wraps **YourMT3+ MoE** (`b80_ps2`: `96,434,090` params — `20.63M` encoder, `25.84M` decoder, `18.87M` MoE experts, locked by Gate 0-B `S03`):
 
-### Key Pipeline Steps
-
-1. **Lazy Checkpoint Provisioning (`ensureYourmt3Checkpoint`) & Keyed Cache (`_CACHED_YOURMT3_KEY`)**: Loads cached local `.ckpt` keyed strictly by `(resolvedPath, device)` without bloating Git, startup imports, or double-allocating weights in RAM when switching checkpoints (`b36_nops` vs `b80_ps2`).
-   - **Gate 0-B Locked Winner (`S03`)**: **`b80_ps2`** (`mc13_256_g4_all_v7_mt3f_sqr_rms_moe_wf4_n8k2_silu_rope_rp_b80_ps2/model.ckpt`, `epoch = 284`, `step = 320,000`) outperformed `b36_nops` across real live Bach BWV 1007 (`+0.0310` `dtw_88key_F1` on double-stop Sarabande, `+5.6..+5.8 pp` `GM 42` Cello purity) and aligned Kodály probes (`+0.0194` Scordatura `F1@100ms`, `+0.0140` Extended Techniques `F1@50ms`, `0` Piano bleed). Note: under extreme synthetic `±45c @ 6Hz` vibrato, `b80_ps2` routes `37.5%` of notes to `ch 11` (`Singing Voice`), requiring the multi-channel `{5, 4, 11, 7, 8, 0} + ch 12` harvest mask in `WP-N4` / `WP-C1`.
-2. **Chunked Multi-Track Decoding (`RawMT3Note`)**: Produces frozen `RawMT3Note(gmProgram, isDrum, midiPitch, onsetSec, offsetSec, velocity)` events across General MIDI instrument programs.
-3. **Preset-Constrained Family Mapping**: Projects GM programs and MIDI pitches strictly onto the active `InstrumentationPreset` instruments (respecting each instrument's `[midiMin, midiMax]` playable range, family affinity, and orchestral doubling priorities), handing the resulting `CandidateNoteGraph` directly into Stage 2 dynamic/conductor/RopeTree refinement.
+1. **Lazy Checkpoint Provisioning & Immutable Cache (`NeuralOrchestra.py`)**: Keys `_CACHED_YOURMT3` strictly by `(ckpt_sha256, adapter_sha256, device)` and delegates direct `MT3_FULL_PLUS` decoding to `YourMT3CacheBridge.transcribeYourmt3WithCache` (`512**-0.5` calibrated logits + per-`(b, c)` Token Grammar FSM + `50%` solo stride + MoE routing entropy).
+2. **Preset-Constrained Family & Twin Routing (`NeuralOrchestraRouting.py`)**: Maps decoded `RawMT3Note` GM programs onto active preset instruments (`_gmToTargetFamily`, `_selectTwinSpec`, `_assignFamilyClusterToSpecs`) with strict `B3` piano-concerto keyboard routing, `B15` zero octave-folding out-of-range drop, and calibrated `confidenceFromLogProb`.
 
 ## Mathematical Formulations & Mixture-of-Experts Multi-Instrument Decoding
 
-`NeuralOrchestra.py` wraps **YourMT3+ (MoE Transformer)** to emit multi-track MIDI tokens `z_t = (time_t, program_t, pitch_t, vel_t)` mapped onto the active `InstrumentationPreset` via **instrument-family affinity projection** `Pi_P`:
+`NeuralOrchestra.py` and `NeuralOrchestraRouting.py` wrap **YourMT3+ (`YPTF.MoE+Multi`, `b80_ps2`: `96,434,090` params — `20.63M` encoder, `25.84M` decoder, `18.87M` MoE experts)** to decode multi-track MIDI tokens `z_t = (time_t, program_t, pitch_t, vel_t)` mapped onto the active `InstrumentationPreset` via **family-affinity & twin-instrument disambiguation** `Pi_P`:
 
 $$
-\hat{i}(z_t) = \arg\min_{i \in P} \Big\{ d_{\text{GM}}(\text{prog}(z_t),\, \text{prog}(i)) + \lambda_{\text{range}} \cdot \text{outOfRange}(p_t, [p_{\min}^{(i)}, p_{\max}^{(i)}]) \Big\}
+\hat{i}(z_t) = \arg\min_{i \in P} \Big\{ d_{\text{GM}}\big(\text{prog}(z_t),\, \text{prog}(i)\big) + \lambda_{\text{range}} \cdot \text{outOfRange}\big(p_t, [p_{\min}^{(i)}, p_{\max}^{(i)}]\big) \Big\}
 $$
 
-- **Hybrid Fusion**: When paired with `CQTNMF.py`, YourMT3+ acts as a **high-recall polyphonic proposal prior** while calibrated NMF enforces exact **MuseSounds timbre and range grounding**.
-- **Gate 0-B Locked Checkpoint (`S03`/`S05`) & Immutable Cache (`_CACHED_YOURMT3_KEY`)**: Objective `PolarEvaluator` A/B (`ZERO pc_cosine`, native `264`-bin `HotSpectralDB`) locked **`b80_ps2`** (`epoch = 284`, `step = 320,000`, stored on `D:\SaveMyMusicModels\yourmt3\`) over `b36_nops` (`ms4_bach_prelude`: `mirOnF1 0.9458 vs 0.9319`, `ms4_bach_sarabande`: `dtw88F1 0.7206 vs 0.6992`, live Bach Sarabande: `dtw88F1 0.3964 vs 0.3654`, Kodály Scordatura: `dtw88F1 0.7601 vs 0.7264`, Kodály Ext. Tech: `mirOnF1 0.6316 vs 0.6176`, `+5.6..+20 pp` cleaner `GM 42` Cello identity). `_loadYourmt3Model` keys its single-slot cache by immutable **`(ckpt_sha256, adapter_sha256, device)`** so checkpoint/adapter swaps never collide or double RAM.
+- **Gate 0-B Locked Checkpoint (`S03`/`S05`) & Immutable Cache (`_CACHED_YOURMT3_KEY`)**: Objective `PolarEvaluator` A/B (`ZERO pc_cosine`, native `264`-bin `HotSpectralDB`) locked **`b80_ps2`** (`epoch = 284`, `step = 320,000`) over `b36_nops` (`ms4_bach_prelude`: `mirOnF1 0.9458 vs 0.9319`, `ms4_bach_sarabande`: `dtw88F1 0.7206 vs 0.6992`, live Bach Sarabande: `dtw88F1 0.3964 vs 0.3654`, Kodály Scordatura: `dtw88F1 0.7601 vs 0.7264`, `+5.6..+20 pp` cleaner `GM 42` Cello identity). `_loadYourmt3Model` keys its single-slot cache by `(ckpt_sha256, adapter_sha256, device)`.
 - **S05 (`WP-N4`) Direct `MT3_FULL_PLUS` (`R2`) & Routing Fixes (`NeuralOrchestraRouting.py`, `B3`, `B15`)**:
-  - **R2 Direct Decode**: `NeuralOrchestra.py` delegates to `YourMT3CacheBridge.transcribeYourmt3WithCache` (`35`-trained `MT3_FULL_PLUS` canonical GM programs bypassing `gm_ext_plus` MIDI collapse, calibrated `512**-0.5` logits, per-`(b, c)` Token Grammar FSM, `fp16` `enc_raw` cache, `50%` solo stride, and temporal MoE entropy `H[B, 110]`).
-  - **B3 Piano Concerto Routing**: When `hasPiano = True`, `GM 0..7` routes strictly to `pianoFamily` (`"keyboard"`), never falling through to `"strings"`.
-  - **B15 Range, Dynamics & Duration Integrity**: Eliminated silent octave-folding (`_fitPitchToSpec` deleted; out-of-preset pitches are dropped cleanly -> `0` out-of-preset ghosts), replaced hardcoded `dynamic = "mf"` and `confidence = 0.88` with `_velocityToInitialDynamic(velocity)` and calibrated `exp(tokenLogProb)`, and synced `rawDurationSec = round(offsetSec - onsetSec, 4)` inside `_dedupeOverlappingNotes`.
-- **O3A Real `PHENICX-Anechoic` Stereo ILD Gate (`G-O3.3` = `FAIL -> CUT`)**: Across all 4 real PHENICX pieces (`N = 7,309` multi-section notes, official `Roomsim` stereo IRs), unsupervised `80 ms` attack-frame ILD yielded only `+0.0053` (`< +0.02` threshold, `mozart -0.0177`, mirrored seating `-0.0094`, `mono = 0.0000`). Stereo ILD is cut from `WP-O3` (`keepStereo = False` stays canonical).
+  - **R2 Direct Decode**: `YourMT3CacheBridge.transcribeYourmt3WithCache` runs `35`-trained `MT3_FULL_PLUS` canonical GM programs with calibrated `512**-0.5` logits, per-`(b, c)` Token Grammar FSM, `fp16` `enc_raw` cache, `50%` solo stride, and temporal MoE entropy `H[B, 110]`.
+  - **B3 & B15**: When `hasPiano = True`, `GM 0..7` routes strictly to `"keyboard"`; out-of-preset pitches drop cleanly (`0` octave-folded ghosts); calibrated `exp(tokenLogProb)` replaces static `0.88` confidence; `rawDurationSec` stays synced in `_dedupeOverlappingNotes`.
+- **O3A Real `PHENICX-Anechoic` Stereo ILD Gate (`G-O3.3` = `FAIL -> CUT`)**: Across `N = 7,309` real orchestral notes, `80 ms` attack-frame ILD yielded `+0.0053 < +0.02` (`mozart -0.0177`, mirrored `-0.0094`). Stereo ILD is permanently cut (`keepStereo = False`).
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`NeuralOrchestra.py, NeuralOrchestraRouting.py`)
-- **Graphify Community Membership**: `Community 1`, `Community 58`, `Community 188`
+- **Graphify Community Membership**: `Community 1`, `Community 58`, `Community 171`
 - **Live AST Footprint**: `38` Graphify symbol nodes, `348` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

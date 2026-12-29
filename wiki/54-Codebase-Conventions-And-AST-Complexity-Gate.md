@@ -1,61 +1,56 @@
 # 54. Codebase Naming Conventions & AST Complexity Gate
 
-> Transkun-aligned PascalCase/camelCase architecture, strict McCabe CC <= 15 & LOC <= 550 structural gates, and zero circular imports.
+> Transkun-aligned `PascalCase`/`camelCase` standard, strict `LOC <= 550` & Standard `McCabe CC <= 15` (including comprehension `if`s) across all `159` SaveMyMusic core modules, `0` silent `except`, and `0` runtime circular imports.
 
 ## Transkun-Aligned Naming Standard
 
-To prepare for tight head-to-head integration with **Transkun V2** (whose modules and APIs follow `PascalCase.py` / `camelCase`), the entire SaveMyMusic codebase (`engine/` and `tests/`) enforces a uniform naming specification:
-
 | Element | Convention | Examples |
 |---|---|---|
-| Package directories | `lowercase` | `engine/spectral/`, `engine/conductor/`, `engine/synthesis/` |
-| Module filenames | `PascalCase.py` (except `__init__.py`, `tests/test_*.py`) | `CQTNMF.py`, `GlobalController.py`, `DualClockBus.py`, `MusicXMLWriter.py` |
-| Classes | `PascalCase` | `CandidateNoteGraph`, `SparseVEBTree`, `CamelModel`, `DeTailStore` |
-| Functions, methods, params, fields, locals | `camelCase` (`_camelCase` private) | `runRecoveryStage2`, `decodeActivationsToNotes`, `midiPitch`, `onsetSec` |
-| Constants | `UPPER_SNAKE_CASE` | `PROJECT_ROOT`, `MUSESCORE_FERMATA_STRETCH`, `BLACKBOX_SCHEMA_VERSION` |
-| CLI flags / MusicXML tags / SQLite columns / JSON wire aliases | Preserved external standards | `--youtube-codec`, `<time-modification>`, `calibration_templates`, `CamelModel` aliases |
+| Package directories | `lowercase` | `engine/spectral/`, `engine/conductor/`, `engine/coupled/` |
+| Module filenames | `PascalCase.py` (except `__init__.py`, `tests/test_*.py`) | `ExcitationCurve.py`, `HarmonicPitchSpeller.py`, `AudioFlowPolarEvaluator.py` |
+| Classes | `PascalCase` | `CandidateNoteGraph`, `ForensicGateReport`, `CamelModel`, `StateTensor` |
+| Functions, methods, params, fields, locals | `camelCase` (`_camelCase` private) | `runCoupled12WaveGraph`, `computeDeconfoundedExcitationCurve`, `midiPitch` |
+| Constants | `UPPER_SNAKE_CASE` | `TOTAL_PROTOTYPE_BUDGET`, `BETA_SUM`, `HAND_PRIOR_DILATIONS` |
+| Wire / MusicXML / SQLite / CLI | Preserved external contracts | `--youtube-codec`, `<time-modification>`, `CamelModel` `snake_case` aliases |
 
-## Automated Structural Quality Gates
+## Automated Structural Quality Gates (`HEAD 7134099`)
 
-Every commit to `main` must pass four automated static checks across all **100 modules** in `engine/`:
+1. **Core File Length Gate (`159` core modules, `61,492 LOC`)**: Every core `.py` file strictly `<= 550 LOC` (`0` violations). Vendored `engine/neural/{transkun,yourmt3}/` (`50` files, `14,832 LOC`) retain upstream `nn.Module` structure for 100% weight parity.
+2. **Standard McCabe Complexity Gate**: Every core function/method strictly `<= 15` including comprehension `if` clauses (`0` violations).
+3. **Zero Silent `except` & Zero Runtime Circular Imports**: `SILENT_EXCEPTS == 0`, `graphify cycles == 0`, `195/195` test files clean imports, `savemymusic verify == ok`.
 
-1. **File Length Gate**: Every `.py` file strictly `<= 550 LOC` (verified maximum: `549 LOC`, total `29,778 LOC`).
-2. **McCabe Cyclomatic Complexity Gate**: Every function and method strictly `<= 15` (verified maximum: `15`, `0` violations).
-3. **Standalone Import Gate**: Every single one of the `100` modules in `engine/` imports cleanly standalone in a fresh Python subprocess (`checked=100, failed=0`, zero circular imports).
-4. **Naming Compliance Gate**: AST verification confirming `0` bad module names, `0` non-PascalCase classes, `0` snake_case functions/methods, and `0` snake_case model fields.
+## Mathematical Formulations & Standard McCabe Complexity Gate
 
-## Mathematical Formulations & Cyclomatic Complexity Gate
-
-Every function and method `f` in `engine/` is audited by **McCabe's Cyclomatic Complexity** `M(f)` over its control-flow graph `(V, E, P)`:
+Every function and method `f` across all **`159` SaveMyMusic core modules** in `engine/` (excluding `50` vendored `engine/neural/{transkun,yourmt3}/` state-dict-locked files) is audited by **Standard McCabe Cyclomatic Complexity** `M(f)` **including comprehension `if` clauses**:
 
 $$
-M(f) = E - N + 2P = 1 + |\text{branches}(f)| \le 15, \qquad \text{LOC}(\text{file}) \le 550
+M(f) = 1 + |\text{branches}(f)| + |\text{boolOps}(f)| + \sum_{c \in \text{comp}(f)} \big(1 + |\text{ifs}(c)|\big) \le 15, \qquad \text{LOC}(\text{file}) \le 550
 $$
 
-- **Graphify Cycle Invariant**: File-level directed import graph `G_imp` must remain a **strict Directed Acyclic Graph (DAG)**:
+- **Zero-Cycle & Fail-Loud Invariants (Verified on `HEAD 7134099`)**: `CORE_LOC_GT_550 == 0`, `CORE_CC_GT_15 == 0`, `SILENT_EXCEPTS == 0`, `195/195` test files clean imports, and file-level runtime import graph `G_imp` is a strict DAG:
 
 $$
-|\text{cycles}(G_{\text{imp}})| = 0
+|\text{cycles}_{\text{runtime}}(G_{\text{imp}})| = 0
 $$
 
 ## Graphify Tree Observability
 
-This engineering reference page governs the **global SaveMyMusic codebase tree** tracked by **Graphify** (`9126` AST nodes, `33827` directed edges, `201` Leiden communities, **`0` circular imports**).
+This engineering reference page governs the **global SaveMyMusic codebase tree** tracked by **Graphify** (`9128` AST nodes, `33827` directed edges, `204` Leiden communities, **`0` circular imports**).
 
 ### Top-10 Architectural God Nodes (Live Graphify Centrality)
 
 | Rank | Symbol | Owning Module | Community | Edges | Owning Wiki Page |
 |---:|---|---|---|---:|---|
-| `1` | `NoteEvent` | `engine/Schema.py` (`L136`) | `Community 6` | `1145` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `2` | `CandidateNoteGraph` | `engine/Schema.py` (`L304`) | `Community 69` | `710` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `1` | `NoteEvent` | `engine/Schema.py` (`L136`) | `Community 6` | `1142` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `2` | `CandidateNoteGraph` | `engine/Schema.py` (`L304`) | `Community 75` | `710` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `3` | `CQTConfig` | `engine/Config.py` (`L209`) | `Community 17` | `450` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `4` | `InstrumentationPreset` | `engine/Schema.py` (`L56`) | `Community 57` | `384` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `5` | `loadPreset()` | `engine/Config.py` (`L193`) | `Community 16` | `375` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `6` | `engine/Schema.py` | `engine/Schema.py` (`L1`) | `Community 68` | `310` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `4` | `InstrumentationPreset` | `engine/Schema.py` (`L56`) | `Community 8` | `384` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `5` | `loadPreset()` | `engine/Config.py` (`L193`) | `Community 68` | `375` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `6` | `engine/Schema.py` | `engine/Schema.py` (`L1`) | `Community 105` | `310` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `7` | `Config.py` | `engine/Config.py` (`L1`) | `Community 68` | `215` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `8` | `DeTailStore` | `engine/calibration/DeTailStore.py` (`L45`) | `Community 218` | `188` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `8` | `DeTailStore` | `engine/calibration/DeTailStore.py` (`L45`) | `Community 40` | `188` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `9` | `HallAcousticProfile` | `engine/ingress/HallReverb.py` (`L18`) | `Community 12` | `170` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
-| `10` | `EngineConfig` | `engine/Config.py` (`L402`) | `Community 134` | `151` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `10` | `EngineConfig` | `engine/Config.py` (`L402`) | `Community 37` | `151` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 
 ---
 

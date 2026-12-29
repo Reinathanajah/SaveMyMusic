@@ -1,40 +1,34 @@
-# 34. Populis Consensus & Closed-Loop Dry-WAV RMS Calibrator (F25)
+# 34. Populis Consensus & Closed-Loop Dry-WAV RMS Calibrator
 
-> Cross-bar thematic motif consensus (`PopulisConsensus.py`) and MuseScore 4 dry-WAV envelope alignment (`RMSGainCalibrator.py`).
+> Cross-bar thematic motif consensus (`PopulisConsensus.py`), closed-loop MuseScore dry-WAV beat calibration (`RMSGainCalibrator.py`), and RMS envelope telemetry (`RmsEnvelopeMetrics.py`).
 
-## Populis Node Thematic Consensus (`PopulisConsensus.py`)
+## Three-Module Consensus & Loudness Alignment Stack
 
-Classical and Romantic scores repeat thematic motifs across expositions, developments, and recapitulations (e.g., Chopin *Winter Wind* opening A-minor motif recurring throughout the Etude). When audio compression or reverberation degrades one occurrence of a motif, `engine/conductor/PopulisConsensus.py`:
-1. Computes pitch-class and rhythmic similarity signatures across all measures to cluster recurrent thematic passages.
-2. Identifies high-confidence **Populis motif anchor bars** (`populisMotifAnchors`) and preferred rhythmic grids (`populisPreferredGrids`).
-3. Provides cross-bar evidence to `DNABridge` and `EigenNewton` so missing pitches in a noisy reprise are corroborated against their clean anchor bar, while genuine harmonic variations remain protected.
+1. **`engine/conductor/PopulisConsensus.py`**: Queries `ScoreMotifGraph` in `O(1)` (`<= 32` IDF-capped hubs + Factor Oracle) to extract thematic motif anchors, preferred rhythmic grids, and per-instrument staccato cleanup (`B20`).
+2. **`engine/conductor/RMSGainCalibrator.py`**: Runs closed-loop deadband/hysteresis beat-dynamic calibration against real `MuseScore4.exe` dry WAV renders while strictly preserving Print–Hidden Coherence (`|r_hid - r_vis| <= 1`).
+3. **`engine/conductor/RmsEnvelopeMetrics.py`**: Measures `raw_20ms_env_corr`, `bar_rms_corr`, `bar_db_corr`, and `bar_rms_mae_db` (`ClosedLoopRMSCalibrationReport`) to gate monotonic acceptance/rollback of each RMS polish pass.
 
-## Closed-Loop Dry-WAV RMS Calibration (`RMSGainCalibrator.py`, F25)
+## Mathematical Formulations & Populis Consensus + Closed-Loop Dry-WAV RMS Calibration
 
-Even after exact symbolic pitch recovery, MuseScore 4's MuseSounds playback loudness can deviate from the live recording's dynamic contour (e.g., an overly loud *Lento* intro or compressed climax). `RMSGainCalibrator.py`:
-- Evaluates 20 ms fine envelope correlation (`raw_20ms_env_corr`), per-bar linear/dB RMS correlation (`bar_rms_corr`, `bar_db_corr`), per-bar MAE in dB (`bar_rms_mae_db`), and intro loudness balance (`intro_diff_db`) directly between live audio and real `MuseScore4.exe` dry WAV renders.
-- Runs bounded closed-loop beat dynamic calibration iterations (`calibrateBeatDynamicsClosedLoop`) with strict monotonic rollback protection (`tests/test_wp1_stateless_dual_sphere.py` verifies `raw_20ms_env_corr >= 0.655`, `bar_rms_mae_db <= 1.45 dB`, `bar_db_corr >= 0.800` on real Kissin audio).
+`PopulisConsensus.py`, `RMSGainCalibrator.py`, and `RmsEnvelopeMetrics.py` enforce cross-bar thematic consistency and MuseSounds dry-WAV loudness parity:
 
-## Mathematical Formulations & Populis Consensus + Closed-Loop RMS Calibration
-
-`PopulisConsensus.py` combines multi-view note hypotheses `\{V_1, \dots, V_M\}` via **weighted democratic voting** keeping notes whose **consensus support** exceeds quorum `theta_pop`:
+- **Populis Consensus & `O(1)` `ScoreMotifGraph` Anchor Lookup (`S07 / WP-E1`)**: `_findMotifAnchor` queries `ScoreMotifGraph.candidateBarsForMeasure` (`<= 32` IDF-capped CSR hub + Factor Oracle witness bars in `O(1)`), while `_clearBarStaccatoGlitches` groups strictly by `instrumentId` (`B20` fix):
 
 $$
 \text{keep}(n) \iff \frac{\sum_{m=1}^{M} w_m \, \mathbb{1}[n \in V_m]}{\sum_{m=1}^{M} w_m} \ge \theta_{\text{pop}}
 $$
 
-- **O(1) `ScoreMotifGraph` Anchor Lookup & `B20` Per-Instrument `nxtDt` (`S07 / WP-E1`)**: `_findMotifAnchor` queries `ScoreMotifGraph.candidateBarsForMeasure` (`<= 32` IDF-capped CSR hub + Factor Oracle witness bars in `O(1)`) instead of brute-force `O(12 M^2)` scanning across all prior bars, and `_clearBarStaccatoGlitches` groups bar indices strictly by `instrumentId` so cross-instrument notes never wipe genuine staccatos (`B20`).
-- **Closed-Loop RMS Alignment (`RMSGainCalibrator.py`)**: Matches rendered MuseScore 4 loudness `RMS_syn` to target concert audio `RMS_obs` via **log-domain gain adjustment**:
+- **Closed-Loop Dry-WAV RMS Alignment & Print–Hidden Coherence (`RMSGainCalibrator.py`, `RmsEnvelopeMetrics.py`, `P4D-10`)**: Measures 20 ms fine envelope correlation, bar-level linear/dB RMS correlation, and bar MAE (dB) between live audio and headless `MuseScore4.exe` dry WAV renders, applying deadband/hysteresis beat-rank updates bounded to `|r_hid - r_vis| <= 1` outside *subito* breaks:
 
 $$
-\Delta G_{\text{dB}} = \text{clip}\!\left( 20 \log_{10} \frac{\text{RMS}_{\text{obs}} + \epsilon}{\text{RMS}_{\text{syn}} + \epsilon},\; -18,\; +18 \right)
+\Delta G_{\text{dB}}(b) = \operatorname{clip}\!\left( 20 \log_{10} \frac{\text{RMS}_{\text{obs}}(b) + \epsilon}{\text{RMS}_{\text{syn}}(b) + \epsilon},\; -18,\; +18 \right)
 $$
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `3` module(s) (`PopulisConsensus.py, RMSGainCalibrator.py, RmsEnvelopeMetrics.py`)
-- **Graphify Community Membership**: `Community 43`, `Community 133`
+- **Graphify Community Membership**: `Community 43`, `Community 55`, `Community 133`
 - **Live AST Footprint**: `54` Graphify symbol nodes, `487` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

@@ -17,25 +17,31 @@ Acoustic chromagrams often misclassify minor keys as their dominant or relative 
 - **Fermatas**: Detected on sustained held cadence notes preceding tempo cliffs or piece endings.
 - **Auto `8va` / `8vb` Octave Shifts (`detectOctaveShifts`)**: Identifies sustained extreme-register runs (`>= 5` consecutive notes above `C6` for treble `8va` or below `E2` for bass `8vb`) to keep ledger lines readable without altering sounding MIDI pitch.
 
-## Mathematical Formulations & Viterbi Key HMM + Formal Self-Similarity
+## Mathematical Formulations & Key Viterbi HMM + Track-2 `T3` `KeyModPrior v2` + Form Analysis
 
-`KeyDetector.py` extracts **12-bin pitch-class profiles** `x_m` per measure and computes **Krumhansl-Schmuckler Pearson correlations** against all `24` major/minor key templates `mu_k`, decoded through a **Viterbi Hidden Markov Model** penalizing modulations by **circle-of-fifths distance** `d_5(k_{m-1}, k_m)`:
+`KeyDetector.py` extracts **12-bin pitch-class profiles** `x_m` per measure and computes **Temperley / Krumhansl-Schmuckler Pearson correlations** against all `24` major/minor templates `mu_k`, decoded through a **24-state Viterbi HMM** penalizing modulations by circle-of-fifths distance `d_5(k_{m-1}, k_m)`:
 
 $$
 \rho(x_m, \mu_k) = \frac{(x_m - \bar{x}_m)^\top (\mu_k - \bar{\mu}_k)}{\|x_m - \bar{x}_m\|_2 \, \|\mu_k - \bar{\mu}_k\|_2}, \qquad \log A(k_{m-1} \to k_m) = -\lambda_{\text{mod}} \cdot d_5(k_{m-1}, k_m)
 $$
 
-- **Self-Similarity Form Matrix (`FormAnalyzer.py`, `R13`)**: Cosine similarity `S_{i,j}` across bar-level 16D chroma/rhythm descriptors reveals **binary/ternary/sonata phrase boundaries** (`A`, `B`, `A'`, `Coda`) and is persisted (`float32` `barFeats16` + `ssm`) into `StateTensor.motifLedger` under single-writer `"FormAnalyzer"` (`commitSlot("motifLedger", "FormAnalyzer", ledger)`) for downstream motif/Urtext consumers:
+- **Track-2 `T3` `KeyModPrior v2` Folded-BN Dilated-TCN (`NeuralKeyPrior.py`, `28,505` params, `77.21%` Val)**: Processes `[M, 52]` per-bar features (`12` chroma + `12` bass + active mask + Shannon entropy + `2` adjacent cosine changes + `24` KS template correlations) across `5` depthwise-separable dilated blocks `d in (1, 2, 4, 8, 16)` in zero-alloc pure NumPy, producing temperature-scaled key & modulation posteriors gated by normalized Shannon confidence `c_t`:
 
 $$
-S_{i,j} = \frac{f_i^\top f_j}{\|f_i\|_2 \, \|f_j\|_2 + \epsilon}
+z^{(l)}_t = \operatorname{ReLU}\!\big(w_0^{(l)} \odot h^{(l-1)}_{t-d_l} + w_1^{(l)} \odot h^{(l-1)}_t + w_2^{(l)} \odot h^{(l-1)}_{t+d_l} + b_{\text{dw}}^{(l)}\big), \qquad h^{(l)} = h^{(l-1)} + z^{(l)} W_{\text{pw}}^{(l)\top} + b_{\text{pw}}^{(l)}
 $$
+
+$$
+p_t = \operatorname{softmax}\!\left(\frac{\ell_t}{T_{\text{key}}}\right), \qquad c_t = \operatorname{clip}\!\left(1 - \frac{H(p_t)}{\ln 24},\, 0,\, 1\right), \qquad \Delta\psi_{\text{NN}}(t, k) = \operatorname{clip}\!\big(c_t \cdot \lambda_{\text{loc}} \ln p_{t,k},\; -1.2,\; +2.4\big)
+$$
+
+- **Relative Fermata Ratio & Self-Similarity Form Matrix (`FormAnalyzer.py`, `P4D-18`, `R13`)**: Replaces static `1.20 s` thresholds with tempo-invariant relative elongation `lastDt / localMedDt >= 1.65`, and persists `float32` `barFeats16` + cosine SSM `S_{i,j} = f_i^T f_j / (||f_i|| ||f_j|| + eps)` to `StateTensor.motifLedger`.
 
 ## Graphify Tree Observability
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `3` module(s) (`FormAnalyzer.py, KeyDetector.py, NeuralKeyPrior.py`)
-- **Graphify Community Membership**: `Community 16`, `Community 52`, `Community 75`, `Community 96`, `Community 173`
+- **Graphify Community Membership**: `Community 32`, `Community 52`, `Community 68`, `Community 75`, `Community 96`, `Community 173`
 - **Live AST Footprint**: `65` Graphify symbol nodes, `611` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
