@@ -150,6 +150,7 @@ class NoteEvent(CamelModel):
     advisoryReason: str | None = None
     advisoryConfidence: float | None = Field(default=None, ge=0.0, le=1.0)
     ornamentId: str | None = None
+    chordClusterId: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def _validateTimes(self) -> "NoteEvent":

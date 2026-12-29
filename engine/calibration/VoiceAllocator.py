@@ -19,21 +19,10 @@ def _clusterChordOnsets(
     instNotes: list[NoteEvent],
     chordWindowSec: float,
 ) -> list[list[NoteEvent]]:
-    """Group simultaneous or near-simultaneous onsets into chord clusters."""
-    if not instNotes:
-        return []
-    clusters: list[list[NoteEvent]] = []
-    curC: list[NoteEvent] = [instNotes[0]]
-    curT0 = instNotes[0].onsetSec
-    for n in instNotes[1:]:
-        if n.onsetSec - curT0 <= chordWindowSec:
-            curC.append(n)
-        else:
-            clusters.append(curC)
-            curC = [n]
-            curT0 = n.onsetSec
-    clusters.append(curC)
-    return clusters
+    """Group simultaneous or near-simultaneous onsets into chord clusters via `ChordClusterSSOT`."""
+    from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
+
+    return clusterNotesByOnset(instNotes, windowSec=chordWindowSec)
 
 
 def _partitionCluster(cluster: list[NoteEvent], primaryIdx: set[int]) -> tuple[list[NoteEvent], list[NoteEvent]]:

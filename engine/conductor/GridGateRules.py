@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 from typing import Literal
 
+from engine.conductor.ChordClusterSSOT import resolveCanonicalChordClusters
 from engine.Schema import NoteEvent
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
@@ -92,6 +93,39 @@ def _selectDominantBeatAttacks(voiceBuckets: dict[int, list[tuple[float, int, fl
         return []
     clustered = [(v, _clusterBeatNoteAttacks(items)) for v, items in voiceBuckets.items()]
     return max(clustered, key=lambda pair: (len(pair[1]), -pair[0]))[1]
+
+
+def _extractChordAtomicBeatAttacks(
+    notes: list[NoteEvent],
+    tempoBpm: float,
+    nBeats: int,
+    bts: list[float],
+) -> list[list[float]]:
+    """Extract per-beat dominant-voice attack positions on canonical chord-atomic clusters."""
+    useDynamic = len(bts) >= 2
+    secPerBeat = 60.0 / max(20.0, float(tempoBpm))
+    beatDurs, medianSpb = _computeBeatDurationsAndMedian(nBeats, tempoBpm, bts if useDynamic else None)
+    byVoice: dict[int, list[NoteEvent]] = {}
+    for n in notes:
+        byVoice.setdefault(int(n.voice), []).append(n)
+    perBeatVoices: list[dict[int, list[float]]] = [{} for _ in range(nBeats)]
+    for v, vNotes in byVoice.items():
+        vNotes.sort(key=lambda n: (n.onsetSec, -n.midiPitch))
+        noteSpbs: list[float] = []
+        for n in vNotes:
+            bp = mapTimeToFractionalBeat(n.onsetSec, bts, tempoBpm) if useDynamic else (n.onsetSec / secPerBeat)
+            bClamped = max(0, min(nBeats - 1, int(math.floor(bp + 0.045))))
+            noteSpbs.append(beatDurs[bClamped])
+        for cl in resolveCanonicalChordClusters(vNotes, localSpb=medianSpb, localSpbs=noteSpbs):
+            tRep = float(cl[0].onsetSec)
+            bp = mapTimeToFractionalBeat(tRep, bts, tempoBpm) if useDynamic else (tRep / secPerBeat)
+            rawIdx = int(math.floor(bp + 0.045))
+            if 0 <= rawIdx < nBeats:
+                perBeatVoices[rawIdx].setdefault(v, []).append(max(0.0, min(0.955, bp - rawIdx)))
+    return [
+        max(vb.items(), key=lambda pair: (len(pair[1]), -pair[0]))[1] if vb else []
+        for vb in perBeatVoices
+    ]
 
 
 def _computeBeatMedianDts(beatAttacks: list[list[float]]) -> list[float]:

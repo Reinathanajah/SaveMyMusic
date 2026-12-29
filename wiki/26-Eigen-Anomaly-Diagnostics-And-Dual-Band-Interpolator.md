@@ -28,8 +28,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `5` module(s) (`AcousticBleedAndEchoSanitizer.py, DamperOffsetRefiner.py, DualBandInterpolator.py, EigenNewton.py, PedalCleaner.py`)
-- **Graphify Community Membership**: `Community 39`, `Community 48`, `Community 143`, `Community 172`, `Community 215`
-- **Live AST Footprint**: `99` Graphify symbol nodes, `857` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 8`, `Community 30`, `Community 39`, `Community 48`, `Community 54`, `Community 136`, `Community 143`, `Community 148`, `Community 172`, `Community 215`
+- **Live AST Footprint**: `99` Graphify symbol nodes, `862` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -101,6 +101,7 @@ flowchart LR
 | `engine/calibration/DeTailStore.py` | `5` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/ingress/CodecProfile.py` | `3` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
 | `engine/structure/BarGridSSOT.py` | `3` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
+| `engine/conductor/ChordClusterSSOT.py` | `2` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
 
 ### Verifying Test Suites (`tests/`)
 
@@ -119,6 +120,7 @@ flowchart LR
 | `tests/test_pre_t5b_blok1_blok2.py` | `3` |
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
+| `tests/test_w2_chord_ssot_and_grid_cascade.py` | `3` |
 | `tests/test_bar_grid_ssot.py` | `2` |
 | `tests/test_cp4b_core_acoustics_unit.py` | `2` |
 | `tests/test_sprint8_tuning_detail_codec.py` | `1` |
@@ -130,9 +132,9 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/spectral/AcousticBleedAndEchoSanitizer.py` | `engine.spectral.AcousticBleedAndEchoSanitizer` | `442` | `14` | `C39` | `167` | `18` | `1` | `1` / `20` |
 | `engine/spectral/DamperOffsetRefiner.py` | `engine.spectral.DamperOffsetRefiner` | `179` | `15` | `C172` | `51` | `6` | `0` | `2` / `5` |
-| `engine/spectral/DualBandInterpolator.py` | `engine.spectral.DualBandInterpolator` | `499` | `15` | `C48` | `162` | `5` | `1` | `1` / `20` |
+| `engine/spectral/DualBandInterpolator.py` | `engine.spectral.DualBandInterpolator` | `492` | `15` | `C48` | `167` | `5` | `1` | `1` / `20` |
 | `engine/spectral/EigenNewton.py` | `engine.spectral.EigenNewton` | `549` | `15` | `C215` | `319` | `1` | `1` | `1` / `21` |
-| `engine/spectral/PedalCleaner.py` | `engine.spectral.PedalCleaner` | `362` | `14` | `C143` | `158` | `0` | `0` | `0` / `18` |
+| `engine/spectral/PedalCleaner.py` | `engine.spectral.PedalCleaner` | `362` | `14` | `C136` | `158` | `0` | `0` | `0` / `18` |
 
 ### `engine/spectral/AcousticBleedAndEchoSanitizer.py`
 
@@ -259,23 +261,23 @@ flowchart LR
 | `_cqtH1WindowSec` | internal | `L39` | `1` | `(midiPitch, binsPerOctave) -> float` | - |
 | `_hallReverbTailFloor` | internal | `L44` | `5` | `(ioi, hallRt60Sec) -> float` | Mean exponential concert-hall decay `10^(-3*t/RT60)` over `[0.72*ioi, ioi]`. |
 | `_harmonicEnergyProfile` | internal | `L54` | `9` | `(vCqt, midiPitch, f0, f1, cqtCfg, fminMidi, binsPerOctave) -> np.ndarray` | Extract 1D frame-by-frame harmonic energy (`0.65*H1 + 0.35*H2`, renormalized if H2 > nBins). |
-| `_clusterChordNotes` | internal | `L87` | `4` | `(seq) -> list[list[NoteEvent]]` | Group simultaneous/rolled chord notes (<= 42 ms neighbor gap, <= 60 ms span) matching ArticulationFSM. |
-| `_transientOnsetShift` | internal | `L103` | `9` | `(flux, fOn, nFrames, fluxP50, fsec) -> float` | Band 1 (Fast Transient): gentle sub-frame onset snap (+-0.65 frame) onto a crisp isolated peak. |
-| `_gapBridgeRatio` | internal | `L117` | `6` | `(vCqt, lead, fOn, tOn, ioi, fsec, nFrames, cqtCfg, fminMidi, binsPerOctave) -> float` | Band 2 (CQT Harmonic Sustain): dual-band bridge ratio across `[n_i .. n_{i+1}]`. |
-| `_isPedaledInstrument` | internal | `L143` | `2` | `(instrumentId) -> bool` | - |
-| `_isUnderSustain` | internal | `L148` | `5` | `(tOn, durSec, sustainSpans) -> bool` | - |
-| `_isTrueBassStaccato` | internal | `L160` | `4` | `(instId, midiPitch, dpNext, attackSharpness) -> bool` | - |
-| `_refineStaccato` | internal | `L164` | `15` | `(lead, instId, ioi, dpNext, gapBridgeRatio, attackSharpness, hallBias, cqtWinSec, underSusta...` | Returns `(new_articulation, slur_restored, fake_staccato_cleared)`. |
-| `_refineSoftConnection` | internal | `L190` | `13` | `(lead, ioi, dpNext, gapBridgeRatio, leadRawDur, hallBias, cqtWinSec, underSustain) -> bool` | Restore cantabile/melodic legato slurs where Band 2 harmonic energy bridges across the boundary. |
-| `_refineClusterArticulation` | internal | `L217` | `7` | `(lead, instId, nxtLead, ioi, gapBridgeRatio, attackSharpness, hallBias, cqtWinSec, underSust...` | Dual-Band Articulation Refinement. Returns `(new_art, slurs_restored, fake_staccatos_cleared)`. |
-| `_liftSoftVelocity` | internal | `L246` | `3` | `(vel, attackSharpness) -> int` | Monotonically non-decreasing soft-stem clarity floor (`1..43 -> 38..44`, zero inversion at 44). |
-| `_shiftAndClampNoteTimes` | internal | `L254` | `9` | `(note, onsetShift, durationSec) -> tuple[float, float]` | - |
-| `_emitClusterNotes` | internal | `L280` | `4` | `(grp, onsetShift, newArt, attackSharpness, leadIdx, durationSec) -> tuple[list[NoteEvent], int]` | Emit cluster notes preserving grace-note durations, durationSec bounds, non-lead accents & monotonic velocity. |
-| `_sustainCoveragePct` | internal | `L309` | `10` | `(pedals, durationSec) -> float` | - |
-| `_safeAttackSharpness` | internal | `L329` | `4` | `(flux, fOn, fluxP50) -> float` | - |
-| `_computeClusterShift` | internal | `L336` | `7` | `(tOnRaw, prevEmittedOnset, flux, nFrames, fluxP50, fsec, skipOnsetShift) -> float` | - |
-| `_interpolateStream` | internal | `L355` | `15` | `(instId, seq, hotDb, fluxP50, cqtCfg, counts, durationSec, hallRt60Sec, skipOnsetShift, sust...` | - |
-| `applyDualBandPerNoteInterpolation` | **public** | `L417` | `14` | `(graph, hotDb, audio, sampleRate, cqtCfg, hallRt60Sec, enablePedalDemudder, skipOnsetShift)...` | Dual-Band Per-Note Interpolator (Fast Transient Band + CQT Harmonic Sustain Band): |
+| `_clusterChordNotes` | internal | `L87` | `1` | `(seq) -> list[list[NoteEvent]]` | Group simultaneous/rolled chord notes via `ChordClusterSSOT`. |
+| `_transientOnsetShift` | internal | `L96` | `9` | `(flux, fOn, nFrames, fluxP50, fsec) -> float` | Band 1 (Fast Transient): gentle sub-frame onset snap (+-0.65 frame) onto a crisp isolated peak. |
+| `_gapBridgeRatio` | internal | `L110` | `6` | `(vCqt, lead, fOn, tOn, ioi, fsec, nFrames, cqtCfg, fminMidi, binsPerOctave) -> float` | Band 2 (CQT Harmonic Sustain): dual-band bridge ratio across `[n_i .. n_{i+1}]`. |
+| `_isPedaledInstrument` | internal | `L136` | `2` | `(instrumentId) -> bool` | - |
+| `_isUnderSustain` | internal | `L141` | `5` | `(tOn, durSec, sustainSpans) -> bool` | - |
+| `_isTrueBassStaccato` | internal | `L153` | `4` | `(instId, midiPitch, dpNext, attackSharpness) -> bool` | - |
+| `_refineStaccato` | internal | `L157` | `15` | `(lead, instId, ioi, dpNext, gapBridgeRatio, attackSharpness, hallBias, cqtWinSec, underSusta...` | Returns `(new_articulation, slur_restored, fake_staccato_cleared)`. |
+| `_refineSoftConnection` | internal | `L183` | `13` | `(lead, ioi, dpNext, gapBridgeRatio, leadRawDur, hallBias, cqtWinSec, underSustain) -> bool` | Restore cantabile/melodic legato slurs where Band 2 harmonic energy bridges across the boundary. |
+| `_refineClusterArticulation` | internal | `L210` | `7` | `(lead, instId, nxtLead, ioi, gapBridgeRatio, attackSharpness, hallBias, cqtWinSec, underSust...` | Dual-Band Articulation Refinement. Returns `(new_art, slurs_restored, fake_staccatos_cleared)`. |
+| `_liftSoftVelocity` | internal | `L239` | `3` | `(vel, attackSharpness) -> int` | Monotonically non-decreasing soft-stem clarity floor (`1..43 -> 38..44`, zero inversion at 44). |
+| `_shiftAndClampNoteTimes` | internal | `L247` | `9` | `(note, onsetShift, durationSec) -> tuple[float, float]` | - |
+| `_emitClusterNotes` | internal | `L273` | `4` | `(grp, onsetShift, newArt, attackSharpness, leadIdx, durationSec) -> tuple[list[NoteEvent], int]` | Emit cluster notes preserving grace-note durations, durationSec bounds, non-lead accents & monotonic velocity. |
+| `_sustainCoveragePct` | internal | `L302` | `10` | `(pedals, durationSec) -> float` | - |
+| `_safeAttackSharpness` | internal | `L322` | `4` | `(flux, fOn, fluxP50) -> float` | - |
+| `_computeClusterShift` | internal | `L329` | `7` | `(tOnRaw, prevEmittedOnset, flux, nFrames, fluxP50, fsec, skipOnsetShift) -> float` | - |
+| `_interpolateStream` | internal | `L348` | `15` | `(instId, seq, hotDb, fluxP50, cqtCfg, counts, durationSec, hallRt60Sec, skipOnsetShift, sust...` | - |
+| `applyDualBandPerNoteInterpolation` | **public** | `L410` | `14` | `(graph, hotDb, audio, sampleRate, cqtCfg, hallRt60Sec, enablePedalDemudder, skipOnsetShift)...` | Dual-Band Per-Note Interpolator (Fast Transient Band + CQT Harmonic Sustain Band): |
 
 ### `engine/spectral/EigenNewton.py`
 

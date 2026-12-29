@@ -46,26 +46,16 @@ def _canJoinCluster(
 
 
 def _clusterPianoOnsets(ordered: list["RawPianoNote"], clusterWindowSec: float) -> list[list["RawPianoNote"]]:
-    """Pitch-motion-aware onset clustering."""
-    if not math.isfinite(clusterWindowSec) or clusterWindowSec < 0.0:
-        raise ValueError(f"clusterWindowSec must be finite and >= 0, got {clusterWindowSec!r}")
-    if not ordered:
-        return []
-    clusters: list[list[RawPianoNote]] = []
-    prevT0: float | None = None
-    cur: list[RawPianoNote] = [ordered[0]]
-    curT0 = ordered[0].onsetSec
-    for n in ordered[1:]:
-        if _canJoinCluster(cur, n, curT0, prevT0, clusterWindowSec):
-            cur.append(n)
-        else:
-            cur.sort(key=lambda x: x.midiPitch)
-            clusters.append(cur)
-            prevT0 = curT0
-            cur = [n]
-            curT0 = n.onsetSec
-    cur.sort(key=lambda x: x.midiPitch)
-    clusters.append(cur)
+    """Pitch-motion-aware onset clustering delegated to `ChordClusterSSOT`."""
+    from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
+
+    clusters = clusterNotesByOnset(
+        ordered,
+        windowSec=clusterWindowSec,
+        joinPredicate=lambda cur, n, prevT0: _canJoinCluster(cur, n, cur[0].onsetSec, prevT0, clusterWindowSec),
+    )
+    for cl in clusters:
+        cl.sort(key=lambda x: x.midiPitch)
     return clusters
 
 

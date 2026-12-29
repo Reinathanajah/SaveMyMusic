@@ -66,7 +66,7 @@ $$
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
 - **Owned Tree Nodes**: `2` module(s) (`DeTailBasis.py, DeTailStore.py`)
-- **Graphify Community Membership**: `Community 18`, `Community 70`, `Community 78`, `Community 163`, `Community 168`, `Community 211`
+- **Graphify Community Membership**: `Community 17`, `Community 46`, `Community 70`, `Community 78`
 - **Live AST Footprint**: `36` Graphify symbol nodes, `625` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -185,8 +185,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/calibration/DeTailBasis.py` | `engine.calibration.DeTailBasis` | `267` | `10` | `C163` | `136` | `4` | `1` | `0` / `8` |
-| `engine/calibration/DeTailStore.py` | `engine.calibration.DeTailStore` | `358` | `11` | `C70` | `489` | `0` | `1` | `0` / `1` |
+| `engine/calibration/DeTailBasis.py` | `engine.calibration.DeTailBasis` | `267` | `10` | `C70` | `136` | `4` | `1` | `0` / `8` |
+| `engine/calibration/DeTailStore.py` | `engine.calibration.DeTailStore` | `358` | `11` | `C46` | `489` | `0` | `1` | `0` / `1` |
 
 ### `engine/calibration/DeTailBasis.py`
 

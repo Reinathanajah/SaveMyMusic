@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 
+from engine.conductor.ChordClusterSSOT import computePreClusteredLocalIoi, shouldMergeCanonicalPair
 from engine.conductor.GridGateRules import DIVISIONS_PER_QUARTER, GridName
 from engine.Schema import NoteEvent
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
@@ -11,93 +12,38 @@ _RawSlot = tuple[float, float, NoteEvent, int, int, GridName]
 _ChordSlot = tuple[int, int, GridName, list[NoteEvent]]
 
 
-def _isTightStepwiseScalePair(
-    curCluster: list[_RawSlot],
-    nextItem: _RawSlot,
-    pNext: int,
-    dt: float,
-    minDp: int,
-    localMedIoi: float | None = None,
-) -> bool:
-    if minDp not in (1, 2) or dt < 0.012:
-        return False
-    if localMedIoi is not None and localMedIoi <= 0.14 and len(curCluster) == 1:
-        return True
-    durNext = nextItem[1] - nextItem[0]
-    durNear = min(x[1] - x[0] for x in curCluster if abs(pNext - x[2].midiPitch) in (1, 2))
-    return durNext < 0.095 and durNear < 0.095
-
-
-def _isFastShortMelodicPair(
-    curCluster: list[_RawSlot],
-    nextItem: _RawSlot,
-    dt: float,
-    minDp: int,
-) -> bool:
-    if len(curCluster) != 1 or dt < 0.020 or minDp > 4:
-        return False
-    durPrev = curCluster[0][1] - curCluster[0][0]
-    durNext = nextItem[1] - nextItem[0]
-    return durPrev < 0.115 and durNext < 0.115
-
-
-def _isBlockedByFastLocalIoi(curCluster: list[_RawSlot], dt: float, localMedIoi: float | None) -> bool:
-    if localMedIoi is None or localMedIoi > 0.15:
-        return False
-    return dt > max(0.012, 0.30 * localMedIoi)
-
-
-def _isSustainedStepwiseChord(
-    curCluster: list[_RawSlot], nextItem: _RawSlot, dt: float, minDp: int, localMedIoi: float | None,
-) -> bool:
-    allLongSustained = all((x[1] - x[0]) >= 0.30 for x in curCluster) and (nextItem[1] - nextItem[0]) >= 0.30
-    stepCap = 0.018 if (minDp == 1 and (localMedIoi is not None or not allLongSustained)) else 0.032
-    return (
-        len(curCluster) >= 2
-        and dt <= stepCap
-        and (nextItem[1] - nextItem[0]) >= 0.14
-        and all((x[1] - x[0]) >= 0.14 for x in curCluster)
-    )
-
-
 def _shouldMergeIntoChord(
-    curCluster: list[_RawSlot], nextItem: _RawSlot, localMedIoi: float | None = None,
+    curCluster: list[_RawSlot],
+    nextItem: _RawSlot,
+    localMedIoi: float | None = None,
+    localSpb: float = 0.5,
 ) -> bool:
-    """Adaptive pitch-motion-aware chord window with beat-relative fast-run un-chording (`dt > 0.30 * slotDur`)."""
-    dt = nextItem[0] - curCluster[0][0]
-    if dt > 0.042 or _isBlockedByFastLocalIoi(curCluster, dt, localMedIoi):
-        return False
-    pNext = nextItem[2].midiPitch
-    if any(x[2].midiPitch == pNext for x in curCluster):
-        return False
-    minDp = min(abs(pNext - x[2].midiPitch) for x in curCluster)
-    if dt <= 0.016:
-        return not _isTightStepwiseScalePair(curCluster, nextItem, pNext, dt, minDp, localMedIoi=localMedIoi)
-    if minDp in (1, 2):
-        return _isSustainedStepwiseChord(curCluster, nextItem, dt, minDp, localMedIoi)
-    return not _isFastShortMelodicPair(curCluster, nextItem, dt, minDp)
+    """Delegate pitch-motion-aware chord clustering to canonical `ChordClusterSSOT`."""
+    curDesc = [(x[0], x[1], x[2].midiPitch) for x in curCluster]
+    nxtDesc = (nextItem[0], nextItem[1], nextItem[2].midiPitch)
+    return shouldMergeCanonicalPair(curDesc, nxtDesc, localMedIoi=localMedIoi, localSpb=localSpb)
 
 
-def _localMedianIoiSec(rawSlots: list[_RawSlot], idx: int) -> float | None:
-    lo = max(0, idx - 2)
-    hi = min(len(rawSlots) - 1, idx + 2)
-    dts = sorted(
-        rawSlots[k + 1][0] - rawSlots[k][0]
-        for k in range(lo, hi)
-        if (rawSlots[k + 1][0] - rawSlots[k][0]) > 0.008
+def _localMedianIoiSec(rawSlots: list[_RawSlot], idx: int, localSpb: float = 0.5) -> float | None:
+    lo = max(0, idx - 12)
+    hi = min(len(rawSlots), idx + 13)
+    window = rawSlots[lo:hi]
+    iois = computePreClusteredLocalIoi(
+        [x[0] for x in window], [x[2].midiPitch for x in window], localSpb=localSpb
     )
-    if len(dts) < 2:
-        return None
-    return dts[len(dts) // 2] if len(dts) >= 3 else 0.5 * (dts[0] + dts[1])
+    return iois[idx - lo]
 
 
 def _canAbsorbInteriorLateTone(
-    prevCl: list[_RawSlot], curItem: _RawSlot, nextCl: list[_RawSlot] | None,
+    prevCl: list[_RawSlot],
+    curItem: _RawSlot,
+    nextCl: list[_RawSlot] | None,
+    localSpb: float = 0.5,
 ) -> bool:
     if len(prevCl) < 2:
         return False
     dt = curItem[0] - prevCl[0][0]
-    if not (0.0 < dt <= 0.085):
+    if not (0.0 < dt <= min(0.085, 0.22 * localSpb)):
         return False
     n = curItem[2]
     pitches = [x[2].midiPitch for x in prevCl]
@@ -106,13 +52,16 @@ def _canAbsorbInteriorLateTone(
     if min(abs(n.midiPitch - p) for p in pitches) < 2:
         return False
     maxVel = max(x[2].velocity for x in prevCl)
-    if not (n.velocity < maxVel - 12 or n.durationSec <= 0.080):
+    if not (n.velocity < maxVel - 12 or n.durationSec <= min(0.080, 0.20 * localSpb)):
         return False
     gapAfter = (nextCl[0][0] - curItem[0]) if nextCl is not None else 1.0
-    return gapAfter >= 0.25
+    return gapAfter >= min(0.25, 0.55 * localSpb)
 
 
-def _absorbInteriorLateChordTones(clusters: list[list[_RawSlot]]) -> list[list[_RawSlot]]:
+def _absorbInteriorLateChordTones(
+    clusters: list[list[_RawSlot]],
+    localSpb: float = 0.5,
+) -> list[list[_RawSlot]]:
     if len(clusters) < 2:
         return clusters
     out: list[list[_RawSlot]] = [list(clusters[0])]
@@ -120,7 +69,7 @@ def _absorbInteriorLateChordTones(clusters: list[list[_RawSlot]]) -> list[list[_
     for i in range(1, nCl):
         cur = clusters[i]
         nxt = clusters[i + 1] if i + 1 < nCl else None
-        if len(cur) == 1 and _canAbsorbInteriorLateTone(out[-1], cur[0], nxt):
+        if len(cur) == 1 and _canAbsorbInteriorLateTone(out[-1], cur[0], nxt, localSpb=localSpb):
             out[-1].append(cur[0])
         else:
             out.append(list(cur))
@@ -268,6 +217,11 @@ def _alignEqualCardinalityBeatClusters(
     return aligned
 
 
+def _isProtectedSubBeatChord(slot: _ChordSlot, step: int) -> bool:
+    oldS, _oldE, _oldG, oldNs = slot
+    return (oldS % 6) == 0 and (len(oldNs) >= 2 or step == 6)
+
+
 def _findInBeatFreeLeftPackStart(
     chords: list[_ChordSlot],
     beatStart: int,
@@ -279,6 +233,8 @@ def _findInBeatFreeLeftPackStart(
     runStart = endIdx
     while runStart > 0 and chords[runStart - 1][0] >= beatStart and (chords[runStart][0] - chords[runStart - 1][0]) == step:
         runStart -= 1
+    if any(_isProtectedSubBeatChord(chords[idx], step) for idx in range(runStart, endIdx + 1)):
+        return -1
     floorDiv = (chords[runStart - 1][0] + step) if (runStart > 0 and chords[runStart - 1][0] >= beatStart) else beatStart
     return runStart if (chords[runStart][0] - step) >= floorDiv else -1
 
@@ -290,6 +246,8 @@ def _leftPackBeatSuffix(
     step: int,
     gridName: GridName,
 ) -> None:
+    if any(_isProtectedSubBeatChord(chords[idx], step) for idx in range(runStart, endIdx + 1)):
+        return
     for idx in range(runStart, endIdx + 1):
         oldS, oldE, _oldG, oldNs = chords[idx]
         ns = oldS - step

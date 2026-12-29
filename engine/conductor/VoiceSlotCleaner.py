@@ -434,7 +434,7 @@ def _cleanVoiceSlots(
     beatsPerMeasure = max(1, int(round(measureDivs / float(DIVISIONS_PER_QUARTER))))
     baroqueW = _baroquePedalFillSuppression(softDnaSummary)
 
-    clusters = _groupOnsetClusters(orderedSlots)
+    clusters = _groupOnsetClusters(orderedSlots, beatTimesSec=bts, spbFallback=spbFallback)
     clusters = _alignEqualCardinalityBeatClusters(clusters, beatGrids, bts, tempoBpm, beatsPerMeasure)
     chords = _normalizeMonotonicChords(
         _collapseClustersToChords(clusters, measureDivs, beatGrids, bts, tempoBpm, spbFallback)

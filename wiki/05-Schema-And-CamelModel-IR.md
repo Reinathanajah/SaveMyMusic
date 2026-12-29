@@ -76,8 +76,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `2` module(s) (`Schema.py, SchemaBase.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 1`, `Community 6`, `Community 7`, `Community 16`, `Community 19`, `Community 45`, `Community 68`, `Community 69`, `Community 70`, `Community 75`, `Community 83`, `Community 84`, `Community 105`, `Community 116`, `Community 120`, `Community 136`, `Community 139`, `Community 158`, `Community 166`, `Community 168`
-- **Live AST Footprint**: `62` Graphify symbol nodes, `3946` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 1`, `Community 6`, `Community 7`, `Community 16`, `Community 17`, `Community 19`, `Community 42`, `Community 57`, `Community 61`, `Community 68`, `Community 70`, `Community 75`, `Community 78`, `Community 83`, `Community 87`, `Community 116`, `Community 117`, `Community 120`, `Community 128`, `Community 139`, `Community 143`, `Community 144`, `Community 152`, `Community 158`, `Community 194`, `Community 215`
+- **Live AST Footprint**: `62` Graphify symbol nodes, `3965` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -200,8 +200,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Schema.py` | `engine.Schema` | `465` | `9` | `C158` | `3670` | `0` | `19` | `0` / `0` |
-| `engine/SchemaBase.py` | `engine.SchemaBase` | `225` | `9` | `C105` | `276` | `7` | `9` | `2` / `3` |
+| `engine/Schema.py` | `engine.Schema` | `466` | `9` | `C158` | `3689` | `0` | `19` | `0` / `0` |
+| `engine/SchemaBase.py` | `engine.SchemaBase` | `225` | `9` | `C152` | `276` | `7` | `9` | `2` / `3` |
 
 ### `engine/Schema.py`
 
@@ -321,13 +321,14 @@ flowchart LR
 | `advisoryReason` | `str \| None` | `None` |
 | `advisoryConfidence` | `float \| None` | `Field(default=None, ge=0.0, le=1.0)` |
 | `ornamentId` | `str \| None` | `None` |
+| `chordClusterId` | `int \| None` | `Field(default=None, ge=0)` |
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_validateTimes` | internal | `L155` | `5` | `() -> 'NoteEvent'` | - |
-| `durationSec` | **public** | `L167` | `1` | `() -> float` | - |
+| `_validateTimes` | internal | `L156` | `5` | `() -> 'NoteEvent'` | - |
+| `durationSec` | **public** | `L168` | `1` | `() -> float` | - |
 
-##### `HairpinEvent(CamelModel)` (`L171`)
+##### `HairpinEvent(CamelModel)` (`L172`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -342,9 +343,9 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_validateHairpinTimes` | internal | `L182` | `9` | `() -> 'HairpinEvent'` | - |
+| `_validateHairpinTimes` | internal | `L183` | `9` | `() -> 'HairpinEvent'` | - |
 
-##### `TempoCurveEvent(CamelModel)` (`L195`)
+##### `TempoCurveEvent(CamelModel)` (`L196`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -356,9 +357,9 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_validateTempoCurve` | internal | `L203` | `6` | `() -> 'TempoCurveEvent'` | - |
+| `_validateTempoCurve` | internal | `L204` | `6` | `() -> 'TempoCurveEvent'` | - |
 
-##### `TempoChangeEvent(CamelModel)` (`L213`)
+##### `TempoChangeEvent(CamelModel)` (`L214`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -367,7 +368,7 @@ flowchart LR
 | `tempoBpm` | `float` | `Field(gt=0.0)` |
 | `label` | `str` | `''` |
 
-##### `ExpressionEvent(CamelModel)` (`L220`)
+##### `ExpressionEvent(CamelModel)` (`L221`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -375,7 +376,7 @@ flowchart LR
 | `measureNumber` | `int` | `Field(ge=1)` |
 | `text` | `ExpressionText` | `-` |
 
-##### `PedalEvent(CamelModel)` (`L226`)
+##### `PedalEvent(CamelModel)` (`L227`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -388,9 +389,9 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_validatePedalTimes` | internal | `L235` | `7` | `() -> 'PedalEvent'` | - |
+| `_validatePedalTimes` | internal | `L236` | `7` | `() -> 'PedalEvent'` | - |
 
-##### `FormMarkerEvent(CamelModel)` (`L251`)
+##### `FormMarkerEvent(CamelModel)` (`L252`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -401,9 +402,9 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_defaultPlacement` | internal | `L261` | `3` | `() -> 'FormMarkerEvent'` | - |
+| `_defaultPlacement` | internal | `L262` | `3` | `() -> 'FormMarkerEvent'` | - |
 
-##### `OctaveShiftEvent(CamelModel)` (`L267`)
+##### `OctaveShiftEvent(CamelModel)` (`L268`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -414,9 +415,9 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_validateOctaveTimes` | internal | `L274` | `2` | `() -> 'OctaveShiftEvent'` | - |
+| `_validateOctaveTimes` | internal | `L275` | `2` | `() -> 'OctaveShiftEvent'` | - |
 
-##### `QuantizedSlot(CamelModel)` (`L280`)
+##### `QuantizedSlot(CamelModel)` (`L281`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -438,9 +439,9 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_validateSlotDivs` | internal | `L298` | `2` | `() -> 'QuantizedSlot'` | - |
+| `_validateSlotDivs` | internal | `L299` | `2` | `() -> 'QuantizedSlot'` | - |
 
-##### `CandidateNoteGraph(CamelModel)` (`L304`)
+##### `CandidateNoteGraph(CamelModel)` (`L305`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -486,10 +487,10 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_validateFiniteAnyPayloads` | internal | `L347` | `1` | `(v) -> dict[str, Any] \| None` | - |
-| `_validateGraphGains` | internal | `L352` | `3` | `(v) -> dict[str, float]` | - |
+| `_validateFiniteAnyPayloads` | internal | `L348` | `1` | `(v) -> dict[str, Any] \| None` | - |
+| `_validateGraphGains` | internal | `L353` | `3` | `(v) -> dict[str, float]` | - |
 
-##### `ResidualBar(CamelModel)` (`L359`)
+##### `ResidualBar(CamelModel)` (`L360`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -502,9 +503,9 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_validateBarTimes` | internal | `L368` | `2` | `() -> 'ResidualBar'` | - |
+| `_validateBarTimes` | internal | `L369` | `2` | `() -> 'ResidualBar'` | - |
 
-##### `RopeSlice(CamelModel)` (`L374`)
+##### `RopeSlice(CamelModel)` (`L375`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -523,10 +524,10 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_validateSliceBounds` | internal | `L389` | `3` | `() -> 'RopeSlice'` | - |
-| `durationSec` | **public** | `L397` | `1` | `() -> float` | - |
+| `_validateSliceBounds` | internal | `L390` | `3` | `() -> 'RopeSlice'` | - |
+| `durationSec` | **public** | `L398` | `1` | `() -> float` | - |
 
-##### `MixerSolution(CamelModel)` (`L401`)
+##### `MixerSolution(CamelModel)` (`L402`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -539,9 +540,9 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_validateGains` | internal | `L410` | `3` | `() -> 'MixerSolution'` | - |
+| `_validateGains` | internal | `L411` | `3` | `() -> 'MixerSolution'` | - |
 
-##### `RecoveryResult(CamelModel)` (`L417`)
+##### `RecoveryResult(CamelModel)` (`L418`)
 
 | Field | Type | Default |
 |---|---|---|

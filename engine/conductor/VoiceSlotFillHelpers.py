@@ -165,7 +165,7 @@ def _applyPedaledDurationCap(
 def _gouldBinaryOriginTarget(sDiv: int, curDur: int, nxtS: int | None, beatCap: int) -> tuple[int, bool] | None:
     if curDur <= 12 and nxtS == sDiv + 18 and (sDiv + 18) <= beatCap:
         return sDiv + 18, False
-    if curDur == 6 and (sDiv + 12) <= beatCap and nxtS is not None and nxtS >= sDiv + 12:
+    if curDur <= 6 and (sDiv + 12) <= beatCap and (nxtS is None or nxtS >= sDiv + 12):
         return sDiv + 12, True
     quarterEnd = sDiv + DIVISIONS_PER_QUARTER
     if curDur == 18 and quarterEnd <= beatCap and (nxtS is None or nxtS >= sDiv + 48):
@@ -187,7 +187,7 @@ def _gouldTargetAtHalfBeat(
 ) -> tuple[int, bool] | None:
     if (sDiv + 12) > beatCap:
         return None
-    if isBinaryGroup and curDur == 6 and (nxtS is None or nxtS >= sDiv + 12):
+    if isBinaryGroup and curDur <= 6 and (nxtS is None or nxtS >= sDiv + 12):
         return sDiv + 12, True
     if (not isBinaryGroup) and curDur in (4, 8) and (nxtS is None or nxtS >= sDiv + 24):
         return sDiv + 12, True
@@ -216,6 +216,27 @@ def _gouldTargetForBeatStartGroup(
     return None
 
 
+def _isGouldBinaryGroup(
+    pairs: list[tuple[QuantizedSlot, float]], sDiv: int, curEnd: int, nxtS: int | None,
+) -> bool:
+    if all(sl.gridName in ("1/16", "1/32") for sl, _ in pairs):
+        return True
+    return (curEnd - sDiv) == 6 and (sDiv % 6) == 0 and (nxtS is None or (nxtS % 6) == 0)
+
+
+def _groupSlotsByStart(
+    cleanedSlots: list[tuple[QuantizedSlot, float]],
+) -> list[tuple[int, list[tuple[QuantizedSlot, float]]]]:
+    groups: list[tuple[int, list[tuple[QuantizedSlot, float]]]] = []
+    for pair in cleanedSlots:
+        sDiv = pair[0].startDiv
+        if groups and groups[-1][0] == sDiv:
+            groups[-1][1].append(pair)
+        else:
+            groups.append((sDiv, [pair]))
+    return groups
+
+
 def _applyGouldBeatUnitStaccatoPass(
     cleanedSlots: list[tuple[QuantizedSlot, float]],
     measureDivs: int,
@@ -224,20 +245,13 @@ def _applyGouldBeatUnitStaccatoPass(
     """Gould (Behind Bars p.117) beat-unit staccato conservation eliminating choppy `16th + 16th-rest + 8th-rest`."""
     if not cleanedSlots or measureDivs <= 0:
         return cleanedSlots
-    groups: list[tuple[int, list[tuple[QuantizedSlot, float]]]] = []
-    for pair in cleanedSlots:
-        sDiv = pair[0].startDiv
-        if groups and groups[-1][0] == sDiv:
-            groups[-1][1].append(pair)
-        else:
-            groups.append((sDiv, [pair]))
-
+    groups = _groupSlotsByStart(cleanedSlots)
     out: list[tuple[QuantizedSlot, float]] = []
     nGrp = len(groups)
     for gi, (sDiv, pairs) in enumerate(groups):
         nxtS = groups[gi + 1][0] if gi + 1 < nGrp else None
         curEnd = max(sl.endDiv for sl, _ in pairs)
-        isBinary = all(sl.gridName in ("1/16", "1/32") for sl, _ in pairs)
+        isBinary = _isGouldBinaryGroup(pairs, sDiv, curEnd, nxtS)
         target = _gouldTargetForBeatStartGroup(sDiv, curEnd, nxtS, measureDivs, maxTotalDivs, isBinary)
         if target is None:
             out.extend(pairs)

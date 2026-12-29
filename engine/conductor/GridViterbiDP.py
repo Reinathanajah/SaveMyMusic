@@ -15,8 +15,10 @@ from engine.conductor.GridGateRules import (  # noqa: F401
     _computeBeatDurationsAndMedian,
     _computeBeatMedianDts,
     _detectClearTripletBeats,
+    _extractChordAtomicBeatAttacks,
     _gridStepForDivisions,
     _hasAnyDenseNeighbor,
+    _hasBinaryNeighborContext,
     _hasBothDenseNeighbors,
     _isBinary16thWithGrace,
     _isCompactSextupletCell,
@@ -37,26 +39,38 @@ _CROSS_HAND_SYNC_MIN_RHO: float = 0.65
 _CROSS_HAND_SYNC_TOL_FRAC: float = 0.22
 
 
-def _hasExclusiveTupletSync(attacks: list[float], pGrid: GridName, tol: float) -> bool:
-    if pGrid not in ("1/24", "1/12"):
-        return True
-    subdiv = _GRID_SUBDIVS[pGrid]
-    slotDur = 1.0 / float(subdiv)
-    nExcl = sum(
-        1
-        for f in attacks
-        if abs(f - round(f * subdiv) * slotDur) <= tol and (int(round(f * subdiv)) % 3) != 0
-    )
-    if nExcl < 1:
-        return False
-    meanErrP = sum(_snapBeatFractionError(f, _GRID_STEPS[pGrid]) for f in attacks) / float(len(attacks))
-    meanErr16 = sum(_snapBeatFractionError(f, 6) for f in attacks) / float(len(attacks))
-    if pGrid == "1/24" and 2 <= len(attacks) <= 4:
+def _matchesTupletSyncMargins(attacks: list[float], pGrid: GridName, meanErrP: float, meanErr16: float) -> bool:
+    if pGrid == "1/12":
+        return meanErrP <= 0.028 and meanErrP < (meanErr16 - 0.024)
+    if 2 <= len(attacks) <= 4:
         minDt = min(attacks[k + 1] - attacks[k] for k in range(len(attacks) - 1))
         if minDt > 0.205 or meanErrP > 0.024:
             return False
         return meanErrP < (meanErr16 - 0.026)
     return meanErrP < (meanErr16 - 0.012)
+
+
+def _hasExclusiveTupletSync(attacks: list[float], pGrid: GridName, tol: float) -> bool:
+    if pGrid not in ("1/24", "1/12"):
+        return True
+    if pGrid == "1/12" and len(attacks) >= 4:
+        return False
+    subdiv = _GRID_SUBDIVS[pGrid]
+    slotDur = 1.0 / float(subdiv)
+    effTol = min(tol, 0.055) if pGrid == "1/12" else tol
+    nExcl = sum(1 for f in attacks if abs(f - round(f * subdiv) * slotDur) <= effTol and (int(round(f * subdiv)) % 3) != 0)
+    if nExcl < 1:
+        return False
+    meanErrP = sum(_snapBeatFractionError(f, _GRID_STEPS[pGrid]) for f in attacks) / float(len(attacks))
+    meanErr16 = sum(_snapBeatFractionError(f, 6) for f in attacks) / float(len(attacks))
+    return _matchesTupletSyncMargins(attacks, pGrid, meanErrP, meanErr16)
+
+
+def _crossHandPartnerThreshold(pGrid: GridName, nAttacks: int) -> tuple[int, float, float]:
+    minPartner = max(3, nAttacks) if pGrid == "1/12" else (max(4, nAttacks) if pGrid == "1/24" else max(4, nAttacks + 1))
+    slotDur = 1.0 / float(_GRID_SUBDIVS[pGrid])
+    tol = min(0.055, _CROSS_HAND_SYNC_TOL_FRAC * slotDur) if pGrid == "1/12" else (_CROSS_HAND_SYNC_TOL_FRAC * slotDur)
+    return minPartner, slotDur, tol
 
 
 def _computeCrossHandSyncBonus(
@@ -67,23 +81,16 @@ def _computeCrossHandSyncBonus(
     partnerBeatAttacks: list[list[float]] | None,
 ) -> tuple[float, bool]:
     """Bilateral cross-hand subdivision synchrony prior (0.0 on true 3:4 / 2:3 / 6:4 polyrhythms)."""
-    if (
-        not attacks
-        or partnerBeatGrids is None
-        or partnerBeatAttacks is None
-        or bIdx >= len(partnerBeatGrids)
-        or bIdx >= len(partnerBeatAttacks)
-    ):
+    if not attacks or partnerBeatGrids is None or partnerBeatAttacks is None:
         return 0.0, False
-    pGrid = partnerBeatGrids[bIdx]
-    pAtt = partnerBeatAttacks[bIdx]
+    if bIdx >= len(partnerBeatGrids) or bIdx >= len(partnerBeatAttacks):
+        return 0.0, False
+    pGrid, pAtt = partnerBeatGrids[bIdx], partnerBeatAttacks[bIdx]
     if pGrid != gName or pGrid not in ("1/24", "1/12", "1/16"):
         return 0.0, False
-    minPartner = max(3, len(attacks)) if pGrid == "1/12" else (max(4, len(attacks)) if pGrid == "1/24" else max(4, len(attacks) + 1))
+    minPartner, slotDur, tol = _crossHandPartnerThreshold(pGrid, len(attacks))
     if len(pAtt) < minPartner:
         return 0.0, False
-    slotDur = 1.0 / float(_GRID_SUBDIVS[pGrid])
-    tol = _CROSS_HAND_SYNC_TOL_FRAC * slotDur
     nSync = sum(1 for f in attacks if abs(f - round(f / slotDur) * slotDur) <= tol)
     if (nSync / float(len(attacks))) >= _CROSS_HAND_SYNC_MIN_RHO and _hasExclusiveTupletSync(attacks, pGrid, tol):
         return _CROSS_HAND_SYNC_BONUS, True
@@ -200,14 +207,20 @@ def _isPopulisSextupletBar(populisPreferredGrids: dict[int, str] | None, mNum: i
 def _resolveCrossHandSyncForBeat(
     bIdx: int,
     gName: GridName,
-    attacks: list[float],
+    beatAttacks: list[list[float]],
     nAttacks: list[int],
+    isClearTriplet: list[bool],
     partnerBeatGrids: list[GridName] | None,
     partnerBeatAttacks: list[list[float]] | None,
 ) -> tuple[float, bool]:
+    attacks = beatAttacks[bIdx]
     if gName == "1/24" and len(attacks) <= 4:
         lo, hi = max(0, bIdx - 2), min(len(nAttacks), bIdx + 3)
         if not any(nAttacks[k] >= 5 for k in range(lo, hi)):
+            return 0.0, False
+    if gName == "1/12" and not isClearTriplet[bIdx]:
+        anyBinNbr, _ = _hasBinaryNeighborContext(bIdx, beatAttacks)
+        if anyBinNbr or len(attacks) >= 4:
             return 0.0, False
     return _computeCrossHandSyncBonus(bIdx, gName, attacks, partnerBeatGrids, partnerBeatAttacks)
 
@@ -241,7 +254,7 @@ def _beatGridEmissionCost(
     isGrace16th = _isBinary16thWithGrace(attacks)
     isCompactSext = _isCompactSextupletCell(attacks)
     syncBonus, syncActive = _resolveCrossHandSyncForBeat(
-        bIdx, gName, attacks, nAttacks, partnerBeatGrids, partnerBeatAttacks,
+        bIdx, gName, beatAttacks, nAttacks, isClearTriplet, partnerBeatGrids, partnerBeatAttacks,
     )
 
     earlyCost, basePen = _gateGridBasePenalty(
@@ -351,10 +364,9 @@ def extractBeatAttackGrid(
     totalBeats: int,
     beatTimesSec: list[float] | None = None,
 ) -> list[list[float]]:
-    """Extract per-beat dominant-voice fractional onset attacks for cross-hand synchrony coupling."""
+    """Extract per-beat dominant-voice chord-atomic fractional onset attacks for DP and cross-hand sync."""
     nBeats = max(1, int(totalBeats))
-    rawBeatOnsets = _bucketRawBeatOnsets(notes, tempoBpm, nBeats, beatTimesSec or [])
-    return [_selectDominantBeatAttacks(vb) for vb in rawBeatOnsets]
+    return _extractChordAtomicBeatAttacks(notes, tempoBpm, nBeats, beatTimesSec or [])
 
 
 def selectOptimalBeatGridsDp(

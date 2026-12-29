@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 
-from engine.conductor.ChordClusterMerger import (  # noqa: F401  (re-exported)
+from engine.conductor.ChordClusterMerger import (  # noqa: F401
     _ChordSlot,
     _RawSlot,
     _absorbInteriorLateChordTones,
@@ -10,8 +10,6 @@ from engine.conductor.ChordClusterMerger import (  # noqa: F401  (re-exported)
     _applySpilledTailPlacement,
     _bucketClustersByBeat,
     _findInBeatFreeLeftPackStart,
-    _isFastShortMelodicPair,
-    _isTightStepwiseScalePair,
     _isUniformSubdivisionBeat,
     _leftAlignLeadingSextupletBeat,
     _leftPackBeatSuffix,
@@ -19,6 +17,7 @@ from engine.conductor.ChordClusterMerger import (  # noqa: F401  (re-exported)
     _mergeNotesByPitchKeepLoudest,
     _shouldMergeIntoChord,
 )
+from engine.conductor.ChordClusterSSOT import computePreClusteredLocalIoi
 from engine.conductor.GridViterbiDP import (
     DIVISIONS_PER_QUARTER,
     GridName,
@@ -61,20 +60,25 @@ def _activeSustainEndSec(
     return bestEnd
 
 
-def _groupOnsetClusters(rawSlots: list[_RawSlot]) -> list[list[_RawSlot]]:
+def _groupOnsetClusters(
+    rawSlots: list[_RawSlot], beatTimesSec: list[float] | None = None, spbFallback: float = 0.5,
+) -> list[list[_RawSlot]]:
     if not rawSlots:
         return []
+    bts = beatTimesSec or []
+    slotSpbs = [_localSpb(x[3], bts, spbFallback) for x in rawSlots]
+    medSpb = sorted(slotSpbs)[len(slotSpbs) // 2]
+    iois = computePreClusteredLocalIoi([x[0] for x in rawSlots], [x[2].midiPitch for x in rawSlots], localSpb=medSpb)
     clusters: list[list[_RawSlot]] = []
     cur = [rawSlots[0]]
     for idx, item in enumerate(rawSlots[1:], start=1):
-        medIoi = _localMedianIoiSec(rawSlots, idx)
-        if _shouldMergeIntoChord(cur, item, localMedIoi=medIoi):
+        if _shouldMergeIntoChord(cur, item, localMedIoi=iois[idx], localSpb=slotSpbs[idx]):
             cur.append(item)
         else:
             clusters.append(cur)
             cur = [item]
     clusters.append(cur)
-    return _absorbInteriorLateChordTones(clusters)
+    return _absorbInteriorLateChordTones(clusters, localSpb=medSpb)
 
 
 def _interpBarTimeSec(bts: list[float], beatPos: float) -> float | None:
@@ -143,27 +147,20 @@ def _dedupClusterByPitch(
     return [(sDiv, eDiv, gName, notesU)]
 
 
-def _isFastStepwisePair(prevNotes: list[NoteEvent], notesU: list[NoteEvent], dtSep: float) -> bool:
-    stepNeighborDts = [
-        abs(a.onsetSec - b.onsetSec)
-        for a in notesU
-        for b in prevNotes
-        if abs(a.midiPitch - b.midiPitch) in (1, 2)
-    ]
-    if stepNeighborDts and max(stepNeighborDts) >= 0.012:
-        return True
-    if dtSep < 0.017 or len(prevNotes) != 1 or len(notesU) != 1:
+def _isFastStepwisePair(prevNotes: list[NoteEvent], notesU: list[NoteEvent], dtSep: float, localSpb: float = 0.5) -> bool:
+    stepNeighborDts = [abs(a.onsetSec - b.onsetSec) for a in notesU for b in prevNotes if abs(a.midiPitch - b.midiPitch) in (1, 2)]
+    if stepNeighborDts and max(stepNeighborDts) >= min(0.012, 0.036 * localSpb):
+        if not (len(prevNotes) >= 2 and max(stepNeighborDts) <= min(0.032, 0.14 * localSpb)):
+            return True
+    if dtSep < min(0.017, 0.048 * localSpb) or len(prevNotes) != 1 or len(notesU) != 1:
         return False
-    minDpSep = min(abs(a.midiPitch - b.midiPitch) for a in notesU for b in prevNotes)
-    return prevNotes[0].durationSec < 0.115 and notesU[0].durationSec < 0.115 and minDpSep <= 4
+    minDpSep, shortLim = abs(notesU[0].midiPitch - prevNotes[0].midiPitch), min(0.115, 0.25 * localSpb)
+    ov = min(prevNotes[0].offsetSec, notesU[0].offsetSec) - max(prevNotes[0].onsetSec, notesU[0].onsetSec)
+    ovRatio = max(0.0, ov) / max(1e-4, min(prevNotes[0].durationSec, notesU[0].durationSec))
+    return prevNotes[0].durationSec < shortLim and notesU[0].durationSec < shortLim and minDpSep <= 2 and ovRatio < 0.25
 
 
-def _isFastSlotCollision(
-    prevNotes: list[NoteEvent],
-    notesU: list[NoteEvent],
-    dtSep: float,
-    slotDurSec: float | None,
-) -> bool:
+def _isFastSlotCollision(prevNotes: list[NoteEvent], notesU: list[NoteEvent], dtSep: float, slotDurSec: float | None) -> bool:
     if slotDurSec is None:
         return False
     if len(prevNotes) == 1 and len(notesU) == 1:
@@ -173,28 +170,20 @@ def _isFastSlotCollision(
 
 
 def _isSequentialCollision(
-    prevNotes: list[NoteEvent],
-    notesU: list[NoteEvent],
-    slotDurSec: float | None = None,
+    prevNotes: list[NoteEvent], notesU: list[NoteEvent], slotDurSec: float | None = None, localSpb: float = 0.5,
 ) -> tuple[bool, float]:
-    prevTMin = min(n.onsetSec for n in prevNotes)
-    prevTMean = sum(n.onsetSec for n in prevNotes) / float(len(prevNotes))
-    curTMin = min(n.onsetSec for n in notesU)
-    curTMean = sum(n.onsetSec for n in notesU) / float(len(notesU))
+    prevTMin, prevTMean = min(n.onsetSec for n in prevNotes), sum(n.onsetSec for n in prevNotes) / float(len(prevNotes))
+    curTMin, curTMean = min(n.onsetSec for n in notesU), sum(n.onsetSec for n in notesU) / float(len(notesU))
     dtSep = curTMin - prevTMin
-    if dtSep >= 0.045 or (curTMean - prevTMean) >= 0.038:
+    if dtSep >= min(0.045, 0.16 * localSpb) or (curTMean - prevTMean) >= min(0.038, 0.14 * localSpb):
         return True, curTMin
     if _isFastSlotCollision(prevNotes, notesU, dtSep, slotDurSec):
         return True, curTMin
     prevByP = {n.midiPitch: n for n in prevNotes}
-    samePDts = [
-        abs(n.onsetSec - prevByP[n.midiPitch].onsetSec)
-        for n in notesU
-        if n.midiPitch in prevByP
-    ]
-    if samePDts and max(samePDts) >= 0.020:
+    samePDts = [abs(n.onsetSec - prevByP[n.midiPitch].onsetSec) for n in notesU if n.midiPitch in prevByP]
+    if samePDts and max(samePDts) >= min(0.020, 0.060 * localSpb):
         return True, curTMin
-    return _isFastStepwisePair(prevNotes, notesU, curTMin - max(n.onsetSec for n in prevNotes)), curTMin
+    return _isFastStepwisePair(prevNotes, notesU, curTMin - max(n.onsetSec for n in prevNotes), localSpb=localSpb), curTMin
 
 
 def _findRapidRunStart(chords: list[_ChordSlot], rawBarStart: int) -> int:
@@ -448,7 +437,8 @@ def _appendResolvedGroup(
     canStayInBeat, packStart, slotDurSec = _resolveCollisionSlotTiming(
         chords, prevS, prevG, prevStep, allowFastUnchord, bts, spbFallback
     )
-    isSeq, curTMin = _isSequentialCollision(prevNotes, notesU, slotDurSec=slotDurSec)
+    locSpb = _localSpb(prevS, bts, spbFallback)
+    isSeq, curTMin = _isSequentialCollision(prevNotes, notesU, slotDurSec=slotDurSec, localSpb=locSpb)
     if not isSeq:
         _mergeSimultaneousCollision(
             chords, prevS, prevE, prevG, prevNotes, prevStep, eDiv, notesU, beatGrids

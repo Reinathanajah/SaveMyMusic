@@ -33,7 +33,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `1` module(s) (`GaussNewtonSolver.py`)
-- **Graphify Community Membership**: `Community 10`
+- **Graphify Community Membership**: `Community 10`, `Community 138`
 - **Live AST Footprint**: `19` Graphify symbol nodes, `189` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

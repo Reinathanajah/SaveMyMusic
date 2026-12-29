@@ -41,8 +41,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`NeuralPiano.py, TranskunAdapter.py`)
-- **Graphify Community Membership**: `Community 47`, `Community 120`, `Community 155`, `Community 174`
-- **Live AST Footprint**: `51` Graphify symbol nodes, `527` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 62`, `Community 155`, `Community 162`, `Community 174`
+- **Live AST Footprint**: `51` Graphify symbol nodes, `529` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -50,7 +50,7 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (5)"]
-    UP_engine_spectral_PianoHandSplitter_py["PianoHandSplitter.py (2)"]
+    UP_engine_spectral_PianoHandSplitter_py["PianoHandSplitter.py (1)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_spectral_NeuralPiano_py["NeuralPiano.py"]
@@ -80,7 +80,7 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/PipelineFrontend.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/spectral/PianoHandSplitter.py` | `2` | [21-Piano-Hand-Splitter-Viterbi-DP](21-Piano-Hand-Splitter-Viterbi-DP.md) |
+| `engine/spectral/PianoHandSplitter.py` | `1` | [21-Piano-Hand-Splitter-Viterbi-DP](21-Piano-Hand-Splitter-Viterbi-DP.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -114,6 +114,7 @@ flowchart LR
 | `tests/test_s01_hygiene_bugs_polar.py` | `3` |
 | `tests/test_s09_5a_forensic_repairs.py` | `3` |
 | `tests/test_sprint5_structural_bass_and_phaselock.py` | `3` |
+| `tests/test_w2_chord_ssot_and_grid_cascade.py` | `3` |
 | `tests/test_wp1_stateless_dual_sphere.py` | `3` |
 | `tests/test_wp3_dual_clock_bus.py` | `3` |
 
@@ -121,8 +122,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/NeuralPiano.py` | `engine.spectral.NeuralPiano` | `412` | `13` | `C174` | `359` | `7` | `2` | `5` / `17` |
-| `engine/spectral/TranskunAdapter.py` | `engine.spectral.TranskunAdapter` | `350` | `14` | `C47` | `168` | `4` | `2` | `5` / `12` |
+| `engine/spectral/NeuralPiano.py` | `engine.spectral.NeuralPiano` | `412` | `13` | `C174` | `361` | `7` | `2` | `5` / `17` |
+| `engine/spectral/TranskunAdapter.py` | `engine.spectral.TranskunAdapter` | `350` | `14` | `C62` | `168` | `4` | `2` | `5` / `12` |
 
 ### `engine/spectral/NeuralPiano.py`
 

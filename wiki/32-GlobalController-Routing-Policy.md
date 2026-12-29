@@ -26,8 +26,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `5` module(s) (`SymbolicCatalog.py, GlobalController.py, RoutingPolicy.py, SymbolicLexicon.py, VoicingVelocityShaper.py`)
-- **Graphify Community Membership**: `Community 15`, `Community 30`, `Community 81`, `Community 119`, `Community 139`, `Community 166`
-- **Live AST Footprint**: `77` Graphify symbol nodes, `805` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 15`, `Community 42`, `Community 54`, `Community 61`, `Community 81`, `Community 119`, `Community 139`
+- **Live AST Footprint**: `77` Graphify symbol nodes, `811` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -115,6 +115,7 @@ flowchart LR
 | `engine/conductor/ExcitationCurve.py` | `6` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/conductor/SphereHairpinBuilder.py` | `5` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/SchemaBase.py` | `4` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/conductor/ChordClusterSSOT.py` | `3` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
 | `engine/coupled/ScoreMotifGraph.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/ingress/HallReverb.py` | `3` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
 | `engine/Config.py` | `2` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
@@ -140,6 +141,7 @@ flowchart LR
 | `tests/test_s13_wp_n5b_fixes_and_hygiene.py` | `3` |
 | `tests/test_urtext_arbitrator_unit.py` | `3` |
 | `tests/test_urtext_track_builder_unit.py` | `3` |
+| `tests/test_w2_chord_ssot_and_grid_cascade.py` | `3` |
 | `tests/test_wave3_risk_cleansing.py` | `3` |
 | `tests/test_cpu_trainer_bugfixes.py` | `2` |
 | `tests/test_dna_part_d.py` | `2` |
@@ -160,7 +162,7 @@ flowchart LR
 | `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `444` | `13` | `C119` | `252` | `0` | `1` | `1` / `12` |
 | `engine/conductor/RoutingPolicy.py` | `engine.conductor.RoutingPolicy` | `423` | `12` | `C81` | `179` | `11` | `1` | `2` / `14` |
 | `engine/conductor/SymbolicLexicon.py` | `engine.conductor.SymbolicLexicon` | `497` | `15` | `C15` | `206` | `3` | `2` | `3` / `17` |
-| `engine/conductor/VoicingVelocityShaper.py` | `engine.conductor.VoicingVelocityShaper` | `191` | `15` | `C119` | `84` | `0` | `0` | `0` / `9` |
+| `engine/conductor/VoicingVelocityShaper.py` | `engine.conductor.VoicingVelocityShaper` | `185` | `15` | `C54` | `90` | `0` | `0` | `0` / `9` |
 
 ### `engine/SymbolicCatalog.py`
 
@@ -392,15 +394,15 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_flagGroupTopVoices` | internal | `L16` | `7` | `(indices, notes, out) -> None` | - |
-| `_flagTopVoiceNotes` | internal | `L32` | `5` | `(notes, isMultiInst) -> list[bool]` | - |
-| `_noteVoicingDelta` | internal | `L47` | `5` | `(instrumentId, isTop, isTwoHandPiano) -> float` | - |
-| `_resolveNoteDynamicWithMixer` | internal | `L55` | `5` | `(baseDyn, instrumentId, isMultiInst, mixerDynamics) -> str` | R11: Blend per-instrument `MixerSolution.instrumentDynamics` across full 8-level `ppp..fff`. |
-| `_noteBeatIndex` | internal | `L74` | `5` | `(onsetSec, beatStarts, beatSpans, maxIdx) -> int` | Match GridViterbiDP's +0.045-beat early-downbeat wraparound guard so bar dynamics land on div 0. |
-| `_validateBeatSpansAndRms` | internal | `L91` | `9` | `(beatSpans, smoothBeatRmsDb, phisArr) -> None` | - |
-| `_blendSingleNoteVelocity` | internal | `L107` | `6` | `(n, eDb, bP06, relSpan, spanTrust, phiDelta, voicingDelta, barDyn, isMultiInst, mixerDyns, p...` | - |
-| `_shapeConnectedNoteVelocities` | internal | `L125` | `15` | `(ergNotes, beatSpans, smoothBeatRmsDb, phisArr, printedBarDyns, suddenBeats, suddenBars, nBa...` | - |
-| `_buildAlignedPosteriorProxy` | internal | `L166` | `14` | `(origNotes, ergNotes, stateTensor) -> StateTensor \| None` | Preserve posterior velocity matching after ergonomics octave shifts without mutating `stateTensor`. |
+| `_flagGroupTopVoices` | internal | `L17` | `5` | `(indices, notes, out) -> None` | - |
+| `_flagTopVoiceNotes` | internal | `L26` | `5` | `(notes, isMultiInst) -> list[bool]` | - |
+| `_noteVoicingDelta` | internal | `L41` | `5` | `(instrumentId, isTop, isTwoHandPiano) -> float` | - |
+| `_resolveNoteDynamicWithMixer` | internal | `L49` | `5` | `(baseDyn, instrumentId, isMultiInst, mixerDynamics) -> str` | R11: Blend per-instrument `MixerSolution.instrumentDynamics` across full 8-level `ppp..fff`. |
+| `_noteBeatIndex` | internal | `L68` | `5` | `(onsetSec, beatStarts, beatSpans, maxIdx) -> int` | Match GridViterbiDP's +0.045-beat early-downbeat wraparound guard so bar dynamics land on div 0. |
+| `_validateBeatSpansAndRms` | internal | `L85` | `9` | `(beatSpans, smoothBeatRmsDb, phisArr) -> None` | - |
+| `_blendSingleNoteVelocity` | internal | `L101` | `6` | `(n, eDb, bP06, relSpan, spanTrust, phiDelta, voicingDelta, barDyn, isMultiInst, mixerDyns, p...` | - |
+| `_shapeConnectedNoteVelocities` | internal | `L119` | `15` | `(ergNotes, beatSpans, smoothBeatRmsDb, phisArr, printedBarDyns, suddenBeats, suddenBars, nBa...` | - |
+| `_buildAlignedPosteriorProxy` | internal | `L160` | `14` | `(origNotes, ergNotes, stateTensor) -> StateTensor \| None` | Preserve posterior velocity matching after ergonomics octave shifts without mutating `stateTensor`. |
 
 ---
 

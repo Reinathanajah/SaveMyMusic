@@ -24,8 +24,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `2` module(s) (`OrnamentPromoter.py, RhythmQuantizer.py`)
-- **Graphify Community Membership**: `Community 16`, `Community 28`
-- **Live AST Footprint**: `55` Graphify symbol nodes, `470` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 16`, `Community 28`, `Community 61`, `Community 198`
+- **Live AST Footprint**: `55` Graphify symbol nodes, `473` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -108,13 +108,14 @@ flowchart LR
 | `tests/test_sprint6_zero_loss_quantizer.py` | `4` |
 | `tests/test_cp4d_6_5a_layout_accents_wiring.py` | `3` |
 | `tests/test_cp5_1_cpu_polish.py` | `3` |
+| `tests/test_w2_chord_ssot_and_grid_cascade.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/conductor/OrnamentPromoter.py` | `engine.conductor.OrnamentPromoter` | `531` | `14` | `C28` | `194` | `2` | `0` | `1` / `30` |
-| `engine/conductor/RhythmQuantizer.py` | `engine.conductor.RhythmQuantizer` | `540` | `15` | `C16` | `276` | `1` | `1` | `2` / `19` |
+| `engine/conductor/RhythmQuantizer.py` | `engine.conductor.RhythmQuantizer` | `540` | `15` | `C16` | `279` | `1` | `1` | `2` / `19` |
 
 ### `engine/conductor/OrnamentPromoter.py`
 

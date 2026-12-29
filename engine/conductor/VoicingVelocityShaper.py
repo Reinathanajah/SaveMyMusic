@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
 from engine.conductor.RoutingPolicy import _MUSESOUNDS_DYN_ORDER
 from engine.coupled.PosteriorAttributeFuser import fuseVelocityA9A20, indexPosteriorsByPitch, matchPosteriorRecord
 from engine.coupled.StateTensor import StateTensor
@@ -15,18 +16,11 @@ from engine.Schema import MixerSolution, NoteEvent
 
 def _flagGroupTopVoices(indices: list[int], notes: list[NoteEvent], out: list[bool]) -> None:
     ordered = sorted(indices, key=lambda i: (notes[i].onsetSec, -notes[i].midiPitch))
-    clS = 0
-    while clS < len(ordered):
-        tR = notes[ordered[clS]].onsetSec
-        clE = clS + 1
-        while clE < len(ordered) and (notes[ordered[clE]].onsetSec - tR) <= 0.032:
-            clE += 1
-        cluster = ordered[clS:clE]
+    for cluster in clusterNotesByOnset(ordered, windowSec=0.032, onsetKey=lambda i: notes[i].onsetSec):
         maxPitch = max(notes[i].midiPitch for i in cluster)
         for i in cluster:
             if notes[i].midiPitch == maxPitch:
                 out[i] = True
-        clS = clE
 
 
 def _flagTopVoiceNotes(notes: list[NoteEvent], isMultiInst: bool = False) -> list[bool]:

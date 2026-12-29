@@ -33,8 +33,8 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `2` module(s) (`BeatDPTracker.py, BeatTracker.py`)
-- **Graphify Community Membership**: `Community 41`, `Community 176`, `Community 197`
-- **Live AST Footprint**: `48` Graphify symbol nodes, `483` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 41`, `Community 120`, `Community 176`, `Community 197`
+- **Live AST Footprint**: `48` Graphify symbol nodes, `484` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -45,8 +45,8 @@ flowchart LR
     UP_engine_conductor_ChordSlotHelpers_py["ChordSlotHelpers.py (5)"]
     UP_engine_conductor_RhythmQuantizer_py["RhythmQuantizer.py (5)"]
     UP_engine_structure_FormAnalyzer_py["FormAnalyzer.py (5)"]
+    UP_engine_conductor_GridGateRules_py["GridGateRules.py (4)"]
     UP_engine_conductor_TempoWaveSmoother_py["TempoWaveSmoother.py (4)"]
-    UP_engine_coupled_GapMotifWitness_py["GapMotifWitness.py (4)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_structure_BeatDPTracker_py["BeatDPTracker.py"]
@@ -65,8 +65,8 @@ flowchart LR
   UP_engine_conductor_RhythmQuantizer_py --> OW_engine_structure_BeatTracker_py
   UP_engine_PipelineFrontend_py --> OW_engine_structure_BeatTracker_py
   UP_engine_structure_FormAnalyzer_py --> OW_engine_structure_BeatTracker_py
+  UP_engine_conductor_GridGateRules_py --> OW_engine_structure_BeatTracker_py
   UP_engine_conductor_TempoWaveSmoother_py --> OW_engine_structure_BeatTracker_py
-  UP_engine_coupled_GapMotifWitness_py --> OW_engine_structure_BeatTracker_py
   OW_engine_structure_BeatTracker_py --> DN_engine_Schema_py
   OW_engine_structure_BeatTracker_py --> DN_engine_structure_OnsetEnvelopes_py
   OW_engine_structure_BeatTracker_py --> DN_engine_structure_MeterTempoMap_py
@@ -82,13 +82,13 @@ flowchart LR
 | `engine/conductor/ChordSlotHelpers.py` | `5` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
 | `engine/conductor/RhythmQuantizer.py` | `5` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
 | `engine/structure/FormAnalyzer.py` | `5` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
+| `engine/conductor/GridGateRules.py` | `4` | [27-Grid-Viterbi-DP-Quantizer](27-Grid-Viterbi-DP-Quantizer.md) |
 | `engine/conductor/TempoWaveSmoother.py` | `4` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/coupled/GapMotifWitness.py` | `4` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/coupled/UrtextTrackBuilder.py` | `4` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/structure/__init__.py` | `4` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
 | `engine/synthesis/PhraseDynamics.py` | `4` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
 | `engine/conductor/ChordClusterMerger.py` | `3` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
-| `engine/conductor/GridGateRules.py` | `3` | [27-Grid-Viterbi-DP-Quantizer](27-Grid-Viterbi-DP-Quantizer.md) |
 | `engine/conductor/VoiceSlotCleaner.py` | `3` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
 | `engine/coupled/DampedBeliefReinforcement.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/coupled/RedNoteSlotOverlay.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
@@ -127,7 +127,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/structure/BeatDPTracker.py` | `engine.structure.BeatDPTracker` | `459` | `14` | `C41` | `159` | `3` | `0` | `0` / `18` |
-| `engine/structure/BeatTracker.py` | `engine.structure.BeatTracker` | `540` | `14` | `C176` | `324` | `2` | `1` | `2` / `22` |
+| `engine/structure/BeatTracker.py` | `engine.structure.BeatTracker` | `540` | `14` | `C176` | `325` | `2` | `1` | `2` / `22` |
 
 ### `engine/structure/BeatDPTracker.py`
 

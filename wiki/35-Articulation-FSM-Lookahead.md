@@ -42,8 +42,8 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`ArticulationFSM.py, __init__.py`)
-- **Graphify Community Membership**: `Community 98`, `Community 208`
-- **Live AST Footprint**: `36` Graphify symbol nodes, `289` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 30`, `Community 54`, `Community 59`, `Community 61`, `Community 98`, `Community 168`
+- **Live AST Footprint**: `36` Graphify symbol nodes, `295` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -62,12 +62,14 @@ flowchart LR
     DN_engine_Config_py["Config.py (9)"]
     DN_engine_calibration_DeTailStore_py["DeTailStore.py (3)"]
     DN_engine_calibration_VoiceAllocator_py["VoiceAllocator.py (3)"]
+    DN_engine_conductor_ChordClusterSSOT_py["ChordClusterSSOT.py (3)"]
   end
   UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_synthesis_ArticulationFSM_py
   UP_engine_coupled_UrtextTrackBuilder_py --> OW_engine_synthesis_ArticulationFSM_py
   OW_engine_synthesis_ArticulationFSM_py --> DN_engine_Schema_py
   OW_engine_synthesis_ArticulationFSM_py --> DN_engine_Config_py
   OW_engine_synthesis_ArticulationFSM_py --> DN_engine_calibration_VoiceAllocator_py
+  OW_engine_synthesis_ArticulationFSM_py --> DN_engine_conductor_ChordClusterSSOT_py
   OW_engine_synthesis_ArticulationFSM_py --> DN_engine_calibration_DeTailStore_py
 ```
 
@@ -86,6 +88,7 @@ flowchart LR
 | `engine/Config.py` | `9` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/calibration/DeTailStore.py` | `3` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/calibration/VoiceAllocator.py` | `3` | [12-Voice-Allocator-And-Counterpoint-Splitting](12-Voice-Allocator-And-Counterpoint-Splitting.md) |
+| `engine/conductor/ChordClusterSSOT.py` | `3` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
 
 ### Verifying Test Suites (`tests/`)
 
@@ -100,6 +103,7 @@ flowchart LR
 | `tests/test_s08_t5_stitching_r8.py` | `3` |
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
 | `tests/test_sprint7_hand_articulation_populis_key.py` | `3` |
+| `tests/test_w2_chord_ssot_and_grid_cascade.py` | `3` |
 | `tests/test_cp4d_w1_p0_safety_and_tuning.py` | `2` |
 | `tests/test_residual_evaluator_unit.py` | `1` |
 
@@ -107,8 +111,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/ArticulationFSM.py` | `engine.synthesis.ArticulationFSM` | `525` | `15` | `C98` | `281` | `2` | `0` | `2` / `30` |
-| `engine/synthesis/__init__.py` | `engine.synthesis` | `45` | `2` | `C208` | `8` | `1` | `0` | `0` / `2` |
+| `engine/synthesis/ArticulationFSM.py` | `engine.synthesis.ArticulationFSM` | `510` | `15` | `C98` | `287` | `2` | `0` | `2` / `30` |
+| `engine/synthesis/__init__.py` | `engine.synthesis` | `45` | `2` | `C59` | `8` | `1` | `0` | `0` / `2` |
 
 ### `engine/synthesis/ArticulationFSM.py`
 
@@ -127,34 +131,34 @@ flowchart LR
 | `_isReleaseUnderSustain` | internal | `L23` | `9` | `(cOnset, cDur, sustainSpans) -> bool` | Return True when an active causal `CC64` sustain pedal bridges the note's release `tRel`. |
 | `_rawDuration` | internal | `L42` | `4` | `(n) -> float` | - |
 | `_rawVelocity` | internal | `L47` | `2` | `(n) -> int` | - |
-| `_clusterStream` | internal | `L51` | `4` | `(seq) -> list[list[NoteEvent]]` | Collapse simultaneous chord attacks (`<= 42 ms`) so IOI is measured between chords. |
-| `_isPedalSuppressedStaccato` | internal | `L67` | `6` | `(cDur, cVel, ioi, effAccentVel, underSustain, secPerBeat) -> bool` | Suppress spurious staccato on pedaled legatissimo unless sharp martellato or crisp detached attack. |
-| `_localSpbAt` | internal | `L77` | `5` | `(tSec, beatTimesSec, fallbackSpb) -> float` | - |
-| `_isAccentVelocity` | internal | `L86` | `10` | `(cVel, prevVel, localMedVel, effAccentVel, deltaPrev, deltaMed, localMadVel) -> bool` | - |
-| `_staccatoKind` | internal | `L101` | `5` | `(cDur, cVel, ratio, effAccentVel, secPerBeat, underSustain) -> ArticulationType` | - |
-| `_isCrossHandMelodicAccent` | internal | `L109` | `8` | `(cVel, ioi, cDur, secPerBeat, crossRef) -> bool` | - |
-| `_classifyMeasuredIoi` | internal | `L123` | `15` | `(cDur, cVel, prevVel, ioi, effAccentVel, secPerBeat, cfg, underSustain, localMedVel, localMa...` | - |
-| `_classifyUnmeasuredIoi` | internal | `L149` | `6` | `(cDur, cVel, prevVel, effAccentVel, secPerBeat, underSustain, localMedVel, localMadVel, cros...` | - |
-| `_classifyClusterArticulation` | internal | `L165` | `6` | `(cDur, cVel, prevVel, ioi, effAccentVel, secPerBeat, maxPhraseIoi, cfg, underSustain, localM...` | - |
-| `_effectiveClusterDuration` | internal | `L186` | `5` | `(cOnset, cDurRaw, hallPad, spans) -> tuple[float, bool]` | Smoothly compensate unpedaled raw duration for hall reverb tail smear (no 0.12s cliff). |
-| `_leadIndex` | internal | `L200` | `1` | `(grp) -> int` | Select cluster lead deterministically by highest pitch (immune to upward chord rolls). |
-| `_clusterRawOnsetAndDur` | internal | `L205` | `5` | `(grp, lead) -> tuple[float, float]` | - |
-| `_articulateCluster` | internal | `L213` | `11` | `(grp, nxtGrp, prevVel, hallPad, spans, effAccentVel, secPerBeat, maxPhraseIoi, cfg, localMed...` | - |
-| `_medianOfSorted` | internal | `L243` | `2` | `(vals) -> float` | - |
-| `_localVelocityStats` | internal | `L248` | `5` | `(clusterVels, idx) -> tuple[float \| None, float \| None]` | - |
-| `_suppressIsolatedLegatoIslands` | internal | `L258` | `15` | `(artClusters, origArts, clusterOnsets, localSpbs) -> None` | - |
-| `_extractClusterStats` | internal | `L282` | `7` | `(clusters) -> tuple[list[int], list[float], list[list[str]]]` | - |
-| `_buildOtherStaffVelIndex` | internal | `L289` | `12` | `(voiced) -> tuple[dict[str, tuple[list[float], list[int]]], float]` | - |
-| `_crossHandVelocityRef` | internal | `L308` | `5` | `(tSec, localSpb, otherIdx, pieceP75) -> tuple[float, float, int, float] \| None` | - |
-| `_articulateStream` | internal | `L324` | `10` | `(seq, effAccentVel, secPerBeat, maxPhraseIoi, cfg, hallRt60Sec, sustainSpans, beatTimesSec,...` | - |
-| `_physicalInstrumentKey` | internal | `L357` | `3` | `(instrumentId) -> str` | - |
-| `_calibrateVelocityThreshold` | internal | `L365` | `4` | `(vels, cfg, pct) -> int` | - |
-| `_perInstrumentAccentThresholds` | internal | `L374` | `5` | `(voiced, cfg) -> dict[str, int]` | Calibrate per-staff accent threshold when staff has >= 12 notes (prevents loud RH blinding LH accents). |
-| `_extractValidSustainSpans` | internal | `L393` | `7` | `(pedals) -> list[tuple[float, float]]` | - |
-| `applyArticulationFsm` | **public** | `L405` | `11` | `(notes, tempoBpm, synthCfg, store, presetName, hallRt60Sec, pedals, beatTimesSec, beatsPerBa...` | Two-step Articulation & Voice Assignment FSM (non-mutating, tempo-scaled, instrument-isolated): |
-| `_clusterSeqWithLeadIndices` | internal | `L461` | `9` | `(seq) -> list[tuple[int, float, float, str]]` | Group sorted `seq` into chord clusters returning `(leadSeqIdx, minOnset, maxOffset, leadArt)`. |
-| `_extractStreamSlurGroups` | internal | `L480` | `9` | `(seq, maxGapSec) -> list[tuple[int, int]]` | Link contiguous legato clusters by lead index (zero intra-chord vertical slurs). |
-| `extractLegatoSlurGroups` | **public** | `L506` | `4` | `(notes, maxGapSec) -> dict[tuple[str, int], list[tuple[int, int]]]` | Identify contiguous cluster-level runs of `'legato'` notes within each `(instrumentId, voice)` stream (linking cluster leads across chord... |
+| `_clusterStream` | internal | `L51` | `1` | `(seq) -> list[list[NoteEvent]]` | Collapse simultaneous chord attacks (`<= 42 ms`) via `ChordClusterSSOT`. |
+| `_isPedalSuppressedStaccato` | internal | `L58` | `6` | `(cDur, cVel, ioi, effAccentVel, underSustain, secPerBeat) -> bool` | Suppress spurious staccato on pedaled legatissimo unless sharp martellato or crisp detached attack. |
+| `_localSpbAt` | internal | `L68` | `5` | `(tSec, beatTimesSec, fallbackSpb) -> float` | - |
+| `_isAccentVelocity` | internal | `L77` | `10` | `(cVel, prevVel, localMedVel, effAccentVel, deltaPrev, deltaMed, localMadVel) -> bool` | - |
+| `_staccatoKind` | internal | `L92` | `5` | `(cDur, cVel, ratio, effAccentVel, secPerBeat, underSustain) -> ArticulationType` | - |
+| `_isCrossHandMelodicAccent` | internal | `L100` | `8` | `(cVel, ioi, cDur, secPerBeat, crossRef) -> bool` | - |
+| `_classifyMeasuredIoi` | internal | `L114` | `15` | `(cDur, cVel, prevVel, ioi, effAccentVel, secPerBeat, cfg, underSustain, localMedVel, localMa...` | - |
+| `_classifyUnmeasuredIoi` | internal | `L140` | `6` | `(cDur, cVel, prevVel, effAccentVel, secPerBeat, underSustain, localMedVel, localMadVel, cros...` | - |
+| `_classifyClusterArticulation` | internal | `L156` | `6` | `(cDur, cVel, prevVel, ioi, effAccentVel, secPerBeat, maxPhraseIoi, cfg, underSustain, localM...` | - |
+| `_effectiveClusterDuration` | internal | `L177` | `5` | `(cOnset, cDurRaw, hallPad, spans) -> tuple[float, bool]` | Smoothly compensate unpedaled raw duration for hall reverb tail smear (no 0.12s cliff). |
+| `_leadIndex` | internal | `L191` | `1` | `(grp) -> int` | Select cluster lead deterministically by highest pitch (immune to upward chord rolls). |
+| `_clusterRawOnsetAndDur` | internal | `L196` | `5` | `(grp, lead) -> tuple[float, float]` | - |
+| `_articulateCluster` | internal | `L204` | `11` | `(grp, nxtGrp, prevVel, hallPad, spans, effAccentVel, secPerBeat, maxPhraseIoi, cfg, localMed...` | - |
+| `_medianOfSorted` | internal | `L234` | `2` | `(vals) -> float` | - |
+| `_localVelocityStats` | internal | `L239` | `5` | `(clusterVels, idx) -> tuple[float \| None, float \| None]` | - |
+| `_suppressIsolatedLegatoIslands` | internal | `L249` | `15` | `(artClusters, origArts, clusterOnsets, localSpbs) -> None` | - |
+| `_extractClusterStats` | internal | `L273` | `7` | `(clusters) -> tuple[list[int], list[float], list[list[str]]]` | - |
+| `_buildOtherStaffVelIndex` | internal | `L280` | `12` | `(voiced) -> tuple[dict[str, tuple[list[float], list[int]]], float]` | - |
+| `_crossHandVelocityRef` | internal | `L299` | `5` | `(tSec, localSpb, otherIdx, pieceP75) -> tuple[float, float, int, float] \| None` | - |
+| `_articulateStream` | internal | `L315` | `10` | `(seq, effAccentVel, secPerBeat, maxPhraseIoi, cfg, hallRt60Sec, sustainSpans, beatTimesSec,...` | - |
+| `_physicalInstrumentKey` | internal | `L348` | `3` | `(instrumentId) -> str` | - |
+| `_calibrateVelocityThreshold` | internal | `L356` | `4` | `(vels, cfg, pct) -> int` | - |
+| `_perInstrumentAccentThresholds` | internal | `L365` | `5` | `(voiced, cfg) -> dict[str, int]` | Calibrate per-staff accent threshold when staff has >= 12 notes (prevents loud RH blinding LH accents). |
+| `_extractValidSustainSpans` | internal | `L384` | `7` | `(pedals) -> list[tuple[float, float]]` | - |
+| `applyArticulationFsm` | **public** | `L396` | `11` | `(notes, tempoBpm, synthCfg, store, presetName, hallRt60Sec, pedals, beatTimesSec, beatsPerBa...` | Two-step Articulation & Voice Assignment FSM (non-mutating, tempo-scaled, instrument-isolated): |
+| `_clusterSeqWithLeadIndices` | internal | `L452` | `6` | `(seq) -> list[tuple[int, float, float, str]]` | Group sorted `seq` into chord clusters returning `(leadSeqIdx, minOnset, maxOffset, leadArt)`. |
+| `_extractStreamSlurGroups` | internal | `L465` | `9` | `(seq, maxGapSec) -> list[tuple[int, int]]` | Link contiguous legato clusters by lead index (zero intra-chord vertical slurs). |
+| `extractLegatoSlurGroups` | **public** | `L491` | `4` | `(notes, maxGapSec) -> dict[tuple[str, int], list[tuple[int, int]]]` | Identify contiguous cluster-level runs of `'legato'` notes within each `(instrumentId, voice)` stream (linking cluster leads across chord... |
 
 ### `engine/synthesis/__init__.py`
 

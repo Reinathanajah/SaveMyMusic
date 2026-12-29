@@ -40,7 +40,7 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `4` module(s) (`BusModels.py, BusPhysics.py, BusRobGate.py, DualClockBus.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 34`, `Community 40`, `Community 46`, `Community 95`, `Community 99`, `Community 101`, `Community 106`, `Community 169`, `Community 211`
+- **Graphify Community Membership**: `Community 6`, `Community 9`, `Community 17`, `Community 40`, `Community 58`, `Community 113`, `Community 164`, `Community 211`
 - **Live AST Footprint**: `75` Graphify symbol nodes, `1023` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -147,10 +147,10 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/BusModels.py` | `engine.synthesis.BusModels` | `546` | `9` | `C169` | `367` | `7` | `9` | `2` / `4` |
-| `engine/synthesis/BusPhysics.py` | `engine.synthesis.BusPhysics` | `500` | `13` | `C95` | `384` | `1` | `0` | `1` / `23` |
+| `engine/synthesis/BusModels.py` | `engine.synthesis.BusModels` | `546` | `9` | `C211` | `367` | `7` | `9` | `2` / `4` |
+| `engine/synthesis/BusPhysics.py` | `engine.synthesis.BusPhysics` | `500` | `13` | `C9` | `384` | `1` | `0` | `1` / `23` |
 | `engine/synthesis/BusRobGate.py` | `engine.synthesis.BusRobGate` | `541` | `12` | `C6` | `261` | `0` | `0` | `5` / `17` |
-| `engine/synthesis/DualClockBus.py` | `engine.synthesis.DualClockBus` | `61` | `3` | `C99` | `11` | `2` | `0` | `0` / `2` |
+| `engine/synthesis/DualClockBus.py` | `engine.synthesis.DualClockBus` | `61` | `3` | `C164` | `11` | `2` | `0` | `0` / `2` |
 
 ### `engine/synthesis/BusModels.py`
 

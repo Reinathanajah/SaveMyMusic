@@ -49,19 +49,10 @@ def _rawVelocity(n: NoteEvent) -> int:
 
 
 def _clusterStream(seq: list[NoteEvent]) -> list[list[NoteEvent]]:
-    """Collapse simultaneous chord attacks (`<= 42 ms`) so IOI is measured between chords."""
-    if not seq:
-        return []
-    clusters: list[list[NoteEvent]] = []
-    curC: list[NoteEvent] = [seq[0]]
-    for item in seq[1:]:
-        if item.onsetSec - curC[0].onsetSec <= _CHORD_CLUSTER_SEC:
-            curC.append(item)
-        else:
-            clusters.append(curC)
-            curC = [item]
-    clusters.append(curC)
-    return clusters
+    """Collapse simultaneous chord attacks (`<= 42 ms`) via `ChordClusterSSOT`."""
+    from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
+
+    return clusterNotesByOnset(seq, windowSec=_CHORD_CLUSTER_SEC)
 
 
 def _isPedalSuppressedStaccato(
@@ -460,20 +451,14 @@ def applyArticulationFsm(
 
 def _clusterSeqWithLeadIndices(seq: list[NoteEvent]) -> list[tuple[int, float, float, str]]:
     """Group sorted `seq` into chord clusters returning `(leadSeqIdx, minOnset, maxOffset, leadArt)`."""
-    if not seq:
-        return []
+    from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
+
     clusters: list[tuple[int, float, float, str]] = []
-    startIdx = 0
-    while startIdx < len(seq):
-        anchorOn = seq[startIdx].onsetSec
-        endIdx = startIdx + 1
-        while endIdx < len(seq) and (seq[endIdx].onsetSec - anchorOn) <= _CHORD_CLUSTER_SEC:
-            endIdx += 1
-        legIndices = [k for k in range(startIdx, endIdx) if seq[k].articulation == "legato"]
-        leadSeqIdx = legIndices[0] if legIndices else startIdx
-        maxOff = max(seq[k].offsetSec for k in range(startIdx, endIdx))
-        clusters.append((leadSeqIdx, anchorOn, maxOff, seq[leadSeqIdx].articulation))
-        startIdx = endIdx
+    for idxCl in clusterNotesByOnset(list(range(len(seq))), windowSec=_CHORD_CLUSTER_SEC, onsetKey=lambda k: seq[k].onsetSec):
+        legIndices = [k for k in idxCl if seq[k].articulation == "legato"]
+        leadSeqIdx = legIndices[0] if legIndices else idxCl[0]
+        maxOff = max(seq[k].offsetSec for k in idxCl)
+        clusters.append((leadSeqIdx, seq[idxCl[0]].onsetSec, maxOff, seq[leadSeqIdx].articulation))
     return clusters
 
 

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from engine.Config import ConductorConfig
+from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
 from engine.conductor.RTree2D import RTree2D, SpatialNoteItem
 from engine.Schema import (
     DYNAMICS_ORDER_8,
@@ -138,26 +139,10 @@ def _aggregateOnsetChords(seq: list[NoteEvent]) -> list[_OnsetChordEvent]:
     """Cluster simultaneous chord notes into single onset events using peak (soprano-voiced) dynamic rank."""
     ordered = sorted(seq, key=lambda n: (n.onsetSec, -n.midiPitch))
     events: list[_OnsetChordEvent] = []
-    i = 0
-    nLen = len(ordered)
-    while i < nLen:
-        t0 = ordered[i].onsetSec
-        maxOff = ordered[i].offsetSec
-        ranks: list[int] = []
-        r0 = _dynRank(ordered[i].dynamic)
-        if r0 is not None:
-            ranks.append(r0)
-        j = i + 1
-        while j < nLen and (ordered[j].onsetSec - t0) <= _CHORD_ONSET_EPS_SEC:
-            if ordered[j].offsetSec > maxOff:
-                maxOff = ordered[j].offsetSec
-            rj = _dynRank(ordered[j].dynamic)
-            if rj is not None:
-                ranks.append(rj)
-            j += 1
+    for cl in clusterNotesByOnset(ordered, windowSec=_CHORD_ONSET_EPS_SEC):
+        ranks = [r for x in cl if (r := _dynRank(x.dynamic)) is not None]
         if ranks:
-            events.append(_OnsetChordEvent(onsetSec=t0, offsetSec=maxOff, rank=max(ranks)))
-        i = j
+            events.append(_OnsetChordEvent(onsetSec=cl[0].onsetSec, offsetSec=max(x.offsetSec for x in cl), rank=max(ranks)))
     return events
 
 

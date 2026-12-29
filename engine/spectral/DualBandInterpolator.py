@@ -85,19 +85,12 @@ def _harmonicEnergyProfile(
 
 
 def _clusterChordNotes(seq: list[NoteEvent]) -> list[list[NoteEvent]]:
-    """Group simultaneous/rolled chord notes (<= 42 ms neighbor gap, <= 60 ms span) matching ArticulationFSM."""
-    clusters: list[list[NoteEvent]] = []
-    cur: list[NoteEvent] = [seq[0]]
-    for item in seq[1:]:
-        gapPrev = item.onsetSec - cur[-1].onsetSec
-        span = item.onsetSec - cur[0].onsetSec
-        if gapPrev <= _CHORD_CLUSTER_GAP_SEC and span <= _CHORD_CLUSTER_MAX_SPAN_SEC:
-            cur.append(item)
-        else:
-            clusters.append(cur)
-            cur = [item]
-    clusters.append(cur)
-    return clusters
+    """Group simultaneous/rolled chord notes via `ChordClusterSSOT`."""
+    from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
+
+    return clusterNotesByOnset(
+        seq, windowSec=_CHORD_CLUSTER_GAP_SEC, maxSpanSec=_CHORD_CLUSTER_MAX_SPAN_SEC, gapFromPrev=True
+    )
 
 
 def _transientOnsetShift(flux: np.ndarray, fOn: int, nFrames: int, fluxP50: float, fsec: float) -> float:

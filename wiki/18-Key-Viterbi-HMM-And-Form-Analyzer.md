@@ -41,7 +41,7 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `3` module(s) (`FormAnalyzer.py, KeyDetector.py, NeuralKeyPrior.py`)
-- **Graphify Community Membership**: `Community 52`, `Community 68`, `Community 75`, `Community 159`
+- **Graphify Community Membership**: `Community 52`, `Community 68`, `Community 75`, `Community 120`, `Community 150`, `Community 178`
 - **Live AST Footprint**: `65` Graphify symbol nodes, `611` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -133,7 +133,7 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/structure/FormAnalyzer.py` | `engine.structure.FormAnalyzer` | `516` | `15` | `C75` | `320` | `6` | `0` | `2` / `31` |
 | `engine/structure/KeyDetector.py` | `engine.structure.KeyDetector` | `500` | `15` | `C52` | `198` | `8` | `0` | `3` / `15` |
-| `engine/structure/NeuralKeyPrior.py` | `engine.structure.NeuralKeyPrior` | `263` | `11` | `C159` | `93` | `9` | `2` | `3` / `6` |
+| `engine/structure/NeuralKeyPrior.py` | `engine.structure.NeuralKeyPrior` | `263` | `11` | `C150` | `93` | `9` | `2` | `3` / `6` |
 
 ### `engine/structure/FormAnalyzer.py`
 
