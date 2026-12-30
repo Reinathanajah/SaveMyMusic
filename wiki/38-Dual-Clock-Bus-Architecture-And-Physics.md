@@ -40,8 +40,8 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `4` module(s) (`BusModels.py, BusPhysics.py, BusRobGate.py, DualClockBus.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 11`, `Community 48`, `Community 111`, `Community 165`, `Community 211`
-- **Live AST Footprint**: `75` Graphify symbol nodes, `1022` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 6`, `Community 11`, `Community 26`, `Community 31`, `Community 49`, `Community 93`, `Community 111`, `Community 147`
+- **Live AST Footprint**: `76` Graphify symbol nodes, `1066` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -49,10 +49,10 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_synthesis_BusDiscreteRefiner_py["BusDiscreteRefiner.py (45)"]
-    UP_engine_synthesis_BusInnerSolver_py["BusInnerSolver.py (43)"]
-    UP_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py (36)"]
+    UP_engine_synthesis_BusInnerSolver_py["BusInnerSolver.py (45)"]
+    UP_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py (38)"]
     UP_engine_synthesis_BusGramSolver_py["BusGramSolver.py (23)"]
-    UP_engine_synthesis_BusFeatureExtract_py["BusFeatureExtract.py (20)"]
+    UP_engine_synthesis_BusFeatureExtract_py["BusFeatureExtract.py (21)"]
     UP_engine_synthesis_BusMissingNoteRecovery_py["BusMissingNoteRecovery.py (11)"]
   end
   subgraph Owned["This Wiki Page Scope"]
@@ -62,16 +62,16 @@ flowchart LR
     OW_engine_synthesis_DualClockBus_py["DualClockBus.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (37)"]
+    DN_engine_Schema_py["Schema.py (38)"]
     DN_engine_Config_py["Config.py (23)"]
+    DN_engine_spectral_HotSpectralDB_py["HotSpectralDB.py (14)"]
     DN_engine_ingress_HallReverb_py["HallReverb.py (13)"]
-    DN_engine_spectral_HotSpectralDB_py["HotSpectralDB.py (12)"]
     DN_engine_calibration_DeTailBasis_py["DeTailBasis.py (10)"]
     DN_engine_coupled_StateTensor_py["StateTensor.py (9)"]
   end
-  UP_engine_synthesis_BusDiscreteRefiner_py --> OW_engine_synthesis_BusModels_py
   UP_engine_synthesis_BusOuterLoop_py --> OW_engine_synthesis_BusModels_py
   OW_engine_synthesis_BusRobGate_py --> OW_engine_synthesis_BusModels_py
+  UP_engine_synthesis_BusDiscreteRefiner_py --> OW_engine_synthesis_BusModels_py
   UP_engine_synthesis_BusInnerSolver_py --> OW_engine_synthesis_BusModels_py
   UP_engine_synthesis_BusGramSolver_py --> OW_engine_synthesis_BusModels_py
   UP_engine_synthesis_BusFeatureExtract_py --> OW_engine_synthesis_BusModels_py
@@ -82,8 +82,8 @@ flowchart LR
   UP_engine_synthesis_BusDiscreteRefiner_py --> OW_engine_synthesis_BusPhysics_py
   UP_engine_synthesis_BusInnerSolver_py --> OW_engine_synthesis_BusPhysics_py
   UP_engine_synthesis_BusOuterLoop_py --> OW_engine_synthesis_BusPhysics_py
-  UP_engine_synthesis_BusGramSolver_py --> OW_engine_synthesis_BusPhysics_py
   UP_engine_synthesis_BusFeatureExtract_py --> OW_engine_synthesis_BusPhysics_py
+  UP_engine_synthesis_BusGramSolver_py --> OW_engine_synthesis_BusPhysics_py
   OW_engine_synthesis_BusRobGate_py --> OW_engine_synthesis_BusPhysics_py
   UP_engine_synthesis_BusMissingNoteRecovery_py --> OW_engine_synthesis_BusPhysics_py
   OW_engine_synthesis_BusPhysics_py --> DN_engine_Config_py
@@ -104,21 +104,24 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/synthesis/BusDiscreteRefiner.py` | `45` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
-| `engine/synthesis/BusInnerSolver.py` | `43` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
-| `engine/synthesis/BusOuterLoop.py` | `36` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/synthesis/BusInnerSolver.py` | `45` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
+| `engine/synthesis/BusOuterLoop.py` | `38` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/synthesis/BusGramSolver.py` | `23` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
-| `engine/synthesis/BusFeatureExtract.py` | `20` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
+| `engine/synthesis/BusFeatureExtract.py` | `21` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/synthesis/BusMissingNoteRecovery.py` | `11` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
+| `engine/synthesis/DynamicMixerSolver.py` | `4` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
+| `engine/spectral/EigenNewton.py` | `3` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
+| `engine/PipelineRefinement.py` | `1` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/coupled/CoupledGraphRunner.py` | `1` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `37` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `38` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/Config.py` | `23` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/spectral/HotSpectralDB.py` | `14` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/ingress/HallReverb.py` | `13` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
-| `engine/spectral/HotSpectralDB.py` | `12` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/calibration/DeTailBasis.py` | `10` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/coupled/StateTensor.py` | `9` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/SchemaBase.py` | `5` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
@@ -134,6 +137,7 @@ flowchart LR
 | `tests/test_bus_outer_loop_unit.py` | `27` |
 | `tests/test_synthesis_lazy_exports.py` | `23` |
 | `tests/test_bus_inner_solver_unit.py` | `20` |
+| `tests/test_w4d2_11_monotonic_bus_and_dag.py` | `19` |
 | `tests/test_bus_models_unit.py` | `18` |
 | `tests/test_bus_feature_extract_unit.py` | `14` |
 | `tests/test_bus_missing_note_unit.py` | `12` |
@@ -147,10 +151,10 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/BusModels.py` | `engine.synthesis.BusModels` | `546` | `9` | `C6` | `367` | `7` | `9` | `2` / `4` |
-| `engine/synthesis/BusPhysics.py` | `engine.synthesis.BusPhysics` | `500` | `13` | `C11` | `383` | `1` | `0` | `1` / `23` |
-| `engine/synthesis/BusRobGate.py` | `engine.synthesis.BusRobGate` | `541` | `12` | `C6` | `261` | `0` | `0` | `5` / `17` |
-| `engine/synthesis/DualClockBus.py` | `engine.synthesis.DualClockBus` | `61` | `3` | `C165` | `11` | `2` | `0` | `0` / `2` |
+| `engine/synthesis/BusModels.py` | `engine.synthesis.BusModels` | `546` | `9` | `C11` | `383` | `7` | `9` | `2` / `4` |
+| `engine/synthesis/BusPhysics.py` | `engine.synthesis.BusPhysics` | `500` | `13` | `C31` | `392` | `1` | `0` | `1` / `23` |
+| `engine/synthesis/BusRobGate.py` | `engine.synthesis.BusRobGate` | `532` | `12` | `C111` | `279` | `1` | `0` | `5` / `18` |
+| `engine/synthesis/DualClockBus.py` | `engine.synthesis.DualClockBus` | `61` | `3` | `C26` | `12` | `2` | `0` | `0` / `2` |
 
 ### `engine/synthesis/BusModels.py`
 
@@ -445,32 +449,39 @@ flowchart LR
 
 ### `engine/synthesis/BusRobGate.py`
 
+#### Module Constants
+
+| Constant | Line | Value / Annotation |
+|---|---:|---|
+| `_SUSTAINED_ARCHETYPES` | `L22` | `frozenset(('bowed_strings', 'sustained_winds', 'vocal'))` |
+
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_effVelocity` | internal | `L27` | `2` | `(note) -> int` | - |
-| `hashBarNotes` | **public** | `L31` | `3` | `(notes) -> str` | Deterministic canonical SHA-256 digest of a bar's acoustically active note set. |
-| `_noteS0Lookup` | internal | `L44` | `4` | `(note, s0ByNoteKey) -> float \| None` | Lookup un-gated Pass-1 Semi-CRF score `S_0` by nearest `25 ms` bucket `(midiPitch, round(onsetSec / 0.025))`. |
-| `_accumulateInBarFluxSupport` | internal | `L61` | `7` | `(barNotes, barStartSec, barEndSec, dt, obsFlux) -> tuple[np.ndarray, float, int]` | - |
-| `computeMicroFluxResidual` | **public** | `L84` | `10` | `(barNotes, barStartSec, barEndSec, hotDb) -> float` | Compute smooth symmetric `[0, 1]` `5.805 ms` micro-flux residual across in-bar note onsets. |
-| `computeJRob` | **public** | `L115` | `6` | `(barNotes, barStartSec, barEndSec, rCqtFrozen, hotDb, s0ByNoteKey, robCfg, s0Temperature, s0...` | Frozen-Nuisance ROB objective anchored strictly to un-gated `S_0`: |
-| `_notesMatchForDiff` | internal | `L150` | `6` | `(bn, sn, tolSec) -> bool` | - |
-| `_diffBarNotes` | internal | `L161` | `11` | `(baseNotes, specNotes, tolSec) -> tuple[list[NoteEvent], list[NoteEvent]]` | Return `(deltaPlus, deltaMinus)` matched 1-to-1 by nearest onset with inst/offset/vel/voice parity. |
-| `_localNarrowbandError` | internal | `L184` | `8` | `(note, barStartSec, vObsBar, vHatBar, cqtCfg, weights) -> float` | Measure codec-weighted `[t_on - 15ms, t_on + 45ms]` `(f0, 2f0, 3f0)` narrowband L2 residual. |
-| `_checkGate2AddNote` | internal | `L217` | `9` | `(note, barStartSec, vObsBar, vHatBase, vHatSpec, hotDb, cqtCfg, s0ByNoteKey, robCfg, weights...` | - |
-| `_checkGate2Narrowband` | internal | `L239` | `9` | `(deltaPlus, deltaMinus, barStartSec, vObsBar, vHatBase, vHatSpec, hotDb, cqtCfg, s0ByNoteKey...` | Gate G2: Per-changed-note codec-weighted narrowband, micro-flux, `S_0` floor, `f_bw` & silent-pitch immunity. |
-| `_isSingleArpeggiateRoll` | internal | `L267` | `5` | `(activeNotes) -> bool` | - |
-| `_handSoundingMetrics` | internal | `L272` | `11` | `(notes, handId, maxSpan) -> tuple[int, int, int, int]` | Return `(maxFingers, maxSpanSemitones, wideEventCount, overFiveCount)` across simultaneous & held notes. |
-| `_shortGapOnsets` | internal | `L294` | `5` | `(notes, minGapSec) -> dict[tuple[str, int], list[float]]` | Collect per-`(instrumentId, midiPitch)` short-gap / nested-overlap onset times. |
-| `_findFragmentedRestrike` | internal | `L307` | `7` | `(baseNotes, specNotes, hotDb, robCfg) -> int \| None` | - |
-| `_resolveDefaultRange` | internal | `L324` | `1` | `(instrumentId) -> tuple[int, int]` | - |
-| `_checkGate3Playability` | internal | `L328` | `12` | `(baseNotes, specNotes, hotDb, preset, robCfg) -> tuple[bool, str]` | Gate G3: Preset/fallback pitch range, `<=5` fingers & held-note span, and per-inst nested restrike guard. |
-| `_checkGate4CarryIn` | internal | `L355` | `10` | `(carryOutBase, carryOutSpec, frozenState, deltaJ, weights, multiBasis, cqtCfg, hallProfile,...` | Gate G4: Scale-aligned carry-in regression check on bar `m+1` with NaN rejection. |
-| `evaluateRob4Gate` | **public** | `L386` | `12` | `(baseNotes, specNotes, barStartSec, barEndSec, vObsBar, weights, hotDb, multiBasis, cqtCfg,...` | Evaluate all 4 Frozen-Nuisance ROB gates (`G1`..`G4`) and return `(verdict, carryOutSpec)`. |
-| `_cloneNotes` | internal | `L445` | `2` | `(notes) -> list[NoteEvent]` | - |
-| `_initialCarryScale` | internal | `L449` | `3` | `(baseNotes, barStartSec, vObsBar, weights, multiBasis, cqtCfg, hallProfile, frozenState, tpl...` | - |
-| `runCycleSafeRobBar` | **public** | `L464` | `9` | `(baseNotes, candidateGenerator, barStartSec, barEndSec, vObsBar, weights, hotDb, multiBasis,...` | Cycle-safe speculative bar loop (`R_max <= 3`, `seenHashes`, cumulative `deltaJRob`, & updated `carryOut`). |
+| `_effVelocity` | internal | `L25` | `2` | `(note) -> int` | - |
+| `hashBarNotes` | **public** | `L29` | `3` | `(notes) -> str` | Deterministic canonical SHA-256 digest of a bar's acoustically active note set. |
+| `_noteS0Lookup` | internal | `L42` | `4` | `(note, s0ByNoteKey) -> float \| None` | Lookup un-gated Pass-1 Semi-CRF score `S_0` by nearest `25 ms` bucket `(midiPitch, round(onsetSec / 0.025))`. |
+| `_accumulateInBarFluxSupport` | internal | `L59` | `7` | `(barNotes, barStartSec, barEndSec, dt, obsFlux) -> tuple[np.ndarray, float, int]` | - |
+| `computeMicroFluxResidual` | **public** | `L83` | `10` | `(barNotes, barStartSec, barEndSec, hotDb) -> float` | Compute smooth symmetric `[0, 1]` `5.805 ms` micro-flux residual across in-bar note onsets. |
+| `computeJRob` | **public** | `L114` | `8` | `(barNotes, barStartSec, barEndSec, rCqtFrozen, hotDb, s0ByNoteKey, robCfg, s0Temperature, s0...` | Frozen-Nuisance ROB objective with fixed baseline denominator & sustained-archetype flux scaling. |
+| `_notesMatchForDiff` | internal | `L142` | `6` | `(bn, sn, tolSec) -> bool` | - |
+| `_diffBarNotes` | internal | `L153` | `11` | `(baseNotes, specNotes, tolSec) -> tuple[list[NoteEvent], list[NoteEvent]]` | Return `(deltaPlus, deltaMinus)` matched 1-to-1 by nearest onset with inst/offset/vel/voice parity. |
+| `_localNarrowbandError` | internal | `L176` | `8` | `(note, barStartSec, vObsBar, vHatBar, cqtCfg, weights) -> float` | Measure codec-weighted `[t_on - 15ms, t_on + 45ms]` `(f0, 2f0, 3f0)` narrowband L2 residual. |
+| `_passesAddOnsetOrTonalGate` | internal | `L209` | `7` | `(note, hotDb, robCfg, archetype) -> tuple[bool, str]` | - |
+| `_checkGate2AddNote` | internal | `L221` | `8` | `(note, barStartSec, vObsBar, vHatBase, vHatSpec, hotDb, cqtCfg, s0ByNoteKey, robCfg, weights...` | - |
+| `_checkGate2Narrowband` | internal | `L244` | `9` | `(deltaPlus, deltaMinus, barStartSec, vObsBar, vHatBase, vHatSpec, hotDb, cqtCfg, s0ByNoteKey...` | Gate G2: Per-changed-note codec-weighted narrowband, micro-flux/tonal, `S_0` floor, `f_bw` & silent-pitch immunity. |
+| `_isSingleArpeggiateRoll` | internal | `L273` | `5` | `(activeNotes) -> bool` | - |
+| `_handSoundingMetrics` | internal | `L278` | `11` | `(notes, handId, maxSpan) -> tuple[int, int, int, int]` | Return `(maxFingers, maxSpanSemitones, wideEventCount, overFiveCount)` across simultaneous & held notes. |
+| `_shortGapOnsets` | internal | `L300` | `5` | `(notes, minGapSec) -> dict[tuple[str, int], list[float]]` | Collect per-`(instrumentId, midiPitch)` short-gap / nested-overlap onset times. |
+| `_findFragmentedRestrike` | internal | `L313` | `7` | `(baseNotes, specNotes, hotDb, robCfg) -> int \| None` | - |
+| `_resolveDefaultRange` | internal | `L330` | `1` | `(instrumentId) -> tuple[int, int]` | - |
+| `_checkGate3Playability` | internal | `L334` | `12` | `(baseNotes, specNotes, hotDb, preset, robCfg) -> tuple[bool, str]` | Gate G3: Preset/fallback pitch range, `<=5` fingers & held-note span, and per-inst nested restrike guard. |
+| `_checkGate4CarryIn` | internal | `L361` | `10` | `(carryOutBase, carryOutSpec, frozenState, deltaJ, weights, multiBasis, cqtCfg, hallProfile,...` | Gate G4: Scale-aligned carry-in regression check on bar `m+1` with NaN rejection. |
+| `evaluateRob4Gate` | **public** | `L392` | `12` | `(baseNotes, specNotes, barStartSec, barEndSec, vObsBar, weights, hotDb, multiBasis, cqtCfg,...` | Evaluate all 4 Frozen-Nuisance ROB gates (`G1`..`G4`) and return `(verdict, carryOutSpec)`. |
+| `_cloneNotes` | internal | `L439` | `2` | `(notes) -> list[NoteEvent]` | - |
+| `_initialCarryScale` | internal | `L443` | `3` | `(baseNotes, barStartSec, vObsBar, weights, multiBasis, cqtCfg, hallProfile, frozenState, tpl...` | - |
+| `runCycleSafeRobBar` | **public** | `L458` | `9` | `(baseNotes, candidateGenerator, barStartSec, barEndSec, vObsBar, weights, hotDb, multiBasis,...` | Cycle-safe speculative bar loop (`R_max <= 3`, `seenHashes`, cumulative `deltaJRob`, & updated `carryOut`). |
 
 ### `engine/synthesis/DualClockBus.py`
 

@@ -313,7 +313,9 @@ def _writeSliceXmlPair(
                 continue
             locOff = round(min(localDur, max(locOn + 0.04, n.offsetSec - s.startSec)), 4)
             if locOff > locOn + 0.01:
-                loc.append(n.model_copy(update={"onsetSec": locOn, "offsetSec": locOff}))
+                locDur = round(locOff - locOn, 4)
+                rawD = min(float(n.rawDurationSec), locDur) if n.rawDurationSec is not None else locDur
+                loc.append(n.model_copy(update={"onsetSec": locOn, "offsetSec": locOff, "rawDurationSec": max(1e-4, round(rawD, 4))}))
         sg = CandidateNoteGraph(
             presetName=preset.name, durationSec=localDur, tempoBpm=localBpm,
             timeSigNum=graph.timeSigNum, timeSigDen=graph.timeSigDen,

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import heapq
 import math
 from pathlib import Path
 
@@ -50,13 +51,48 @@ class DilatedTcnHandWeights:
 _WEIGHT_CACHE: dict[tuple[str, int, int], DilatedTcnHandWeights] = {}
 
 
+def _computeClusterFeaturesByIds(
+    p32: np.ndarray, clusterIds: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    n = int(p32.shape[0])
+    sizeNorm = np.zeros(n, dtype=np.float32)
+    rankInCl = np.full(n, 0.5, dtype=np.float32)
+    diffMin = np.zeros(n, dtype=np.float32)
+    diffMax = np.zeros(n, dtype=np.float32)
+    spanNorm = np.zeros(n, dtype=np.float32)
+    byCid: dict[int, list[int]] = {}
+    for i, cid in enumerate(clusterIds):
+        byCid.setdefault(int(cid), []).append(i)
+    for idxs in byCid.values():
+        m = len(idxs)
+        if m <= 1:
+            continue
+        ps = p32[idxs]
+        cMin, cMax = float(np.min(ps)), float(np.max(ps))
+        sz = min(1.0, float(m - 1) / 7.0)
+        sp = min(3.0, (cMax - cMin) / 24.0)
+        for i in idxs:
+            pi = float(p32[i])
+            sb = int(np.sum(ps < pi - 0.5))
+            tc = int(np.sum(np.abs(ps - pi) <= 0.5))
+            sizeNorm[i] = sz
+            rankInCl[i] = float(sb + 0.5 * (tc - 1)) / float(m - 1)
+            diffMin[i] = min(3.0, (pi - cMin) / 12.0)
+            diffMax[i] = min(3.0, (cMax - pi) / 12.0)
+            spanNorm[i] = sp
+    return sizeNorm, rankInCl, diffMin, diffMax, spanNorm
+
+
 def _computeClusterFeatures(
     pitches: np.ndarray,
     onsets: np.ndarray,
     clusterWindowSec: float,
+    chordClusterIds: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     n = int(pitches.shape[0])
     p32 = pitches.astype(np.float32, copy=False)
+    if chordClusterIds is not None and len(chordClusterIds) == n and bool(np.all(chordClusterIds >= 0)):
+        return _computeClusterFeaturesByIds(p32, chordClusterIds)
     halfWin = 0.5 * clusterWindowSec
     lo = np.searchsorted(onsets, onsets - halfWin, side="left")
     hi = np.searchsorted(onsets, onsets + halfWin, side="right")
@@ -87,33 +123,40 @@ def _computeActivePolyphonyFeatures(
     onsets: np.ndarray,
     offsets: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Exact O(N log K) active-interval sweep tracking arbitrarily long bass pedal-points without lookback truncation."""
     n = int(pitches.shape[0])
     if n <= 1:
         z = np.zeros(n, dtype=np.float32)
         return z, z, z, z
-    p32 = pitches.astype(np.float32, copy=False)
-    pMin = p32.copy()
-    pMax = p32.copy()
-    below = np.zeros(n, dtype=np.int16)
-    above = np.zeros(n, dtype=np.int16)
-    hasAny = np.zeros(n, dtype=bool)
-    onThr = onsets + 0.015
-    lim = min(_MAX_POLY_LOOKBACK, n - 1)
-    for k in range(1, lim + 1):
-        act = offsets[:-k] > onThr[k:]
-        if not bool(np.any(act)):
-            break
-        hasAny[k:] |= act
-        pPrev = p32[:-k]
-        pCur = p32[k:]
-        pMin[k:] = np.where(act & (pPrev < pMin[k:]), pPrev, pMin[k:])
-        pMax[k:] = np.where(act & (pPrev > pMax[k:]), pPrev, pMax[k:])
-        below[k:] += act & (pPrev < pCur - np.float32(0.5))
-        above[k:] += act & (pPrev > pCur + np.float32(0.5))
-    distMin = np.where(hasAny, np.minimum(3.0, (p32 - pMin) / 12.0), 0.0).astype(np.float32)
-    distMax = np.where(hasAny, np.minimum(3.0, (pMax - p32) / 12.0), 0.0).astype(np.float32)
-    cntBelow = np.where(hasAny, np.minimum(1.0, below.astype(np.float32) / 4.0), 0.0).astype(np.float32)
-    cntAbove = np.where(hasAny, np.minimum(1.0, above.astype(np.float32) / 4.0), 0.0).astype(np.float32)
+    distMin = np.zeros(n, dtype=np.float32)
+    distMax = np.zeros(n, dtype=np.float32)
+    cntBelow = np.zeros(n, dtype=np.float32)
+    cntAbove = np.zeros(n, dtype=np.float32)
+    activeHeap: list[tuple[float, float]] = []
+    actCounts: dict[float, int] = {}
+    for i in range(n):
+        thr = float(onsets[i]) + 0.015
+        while activeHeap and activeHeap[0][0] <= thr:
+            _, oldP = heapq.heappop(activeHeap)
+            rem = actCounts.get(oldP, 0) - 1
+            if rem <= 0:
+                actCounts.pop(oldP, None)
+            else:
+                actCounts[oldP] = rem
+        pi = float(pitches[i])
+        if actCounts:
+            pLo = min(pi, min(actCounts))
+            pHi = max(pi, max(actCounts))
+            blw = sum(c for ap, c in actCounts.items() if ap < pi - 0.5)
+            abv = sum(c for ap, c in actCounts.items() if ap > pi + 0.5)
+            distMin[i] = min(3.0, (pi - pLo) / 12.0)
+            distMax[i] = min(3.0, (pHi - pi) / 12.0)
+            cntBelow[i] = min(1.0, float(blw) / 4.0)
+            cntAbove[i] = min(1.0, float(abv) / 4.0)
+        offI = float(offsets[i])
+        if offI > thr:
+            heapq.heappush(activeHeap, (offI, pi))
+            actCounts[pi] = actCounts.get(pi, 0) + 1
     return distMin, distMax, cntBelow, cntAbove
 
 
@@ -166,6 +209,8 @@ def extractNoteHandFeatures(
     offsets: np.ndarray,
     clusterWindowSec: float = _CLUSTER_WIN_SEC,
     featureVersion: int = 1,
+    chordClusterIds: np.ndarray | None = None,
+    localSpb: float | None = None,
 ) -> np.ndarray:
     """Extract 24 tempo- and key-invariant float32 features `[N, 24]` for notes sorted by `(onset, pitch)`."""
     p = np.asarray(pitches, dtype=np.float64)
@@ -203,8 +248,9 @@ def extractNoteHandFeatures(
         feats[1:, 6] = np.clip(dp, -3.0, 3.0).astype(np.float32)
         feats[:-1, 7] = np.clip(dp, -3.0, 3.0).astype(np.float32)
 
+    effWin = min(float(clusterWindowSec), 0.08 * max(0.12, float(localSpb))) if localSpb is not None else float(clusterWindowSec)
     feats[:, 8], feats[:, 9], feats[:, 10], feats[:, 11], feats[:, 12] = _computeClusterFeatures(
-        p, on, float(clusterWindowSec),
+        p, on, effWin, chordClusterIds=chordClusterIds,
     )
 
     loIdx = np.searchsorted(on, on - _CONTEXT_HALF_WIN_SEC, side="left")
@@ -331,6 +377,8 @@ def predictRightHandProbs(
     weights: DilatedTcnHandWeights | None = None,
     modelPath: Path | None = None,
     clusterWindowSec: float = _CLUSTER_WIN_SEC,
+    chordClusterIds: np.ndarray | None = None,
+    localSpb: float | None = None,
 ) -> tuple[np.ndarray, float] | None:
     """Return calibrated `(P(RH | ctx) in [0.02, 0.98], defaultLambda)` or None when model file is absent."""
     w = weights if weights is not None else loadNeuralHandPrior(modelPath)
@@ -338,6 +386,7 @@ def predictRightHandProbs(
         return None
     feats = extractNoteHandFeatures(
         pitches, onsets, offsets, clusterWindowSec=clusterWindowSec, featureVersion=w.featureVersion,
+        chordClusterIds=chordClusterIds, localSpb=localSpb,
     )
     if feats.shape[0] == 0:
         return np.zeros(0, dtype=np.float64), w.defaultLambda

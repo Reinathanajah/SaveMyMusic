@@ -15,13 +15,11 @@ from engine.ingress.HallReverb import HallAcousticProfile
 from engine.Schema import InstrumentationPreset, NoteEvent
 from engine.spectral.HotSpectralDB import MIDI_MIN_88, HotSpectralDB
 from engine.synthesis.BusModels import (
-    FrozenBarNuisanceState,
-    RobConfig,
-    RobGateVerdict,
-    RobLoopResult,
-    resolveInstrumentPitchBounds,
+    FrozenBarNuisanceState, RobConfig, RobGateVerdict, RobLoopResult, resolveInstrumentPitchBounds,
 )
 from engine.synthesis.BusPhysics import _midiToCqtBin, evaluateFrozenNuisanceResidual
+
+_SUSTAINED_ARCHETYPES: frozenset[str] = frozenset(("bowed_strings", "sustained_winds", "vocal"))
 
 
 def _effVelocity(note: NoteEvent) -> int:
@@ -76,7 +74,8 @@ def _accumulateInBarFluxSupport(
         fRel = int(round((onset - barStartSec) / dt))
         lo, hi = max(0, fRel - 2), min(tLen, fRel + 3)
         if lo < hi:
-            predMask[pIdx, lo:hi] = 1.0
+            velW = min(1.0, max(0.05, (float(_effVelocity(n)) / 64.0) ** 0.7))
+            predMask[pIdx, lo:hi] = np.maximum(predMask[pIdx, lo:hi], np.float32(velW))
             supportSum += min(1.0, float(np.max(obsFlux[pIdx, lo:hi])) / refFlux)
     return predMask, supportSum, inBarCount
 
@@ -113,21 +112,12 @@ def computeMicroFluxResidual(
 
 
 def computeJRob(
-    barNotes: list[NoteEvent],
-    barStartSec: float,
-    barEndSec: float,
-    rCqtFrozen: float,
-    hotDb: HotSpectralDB,
-    s0ByNoteKey: dict[tuple[int, int], float] | None,
-    robCfg: RobConfig,
-    s0Temperature: float = 1.0,
-    s0Bias: float = 0.0,
+    barNotes: list[NoteEvent], barStartSec: float, barEndSec: float, rCqtFrozen: float,
+    hotDb: HotSpectralDB, s0ByNoteKey: dict[tuple[int, int], float] | None, robCfg: RobConfig,
+    s0Temperature: float = 1.0, s0Bias: float = 0.0,
+    nBaselineNotes: int | None = None, archetype: str = "hammered_plucked_poly",
 ) -> float:
-    """
-    Frozen-Nuisance ROB objective anchored strictly to un-gated `S_0`:
-        J_ROB(Y_m) = r_CQT_frozen(Y_m) + lam_flux * r_5.8ms_flux(Y_m)
-                     + lam_MDL * |Y_m| / T_m - lam_CRF * sum(S_0(Y_m)) / (tau_S0 * max(1, |Y_m|))
-    """
+    """Frozen-Nuisance ROB objective with fixed baseline denominator & sustained-archetype flux scaling."""
     if not math.isfinite(float(rCqtFrozen)):
         raise ValueError(f"rCqtFrozen must be finite, got {rCqtFrozen!r}")
     tDur = max(0.25, float(barEndSec - barStartSec))
@@ -143,8 +133,10 @@ def computeJRob(
                 sCal = normalizeCalibratedS0(float(sVal), s0Temperature=s0Temperature, s0Bias=s0Bias)
                 s0Sum += float(np.clip(sCal, -12.0, 12.0))
     tauScale = max(1.0, float(robCfg.tauS0Floor))
-    crfTerm = float(robCfg.lambdaCrf) * (s0Sum / (tauScale * max(1.0, float(len(barNotes)))))
-    return float(rCqtFrozen) + float(robCfg.lambdaFlux) * rFlux + mdlTerm - crfTerm
+    denomNotes = float(max(1, int(nBaselineNotes))) if nBaselineNotes is not None else float(max(1, len(barNotes)))
+    effLamFlux = float(robCfg.lambdaFlux) * (0.25 if archetype in _SUSTAINED_ARCHETYPES else 1.0)
+    crfTerm = float(robCfg.lambdaCrf) * (s0Sum / (tauScale * denomNotes))
+    return float(rCqtFrozen) + effLamFlux * rFlux + mdlTerm - crfTerm
 
 
 def _notesMatchForDiff(bn: NoteEvent, sn: NoteEvent, tolSec: float) -> bool:
@@ -214,18 +206,31 @@ def _localNarrowbandError(
     return float(np.linalg.norm(diff))
 
 
+def _passesAddOnsetOrTonalGate(note: NoteEvent, hotDb: HotSpectralDB, robCfg: RobConfig, archetype: str) -> tuple[bool, str]:
+    if archetype in _SUSTAINED_ARCHETYPES and hasattr(hotDb, "pitchTonalMetrics"):
+        _, steadySnr, _ = hotDb.pitchTonalMetrics(note.midiPitch, note.onsetSec, note.offsetSec, archetype=archetype)
+        if not math.isfinite(float(steadySnr)) or float(steadySnr) < 8.0:
+            return False, f"g2_add_low_steady_snr(midi={note.midiPitch},snr={steadySnr})"
+        return True, ""
+    atkJump = float(hotDb.pitchAttackJumpDb(note.midiPitch, note.onsetSec))
+    if not math.isfinite(atkJump) or atkJump < float(robCfg.tauFluxDb):
+        return False, f"g2_add_low_flux(midi={note.midiPitch},jump={atkJump})"
+    return True, ""
+
+
 def _checkGate2AddNote(
     note: NoteEvent, barStartSec: float, vObsBar: np.ndarray, vHatBase: np.ndarray, vHatSpec: np.ndarray,
     hotDb: HotSpectralDB, cqtCfg: CQTConfig, s0ByNoteKey: dict[tuple[int, int], float] | None,
     robCfg: RobConfig, weights: np.ndarray | None = None, s0Temperature: float = 1.0, s0Bias: float = 0.0,
+    archetype: str = "hammered_plucked_poly",
 ) -> tuple[bool, str]:
     errBase = _localNarrowbandError(note, barStartSec, vObsBar, vHatBase, cqtCfg, weights=weights)
     errSpec = _localNarrowbandError(note, barStartSec, vObsBar, vHatSpec, cqtCfg, weights=weights)
     if not (math.isfinite(errBase) and math.isfinite(errSpec)) or errSpec >= errBase - 1e-5:
         return False, f"g2_add_narrowband_no_drop(midi={note.midiPitch})"
-    atkJump = float(hotDb.pitchAttackJumpDb(note.midiPitch, note.onsetSec))
-    if not math.isfinite(atkJump) or atkJump < float(robCfg.tauFluxDb):
-        return False, f"g2_add_low_flux(midi={note.midiPitch},jump={atkJump})"
+    okAtk, msgAtk = _passesAddOnsetOrTonalGate(note, hotDb, robCfg, archetype)
+    if not okAtk:
+        return False, msgAtk
     s0Val = _noteS0Lookup(note, s0ByNoteKey)
     if s0Val is not None:
         if not math.isfinite(float(s0Val)):
@@ -241,13 +246,14 @@ def _checkGate2Narrowband(
     vObsBar: np.ndarray, vHatBase: np.ndarray, vHatSpec: np.ndarray, hotDb: HotSpectralDB,
     cqtCfg: CQTConfig, s0ByNoteKey: dict[tuple[int, int], float] | None, robCfg: RobConfig,
     weights: np.ndarray | None = None, s0Temperature: float = 1.0, s0Bias: float = 0.0,
+    archetype: str = "hammered_plucked_poly",
 ) -> tuple[bool, str]:
-    """Gate G2: Per-changed-note codec-weighted narrowband, micro-flux, `S_0` floor, `f_bw` & silent-pitch immunity."""
+    """Gate G2: Per-changed-note codec-weighted narrowband, micro-flux/tonal, `S_0` floor, `f_bw` & silent-pitch immunity."""
     extrapSet = set(robCfg.extrapolatedPitches)
     for n in deltaPlus:
         ok, msg = _checkGate2AddNote(
             n, barStartSec, vObsBar, vHatBase, vHatSpec, hotDb, cqtCfg, s0ByNoteKey, robCfg,
-            weights=weights, s0Temperature=s0Temperature, s0Bias=s0Bias,
+            weights=weights, s0Temperature=s0Temperature, s0Bias=s0Bias, archetype=archetype,
         )
         if not ok:
             return False, msg
@@ -391,7 +397,7 @@ def evaluateRob4Gate(
     nextBarContext: tuple[list[NoteEvent], np.ndarray, FrozenBarNuisanceState] | None = None,
     robCfg: RobConfig | None = None,
     tplCache: dict[tuple[str, int, int], tuple[np.ndarray, np.ndarray, float]] | None = None,
-    s0Temperature: float = 1.0, s0Bias: float = 0.0,
+    s0Temperature: float = 1.0, s0Bias: float = 0.0, archetype: str = "hammered_plucked_poly",
 ) -> tuple[RobGateVerdict, np.ndarray]:
     """Evaluate all 4 Frozen-Nuisance ROB gates (`G1`..`G4`) and return `(verdict, carryOutSpec)`."""
     cfg = robCfg or RobConfig()
@@ -403,15 +409,16 @@ def evaluateRob4Gate(
     )
     if not (math.isfinite(rBase) and math.isfinite(rSpec)):
         raise ValueError(f"Non-finite frozen CQT residual in evaluateRob4Gate: rBase={rBase!r}, rSpec={rSpec!r}")
-    jBase = computeJRob(baseNotes, barStartSec, barEndSec, rBase, hotDb, s0ByNoteKey, cfg, s0Temperature=s0Temperature, s0Bias=s0Bias)
-    jSpec = computeJRob(specNotes, barStartSec, barEndSec, rSpec, hotDb, s0ByNoteKey, cfg, s0Temperature=s0Temperature, s0Bias=s0Bias)
+    nBase = max(1, len(baseNotes))
+    jBase = computeJRob(baseNotes, barStartSec, barEndSec, rBase, hotDb, s0ByNoteKey, cfg, s0Temperature=s0Temperature, s0Bias=s0Bias, nBaselineNotes=nBase, archetype=archetype)
+    jSpec = computeJRob(specNotes, barStartSec, barEndSec, rSpec, hotDb, s0ByNoteKey, cfg, s0Temperature=s0Temperature, s0Bias=s0Bias, nBaselineNotes=nBase, archetype=archetype)
     deltaJ = jBase - jSpec
 
     g1Pass = math.isfinite(deltaJ) and (deltaJ > float(cfg.epsRob))
     deltaPlus, deltaMinus = _diffBarNotes(baseNotes, specNotes)
     g2Pass, g2Reason = _checkGate2Narrowband(
         deltaPlus, deltaMinus, barStartSec, vObsBar, vHatBase, vHatSpec, hotDb, cqtCfg, s0ByNoteKey, cfg,
-        weights=weights, s0Temperature=s0Temperature, s0Bias=s0Bias,
+        weights=weights, s0Temperature=s0Temperature, s0Bias=s0Bias, archetype=archetype,
     )
     g3Pass, g3Reason = _checkGate3Playability(baseNotes, specNotes, hotDb, preset, cfg)
     g4Pass, nextReg, g4Reason = _checkGate4CarryIn(
@@ -420,24 +427,11 @@ def evaluateRob4Gate(
     )
 
     committed = g1Pass and g2Pass and g3Pass and g4Pass
-    rejectReason = ""
-    if not committed:
-        reasons = [r for r in ("" if g1Pass else "g1_insufficient_jrob_drop", g2Reason, g3Reason, g4Reason) if r]
-        rejectReason = ";".join(reasons)
-
+    rejectReason = "" if committed else ";".join(r for r in ("" if g1Pass else "g1_insufficient_jrob_drop", g2Reason, g3Reason, g4Reason) if r)
     verdict = RobGateVerdict(
-        committed=committed,
-        g1GlobalPass=g1Pass,
-        g2NarrowbandPass=g2Pass,
-        g3PlayabilityPass=g3Pass,
-        g4CarryInPass=g4Pass,
-        jRobBase=round(jBase, 6),
-        jRobSpec=round(jSpec, 6),
-        deltaJRob=round(deltaJ, 6),
-        rCqtFrozenBase=round(rBase, 6),
-        rCqtFrozenSpec=round(rSpec, 6),
-        nextBarRegression=round(nextReg, 6),
-        rejectReason=rejectReason,
+        committed=committed, g1GlobalPass=g1Pass, g2NarrowbandPass=g2Pass, g3PlayabilityPass=g3Pass, g4CarryInPass=g4Pass,
+        jRobBase=round(jBase, 6), jRobSpec=round(jSpec, 6), deltaJRob=round(deltaJ, 6),
+        rCqtFrozenBase=round(rBase, 6), rCqtFrozenSpec=round(rSpec, 6), nextBarRegression=round(nextReg, 6), rejectReason=rejectReason,
     )
     return verdict, carryOutSpec
 
@@ -462,17 +456,14 @@ def _initialCarryScale(
 
 
 def runCycleSafeRobBar(
-    baseNotes: list[NoteEvent],
-    candidateGenerator: Callable[[list[NoteEvent], int], list[NoteEvent]],
+    baseNotes: list[NoteEvent], candidateGenerator: Callable[[list[NoteEvent], int], list[NoteEvent]],
     barStartSec: float, barEndSec: float, vObsBar: np.ndarray, weights: np.ndarray,
     hotDb: HotSpectralDB, multiBasis: MultiDynamicBasis, cqtCfg: CQTConfig,
     hallProfile: HallAcousticProfile, frozenState: FrozenBarNuisanceState,
-    s0ByNoteKey: dict[tuple[int, int], float] | None = None,
-    preset: InstrumentationPreset | None = None,
+    s0ByNoteKey: dict[tuple[int, int], float] | None = None, preset: InstrumentationPreset | None = None,
     nextBarContext: tuple[list[NoteEvent], np.ndarray, FrozenBarNuisanceState] | None = None,
-    robCfg: RobConfig | None = None,
-    s0Temperature: float = 1.0,
-    s0Bias: float = 0.0,
+    robCfg: RobConfig | None = None, s0Temperature: float = 1.0, s0Bias: float = 0.0,
+    archetype: str = "hammered_plucked_poly",
 ) -> RobLoopResult:
     """Cycle-safe speculative bar loop (`R_max <= 3`, `seenHashes`, cumulative `deltaJRob`, & updated `carryOut`)."""
     cfg = robCfg or RobConfig()
@@ -511,7 +502,7 @@ def runCycleSafeRobBar(
             vObsBar=vObsBar, weights=weights, hotDb=hotDb, multiBasis=multiBasis, cqtCfg=cqtCfg,
             hallProfile=hallProfile, frozenState=curFrozen, s0ByNoteKey=s0ByNoteKey, preset=preset,
             nextBarContext=nextBarContext, robCfg=cfg, tplCache=tplCache,
-            s0Temperature=s0Temperature, s0Bias=s0Bias,
+            s0Temperature=s0Temperature, s0Bias=s0Bias, archetype=archetype,
         )
         if j0Base is None:
             j0Base, r0Base = verdict.jRobBase, verdict.rCqtFrozenBase

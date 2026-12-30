@@ -39,7 +39,7 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `3` module(s) (`BeatDPTracker.py, BeatTracker.py, PickupAndCadenzaHelpers.py`)
-- **Graphify Community Membership**: `Community 14`, `Community 41`, `Community 98`, `Community 113`, `Community 150`, `Community 185`
+- **Graphify Community Membership**: `Community 3`, `Community 41`, `Community 179`
 - **Live AST Footprint**: `66` Graphify symbol nodes, `625` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -138,8 +138,8 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/structure/BeatDPTracker.py` | `engine.structure.BeatDPTracker` | `508` | `14` | `C41` | `183` | `3` | `0` | `0` / `20` |
-| `engine/structure/BeatTracker.py` | `engine.structure.BeatTracker` | `537` | `14` | `C14` | `349` | `2` | `1` | `2` / `23` |
-| `engine/structure/PickupAndCadenzaHelpers.py` | `engine.structure.PickupAndCadenzaHelpers` | `226` | `13` | `C150` | `93` | `0` | `0` | `4` / `10` |
+| `engine/structure/BeatTracker.py` | `engine.structure.BeatTracker` | `537` | `14` | `C179` | `349` | `2` | `1` | `2` / `23` |
+| `engine/structure/PickupAndCadenzaHelpers.py` | `engine.structure.PickupAndCadenzaHelpers` | `226` | `13` | `C41` | `93` | `0` | `0` | `4` / `10` |
 
 ### `engine/structure/BeatDPTracker.py`
 

@@ -235,13 +235,13 @@ def _collectBreakBars(graph: CandidateNoteGraph, starts: np.ndarray, nBars: int)
     return breakBars
 
 
-def _meanChordPolyphony(bn: list[Any]) -> float:
+def _meanChordPolyphony(bn: list[Any], localSpb: float = 0.50) -> float:
     if not bn:
         return 1.0
     from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
 
     ordered = sorted(bn, key=lambda x: float(x.onsetSec))
-    nClusters = max(1, len(clusterNotesByOnset(ordered, 0.04, onsetKey=lambda x: float(x.onsetSec))))
+    nClusters = max(1, len(clusterNotesByOnset(ordered, 0.04, onsetKey=lambda x: float(x.onsetSec), localSpb=localSpb)))
     return min(6.0, float(len(bn)) / float(nClusters))
 
 
@@ -269,7 +269,8 @@ def _computeSingleBarFeat6d(
     meanP = float(np.mean([x.midiPitch for x in bn])) if bn else 60.0
     return [
         math.log2(max(20.0, bpm) / 90.0), lDyn / 6.0, math.log2(1.0 + nps),
-        float(nLeg - nStac) / float(max(1, len(bn))), (meanP - 60.0) / 24.0, _meanChordPolyphony(bn),
+        float(nLeg - nStac) / float(max(1, len(bn))), (meanP - 60.0) / 24.0,
+        _meanChordPolyphony(bn, localSpb=60.0 / max(20.0, bpm)),
     ]
 
 
@@ -457,7 +458,7 @@ def _extractBarDynamicRanks(
         if vals:
             lastR = float(np.median(vals))
         bStart, bEnd = float(barBounds[barIdx][1]), float(barBounds[barIdx][2])
-        hasUc = any(s <= bStart + 0.25 and e >= bStart + 0.05 for s, e in ucSpans)
+        hasUc = any(s < bEnd - 0.05 and e > bStart + 0.05 for s, e in ucSpans)
         ranks.append(min(lastR, 2.0) if hasUc else lastR)
     return ranks
 

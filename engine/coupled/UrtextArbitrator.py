@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from engine.coupled.AcousticGrayZoneOracle import _queryTargetMagnitude, _resolveTranskunTimeScale
+from engine.coupled.DomainFusionContract import shouldVetoDeleteD1
 from engine.coupled.StateTensor import normalizeCalibratedS0
 from engine.coupled.ScoreMotifGraph import ScoreMotifGraph, buildScoreMotifGraph
 from engine.coupled.UrtextIdiomPriors import (  # noqa: F401
@@ -227,17 +228,14 @@ def _isStronglyConfirmedDropNote(nDrop: NoteEvent, nKeep: NoteEvent) -> bool:
 
 
 def _passesAcousticDeleteGuard(nDrop: NoteEvent, nKeep: NoteEvent, stateTensor: Any = None, hotDb: Any = None) -> bool:
-    """Veto deletion of acoustically prominent/confirmed notes (Dual-Evidence protection)."""
+    """Veto deletion of acoustically prominent/confirmed notes via canonical disjunctive OR guard."""
     if _isStronglyConfirmedDropNote(nDrop, nKeep):
         return False
     s0Drop = _queryFrameS0AtPitch(stateTensor, nDrop.midiPitch, nDrop.onsetSec)
     s0Keep = _queryFrameS0AtPitch(stateTensor, nKeep.midiPitch, nKeep.onsetSec) if s0Drop is not None else None
     s0Veto = s0Drop is not None and s0Drop >= 3.0 and (s0Keep is None or s0Drop >= s0Keep - 0.5)
-    hotChecked = hotDb is not None
-    hotVeto = hotChecked and not _passesHotDbGuard(nDrop, nKeep, hotDb)
-    if s0Drop is not None and hotChecked:
-        return not (s0Veto and hotVeto)
-    return not (s0Veto or hotVeto)
+    hotVeto = (hotDb is not None) and (not _passesHotDbGuard(nDrop, nKeep, hotDb))
+    return not shouldVetoDeleteD1(s0Veto, hotVeto)
 
 
 def _idiomAllowsSplitKeyDelete(priors: IdiomPriorTuple) -> bool:

@@ -10,6 +10,7 @@ import numpy as np
 from safetensors import safe_open
 
 from engine.Config import DATA_DIR
+from engine.coupled.DomainFusionContract import DOMAIN_BUDGETS
 
 DEFAULT_GRID_PRIOR_MODEL_PATH: Path = DATA_DIR / "models" / "edge_heads" / "grid_subdiv_tcn_v3.npz"
 GRID_PRIOR_FEATURE_DIM: int = 24
@@ -39,6 +40,7 @@ class DilatedTcnGridWeights:
     headBias: np.ndarray
     temperature: float
     defaultLambda: float
+    logClassPriors: np.ndarray | None = None
 
 
 _GRID_WEIGHT_CACHE: dict[tuple[str, int, int], DilatedTcnGridWeights] = {}
@@ -199,6 +201,8 @@ def _readGridPayload(path: Path) -> tuple[dict[str, np.ndarray], dict[str, str]]
                     arr = np.asarray(archive[k])
                     if k == "meta_dilations":
                         meta["dilations"] = ",".join(str(int(v)) for v in arr.reshape(-1))
+                    elif k == "meta_log_class_priors":
+                        meta["log_class_priors"] = ",".join(str(float(v)) for v in arr.reshape(-1))
                     elif k.startswith("meta_"):
                         meta[k[5:]] = str(float(arr.reshape(-1)[0]))
                     else:
@@ -238,6 +242,13 @@ def loadNeuralGridPrior(modelPath: Path | None = DEFAULT_GRID_PRIOR_MODEL_PATH) 
     headB = _requireTensor(tensors, "head.bias", 1)
     if headW.shape[0] != _GRID_PRIOR_NUM_CLASSES:
         raise ValueError(f"Expected {_GRID_PRIOR_NUM_CLASSES} grid classes, got {headW.shape}")
+    logPriorsRaw = meta.get("log_class_priors", "")
+    logClassPriors: np.ndarray | None = None
+    if logPriorsRaw.strip():
+        vals = np.array([float(tok.strip()) for tok in logPriorsRaw.split(",") if tok.strip()], dtype=np.float64)
+        if vals.shape != (_GRID_PRIOR_NUM_CLASSES,) or not bool(np.all(np.isfinite(vals))):
+            raise ValueError(f"Invalid GridTCN metadata 'log_class_priors': {logPriorsRaw!r}")
+        logClassPriors = vals
     loaded = DilatedTcnGridWeights(
         stemWeightT=np.ascontiguousarray(stemW.T),
         stemBias=np.ascontiguousarray(stemB),
@@ -246,6 +257,7 @@ def loadNeuralGridPrior(modelPath: Path | None = DEFAULT_GRID_PRIOR_MODEL_PATH) 
         headBias=np.ascontiguousarray(headB),
         temperature=temperature,
         defaultLambda=defaultLambda,
+        logClassPriors=logClassPriors,
     )
     _GRID_WEIGHT_CACHE[cacheKey] = loaded
     return loaded
@@ -259,8 +271,9 @@ def _clampPrestissimoSpilloverBias(
     out: np.ndarray, beatAttacks: list[list[float]], beatDurs: list[float],
 ) -> None:
     nB = len(beatAttacks)
+    b2Cap = float(DOMAIN_BUDGETS["grid"]["B2"])
     for b, att in enumerate(beatAttacks):
-        if len(att) < 4 or float(beatDurs[b]) >= 0.34:
+        if len(att) < 4 or float(beatDurs[b]) >= 0.36:
             continue
         norm16 = _beatPhaseErr(att, 4) * 4.0
         norm24 = _beatPhaseErr(att, 6) * 6.0
@@ -271,8 +284,9 @@ def _clampPrestissimoSpilloverBias(
                     ternNbrs += 1
         trueTern = len(att) == 6 and norm24 < 0.16 and norm24 + 0.05 < norm16 and ternNbrs >= 1
         if not trueTern:
-            out[b, 2] = max(0.0, float(out[b, 2]))
-            out[b, 0] = min(0.0, float(out[b, 0]))
+            damp = 0.010 if (len(att) <= 5 and norm16 <= norm24 + 0.08) else 0.0
+            out[b, 2] = min(b2Cap, max(damp, float(out[b, 2])))
+            out[b, 0] = max(-b2Cap, min(0.0, float(out[b, 0])))
 
 
 def predictBeatGridPotentials(
@@ -289,13 +303,15 @@ def predictBeatGridPotentials(
         return None
     feats = extractBeatGridFeatures(beatAttacks, beatDurs, medianSpb)
     logits = np.clip(_forwardGridTcn(feats, w) / w.temperature, -30.0, 30.0)
+    if w.logClassPriors is not None:
+        logits = logits - w.logClassPriors[None, :]
     shifted = logits - np.max(logits, axis=1, keepdims=True)
     probs = np.exp(shifted)
     probs /= np.sum(probs, axis=1, keepdims=True)
     probs = np.clip(probs, 0.01, 0.99)
     logOdds = np.log(probs / 0.25)
-    rawAdj = -float(w.defaultLambda) * logOdds
-    out = np.clip(rawAdj, -0.036, 0.052)
+    b2Cap = float(DOMAIN_BUDGETS["grid"]["B2"])
+    out = np.clip(-float(w.defaultLambda) * logOdds, -b2Cap, b2Cap)
     _clampPrestissimoSpilloverBias(out, beatAttacks, beatDurs)
     emptyMask = np.array([len(att) == 0 for att in beatAttacks], dtype=bool)
     if bool(np.any(emptyMask)):

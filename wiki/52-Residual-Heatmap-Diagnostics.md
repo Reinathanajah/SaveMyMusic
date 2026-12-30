@@ -21,7 +21,7 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `1` module(s) (`ResidualHeatmap.py`)
-- **Graphify Community Membership**: `Community 61`
+- **Graphify Community Membership**: `Community 61`, `Community 126`
 - **Live AST Footprint**: `20` Graphify symbol nodes, `181` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

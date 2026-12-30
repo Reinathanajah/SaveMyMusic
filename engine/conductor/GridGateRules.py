@@ -99,6 +99,7 @@ def _selectDominantBeatAttacks(voiceBuckets: dict[int, list[tuple[float, int, fl
 def alignNoteOnsetsWithCardPriors(
     normalNotes: list[NoteEvent], cardPriors: dict[int, float], quarterBts: list[float],
     tempoBpm: float, secPerBeat: float, useDynamic: bool, beatsPerMeasure: float, scaledDownbeats: list[int] | None,
+    bh1PairProbs: dict[tuple[int, int], float] | None = None,
 ) -> dict[int, float]:
     byVoice: dict[int, list[tuple[int, NoteEvent]]] = {}
     for idx, n in enumerate(normalNotes):
@@ -116,7 +117,9 @@ def alignNoteOnsetsWithCardPriors(
             vSpbs.append(spbLoc if 0.12 <= spbLoc <= 3.0 else secPerBeat)
             vPriors.append(cardPriors.get(_barNumberForBeatIndex(bIdx, beatsPerMeasure, scaledDownbeats)))
         idxByObj = {id(n): origIdx for origIdx, n in items}
-        for cl in resolveCanonicalChordClusters(vNotes, localSpb=secPerBeat, localSpbs=vSpbs, barNodeChordCardPriors=vPriors):
+        for cl in resolveCanonicalChordClusters(
+            vNotes, localSpb=secPerBeat, bh1PairProbs=bh1PairProbs, localSpbs=vSpbs, barNodeChordCardPriors=vPriors,
+        ):
             tAnc = float(cl[0].onsetSec)
             for n in cl:
                 aligned[idxByObj[id(n)]] = tAnc
@@ -138,6 +141,7 @@ def _extractChordAtomicBeatAttacks(
     barNodeChordCardPriors: dict[int, float] | None = None,
     beatsPerMeasure: float = 4.0,
     downbeatBeatIndices: list[int] | None = None,
+    bh1PairProbs: dict[tuple[int, int], float] | None = None,
 ) -> list[list[float]]:
     """Extract per-beat dominant-voice attack positions on canonical chord-atomic clusters."""
     useDynamic = len(bts) >= 2
@@ -159,7 +163,7 @@ def _extractChordAtomicBeatAttacks(
                 mNum = _barNumberForBeatIndex(bClamped, beatsPerMeasure, downbeatBeatIndices)
                 noteCardPriors.append(barNodeChordCardPriors.get(mNum))
         for cl in resolveCanonicalChordClusters(
-            vNotes, localSpb=medianSpb, localSpbs=noteSpbs, barNodeChordCardPriors=noteCardPriors,
+            vNotes, localSpb=medianSpb, bh1PairProbs=bh1PairProbs, localSpbs=noteSpbs, barNodeChordCardPriors=noteCardPriors,
         ):
             tRep = float(cl[0].onsetSec)
             bp = mapTimeToFractionalBeat(tRep, bts, tempoBpm) if useDynamic else (tRep / secPerBeat)

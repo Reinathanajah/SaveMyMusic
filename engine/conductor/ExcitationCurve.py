@@ -285,18 +285,18 @@ def _collectBeatChordClusters(
         dur = max(0.02, float(n.offsetSec) - float(n.onsetSec))
         beatNotes[k].append((float(n.onsetSec), vel, dur))
         beatVels[k].append(vel)
+    from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
+
     clusters: list[tuple[float, int, int, float] | None] = [None] * nBeats
     for k, items in enumerate(beatNotes):
         if not items:
             continue
         items.sort(key=lambda x: x[0])
-        grouped: list[tuple[float, int, int, float]] = []
-        for onT, vel, dur in items:
-            if grouped and (onT - grouped[-1][0]) <= _CHORD_CLUSTER_TOL_SEC:
-                gOn, gVel, gCnt, gDur = grouped[-1]
-                grouped[-1] = (gOn, max(gVel, vel), gCnt + 1, max(gDur, dur))
-            else:
-                grouped.append((onT, vel, 1, dur))
+        spbK = max(0.10, float(beatSpans[k][1] - beatSpans[k][0]))
+        grouped = [
+            (grp[0][0], max(x[1] for x in grp), len(grp), max(x[2] for x in grp))
+            for grp in clusterNotesByOnset(items, _CHORD_CLUSTER_TOL_SEC, onsetKey=lambda x: x[0], localSpb=spbK)
+        ]
         clusters[k] = max(grouped, key=lambda c: (c[1], c[2], -c[0]))
     return clusters, beatVels
 

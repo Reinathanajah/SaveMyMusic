@@ -34,7 +34,7 @@ $$
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `1` module(s) (`GaussNewtonSolver.py`)
 - **Graphify Community Membership**: `Community 10`
-- **Live AST Footprint**: `19` Graphify symbol nodes, `189` incident edges, **`0` circular imports**
+- **Live AST Footprint**: `20` Graphify symbol nodes, `197` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -90,13 +90,14 @@ flowchart LR
 | `tests/test_gauss_newton_unit.py` | `23` |
 | `tests/test_cp4b_core_acoustics_unit.py` | `5` |
 | `tests/test_musescore_adapter_unit.py` | `3` |
+| `tests/test_w4d2_07_spectral_and_articulation.py` | `3` |
 | `tests/test_eigen_models_unit.py` | `1` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/GaussNewtonSolver.py` | `engine.spectral.GaussNewtonSolver` | `405` | `11` | `C10` | `189` | `1` | `0` | `2` / `15` |
+| `engine/spectral/GaussNewtonSolver.py` | `engine.spectral.GaussNewtonSolver` | `434` | `14` | `C10` | `197` | `1` | `0` | `2` / `16` |
 
 ### `engine/spectral/GaussNewtonSolver.py`
 
@@ -115,18 +116,19 @@ flowchart LR
 | `_causalHallTail` | internal | `L38` | `4` | `(vDry, fsec, rt60Sec) -> np.ndarray` | Strictly causal 1-frame-delayed exponential hall reverberation tail parameterized by RT60. |
 | `_cqt3bandEqCurve` | internal | `L47` | `1` | `(cqtFreqsHz, lowDb, midDb, trebleDb) -> np.ndarray` | Smooth differentiable 3-band EQ magnitude response across CQT frequency bins. |
 | `_blockAverageTime` | internal | `L63` | `3` | `(mat, maxTimeSamples) -> np.ndarray` | Downsample `[F, T]` along time into `<= maxTimeSamples` blocks while preserving trailing frames. |
-| `_sanitizeNonNeg2d` | internal | `L78` | `1` | `(mat, nBins, tLen) -> np.ndarray` | Slice `[nBins, tLen]`, replace NaN/Inf with 0.0, and clamp negative noise to 0.0. |
-| `_unconvergedSolution` | internal | `L84` | `1` | `(objVal, alphaDry) -> GaussNewtonAcousticSolution` | - |
-| `_prepareGaussNewtonInputs` | internal | `L101` | `11` | `(vObs, vSynDry, vSynWet, cqtFreqsHz, codecWeights, maxTimeSamples) -> tuple[np.ndarray, np.n...` | - |
-| `optimizeContinuousAcousticsGaussNewton` | **public** | `L143` | `8` | `(vObs, vSynDry, vSynWet, cqtFreqsHz, codecWeights, maxTimeSamples) -> GaussNewtonAcousticSol...` | Inner Continuous Gauss-Newton (Trust-Region Reflective Nonlinear Least Squares) Optimizer: |
-| `applyGaussNewtonToMixTarget` | **public** | `L228` | `4` | `(mix, gn) -> VirtualAcousticMixTarget` | Fuse converged Gauss-Newton optimal EQ & wet/dry balance into the MuseScore Mix Target. |
-| `_noteEffectiveVelocity` | internal | `L254` | `4` | `(n) -> float` | Consistent positive raw-velocity lookup across multi-basis and single-basis projections. |
-| `_lookupStrictColumn` | internal | `L261` | `6` | `(keyMap, instId, pitch) -> int \| None` | Strict `(instrumentId, midiPitch)` lookup with piano LH/RH-only fallback (never hijacks orchestral timbres). |
-| `_buildCausalNoteEnvelopes` | internal | `L273` | `2` | `(vel, durF, tailF, fsec, tailDecaySec) -> tuple[np.ndarray, np.ndarray \| None]` | Duration-scaled sustain decay & continuous release tail (zero release jump). |
-| `_paintNoteIntoMultiBasis` | internal | `L288` | `8` | `(n, multiBasis, hDryByD, hTailByD, nFrames, fsec) -> None` | - |
-| `_projectMultiDynamicBasis` | internal | `L318` | `7` | `(notes, vObs, multiBasis, cqtCfg, rt60Sec) -> tuple[np.ndarray, np.ndarray]` | - |
-| `_projectSingleBasis` | internal | `L348` | `8` | `(notes, vObs, wSustain, wTail, keys, cqtCfg, rt60Sec) -> tuple[np.ndarray, np.ndarray]` | - |
-| `_fastProjectGraphBasis` | internal | `L388` | `3` | `(notes, vObs, wSustain, wTail, keys, cqtCfg, multiBasis, hallProfile) -> tuple[np.ndarray, n...` | Fast `float64` CQT forward projection using 3-dynamic (`p`, `mf`, `f`) velocity-interpolated calibrated MuseSounds De-Tail basis template... |
+| `_stratifiedSubsampleIndices` | internal | `L78` | `4` | `(vObs, maxTimeSamples) -> np.ndarray` | Select native-rate 50% onset-flux + 50% uniform sustain frame indices avoiding Jensen block bias. |
+| `_sanitizeNonNeg2d` | internal | `L98` | `1` | `(mat, nBins, tLen) -> np.ndarray` | Slice `[nBins, tLen]`, replace NaN/Inf with 0.0, and clamp negative noise to 0.0. |
+| `_unconvergedSolution` | internal | `L104` | `1` | `(objVal, alphaDry) -> GaussNewtonAcousticSolution` | - |
+| `_prepareGaussNewtonInputs` | internal | `L121` | `11` | `(vObs, vSynDry, vSynWet, cqtFreqsHz, codecWeights, maxTimeSamples) -> tuple[np.ndarray, np.n...` | - |
+| `optimizeContinuousAcousticsGaussNewton` | **public** | `L165` | `8` | `(vObs, vSynDry, vSynWet, cqtFreqsHz, codecWeights, maxTimeSamples) -> GaussNewtonAcousticSol...` | Inner Continuous Gauss-Newton (Trust-Region Reflective Nonlinear Least Squares) Optimizer: |
+| `applyGaussNewtonToMixTarget` | **public** | `L250` | `4` | `(mix, gn) -> VirtualAcousticMixTarget` | Fuse converged Gauss-Newton optimal EQ & wet/dry balance into the MuseScore Mix Target. |
+| `_noteEffectiveVelocity` | internal | `L276` | `4` | `(n) -> float` | Consistent positive raw-velocity lookup across multi-basis and single-basis projections. |
+| `_lookupStrictColumn` | internal | `L283` | `6` | `(keyMap, instId, pitch) -> int \| None` | Strict `(instrumentId, midiPitch)` lookup with piano LH/RH-only fallback (never hijacks orchestral timbres). |
+| `_buildCausalNoteEnvelopes` | internal | `L295` | `2` | `(vel, durF, tailF, fsec, tailDecaySec) -> tuple[np.ndarray, np.ndarray \| None]` | Duration-scaled sustain decay & continuous release tail (zero release jump). |
+| `_paintNoteIntoMultiBasis` | internal | `L310` | `8` | `(n, multiBasis, hDryByD, hTailByD, nFrames, fsec) -> None` | - |
+| `_projectMultiDynamicBasis` | internal | `L340` | `7` | `(notes, vObs, multiBasis, cqtCfg, rt60Sec) -> tuple[np.ndarray, np.ndarray]` | - |
+| `_projectSingleBasis` | internal | `L370` | `14` | `(notes, vObs, wSustain, wTail, keys, cqtCfg, rt60Sec, recs) -> tuple[np.ndarray, np.ndarray]` | - |
+| `_fastProjectGraphBasis` | internal | `L417` | `3` | `(notes, vObs, wSustain, wTail, keys, cqtCfg, multiBasis, hallProfile) -> tuple[np.ndarray, n...` | Fast `float64` CQT forward projection using 3-dynamic (`p`, `mf`, `f`) velocity-interpolated calibrated MuseSounds De-Tail basis template... |
 
 ---
 

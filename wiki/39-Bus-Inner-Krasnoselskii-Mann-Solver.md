@@ -22,15 +22,15 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `3` module(s) (`BusFeatureExtract.py, BusGramSolver.py, BusInnerSolver.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 11`
-- **Live AST Footprint**: `26` Graphify symbol nodes, `395` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 6`, `Community 11`, `Community 31`, `Community 197`
+- **Live AST Footprint**: `31` Graphify symbol nodes, `454` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py (6)"]
+    UP_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py (11)"]
     UP_engine_synthesis_BusDiscreteRefiner_py["BusDiscreteRefiner.py (3)"]
   end
   subgraph Owned["This Wiki Page Scope"]
@@ -39,11 +39,11 @@ flowchart LR
     OW_engine_synthesis_BusInnerSolver_py["BusInnerSolver.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_synthesis_BusModels_py["BusModels.py (44)"]
-    DN_engine_synthesis_BusPhysics_py["BusPhysics.py (39)"]
-    DN_engine_Config_py["Config.py (16)"]
-    DN_engine_Schema_py["Schema.py (16)"]
-    DN_engine_spectral_HotSpectralDB_py["HotSpectralDB.py (12)"]
+    DN_engine_synthesis_BusModels_py["BusModels.py (45)"]
+    DN_engine_synthesis_BusPhysics_py["BusPhysics.py (41)"]
+    DN_engine_Config_py["Config.py (21)"]
+    DN_engine_Schema_py["Schema.py (19)"]
+    DN_engine_spectral_HotSpectralDB_py["HotSpectralDB.py (16)"]
     DN_engine_ingress_HallReverb_py["HallReverb.py (10)"]
   end
   OW_engine_synthesis_BusFeatureExtract_py --> DN_engine_synthesis_BusModels_py
@@ -58,10 +58,10 @@ flowchart LR
   OW_engine_synthesis_BusGramSolver_py --> DN_engine_synthesis_BusPhysics_py
   UP_engine_synthesis_BusOuterLoop_py --> OW_engine_synthesis_BusInnerSolver_py
   OW_engine_synthesis_BusFeatureExtract_py --> OW_engine_synthesis_BusInnerSolver_py
-  OW_engine_synthesis_BusInnerSolver_py --> DN_engine_synthesis_BusPhysics_py
   OW_engine_synthesis_BusInnerSolver_py --> DN_engine_synthesis_BusModels_py
-  OW_engine_synthesis_BusInnerSolver_py --> DN_engine_Schema_py
+  OW_engine_synthesis_BusInnerSolver_py --> DN_engine_synthesis_BusPhysics_py
   OW_engine_synthesis_BusInnerSolver_py --> DN_engine_Config_py
+  OW_engine_synthesis_BusInnerSolver_py --> DN_engine_Schema_py
   OW_engine_synthesis_BusInnerSolver_py --> DN_engine_ingress_HallReverb_py
   OW_engine_synthesis_BusInnerSolver_py --> DN_engine_spectral_HotSpectralDB_py
 ```
@@ -70,24 +70,24 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/synthesis/BusOuterLoop.py` | `6` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/synthesis/BusOuterLoop.py` | `11` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/synthesis/BusDiscreteRefiner.py` | `3` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/synthesis/BusModels.py` | `44` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
-| `engine/synthesis/BusPhysics.py` | `39` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
-| `engine/Config.py` | `16` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `engine/Schema.py` | `16` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/spectral/HotSpectralDB.py` | `12` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
+| `engine/synthesis/BusModels.py` | `45` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/synthesis/BusPhysics.py` | `41` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/Config.py` | `21` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/Schema.py` | `19` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/spectral/HotSpectralDB.py` | `16` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/ingress/HallReverb.py` | `10` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
 | `engine/calibration/DeTailBasis.py` | `6` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/synthesis/BusOuterLoop.py` | `5` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/synthesis/BusMissingNoteRecovery.py` | `4` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
 | `engine/SchemaBase.py` | `3` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/ingress/CodecProfile.py` | `3` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
-| `engine/synthesis/BusMissingNoteRecovery.py` | `3` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
 | `engine/synthesis/BusRobGate.py` | `3` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/calibration/DeTailStore.py` | `2` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/synthesis/BusDiscreteRefiner.py` | `2` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
@@ -99,6 +99,7 @@ flowchart LR
 | `tests/test_bus_feature_extract_unit.py` | `16` |
 | `tests/test_bus_inner_solver_unit.py` | `10` |
 | `tests/test_w1_foundation_and_physics_parity.py` | `6` |
+| `tests/test_w4d2_11_monotonic_bus_and_dag.py` | `6` |
 | `tests/test_bus_discrete_refiner_unit.py` | `4` |
 | `tests/test_synthesis_lazy_exports.py` | `4` |
 
@@ -106,9 +107,9 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/BusFeatureExtract.py` | `engine.synthesis.BusFeatureExtract` | `308` | `14` | `C6` | `127` | `0` | `0` | `4` / `4` |
-| `engine/synthesis/BusGramSolver.py` | `engine.synthesis.BusGramSolver` | `218` | `11` | `C11` | `86` | `0` | `0` | `0` / `7` |
-| `engine/synthesis/BusInnerSolver.py` | `engine.synthesis.BusInnerSolver` | `338` | `12` | `C6` | `182` | `0` | `0` | `2` / `7` |
+| `engine/synthesis/BusFeatureExtract.py` | `engine.synthesis.BusFeatureExtract` | `377` | `14` | `C197` | `161` | `0` | `0` | `5` / `6` |
+| `engine/synthesis/BusGramSolver.py` | `engine.synthesis.BusGramSolver` | `218` | `11` | `C31` | `86` | `0` | `0` | `0` / `7` |
+| `engine/synthesis/BusInnerSolver.py` | `engine.synthesis.BusInnerSolver` | `370` | `15` | `C31` | `207` | `0` | `0` | `4` / `7` |
 
 ### `engine/synthesis/BusFeatureExtract.py`
 
@@ -124,6 +125,9 @@ flowchart LR
 | `extractBusNoteFeatures` | **public** | `L183` | `1` | `(notes, hotDb, multiBasis, barBounds, hallProfile, cqtCfg, codecProfile, empiricalWeights, c...` | - |
 | `extractBusNoteFeatures` | **public** | `L199` | `11` | `(notes, hotDb, multiBasis, barBounds, hallProfile, cqtCfg, codecProfile, empiricalWeights, c...` | Stateless Bus feature extractor returning `(busFeats [N, 6] float32, report[, noteValidMask])`: |
 | `computeBusSelfSupervisedTargets` | **public** | `L269` | `3` | `(notes, hotDb, multiBasis, barBounds, hallProfile, cqtCfg, codecProfile, empiricalWeights, c...` | Physics-derived self-supervised acoustic consistency targets with explicit `note_valid_mask`. |
+| `_findBaselineBarForTime` | internal | `L311` | `4` | `(onsetSec, orderedBars) -> Any \| None` | - |
+| `_scoreOneCandidateRow` | internal | `L320` | `6` | `(n, bn, hotDb, cqtCfg, wVec, binShift, archetype, isExist) -> tuple[float, float, float, flo...` | - |
+| `extractBusCandidateGridFeatures` | **public** | `L346` | `12` | `(candidates, busBaseline, hotDb, cqtCfg, weights, tuningCents, archetype, existingNoteKeys)...` | Zero-re-solve `[M, 6]` float32 candidate features from Wave-3 `busBaseline` over `<= 140 ms` attack windows. |
 
 ### `engine/synthesis/BusGramSolver.py`
 
@@ -147,15 +151,17 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_validateSpectralInputs` | internal | `L44` | `7` | `(vObsBar, weights, carryIn, calCurve) -> tuple[int, int]` | Validate `[F, T]` observation and `[F]` vectors for shape parity and finiteness. |
-| `_solveInnerKrasnoselskiiMann` | internal | `L65` | `4` | `(barNotes, barStartSec, vObsBar, carryVecIn, weights, calGainCurve, multiBasis, cqtCfg, hall...` | Core Inner Fast Bus solver implementing Krasnoselskii-Mann `I/2` fixed-point exchange. |
-| `_maybeApplyEqTilt` | internal | `L104` | `8` | `(solve, barNotes, barStartSec, vObsBar, carryIn, weights, calCurve, multiBasis, cqtCfg, hall...` | Optional 1-DOF smooth acoustic EQ tilt fit (computes hall decay & carryover once). |
-| `_computeGaugeScale` | internal | `L150` | `6` | `(solve) -> float` | Normalize bilinear `(k*s, alpha/k, beta/k)` gauge drift back to nominal `s == 1.0`. |
-| `captureFrozenBarNuisance` | **public** | `L161` | `6` | `(measureNumber, barStartSec, barEndSec, solve, carryIn, calGainCurve, baselineJRob) -> Froze...` | Snapshot gauge-normalized Pass-1 frozen nuisance scalars `(alpha0, beta0, gamma0, eq0, diag_0)`. |
-| `_notesDiffer` | internal | `L199` | `3` | `(baseNotes, candNotes) -> bool` | - |
-| `_runDirtyRefinementWithRob` | internal | `L203` | `7` | `(barNotes, solve, measureNumber, barStartSec, barEndSec, f0G, vObsBar, hotDb, carryIn, weigh...` | Run dirty-bar discrete refinement gated by 4-Gate Frozen-Nuisance ROB with atomic rollback. |
-| `_sliceValidatedBarObs` | internal | `L253` | `7` | `(hotDb, barStartSec, barEndSec, fsec) -> tuple[int, np.ndarray]` | Validate bar time bounds and slice `[F, T_bar]` from `hotDb.vCqt`. |
-| `runInnerFastBusBar` | **public** | `L269` | `12` | `(barNotes, measureNumber, barStartSec, barEndSec, hotDb, multiBasis, cqtCfg, hallProfile, we...` | Execute the complete Inner Fast Bus (`I/2` Krasnoselskii-Mann continuous exchange + clean-bar freeze + dirty-bar polar/transient-gated re... |
+| `extractBusRuntimeGuards` | **public** | `L37` | `15` | `(stateTensor) -> tuple[dict[tuple[int, int], float] \| None, float, float, str, dict[int, li...` | Extract calibrated S0 map, calibration params, archetype, and DNA sibling probes from StateTensor. |
+| `buildNextBarContextFromBaseline` | **public** | `L59` | `6` | `(nextM, nextBounds, barNotesInit, hotDb, cqtCfg, stateTensor) -> tuple[list[NoteEvent], np.n...` | Build Gate-G4 next-bar context from Wave-3 Pass-1 `StateTensor.busBaseline`. |
+| `_validateSpectralInputs` | internal | `L83` | `7` | `(vObsBar, weights, carryIn, calCurve) -> tuple[int, int]` | Validate `[F, T]` observation and `[F]` vectors for shape parity and finiteness. |
+| `_solveInnerKrasnoselskiiMann` | internal | `L104` | `4` | `(barNotes, barStartSec, vObsBar, carryVecIn, weights, calGainCurve, multiBasis, cqtCfg, hall...` | Core Inner Fast Bus solver implementing Krasnoselskii-Mann `I/2` fixed-point exchange. |
+| `_maybeApplyEqTilt` | internal | `L143` | `8` | `(solve, barNotes, barStartSec, vObsBar, carryIn, weights, calCurve, multiBasis, cqtCfg, hall...` | Optional 1-DOF smooth acoustic EQ tilt fit (computes hall decay & carryover once). |
+| `_computeGaugeScale` | internal | `L189` | `6` | `(solve) -> float` | Normalize bilinear `(k*s, alpha/k, beta/k)` gauge drift back to nominal `s == 1.0`. |
+| `captureFrozenBarNuisance` | **public** | `L200` | `14` | `(measureNumber, barStartSec, barEndSec, solve, carryIn, calGainCurve, baselineJRob, vObsBar)...` | Snapshot gauge-normalized Pass-1 frozen nuisance scalars with observation-floored `diag_0 >= 1` on surplus bins. |
+| `_notesDiffer` | internal | `L245` | `3` | `(baseNotes, candNotes) -> bool` | - |
+| `_runDirtyRefinementWithRob` | internal | `L249` | `7` | `(barNotes, solve, measureNumber, barStartSec, barEndSec, f0G, vObsBar, hotDb, carryIn, weigh...` | Run dirty-bar discrete refinement gated by 4-Gate Frozen-Nuisance ROB with atomic rollback. |
+| `_sliceValidatedBarObs` | internal | `L290` | `7` | `(hotDb, barStartSec, barEndSec, fsec) -> tuple[int, np.ndarray]` | Validate bar time bounds and slice `[F, T_bar]` from `hotDb.vCqt`. |
+| `runInnerFastBusBar` | **public** | `L306` | `12` | `(barNotes, measureNumber, barStartSec, barEndSec, hotDb, multiBasis, cqtCfg, hallProfile, we...` | Execute the complete Inner Fast Bus (`I/2` Krasnoselskii-Mann continuous exchange + clean-bar freeze + dirty-bar polar/transient-gated re... |
 
 ---
 

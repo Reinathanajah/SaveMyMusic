@@ -13,29 +13,12 @@ from engine.Schema import CandidateNoteGraph, InstrumentationPreset, MixerSoluti
 from engine.spectral.CQTNMF import computePhaseInvariantCqt
 from engine.synthesis.PhraseDynamics import _DYN_LEVELS, estimatePhraseDynamics  # noqa: F401  (re-exported)
 
-# Musical loudness multipliers relative to mf (1.0), full 8-level ppp..fff scale
 DYNAMIC_GAIN_MAP: dict[str, float] = {
-    "ppp": 0.24,
-    "pp": 0.35,
-    "p": 0.52,
-    "mp": 0.74,
-    "mf": 1.00,
-    "f": 1.35,
-    "ff": 1.75,
-    "fff": 2.25,
+    "ppp": 0.24, "pp": 0.35, "p": 0.52, "mp": 0.74, "mf": 1.00, "f": 1.35, "ff": 1.75, "fff": 2.25,
 }
-
-# Measured ||CQT||_2 / RMS conversion factor at A4 (440 Hz) for default CQTConfig (sr=44100, bpo=36)
 _DEFAULT_CQT_PER_RMS_440: float = 62.54
-
-# Spectral centroid timbre thresholds relative to calibrated mf centroid
 _CENTROID_DYNAMIC_THRESHOLDS: list[tuple[float, str]] = [
-    (0.76, "pp"),
-    (0.86, "p"),
-    (0.95, "mp"),
-    (1.08, "mf"),
-    (1.22, "f"),
-    (float("inf"), "ff"),
+    (0.76, "pp"), (0.86, "p"), (0.95, "mp"), (1.08, "mf"), (1.22, "f"), (float("inf"), "ff"),
 ]
 
 
@@ -195,27 +178,15 @@ def _bypassResult(
 
 
 def _resolveDynamics(
-    graph: CandidateNoteGraph,
-    audio: np.ndarray,
-    preset: InstrumentationPreset,
-    store: DeTailStore | None,
-    ccfg: CQTConfig,
-    dynamicRef: str,
-    vObsPrecomputed: np.ndarray | None = None,
+    graph: CandidateNoteGraph, audio: np.ndarray, preset: InstrumentationPreset, store: DeTailStore | None,
+    ccfg: CQTConfig, dynamicRef: str, vObsPrecomputed: np.ndarray | None = None,
 ) -> tuple[list[NoteEvent], dict[str, str]]:
     """Gate 4 phrase dynamics for real pieces, per-note spectral centroid for short probes."""
     isNeural = any(n.source in {"neural_piano", "neural_orchestra"} for n in graph.notes)
-    isRealPiece = len(graph.notes) >= 16 or graph.durationSec >= 8.0 or isNeural
-    if isRealPiece or store is None:
+    if len(graph.notes) >= 16 or graph.durationSec >= 8.0 or isNeural or store is None:
         return estimatePhraseDynamics(
-            notes=graph.notes,
-            audio=audio,
-            preset=preset,
-            sampleRate=ccfg.sampleRate,
-            tempoBpm=graph.tempoBpm,
-            timeSigNum=graph.timeSigNum,
-            timeSigDen=graph.timeSigDen,
-            beatTimesSec=graph.beatTimesSec,
+            notes=graph.notes, audio=audio, preset=preset, sampleRate=ccfg.sampleRate, tempoBpm=graph.tempoBpm,
+            timeSigNum=graph.timeSigNum, timeSigDen=graph.timeSigDen, beatTimesSec=graph.beatTimesSec,
         )
     return estimateTimbreDynamics(
         notes=graph.notes, audio=audio, preset=preset, store=store, cqtCfg=ccfg,
@@ -419,11 +390,32 @@ def _isMixerSleeping(
     return (not enableLsqMixer) or not dynNotes or (not hasAudio) or store is None or isSinglePhysicalInst
 
 
+def _applyMixerHallAndCodecWeights(
+    A: np.ndarray, vSub: np.ndarray, F: int, tSub: int, frameSec: float, stride: int,
+    codecWeights: np.ndarray | None, hallProfile: object | None,
+) -> tuple[np.ndarray, np.ndarray]:
+    from engine.synthesis.BusPhysics import _causalExpFilterMatrix, _hallDecayFromProfile
+    if hallProfile is not None and float(getattr(hallProfile, "rt60Sec", 0.0) or 0.0) > 0.05:
+        gammaF, hfCurve = _hallDecayFromProfile(F, frameSec * float(max(1, stride)), hallProfile)  # type: ignore[arg-type]
+        for j in range(A.shape[1]):
+            mat = A[:, j].reshape(F, tSub)
+            wet = _causalExpFilterMatrix(mat * hfCurve[:, None], gammaF)
+            A[:, j] = (0.75 * mat + 0.25 * wet).reshape(-1)
+    if codecWeights is not None and len(codecWeights) == F:
+        wBin = np.clip(np.asarray(codecWeights, dtype=np.float64), 0.1, 1.0)
+        vSub = vSub * wBin[:, None]
+        for j in range(A.shape[1]):
+            A[:, j] = (A[:, j].reshape(F, tSub) * wBin[:, None]).reshape(-1)
+    return A, vSub
+
+
 def _fitLsqMixerGains(
     dynNotes: list[NoteEvent], activeInsts: list[str], instIds: list[str],
     audio: np.ndarray, preset: InstrumentationPreset, store: DeTailStore,
     ccfg: CQTConfig, scfg: SynthesisConfig, dynamicRef: str,
     vObsPrecomputed: np.ndarray | None = None,
+    codecWeights: np.ndarray | None = None,
+    hallProfile: object | None = None,
 ) -> tuple[np.ndarray, float, float, float] | str:
     """Return `(gRel, errBefore, errAfter, maxDev)` or a bypass reason string."""
     wSustain, keys, records, _ = store.loadBasisMatrix(
@@ -431,7 +423,6 @@ def _fitLsqMixerGains(
     )
     keyToCol = {k: idx for idx, k in enumerate(keys)}
     recMap = {(r.instrumentId, r.midiPitch): r for r in records}
-
     vObs = (
         np.asarray(vObsPrecomputed, dtype=np.float64)
         if vObsPrecomputed is not None
@@ -444,15 +435,15 @@ def _fitLsqMixerGains(
         return "Basis matrix bin count mismatches CQT spectrum."
     stride = max(1, 4 if T >= 40 else 1)
     vSub = _blockAverageSpectrum(vObs, stride)
-    b = vSub.reshape(-1)
-    bNorm = float(np.linalg.norm(b))
-    if not np.isfinite(bNorm) or bNorm < 1e-8:
-        return "Observed audio spectrum is near-silent or non-finite."
-
     A = _buildPredictedMatrix(
         dynNotes, activeInsts, wSustain, keyToCol, recMap,
         F, vSub.shape[1], T, stride, ccfg.frameDurationSec, dynamicRef=dynamicRef,
     )
+    A, vSub = _applyMixerHallAndCodecWeights(A, vSub, F, vSub.shape[1], ccfg.frameDurationSec, stride, codecWeights, hallProfile)
+    b = vSub.reshape(-1)
+    bNorm = float(np.linalg.norm(b))
+    if not np.isfinite(bNorm) or bNorm < 1e-8:
+        return "Observed audio spectrum is near-silent or non-finite."
     aSum = np.sum(A, axis=1)
     denomA = float(np.dot(aSum, aSum))
     if denomA < 1e-12:
@@ -463,8 +454,7 @@ def _fitLsqMixerGains(
     alpha = max(1e-6, proj / denomA)
     aGrouped, colMap = _groupColumnsByPhysicalPlayer(A, activeInsts)
     gGroup, errBefore, errAfter, maxDev = _solveRelativeGains(aGrouped * alpha, b, bNorm, scfg)
-    gExpanded = np.array([gGroup[gIdx] for gIdx in colMap], dtype=np.float64)
-    return gExpanded, errBefore, errAfter, maxDev
+    return np.array([gGroup[gIdx] for gIdx in colMap], dtype=np.float64), errBefore, errAfter, maxDev
 
 
 def _finalizeMixerFit(
@@ -510,40 +500,28 @@ def solveDynamicsAndMixer(
     dynamicRef: str = "mf",
     enableLsqMixer: bool = True,
     vObsPrecomputed: np.ndarray | None = None,
+    codecWeights: np.ndarray | None = None,
+    hallProfile: object | None = None,
 ) -> tuple[CandidateNoteGraph, MixerSolution]:
-    """
-    Two-stage Dynamics + Mixer Balance Solver:
-      1. Resolve musical dynamics (`ppp..fff`) via Gate 4 phrase dynamics or per-note centroid.
-      2. Build block-averaged predicted matrix `A` per instrument and remove global scale `alpha`.
-      3. Bypass mixer overrides if timbre dynamics already match within `mixerBypassTolerance`.
-      4. Otherwise solve bounded per-instrument Ridge least-squares around `g = 1.0`.
-    """
-    ccfg = cqtCfg or CQTConfig()
-    scfg = synthCfg or SynthesisConfig()
+    """Two-stage Dynamics + Hall/Codec-weighted Ridge LSQ Mixer Solver."""
+    ccfg, scfg = cqtCfg or CQTConfig(), synthCfg or SynthesisConfig()
     dynNotes, instDynamics = _resolveDynamics(
         graph, audio, preset, store, ccfg, dynamicRef, vObsPrecomputed=vObsPrecomputed
     )
-
     instIds = list(dict.fromkeys(i.id for i in preset.instruments))
     unityGains = {i: 1.0 for i in instIds}
     if _isMixerSleeping(enableLsqMixer, dynNotes, audio, store, preset, vObsPrecomputed=vObsPrecomputed):
-        return _bypassResult(
-            graph, dynNotes, unityGains, instDynamics,
-            "LSQ multi-track mixer sleeping (GlobalController Tier 1 / solo or uncalibrated graph).",
-        )
+        return _bypassResult(graph, dynNotes, unityGains, instDynamics, "LSQ multi-track mixer sleeping (GlobalController Tier 1 / solo or uncalibrated graph).")
     if store is None:
         raise ValueError("DeTailStore is required when LSQ mixer is active.")
     noteInstSet = {n.instrumentId for n in dynNotes}
     activeInsts = [i for i in instIds if i in noteInstSet]
     if len(activeInsts) < 2 or len(dict.fromkeys(_physicalPlayerKey(i) for i in activeInsts)) < 2:
         return _bypassResult(graph, dynNotes, unityGains, instDynamics, "Fewer than 2 physical instruments active.")
-
     fitted = _fitLsqMixerGains(
         dynNotes, activeInsts, instIds, audio, preset, store, ccfg, scfg, dynamicRef,
-        vObsPrecomputed=vObsPrecomputed,
+        vObsPrecomputed=vObsPrecomputed, codecWeights=codecWeights, hallProfile=hallProfile,
     )
     if isinstance(fitted, str):
         return _bypassResult(graph, dynNotes, unityGains, instDynamics, fitted)
-    return _finalizeMixerFit(
-        graph, dynNotes, unityGains, instDynamics, activeInsts, fitted, scfg, sorted(noteInstSet - set(instIds)),
-    )
+    return _finalizeMixerFit(graph, dynNotes, unityGains, instDynamics, activeInsts, fitted, scfg, sorted(noteInstSet - set(instIds)))

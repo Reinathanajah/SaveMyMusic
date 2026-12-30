@@ -50,8 +50,8 @@ $$
 
 - **Architectural Layer**: **Layer 0: Ingress & Acoustics**
 - **Owned Tree Nodes**: `1` module(s) (`HallReverb.py`)
-- **Graphify Community Membership**: `Community 12`, `Community 148`
-- **Live AST Footprint**: `23` Graphify symbol nodes, `498` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 12`, `Community 93`
+- **Live AST Footprint**: `23` Graphify symbol nodes, `506` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -60,7 +60,7 @@ flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (15)"]
     UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (12)"]
-    UP_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py (8)"]
+    UP_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py (9)"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (7)"]
     UP_engine_export_AcousticLayer_py["AcousticLayer.py (7)"]
     UP_engine_ingress___init___py["__init__.py (7)"]
@@ -94,7 +94,7 @@ flowchart LR
 |---|---:|---|
 | `engine/ropetree/HybridRefiner.py` | `15` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 | `engine/PipelineRMSExport.py` | `12` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/synthesis/BusOuterLoop.py` | `8` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/synthesis/BusOuterLoop.py` | `9` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/PipelineFrontend.py` | `7` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/export/AcousticLayer.py` | `7` | [53-Virtual-Acoustic-Layer-And-MuseScore-Adapter](53-Virtual-Acoustic-Layer-And-MuseScore-Adapter.md) |
 | `engine/ingress/__init__.py` | `7` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
@@ -102,9 +102,9 @@ flowchart LR
 | `engine/spectral/NeuralPiano.py` | `6` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
 | `engine/synthesis/BusInnerSolver.py` | `6` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/synthesis/BusRobGate.py` | `6` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/PipelineRefinement.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/evaluation/AudioFlowPolarEvaluator.py` | `5` | [55-Testing-Suite-And-Real-Oracle-Verification](55-Testing-Suite-And-Real-Oracle-Verification.md) |
 | `engine/synthesis/SphereManifold.py` | `5` | [37-Sphere-Emotional-Manifold](37-Sphere-Emotional-Manifold.md) |
-| `engine/PipelineRefinement.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/export/MuseScoreAdapter.py` | `4` | [53-Virtual-Acoustic-Layer-And-MuseScore-Adapter](53-Virtual-Acoustic-Layer-And-MuseScore-Adapter.md) |
 | `engine/synthesis/BusDiscreteRefiner.py` | `4` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
 | `engine/synthesis/BusFeatureExtract.py` | `4` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
@@ -157,7 +157,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ingress/HallReverb.py` | `engine.ingress.HallReverb` | `523` | `13` | `C12` | `498` | `1` | `1` | `6` / `15` |
+| `engine/ingress/HallReverb.py` | `engine.ingress.HallReverb` | `523` | `13` | `C12` | `506` | `1` | `1` | `6` / `15` |
 
 ### `engine/ingress/HallReverb.py`
 

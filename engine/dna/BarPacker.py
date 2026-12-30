@@ -71,12 +71,10 @@ def estimateBarTripletRatioFromNotes(seq: list[NoteEvent], secPerBeat: float) ->
     spb = float(secPerBeat)
     if (not math.isfinite(spb)) or spb <= 1e-4 or len(seq) < 3:
         return 0.0
+    from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
+
     onsets = sorted(float(n.onsetSec) for n in seq)
-    clusterTol = min(0.035, 0.08 * spb)
-    clusters: list[float] = [onsets[0]]
-    for t in onsets[1:]:
-        if (t - clusters[-1]) > clusterTol:
-            clusters.append(t)
+    clusters = [cl[0] for cl in clusterNotesByOnset(onsets, 0.035, localSpb=spb, onsetKey=float)]
     if len(clusters) < 3:
         return 0.0
     ternaryDur = 0.0
@@ -178,7 +176,8 @@ def _buildDynamicBarWindows(
     secPerBeat: float,
     totalSec: float,
 ) -> list[CanonicalBarWindow]:
-    _ = beatsPerBar
+    meterBpb = beatsPerBarForMeter(graph.timeSigNum, graph.timeSigDen)
+    bpbOv = float(beatsPerBar) if abs(float(beatsPerBar) - meterBpb) > 1e-4 else None
     return buildCanonicalBarWindows(
         beatTimesSec=graph.beatTimesSec,
         downbeatBeatIndices=graph.downbeatBeatIndices,
@@ -187,7 +186,7 @@ def _buildDynamicBarWindows(
         tempoBpm=graph.tempoBpm,
         durationSec=totalSec,
         leadInSec=graph.leadInSec,
-        beatsPerBarOverride=None,
+        beatsPerBarOverride=bpbOv,
         secPerBeatOverride=secPerBeat,
     )
 

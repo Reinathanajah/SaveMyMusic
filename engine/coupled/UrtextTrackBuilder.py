@@ -272,6 +272,10 @@ def _spanBeatBounds(spanNotes: list[NoteEvent], quarterBts: list[float], spb: fl
     return bStart, max(bStart + 2, int(math.ceil(hi * beatsPerMeasure - 1e-6)) + 1, int(math.ceil(maxB)) + 2)
 
 
+def _sliceWindowEvents(items: list[Any], tWinLo: float, tWinHi: float) -> list[Any]:
+    return [ev for ev in items if float(ev.endSec) >= tWinLo and float(ev.startSec) <= tWinHi]
+
+
 def _buildDirtySubGraph(
     graphB: CandidateNoteGraph, spanNotes: list[NoteEvent], spanBts: list[float],
     scaledDbs: list[int], bStart: int, targetEnd: int, beatsPerMeasure: float,
@@ -280,14 +284,15 @@ def _buildDirtySubGraph(
     baseBar = int(math.floor(bStart / max(0.25, beatsPerMeasure) + 1e-6)) + 1
     nSubBars = max(1, int(math.ceil((targetEnd - bStart) / max(0.25, beatsPerMeasure))))
     spanDbs = [db - bStart for db in scaledDbs if bStart <= db < targetEnd]
-    spanPeds = [p for p in graphB.pedals if float(p.endSec) >= tWinLo and float(p.startSec) <= tWinHi]
-    spanOrns = [o for o in graphB.ornaments if float(o.endSec) >= tWinLo and float(o.startSec) <= tWinHi]
     spanPop = {k: graphB.populisPreferredGrids[baseBar + k - 1] for k in range(1, nSubBars + 1) if (baseBar + k - 1) in graphB.populisPreferredGrids}
     durSec = max(spanBts[-1], max((float(n.offsetSec) for n in spanNotes), default=spanBts[-1]), 0.1)
+    spanBn = graphB.barNodePriors.sliceToSubgraph(baseBar, nSubBars) if graphB.barNodePriors is not None else None
     return graphB.model_copy(update={
         "notes": spanNotes, "quantizedSlots": [], "beatTimesSec": spanBts, "leadInSec": 0.0,
         "downbeatBeatIndices": spanDbs, "durationSec": durSec,
-        "pedals": spanPeds, "ornaments": spanOrns, "populisPreferredGrids": spanPop,
+        "pedals": _sliceWindowEvents(graphB.pedals, tWinLo, tWinHi),
+        "ornaments": _sliceWindowEvents(graphB.ornaments, tWinLo, tWinHi),
+        "populisPreferredGrids": spanPop, "barNodePriors": spanBn,
     })
 
 

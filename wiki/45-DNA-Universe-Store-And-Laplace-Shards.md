@@ -38,8 +38,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `7` module(s) (`BarPacker.py, BarPackerFeatures.py, CSRIndex.py, CSRIndexIO.py, InstrumentTaxonomy.py, LaplaceShard.py, VEBUniverse.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 5`, `Community 26`, `Community 33`, `Community 45`, `Community 46`, `Community 60`, `Community 83`, `Community 138`, `Community 141`, `Community 169`
-- **Live AST Footprint**: `156` Graphify symbol nodes, `1537` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 0`, `Community 5`, `Community 23`, `Community 26`, `Community 41`, `Community 46`, `Community 60`, `Community 83`, `Community 95`, `Community 171`, `Community 182`
+- **Live AST Footprint**: `156` Graphify symbol nodes, `1546` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -66,9 +66,9 @@ flowchart LR
     DN_engine_Schema_py["Schema.py (66)"]
     DN_engine_dna_Schema_py["Schema.py (31)"]
     DN_engine_Config_py["Config.py (20)"]
-    DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (14)"]
+    DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (15)"]
     DN_engine_dna_BitstringCodec_py["BitstringCodec.py (12)"]
-    DN_engine_SchemaBase_py["SchemaBase.py (5)"]
+    DN_engine_conductor_ChordClusterSSOT_py["ChordClusterSSOT.py (6)"]
   end
   UP_engine_dna_CorpusBuilder_py --> OW_engine_dna_BarPacker_py
   UP_engine_dna_DNASolver_py --> OW_engine_dna_BarPacker_py
@@ -78,11 +78,12 @@ flowchart LR
   OW_engine_dna_BarPacker_py --> DN_engine_Config_py
   OW_engine_dna_BarPacker_py --> DN_engine_dna_Schema_py
   OW_engine_dna_BarPacker_py --> DN_engine_dna_BitstringCodec_py
-  OW_engine_dna_BarPacker_py --> DN_engine_SchemaBase_py
+  OW_engine_dna_BarPacker_py --> DN_engine_conductor_ChordClusterSSOT_py
   OW_engine_dna_BarPacker_py --> OW_engine_dna_BarPackerFeatures_py
   UP_engine_dna___init___py --> OW_engine_dna_BarPackerFeatures_py
   OW_engine_dna_BarPackerFeatures_py --> DN_engine_Schema_py
   OW_engine_dna_BarPackerFeatures_py --> DN_engine_dna_Schema_py
+  OW_engine_dna_BarPackerFeatures_py --> DN_engine_conductor_ChordClusterSSOT_py
   OW_engine_dna_VEBUniverse_py --> OW_engine_dna_CSRIndex_py
   OW_engine_dna_InstrumentTaxonomy_py --> OW_engine_dna_CSRIndex_py
   UP_engine_dna_DNASolver_py --> OW_engine_dna_CSRIndex_py
@@ -104,7 +105,6 @@ flowchart LR
   UP_engine_dna___init___py --> OW_engine_dna_VEBUniverse_py
   OW_engine_dna_VEBUniverse_py --> DN_engine_dna_Schema_py
   OW_engine_dna_VEBUniverse_py --> DN_engine_dna_BitstringCodec_py
-  OW_engine_dna_VEBUniverse_py --> DN_engine_SchemaBase_py
   OW_engine_dna_VEBUniverse_py --> DN_engine_Schema_py
 ```
 
@@ -118,6 +118,7 @@ flowchart LR
 | `engine/dna/Benchmark.py` | `8` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/Pipeline.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineFrontend.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/PipelineRefinement.py` | `2` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/dna/BitstringCodec.py` | `2` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
@@ -127,8 +128,9 @@ flowchart LR
 | `engine/Schema.py` | `66` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/dna/Schema.py` | `31` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
 | `engine/Config.py` | `20` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `engine/structure/BarGridSSOT.py` | `14` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
+| `engine/structure/BarGridSSOT.py` | `15` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/dna/BitstringCodec.py` | `12` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
+| `engine/conductor/ChordClusterSSOT.py` | `6` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
 | `engine/SchemaBase.py` | `5` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/calibration/DeTailStore.py` | `5` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/dna/VEBTree.py` | `5` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
@@ -167,13 +169,13 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `493` | `13` | `C138` | `249` | `3` | `0` | `2` / `16` |
-| `engine/dna/BarPackerFeatures.py` | `engine.dna.BarPackerFeatures` | `531` | `13` | `C60` | `196` | `6` | `0` | `3` / `21` |
-| `engine/dna/CSRIndex.py` | `engine.dna.CSRIndex` | `474` | `13` | `C169` | `261` | `7` | `1` | `5` / `4` |
-| `engine/dna/CSRIndexIO.py` | `engine.dna.CSRIndexIO` | `222` | `14` | `C169` | `77` | `10` | `0` | `6` / `3` |
+| `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `492` | `13` | `C171` | `252` | `3` | `0` | `2` / `16` |
+| `engine/dna/BarPackerFeatures.py` | `engine.dna.BarPackerFeatures` | `511` | `13` | `C60` | `200` | `6` | `0` | `3` / `21` |
+| `engine/dna/CSRIndex.py` | `engine.dna.CSRIndex` | `474` | `13` | `C95` | `261` | `7` | `1` | `5` / `4` |
+| `engine/dna/CSRIndexIO.py` | `engine.dna.CSRIndexIO` | `222` | `14` | `C95` | `77` | `10` | `0` | `6` / `3` |
 | `engine/dna/InstrumentTaxonomy.py` | `engine.dna.InstrumentTaxonomy` | `547` | `15` | `C26` | `227` | `16` | `3` | `7` / `11` |
 | `engine/dna/LaplaceShard.py` | `engine.dna.LaplaceShard` | `547` | `14` | `C5` | `193` | `1` | `0` | `2` / `18` |
-| `engine/dna/VEBUniverse.py` | `engine.dna.VEBUniverse` | `542` | `14` | `C0` | `334` | `5` | `3` | `0` / `7` |
+| `engine/dna/VEBUniverse.py` | `engine.dna.VEBUniverse` | `542` | `14` | `C0` | `336` | `5` | `3` | `0` / `7` |
 
 ### `engine/dna/BarPacker.py`
 
@@ -190,23 +192,23 @@ flowchart LR
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
 | `_isTernaryBeatRatio` | internal | `L62` | `4` | `(ratio) -> bool` | - |
-| `estimateBarTripletRatioFromNotes` | **public** | `L69` | `12` | `(seq, secPerBeat) -> float` | Tempo-agnostic IOI-based ternary/tuplet subdivision fraction in [0.0, 1.0]. |
-| `_loadDetailRecordMap` | internal | `L96` | `6` | `(store, presetName, dynamicKey, cqtCfg) -> dict[tuple[str, int], DeTailRecord]` | - |
-| `_quarterScaleForBarWindows` | internal | `L120` | `4` | `(graph, beatsPerBar) -> float` | Convert `CanonicalBarWindow.actualBeatsInBar` (dotted-quarter/eighth/quarter step) to quarter-note units. |
-| `_buildTripletCounts` | internal | `L128` | `7` | `(graph, beatsPerBar, barWindows, divisionsPerQuarter) -> dict[tuple[int, str], list[int]]` | - |
-| `_interpBeatTime` | internal | `L162` | `1` | `(bts, beatPos, fallbackSpb) -> float` | Linearly interpolate wall-clock seconds at a fractional beat position (SSOT delegate). |
-| `_resolveFractionalDownbeats` | internal | `L167` | `1` | `(graph, nBeats, beatsPerBar) -> list[float]` | - |
-| `_buildDynamicBarWindows` | internal | `L175` | `1` | `(graph, beatsPerBar, secPerBeat, totalSec) -> list[CanonicalBarWindow]` | - |
-| `_buildBarWindows` | internal | `L195` | `1` | `(graph, beatsPerBar, barSec, secPerBeat, totalSec, totalBars) -> list[CanonicalBarWindow]` | - |
-| `_sliceBarNotes` | internal | `L207` | `10` | `(sortedNotes, noteStarts, t0, t1, *, maxNoteDurSec, onsetsOnly) -> list[NoteEvent]` | - |
-| `_toMono1d` | internal | `L234` | `6` | `(arr) -> np.ndarray` | - |
-| `_slicePrecomputedCqt` | internal | `L246` | `8` | `(vObsPrecomputed, t0, t1, ccfg) -> np.ndarray \| None` | - |
-| `_extractAudioSegment` | internal | `L271` | `11` | `(mNum, t0, t1, audio, sampleRate, barAudioSlices) -> np.ndarray \| None` | - |
-| `_extractBarAudioAndCqt` | internal | `L297` | `9` | `(mNum, t0, t1, audio, sampleRate, ccfg, barAudioSlices, vObsPrecomputed) -> tuple[np.ndarray...` | - |
-| `_canonicalQuarterBasisMeter` | internal | `L321` | `5` | `(barSpb, timeSigNum, timeSigDen, beatsPerBar) -> tuple[float, float]` | - |
-| `_packInstrumentBarNode` | internal | `L330` | `7` | `(spec, instNotes, allBarNotes, mNum, t0, t1, barSpb, beatsPerBar, diatonicPcs, tripletCounts...` | - |
-| `_packBarWindowFootprints` | internal | `L399` | `12` | `(win, sortedNotes, noteStarts, maxNoteDurSec, globalDiatonicPcs, tripletCounts, graph, prese...` | - |
-| `packGraphToBarFootprints` | **public** | `L447` | `13` | `(graph, preset, audio, sampleRate, store, dynamicKey, cqtCfg, pieceId, styleLabel, includeEm...` | Pack every active (measure, instrument) into a 3-Basis + Laplace BarFootprintNode. |
+| `estimateBarTripletRatioFromNotes` | **public** | `L69` | `11` | `(seq, secPerBeat) -> float` | Tempo-agnostic IOI-based ternary/tuplet subdivision fraction in [0.0, 1.0]. |
+| `_loadDetailRecordMap` | internal | `L94` | `6` | `(store, presetName, dynamicKey, cqtCfg) -> dict[tuple[str, int], DeTailRecord]` | - |
+| `_quarterScaleForBarWindows` | internal | `L118` | `4` | `(graph, beatsPerBar) -> float` | Convert `CanonicalBarWindow.actualBeatsInBar` (dotted-quarter/eighth/quarter step) to quarter-note units. |
+| `_buildTripletCounts` | internal | `L126` | `7` | `(graph, beatsPerBar, barWindows, divisionsPerQuarter) -> dict[tuple[int, str], list[int]]` | - |
+| `_interpBeatTime` | internal | `L160` | `1` | `(bts, beatPos, fallbackSpb) -> float` | Linearly interpolate wall-clock seconds at a fractional beat position (SSOT delegate). |
+| `_resolveFractionalDownbeats` | internal | `L165` | `1` | `(graph, nBeats, beatsPerBar) -> list[float]` | - |
+| `_buildDynamicBarWindows` | internal | `L173` | `2` | `(graph, beatsPerBar, secPerBeat, totalSec) -> list[CanonicalBarWindow]` | - |
+| `_buildBarWindows` | internal | `L194` | `1` | `(graph, beatsPerBar, barSec, secPerBeat, totalSec, totalBars) -> list[CanonicalBarWindow]` | - |
+| `_sliceBarNotes` | internal | `L206` | `10` | `(sortedNotes, noteStarts, t0, t1, *, maxNoteDurSec, onsetsOnly) -> list[NoteEvent]` | - |
+| `_toMono1d` | internal | `L233` | `6` | `(arr) -> np.ndarray` | - |
+| `_slicePrecomputedCqt` | internal | `L245` | `8` | `(vObsPrecomputed, t0, t1, ccfg) -> np.ndarray \| None` | - |
+| `_extractAudioSegment` | internal | `L270` | `11` | `(mNum, t0, t1, audio, sampleRate, barAudioSlices) -> np.ndarray \| None` | - |
+| `_extractBarAudioAndCqt` | internal | `L296` | `9` | `(mNum, t0, t1, audio, sampleRate, ccfg, barAudioSlices, vObsPrecomputed) -> tuple[np.ndarray...` | - |
+| `_canonicalQuarterBasisMeter` | internal | `L320` | `5` | `(barSpb, timeSigNum, timeSigDen, beatsPerBar) -> tuple[float, float]` | - |
+| `_packInstrumentBarNode` | internal | `L329` | `7` | `(spec, instNotes, allBarNotes, mNum, t0, t1, barSpb, beatsPerBar, diatonicPcs, tripletCounts...` | - |
+| `_packBarWindowFootprints` | internal | `L398` | `12` | `(win, sortedNotes, noteStarts, maxNoteDurSec, globalDiatonicPcs, tripletCounts, graph, prese...` | - |
+| `packGraphToBarFootprints` | **public** | `L446` | `13` | `(graph, preset, audio, sampleRate, store, dynamicKey, cqtCfg, pieceId, styleLabel, includeEm...` | Pack every active (measure, instrument) into a 3-Basis + Laplace BarFootprintNode. |
 
 ### `engine/dna/BarPackerFeatures.py`
 
@@ -227,28 +229,28 @@ flowchart LR
 |---|---|---:|---:|---|---|
 | `_diatonicPcsForKey` | internal | `L61` | `3` | `(keyFifths, keyMode) -> set[int]` | - |
 | `_intervalHistBucket` | internal | `L71` | `6` | `(ad) -> int` | - |
-| `_clusterTopPitches` | internal | `L83` | `5` | `(notes, clusterWindowSec) -> list[int]` | Collapse simultaneous chord attacks into chronological top-voice pitches (eliminates chord sawtooth). |
-| `_selectContourPitchStream` | internal | `L103` | `6` | `(seq, clusterWindowSec) -> list[int]` | - |
-| `_computeContourAndIntervals` | internal | `L118` | `8` | `(seq, clusterWindowSec) -> tuple[float, float, float, float, float, list[float]]` | - |
-| `_splitSeqAndOtherNotes` | internal | `L154` | `4` | `(seq, allBarNotes) -> list[NoteEvent]` | - |
-| `_pairTensionStats` | internal | `L166` | `13` | `(notesA, notesB, upperTriOnly) -> tuple[int, float]` | - |
-| `_computeHarmonicTension` | internal | `L191` | `4` | `(seq, allBarNotes) -> float` | Vectorized vertical dissonance ratio over unique unordered pairs (i < j intra-inst + cross-inst). |
-| `_clusterAttackSpans` | internal | `L204` | `3` | `(notes, barStart, spb, clusterWin) -> list[tuple[float, float]]` | - |
-| `_computeSyncopationRatio` | internal | `L219` | `12` | `(seq, barStart, secPerBeat) -> float` | True syncopation ratio: off-beat attacks sustaining across an unattacked integer beat boundary. |
-| `_computePitchClassEntropy` | internal | `L239` | `4` | `(pitches) -> float` | - |
-| `computeLogNoteDensity` | **public** | `L250` | `2` | `(noteCount, beatsPerBar) -> float` | Log-scaled note density in [0, 1] preserving separation above 4 notes/beat (up to 12+ notes/beat). |
-| `_computeOverlapPolyphony` | internal | `L259` | `4` | `(ordered) -> float` | - |
-| `computeOnsetClusterPolyphony` | **public** | `L273` | `9` | `(seq, clusterWindowSec) -> float` | True polyphony ratio combining symmetric multi-voice balance, onset-cluster chords, and sustained overlaps. |
-| `computeRelRegisterNorm` | **public** | `L300` | `5` | `(pitches, spec) -> float` | Instrument-relative register position (mean(p) - midiMin) / (midiMax - midiMin) in [0, 1]. |
-| `_buildBasis1` | internal | `L311` | `5` | `(barNotes, allBarNotes, barStart, secPerBeat, beatsPerBar, diatonicPcs, tripletFraction) ->...` | - |
-| `_detectBarHairpins` | internal | `L360` | `7` | `(hairpins, instId, barStart, barEnd) -> tuple[float, float]` | - |
-| `_detectBarTempoNorm` | internal | `L379` | `5` | `(tempoCurves, barStart, barEnd) -> float` | - |
-| `_computeArticulationRatios` | internal | `L395` | `3` | `(barNotes) -> tuple[float, float, float, float, float]` | - |
-| `_intervalUnionSec` | internal | `L411` | `6` | `(barNotes, barStart, barEnd) -> float` | - |
-| `_buildBasis2` | internal | `L430` | `6` | `(barNotes, barStart, barEnd, instId, hairpins, tempoCurves, mixerGain) -> Basis2OrnamentVector` | - |
-| `_deterministicFamilyHarmonics` | internal | `L472` | `2` | `(family) -> list[float]` | Audio-invariant deterministic harmonic decay template (prevents Basis3 live-audio domain shift). |
-| `_sanitizeHarmonicProfile` | internal | `L478` | `3` | `(rawRatios, fallbackH8) -> list[float]` | - |
-| `_buildBasis3` | internal | `L486` | `12` | `(spec, barNotes, recMap) -> Basis3SoundVector` | - |
+| `_clusterTopPitches` | internal | `L83` | `4` | `(notes, clusterWindowSec, localSpb) -> list[int]` | Collapse simultaneous chord attacks into chronological top-voice pitches via `ChordClusterSSOT`. |
+| `_selectContourPitchStream` | internal | `L96` | `6` | `(seq, clusterWindowSec, localSpb) -> list[int]` | - |
+| `_computeContourAndIntervals` | internal | `L113` | `8` | `(seq, clusterWindowSec, localSpb) -> tuple[float, float, float, float, float, list[float]]` | - |
+| `_splitSeqAndOtherNotes` | internal | `L150` | `4` | `(seq, allBarNotes) -> list[NoteEvent]` | - |
+| `_pairTensionStats` | internal | `L162` | `13` | `(notesA, notesB, upperTriOnly) -> tuple[int, float]` | - |
+| `_computeHarmonicTension` | internal | `L187` | `4` | `(seq, allBarNotes) -> float` | Vectorized vertical dissonance ratio over unique unordered pairs (i < j intra-inst + cross-inst). |
+| `_clusterAttackSpans` | internal | `L200` | `3` | `(notes, barStart, spb, clusterWin) -> list[tuple[float, float]]` | - |
+| `_computeSyncopationRatio` | internal | `L208` | `12` | `(seq, barStart, secPerBeat) -> float` | True syncopation ratio: off-beat attacks sustaining across an unattacked integer beat boundary. |
+| `_computePitchClassEntropy` | internal | `L228` | `4` | `(pitches) -> float` | - |
+| `computeLogNoteDensity` | **public** | `L239` | `2` | `(noteCount, beatsPerBar) -> float` | Log-scaled note density in [0, 1] preserving separation above 4 notes/beat (up to 12+ notes/beat). |
+| `_computeOverlapPolyphony` | internal | `L248` | `4` | `(ordered) -> float` | - |
+| `computeOnsetClusterPolyphony` | **public** | `L262` | `7` | `(seq, clusterWindowSec, localSpb) -> float` | True polyphony ratio combining symmetric multi-voice balance, onset-cluster chords, and sustained overlaps. |
+| `computeRelRegisterNorm` | **public** | `L280` | `5` | `(pitches, spec) -> float` | Instrument-relative register position (mean(p) - midiMin) / (midiMax - midiMin) in [0, 1]. |
+| `_buildBasis1` | internal | `L291` | `5` | `(barNotes, allBarNotes, barStart, secPerBeat, beatsPerBar, diatonicPcs, tripletFraction) ->...` | - |
+| `_detectBarHairpins` | internal | `L340` | `7` | `(hairpins, instId, barStart, barEnd) -> tuple[float, float]` | - |
+| `_detectBarTempoNorm` | internal | `L359` | `5` | `(tempoCurves, barStart, barEnd) -> float` | - |
+| `_computeArticulationRatios` | internal | `L375` | `3` | `(barNotes) -> tuple[float, float, float, float, float]` | - |
+| `_intervalUnionSec` | internal | `L391` | `6` | `(barNotes, barStart, barEnd) -> float` | - |
+| `_buildBasis2` | internal | `L410` | `6` | `(barNotes, barStart, barEnd, instId, hairpins, tempoCurves, mixerGain) -> Basis2OrnamentVector` | - |
+| `_deterministicFamilyHarmonics` | internal | `L452` | `2` | `(family) -> list[float]` | Audio-invariant deterministic harmonic decay template (prevents Basis3 live-audio domain shift). |
+| `_sanitizeHarmonicProfile` | internal | `L458` | `3` | `(rawRatios, fallbackH8) -> list[float]` | - |
+| `_buildBasis3` | internal | `L466` | `12` | `(spec, barNotes, recMap) -> Basis3SoundVector` | - |
 
 ### `engine/dna/CSRIndex.py`
 

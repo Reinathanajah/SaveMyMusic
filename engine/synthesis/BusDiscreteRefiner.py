@@ -62,6 +62,8 @@ class _RefineContext:
     vCarryW: np.ndarray
     tplCache: dict[tuple[Any, ...], tuple[np.ndarray, np.ndarray, float]] | None
     preset: InstrumentationPreset | None = None
+    stateTensor: Any | None = None
+    dnaSiblingProbes: list[dict[str, Any]] | None = None
     solveCandidateFn: Callable[[list[NoteEvent]], _InnerSolveResult] | None = None
     solveFactorsFn: Callable[[_BarAcousticFactors], _InnerSolveResult] | None = None
 
@@ -271,6 +273,27 @@ def _noteFrameBounds(ctx: _RefineContext, n: NoteEvent) -> tuple[int, int] | Non
     return nf0L, max(nf0L + 1, min(ctx.tBar, rawF1))
 
 
+def _syncSwappedNoteHandAndPosterior(
+    notes: list[NoteEvent], oldNote: NoteEvent, newPitch: int, stateTensor: Any | None,
+) -> NoteEvent:
+    newInst = oldNote.instrumentId
+    if oldNote.instrumentId in ("piano_rh", "piano_lh"):
+        from engine.coupled.DomainFusionContract import _estimateNotesSplitMidpoint
+
+        splitPitch = _estimateNotesSplitMidpoint(notes) or 60.0
+        if oldNote.instrumentId == "piano_rh" and newPitch < splitPitch - 5.0:
+            newInst = "piano_lh"
+        elif oldNote.instrumentId == "piano_lh" and newPitch > splitPitch + 5.0:
+            newInst = "piano_rh"
+    if stateTensor is not None and getattr(stateTensor, "posteriors", None):
+        posts = stateTensor.posteriors
+        for pi, rec in enumerate(posts):
+            if rec.midiPitch == oldNote.midiPitch and abs(float(rec.onsetSec) - float(oldNote.onsetSec)) <= 0.025:
+                posts[pi] = replace(rec, midiPitch=int(newPitch))
+                break
+    return oldNote.model_copy(update={"midiPitch": newPitch, "instrumentId": newInst, "source": "hybrid_verified"})
+
+
 def _stage1PairedSwaps(
     ctx: _RefineContext,
     notes: list[NoteEvent],
@@ -307,7 +330,7 @@ def _stage1PairedSwaps(
             swapTrials += 1
             res = _evaluateSwapTrial(ctx, notes, idx, cur, float(curRatios[idx]), pCand, cohC, obsBoost, nf0L, nf1L)
             if res is not None:
-                notes[idx] = n.model_copy(update={"midiPitch": pCand, "source": "hybrid_verified"})
+                notes[idx] = _syncSwappedNoteHandAndPosterior(notes, n, pCand, ctx.stateTensor)
                 cur = ctx.ensureMaterialized(res[1])
                 rPosBar = np.maximum(0.0, ctx.vObsBar - cur.vHatUnweighted)
                 nSwapped += 1
@@ -438,6 +461,8 @@ def _refineDirtyBarDiscrete(
     preset: InstrumentationPreset | None = None,
     solveCandidateFn: Callable[[list[NoteEvent]], _InnerSolveResult] | None = None,
     solveFactorsFn: Callable[[_BarAcousticFactors], _InnerSolveResult] | None = None,
+    stateTensor: Any | None = None,
+    dnaSiblingProbes: list[dict[str, Any]] | None = None,
 ) -> tuple[list[NoteEvent], _InnerSolveResult, int, int, int]:
     """Strictly monotonic, polar+transient-gated discrete refinement on DIRTY bars ONLY."""
     F, tBar = vObsBar.shape
@@ -454,7 +479,7 @@ def _refineDirtyBarDiscrete(
         hallProfile=hallProfile, config=config, eqTilt=solveCur.eqTiltDb,
         gammaF=gammaF, gainCurve=gainCurve, yW=weights[:, None] * vObsBar,
         vCarryRaw=vCarryRaw, vCarryW=weights[:, None] * vCarryRaw,
-        tplCache=tplCache, preset=preset,
+        tplCache=tplCache, preset=preset, stateTensor=stateTensor, dnaSiblingProbes=dnaSiblingProbes,
         solveCandidateFn=solveCandidateFn, solveFactorsFn=solveFactorsFn,
     )
     origPitches = [n.midiPitch for n in notes]

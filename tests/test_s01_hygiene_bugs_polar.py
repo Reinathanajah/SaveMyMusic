@@ -226,11 +226,12 @@ def test_s01_hot_spectral_db_vibrato_and_transkun_clock_law() -> None:
     _, snrVib, gateBowed = dbVib.pitchTonalMetrics(48, 0.3, 1.7, archetype="bowed_strings")
     assert snrVib >= 10.0 and gateBowed == 1.0
 
-    # Transkun clock law: |cents| <= 25c has zero drift; |cents| > 25c applies exact 2^(cents/1200) scaling
-    t0 = transkunFrameToWallSec(0, 345, tuningCents=17.0)
+    # Transkun clock law: |cents| < 6c has zero drift; |cents| >= 6c applies exact 2^(cents/1200) scaling matching NeuralPiano
+    t0 = transkunFrameToWallSec(0, 345, tuningCents=5.0)
     assert abs(t0 - ((345 * 1024 - 352800) / 44100.0)) < 1e-9
-
+    t15 = transkunFrameToWallSec(3, 120, tuningCents=15.0)
     rawSamplesSeg3 = (345 * 3 + 120) * 1024 - 352800
+    assert abs(t15 - (rawSamplesSeg3 / (44100.0 * (2.0 ** (15.0 / 1200.0))))) < 1e-9
     tBaroque = transkunFrameToWallSec(3, 120, tuningCents=-100.0)
     tSharp = transkunFrameToWallSec(3, 120, tuningCents=40.0)
     assert abs(tBaroque - (rawSamplesSeg3 / (44100.0 * (2.0 ** (-100.0 / 1200.0))))) < 1e-9

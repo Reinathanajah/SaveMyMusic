@@ -152,6 +152,7 @@ class NoteEvent(CamelModel):
     ornamentId: str | None = None
     chordClusterId: int | None = Field(default=None, ge=0)
     noteUid: int | None = Field(default=None, ge=0)
+    notatedOffsetSec: float | None = Field(default=None, gt=0.0)
 
     @model_validator(mode="after")
     def _validateTimes(self) -> "NoteEvent":
@@ -303,6 +304,10 @@ class QuantizedSlot(CamelModel):
         return self
 
 
+def _remapBarDict(src: dict[int, Any], remap: dict[int, int], copyVal: bool = False) -> dict[int, Any]:
+    return {remap[m]: (dict(v) if copyVal else v) for m, v in src.items() if m in remap}
+
+
 class BarNodeStructuralPriors(CamelModel):
     """Domain-3 bounded soft structural priors propagated via KM-damped Banach GAT (0 pitch mutation)."""
 
@@ -322,6 +327,25 @@ class BarNodeStructuralPriors(CamelModel):
     kmIterations: int = Field(default=0, ge=0)
     maxContractionRatio: float = Field(default=0.0, ge=0.0)
     empiricalLipschitz: float = Field(default=0.0, ge=0.0)
+
+    def sliceToSubgraph(self, baseBar: int, nSubBars: int) -> "BarNodeStructuralPriors":
+        """Re-index bar-keyed priors `[baseBar .. baseBar + nSubBars - 1]` to 1-based local subgraph bars."""
+        b0, nSub = max(1, int(baseBar)), max(1, int(nSubBars))
+        remap = {b0 + k - 1: k for k in range(1, nSub + 1)}
+        exMap = {remap[m]: remap[ex] for m, ex in self.exemplarBarByBar.items() if m in remap and ex in remap}
+        return BarNodeStructuralPriors(
+            level0Dim=self.level0Dim, level1Dim=self.level1Dim, totalBars=nSub,
+            sectionRoots=[remap[r] for r in self.sectionRoots if r in remap], exemplarBarByBar=exMap,
+            anchorScores=_remapBarDict(self.anchorScores, remap),
+            preferredGrids=_remapBarDict(self.preferredGrids, remap),
+            gridBiases=_remapBarDict(self.gridBiases, remap, copyVal=True),
+            chordCardPriors=_remapBarDict(self.chordCardPriors, remap),
+            handSymmetryBiases=_remapBarDict(self.handSymmetryBiases, remap),
+            handSplitPitchPriors=_remapBarDict(self.handSplitPitchPriors, remap),
+            ornamentBiases=_remapBarDict(self.ornamentBiases, remap, copyVal=True),
+            externalOodClamped=self.externalOodClamped, kmIterations=self.kmIterations,
+            maxContractionRatio=self.maxContractionRatio, empiricalLipschitz=self.empiricalLipschitz,
+        )
 
 
 class CandidateNoteGraph(CamelModel):

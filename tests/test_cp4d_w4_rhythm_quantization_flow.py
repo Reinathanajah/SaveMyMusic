@@ -138,13 +138,20 @@ def test_p4d15_bilateral_sync_polyrhythm_isolation_fast_unchording_and_gap_colla
     echoGapFracs = [0.00, 0.04, 0.35, 0.50, 0.67, 0.83]
     assert _isUniformSubdivisionBeat([0, 1, 2, 3, 4, 5], echoGapFracs, bIdx=0, kReq=6) is False
 
-    clLate = [0.32, 0.50, 0.67, 0.84]
+    clLate = [0.11, 0.35, 0.58, 0.82]
     alignedLate = [
         [(b * 0.5, b * 0.5 + 0.07, NoteEvent(instrumentId="piano_rh", midiPitch=72 + k, onsetSec=b * 0.5, offsetSec=b * 0.5 + 0.07), int(round(b * 24)), int(round(b * 24)) + 4, "1/24")]
         for k, b in enumerate(clLate)
     ]
     _leftAlignLeadingSextupletBeat(alignedLate, [0, 1, 2, 3], clLate, bIdx=0, prevBeatDense=True)
-    assert alignedLate[0][0][3] == 0, f"Leading sextuplet beat at f0=0.32 after dense beat failed left-align: {[c[0][3] for c in alignedLate]}"
+    assert alignedLate[0][0][3] == 0, f"Leading sextuplet beat at f0=0.11 failed left-align: {[c[0][3] for c in alignedLate]}"
+    clGenuineRest = [0.32, 0.50, 0.67, 0.84]
+    alignedRest = [
+        [(b * 0.5, b * 0.5 + 0.07, NoteEvent(instrumentId="piano_rh", midiPitch=72 + k, onsetSec=b * 0.5, offsetSec=b * 0.5 + 0.07), int(round(b * 24)), int(round(b * 24)) + 4, "1/24")]
+        for k, b in enumerate(clGenuineRest)
+    ]
+    _leftAlignLeadingSextupletBeat(alignedRest, [0, 1, 2, 3], clGenuineRest, bIdx=0, prevBeatDense=True)
+    assert alignedRest[0][0][3] > 0, "Genuine leading rest at f0=0.32 must not be crushed to @0"
 
 
 def test_p4d16_spb_scaled_wide_arpeggiate_leak_filter_and_echo_sanitizer_presto_adagio() -> None:

@@ -105,9 +105,16 @@ def _countUniqueOnsetClusters(onsets: np.ndarray, idxLo: int, idxHi: int, window
     return cnt
 
 
-def _applyHalfPedalDuty(a: float, segEnd: float, clusterRate: float, uniquePcs: int = 12) -> float:
-    """Half-pedal clarity duty-cycle on dense chromatic washes (skips same-harmony arpeggios & slow chorales)."""
-    if uniquePcs <= 4:
+def _applyHalfPedalDuty(
+    a: float,
+    segEnd: float,
+    clusterRate: float,
+    uniquePcs: int = 12,
+    hallRt60Sec: float = 0.0,
+    hasHarmonicChange: bool = True,
+) -> float:
+    """Half-pedal clarity duty-cycle gated on reverberant halls (`RT60 >= 1.0s`) and harmonic change."""
+    if uniquePcs <= 4 or hallRt60Sec < 1.0 or not hasHarmonicChange:
         return segEnd
     if clusterRate >= 10.0 and (segEnd - a) > 0.55:
         return a + max(0.28, min(0.68, (segEnd - a) * 0.62))
@@ -127,6 +134,7 @@ def _splitSustainSpan(
     flushGapSec: float = 0.055,
     allInsts: list[str] | None = None,
     source: str = "hybrid_acoustic",
+    hallRt60Sec: float = 0.0,
 ) -> list[PedalEvent]:
     """Split sustain span at harmonic cuts with strict post-clamp EOF guard (zero ValidationError)."""
     durMax = max(0.0, float(durationSec))
@@ -149,7 +157,8 @@ def _splitSustainSpan(
             continue
         clusterRate = _countUniqueOnsetClusters(allOnsets, idxLo, idxHi) / spanSec
         uniquePcs = len({int(p) % 12 for p in allPitches[idxLo:idxHi]}) if idxHi > idxLo else 0
-        segEnd = min(durMax, _applyHalfPedalDuty(a, segEnd, clusterRate, uniquePcs=uniquePcs))
+        hasHarm = bool(cuts) or uniquePcs > 4
+        segEnd = min(durMax, _applyHalfPedalDuty(a, segEnd, clusterRate, uniquePcs=uniquePcs, hallRt60Sec=hallRt60Sec, hasHarmonicChange=hasHarm))
         startR, endR = round(a, 4), round(segEnd, 4)
         if endR - startR >= 0.14:
             out.append(
@@ -183,6 +192,7 @@ def _trimHallOverhangSpan(
     audio: np.ndarray,
     sampleRate: int,
     hallRt60Sec: float,
+    monoPrecomputed: np.ndarray | None = None,
 ) -> float:
     """Smooth continuous RT60 overhang trim (no cliff at 1.0s) & local-RMS tail check safe on stereo/NaN."""
     rt60 = float(hallRt60Sec)
@@ -190,7 +200,7 @@ def _trimHallOverhangSpan(
         return e0
     overhang = min(0.18, 0.08 * rt60) * min(1.0, (rt60 - 0.50) / 0.50)
     eEff = max(s0 + 0.16, e0 - overhang)
-    mono = _audioToFiniteMono(audio)
+    mono = monoPrecomputed if monoPrecomputed is not None else _audioToFiniteMono(audio)
     nSamp = int(mono.size)
     if sampleRate > 0 and nSamp >= sampleRate // 4 and (eEff - s0) > 0.65:
         i0 = max(0, min(nSamp - 1, int(round(s0 * sampleRate))))
@@ -347,13 +357,14 @@ def _demudPedalsHarmonicHalfpedal(
     allPitches = np.array([n.midiPitch for n in orderedNotes], dtype=np.int32)
     allInsts = [n.instrumentId for n in orderedNotes]
 
+    monoAudio = _audioToFiniteMono(audio) if rt60Safe > 0.50 else np.empty(0, dtype=np.float64)
     cleanedSustain: list[PedalEvent] = []
     for s0, e0, conf, src in merged:
-        eEff = _trimHallOverhangSpan(float(s0), float(e0), audio, sampleRate, rt60Safe)
+        eEff = _trimHallOverhangSpan(float(s0), float(e0), audio, sampleRate, rt60Safe, monoPrecomputed=monoAudio)
         cleanedSustain.extend(
             _splitSustainSpan(
                 float(s0), eEff, float(conf), harmCuts, allOnsets, allPitches, durationSec,
-                flushGapSec=flushGap, allInsts=allInsts, source=str(src),
+                flushGapSec=flushGap, allInsts=allInsts, source=str(src), hallRt60Sec=rt60Safe,
             )
         )
 

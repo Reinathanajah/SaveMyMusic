@@ -15,20 +15,23 @@ from typing import Any, TypeVar
 import numpy as np
 
 from engine.calibration.DeTailStore import DeTailStore
+from engine.calibration.VoiceAllocator import commitStaffMutation
 from engine.conductor.ConductorPass import runConductorPass
 from engine.conductor.GlobalController import runGlobalController
 from engine.conductor.OrnamentPromoter import promoteHigherOrderOrnaments
-from engine.conductor.RhythmQuantizer import quantizeGraphDp
+from engine.conductor.RhythmQuantizer import quantizeGraphDp  # noqa: F401
 from engine.conductor.SymbolicLexicon import applySymbolicLexiconWave10a
 from engine.Config import EngineConfig, loadPreset
-from engine.coupled.ScoreMotifGraph import _noteWeight, buildScoreMotifGraph, buildScoreMotifGraphFromArrays
 from engine.coupled.StateTensor import SINGLE_WRITER_OWNERS, BeatClockLedger, StateTensor, T5FusionSummary
 from engine.dna.BarNodeMatrix import buildBarNodeMatrix, runTrackABarNodeBeliefPropagation
 from engine.ingress.CodecProfile import _CODEC_CURVE_PARAMS, resolveEffectiveCodecProfile
 from engine.ingress.FFmpegLoader import decodeAudio
 from engine.ingress.HallReverb import estimateHallAcoustics
 from engine.PipelineFrontend import computeRoutingPlan, ensureCalibrationTemplates, runDnaBridgeStage, runFrontendStage
-from engine.PipelineRefinement import runEigenAndDnaJudgeStage
+from engine.PipelineRefinement import (
+    auditAndReadUnconsumedSlots, buildMotifGraphWithBarBounds, computePostRefinementDnaNorm,
+    runEigenAndDnaJudgeStage, runOptionalWave7DiscreteBus,
+)
 from engine.PipelineRMSExport import assembleRecoveryResult, exportOptionalHeatmap, finalizeAndExportDualTracks
 from engine.ropetree.HybridRefiner import runHybridRopetreeDnaLoop
 from engine.ropetree.OrchestrationPrior import OrchestrationPrior
@@ -100,12 +103,12 @@ TWELVE_WAVE_SPECS: tuple[WaveSpec, ...] = (
     WaveSpec(1, "ingress_acoustics", ("A1", "A2", "A21", "A22", "A23"), (), ("audioMeta", "hotSpectralDb", "structurePre", "routingPlan"), ("R15",)),
     WaveSpec(2, "frontend_decode_and_cache", ("A3", "A4", "A8", "A14", "A17"), ("audioMeta", "hotSpectralDb", "structurePre", "routingPlan"), ("transkunCache", "yourmt3Cache", "posteriors", "t5Fusion"), ("R2", "R3", "R12", "R14", "R15")),
     WaveSpec(3, "beat_clock_and_bus_baseline", ("A5", "A6", "A24", "A25"), ("audioMeta", "hotSpectralDb", "structurePre", "posteriors"), ("beatClockLedger", "busBaseline"), ("R1", "R15", "R16")),
-    WaveSpec(4, "articulation_mixer_form", ("A7", "A10", "A11", "A15", "A16", "A20"), ("audioMeta", "hotSpectralDb", "routingPlan", "beatClockLedger", "busBaseline"), ("ornamentLedger", "mixerSolution", "motifLedger"), ("R6", "R15")),
-    WaveSpec(5, "dna_bridge_prior", ("A27",), ("routingPlan", "beatClockLedger", "ornamentLedger", "motifLedger", "mixerSolution"), ("dnaPrior",), ("R7", "R15")),
+    WaveSpec(4, "dna_bridge_prior", ("A27",), ("routingPlan", "beatClockLedger", "busBaseline"), ("dnaPrior",), ("R7", "R15")),
+    WaveSpec(5, "ornament_mixer_form", ("A7", "A10", "A11", "A15", "A16", "A20"), ("audioMeta", "hotSpectralDb", "routingPlan", "beatClockLedger", "busBaseline", "dnaPrior"), ("ornamentLedger", "mixerSolution", "motifLedger"), ("R6", "R15")),
     WaveSpec(6, "dual_band_global_controller_and_conductor", ("A9", "A12", "A13", "A18", "A19", "A26"), ("hotSpectralDb", "routingPlan", "beatClockLedger", "ornamentLedger", "mixerSolution", "motifLedger", "t5Fusion", "dnaPrior"), ("excCurveLDyn",), ("R8", "R11", "R14", "R15")),
-    WaveSpec(7, "hybrid_ropetree_ms4_residuals", ("A28", "A29"), ("hotSpectralDb", "beatClockLedger", "dnaPrior", "busBaseline"), ("ropeResidualOverrides",), ("R4", "R5", "R15", "R16")),
+    WaveSpec(7, "dual_clock_bus_and_ropetree", ("A28", "A29"), ("hotSpectralDb", "beatClockLedger", "dnaPrior", "busBaseline", "transkunCache", "yourmt3Cache"), ("ropeResidualOverrides",), ("R4", "R5", "R15", "R16")),
     WaveSpec(8, "eigen_newton_and_dna_judge", ("A30",), ("hotSpectralDb", "routingPlan", "ornamentLedger", "dnaPrior", "ropeResidualOverrides"), ("eigenReport",), ("R4", "R5", "R15")),
-    WaveSpec(9, "track_a_commit_and_urtext", ("A31", "A32"), ("routingPlan", "beatClockLedger", "ornamentLedger", "motifLedger", "excCurveLDyn", "dnaPrior", "eigenReport"), ("symbolicRegimeLedger", "trackAPreQuant"), ("R10",)),
+    WaveSpec(9, "post_refinement_commit_and_articulation", ("A31", "A32"), ("routingPlan", "beatClockLedger", "ornamentLedger", "motifLedger", "excCurveLDyn", "dnaPrior", "eigenReport", "t5Fusion"), ("symbolicRegimeLedger", "trackAPreQuant"), ("R10",)),
     WaveSpec(10, "engraving_and_dual_export", (), ("trackAPreQuant", "beatClockLedger", "ornamentLedger", "motifLedger", "excCurveLDyn", "symbolicRegimeLedger"), (), ("R10",)),
     WaveSpec(11, "heatmap_audit_and_result", (), ("mixerSolution", "eigenReport", "trackAPreQuant"), (), ()),
 )
@@ -214,6 +217,7 @@ def _runWave4ArticulationMixerForm(
     stateTensor: StateTensor, graph: CandidateNoteGraph, fe: Any, structure: StructureMap,
     hotDb: HotSpectralDB | None, audio: np.ndarray, preset: Any,
     store: DeTailStore, hallProf: Any, routingPlan: Any, cfg: EngineConfig, effectiveDynKey: str,
+    runArticulation: bool = True,
 ) -> tuple[CandidateNoteGraph, Any, list[Any]]:
     planEff = stateTensor.readSlot("routingPlan", "DynamicMixerSolver") if "routingPlan" in stateTensor.slots else routingPlan
     barBoundsW4 = None
@@ -221,19 +225,22 @@ def _runWave4ArticulationMixerForm(
         bcLedger = stateTensor.readSlot("beatClockLedger", "OrnamentPromoter")
         barBoundsW4 = list(getattr(bcLedger, "barBounds", ()) or ()) or None
     graph, _ = promoteHigherOrderOrnaments(graph=graph, barBounds=barBoundsW4, stateTensor=stateTensor)
-    articulated = applyArticulationFsm(
-        notes=graph.notes, tempoBpm=graph.tempoBpm, synthCfg=cfg.synthesis,
-        store=store, presetName=preset.name, hallRt60Sec=float(hallProf.rt60Sec),
-        pedals=graph.pedals, beatTimesSec=list(graph.beatTimesSec or []) or None,
-        beatsPerBar=max(1, int(round(beatsPerBarForMeter(graph.timeSigNum, graph.timeSigDen)))),
+    notesOut = (
+        applyArticulationFsm(
+            notes=graph.notes, tempoBpm=graph.tempoBpm, synthCfg=cfg.synthesis,
+            store=store, presetName=preset.name, hallRt60Sec=float(hallProf.rt60Sec),
+            pedals=graph.pedals, beatTimesSec=list(graph.beatTimesSec or []) or None,
+            beatsPerBar=max(1, int(round(beatsPerBarForMeter(graph.timeSigNum, graph.timeSigDen)))),
+        )
+        if runArticulation else list(graph.notes)
     )
     counts: dict[str, int] = {inst.id: 0 for inst in preset.instruments}
-    for n in articulated:
+    for n in notesOut:
         counts[n.instrumentId] = counts.get(n.instrumentId, 0) + 1
     residualBars = [fe.latestBarsByMeasure[m] for m in sorted(fe.latestBarsByMeasure)]
     graph = graph.model_copy(
         update={
-            "notes": articulated, "notesPerInstrument": counts,
+            "notes": notesOut, "notesPerInstrument": counts,
             "residualBars": residualBars, "leadInSec": structure.leadInSec,
             "featureRoutingPlan": planEff.model_dump(),
         }
@@ -282,9 +289,8 @@ def _runWave7HybridRopetree(
     residualBars: list[Any], meanSliceRes: float | None, itersDone: int,
 ) -> tuple[CandidateNoteGraph, list[Any], float | None, int, dict[str, np.ndarray]]:
     ms4Specs: dict[str, np.ndarray] = {}
+    graph = runOptionalWave7DiscreteBus(graph, preset, store, hallProf, cfg, codecProfile, hotDb, stateTensor)
     if isNeuralMode:
-        if cfg.synthesis.renderDirtySlices and cfg.conductor.enableDpQuantizer:
-            graph, _ = quantizeGraphDp(graph, cfg=cfg.conductor)
         graph, hybridResBars, ropeRep = runHybridRopetreeDnaLoop(
             graph=graph, fullAudio=audio, sampleRate=sr, preset=preset, store=store,
             adaptedPrior=prior, hall=hallProf, cqtCfg=cfg.cqt, ropeCfg=cfg.ropetree,
@@ -316,31 +322,8 @@ def _syncCodecConfig(cfg: EngineConfig, codecProfile: Any) -> EngineConfig:
     })
 
 
-def _buildMotifGraphWithBarBounds(
-    graph: CandidateNoteGraph, barBounds: list[tuple[int, float, float]], nBars: int, beatsPerBar: float,
-) -> Any:
-    if not barBounds or not graph.notes:
-        return buildScoreMotifGraph(
-            notes=graph.notes, nBars=nBars, beatTimesSec=list(graph.beatTimesSec or []),
-            tempoBpm=graph.tempoBpm, beatsPerBar=int(round(beatsPerBar)),
-        )
-    names = tuple(sorted({n.instrumentId for n in graph.notes}))
-    iMap = {name: i for i, name in enumerate(names)}
-    n = len(graph.notes)
-    instIdx = np.fromiter((iMap[nt.instrumentId] for nt in graph.notes), dtype=np.int32, count=n)
-    onsetSec = np.fromiter((nt.onsetSec for nt in graph.notes), dtype=np.float64, count=n)
-    pitches = np.fromiter((nt.midiPitch for nt in graph.notes), dtype=np.int32, count=n)
-    weights = np.fromiter((_noteWeight(nt) for nt in graph.notes), dtype=np.float32, count=n)
-    barStarts = np.fromiter((b[1] for b in barBounds), dtype=np.float64, count=len(barBounds))
-    measIdx = np.clip(np.searchsorted(barStarts, onsetSec, side="right") - 1, 0, nBars - 1).astype(np.int32)
-    return buildScoreMotifGraphFromArrays(instIdx, measIdx, onsetSec, pitches, weights, nBars, names)
-
-
 def _refreshPostRefinementArtifacts(
-    graph: CandidateNoteGraph,
-    preset: Any,
-    stateTensor: StateTensor,
-    residualBars: list[Any] | None = None,
+    graph: CandidateNoteGraph, preset: Any, stateTensor: StateTensor, residualBars: list[Any] | None = None,
 ) -> tuple[CandidateNoteGraph, Any]:
     """Recompute formMarkers, octaveShifts, notesPerInstrument, barFeats16/ssm, and SSOT motifGraph after Wave 7/8."""
     counts: dict[str, int] = {inst.id: 0 for inst in preset.instruments}
@@ -351,19 +334,15 @@ def _refreshPostRefinementArtifacts(
     secPerBeat = 60.0 / max(20.0, float(graph.tempoBpm))
     barBounds = stateTensor.beatClock.barBounds if (stateTensor.beatClock is not None) else []
     nBars = len(barBounds) if barBounds else max(1, int(math.ceil(graph.durationSec / max(0.25, beatsPerBar * secPerBeat))))
-    motifGraph = _buildMotifGraphWithBarBounds(graph, barBounds, nBars, beatsPerBar)
+    motifGraph = buildMotifGraphWithBarBounds(graph, barBounds, nBars, beatsPerBar)
     if stateTensor.motifLedger is not None:
         feats = _buildBarChromaRhythmFeatures(graph, nBars).astype(np.float32)
-        stateTensor.motifLedger.barFeats16 = feats
-        stateTensor.motifLedger.ssm = (feats @ feats.T).astype(np.float32)
-        stateTensor.motifLedger.motifGraph = motifGraph
+        stateTensor.motifLedger.barFeats16, stateTensor.motifLedger.ssm, stateTensor.motifLedger.motifGraph = feats, (feats @ feats.T).astype(np.float32), motifGraph
     upd: dict[str, Any] = {"notesPerInstrument": counts, "formMarkers": formMarkers, "octaveShifts": octaveShifts}
     if residualBars is not None:
         upd["residualBars"] = residualBars
     if graph.barNodePriors is not None:
-        mergedGrids = {**graph.barNodePriors.preferredGrids, **graph.populisPreferredGrids}
-        mergedAnchors = {**graph.barNodePriors.exemplarBarByBar, **graph.populisMotifAnchors}
-        upd.update({"populisPreferredGrids": mergedGrids, "populisMotifAnchors": mergedAnchors})
+        upd["populisMotifAnchors"] = {**graph.barNodePriors.exemplarBarByBar, **graph.populisMotifAnchors}
     return graph.model_copy(update=upd), motifGraph
 
 
@@ -401,11 +380,25 @@ def _applyWave5BarNodeDnaPriors(
         pedSpans = [(float(p.startSec), float(p.endSec)) for p in graph.pedals if int(p.ccNumber) == 64]
         reSplit = reassignPianoHandsOnNotes(graph.notes, prior=prior, pedalIntervals=pedSpans or None, barBounds=list(barMat.barBounds), barNodeHandPriors=handPriors)
         upd["notes"] = _patchScopedBarHands(graph.notes, reSplit, barMat.barBounds, activeBars)
-    outGraph = graph.model_copy(update=upd)
-    if any(abs(v) > 1e-4 for bMap in priors.ornamentBiases.values() for v in bMap.values()):
-        cleanNotes = [n.model_copy(update={"ornamentId": None}) if n.ornamentId is not None else n for n in outGraph.notes]
-        outGraph, _ = promoteHigherOrderOrnaments(outGraph.model_copy(update={"notes": cleanNotes, "ornaments": []}), barBounds=list(barMat.barBounds), stateTensor=None)
-    return outGraph
+    return graph.model_copy(update=upd)
+
+
+def _applyWave9FinalArticulationAndCommit(
+    graph: CandidateNoteGraph, preset: Any, store: DeTailStore, hallProf: Any, cfg: EngineConfig, stateTensor: StateTensor,
+) -> CandidateNoteGraph:
+    dirtyBars = {int(rb.measureNumber) for rb in (graph.residualBars or ()) if getattr(rb, "flagged", False)}
+    if dirtyBars and graph.notes:
+        graph = commitStaffMutation(graph, dirtyBars, preset)
+    t5 = stateTensor.readSlot("t5Fusion", "ArticulationFSM") if "t5Fusion" in stateTensor.slots else None
+    acOff = list(getattr(t5, "acousticOffsetsSec", ()) or ())
+    art = applyArticulationFsm(
+        notes=graph.notes, tempoBpm=graph.tempoBpm, synthCfg=cfg.synthesis, store=store,
+        presetName=preset.name, hallRt60Sec=float(hallProf.rt60Sec), pedals=graph.pedals,
+        beatTimesSec=list(graph.beatTimesSec or []) or None,
+        beatsPerBar=max(1, int(round(beatsPerBarForMeter(graph.timeSigNum, graph.timeSigDen)))),
+        acousticOffsetsSec=acOff if len(acOff) == len(graph.notes) else None,
+    )
+    return graph.model_copy(update={"notes": art})
 
 
 def _validateRunInputs(inputAudio: str | Path, seedMidi: str | Path | None) -> Path:
@@ -476,24 +469,25 @@ def runCoupled12WaveGraph(
             _capturePipelineBusBaseline(
                 stateTensor, graph, structure, hotDb, preset, store, hallProf, syncedCfg, codecProfile
             )
-            graph, mixerSol, residualBars = _runWave4ArticulationMixerForm(
-                stateTensor, graph, fe, structure, hotDb, audio, preset, store,
-                hallProf, routingPlan, syncedCfg, effectiveDynKey,
-            )
             dnaOut = runDnaBridgeStage(
                 graph=graph, preset=preset, prior=prior, cfg=syncedCfg, audio=audio, sr=sr,
                 store=store, effectiveDynKey=effectiveDynKey, pieceStem=src.stem,
                 soloPianoMode=fe.soloPianoMode, codecProfile=codecProfile,
             )
+            preNoteSig = (len(dnaOut.graph.notes), sum(int(n.midiPitch) for n in dnaOut.graph.notes))
             with _managedStore(dnaOut.universeStore):
                 stateTensor.commitSlot("dnaPrior", "DNASolver", dnaOut.songDna)
                 graph, prior = dnaOut.graph, dnaOut.prior
-                graph = _applyWave5BarNodeDnaPriors(graph, preset, prior, dnaOut.songDna, stateTensor, fe.soloPianoMode)
+                if syncedCfg.fusionFlags.enableD3BarNodeMatrix:
+                    graph = _applyWave5BarNodeDnaPriors(graph, preset, prior, dnaOut.songDna, stateTensor, fe.soloPianoMode)
+                graph, mixerSol, residualBars = _runWave4ArticulationMixerForm(
+                    stateTensor, graph, fe, structure, hotDb, audio, preset, store,
+                    hallProf, routingPlan, syncedCfg, effectiveDynKey, runArticulation=False,
+                )
                 graph, sphereProf, conductorReport = _runWave6DualBandAndController(
                     stateTensor, graph, fe, structure, hotDb, audio, sr, preset,
                     hallProf, routingPlan, syncedCfg, mixerSol,
                 )
-
                 isNeuralMode = fe.soloPianoMode or fe.neuralOrchMode
                 graph, residualBars, meanSliceRes, itersDone, ms4Specs = _runWave7HybridRopetree(
                     stateTensor, graph, isNeuralMode, audio, sr, preset, store, prior, hallProf,
@@ -509,9 +503,11 @@ def runCoupled12WaveGraph(
                 )
                 stateTensor.commitSlot("eigenReport", "EigenNewton", ej.eigenReport)
                 finalResidualBars = list(ej.graph.residualBars or residualBars)
-                refreshedTrackA, motifGraph = _refreshPostRefinementArtifacts(ej.graph, preset, stateTensor, residualBars=finalResidualBars)
+                wave9Graph = _applyWave9FinalArticulationAndCommit(ej.graph, preset, store, hallProf, syncedCfg, stateTensor)
+                refreshedTrackA, motifGraph = _refreshPostRefinementArtifacts(wave9Graph, preset, stateTensor, residualBars=finalResidualBars)
                 refreshedTrackA, _ = applySymbolicLexiconWave10a(refreshedTrackA, preset, songDna=dnaOut.songDna, stateTensor=stateTensor)
                 stateTensor.commitSlot("trackAPreQuant", "Pipeline.dualOutput", len(refreshedTrackA.notes))
+                auditAndReadUnconsumedSlots(stateTensor)
 
                 stem, scoreTitle = src.stem, (title or f"Recovered - {src.stem}")
                 dualOut = finalizeAndExportDualTracks(
@@ -523,6 +519,7 @@ def runCoupled12WaveGraph(
                 graph, xmlPath, msczPath = dualOut.graphA, dualOut.xmlPathA, dualOut.msczPathA
                 itersDone += dualOut.rmsIters
                 residualBars = finalResidualBars
+                dnaNormAfter = computePostRefinementDnaNorm(dnaOut, graph, preNoteSig, preset, store, syncedCfg, effectiveDynKey, sr, src.stem)
                 hmJson, hmHtml = exportOptionalHeatmap(
                     residualBars=residualBars, outRoot=outRoot, stem=stem, title=scoreTitle,
                     preset=preset, codecProfile=codecProfile, graph=graph, structure=structure,
@@ -531,7 +528,6 @@ def runCoupled12WaveGraph(
                     isNeuralMode=isNeuralMode,
                 )
 
-    dnaNormAfter = dnaOut.songDna.meanInternalNorm if dnaOut.songDna is not None else None
     dnaDbPath = str(getattr(dnaOut, "universePath", None) or "") or None
     return assembleRecoveryResult(
         src=src, xmlPath=xmlPath, msczPath=msczPath, heatmapJsonPath=hmJson, heatmapHtmlPath=hmHtml,

@@ -75,6 +75,26 @@ def _blockAverageTime(mat: np.ndarray, maxTimeSamples: int) -> np.ndarray:
     return blocks
 
 
+def _stratifiedSubsampleIndices(vObs: np.ndarray, maxTimeSamples: int) -> np.ndarray:
+    """Select native-rate 50% onset-flux + 50% uniform sustain frame indices avoiding Jensen block bias."""
+    T = int(vObs.shape[1])
+    if T <= maxTimeSamples:
+        return np.arange(T, dtype=np.intp)
+    kOn = max(1, maxTimeSamples // 2)
+    flux = np.zeros(T, dtype=np.float64)
+    if T >= 2:
+        flux[1:] = np.sum(np.maximum(0.0, vObs[:, 1:] - vObs[:, :-1]), axis=0)
+    flux[0] = float(np.sum(vObs[:, 0]))
+    onsetIdx = np.argpartition(flux, -kOn)[-kOn:]
+    kSus = max(1, maxTimeSamples - len(onsetIdx))
+    susIdx = np.unique(np.round(np.linspace(0, T - 1, kSus)).astype(np.intp))
+    merged = np.unique(np.concatenate([onsetIdx, susIdx, np.array([T - 1], dtype=np.intp)]))
+    if len(merged) > maxTimeSamples:
+        pick = np.round(np.linspace(0, len(merged) - 1, maxTimeSamples)).astype(np.intp)
+        merged = merged[pick]
+    return merged
+
+
 def _sanitizeNonNeg2d(mat: np.ndarray, nBins: int, tLen: int) -> np.ndarray:
     """Slice `[nBins, tLen]`, replace NaN/Inf with 0.0, and clamp negative noise to 0.0."""
     sliced = np.asarray(mat[:nBins, :tLen], dtype=np.float64)
@@ -115,9 +135,11 @@ def _prepareGaussNewtonInputs(
     if codecWeights is not None and len(codecWeights) < nBins:
         raise ValueError(f"codecWeights length ({len(codecWeights)}) < nBins ({nBins})")
 
-    Vo = _blockAverageTime(_sanitizeNonNeg2d(vObs, nBins, T), maxTimeSamples)
-    Vd = _blockAverageTime(_sanitizeNonNeg2d(vSynDry, nBins, T), maxTimeSamples)
-    Vw = _blockAverageTime(_sanitizeNonNeg2d(vSynWet, nBins, T), maxTimeSamples)
+    vObsC = _sanitizeNonNeg2d(vObs, nBins, T)
+    vDryC = _sanitizeNonNeg2d(vSynDry, nBins, T)
+    vWetC = _sanitizeNonNeg2d(vSynWet, nBins, T)
+    idx = _stratifiedSubsampleIndices(vObsC, maxTimeSamples)
+    Vo, Vd, Vw = vObsC[:, idx], vDryC[:, idx], vWetC[:, idx]
     freqs = np.nan_to_num(np.asarray(cqtFreqsHz[:nBins], dtype=np.float64), nan=440.0, posinf=440.0, neginf=20.0)
     if float(np.sum(Vo)) <= 1e-12:
         return _unconvergedSolution(0.0, alphaDry=0.0)
@@ -353,6 +375,7 @@ def _projectSingleBasis(
     keys: list[tuple[str, int]],
     cqtCfg: CQTConfig,
     rt60Sec: float = 1.2,
+    recs: list | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     nBins, nFrames = vObs.shape
     fsec = cqtCfg.frameDurationSec
@@ -372,7 +395,8 @@ def _projectSingleBasis(
         f0 = max(0, f0)
         f1 = max(f0 + 1, min(nFrames, int(round(n.offsetSec / fsec))))
         tEnd = min(nFrames, f1 + int(round(0.55 / fsec)))
-        env, tEnv = _buildCausalNoteEnvelopes(velEff, f1 - f0, max(0, tEnd - f1), fsec)
+        tailDec = float(recs[col].tailDecaySec) if (recs is not None and col < len(recs)) else 0.35
+        env, tEnv = _buildCausalNoteEnvelopes(velEff, f1 - f0, max(0, tEnd - f1), fsec, tailDecaySec=tailDec)
         hDry[col, f0:f1] = np.hypot(hDry[col, f0:f1], env)
         if tEnv is not None:
             hTail[col, f1:tEnd] = np.hypot(hTail[col, f1:tEnd], tEnv)
@@ -380,8 +404,13 @@ def _projectSingleBasis(
     vDry = np.zeros((nBins, nFrames), dtype=np.float64)
     vTail = np.zeros((nBins, nFrames), dtype=np.float64)
     nBS, nBT = min(nBins, wSustain.shape[0]), min(nBins, wTail.shape[0])
-    vDry[:nBS, :] = wSustain[:nBS, :].astype(np.float64) @ hDry
-    vTail[:nBT, :] = wTail[:nBT, :].astype(np.float64) @ hTail
+    norms = (
+        np.array([float(r.sustainCqtNorm) if float(r.sustainCqtNorm) > 1e-5 else 1.0 for r in recs], dtype=np.float64)[None, :]
+        if (recs is not None and len(recs) == len(keys))
+        else 1.0
+    )
+    vDry[:nBS, :] = (wSustain[:nBS, :].astype(np.float64) * norms) @ hDry
+    vTail[:nBT, :] = (wTail[:nBT, :].astype(np.float64) * norms) @ hTail
     return vDry, vTail + _causalHallTail(vDry, fsec, rt60Sec=rt60Sec)
 
 

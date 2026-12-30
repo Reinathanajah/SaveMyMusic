@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import bisect
+import heapq
 import math
 from collections import defaultdict
 from dataclasses import dataclass
@@ -48,17 +49,14 @@ def indexPosteriorsByPitch(
 
 
 def matchPosteriorRecord(
-    midiPitch: int,
-    onsetSec: float,
-    indexed: dict[int, tuple[list[float], list[NotePosteriorRecord]]],
+    midiPitch: int, onsetSec: float, indexed: dict[int, tuple[list[float], list[NotePosteriorRecord]]],
 ) -> NotePosteriorRecord | None:
     entry = indexed.get(midiPitch) if math.isfinite(onsetSec) else None
     if entry is None:
         return None
     starts, recs = entry
     pos = bisect.bisect_left(starts, onsetSec)
-    bestRec: NotePosteriorRecord | None = None
-    bestDt = _POSTERIOR_MATCH_TOL_SEC
+    bestRec, bestDt = None, _POSTERIOR_MATCH_TOL_SEC
     for idx in (pos - 1, pos):
         if 0 <= idx < len(recs):
             dt = abs(recs[idx].onsetSec - onsetSec)
@@ -82,10 +80,8 @@ def _indexPosteriorsWithIds(
 
 
 def _matchPosteriorUnique(
-    midiPitch: int,
-    onsetSec: float,
-    indexed: dict[int, tuple[list[float], list[tuple[int, NotePosteriorRecord]]]],
-    usedIds: set[int],
+    midiPitch: int, onsetSec: float,
+    indexed: dict[int, tuple[list[float], list[tuple[int, NotePosteriorRecord]]]], usedIds: set[int],
 ) -> tuple[int | None, NotePosteriorRecord | None]:
     """1-to-1 nearest posterior match within tolerance, preventing multi-note aliasing."""
     entry = indexed.get(midiPitch) if math.isfinite(onsetSec) else None
@@ -93,8 +89,7 @@ def _matchPosteriorUnique(
         return None, None
     starts, pairs = entry
     pos = bisect.bisect_left(starts, onsetSec)
-    bestPair: tuple[int, NotePosteriorRecord] | None = None
-    bestDt = _POSTERIOR_MATCH_TOL_SEC
+    bestPair, bestDt = None, _POSTERIOR_MATCH_TOL_SEC
     for idx in range(max(0, pos - 2), min(len(pairs), pos + 3)):
         origIdx, rec = pairs[idx]
         if origIdx not in usedIds:
@@ -161,34 +156,22 @@ def _posteriorUncertainty(posterior: NotePosteriorRecord | None) -> float:
 
 
 def refineOnsetA9A3(
-    midiPitch: int,
-    onsetSec: float,
-    offsetSec: float,
-    posterior: NotePosteriorRecord | None,
-    hotDb: HotSpectralDB,
-    archetype: str = "hammered_plucked_poly",
+    midiPitch: int, onsetSec: float, offsetSec: float, posterior: NotePosteriorRecord | None,
+    hotDb: HotSpectralDB, archetype: str = "hammered_plucked_poly",
 ) -> float:
-    """
-    Entropy-gated `A9 + A3` sub-frame onset refinement:
-      - Trusts Transkun's calibrated `ofValue` when boundary uncertainty is low (`hBound <= 0.35`, `pOnset >= 0.90`).
-      - Refines uncertain onsets toward the `hop=256` (`5.805 ms`) pitch-resolved `center=True` flux peak,
-        bounded to `+-11 ms` and gated by local SNR + `atkJumpDb`.
-    """
+    """Entropy-gated `A9 + A3` sub-frame onset refinement bounded to `+-11 ms`."""
     if not (math.isfinite(onsetSec) and math.isfinite(offsetSec)):
         raise ValueError(f"Non-finite note bounds in refineOnsetA9A3: onsetSec={onsetSec}, offsetSec={offsetSec}")
     uncertainty = _posteriorUncertainty(posterior) if (MIDI_MIN_88 <= midiPitch <= MIDI_MAX_88) else 0.0
     if uncertainty <= 0.05:
         return onsetSec
-
     tRise, _ = _estimateSubFrameRiseSec(hotDb.pitchAttackFlux[midiPitch - MIDI_MIN_88], hotDb.microFrameDurationSec, onsetSec)
     if tRise is None or not math.isfinite(tRise):
         return onsetSec
-
     atkJumpDb = float(hotDb.pitchAttackJumpDb(midiPitch, onsetSec))
     _, _, gTonal = hotDb.pitchTonalMetrics(midiPitch, onsetSec, min(offsetSec, onsetSec + 0.08), archetype=archetype)
     if not (math.isfinite(atkJumpDb) and math.isfinite(gTonal)) or atkJumpDb < 8.0 or gTonal <= 0.0:
         return onsetSec
-
     shift = float(np.clip(uncertainty * 0.65 * (tRise - onsetSec), -_MAX_ONSET_SHIFT_SEC, _MAX_ONSET_SHIFT_SEC))
     if not math.isfinite(shift) or abs(shift) < 0.0015:
         return onsetSec
@@ -198,12 +181,7 @@ def refineOnsetA9A3(
 
 def _mergeSustainSpans(sustainSpans: list[tuple[float, float]]) -> list[tuple[float, float]]:
     """Sort and coalesce overlapping/touching finite `CC64` sustain spans."""
-    valid = [
-        (float(s0), float(e0))
-        for s0, e0 in sustainSpans
-        if math.isfinite(s0) and math.isfinite(e0) and e0 > s0
-    ]
-    valid.sort()
+    valid = sorted((float(s0), float(e0)) for s0, e0 in sustainSpans if math.isfinite(s0) and math.isfinite(e0) and e0 > s0)
     merged: list[tuple[float, float]] = []
     for s0, e0 in valid:
         if merged and s0 <= merged[-1][1] + 1e-6:
@@ -213,11 +191,17 @@ def _mergeSustainSpans(sustainSpans: list[tuple[float, float]]) -> list[tuple[fl
     return merged
 
 
-def _findActiveSustainEnd(onsetSec: float, offsetSec: float, sustainSpans: list[tuple[float, float]]) -> float | None:
+def _findActiveSustainEnd(
+    onsetSec: float,
+    offsetSec: float,
+    sustainSpans: list[tuple[float, float]],
+    alreadyMerged: bool = False,
+) -> float | None:
     if not (math.isfinite(onsetSec) and math.isfinite(offsetSec)):
         return None
     tol = 0.025 if (offsetSec - onsetSec) >= 0.15 else 0.0
-    for s0, e0 in _mergeSustainSpans(sustainSpans):
+    spans = sustainSpans if alreadyMerged else _mergeSustainSpans(sustainSpans)
+    for s0, e0 in spans:
         if s0 > offsetSec + tol:
             break
         if s0 <= offsetSec + tol and offsetSec < e0:
@@ -226,67 +210,43 @@ def _findActiveSustainEnd(onsetSec: float, offsetSec: float, sustainSpans: list[
 
 
 def _estimateAcousticDecayStopSec(
-    magRow: np.ndarray,
-    microSec: float,
-    onsetSec: float,
-    startCheckSec: float,
-    maxEndSec: float,
-    decayRatioFloor: float = 0.05,
-    globalNoiseFloor: float = 0.0,
+    magRow: np.ndarray, microSec: float, onsetSec: float, startCheckSec: float, maxEndSec: float,
+    decayRatioFloor: float = 0.05, globalNoiseFloor: float = 0.0,
 ) -> float:
     """Track when `pitchMagH1` decays below `decayRatioFloor * attackPeak` under active sustain."""
     nMicro = int(magRow.shape[0])
     if (
         nMicro < 4 or not (math.isfinite(microSec) and microSec > 0.0)
-        or not math.isfinite(onsetSec) or onsetSec < 0.0 or onsetSec >= nMicro * microSec
-        or maxEndSec <= startCheckSec
+        or not math.isfinite(onsetSec) or onsetSec < 0.0 or onsetSec >= nMicro * microSec or maxEndSec <= startCheckSec
     ):
         return startCheckSec
     mOn = max(0, min(nMicro - 1, int(round(onsetSec / microSec))))
-    mAtkEnd = min(nMicro, mOn + max(3, int(round(0.08 / microSec))))
-    atkSlice = magRow[mOn:mAtkEnd]
+    atkSlice = magRow[mOn : min(nMicro, mOn + max(3, int(round(0.08 / microSec))))]
     finiteAtk = atkSlice[np.isfinite(atkSlice)]
     atkPeak = float(np.max(finiteAtk)) if finiteAtk.size > 0 else 0.0
     if atkPeak <= max(1e-6, globalNoiseFloor):
         return startCheckSec
-
     floorVal = max(decayRatioFloor * atkPeak, globalNoiseFloor)
     mStart = max(mOn + 1, min(nMicro - 1, int(round(startCheckSec / microSec))))
-    mMax = max(mStart, min(nMicro, int(round(maxEndSec / microSec))))
-    seg = magRow[mStart:mMax]
+    seg = magRow[mStart : max(mStart, min(nMicro, int(round(maxEndSec / microSec))))]
     if seg.size < 4:
         return maxEndSec
-    below = (~np.isfinite(seg)) | (seg < floorVal)
-    run4 = np.convolve(below.astype(np.int8), np.ones(4, dtype=np.int8), mode="valid")
+    run4 = np.convolve(((~np.isfinite(seg)) | (seg < floorVal)).astype(np.int8), np.ones(4, dtype=np.int8), mode="valid")
     hits = np.flatnonzero(run4 == 4)
     return max(startCheckSec, float(mStart + int(hits[0])) * microSec) if hits.size > 0 else maxEndSec
 
 
-def _isHallTrimEligible(
-    nMicro: int,
-    microSec: float,
-    onsetSec: float,
-    notatedOff: float,
-    hallRt60Sec: float,
-) -> bool:
+def _isHallTrimEligible(nMicro: int, microSec: float, onsetSec: float, notatedOff: float, hallRt60Sec: float) -> bool:
     if nMicro < 8 or not (math.isfinite(microSec) and microSec > 0.0):
         return False
     if not (math.isfinite(onsetSec) and math.isfinite(notatedOff) and math.isfinite(hallRt60Sec)):
         return False
-    if onsetSec < 0.0 or onsetSec >= nMicro * microSec or notatedOff > (nMicro - 1) * microSec:
-        return False
-    return hallRt60Sec >= 0.80 and (notatedOff - onsetSec) >= 0.28
+    return 0.0 <= onsetSec < nMicro * microSec and notatedOff <= (nMicro - 1) * microSec and hallRt60Sec >= 0.80 and (notatedOff - onsetSec) >= 0.28
 
 
 def _trimUnpedaledHallTail(
-    magRow: np.ndarray,
-    snrRow: np.ndarray,
-    microSec: float,
-    onsetSec: float,
-    notatedOff: float,
-    hallRt60Sec: float,
-    midiPitch: int = 60,
-    globalNoiseFloor: float = 0.0,
+    magRow: np.ndarray, snrRow: np.ndarray, microSec: float, onsetSec: float, notatedOff: float,
+    hallRt60Sec: float, midiPitch: int = 60, globalNoiseFloor: float = 0.0,
 ) -> tuple[float, bool]:
     """Trim verified dead diffuse hall overhang on unpedaled notes (`hallRt60Sec >= 0.8s`), protecting sustained treble."""
     nMicro = int(magRow.shape[0])
@@ -294,20 +254,18 @@ def _trimUnpedaledHallTail(
         return notatedOff, False
     mOn = max(0, min(nMicro - 1, int(round(onsetSec / microSec))))
     mOff = max(mOn + 2, min(nMicro - 1, int(round(notatedOff / microSec))))
-    mAtkHi = min(nMicro, mOn + max(3, int(round(0.08 / microSec))))
-    finiteAtk = magRow[mOn:mAtkHi][np.isfinite(magRow[mOn:mAtkHi])]
+    atkWin = magRow[mOn : min(nMicro, mOn + max(3, int(round(0.08 / microSec))))]
+    finiteAtk = atkWin[np.isfinite(atkWin)]
     atkPeak = float(np.max(finiteAtk)) if finiteAtk.size > 0 else 0.0
     maxTrimFrames = int(round(min(0.20, 0.10 * hallRt60Sec) / microSec))
     minKeepFrame = mOn + max(3, int(round(0.12 / microSec)))
     if atkPeak <= max(1e-5, globalNoiseFloor) or mOff <= minKeepFrame:
         return notatedOff, False
-
     loBound = max(minKeepFrame, mOff - maxTrimFrames)
     magFloor = max((0.03 if midiPitch >= 72 else 0.10) * atkPeak, globalNoiseFloor)
     snrThresh = 3.0 if midiPitch >= 72 else 5.0
     mSeg, sSeg = magRow[loBound + 1 : mOff + 1], snrRow[loBound + 1 : mOff + 1]
-    dead = (~np.isfinite(mSeg)) | (~np.isfinite(sSeg)) | ((mSeg < magFloor) & (sSeg < snrThresh))
-    revDead = dead[::-1]
+    revDead = ((~np.isfinite(mSeg)) | (~np.isfinite(sSeg)) | ((mSeg < magFloor) & (sSeg < snrThresh)))[::-1]
     trimFrames = int(revDead.size) if bool(np.all(revDead)) else int(np.argmin(revDead))
     if trimFrames >= 3:
         return max(onsetSec + _MIN_NOTE_DUR_SEC, float(mOff - trimFrames) * microSec), True
@@ -331,19 +289,17 @@ def computeDualOffsetsA7(
     nextSamePitchOnset: float | None,
     hotDb: HotSpectralDB,
     hallRt60Sec: float,
+    activePitches: set[int] | None = None,
+    alreadyMerged: bool = False,
 ) -> tuple[float, float, bool]:
-    """
-    Compute `A7` dual `(notatedOffsetSec, acousticOffsetSec, hallTrimmed)` without corrupting pedal notation:
-      - `notatedOffsetSec`: clean key-release engraved offset (never extended by `CC64` sustain pedal).
-      - `acousticOffsetSec`: physical string sounding duration under active `CC64` sustain.
-    """
+    """Compute `A7` dual `(notatedOffsetSec, acousticOffsetSec, hallTrimmed)` with collision-aware damper check."""
     if not (math.isfinite(onsetSec) and math.isfinite(offsetSec) and math.isfinite(hallRt60Sec)):
         raise ValueError(
             f"Non-finite inputs in computeDualOffsetsA7: onset={onsetSec}, offset={offsetSec}, rt60={hallRt60Sec}"
         )
     notatedOff = float(offsetSec)
     hallTrimmed = False
-    pedEnd = _findActiveSustainEnd(onsetSec, notatedOff, sustainSpans)
+    pedEnd = _findActiveSustainEnd(onsetSec, notatedOff, sustainSpans, alreadyMerged=alreadyMerged)
     in88 = MIDI_MIN_88 <= int(midiPitch) <= MIDI_MAX_88
     microSec = float(hotDb.microFrameDurationSec)
     globalNoiseFloor = max(0.0, 0.005 * float(getattr(hotDb, "_globalH1P95", 0.0)))
@@ -356,7 +312,7 @@ def computeDualOffsetsA7(
             midiPitch=int(midiPitch), globalNoiseFloor=globalNoiseFloor,
         )
         notatedOff, hallTrimmed = refineUnpedaledOffsetA7(
-            int(midiPitch), onsetSec, notatedOff, hallTrimmed, hotDb, hallRt60Sec,
+            int(midiPitch), onsetSec, notatedOff, hallTrimmed, hotDb, hallRt60Sec, activePitches=activePitches,
         )
 
     notatedOff = _capNotatedByNextOnset(onsetSec, notatedOff, nextSamePitchOnset)
@@ -427,33 +383,58 @@ def _buildPostShiftOnsetLookup(
     return onsetsByKey
 
 
+def _buildActivePitchesPerEntry(
+    entries: list[tuple[NoteEvent, int | None, NotePosteriorRecord | None, float, float]],
+) -> list[set[int]]:
+    """O(N log N) sweep-line map of concurrently sounding pitches per entry for partial-collision masking."""
+    n = len(entries)
+    activeSets: list[set[int]] = [set() for _ in range(n)]
+    order = sorted(range(n), key=lambda i: (entries[i][3], float(entries[i][0].offsetSec)))
+    heap: list[tuple[float, int, int]] = []
+    for idx in order:
+        note, _, _, newOn, _ = entries[idx]
+        p = int(note.midiPitch)
+        endT = max(newOn + _MIN_NOTE_DUR_SEC, float(note.offsetSec))
+        while heap and heap[0][0] <= newOn:
+            heapq.heappop(heap)
+        for _, oIdx, oPitch in heap:
+            if oPitch != p:
+                activeSets[idx].add(oPitch)
+                activeSets[oIdx].add(p)
+        heapq.heappush(heap, (endT, idx, p))
+    return activeSets
+
+
 def _fuseNoteOffsetsT5(
     note: NoteEvent, rec: NotePosteriorRecord | None, newOn: float, sustainSpans: list[tuple[float, float]],
     nextSamePitchOnset: float | None, hotDb: HotSpectralDB, hallRt60Sec: float,
-    s0Temp: float = 1.0, s0Bias: float = 0.0,
-) -> tuple[NoteEvent, NotePosteriorRecord | None, float, bool, bool]:
+    s0Temp: float = 1.0, s0Bias: float = 0.0, activePitches: set[int] | None = None,
+) -> tuple[NoteEvent, NotePosteriorRecord | None, NotePosteriorRecord | None, float, bool, bool]:
     baseOff = float(note.offsetSec) if float(note.offsetSec) > newOn + 1e-4 else (newOn + _MIN_NOTE_DUR_SEC)
     notatedOff, acousticOff, trimmed = computeDualOffsetsA7(
         midiPitch=note.midiPitch, onsetSec=newOn, offsetSec=baseOff, sustainSpans=sustainSpans,
         nextSamePitchOnset=nextSamePitchOnset, hotDb=hotDb, hallRt60Sec=hallRt60Sec,
+        activePitches=activePitches, alreadyMerged=True,
     )
     payload = note.model_dump(by_alias=False)
     payload["onsetSec"], payload["offsetSec"] = newOn, notatedOff
     if note.rawDurationSec is None:
         payload["rawDurationSec"] = max(1e-6, round(notatedOff - newOn, 6))
     updatedNote = NoteEvent.model_validate(payload)
-    updatedRec = (
-        NotePosteriorRecord(
-            midiPitch=rec.midiPitch, onsetSec=newOn, offsetSec=notatedOff,
-            acousticOffsetSec=acousticOff, notatedOffsetSec=notatedOff,
-            pOnset=rec.pOnset, pActive=rec.pActive, hBound=rec.hBound,
-            s0Nat=normalizeCalibratedS0(rec.s0Nat, s0Temperature=s0Temp, s0Bias=s0Bias),
-            velocityMean=rec.velocityMean, velocityEntropy=rec.velocityEntropy,
-        )
-        if rec is not None
-        else None
+    if rec is None:
+        return updatedNote, None, None, acousticOff, (acousticOff > notatedOff + 0.015), trimmed
+    s0Cal = normalizeCalibratedS0(rec.s0Nat, s0Temperature=s0Temp, s0Bias=s0Bias)
+    repRec = NotePosteriorRecord(
+        midiPitch=rec.midiPitch, onsetSec=newOn, offsetSec=notatedOff, acousticOffsetSec=acousticOff,
+        notatedOffsetSec=notatedOff, pOnset=rec.pOnset, pActive=rec.pActive, hBound=rec.hBound,
+        s0Nat=s0Cal, velocityMean=rec.velocityMean, velocityEntropy=rec.velocityEntropy, s0Cal=s0Cal,
     )
-    return updatedNote, updatedRec, acousticOff, (acousticOff > notatedOff + 0.015), trimmed
+    rawRec = NotePosteriorRecord(
+        midiPitch=rec.midiPitch, onsetSec=newOn, offsetSec=notatedOff, acousticOffsetSec=acousticOff,
+        notatedOffsetSec=notatedOff, pOnset=rec.pOnset, pActive=rec.pActive, hBound=rec.hBound,
+        s0Nat=rec.s0Nat, velocityMean=rec.velocityMean, velocityEntropy=rec.velocityEntropy, s0Cal=s0Cal,
+    )
+    return updatedNote, repRec, rawRec, acousticOff, (acousticOff > notatedOff + 0.015), trimmed
 
 
 def _runOnsetRefinementPass(
@@ -473,18 +454,21 @@ def _runDualOffsetPass(
     entries: list[tuple[NoteEvent, int | None, NotePosteriorRecord | None, float, float]],
     sustainSpans: list[tuple[float, float]], hotDb: HotSpectralDB, hallRt60Sec: float,
     s0Temp: float = 1.0, s0Bias: float = 0.0,
-) -> tuple[list[tuple[NoteEvent, float]], dict[int, NotePosteriorRecord], int, float, int, int]:
+) -> tuple[list[tuple[NoteEvent, float]], dict[int, NotePosteriorRecord], dict[int, NotePosteriorRecord], int, float, int, int]:
     onsetsByKey = _buildPostShiftOnsetLookup(entries)
+    activeByIdx = _buildActivePitchesPerEntry(entries)
     noteAcousticPairs: list[tuple[NoteEvent, float]] = []
-    fusedByOrigIdx: dict[int, NotePosteriorRecord] = {}
+    fusedRepByIdx: dict[int, NotePosteriorRecord] = {}
+    fusedRawByIdx: dict[int, NotePosteriorRecord] = {}
     onsetsRefined = dualSplit = hallTrimmedCnt = 0
     totalShiftMs = 0.0
-    for n, recIdx, rec, newOn, shiftMs in entries:
+    for idxE, (n, recIdx, rec, newOn, shiftMs) in enumerate(entries):
         pList = onsetsByKey[(n.instrumentId, n.midiPitch)]
         nxtIdx = bisect.bisect_right(pList, newOn + 1e-4)
         nxtOn = pList[nxtIdx] if nxtIdx < len(pList) else None
-        updNote, updRec, acousticOff, isSplit, trimmed = _fuseNoteOffsetsT5(
-            n, rec, newOn, sustainSpans, nxtOn, hotDb, hallRt60Sec, s0Temp=s0Temp, s0Bias=s0Bias,
+        updNote, repRec, rawRec, acousticOff, isSplit, trimmed = _fuseNoteOffsetsT5(
+            n, rec, newOn, sustainSpans, nxtOn, hotDb, hallRt60Sec,
+            s0Temp=s0Temp, s0Bias=s0Bias, activePitches=activeByIdx[idxE],
         )
         if shiftMs >= 0.05:
             onsetsRefined += 1
@@ -492,15 +476,15 @@ def _runDualOffsetPass(
         dualSplit += int(isSplit)
         hallTrimmedCnt += int(trimmed)
         noteAcousticPairs.append((updNote, acousticOff))
-        if recIdx is not None and updRec is not None:
-            fusedByOrigIdx[recIdx] = updRec
-    return noteAcousticPairs, fusedByOrigIdx, onsetsRefined, totalShiftMs, dualSplit, hallTrimmedCnt
+        if recIdx is not None and repRec is not None and rawRec is not None:
+            fusedRepByIdx[recIdx], fusedRawByIdx[recIdx] = repRec, rawRec
+    return noteAcousticPairs, fusedRepByIdx, fusedRawByIdx, onsetsRefined, totalShiftMs, dualSplit, hallTrimmedCnt
 
 
 def applyT5OnsetAndDualOffsetFusion(
     graph: CandidateNoteGraph, hotDb: HotSpectralDB | None, stateTensor: StateTensor | None, hallRt60Sec: float = 0.0,
 ) -> tuple[CandidateNoteGraph, T5FusionReport]:
-    """Execute `T5` sub-frame onset refinement (`A9+A3`) and `A7` dual offsets with calibrated `s0Nat`."""
+    """Execute `T5` sub-frame onset refinement (`A9+A3`) and `A7` dual offsets keeping raw `s0Nat` separate from `s0Cal`."""
     if not graph.notes or hotDb is None or stateTensor is None or not stateTensor.posteriors:
         return graph, T5FusionReport(notesProcessed=len(graph.notes))
 
@@ -512,19 +496,21 @@ def applyT5OnsetAndDualOffsetFusion(
     s0Temp = float(getattr(stateTensor, "s0Temperature", 1.0))
     s0Bias = float(getattr(stateTensor, "s0Bias", 0.0))
     entries = _runOnsetRefinementPass(graph.notes, origPosteriors, hotDb, archetype)
-    pairs, fusedByOrigIdx, onsetsRefined, totalShiftMs, dualSplit, hallTrimmedCnt = _runDualOffsetPass(
+    pairs, fusedRepByIdx, fusedRawByIdx, onsetsRefined, totalShiftMs, dualSplit, hallTrimmedCnt = _runDualOffsetPass(
         entries, sustainSpans, hotDb, float(hallRt60Sec), s0Temp=s0Temp, s0Bias=s0Bias,
     )
     pairs.sort(key=lambda pair: (pair[0].onsetSec, pair[0].instrumentId, pair[0].voice, -pair[0].midiPitch))
     updatedNotes = [pair[0] for pair in pairs]
     acousticOffsets = tuple(pair[1] for pair in pairs)
     fusedPosteriors = sorted(
-        (fusedByOrigIdx.get(idx, rec) for idx, rec in enumerate(origPosteriors)),
+        (fusedRepByIdx.get(idx, rec) for idx, rec in enumerate(origPosteriors)),
         key=lambda r: (r.onsetSec, r.midiPitch, r.offsetSec),
     )
-
     if "posteriors" not in stateTensor.slots:
-        stateTensor.posteriors = list(fusedPosteriors)
+        stateTensor.posteriors = sorted(
+            (fusedRawByIdx.get(idx, rec) for idx, rec in enumerate(origPosteriors)),
+            key=lambda r: (r.onsetSec, r.midiPitch, r.offsetSec),
+        )
 
     report = T5FusionReport(
         notesProcessed=len(updatedNotes),

@@ -80,31 +80,26 @@ def _intervalHistBucket(ad: int) -> int:
     return 4 if ad == 7 else 5
 
 
-def _clusterTopPitches(notes: list[NoteEvent], clusterWindowSec: float = 0.035) -> list[int]:
-    """Collapse simultaneous chord attacks into chronological top-voice pitches (eliminates chord sawtooth)."""
+def _clusterTopPitches(
+    notes: list[NoteEvent], clusterWindowSec: float = 0.035, localSpb: float | None = None,
+) -> list[int]:
+    """Collapse simultaneous chord attacks into chronological top-voice pitches via `ChordClusterSSOT`."""
     if not notes:
         return []
+    from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
+
     ordered = sorted(notes, key=lambda n: (n.onsetSec, -n.midiPitch))
-    pitches: list[int] = []
-    cStart = ordered[0].onsetSec
-    cTop = ordered[0].midiPitch
-    for x in ordered[1:]:
-        if (x.onsetSec - cStart) <= clusterWindowSec:
-            if x.midiPitch > cTop:
-                cTop = x.midiPitch
-        else:
-            pitches.append(cTop)
-            cStart = x.onsetSec
-            cTop = x.midiPitch
-    pitches.append(cTop)
-    return pitches
+    clusters = clusterNotesByOnset(ordered, clusterWindowSec, localSpb=localSpb, onsetKey=lambda n: float(n.onsetSec))
+    return [max(x.midiPitch for x in cl) for cl in clusters]
 
 
-def _selectContourPitchStream(seq: list[NoteEvent], clusterWindowSec: float = 0.035) -> list[int]:
+def _selectContourPitchStream(
+    seq: list[NoteEvent], clusterWindowSec: float = 0.035, localSpb: float | None = None,
+) -> list[int]:
     byVoice: dict[int, list[NoteEvent]] = {}
     for x in seq:
         byVoice.setdefault(x.voice, []).append(x)
-    clustersByVoice = {v: _clusterTopPitches(ns, clusterWindowSec) for v, ns in byVoice.items()}
+    clustersByVoice = {v: _clusterTopPitches(ns, clusterWindowSec, localSpb=localSpb) for v, ns in byVoice.items()}
     v1 = clustersByVoice.get(1, [])
     if len(v1) >= 2:
         return v1
@@ -112,14 +107,15 @@ def _selectContourPitchStream(seq: list[NoteEvent], clusterWindowSec: float = 0.
         bestVoice = max(clustersByVoice, key=lambda v: (len(clustersByVoice[v]), -v))
         if len(clustersByVoice[bestVoice]) >= 2:
             return clustersByVoice[bestVoice]
-    return _clusterTopPitches(seq, clusterWindowSec)
+    return _clusterTopPitches(seq, clusterWindowSec, localSpb=localSpb)
 
 
 def _computeContourAndIntervals(
     seq: list[NoteEvent],
     clusterWindowSec: float = 0.035,
+    localSpb: float | None = None,
 ) -> tuple[float, float, float, float, float, list[float]]:
-    leadPitches = _selectContourPitchStream(seq, clusterWindowSec)
+    leadPitches = _selectContourPitchStream(seq, clusterWindowSec, localSpb=localSpb)
     nTrans = max(0, len(leadPitches) - 1)
     if nTrans == 0:
         return 0.0, 0.0, 0.0, 0.0, 0.0, [0.0] * 6
@@ -202,18 +198,11 @@ def _computeHarmonicTension(seq: list[NoteEvent], allBarNotes: list[NoteEvent]) 
 
 
 def _clusterAttackSpans(notes: list[NoteEvent], barStart: float, spb: float, clusterWin: float = 0.035) -> list[tuple[float, float]]:
+    from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
+
     ordered = sorted(notes, key=lambda n: n.onsetSec)
-    spans: list[tuple[float, float]] = []
-    cStart = ordered[0].onsetSec
-    cEnd = ordered[0].offsetSec
-    for x in ordered[1:]:
-        if (x.onsetSec - cStart) <= clusterWin:
-            cEnd = max(cEnd, x.offsetSec)
-        else:
-            spans.append(((cStart - barStart) / spb, (cEnd - barStart) / spb))
-            cStart, cEnd = x.onsetSec, x.offsetSec
-    spans.append(((cStart - barStart) / spb, (cEnd - barStart) / spb))
-    return spans
+    clusters = clusterNotesByOnset(ordered, clusterWin, localSpb=spb, onsetKey=lambda n: float(n.onsetSec))
+    return [((cl[0].onsetSec - barStart) / spb, (max(x.offsetSec for x in cl) - barStart) / spb) for cl in clusters]
 
 
 def _computeSyncopationRatio(seq: list[NoteEvent], barStart: float, secPerBeat: float) -> float:
@@ -270,31 +259,22 @@ def _computeOverlapPolyphony(ordered: list[NoteEvent]) -> float:
     return float(np.mean(np.minimum(1.0, counts / 3.0)))
 
 
-def computeOnsetClusterPolyphony(seq: list[NoteEvent], clusterWindowSec: float = 0.035) -> float:
+def computeOnsetClusterPolyphony(
+    seq: list[NoteEvent], clusterWindowSec: float = 0.035, localSpb: float | None = None,
+) -> float:
     """True polyphony ratio combining symmetric multi-voice balance, onset-cluster chords, and sustained overlaps."""
     n = len(seq)
     if n == 0:
         return 0.0
+    from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
+
     ordered = sorted(seq, key=lambda x: (x.onsetSec, x.offsetSec, -x.midiPitch))
     overlapPoly = _computeOverlapPolyphony(ordered)
     voiceCounts = Counter(x.voice for x in ordered)
     voicePoly = ((n - max(voiceCounts.values())) / float(n)) if (len(voiceCounts) >= 2 and overlapPoly > 0.0) else 0.0
-
-    weightedChordNotes = 0.0
-    clusterStart = ordered[0].onsetSec
-    clusterSize = 1
-    for x in ordered[1:]:
-        if (x.onsetSec - clusterStart) <= clusterWindowSec:
-            clusterSize += 1
-        else:
-            if clusterSize >= 2:
-                weightedChordNotes += min(1.0, (clusterSize - 1) / 3.0) * clusterSize
-            clusterStart = x.onsetSec
-            clusterSize = 1
-    if clusterSize >= 2:
-        weightedChordNotes += min(1.0, (clusterSize - 1) / 3.0) * clusterSize
-    chordPoly = weightedChordNotes / float(n)
-    return min(1.0, max(voicePoly, chordPoly, overlapPoly))
+    clusters = clusterNotesByOnset(ordered, clusterWindowSec, localSpb=localSpb, onsetKey=lambda x: float(x.onsetSec))
+    weightedChordNotes = sum(min(1.0, (len(cl) - 1) / 3.0) * len(cl) for cl in clusters if len(cl) >= 2)
+    return min(1.0, max(voicePoly, weightedChordNotes / float(n), overlapPoly))
 
 
 def computeRelRegisterNorm(pitches: list[int], spec: InstrumentSpec) -> float:
@@ -329,13 +309,13 @@ def _buildBasis1(
     pitchSpanNorm = min(1.0, (max(pitches) - min(pitches)) / 24.0)
 
     contourUp, contourDown, contourRep, stepwiseRatio, leapRatio, histNorm = (
-        _computeContourAndIntervals(seq)
+        _computeContourAndIntervals(seq, localSpb=secPerBeat)
     )
     nonDiatonic = sum(1 for p in pitches if (p % 12) not in diatonicPcs)
     chromaticRatio = nonDiatonic / float(n)
     harmonicTension = _computeHarmonicTension(seq, allBarNotes)
     syncopationRatio = _computeSyncopationRatio(seq, barStart, secPerBeat)
-    polyphonyRatio = computeOnsetClusterPolyphony(seq)
+    polyphonyRatio = computeOnsetClusterPolyphony(seq, localSpb=secPerBeat)
     entropy = _computePitchClassEntropy(pitches)
 
     return Basis1MelodicVector(

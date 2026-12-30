@@ -31,7 +31,7 @@ $$
 
 - **Architectural Layer**: **Layer 5A: Adaptive RopeTree**
 - **Owned Tree Nodes**: `2` module(s) (`HybridRefiner.py, OrchestrationPrior.py`)
-- **Graphify Community Membership**: `Community 8`, `Community 19`, `Community 98`, `Community 117`, `Community 134`
+- **Graphify Community Membership**: `Community 8`, `Community 19`, `Community 98`, `Community 117`
 - **Live AST Footprint**: `64` Graphify symbol nodes, `687` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -136,8 +136,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ropetree/HybridRefiner.py` | `engine.ropetree.HybridRefiner` | `520` | `13` | `C19` | `334` | `2` | `1` | `2` / `22` |
-| `engine/ropetree/OrchestrationPrior.py` | `engine.ropetree.OrchestrationPrior` | `539` | `15` | `C8` | `353` | `7` | `1` | `0` / `9` |
+| `engine/ropetree/HybridRefiner.py` | `engine.ropetree.HybridRefiner` | `522` | `13` | `C19` | `334` | `2` | `1` | `2` / `22` |
+| `engine/ropetree/OrchestrationPrior.py` | `engine.ropetree.OrchestrationPrior` | `540` | `15` | `C8` | `353` | `7` | `1` | `0` / `9` |
 
 ### `engine/ropetree/HybridRefiner.py`
 
@@ -185,16 +185,16 @@ flowchart LR
 | `_selectDirtySliceProposals` | internal | `L243` | `9` | `(tree, preset, adaptedPrior, vObsFull, ccfg, maxDirtySlicesToRefine, hotDb) -> tuple[list[Ro...` | Select dirty-slice proposals prioritizing acoustic H1 swaps ahead of symbolic-only prior scores. |
 | `_clipTimeSpans` | internal | `L275` | `5` | `(items, startSec, localDur) -> list` | - |
 | `_sliceContextEvents` | internal | `L286` | `8` | `(graph, startSec, localDur) -> tuple[list, list, list[float], list[float], list[str]]` | - |
-| `_writeSliceXmlPair` | internal | `L297` | `6` | `(s, cnotes, graph, preset, exportCfg, tmp) -> tuple[Path, Path, Path, Path]` | - |
-| `_patchMs4SpectrogramSlice` | internal | `L332` | `12` | `(outMs4Spectrograms, s, candSyn, sampleRate, hallProf, ccfg, synTuning) -> None` | - |
-| `_shouldAcceptProposal` | internal | `L356` | `5` | `(cname, rBase, rCand) -> bool` | - |
-| `_applyAcceptedSliceResiduals` | internal | `L362` | `5` | `(s, deltaR, residualBars, dirtyThreshold, store, runId) -> None` | - |
-| `_verifyProposalsMonotonic` | internal | `L375` | `8` | `(tree, modifiedProposals, graph, fullAudio, sampleRate, preset, hallProf, ccfg, exportCfg, m...` | - |
-| `_propagateBarResidualsToTree` | internal | `L421` | `9` | `(tree, allSlices, barResMap, dirtyThreshold, allowFallbackDirty) -> tuple[float, int]` | - |
-| `_buildHybridUpdatedGraph` | internal | `L434` | `4` | `(graph, preset, finalNotes, residualBars, hallProf, invalidateSlots) -> CandidateNoteGraph` | - |
-| `_meanBarResidual` | internal | `L447` | `3` | `(residualBars) -> float` | - |
-| `_initHybridLoopResiduals` | internal | `L451` | `4` | `(graph, fullAudio, sampleRate, preset, hallProf, ccfg, exportCfg, store, runId, musescorePat...` | - |
-| `runHybridRopetreeDnaLoop` | **public** | `L470` | `13` | `(graph, fullAudio, sampleRate, preset, store, adaptedPrior, hall, cqtCfg, ropeCfg, exportCfg...` | Closed-Loop Adaptive Rope-Tree + DNA-Adapted Prior + MuseSounds Core + Hall RT60. |
+| `_writeSliceXmlPair` | internal | `L297` | `7` | `(s, cnotes, graph, preset, exportCfg, tmp) -> tuple[Path, Path, Path, Path]` | - |
+| `_patchMs4SpectrogramSlice` | internal | `L334` | `12` | `(outMs4Spectrograms, s, candSyn, sampleRate, hallProf, ccfg, synTuning) -> None` | - |
+| `_shouldAcceptProposal` | internal | `L358` | `5` | `(cname, rBase, rCand) -> bool` | - |
+| `_applyAcceptedSliceResiduals` | internal | `L364` | `5` | `(s, deltaR, residualBars, dirtyThreshold, store, runId) -> None` | - |
+| `_verifyProposalsMonotonic` | internal | `L377` | `8` | `(tree, modifiedProposals, graph, fullAudio, sampleRate, preset, hallProf, ccfg, exportCfg, m...` | - |
+| `_propagateBarResidualsToTree` | internal | `L423` | `9` | `(tree, allSlices, barResMap, dirtyThreshold, allowFallbackDirty) -> tuple[float, int]` | - |
+| `_buildHybridUpdatedGraph` | internal | `L436` | `4` | `(graph, preset, finalNotes, residualBars, hallProf, invalidateSlots) -> CandidateNoteGraph` | - |
+| `_meanBarResidual` | internal | `L449` | `3` | `(residualBars) -> float` | - |
+| `_initHybridLoopResiduals` | internal | `L453` | `4` | `(graph, fullAudio, sampleRate, preset, hallProf, ccfg, exportCfg, store, runId, musescorePat...` | - |
+| `runHybridRopetreeDnaLoop` | **public** | `L472` | `13` | `(graph, fullAudio, sampleRate, preset, store, adaptedPrior, hall, cqtCfg, ropeCfg, exportCfg...` | Closed-Loop Adaptive Rope-Tree + DNA-Adapted Prior + MuseSounds Core + Hall RT60. |
 
 ### `engine/ropetree/OrchestrationPrior.py`
 
@@ -219,7 +219,7 @@ flowchart LR
 | `__init__` | **public** | `L116` | `9` | `(presetName, cooccurrence, voiceLeading, familyCooccurrence, scoresParsed, smoothingAlp...` | - |
 | `_pairKey` | internal | `L141` | `2` | `(a, b) -> str` | - |
 | `_loadMusicxmlRoot` | internal | `L145` | `12` | `(path) -> ET.Element` | - |
-| `_mapProgram` | internal | `L165` | `13` | `(prog1based, pitch, preset) -> str \| None` | - |
+| `_mapProgram` | internal | `L165` | `13` | `(prog1based, pitch, preset, splitPitch) -> str \| None` | - |
 | `_applyMidiChannelMsg` | internal | `L177` | `12` | `(msg, ch, beat, chProg, trackHandHint, preset, active, events) -> None` | - |
 | `_extractMidiTrackEvents` | internal | `L194` | `10` | `(track, tpb, preset, hasPerc, isSoloPianoOnly) -> list[tuple[str, int, float, float]]` | - |
 | `_extractEventsFromMidi` | internal | `L212` | `6` | `(midiPath, preset) -> list[tuple[str, int, float, float]]` | - |
@@ -238,10 +238,10 @@ flowchart LR
 | `_effectiveIntervalWeight` | internal | `L424` | `3` | `(ic) -> float` | - |
 | `logProbVoiceLeading` | **public** | `L430` | `7` | `(instrumentId, deltaSemitones) -> float` | - |
 | `logProbCooccurrence` | **public** | `L446` | `4` | `(instA, instB, intervalSemitones) -> float` | - |
-| `scoreNotes` | **public** | `L457` | `15` | `(notes, overlapTolSec) -> float` | Compute normalized mean Bayesian log-probability over chord-grouped VL + true overlapping co-occurrence. |
-| `_ensurePriorSchema` | internal | `L485` | `4` | `(conn) -> None` | - |
-| `saveToSqlite` | **public** | `L493` | `3` | `(dbPath) -> None` | Atomically persist prior tables and hyperparameters to SQLite via BEGIN IMMEDIATE. |
-| `loadFromSqlite` | **public** | `L515` | `9` | `(dbPath, presetName) -> 'OrchestrationPrior'` | Load prior in strict read-only mode (never mutates journal_mode or schema). |
+| `scoreNotes` | **public** | `L457` | `15` | `(notes, overlapTolSec, tempoBpm) -> float` | Compute normalized mean Bayesian log-probability over beat-normalized chord-grouped VL + overlapping co-occurrence. |
+| `_ensurePriorSchema` | internal | `L486` | `4` | `(conn) -> None` | - |
+| `saveToSqlite` | **public** | `L494` | `3` | `(dbPath) -> None` | Atomically persist prior tables and hyperparameters to SQLite via BEGIN IMMEDIATE. |
+| `loadFromSqlite` | **public** | `L516` | `9` | `(dbPath, presetName) -> 'OrchestrationPrior'` | Load prior in strict read-only mode (never mutates journal_mode or schema). |
 
 #### All Functions (Public API + Internal Helpers)
 

@@ -286,16 +286,17 @@ def _emitClusterNotes(
         newVel = _liftSoftVelocity(note.velocity, attackSharpness)
         if newVel > note.velocity:
             softClarified += 1
-        out.append(
-            note.model_copy(
-                update={
-                    "onsetSec": newOn,
-                    "offsetSec": newOff,
-                    "velocity": newVel,
-                    "articulation": newArt if idxG == leadIdx else note.articulation,
-                }
-            )
-        )
+        upd: dict[str, object] = {
+            "onsetSec": newOn,
+            "offsetSec": newOff,
+            "velocity": newVel,
+            "articulation": newArt if idxG == leadIdx else note.articulation,
+        }
+        if newOn != note.onsetSec or newOff != note.offsetSec:
+            upd["rawDurationSec"] = max(1e-4, round(newOff - newOn, 4))
+        if newVel != note.velocity and note.rawVelocity is None:
+            upd["rawVelocity"] = newVel
+        out.append(note.model_copy(update=upd))
     return out, softClarified
 
 

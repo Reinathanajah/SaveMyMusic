@@ -30,14 +30,10 @@ def _extractClosingCadenceCluster(ordered: list[NoteEvent]) -> list[NoteEvent]:
     return cadCluster
 
 
-def _clusterPrecedingRun(preNotes: list[NoteEvent]) -> list[list[NoteEvent]]:
-    runClusters: list[list[NoteEvent]] = [[preNotes[0]]]
-    for n in preNotes[1:]:
-        if n.onsetSec - runClusters[-1][0].onsetSec <= 0.032:
-            runClusters[-1].append(n)
-        else:
-            runClusters.append([n])
-    return runClusters
+def _clusterPrecedingRun(preNotes: list[NoteEvent], localSpb: float = 0.50) -> list[list[NoteEvent]]:
+    from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
+
+    return clusterNotesByOnset(preNotes, 0.032, onsetKey=lambda n: float(n.onsetSec), localSpb=localSpb)
 
 
 def _isRapidRunToCadence(runClusters: list[list[NoteEvent]], cadCluster: list[NoteEvent]) -> bool:
@@ -50,7 +46,7 @@ def _isRapidRunToCadence(runClusters: list[list[NoteEvent]], cadCluster: list[No
     return len(cadCluster) >= 2 or max(n.velocity for n in cadCluster) >= medRunVel + 4.0
 
 
-def _detectClosingCadenceRun(ordered: list[NoteEvent]) -> tuple[float, float] | None:
+def _detectClosingCadenceRun(ordered: list[NoteEvent], localSpb: float = 0.50) -> tuple[float, float] | None:
     """Return `(tCad, gapToCad)` if the piece ends with a rapid run into a closing cadence, else None."""
     cadCluster = _extractClosingCadenceCluster(ordered)
     if not cadCluster:
@@ -60,7 +56,7 @@ def _detectClosingCadenceRun(ordered: list[NoteEvent]) -> tuple[float, float] | 
     preNotes = [n for n in ordered if id(n) not in cadIds and (tCad - 1.80) <= n.onsetSec < tCad]
     if len(preNotes) < 6:
         return None
-    runClusters = _clusterPrecedingRun(preNotes)
+    runClusters = _clusterPrecedingRun(preNotes, localSpb=localSpb)
     if len(runClusters) < 6:
         return None
     gapToCad = tCad - max(n.onsetSec for n in runClusters[-1])
@@ -95,6 +91,11 @@ def _rescalePenultimateBar(
     return beatsOut, list(downbeats)
 
 
+def _tailMedianSpb(allBeats: list[float], tsNum: int) -> float:
+    tailDts = np.diff(allBeats[-min(len(allBeats), 2 * tsNum + 1) :])
+    return max(0.10, float(np.median(tailDts))) if len(tailDts) else 0.50
+
+
 def _alignFinalCadenceAllargando(
     allBeats: list[float],
     downbeats: list[int],
@@ -105,7 +106,9 @@ def _alignFinalCadenceAllargando(
     realNotes = [n for n in cleanNotes if not getattr(n, "isAdvisoryRedNote", False)]
     if len(allBeats) < max(8, 2 * tsNum) or len(downbeats) < 4 or len(realNotes) < 24 or tsNum < 2:
         return allBeats, downbeats
-    detected = _detectClosingCadenceRun(sorted(realNotes, key=lambda n: (n.onsetSec, -n.midiPitch)))
+    detected = _detectClosingCadenceRun(
+        sorted(realNotes, key=lambda n: (n.onsetSec, -n.midiPitch)), localSpb=_tailMedianSpb(allBeats, tsNum),
+    )
     if detected is None:
         return allBeats, downbeats
     tCad, gapToCad = detected

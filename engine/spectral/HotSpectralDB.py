@@ -18,28 +18,34 @@ _RAILSBACK_CENTS = 40.0
 _TRANSKUN_HOP = 1024
 _TRANSKUN_STEP_FRAMES = 345
 _TRANSKUN_PAD_SAMPLES = 352800  # ceil(8 * 44100)
+TUNING_RESAMPLE_MIN_CENTS = 6.0
 
 
-def transkunFrameToWallSec(segIdx: int, frameIdx: int, tuningCents: float = 0.0, sampleRate: float = 44100.0) -> float:
-    """Map Transkun V2 `(segIdx, frameIdx)` to non-negative wall-clock seconds with C1 smooth ramp over 25..35c."""
+def transkunFrameToWallSec(
+    segIdx: int,
+    frameIdx: int,
+    tuningCents: float = 0.0,
+    sampleRate: float = 44100.0,
+    timeScale: float | None = None,
+) -> float:
+    """Map Transkun V2 `(segIdx, frameIdx)` to non-negative wall-clock seconds aligned with `NeuralPiano`."""
     if not math.isfinite(tuningCents) or not math.isfinite(sampleRate) or sampleRate <= 0.0:
         raise ValueError(f"Invalid transkunFrameToWallSec params: tuningCents={tuningCents}, sampleRate={sampleRate}")
-    absC = abs(float(tuningCents))
-    if absC <= 25.0:
-        effCents = 0.0
-    elif absC >= 35.0:
-        effCents = float(tuningCents)
+    if timeScale is not None:
+        if not math.isfinite(float(timeScale)) or float(timeScale) <= 0.0:
+            raise ValueError(f"Invalid timeScale={timeScale!r}")
+        rho = float(timeScale)
     else:
-        u = (absC - 25.0) / 10.0
-        effCents = (u * u * (3.0 - 2.0 * u)) * float(tuningCents)
-    rho = 2.0 ** (effCents / 1200.0)
+        absC = abs(float(tuningCents))
+        effCents = 0.0 if absC < TUNING_RESAMPLE_MIN_CENTS else float(tuningCents)
+        rho = 2.0 ** (effCents / 1200.0)
     samples = (_TRANSKUN_STEP_FRAMES * int(segIdx) + int(frameIdx)) * _TRANSKUN_HOP - _TRANSKUN_PAD_SAMPLES
     return max(0.0, float(samples) / (float(sampleRate) * rho))
 
 
 @dataclass
 class HotSpectralDB:
-    """Local pitch-compressed `float32` spectral database: CQT bass (`21..53`) + 2-band Hann STFT (`54..108`, `hop=256`)."""
+    """Local pitch-compressed `float32` spectral database: decimated/CQT bass (`21..53`) + 2-band Hann STFT (`54..108`, `hop=256`)."""
 
     sampleRate: int
     hopLength: int
@@ -181,71 +187,44 @@ def _padShortSegment(ySeg: np.ndarray, minLen: int) -> np.ndarray:
 
 
 def _extractBandFeatures(
-    stftComplex: np.ndarray,
-    midiList: list[int],
-    sr: int,
-    nFft: int,
-    winLength: int,
-    microHop: int,
-    tuneScale: float,
-    outH1: np.ndarray,
-    outH2: np.ndarray,
-    outSnr: np.ndarray,
-    outD2: np.ndarray,
+    stftComplex: np.ndarray, midiList: list[int], sr: int, nFft: int, winLength: int, microHop: int,
+    tuneScale: float, outH1: np.ndarray, outH2: np.ndarray, outSnr: np.ndarray, outD2: np.ndarray,
 ) -> None:
     """Compress one STFT band `[nFreq, T]` (`complex64`) into coherent-gain normalized `[88, T]` `float32` features."""
     win = librosa.filters.get_window("hann", winLength, fftbins=True)
     cohGain = np.float32(2.0 / max(1e-12, float(np.sum(win))))
-    mag = (np.abs(stftComplex) * cohGain).astype(np.float32)
-    phase = np.angle(stftComplex).astype(np.float32)
+    mag, phase = (np.abs(stftComplex) * cohGain).astype(np.float32), np.angle(stftComplex).astype(np.float32)
     nFreq, nT = mag.shape
-    df = float(sr) / float(nFft)
-    nyquistHz = 0.5 * float(sr)
-    stride = max(1, winLength // (2 * microHop))
-    padFac = max(1, nFft // max(1, winLength))
-    tIdx = np.arange(nT)
-
+    df, nyquistHz = float(sr) / float(nFft), 0.5 * float(sr)
+    stride, padFac, tIdx = max(1, winLength // (2 * microHop)), max(1, nFft // max(1, winLength)), np.arange(nT)
     for midi in midiList:
         pIdx = midi - MIDI_MIN_88
-        f1 = float(librosa.midi_to_hz(midi)) * tuneScale
-        lo, hi = _bandSearchBounds(f1, df, nFreq)
+        lo, hi = _bandSearchBounds(float(librosa.midi_to_hz(midi)) * tuneScale, df, nFreq)
         subMag = mag[lo : hi + 1]
         bestRel = np.argmax(subMag, axis=0)
         bestBin = lo + bestRel
         peakMag = mag[bestBin, tIdx]
         outH1[pIdx, :nT] = peakMag
-
-        # Local sideband median SNR_local (dB) scaled to mainlobe width with tiny silence floor
         sLeft = mag[max(1, lo - 6 * padFac) : max(1, lo - 1 * padFac)]
         sRight = mag[min(nFreq - 1, hi + 1 + 1 * padFac) : min(nFreq, hi + 1 + 6 * padFac)]
         side = np.concatenate([sLeft, sRight], axis=0) if (sLeft.size and sRight.size) else (sRight if sRight.size else sLeft)
-        noiseFloor = np.maximum(
-            np.median(side, axis=0) if side.size else np.zeros(nT, dtype=np.float32),
-            1e-4,
-        )
-        snrDb = 20.0 * np.log10((peakMag + 1e-7) / (noiseFloor + 1e-7))
-        outSnr[pIdx, :nT] = np.clip(snrDb, -10.0, 60.0).astype(np.float32)
-
-        # Critical-overlap stride-s second phase difference along FIXED frequency bins (zero bin-hop phase jumps!)
+        noiseFloor = np.maximum(np.median(side, axis=0) if side.size else np.zeros(nT, dtype=np.float32), 1e-4)
+        outSnr[pIdx, :nT] = np.clip(20.0 * np.log10((peakMag + 1e-7) / (noiseFloor + 1e-7)), -10.0, 60.0).astype(np.float32)
         subPhase = phase[lo : hi + 1]
         d2 = np.zeros(nT, dtype=np.float32)
         if nT > 2 * stride:
             rawD2 = subPhase[:, 2 * stride :] - 2.0 * subPhase[:, stride:-stride] + subPhase[:, : -2 * stride]
             d2Bins = np.angle(np.exp(1j * rawD2)).astype(np.float32)
             d2[stride:-stride] = d2Bins[bestRel[stride:-stride], np.arange(nT - 2 * stride)]
-            d2[:stride] = d2[stride]
-            d2[-stride:] = d2[-stride - 1]
+            d2[:stride], d2[-stride:] = d2[stride], d2[-stride - 1]
         outD2[pIdx, :nT] = d2
-
-        # Per-frame Railsback-locked H2 in [2*f1_actual, 2.07*f1_actual] with Nyquist guard (zero 30s chunk smear!)
         f1Actual = bestBin.astype(np.float32) * df
         validH2 = (2.0 * f1Actual) < nyquistHz
         if np.any(validH2):
             h2Lo = np.clip(np.floor((2.0 * f1Actual) / df).astype(np.int32) - 1, 1, nFreq - 1)
             h2Hi = np.clip(np.ceil((2.07 * f1Actual) / df).astype(np.int32) + 1, h2Lo, nFreq - 1)
             offs = np.arange(int(np.max(h2Hi - h2Lo)) + 1, dtype=np.int32)[:, None]
-            bins2D = np.minimum(h2Lo[None, :] + offs, h2Hi[None, :])
-            h2Vals = np.max(mag[bins2D, tIdx[None, :]], axis=0)
+            h2Vals = np.max(mag[np.minimum(h2Lo[None, :] + offs, h2Hi[None, :]), tIdx[None, :]], axis=0)
             outH2[pIdx, :nT] = np.where(validH2, h2Vals, np.float32(0.0))
         else:
             outH2[pIdx, :nT] = np.float32(0.0)
@@ -274,7 +253,7 @@ def _computeMicroPitchBank(
     fastGain = np.float32(2.0 / max(1e-12, float(np.sum(fastWin))))
     dfFast = float(sr) / 2048.0
     midWin = librosa.filters.get_window("hann", 2048, fftbins=True)
-    midGain = np.float32((2.0 / max(1e-12, float(np.sum(midWin)))) * math.sqrt(2048.0 / 1024.0))
+    midGain = np.float32(2.0 / max(1e-12, float(np.sum(midWin))))
     dfMid = float(sr) / 4096.0
     chunkFrames = max(128, int(round(30.0 * sr / microHop)))
     haloFrames = max(16, 4096 // max(1, microHop))
@@ -314,12 +293,19 @@ def _computeMicroPitchBank(
         fastMag = tmpH1.copy()
         if stftBandH is not None:
             magMid = (np.abs(stftBandH) * midGain).astype(np.float32)
-            for midi in range(54, 66):
+            for midi in range(54, 70):
                 pIdx = midi - MIDI_MIN_88
                 f1 = float(librosa.midi_to_hz(midi)) * tuneScale
-                lo, hi = _bandSearchBounds(f1, dfMid, magMid.shape[0])
-                fastMag[pIdx] = np.max(magMid[lo : hi + 1], axis=0)
-        for midi in range(66, MIDI_MAX_88 + 1):
+                loM, hiM = _bandSearchBounds(f1, dfMid, magMid.shape[0])
+                vMid = np.max(magMid[loM : hiM + 1], axis=0)
+                if midi < 61:
+                    fastMag[pIdx] = vMid
+                else:
+                    loF, hiF = _bandSearchBounds(f1, dfFast, stftFast.shape[0])
+                    vFast = np.max(stftFast[loF : hiF + 1], axis=0)
+                    wFast = np.float32((midi - 60) / 10.0)
+                    fastMag[pIdx] = (np.float32(1.0) - wFast) * vMid + wFast * vFast
+        for midi in range(70, MIDI_MAX_88 + 1):
             pIdx = midi - MIDI_MIN_88
             f1 = float(librosa.midi_to_hz(midi)) * tuneScale
             lo, hi = _bandSearchBounds(f1, dfFast, stftFast.shape[0])
@@ -337,6 +323,39 @@ def _computeMicroPitchBank(
         outFlux[:, fStart:fEnd] = tmpFlux[:, cut0:cut1]
 
     return outH1, outH2, outSnr, outD2, outFlux
+
+
+def _applyDecimatedBassH1(
+    audioF32: np.ndarray, sr: int, microHop: int, tuneScale: float, outH1: np.ndarray,
+) -> None:
+    """Resolve `MIDI 21..53` semitone selectivity via 4x decimated STFT (`df=0.67/1.35 Hz`) preserving sharp attack."""
+    nMicro = int(outH1.shape[1])
+    if sr < 8000 or (microHop % 4) != 0 or len(audioF32) < 4096 or nMicro < 2:
+        return
+    from scipy.signal import resample_poly
+    yDec = resample_poly(audioF32.astype(np.float64), 1, 4).astype(np.float32)
+    srDec, hopDec = float(sr) / 4.0, microHop // 4
+    nBass = 54 - MIDI_MIN_88
+    decMag = np.zeros((nBass, nMicro), dtype=np.float32)
+    for nFft, mLo, mHi in ((16384, MIDI_MIN_88, 36), (8192, 36, 54)):
+        yIn = np.pad(yDec, (0, max(0, nFft - len(yDec))), mode="constant")
+        win = librosa.filters.get_window("hann", nFft, fftbins=True)
+        gain = np.float32(2.0 / max(1e-12, float(np.sum(win))))
+        mag = (np.abs(librosa.stft(yIn, n_fft=nFft, win_length=nFft, hop_length=hopDec, window="hann", center=True)[:, :nMicro]) * gain).astype(np.float32)
+        df = srDec / float(nFft)
+        nFreq = mag.shape[0]
+        for midi in range(mLo, mHi):
+            f1 = float(librosa.midi_to_hz(midi)) * tuneScale
+            bLo = max(1, min(nFreq - 2, int(math.ceil((f1 * (2.0 ** (-35.0 / 1200.0))) / df))))
+            bHi = max(bLo, min(nFreq - 2, int(math.floor((f1 * (2.0 ** (35.0 / 1200.0))) / df))))
+            decMag[midi - MIDI_MIN_88] = np.max(mag[bLo : bHi + 1], axis=0)
+    dfCoarse = float(sr) / 4096.0
+    coarseRanges = [_bandSearchBounds(float(librosa.midi_to_hz(m)) * tuneScale, dfCoarse, 2049) for m in range(MIDI_MIN_88, 54)]
+    for i, (loI, hiI) in enumerate(coarseRanges):
+        peers = [j for j, (loJ, hiJ) in enumerate(coarseRanges) if loJ <= hiI and loI <= hiJ]
+        coarsePeak = np.max(decMag[peers], axis=0)
+        sel = np.where(coarsePeak > 1e-7, decMag[i] / np.maximum(coarsePeak, 1e-7), np.float32(1.0))
+        outH1[i] = outH1[i] * sel
 
 
 def _applyCqtBassFeatures(
@@ -454,75 +473,43 @@ def _validatePrecomputedCqt(
 
 
 def buildHotSpectralDb(
-    audio: np.ndarray,
-    cqtCfg: CQTConfig,
-    hallProfile: HallAcousticProfile | None = None,
-    vObsPrecomputed: np.ndarray | None = None,
-    vObsTuningBins: float | None = None,
+    audio: np.ndarray, cqtCfg: CQTConfig, hallProfile: HallAcousticProfile | None = None,
+    vObsPrecomputed: np.ndarray | None = None, vObsTuningBins: float | None = None,
 ) -> HotSpectralDB:
-    """
-    Build the pitch-compressed `float32` 3-band Multi-Resolution Hot Spectral Database (`hop=256`).
-    Replaces legacy dense `[2049, T]` `float64` STFT tensors (~67x RAM reduction on long symphonies).
-    """
-    sr = int(cqtCfg.sampleRate)
-    hop = int(cqtCfg.hopLength)
-    microHop = MICRO_HOP_LENGTH
+    """Build pitch-compressed `float32` Multi-Resolution Hot Spectral Database (`hop=256`)."""
+    sr, hop, microHop = int(cqtCfg.sampleRate), int(cqtCfg.hopLength), MICRO_HOP_LENGTH
     tuning = float(hallProfile.tuningBins) if hallProfile is not None else 0.0
     if not math.isfinite(tuning):
         raise ValueError(f"hallProfile.tuningBins must be finite, got {tuning}")
-
     yF32 = _prepareMonoAudioF32(audio, sr, hop)
-    if vObsPrecomputed is not None:
-        vCqt = _validatePrecomputedCqt(vObsPrecomputed, cqtCfg, len(yF32), tuning, vObsTuningBins)
-    else:
-        vCqt = computePhaseInvariantCqt(yF32, cqtCfg, tuning=tuning).astype(np.float32)
-
-    fminHz = float(librosa.midi_to_hz(cqtCfg.fminMidi))
-    bpo = float(cqtCfg.binsPerOctave)
+    vCqt = (
+        _validatePrecomputedCqt(vObsPrecomputed, cqtCfg, len(yF32), tuning, vObsTuningBins)
+        if vObsPrecomputed is not None
+        else computePhaseInvariantCqt(yF32, cqtCfg, tuning=tuning).astype(np.float32)
+    )
+    fminHz, bpo = float(librosa.midi_to_hz(cqtCfg.fminMidi)), float(cqtCfg.binsPerOctave)
     cqtFreqs = (fminHz * (2.0 ** ((np.arange(vCqt.shape[0], dtype=np.float64) + tuning) / bpo))).astype(np.float32)
-    tCents = tuningBinsToCents(tuning, binsPerOctave=cqtCfg.binsPerOctave)
-    refA4 = tuningBinsToA4Hz(tuning, binsPerOctave=cqtCfg.binsPerOctave)
+    tCents, refA4 = tuningBinsToCents(tuning, binsPerOctave=cqtCfg.binsPerOctave), tuningBinsToA4Hz(tuning, binsPerOctave=cqtCfg.binsPerOctave)
     tuneScale = 2.0 ** (tuning / max(1.0, bpo))
-
     pH1, pH2, pSnr, pD2, pFlux = _computeMicroPitchBank(yF32, sr, microHop, tuneScale)
+    _applyDecimatedBassH1(yF32, sr, microHop, tuneScale, pH1)
     pSteadyH1 = pH1.copy()
     _applyCqtBassFeatures(vCqt, cqtCfg, cqtFreqs, sr, microHop, pH2, pSnr, pSteadyH1)
-
-    yRms = _padShortSegment(yF32, 512)
-    rmsMicro = librosa.feature.rms(y=yRms, frame_length=512, hop_length=microHop, center=True)[0].astype(np.float32)
+    rmsMicro = librosa.feature.rms(y=_padShortSegment(yF32, 512), frame_length=512, hop_length=microHop, center=True)[0].astype(np.float32)
     nMicro = pH1.shape[1]
     rmsMicro = np.pad(rmsMicro, (0, nMicro - len(rmsMicro))) if len(rmsMicro) < nMicro else rmsMicro[:nMicro]
     frameRmsDb = (20.0 * np.log10(np.maximum(rmsMicro, 1e-7))).astype(np.float32)
     activeDb = frameRmsDb[frameRmsDb > -58.0]
     globalMedDb = float(np.median(activeDb)) if activeDb.size > 0 else -40.0
-
-    yOnset = _padShortSegment(yF32, 1024)
-    flux = librosa.onset.onset_strength(
-        y=yOnset, sr=sr, hop_length=hop, n_fft=1024, lag=1, max_size=3
-    ).astype(np.float32)
+    flux = librosa.onset.onset_strength(y=_padShortSegment(yF32, 1024), sr=sr, hop_length=hop, n_fft=1024, lag=1, max_size=3).astype(np.float32)
     nCqtT = vCqt.shape[1]
     flux = np.pad(flux, (0, nCqtT - len(flux))) if len(flux) < nCqtT else flux[:nCqtT]
-
     return HotSpectralDB(
-        sampleRate=sr,
-        hopLength=hop,
-        frameDurationSec=cqtCfg.frameDurationSec,
-        microHopLength=microHop,
-        microFrameDurationSec=float(microHop) / float(sr),
-        tuningBins=tuning,
-        vCqt=vCqt,
-        cqtFreqsHz=cqtFreqs,
-        pitchMagH1=pH1,
-        pitchMagH2=pH2,
-        pitchSnrDb=pSnr,
-        pitchD2PhiS4=pD2,
-        pitchAttackFlux=pFlux,
-        transientFlux=flux,
-        tuningCents=round(tCents, 2),
-        referenceA4Hz=round(refA4, 2),
-        binsPerOctave=int(cqtCfg.binsPerOctave),
-        fminMidi=int(cqtCfg.fminMidi),
-        frameRmsDb=frameRmsDb,
-        globalMedianRmsDb=round(globalMedDb, 2),
+        sampleRate=sr, hopLength=hop, frameDurationSec=cqtCfg.frameDurationSec,
+        microHopLength=microHop, microFrameDurationSec=float(microHop) / float(sr),
+        tuningBins=tuning, vCqt=vCqt, cqtFreqsHz=cqtFreqs, pitchMagH1=pH1, pitchMagH2=pH2,
+        pitchSnrDb=pSnr, pitchD2PhiS4=pD2, pitchAttackFlux=pFlux, transientFlux=flux,
+        tuningCents=round(tCents, 2), referenceA4Hz=round(refA4, 2), binsPerOctave=int(cqtCfg.binsPerOctave),
+        fminMidi=int(cqtCfg.fminMidi), frameRmsDb=frameRmsDb, globalMedianRmsDb=round(globalMedDb, 2),
         pitchSteadyMagH1=pSteadyH1,
     )

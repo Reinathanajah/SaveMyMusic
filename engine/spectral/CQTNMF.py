@@ -250,7 +250,7 @@ def _consistentStructureBeats(structure: StructureMap) -> list[float]:
     if len(beats) >= 4 and structure.globalTempoBpm > 0.0:
         dts = np.diff(np.asarray(beats, dtype=np.float64))
         pos = dts[dts > 1e-3]
-        if pos.size > 0 and abs((60.0 / float(np.median(pos))) - float(structure.globalTempoBpm)) / float(structure.globalTempoBpm) > 0.04:
+        if pos.size > 0 and abs((60.0 / float(np.median(pos))) - float(structure.globalTempoBpm)) / float(structure.globalTempoBpm) > 0.25:
             return []
     return beats
 

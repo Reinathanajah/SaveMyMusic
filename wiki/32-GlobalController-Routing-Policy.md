@@ -26,8 +26,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `5` module(s) (`SymbolicCatalog.py, GlobalController.py, RoutingPolicy.py, SymbolicLexicon.py, VoicingVelocityShaper.py`)
-- **Graphify Community Membership**: `Community 13`, `Community 15`, `Community 66`, `Community 70`, `Community 114`, `Community 119`
-- **Live AST Footprint**: `78` Graphify symbol nodes, `840` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 0`, `Community 13`, `Community 15`, `Community 24`, `Community 66`, `Community 119`, `Community 141`
+- **Live AST Footprint**: `78` Graphify symbol nodes, `842` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -119,6 +119,7 @@ flowchart LR
 | `engine/coupled/ScoreMotifGraph.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/ingress/HallReverb.py` | `3` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
 | `engine/Config.py` | `2` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/calibration/VoiceAllocator.py` | `2` | [12-Voice-Allocator-And-Counterpoint-Splitting](12-Voice-Allocator-And-Counterpoint-Splitting.md) |
 | `engine/conductor/RMSGainCalibrator.py` | `2` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 
 ### Verifying Test Suites (`tests/`)
@@ -162,9 +163,9 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/SymbolicCatalog.py` | `engine.SymbolicCatalog` | `338` | `12` | `C15` | `84` | `10` | `1` | `6` / `3` |
-| `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `459` | `13` | `C119` | `258` | `0` | `1` | `1` / `12` |
+| `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `464` | `15` | `C119` | `260` | `0` | `1` | `1` / `12` |
 | `engine/conductor/RoutingPolicy.py` | `engine.conductor.RoutingPolicy` | `445` | `12` | `C66` | `197` | `11` | `1` | `3` / `14` |
-| `engine/conductor/SymbolicLexicon.py` | `engine.conductor.SymbolicLexicon` | `501` | `15` | `C15` | `211` | `3` | `2` | `3` / `17` |
+| `engine/conductor/SymbolicLexicon.py` | `engine.conductor.SymbolicLexicon` | `502` | `15` | `C15` | `211` | `3` | `2` | `3` / `17` |
 | `engine/conductor/VoicingVelocityShaper.py` | `engine.conductor.VoicingVelocityShaper` | `185` | `15` | `C119` | `90` | `0` | `0` | `0` / `9` |
 
 ### `engine/SymbolicCatalog.py`
@@ -257,7 +258,7 @@ flowchart LR
 | `_assembleGcOutput` | internal | `L268` | `9` | `(baseGraph, baseProfile, preset, finalNotes, sphereHairpins, smoothBeatBpms, hiddenBeatDyns,...` | - |
 | `_solvePlaybackAndHairpins` | internal | `L310` | `11` | `(baseGraph, audio, preset, sampleRate, shapedNotes, beatSpans, smoothBeatRmsDb, printedBarDy...` | - |
 | `_computeBlendedPrintedBarDb` | internal | `L356` | `6` | `(notes, pedals, beatSpans, smoothBeatRmsDb, barRmsDb, barBeatRanges, suddenBeats, suddenBars...` | - |
-| `runGlobalController` | **public** | `L383` | `13` | `(graph, audio, preset, sampleRate, hallProfile, referenceDryAudio, stateTensor, mixerSolutio...` | Central Captain (`GlobalController`) coordinating expressive & structural internal features. |
+| `runGlobalController` | **public** | `L383` | `15` | `(graph, audio, preset, sampleRate, hallProfile, referenceDryAudio, stateTensor, mixerSolutio...` | Central Captain (`GlobalController`) coordinating expressive & structural internal features. |
 
 ### `engine/conductor/RoutingPolicy.py`
 
@@ -379,18 +380,18 @@ flowchart LR
 | `_bisectLagrangianBeta` | internal | `L154` | `6` | `(nBars, p1, p2, minorPrefix, breakBars, era, initBeta, minInteriorSpan, maxSpans, dynPrefix)...` | - |
 | `solveSymbolicRegimeSpans` | **public** | `L189` | `11` | `(barFeats6d, breakBars, barModes, dominantEra, alphaBar, minInteriorSpan, barDynRanks) -> li...` | Exact prefix-sum fastest-span DP over 6D features with Lagrangian `betaSpan` bisection & OOD guard. |
 | `_collectBreakBars` | internal | `L223` | `10` | `(graph, starts, nBars) -> set[int]` | - |
-| `_meanChordPolyphony` | internal | `L238` | `2` | `(bn) -> float` | - |
+| `_meanChordPolyphony` | internal | `L238` | `2` | `(bn, localSpb) -> float` | - |
 | `_computeSingleBarFeat6d` | internal | `L248` | `13` | `(bn, dur, b0, b1, nStaves, fallbackBpm, beatBpms, excCurveLDyn) -> list[float]` | - |
-| `_extractBarFeatures6d` | internal | `L276` | `12` | `(graph, barBounds, excCurveLDyn) -> tuple[np.ndarray, list[str], set[int]]` | - |
-| `_collectBarDynRanks` | internal | `L314` | `5` | `(graph, t0, t1) -> list[tuple[float, float]]` | - |
-| `_multibarDynamicContradicts` | internal | `L326` | `11` | `(graph, barBounds, m0, m1, wType) -> bool` | - |
-| `_detectMultibarDynamicTexts` | internal | `L343` | `15` | `(graph, barBounds) -> list[tuple[int, str]]` | Emit italic `cresc.` / `dim.` text for continuous monotone ramps or chained Gould sub-wedges spanning >= 3 bars. |
-| `_detectATempoResumptions` | internal | `L372` | `14` | `(graph, barBounds) -> list[TempoCurveEvent]` | Emit `a tempo` when tempo cleanly resumes after a `rit.`/`rall.` transition. |
-| `_selectLeadInstrumentId` | internal | `L400` | `2` | `(preset) -> str` | - |
-| `_mergeWave10aExpressions` | internal | `L404` | `9` | `(existing, leadId, spans, multibarTexts) -> list[ExpressionEvent]` | - |
-| `syncMultibarDynamicTexts` | **public** | `L423` | `8` | `(graph, preset) -> CandidateNoteGraph` | Re-synchronize multi-bar `cresc.`/`dim.` text directives after Wave-11 RMS hairpin calibration. |
-| `_extractBarDynamicRanks` | internal | `L443` | `14` | `(graph, barBounds) -> list[float]` | - |
-| `applySymbolicLexiconWave10a` | **public** | `L465` | `14` | `(graph, preset, songDna, stateTensor) -> tuple[CandidateNoteGraph, SymbolicRegimeLedger]` | Wave-10a feed-forward ABRSM Symbolic Lexicon pass (Lagrangian DP + multi-bar text + a tempo). |
+| `_extractBarFeatures6d` | internal | `L277` | `12` | `(graph, barBounds, excCurveLDyn) -> tuple[np.ndarray, list[str], set[int]]` | - |
+| `_collectBarDynRanks` | internal | `L315` | `5` | `(graph, t0, t1) -> list[tuple[float, float]]` | - |
+| `_multibarDynamicContradicts` | internal | `L327` | `11` | `(graph, barBounds, m0, m1, wType) -> bool` | - |
+| `_detectMultibarDynamicTexts` | internal | `L344` | `15` | `(graph, barBounds) -> list[tuple[int, str]]` | Emit italic `cresc.` / `dim.` text for continuous monotone ramps or chained Gould sub-wedges spanning >= 3 bars. |
+| `_detectATempoResumptions` | internal | `L373` | `14` | `(graph, barBounds) -> list[TempoCurveEvent]` | Emit `a tempo` when tempo cleanly resumes after a `rit.`/`rall.` transition. |
+| `_selectLeadInstrumentId` | internal | `L401` | `2` | `(preset) -> str` | - |
+| `_mergeWave10aExpressions` | internal | `L405` | `9` | `(existing, leadId, spans, multibarTexts) -> list[ExpressionEvent]` | - |
+| `syncMultibarDynamicTexts` | **public** | `L424` | `8` | `(graph, preset) -> CandidateNoteGraph` | Re-synchronize multi-bar `cresc.`/`dim.` text directives after Wave-11 RMS hairpin calibration. |
+| `_extractBarDynamicRanks` | internal | `L444` | `14` | `(graph, barBounds) -> list[float]` | - |
+| `applySymbolicLexiconWave10a` | **public** | `L466` | `14` | `(graph, preset, songDna, stateTensor) -> tuple[CandidateNoteGraph, SymbolicRegimeLedger]` | Wave-10a feed-forward ABRSM Symbolic Lexicon pass (Lagrangian DP + multi-bar text + a tempo). |
 
 ### `engine/conductor/VoicingVelocityShaper.py`
 

@@ -33,8 +33,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`EigenModels.py, HotSpectralDB.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 10`, `Community 18`, `Community 52`, `Community 57`, `Community 87`, `Community 149`, `Community 215`
-- **Live AST Footprint**: `34` Graphify symbol nodes, `449` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 6`, `Community 10`, `Community 18`, `Community 46`, `Community 57`, `Community 87`, `Community 149`, `Community 194`, `Community 215`
+- **Live AST Footprint**: `35` Graphify symbol nodes, `477` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -42,9 +42,9 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_spectral_EigenNewton_py["EigenNewton.py (25)"]
-    UP_engine_synthesis_BusRobGate_py["BusRobGate.py (12)"]
+    UP_engine_synthesis_BusRobGate_py["BusRobGate.py (14)"]
+    UP_engine_PipelineRefinement_py["PipelineRefinement.py (11)"]
     UP_engine_coupled_AcousticGrayZoneOracle_py["AcousticGrayZoneOracle.py (11)"]
-    UP_engine_PipelineRefinement_py["PipelineRefinement.py (10)"]
     UP_engine_coupled_PosteriorAttributeFuser_py["PosteriorAttributeFuser.py (10)"]
     UP_engine_ropetree_SliceCandidateProposer_py["SliceCandidateProposer.py (10)"]
   end
@@ -79,20 +79,20 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/spectral/EigenNewton.py` | `25` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
-| `engine/synthesis/BusRobGate.py` | `12` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/synthesis/BusRobGate.py` | `14` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/PipelineRefinement.py` | `11` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/coupled/AcousticGrayZoneOracle.py` | `11` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
-| `engine/PipelineRefinement.py` | `10` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/coupled/PosteriorAttributeFuser.py` | `10` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/ropetree/SliceCandidateProposer.py` | `10` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
-| `engine/synthesis/BusOuterLoop.py` | `8` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/synthesis/BusFeatureExtract.py` | `10` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
+| `engine/synthesis/BusOuterLoop.py` | `10` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/evaluation/PolarEvaluator.py` | `7` | [55-Testing-Suite-And-Real-Oracle-Verification](55-Testing-Suite-And-Real-Oracle-Verification.md) |
-| `engine/synthesis/BusFeatureExtract.py` | `7` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/spectral/DamperOffsetRefiner.py` | `6` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
 | `engine/spectral/GaussNewtonSolver.py` | `6` | [25-Continuous-Gauss-Newton-Optimizer](25-Continuous-Gauss-Newton-Optimizer.md) |
+| `engine/synthesis/BusInnerSolver.py` | `6` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/coupled/CoupledGraphRunner.py` | `5` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/coupled/DampedBeliefReinforcement.py` | `5` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/spectral/DualBandInterpolator.py` | `5` | [26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator](26-Eigen-Anomaly-Diagnostics-And-Dual-Band-Interpolator.md) |
-| `engine/synthesis/BusInnerSolver.py` | `5` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/ropetree/HybridRefiner.py` | `4` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 | `engine/synthesis/BusDiscreteRefiner.py` | `4` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
 | `engine/PipelineRMSExport.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
@@ -119,6 +119,7 @@ flowchart LR
 | `tests/test_s01_hygiene_bugs_polar.py` | `7` |
 | `tests/test_pipeline_refinement_contracts.py` | `6` |
 | `tests/test_posterior_fuser_unit.py` | `6` |
+| `tests/test_w4d2_07_spectral_and_articulation.py` | `6` |
 | `tests/test_bus_discrete_refiner_unit.py` | `4` |
 | `tests/test_bus_missing_note_unit.py` | `4` |
 | `tests/test_cp4b_core_acoustics_unit.py` | `4` |
@@ -134,6 +135,7 @@ flowchart LR
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
 | `tests/test_slice_candidate_proposer_unit.py` | `3` |
 | `tests/test_w1_foundation_and_physics_parity.py` | `3` |
+| `tests/test_w4d2_11_monotonic_bus_and_dag.py` | `3` |
 | `tests/test_bus_inner_solver_unit.py` | `2` |
 | `tests/test_bus_outer_loop_unit.py` | `2` |
 | `tests/test_urtext_arbitrator_unit.py` | `2` |
@@ -144,7 +146,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/spectral/EigenModels.py` | `engine.spectral.EigenModels` | `212` | `8` | `C87` | `123` | `0` | `5` | `0` / `3` |
-| `engine/spectral/HotSpectralDB.py` | `engine.spectral.HotSpectralDB` | `528` | `13` | `C18` | `326` | `8` | `1` | `2` / `7` |
+| `engine/spectral/HotSpectralDB.py` | `engine.spectral.HotSpectralDB` | `515` | `13` | `C18` | `354` | `9` | `1` | `2` / `8` |
 
 ### `engine/spectral/EigenModels.py`
 
@@ -262,10 +264,11 @@ flowchart LR
 | `_TRANSKUN_HOP` | `L18` | `1024` |
 | `_TRANSKUN_STEP_FRAMES` | `L19` | `345` |
 | `_TRANSKUN_PAD_SAMPLES` | `L20` | `352800` |
+| `TUNING_RESAMPLE_MIN_CENTS` | `L21` | `6.0` |
 
 #### Classes & Complete Data Contracts
 
-##### `HotSpectralDB` (`L41`) — Local pitch-compressed `float32` spectral database: CQT bass (`21..53`) + 2-band Hann STFT (`54..108`, `hop=256`).
+##### `HotSpectralDB` (`L47`) — Local pitch-compressed `float32` spectral database: decimated/CQT bass (`21..53`) + 2-band Hann STFT (`54..108`, `hop=256`).
 
 | Field | Type | Default |
 |---|---|---|
@@ -294,30 +297,31 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__post_init__` | **public** | `L67` | `3` | `() -> None` | - |
-| `_validateMidi88` | internal | `L70` | `2` | `(midiPitch) -> int` | - |
-| `midiToCqtBin` | **public** | `L76` | `1` | `(midiPitch) -> int` | Map MIDI pitch onto the canonical `A4=440 Hz` CQT bin index. |
-| `wallSecToMicroCoord` | **public** | `L82` | `1` | `(tWallSec) -> float` | - |
-| `_pitchStride` | internal | `L85` | `2` | `(midiPitch) -> int` | - |
-| `pitchTonalMetrics` | **public** | `L88` | `13` | `(midiPitch, t0Sec, t1Sec, archetype) -> tuple[float, float, float]` | Fixed `A10` tonal gate returning `(cohS4, medFrameSnrDb, gTonal)` on `[t0Sec, t1Sec)`. |
-| `pitchPhaseCoherence` | **public** | `L106` | `2` | `(midiPitch, f0Idx, f1Idx, archetype) -> float` | Backward-compatible `A10` tonal evidence on CQT frame indices `[f0Idx, f1Idx)`. |
-| `pitchAttackJumpDb` | **public** | `L114` | `9` | `(midiPitch, tSec, preWinSec, atkWinSec) -> float` | Measure `5.805 ms`-resolved attack energy jump `DeltaAtk` (dB) around `tSec` using cached `_globalH1P95`. |
-| `frameRmsRelDb` | **public** | `L132` | `5` | `(t0Sec, t1Sec) -> tuple[float, float]` | H-08: Return `(localRmsDb, localRmsDb - globalMedianRmsDb)` over `[t0Sec, t1Sec)`. |
-| `bandMaskingRatioDb` | **public** | `L144` | `13` | `(midiPitch, t0Sec, t1Sec) -> float` | H-08: Simultaneous Band Masking Ratio (dB) of nearby & sub-octave maskers vs target `midiPitch`. |
+| `__post_init__` | **public** | `L73` | `3` | `() -> None` | - |
+| `_validateMidi88` | internal | `L76` | `2` | `(midiPitch) -> int` | - |
+| `midiToCqtBin` | **public** | `L82` | `1` | `(midiPitch) -> int` | Map MIDI pitch onto the canonical `A4=440 Hz` CQT bin index. |
+| `wallSecToMicroCoord` | **public** | `L88` | `1` | `(tWallSec) -> float` | - |
+| `_pitchStride` | internal | `L91` | `2` | `(midiPitch) -> int` | - |
+| `pitchTonalMetrics` | **public** | `L94` | `13` | `(midiPitch, t0Sec, t1Sec, archetype) -> tuple[float, float, float]` | Fixed `A10` tonal gate returning `(cohS4, medFrameSnrDb, gTonal)` on `[t0Sec, t1Sec)`. |
+| `pitchPhaseCoherence` | **public** | `L112` | `2` | `(midiPitch, f0Idx, f1Idx, archetype) -> float` | Backward-compatible `A10` tonal evidence on CQT frame indices `[f0Idx, f1Idx)`. |
+| `pitchAttackJumpDb` | **public** | `L120` | `9` | `(midiPitch, tSec, preWinSec, atkWinSec) -> float` | Measure `5.805 ms`-resolved attack energy jump `DeltaAtk` (dB) around `tSec` using cached `_globalH1P95`. |
+| `frameRmsRelDb` | **public** | `L138` | `5` | `(t0Sec, t1Sec) -> tuple[float, float]` | H-08: Return `(localRmsDb, localRmsDb - globalMedianRmsDb)` over `[t0Sec, t1Sec)`. |
+| `bandMaskingRatioDb` | **public** | `L150` | `13` | `(midiPitch, t0Sec, t1Sec) -> float` | H-08: Simultaneous Band Masking Ratio (dB) of nearby & sub-octave maskers vs target `midiPitch`. |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `transkunFrameToWallSec` | **public** | `L23` | `6` | `(segIdx, frameIdx, tuningCents, sampleRate) -> float` | Map Transkun V2 `(segIdx, frameIdx)` to non-negative wall-clock seconds with C1 smooth ramp over 25..35c. |
-| `_bandSearchBounds` | internal | `L165` | `1` | `(fHz, df, nFreqBins) -> tuple[int, int]` | Railsback `+-max(1 bin, 40 cents)` bin search window `[lo, hi]` inclusive. |
-| `_padShortSegment` | internal | `L175` | `4` | `(ySeg, minLen) -> np.ndarray` | Pad ultra-short segments with reflect mode (matching STFT center=True) instead of abrupt zero-padding. |
-| `_extractBandFeatures` | internal | `L183` | `8` | `(stftComplex, midiList, sr, nFft, winLength, microHop, tuneScale, outH1, outH2, outSnr, outD...` | Compress one STFT band `[nFreq, T]` (`complex64`) into coherent-gain normalized `[88, T]` `float32` features. |
-| `_computeMicroPitchBank` | internal | `L254` | `8` | `(audioF32, sr, microHop, tuneScale) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray,...` | Compute coherent-gain normalized multi-resolution Gabor STFT bank `[88, T_micro]` (`float32`). |
-| `_applyCqtBassFeatures` | internal | `L342` | `12` | `(vCqt, cqtCfg, cqtFreqs, sr, microHop, outH2, outSnr, outSteadyH1) -> None` | Populate semitone-resolved steady-state bass SNR & H2 (`MIDI 21..53`) from calibrated `vCqt`. |
-| `_prepareMonoAudioF32` | internal | `L411` | `9` | `(audio, sr, hop) -> np.ndarray` | Validate audio & CQT sampling parameters and return contiguous finite mono `float32` waveform. |
-| `_validatePrecomputedCqt` | internal | `L432` | `10` | `(vObsPrecomputed, cqtCfg, nSamples, tuning, vObsTuningBins) -> np.ndarray` | Validate shape, finiteness, non-negativity, and tuning alignment of `vObsPrecomputed` against `cqtCfg`. |
-| `buildHotSpectralDb` | **public** | `L456` | `7` | `(audio, cqtCfg, hallProfile, vObsPrecomputed, vObsTuningBins) -> HotSpectralDB` | Build the pitch-compressed `float32` 3-band Multi-Resolution Hot Spectral Database (`hop=256`). |
+| `transkunFrameToWallSec` | **public** | `L24` | `8` | `(segIdx, frameIdx, tuningCents, sampleRate, timeScale) -> float` | Map Transkun V2 `(segIdx, frameIdx)` to non-negative wall-clock seconds aligned with `NeuralPiano`. |
+| `_bandSearchBounds` | internal | `L171` | `1` | `(fHz, df, nFreqBins) -> tuple[int, int]` | Railsback `+-max(1 bin, 40 cents)` bin search window `[lo, hi]` inclusive. |
+| `_padShortSegment` | internal | `L181` | `4` | `(ySeg, minLen) -> np.ndarray` | Pad ultra-short segments with reflect mode (matching STFT center=True) instead of abrupt zero-padding. |
+| `_extractBandFeatures` | internal | `L189` | `8` | `(stftComplex, midiList, sr, nFft, winLength, microHop, tuneScale, outH1, outH2, outSnr, outD...` | Compress one STFT band `[nFreq, T]` (`complex64`) into coherent-gain normalized `[88, T]` `float32` features. |
+| `_computeMicroPitchBank` | internal | `L233` | `9` | `(audioF32, sr, microHop, tuneScale) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray,...` | Compute coherent-gain normalized multi-resolution Gabor STFT bank `[88, T_micro]` (`float32`). |
+| `_applyDecimatedBassH1` | internal | `L328` | `12` | `(audioF32, sr, microHop, tuneScale, outH1) -> None` | Resolve `MIDI 21..53` semitone selectivity via 4x decimated STFT (`df=0.67/1.35 Hz`) preserving sharp attack. |
+| `_applyCqtBassFeatures` | internal | `L361` | `12` | `(vCqt, cqtCfg, cqtFreqs, sr, microHop, outH2, outSnr, outSteadyH1) -> None` | Populate semitone-resolved steady-state bass SNR & H2 (`MIDI 21..53`) from calibrated `vCqt`. |
+| `_prepareMonoAudioF32` | internal | `L430` | `9` | `(audio, sr, hop) -> np.ndarray` | Validate audio & CQT sampling parameters and return contiguous finite mono `float32` waveform. |
+| `_validatePrecomputedCqt` | internal | `L451` | `10` | `(vObsPrecomputed, cqtCfg, nSamples, tuning, vObsTuningBins) -> np.ndarray` | Validate shape, finiteness, non-negativity, and tuning alignment of `vObsPrecomputed` against `cqtCfg`. |
+| `buildHotSpectralDb` | **public** | `L475` | `7` | `(audio, cqtCfg, hallProfile, vObsPrecomputed, vObsTuningBins) -> HotSpectralDB` | Build pitch-compressed `float32` Multi-Resolution Hot Spectral Database (`hop=256`). |
 
 ---
 

@@ -68,8 +68,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `4` module(s) (`ExcitationCurve.py, HairpinPlaSolver.py, SphereHairpinBuilder.py, TempoWaveSmoother.py`)
-- **Graphify Community Membership**: `Community 24`, `Community 30`, `Community 101`, `Community 114`, `Community 186`
-- **Live AST Footprint**: `100` Graphify symbol nodes, `829` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 24`, `Community 30`, `Community 114`, `Community 119`, `Community 172`
+- **Live AST Footprint**: `100` Graphify symbol nodes, `831` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -134,6 +134,7 @@ flowchart LR
 | `engine/structure/BeatTracker.py` | `4` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
 | `engine/conductor/SymbolicLexicon.py` | `3` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/SchemaBase.py` | `2` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/conductor/ChordClusterSSOT.py` | `2` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
 
 ### Verifying Test Suites (`tests/`)
 
@@ -163,8 +164,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/ExcitationCurve.py` | `engine.conductor.ExcitationCurve` | `444` | `15` | `C30` | `183` | `2` | `0` | `2` / `19` |
-| `engine/conductor/HairpinPlaSolver.py` | `engine.conductor.HairpinPlaSolver` | `518` | `14` | `C101` | `152` | `0` | `1` | `5` / `16` |
+| `engine/conductor/ExcitationCurve.py` | `engine.conductor.ExcitationCurve` | `444` | `15` | `C30` | `185` | `2` | `0` | `2` / `19` |
+| `engine/conductor/HairpinPlaSolver.py` | `engine.conductor.HairpinPlaSolver` | `518` | `14` | `C24` | `152` | `0` | `1` | `5` / `16` |
 | `engine/conductor/SphereHairpinBuilder.py` | `engine.conductor.SphereHairpinBuilder` | `546` | `15` | `C24` | `253` | `2` | `0` | `3` / `27` |
 | `engine/conductor/TempoWaveSmoother.py` | `engine.conductor.TempoWaveSmoother` | `497` | `15` | `C114` | `241` | `0` | `0` | `1` / `22` |
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+import heapq
 import math
 from pathlib import Path
 import zipfile
@@ -10,12 +11,13 @@ import zipfile
 import numpy as np
 
 from engine.Config import DATA_DIR
+from engine.coupled.DomainFusionContract import calibrateLogitToLlr
 from engine.Schema import NoteEvent
 
 DEFAULT_VOICE_PRIOR_MODEL_PATH: Path = DATA_DIR / "models" / "edge_heads" / "voice_alloc_tcn_v1.npz"
 VOICE_PRIOR_FEATURE_DIM: int = 20
 VOICE_PRIOR_DILATIONS: tuple[int, ...] = (1, 2, 4, 8, 16, 32)
-_MAX_OVERLAP_LOOK: int = 24
+VOICE_B2_LLR_CAP: float = 0.80
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +42,8 @@ class DilatedTcnVoiceWeights:
     v2HeadBias: np.ndarray
     splitTemperature: float
     v2Temperature: float
+    splitLogPrior: float | None = None
+    v2LogPrior: float | None = None
 
 
 _VOICE_WEIGHT_CACHE: dict[tuple[str, int, int], DilatedTcnVoiceWeights] = {}
@@ -48,24 +52,37 @@ _VOICE_WEIGHT_CACHE: dict[tuple[str, int, int], DilatedTcnVoiceWeights] = {}
 def _overlapAndRestrikeFeatures(
     p: np.ndarray, on: np.ndarray, off: np.ndarray, spbArr: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Exact O(N log K) active-interval sweep tracking long sustained voices with zero lookback cap."""
     n = int(p.shape[0])
     abv, blw = np.zeros(n, dtype=np.float32), np.zeros(n, dtype=np.float32)
     remAbv, remBlw = np.zeros(n, dtype=np.float32), np.zeros(n, dtype=np.float32)
     futCov, restrike = np.zeros(n, dtype=np.float32), np.zeros(n, dtype=np.float32)
-    for k in range(1, min(_MAX_OVERLAP_LOOK, max(0, n - 1)) + 1):
-        rem, dt = off[:-k] - on[k:], on[k:] - on[:-k]
-        act = (rem > 0.025) & (dt > 0.025)
-        sameP = (np.abs(p[:-k] - p[k:]) < 0.5) & (on[k:] < off[:-k] + 0.04) & (dt > 0.02)
-        restrike[:-k] = np.where(sameP, 1.0, restrike[:-k])
-        if not bool(np.any(act)):
-            continue
-        hi, lo = act & (p[:-k] > p[k:] + 0.5), act & (p[:-k] < p[k:] - 0.5)
-        abv[k:] += hi.astype(np.float32)
-        blw[k:] += lo.astype(np.float32)
-        remRatio = np.clip(rem / spbArr[k:], 0.0, 3.0).astype(np.float32)
-        remAbv[k:] = np.where(hi, np.maximum(remAbv[k:], remRatio), remAbv[k:])
-        remBlw[k:] = np.where(lo, np.maximum(remBlw[k:], remRatio), remBlw[k:])
-        futCov[:-k] += act.astype(np.float32)
+    activeHeap: list[tuple[float, int]] = []
+    active: dict[int, tuple[float, float, float]] = {}
+    for i in range(n):
+        oi, pi, spbi = float(on[i]), float(p[i]), float(spbArr[i])
+        while activeHeap and activeHeap[0][0] <= oi - 0.04:
+            _, oldJ = heapq.heappop(activeHeap)
+            active.pop(oldJ, None)
+        for j, (pj, oj, offj) in active.items():
+            dt, rem = oi - oj, offj - oi
+            if abs(pj - pi) < 0.5 and oi < offj + 0.04 and dt > 0.02:
+                restrike[j] = 1.0
+            if rem > 0.025 and dt > 0.025:
+                rRatio = min(3.0, max(0.0, rem / spbi))
+                if pj > pi + 0.5:
+                    abv[i] += 1.0
+                    if rRatio > remAbv[i]:
+                        remAbv[i] = rRatio
+                elif pj < pi - 0.5:
+                    blw[i] += 1.0
+                    if rRatio > remBlw[i]:
+                        remBlw[i] = rRatio
+                futCov[j] += 1.0
+        offi = float(off[i])
+        if offi > oi - 0.04:
+            heapq.heappush(activeHeap, (offi, i))
+            active[i] = (pi, oi, offi)
     return (
         np.minimum(1.0, abv / 3.0), np.minimum(1.0, blw / 3.0),
         remAbv, remBlw, np.minimum(1.0, futCov / 3.0), restrike,
@@ -74,27 +91,37 @@ def _overlapAndRestrikeFeatures(
 
 def _clusterNoteStats(
     p: np.ndarray, on: np.ndarray, dur: np.ndarray, effChordWindow: float,
+    chordClusterIds: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     n, win = int(p.shape[0]), max(0.005, float(effChordWindow))
     cSize, cRank, cSpan = np.zeros(n, dtype=np.float32), np.zeros(n, dtype=np.float32), np.zeros(n, dtype=np.float32)
     cTopP, cMaxD, cMinD, cTopD = p.copy(), dur.copy(), dur.copy(), dur.copy()
-    sIdx = 0
-    while sIdx < n:
-        eIdx = sIdx + 1
-        while eIdx < n and (on[eIdx] - on[sIdx]) <= win:
-            eIdx += 1
-        m = eIdx - sIdx
-        if m > 1:
-            ps, ds = p[sIdx:eIdx], dur[sIdx:eIdx]
-            topIdx = int(np.argmax(ps))
-            order = np.argsort(-ps, kind="mergesort")
-            ranks = np.empty(m, dtype=np.float32)
-            ranks[order] = np.arange(m, dtype=np.float32) / float(m - 1)
-            cSize[sIdx:eIdx], cRank[sIdx:eIdx] = min(1.0, float(m - 1) / 4.0), ranks
-            cSpan[sIdx:eIdx] = min(2.0, float(np.max(ps) - np.min(ps)) / 24.0)
-            cTopP[sIdx:eIdx], cTopD[sIdx:eIdx] = float(ps[topIdx]), float(ds[topIdx])
-            cMaxD[sIdx:eIdx], cMinD[sIdx:eIdx] = float(np.max(ds)), float(np.min(ds))
-        sIdx = eIdx
+    groups: list[list[int]] = []
+    if chordClusterIds is not None and len(chordClusterIds) == n and bool(np.all(chordClusterIds >= 0)):
+        byCid: dict[int, list[int]] = {}
+        for i, cid in enumerate(chordClusterIds):
+            byCid.setdefault(int(cid), []).append(i)
+        groups = [idxs for idxs in byCid.values() if len(idxs) > 1]
+    else:
+        sIdx = 0
+        while sIdx < n:
+            eIdx = sIdx + 1
+            while eIdx < n and (on[eIdx] - on[sIdx]) <= win:
+                eIdx += 1
+            if eIdx - sIdx > 1:
+                groups.append(list(range(sIdx, eIdx)))
+            sIdx = eIdx
+    for idxs in groups:
+        m = len(idxs)
+        ps, ds = p[idxs], dur[idxs]
+        topIdx = int(np.argmax(ps))
+        order = np.argsort(-ps, kind="mergesort")
+        ranks = np.empty(m, dtype=np.float32)
+        ranks[order] = np.arange(m, dtype=np.float32) / float(m - 1)
+        cSize[idxs], cRank[idxs] = min(1.0, float(m - 1) / 4.0), ranks
+        cSpan[idxs] = min(2.0, float(np.max(ps) - np.min(ps)) / 24.0)
+        cTopP[idxs], cTopD[idxs] = float(ps[topIdx]), float(ds[topIdx])
+        cMaxD[idxs], cMinD[idxs] = float(np.max(ds)), float(np.min(ds))
     return cSize, cRank, cSpan, cTopP, cMaxD, cMinD, cTopD
 
 
@@ -125,10 +152,16 @@ def extractVoiceNoteFeatures(
     spbArr = np.clip(np.asarray(localSpbs, dtype=np.float64), 0.15, 2.5) if (localSpbs is not None and len(localSpbs) == n) else np.full(n, spb, dtype=np.float64)
     p = np.asarray([float(x.midiPitch) for x in notes], dtype=np.float64)
     on = np.asarray([float(x.onsetSec) for x in notes], dtype=np.float64)
-    off = np.asarray([max(float(x.onsetSec) + 0.02, float(x.offsetSec)) for x in notes], dtype=np.float64)
+    off = np.asarray(
+        [max(float(x.onsetSec) + 0.02, float(x.notatedOffsetSec) if x.notatedOffsetSec is not None else float(x.offsetSec)) for x in notes],
+        dtype=np.float64,
+    )
     dur = np.maximum(0.02, off - on)
     abv, blw, remAbv, remBlw, futCov, restrike = _overlapAndRestrikeFeatures(p, on, off, spbArr)
-    cSize, cRank, cSpan, cTopP, cMaxD, cMinD, cTopD = _clusterNoteStats(p, on, dur, effChordWindow)
+    rawCids = [getattr(x, "chordClusterId", None) for x in notes]
+    cidsArr = np.asarray(rawCids, dtype=np.int64) if all(c is not None for c in rawCids) else None
+    effWin = min(float(effChordWindow), 0.08 * float(np.median(spbArr)))
+    cSize, cRank, cSpan, cTopP, cMaxD, cMinD, cTopD = _clusterNoteStats(p, on, dur, effWin, chordClusterIds=cidsArr)
     dtPrev, dtNext, dpPrev, dpNext = spbArr.copy(), spbArr.copy(), np.zeros(n), np.zeros(n)
     if n > 1:
         diffs, dp = np.maximum(0.0, np.diff(on)), np.diff(p)
@@ -223,12 +256,14 @@ def loadNeuralVoicePrior(modelPath: Path | None = None) -> DilatedTcnVoiceWeight
             blocks = _loadVoiceBlocks(archive, dilations)
             sHeadW, sHeadB = _requireTensor(archive, "split_head.weight", 2), _requireTensor(archive, "split_head.bias", 1)
             vHeadW, vHeadB = _requireTensor(archive, "v2_head.weight", 2), _requireTensor(archive, "v2_head.bias", 1)
+            sPrior = float(np.asarray(archive["meta_split_log_prior"]).reshape(-1)[0]) if "meta_split_log_prior" in archive.files else None
+            vPrior = float(np.asarray(archive["meta_v2_log_prior"]).reshape(-1)[0]) if "meta_v2_log_prior" in archive.files else None
     except (OSError, ValueError, zipfile.BadZipFile) as exc:
         raise ValueError(f"Corrupt VoiceTCN artifact '{path}': {exc}") from exc
     loaded = DilatedTcnVoiceWeights(
         np.ascontiguousarray(stemW.T), np.ascontiguousarray(stemB), blocks,
         np.ascontiguousarray(sHeadW.T), np.ascontiguousarray(sHeadB),
-        np.ascontiguousarray(vHeadW.T), np.ascontiguousarray(vHeadB), sTemp, vTemp,
+        np.ascontiguousarray(vHeadW.T), np.ascontiguousarray(vHeadB), sTemp, vTemp, sPrior, vPrior,
     )
     _VOICE_WEIGHT_CACHE[cacheKey] = loaded
     return loaded
@@ -246,10 +281,19 @@ def predictVoiceAllocationProbs(
     sLog, vLog = _forwardVoiceTcn(
         extractVoiceNoteFeatures(notes, effChordWindow=effChordWindow, localSpb=localSpb, localSpbs=localSpbs), w
     )
-    return (
-        1.0 / (1.0 + np.exp(-np.clip(sLog / w.splitTemperature, -30.0, 30.0))),
-        1.0 / (1.0 + np.exp(-np.clip(vLog / w.v2Temperature, -30.0, 30.0))),
-    )
+    sScaled = np.clip(sLog / w.splitTemperature, -30.0, 30.0)
+    vScaled = np.clip(vLog / w.v2Temperature, -30.0, 30.0)
+    if w.splitLogPrior is not None:
+        sScaled = np.array([calibrateLogitToLlr(float(z), 0.0, 1.0, w.splitLogPrior, 0.0) for z in sScaled], dtype=np.float64)
+    if w.v2LogPrior is not None:
+        vScaled = np.array([calibrateLogitToLlr(float(z), 0.0, 1.0, w.v2LogPrior, 0.0) for z in vScaled], dtype=np.float64)
+    return 1.0 / (1.0 + np.exp(-np.clip(sScaled, -30.0, 30.0))), 1.0 / (1.0 + np.exp(-np.clip(vScaled, -30.0, 30.0)))
+
+
+def boundedVoiceLogOdds(prob: float) -> float:
+    """Map voice probability to a `B_2,voice <= 0.8` bounded LLR adjustment."""
+    p = float(np.clip(prob, 1e-4, 1.0 - 1e-4))
+    return float(max(-VOICE_B2_LLR_CAP, min(VOICE_B2_LLR_CAP, math.log(p / (1.0 - p)))))
 
 
 def resolveNeuralSplitTier(

@@ -28,7 +28,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `3` module(s) (`PopulisConsensus.py, RMSGainCalibrator.py, RmsEnvelopeMetrics.py`)
-- **Graphify Community Membership**: `Community 15`, `Community 43`, `Community 114`, `Community 128`
+- **Graphify Community Membership**: `Community 43`, `Community 114`
 - **Live AST Footprint**: `55` Graphify symbol nodes, `507` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -113,9 +113,9 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/PopulisConsensus.py` | `engine.conductor.PopulisConsensus` | `528` | `15` | `C43` | `246` | `2` | `1` | `0` / `26` |
-| `engine/conductor/RMSGainCalibrator.py` | `engine.conductor.RMSGainCalibrator` | `353` | `15` | `C128` | `148` | `0` | `0` | `1` / `13` |
-| `engine/conductor/RmsEnvelopeMetrics.py` | `engine.conductor.RmsEnvelopeMetrics` | `215` | `15` | `C128` | `113` | `0` | `1` | `1` / `9` |
+| `engine/conductor/PopulisConsensus.py` | `engine.conductor.PopulisConsensus` | `530` | `15` | `C43` | `246` | `2` | `1` | `0` / `26` |
+| `engine/conductor/RMSGainCalibrator.py` | `engine.conductor.RMSGainCalibrator` | `353` | `15` | `C114` | `148` | `0` | `0` | `1` / `13` |
+| `engine/conductor/RmsEnvelopeMetrics.py` | `engine.conductor.RmsEnvelopeMetrics` | `215` | `15` | `C114` | `113` | `0` | `1` | `1` / `9` |
 
 ### `engine/conductor/PopulisConsensus.py`
 
@@ -151,26 +151,26 @@ flowchart LR
 | `_resolveTwoStaffPair` | internal | `L53` | `7` | `(work) -> tuple[str, str] \| None` | - |
 | `_splitParallelOctaveRuns` | internal | `L65` | `15` | `(work, clusters, cTimes, lhId, rhId) -> int` | - |
 | `_applyOctaveRunSplit` | internal | `L101` | `11` | `(work, clusters, cTimes, i, j, lhId, rhId) -> int` | - |
-| `_repairIsolatedHandFlips` | internal | `L131` | `13` | `(work, clusters, i, j, dirs) -> int` | - |
-| `_smoothMonophonicScaleHandFlips` | internal | `L149` | `10` | `(work, clusters, cTimes) -> int` | - |
-| `_runPairErgonomics` | internal | `L177` | `6` | `(pairNotes, lhId, rhId) -> tuple[int, int]` | - |
-| `_enforceScalarRunErgonomics` | internal | `L187` | `12` | `(notes, isTwoHandPiano) -> tuple[list[NoteEvent], int, int]` | Generalized Populis Scalar-Run & Two-Hand Ergonomics Engine. |
-| `_inferGridFromDensity` | internal | `L207` | `14` | `(maxInstPerBeat, ioisSec, tempoBpm) -> GridLabel` | - |
-| `_barChromaAndInstGroups` | internal | `L236` | `3` | `(bNotes) -> tuple[np.ndarray, dict[str, list[NoteEvent]]]` | - |
-| `_textureSimilarity` | internal | `L250` | `3` | `(tA, tB) -> float` | - |
-| `_collectInstAttackIois` | internal | `L256` | `6` | `(byInst, windowSec) -> tuple[int, list[float]]` | - |
-| `_computeBarThematicFeatures` | internal | `L272` | `12` | `(bNotes, beatsPerBar, tempoBpm) -> tuple[np.ndarray, np.ndarray, np.ndarray, GridLabel, tupl...` | - |
-| `_motifCandidateBars` | internal | `L316` | `5` | `(mNum, barVecs, motifGraph) -> list[int]` | - |
-| `_scoreMotifCandidate` | internal | `L323` | `5` | `(cCur, tCur, cPrev, tPrev) -> float` | - |
-| `_findMotifAnchor` | internal | `L333` | `8` | `(mNum, barVecs, barChromas, barTexVecs, motifGraph) -> int \| None` | - |
-| `_clearInstBarStaccatoGlitches` | internal | `L350` | `14` | `(grp, workNotes) -> int` | - |
-| `_clearBarStaccatoGlitches` | internal | `L370` | `4` | `(bIdxs, workNotes) -> int` | Clear isolated rapid staccato glitches per instrument chord-atomically (B20). |
-| `_clearChainStaccatoGlitches` | internal | `L379` | `9` | `(ch, barNotesIdx, workNotes) -> int` | - |
-| `_propagateChainConsensus` | internal | `L393` | `13` | `(chains, barInferredGrid, barNotesIdx, descriptors, workNotes) -> tuple[dict[int, GridLabel]...` | - |
-| `_indexNotesByBarAndFeatures` | internal | `L427` | `8` | `(notes, nBars, beatTimesSec, tempoBpm, beatsPerBar, downbeatBeatIndices) -> tuple[dict[int,...` | - |
-| `_adjacentBarSimilarity` | internal | `L453` | `3` | `(mNum, barChromas, barTexVecs, barInferredGrid) -> float` | - |
-| `_buildPopulisChainsAndDescriptors` | internal | `L467` | `9` | `(nBars, barVecs, barChromas, barTexVecs, barInferredGrid, barStats, suddenBars, graph) -> tu...` | - |
-| `_runPopulisNodeConsensus` | internal | `L503` | `11` | `(notes, nBars, beatTimesSec, tempoBpm, beatsPerBar, suddenBars, motifGraph, downbeatBeatIndi...` | Populis Node: 16D thematic descriptors, chains, O(1) ScoreMotifGraph reprises, and consensus grids. |
+| `_repairIsolatedHandFlips` | internal | `L133` | `13` | `(work, clusters, i, j, dirs) -> int` | - |
+| `_smoothMonophonicScaleHandFlips` | internal | `L151` | `10` | `(work, clusters, cTimes) -> int` | - |
+| `_runPairErgonomics` | internal | `L179` | `6` | `(pairNotes, lhId, rhId) -> tuple[int, int]` | - |
+| `_enforceScalarRunErgonomics` | internal | `L189` | `12` | `(notes, isTwoHandPiano) -> tuple[list[NoteEvent], int, int]` | Generalized Populis Scalar-Run & Two-Hand Ergonomics Engine. |
+| `_inferGridFromDensity` | internal | `L209` | `14` | `(maxInstPerBeat, ioisSec, tempoBpm) -> GridLabel` | - |
+| `_barChromaAndInstGroups` | internal | `L238` | `3` | `(bNotes) -> tuple[np.ndarray, dict[str, list[NoteEvent]]]` | - |
+| `_textureSimilarity` | internal | `L252` | `3` | `(tA, tB) -> float` | - |
+| `_collectInstAttackIois` | internal | `L258` | `6` | `(byInst, windowSec) -> tuple[int, list[float]]` | - |
+| `_computeBarThematicFeatures` | internal | `L274` | `12` | `(bNotes, beatsPerBar, tempoBpm) -> tuple[np.ndarray, np.ndarray, np.ndarray, GridLabel, tupl...` | - |
+| `_motifCandidateBars` | internal | `L318` | `5` | `(mNum, barVecs, motifGraph) -> list[int]` | - |
+| `_scoreMotifCandidate` | internal | `L325` | `5` | `(cCur, tCur, cPrev, tPrev) -> float` | - |
+| `_findMotifAnchor` | internal | `L335` | `8` | `(mNum, barVecs, barChromas, barTexVecs, motifGraph) -> int \| None` | - |
+| `_clearInstBarStaccatoGlitches` | internal | `L352` | `14` | `(grp, workNotes) -> int` | - |
+| `_clearBarStaccatoGlitches` | internal | `L372` | `4` | `(bIdxs, workNotes) -> int` | Clear isolated rapid staccato glitches per instrument chord-atomically (B20). |
+| `_clearChainStaccatoGlitches` | internal | `L381` | `9` | `(ch, barNotesIdx, workNotes) -> int` | - |
+| `_propagateChainConsensus` | internal | `L395` | `13` | `(chains, barInferredGrid, barNotesIdx, descriptors, workNotes) -> tuple[dict[int, GridLabel]...` | - |
+| `_indexNotesByBarAndFeatures` | internal | `L429` | `8` | `(notes, nBars, beatTimesSec, tempoBpm, beatsPerBar, downbeatBeatIndices) -> tuple[dict[int,...` | - |
+| `_adjacentBarSimilarity` | internal | `L455` | `3` | `(mNum, barChromas, barTexVecs, barInferredGrid) -> float` | - |
+| `_buildPopulisChainsAndDescriptors` | internal | `L469` | `9` | `(nBars, barVecs, barChromas, barTexVecs, barInferredGrid, barStats, suddenBars, graph) -> tu...` | - |
+| `_runPopulisNodeConsensus` | internal | `L505` | `11` | `(notes, nBars, beatTimesSec, tempoBpm, beatsPerBar, suddenBars, motifGraph, downbeatBeatIndi...` | Populis Node: 16D thematic descriptors, chains, O(1) ScoreMotifGraph reprises, and consensus grids. |
 
 ### `engine/conductor/RMSGainCalibrator.py`
 

@@ -395,6 +395,11 @@ def runGlobalController(
     hasPianoTwoHands = isSoloTwoStaff or ("piano_rh" in rawInsts and "piano_lh" in rawInsts)
     ergNotes, octFixed, flipsFixed = _enforceScalarRunErgonomics(graph.notes, isTwoHandPiano=hasPianoTwoHands)
     ergGraph = graph.model_copy(update={"notes": ergNotes})
+    if octFixed > 0 or flipsFixed > 0:
+        from engine.calibration.VoiceAllocator import commitStaffMutation
+
+        ergGraph = commitStaffMutation(ergGraph, preset=preset)
+        ergNotes = list(ergGraph.notes)
 
     baseGraph, baseProfile = buildSphereEmotionalManifold(
         graph=ergGraph, audio=audio, sampleRate=sampleRate,

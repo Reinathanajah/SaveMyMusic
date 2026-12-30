@@ -119,7 +119,7 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/ropetree/RopeCoordinator.py` | `engine.ropetree.RopeCoordinator` | `485` | `14` | `C19` | `242` | `2` | `0` | `5` / `13` |
 | `engine/ropetree/RopeTree.py` | `engine.ropetree.RopeTree` | `472` | `13` | `C19` | `244` | `2` | `2` | `1` / `5` |
-| `engine/ropetree/SliceCandidateProposer.py` | `engine.ropetree.SliceCandidateProposer` | `286` | `13` | `C57` | `148` | `0` | `0` | `0` / `15` |
+| `engine/ropetree/SliceCandidateProposer.py` | `engine.ropetree.SliceCandidateProposer` | `301` | `13` | `C57` | `148` | `0` | `0` | `0` / `15` |
 | `engine/ropetree/__init__.py` | `engine.ropetree` | `21` | `0` | `C19` | `13` | `0` | `0` | `0` / `0` |
 
 ### `engine/ropetree/RopeCoordinator.py`
@@ -230,18 +230,18 @@ flowchart LR
 | `_probeH1` | internal | `L15` | `12` | `(vFull, nB, fminHz, bpo, p, f0, f1) -> tuple[float, float]` | Return `(onsetDeltaH1, postMeanH1)` with `bpo`-scaled bin window and empty/NaN guards. |
 | `_diffH1` | internal | `L44` | `1` | `(vFull, nB, fminHz, bpo, p, f0, f1) -> float` | - |
 | `_isGrandStaffPianoPreset` | internal | `L56` | `2` | `(preset) -> bool` | - |
-| `_proposeHandResplitCandidate` | internal | `L60` | `13` | `(baseline, preset, adaptedPrior) -> list[NoteEvent] \| None` | Propose DNA-guided grand-staff hand resplit while preserving voice, Track-B red notes, and exact indices. |
-| `_resolveSwapRange` | internal | `L89` | `4` | `(n, preset) -> tuple[int, int]` | - |
-| `_hasSameInstPitchCollision` | internal | `L97` | `5` | `(n, npP, occupied) -> bool` | - |
-| `_isOvertoneOfChordTone` | internal | `L107` | `6` | `(n, npP, baseline) -> bool` | - |
-| `_isOctaveUpOvertoneTrap` | internal | `L118` | `6` | `(n, vFull, nB, fminHz, bpo, f0, f1, post0, coh0, postd, minDhd) -> bool` | Block +12 swap when fundamental H1 or odd harmonic H3 (+19) proves `n.midiPitch` is the true fundamental. |
-| `_resolveHotDbGrid` | internal | `L142` | `4` | `(hotDb, cqtCfg) -> tuple[float, float, float]` | - |
-| `_extractSwapFrameWindow` | internal | `L149` | `13` | `(n, hotDb, cqtCfg) -> tuple[np.ndarray, int, int, float, float, float, int, int, float] \| None` | - |
-| `_evaluateSwapCandidateGain` | internal | `L177` | `9` | `(n, d, npP, baseline, hotDb, ctx) -> float` | - |
-| `_bestSpectralSwapPitch` | internal | `L197` | `12` | `(n, baseline, hotDb, cqtCfg, preset, emitted) -> int` | - |
-| `_proposeSpectralSwapCandidate` | internal | `L232` | `7` | `(baseline, hotDb, vObsSlice, cqtCfg, preset) -> list[NoteEvent] \| None` | - |
-| `_isLowConfGhostNote` | internal | `L253` | `6` | `(n) -> bool` | - |
-| `_proposeHybridSliceCandidates` | internal | `L261` | `9` | `(sliceObj, preset, adaptedPrior, vObsSlice, cqtCfg, hotDb) -> list[tuple[str, list[NoteEvent]]]` | Generate DNA-adapted hybrid candidate refinements for one dirty RopeSlice (depth 3). |
+| `_proposeHandResplitCandidate` | internal | `L60` | `13` | `(baseline, preset, adaptedPrior, *, neuralPriorWeight, pedalIntervals, barBounds, barNodeHan...` | Propose DNA-guided grand-staff hand resplit while preserving voice, Track-B red notes, and exact indices. |
+| `_resolveSwapRange` | internal | `L96` | `4` | `(n, preset) -> tuple[int, int]` | - |
+| `_hasSameInstPitchCollision` | internal | `L104` | `5` | `(n, npP, occupied) -> bool` | - |
+| `_isOvertoneOfChordTone` | internal | `L114` | `6` | `(n, npP, baseline) -> bool` | - |
+| `_isOctaveUpOvertoneTrap` | internal | `L125` | `6` | `(n, vFull, nB, fminHz, bpo, f0, f1, post0, coh0, postd, minDhd) -> bool` | Block +12 swap when fundamental H1 or odd harmonic H3 (+19) proves `n.midiPitch` is the true fundamental. |
+| `_resolveHotDbGrid` | internal | `L149` | `4` | `(hotDb, cqtCfg) -> tuple[float, float, float]` | - |
+| `_extractSwapFrameWindow` | internal | `L156` | `13` | `(n, hotDb, cqtCfg) -> tuple[np.ndarray, int, int, float, float, float, int, int, float] \| None` | - |
+| `_evaluateSwapCandidateGain` | internal | `L184` | `9` | `(n, d, npP, baseline, hotDb, ctx) -> float` | - |
+| `_bestSpectralSwapPitch` | internal | `L204` | `12` | `(n, baseline, hotDb, cqtCfg, preset, emitted) -> int` | - |
+| `_proposeSpectralSwapCandidate` | internal | `L239` | `7` | `(baseline, hotDb, vObsSlice, cqtCfg, preset) -> list[NoteEvent] \| None` | - |
+| `_isLowConfGhostNote` | internal | `L260` | `6` | `(n) -> bool` | - |
+| `_proposeHybridSliceCandidates` | internal | `L268` | `9` | `(sliceObj, preset, adaptedPrior, vObsSlice, cqtCfg, hotDb, *, neuralPriorWeight, pedalInterv...` | Generate DNA-adapted hybrid candidate refinements for one dirty RopeSlice (depth 3). |
 
 ### `engine/ropetree/__init__.py`
 

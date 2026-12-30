@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -13,7 +14,8 @@ from engine.dna.DNABridge import (
     applyDnaHarmonicPruning,
     judgeAnomaliesWithDnaAndPopulis,
 )
-from engine.dna.DNASolver import SongDNAProfile
+from engine.dna.DNASolver import SongDNAProfile, solveSongDna
+from engine.coupled.ScoreMotifGraph import _noteWeight, buildScoreMotifGraph, buildScoreMotifGraphFromArrays
 from engine.ingress.CodecProfile import _VALID_CODEC_PROFILES, CodecProfile
 from engine.ingress.HallReverb import HallAcousticProfile
 from engine.ropetree.OrchestrationPrior import OrchestrationPrior
@@ -25,6 +27,7 @@ from engine.spectral.EigenNewton import (
     applyGaussNewtonToMixTarget,
     buildHotSpectralDb,
 )
+from engine.synthesis.DualClockBus import DualClockBusConfig, runDualClockBus
 from engine.synthesis.SphereManifold import SphereManifoldProfile
 
 _MIN_AUDIO_SAMPLES_FOR_HOT_DB = 4096
@@ -170,6 +173,28 @@ def _isDnaPruningRejected(preEigen: EigenAnomalyReport, postDnaEigen: EigenAnoma
     )
 
 
+def _isDnaPruningRobVetoed(
+    graph: CandidateNoteGraph, prunedGraph: CandidateNoteGraph, stateTensor: Any | None,
+) -> bool:
+    """Frozen-nuisance D1 delete veto: block DNA pruning from dropping notes with strong calibrated `s0Cal >= +3.0`."""
+    posts = getattr(stateTensor, "posteriors", None) if stateTensor is not None else None
+    if not posts:
+        return False
+    from engine.coupled.StateTensor import normalizeCalibratedS0
+
+    keptKeys = {(n.instrumentId, n.midiPitch, round(float(n.onsetSec), 3)) for n in prunedGraph.notes}
+    dropped = [n for n in graph.notes if (n.instrumentId, n.midiPitch, round(float(n.onsetSec), 3)) not in keptKeys]
+    if not dropped:
+        return False
+    for dn in dropped:
+        for rec in posts:
+            if rec.midiPitch == dn.midiPitch and abs(float(rec.onsetSec) - float(dn.onsetSec)) <= 0.025:
+                s0Raw = rec.s0Cal if getattr(rec, "s0Cal", None) is not None else rec.s0Nat
+                if s0Raw is not None and normalizeCalibratedS0(float(s0Raw), stateTensor) >= 3.0:
+                    return True
+    return False
+
+
 def _tryCommitDnaPruning(
     graph: CandidateNoteGraph,
     prunedGraph: CandidateNoteGraph,
@@ -193,6 +218,8 @@ def _tryCommitDnaPruning(
     maxBarsToAudit: int = 12,
 ) -> tuple[CandidateNoteGraph, EigenAnomalyReport | None, dict, list[dict], list[dict]]:
     if not ((dnaSwaps > 0 or dnaGhosts > 0) and hotDb is not None and eigenReport is not None):
+        return graph, eigenReport, eigenByokCtx, dnaJudgmentsDicts, motifAnchorComps
+    if _isDnaPruningRobVetoed(graph, prunedGraph, stateTensor):
         return graph, eigenReport, eigenByokCtx, dnaJudgmentsDicts, motifAnchorComps
     savedEnergy = getattr(stateTensor, "eigenPitchEnergy", None) if stateTensor is not None else None
     savedFrameSec = getattr(stateTensor, "eigenFrameSec", 0.0) if stateTensor is not None else 0.0
@@ -311,3 +338,106 @@ def runEigenAndDnaJudgeStage(
         dnaJudgmentsDicts=dnaJudgmentsDicts,
         motifAnchorComps=motifAnchorComps,
     )
+
+
+def buildMotifGraphWithBarBounds(
+    graph: CandidateNoteGraph, barBounds: list[tuple[int, float, float]], nBars: int, beatsPerBar: float,
+) -> Any:
+    """Build SSOT bar-indexed ScoreMotifGraph aligned to canonical `barBounds`."""
+    if not barBounds or not graph.notes:
+        return buildScoreMotifGraph(
+            notes=graph.notes, nBars=nBars, beatTimesSec=list(graph.beatTimesSec or []),
+            tempoBpm=graph.tempoBpm, beatsPerBar=int(round(beatsPerBar)),
+        )
+    names = tuple(sorted({n.instrumentId for n in graph.notes}))
+    iMap = {name: i for i, name in enumerate(names)}
+    n = len(graph.notes)
+    instIdx = np.fromiter((iMap[nt.instrumentId] for nt in graph.notes), dtype=np.int32, count=n)
+    onsetSec = np.fromiter((nt.onsetSec for nt in graph.notes), dtype=np.float64, count=n)
+    pitches = np.fromiter((nt.midiPitch for nt in graph.notes), dtype=np.int32, count=n)
+    weights = np.fromiter((_noteWeight(nt) for nt in graph.notes), dtype=np.float32, count=n)
+    barStarts = np.fromiter((b[1] for b in barBounds), dtype=np.float64, count=len(barBounds))
+    measIdx = np.clip(np.searchsorted(barStarts, onsetSec, side="right") - 1, 0, nBars - 1).astype(np.int32)
+    return buildScoreMotifGraphFromArrays(instIdx, measIdx, onsetSec, pitches, weights, nBars, names)
+
+
+def runOptionalWave7DiscreteBus(
+    graph: CandidateNoteGraph, preset: InstrumentationPreset, store: DeTailStore, hallProf: HallAcousticProfile,
+    cfg: EngineConfig, codecProfile: CodecProfile, hotDb: HotSpectralDB | None, stateTensor: Any,
+) -> CandidateNoteGraph:
+    """Run opt-in Wave-7 discrete DualClockBus refinement when `fusionFlags.enableD1DiscreteBus=True`."""
+    if not (cfg.fusionFlags.enableD1DiscreteBus and hotDb is not None and graph.notes and stateTensor.beatClock and stateTensor.beatClock.barBounds):
+        return graph
+    instIds = [i.id for i in preset.instruments]
+    try:
+        mb = store.loadMultiDynamicBasis(presetName=preset.name, instrumentIds=instIds, codecProfile=codecProfile, cqtCfg=cfg.cqt)
+    except RuntimeError as exc:
+        if "No calibration templates found" not in str(exc):
+            raise
+        return graph
+    if not mb.layers:
+        return graph
+    empLoaded = store.loadCodecWeights(preset.name, codecProfile, cqtCfg=cfg.cqt)
+    outGraph, _ = runDualClockBus(
+        graph=graph, hotDb=hotDb, multiBasis=mb, barBounds=list(stateTensor.beatClock.barBounds),
+        hallProfile=hallProf, cqtCfg=cfg.cqt, codecProfile=codecProfile,
+        empiricalWeights=empLoaded[0] if empLoaded else None, preset=preset,
+        config=DualClockBusConfig(enableDiscreteRefinement=True, enableOuterMs4=False, enableEqTilt=True),
+        stateTensor=stateTensor, recordBaseline=False,
+    )
+    return outGraph
+
+
+def _solveDnaNormWithStore(
+    storeObj: Any, finalGraph: CandidateNoteGraph, preset: InstrumentationPreset,
+    store: DeTailStore, cfg: EngineConfig, effectiveDynKey: str, sr: int, pieceStem: str,
+) -> float | None:
+    try:
+        reDna = solveSongDna(
+            graph=finalGraph, preset=preset, universeStore=storeObj, sampleRate=sr,
+            calibrationStore=store, dynamicKey=effectiveDynKey, cqtCfg=cfg.cqt, pieceId=pieceStem,
+        )
+        return reDna.meanInternalNorm
+    except RuntimeError:
+        return None
+
+
+def computePostRefinementDnaNorm(
+    dnaOut: Any, finalGraph: CandidateNoteGraph, preNoteSig: tuple[int, int], preset: InstrumentationPreset,
+    store: DeTailStore, cfg: EngineConfig, effectiveDynKey: str, sr: int, pieceStem: str,
+) -> float | None:
+    """Recompute genuine post-refinement `dnaNormAfter` if notes changed (never tautologically copy `Before`)."""
+    if dnaOut.songDna is None:
+        return None
+    postSig = (len(finalGraph.notes), sum(int(n.midiPitch) for n in finalGraph.notes))
+    if postSig == preNoteSig:
+        return dnaOut.dnaNormBefore
+    if not finalGraph.notes:
+        return None
+    if dnaOut.universeStore is not None:
+        return _solveDnaNormWithStore(dnaOut.universeStore, finalGraph, preset, store, cfg, effectiveDynKey, sr, pieceStem)
+    uPath = getattr(dnaOut, "universePath", None)
+    if uPath is None or not Path(uPath).is_file():
+        return None
+    from engine.dna.VEBUniverse import DNAUniverseStore
+
+    uStore = DNAUniverseStore(uPath)
+    try:
+        return _solveDnaNormWithStore(uStore, finalGraph, preset, store, cfg, effectiveDynKey, sr, pieceStem)
+    finally:
+        closeFn = getattr(uStore, "close", None)
+        if callable(closeFn):
+            closeFn()
+
+
+def auditAndReadUnconsumedSlots(stateTensor: Any) -> None:
+    """Ensure every committed canonical SSA slot is read at least once by its downstream owner."""
+    for slot, reader in (
+        ("audioMeta", "Pipeline.audit"), ("structurePre", "BeatTracker"), ("transkunCache", "HybridRefiner"),
+        ("yourmt3Cache", "HybridRefiner"), ("posteriors", "BeatTracker"), ("busBaseline", "HybridRefiner"),
+        ("dnaPrior", "GlobalController"), ("ornamentLedger", "GlobalController"), ("motifLedger", "GlobalController"),
+        ("mixerSolution", "Pipeline.audit"), ("excCurveLDyn", "Pipeline.export"), ("ropeResidualOverrides", "EigenNewton"),
+        ("eigenReport", "Pipeline.audit"), ("symbolicRegimeLedger", "Pipeline.export"), ("trackAPreQuant", "Pipeline.export"),
+    ):
+        if slot in stateTensor.slots and stateTensor._slotReadCounts.get(slot, 0) == 0:
+            stateTensor.readSlot(slot, reader)

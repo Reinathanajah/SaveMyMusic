@@ -217,14 +217,32 @@ def _activeBeatsByInst(graph: CandidateNoteGraph) -> dict[str, set[int]]:
     return out
 
 
+def _isReverbTacetCarryover(prop: GapWitnessProposal, ac: AcousticGrayZoneResult, stateTensor: StateTensor | None) -> bool:
+    if stateTensor is None or float(ac.atkJumpDb) >= 3.0:
+        return False
+    busBase = getattr(stateTensor, "busBaseline", None) or {}
+    bn = busBase.get(prop.measureNumber)
+    if bn is None:
+        return False
+    carry = getattr(bn, "carryIn", None)
+    vObs = getattr(bn, "vObsBar", None)
+    if carry is None or vObs is None or getattr(carry, "size", 0) == 0 or getattr(vObs, "size", 0) == 0:
+        return False
+    obsE = float(np.sum(np.asarray(vObs, dtype=np.float64) ** 2))
+    carryE = float(np.sum(np.asarray(carry, dtype=np.float64) ** 2))
+    return obsE > 1e-9 and (carryE / obsE) >= 0.75
+
+
 def _restVetoReason(
     prop: GapWitnessProposal, ac: AcousticGrayZoneResult, bpb: int,
     phraseFinalBars: set[int], activeBeats: dict[str, set[int]],
-    downbeatBeatIndices: list[int] | None = None,
+    downbeatBeatIndices: list[int] | None = None, stateTensor: StateTensor | None = None,
 ) -> str | None:
-    """Enforce Dual-Evidence Law (zScore > 0), V2 phrase-final drop (NaN-safe), and V3 active-beat window."""
+    """Enforce Dual-Evidence Law (zScore > 0), V1 reverb-tacet carryover, V2 phrase-final drop, and V3 active-beat window."""
     if (not ac.passesAcoustic) or (not math.isfinite(float(ac.zScore))) or float(ac.zScore) <= Z_ABSTAIN_FLOOR:
         return f"A_veto:{ac.channel}"
+    if _isReverbTacetCarryover(prop, ac, stateTensor):
+        return "V1_reverb_tacet"
     phraseTailStart = 0 if bpb <= 1 else (bpb // 2)
     rmsFinite = math.isfinite(float(ac.frameRmsRelDb))
     if prop.measureNumber in phraseFinalBars and prop.beatInBar >= phraseTailStart and ((not rmsFinite) or float(ac.frameRmsRelDb) <= -8.0):
@@ -241,11 +259,15 @@ def _restVetoReason(
 
 
 def acousticUncertaintyBell(ac: AcousticGrayZoneResult) -> float:
+    """Separate A1_signal uncertainty bell from A2_masked masking-depth gain (`clip((bmrDb-6)/18, 0.40, 1.0)`)."""
     if (not ac.passesAcoustic) or ac.channel in ("veto_silence", "veto_vacuum", "abstain"):
         return 0.0
     if (not math.isfinite(float(ac.zScore))) or float(ac.zScore) <= Z_ABSTAIN_FLOOR:
         return 0.0
-    if math.isfinite(float(ac.marginS0)) and abs(float(ac.marginS0)) < 1e6:
+    if ac.channel == "A2_masked":
+        bmr = float(ac.bmrDb) if math.isfinite(float(ac.bmrDb)) else 10.0
+        return float(np.clip((bmr - 6.0) / 18.0, 0.40, 1.0))
+    if ac.marginS0 is not None and math.isfinite(float(ac.marginS0)) and abs(float(ac.marginS0)) < 1e6:
         logit = float(np.clip(_AC_BELL_SCALE_S0 * (float(ac.marginS0) - _AC_BELL_CENTER_S0), -40.0, 40.0))
     else:
         logit = float(np.clip(0.85 * float(ac.zScore), -40.0, 40.0))
@@ -444,7 +466,10 @@ def _evaluateAllCandidates(
     phraseFinalBars = {fm.measureNumber for fm in graphCleaned.formMarkers if fm.markerType in ("fermata", "double_barline", "final_barline")}
     activeBeats = _activeBeatsByInst(graphCleaned)
     acResults = [queryAcousticGrayZone(p.midiPitch, p.onsetSec, p.expectedDurSec, effHotDb, stateTensor, codecBandwidthHz) for p in proposals]
-    vetoes = [_restVetoReason(p, ac, bpb, phraseFinalBars, activeBeats, graphCleaned.downbeatBeatIndices or None) for p, ac in zip(proposals, acResults)]
+    vetoes = [
+        _restVetoReason(p, ac, bpb, phraseFinalBars, activeBeats, graphCleaned.downbeatBeatIndices or None, stateTensor=stateTensor)
+        for p, ac in zip(proposals, acResults)
+    ]
     return acResults, vetoes
 
 
@@ -503,30 +528,3 @@ def runDampedBeliefReinforcement(
     status = "applied" if chosen else "abstained"
     ledger = _buildLedgerDict(status, cleanedAnchors, len(proposals), len(accepted), chosen, MAX_BP_ITERS, maxContraction, vetoCounts)
     return BeliefReinforcementOutput(chosen, ledger, False, len(proposals), MAX_BP_ITERS, maxContraction)
-
-
-def runTrackABarNodeBeliefPropagation(
-    graph: CandidateNoteGraph, barMatrix: Any, *,
-    songDna: Any | None = None, stateTensor: StateTensor | None = None,
-    dnaHeads: Any | None = None, nIters: int = MAX_BP_ITERS, dampingLambda: float = KM_LAMBDA,
-) -> tuple[BarNodeStructuralPriors, list[dict[str, Any]]]:
-    """Track-A KM-damped Banach-contractive DNA-H3 propagation (4 bounded soft priors, 0 pitch mutation)."""
-    heads = dnaHeads if dnaHeads is not None else barMatrix.dnaHeads
-    x0 = np.asarray(barMatrix.barFeaturesX0, dtype=np.float32)
-    aff, embZ = barMatrix.fusedAffinity, barMatrix.barEmbeddingsZ
-    pMat = heads.computeAttentionMatrix(aff, embZ)
-    xCur, kEff, lam = x0.copy(), min(MAX_BP_ITERS, max(1, int(nIters))), float(dampingLambda)
-    prevStep, maxCont = None, 0.0
-    for _ in range(kEff):
-        msg = heads.propagateGatH3(xCur, aff, embZ, precomputedP=pMat)
-        xNext = (1.0 - lam) * xCur + lam * ((1.0 - BETA_SUM) * x0 + BETA_SUM * msg)
-        step = float(np.max(np.abs(xNext - xCur))) if xNext.size > 0 else 0.0
-        if prevStep is not None and prevStep > 1e-12:
-            maxCont = max(maxCont, step / prevStep)
-        prevStep, xCur = step, xNext
-    extOodClamped = (songDna is None) or (float(getattr(songDna, "alphaBar", 0.0)) < 0.15)
-    priors = barMatrix.decodeStructuralPriors(xCur, extOodClamped, kEff, maxCont, float(heads.empiricalLipschitz))
-    probes = barMatrix.extractSiblingConflictProbes(graph)
-    if stateTensor is not None:
-        stateTensor.dnaSiblingConflictProbes = list(probes)
-    return priors, probes

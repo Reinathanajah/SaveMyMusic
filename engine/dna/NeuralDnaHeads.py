@@ -51,9 +51,9 @@ def _spectralNorm2(mat: np.ndarray) -> float:
     return float(svals[0]) if svals.size > 0 else 0.0
 
 
-def _clusterBarOnsetsSimple(notes: Sequence[NoteEvent], gapSec: float = 0.032) -> list[list[NoteEvent]]:
+def _clusterBarOnsetsSimple(notes: Sequence[NoteEvent], gapSec: float = 0.032, localSpb: float | None = None) -> list[list[NoteEvent]]:
     ordered = sorted(notes, key=lambda n: (n.onsetSec, n.midiPitch))
-    return clusterNotesByOnset(ordered, gapSec, onsetKey=lambda n: float(n.onsetSec))
+    return clusterNotesByOnset(ordered, gapSec, onsetKey=lambda n: float(n.onsetSec), localSpb=localSpb)
 
 
 def _fillMelodicStepContour(out: np.ndarray, clusters: list[list[NoteEvent]]) -> None:
@@ -116,7 +116,8 @@ def extractTranspositionInvariantContour24(
     out = np.zeros(DNA_H4_IN_DIM, dtype=np.float32)
     if not barNotes:
         return out
-    clusters = _clusterBarOnsetsSimple(barNotes)
+    localSpb = max(0.10, (float(barEndSec) - float(barStartSec)) / max(1.0, float(beatsInBar)))
+    clusters = _clusterBarOnsetsSimple(barNotes, localSpb=localSpb)
     _fillMelodicStepContour(out, clusters)
     polyClusters = _fillChordIntervalClasses(out, clusters)
     _fillRhythmTexture(out, clusters, len(barNotes), polyClusters, barStartSec, barEndSec, beatsInBar=beatsInBar)

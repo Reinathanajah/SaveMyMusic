@@ -29,8 +29,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `4` module(s) (`GridGateRules.py, GridViterbiDP.py, NeuralGridPrior.py, __init__.py`)
-- **Graphify Community Membership**: `Community 17`, `Community 100`, `Community 114`, `Community 120`, `Community 155`, `Community 157`, `Community 185`
-- **Live AST Footprint**: `68` Graphify symbol nodes, `580` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 4`, `Community 17`, `Community 23`, `Community 40`, `Community 114`, `Community 120`, `Community 157`
+- **Live AST Footprint**: `70` Graphify symbol nodes, `602` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -102,6 +102,7 @@ flowchart LR
 | `engine/conductor/ConductorPass.py` | `3` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
 | `engine/conductor/GlobalController.py` | `3` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/structure/BarGridSSOT.py` | `3` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
+| `engine/coupled/DomainFusionContract.py` | `2` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 
 ### Verifying Test Suites (`tests/`)
 
@@ -110,6 +111,7 @@ flowchart LR
 | `tests/test_grid_viterbi_dp_unit.py` | `27` |
 | `tests/test_w4a_domain2_cpu_edge_heads.py` | `11` |
 | `tests/test_blok3_edge_neural_heads.py` | `10` |
+| `tests/test_w4d2_08_chord_ssot_and_grid_budget.py` | `9` |
 | `tests/test_cp4d_6_5b_rhythm_anatomy_downbeat.py` | `7` |
 | `tests/test_cp4d_w4_rhythm_quantization_flow.py` | `6` |
 | `tests/test_s09_5a_forensic_repairs.py` | `6` |
@@ -129,9 +131,9 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/GridGateRules.py` | `engine.conductor.GridGateRules` | `403` | `15` | `C157` | `197` | `6` | `0` | `1` / `28` |
-| `engine/conductor/GridViterbiDP.py` | `engine.conductor.GridViterbiDP` | `535` | `15` | `C157` | `241` | `3` | `0` | `4` / `17` |
-| `engine/conductor/NeuralGridPrior.py` | `engine.conductor.NeuralGridPrior` | `316` | `12` | `C120` | `120` | `7` | `2` | `3` / `9` |
+| `engine/conductor/GridGateRules.py` | `engine.conductor.GridGateRules` | `407` | `15` | `C157` | `197` | `6` | `0` | `1` / `28` |
+| `engine/conductor/GridViterbiDP.py` | `engine.conductor.GridViterbiDP` | `530` | `15` | `C157` | `259` | `3` | `0` | `4` / `19` |
+| `engine/conductor/NeuralGridPrior.py` | `engine.conductor.NeuralGridPrior` | `332` | `14` | `C120` | `124` | `7` | `2` | `3` / `9` |
 | `engine/conductor/__init__.py` | `engine.conductor` | `49` | `0` | `C17` | `22` | `0` | `0` | `0` / `0` |
 
 ### `engine/conductor/GridGateRules.py`
@@ -160,28 +162,28 @@ flowchart LR
 | `_bucketRawBeatOnsets` | internal | `L72` | `7` | `(notes, tempoBpm, nBeats, bts) -> list[dict[int, list[tuple[float, int, float]]]]` | Bucket note onsets into `[0, nBeats)` per `voice` in beat units, skipping out-of-range anacrusis/tail. |
 | `_selectDominantBeatAttacks` | internal | `L91` | `3` | `(voiceBuckets) -> list[float]` | Cluster each voice independently and return the densest voice's attacks for this beat. |
 | `alignNoteOnsetsWithCardPriors` | **public** | `L99` | `12` | `(normalNotes, cardPriors, quarterBts, tempoBpm, secPerBeat, useDynamic, beatsPerMeasure, sca...` | - |
-| `_barNumberForBeatIndex` | internal | `L126` | `1` | `(bIdx, beatsPerMeasure, downbeatBeatIndices) -> int` | - |
-| `_extractChordAtomicBeatAttacks` | internal | `L133` | `15` | `(notes, tempoBpm, nBeats, bts, barNodeChordCardPriors, beatsPerMeasure, downbeatBeatIndices)...` | Extract per-beat dominant-voice attack positions on canonical chord-atomic clusters. |
-| `_computeBeatMedianDts` | internal | `L175` | `5` | `(beatAttacks) -> list[float]` | - |
-| `_isCleanBinary16thBeat` | internal | `L187` | `3` | `(att) -> bool` | - |
-| `_hasBinaryNeighborContext` | internal | `L194` | `5` | `(bi, beatAttacks) -> tuple[bool, bool]` | - |
-| `_trimLateAnticipationForTriplet` | internal | `L201` | `6` | `(att) -> list[float]` | - |
-| `_isBinaryAlignedTriple` | internal | `L211` | `4` | `(att) -> bool` | - |
-| `_isBriskIsolatedTriplet3` | internal | `L217` | `6` | `(f0, loD, span, ratio, anyBinNbr, att) -> bool` | - |
-| `_isShiftInvariantTriplet3` | internal | `L223` | `11` | `(att, anyBinNbr) -> bool` | - |
-| `_isContextualTriplet2` | internal | `L242` | `14` | `(att, bothBinNbr, hasTripletNbr) -> bool` | - |
-| `_isCompactSextupletCell` | internal | `L258` | `10` | `(att) -> bool` | - |
-| `_detectClearTripletBeats` | internal | `L272` | `10` | `(beatAttacks) -> list[bool]` | Shift-invariant relative-IOI triple-subdivision (`1/12`) detector with neighbor-binary guard. |
-| `_neighborDensityFlags` | internal | `L288` | `7` | `(bIdx, nAttacks) -> tuple[bool, bool]` | - |
-| `_computeBeatDurationsAndMedian` | internal | `L299` | `13` | `(nBeats, tempoBpm, beatTimesSec) -> tuple[list[float], float]` | - |
-| `_localMedianBeatDur` | internal | `L329` | `3` | `(beatDurs, bIdx, fallback) -> float` | Compute local 5-beat window median duration so multi-tempo Adagio sections stay tempo-relative. |
-| `_hasBothDenseNeighbors` | internal | `L341` | `4` | `(bIdx, nAttacks, minCnt) -> bool` | - |
-| `_hasAnyDenseNeighbor` | internal | `L345` | `4` | `(bIdx, nAttacks, minCnt) -> bool` | - |
-| `_isMetronomic32ndAttacks` | internal | `L349` | `3` | `(attacks) -> bool` | - |
-| `_isCleanAlternating32nd` | internal | `L356` | `8` | `(cnt, mdt, attacks) -> bool` | - |
-| `_isSextupletCtx32ndCandidate` | internal | `L364` | `9` | `(bIdx, cnt, mdt, nAttacks, attacks) -> bool` | - |
-| `_isGenuine32ndBeat` | internal | `L375` | `8` | `(bIdx, cnt, mdt, nAttacks, beatDurs, medianSpb, inSextupletCtx, pop124, attacks) -> bool` | - |
-| `_isBinary16thWithGrace` | internal | `L395` | `9` | `(attacks) -> bool` | Detect a crisp 4-sixteenth beat carrying 1 extra short grace/ornament attack (cnt == 5). |
+| `_barNumberForBeatIndex` | internal | `L129` | `1` | `(bIdx, beatsPerMeasure, downbeatBeatIndices) -> int` | - |
+| `_extractChordAtomicBeatAttacks` | internal | `L136` | `15` | `(notes, tempoBpm, nBeats, bts, barNodeChordCardPriors, beatsPerMeasure, downbeatBeatIndices,...` | Extract per-beat dominant-voice attack positions on canonical chord-atomic clusters. |
+| `_computeBeatMedianDts` | internal | `L179` | `5` | `(beatAttacks) -> list[float]` | - |
+| `_isCleanBinary16thBeat` | internal | `L191` | `3` | `(att) -> bool` | - |
+| `_hasBinaryNeighborContext` | internal | `L198` | `5` | `(bi, beatAttacks) -> tuple[bool, bool]` | - |
+| `_trimLateAnticipationForTriplet` | internal | `L205` | `6` | `(att) -> list[float]` | - |
+| `_isBinaryAlignedTriple` | internal | `L215` | `4` | `(att) -> bool` | - |
+| `_isBriskIsolatedTriplet3` | internal | `L221` | `6` | `(f0, loD, span, ratio, anyBinNbr, att) -> bool` | - |
+| `_isShiftInvariantTriplet3` | internal | `L227` | `11` | `(att, anyBinNbr) -> bool` | - |
+| `_isContextualTriplet2` | internal | `L246` | `14` | `(att, bothBinNbr, hasTripletNbr) -> bool` | - |
+| `_isCompactSextupletCell` | internal | `L262` | `10` | `(att) -> bool` | - |
+| `_detectClearTripletBeats` | internal | `L276` | `10` | `(beatAttacks) -> list[bool]` | Shift-invariant relative-IOI triple-subdivision (`1/12`) detector with neighbor-binary guard. |
+| `_neighborDensityFlags` | internal | `L292` | `7` | `(bIdx, nAttacks) -> tuple[bool, bool]` | - |
+| `_computeBeatDurationsAndMedian` | internal | `L303` | `13` | `(nBeats, tempoBpm, beatTimesSec) -> tuple[list[float], float]` | - |
+| `_localMedianBeatDur` | internal | `L333` | `3` | `(beatDurs, bIdx, fallback) -> float` | Compute local 5-beat window median duration so multi-tempo Adagio sections stay tempo-relative. |
+| `_hasBothDenseNeighbors` | internal | `L345` | `4` | `(bIdx, nAttacks, minCnt) -> bool` | - |
+| `_hasAnyDenseNeighbor` | internal | `L349` | `4` | `(bIdx, nAttacks, minCnt) -> bool` | - |
+| `_isMetronomic32ndAttacks` | internal | `L353` | `3` | `(attacks) -> bool` | - |
+| `_isCleanAlternating32nd` | internal | `L360` | `8` | `(cnt, mdt, attacks) -> bool` | - |
+| `_isSextupletCtx32ndCandidate` | internal | `L368` | `9` | `(bIdx, cnt, mdt, nAttacks, attacks) -> bool` | - |
+| `_isGenuine32ndBeat` | internal | `L379` | `8` | `(bIdx, cnt, mdt, nAttacks, beatDurs, medianSpb, inSextupletCtx, pop124, attacks) -> bool` | - |
+| `_isBinary16thWithGrace` | internal | `L399` | `9` | `(attacks) -> bool` | Detect a crisp 4-sixteenth beat carrying 1 extra short grace/ornament attack (cnt == 5). |
 
 ### `engine/conductor/GridViterbiDP.py`
 
@@ -189,35 +191,37 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_CROSS_HAND_SYNC_BONUS` | `L37` | `-0.028` |
-| `_CROSS_HAND_SYNC_MIN_RHO` | `L38` | `0.65` |
-| `_CROSS_HAND_SYNC_TOL_FRAC` | `L39` | `0.22` |
+| `_CROSS_HAND_SYNC_BONUS` | `L38` | `-0.028` |
+| `_CROSS_HAND_SYNC_MIN_RHO` | `L39` | `0.65` |
+| `_CROSS_HAND_SYNC_TOL_FRAC` | `L40` | `0.22` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_matchesTupletSyncMargins` | internal | `L42` | `7` | `(attacks, pGrid, meanErrP, meanErr16) -> bool` | - |
-| `_hasExclusiveTupletSync` | internal | `L53` | `11` | `(attacks, pGrid, tol) -> bool` | - |
-| `_crossHandPartnerThreshold` | internal | `L69` | `4` | `(pGrid, nAttacks) -> tuple[int, float, float]` | - |
-| `_computeCrossHandSyncBonus` | internal | `L76` | `13` | `(bIdx, gName, attacks, partnerBeatGrids, partnerBeatAttacks) -> tuple[float, bool]` | Bilateral cross-hand subdivision synchrony prior (0.0 on true 3:4 / 2:3 / 6:4 polyrhythms). |
-| `_gateSextupletPenalty` | internal | `L100` | `13` | `(cnt, isGenuine32nd, nbrDense, bothNbrDense, basePen, isGrace16th, partnerSyncActive, isComp...` | - |
-| `_gateGridBasePenalty` | internal | `L123` | `14` | `(gName, cnt, isGenuine32nd, nbrDense, bothNbrDense, isTriplet, isGrace16th, partnerSyncActiv...` | Strict density + cadence gating separating 1/32, 1/24 sextuplets, 1/12 triplets, and 1/16. |
-| `_resolveMeasureNumber` | internal | `L154` | `5` | `(bIdx, beatsPerMeasure, attacks, downbeatBeatIndices) -> int` | Map beat index to 1-based measure number supporting fractional /8 meters and anacrusis. |
-| `_computePopulisGridBonus` | internal | `L170` | `12` | `(bIdx, gName, cnt, isGenuine32nd, isTriplet, populisPreferredGrids, beatsPerMeasure, attacks...` | Per-staff compatibility guard preventing RH sextuplets from forcing 1/24 onto sparse LH beats. |
-| `_isPopulisSextupletBar` | internal | `L198` | `6` | `(populisPreferredGrids, mNum) -> bool` | - |
-| `_resolveCrossHandSyncForBeat` | internal | `L207` | `9` | `(bIdx, gName, beatAttacks, nAttacks, isClearTriplet, partnerBeatGrids, partnerBeatAttacks) -...` | - |
-| `_computeBarNodeGridBias` | internal | `L228` | `5` | `(bIdx, gName, barNodeGridPriors, beatsPerMeasure, attacks, downbeatBeatIndices) -> float` | - |
-| `_beatGridEmissionCost` | internal | `L248` | `12` | `(bIdx, gName, beatAttacks, nAttacks, medDts, isClearTriplet, populisPreferredGrids, beatsPer...` | - |
-| `_viterbiTransitionCost` | internal | `L308` | `8` | `(ps, s, g, b, isClearTriplet, switchPen) -> float` | - |
-| `_validateViterbiInputs` | internal | `L321` | `14` | `(nBeats, switchPen, medianSpb, beatsPerMeasure, beatDurs, beatAttacks) -> None` | - |
-| `_runViterbiGridDp` | internal | `L339` | `15` | `(nBeats, beatAttacks, nAttacks, medDts, isClearTriplet, switchPen, populisPreferredGrids, be...` | - |
-| `extractBeatAttackGrid` | **public** | `L388` | `2` | `(notes, tempoBpm, totalBeats, beatTimesSec, barNodeChordCardPriors, beatsPerMeasure, downbea...` | Extract per-beat dominant-voice chord-atomic fractional onset attacks for DP and cross-hand sync. |
-| `selectOptimalBeatGridsDp` | **public** | `L406` | `4` | `(notes, tempoBpm, totalBeats, cfg, beatTimesSec, populisPreferredGrids, beatsPerMeasure, div...` | Per-staff deterministic Viterbi DP beat-grid selector with optional bilateral cross-hand sync. |
+| `_matchesTupletSyncMargins` | internal | `L43` | `7` | `(attacks, pGrid, meanErrP, meanErr16) -> bool` | - |
+| `_hasExclusiveTupletSync` | internal | `L54` | `11` | `(attacks, pGrid, tol) -> bool` | - |
+| `_crossHandPartnerThreshold` | internal | `L70` | `4` | `(pGrid, nAttacks) -> tuple[int, float, float]` | - |
+| `_computeCrossHandSyncBonus` | internal | `L77` | `13` | `(bIdx, gName, attacks, partnerBeatGrids, partnerBeatAttacks) -> tuple[float, bool]` | Bilateral cross-hand subdivision synchrony prior (0.0 on true 3:4 / 2:3 / 6:4 polyrhythms). |
+| `_gateSextupletPenalty` | internal | `L101` | `13` | `(cnt, isGenuine32nd, nbrDense, bothNbrDense, basePen, isGrace16th, partnerSyncActive, isComp...` | - |
+| `_gateGridBasePenalty` | internal | `L124` | `14` | `(gName, cnt, isGenuine32nd, nbrDense, bothNbrDense, isTriplet, isGrace16th, partnerSyncActiv...` | Strict density + cadence gating separating 1/32, 1/24 sextuplets, 1/12 triplets, and 1/16. |
+| `_resolveMeasureNumber` | internal | `L155` | `5` | `(bIdx, beatsPerMeasure, attacks, downbeatBeatIndices) -> int` | Map beat index to 1-based measure number supporting fractional /8 meters and anacrusis. |
+| `_isStaffCompatibleGrid` | internal | `L171` | `6` | `(gName, cnt, isGenuine32nd, isTriplet) -> bool` | - |
+| `_computePopulisGridBonus` | internal | `L181` | `4` | `(bIdx, gName, cnt, isGenuine32nd, isTriplet, populisPreferredGrids, beatsPerMeasure, attacks...` | Per-staff compatibility guard preventing RH sextuplets from forcing 1/24 onto sparse LH beats. |
+| `_isPopulisSextupletBar` | internal | `L195` | `6` | `(populisPreferredGrids, mNum) -> bool` | - |
+| `_resolveCrossHandSyncForBeat` | internal | `L204` | `9` | `(bIdx, gName, beatAttacks, nAttacks, isClearTriplet, partnerBeatGrids, partnerBeatAttacks) -...` | - |
+| `_computeBarNodeGridBias` | internal | `L225` | `9` | `(bIdx, gName, cnt, isGenuine32nd, isTriplet, barNodeGridPriors, beatsPerMeasure, attacks, do...` | - |
+| `_combineGridDomainPriors` | internal | `L245` | `4` | `(neuralAdj, barNodeAdj, popBonus) -> tuple[float, float]` | - |
+| `_beatGridEmissionCost` | internal | `L256` | `12` | `(bIdx, gName, beatAttacks, nAttacks, medDts, isClearTriplet, populisPreferredGrids, beatsPer...` | - |
+| `_viterbiTransitionCost` | internal | `L318` | `8` | `(ps, s, g, b, isClearTriplet, switchPen) -> float` | - |
+| `_validateViterbiInputs` | internal | `L331` | `14` | `(nBeats, switchPen, medianSpb, beatsPerMeasure, beatDurs, beatAttacks) -> None` | - |
+| `_runViterbiGridDp` | internal | `L349` | `15` | `(nBeats, beatAttacks, nAttacks, medDts, isClearTriplet, switchPen, populisPreferredGrids, be...` | - |
+| `extractBeatAttackGrid` | **public** | `L398` | `2` | `(notes, tempoBpm, totalBeats, beatTimesSec, barNodeChordCardPriors, beatsPerMeasure, downbea...` | Extract per-beat dominant-voice chord-atomic fractional onset attacks for DP and cross-hand sync. |
+| `selectOptimalBeatGridsDp` | **public** | `L411` | `4` | `(notes, tempoBpm, totalBeats, cfg, beatTimesSec, populisPreferredGrids, beatsPerMeasure, div...` | Per-staff deterministic Viterbi DP beat-grid selector with optional bilateral cross-hand sync. |
 | `resolvePairedHandMap` | **public** | `L438` | `4` | `(instIds) -> dict[str, str]` | - |
 | `precomputeBilateralPartnerGrids` | **public** | `L449` | `2` | `(normalNotesByInst, pairMap, tempoBpm, totalBeats, cfg, beatTimesSec, populisPreferredGrids,...` | - |
-| `_snapBeatPosToGrid` | internal | `L480` | `7` | `(beatPos, beatGrids, beatsPerMeasure, isRunNote, clampEof, divisionsPerQuarter) -> tuple[int...` | - |
-| `_snapDivToOwnBeatGrid` | internal | `L514` | `5` | `(absDiv, beatGrids, clampEof, divisionsPerQuarter) -> tuple[int, GridName]` | Guarantee `absDiv` lies strictly on the grid step of the beat it inhabits. |
+| `_snapBeatPosToGrid` | internal | `L475` | `7` | `(beatPos, beatGrids, beatsPerMeasure, isRunNote, clampEof, divisionsPerQuarter) -> tuple[int...` | - |
+| `_snapDivToOwnBeatGrid` | internal | `L509` | `5` | `(absDiv, beatGrids, clampEof, divisionsPerQuarter) -> tuple[int, GridName]` | Guarantee `absDiv` lies strictly on the grid step of the beat it inhabits. |
 
 ### `engine/conductor/NeuralGridPrior.py`
 
@@ -227,17 +231,17 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `DEFAULT_GRID_PRIOR_MODEL_PATH` | `L14` | `DATA_DIR / 'models' / 'edge_heads' / 'grid_subdiv_tcn_v3.npz'` |
-| `GRID_PRIOR_FEATURE_DIM` | `L15` | `24` |
-| `GRID_PRIOR_DILATIONS` | `L16` | `(1, 2, 4, 8, 16)` |
-| `GRID_PRIOR_CLASSES` | `L17` | `('1/16', '1/12', '1/24', '1/32')` |
-| `_GRID_PRIOR_NUM_CLASSES` | `L18` | `4` |
-| `_GRID_PRIOR_STEPS` | `L19` | `(6, 8, 4, 3)` |
-| `_GRID_WEIGHT_CACHE` | `L44` | `{}` |
+| `DEFAULT_GRID_PRIOR_MODEL_PATH` | `L15` | `DATA_DIR / 'models' / 'edge_heads' / 'grid_subdiv_tcn_v3.npz'` |
+| `GRID_PRIOR_FEATURE_DIM` | `L16` | `24` |
+| `GRID_PRIOR_DILATIONS` | `L17` | `(1, 2, 4, 8, 16)` |
+| `GRID_PRIOR_CLASSES` | `L18` | `('1/16', '1/12', '1/24', '1/32')` |
+| `_GRID_PRIOR_NUM_CLASSES` | `L19` | `4` |
+| `_GRID_PRIOR_STEPS` | `L20` | `(6, 8, 4, 3)` |
+| `_GRID_WEIGHT_CACHE` | `L46` | `{}` |
 
 #### Classes & Complete Data Contracts
 
-##### `GridTcnBlockWeights` (`L23`)
+##### `GridTcnBlockWeights` (`L24`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -249,7 +253,7 @@ flowchart LR
 | `pwWeightT` | `np.ndarray` | `-` |
 | `pwBias` | `np.ndarray` | `-` |
 
-##### `DilatedTcnGridWeights` (`L34`)
+##### `DilatedTcnGridWeights` (`L35`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -260,23 +264,24 @@ flowchart LR
 | `headBias` | `np.ndarray` | `-` |
 | `temperature` | `float` | `-` |
 | `defaultLambda` | `float` | `-` |
+| `logClassPriors` | `np.ndarray \| None` | `None` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_fillVectorizedSnapAndTuplets` | internal | `L47` | `4` | `(feats, bIds, flat, invCnt, nBeats) -> None` | - |
-| `_fillBeatIntervalStats` | internal | `L73` | `9` | `(feats, beatAttacks) -> tuple[list[int], list[float]]` | - |
-| `extractBeatGridFeatures` | **public** | `L96` | `7` | `(beatAttacks, beatDurs, medianSpb) -> np.ndarray` | Extract 24-D tempo-aware subdivision features `[B, 24]` for a beat sequence. |
-| `_forwardGridTcn` | internal | `L131` | `3` | `(feats, w) -> np.ndarray` | - |
-| `_requireTensor` | internal | `L155` | `4` | `(tensors, key, expectedNdim) -> np.ndarray` | - |
-| `_parsePosMeta` | internal | `L164` | `3` | `(meta, key, defaultVal, minVal) -> float` | - |
-| `_loadGridBlocks` | internal | `L171` | `2` | `(tensors, dilations) -> tuple[GridTcnBlockWeights, ...]` | - |
-| `_readGridPayload` | internal | `L192` | `9` | `(path) -> tuple[dict[str, np.ndarray], dict[str, str]]` | - |
-| `loadNeuralGridPrior` | **public** | `L215` | `9` | `(modelPath) -> DilatedTcnGridWeights \| None` | Load cached folded-BN Beat-Subdivision TCN weights (.npz or .safetensors); None disables, fail loud on corruption. |
-| `_beatPhaseErr` | internal | `L254` | `2` | `(att, subdiv) -> float` | - |
-| `_clampPrestissimoSpilloverBias` | internal | `L258` | `12` | `(out, beatAttacks, beatDurs) -> None` | - |
-| `predictBeatGridPotentials` | **public** | `L278` | `6` | `(beatAttacks, beatDurs, medianSpb, *, weights, modelPath) -> np.ndarray \| None` | Return bounded per-beat unary cost adjustments `[B, 4]` for `("1/16","1/12","1/24","1/32")` or None. |
+| `_fillVectorizedSnapAndTuplets` | internal | `L49` | `4` | `(feats, bIds, flat, invCnt, nBeats) -> None` | - |
+| `_fillBeatIntervalStats` | internal | `L75` | `9` | `(feats, beatAttacks) -> tuple[list[int], list[float]]` | - |
+| `extractBeatGridFeatures` | **public** | `L98` | `7` | `(beatAttacks, beatDurs, medianSpb) -> np.ndarray` | Extract 24-D tempo-aware subdivision features `[B, 24]` for a beat sequence. |
+| `_forwardGridTcn` | internal | `L133` | `3` | `(feats, w) -> np.ndarray` | - |
+| `_requireTensor` | internal | `L157` | `4` | `(tensors, key, expectedNdim) -> np.ndarray` | - |
+| `_parsePosMeta` | internal | `L166` | `3` | `(meta, key, defaultVal, minVal) -> float` | - |
+| `_loadGridBlocks` | internal | `L173` | `2` | `(tensors, dilations) -> tuple[GridTcnBlockWeights, ...]` | - |
+| `_readGridPayload` | internal | `L194` | `11` | `(path) -> tuple[dict[str, np.ndarray], dict[str, str]]` | - |
+| `loadNeuralGridPrior` | **public** | `L219` | `14` | `(modelPath) -> DilatedTcnGridWeights \| None` | Load cached folded-BN Beat-Subdivision TCN weights (.npz or .safetensors); None disables, fail loud on corruption. |
+| `_beatPhaseErr` | internal | `L266` | `2` | `(att, subdiv) -> float` | - |
+| `_clampPrestissimoSpilloverBias` | internal | `L270` | `14` | `(out, beatAttacks, beatDurs) -> None` | - |
+| `predictBeatGridPotentials` | **public** | `L292` | `7` | `(beatAttacks, beatDurs, medianSpb, *, weights, modelPath) -> np.ndarray \| None` | Return bounded per-beat unary cost adjustments `[B, 4]` for `("1/16","1/12","1/24","1/32")` or None. |
 
 ### `engine/conductor/__init__.py`
 

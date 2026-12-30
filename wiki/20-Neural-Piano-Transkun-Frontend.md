@@ -41,8 +41,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`NeuralPiano.py, TranskunAdapter.py`)
-- **Graphify Community Membership**: `Community 62`, `Community 98`, `Community 174`
-- **Live AST Footprint**: `51` Graphify symbol nodes, `540` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 13`, `Community 62`, `Community 136`, `Community 174`, `Community 196`
+- **Live AST Footprint**: `53` Graphify symbol nodes, `573` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -109,6 +109,7 @@ flowchart LR
 | `tests/test_t5a_transkun_adapter_preflight.py` | `12` |
 | `tests/test_cp4d_w1_p0_safety_and_tuning.py` | `11` |
 | `tests/test_piano_hand_splitter_unit.py` | `10` |
+| `tests/test_w4d2_07_spectral_and_articulation.py` | `9` |
 | `tests/test_wave2_t2_t3_t5a_bugfixes.py` | `8` |
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `6` |
 | `tests/test_cpu_trainer_bugfixes.py` | `5` |
@@ -128,7 +129,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/NeuralPiano.py` | `engine.spectral.NeuralPiano` | `416` | `13` | `C174` | `372` | `8` | `2` | `5` / `17` |
+| `engine/spectral/NeuralPiano.py` | `engine.spectral.NeuralPiano` | `442` | `13` | `C174` | `405` | `8` | `2` | `5` / `19` |
 | `engine/spectral/TranskunAdapter.py` | `engine.spectral.TranskunAdapter` | `350` | `14` | `C62` | `168` | `4` | `2` | `5` / `12` |
 
 ### `engine/spectral/NeuralPiano.py`
@@ -197,12 +198,14 @@ flowchart LR
 | `_rescaleViewNotes` | internal | `L274` | `2` | `(notes, invRatio) -> list[RawPianoNote]` | - |
 | `_rescaleTuningOutputs` | internal | `L282` | `5` | `(notes, pedals, stateTensor, invRatio) -> tuple[list[RawPianoNote], list[PedalSpan]]` | - |
 | `_runTunedRawTranskun` | internal | `L296` | `4` | `(audio, sampleRate, device, stateTensor, adapterPath, tuningCents) -> tuple[list[RawPianoNot...` | - |
-| `transcribePianoPhysicsMultiview` | **public** | `L309` | `11` | `(audio, sampleRate, tuningCents, hallRt60Sec, device, enableMultiview, precomputedViews, sta...` | - |
-| `isSoloPianoPreset` | **public** | `L341` | `13` | `(preset) -> bool` | Return True only when the preset represents a single solo acoustic piano (1 or 2 RH/LH staves). |
-| `_clampPedalSpans` | internal | `L360` | `3` | `(pedals, maxDur) -> list[PedalSpan]` | - |
-| `_pedalSpansToEvents` | internal | `L364` | `4` | `(pedals, maxDur) -> list[PedalEvent]` | - |
-| `_buildSingleStaffPianoNotes` | internal | `L369` | `5` | `(rawNotes, singleId, maxDur) -> list[NoteEvent]` | - |
-| `transcribeSoloPianoNeural` | **public** | `L385` | `11` | `(audio, structure, preset, sampleRate, device, prior, stateTensor, adapterPath, tuningCents)...` | Gate 1 Solo Piano Neural AMT Frontend preserving full `StructureMap` timing, 440Hz tuning & pedal events. |
+| `_runDereverbView3` | internal | `L309` | `3` | `(yWork, sampleRate, hallRt60Sec, ratio, device, stateTensor, adapterPath) -> tuple[list[RawP...` | - |
+| `_unpackPrecomputedMultiview` | internal | `L325` | `5` | `(precomputedViews) -> tuple[dict[int, list[RawPianoNote]], list[PedalSpan]]` | - |
+| `transcribePianoPhysicsMultiview` | **public** | `L335` | `13` | `(audio, sampleRate, tuningCents, hallRt60Sec, device, enableMultiview, precomputedViews, sta...` | - |
+| `isSoloPianoPreset` | **public** | `L367` | `13` | `(preset) -> bool` | Return True only when the preset represents a single solo acoustic piano (1 or 2 RH/LH staves). |
+| `_clampPedalSpans` | internal | `L386` | `3` | `(pedals, maxDur) -> list[PedalSpan]` | - |
+| `_pedalSpansToEvents` | internal | `L390` | `4` | `(pedals, maxDur) -> list[PedalEvent]` | - |
+| `_buildSingleStaffPianoNotes` | internal | `L395` | `5` | `(rawNotes, singleId, maxDur) -> list[NoteEvent]` | - |
+| `transcribeSoloPianoNeural` | **public** | `L411` | `11` | `(audio, structure, preset, sampleRate, device, prior, stateTensor, adapterPath, tuningCents)...` | Gate 1 Solo Piano Neural AMT Frontend preserving full `StructureMap` timing, 440Hz tuning & pedal events. |
 
 ### `engine/spectral/TranskunAdapter.py`
 

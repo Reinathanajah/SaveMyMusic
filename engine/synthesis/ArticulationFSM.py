@@ -12,6 +12,7 @@ _PEDALED_INST_TOKENS: tuple[str, ...] = (
     "piano", "pno", "keyboard", "harp", "celesta", "harpsichord", "organ",
 )
 _CHORD_CLUSTER_SEC: float = 0.042
+_MIN_MEASURED_IOI_SEC: float = 0.045
 
 
 def _isPedaledInstrument(instrumentId: str) -> bool:
@@ -59,7 +60,7 @@ def _isPedalSuppressedStaccato(
     cDur: float, cVel: int, ioi: float, effAccentVel: int, underSustain: bool, secPerBeat: float
 ) -> bool:
     """Suppress spurious staccato on pedaled legatissimo unless sharp martellato or crisp detached attack."""
-    if not underSustain or ioi < min(0.22, 0.45 * secPerBeat):
+    if not underSustain or ioi < _MIN_MEASURED_IOI_SEC:
         return False
     isCrisp = (cDur <= 0.10 and cVel >= effAccentVel - 4) or (cDur <= 0.065 and cVel >= effAccentVel - 12)
     return not isCrisp
@@ -120,9 +121,8 @@ def _classifyMeasuredIoi(
         return "none"
     ratio = cDur / ioi
     stacMaxDur = max(0.26, 0.55 * secPerBeat)
-    stacMinIoi = min(0.20, 0.45 * secPerBeat)
     crossAcc = _isCrossHandMelodicAccent(cVel, ioi, cDur, secPerBeat, crossRef)
-    if ratio <= min(0.42, cfg.staccatoRatioMax) and cDur <= stacMaxDur and ioi >= stacMinIoi:
+    if ratio <= min(0.42, cfg.staccatoRatioMax) and cDur <= stacMaxDur and ioi >= _MIN_MEASURED_IOI_SEC:
         if crossAcc and underSustain:
             return "accent"
         if _isPedalSuppressedStaccato(cDur, cVel, ioi, effAccentVel, underSustain, secPerBeat):
@@ -130,7 +130,7 @@ def _classifyMeasuredIoi(
         return _staccatoKind(cDur, cVel, ratio, effAccentVel, secPerBeat, underSustain)
     if crossAcc or _isAccentVelocity(cVel, prevVel, localMedVel, effAccentVel, 16, 14.0, localMadVel=localMadVel):
         return "accent"
-    if cfg.legatoRatioMin <= ratio <= cfg.legatoRatioMax and ioi >= min(0.18, 0.40 * secPerBeat):
+    if cfg.legatoRatioMin <= ratio <= cfg.legatoRatioMax and ioi >= _MIN_MEASURED_IOI_SEC:
         return "legato"
     if (not underSustain) and cfg.tenutoRatioMin <= ratio < cfg.legatoRatioMin and ioi >= max(0.36, 0.85 * secPerBeat):
         return "tenuto"
@@ -158,8 +158,7 @@ def _classifyClusterArticulation(
     maxPhraseIoi: float, cfg: SynthesisConfig, underSustain: bool = False, localMedVel: float | None = None,
     localMadVel: float | None = None, crossRef: tuple[float, float, int, float] | None = None,
 ) -> ArticulationType:
-    fastIoi = min(0.14, 0.28 * secPerBeat)
-    if ioi is not None and ioi < fastIoi:
+    if ioi is not None and ioi < _MIN_MEASURED_IOI_SEC:
         if _isAccentVelocity(cVel, prevVel, localMedVel, effAccentVel, 20, 18.0, localMadVel=localMadVel):
             return "accent"
         return "none"
@@ -193,10 +192,20 @@ def _leadIndex(grp: list[NoteEvent]) -> int:
     return max(range(len(grp)), key=lambda idx: (grp[idx].midiPitch, -grp[idx].onsetSec))
 
 
-def _clusterRawOnsetAndDur(grp: list[NoteEvent], lead: NoteEvent) -> tuple[float, float]:
+def _clusterRawOnsetAndDur(
+    grp: list[NoteEvent],
+    lead: NoteEvent,
+    acousticOffByKey: dict[tuple[str, int, float], float] | None = None,
+) -> tuple[float, float]:
     cOnset = min(float(x.onsetSec) for x in grp)
-    leadDur = _rawDuration(lead)
-    maxDur = max(_rawDuration(x) for x in grp)
+    def _noteDur(x: NoteEvent) -> float:
+        if acousticOffByKey is not None:
+            acOff = acousticOffByKey.get((x.instrumentId, int(x.midiPitch), round(float(x.onsetSec), 4)))
+            if acOff is not None and math.isfinite(acOff) and acOff > float(x.onsetSec) + 1e-4:
+                return max(1e-4, acOff - float(x.onsetSec))
+        return _rawDuration(x)
+    leadDur = _noteDur(lead)
+    maxDur = max(_noteDur(x) for x in grp)
     cDurRaw = leadDur if (maxDur - leadDur >= 0.25 and leadDur <= 0.40 * maxDur) else maxDur
     return cOnset, cDurRaw
 
@@ -206,10 +215,11 @@ def _articulateCluster(
     spans: list[tuple[float, float]], effAccentVel: int, secPerBeat: float, maxPhraseIoi: float,
     cfg: SynthesisConfig, localMedVel: float | None = None, localMadVel: float | None = None,
     crossRef: tuple[float, float, int, float] | None = None,
+    acousticOffByKey: dict[tuple[str, int, float], float] | None = None,
 ) -> tuple[list[NoteEvent], int | None]:
     leadIdx = _leadIndex(grp)
     lead = grp[leadIdx]
-    cOnset, cDurRaw = _clusterRawOnsetAndDur(grp, lead)
+    cOnset, cDurRaw = _clusterRawOnsetAndDur(grp, lead, acousticOffByKey=acousticOffByKey)
     cDur, underSustain = _effectiveClusterDuration(cOnset, cDurRaw, hallPad, spans)
     cVel = max(_rawVelocity(x) for x in grp)
     nxtOnset: float | None = None
@@ -316,7 +326,8 @@ def _articulateStream(
     seq: list[NoteEvent], effAccentVel: int, secPerBeat: float, maxPhraseIoi: float, cfg: SynthesisConfig,
     hallRt60Sec: float = 0.0, sustainSpans: list[tuple[float, float]] | None = None,
     beatTimesSec: list[float] | None = None, otherStaffIdx: tuple[list[float], list[int]] | None = None,
-    pieceP75: float = 80.0,
+    pieceP75: float = 80.0, beatsPerBar: int = 4,
+    acousticOffByKey: dict[tuple[str, int, float], float] | None = None,
 ) -> list[NoteEvent]:
     if not seq:
         return []
@@ -326,6 +337,7 @@ def _articulateStream(
     hallPad = min(0.085, 0.045 * max(0.0, float(hallRt60Sec) - 0.8)) if hallRt60Sec > 0.8 else 0.0
     spans = sustainSpans or []
     useLocalBeats = beatTimesSec is not None and len(beatTimesSec) >= 2
+    bpbF = float(max(1, int(beatsPerBar)))
     prevVel: int | None = None
     artClusters: list[list[NoteEvent]] = []
     localSpbs: list[float] = []
@@ -333,12 +345,13 @@ def _articulateStream(
         nxtGrp = clusters[i + 1] if i + 1 < len(clusters) else None
         localSpb = _localSpbAt(clusterOnsets[i], beatTimesSec, secPerBeat)
         localSpbs.append(localSpb)
-        locMaxIoi = (4.0 * localSpb) if useLocalBeats else maxPhraseIoi
+        locMaxIoi = (bpbF * localSpb) if useLocalBeats else maxPhraseIoi
         localMedVel, localMadVel = _localVelocityStats(clusterVels, i)
         crossRef = _crossHandVelocityRef(clusterOnsets[i], localSpb, otherStaffIdx, pieceP75)
         artGrp, prevVel = _articulateCluster(
             grp, nxtGrp, prevVel, hallPad, spans, effAccentVel, localSpb, locMaxIoi, cfg,
             localMedVel=localMedVel, localMadVel=localMadVel, crossRef=crossRef,
+            acousticOffByKey=acousticOffByKey,
         )
         artClusters.append(artGrp)
     _suppressIsolatedLegatoIslands(artClusters, origArts, clusterOnsets, localSpbs)
@@ -403,13 +416,9 @@ def applyArticulationFsm(
     pedals: list[PedalEvent] | None = None,
     beatTimesSec: list[float] | None = None,
     beatsPerBar: int = 4,
+    acousticOffsetsSec: tuple[float, ...] | list[float] | None = None,
 ) -> list[NoteEvent]:
-    """
-    Two-step Articulation & Voice Assignment FSM (non-mutating, tempo-scaled, instrument-isolated):
-      1. Copy input notes and assign Voice 1/2 via `VoiceAllocator.assignDuplicateTailVoices`.
-      2. Run tempo-scaled 1-step look-ahead per `(instrumentId, voice)` with per-instrument accent
-         thresholds, piano-only causal sustain pedal isolation, and upstream articulation preservation.
-    """
+    """Two-step Articulation & Voice Assignment FSM with continuous duty-ratio IOI >= 45ms and optional T5 acoustic offsets."""
     if not math.isfinite(tempoBpm) or tempoBpm <= 0.0:
         raise ValueError(f"tempoBpm must be finite and > 0, got {tempoBpm!r}")
     if not math.isfinite(hallRt60Sec) or hallRt60Sec < 0.0:
@@ -419,7 +428,14 @@ def applyArticulationFsm(
 
     cfg = synthCfg or SynthesisConfig()
     secPerBeat = 60.0 / max(20.0, float(tempoBpm))
-    maxPhraseIoi = 4.0 * secPerBeat
+    maxPhraseIoi = float(max(1, int(beatsPerBar))) * secPerBeat
+    acousticOffByKey: dict[tuple[str, int, float], float] | None = None
+    if acousticOffsetsSec is not None and len(acousticOffsetsSec) == len(notes):
+        acousticOffByKey = {
+            (n.instrumentId, int(n.midiPitch), round(float(n.onsetSec), 4)): float(acOff)
+            for n, acOff in zip(notes, acousticOffsetsSec)
+            if math.isfinite(float(acOff))
+        }
 
     copied = [n.model_copy() for n in notes]
     voiced = assignDuplicateTailVoices(
@@ -442,6 +458,7 @@ def applyArticulationFsm(
                 seq, accentByInst.get(instId, cfg.accentVelocityMin), secPerBeat, maxPhraseIoi, cfg,
                 hallRt60Sec=float(hallRt60Sec), sustainSpans=instSpans, beatTimesSec=beatTimesSec,
                 otherStaffIdx=otherStaffIdxByInst.get(instId), pieceP75=pieceP75,
+                beatsPerBar=beatsPerBar, acousticOffByKey=acousticOffByKey,
             )
         )
 

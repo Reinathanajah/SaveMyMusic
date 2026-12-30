@@ -6,19 +6,14 @@ from typing import Any
 import numpy as np
 
 from engine.conductor.CadenzaAndGraceHelpers import (
-    GRACE_STAGE_GAP_SEC,
-    _clusterGraceStageIndices,
-    _clusterOrderedIndices as _clusterNoteIndices,
-    _isInsideUniformFastRun,
-    detectFreeCadenzaRuns,
-    detectIsolatedFlourishes,
-    matchDtAcciaccatura,
+    GRACE_STAGE_GAP_SEC, _clusterGraceStageIndices, _clusterOrderedIndices as _clusterNoteIndices,
+    _isInsideUniformFastRun, detectFreeCadenzaRuns, detectIsolatedFlourishes, matchDtAcciaccatura,
 )
 from engine.conductor.NeuralOrnamentPrior import (
-    DEFAULT_ORNAMENT_PRIOR_MODEL_PATH,
-    ornamentStageUnaryBias,
-    predictOrnamentPosteriors,
+    DEFAULT_ORNAMENT_PRIOR_MODEL_PATH, isRegularMetronomicRun, ornamentStageUnaryBias,
+    predictOrnamentPosteriors, resolveOrnamentLogPriors,
 )
+from engine.coupled.DomainFusionContract import evaluate3TierCircuitBreaker
 from engine.Schema import CandidateNoteGraph, NoteEvent, OrnamentEvent
 from engine.structure.BarGridSSOT import buildCanonicalBarWindows
 
@@ -177,33 +172,22 @@ def _nextSamePitchLookup(notes: list[NoteEvent], staffIndices: list[int]) -> dic
     byPitch: dict[int, list[int]] = {}
     for idx in sorted(staffIndices, key=lambda i: notes[i].onsetSec):
         byPitch.setdefault(int(notes[idx].midiPitch), []).append(idx)
-    nxtMap: dict[int, float | None] = {}
-    for idxs in byPitch.values():
-        for k, idx in enumerate(idxs):
-            nxtMap[idx] = float(notes[idxs[k + 1]].onsetSec) if (k + 1 < len(idxs)) else None
-    return nxtMap
+    return {idx: (float(notes[idxs[k + 1]].onsetSec) if (k + 1 < len(idxs)) else None) for idxs in byPitch.values() for k, idx in enumerate(idxs)}
 
 
 def _arpTimeCaps(nPitches: int, span: int, spb: float) -> tuple[float, float]:
     if span >= 14 and nPitches >= 3:
         return min(0.22, 0.39 * spb), min(0.14, 0.26 * spb)
-    if span > 12:
-        return min(0.195, 0.39 * spb), min(0.13, 0.26 * spb)
-    return min(0.14, 0.28 * spb), min(0.095, 0.19 * spb)
+    return (min(0.195, 0.39 * spb), min(0.13, 0.26 * spb)) if span > 12 else (min(0.14, 0.28 * spb), min(0.095, 0.19 * spb))
 
 
-def _passesArpSpanShape(
-    nStages: int, nPitches: int, span: int, direction: str, tRoll: float, minDelta: float, spb: float,
-) -> bool:
+def _passesArpSpanShape(nStages: int, nPitches: int, span: int, direction: str, tRoll: float, minDelta: float, spb: float) -> bool:
     if span > 22 or nStages < 3:
         return False
-    minNarrowRoll = max(0.038, min(0.055, 0.11 * spb))
-    minNarrowStep = max(0.015, min(0.022, 0.044 * spb))
+    minNarrowRoll, minNarrowStep = max(0.038, min(0.055, 0.11 * spb)), max(0.015, min(0.022, 0.044 * spb))
     if span <= 12:
         return nPitches >= 3 and tRoll >= minNarrowRoll and minDelta >= minNarrowStep
-    if direction == "down":
-        return tRoll >= minNarrowRoll
-    return True
+    return tRoll >= minNarrowRoll if direction == "down" else True
 
 
 def _hasIsolatedHighLeak(
@@ -286,11 +270,9 @@ def _validateArpeggiateCandidate(
         return False, 0.0, 0.0
     effOffs = [_effectiveSoundingOffset(notes[i], sustainSpans, nxtSamePitch.get(i)) for i in allIdxs]
     stageOffs = [max(_effectiveSoundingOffset(notes[i], sustainSpans, nxtSamePitch.get(i)) for i in st) for st in chainStages]
-    minOn, maxOn = min(stageOnsets), max(stageOnsets)
-    minEffOff, maxEffOff = min(effOffs), max(effOffs)
-    if not _passesArpHoldContinuity(span, tRoll, stageOnsets, stageOffs, minOn, maxOn, minEffOff, maxEffOff, spb):
+    if not _passesArpHoldContinuity(span, tRoll, stageOnsets, stageOffs, min(stageOnsets), max(stageOnsets), min(effOffs), max(effOffs), spb):
         return False, 0.0, 0.0
-    return True, minOn, maxEffOff
+    return True, min(stageOnsets), max(effOffs)
 
 
 def _canAppendArpStage(
@@ -327,7 +309,7 @@ def _extendMonotonicRoll(
 def _barNodeOrnamentBias(graph: CandidateNoteGraph, barNum: int, kind: str) -> float:
     priors = getattr(graph, "barNodePriors", None)
     barMap = getattr(priors, "ornamentBiases", {}).get(barNum) if priors is not None else None
-    return max(-0.35, min(0.35, float(barMap[kind]))) if (barMap and kind in barMap) else 0.0
+    return max(0.0, min(0.35, float(barMap[kind]))) if (barMap and kind in barMap) else 0.0
 
 
 def _buildArpOrnamentEvent(
@@ -348,10 +330,11 @@ def _buildArpOrnamentEvent(
 def _arpRejectedByPriors(
     graph: CandidateNoteGraph, bNum: int, bIoi: float | None,
     stageProbs: np.ndarray | None, k: int, endK: int,
+    logPriors: tuple[float, ...] | None = None,
 ) -> bool:
     if bIoi is None or bIoi > 0.16:
         return False
-    nnBias = (sum(ornamentStageUnaryBias(stageProbs, s, 2) for s in range(k, endK + 1)) / float(endK - k + 1)) if stageProbs is not None else 0.0
+    nnBias = (sum(ornamentStageUnaryBias(stageProbs, s, 2, logClassPriors=logPriors) for s in range(k, endK + 1)) / float(endK - k + 1)) if stageProbs is not None else 0.0
     return (nnBias + _barNodeOrnamentBias(graph, bNum, "arpeggiate")) <= -0.32
 
 
@@ -360,6 +343,7 @@ def _tryMatchArpAtStage(
     bounds: list[tuple[int, float, float]], barMedIoi: dict[int, float],
     sustainSpans: list[tuple[float, float]], nxtSame: dict[int, float | None],
     fallbackSpb: float, arpSeq: int, stageProbs: np.ndarray | None = None,
+    logPriors: tuple[float, ...] | None = None,
 ) -> tuple[OrnamentEvent, int] | None:
     tStage = min(float(graph.notes[i].onsetSec) for i in stages[k])
     spb = _localSpb(tStage, graph.beatTimesSec, fallbackSpb)
@@ -371,7 +355,7 @@ def _tryMatchArpAtStage(
         tNext = min(float(graph.notes[i].onsetSec) for i in stages[endK + 1]) if (endK + 1 < len(stages)) else None
         bNum, bIoi = _barForTime(tStage, bounds), barMedIoi.get(_barForTime(tStage, bounds))
         ok, minOn, maxEffOff = _validateArpeggiateCandidate(graph.notes, chain, direction, tNext, bIoi, sustainSpans, nxtSame, spb)
-        if ok and not _arpRejectedByPriors(graph, bNum, bIoi, stageProbs, k, endK):
+        if ok and not _arpRejectedByPriors(graph, bNum, bIoi, stageProbs, k, endK, logPriors=logPriors):
             return _buildArpOrnamentEvent(graph, instId, chain, direction, minOn, maxEffOff, bNum, arpSeq), endK
     return None
 
@@ -385,10 +369,11 @@ def _detectStaffArpeggiates(
     if len(stages) < 2:
         return [], set(), seqStart
     stageProbs = predictOrnamentPosteriors(graph.notes, stages, graph.beatTimesSec, bounds, fallbackSpb, modelPath=ornamentPriorPath) if (ornamentPriorPath is not None and len(stages) >= 4) else None
+    logPriors = resolveOrnamentLogPriors(ornamentPriorPath) if stageProbs is not None else None
     barMedIoi, nxtSame = _barMedianClusterIoi(graph.notes, stages, bounds), _nextSamePitchLookup(graph.notes, idxs)
     out, claimed, arpSeq, k = [], set(), seqStart, 0
     while k + 1 < len(stages):
-        hit = _tryMatchArpAtStage(graph, instId, stages, k, bounds, barMedIoi, sustainSpans, nxtSame, fallbackSpb, arpSeq, stageProbs)
+        hit = _tryMatchArpAtStage(graph, instId, stages, k, bounds, barMedIoi, sustainSpans, nxtSame, fallbackSpb, arpSeq, stageProbs, logPriors)
         if hit is None:
             k += 1
             continue
@@ -448,49 +433,72 @@ def _tryBoundedGraceRescue(
     return ("acciaccatura" if slash else "appoggiatura"), slash, min(stepTargets, key=lambda hp: abs(hp - gP))
 
 
+def _graceCircuitTripped(bNum: int, barGraceCount: dict[int, int], barStageCount: dict[int, int]) -> bool:
+    tot = barStageCount.get(bNum, 0)
+    if tot < 5:
+        return False
+    tripped, _ = evaluate3TierCircuitBreaker(barGraceFrac=float(barGraceCount.get(bNum, 0) + 1) / float(tot))
+    return tripped
+
+
+def _buildGraceEvent(gNote: NoteEvent, gIdx: int, instId: str, oType: str, slash: bool, hostPitch: int, hOn: float, bNum: int, gSeq: int) -> OrnamentEvent:
+    return OrnamentEvent(
+        ornamentId=f"orn_grc_{gSeq}", ornamentType=oType, instrumentId=instId, voice=int(gNote.voice),
+        startSec=round(float(gNote.onsetSec), 4), endSec=round(max(float(gNote.onsetSec) + 0.02, hOn), 4),
+        anchorOnsetSec=round(hOn, 4), memberNoteIndices=(gIdx,), memberPitches=(int(gNote.midiPitch),),
+        slash=slash, auxPitch=hostPitch, realizedNoteCount=1, barNumber=bNum,
+    )
+
+
+def _evalGraceCandidate(
+    graph: CandidateNoteGraph, gIdx: int, hNotes: list[NoteEvent], stageOnsets: list[float],
+    k: int, bNum: int, spb: float, barMedIoi: dict[int, float],
+    stageProbs: np.ndarray | None, logPriors: tuple[float, ...] | None,
+) -> tuple[str, bool, int] | None:
+    gBias = max(-0.35, min(0.35, ornamentStageUnaryBias(stageProbs, k, 1, logClassPriors=logPriors) + _barNodeOrnamentBias(graph, bNum, "acciaccatura")))
+    res = matchDtAcciaccatura(graph.notes[gIdx], hNotes, stageOnsets, k, spb, barMedIoi.get(bNum))
+    if res is not None and abs(res[2] - int(graph.notes[gIdx].midiPitch)) <= 2 and gBias <= -0.32:
+        return None
+    return res if res is not None else _tryBoundedGraceRescue(graph.notes[gIdx], hNotes, stageOnsets, k, spb, gBias)
+
+
+def _countStagesPerBar(stageOnsets: list[float], bounds: list[tuple[int, float, float]]) -> dict[int, int]:
+    counts: dict[int, int] = {}
+    for tOn in stageOnsets:
+        bn = _barForTime(tOn, bounds)
+        counts[bn] = counts.get(bn, 0) + 1
+    return counts
+
+
 def _detectStaffGraces(
-    graph: CandidateNoteGraph, instId: str, idxs: list[int],
-    bounds: list[tuple[int, float, float]], firstBarStart: float, fallbackSpb: float, seqStart: int,
-    ornamentPriorPath: Path | None = DEFAULT_ORNAMENT_PRIOR_MODEL_PATH,
+    graph: CandidateNoteGraph, instId: str, idxs: list[int], bounds: list[tuple[int, float, float]],
+    firstBarStart: float, fallbackSpb: float, seqStart: int, ornamentPriorPath: Path | None = DEFAULT_ORNAMENT_PRIOR_MODEL_PATH,
 ) -> tuple[list[OrnamentEvent], set[int], int]:
     stages = _clusterGraceStageIndices(graph.notes, idxs, GRACE_STAGE_GAP_SEC)
     if len(stages) < 2:
         return [], set(), seqStart
-    stageProbs = (
-        predictOrnamentPosteriors(graph.notes, stages, graph.beatTimesSec, bounds, fallbackSpb, modelPath=ornamentPriorPath)
-        if (ornamentPriorPath is not None and len(stages) >= 4) else None
-    )
-    barMedIoi = _barMedianClusterIoi(graph.notes, stages, bounds)
-    stageOnsets = [min(float(graph.notes[i].onsetSec) for i in st) for st in stages]
+    stageProbs = predictOrnamentPosteriors(graph.notes, stages, graph.beatTimesSec, bounds, fallbackSpb, modelPath=ornamentPriorPath) if (ornamentPriorPath is not None and len(stages) >= 4) else None
+    logPriors = resolveOrnamentLogPriors(ornamentPriorPath) if stageProbs is not None else None
+    barMedIoi, stageOnsets = _barMedianClusterIoi(graph.notes, stages, bounds), [min(float(graph.notes[i].onsetSec) for i in st) for st in stages]
+    barStageCount, barGraceCount = _countStagesPerBar(stageOnsets, bounds), {}
     out, claimed, gSeq, k = [], set(), seqStart, 0
     while k + 1 < len(stages):
-        if len(stages[k]) != 1:
+        if len(stages[k]) != 1 or stageOnsets[k + 1] <= firstBarStart + 0.08:
             k += 1
             continue
         gIdx, hNotes, hOn = stages[k][0], [graph.notes[i] for i in stages[k + 1]], stageOnsets[k + 1]
-        if hOn <= firstBarStart + 0.08:
+        bNum, spb = _barForTime(hOn, bounds), _localSpb(hOn, graph.beatTimesSec, fallbackSpb)
+        if isRegularMetronomicRun(stageOnsets, k, spb) or _graceCircuitTripped(bNum, barGraceCount, barStageCount):
             k += 1
             continue
-        bNum, spb = _barForTime(hOn, bounds), _localSpb(hOn, graph.beatTimesSec, fallbackSpb)
-        gBias = max(-0.35, min(0.35, ornamentStageUnaryBias(stageProbs, k, 1) + _barNodeOrnamentBias(graph, bNum, "acciaccatura")))
-        res = matchDtAcciaccatura(graph.notes[gIdx], hNotes, stageOnsets, k, spb, barMedIoi.get(bNum))
-        if res is not None and abs(res[2] - int(graph.notes[gIdx].midiPitch)) <= 2 and gBias <= -0.32:
-            res = None
-        elif res is None:
-            res = _tryBoundedGraceRescue(graph.notes[gIdx], hNotes, stageOnsets, k, spb, gBias)
+        res = _evalGraceCandidate(graph, gIdx, hNotes, stageOnsets, k, bNum, spb, barMedIoi, stageProbs, logPriors)
         if res is None:
             k += 1
             continue
-        oType, slash, hostPitch = res
-        gNote = graph.notes[gIdx]
         gSeq += 1
         claimed.add(gIdx)
-        out.append(OrnamentEvent(
-            ornamentId=f"orn_grc_{gSeq}", ornamentType=oType, instrumentId=instId, voice=int(gNote.voice),
-            startSec=round(float(gNote.onsetSec), 4), endSec=round(max(float(gNote.onsetSec) + 0.02, hOn), 4),
-            anchorOnsetSec=round(hOn, 4), memberNoteIndices=(gIdx,), memberPitches=(int(gNote.midiPitch),),
-            slash=slash, auxPitch=hostPitch, realizedNoteCount=1, barNumber=bNum,
-        ))
+        barGraceCount[bNum] = barGraceCount.get(bNum, 0) + 1
+        out.append(_buildGraceEvent(graph.notes[gIdx], gIdx, instId, res[0], res[1], res[2], hOn, bNum, gSeq))
         k += 2
     return out, claimed, gSeq
 

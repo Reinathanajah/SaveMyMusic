@@ -37,8 +37,8 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `2` module(s) (`BusOuterLoop.py, ResidualEvaluator.py`)
-- **Graphify Community Membership**: `Community 46`, `Community 153`, `Community 211`
-- **Live AST Footprint**: `42` Graphify symbol nodes, `536` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 6`, `Community 46`, `Community 78`, `Community 153`
+- **Live AST Footprint**: `44` Graphify symbol nodes, `568` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -54,9 +54,9 @@ flowchart LR
     OW_engine_synthesis_ResidualEvaluator_py["ResidualEvaluator.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (57)"]
-    DN_engine_Config_py["Config.py (29)"]
-    DN_engine_synthesis_BusModels_py["BusModels.py (23)"]
+    DN_engine_Schema_py["Schema.py (59)"]
+    DN_engine_Config_py["Config.py (32)"]
+    DN_engine_synthesis_BusModels_py["BusModels.py (25)"]
     DN_engine_synthesis_BusPhysics_py["BusPhysics.py (13)"]
     DN_engine_ingress_CodecProfile_py["CodecProfile.py (12)"]
     DN_engine_calibration_DeTailStore_py["DeTailStore.py (11)"]
@@ -88,20 +88,21 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `57` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/Config.py` | `29` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `engine/synthesis/BusModels.py` | `23` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
+| `engine/Schema.py` | `59` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Config.py` | `32` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/synthesis/BusModels.py` | `25` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/synthesis/BusPhysics.py` | `13` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/ingress/CodecProfile.py` | `12` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
 | `engine/calibration/DeTailStore.py` | `11` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
-| `engine/ingress/HallReverb.py` | `8` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
-| `engine/spectral/HotSpectralDB.py` | `8` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
+| `engine/synthesis/BusInnerSolver.py` | `11` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
+| `engine/spectral/HotSpectralDB.py` | `10` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
+| `engine/ingress/HallReverb.py` | `9` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
 | `engine/calibration/MuseScoreOracle.py` | `6` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
 | `engine/export/MusicXMLWriter.py` | `6` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/spectral/CQTNMF.py` | `6` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
-| `engine/synthesis/BusInnerSolver.py` | `6` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/structure/BarGridSSOT.py` | `5` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/calibration/DeTailBasis.py` | `4` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
+| `engine/coupled/DomainFusionContract.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/coupled/StateTensor.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/ingress/FFmpegLoader.py` | `3` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
 
@@ -115,14 +116,15 @@ flowchart LR
 | `tests/test_full_e2e_live_cli.py` | `3` |
 | `tests/test_sprint8_tuning_detail_codec.py` | `3` |
 | `tests/test_w1_foundation_and_physics_parity.py` | `3` |
+| `tests/test_w4d2_11_monotonic_bus_and_dag.py` | `3` |
 | `tests/test_synthesis_lazy_exports.py` | `1` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/BusOuterLoop.py` | `engine.synthesis.BusOuterLoop` | `548` | `15` | `C211` | `303` | `0` | `0` | `1` / `21` |
-| `engine/synthesis/ResidualEvaluator.py` | `engine.synthesis.ResidualEvaluator` | `503` | `15` | `C153` | `233` | `3` | `0` | `2` / `16` |
+| `engine/synthesis/BusOuterLoop.py` | `engine.synthesis.BusOuterLoop` | `541` | `14` | `C6` | `335` | `0` | `0` | `1` / `23` |
+| `engine/synthesis/ResidualEvaluator.py` | `engine.synthesis.ResidualEvaluator` | `505` | `15` | `C78` | `233` | `3` | `0` | `2` / `16` |
 
 ### `engine/synthesis/BusOuterLoop.py`
 
@@ -130,28 +132,30 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_sliceTimeWindow` | internal | `L28` | `4` | `(events, bStart, sliceDur) -> list[Any]` | - |
-| `_buildSliceGraph` | internal | `L37` | `14` | `(measNum, bStart, bEnd, bDur, localNotes, baseGraph, preset) -> CandidateNoteGraph` | - |
-| `_renderBarsMusescoreCqt` | internal | `L69` | `6` | `(barSpecs, baseGraph, preset, cqtCfg, codecProfile, synTuningBins, exportCfg, musescorePath,...` | Render selected dirty bars in ONE batched `MuseScore4.exe -j` call -> `{measure: V_ms4_cqt}`. |
-| `_localizeBarNotes` | internal | `L103` | `6` | `(bNotes, bStart, bDur) -> list[NoteEvent]` | - |
-| `_decodeRenderedBarCqt` | internal | `L117` | `5` | `(wavP, nFramesTarget, cqtCfg, codecProfile, synTuningBins, ffmpegPath) -> np.ndarray` | - |
-| `_evaluateMs4CqtWithHallOperator` | internal | `L132` | `10` | `(vObsBar, vMs4Dry, carryVecIn, weights, cqtCfg, hallProfile) -> float` | Evaluate real MuseSounds Core CQT through the exact H_{hall,EQ,codec} transfer operator. |
-| `_collectValidCalPairs` | internal | `L154` | `10` | `(ms4Cqts, surrCqts, nBins) -> tuple[list[np.ndarray], list[np.ndarray]]` | - |
-| `_fitSurrogateCalibrationCurve` | internal | `L175` | `12` | `(ms4Cqts, surrCqts, weights) -> tuple[np.ndarray, float, float]` | Fit energy- & codec-weighted frequency transfer curve `g_cal(f)` aligning DeTailStore to MS4 WAVs. |
-| `_partitionNotesByBar` | internal | `L218` | `10` | `(notes, barBounds) -> tuple[dict[int, list[NoteEvent]], list[NoteEvent]]` | - |
-| `_normalizeBarBounds` | internal | `L238` | `4` | `(barBounds) -> list[tuple[int, float, float]]` | Sort `barBounds` chronologically by `(startSec, measureNumber)` and deduplicate `measureNumber`. |
-| `_runClock1InnerChain` | internal | `L252` | `3` | `(barBounds, barNotesInit, hotDb, multiBasis, cqtCfg, hallProfile, weights, cfg, preset, tplC...` | - |
-| `_runOuterRound2Repass` | internal | `L279` | `6` | `(selected, barNotesInit, barNotesRefined, barTraces, barSolves, carryInByBar, prevNotesInByB...` | - |
-| `_verifyAndCommitOuterBars` | internal | `L305` | `15` | `(selected, ms4ResBefore, ms4AfterCqts, barNotesInit, barNotesRefined, barTraces, carryInByBa...` | - |
-| `_runClock2OuterCheckpoint` | internal | `L345` | `13` | `(graph, barBounds, barNotesInit, barNotesRefined, barTraces, barSolves, carryInByBar, prevNo...` | - |
-| `_meanOrZero` | internal | `L413` | `2` | `(vals, ndigits) -> float` | - |
-| `_isMonotonicHistory` | internal | `L417` | `3` | `(hist) -> bool` | - |
-| `_buildBusReport` | internal | `L421` | `5` | `(orderedTraces, outerRounds, outerChecked, outerRolledBack, surrGapBefore, surrGapAfter) ->...` | - |
-| `_recordFrozenBaselineToStateTensor` | internal | `L456` | `2` | `(stateTensor, barBounds, barSolves, carryInByBar, nBins) -> None` | Commit Pass-1 frozen nuisance map to `StateTensor.busBaseline` with strict Single-Writer SSA. |
-| `_mergeBarNotesDedup` | internal | `L470` | `5` | `(outsideNotes, barBounds, barNotesRefined, barTraces) -> tuple[list[NoteEvent], list[BusBarT...` | - |
-| `_validateBusInputs` | internal | `L486` | `8` | `(graph, hotDb, weights, cfg, preset, normBounds) -> None` | - |
-| `_countNotesByInstrument` | internal | `L500` | `5` | `(allOutNotes, graph, preset) -> dict[str, int]` | - |
-| `runDualClockBus` | **public** | `L512` | `8` | `(graph, hotDb, multiBasis, barBounds, hallProfile, cqtCfg, codecProfile, empiricalWeights, p...` | Full stateless Dual-Clock Von Neumann Single-Bus (`I/2` Inner Fast Bus + Optional Outer MS4 Checkpoint Bus). |
+| `_sliceTimeWindow` | internal | `L31` | `4` | `(events, bStart, sliceDur) -> list[Any]` | - |
+| `_buildSliceGraph` | internal | `L35` | `14` | `(measNum, bStart, bEnd, bDur, localNotes, baseGraph, preset) -> CandidateNoteGraph` | - |
+| `_renderBarsMusescoreCqt` | internal | `L64` | `6` | `(barSpecs, baseGraph, preset, cqtCfg, codecProfile, synTuningBins, exportCfg, musescorePath,...` | Render selected dirty bars in ONE batched `MuseScore4.exe -j` call -> `{measure: V_ms4_cqt}`. |
+| `_localizeBarNotes` | internal | `L92` | `6` | `(bNotes, bStart, bDur) -> list[NoteEvent]` | - |
+| `_decodeRenderedBarCqt` | internal | `L105` | `5` | `(wavP, nFramesTarget, cqtCfg, codecProfile, synTuningBins, ffmpegPath) -> np.ndarray` | - |
+| `_evaluateMs4CqtWithHallOperator` | internal | `L117` | `10` | `(vObsBar, vMs4Dry, carryVecIn, weights, cqtCfg, hallProfile) -> float` | Evaluate real MuseSounds Core CQT through the exact H_{hall,EQ,codec} transfer operator. |
+| `_collectValidCalPairs` | internal | `L137` | `10` | `(ms4Cqts, surrCqts, nBins) -> tuple[list[np.ndarray], list[np.ndarray]]` | - |
+| `_fitSurrogateCalibrationCurve` | internal | `L153` | `12` | `(ms4Cqts, surrCqts, weights) -> tuple[np.ndarray, float, float]` | Fit energy- & codec-weighted frequency transfer curve `g_cal(f)` aligning DeTailStore to MS4 WAVs. |
+| `_partitionNotesByBar` | internal | `L192` | `10` | `(notes, barBounds) -> tuple[dict[int, list[NoteEvent]], list[NoteEvent]]` | - |
+| `_normalizeBarBounds` | internal | `L206` | `4` | `(barBounds) -> list[tuple[int, float, float]]` | Sort `barBounds` chronologically by `(startSec, measureNumber)` and deduplicate `measureNumber`. |
+| `_runClock1InnerChain` | internal | `L220` | `6` | `(barBounds, barNotesInit, hotDb, multiBasis, cqtCfg, hallProfile, weights, cfg, preset, tplC...` | - |
+| `_runOuterRound2Repass` | internal | `L251` | `8` | `(selected, barNotesInit, barNotesRefined, barTraces, barSolves, carryInByBar, prevNotesInByB...` | - |
+| `_rollbackBarTrace` | internal | `L281` | `4` | `(m, barNotesInit, barNotesRefined, barTraces, rBef) -> None` | - |
+| `_evalAfterMs4Res` | internal | `L294` | `8` | `(m, bS, bE, rBef, tr, ms4AfterCqts, barNotesInit, barNotesRefined, carryInByBar, hotDb, weig...` | - |
+| `_verifyAndCommitOuterBars` | internal | `L311` | `9` | `(selected, ms4ResBefore, ms4AfterCqts, barNotesInit, barNotesRefined, barTraces, carryInByBa...` | - |
+| `_runClock2OuterCheckpoint` | internal | `L340` | `13` | `(graph, barBounds, barNotesInit, barNotesRefined, barTraces, barSolves, carryInByBar, prevNo...` | - |
+| `_meanOrZero` | internal | `L408` | `2` | `(vals, ndigits) -> float` | - |
+| `_isMonotonicHistory` | internal | `L412` | `3` | `(hist) -> bool` | - |
+| `_buildBusReport` | internal | `L416` | `5` | `(orderedTraces, outerRounds, outerChecked, outerRolledBack, surrGapBefore, surrGapAfter) ->...` | - |
+| `_recordFrozenBaselineToStateTensor` | internal | `L440` | `7` | `(stateTensor, barBounds, barSolves, carryInByBar, nBins, hotDb, cqtCfg) -> None` | Commit Pass-1 frozen nuisance map to `StateTensor.busBaseline` with strict Single-Writer SSA. |
+| `_mergeBarNotesDedup` | internal | `L460` | `5` | `(outsideNotes, barBounds, barNotesRefined, barTraces) -> tuple[list[NoteEvent], list[BusBarT...` | - |
+| `_validateBusInputs` | internal | `L476` | `8` | `(graph, hotDb, weights, cfg, preset, normBounds) -> None` | - |
+| `_countNotesByInstrument` | internal | `L490` | `5` | `(allOutNotes, graph, preset) -> dict[str, int]` | - |
+| `runDualClockBus` | **public** | `L502` | `12` | `(graph, hotDb, multiBasis, barBounds, hallProfile, cqtCfg, codecProfile, empiricalWeights, p...` | Full stateless Dual-Clock Von Neumann Single-Bus (`I/2` Inner Fast Bus + Optional Outer MS4 Checkpoint Bus). |
 
 ### `engine/synthesis/ResidualEvaluator.py`
 
@@ -178,13 +182,13 @@ flowchart LR
 | `evaluateDirtySlicesMusescore` | **public** | `L211` | `14` | `(dirtySlices, fullAudio, sampleRate, baseGraph, preset, cqtCfg, exportCfg, store, runId, mus...` | Render `dirtySlices` in one batched MuseScore 4 CLI call, evaluate phase-invariant CQT residuals against `fullAudio` (including missed-pa... |
 | `_loadEmpiricalWeights` | internal | `L302` | `7` | `(store, preset, codecProfile, cqtCfg) -> np.ndarray \| None` | - |
 | `_effectiveSynTuning` | internal | `L319` | `4` | `(store, preset, synTuningBins) -> float` | - |
-| `_sliceLocalNotes` | internal | `L330` | `5` | `(s) -> list[NoteEvent]` | Shift overlapping notes into slice-local `[0, s.durationSec]` without phantom resurrection. |
-| `_emptySliceResidual` | internal | `L345` | `1` | `(s, fullAudio, sampleRate, cqtCfg, codecProfile, empiricalWeights, obsTuningBins) -> float` | Empty slice hypothesis: compute directly against observed slice without MS4 overhead. |
-| `_shiftIntervalEvents` | internal | `L365` | `5` | `(events, sStart, sDur) -> list` | Clip and shift `[startSec, endSec]` expressive events into `[0, sDur]`. |
-| `_sliceMeasureEvents` | internal | `L379` | `3` | `(events, startMeasure, endMeasure) -> list` | - |
-| `_buildSliceGraph` | internal | `L387` | `11` | `(s, baseGraph, preset, localNotes) -> CandidateNoteGraph` | Build slice-local `CandidateNoteGraph` preserving hairpins, pedals, tempo curves, and local tempo. |
-| `_resolveSliceBarSpans` | internal | `L440` | `10` | `(s, baseGraph) -> list[tuple[int, float, float]]` | Compute rubato-aware `(measureNumber, barStartSec, barEndSec)` spans for `s`. |
-| `_perMeasureResidualBars` | internal | `L467` | `2` | `(s, obsSlice, synSlice, baseGraph, sampleRate, cqtCfg, codecProfile, empW, obsTuningBins, ef...` | Break a rendered slice down into rubato-aware per-measure `ResidualBar` diagnostics. |
+| `_sliceLocalNotes` | internal | `L330` | `6` | `(s) -> list[NoteEvent]` | Shift overlapping notes into slice-local `[0, s.durationSec]` without phantom resurrection. |
+| `_emptySliceResidual` | internal | `L347` | `1` | `(s, fullAudio, sampleRate, cqtCfg, codecProfile, empiricalWeights, obsTuningBins) -> float` | Empty slice hypothesis: compute directly against observed slice without MS4 overhead. |
+| `_shiftIntervalEvents` | internal | `L367` | `5` | `(events, sStart, sDur) -> list` | Clip and shift `[startSec, endSec]` expressive events into `[0, sDur]`. |
+| `_sliceMeasureEvents` | internal | `L381` | `3` | `(events, startMeasure, endMeasure) -> list` | - |
+| `_buildSliceGraph` | internal | `L389` | `11` | `(s, baseGraph, preset, localNotes) -> CandidateNoteGraph` | Build slice-local `CandidateNoteGraph` preserving hairpins, pedals, tempo curves, and local tempo. |
+| `_resolveSliceBarSpans` | internal | `L442` | `10` | `(s, baseGraph) -> list[tuple[int, float, float]]` | Compute rubato-aware `(measureNumber, barStartSec, barEndSec)` spans for `s`. |
+| `_perMeasureResidualBars` | internal | `L469` | `2` | `(s, obsSlice, synSlice, baseGraph, sampleRate, cqtCfg, codecProfile, empW, obsTuningBins, ef...` | Break a rendered slice down into rubato-aware per-measure `ResidualBar` diagnostics. |
 
 ---
 

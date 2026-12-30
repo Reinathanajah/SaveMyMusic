@@ -10,6 +10,7 @@ import zipfile
 import numpy as np
 
 from engine.Config import DATA_DIR
+from engine.coupled.DomainFusionContract import DOMAIN_BUDGETS, calibrateLogitToLlr
 from engine.Schema import NoteEvent
 
 DEFAULT_ORNAMENT_PRIOR_MODEL_PATH: Path = DATA_DIR / "models" / "edge_heads" / "ornament_cadenza_tcn_v1.npz"
@@ -17,6 +18,9 @@ ORNAMENT_PRIOR_FEATURE_DIM: int = 20
 ORNAMENT_PRIOR_DILATIONS: tuple[int, ...] = (1, 2, 4, 8, 16, 32)
 ORNAMENT_PRIOR_CLASSES: tuple[str, ...] = ("normal", "acciaccatura", "arp_roll", "free_cadenza")
 _ORNAMENT_NUM_CLASSES: int = 4
+_DEFAULT_ORNAMENT_LOG_PRIORS: tuple[float, ...] = (
+    math.log(0.990), math.log(0.004), math.log(0.002), math.log(0.004),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +42,7 @@ class DilatedTcnOrnamentWeights:
     headWeightT: np.ndarray
     headBias: np.ndarray
     temperature: float
+    logClassPriors: tuple[float, ...] | None = None
 
 
 _ORNAMENT_WEIGHT_CACHE: dict[tuple[str, int, int], DilatedTcnOrnamentWeights] = {}
@@ -226,11 +231,16 @@ def loadNeuralOrnamentPrior(modelPath: Path | None = None) -> DilatedTcnOrnament
             if stemW.shape[1] != ORNAMENT_PRIOR_FEATURE_DIM or headW.shape[0] != _ORNAMENT_NUM_CLASSES:
                 raise ValueError(f"Bad OrnamentTCN dims: stem={stemW.shape}, head={headW.shape}")
             blocks = _loadOrnamentBlocks(archive, dilations)
+            logPriors: tuple[float, ...] | None = None
+            if "meta_log_class_priors" in archive.files:
+                lpArr = np.asarray(archive["meta_log_class_priors"], dtype=np.float64).reshape(-1)
+                if lpArr.shape == (_ORNAMENT_NUM_CLASSES,) and bool(np.all(np.isfinite(lpArr))):
+                    logPriors = tuple(float(v) for v in lpArr)
     except (OSError, ValueError, zipfile.BadZipFile) as exc:
         raise ValueError(f"Corrupt OrnamentTCN artifact '{path}': {exc}") from exc
     loaded = DilatedTcnOrnamentWeights(
         np.ascontiguousarray(stemW.T), np.ascontiguousarray(stemB), blocks,
-        np.ascontiguousarray(headW.T), np.ascontiguousarray(headB), temp,
+        np.ascontiguousarray(headW.T), np.ascontiguousarray(headB), temp, logPriors,
     )
     _ORNAMENT_WEIGHT_CACHE[cacheKey] = loaded
     return loaded
@@ -251,9 +261,61 @@ def predictOrnamentPosteriors(
     return probs
 
 
-def ornamentStageUnaryBias(probs: np.ndarray | None, stageIdx: int, classIdx: int) -> float:
-    """Bounded unary log-odds adjustment in `[-0.35, +0.35]` (exact 0.0 when probs is None)."""
+def resolveOrnamentLogPriors(modelPath: Path | None = DEFAULT_ORNAMENT_PRIOR_MODEL_PATH) -> tuple[float, ...]:
+    w = loadNeuralOrnamentPrior(modelPath)
+    if w is not None and w.logClassPriors is not None:
+        return w.logClassPriors
+    return _DEFAULT_ORNAMENT_LOG_PRIORS
+
+
+def ornamentStageUnaryBias(
+    probs: np.ndarray | None, stageIdx: int, classIdx: int,
+    *, logClassPriors: Sequence[float] | None = None,
+) -> float:
+    """Bounded pure Bayes-factor unary adjustment in `[-0.35, +0.35]` (exact 0.0 when probs is None)."""
     if probs is None or stageIdx < 0 or stageIdx >= int(probs.shape[0]):
         return 0.0
-    pCls, pNorm = float(np.clip(probs[stageIdx, classIdx], 0.01, 0.99)), float(np.clip(probs[stageIdx, 0], 0.01, 0.99))
-    return float(np.clip(0.12 * math.log(pCls / pNorm), -0.35, 0.35))
+    pCls = float(np.clip(probs[stageIdx, classIdx], 1e-6, 1.0 - 1e-6))
+    pNorm = float(np.clip(probs[stageIdx, 0], 1e-6, 1.0 - 1e-6))
+    priors = logClassPriors if (logClassPriors is not None and len(logClassPriors) == _ORNAMENT_NUM_CLASSES) else _DEFAULT_ORNAMENT_LOG_PRIORS
+    bfLlr = calibrateLogitToLlr(math.log(pCls), math.log(pNorm), 1.0, float(priors[classIdx]), float(priors[0]))
+    return float(np.clip(0.12 * bfLlr, -0.35, 0.35))
+
+
+def isRegularMetronomicRun(stageOnsets: Sequence[float], idx: int, spb: float) -> bool:
+    """Regularity guard: veto acciaccatura inside >=4-note uniform rhythmic runs (`CV(IOI) < 0.18`)."""
+    n = len(stageOnsets)
+    if n < 4 or idx < 0 or idx + 1 >= n:
+        return False
+    fastCap = min(0.18, 0.42 * max(0.15, float(spb)))
+    lo = idx
+    while lo > 0 and (float(stageOnsets[lo]) - float(stageOnsets[lo - 1])) <= fastCap:
+        lo -= 1
+    hi = idx + 1
+    while hi + 1 < n and (float(stageOnsets[hi + 1]) - float(stageOnsets[hi])) <= fastCap:
+        hi += 1
+    if (hi - lo + 1) < 4:
+        return False
+    iois = np.diff(np.asarray(stageOnsets[lo : hi + 1], dtype=np.float64))
+    meanIoi = float(np.mean(iois))
+    if meanIoi <= 1e-4:
+        return False
+    return (float(np.std(iois)) / meanIoi) < 0.18
+
+
+def fuseCadenzaPriorBudget(
+    eh4Prob: float | None = None, bh2Prob: float | None = None, barNodeBias: float = 0.0,
+) -> float:
+    """Unify B-H2 + E-H4 into one Domain-2 cadenza slot (`<= B2`) plus positive-only Domain-3 slot (`<= B3Pos`)."""
+    ornBud = DOMAIN_BUDGETS["ornament"]
+    b2Cap, b3Cap = float(ornBud["B2"]), float(ornBud["B3Pos"])
+    llrs: list[float] = []
+    if eh4Prob is not None:
+        pe = float(np.clip(eh4Prob, 1e-4, 1.0 - 1e-4))
+        llrs.append(math.log(pe / (1.0 - pe)))
+    if bh2Prob is not None:
+        pb = float(np.clip(bh2Prob, 1e-4, 1.0 - 1e-4))
+        llrs.append(math.log(pb / (1.0 - pb)))
+    d2 = max(-b2Cap, min(b2Cap, sum(llrs) / float(len(llrs)))) if llrs else 0.0
+    d3 = max(0.0, min(b3Cap, float(barNodeBias)))
+    return float(d2 + d3)

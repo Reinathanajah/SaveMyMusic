@@ -67,6 +67,7 @@ class NotePosteriorRecord:
     s0Nat: float
     velocityMean: float
     velocityEntropy: float = 0.0
+    s0Cal: float | None = None
 
 
 @dataclass(frozen=True)

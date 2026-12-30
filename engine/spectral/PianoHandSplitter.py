@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from engine.coupled.DomainFusionContract import DOMAIN_BUDGETS
 from engine.Schema import NoteEvent
 from engine.spectral.HandAnatomyCosts import (
     _dominantStreamCost,
@@ -282,12 +283,15 @@ def _barNodeHandPriorCosts(
     entry = barNodeHandPriors.get(barBounds[idx][0])
     if entry is None:
         return None
-    strength, splitPitch = max(-2.5, min(2.5, float(entry[0]))), float(entry[1])
+    hs = DOMAIN_BUDGETS["hand_split"]
+    sqrtM = math.sqrt(float(min(max(1, len(pitches)), int(hs["maxSqrtChord"]))))
+    b3Cap = float(hs["B3Base"]) * sqrtM
+    strength, splitPitch = max(-b3Cap, min(b3Cap, float(entry[0]) * sqrtM * (float(hs["B3Base"]) / 2.5))), float(entry[1])
     if abs(strength) <= 1e-6:
         return None
     nP = float(max(1, len(pitches)))
     return [
-        max(-2.5, min(2.5, -strength * ((sum(1.0 if p <= splitPitch else -1.0 for p in pitches[:k]) + sum(1.0 if p >= splitPitch else -1.0 for p in pitches[k:])) / nP)))
+        max(-b3Cap, min(b3Cap, -strength * ((sum(1.0 if p <= splitPitch else -1.0 for p in pitches[:k]) + sum(1.0 if p >= splitPitch else -1.0 for p in pitches[k:])) / nP)))
         for k in range(len(pitches) + 1)
     ]
 
@@ -314,7 +318,7 @@ def _expandBeam(
                 lhP, rhP, offs[:k], offs[k:], hLh, hRh, tNow, isPedaled, lhStreaming=lhStreaming,
             )
             effRhDom = False if _shouldWaiveRhDom(waiveRhDomLhEntry, rhDomFast, m, k, pRh, pitches[0]) else rhDomFast
-            bnCost = float(barNodeCosts[k]) if barNodeCosts is not None else 0.0
+            bnCost = 0.0 if (lhCross or rhCross or barNodeCosts is None) else float(barNodeCosts[k])
             stepCost = _handPartitionCost(
                 lhP, rhP, pLh, pRh, dtLh, dtRh, prior=prior, isFastParallelOctave=fDual,
                 lhStreaming=lhStreaming or lhCross, rhStreaming=rhStreaming or rhCross,
@@ -343,28 +347,21 @@ def _heldSpanBucket(held: _HeldNotes) -> int:
 
 
 def _pruneBeam(
-    candidates: list[BeamState],
-    beamWidth: int,
-    heldMap: dict[int, tuple[_HeldNotes, _HeldNotes]] | None = None,
+    candidates: list[BeamState], beamWidth: int, heldMap: dict[int, tuple[_HeldNotes, _HeldNotes]] | None = None,
 ) -> list[BeamState]:
     """Deduplicate states by centers, runs, IOI regimes, and held-finger span buckets before pruning."""
     if beamWidth <= 0:
         raise ValueError(f"beamWidth must be positive, got {beamWidth}")
-    valid = [c for c in candidates if math.isfinite(c[0]) and math.isfinite(c[1]) and math.isfinite(c[2])]
-    valid.sort(key=lambda s: s[0])
-    nextBeam: list[BeamState] = []
-    seenBins: set[tuple[int, int, int, int, int, int, int, int]] = set()
+    valid = sorted(
+        (c for c in candidates if math.isfinite(c[0]) and math.isfinite(c[1]) and math.isfinite(c[2])),
+        key=lambda s: s[0],
+    )
+    nextBeam, seenBins = [], set()
     for cand in valid:
         hPair = heldMap.get(id(cand), ((), ())) if heldMap is not None else ((), ())
         key = (
-            int(round(cand[1] / 2.0)),
-            int(round(cand[2] / 2.0)),
-            min(4, cand[5]),
-            min(4, cand[6]),
-            _ioiRegime(cand[7]),
-            _ioiRegime(cand[8]),
-            _heldSpanBucket(hPair[0]),
-            _heldSpanBucket(hPair[1]),
+            int(round(cand[1] / 2.0)), int(round(cand[2] / 2.0)), min(4, cand[5]), min(4, cand[6]),
+            _ioiRegime(cand[7]), _ioiRegime(cand[8]), _heldSpanBucket(hPair[0]), _heldSpanBucket(hPair[1]),
         )
         if key in seenBins:
             continue
@@ -400,22 +397,12 @@ def _emitSplitEvents(
             if offsetR <= onsetR:
                 continue
             conf = round(float(np.clip(rn.confidence, 0.0, 1.0)), 4) if rn.confidence is not None else 0.5
-            events.append(
-                NoteEvent(
-                    instrumentId=lhId if idxInC < k else rhId,
-                    midiPitch=rn.midiPitch,
-                    onsetSec=onsetR,
-                    offsetSec=offsetR,
-                    velocity=rn.velocity,
-                    rawVelocity=rn.velocity,
-                    rawDurationSec=round(offsetR - onsetR, 4),
-                    confidence=conf,
-                    voice=1,
-                    dynamic=_velocityToInitialDynamic(rn.velocity),
-                    articulation="none",
-                    source="neural_piano",
-                )
-            )
+            events.append(NoteEvent(
+                instrumentId=lhId if idxInC < k else rhId, midiPitch=rn.midiPitch, onsetSec=onsetR, offsetSec=offsetR,
+                velocity=rn.velocity, rawVelocity=rn.velocity, rawDurationSec=round(offsetR - onsetR, 4),
+                confidence=conf, voice=1, dynamic=_velocityToInitialDynamic(rn.velocity),
+                articulation="none", source="neural_piano",
+            ))
     events.sort(key=lambda n: (n.onsetSec, n.instrumentId, -n.midiPitch))
     return events
 
@@ -435,21 +422,31 @@ def _sustainedNeuralLhEntryMask(
     return mask
 
 
-def _computeClusterNeuralPriors(
-    ordered: list,
-    clusters: list[list],
-    clTimes: list[float],
-    clusterWindowSec: float,
-    neuralPriorWeight: float | None,
-) -> tuple[list[np.ndarray] | None, list[bool]]:
-    emptyMask = [False] * len(clusters)
-    if (neuralPriorWeight is not None and float(neuralPriorWeight) <= 0.0) or not ordered:
-        return None, emptyMask
+def _boundNeuralClusterCosts(rawCosts: np.ndarray, chordSize: int) -> np.ndarray:
+    hs = DOMAIN_BUDGETS["hand_split"]
+    b2Cap = float(hs["B2Base"]) * math.sqrt(float(min(max(1, chordSize), int(hs["maxSqrtChord"]))))
+    base = rawCosts - float(np.min(rawCosts)) if rawCosts.size else rawCosts
+    return np.minimum(base, b2Cap)
+
+
+def _predictOrderedRhProbs(ordered: list, clusterWindowSec: float) -> tuple[np.ndarray, float] | None:
     n = len(ordered)
     pitches = np.fromiter((int(x.midiPitch) for x in ordered), dtype=np.int32, count=n)
     onsets = np.fromiter((float(x.onsetSec) for x in ordered), dtype=np.float64, count=n)
     offsets = np.fromiter((float(x.offsetSec) for x in ordered), dtype=np.float64, count=n)
-    pred = predictRightHandProbs(pitches, onsets, offsets, clusterWindowSec=clusterWindowSec)
+    rawCids = [getattr(x, "chordClusterId", None) for x in ordered]
+    if all(c is not None for c in rawCids):
+        return predictRightHandProbs(pitches, onsets, offsets, clusterWindowSec=clusterWindowSec, chordClusterIds=np.asarray(rawCids, dtype=np.int64))
+    return predictRightHandProbs(pitches, onsets, offsets, clusterWindowSec=clusterWindowSec)
+
+
+def _computeClusterNeuralPriors(
+    ordered: list, clusters: list[list], clTimes: list[float], clusterWindowSec: float, neuralPriorWeight: float | None,
+) -> tuple[list[np.ndarray] | None, list[bool]]:
+    emptyMask = [False] * len(clusters)
+    if (neuralPriorWeight is not None and float(neuralPriorWeight) <= 0.0) or not ordered:
+        return None, emptyMask
+    pred = _predictOrderedRhProbs(ordered, clusterWindowSec)
     if pred is None:
         return None, emptyMask
     probs, defaultLam = pred
@@ -458,7 +455,7 @@ def _computeClusterNeuralPriors(
         return None, emptyMask
     idxById = {id(x): i for i, x in enumerate(ordered)}
     clProbs = [probs[[idxById[id(x)] for x in cl]] for cl in clusters]
-    return [clusterNeuralPriorCosts(cp, effLam) for cp in clProbs], _sustainedNeuralLhEntryMask(clusters, clTimes, clProbs)
+    return [_boundNeuralClusterCosts(clusterNeuralPriorCosts(cp, effLam), len(cp)) for cp in clProbs], _sustainedNeuralLhEntryMask(clusters, clTimes, clProbs)
 
 
 def _isSustainPedalDown(tNow: float, pedalIntervals: list[tuple[float, float]] | None) -> bool:

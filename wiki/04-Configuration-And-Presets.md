@@ -53,8 +53,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Config.py`)
-- **Graphify Community Membership**: `Community 7`, `Community 11`, `Community 17`, `Community 18`, `Community 19`, `Community 37`, `Community 46`, `Community 78`, `Community 81`, `Community 94`, `Community 96`, `Community 98`, `Community 134`, `Community 171`
-- **Live AST Footprint**: `36` Graphify symbol nodes, `1949` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 7`, `Community 17`, `Community 19`, `Community 33`, `Community 46`, `Community 78`, `Community 81`, `Community 94`, `Community 98`, `Community 122`, `Community 131`, `Community 134`, `Community 160`, `Community 197`
+- **Live AST Footprint**: `36` Graphify symbol nodes, `1982` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -62,9 +62,9 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_CLI_py["CLI.py (28)"]
+    UP_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py (22)"]
     UP_engine_ropetree_RopeCoordinator_py["RopeCoordinator.py (20)"]
     UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (19)"]
-    UP_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py (19)"]
     UP_engine_calibration_OracleTemplates_py["OracleTemplates.py (18)"]
     UP_engine_synthesis_DynamicMixerSolver_py["DynamicMixerSolver.py (16)"]
   end
@@ -76,9 +76,9 @@ flowchart LR
     DN_engine_Schema_py["Schema.py (3)"]
   end
   UP_engine_CLI_py --> OW_engine_Config_py
+  UP_engine_synthesis_BusOuterLoop_py --> OW_engine_Config_py
   UP_engine_ropetree_RopeCoordinator_py --> OW_engine_Config_py
   UP_engine_ropetree_HybridRefiner_py --> OW_engine_Config_py
-  UP_engine_synthesis_BusOuterLoop_py --> OW_engine_Config_py
   UP_engine_calibration_OracleTemplates_py --> OW_engine_Config_py
   UP_engine_synthesis_DynamicMixerSolver_py --> OW_engine_Config_py
   OW_engine_Config_py --> DN_engine_SchemaBase_py
@@ -90,29 +90,29 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/CLI.py` | `28` | [03-CLI-Reference](03-CLI-Reference.md) |
+| `engine/synthesis/BusOuterLoop.py` | `22` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/ropetree/RopeCoordinator.py` | `20` | [42-RopeTree-Data-Structure-And-Coordinator](42-RopeTree-Data-Structure-And-Coordinator.md) |
 | `engine/ropetree/HybridRefiner.py` | `19` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
-| `engine/synthesis/BusOuterLoop.py` | `19` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/calibration/OracleTemplates.py` | `18` | [10-Oracle-Templates-And-Shifted-CQT](10-Oracle-Templates-And-Shifted-CQT.md) |
 | `engine/synthesis/DynamicMixerSolver.py` | `16` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
 | `engine/calibration/MuseScoreOracle.py` | `15` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
 | `engine/Pipeline.py` | `14` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/coupled/CoupledGraphRunner.py` | `13` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/synthesis/BusPhysics.py` | `13` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
-| `engine/coupled/CoupledGraphRunner.py` | `12` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/dna/Benchmark.py` | `11` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/dna/CorpusBuilder.py` | `11` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/dna/LaplaceShard.py` | `11` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
+| `engine/synthesis/BusInnerSolver.py` | `11` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/spectral/CQTNMF.py` | `10` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
+| `engine/synthesis/BusFeatureExtract.py` | `10` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/synthesis/BusRobGate.py` | `10` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
 | `engine/synthesis/ResidualEvaluator.py` | `10` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/PipelineRefinement.py` | `9` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/dna/BarPacker.py` | `9` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/export/MusicXMLWriter.py` | `9` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/ingress/CodecProfile.py` | `9` | [08-Social-Lossy-Codec-Profiles](08-Social-Lossy-Codec-Profiles.md) |
 | `engine/spectral/NMFActivationDecoder.py` | `9` | [19-Phase-Invariant-CQT-And-Supervised-NMF](19-Phase-Invariant-CQT-And-Supervised-NMF.md) |
 | `engine/synthesis/ArticulationFSM.py` | `9` | [35-Articulation-FSM-Lookahead](35-Articulation-FSM-Lookahead.md) |
-| `engine/synthesis/BusInnerSolver.py` | `9` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
-| `engine/PipelineFrontend.py` | `8` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/PipelineRMSExport.py` | `8` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/conductor/ConductorPass.py` | `8` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
@@ -156,7 +156,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Config.py` | `engine.Config` | `477` | `13` | `C81` | `1949` | `6` | `12` | `4` / `5` |
+| `engine/Config.py` | `engine.Config` | `477` | `13` | `C131` | `1982` | `6` | `12` | `4` / `5` |
 
 ### `engine/Config.py`
 

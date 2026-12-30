@@ -41,8 +41,8 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `3` module(s) (`FormAnalyzer.py, KeyDetector.py, NeuralKeyPrior.py`)
-- **Graphify Community Membership**: `Community 50`, `Community 51`, `Community 75`, `Community 98`, `Community 109`
-- **Live AST Footprint**: `66` Graphify symbol nodes, `627` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 75`, `Community 109`, `Community 138`
+- **Live AST Footprint**: `66` Graphify symbol nodes, `630` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -65,8 +65,8 @@ flowchart LR
     DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (12)"]
     DN_engine_structure_BeatTracker_py["BeatTracker.py (7)"]
     DN_engine_coupled_StateTensor_py["StateTensor.py (6)"]
+    DN_engine_conductor_ChordClusterSSOT_py["ChordClusterSSOT.py (3)"]
     DN_engine_structure_MeterTempo_py["MeterTempo.py (3)"]
-    DN_engine_Config_py["Config.py (1)"]
   end
   UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_structure_FormAnalyzer_py
   UP_engine_coupled_UrtextTrackBuilder_py --> OW_engine_structure_FormAnalyzer_py
@@ -75,6 +75,7 @@ flowchart LR
   OW_engine_structure_FormAnalyzer_py --> DN_engine_structure_BarGridSSOT_py
   OW_engine_structure_FormAnalyzer_py --> DN_engine_coupled_StateTensor_py
   OW_engine_structure_FormAnalyzer_py --> DN_engine_structure_BeatTracker_py
+  OW_engine_structure_FormAnalyzer_py --> DN_engine_conductor_ChordClusterSSOT_py
   UP_engine_structure___init___py --> OW_engine_structure_KeyDetector_py
   UP_engine_PipelineFrontend_py --> OW_engine_structure_KeyDetector_py
   UP_engine_dna_ScoreParsers_py --> OW_engine_structure_KeyDetector_py
@@ -82,7 +83,6 @@ flowchart LR
   OW_engine_structure_KeyDetector_py --> DN_engine_structure_MeterTempo_py
   OW_engine_structure_KeyDetector_py --> DN_engine_structure_BeatTracker_py
   OW_engine_structure_KeyDetector_py --> OW_engine_structure_NeuralKeyPrior_py
-  OW_engine_structure_NeuralKeyPrior_py --> DN_engine_Config_py
 ```
 
 ### Upstream Callers & Importers (`engine/`)
@@ -103,6 +103,7 @@ flowchart LR
 | `engine/structure/BarGridSSOT.py` | `12` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/structure/BeatTracker.py` | `7` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
 | `engine/coupled/StateTensor.py` | `6` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| `engine/conductor/ChordClusterSSOT.py` | `3` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
 | `engine/structure/MeterTempo.py` | `3` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
 | `engine/Config.py` | `1` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 
@@ -133,9 +134,9 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/FormAnalyzer.py` | `engine.structure.FormAnalyzer` | `523` | `15` | `C75` | `323` | `6` | `0` | `2` / `31` |
+| `engine/structure/FormAnalyzer.py` | `engine.structure.FormAnalyzer` | `520` | `15` | `C75` | `326` | `6` | `0` | `2` / `31` |
 | `engine/structure/KeyDetector.py` | `engine.structure.KeyDetector` | `513` | `15` | `C109` | `208` | `8` | `0` | `3` / `16` |
-| `engine/structure/NeuralKeyPrior.py` | `engine.structure.NeuralKeyPrior` | `281` | `12` | `C50` | `96` | `12` | `2` | `3` / `6` |
+| `engine/structure/NeuralKeyPrior.py` | `engine.structure.NeuralKeyPrior` | `281` | `12` | `C138` | `96` | `12` | `2` | `3` / `6` |
 
 ### `engine/structure/FormAnalyzer.py`
 
@@ -148,7 +149,7 @@ flowchart LR
 | `_SUPER_EXTREME_8VA_MIDI` | `L15` | `96` |
 | `_EXTREME_8VB_TRIGGER_MIDI` | `L16` | `27` |
 | `_FERMATA_REL_RATIO` | `L17` | `1.65` |
-| `_CLUSTER_ONSET` | `L148` | `itemgetter(0)` |
+| `_CLUSTER_ONSET` | `L143` | `itemgetter(0)` |
 
 #### All Functions (Public API + Internal Helpers)
 
@@ -160,33 +161,33 @@ flowchart LR
 | `_buildBarChromaRhythmFeatures` | internal | `L53` | `15` | `(graph, totalMeasures) -> np.ndarray` | Build L2-normalized 16D feature vector per measure: 12D pitch-class chroma + balanced 4D density/register. |
 | `_secToBeat` | internal | `L89` | `2` | `(tSec, graph, spb) -> float` | - |
 | `_beatSpan` | internal | `L93` | `2` | `(t0, t1, graph, spb) -> float` | - |
-| `_clusterInstrumentNotes` | internal | `L99` | `7` | `(notes) -> list[tuple[float, float, int, int]]` | - |
-| `_beatToSec` | internal | `L114` | `12` | `(beatIdx, graph, spb) -> float` | - |
-| `_snapOctaveEndpoints` | internal | `L133` | `5` | `(sT, eT, lastPeakT, graph, spb) -> tuple[float, float]` | - |
-| `_isClusterUnsafe` | internal | `L144` | `2` | `(c, isHigh, minSafeHigh, maxSafeLow) -> bool` | - |
-| `_clustersInWindow` | internal | `L151` | `1` | `(clusters, sT, eT) -> list[tuple[float, float, int, int]]` | - |
-| `_safeInnerRange` | internal | `L157` | `7` | `(badMask) -> tuple[int, int] \| None` | - |
-| `_trimUnsafeOctaveEndpoints` | internal | `L166` | `12` | `(clusters, sT, eT, isHigh, graph, spb, minSafeHigh, maxSafeLow) -> tuple[float, float] \| None` | - |
-| `_flushOctaveRun` | internal | `L194` | `11` | `(shifts, clusters, runStart, endIdx, runHasPeak, runCount, lastPeakIdx, instId, shiftType, t...` | - |
-| `_scanOctaveShiftRuns` | internal | `L217` | `9` | `(clusters, instId, shiftType, triggerMidi, sustainMidi, isHigh, minNotes, minBeats, graph, s...` | - |
-| `_gapIsSafeForOctaveMerge` | internal | `L241` | `7` | `(clusters, t0, t1, isHigh, minSafeHigh, maxSafeLow) -> bool` | - |
-| `_mergeOctaveShifts` | internal | `L252` | `8` | `(shifts, graph, spb, clustersByInst, minSafeHigh, maxSafeLow) -> list[OctaveShiftEvent]` | - |
-| `_resolveOctaveStaffIds` | internal | `L273` | `7` | `(preset) -> tuple[set[str], set[str]]` | - |
-| `_groupRealNotesByInstrument` | internal | `L279` | `4` | `(notes) -> dict[str, list]` | - |
-| `_beatWindowsForGraph` | internal | `L287` | `7` | `(graph, spb, clusters) -> list[tuple[float, float]]` | - |
-| `_hasCoveringOctaveShift` | internal | `L298` | `5` | `(existing, instId, shiftType, bS, bE) -> bool` | - |
-| `_scanExtremeSingleBeat8va` | internal | `L307` | `11` | `(clusters, instId, existing, graph, spb, effMinSafeHigh) -> list[OctaveShiftEvent]` | - |
-| `_scanExtremeSingleBeat8vb` | internal | `L328` | `9` | `(clusters, instId, existing, graph, spb, effMaxSafeLow) -> list[OctaveShiftEvent]` | - |
-| `detectOctaveShifts` | **public** | `L345` | `7` | `(graph, preset, highTriggerMidi, highSustainMidi, lowTriggerMidi, lowSustainMidi, minNotes,...` | Detect publication-grade 8va/8vb spans plus 1-beat extreme-ledger (>=95 / <=27) tiers. |
-| `_addFormMarker` | internal | `L374` | `2` | `(markers, seenKeys, totalMeasures, mNum, mType, label, placement) -> None` | - |
-| `_localPrevBeatMedian` | internal | `L385` | `6` | `(bts, bStart, bEnd, excludePenultimate) -> float \| None` | - |
-| `_hasPreTransitionFermata` | internal | `L392` | `6` | `(graph, prevM, beatsPerBar) -> bool` | - |
-| `_countBarAttackClusters` | internal | `L406` | `6` | `(realOnsets, t0, t1) -> int` | - |
-| `_detectInteriorPhraseFermatas` | internal | `L411` | `13` | `(graph, beatsPerBar, markers, seenKeys, totalMeasures) -> None` | - |
-| `_detectTempoBoundaryMarkers` | internal | `L435` | `6` | `(graph, markers, seenKeys, totalMeasures) -> None` | - |
-| `_detectSsmRepeatMarkers` | internal | `L451` | `9` | `(ssm, totalMeasures, markers, seenKeys) -> None` | - |
-| `_detectOrchestralRehearsalMarkers` | internal | `L474` | `11` | `(ssm, totalMeasures, markers, seenKeys) -> None` | - |
-| `analyzeMusicalForm` | **public** | `L497` | `9` | `(graph, preset, stateTensor, emitPlaybackRepeats) -> tuple[list[FormMarkerEvent], list[Octav...` | Unit 1F Form Analyzer: double/final barlines, relative fermatas, optional SSM repeats, rehearsal marks, and 8va/8vb. |
+| `_clusterInstrumentNotes` | internal | `L99` | `5` | `(notes, localSpb) -> list[tuple[float, float, int, int]]` | - |
+| `_beatToSec` | internal | `L109` | `12` | `(beatIdx, graph, spb) -> float` | - |
+| `_snapOctaveEndpoints` | internal | `L128` | `5` | `(sT, eT, lastPeakT, graph, spb) -> tuple[float, float]` | - |
+| `_isClusterUnsafe` | internal | `L139` | `2` | `(c, isHigh, minSafeHigh, maxSafeLow) -> bool` | - |
+| `_clustersInWindow` | internal | `L146` | `1` | `(clusters, sT, eT) -> list[tuple[float, float, int, int]]` | - |
+| `_safeInnerRange` | internal | `L152` | `7` | `(badMask) -> tuple[int, int] \| None` | - |
+| `_trimUnsafeOctaveEndpoints` | internal | `L161` | `12` | `(clusters, sT, eT, isHigh, graph, spb, minSafeHigh, maxSafeLow) -> tuple[float, float] \| None` | - |
+| `_flushOctaveRun` | internal | `L189` | `11` | `(shifts, clusters, runStart, endIdx, runHasPeak, runCount, lastPeakIdx, instId, shiftType, t...` | - |
+| `_scanOctaveShiftRuns` | internal | `L212` | `9` | `(clusters, instId, shiftType, triggerMidi, sustainMidi, isHigh, minNotes, minBeats, graph, s...` | - |
+| `_gapIsSafeForOctaveMerge` | internal | `L236` | `7` | `(clusters, t0, t1, isHigh, minSafeHigh, maxSafeLow) -> bool` | - |
+| `_mergeOctaveShifts` | internal | `L247` | `8` | `(shifts, graph, spb, clustersByInst, minSafeHigh, maxSafeLow) -> list[OctaveShiftEvent]` | - |
+| `_resolveOctaveStaffIds` | internal | `L268` | `7` | `(preset) -> tuple[set[str], set[str]]` | - |
+| `_groupRealNotesByInstrument` | internal | `L274` | `4` | `(notes) -> dict[str, list]` | - |
+| `_beatWindowsForGraph` | internal | `L282` | `7` | `(graph, spb, clusters) -> list[tuple[float, float]]` | - |
+| `_hasCoveringOctaveShift` | internal | `L293` | `5` | `(existing, instId, shiftType, bS, bE) -> bool` | - |
+| `_scanExtremeSingleBeat8va` | internal | `L302` | `11` | `(clusters, instId, existing, graph, spb, effMinSafeHigh) -> list[OctaveShiftEvent]` | - |
+| `_scanExtremeSingleBeat8vb` | internal | `L323` | `9` | `(clusters, instId, existing, graph, spb, effMaxSafeLow) -> list[OctaveShiftEvent]` | - |
+| `detectOctaveShifts` | **public** | `L340` | `7` | `(graph, preset, highTriggerMidi, highSustainMidi, lowTriggerMidi, lowSustainMidi, minNotes,...` | Detect publication-grade 8va/8vb spans plus 1-beat extreme-ledger (>=95 / <=27) tiers. |
+| `_addFormMarker` | internal | `L369` | `2` | `(markers, seenKeys, totalMeasures, mNum, mType, label, placement) -> None` | - |
+| `_localPrevBeatMedian` | internal | `L380` | `6` | `(bts, bStart, bEnd, excludePenultimate) -> float \| None` | - |
+| `_hasPreTransitionFermata` | internal | `L387` | `6` | `(graph, prevM, beatsPerBar) -> bool` | - |
+| `_countBarAttackClusters` | internal | `L401` | `3` | `(realOnsets, t0, t1, localSpb) -> int` | - |
+| `_detectInteriorPhraseFermatas` | internal | `L408` | `13` | `(graph, beatsPerBar, markers, seenKeys, totalMeasures) -> None` | - |
+| `_detectTempoBoundaryMarkers` | internal | `L432` | `6` | `(graph, markers, seenKeys, totalMeasures) -> None` | - |
+| `_detectSsmRepeatMarkers` | internal | `L448` | `9` | `(ssm, totalMeasures, markers, seenKeys) -> None` | - |
+| `_detectOrchestralRehearsalMarkers` | internal | `L471` | `11` | `(ssm, totalMeasures, markers, seenKeys) -> None` | - |
+| `analyzeMusicalForm` | **public** | `L494` | `9` | `(graph, preset, stateTensor, emitPlaybackRepeats) -> tuple[list[FormMarkerEvent], list[Octav...` | Unit 1F Form Analyzer: double/final barlines, relative fermatas, optional SSM repeats, rehearsal marks, and 8va/8vb. |
 
 ### `engine/structure/KeyDetector.py`
 

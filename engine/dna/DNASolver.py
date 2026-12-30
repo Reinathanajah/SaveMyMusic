@@ -7,6 +7,7 @@ import numpy as np
 from pydantic import Field
 
 from engine.calibration.DeTailStore import DeTailStore
+from engine.coupled.DomainFusionContract import OOD_ALPHA_FLOOR
 from engine.SymbolicCatalog import classifyBarCharacterSymbol
 from engine.Config import CQTConfig
 from engine.dna.BarPacker import packGraphToBarFootprints
@@ -17,7 +18,7 @@ from engine.dna.Schema import BarFootprintNode
 from engine.dna.VEBUniverse import DNAUniverseStore, UniverseManifest
 from engine.Schema import CamelModel, CandidateNoteGraph, InstrumentationPreset
 from engine.SchemaBase import SoftDnaSummary
-from engine.structure.BarGridSSOT import isOddAsymmetricMeter as _isOddAsymmetricMeter
+from engine.structure.BarGridSSOT import beatsPerBarForMeter, isOddAsymmetricMeter as _isOddAsymmetricMeter
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -332,13 +333,13 @@ def _barRateStats(barNodes: list[BarFootprintNode]) -> tuple[int, float, float]:
 
 
 def _barAcousticCharacterSymbol(
-    st: str, barNodes: list[BarFootprintNode], tempoBpm: float, keyMode: str = "major",
+    st: str, barNodes: list[BarFootprintNode], tempoBpm: float, keyMode: str = "major", beatsPerBar: float = 4.0,
 ) -> str:
     totalNotes, _, perStaffNps = _barRateStats(barNodes)
     maxDyn = max((n.basis2.dynamicLevelNorm for n in barNodes), default=0.55)
     lDynDb = -40.0 + 30.0 * float(maxDyn)
     legDiff = float(np.mean([n.basis2.legatoRatio - n.basis2.staccatoRatio for n in barNodes])) if barNodes else 0.0
-    poly = float(totalNotes) / (4.0 * float(max(1, len(barNodes))))
+    poly = float(totalNotes) / (max(1.0, float(beatsPerBar)) * float(max(1, len(barNodes))))
     return classifyBarCharacterSymbol(
         tempoBpm=tempoBpm, lDynDb=lDynDb, perStaffNps=perStaffNps,
         legMinusStac=legDiff, meanPitch=64.0, polyDensity=min(6.0, poly),
@@ -376,11 +377,11 @@ def _assemblePiecewiseDnaBars(
     nodesByBar: dict[int, list[BarFootprintNode]], availableStyles: list[str],
     tempoBpm: float = 96.0, keyMode: str = "major", barTempos: dict[int, float] | None = None,
     barKeyModes: dict[int, str] | None = None, barSoftMetrics: dict[int, tuple[float, float, float]] | None = None,
-) -> tuple[list[BarDNAResult], list[tuple[int, int, float]], dict[str, float], list[StyleTransition], list[tuple[int, str]], list[int], list[float]]:
-    barResults, allPairs, transitions, recommendedExprs, protectionBars, allNorms = [], [], [], [], [], []
+    beatsPerBar: float = 4.0,
+) -> tuple[list[BarDNAResult], list[tuple[int, int, float]], dict[str, float], list[StyleTransition], list[int], list[float]]:
+    barResults, allPairs, transitions, protectionBars, allNorms = [], [], [], [], []
     affinityAcc: dict[str, float] = {st: 0.0 for st in availableStyles}
     prevStyle: str | None = None
-    prevExpr: str | None = None
 
     for idx, mNum in enumerate(measureNumbers):
         st, recConf, post = chosenStyles[idx], recursiveConfs[idx], barPosteriors[idx]
@@ -395,12 +396,13 @@ def _assemblePiecewiseDnaBars(
         protect = _barProtectsChromaticHarmony(st, barNodes)
         if protect:
             protectionBars.append(mNum)
-        expr = _barAcousticCharacterSymbol(st, barNodes, barTempos.get(mNum, tempoBpm) if barTempos else tempoBpm, keyMode=barKeyModes.get(mNum, keyMode) if barKeyModes else keyMode)
-        if prevExpr is None or expr != prevExpr:
-            recommendedExprs.append((mNum, expr))
+        expr = _barAcousticCharacterSymbol(
+            st, barNodes, barTempos.get(mNum, tempoBpm) if barTempos else tempoBpm,
+            keyMode=barKeyModes.get(mNum, keyMode) if barKeyModes else keyMode, beatsPerBar=beatsPerBar,
+        )
         if prevStyle is not None and st != prevStyle:
             transitions.append(StyleTransition(measureNumber=mNum, fromStyle=prevStyle, toStyle=st, confidence=recConf))
-        prevStyle, prevExpr = st, expr
+        prevStyle = st
         betaOod, gammaCons, softAlpha = barSoftMetrics.get(mNum, (1.0, 1.0, 1.0)) if barSoftMetrics else (1.0, 1.0, 1.0)
         barResults.append(BarDNAResult(
             measureNumber=mNum, dominantStyle=st, eraGroup=_styleEra(st),
@@ -409,7 +411,7 @@ def _assemblePiecewiseDnaBars(
             stylePosteriors=post, recommendedExpression=expr, protectChromaticHarmony=protect,
             barDnaU64=barU64, pairMatches=pMatches, betaOod=betaOod, gammaCons=gammaCons, softAlpha=softAlpha,
         ))
-    return barResults, allPairs, affinityAcc, transitions, recommendedExprs, protectionBars, allNorms
+    return barResults, allPairs, affinityAcc, transitions, protectionBars, allNorms
 
 
 def _universeSearchParams(
@@ -429,7 +431,8 @@ def _summarizeSongProfile(
     pieceId: str, digest: str, chosenStyles: list[str], recursiveConfs: list[float],
     totalDijkstraCost: float, assembled: tuple, alphaBar: float | None = None,
 ) -> SongDNAProfile:
-    barResults, allPairs, affinityAcc, transitions, recommendedExprs, protectionBars, allNorms = assembled
+    barResults, allPairs, affinityAcc, transitions = assembled[0], assembled[1], assembled[2], assembled[3]
+    protectionBars, allNorms = assembled[-2], assembled[-1]
     affTotal = sum(affinityAcc.values())
     normAffinity = {k: round(v / max(1e-12, affTotal), 4) for k, v in sorted(affinityAcc.items(), key=lambda kv: (-kv[1], kv[0])) if v > 1e-6}
     orderedAff = list(normAffinity.items())
@@ -437,7 +440,7 @@ def _summarizeSongProfile(
     barAlphas = {b.measureNumber: b.softAlpha for b in barResults}
     if alphaBar is not None:
         effAlphaBar = round(float(np.clip(alphaBar, 0.0, 1.0)), 4)
-        if effAlphaBar < 0.08:
+        if effAlphaBar < OOD_ALPHA_FLOOR:
             dominantStyle = "unknown"
     else:
         effAlphaBar = round(float(np.mean([b.softAlpha for b in barResults])), 4) if barResults else 1.0
@@ -453,8 +456,7 @@ def _summarizeSongProfile(
         meanInternalNorm=round(float(np.mean(allNorms)), 5) if allNorms else 1.0,
         meanRecursiveConfidence=round(float(np.mean(recursiveConfs)), 4) if recursiveConfs else 0.0,
         dijkstraTotalCost=totalDijkstraCost, chromaticTolerance=round(float(np.clip(chromTol, 0.0, 1.0)), 4),
-        dissonanceProtectionBars=protectionBars, recommendedExpressions=recommendedExprs,
-        alphaBar=effAlphaBar, barAlphas=barAlphas,
+        dissonanceProtectionBars=protectionBars, alphaBar=effAlphaBar, barAlphas=barAlphas,
     )
 
 
@@ -499,9 +501,8 @@ def solveSongDna(
     manifest, availableStyles = _loadValidatedManifest(universeStore, preset)
     universeStore.loadHotIndex()
     footprints = list(prepackedNodes) if prepackedNodes is not None else packGraphToBarFootprints(
-        graph=graph, preset=preset, audio=None, sampleRate=sampleRate,
-        store=calibrationStore, dynamicKey=dynamicKey, cqtCfg=cqtCfg,
-        pieceId=pieceId, styleLabel="target", includeEmptyBars=False,
+        graph=graph, preset=preset, audio=None, sampleRate=sampleRate, store=calibrationStore,
+        dynamicKey=dynamicKey, cqtCfg=cqtCfg, pieceId=pieceId, styleLabel="target", includeEmptyBars=False,
     )
     if not footprints:
         return SongDNAProfile(pieceId=pieceId, universeDigest=manifest.sha256Digest, alphaBar=0.0)
@@ -529,14 +530,14 @@ def solveSongDna(
     )
     assembled = _assemblePiecewiseDnaBars(
         measureNumbers, chosenStyles, recursiveConfs, barPosteriors, matchesByBar, nodesByBar, activeStyles,
-        tempoBpm=float(graph.tempoBpm), keyMode=str(graph.keyMode),
-        barTempos=barTempos, barKeyModes=barModes, barSoftMetrics=barSoftMetrics,
+        tempoBpm=float(graph.tempoBpm), keyMode=str(graph.keyMode), barTempos=barTempos, barKeyModes=barModes,
+        barSoftMetrics=barSoftMetrics, beatsPerBar=beatsPerBarForMeter(int(graph.timeSigNum), int(graph.timeSigDen)),
     )
     return _summarizeSongProfile(pieceId, manifest.sha256Digest, chosenStyles, recursiveConfs, totalDijkstraCost, assembled, alphaBar=alphaBar)
 
 
 def summarizeSoftDna(profile: SongDNAProfile) -> SoftDnaSummary:
-    if float(profile.alphaBar) < 0.15:
+    if float(profile.alphaBar) < OOD_ALPHA_FLOOR:
         return SoftDnaSummary(dominantStyle="unknown", alphaBar=0.0, chromaticTolerance=0.35)
     barAlphas = dict(profile.barAlphas) if profile.barAlphas else {b.measureNumber: b.softAlpha for b in profile.barDna}
     barStyles = {b.measureNumber: b.dominantStyle for b in profile.barDna}

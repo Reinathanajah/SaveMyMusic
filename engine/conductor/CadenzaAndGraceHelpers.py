@@ -9,14 +9,16 @@ _CADENZA_CLUSTER_GAP_SEC: float = 0.025
 
 
 def _isCrushedStepwiseGracePair(prevNote: NoteEvent, curNote: NoteEvent, dt: float) -> bool:
-    if dt < 0.004:
+    if dt < 0.004 or dt > GRACE_STAGE_GAP_SEC:
         return False
     dp = abs(int(curNote.midiPitch) - int(prevNote.midiPitch))
-    if dp not in (1, 2):
+    if dp not in (1, 2) or int(prevNote.velocity) > int(curNote.velocity) - 4:
         return False
-    prevDur = max(0.0, float(prevNote.offsetSec) - float(prevNote.onsetSec))
-    curDur = max(0.0, float(curNote.offsetSec) - float(curNote.onsetSec))
-    return (prevDur <= min(0.065, 0.40 * curDur)) and (int(prevNote.velocity) <= int(curNote.velocity) - 4)
+    if prevNote.notatedOffsetSec is not None and curNote.notatedOffsetSec is not None:
+        pDur = max(0.0, float(prevNote.notatedOffsetSec) - float(prevNote.onsetSec))
+        cDur = max(0.02, float(curNote.notatedOffsetSec) - float(curNote.onsetSec))
+        return pDur <= max(0.065, 0.45 * cDur)
+    return True
 
 
 def _clusterGraceStageIndices(notes: list[NoteEvent], indices: list[int], gapSec: float = GRACE_STAGE_GAP_SEC) -> list[list[int]]:
@@ -109,8 +111,6 @@ def _isSoloBarCandidate(
     barStaff: dict[tuple[str, int], tuple[list[int], list[list[int]]]],
     medDens: float, bpbSafe: float, minCl: int,
 ) -> bool:
-    if barAll[bNum][2] != 0:
-        return False
     sCls = barStaff[(iid, bNum)][1]
     if len(sCls) < minCl:
         return False
@@ -118,7 +118,9 @@ def _isSoloBarCandidate(
     if sd < max(7.5, 2.1 * medDens) and sd < 10.0:
         return False
     otherCl = sum(len(barStaff[(o, bNum)][1]) for o in byStaff if o != iid)
-    return otherCl <= 1
+    if otherCl > 1:
+        return False
+    return otherCl == 1 or barAll[bNum][2] == 0
 
 
 def _attachSoloCompanionChord(
@@ -175,22 +177,39 @@ def _minStaffPitch(notes: list[NoteEvent], idxs: list[int]) -> int:
     return min((int(notes[i].midiPitch) for i in idxs), default=99)
 
 
+def _resolveUpperLowerStaffIds(notes: list[NoteEvent], byStaff: dict[str, list[int]]) -> tuple[str, str] | None:
+    if len(byStaff) < 2:
+        return None
+    for iid in sorted(byStaff):
+        if iid.endswith("_rh") and f"{iid[:-3]}_lh" in byStaff:
+            return iid, f"{iid[:-3]}_lh"
+    if len(byStaff) == 2:
+        ranked = sorted(
+            byStaff.keys(),
+            key=lambda s: float(np.mean([int(notes[i].midiPitch) for i in byStaff[s]])) if byStaff[s] else 60.0,
+            reverse=True,
+        )
+        return ranked[0], ranked[1]
+    return None
+
+
 def _altHandBarFlags(
     notes: list[NoteEvent], bNum: int,
     barAll: dict[int, tuple[list[int], list[list[int]], int]],
     barStaff: dict[tuple[str, int], tuple[list[int], list[list[int]]]],
     medStaff: dict[str, float], beatsPerBar: float,
+    upperId: str = "piano_rh", lowerId: str = "piano_lh",
 ) -> tuple[bool, bool, str]:
     bpbSafe = max(1.0, beatsPerBar)
     _, allCls, bass48 = barAll[bNum]
     if (len(allCls) / bpbSafe) < 7.0:
         return False, False, ""
-    rhIdxs, rhCls = barStaff[("piano_rh", bNum)]
-    lhIdxs, lhCls = barStaff[("piano_lh", bNum)]
+    rhIdxs, rhCls = barStaff[(upperId, bNum)]
+    lhIdxs, lhCls = barStaff[(lowerId, bNum)]
     rhD, lhD = len(rhCls) / bpbSafe, len(lhCls) / bpbSafe
-    lhSurge = _handSurges(len(lhCls), lhD, medStaff["piano_lh"])
-    rhSurge = _handSurges(len(rhCls), rhD, medStaff["piano_rh"])
-    leadHand = "piano_lh" if lhSurge else ("piano_rh" if rhSurge else "")
+    lhSurge = _handSurges(len(lhCls), lhD, medStaff[lowerId])
+    rhSurge = _handSurges(len(rhCls), rhD, medStaff[upperId])
+    leadHand = lowerId if lhSurge else (upperId if rhSurge else "")
     if not leadHand:
         return False, False, ""
     lhAnc = lhSurge and rhD >= 2.5 and _uniquePcCount(notes, rhIdxs) <= 4 and (bass48 == 0 or _minStaffPitch(notes, lhIdxs) >= 55)
@@ -212,14 +231,16 @@ def _detectAltHandCadenzaHits(
     barStaff: dict[tuple[str, int], tuple[list[int], list[list[int]]]],
     medStaff: dict[str, float], beatsPerBar: float, legacyKeptBars: set[int],
 ) -> dict[tuple[str, int], tuple[list[int], str]]:
-    if "piano_rh" not in byStaff or "piano_lh" not in byStaff:
+    pair = _resolveUpperLowerStaffIds(notes, byStaff)
+    if pair is None:
         return {}
+    upperId, lowerId = pair
     anchors: dict[int, str] = {}
     conts: dict[int, str] = {}
     for bNum, _, _ in bounds:
         if bNum in legacyKeptBars:
             continue
-        isAnc, isCont, lead = _altHandBarFlags(notes, bNum, barAll, barStaff, medStaff, beatsPerBar)
+        isAnc, isCont, lead = _altHandBarFlags(notes, bNum, barAll, barStaff, medStaff, beatsPerBar, upperId=upperId, lowerId=lowerId)
         if isAnc:
             anchors[bNum] = lead
         if isCont:
@@ -232,7 +253,7 @@ def _detectAltHandCadenzaHits(
         if span < 18:
             continue
         for bn in run:
-            for iid in ("piano_rh", "piano_lh"):
+            for iid in (upperId, lowerId):
                 sIdxs, sCls = barStaff[(iid, bn)]
                 if len(sCls) >= 4:
                     hits[(iid, bn)] = (sIdxs, direction)
@@ -384,8 +405,12 @@ def _matchStepwiseAcciaccatura(
     stepTargets = [hp for hp in hostPitches if 1 <= abs(hp - gP) <= 2]
     maxDt = min(0.068, 0.145 * spb) if spb < 0.36 else min(0.085, 0.24 * spb)
     hVel = max(int(h.velocity) for h in hostStage)
-    gDur = max(0.0, float(graceNote.offsetSec) - float(graceNote.onsetSec))
-    minDt = 0.004 if (gDur <= min(0.065, 0.40 * hDur) and int(graceNote.velocity) <= hVel - 4) else 0.014
+    gNotDur = (
+        max(0.0, float(graceNote.notatedOffsetSec) - float(graceNote.onsetSec))
+        if graceNote.notatedOffsetSec is not None
+        else dt
+    )
+    minDt = 0.004 if (gNotDur <= max(0.065, 0.40 * hDur) and int(graceNote.velocity) <= hVel - 4) else 0.014
     if not stepTargets or not (minDt <= dt <= maxDt):
         return None
     okGates = _passesStepwiseGraceGates(

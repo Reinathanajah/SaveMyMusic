@@ -54,7 +54,7 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `13` module(s) (`DirectionXMLBuilder.py, EngravingLayoutPass.py, ExportDirectionMaps.py, HarmonicPitchSpeller.py, MeasureXMLEmitter.py, MscxLayoutPatcher.py, MusicXMLWriter.py, NoteXMLBuilder.py, OctaveShiftPlanner.py, OrnamentXMLBuilder.py, ScoreMapBuilder.py, ScoreXMLAssembler.py, WedgeDirectionPlanner.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 69`, `Community 75`, `Community 98`, `Community 116`, `Community 123`, `Community 134`, `Community 140`, `Community 144`, `Community 145`, `Community 146`, `Community 163`, `Community 170`, `Community 171`
+- **Graphify Community Membership**: `Community 2`, `Community 14`, `Community 69`, `Community 98`, `Community 116`, `Community 123`, `Community 134`, `Community 140`, `Community 144`, `Community 145`, `Community 146`, `Community 166`, `Community 192`
 - **Live AST Footprint**: `284` Graphify symbol nodes, `2338` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -236,11 +236,11 @@ flowchart LR
 | `engine/export/MscxLayoutPatcher.py` | `engine.export.MscxLayoutPatcher` | `395` | `15` | `C145` | `166` | `5` | `0` | `1` / `23` |
 | `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `429` | `15` | `C134` | `368` | `3` | `1` | `4` / `14` |
 | `engine/export/NoteXMLBuilder.py` | `engine.export.NoteXMLBuilder` | `339` | `15` | `C123` | `130` | `6` | `0` | `1` / `16` |
-| `engine/export/OctaveShiftPlanner.py` | `engine.export.OctaveShiftPlanner` | `239` | `11` | `C170` | `81` | `3` | `0` | `2` / `10` |
+| `engine/export/OctaveShiftPlanner.py` | `engine.export.OctaveShiftPlanner` | `239` | `11` | `C69` | `81` | `3` | `0` | `2` / `10` |
 | `engine/export/OrnamentXMLBuilder.py` | `engine.export.OrnamentXMLBuilder` | `498` | `15` | `C144` | `165` | `5` | `0` | `6` / `15` |
 | `engine/export/ScoreMapBuilder.py` | `engine.export.ScoreMapBuilder` | `268` | `13` | `C69` | `118` | `2` | `1` | `0` / `9` |
 | `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `549` | `14` | `C116` | `257` | `1` | `0` | `0` / `25` |
-| `engine/export/WedgeDirectionPlanner.py` | `engine.export.WedgeDirectionPlanner` | `342` | `15` | `C163` | `103` | `4` | `0` | `1` / `17` |
+| `engine/export/WedgeDirectionPlanner.py` | `engine.export.WedgeDirectionPlanner` | `342` | `15` | `C192` | `103` | `4` | `0` | `1` / `17` |
 
 ### `engine/export/DirectionXMLBuilder.py`
 

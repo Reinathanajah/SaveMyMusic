@@ -30,8 +30,7 @@ def test_fx115_1_sextuplet_left_align_no_spillover_and_preserve_syncopation() ->
           ([0.0, 0.50, 0.75]) or leading-rest beats ([0.333, 0.667, 0.90]) into uniform [0, 8, 16],
           while still aligning genuine uniform triplets and preserving 2*step held durations.
     """
-    # (a) Exact Audit #31 F-01 reproducer
-    clBeats = [0.27, 0.52, 0.68, 0.84, 0.93]
+    clBeats = [0.11, 0.36, 0.56, 0.74, 0.92]
     aligned = [
         [(b * 0.5, b * 0.5 + 0.08, NoteEvent(instrumentId="piano_rh", midiPitch=72 + k, onsetSec=b * 0.5, offsetSec=b * 0.5 + 0.08), int(round(b * 24)), int(round(b * 24)) + 4, "1/24")]
         for k, b in enumerate(clBeats)
@@ -40,6 +39,13 @@ def test_fx115_1_sextuplet_left_align_no_spillover_and_preserve_syncopation() ->
     starts = [cl[0][3] for cl in aligned]
     assert starts == [0, 8, 12, 16, 20], f"Expected [0, 8, 12, 16, 20] without Beat-1 spillover, got {starts}"
     assert all(s < 24 for s in starts)
+    restBeat = [0.27, 0.52, 0.68, 0.84, 0.93]
+    alignedRest = [
+        [(b * 0.5, b * 0.5 + 0.08, NoteEvent(instrumentId="piano_rh", midiPitch=72 + k, onsetSec=b * 0.5, offsetSec=b * 0.5 + 0.08), int(round(b * 24)), int(round(b * 24)) + 4, "1/24")]
+        for k, b in enumerate(restBeat)
+    ]
+    _leftAlignLeadingSextupletBeat(alignedRest, [0, 1, 2, 3, 4], restBeat, bIdx=0)
+    assert alignedRest[0][0][3] == int(round(0.27 * 24)), "Genuine leading rest at f0=0.27 must not be crushed to @0"
 
     # (b) Syncopated 3-note beat [0.0, 0.50, 0.75] in '1/12' grid must NOT be flattened to [0, 8, 16]
     bts = [0.0, 0.5, 1.0]

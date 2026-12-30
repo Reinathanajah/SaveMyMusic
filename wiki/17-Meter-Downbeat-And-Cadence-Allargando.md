@@ -33,8 +33,8 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `3` module(s) (`BarGridSSOT.py, ClosingCadenceAligner.py, MeterTempoMap.py`)
-- **Graphify Community Membership**: `Community 14`, `Community 15`, `Community 24`, `Community 69`, `Community 70`, `Community 114`, `Community 119`, `Community 138`, `Community 140`
-- **Live AST Footprint**: `64` Graphify symbol nodes, `737` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 70`, `Community 92`, `Community 114`, `Community 119`, `Community 171`, `Community 179`
+- **Live AST Footprint**: `65` Graphify symbol nodes, `749` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -42,8 +42,8 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_coupled_UrtextTrackBuilder_py["UrtextTrackBuilder.py (18)"]
+    UP_engine_dna_BarPacker_py["BarPacker.py (15)"]
     UP_engine_conductor_TempoWaveSmoother_py["TempoWaveSmoother.py (14)"]
-    UP_engine_dna_BarPacker_py["BarPacker.py (14)"]
     UP_engine_conductor_GlobalController_py["GlobalController.py (13)"]
     UP_engine_conductor_SphereHairpinBuilder_py["SphereHairpinBuilder.py (13)"]
     UP_engine_structure_BeatTracker_py["BeatTracker.py (12)"]
@@ -57,15 +57,17 @@ flowchart LR
     DN_engine_Schema_py["Schema.py (21)"]
     DN_engine_structure_MeterTempo_py["MeterTempo.py (5)"]
     DN_engine_SymbolicCatalog_py["SymbolicCatalog.py (4)"]
+    DN_engine_conductor_ChordClusterSSOT_py["ChordClusterSSOT.py (2)"]
   end
   UP_engine_coupled_UrtextTrackBuilder_py --> OW_engine_structure_BarGridSSOT_py
-  UP_engine_conductor_TempoWaveSmoother_py --> OW_engine_structure_BarGridSSOT_py
   UP_engine_dna_BarPacker_py --> OW_engine_structure_BarGridSSOT_py
+  UP_engine_conductor_TempoWaveSmoother_py --> OW_engine_structure_BarGridSSOT_py
   UP_engine_conductor_GlobalController_py --> OW_engine_structure_BarGridSSOT_py
   UP_engine_conductor_SphereHairpinBuilder_py --> OW_engine_structure_BarGridSSOT_py
   OW_engine_structure_MeterTempoMap_py --> OW_engine_structure_ClosingCadenceAligner_py
   UP_engine_structure_BeatTracker_py --> OW_engine_structure_ClosingCadenceAligner_py
   OW_engine_structure_ClosingCadenceAligner_py --> DN_engine_Schema_py
+  OW_engine_structure_ClosingCadenceAligner_py --> DN_engine_conductor_ChordClusterSSOT_py
   UP_engine_structure_BeatTracker_py --> OW_engine_structure_MeterTempoMap_py
   OW_engine_structure_MeterTempoMap_py --> DN_engine_Schema_py
   OW_engine_structure_MeterTempoMap_py --> DN_engine_structure_MeterTempo_py
@@ -77,8 +79,8 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/coupled/UrtextTrackBuilder.py` | `18` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| `engine/dna/BarPacker.py` | `15` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/conductor/TempoWaveSmoother.py` | `14` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
-| `engine/dna/BarPacker.py` | `14` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/conductor/GlobalController.py` | `13` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/conductor/SphereHairpinBuilder.py` | `13` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/structure/BeatTracker.py` | `12` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
@@ -88,20 +90,20 @@ flowchart LR
 | `engine/coupled/GapMotifWitness.py` | `9` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/coupled/UrtextIdiomPriors.py` | `8` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/conductor/SymbolicLexicon.py` | `7` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
+| `engine/coupled/CoupledGraphRunner.py` | `7` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/coupled/RedNoteSlotOverlay.py` | `7` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
-| `engine/coupled/CoupledGraphRunner.py` | `6` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| `engine/calibration/VoiceAllocator.py` | `6` | [12-Voice-Allocator-And-Counterpoint-Splitting](12-Voice-Allocator-And-Counterpoint-Splitting.md) |
 | `engine/export/ScoreMapBuilder.py` | `6` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/synthesis/PhraseDynamics.py` | `6` | [36-Phrase-Timbre-Dynamics-And-LSQ-Mixer](36-Phrase-Timbre-Dynamics-And-LSQ-Mixer.md) |
 | `engine/PipelineFrontend.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/calibration/VoiceAllocator.py` | `5` | [12-Voice-Allocator-And-Counterpoint-Splitting](12-Voice-Allocator-And-Counterpoint-Splitting.md) |
 | `engine/conductor/RhythmQuantizer.py` | `5` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
 | `engine/dna/BarNodeMatrix.py` | `5` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/dna/DNABridge.py` | `5` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
+| `engine/dna/DNASolver.py` | `5` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/export/ExportDirectionMaps.py` | `5` | [51-Note-Measure-And-Score-XML-Emitters](51-Note-Measure-And-Score-XML-Emitters.md) |
 | `engine/ropetree/HybridRefiner.py` | `5` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 | `engine/synthesis/ResidualEvaluator.py` | `5` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/synthesis/SphereManifold.py` | `5` | [37-Sphere-Emotional-Manifold](37-Sphere-Emotional-Manifold.md) |
-| `engine/conductor/ConductorPass.py` | `3` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -110,6 +112,7 @@ flowchart LR
 | `engine/Schema.py` | `21` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/structure/MeterTempo.py` | `5` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
 | `engine/SymbolicCatalog.py` | `4` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
+| `engine/conductor/ChordClusterSSOT.py` | `2` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
 
 ### Verifying Test Suites (`tests/`)
 
@@ -133,8 +136,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/BarGridSSOT.py` | `engine.structure.BarGridSSOT` | `464` | `12` | `C138` | `395` | `0` | `1` | `15` / `7` |
-| `engine/structure/ClosingCadenceAligner.py` | `engine.structure.ClosingCadenceAligner` | `166` | `15` | `C70` | `55` | `0` | `0` | `1` / `6` |
+| `engine/structure/BarGridSSOT.py` | `engine.structure.BarGridSSOT` | `464` | `12` | `C171` | `400` | `0` | `1` | `15` / `7` |
+| `engine/structure/ClosingCadenceAligner.py` | `engine.structure.ClosingCadenceAligner` | `169` | `15` | `C70` | `62` | `0` | `0` | `1` / `7` |
 | `engine/structure/MeterTempoMap.py` | `engine.structure.MeterTempoMap` | `538` | `14` | `C70` | `287` | `2` | `0` | `0` / `31` |
 
 ### `engine/structure/BarGridSSOT.py`
@@ -187,12 +190,13 @@ flowchart LR
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
 | `_extractClosingCadenceCluster` | internal | `L9` | `11` | `(ordered) -> list[NoteEvent]` | - |
-| `_clusterPrecedingRun` | internal | `L33` | `3` | `(preNotes) -> list[list[NoteEvent]]` | - |
-| `_isRapidRunToCadence` | internal | `L43` | `10` | `(runClusters, cadCluster) -> bool` | - |
-| `_detectClosingCadenceRun` | internal | `L53` | `13` | `(ordered) -> tuple[float, float] \| None` | Return `(tCad, gapToCad)` if the piece ends with a rapid run into a closing cadence, else None. |
-| `_rescalePenultimateBar` | internal | `L72` | `9` | `(allBeats, downbeats, dbIdx, tsNum, tAnchor, shift, medDt) -> tuple[list[float], list[int]]` | - |
-| `_alignFinalCadenceAllargando` | internal | `L98` | `15` | `(allBeats, downbeats, tsNum, cleanNotes) -> tuple[list[float], list[int]]` | WP1 Generalized Final Cadence *Allargando* Barline Alignment. |
-| `detectBassReentryPhaseResets` | **public** | `L126` | `14` | `(beatTimes, envDeepBass, fps, minSilentBeats, minSilentSec) -> list[int]` | Detect strong bass re-entry beats after extended bassless solo cadenzas to reset downbeat phase. |
+| `_clusterPrecedingRun` | internal | `L33` | `1` | `(preNotes, localSpb) -> list[list[NoteEvent]]` | - |
+| `_isRapidRunToCadence` | internal | `L39` | `10` | `(runClusters, cadCluster) -> bool` | - |
+| `_detectClosingCadenceRun` | internal | `L49` | `13` | `(ordered, localSpb) -> tuple[float, float] \| None` | Return `(tCad, gapToCad)` if the piece ends with a rapid run into a closing cadence, else None. |
+| `_rescalePenultimateBar` | internal | `L68` | `9` | `(allBeats, downbeats, dbIdx, tsNum, tAnchor, shift, medDt) -> tuple[list[float], list[int]]` | - |
+| `_tailMedianSpb` | internal | `L94` | `2` | `(allBeats, tsNum) -> float` | - |
+| `_alignFinalCadenceAllargando` | internal | `L99` | `15` | `(allBeats, downbeats, tsNum, cleanNotes) -> tuple[list[float], list[int]]` | WP1 Generalized Final Cadence *Allargando* Barline Alignment. |
+| `detectBassReentryPhaseResets` | **public** | `L129` | `14` | `(beatTimes, envDeepBass, fps, minSilentBeats, minSilentSec) -> list[int]` | Detect strong bass re-entry beats after extended bassless solo cadenzas to reset downbeat phase. |
 
 ### `engine/structure/MeterTempoMap.py`
 

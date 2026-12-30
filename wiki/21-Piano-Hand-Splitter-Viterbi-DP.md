@@ -29,8 +29,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `3` module(s) (`HandAnatomyCosts.py, NeuralHandPrior.py, PianoHandSplitter.py`)
-- **Graphify Community Membership**: `Community 38`, `Community 44`, `Community 82`, `Community 196`
-- **Live AST Footprint**: `66` Graphify symbol nodes, `513` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 38`, `Community 44`, `Community 82`, `Community 156`, `Community 196`
+- **Live AST Footprint**: `69` Graphify symbol nodes, `544` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -54,6 +54,7 @@ flowchart LR
     DN_engine_ropetree_OrchestrationPrior_py["OrchestrationPrior.py (4)"]
     DN_engine_conductor_ChordClusterSSOT_py["ChordClusterSSOT.py (2)"]
     DN_engine_Config_py["Config.py (1)"]
+    DN_engine_coupled_DomainFusionContract_py["DomainFusionContract.py (1)"]
     DN_engine_spectral_NeuralPiano_py["NeuralPiano.py (1)"]
   end
   OW_engine_spectral_PianoHandSplitter_py --> OW_engine_spectral_HandAnatomyCosts_py
@@ -70,6 +71,7 @@ flowchart LR
   OW_engine_spectral_PianoHandSplitter_py --> DN_engine_conductor_ChordClusterSSOT_py
   OW_engine_spectral_PianoHandSplitter_py --> DN_engine_ropetree_OrchestrationPrior_py
   OW_engine_spectral_PianoHandSplitter_py --> DN_engine_spectral_NeuralPiano_py
+  OW_engine_spectral_PianoHandSplitter_py --> DN_engine_coupled_DomainFusionContract_py
 ```
 
 ### Upstream Callers & Importers (`engine/`)
@@ -91,6 +93,7 @@ flowchart LR
 | `engine/ropetree/OrchestrationPrior.py` | `4` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 | `engine/conductor/ChordClusterSSOT.py` | `2` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
 | `engine/Config.py` | `1` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
+| `engine/coupled/DomainFusionContract.py` | `1` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/spectral/NeuralPiano.py` | `1` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
 
 ### Verifying Test Suites (`tests/`)
@@ -101,6 +104,7 @@ flowchart LR
 | `tests/test_t3_neural_hand_prior.py` | `21` |
 | `tests/test_blok3_edge_neural_heads.py` | `17` |
 | `tests/test_wave2_t2_t3_t5a_bugfixes.py` | `9` |
+| `tests/test_w4d2_09_edge_heads_and_cadenza.py` | `8` |
 | `tests/test_cp4d_w5_harmony_engraving_biomechanics.py` | `7` |
 | `tests/test_cp5_1_cpu_polish.py` | `4` |
 | `tests/test_cpu_trainer_bugfixes.py` | `4` |
@@ -116,8 +120,8 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/spectral/HandAnatomyCosts.py` | `engine.spectral.HandAnatomyCosts` | `275` | `15` | `C38` | `131` | `0` | `0` | `0` / `19` |
-| `engine/spectral/NeuralHandPrior.py` | `engine.spectral.NeuralHandPrior` | `376` | `12` | `C82` | `125` | `13` | `2` | `4` / `8` |
-| `engine/spectral/PianoHandSplitter.py` | `engine.spectral.PianoHandSplitter` | `545` | `14` | `C44` | `257` | `0` | `0` | `2` / `28` |
+| `engine/spectral/NeuralHandPrior.py` | `engine.spectral.NeuralHandPrior` | `425` | `13` | `C82` | `137` | `13` | `2` | `4` / `9` |
+| `engine/spectral/PianoHandSplitter.py` | `engine.spectral.PianoHandSplitter` | `542` | `15` | `C44` | `276` | `0` | `0` | `2` / `30` |
 
 ### `engine/spectral/HandAnatomyCosts.py`
 
@@ -155,23 +159,23 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `DEFAULT_HAND_PRIOR_MODEL_PATH` | `L13` | `DATA_DIR / 'models' / 'hand_split' / 'piano_tcn_v1.safetensors'` |
-| `HAND_PRIOR_FEATURE_DIM` | `L14` | `24` |
-| `HAND_PRIOR_DILATIONS` | `L15` | `(1, 2, 4, 8, 16, 32, 64)` |
-| `HAND_PRIOR_PROB_MIN` | `L16` | `0.02` |
-| `HAND_PRIOR_PROB_MAX` | `L17` | `0.98` |
-| `_CLUSTER_WIN_SEC` | `L18` | `0.035` |
-| `_CONTEXT_HALF_WIN_SEC` | `L19` | `0.75` |
-| `_PHRASE_HALF_WIN_SEC` | `L20` | `3.0` |
-| `_RHYTHM_HALF_WIN_SEC` | `L21` | `1.5` |
-| `_MAX_CLUSTER_SPAN` | `L22` | `24` |
-| `_MAX_POLY_LOOKBACK` | `L23` | `40` |
-| `_JEFFREYS_LOG_BF_MIN` | `L24` | `math.log(3.0)` |
-| `_WEIGHT_CACHE` | `L50` | `{}` |
+| `DEFAULT_HAND_PRIOR_MODEL_PATH` | `L14` | `DATA_DIR / 'models' / 'hand_split' / 'piano_tcn_v1.safetensors'` |
+| `HAND_PRIOR_FEATURE_DIM` | `L15` | `24` |
+| `HAND_PRIOR_DILATIONS` | `L16` | `(1, 2, 4, 8, 16, 32, 64)` |
+| `HAND_PRIOR_PROB_MIN` | `L17` | `0.02` |
+| `HAND_PRIOR_PROB_MAX` | `L18` | `0.98` |
+| `_CLUSTER_WIN_SEC` | `L19` | `0.035` |
+| `_CONTEXT_HALF_WIN_SEC` | `L20` | `0.75` |
+| `_PHRASE_HALF_WIN_SEC` | `L21` | `3.0` |
+| `_RHYTHM_HALF_WIN_SEC` | `L22` | `1.5` |
+| `_MAX_CLUSTER_SPAN` | `L23` | `24` |
+| `_MAX_POLY_LOOKBACK` | `L24` | `40` |
+| `_JEFFREYS_LOG_BF_MIN` | `L25` | `math.log(3.0)` |
+| `_WEIGHT_CACHE` | `L51` | `{}` |
 
 #### Classes & Complete Data Contracts
 
-##### `TcnBlockWeights` (`L28`)
+##### `TcnBlockWeights` (`L29`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -183,7 +187,7 @@ flowchart LR
 | `pwWeightT` | `np.ndarray` | `-` |
 | `pwBias` | `np.ndarray` | `-` |
 
-##### `DilatedTcnHandWeights` (`L39`)
+##### `DilatedTcnHandWeights` (`L40`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -200,18 +204,19 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_computeClusterFeatures` | internal | `L53` | `3` | `(pitches, onsets, clusterWindowSec) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray,...` | - |
-| `_computeActivePolyphonyFeatures` | internal | `L85` | `4` | `(pitches, onsets, offsets) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]` | - |
-| `_computePhraseContextFeatures` | internal | `L120` | `1` | `(p, on, dur, dtPrev, csP, csP2) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]` | - |
-| `_computeSmoothRegisterFeatures` | internal | `L149` | `1` | `(p, on, csP, csP2) -> tuple[np.ndarray, np.ndarray]` | - |
-| `extractNoteHandFeatures` | **public** | `L163` | `12` | `(pitches, onsets, offsets, clusterWindowSec, featureVersion) -> np.ndarray` | Extract 24 tempo- and key-invariant float32 features `[N, 24]` for notes sorted by `(onset, pitch)`. |
-| `_forwardDilatedTcnLogits` | internal | `L229` | `3` | `(feats, weights) -> np.ndarray` | - |
-| `_requireTensor` | internal | `L253` | `3` | `(reader, key, expectedNdim) -> np.ndarray` | - |
-| `_loadTcnBlocks` | internal | `L260` | `2` | `(reader, dilations) -> tuple[TcnBlockWeights, ...]` | - |
-| `_parsePositiveMeta` | internal | `L281` | `3` | `(meta, key, defaultVal, minVal) -> float` | - |
-| `loadNeuralHandPrior` | **public** | `L288` | `9` | `(modelPath) -> DilatedTcnHandWeights \| None` | Load cached calibrated folded-BN Dilated-TCN weights; return None if absent, fail loud on corruption. |
-| `predictRightHandProbs` | **public** | `L326` | `4` | `(pitches, onsets, offsets, *, weights, modelPath, clusterWindowSec) -> tuple[np.ndarray, flo...` | Return calibrated `(P(RH \\| ctx) in [0.02, 0.98], defaultLambda)` or None when model file is absent. |
-| `clusterNeuralPriorCosts` | **public** | `L349` | `3` | `(clusterProbs, lam) -> np.ndarray` | Compute `[m + 1]` Jeffreys log-Bayes-factor soft-thresholded split costs `k in 0..m` in O(m) time. |
+| `_computeClusterFeaturesByIds` | internal | `L54` | `5` | `(p32, clusterIds) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]` | - |
+| `_computeClusterFeatures` | internal | `L86` | `6` | `(pitches, onsets, clusterWindowSec, chordClusterIds) -> tuple[np.ndarray, np.ndarray, np.nda...` | - |
+| `_computeActivePolyphonyFeatures` | internal | `L121` | `12` | `(pitches, onsets, offsets) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]` | Exact O(N log K) active-interval sweep tracking arbitrarily long bass pedal-points without lookback truncation. |
+| `_computePhraseContextFeatures` | internal | `L163` | `1` | `(p, on, dur, dtPrev, csP, csP2) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]` | - |
+| `_computeSmoothRegisterFeatures` | internal | `L192` | `1` | `(p, on, csP, csP2) -> tuple[np.ndarray, np.ndarray]` | - |
+| `extractNoteHandFeatures` | **public** | `L206` | `13` | `(pitches, onsets, offsets, clusterWindowSec, featureVersion, chordClusterIds, localSpb) -> n...` | Extract 24 tempo- and key-invariant float32 features `[N, 24]` for notes sorted by `(onset, pitch)`. |
+| `_forwardDilatedTcnLogits` | internal | `L275` | `3` | `(feats, weights) -> np.ndarray` | - |
+| `_requireTensor` | internal | `L299` | `3` | `(reader, key, expectedNdim) -> np.ndarray` | - |
+| `_loadTcnBlocks` | internal | `L306` | `2` | `(reader, dilations) -> tuple[TcnBlockWeights, ...]` | - |
+| `_parsePositiveMeta` | internal | `L327` | `3` | `(meta, key, defaultVal, minVal) -> float` | - |
+| `loadNeuralHandPrior` | **public** | `L334` | `9` | `(modelPath) -> DilatedTcnHandWeights \| None` | Load cached calibrated folded-BN Dilated-TCN weights; return None if absent, fail loud on corruption. |
+| `predictRightHandProbs` | **public** | `L372` | `4` | `(pitches, onsets, offsets, *, weights, modelPath, clusterWindowSec, chordClusterIds, localSp...` | Return calibrated `(P(RH \\| ctx) in [0.02, 0.98], defaultLambda)` or None when model file is absent. |
+| `clusterNeuralPriorCosts` | **public** | `L398` | `3` | `(clusterProbs, lam) -> np.ndarray` | Compute `[m + 1]` Jeffreys log-Bayes-factor soft-thresholded split costs `k in 0..m` in O(m) time. |
 
 ### `engine/spectral/PianoHandSplitter.py`
 
@@ -219,36 +224,38 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_canJoinCluster` | internal | `L34` | `12` | `(cur, n, curT0, prevT0, clusterWindowSec) -> bool` | - |
-| `_clusterPianoOnsets` | internal | `L49` | `2` | `(ordered, clusterWindowSec) -> list[list['RawPianoNote']]` | Pitch-motion-aware onset clustering delegated to `ChordClusterSSOT`. |
-| `_hasConcurrentOppositeTreble` | internal | `L63` | `4` | `(clusters, runIdx, clTimes, hiMax) -> bool` | - |
-| `_summarizeTwoHandRunGeometry` | internal | `L75` | `3` | `(clusters, spans, runIdx) -> tuple[int, int, int, int, int, int, bool]` | - |
-| `_isTrueTwoHandRun` | internal | `L92` | `14` | `(clusters, spans, runIdx, clTimes) -> bool` | Distinguish genuine two-hand wide/parallel-octave runs from single-hand triads, 6ths, and bass octaves. |
-| `_nextTwoHandRunIdx` | internal | `L115` | `10` | `(clusters, cand, clTimes, j) -> int \| None` | - |
-| `_isIsolatedBassOctaveUnderTreble` | internal | `L133` | `7` | `(clusters, spans, clTimes, r) -> bool` | - |
-| `_fastDualVoiceMask` | internal | `L149` | `11` | `(clusters, clTimes) -> list[bool]` | True fast two-hand dual-voice run mask (wide >1-octave spans OR moving parallel-octave runs). |
-| `_advanceHandState` | internal | `L173` | `7` | `(handPitches, pCenter, tLast, run, ioi, dt, tNow) -> tuple[float, float, int, float]` | Update one hand's `(center, lastT, run, ioi)` after a candidate partition. |
-| `_streamFlags` | internal | `L187` | `9` | `(rLh, rRh, dtLh, dtRh, ioiLh, ioiRh) -> tuple[bool, bool, bool, bool]` | Returns `(lh_streaming, rh_streaming, lh_dominant_fast, rh_dominant_fast)`. |
-| `_activeHeldBounds` | internal | `L200` | `10` | `(held, tNow) -> tuple[int, int] \| None` | - |
-| `_heldSpanConflict` | internal | `L209` | `5` | `(handPitches, held, tNow) -> float` | Biomechanical held-finger stretch cost (smooth tension 7..12st, hard veto > 12st). |
-| `_intraChordReleaseDivCost` | internal | `L222` | `8` | `(handPitches, handOffsets, tNow, minSpan) -> float` | Penalize sustaining an upper melody note above an early-released lower note (not octaves or bass tails). |
-| `_updateHeldSpan` | internal | `L238` | `8` | `(handPitches, handOffsets, prevHeld, tNow, isPedaled) -> _HeldNotes` | - |
-| `_isFreeHandCrossing` | internal | `L252` | `4` | `(own, other, oppHeld, ownPen, tNow) -> bool` | - |
-| `_heldAndReleaseCost` | internal | `L256` | `3` | `(lhP, rhP, lhOffs, rhOffs, hLh, hRh, tNow, isPedaled, lhStreaming) -> tuple[float, bool, bool]` | - |
-| `_shouldWaiveRhDom` | internal | `L270` | `5` | `(waiveRhDomLhEntry, rhDomFast, m, k, pRh, p0) -> bool` | - |
-| `_barNodeHandPriorCosts` | internal | `L274` | `11` | `(pitches, tNow, barBounds, barNodeHandPriors) -> list[float] \| None` | - |
-| `_expandBeam` | internal | `L295` | `13` | `(prevBeam, pitches, tNow, fDual, prior, offsets, prevHeld, outHeld, lhId, rhId, neuralCosts,...` | - |
-| `_ioiRegime` | internal | `L334` | `3` | `(ioi) -> int` | - |
-| `_heldSpanBucket` | internal | `L338` | `6` | `(held) -> int` | - |
-| `_pruneBeam` | internal | `L345` | `10` | `(candidates, beamWidth, heldMap) -> list[BeamState]` | Deduplicate states by centers, runs, IOI regimes, and held-finger span buckets before pruning. |
-| `_backtrackSplits` | internal | `L378` | `2` | `(trellis, nCl) -> list[int]` | - |
-| `_emitSplitEvents` | internal | `L388` | `9` | `(clusters, splits, lhId, rhId, durationSec) -> list[NoteEvent]` | Emit NoteEvents cleanly (1-to-1 bijection with valid raw_notes, clamped to `durationSec`). |
-| `_sustainedNeuralLhEntryMask` | internal | `L423` | `8` | `(clusters, clTimes, clProbs) -> list[bool]` | - |
-| `_computeClusterNeuralPriors` | internal | `L438` | `14` | `(ordered, clusters, clTimes, clusterWindowSec, neuralPriorWeight) -> tuple[list[np.ndarray]...` | - |
-| `_isSustainPedalDown` | internal | `L464` | `3` | `(tNow, pedalIntervals) -> bool` | - |
-| `_solveHandSplits` | internal | `L470` | `8` | `(ordered, clusterWindowSec, beamWidth, prior, lhId, rhId, neuralPriorWeight, pedalIntervals,...` | - |
-| `reassignPianoHandsOnNotes` | **public** | `L501` | `11` | `(notes, rhId, lhId, clusterWindowSec, beamWidth, prior, neuralPriorWeight, pedalIntervals, b...` | Metadata-preserving Beam-Viterbi hand split on Track-A NoteEvents (isolates Track-B red notes & resets voice). |
-| `splitPianoHandsDp` | **public** | `L528` | `2` | `(rawNotes, rhId, lhId, clusterWindowSec, beamWidth, prior, durationSec, neuralPriorWeight, p...` | Voice-Stream Continuity Beam-Viterbi Ergonomic Piano Hand Splitter. |
+| `_canJoinCluster` | internal | `L35` | `12` | `(cur, n, curT0, prevT0, clusterWindowSec) -> bool` | - |
+| `_clusterPianoOnsets` | internal | `L50` | `2` | `(ordered, clusterWindowSec) -> list[list['RawPianoNote']]` | Pitch-motion-aware onset clustering delegated to `ChordClusterSSOT`. |
+| `_hasConcurrentOppositeTreble` | internal | `L64` | `4` | `(clusters, runIdx, clTimes, hiMax) -> bool` | - |
+| `_summarizeTwoHandRunGeometry` | internal | `L76` | `3` | `(clusters, spans, runIdx) -> tuple[int, int, int, int, int, int, bool]` | - |
+| `_isTrueTwoHandRun` | internal | `L93` | `14` | `(clusters, spans, runIdx, clTimes) -> bool` | Distinguish genuine two-hand wide/parallel-octave runs from single-hand triads, 6ths, and bass octaves. |
+| `_nextTwoHandRunIdx` | internal | `L116` | `10` | `(clusters, cand, clTimes, j) -> int \| None` | - |
+| `_isIsolatedBassOctaveUnderTreble` | internal | `L134` | `7` | `(clusters, spans, clTimes, r) -> bool` | - |
+| `_fastDualVoiceMask` | internal | `L150` | `11` | `(clusters, clTimes) -> list[bool]` | True fast two-hand dual-voice run mask (wide >1-octave spans OR moving parallel-octave runs). |
+| `_advanceHandState` | internal | `L174` | `7` | `(handPitches, pCenter, tLast, run, ioi, dt, tNow) -> tuple[float, float, int, float]` | Update one hand's `(center, lastT, run, ioi)` after a candidate partition. |
+| `_streamFlags` | internal | `L188` | `9` | `(rLh, rRh, dtLh, dtRh, ioiLh, ioiRh) -> tuple[bool, bool, bool, bool]` | Returns `(lh_streaming, rh_streaming, lh_dominant_fast, rh_dominant_fast)`. |
+| `_activeHeldBounds` | internal | `L201` | `10` | `(held, tNow) -> tuple[int, int] \| None` | - |
+| `_heldSpanConflict` | internal | `L210` | `5` | `(handPitches, held, tNow) -> float` | Biomechanical held-finger stretch cost (smooth tension 7..12st, hard veto > 12st). |
+| `_intraChordReleaseDivCost` | internal | `L223` | `8` | `(handPitches, handOffsets, tNow, minSpan) -> float` | Penalize sustaining an upper melody note above an early-released lower note (not octaves or bass tails). |
+| `_updateHeldSpan` | internal | `L239` | `8` | `(handPitches, handOffsets, prevHeld, tNow, isPedaled) -> _HeldNotes` | - |
+| `_isFreeHandCrossing` | internal | `L253` | `4` | `(own, other, oppHeld, ownPen, tNow) -> bool` | - |
+| `_heldAndReleaseCost` | internal | `L257` | `3` | `(lhP, rhP, lhOffs, rhOffs, hLh, hRh, tNow, isPedaled, lhStreaming) -> tuple[float, bool, bool]` | - |
+| `_shouldWaiveRhDom` | internal | `L271` | `5` | `(waiveRhDomLhEntry, rhDomFast, m, k, pRh, p0) -> bool` | - |
+| `_barNodeHandPriorCosts` | internal | `L275` | `11` | `(pitches, tNow, barBounds, barNodeHandPriors) -> list[float] \| None` | - |
+| `_expandBeam` | internal | `L299` | `15` | `(prevBeam, pitches, tNow, fDual, prior, offsets, prevHeld, outHeld, lhId, rhId, neuralCosts,...` | - |
+| `_ioiRegime` | internal | `L338` | `3` | `(ioi) -> int` | - |
+| `_heldSpanBucket` | internal | `L342` | `6` | `(held) -> int` | - |
+| `_pruneBeam` | internal | `L349` | `10` | `(candidates, beamWidth, heldMap) -> list[BeamState]` | Deduplicate states by centers, runs, IOI regimes, and held-finger span buckets before pruning. |
+| `_backtrackSplits` | internal | `L375` | `2` | `(trellis, nCl) -> list[int]` | - |
+| `_emitSplitEvents` | internal | `L385` | `9` | `(clusters, splits, lhId, rhId, durationSec) -> list[NoteEvent]` | Emit NoteEvents cleanly (1-to-1 bijection with valid raw_notes, clamped to `durationSec`). |
+| `_sustainedNeuralLhEntryMask` | internal | `L410` | `8` | `(clusters, clTimes, clProbs) -> list[bool]` | - |
+| `_boundNeuralClusterCosts` | internal | `L425` | `2` | `(rawCosts, chordSize) -> np.ndarray` | - |
+| `_predictOrderedRhProbs` | internal | `L432` | `7` | `(ordered, clusterWindowSec) -> tuple[np.ndarray, float] \| None` | - |
+| `_computeClusterNeuralPriors` | internal | `L443` | `11` | `(ordered, clusters, clTimes, clusterWindowSec, neuralPriorWeight) -> tuple[list[np.ndarray]...` | - |
+| `_isSustainPedalDown` | internal | `L461` | `3` | `(tNow, pedalIntervals) -> bool` | - |
+| `_solveHandSplits` | internal | `L467` | `8` | `(ordered, clusterWindowSec, beamWidth, prior, lhId, rhId, neuralPriorWeight, pedalIntervals,...` | - |
+| `reassignPianoHandsOnNotes` | **public** | `L498` | `11` | `(notes, rhId, lhId, clusterWindowSec, beamWidth, prior, neuralPriorWeight, pedalIntervals, b...` | Metadata-preserving Beam-Viterbi hand split on Track-A NoteEvents (isolates Track-B red notes & resets voice). |
+| `splitPianoHandsDp` | **public** | `L525` | `2` | `(rawNotes, rhId, lhId, clusterWindowSec, beamWidth, prior, durationSec, neuralPriorWeight, p...` | Voice-Stream Continuity Beam-Viterbi Ergonomic Piano Hand Splitter. |
 
 ---
 

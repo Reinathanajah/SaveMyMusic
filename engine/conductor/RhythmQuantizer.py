@@ -27,6 +27,7 @@ from engine.conductor.VoiceSlotCleaner import (
     _shouldMergeIntoChord,
 )
 from engine.Config import ConductorConfig
+from engine.coupled.DomainFusionContract import resolveLocalSplitPitch
 from engine.Schema import CandidateNoteGraph, GraceNoteSpec, NoteEvent, OrnamentEvent, QuantizedSlot
 from engine.structure.BarGridSSOT import interpBeatTime, resolveBeatStepForMeter
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
@@ -238,7 +239,8 @@ def _partitionStaffOrnamentNotes(
             graceEntries.append((n, orn))
         elif orn is not None and orn.ornamentType == "arpeggiate":
             anc = float(orn.anchorOnsetSec)
-            aligned = n.model_copy(update={"onsetSec": anc, "offsetSec": max(anc + 0.04, float(n.offsetSec))})
+            newOff = max(anc + 0.04, float(n.offsetSec))
+            aligned = n.model_copy(update={"onsetSec": anc, "offsetSec": newOff, "rawDurationSec": round(newOff - anc, 4)})
             normalNotes.append(aligned)
             arpMetaByKey[(n.instrumentId, n.voice, n.midiPitch, round(anc, 4))] = orn
         else:
@@ -274,6 +276,7 @@ def _quantizeInstrumentStaff(
     partnerBeatAttacks: list[list[float]] | None = None,
     barNodeGridPriors: dict[int, dict[str, float]] | None = None,
     barNodeCardPriors: dict[int, float] | None = None,
+    bh1PairProbs: dict[tuple[int, int], float] | None = None,
 ) -> tuple[list[tuple[QuantizedSlot, float]], list[GridName]]:
     ornById = {o.ornamentId: o for o in graph.ornaments}
     normalNotes, arpMetaByKey, graceEntries, cadById = _partitionStaffOrnamentNotes(instNotes, ornById)
@@ -281,10 +284,11 @@ def _quantizeInstrumentStaff(
         normalNotes, graph.tempoBpm, totalBeats, cfg=ccfg, beatTimesSec=quarterBts if useDynamic else None,
         populisPreferredGrids=graph.populisPreferredGrids or None, beatsPerMeasure=beatsPerMeasure,
         downbeatBeatIndices=scaledDownbeats, partnerBeatGrids=partnerBeatGrids, partnerBeatAttacks=partnerBeatAttacks,
-        barNodeGridPriors=barNodeGridPriors, barNodeChordCardPriors=barNodeCardPriors,
+        barNodeGridPriors=barNodeGridPriors, barNodeChordCardPriors=barNodeCardPriors, bh1PairProbs=bh1PairProbs,
     )
     alignedOn = alignNoteOnsetsWithCardPriors(
         normalNotes, barNodeCardPriors, quarterBts, graph.tempoBpm, secPerBeat, useDynamic, beatsPerMeasure, scaledDownbeats,
+        bh1PairProbs=bh1PairProbs,
     ) if barNodeCardPriors else {}
     redNoteKeys = {(n.instrumentId, n.voice, n.midiPitch, round(float(n.onsetSec), 4)) for n in normalNotes if n.isAdvisoryRedNote}
     byVoice: dict[int, list[tuple[float, float, NoteEvent, int, int, GridName]]] = {}
@@ -312,13 +316,14 @@ def _quantizeInstrumentStaff(
     return slotPairs, beatGrids
 
 
-def _pianoHandPriority(sl: QuantizedSlot) -> int:
-    naturalRh = sl.midiPitch >= 60
+def _pianoHandPriority(sl: QuantizedSlot, splitPitch: float = 60.0) -> int:
+    naturalRh = float(sl.midiPitch) >= float(splitPitch)
     return 0 if ((sl.instrumentId == "piano_rh") == naturalRh) else 1
 
 
 def _dedupPianoCrossHandSlots(
     allSlotPairs: list[tuple[QuantizedSlot, float]],
+    splitPitch: float = 60.0,
 ) -> list[QuantizedSlot]:
     """
     Drop ONLY true simultaneous CROSS-HAND duplicate triggers (`<= 25 ms` apart between
@@ -328,7 +333,7 @@ def _dedupPianoCrossHandSlots(
     deduped: list[QuantizedSlot] = []
     ordered = sorted(
         allSlotPairs,
-        key=lambda p: (p[0].startDiv, p[0].midiPitch, _pianoHandPriority(p[0]), p[0].voice, -p[0].endDiv, p[1]),
+        key=lambda p: (p[0].startDiv, p[0].midiPitch, _pianoHandPriority(p[0], splitPitch), p[0].voice, -p[0].endDiv, p[1]),
     )
     for sl, rawOn in ordered:
         if sl.instrumentId in ("piano_rh", "piano_lh"):
@@ -429,8 +434,8 @@ def _buildPrePartnerGrids(
     byInst: dict[str, list[NoteEvent]], runInsts: list[str], pairMap: dict[str, str],
     graph: CandidateNoteGraph, quarterBts: list[float], scaledDownbeats: list[int] | None,
     totalBeats: int, beatsPerMeasure: float, useDynamic: bool, ccfg: ConductorConfig,
-    bnGridPriors: dict[int, dict[str, float]] | None,
-    bnCardPriors: dict[int, float] | None, targetInstIds: set[str] | None,
+    bnGridPriors: dict[int, dict[str, float]] | None, bnCardPriors: dict[int, float] | None,
+    targetInstIds: set[str] | None, bh1PairProbs: dict[tuple[int, int], float] | None = None,
 ) -> dict[str, tuple[list[GridName], list[list[float]]]]:
     needPre = {pairMap[i]: i for i in runInsts if i in pairMap} if targetInstIds else pairMap
     if not needPre:
@@ -440,7 +445,8 @@ def _buildPrePartnerGrids(
     return precomputeBilateralPartnerGrids(
         normByInst, needPre, graph.tempoBpm, totalBeats, ccfg,
         quarterBts if useDynamic else None, graph.populisPreferredGrids or None,
-        beatsPerMeasure, scaledDownbeats, barNodeGridPriors=bnGridPriors, barNodeChordCardPriors=bnCardPriors,
+        beatsPerMeasure, scaledDownbeats, barNodeGridPriors=bnGridPriors,
+        barNodeChordCardPriors=bnCardPriors, bh1PairProbs=bh1PairProbs,
     )
 
 
@@ -448,7 +454,7 @@ def _quantizeAllStaves(
     graph: CandidateNoteGraph, quarterBts: list[float], scaledDownbeats: list[int] | None,
     totalBeats: int, internalMeasureDivs: int, beatsPerMeasure: float, secPerBeat: float,
     useDynamic: bool, sustainSpans: list[tuple[float, float]], ccfg: ConductorConfig,
-    targetInstIds: set[str] | None = None,
+    targetInstIds: set[str] | None = None, bh1PairProbs: dict[tuple[int, int], float] | None = None,
 ) -> tuple[list[QuantizedSlot], list[GridName]]:
     byInst: dict[str, list[NoteEvent]] = {}
     for n in graph.notes:
@@ -459,7 +465,7 @@ def _quantizeAllStaves(
     bnGridPriors, bnCardPriors = _extractBarNodePriors(graph)
     prePartner = _buildPrePartnerGrids(
         byInst, runInsts, pairMap, graph, quarterBts, scaledDownbeats,
-        totalBeats, beatsPerMeasure, useDynamic, ccfg, bnGridPriors, bnCardPriors, targetInstIds,
+        totalBeats, beatsPerMeasure, useDynamic, ccfg, bnGridPriors, bnCardPriors, targetInstIds, bh1PairProbs=bh1PairProbs,
     )
     allSlotPairs: list[tuple[QuantizedSlot, float]] = []
     primaryGrids: list[GridName] = ["1/16"] * totalBeats
@@ -470,19 +476,20 @@ def _quantizeAllStaves(
             byInst[instId], graph, quarterBts, totalBeats, internalMeasureDivs, beatsPerMeasure, secPerBeat,
             useDynamic, sustainSpans if _isPedaledInstrument(instId) else [], ccfg,
             scaledDownbeats=scaledDownbeats, partnerBeatGrids=pGrids, partnerBeatAttacks=pAtts,
-            barNodeGridPriors=bnGridPriors, barNodeCardPriors=bnCardPriors,
+            barNodeGridPriors=bnGridPriors, barNodeCardPriors=bnCardPriors, bh1PairProbs=bh1PairProbs,
         )
         if idxI == 0:
             primaryGrids = beatGrids
         allSlotPairs.extend(staffPairs)
     if {"piano_rh", "piano_lh"}.issubset(set(runInsts)):
-        return _dedupPianoCrossHandSlots(allSlotPairs), primaryGrids
+        return _dedupPianoCrossHandSlots(allSlotPairs, splitPitch=resolveLocalSplitPitch(0, graph)), primaryGrids
     return [sl for sl, _ in allSlotPairs], primaryGrids
 
 
 def quantizeGraphDp(
     graph: CandidateNoteGraph, cfg: ConductorConfig | None = None,
     divisionsPerQuarter: int = DIVISIONS_PER_QUARTER, targetInstIds: set[str] | None = None,
+    bh1PairProbs: dict[tuple[int, int], float] | None = None,
 ) -> tuple[CandidateNoteGraph, list[GridName]]:
     """Sprint 6 Zero-Loss Beat-Relative Per-Staff DP Rhythm Quantizer."""
     ccfg = cfg or ConductorConfig()
@@ -497,8 +504,8 @@ def quantizeGraphDp(
         return graph, ["1/16"] * totalBeats
     sustainSpans = _extractSustainSpans(graph.pedals)
     allSlots, primaryGrids = _quantizeAllStaves(
-        graph, quarterBts, scaledDownbeats, totalBeats, internalMeasureDivs,
-        beatsPerMeasure, secPerBeat, useDynamic, sustainSpans, ccfg, targetInstIds=targetInstIds,
+        graph, quarterBts, scaledDownbeats, totalBeats, internalMeasureDivs, beatsPerMeasure,
+        secPerBeat, useDynamic, sustainSpans, ccfg, targetInstIds=targetInstIds, bh1PairProbs=bh1PairProbs,
     )
     allSlots.sort(key=lambda s: (s.instrumentId, s.voice, s.startDiv, -s.midiPitch, -s.endDiv, bool(s.isAdvisoryRedNote)))
     allSlots = _scaleSlotsToDivisions(_alignBarBoundarySlotDynamics(allSlots, internalMeasureDivs), divisionsPerQuarter)

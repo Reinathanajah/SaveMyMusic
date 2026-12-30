@@ -162,11 +162,11 @@ class OrchestrationPrior:
             return _stripXmlNamespaces(ET.fromstring(zf.read(rootfile)))
 
     @staticmethod
-    def _mapProgram(prog1based: int | None, pitch: int, preset: InstrumentationPreset) -> str | None:
+    def _mapProgram(prog1based: int | None, pitch: int, preset: InstrumentationPreset, splitPitch: float = 60.0) -> str | None:
         presetIds = {i.id for i in preset.instruments}
         hasPianoPair = "piano_rh" in presetIds and "piano_lh" in presetIds
         if hasPianoPair and (prog1based is None or prog1based in range(1, 9)):
-            return "piano_lh" if pitch < 60 else "piano_rh"
+            return "piano_lh" if float(pitch) < float(splitPitch) else "piano_rh"
         if presetIds == {"piano_rh", "piano_lh"}:
             return None
         if prog1based is not None:
@@ -454,16 +454,17 @@ class OrchestrationPrior:
             pVal = (1.0 - lam) * pVal + lam * (chromW[ic] / sum(chromW))
         return math.log(max(pVal, 1e-12))
 
-    def scoreNotes(self, notes: list[NoteEvent], overlapTolSec: float = 0.08) -> float:
-        """Compute normalized mean Bayesian log-probability over chord-grouped VL + true overlapping co-occurrence."""
+    def scoreNotes(self, notes: list[NoteEvent], overlapTolSec: float = 0.08, tempoBpm: float = 120.0) -> float:
+        """Compute normalized mean Bayesian log-probability over beat-normalized chord-grouped VL + overlapping co-occurrence."""
         active = [n for n in notes if not n.isAdvisoryRedNote]
         if not active:
             return -5.0
+        spb = 60.0 / max(20.0, float(tempoBpm))
         ordered = sorted(active, key=lambda n: (n.onsetSec, n.instrumentId, n.midiPitch))
         scores: list[float] = []
         byTrack: dict[tuple[str, int], list[tuple[int, float]]] = {}
         for n in ordered:
-            byTrack.setdefault((n.instrumentId, n.voice), []).append((n.midiPitch, n.onsetSec))
+            byTrack.setdefault((n.instrumentId, n.voice), []).append((n.midiPitch, n.onsetSec / spb))
         for (instId, _), items in byTrack.items():
             for dSigned in _iterClusterVoiceLeadingDeltas(_groupSimultaneousClusters(items)):
                 scores.append(self.logProbVoiceLeading(instId, dSigned))

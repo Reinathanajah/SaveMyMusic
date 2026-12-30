@@ -18,7 +18,6 @@ from engine.coupled.DampedBeliefReinforcement import (
     BETA_SUM,
     KM_LAMBDA,
     MAX_BP_ITERS,
-    runTrackABarNodeBeliefPropagation,
 )
 from engine.coupled.StateTensor import StateTensor
 from engine.dna.BarNodeMatrix import (
@@ -26,6 +25,7 @@ from engine.dna.BarNodeMatrix import (
     buildBarNodeMatrix,
     computeAnchorWeights,
     extractSiblingConflictProbes,
+    runTrackABarNodeBeliefPropagation,
 )
 from engine.dna.BitstringCodec import encodeBitstringU64, encodeMortonU24
 from engine.dna.DNABridge import adaptPriorToDna, effectiveChromaticTolerance

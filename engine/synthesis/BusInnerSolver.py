@@ -28,17 +28,56 @@ from engine.synthesis.BusModels import (
     _InnerSolveResult,
 )
 from engine.synthesis.BusPhysics import (
-    _buildBarFactors,
-    _buildCarryoverMatrix,
-    _evaluateBarState,
-    _fitBarEqTiltDb,
-    _hallDecayFromProfile,
-    _hallDecayPerBin,
-    _makeEqGainCurve,
-    _materializeSpecOutputs,
-    _solveGramNnls3x3,
+    _buildBarFactors, _buildCarryoverMatrix, _evaluateBarState, _fitBarEqTiltDb,
+    _hallDecayFromProfile, _hallDecayPerBin, _makeEqGainCurve, _materializeSpecOutputs, _solveGramNnls3x3,
 )
 from engine.synthesis.BusRobGate import evaluateRob4Gate
+
+
+def extractBusRuntimeGuards(stateTensor: Any | None) -> tuple[dict[tuple[int, int], float] | None, float, float, str, dict[int, list[dict[str, Any]]]]:
+    """Extract calibrated S0 map, calibration params, archetype, and DNA sibling probes from StateTensor."""
+    if stateTensor is None:
+        return None, 1.0, 0.0, "hammered_plucked_poly", {}
+    s0Map: dict[tuple[int, int], float] = {}
+    for rec in getattr(stateTensor, "posteriors", None) or ():
+        sRaw = rec.s0Cal if getattr(rec, "s0Cal", None) is not None else rec.s0Nat
+        if sRaw is not None and math.isfinite(float(sRaw)):
+            s0Map[(int(rec.midiPitch), int(round(float(rec.onsetSec) / 0.025)))] = float(sRaw)
+    probesByBar: dict[int, list[dict[str, Any]]] = {}
+    for p in getattr(stateTensor, "dnaSiblingConflictProbes", None) or ():
+        if isinstance(p, dict) and "measureNumber" in p:
+            probesByBar.setdefault(int(p["measureNumber"]), []).append(p)
+    return (
+        s0Map or None,
+        float(getattr(stateTensor, "s0Temperature", 1.0) or 1.0),
+        float(getattr(stateTensor, "s0Bias", 0.0) or 0.0),
+        str(getattr(stateTensor, "primaryArchetype", "hammered_plucked_poly") or "hammered_plucked_poly"),
+        probesByBar,
+    )
+
+
+def buildNextBarContextFromBaseline(
+    nextM: int, nextBounds: tuple[int, float, float] | None, barNotesInit: dict[int, list[NoteEvent]],
+    hotDb: HotSpectralDB, cqtCfg: CQTConfig, stateTensor: Any | None,
+) -> tuple[list[NoteEvent], np.ndarray, FrozenBarNuisanceState] | None:
+    """Build Gate-G4 next-bar context from Wave-3 Pass-1 `StateTensor.busBaseline`."""
+    if nextBounds is None or stateTensor is None:
+        return None
+    bn = (getattr(stateTensor, "busBaseline", None) or {}).get(nextM)
+    if bn is None:
+        return None
+    F, tTot = hotDb.vCqt.shape
+    f0 = max(0, min(tTot - 1, int(round(nextBounds[1] / cqtCfg.frameDurationSec))))
+    f1 = max(f0 + 1, min(tTot, int(round(nextBounds[2] / cqtCfg.frameDurationSec))))
+    st = FrozenBarNuisanceState(
+        measureNumber=nextM, startSec=nextBounds[1], endSec=nextBounds[2], alphaDry=bn.alphaDry,
+        betaHall=bn.betaHall, betaCarry=bn.betaCarry, eqTiltDb=bn.eqTiltDb,
+        gainCurve=_makeEqGainCurve(F, bn.eqTiltDb), carryIn=np.asarray(bn.carryIn, dtype=np.float64),
+        carryOut=np.asarray(bn.carryOut, dtype=np.float64),
+        diag0=np.asarray(bn.diag0, dtype=np.float64) if bn.diag0 is not None else np.ones(F, dtype=np.float64),
+        baselineResidual=bn.baselineResidual, baselineJRob=bn.baselineResidual,
+    )
+    return list(barNotesInit.get(nextM, ())), hotDb.vCqt[:, f0:f1], st
 
 
 def _validateSpectralInputs(
@@ -166,13 +205,20 @@ def captureFrozenBarNuisance(
     carryIn: np.ndarray,
     calGainCurve: np.ndarray,
     baselineJRob: float | None = None,
+    vObsBar: np.ndarray | None = None,
 ) -> FrozenBarNuisanceState:
-    """Snapshot gauge-normalized Pass-1 frozen nuisance scalars `(alpha0, beta0, gamma0, eq0, diag_0)`."""
+    """Snapshot gauge-normalized Pass-1 frozen nuisance scalars with observation-floored `diag_0 >= 1` on surplus bins."""
     F = len(calGainCurve)
     gainCurve = calGainCurve * _makeEqGainCurve(F, solve.eqTiltDb)
-    if solve.vHatUnweighted.ndim == 2 and solve.vHatUnweighted.shape[0] == F and solve.vHatUnweighted.shape[1] > 0:
-        binRms = np.sqrt(np.mean(solve.vHatUnweighted * solve.vHatUnweighted, axis=1) + 1e-8)
+    hasHat = solve.vHatUnweighted.ndim == 2 and solve.vHatUnweighted.shape[0] == F and solve.vHatUnweighted.shape[1] > 0
+    hasObs = vObsBar is not None and vObsBar.ndim == 2 and vObsBar.shape[0] == F and vObsBar.shape[1] > 0
+    if hasHat or hasObs:
+        hatRms = np.sqrt(np.mean(solve.vHatUnweighted * solve.vHatUnweighted, axis=1) + 1e-8) if hasHat else np.zeros(F, dtype=np.float64)
+        obsRms = np.sqrt(np.mean(vObsBar * vObsBar, axis=1) + 1e-8) if hasObs else hatRms
+        binRms = np.maximum(obsRms, hatRms) if hasObs else hatRms
         diag0 = np.clip(binRms / (float(np.median(binRms)) + 1e-8), 0.5, 2.0).astype(np.float64)
+        if hasObs:
+            diag0 = np.where(obsRms > hatRms, np.maximum(1.0, diag0), diag0)
         if not np.all(np.isfinite(diag0)):
             diag0 = np.ones(F, dtype=np.float64)
     else:
@@ -201,26 +247,15 @@ def _notesDiffer(baseNotes: list[NoteEvent], candNotes: list[NoteEvent]) -> bool
 
 
 def _runDirtyRefinementWithRob(
-    barNotes: list[NoteEvent],
-    solve: _InnerSolveResult,
-    measureNumber: int,
-    barStartSec: float,
-    barEndSec: float,
-    f0G: int,
-    vObsBar: np.ndarray,
-    hotDb: HotSpectralDB,
-    carryIn: np.ndarray,
-    weights: np.ndarray,
-    calCurve: np.ndarray,
-    multiBasis: MultiDynamicBasis,
-    cqtCfg: CQTConfig,
-    hallProfile: HallAcousticProfile,
-    cfg: DualClockBusConfig,
-    prevBarNotes: list[NoteEvent] | None,
-    preset: InstrumentationPreset | None,
+    barNotes: list[NoteEvent], solve: _InnerSolveResult, measureNumber: int, barStartSec: float, barEndSec: float,
+    f0G: int, vObsBar: np.ndarray, hotDb: HotSpectralDB, carryIn: np.ndarray, weights: np.ndarray,
+    calCurve: np.ndarray, multiBasis: MultiDynamicBasis, cqtCfg: CQTConfig, hallProfile: HallAcousticProfile,
+    cfg: DualClockBusConfig, prevBarNotes: list[NoteEvent] | None, preset: InstrumentationPreset | None,
     s0ByNoteKey: dict[tuple[int, int], float] | None,
     nextBarContext: tuple[list[NoteEvent], np.ndarray, FrozenBarNuisanceState] | None,
     cache: dict[tuple[Any, ...], tuple[np.ndarray, np.ndarray, float]],
+    s0Temperature: float = 1.0, s0Bias: float = 0.0, archetype: str = "hammered_plucked_poly",
+    stateTensor: Any | None = None, dnaSiblingProbes: list[dict[str, Any]] | None = None,
 ) -> tuple[list[NoteEvent], _InnerSolveResult, int, int, int]:
     """Run dirty-bar discrete refinement gated by 4-Gate Frozen-Nuisance ROB with atomic rollback."""
     from engine.synthesis.BusDiscreteRefiner import _refineDirtyBarDiscrete
@@ -231,18 +266,20 @@ def _runDirtyRefinementWithRob(
         barF0Global=f0G, vObsBar=vObsBar, hotDb=hotDb, carryVecIn=carryIn, weights=weights,
         calGainCurve=calCurve, multiBasis=multiBasis, cqtCfg=cqtCfg, hallProfile=hallProfile,
         config=cfg, prevBarNotes=prevBarNotes, tplCache=cache, preset=preset,
+        stateTensor=stateTensor, dnaSiblingProbes=dnaSiblingProbes,
     )
     changed = (nPruned + nSwapped + nAdded) > 0 or _notesDiffer(barNotes, candNotes)
     robCommitted = True
     if cfg.enableFrozenRob and changed:
         frozenPass1 = captureFrozenBarNuisance(
-            measureNumber, barStartSec, barEndSec, solve, carryIn, calCurve
+            measureNumber, barStartSec, barEndSec, solve, carryIn, calCurve, vObsBar=vObsBar,
         )
         verdict, _ = evaluateRob4Gate(
             baseNotes=barNotes, specNotes=candNotes, barStartSec=barStartSec, barEndSec=barEndSec,
             vObsBar=vObsBar, weights=weights, hotDb=hotDb, multiBasis=multiBasis, cqtCfg=cqtCfg,
             hallProfile=hallProfile, frozenState=frozenPass1, s0ByNoteKey=s0ByNoteKey,
             preset=preset, nextBarContext=nextBarContext, robCfg=cfg.robConfig, tplCache=cache,
+            s0Temperature=s0Temperature, s0Bias=s0Bias, archetype=archetype,
         )
         robCommitted = verdict.committed
     if robCommitted and changed:
@@ -267,23 +304,16 @@ def _sliceValidatedBarObs(
 
 
 def runInnerFastBusBar(
-    barNotes: list[NoteEvent],
-    measureNumber: int,
-    barStartSec: float,
-    barEndSec: float,
-    hotDb: HotSpectralDB,
-    multiBasis: MultiDynamicBasis,
-    cqtCfg: CQTConfig,
-    hallProfile: HallAcousticProfile,
-    weights: np.ndarray,
-    carryVecIn: np.ndarray | None = None,
-    calGainCurve: np.ndarray | None = None,
-    prevBarNotes: list[NoteEvent] | None = None,
-    config: DualClockBusConfig | None = None,
-    preset: InstrumentationPreset | None = None,
-    s0ByNoteKey: dict[tuple[int, int], float] | None = None,
+    barNotes: list[NoteEvent], measureNumber: int, barStartSec: float, barEndSec: float,
+    hotDb: HotSpectralDB, multiBasis: MultiDynamicBasis, cqtCfg: CQTConfig,
+    hallProfile: HallAcousticProfile, weights: np.ndarray,
+    carryVecIn: np.ndarray | None = None, calGainCurve: np.ndarray | None = None,
+    prevBarNotes: list[NoteEvent] | None = None, config: DualClockBusConfig | None = None,
+    preset: InstrumentationPreset | None = None, s0ByNoteKey: dict[tuple[int, int], float] | None = None,
     nextBarContext: tuple[list[NoteEvent], np.ndarray, FrozenBarNuisanceState] | None = None,
     tplCache: dict[tuple[Any, ...], tuple[np.ndarray, np.ndarray, float]] | None = None,
+    s0Temperature: float = 1.0, s0Bias: float = 0.0, archetype: str = "hammered_plucked_poly",
+    stateTensor: Any | None = None, dnaSiblingProbes: list[dict[str, Any]] | None = None,
 ) -> tuple[list[NoteEvent], BusBarTrace, _InnerSolveResult]:
     """
     Execute the complete Inner Fast Bus (`I/2` Krasnoselskii-Mann continuous exchange +
@@ -322,6 +352,8 @@ def runInnerFastBusBar(
             barNotes, solve, measureNumber, barStartSec, barEndSec, f0G, vObsBar, hotDb,
             carryIn, weights, calCurve, multiBasis, cqtCfg, hallProfile, cfg, prevBarNotes,
             preset, s0ByNoteKey, nextBarContext, cache,
+            s0Temperature=s0Temperature, s0Bias=s0Bias, archetype=archetype,
+            stateTensor=stateTensor, dnaSiblingProbes=dnaSiblingProbes,
         )
 
     trace = BusBarTrace(

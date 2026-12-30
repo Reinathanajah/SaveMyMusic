@@ -32,6 +32,7 @@ from engine.conductor.GridGateRules import (  # noqa: F401
 )
 from engine.conductor.NeuralGridPrior import predictBeatGridPotentials
 from engine.Config import ConductorConfig
+from engine.coupled.DomainFusionContract import DOMAIN_BUDGETS
 from engine.Schema import NoteEvent
 
 _CROSS_HAND_SYNC_BONUS: float = -0.028
@@ -167,16 +168,20 @@ def _resolveMeasureNumber(
     return int(math.floor((pos + 1e-9) / bpm)) + 1
 
 
+def _isStaffCompatibleGrid(gName: GridName, cnt: int, isGenuine32nd: bool, isTriplet: bool) -> bool:
+    if gName == "1/24":
+        return cnt >= 5
+    if gName == "1/12":
+        return 2 <= cnt <= 3
+    if gName == "1/32":
+        return isGenuine32nd
+    return cnt <= 4 and not isTriplet if gName == "1/16" else False
+
+
 def _computePopulisGridBonus(
-    bIdx: int,
-    gName: GridName,
-    cnt: int,
-    isGenuine32nd: bool,
-    isTriplet: bool,
-    populisPreferredGrids: dict[int, str] | None,
-    beatsPerMeasure: float,
-    attacks: list[float] | None = None,
-    downbeatBeatIndices: list[int] | None = None,
+    bIdx: int, gName: GridName, cnt: int, isGenuine32nd: bool, isTriplet: bool,
+    populisPreferredGrids: dict[int, str] | None, beatsPerMeasure: float,
+    attacks: list[float] | None = None, downbeatBeatIndices: list[int] | None = None,
 ) -> float:
     """Per-staff compatibility guard preventing RH sextuplets from forcing 1/24 onto sparse LH beats."""
     if not populisPreferredGrids:
@@ -184,15 +189,7 @@ def _computePopulisGridBonus(
     mNum = _resolveMeasureNumber(bIdx, beatsPerMeasure, attacks=attacks, downbeatBeatIndices=downbeatBeatIndices)
     if populisPreferredGrids.get(mNum) != gName:
         return 0.0
-    if gName == "1/24":
-        return -0.022 if cnt >= 5 else 0.0
-    if gName == "1/12":
-        return -0.022 if (2 <= cnt <= 3) else 0.0
-    if gName == "1/32":
-        return -0.022 if isGenuine32nd else 0.0
-    if gName == "1/16":
-        return -0.022 if (cnt <= 4 and not isTriplet) else 0.0
-    return 0.0
+    return -0.022 if _isStaffCompatibleGrid(gName, cnt, isGenuine32nd, isTriplet) else 0.0
 
 
 def _isPopulisSextupletBar(populisPreferredGrids: dict[int, str] | None, mNum: int) -> bool:
@@ -226,12 +223,9 @@ def _resolveCrossHandSyncForBeat(
 
 
 def _computeBarNodeGridBias(
-    bIdx: int,
-    gName: GridName,
-    barNodeGridPriors: dict[int, dict[str, float]] | None,
-    beatsPerMeasure: float,
-    attacks: list[float] | None = None,
-    downbeatBeatIndices: list[int] | None = None,
+    bIdx: int, gName: GridName, cnt: int, isGenuine32nd: bool, isTriplet: bool,
+    barNodeGridPriors: dict[int, dict[str, float]] | None, beatsPerMeasure: float,
+    attacks: list[float] | None = None, downbeatBeatIndices: list[int] | None = None,
 ) -> float:
     if not barNodeGridPriors:
         return 0.0
@@ -242,7 +236,21 @@ def _computeBarNodeGridBias(
     val = float(barMap[gName])
     if not math.isfinite(val):
         raise ValueError(f"Non-finite barNodeGridPriors[{mNum}][{gName!r}]: {val!r}")
-    return max(-0.045, min(0.045, val))
+    if val < 0.0 and not (gName == "1/16" and cnt <= 4) and not _isStaffCompatibleGrid(gName, cnt, isGenuine32nd, isTriplet):
+        return 0.0
+    b3Cap = float(DOMAIN_BUDGETS["grid"]["B3"])
+    return max(-b3Cap, min(b3Cap, val))
+
+
+def _combineGridDomainPriors(neuralAdj: float, barNodeAdj: float, popBonus: float) -> tuple[float, float]:
+    grBud = DOMAIN_BUDGETS["grid"]
+    b2Cap, b3Cap, maxTot = float(grBud["B2"]), float(grBud["B3"]), float(grBud["maxTotal"])
+    rawD3 = (0.65 * barNodeAdj + 0.35 * popBonus) if (barNodeAdj != 0.0 and popBonus != 0.0) else (barNodeAdj + popBonus)
+    d3Adj = max(-b3Cap, min(b3Cap, rawD3))
+    d2Adj = max(-b2Cap, min(b2Cap, float(neuralAdj)))
+    if abs(d2Adj) + abs(d3Adj) > maxTot + 1e-9:
+        raise RuntimeError(f"Grid budget invariant violated: |d2|={abs(d2Adj):.4f} + |d3|={abs(d3Adj):.4f} > {maxTot}")
+    return d2Adj, d3Adj
 
 
 def _beatGridEmissionCost(
@@ -300,9 +308,11 @@ def _beatGridEmissionCost(
         populisPreferredGrids, beatsPerMeasure, attacks=attacks, downbeatBeatIndices=downbeatBeatIndices,
     )
     barNodeAdj = _computeBarNodeGridBias(
-        bIdx, gName, barNodeGridPriors, beatsPerMeasure, attacks=attacks, downbeatBeatIndices=downbeatBeatIndices,
+        bIdx, gName, cnt, isGenuine32nd, isClearTriplet[bIdx],
+        barNodeGridPriors, beatsPerMeasure, attacks=attacks, downbeatBeatIndices=downbeatBeatIndices,
     )
-    return err + basePen + collPen + popBonus + syncBonus + float(neuralAdj) + barNodeAdj
+    d2Adj, d3Adj = _combineGridDomainPriors(float(neuralAdj), barNodeAdj, popBonus)
+    return err + basePen + collPen + syncBonus + d2Adj + d3Adj
 
 
 def _viterbiTransitionCost(
@@ -386,52 +396,42 @@ def _runViterbiGridDp(
 
 
 def extractBeatAttackGrid(
-    notes: list[NoteEvent],
-    tempoBpm: float,
-    totalBeats: int,
-    beatTimesSec: list[float] | None = None,
-    barNodeChordCardPriors: dict[int, float] | None = None,
-    beatsPerMeasure: float = 4.0,
-    downbeatBeatIndices: list[int] | None = None,
+    notes: list[NoteEvent], tempoBpm: float, totalBeats: int, beatTimesSec: list[float] | None = None,
+    barNodeChordCardPriors: dict[int, float] | None = None, beatsPerMeasure: float = 4.0,
+    downbeatBeatIndices: list[int] | None = None, bh1PairProbs: dict[tuple[int, int], float] | None = None,
 ) -> list[list[float]]:
     """Extract per-beat dominant-voice chord-atomic fractional onset attacks for DP and cross-hand sync."""
-    nBeats = max(1, int(totalBeats))
     return _extractChordAtomicBeatAttacks(
-        notes, tempoBpm, nBeats, beatTimesSec or [],
-        barNodeChordCardPriors=barNodeChordCardPriors,
-        beatsPerMeasure=beatsPerMeasure, downbeatBeatIndices=downbeatBeatIndices,
+        notes, tempoBpm, max(1, int(totalBeats)), beatTimesSec or [],
+        barNodeChordCardPriors=barNodeChordCardPriors, beatsPerMeasure=beatsPerMeasure,
+        downbeatBeatIndices=downbeatBeatIndices, bh1PairProbs=bh1PairProbs,
     )
 
 
 def selectOptimalBeatGridsDp(
-    notes: list[NoteEvent], tempoBpm: float, totalBeats: int,
-    cfg: ConductorConfig | None = None, beatTimesSec: list[float] | None = None,
-    populisPreferredGrids: dict[int, str] | None = None, beatsPerMeasure: float = 4.0,
-    divisionsPerQuarter: int = DIVISIONS_PER_QUARTER, downbeatBeatIndices: list[int] | None = None,
-    partnerBeatGrids: list[GridName] | None = None,
-    partnerBeatAttacks: list[list[float]] | None = None,
-    barNodeGridPriors: dict[int, dict[str, float]] | None = None,
-    barNodeChordCardPriors: dict[int, float] | None = None,
+    notes: list[NoteEvent], tempoBpm: float, totalBeats: int, cfg: ConductorConfig | None = None,
+    beatTimesSec: list[float] | None = None, populisPreferredGrids: dict[int, str] | None = None,
+    beatsPerMeasure: float = 4.0, divisionsPerQuarter: int = DIVISIONS_PER_QUARTER,
+    downbeatBeatIndices: list[int] | None = None, partnerBeatGrids: list[GridName] | None = None,
+    partnerBeatAttacks: list[list[float]] | None = None, barNodeGridPriors: dict[int, dict[str, float]] | None = None,
+    barNodeChordCardPriors: dict[int, float] | None = None, bh1PairProbs: dict[tuple[int, int], float] | None = None,
 ) -> list[GridName]:
     """Per-staff deterministic Viterbi DP beat-grid selector with optional bilateral cross-hand sync."""
     if int(divisionsPerQuarter) <= 0:
         raise ValueError(f"divisionsPerQuarter must be > 0, got {divisionsPerQuarter!r}")
-    ccfg = cfg or ConductorConfig()
-    nBeats = max(1, int(totalBeats))
+    ccfg, nBeats = cfg or ConductorConfig(), max(1, int(totalBeats))
     beatDurs, medianSpb = _computeBeatDurationsAndMedian(nBeats, tempoBpm, beatTimesSec)
     beatAttacks = extractBeatAttackGrid(
-        notes, tempoBpm, nBeats, beatTimesSec=beatTimesSec,
-        barNodeChordCardPriors=barNodeChordCardPriors,
-        beatsPerMeasure=beatsPerMeasure, downbeatBeatIndices=downbeatBeatIndices,
+        notes, tempoBpm, nBeats, beatTimesSec=beatTimesSec, barNodeChordCardPriors=barNodeChordCardPriors,
+        beatsPerMeasure=beatsPerMeasure, downbeatBeatIndices=downbeatBeatIndices, bh1PairProbs=bh1PairProbs,
     )
     return _runViterbiGridDp(
         nBeats=nBeats, beatAttacks=beatAttacks, nAttacks=[len(a) for a in beatAttacks],
         medDts=_computeBeatMedianDts(beatAttacks), isClearTriplet=_detectClearTripletBeats(beatAttacks),
         switchPen=float(ccfg.dpGridSwitchPenalty), populisPreferredGrids=populisPreferredGrids,
         beatsPerMeasure=beatsPerMeasure, beatDurs=beatDurs, medianSpb=medianSpb,
-        downbeatBeatIndices=downbeatBeatIndices,
-        partnerBeatGrids=partnerBeatGrids, partnerBeatAttacks=partnerBeatAttacks,
-        barNodeGridPriors=barNodeGridPriors,
+        downbeatBeatIndices=downbeatBeatIndices, partnerBeatGrids=partnerBeatGrids,
+        partnerBeatAttacks=partnerBeatAttacks, barNodeGridPriors=barNodeGridPriors,
     )
 
 
@@ -447,31 +447,26 @@ def resolvePairedHandMap(instIds: list[str]) -> dict[str, str]:
 
 
 def precomputeBilateralPartnerGrids(
-    normalNotesByInst: dict[str, list[NoteEvent]],
-    pairMap: dict[str, str],
-    tempoBpm: float,
-    totalBeats: int,
-    cfg: ConductorConfig,
-    beatTimesSec: list[float] | None,
-    populisPreferredGrids: dict[int, str] | None,
-    beatsPerMeasure: float,
-    downbeatBeatIndices: list[int] | None,
+    normalNotesByInst: dict[str, list[NoteEvent]], pairMap: dict[str, str], tempoBpm: float,
+    totalBeats: int, cfg: ConductorConfig, beatTimesSec: list[float] | None,
+    populisPreferredGrids: dict[int, str] | None, beatsPerMeasure: float, downbeatBeatIndices: list[int] | None,
     barNodeGridPriors: dict[int, dict[str, float]] | None = None,
     barNodeChordCardPriors: dict[int, float] | None = None,
+    bh1PairProbs: dict[tuple[int, int], float] | None = None,
 ) -> dict[str, tuple[list[GridName], list[list[float]]]]:
     pre: dict[str, tuple[list[GridName], list[list[float]]]] = {}
     for iid in sorted(pairMap):
         staffNotes = normalNotesByInst.get(iid, [])
         grids = selectOptimalBeatGridsDp(
             staffNotes, tempoBpm, totalBeats, cfg=cfg, beatTimesSec=beatTimesSec,
-            populisPreferredGrids=populisPreferredGrids,
-            beatsPerMeasure=beatsPerMeasure, downbeatBeatIndices=downbeatBeatIndices,
-            barNodeGridPriors=barNodeGridPriors, barNodeChordCardPriors=barNodeChordCardPriors,
+            populisPreferredGrids=populisPreferredGrids, beatsPerMeasure=beatsPerMeasure,
+            downbeatBeatIndices=downbeatBeatIndices, barNodeGridPriors=barNodeGridPriors,
+            barNodeChordCardPriors=barNodeChordCardPriors, bh1PairProbs=bh1PairProbs,
         )
         attacks = extractBeatAttackGrid(
             staffNotes, tempoBpm, totalBeats, beatTimesSec=beatTimesSec,
-            barNodeChordCardPriors=barNodeChordCardPriors,
-            beatsPerMeasure=beatsPerMeasure, downbeatBeatIndices=downbeatBeatIndices,
+            barNodeChordCardPriors=barNodeChordCardPriors, beatsPerMeasure=beatsPerMeasure,
+            downbeatBeatIndices=downbeatBeatIndices, bh1PairProbs=bh1PairProbs,
         )
         pre[iid] = (grids, attacks)
     return pre

@@ -124,7 +124,9 @@ def _applyOctaveRunSplit(
                 if nextStart is not None:
                     candOff = min(candOff, max(tAvg + 0.015, nextStart))
                 newOff = round(max(tAvg + 0.005, candOff), 4)
-                work[idxPair] = work[idxPair].model_copy(update={"onsetSec": tAvg, "offsetSec": newOff})
+                work[idxPair] = work[idxPair].model_copy(
+                    update={"onsetSec": tAvg, "offsetSec": newOff, "rawDurationSec": round(newOff - tAvg, 4)}
+                )
     return fixed
 
 

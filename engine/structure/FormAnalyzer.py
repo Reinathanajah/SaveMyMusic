@@ -96,19 +96,14 @@ def _beatSpan(t0: float, t1: float, graph: CandidateNoteGraph, spb: float) -> fl
     return max(0.0, (t1 - t0) / spb)
 
 
-def _clusterInstrumentNotes(notes: list) -> list[tuple[float, float, int, int]]:
+def _clusterInstrumentNotes(notes: list, localSpb: float = 0.50) -> list[tuple[float, float, int, int]]:
+    from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
+
     notes.sort(key=lambda n: (n.onsetSec, -n.midiPitch))
-    clusters: list[tuple[float, float, int, int]] = []
-    i = 0
-    while i < len(notes):
-        t0 = notes[i].onsetSec
-        j = i + 1
-        while j < len(notes) and notes[j].onsetSec - t0 <= 0.035:
-            j += 1
-        grp = notes[i:j]
-        clusters.append((t0, max(x.offsetSec for x in grp), min(x.midiPitch for x in grp), max(x.midiPitch for x in grp)))
-        i = j
-    return clusters
+    return [
+        (grp[0].onsetSec, max(x.offsetSec for x in grp), min(x.midiPitch for x in grp), max(x.midiPitch for x in grp))
+        for grp in clusterNotesByOnset(notes, 0.035, onsetKey=lambda n: float(n.onsetSec), localSpb=localSpb)
+    ]
 
 
 def _beatToSec(beatIdx: float, graph: CandidateNoteGraph, spb: float) -> float:
@@ -358,7 +353,7 @@ def detectOctaveShifts(
     for instId, notes in _groupRealNotesByInstrument(graph.notes).items():
         if not notes:
             continue
-        clusters = _clusterInstrumentNotes(notes)
+        clusters = _clusterInstrumentNotes(notes, localSpb=spb)
         clustersByInst[instId] = clusters
         if instId in trebleIds:
             base8va = _scanOctaveShiftRuns(clusters, instId, "8va", highTriggerMidi, highSustainMidi, True, minNotes, minBeats, graph, spb, effMinSafeHigh, effMaxSafeLow)
@@ -403,9 +398,11 @@ def _hasPreTransitionFermata(graph: CandidateNoteGraph, prevM: int, beatsPerBar:
     return medPrevDt is not None and (lastBeatDt / medPrevDt) >= _FERMATA_REL_RATIO
 
 
-def _countBarAttackClusters(realOnsets: list[float], t0: float, t1: float) -> int:
+def _countBarAttackClusters(realOnsets: list[float], t0: float, t1: float, localSpb: float = 0.50) -> int:
+    from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
+
     bOn = sorted(t for t in realOnsets if t0 - 0.05 <= t < t1)
-    return sum(1 for k, t in enumerate(bOn) if k == 0 or (t - bOn[k - 1]) > 0.04)
+    return len(clusterNotesByOnset(bOn, 0.04, onsetKey=float, localSpb=localSpb))
 
 
 def _detectInteriorPhraseFermatas(
@@ -428,7 +425,7 @@ def _detectInteriorPhraseFermatas(
         ratio = lastDt / medPrevDt
         if ratio < _FERMATA_REL_RATIO and not (ratio >= 1.45 and nextDt <= 0.72 * lastDt):
             continue
-        if _countBarAttackClusters(realOnsets, float(bts[bStart]), float(bts[bEnd])) <= 8:
+        if _countBarAttackClusters(realOnsets, float(bts[bStart]), float(bts[bEnd]), localSpb=medPrevDt) <= 8:
             _addFormMarker(markers, seenKeys, totalMeasures, mNum, "fermata", placement="right")
 
 

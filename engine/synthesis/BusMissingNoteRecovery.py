@@ -6,6 +6,7 @@ from typing import Any
 import numpy as np
 
 from engine.Config import CQTConfig
+from engine.coupled.DomainFusionContract import _estimateNotesSplitMidpoint
 from engine.Schema import InstrumentationPreset, NoteEvent
 from engine.synthesis.BusModels import _InnerSolveResult, resolveInstrumentPitchBounds
 from engine.synthesis.BusPhysics import _midiToCqtBin
@@ -207,6 +208,13 @@ def _resolveCandidateInstrument(
     return instId
 
 
+def _estimateRecoveredVelocity(ctx: Any, notes: list[NoteEvent], rProfNorm: float) -> int:
+    obsBarPeak = float(np.max(np.linalg.norm(ctx.weights[:, None] * ctx.vObsBar, axis=0))) if ctx.tBar > 0 else 0.0
+    if obsBarPeak > 1e-6 and rProfNorm > 1e-6:
+        return int(np.clip(round(48.0 + 58.0 * min(1.0, rProfNorm / obsBarPeak)), 40, 114))
+    return int(np.clip(int(np.median([m.velocity for m in notes])) if notes else 80, 48, 108))
+
+
 def _buildMissingNoteCandidate(
     ctx: Any,
     notes: list[NoteEvent],
@@ -243,17 +251,12 @@ def _buildMissingNoteCandidate(
     offsetSec = round(min(maxEnd, onsetSec + max(0.08, durFrames * float(ctx.fsec))), 4)
     if offsetSec <= onsetSec + 0.03:
         return None
-    velEst = int(np.clip(int(np.median([m.velocity for m in notes])) if notes else 80, 48, 108))
+    ampVel = _estimateRecoveredVelocity(ctx, notes, rProfNorm)
     cohUnit = max(0.0, min(1.0, coh))
     note = NoteEvent(
-        instrumentId=targetInst,
-        midiPitch=pCand,
-        onsetSec=onsetSec,
-        offsetSec=offsetSec,
-        velocity=velEst,
-        rawVelocity=velEst,
-        confidence=round(min(0.95, 0.50 + 0.45 * cohUnit), 4),
-        source="hybrid_verified",
+        instrumentId=targetInst, midiPitch=pCand, onsetSec=onsetSec, offsetSec=offsetSec,
+        velocity=ampVel, rawVelocity=ampVel, rawDurationSec=round(offsetSec - onsetSec, 4),
+        confidence=round(min(0.95, 0.50 + 0.45 * cohUnit), 4), source="hybrid_verified",
     )
     return note, tEndLoc
 
@@ -290,17 +293,35 @@ def _tryAcceptMissingNote(
     return None
 
 
-def _buildPitchToTplMap(keysMf: list[tuple[str, int]]) -> dict[int, tuple[str, int]]:
+def _buildPitchToTplMap(keysMf: list[tuple[str, int]], splitPitch: float = 60.0) -> dict[int, tuple[str, int]]:
     pitchToTpl: dict[int, tuple[str, int]] = {}
     for colI, (instId, pM) in enumerate(keysMf):
         if instId not in ("piano_rh", "piano_lh"):
             continue
-        if pM not in pitchToTpl or (pM < 60 and instId == "piano_lh") or (pM >= 60 and instId == "piano_rh"):
+        if pM not in pitchToTpl or (float(pM) < splitPitch and instId == "piano_lh") or (float(pM) >= splitPitch and instId == "piano_rh"):
             pitchToTpl[pM] = (instId, colI)
     return pitchToTpl
 
 
-def _prepareAddSearchArrays(ctx: Any):
+def _buildMultiDynamicTemplateBank(ctx: Any, wCol: np.ndarray) -> tuple[list[tuple[str, int]], np.ndarray, np.ndarray]:
+    """Stack all available dynamic layers (`pp/mf/ff`) so soft/bright missing notes match their true timbre."""
+    allKeys: list[tuple[str, int]] = []
+    wMats: list[np.ndarray] = []
+    scale = wCol * ctx.gainCurve[:, None]
+    layers = getattr(ctx.multiBasis, "layers", None) or {}
+    if layers:
+        for _, (wS, keysL, _, _) in layers.items():
+            if len(keysL) > 0 and wS.shape[1] == len(keysL):
+                allKeys.extend(keysL)
+                wMats.append(scale * wS)
+    if not wMats:
+        wSMf, keysMf, _, _ = ctx.multiBasis.primaryLayer
+        return list(keysMf), scale * wSMf, np.sqrt(np.maximum(1e-10, np.sum((scale * wSMf) ** 2, axis=0)))
+    wAll = np.concatenate(wMats, axis=1)
+    return allKeys, wAll, np.sqrt(np.maximum(1e-10, np.sum(wAll * wAll, axis=0)))
+
+
+def _prepareAddSearchArrays(ctx: Any, splitPitch: float = 60.0):
     fluxAll = np.asarray(ctx.hotDb.transientFlux, dtype=np.float64)
     fluxPos = fluxAll[np.isfinite(fluxAll) & (fluxAll > 0.0)]
     globalFluxRef = max(
@@ -340,11 +361,19 @@ def _prepareAddSearchArrays(ctx: Any):
     noiseFloor = 0.005 * max(globalMax, 1e-9)
     obsFloor = max(noiseFloor, min(globalFloor, max(0.20 * localP85, noiseFloor)))
 
-    wSMf, keysMf, _, _ = ctx.multiBasis.primaryLayer
-    pitchToTpl = _buildPitchToTplMap(keysMf)
-    wW = (wCol * ctx.gainCurve[:, None]) * wSMf
-    wWSqrt = np.sqrt(np.maximum(1e-10, np.sum(wW * wW, axis=0)))
-    return barFlux, wCol, obsBarNorm, obsExtNorm, ctx.barF0Global - preG0, obsFloor, keysMf, pitchToTpl, wW, wWSqrt
+    keysAll, wW, wWSqrt = _buildMultiDynamicTemplateBank(ctx, wCol)
+    pitchToTpl = _buildPitchToTplMap(keysAll, splitPitch=splitPitch)
+    return barFlux, wCol, obsBarNorm, obsExtNorm, ctx.barF0Global - preG0, obsFloor, keysAll, pitchToTpl, wW, wWSqrt
+
+
+def _prioritizedCandidateCols(ctx: Any, scores: np.ndarray, keysMf: list[tuple[str, int]]) -> list[int]:
+    baseTop = [int(c) for c in np.argsort(scores)[::-1][: max(3, min(8, len(keysMf)))]]
+    probes = getattr(ctx, "dnaSiblingProbes", None) or ()
+    hintPitches = {int(p) for pr in probes if isinstance(pr, dict) for p in pr.get("missingPitchesHint", ())}
+    if not hintPitches:
+        return baseTop
+    hintCols = sorted((i for i, (_, pM) in enumerate(keysMf) if int(pM) in hintPitches), key=lambda i: float(scores[i]), reverse=True)
+    return hintCols[:4] + baseTop
 
 
 def _tryAddAtFrame(
@@ -373,13 +402,13 @@ def _tryAddAtFrame(
     onsetSec = round(ctx.barStartSec + tPk * float(ctx.fsec), 4)
     eIdxPk = prePad + tPk
     jumpWin = _secToFrames(0.046, float(ctx.fsec), 2)
+    obsJump = 2.0
     if 0 < eIdxPk < len(obsExtNorm):
         preSl = obsExtNorm[max(0, eIdxPk - jumpWin) : eIdxPk]
-        obsJump = float(obsExtNorm[eIdxPk]) / (float(np.min(preSl)) + 1e-9) if len(preSl) > 0 else 2.0
-    else:
-        obsJump = 2.0
+        if len(preSl) > 0:
+            obsJump = float(obsExtNorm[eIdxPk]) / (float(np.min(preSl)) + 1e-9)
     triedKeys: set[tuple[str, int]] = set()
-    for colI in np.argsort(scores)[::-1][: max(3, min(6, len(keysMf)))]:
+    for colI in _prioritizedCandidateCols(ctx, scores, keysMf):
         if addTrials >= maxTrials:
             break
         instId, pCand = keysMf[int(colI)]
@@ -412,8 +441,9 @@ def _stage3MissingNoteRecovery(
     if maxAdds <= 0 or ctx.tBar < 6:
         return notes, cur, 0
     cur = ctx.ensureMaterialized(cur)
+    splitPitch = _estimateNotesSplitMidpoint(notes) or 60.0
     barFlux, wCol, obsBarNorm, obsExtNorm, prePad, obsFloor, keysMf, pitchToTpl, wW, wWSqrt = (
-        _prepareAddSearchArrays(ctx)
+        _prepareAddSearchArrays(ctx, splitPitch=splitPitch)
     )
     if len(keysMf) == 0:
         return notes, cur, 0

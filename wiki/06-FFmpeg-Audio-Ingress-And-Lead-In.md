@@ -31,7 +31,7 @@ $$
 
 - **Architectural Layer**: **Layer 0: Ingress & Acoustics**
 - **Owned Tree Nodes**: `2` module(s) (`FFmpegLoader.py, __init__.py`)
-- **Graphify Community Membership**: `Community 68`, `Community 98`, `Community 128`, `Community 153`
+- **Graphify Community Membership**: `Community 33`, `Community 48`, `Community 78`, `Community 98`
 - **Live AST Footprint**: `30` Graphify symbol nodes, `431` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -126,8 +126,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ingress/FFmpegLoader.py` | `engine.ingress.FFmpegLoader` | `545` | `15` | `C68` | `409` | `9` | `0` | `7` / `21` |
-| `engine/ingress/__init__.py` | `engine.ingress` | `55` | `0` | `C153` | `22` | `0` | `0` | `0` / `0` |
+| `engine/ingress/FFmpegLoader.py` | `engine.ingress.FFmpegLoader` | `545` | `15` | `C48` | `409` | `9` | `0` | `7` / `21` |
+| `engine/ingress/__init__.py` | `engine.ingress` | `55` | `0` | `C78` | `22` | `0` | `0` | `0` / `0` |
 
 ### `engine/ingress/FFmpegLoader.py`
 

@@ -43,8 +43,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `5` module(s) (`BarNodeMatrix.py, Benchmark.py, DNABridge.py, DNASolver.py, NeuralDnaHeads.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 16`, `Community 45`, `Community 55`, `Community 76`, `Community 121`, `Community 138`
-- **Live AST Footprint**: `126` Graphify symbol nodes, `1234` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 0`, `Community 10`, `Community 16`, `Community 23`, `Community 45`, `Community 55`, `Community 185`
+- **Live AST Footprint**: `133` Graphify symbol nodes, `1299` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -52,8 +52,8 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_dna___init___py["__init__.py (14)"]
+    UP_engine_PipelineRefinement_py["PipelineRefinement.py (12)"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (10)"]
-    UP_engine_PipelineRefinement_py["PipelineRefinement.py (10)"]
     UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (7)"]
     UP_engine_Pipeline_py["Pipeline.py (5)"]
     UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (5)"]
@@ -69,8 +69,8 @@ flowchart LR
     DN_engine_Schema_py["Schema.py (69)"]
     DN_engine_dna_VEBUniverse_py["VEBUniverse.py (22)"]
     DN_engine_SchemaBase_py["SchemaBase.py (18)"]
+    DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (15)"]
     DN_engine_Config_py["Config.py (14)"]
-    DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (13)"]
     DN_engine_dna_VEBTree_py["VEBTree.py (10)"]
   end
   UP_engine_coupled_CoupledGraphRunner_py --> OW_engine_dna_BarNodeMatrix_py
@@ -92,10 +92,10 @@ flowchart LR
   UP_engine_PipelineFrontend_py --> OW_engine_dna_DNASolver_py
   OW_engine_dna_DNABridge_py --> OW_engine_dna_DNASolver_py
   UP_engine_PipelineRMSExport_py --> OW_engine_dna_DNASolver_py
+  UP_engine_PipelineRefinement_py --> OW_engine_dna_DNASolver_py
   UP_engine_dna___init___py --> OW_engine_dna_DNASolver_py
   UP_engine_Pipeline_py --> OW_engine_dna_DNASolver_py
   OW_engine_dna_BarNodeMatrix_py --> OW_engine_dna_DNASolver_py
-  UP_engine_PipelineRefinement_py --> OW_engine_dna_DNASolver_py
   OW_engine_dna_Benchmark_py --> OW_engine_dna_DNASolver_py
   OW_engine_dna_DNASolver_py --> DN_engine_dna_VEBUniverse_py
   OW_engine_dna_DNASolver_py --> DN_engine_SchemaBase_py
@@ -111,8 +111,8 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/dna/__init__.py` | `14` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
+| `engine/PipelineRefinement.py` | `12` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineFrontend.py` | `10` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/PipelineRefinement.py` | `10` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineRMSExport.py` | `7` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/Pipeline.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/coupled/CoupledGraphRunner.py` | `5` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
@@ -127,15 +127,17 @@ flowchart LR
 | `engine/Schema.py` | `69` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/dna/VEBUniverse.py` | `22` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/SchemaBase.py` | `18` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/structure/BarGridSSOT.py` | `15` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/Config.py` | `14` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
-| `engine/structure/BarGridSSOT.py` | `13` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/dna/VEBTree.py` | `10` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
 | `engine/dna/Schema.py` | `9` | [44-Sparse-VEB-Tree-And-Morton-Bitstrings](44-Sparse-VEB-Tree-And-Morton-Bitstrings.md) |
 | `engine/calibration/DeTailStore.py` | `6` | [11-DeTailStore-And-Multi-Dynamic-Basis](11-DeTailStore-And-Multi-Dynamic-Basis.md) |
 | `engine/conductor/ChordClusterSSOT.py` | `6` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
+| `engine/coupled/DomainFusionContract.py` | `5` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/dna/CSRIndex.py` | `5` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/calibration/MuseScoreOracle.py` | `4` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
 | `engine/SymbolicCatalog.py` | `3` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
+| `engine/coupled/StateTensor.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/dna/BarPacker.py` | `3` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
 | `engine/dna/ScoreParsers.py` | `3` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/evaluation/PolarEvaluator.py` | `3` | [55-Testing-Suite-And-Real-Oracle-Verification](55-Testing-Suite-And-Real-Oracle-Verification.md) |
@@ -152,9 +154,10 @@ flowchart LR
 
 | Test Suite | Graphify Reference Edges |
 |---|---:|
-| `tests/test_w4b_domain3_dna_matrix_and_kmgat.py` | `36` |
+| `tests/test_w4b_domain3_dna_matrix_and_kmgat.py` | `40` |
 | `tests/test_dna_solver_unit.py` | `28` |
 | `tests/test_dna_bridge_unit.py` | `26` |
+| `tests/test_w4d2_10_domain3_and_urtext.py` | `15` |
 | `tests/test_sprint10_dna_byok_closedloop_rms.py` | `12` |
 | `tests/test_w4d_core_remediation.py` | `12` |
 | `tests/test_dna_benchmark_unit.py` | `11` |
@@ -180,11 +183,11 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/dna/BarNodeMatrix.py` | `engine.dna.BarNodeMatrix` | `493` | `11` | `C55` | `247` | `15` | `1` | `5` / `17` |
+| `engine/dna/BarNodeMatrix.py` | `engine.dna.BarNodeMatrix` | `530` | `12` | `C55` | `285` | `15` | `1` | `5` / `22` |
 | `engine/dna/Benchmark.py` | `engine.dna.Benchmark` | `411` | `13` | `C45` | `211` | `2` | `2` | `2` / `17` |
-| `engine/dna/DNABridge.py` | `engine.dna.DNABridge` | `444` | `13` | `C16` | `255` | `0` | `1` | `5` / `22` |
-| `engine/dna/DNASolver.py` | `engine.dna.DNASolver` | `547` | `15` | `C121` | `359` | `5` | `4` | `2` / `20` |
-| `engine/dna/NeuralDnaHeads.py` | `engine.dna.NeuralDnaHeads` | `266` | `9` | `C76` | `162` | `11` | `1` | `3` / `12` |
+| `engine/dna/DNABridge.py` | `engine.dna.DNABridge` | `459` | `13` | `C16` | `274` | `0` | `1` | `5` / `24` |
+| `engine/dna/DNASolver.py` | `engine.dna.DNASolver` | `548` | `15` | `C0` | `367` | `5` | `4` | `2` / `20` |
+| `engine/dna/NeuralDnaHeads.py` | `engine.dna.NeuralDnaHeads` | `267` | `9` | `C55` | `162` | `11` | `1` | `3` / `12` |
 
 ### `engine/dna/BarNodeMatrix.py`
 
@@ -192,25 +195,25 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `TAU_A_AFFINITY` | `L24` | `0.12` |
-| `TAU_DNA_ANCHOR` | `L25` | `0.35` |
-| `TAU_CQT_ANCHOR` | `L26` | `0.4` |
-| `EQUIV_CLASS_THRESHOLD` | `L27` | `0.68` |
-| `SIBLING_CONFLICT_MIN_AFFINITY` | `L28` | `0.78` |
-| `TRACK_A_BETA_SUM` | `L29` | `0.8` |
-| `TRACK_A_KM_LAMBDA` | `L30` | `0.5` |
-| `TRACK_A_MAX_BP_ITERS` | `L31` | `3` |
-| `_FAMILY_ORDER_5` | `L32` | `('strings', 'woodwind', 'brass', 'percussion', 'keyboard')` |
-| `_WEIGHT_Z` | `L33` | `0.45` |
-| `_WEIGHT_C` | `L34` | `0.35` |
-| `_WEIGHT_R` | `L35` | `0.2` |
-| `_H1_Z_SCALE` | `L36` | `math.sqrt(0.55)` |
-| `_H4_Z_SCALE` | `L37` | `math.sqrt(0.45)` |
-| `_GRID_ORDER_4` | `L38` | `('1/16', '1/12', '1/24', '1/32')` |
+| `TAU_A_AFFINITY` | `L22` | `0.12` |
+| `TAU_DNA_ANCHOR` | `L23` | `0.35` |
+| `TAU_CQT_ANCHOR` | `L24` | `0.4` |
+| `EQUIV_CLASS_THRESHOLD` | `L25` | `0.68` |
+| `SIBLING_CONFLICT_MIN_AFFINITY` | `L26` | `0.78` |
+| `TRACK_A_BETA_SUM` | `L27` | `0.65` |
+| `TRACK_A_KM_LAMBDA` | `L28` | `0.5` |
+| `TRACK_A_MAX_BP_ITERS` | `L29` | `3` |
+| `_FAMILY_ORDER_5` | `L30` | `('strings', 'woodwind', 'brass', 'percussion', 'keyboard')` |
+| `_WEIGHT_Z` | `L31` | `0.45` |
+| `_WEIGHT_C` | `L32` | `0.35` |
+| `_WEIGHT_R` | `L33` | `0.2` |
+| `_H1_Z_SCALE` | `L34` | `math.sqrt(0.55)` |
+| `_H4_Z_SCALE` | `L35` | `math.sqrt(0.45)` |
+| `_GRID_ORDER_4` | `L36` | `('1/16', '1/12', '1/24', '1/32')` |
 
 #### Classes & Complete Data Contracts
 
-##### `BarNodeStructuralGraph` (`L42`) — Domain-3 Level-0 (2^k x 2^k) + Level-1 (N x N) Bar-Node Matrix and Rooted Bar-1 vEB Tree.
+##### `BarNodeStructuralGraph` (`L40`) — Domain-3 Level-0 (2^k x 2^k) + Level-1 (N x N) Bar-Node Matrix and Rooted Bar-1 vEB Tree.
 
 | Field | Type | Default |
 |---|---|---|
@@ -235,35 +238,40 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `decodeStructuralPriors` | **public** | `L64` | `1` | `(xFinal, extOodClamped, kmIters, maxCont, empLip) -> BarNodeStructuralPriors` | - |
-| `extractSiblingConflictProbes` | **public** | `L69` | `1` | `(graph) -> list[dict[str, Any]]` | - |
+| `decodeStructuralPriors` | **public** | `L62` | `1` | `(xFinal, extOodClamped, kmIters, maxCont, empLip) -> BarNodeStructuralPriors` | - |
+| `extractSiblingConflictProbes` | **public** | `L65` | `1` | `(graph) -> list[dict[str, Any]]` | - |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_l2Rows` | internal | `L73` | `1` | `(mat, eps) -> np.ndarray` | - |
-| `_resolveBarBounds` | internal | `L78` | `5` | `(graph) -> list[tuple[int, float, float]]` | - |
-| `_bucketNotesByBar` | internal | `L89` | `7` | `(notes, bounds) -> dict[int, list[NoteEvent]]` | - |
-| `_clusterOnsetsForBar` | internal | `L101` | `1` | `(barNotes, gapSec) -> list[list[NoteEvent]]` | - |
-| `_familyOnehotFromPreset` | internal | `L106` | `7` | `(preset) -> np.ndarray` | - |
-| `_estimateBarGridDist4` | internal | `L120` | `7` | `(clusters, barStart, barDur, beatsInBar) -> np.ndarray` | - |
-| `_barHandAndSlotSummary` | internal | `L136` | `9` | `(barNotes, clusters, barStart, barDur) -> tuple[float, float, float, dict[int, set[int]]]` | - |
-| `_fillChromaAndRhythm` | internal | `L159` | `2` | `(barNotes, barStart, barDur) -> tuple[np.ndarray, np.ndarray]` | - |
-| `_extractOneBarVectors` | internal | `L167` | `11` | `(mNum, barNotes, barStart, barEnd, ornTypesByBar, beatsInBar, familyOnehot5) -> tuple[np.nda...` | - |
-| `_computeAffinityMatrix` | internal | `L209` | `1` | `(zNorm, cNorm, rNorm, tauA) -> np.ndarray` | - |
-| `_computeLevel1PhraseAffinity` | internal | `L215` | `2` | `(zNorm, cNorm, rNorm, tauA) -> np.ndarray` | - |
-| `_buildFusedAffinity` | internal | `L223` | `3` | `(a0Core, a1, zH4, cNorm, rNorm, tauA) -> np.ndarray` | - |
-| `_footeNoveltyPeaks` | internal | `L239` | `10` | `(a0Core, a1, formBars) -> list[int]` | - |
-| `_clusterEquivalenceClasses` | internal | `L257` | `10` | `(fused, threshold) -> dict[int, tuple[int, ...]]` | - |
-| `computeAnchorWeights` | **public** | `L281` | `10` | `(level0Affinity, totalBars, equivalenceClasses, barDnaNorm, barOnsetProb, barCqtResidual, ta...` | Compute canonical exemplar anchor weight w_anchor(m) = exp(-d_DNA/tau)*P_on*exp(-r_CQT/tau)*mean_k A0[m,k]. |
-| `_updateOnsetProbsFromPosteriors` | internal | `L299` | `5` | `(pOn, barBounds, posteriors) -> None` | - |
-| `_collectBarQualitySignals` | internal | `L313` | `11` | `(graph, barBounds, barStats, songDna, stateTensor) -> tuple[dict[int, float], dict[int, floa...` | - |
-| `_buildRepriseBridges` | internal | `L328` | `8` | `(veb, fused, equivalenceClasses) -> tuple[tuple[int, int, int, int, float], ...]` | - |
-| `extractSiblingConflictProbes` | **public** | `L349` | `9` | `(graph, barMatrix, *, minAffinity) -> list[dict[str, Any]]` | Detect dirty bars (A[m, m*] >= 0.78) missing attacks/chords present in exemplar m* (for W6-AB). |
-| `buildBarNodeMatrix` | **public** | `L377` | `9` | `(graph, preset, *, songDna, stateTensor, dnaHeads, tauA) -> BarNodeStructuralGraph` | Build Domain-3 Level-0 (2^k x 2^k) + Level-1 (N x N) matrices, Rooted Bar-1 vEB tree, and anchor weights. |
-| `decodeBarNodeStructuralPriors` | **public** | `L433` | `11` | `(barMatrix, xFinal, extOodClamped, kmIters, maxCont, empLip) -> BarNodeStructuralPriors` | Decode strictly bounded 4-channel soft priors from KM-propagated bar features (0 pitch mutation). |
-| `runTrackABarNodeBeliefPropagation` | **public** | `L469` | `9` | `(graph, barMatrix, *, songDna, stateTensor, dnaHeads, nIters, dampingLambda) -> tuple[BarNod...` | Track-A KM-damped Banach-contractive DNA-H3 propagation (4 bounded soft priors, 0 pitch mutation). |
+| `_l2Rows` | internal | `L69` | `1` | `(mat, eps) -> np.ndarray` | - |
+| `_resolveBarBounds` | internal | `L74` | `5` | `(graph) -> list[tuple[int, float, float]]` | - |
+| `_bucketNotesByBar` | internal | `L85` | `7` | `(notes, bounds) -> dict[int, list[NoteEvent]]` | - |
+| `_clusterOnsetsForBar` | internal | `L97` | `1` | `(barNotes, gapSec, localSpb) -> list[list[NoteEvent]]` | - |
+| `_familyOnehotFromPreset` | internal | `L102` | `7` | `(preset) -> np.ndarray` | - |
+| `_estimateBarGridDist4` | internal | `L116` | `7` | `(clusters, barStart, barDur, beatsInBar) -> np.ndarray` | - |
+| `_barHandAndSlotSummary` | internal | `L130` | `9` | `(barNotes, clusters, barStart, barDur) -> tuple[float, float, float, dict[int, set[int]]]` | - |
+| `_fillChromaAndRhythm` | internal | `L151` | `2` | `(barNotes, barStart, barDur) -> tuple[np.ndarray, np.ndarray]` | - |
+| `_extractOneBarVectors` | internal | `L159` | `11` | `(mNum, barNotes, barStart, barEnd, ornTypesByBar, beatsInBar, familyOnehot5) -> tuple[np.nda...` | - |
+| `_computeAffinityMatrix` | internal | `L197` | `1` | `(zNorm, cNorm, rNorm, tauA) -> np.ndarray` | - |
+| `_computeLevel1PhraseAffinity` | internal | `L203` | `2` | `(zNorm, cNorm, rNorm, tauA) -> np.ndarray` | - |
+| `_buildFusedAffinity` | internal | `L211` | `3` | `(a0Core, a1, zH4, cNorm, rNorm, tauA) -> np.ndarray` | - |
+| `_footeNoveltyPeaks` | internal | `L227` | `10` | `(a0Core, a1, formBars) -> list[int]` | - |
+| `_clusterEquivalenceClasses` | internal | `L245` | `10` | `(fused, threshold) -> dict[int, tuple[int, ...]]` | - |
+| `computeAnchorWeights` | **public** | `L269` | `10` | `(level0Affinity, totalBars, equivalenceClasses, barDnaNorm, barOnsetProb, barCqtResidual, ta...` | Compute canonical exemplar anchor weight w_anchor(m) = exp(-d_DNA/tau)*P_on*exp(-r_CQT/tau)*mean_k A0[m,k]. |
+| `_updateOnsetProbsFromPosteriors` | internal | `L287` | `5` | `(pOn, barBounds, posteriors) -> None` | - |
+| `_collectBarQualitySignals` | internal | `L299` | `11` | `(graph, barBounds, barStats, songDna, stateTensor) -> tuple[dict[int, float], dict[int, floa...` | - |
+| `_buildRepriseBridges` | internal | `L314` | `8` | `(veb, fused, equivalenceClasses) -> tuple[tuple[int, int, int, int, float], ...]` | - |
+| `extractSiblingConflictProbes` | **public** | `L335` | `9` | `(graph, barMatrix, *, minAffinity) -> list[dict[str, Any]]` | Detect dirty bars (A[m, m*] >= 0.78) missing attacks/chords present in exemplar m* (for W6-AB). |
+| `buildBarNodeMatrix` | **public** | `L363` | `9` | `(graph, preset, *, songDna, stateTensor, dnaHeads, tauA) -> BarNodeStructuralGraph` | Build Domain-3 Level-0 (2^k x 2^k) + Level-1 (N x N) matrices, Rooted Bar-1 vEB tree, and anchor weights. |
+| `_attachHighS0Pitches` | internal | `L421` | `10` | `(barStats, bounds, stateTensor) -> None` | - |
+| `_quarantineCadenzaRows` | internal | `L435` | `4` | `(fused, ornByBar, totalBars) -> None` | - |
+| `_isVariedReprise` | internal | `L441` | `5` | `(curSt, exSt) -> bool` | - |
+| `_transposedSplitPitch` | internal | `L448` | `7` | `(curSt, exSt) -> float` | - |
+| `_normalizedExemplarGridProbs` | internal | `L458` | `4` | `(xEx) -> list[float]` | - |
+| `decodeBarNodeStructuralPriors` | **public** | `L464` | `12` | `(barMatrix, xFinal, extOodClamped, kmIters, maxCont, empLip) -> BarNodeStructuralPriors` | Decode bounded sign-consistent 4-channel soft priors from KM-propagated exemplar states (0 pitch mutation). |
+| `runTrackABarNodeBeliefPropagation` | **public** | `L505` | `9` | `(graph, barMatrix, *, songDna, stateTensor, dnaHeads, nIters, dampingLambda) -> tuple[BarNod...` | Track-A APPNP-teleported KM-damped Banach GAT propagation (`A >= 0.72` pruned, `beta <= 0.65`, 0 pitch mutation). |
 
 ### `engine/dna/Benchmark.py`
 
@@ -348,7 +356,7 @@ flowchart LR
 
 #### Classes & Complete Data Contracts
 
-##### `DNAHarmonicJudgment(CamelModel)` (`L62`) — Sprint 10 (`F29`) DNA + Populis Motif-Anchor Harmonic Verdict for a single acoustic anomaly.
+##### `DNAHarmonicJudgment(CamelModel)` (`L64`) — Sprint 10 (`F29`) DNA + Populis Motif-Anchor Harmonic Verdict for a single acoustic anomaly.
 
 | Field | Type | Default |
 |---|---|---|
@@ -368,33 +376,35 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `effectiveChromaticTolerance` | **public** | `L15` | `2` | `(dna) -> float` | - |
-| `adaptPriorToDna` | **public** | `L23` | `3` | `(prior, dna) -> OrchestrationPrior` | - |
-| `isProtectedNoteOvercorrection` | **public** | `L35` | `9` | `(noteOnsetSec, oldMidiPitch, allowedMin, allowedMax, tempoBpm, timeSigNum, timeSigDen, dna,...` | True if editing an already-playable note in a DNA-protected bar (aligned via BarGridSSOT). |
-| `_localKeyScalePcs` | internal | `L78` | `4` | `(fifths, mode) -> set[int]` | Return allowed diatonic + harmonic/melodic-minor pitch classes for `(fifths, mode)`. |
-| `_barPitchClasses` | internal | `L87` | `5` | `(graph) -> tuple[dict[int, dict[int, int]], dict[int, set[int]]]` | Bucket note pitch counts & pitch classes per 1-based measure via BarGridSSOT. |
-| `_bestTranspositionShift` | internal | `L110` | `8` | `(curPcs, anchorPcs) -> tuple[int, float]` | Find cyclic pitch-class transposition `sh` in 0..11 maximizing overlap with anchor bar. |
-| `_pickBestOctaveTransposition` | internal | `L123` | `8` | `(sh, curMidis, ancMidis) -> int` | Choose signed semitone shift `sh + 12*k` maximizing exact MIDI overlap (supports +12 octave & +7 dominant). |
-| `_resolveAnchorInfo` | internal | `L141` | `6` | `(mNum, anchors, barPcs, barMidis) -> tuple[int \| None, int, set[int], set[int]]` | - |
-| `_swapAcousticStrong` | internal | `L155` | `3` | `(sw) -> bool` | - |
-| `_swapVerdictAndReason` | internal | `L163` | `12` | `(sw, mNum, pFrom, pTo, keyLabel, inScale, anchor, protected) -> tuple[str, str]` | - |
-| `_judgePairedSwap` | internal | `L185` | `5` | `(sw, graph, protectedBars, anchors, barPcs, barMidis) -> DNAHarmonicJudgment` | - |
-| `_anchorMissingSupport` | internal | `L207` | `7` | `(anc, p, ancPcs, ancMidis, surplusDb, coh) -> tuple[bool, bool]` | - |
-| `_judgeMissingNote` | internal | `L219` | `7` | `(mc, graph, anchors, barPcs, barMidis) -> DNAHarmonicJudgment` | - |
-| `_spuriousVerdictAndReason` | internal | `L245` | `11` | `(sc, mNum, p, inSc, anc, ancAbsent, isProt) -> tuple[str, str]` | - |
-| `_judgeSpuriousNote` | internal | `L260` | `8` | `(sc, graph, protectedBars, anchors, barPcs, barMidis, ornamentProtectedBars) -> DNAHarmonicJ...` | - |
-| `_externalDnaProtectedBars` | internal | `L281` | `3` | `(songDna) -> set[int]` | - |
-| `judgeAnomaliesWithDnaAndPopulis` | **public** | `L287` | `13` | `(graph, eigenByokCtx, songDna, flaggedMeasures) -> tuple[list[DNAHarmonicJudgment], list[dic...` | - |
-| `_buildMotifComparisons` | internal | `L312` | `4` | `(targetBars, anchors, barPcs, barMidis) -> list[dict[str, Any]]` | - |
-| `_canApplyTripleSwap` | internal | `L332` | `9` | `(j, n, sw, spec) -> bool` | - |
-| `_isB7LoudVacuumGhost` | internal | `L345` | `4` | `(deficit, h1, sc) -> bool` | - |
-| `_canApplyTripleDelete` | internal | `L350` | `12` | `(j, n, sc, isProt) -> bool` | - |
-| `_indexCandidatesByNote` | internal | `L362` | `5` | `(ctx, key) -> dict[int, dict[str, Any]]` | - |
-| `_hasSimultaneousUnison` | internal | `L372` | `5` | `(notes, skipIdx, instId, targetPitch, onsetSec) -> bool` | - |
-| `_applySwapJudgments` | internal | `L379` | `9` | `(judgments, notes, swapByIdx, instMap) -> set[int]` | - |
-| `_applyDeleteJudgments` | internal | `L397` | `8` | `(judgments, notes, spuriousByIdx, swappedIndices) -> set[int]` | - |
-| `applyDnaHarmonicPruning` | **public** | `L411` | `8` | `(graph, preset, judgments, eigenByokCtx) -> tuple[CandidateNoteGraph, int, int]` | Deterministic Triple-Judge Harmonic Repair (0 LLM tokens, ultra-conservative, swap-before-delete). |
-| `_rebuildPrunedGraph` | internal | `L431` | `6` | `(graph, preset, notes, deleteIndices) -> CandidateNoteGraph` | - |
+| `effectiveChromaticTolerance` | **public** | `L16` | `3` | `(dna) -> float` | - |
+| `adaptPriorToDna` | **public** | `L25` | `3` | `(prior, dna) -> OrchestrationPrior` | - |
+| `isProtectedNoteOvercorrection` | **public** | `L37` | `9` | `(noteOnsetSec, oldMidiPitch, allowedMin, allowedMax, tempoBpm, timeSigNum, timeSigDen, dna,...` | True if editing an already-playable note in a DNA-protected bar (aligned via BarGridSSOT). |
+| `_localKeyScalePcs` | internal | `L80` | `4` | `(fifths, mode) -> set[int]` | Return allowed diatonic + harmonic/melodic-minor pitch classes for `(fifths, mode)`. |
+| `_barPitchClasses` | internal | `L89` | `5` | `(graph) -> tuple[dict[int, dict[int, int]], dict[int, set[int]]]` | Bucket note pitch counts & pitch classes per 1-based measure via BarGridSSOT. |
+| `_bestTranspositionShift` | internal | `L112` | `8` | `(curPcs, anchorPcs) -> tuple[int, float]` | Find cyclic pitch-class transposition `sh` in 0..11 maximizing overlap with anchor bar. |
+| `_pickBestOctaveTransposition` | internal | `L125` | `8` | `(sh, curMidis, ancMidis) -> int` | Choose signed semitone shift `sh + 12*k` maximizing exact MIDI overlap (supports +12 octave & +7 dominant). |
+| `_resolveAnchorInfo` | internal | `L143` | `6` | `(mNum, anchors, barPcs, barMidis) -> tuple[int \| None, int, set[int], set[int]]` | - |
+| `_swapAcousticStrong` | internal | `L157` | `3` | `(sw) -> bool` | - |
+| `_swapVerdictAndReason` | internal | `L165` | `12` | `(sw, mNum, pFrom, pTo, keyLabel, inScale, anchor, protected) -> tuple[str, str]` | - |
+| `_judgePairedSwap` | internal | `L187` | `5` | `(sw, graph, protectedBars, anchors, barPcs, barMidis) -> DNAHarmonicJudgment` | - |
+| `_anchorMissingSupport` | internal | `L209` | `7` | `(anc, p, ancPcs, ancMidis, surplusDb, coh) -> tuple[bool, bool]` | - |
+| `_judgeMissingNote` | internal | `L221` | `7` | `(mc, graph, anchors, barPcs, barMidis) -> DNAHarmonicJudgment` | - |
+| `_isHardAcousticVacuum` | internal | `L247` | `6` | `(sc) -> bool` | - |
+| `_spuriousVerdictAndReason` | internal | `L254` | `9` | `(sc, mNum, p, inSc, anc, ancAbsent, isProt) -> tuple[str, str]` | - |
+| `_judgeSpuriousNote` | internal | `L270` | `8` | `(sc, graph, protectedBars, anchors, barPcs, barMidis, ornamentProtectedBars) -> DNAHarmonicJ...` | - |
+| `_externalDnaProtectedBars` | internal | `L291` | `3` | `(songDna) -> set[int]` | - |
+| `judgeAnomaliesWithDnaAndPopulis` | **public** | `L297` | `13` | `(graph, eigenByokCtx, songDna, flaggedMeasures) -> tuple[list[DNAHarmonicJudgment], list[dic...` | - |
+| `_buildMotifComparisons` | internal | `L322` | `4` | `(targetBars, anchors, barPcs, barMidis) -> list[dict[str, Any]]` | - |
+| `_canApplyTripleSwap` | internal | `L342` | `9` | `(j, n, sw, spec) -> bool` | - |
+| `_isB7LoudVacuumGhost` | internal | `L355` | `4` | `(deficit, h1, sc) -> bool` | - |
+| `_hasStrongS0Veto` | internal | `L360` | `2` | `(sc) -> bool` | - |
+| `_canApplyTripleDelete` | internal | `L365` | `13` | `(j, n, sc, isProt) -> bool` | - |
+| `_indexCandidatesByNote` | internal | `L377` | `5` | `(ctx, key) -> dict[int, dict[str, Any]]` | - |
+| `_hasSimultaneousUnison` | internal | `L387` | `5` | `(notes, skipIdx, instId, targetPitch, onsetSec) -> bool` | - |
+| `_applySwapJudgments` | internal | `L394` | `9` | `(judgments, notes, swapByIdx, instMap) -> set[int]` | - |
+| `_applyDeleteJudgments` | internal | `L412` | `8` | `(judgments, notes, spuriousByIdx, swappedIndices) -> set[int]` | - |
+| `applyDnaHarmonicPruning` | **public** | `L426` | `8` | `(graph, preset, judgments, eigenByokCtx) -> tuple[CandidateNoteGraph, int, int]` | Deterministic Triple-Judge Harmonic Repair (0 LLM tokens, ultra-conservative, swap-before-delete). |
+| `_rebuildPrunedGraph` | internal | `L446` | `6` | `(graph, preset, notes, deleteIndices) -> CandidateNoteGraph` | - |
 
 ### `engine/dna/DNASolver.py`
 
@@ -402,15 +412,15 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_LOGGER` | `L22` | `logging.getLogger(__name__)` |
-| `_STYLE_CHROMATIC_BASE_TOLERANCE` | `L24` | `{'bach': 0.18, 'mozart': 0.2, 'chopin': 0.52, 'liszt': 0.72, 'mahler': 0.68, 'extended_modern': 0.95}` |
-| `_BROAD_ERA_MAP` | `L28` | `{'baroque': 'baroque', 'classical': 'classical', 'romantic_lyric': 'romantic', 'romantic_virtuoso': 'romantic', 'late_romantic': 'romantic', 'modern_extended': 'modern'}` |
-| `_CHROMATIC_STYLE_KEYWORDS` | `L33` | `('atonal', 'serial', 'dodecaphon', 'twelve_tone', 'bartok', 'scriabin', 'prokofiev', 'debussy', 'ravel', 'modern', 'expressionis', 'late_romantic', 'chromatic', 'jazz', 'bebop', 'fusion', 'prog')` |
-| `_BIT_SHIFTS_U64` | `L38` | `np.arange(64, dtype=np.uint64)` |
+| `_LOGGER` | `L23` | `logging.getLogger(__name__)` |
+| `_STYLE_CHROMATIC_BASE_TOLERANCE` | `L25` | `{'bach': 0.18, 'mozart': 0.2, 'chopin': 0.52, 'liszt': 0.72, 'mahler': 0.68, 'extended_modern': 0.95}` |
+| `_BROAD_ERA_MAP` | `L29` | `{'baroque': 'baroque', 'classical': 'classical', 'romantic_lyric': 'romantic', 'romantic_virtuoso': 'romantic', 'late_romantic': 'romantic', 'modern_extended': 'modern'}` |
+| `_CHROMATIC_STYLE_KEYWORDS` | `L34` | `('atonal', 'serial', 'dodecaphon', 'twelve_tone', 'bartok', 'scriabin', 'prokofiev', 'debussy', 'ravel', 'modern', 'expressionis', 'late_romantic', 'chromatic', 'jazz', 'bebop', 'fusion', 'prog')` |
+| `_BIT_SHIFTS_U64` | `L39` | `np.arange(64, dtype=np.uint64)` |
 
 #### Classes & Complete Data Contracts
 
-##### `BarPairMatch(CamelModel)` (`L41`) — Single (bar, instrument) pairing against the invariant vEB blackbox universe.
+##### `BarPairMatch(CamelModel)` (`L42`) — Single (bar, instrument) pairing against the invariant vEB blackbox universe.
 
 | Field | Type | Default |
 |---|---|---|
@@ -426,7 +436,7 @@ flowchart LR
 | `pairConfidence` | `float` | `Field(ge=0.0, le=1.0)` |
 | `exemplarHint` | `str` | `-` |
 
-##### `StyleTransition(CamelModel)` (`L57`)
+##### `StyleTransition(CamelModel)` (`L58`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -435,7 +445,7 @@ flowchart LR
 | `toStyle` | `str` | `-` |
 | `confidence` | `float` | `Field(ge=0.0, le=1.0)` |
 
-##### `BarDNAResult(CamelModel)` (`L64`) — Dijkstra-smoothed stylistic DNA assignment for one measure of the target song.
+##### `BarDNAResult(CamelModel)` (`L65`) — Dijkstra-smoothed stylistic DNA assignment for one measure of the target song.
 
 | Field | Type | Default |
 |---|---|---|
@@ -454,7 +464,7 @@ flowchart LR
 | `gammaCons` | `float` | `Field(default=1.0, ge=0.0, le=1.0)` |
 | `softAlpha` | `float` | `Field(default=1.0, ge=0.0, le=1.0)` |
 
-##### `SongDNAProfile(CamelModel)` (`L83`) — Dynamic, song-specific Music DNA synthesized across the invariant vEB universe via Dijkstra.
+##### `SongDNAProfile(CamelModel)` (`L84`) — Dynamic, song-specific Music DNA synthesized across the invariant vEB universe via Dijkstra.
 
 | Field | Type | Default |
 |---|---|---|
@@ -483,28 +493,28 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_styleEra` | internal | `L108` | `2` | `(styleLabel) -> str` | - |
-| `_styleBroadEra` | internal | `L112` | `4` | `(styleLabel) -> str` | Map style to broad historical era without collapsing unrelated external styles together. |
-| `_styleChromaticTolerance` | internal | `L127` | `4` | `(styleLabel) -> float` | - |
-| `_accumulatePiecewiseBitstring` | internal | `L134` | `6` | `(weightedPairs) -> tuple[int, float]` | Symmetric 50/50 bipolar bit-votes across (targetU64, matchedU64, weight); strict > 0 tie-break. |
-| `_dijkstraStyleTrajectory` | internal | `L154` | `10` | `(barPosteriors, styles, switchPenalty, crossEraBonus) -> tuple[list[str], list[float], float]` | Exact min-cost style trajectory across bars using vectorized forward+backward NumPy Viterbi. |
-| `_blendTop2AndKde` | internal | `L179` | `1` | `(perTop2, perKde, priorVec) -> np.ndarray` | Blend prior-corrected sharpened top-2 with prior-corrected KDE using log-sum-exp stabilization. |
-| `_computeSingleStyleConsensus` | internal | `L199` | `4` | `(dIntB1, rawKde, availableStyles, restrictedSingleStyle) -> float` | - |
-| `_computeBarSoftAlpha` | internal | `L210` | `5` | `(dIntB1, rawKde, availableStyles, timeSigNum, totalNodes, timeSigDen, restrictedSingleStyle)...` | - |
-| `_computeAllBarSoftMetrics` | internal | `L235` | `5` | `(measureNumbers, b1NormsByBar, rawB1KdeByBar, availableStyles, timeSigNum, totalNodes, timeS...` | - |
-| `_accumulateUniverseVotes` | internal | `L252` | `12` | `(orderedNodes, universeStore, availableStyles, stylePriorWeight, effTopKAll, effTopKB1, effV...` | - |
-| `_buildBarPosteriors` | internal | `L303` | `4` | `(measureNumbers, votesByBar, availableStyles) -> list[dict[str, float]]` | - |
-| `_barProtectsChromaticHarmony` | internal | `L318` | `8` | `(st, barNodes) -> bool` | - |
-| `_barRateStats` | internal | `L327` | `3` | `(barNodes) -> tuple[int, float, float]` | - |
-| `_barAcousticCharacterSymbol` | internal | `L334` | `4` | `(st, barNodes, tempoBpm, keyMode) -> str` | - |
-| `_buildBarLocalContext` | internal | `L349` | `14` | `(graph, measureNumbers) -> tuple[dict[int, float], dict[int, str]]` | - |
-| `_assemblePiecewiseDnaBars` | internal | `L373` | `15` | `(measureNumbers, chosenStyles, recursiveConfs, barPosteriors, matchesByBar, nodesByBar, avai...` | - |
-| `_universeSearchParams` | internal | `L415` | `9` | `(manifest, availableStyles, topK, vebKeyRadius) -> tuple[dict[str, float], int, int, int]` | - |
-| `_summarizeSongProfile` | internal | `L428` | `15` | `(pieceId, digest, chosenStyles, recursiveConfs, totalDijkstraCost, assembled, alphaBar) -> S...` | - |
-| `_loadValidatedManifest` | internal | `L461` | `11` | `(universeStore, preset) -> tuple[UniverseManifest, list[str]]` | - |
-| `_resolveEffectiveStyles` | internal | `L475` | `12` | `(universeStore, orderedNodes, availableStyles, allowedStyles) -> tuple[list[str], set[str] \...` | - |
-| `solveSongDna` | **public** | `L490` | `7` | `(graph, preset, universeStore, audio, sampleRate, calibrationStore, dynamicKey, cqtCfg, piec...` | Stage 3++ Part C: Dynamic Per-Song Queue + Masked Joint Universe Lookup + Dijkstra. |
-| `summarizeSoftDna` | **public** | `L538` | `5` | `(profile) -> SoftDnaSummary` | - |
+| `_styleEra` | internal | `L109` | `2` | `(styleLabel) -> str` | - |
+| `_styleBroadEra` | internal | `L113` | `4` | `(styleLabel) -> str` | Map style to broad historical era without collapsing unrelated external styles together. |
+| `_styleChromaticTolerance` | internal | `L128` | `4` | `(styleLabel) -> float` | - |
+| `_accumulatePiecewiseBitstring` | internal | `L135` | `6` | `(weightedPairs) -> tuple[int, float]` | Symmetric 50/50 bipolar bit-votes across (targetU64, matchedU64, weight); strict > 0 tie-break. |
+| `_dijkstraStyleTrajectory` | internal | `L155` | `10` | `(barPosteriors, styles, switchPenalty, crossEraBonus) -> tuple[list[str], list[float], float]` | Exact min-cost style trajectory across bars using vectorized forward+backward NumPy Viterbi. |
+| `_blendTop2AndKde` | internal | `L180` | `1` | `(perTop2, perKde, priorVec) -> np.ndarray` | Blend prior-corrected sharpened top-2 with prior-corrected KDE using log-sum-exp stabilization. |
+| `_computeSingleStyleConsensus` | internal | `L200` | `4` | `(dIntB1, rawKde, availableStyles, restrictedSingleStyle) -> float` | - |
+| `_computeBarSoftAlpha` | internal | `L211` | `5` | `(dIntB1, rawKde, availableStyles, timeSigNum, totalNodes, timeSigDen, restrictedSingleStyle)...` | - |
+| `_computeAllBarSoftMetrics` | internal | `L236` | `5` | `(measureNumbers, b1NormsByBar, rawB1KdeByBar, availableStyles, timeSigNum, totalNodes, timeS...` | - |
+| `_accumulateUniverseVotes` | internal | `L253` | `12` | `(orderedNodes, universeStore, availableStyles, stylePriorWeight, effTopKAll, effTopKB1, effV...` | - |
+| `_buildBarPosteriors` | internal | `L304` | `4` | `(measureNumbers, votesByBar, availableStyles) -> list[dict[str, float]]` | - |
+| `_barProtectsChromaticHarmony` | internal | `L319` | `8` | `(st, barNodes) -> bool` | - |
+| `_barRateStats` | internal | `L328` | `3` | `(barNodes) -> tuple[int, float, float]` | - |
+| `_barAcousticCharacterSymbol` | internal | `L335` | `4` | `(st, barNodes, tempoBpm, keyMode, beatsPerBar) -> str` | - |
+| `_buildBarLocalContext` | internal | `L350` | `14` | `(graph, measureNumbers) -> tuple[dict[int, float], dict[int, str]]` | - |
+| `_assemblePiecewiseDnaBars` | internal | `L374` | `13` | `(measureNumbers, chosenStyles, recursiveConfs, barPosteriors, matchesByBar, nodesByBar, avai...` | - |
+| `_universeSearchParams` | internal | `L417` | `9` | `(manifest, availableStyles, topK, vebKeyRadius) -> tuple[dict[str, float], int, int, int]` | - |
+| `_summarizeSongProfile` | internal | `L430` | `15` | `(pieceId, digest, chosenStyles, recursiveConfs, totalDijkstraCost, assembled, alphaBar) -> S...` | - |
+| `_loadValidatedManifest` | internal | `L463` | `11` | `(universeStore, preset) -> tuple[UniverseManifest, list[str]]` | - |
+| `_resolveEffectiveStyles` | internal | `L477` | `12` | `(universeStore, orderedNodes, availableStyles, allowedStyles) -> tuple[list[str], set[str] \...` | - |
+| `solveSongDna` | **public** | `L492` | `7` | `(graph, preset, universeStore, audio, sampleRate, calibrationStore, dynamicKey, cqtCfg, piec...` | Stage 3++ Part C: Dynamic Per-Song Queue + Masked Joint Universe Lookup + Dijkstra. |
+| `summarizeSoftDna` | **public** | `L539` | `5` | `(profile) -> SoftDnaSummary` | - |
 
 ### `engine/dna/NeuralDnaHeads.py`
 
@@ -526,7 +536,7 @@ flowchart LR
 
 #### Classes & Complete Data Contracts
 
-##### `NeuralDnaHeads` (`L157`) — Pure-NumPy runtime for Domain-3 DNA-H1 (Switchbar), DNA-H3 (Spectral-Normed GAT), and DNA-H4 (Motif).
+##### `NeuralDnaHeads` (`L158`) — Pure-NumPy runtime for Domain-3 DNA-H1 (Switchbar), DNA-H3 (Spectral-Normed GAT), and DNA-H4 (Motif).
 
 | Field | Type | Default |
 |---|---|---|
@@ -538,10 +548,10 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `encodeSwitchbarH1` | **public** | `L166` | `5` | `(feats75) -> tuple[np.ndarray, np.ndarray]` | - |
-| `encodeMotifH4` | **public** | `L181` | `5` | `(contour24) -> np.ndarray` | - |
-| `computeAttentionMatrix` | **public** | `L193` | `3` | `(affinity, embZ) -> np.ndarray` | - |
-| `propagateGatH3` | **public** | `L198` | `6` | `(nodeX, affinity, embZ, precomputedP) -> np.ndarray` | - |
+| `encodeSwitchbarH1` | **public** | `L167` | `5` | `(feats75) -> tuple[np.ndarray, np.ndarray]` | - |
+| `encodeMotifH4` | **public** | `L182` | `5` | `(contour24) -> np.ndarray` | - |
+| `computeAttentionMatrix` | **public** | `L194` | `3` | `(affinity, embZ) -> np.ndarray` | - |
+| `propagateGatH3` | **public** | `L199` | `6` | `(nodeX, affinity, embZ, precomputedP) -> np.ndarray` | - |
 
 #### All Functions (Public API + Internal Helpers)
 
@@ -551,17 +561,17 @@ flowchart LR
 | `_layerNorm` | internal | `L36` | `1` | `(x, weight, bias, eps) -> np.ndarray` | - |
 | `_l2NormalizeRows` | internal | `L42` | `1` | `(x, eps) -> np.ndarray` | - |
 | `_spectralNorm2` | internal | `L47` | `3` | `(mat) -> float` | - |
-| `_clusterBarOnsetsSimple` | internal | `L54` | `1` | `(notes, gapSec) -> list[list[NoteEvent]]` | - |
+| `_clusterBarOnsetsSimple` | internal | `L54` | `1` | `(notes, gapSec, localSpb) -> list[list[NoteEvent]]` | - |
 | `_fillMelodicStepContour` | internal | `L59` | `5` | `(out, clusters) -> None` | - |
 | `_fillChordIntervalClasses` | internal | `L72` | `8` | `(out, clusters) -> int` | - |
 | `_fillRhythmTexture` | internal | `L91` | `4` | `(out, clusters, nNotes, polyClusters, barStart, barEnd, beatsInBar) -> None` | - |
 | `extractTranspositionInvariantContour24` | **public** | `L112` | `2` | `(barNotes, barStartSec, barEndSec, beatsInBar) -> np.ndarray` | Extract 24D strictly pitch-interval-invariant motif contour vector (exact under p -> p + dp). |
-| `_orthogonalProjection` | internal | `L126` | `3` | `(inDim, outDim, seed) -> np.ndarray` | - |
-| `_symmetricNormalizedAttention` | internal | `L132` | `4` | `(affinity, embZ, wq, wk) -> np.ndarray` | - |
-| `verifyEmpiricalLipschitzBound` | **public** | `L210` | `6` | `(heads, affinity, embZ, *, nTrials, seed) -> float` | Empirically bound Lip_X(DNA-H3) over random perturbations against the fixed graph attention. |
-| `_buildFallbackHeads` | internal | `L228` | `1` | `() -> NeuralDnaHeads` | - |
-| `_validateTrainedWeights` | internal | `L236` | `9` | `(loaded) -> float` | - |
-| `loadNeuralDnaHeads` | **public** | `L248` | `6` | `(modelPath) -> NeuralDnaHeads` | Load pure-NumPy Domain-3 DNA heads from `.npz` (fallback when default absent; fail-loud on corrupt file). |
+| `_orthogonalProjection` | internal | `L127` | `3` | `(inDim, outDim, seed) -> np.ndarray` | - |
+| `_symmetricNormalizedAttention` | internal | `L133` | `4` | `(affinity, embZ, wq, wk) -> np.ndarray` | - |
+| `verifyEmpiricalLipschitzBound` | **public** | `L211` | `6` | `(heads, affinity, embZ, *, nTrials, seed) -> float` | Empirically bound Lip_X(DNA-H3) over random perturbations against the fixed graph attention. |
+| `_buildFallbackHeads` | internal | `L229` | `1` | `() -> NeuralDnaHeads` | - |
+| `_validateTrainedWeights` | internal | `L237` | `9` | `(loaded) -> float` | - |
+| `loadNeuralDnaHeads` | **public** | `L249` | `6` | `(modelPath) -> NeuralDnaHeads` | Load pure-NumPy Domain-3 DNA heads from `.npz` (fallback when default absent; fail-loud on corrupt file). |
 
 ---
 

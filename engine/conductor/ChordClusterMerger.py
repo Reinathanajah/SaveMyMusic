@@ -109,10 +109,11 @@ def _leftAlignLeadingSextupletBeat(
     bIdx: int,
     prevBeatDense: bool = False,
 ) -> None:
-    """Left-align 4-5 attack 1/24 beats when slot @0 is empty (up to f0 <= 0.34 after dense beat)."""
+    """Left-align 4-5 attack 1/24 beats when slot @0 is empty within 0.12-beat micro-rubato lag."""
+    _ = prevBeatDense
     baseDiv = bIdx * DIVISIONS_PER_QUARTER
     firstCl = aligned[cIndices[0]]
-    maxLateFrac = 0.34 if prevBeatDense else 0.28
+    maxLateFrac = 0.12
     if firstCl[0][3] <= baseDiv or (clBeats[cIndices[0]] - bIdx) > maxLateFrac:
         return
     usedSlots: list[int] = [0]

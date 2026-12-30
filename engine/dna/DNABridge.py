@@ -5,6 +5,7 @@ from typing import Any
 
 from pydantic import Field
 
+from engine.coupled.DomainFusionContract import OOD_ALPHA_FLOOR, computeDnaTrustWeight
 from engine.dna.DNASolver import SongDNAProfile
 from engine.ropetree.OrchestrationPrior import OrchestrationPrior
 from engine.Schema import CamelModel, CandidateNoteGraph, InstrumentationPreset
@@ -14,9 +15,10 @@ from engine.structure.BarGridSSOT import buildCanonicalBarWindows, canonicalBarB
 
 def effectiveChromaticTolerance(dna: SongDNAProfile | SoftDnaSummary) -> float:
     rawAlpha = float(min(1.0, max(0.0, getattr(dna, "alphaBar", 1.0))))
-    if rawAlpha < 0.15:
+    nBars = max(1, int(getattr(dna, "totalBarsAnalyzed", 32) or 32))
+    effAlpha = computeDnaTrustWeight(rawAlpha, nBars=nBars)
+    if effAlpha <= 0.0:
         return 0.35
-    effAlpha = math.tanh(rawAlpha / 0.15)
     return round(float(min(1.0, max(0.0, 0.35 + effAlpha * (float(dna.chromaticTolerance) - 0.35)))), 4)
 
 
@@ -242,18 +244,26 @@ def _judgeMissingNote(
     )
 
 
+def _isHardAcousticVacuum(sc: dict[str, Any]) -> bool:
+    deficit, h1Sup = float(sc.get("deficit_db", 0.0)), float(sc.get("h1_support", 1.0))
+    s0Raw = sc.get("s0_cal", sc.get("s0_nat"))
+    s0Vac = s0Raw is not None and float(s0Raw) <= -4.5 and deficit <= -9.0 and h1Sup < 0.05
+    return s0Vac or (deficit <= -11.0 and h1Sup < 0.025)
+
+
 def _spuriousVerdictAndReason(
     sc: dict[str, Any], mNum: int, p: int, inSc: bool,
     anc: int | None, ancAbsent: bool, isProt: bool,
 ) -> tuple[str, str]:
     deficit, h1Sup = float(sc.get("deficit_db", 0.0)), float(sc.get("h1_support", 1.0))
+    if _isHardAcousticVacuum(sc):
+        return "confirm_delete", f"Acoustic vacuum ({deficit}dB, H1={h1Sup})"
     if isProt:
         return "protect_chromatic", f"DNA chromatic bar {mNum} protects soft tension pitch {p}"
     if ancAbsent and deficit <= -6.0 and h1Sup < 0.05:
         return "confirm_delete", f"Absent in Populis anchor Bar {anc} + {deficit}dB acoustic deficit"
-    if (not inSc and deficit <= -7.0 and h1Sup < 0.05) or (deficit <= -11.0 and h1Sup < 0.025):
-        suffix = " & non-scale" if not inSc else ""
-        return "confirm_delete", f"Acoustic vacuum ({deficit}dB, H1={h1Sup}){suffix}"
+    if not inSc and deficit <= -7.0 and h1Sup < 0.05:
+        return "confirm_delete", f"Acoustic vacuum ({deficit}dB, H1={h1Sup}) & non-scale"
     return "neutral", "Preserved: insufficient acoustic deficit or in-scale support"
 
 
@@ -279,7 +289,7 @@ def _judgeSpuriousNote(
 
 
 def _externalDnaProtectedBars(songDna: SongDNAProfile | None) -> set[int]:
-    if songDna is None or float(songDna.alphaBar) < 0.15:
+    if songDna is None or float(songDna.alphaBar) < OOD_ALPHA_FLOOR:
         return set()
     return set(songDna.dissonanceProtectionBars)
 
@@ -347,8 +357,13 @@ def _isB7LoudVacuumGhost(deficit: float, h1: float, sc: dict[str, Any]) -> bool:
     return deficit <= -12.0 and h1 < 0.02 and cohRaw is not None and float(cohRaw) < 0.48
 
 
+def _hasStrongS0Veto(sc: dict[str, Any]) -> bool:
+    s0Raw = sc.get("s0_cal", sc.get("s0_nat"))
+    return s0Raw is not None and float(s0Raw) >= 3.0
+
+
 def _canApplyTripleDelete(j: DNAHarmonicJudgment, n, sc: dict | None, isProt: bool = False) -> bool:
-    if sc is None or n.midiPitch != j.midiPitch or isProt or j.verdict == "protect_chromatic":
+    if sc is None or n.midiPitch != j.midiPitch or isProt or j.verdict == "protect_chromatic" or _hasStrongS0Veto(sc):
         return False
     rawV = int(n.rawVelocity) if n.rawVelocity is not None else int(n.velocity)
     deficit, h1 = float(sc.get("deficit_db", 0.0)), float(sc.get("h1_support", 1.0))

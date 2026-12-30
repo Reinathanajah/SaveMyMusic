@@ -61,6 +61,11 @@ def _proposeHandResplitCandidate(
     baseline: list[NoteEvent],
     preset: InstrumentationPreset,
     adaptedPrior: OrchestrationPrior,
+    *,
+    neuralPriorWeight: float | None = None,
+    pedalIntervals: list[tuple[float, float]] | None = None,
+    barBounds: list[tuple[int, float, float]] | None = None,
+    barNodeHandPriors: dict[int, tuple[float, float]] | None = None,
 ) -> list[NoteEvent] | None:
     """Propose DNA-guided grand-staff hand resplit while preserving voice, Track-B red notes, and exact indices."""
     if not baseline or not _isGrandStaffPianoPreset(preset):
@@ -72,6 +77,8 @@ def _proposeHandResplitCandidate(
         return None
     clusters, splits = _solveHandSplits(
         trackA, clusterWindowSec=0.035, beamWidth=24, prior=adaptedPrior, lhId="piano_lh", rhId="piano_rh",
+        neuralPriorWeight=neuralPriorWeight, pedalIntervals=pedalIntervals,
+        barBounds=barBounds, barNodeHandPriors=barNodeHandPriors,
     )
     enriched = list(copies)
     changedHands = 0
@@ -265,6 +272,11 @@ def _proposeHybridSliceCandidates(
     vObsSlice: np.ndarray,
     cqtCfg: CQTConfig,
     hotDb: HotSpectralDB | None = None,
+    *,
+    neuralPriorWeight: float | None = None,
+    pedalIntervals: list[tuple[float, float]] | None = None,
+    barBounds: list[tuple[int, float, float]] | None = None,
+    barNodeHandPriors: dict[int, tuple[float, float]] | None = None,
 ) -> list[tuple[str, list[NoteEvent]]]:
     """Generate DNA-adapted hybrid candidate refinements for one dirty RopeSlice (depth 3)."""
     baseline = [n.model_copy() for n in sliceObj.notes]
@@ -272,7 +284,10 @@ def _proposeHybridSliceCandidates(
     if not baseline:
         return cands
 
-    resplit = _proposeHandResplitCandidate(baseline, preset, adaptedPrior)
+    resplit = _proposeHandResplitCandidate(
+        baseline, preset, adaptedPrior, neuralPriorWeight=neuralPriorWeight,
+        pedalIntervals=pedalIntervals, barBounds=barBounds, barNodeHandPriors=barNodeHandPriors,
+    )
     if resplit is not None:
         cands.append(("dna_prior_hand_resplit", resplit))
 

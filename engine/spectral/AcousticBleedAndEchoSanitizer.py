@@ -248,7 +248,8 @@ def _mergeRefractoryAndFractureEchoes(
             )
             if _shouldMergeSamePitchNote(pitch, prevN, curN, mono, sr, pedals, spb, hasIntervening=hasMid):
                 newOff = max(float(prevN.offsetSec), float(curN.offsetSec))
-                updated[keepPtr] = prevN.model_copy(update={"offsetSec": round(newOff, 4)})
+                newDur = max(1e-4, round(newOff - float(prevN.onsetSec), 4))
+                updated[keepPtr] = prevN.model_copy(update={"offsetSec": round(newOff, 4), "rawDurationSec": newDur})
                 updated[curIdx] = None
                 removedKeys.append((pitch, float(curN.onsetSec)))
                 merged += 1
@@ -258,12 +259,15 @@ def _mergeRefractoryAndFractureEchoes(
 
 
 def _buildPosteriorLookup(stateTensor: Any | None) -> dict[int, list[tuple[float, float]]]:
+    from engine.coupled.StateTensor import normalizeCalibratedS0
     lookup: dict[int, list[tuple[float, float]]] = {}
     if stateTensor is None:
         return lookup
     posteriors = getattr(stateTensor, "posteriors", None) or []
     for rec in posteriors:
-        lookup.setdefault(int(rec.midiPitch), []).append((float(rec.onsetSec), float(rec.s0Nat)))
+        s0Cal = getattr(rec, "s0Cal", None)
+        effS0 = float(s0Cal) if (s0Cal is not None and math.isfinite(float(s0Cal))) else normalizeCalibratedS0(float(rec.s0Nat), stateTensor)
+        lookup.setdefault(int(rec.midiPitch), []).append((float(rec.onsetSec), effS0))
     return lookup
 
 

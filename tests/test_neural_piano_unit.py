@@ -355,14 +355,14 @@ def test_rf4w_02_transcribe_solo_piano_returns_clamped_raw_pedals(monkeypatch: p
 
 
 def test_ghp30_transkun_c1_soft_knee_quiet_boost_and_hiss_floor(monkeypatch: pytest.MonkeyPatch) -> None:
-    """[GHP-30] Soft-knee boost lifts pp (0.08) into [0.10, 0.24], keeps 0 dB cliff at 0.25, and never boosts hiss <0.025."""
+    """[GHP-30 + PROD-41] Continuous soft-knee lifts pp (0.08) into [0.10, 0.24], 0 dB cliff at 0.25/0.025, rolls off hiss <0.001."""
     captured: list[torch.Tensor] = []
     monkeypatch.setattr(npMod, "_loadTranskunModel", lambda **k: (object(), 44100))
     monkeypatch.setattr(npMod, "transcribeWithCacheAndPosteriors", lambda model, x, **k: (captured.append(x.detach().cpu().clone()) or [], []))
 
     t = np.arange(44100, dtype=np.float32) / 44100.0
     mono = np.sin(2.0 * np.pi * 440.0 * t).astype(np.float32)
-    for amp in (0.08, 0.01, 0.249, 0.251):
+    for amp in (0.08, 0.0005, 0.249, 0.251):
         transcribePianoRawTranskun((amp * mono).astype(np.float32), sampleRate=44100)
 
     pkPp = float(captured[0].abs().max().item())
@@ -370,7 +370,7 @@ def test_ghp30_transkun_c1_soft_knee_quiet_boost_and_hiss_floor(monkeypatch: pyt
     pkBelow = float(captured[2].abs().max().item())
     pkAbove = float(captured[3].abs().max().item())
     assert 0.10 <= pkPp <= 0.24, f"pp=0.08 soft-knee peak out of [0.10, 0.24]: {pkPp:.4f}"
-    assert pkHiss == pytest.approx(0.01, abs=1e-4), f"Hiss <0.025 was boosted: {pkHiss:.4f}"
+    assert pkHiss <= 0.00055, f"Hiss (-66 dBFS) was overly boosted: {pkHiss:.6f}"
     jumpDb = abs(20.0 * math.log10((pkBelow + 1e-12) / (pkAbove + 1e-12)))
     assert jumpDb < 1.0, f"Cliff at 0.25: {jumpDb:.2f} dB"
 

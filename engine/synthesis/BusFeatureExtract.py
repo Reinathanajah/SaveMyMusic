@@ -306,3 +306,72 @@ def computeBusSelfSupervisedTargets(
         "note_weight": noteWeight,
         "bar_residuals": barResiduals,
     }
+
+
+def _findBaselineBarForTime(onsetSec: float, orderedBars: list[tuple[int, Any]]) -> Any | None:
+    if not orderedBars:
+        return None
+    for _, bn in orderedBars:
+        if float(bn.startSec) - 1e-4 <= onsetSec < float(bn.endSec) + 1e-4:
+            return bn
+    return min(orderedBars, key=lambda kv: min(abs(onsetSec - float(kv[1].startSec)), abs(onsetSec - float(kv[1].endSec))))[1]
+
+
+def _scoreOneCandidateRow(
+    n: NoteEvent, bn: Any, hotDb: HotSpectralDB, cqtCfg: CQTConfig, wVec: np.ndarray,
+    binShift: float, archetype: str, isExist: bool,
+) -> tuple[float, float, float, float, float, float]:
+    F, tTot = hotDb.vCqt.shape
+    fsec = float(cqtCfg.frameDurationSec)
+    tEnd = min(float(n.offsetSec), float(n.onsetSec) + 0.140)
+    f0 = max(0, min(tTot - 1, int(round(float(n.onsetSec) / fsec))))
+    f1 = max(f0 + 1, min(tTot, int(round(max(float(n.onsetSec) + fsec, tEnd) / fsec))))
+    bP = int(np.clip(round(_midiToCqtBin(n.midiPitch, cqtCfg) + binShift), 0, F - 1))
+    loB, hiB = max(0, bP - 1), min(F, bP + 2)
+    wObs = wVec[:, None] * hotDb.vCqt[:, f0:f1].astype(np.float64, copy=False)
+    obsBand = float(np.mean(wObs[loB:hiB, :]))
+    carryBand = float(np.mean((wVec * np.asarray(bn.carryIn, dtype=np.float64))[loB:hiB])) * max(0.0, float(bn.betaCarry))
+    refE = max(obsBand, carryBand)
+    surpDb = float(np.clip(20.0 * math.log10(max(1e-6, max(0.0, obsBand - carryBand) / refE)), -30.0, 12.0)) if refE > 1e-8 else -30.0
+    defiDb = float(np.clip(20.0 * math.log10(max(1e-6, max(0.0, carryBand - obsBand) / refE)), -30.0, 12.0)) if refE > 1e-8 else -30.0
+    coh = float(hotDb.pitchPhaseCoherence(n.midiPitch, f0, f1, archetype=archetype))
+    if not math.isfinite(coh):
+        raise ValueError(f"Non-finite pitchPhaseCoherence ({coh!r}) for candidate midi={n.midiPitch}")
+    hComb = _computePitchHarmonicComb(wObs, n.midiPitch, cqtCfg)
+    if n.midiPitch <= 53:
+        hComb = max(hComb, _bassSteadyCombLift(hotDb, n.midiPitch, float(n.onsetSec), tEnd))
+    return (surpDb, defiDb, coh, hComb, float(bn.baselineResidual), 1.0 if isExist else 0.0)
+
+
+def extractBusCandidateGridFeatures(
+    candidates: list[NoteEvent],
+    busBaseline: dict[int, Any],
+    hotDb: HotSpectralDB,
+    cqtCfg: CQTConfig,
+    weights: np.ndarray | None = None,
+    tuningCents: float = 0.0,
+    archetype: str = "hammered_plucked_poly",
+    existingNoteKeys: set[tuple[int, int]] | None = None,
+) -> np.ndarray:
+    """Zero-re-solve `[M, 6]` float32 candidate features from Wave-3 `busBaseline` over `<= 140 ms` attack windows."""
+    if hotDb.vCqt.ndim != 2 or hotDb.vCqt.shape[1] == 0:
+        raise ValueError(f"hotDb.vCqt must be 2D with >0 frames, got shape={hotDb.vCqt.shape}")
+    if not np.all(np.isfinite(hotDb.vCqt)):
+        raise ValueError("hotDb.vCqt contains non-finite values (NaN or Inf)")
+    F = hotDb.vCqt.shape[0]
+    wVec = np.ones(F, dtype=np.float64) if weights is None else np.asarray(weights, dtype=np.float64)
+    if len(wVec) != F or not np.all(np.isfinite(wVec)):
+        raise ValueError(f"Invalid weights for extractBusCandidateGridFeatures: len={len(wVec)}, F={F}")
+    feats = np.zeros((len(candidates), BUS_NOTE_FEAT_DIM), dtype=np.float32)
+    feats[:, 0:2] = -30.0
+    if not candidates or not busBaseline:
+        return feats
+    orderedBars = sorted(busBaseline.items(), key=lambda kv: float(kv[1].startSec))
+    binShift = ((float(tuningCents) - float(getattr(hotDb, "tuningCents", 0.0))) / 100.0) * (float(cqtCfg.binsPerOctave) / 12.0)
+    existSet = existingNoteKeys or set()
+    for i, n in enumerate(candidates):
+        bn = _findBaselineBarForTime(float(n.onsetSec), orderedBars)
+        if bn is not None:
+            isExist = (int(n.midiPitch), int(round(float(n.onsetSec) / 0.025))) in existSet
+            feats[i] = _scoreOneCandidateRow(n, bn, hotDb, cqtCfg, wVec, binShift, archetype, isExist)
+    return feats

@@ -8,13 +8,11 @@ from typing import Any
 import numpy as np
 
 from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
+from engine.coupled.DomainFusionContract import DOMAIN_BUDGETS
+from engine.coupled.StateTensor import normalizeCalibratedS0
 from engine.dna.DNASolver import SongDNAProfile
 from engine.dna.NeuralDnaHeads import (
-    DNA_H1_IN_DIM,
-    DNA_H3_NODE_DIM,
-    NeuralDnaHeads,
-    extractTranspositionInvariantContour24,
-    loadNeuralDnaHeads,
+    DNA_H1_IN_DIM, DNA_H3_NODE_DIM, NeuralDnaHeads, extractTranspositionInvariantContour24, loadNeuralDnaHeads,
 )
 from engine.dna.VEBTree import RootedVebHierarchy, nextPowerOfTwo
 from engine.Schema import BarNodeStructuralPriors, CandidateNoteGraph, InstrumentationPreset, NoteEvent
@@ -26,7 +24,7 @@ TAU_DNA_ANCHOR: float = 0.35
 TAU_CQT_ANCHOR: float = 0.40
 EQUIV_CLASS_THRESHOLD: float = 0.68
 SIBLING_CONFLICT_MIN_AFFINITY: float = 0.78
-TRACK_A_BETA_SUM: float = 0.80
+TRACK_A_BETA_SUM: float = 0.65
 TRACK_A_KM_LAMBDA: float = 0.5
 TRACK_A_MAX_BP_ITERS: int = 3
 _FAMILY_ORDER_5: tuple[str, ...] = ("strings", "woodwind", "brass", "percussion", "keyboard")
@@ -61,9 +59,7 @@ class BarNodeStructuralGraph:
     barStats: dict[int, dict[str, Any]]
     dnaHeads: NeuralDnaHeads
 
-    def decodeStructuralPriors(
-        self, xFinal: np.ndarray, extOodClamped: bool, kmIters: int, maxCont: float, empLip: float,
-    ) -> BarNodeStructuralPriors:
+    def decodeStructuralPriors(self, xFinal: np.ndarray, extOodClamped: bool, kmIters: int, maxCont: float, empLip: float) -> BarNodeStructuralPriors:
         return decodeBarNodeStructuralPriors(self, xFinal, extOodClamped, kmIters, maxCont, empLip)
 
     def extractSiblingConflictProbes(self, graph: CandidateNoteGraph) -> list[dict[str, Any]]:
@@ -80,8 +76,8 @@ def _resolveBarBounds(graph: CandidateNoteGraph) -> list[tuple[int, float, float
     durSec = max(float(graph.durationSec), max((float(n.offsetSec) for n in active), default=0.5))
     wins = buildCanonicalBarWindows(
         beatTimesSec=graph.beatTimesSec, downbeatBeatIndices=graph.downbeatBeatIndices,
-        timeSigNum=graph.timeSigNum, timeSigDen=graph.timeSigDen,
-        tempoBpm=graph.tempoBpm, durationSec=durSec, leadInSec=float(graph.leadInSec),
+        timeSigNum=graph.timeSigNum, timeSigDen=graph.timeSigDen, tempoBpm=graph.tempoBpm,
+        durationSec=durSec, leadInSec=float(graph.leadInSec),
     )
     return [(int(w.measureNumber), float(w.startSec), float(w.endSec)) for w in wins]
 
@@ -98,9 +94,9 @@ def _bucketNotesByBar(notes: list[NoteEvent], bounds: list[tuple[int, float, flo
     return byBar
 
 
-def _clusterOnsetsForBar(barNotes: list[NoteEvent], gapSec: float = 0.032) -> list[list[NoteEvent]]:
+def _clusterOnsetsForBar(barNotes: list[NoteEvent], gapSec: float = 0.032, localSpb: float | None = None) -> list[list[NoteEvent]]:
     ordered = sorted(barNotes, key=lambda n: (n.onsetSec, n.midiPitch))
-    return clusterNotesByOnset(ordered, gapSec, onsetKey=lambda n: float(n.onsetSec))
+    return clusterNotesByOnset(ordered, gapSec, onsetKey=lambda n: float(n.onsetSec), localSpb=localSpb)
 
 
 def _familyOnehotFromPreset(preset: InstrumentationPreset | None) -> np.ndarray:
@@ -117,9 +113,7 @@ def _familyOnehotFromPreset(preset: InstrumentationPreset | None) -> np.ndarray:
     return vec
 
 
-def _estimateBarGridDist4(
-    clusters: list[list[NoteEvent]], barStart: float, barDur: float, beatsInBar: float = 4.0,
-) -> np.ndarray:
+def _estimateBarGridDist4(clusters: list[list[NoteEvent]], barStart: float, barDur: float, beatsInBar: float = 4.0) -> np.ndarray:
     if len(clusters) < 2:
         return np.array([0.70, 0.12, 0.10, 0.08], dtype=np.float32)
     bScale = max(1.0, float(beatsInBar))
@@ -133,9 +127,7 @@ def _estimateBarGridDist4(
     return (exps / max(1e-8, float(np.sum(exps)))).astype(np.float32)
 
 
-def _barHandAndSlotSummary(
-    barNotes: list[NoteEvent], clusters: list[list[NoteEvent]], barStart: float, barDur: float,
-) -> tuple[float, float, float, dict[int, set[int]]]:
+def _barHandAndSlotSummary(barNotes: list[NoteEvent], clusters: list[list[NoteEvent]], barStart: float, barDur: float) -> tuple[float, float, float, dict[int, set[int]]]:
     rhMin, lhMax, lhCnt, allP = 128, -1, 0, []
     for n in barNotes:
         p = int(n.midiPitch)
@@ -169,33 +161,27 @@ def _extractOneBarVectors(
     beatsInBar: float = 4.0, familyOnehot5: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict[str, Any]]:
     barDur = max(0.10, barEnd - barStart)
-    feat75 = np.zeros(DNA_H1_IN_DIM, dtype=np.float32)
-    x0 = np.zeros(DNA_H3_NODE_DIM, dtype=np.float32)
+    feat75, x0 = np.zeros(DNA_H1_IN_DIM, dtype=np.float32), np.zeros(DNA_H3_NODE_DIM, dtype=np.float32)
     contour24 = extractTranspositionInvariantContour24(barNotes, barStart, barEnd, beatsInBar=beatsInBar)
     if not barNotes:
         x0[:4] = np.array([0.85, 0.05, 0.05, 0.05], dtype=np.float32)
         return feat75, contour24, np.zeros(12, dtype=np.float32), np.zeros(16, dtype=np.float32), x0, {
-            "noteCount": 0, "meanCard": 0.0, "splitPitch": 60.0, "twoHandFrac": 0.0,
-            "slotPitches": {}, "meanConf": 0.5, "ornTypes": set(),
+            "noteCount": 0, "meanCard": 0.0, "splitPitch": 60.0, "twoHandFrac": 0.0, "slotPitches": {}, "meanConf": 0.5, "ornTypes": set(),
         }
-    clusters = _clusterOnsetsForBar(barNotes)
+    clusters = _clusterOnsetsForBar(barNotes, localSpb=max(0.10, barDur / max(1.0, float(beatsInBar))))
     chroma, rhythm = _fillChromaAndRhythm(barNotes, barStart, barDur)
     splitPitch, twoHandFrac, lhFrac, slotPitches = _barHandAndSlotSummary(barNotes, clusters, barStart, barDur)
     pitches = np.fromiter((int(n.midiPitch) for n in barNotes), dtype=np.float32, count=len(barNotes))
     vels = np.fromiter((int(n.velocity) for n in barNotes), dtype=np.float32, count=len(barNotes))
     meanConf = float(np.clip(float(np.mean([float(n.confidence) for n in barNotes])), 0.05, 1.0))
     cards = [len(cl) for cl in clusters]
-    feat75[0] = float(min(1.0, len(barNotes) / 24.0))
-    feat75[1] = float(np.clip((float(np.mean(pitches)) - 21.0) / 87.0, 0.0, 1.0))
-    feat75[2] = float(np.clip((float(np.max(pitches) - np.min(pitches))) / 60.0, 0.0, 1.0))
+    feat75[0:3] = [min(1.0, len(barNotes) / 24.0), float(np.clip((float(np.mean(pitches)) - 21.0) / 87.0, 0.0, 1.0)), float(np.clip((float(np.max(pitches) - np.min(pitches))) / 60.0, 0.0, 1.0))]
     feat75[3:6], feat75[10], feat75[12] = contour24[17:20], float(contour24[22]), float(contour24[21])
     feat75[6] = float(contour24[4] + contour24[5] + contour24[7] + contour24[8])
     feat75[7], feat75[14:20] = float(max(0.0, 1.0 - feat75[6] - contour24[6])), np.clip(contour24[6:12], 0.0, 1.0)
     feat75[20], feat75[21] = float(np.clip(float(np.mean(vels)) / 127.0, 0.0, 1.0)), float(np.clip(float(np.std(vels)) / 40.0, 0.0, 1.0))
-    famVec = familyOnehot5 if familyOnehot5 is not None else np.array([0.0, 0.0, 0.0, 0.0, 1.0], dtype=np.float32)
-    feat75[32:37], feat75[37] = famVec, feat75[1]
-    feat75[48:60] = chroma / max(1e-6, float(np.sum(chroma)))
-    feat75[60:75] = rhythm[:15] / max(1e-6, float(np.sum(rhythm)))
+    feat75[32:37], feat75[37] = (familyOnehot5 if familyOnehot5 is not None else np.array([0.0, 0.0, 0.0, 0.0, 1.0], dtype=np.float32)), feat75[1]
+    feat75[48:60], feat75[60:75] = chroma / max(1e-6, float(np.sum(chroma))), rhythm[:15] / max(1e-6, float(np.sum(rhythm)))
     oTypes = ornTypesByBar.get(mNum, set())
     x0[0:4] = _estimateBarGridDist4(clusters, barStart, barDur, beatsInBar=beatsInBar)
     x0[4:10] = [min(1.0, float(np.mean(cards)) / 6.0), min(1.0, float(max(cards)) / 8.0), float(contour24[21]), float(np.clip((splitPitch - 21.0) / 87.0, 0.0, 1.0)), twoHandFrac, lhFrac]
@@ -203,6 +189,8 @@ def _extractOneBarVectors(
     return feat75, contour24, chroma, rhythm, x0, {
         "noteCount": len(barNotes), "meanCard": float(np.mean(cards)), "splitPitch": splitPitch,
         "twoHandFrac": twoHandFrac, "slotPitches": slotPitches, "meanConf": meanConf, "ornTypes": set(oTypes),
+        "p20": float(np.percentile(pitches, 20)), "p80": float(np.percentile(pitches, 80)),
+        "pMin": float(np.min(pitches)), "pMax": float(np.max(pitches)), "highS0Pitches": set(),
     }
 
 
@@ -296,9 +284,7 @@ def computeAnchorWeights(
     return out
 
 
-def _updateOnsetProbsFromPosteriors(
-    pOn: dict[int, float], barBounds: list[tuple[int, float, float]], posteriors: Any,
-) -> None:
+def _updateOnsetProbsFromPosteriors(pOn: dict[int, float], barBounds: list[tuple[int, float, float]], posteriors: Any) -> None:
     if not posteriors:
         return
     starts = np.fromiter((b[1] for b in barBounds), dtype=np.float64, count=len(barBounds))
@@ -396,6 +382,7 @@ def buildBarNodeMatrix(
         feats75[i], contours24[i], chromas[i], rhythms[i], x0Mat[i], barStats[mNum] = _extractOneBarVectors(
             mNum, byBar.get(mNum, []), t0, t1, ornByBar, beatsInBar=beatsInBar, familyOnehot5=famVec,
         )
+    _attachHighS0Pitches(barStats, bounds, stateTensor)
 
     heads = dnaHeads if dnaHeads is not None else loadNeuralDnaHeads()
     zH1, shelfLogits = heads.encodeSwitchbarH1(feats75)
@@ -407,6 +394,7 @@ def buildBarNodeMatrix(
     level0[:m, :m] = a0Core
     level1 = _computeLevel1PhraseAffinity(embZ, cNorm, rNorm, tauA)
     fused = _buildFusedAffinity(a0Core, level1, zH4, cNorm, rNorm, tauA)
+    _quarantineCadenzaRows(fused, ornByBar, m)
 
     formBars = {int(fm.measureNumber) for fm in graph.formMarkers if fm.markerType in ("double_barline", "repeat_start", "repeat_end", "rehearsal")}
     sectionRoots = _footeNoveltyPeaks(a0Core, level1, formBars)
@@ -430,32 +418,80 @@ def buildBarNodeMatrix(
     )
 
 
+def _attachHighS0Pitches(barStats: dict[int, dict[str, Any]], bounds: list[tuple[int, float, float]], stateTensor: Any | None) -> None:
+    posts = getattr(stateTensor, "posteriors", None) if stateTensor is not None else None
+    if not posts or not bounds:
+        return
+    starts = np.fromiter((b[1] for b in bounds), dtype=np.float64, count=len(bounds))
+    for rec in posts:
+        s0Raw = rec.s0Cal if getattr(rec, "s0Cal", None) is not None else rec.s0Nat
+        if s0Raw is None or normalizeCalibratedS0(float(s0Raw), stateTensor) <= 3.5:
+            continue
+        idx = max(0, min(len(bounds) - 1, int(np.searchsorted(starts, float(rec.onsetSec) + 1e-4, side="right")) - 1))
+        if (st := barStats.get(bounds[idx][0])) is not None:
+            st.setdefault("highS0Pitches", set()).add(int(rec.midiPitch))
+
+
+def _quarantineCadenzaRows(fused: np.ndarray, ornByBar: dict[int, set[str]], totalBars: int) -> None:
+    for mNum, oTypes in ornByBar.items():
+        if "cadenza_fioritura" in oTypes and 1 <= mNum <= totalBars:
+            fused[mNum - 1, :], fused[:, mNum - 1] = 0.0, 0.0
+
+
+def _isVariedReprise(curSt: dict[str, Any], exSt: dict[str, Any]) -> bool:
+    nM, nEx = int(curSt.get("noteCount", 0)), int(exSt.get("noteCount", 0))
+    if nEx > 0 and abs(nM - nEx) / float(max(1, nEx)) > 0.25:
+        return True
+    return len((curSt.get("highS0Pitches") or set()) - (exSt.get("highS0Pitches") or set())) >= 2
+
+
+def _transposedSplitPitch(curSt: dict[str, Any], exSt: dict[str, Any]) -> float:
+    exSp = float(exSt.get("splitPitch", 60.0))
+    if "p20" not in curSt or "p20" not in exSt:
+        return exSp
+    d20, d80 = float(curSt["p20"]) - float(exSt["p20"]), float(curSt["p80"]) - float(exSt["p80"])
+    sh = round(0.5 * (d20 + d80))
+    effSh = float(sh) if (sh != 0 and d20 * sh > 0.0 and d80 * sh > 0.0 and min(abs(d20), abs(d80)) >= 0.7 * abs(sh)) else 0.0
+    return max(float(curSt.get("pMin", 21.0)), min(float(curSt.get("pMax", 108.0)), exSp + effSh))
+
+
+def _normalizedExemplarGridProbs(xEx: list[float]) -> list[float]:
+    raw = [max(0.0, float(xEx[i])) for i in range(4)]
+    tot = sum(raw)
+    return [v / tot for v in raw] if tot > 1e-6 else [0.25, 0.25, 0.25, 0.25]
+
+
 def decodeBarNodeStructuralPriors(
     barMatrix: BarNodeStructuralGraph, xFinal: np.ndarray,
     extOodClamped: bool, kmIters: int, maxCont: float, empLip: float,
 ) -> BarNodeStructuralPriors:
-    """Decode strictly bounded 4-channel soft priors from KM-propagated bar features (0 pitch mutation)."""
-    x0List, xFinList, affList = barMatrix.barFeaturesX0.tolist(), xFinal.tolist(), barMatrix.fusedAffinity.tolist()
+    """Decode bounded sign-consistent 4-channel soft priors from KM-propagated exemplar states (0 pitch mutation)."""
+    xFinList, affList = xFinal.tolist(), barMatrix.fusedAffinity.tolist()
     exMap, stats = barMatrix.exemplarBarByBar, barMatrix.barStats
+    b3Cap = float(DOMAIN_BUDGETS["grid"]["B3"])
     prefGrids, gridBiases, cardPriors, handBiases, splitPriors, ornBiases = {}, {}, {}, {}, {}, {}
     for m in range(1, barMatrix.totalBars + 1):
         ex = exMap.get(m, m)
         w = max(0.0, min(1.0, float(affList[m - 1][ex - 1])))
         if ex == m or w < 0.72:
             continue
-        xEx, xM, x0M = xFinList[ex - 1], xFinList[m - 1], x0List[m - 1]
-        refGrid = [0.5 * (xEx[i] + xM[i]) for i in range(4)]
-        gridBiases[m] = {g: round(max(-0.045, min(0.045, -0.045 * (refGrid[i] - x0M[i]) * w)), 5) for i, g in enumerate(_GRID_ORDER_4)}
-        bestIdx = max(range(4), key=lambda i: refGrid[i])
-        if w >= 0.78 and refGrid[bestIdx] >= 0.55:
-            prefGrids[m] = _GRID_ORDER_4[bestIdx]
-        cardPriors[m] = round(max(1.0, min(6.0, xEx[4] * 6.0)), 3)
+        xEx = xFinList[ex - 1]
+        curSt, exSt = stats.get(m, {}), stats.get(ex, {})
+        varied = _isVariedReprise(curSt, exSt)
+        if not varied:
+            pEx = _normalizedExemplarGridProbs(xEx)
+            gridBiases[m] = {g: round(max(-b3Cap, min(b3Cap, -b3Cap * ((pEx[i] - 0.25) / 0.75) * w)), 5) for i, g in enumerate(_GRID_ORDER_4)}
+            bestIdx = max(range(4), key=lambda i: pEx[i])
+            if w >= 0.78 and pEx[bestIdx] >= 0.50:
+                prefGrids[m] = _GRID_ORDER_4[bestIdx]
+            cardPriors[m] = round(max(1.0, min(6.0, float(xEx[4]) * 6.0)), 3)
         if w >= 0.78:
-            exSp = float(stats.get(ex, {}).get("splitPitch", 60.0))
-            scale = 1.0 if abs(float(stats.get(m, {}).get("splitPitch", 60.0)) - exSp) >= 2.0 else 0.45
-            handBiases[m] = round(max(-2.5, min(2.5, 2.5 * w * (0.45 + 0.55 * xEx[8]) * scale)), 4)
-            splitPriors[m] = round(exSp, 2)
-            ornBiases[m] = {k: round(max(-0.35, min(0.35, 0.30 * w * (xEx[10 + i] - x0M[10 + i]))), 4) for i, k in enumerate(("acciaccatura", "arpeggiate", "cadenza_fioritura"))}
+            tSp = _transposedSplitPitch(curSt, exSt)
+            scale = 1.0 if abs(float(curSt.get("splitPitch", 60.0)) - tSp) >= 2.0 else 0.45
+            handBiases[m] = round(max(-2.5, min(2.5, 2.5 * w * (0.45 + 0.55 * float(xEx[8])) * scale)), 4)
+            splitPriors[m] = round(tSp, 2)
+            if not varied:
+                ornBiases[m] = {k: round(max(0.0, min(0.35, 0.35 * w * max(0.0, float(xEx[10 + i])))), 4) for i, k in enumerate(("acciaccatura", "arpeggiate", "cadenza_fioritura"))}
     return BarNodeStructuralPriors(
         level0Dim=barMatrix.level0Dim, level1Dim=barMatrix.level1Dim, totalBars=barMatrix.totalBars,
         sectionRoots=list(barMatrix.sectionRoots), exemplarBarByBar=dict(exMap),
@@ -471,15 +507,16 @@ def runTrackABarNodeBeliefPropagation(
     songDna: Any | None = None, stateTensor: Any | None = None,
     dnaHeads: NeuralDnaHeads | None = None, nIters: int = TRACK_A_MAX_BP_ITERS, dampingLambda: float = TRACK_A_KM_LAMBDA,
 ) -> tuple[BarNodeStructuralPriors, list[dict[str, Any]]]:
-    """Track-A KM-damped Banach-contractive DNA-H3 propagation (4 bounded soft priors, 0 pitch mutation)."""
+    """Track-A APPNP-teleported KM-damped Banach GAT propagation (`A >= 0.72` pruned, `beta <= 0.65`, 0 pitch mutation)."""
     heads = dnaHeads if dnaHeads is not None else barMatrix.dnaHeads
     x0 = np.asarray(barMatrix.barFeaturesX0, dtype=np.float32)
-    aff, embZ = barMatrix.fusedAffinity, barMatrix.barEmbeddingsZ
-    pMat = heads.computeAttentionMatrix(aff, embZ)
+    affPruned = np.where(barMatrix.fusedAffinity >= np.float32(0.72), barMatrix.fusedAffinity, np.float32(0.0))
+    embZ = barMatrix.barEmbeddingsZ
+    pMat = heads.computeAttentionMatrix(affPruned, embZ)
     xCur, kEff, lam = x0.copy(), min(TRACK_A_MAX_BP_ITERS, max(1, int(nIters))), float(dampingLambda)
     prevStep, maxCont = None, 0.0
     for _ in range(kEff):
-        msg = heads.propagateGatH3(xCur, aff, embZ, precomputedP=pMat)
+        msg = heads.propagateGatH3(xCur, affPruned, embZ, precomputedP=pMat)
         xNext = (1.0 - lam) * xCur + lam * ((1.0 - TRACK_A_BETA_SUM) * x0 + TRACK_A_BETA_SUM * msg)
         step = float(np.max(np.abs(xNext - xCur))) if xNext.size > 0 else 0.0
         if prevStep is not None and prevStep > 1e-12:

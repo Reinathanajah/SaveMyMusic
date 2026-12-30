@@ -18,10 +18,60 @@ def _validateSpbAndBh1(localSpb: float, bh1PairProbs: dict[tuple[int, int], floa
             raise ValueError(f"bh1PairProbs probability for {key!r} must be in [0, 1], got {val!r}")
     return float(localSpb)
 
-def _lookupBh1Prob(bh1PairProbs: dict[tuple[int, int], float] | None, a: int, b: int, c: int) -> float | None:
+def _lookupBh1Prob(bh1PairProbs: dict[tuple[int, int], float] | None, curKeys: Sequence[int], nextKey: int) -> float | None:
     if bh1PairProbs is None:
         return None
-    return next((float(bh1PairProbs[p]) for p in ((a, c), (c, a), (b, c), (c, b)) if p in bh1PairProbs), None)
+    found = [
+        float(bh1PairProbs[p])
+        for k in curKeys
+        for p in ((k, nextKey), (nextKey, k))
+        if p in bh1PairProbs
+    ]
+    return max(found) if found else None
+
+
+def stampNoteUids(notes: Sequence[NoteEvent]) -> list[NoteEvent]:
+    """Return non-mutating copies of `notes` guaranteed to carry unique immutable `noteUid` integers."""
+    used: set[int] = set()
+    nextUid = 0
+    for n in notes:
+        if n.noteUid is not None:
+            uid = int(n.noteUid)
+            if uid not in used:
+                used.add(uid)
+                nextUid = max(nextUid, uid + 1)
+    seen: set[int] = set()
+    out: list[NoteEvent] = []
+    for n in notes:
+        if n.noteUid is not None and int(n.noteUid) not in seen:
+            seen.add(int(n.noteUid))
+            out.append(n)
+        else:
+            while nextUid in used or nextUid in seen:
+                nextUid += 1
+            seen.add(nextUid)
+            out.append(n.model_copy(update={"noteUid": nextUid}))
+            nextUid += 1
+    return out
+
+
+def _resolvePairKeyList(
+    items: Sequence[object],
+    origIndices: Sequence[int],
+    bh1PairProbs: dict[tuple[int, int], float] | None,
+    requireNoteUids: bool = False,
+) -> list[int]:
+    if bh1PairProbs is None:
+        return list(origIndices)
+    uids = [getattr(it, "noteUid", None) for it in items]
+    hasAnyUid = any(u is not None for u in uids)
+    maxKey = max((max(int(a), int(b)) for a, b in bh1PairProbs), default=-1)
+    needStrict = requireNoteUids or hasAnyUid or (bool(bh1PairProbs) and maxKey >= len(items))
+    if needStrict:
+        if any(u is None for u in uids):
+            raise TypeError("bh1PairProbs requires immutable NoteEvent.noteUid on every note; call stampNoteUids() before slicing")
+        return [int(u) for u in uids]
+    return list(origIndices)
 
 def _pitchGapAndOverlap(curNotes: Sequence[_NoteDesc], nxt: _NoteDesc) -> tuple[int, float]:
     minDp, maxOv = 128, 0.0
@@ -106,21 +156,46 @@ def _applyChordCardPriorToHarmCap(harmCap: float, nCur: int, prior: float | None
         return harmCap * 0.85
     return harmCap
 
-def shouldMergeCanonicalPair(curNotes: Sequence[_NoteDesc], nextNote: _NoteDesc, localMedIoi: float | None = None, localSpb: float = 0.5, bh1Prob: float | None = None, barNodeChordCardPrior: float | None = None) -> bool:
-    """Tempo-scaled canonical chord-merge predicate separating monophonic runs from harmonic chords."""
-    if bh1Prob is not None:
-        _validateSpbAndBh1(localSpb, {(0, 1): bh1Prob})
-        return float(bh1Prob) >= 0.5
-    spb, dt, dtPrev = _validateSpbAndBh1(localSpb), nextNote[0] - curNotes[0][0], nextNote[0] - curNotes[-1][0]
+def _fuseBh1WithPhysics(
+    curNotes: Sequence[_NoteDesc], nextNote: _NoteDesc, dt: float, dtPrev: float,
+    minDp: int, harmCap: float, localMedIoi: float | None, spb: float,
+    bh1Prob: float, barNodeChordCardPrior: float | None,
+) -> bool:
+    if dt > min(0.085, 0.24 * spb):
+        return False
+    if _isBlockedByFastIoi(curNotes, nextNote, dt, dtPrev, minDp, localMedIoi, spb) and float(bh1Prob) < 0.85:
+        return False
+    pClamped = max(1e-4, min(1.0 - 1e-4, float(bh1Prob)))
+    bh1Logit = math.log(pClamped / (1.0 - pClamped))
+    cardAdj = 0.0
+    if barNodeChordCardPrior is not None:
+        cv = float(barNodeChordCardPrior)
+        cardAdj = 0.45 if (cv >= 2.2 and len(curNotes) < int(round(cv))) else (-0.45 if cv <= 1.15 else 0.0)
+    physPrior = 0.35 if dt <= harmCap else -0.65
+    return (bh1Logit + cardAdj + physPrior) >= 0.0
+
+
+def shouldMergeCanonicalPair(
+    curNotes: Sequence[_NoteDesc], nextNote: _NoteDesc, localMedIoi: float | None = None,
+    localSpb: float = 0.5, bh1Prob: float | None = None, barNodeChordCardPrior: float | None = None,
+) -> bool:
+    """Tempo-scaled canonical chord-merge predicate enforcing hard physics guards before `B-H1` fusion."""
+    spb = _validateSpbAndBh1(localSpb, {(0, 1): bh1Prob} if bh1Prob is not None else None)
+    dt, dtPrev = nextNote[0] - curNotes[0][0], nextNote[0] - curNotes[-1][0]
     maxSpan, harmCap = _chordSpanLimits(localMedIoi, len(curNotes), spb)
     harmCap = _applyChordCardPriorToHarmCap(harmCap, len(curNotes), barNodeChordCardPrior, spb)
     maxSpan = max(maxSpan, harmCap)
     minDp, maxOv = _pitchGapAndOverlap(curNotes, nextNote)
-    if dt < 0.0 or dt > maxSpan or minDp == 0 or _isBlockedByFastIoi(curNotes, nextNote, dt, dtPrev, minDp, localMedIoi, spb):
+    if dt < 0.0 or minDp == 0:
+        return False
+    if bh1Prob is not None:
+        return _fuseBh1WithPhysics(curNotes, nextNote, dt, dtPrev, minDp, harmCap, localMedIoi, spb, float(bh1Prob), barNodeChordCardPrior)
+    if dt > maxSpan or _isBlockedByFastIoi(curNotes, nextNote, dt, dtPrev, minDp, localMedIoi, spb):
         return False
     if dt <= min(0.016, 0.048 * spb):
         return not _isTightStepwiseScalePair(curNotes, nextNote, dt, minDp, localMedIoi, spb)
     return _isStepwiseChordMerge(curNotes, nextNote, dt, minDp, maxOv, localMedIoi, spb) if minDp in (1, 2) else dt <= harmCap
+
 
 def _clusterIndexedNotes(
     indexed: list[tuple[int, NoteEvent]], spb: float,
@@ -128,24 +203,28 @@ def _clusterIndexedNotes(
     localSpbs: Sequence[float] | None,
     barNodeChordCardPrior: float | None = None,
     barNodeChordCardPriors: Sequence[float | None] | None = None,
+    requireNoteUids: bool = False,
 ) -> list[list[tuple[int, NoteEvent]]]:
     iois = computePreClusteredLocalIoi([n.onsetSec for _, n in indexed], [n.midiPitch for _, n in indexed], localSpb=spb)
-    clusters, cur = [], [indexed[0]]
+    pairKeys = _resolvePairKeyList([n for _, n in indexed], [o for o, _ in indexed], bh1PairProbs, requireNoteUids=requireNoteUids)
+    clusters, cur, curKeys = [], [indexed[0]], [pairKeys[0]]
     curDesc: list[_NoteDesc] = [(indexed[0][1].onsetSec, indexed[0][1].offsetSec, indexed[0][1].midiPitch)]
     for pos in range(1, len(indexed)):
         oIdx, note = indexed[pos]
         desc: _NoteDesc = (note.onsetSec, note.offsetSec, note.midiPitch)
         nSpb = float(localSpbs[oIdx]) if localSpbs is not None else spb
         cPrior = barNodeChordCardPriors[oIdx] if barNodeChordCardPriors is not None else barNodeChordCardPrior
-        prob = _lookupBh1Prob(bh1PairProbs, cur[0][0], cur[-1][0], oIdx)
+        prob = _lookupBh1Prob(bh1PairProbs, curKeys, pairKeys[pos])
         if shouldMergeCanonicalPair(curDesc, desc, localMedIoi=iois[pos], localSpb=nSpb, bh1Prob=prob, barNodeChordCardPrior=cPrior):
             cur.append((oIdx, note))
+            curKeys.append(pairKeys[pos])
             curDesc.append(desc)
         else:
             clusters.append(cur)
-            cur, curDesc = [(oIdx, note)], [desc]
+            cur, curKeys, curDesc = [(oIdx, note)], [pairKeys[pos]], [desc]
     clusters.append(cur)
     return clusters
+
 
 def resolveCanonicalChordClusters(
     notes: Sequence[NoteEvent], localSpb: float = 0.5,
@@ -153,15 +232,23 @@ def resolveCanonicalChordClusters(
     localSpbs: Sequence[float] | None = None,
     barNodeChordCardPrior: float | None = None,
     barNodeChordCardPriors: Sequence[float | None] | None = None,
+    requireNoteUids: bool = False,
 ) -> list[list[NoteEvent]]:
     """Partition notes into canonical atomic chord clusters using tempo-scaled physics or `B-H1` probs."""
     spb = _validateSpbAndBh1(localSpb, bh1PairProbs)
     if not notes:
         return []
     indexed = sorted(enumerate(notes), key=lambda p: (p[1].onsetSec, -p[1].midiPitch))
-    return [[n for _, n in cl] for cl in _clusterIndexedNotes(indexed, spb, bh1PairProbs, localSpbs, barNodeChordCardPrior, barNodeChordCardPriors)]
+    return [[n for _, n in cl] for cl in _clusterIndexedNotes(
+        indexed, spb, bh1PairProbs, localSpbs, barNodeChordCardPrior, barNodeChordCardPriors, requireNoteUids=requireNoteUids,
+    )]
 
-def assignChordClusterIds(notes: Sequence[NoteEvent], localSpb: float = 0.5, bh1PairProbs: dict[tuple[int, int], float] | None = None, barNodeChordCardPrior: float | None = None) -> list[NoteEvent]:
+
+def assignChordClusterIds(
+    notes: Sequence[NoteEvent], localSpb: float = 0.5,
+    bh1PairProbs: dict[tuple[int, int], float] | None = None,
+    barNodeChordCardPrior: float | None = None,
+) -> list[NoteEvent]:
     """Return non-mutating copies of `notes` stamped with canonical chronological `chordClusterId`s."""
     spb = _validateSpbAndBh1(localSpb, bh1PairProbs)
     if not notes:
@@ -169,36 +256,69 @@ def assignChordClusterIds(notes: Sequence[NoteEvent], localSpb: float = 0.5, bh1
     byStream: dict[tuple[str, int], list[tuple[int, NoteEvent]]] = {}
     for idx, n in enumerate(notes):
         byStream.setdefault((n.instrumentId, int(n.voice)), []).append((idx, n))
-    rawCl = sorted(((cl[0][1].onsetSec, instId, voice, cl) for (instId, voice), items in byStream.items() for cl in _clusterIndexedNotes(sorted(items, key=lambda p: (p[1].onsetSec, -p[1].midiPitch)), spb, bh1PairProbs, None, barNodeChordCardPrior)), key=lambda x: (x[0], x[1], x[2]))
+    rawCl = sorted(
+        (
+            (cl[0][1].onsetSec, instId, voice, cl)
+            for (instId, voice), items in byStream.items()
+            for cl in _clusterIndexedNotes(
+                sorted(items, key=lambda p: (p[1].onsetSec, -p[1].midiPitch)), spb, bh1PairProbs, None, barNodeChordCardPrior,
+            )
+        ),
+        key=lambda x: (x[0], x[1], x[2]),
+    )
     stamped: list[NoteEvent | None] = [None] * len(notes)
     for cid, (_, _, _, cl) in enumerate(rawCl):
         for origIdx, n in cl:
             stamped[origIdx] = n.model_copy(update={"chordClusterId": cid})
     return [n for n in stamped if n is not None]
 
-def _canJoinWindowed(cur: list[_T], item: _T, prevT0: float | None, windowSec: float, maxSpanSec: float | None, gapFromPrev: bool, onsetFn: Callable[[_T], float], joinPredicate: Callable[[list[_T], _T, float | None], bool] | None) -> bool:
+
+def _canJoinWindowed(
+    cur: list[_T], item: _T, prevT0: float | None, windowSec: float, maxSpanSec: float | None,
+    gapFromPrev: bool, onsetFn: Callable[[_T], float], joinPredicate: Callable[[list[_T], _T, float | None], bool] | None,
+) -> bool:
     if joinPredicate is not None:
         return joinPredicate(cur, item, prevT0)
     tItem, tAnchor = onsetFn(item), onsetFn(cur[0])
     return (maxSpanSec is None or (tItem - tAnchor) <= maxSpanSec) and (tItem - (onsetFn(cur[-1]) if gapFromPrev else tAnchor)) <= windowSec
 
-def clusterNotesByOnset(items: Sequence[_T], windowSec: float, *, maxSpanSec: float | None = None, gapFromPrev: bool = False, onsetKey: Callable[[_T], float] | None = None, joinPredicate: Callable[[list[_T], _T, float | None], bool] | None = None, bh1PairProbs: dict[tuple[int, int], float] | None = None) -> list[list[_T]]:
+
+def _passesWindowedBh1Guard(cur: list[_T], item: _T, onsetFn: Callable[[_T], float], spb: float, prob: float) -> bool:
+    dt = onsetFn(item) - onsetFn(cur[0])
+    if dt < 0.0 or dt > min(0.085, 0.24 * spb):
+        return False
+    pItem = getattr(item, "midiPitch", None)
+    if pItem is not None and any(getattr(c, "midiPitch", None) == pItem for c in cur):
+        return False
+    return prob >= 0.5
+
+
+def clusterNotesByOnset(
+    items: Sequence[_T], windowSec: float, *, maxSpanSec: float | None = None, gapFromPrev: bool = False,
+    onsetKey: Callable[[_T], float] | None = None, joinPredicate: Callable[[list[_T], _T, float | None], bool] | None = None,
+    bh1PairProbs: dict[tuple[int, int], float] | None = None, localSpb: float | None = None, requireNoteUids: bool = False,
+) -> list[list[_T]]:
     """Shared onset-window chord clustering engine replacing duplicated `BUG-4` loops across modules."""
     if isinstance(windowSec, bool) or not math.isfinite(float(windowSec)) or float(windowSec) < 0.0:
         raise ValueError(f"windowSec must be finite and >= 0, got {windowSec!r}")
-    _validateSpbAndBh1(0.5, bh1PairProbs)
+    spbEff = _validateSpbAndBh1(localSpb if localSpb is not None else 0.5, bh1PairProbs)
+    effWin = min(float(windowSec), 0.08 * spbEff) if localSpb is not None else float(windowSec)
     if not items:
         return []
     onsetFn: Callable[[_T], float] = onsetKey if onsetKey is not None else (lambda x: float(getattr(x, "onsetSec")))
-    clusters, cur, curIdx, prevT0 = [], [items[0]], [0], None
+    pairKeys = _resolvePairKeyList(items, list(range(len(items))), bh1PairProbs, requireNoteUids=requireNoteUids)
+    clusters, cur, curKeys, prevT0 = [], [items[0]], [pairKeys[0]], None
     for idx in range(1, len(items)):
-        item, prob = items[idx], _lookupBh1Prob(bh1PairProbs, curIdx[0], curIdx[-1], idx)
-        if (prob >= 0.5) if prob is not None else _canJoinWindowed(cur, item, prevT0, float(windowSec), maxSpanSec, gapFromPrev, onsetFn, joinPredicate):
+        item, prob = items[idx], _lookupBh1Prob(bh1PairProbs, curKeys, pairKeys[idx])
+        join = _passesWindowedBh1Guard(cur, item, onsetFn, spbEff, prob) if prob is not None else _canJoinWindowed(
+            cur, item, prevT0, effWin, maxSpanSec, gapFromPrev, onsetFn, joinPredicate,
+        )
+        if join:
             cur.append(item)
-            curIdx.append(idx)
+            curKeys.append(pairKeys[idx])
         else:
             prevT0 = onsetFn(cur[0])
             clusters.append(cur)
-            cur, curIdx = [item], [idx]
+            cur, curKeys = [item], [pairKeys[idx]]
     clusters.append(cur)
     return clusters

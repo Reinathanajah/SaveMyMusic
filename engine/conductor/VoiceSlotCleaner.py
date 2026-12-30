@@ -441,10 +441,6 @@ def _cleanVoiceSlots(
     )
 
     localBeatGrids = list(beatGrids)
-    for sDiv, eDiv, gName, _ in chords:
-        if gName in ("1/24", "1/32"):
-            for bIdx in range(sDiv // DIVISIONS_PER_QUARTER, min(len(localBeatGrids), ((max(sDiv + 1, eDiv) - 1) // DIVISIONS_PER_QUARTER) + 1)):
-                localBeatGrids[bIdx] = gName
 
     cleanedSlots: list[tuple[QuantizedSlot, float]] = []
     nCh = len(chords)

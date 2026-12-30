@@ -48,18 +48,13 @@ class AcousticGrayZoneResult:
 
 
 def _tuningTimeScale(tuningCents: float) -> float:
-    """C1 smooth time-stretch scale matching `HotSpectralDB.transkunFrameToWallSec` over 25..35 cents."""
+    """Exact time-stretch scale matching `NeuralPiano` and `HotSpectralDB.transkunFrameToWallSec`."""
     if not math.isfinite(float(tuningCents)):
         return 1.0
-    absC = abs(float(tuningCents))
-    if absC <= 25.0:
+    tc = float(tuningCents)
+    if abs(tc) < 6.0:
         return 1.0
-    if absC >= 35.0:
-        effCents = float(tuningCents)
-    else:
-        u = (absC - 25.0) / 10.0
-        effCents = (u * u * (3.0 - 2.0 * u)) * float(tuningCents)
-    return 2.0 ** (effCents / 1200.0)
+    return 2.0 ** (tc / 1200.0)
 
 
 def _resolveTranskunTimeScale(stateTensor: StateTensor | None) -> float:

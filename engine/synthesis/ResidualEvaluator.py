@@ -338,7 +338,9 @@ def _sliceLocalNotes(s: RopeSlice) -> list[NoteEvent]:
         on = max(0.0, float(n.onsetSec) - sStart)
         off = min(sDur, float(n.offsetSec) - sStart)
         if off > on + 0.02:
-            localNotes.append(n.model_copy(update={"onsetSec": round(on, 4), "offsetSec": round(off, 4)}))
+            locDur = round(off - on, 4)
+            rawD = min(float(n.rawDurationSec), locDur) if n.rawDurationSec is not None else locDur
+            localNotes.append(n.model_copy(update={"onsetSec": round(on, 4), "offsetSec": round(off, 4), "rawDurationSec": max(1e-4, round(rawD, 4))}))
     return localNotes
 
 

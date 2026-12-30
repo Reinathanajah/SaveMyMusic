@@ -306,6 +306,32 @@ def _runTunedRawTranskun(
     return _rescaleTuningOutputs(rawNotes, pedals, stateTensor, 1.0 / ratio) if abs(ratio - 1.0) > 1e-9 else (rawNotes, pedals)
 
 
+def _runDereverbView3(
+    yWork: np.ndarray, sampleRate: int, hallRt60Sec: float, ratio: float,
+    device: str, stateTensor: "StateTensor | None", adapterPath: Path | None,
+) -> tuple[list[RawPianoNote], list[PedalSpan]]:
+    from engine.ingress.HallReverb import HallAcousticProfile, applyCausalHallDereverb, computeDereverbAlphaSub
+    rawProf = HallAcousticProfile(rt60Sec=min(4.5, max(0.15, float(hallRt60Sec))))
+    yDerev = applyCausalHallDereverb(yWork, rawProf, sampleRate=sampleRate)
+    notesV3St, pedsV3St = transcribePianoRawTranskun(
+        audio=yDerev, sampleRate=sampleRate, device=device,
+        stateTensor=stateTensor, adapterPath=adapterPath, timeScale=ratio,
+    )
+    if stateTensor is not None:
+        stateTensor.dereverbedProfile = rawProf.model_copy(update={"alreadyDereverbedFraction": computeDereverbAlphaSub(rawProf)})
+    return _rescaleTuningOutputs(notesV3St, pedsV3St, stateTensor, 1.0 / ratio) if abs(ratio - 1.0) > 1e-9 else (notesV3St, pedsV3St)
+
+
+def _unpackPrecomputedMultiview(
+    precomputedViews: dict[int, tuple[list[RawPianoNote], list[PedalSpan]]],
+) -> tuple[dict[int, list[RawPianoNote]], list[PedalSpan]]:
+    if not precomputedViews:
+        return {}, []
+    vNotes = {int(k): list(v[0]) for k, v in precomputedViews.items()}
+    primKey = 2 if 2 in precomputedViews else (1 if 1 in precomputedViews else next(iter(precomputedViews)))
+    return vNotes, list(precomputedViews[primKey][1])
+
+
 def transcribePianoPhysicsMultiview(
     audio: np.ndarray, sampleRate: int = 44100, tuningCents: float = 0.0, hallRt60Sec: float = 0.0,
     device: str = "cpu", enableMultiview: bool = True,
@@ -313,29 +339,29 @@ def transcribePianoPhysicsMultiview(
     stateTensor: "StateTensor | None" = None, adapterPath: Path | None = None,
 ) -> tuple[dict[int, list[RawPianoNote]], list[PedalSpan]]:
     if precomputedViews is not None:
-        if not precomputedViews:
-            return {}, []
-        vNotes = {int(k): list(v[0]) for k, v in precomputedViews.items()}
-        primKey = 2 if 2 in precomputedViews else (1 if 1 in precomputedViews else next(iter(precomputedViews)))
-        return vNotes, list(precomputedViews[primKey][1])
+        return _unpackPrecomputedMultiview(precomputedViews)
     yF32 = _prepareMonoPianoAudio(audio, sampleRate)
-    notesV1, pedalsV1 = transcribePianoRawTranskun(audio=yF32, sampleRate=sampleRate, device=device, stateTensor=stateTensor, adapterPath=adapterPath)
+    canMulti = bool(enableMultiview) and len(yF32) >= sampleRate * 4
+    yWork, ratio = _resampleAudioForTuning(yF32, sampleRate, tuningCents) if canMulti else (yF32, 1.0)
+    useV2, useV3 = canMulti and abs(ratio - 1.0) > 1e-9, canMulti and float(hallRt60Sec) >= 1.25
+    primView = 3 if useV3 else (2 if useV2 else 1)
+    notesV1, pedalsOut = transcribePianoRawTranskun(
+        audio=yF32, sampleRate=sampleRate, device=device,
+        stateTensor=(stateTensor if primView == 1 else None), adapterPath=adapterPath,
+    )
     views: dict[int, list[RawPianoNote]] = {1: notesV1}
-    if not enableMultiview or len(yF32) < sampleRate * 4:
-        return views, pedalsV1
-    yWork, ratio = _resampleAudioForTuning(yF32, sampleRate, tuningCents)
-    if abs(ratio - 1.0) > 1e-9:
-        notesV2St, _ = transcribePianoRawTranskun(audio=yWork, sampleRate=sampleRate, device=device, adapterPath=adapterPath, timeScale=ratio)
-        views[2] = _rescaleViewNotes(notesV2St, 1.0 / ratio)
-    if float(hallRt60Sec) >= 1.25:
-        from engine.ingress.HallReverb import HallAcousticProfile, applyCausalHallDereverb, computeDereverbAlphaSub
-        rawProf = HallAcousticProfile(rt60Sec=min(4.5, max(0.15, float(hallRt60Sec))))
-        yDerev = applyCausalHallDereverb(yWork, rawProf, sampleRate=sampleRate)
-        if stateTensor is not None:
-            stateTensor.dereverbedProfile = rawProf.model_copy(update={"alreadyDereverbedFraction": computeDereverbAlphaSub(rawProf)})
-        notesV3St, _ = transcribePianoRawTranskun(audio=yDerev, sampleRate=sampleRate, device=device, adapterPath=adapterPath, timeScale=ratio)
-        views[3] = _rescaleViewNotes(notesV3St, 1.0 / ratio)
-    return views, pedalsV1
+    if useV2:
+        notesV2St, pedsV2St = transcribePianoRawTranskun(
+            audio=yWork, sampleRate=sampleRate, device=device,
+            stateTensor=(stateTensor if primView == 2 else None), adapterPath=adapterPath, timeScale=ratio,
+        )
+        if primView == 2:
+            views[2], pedalsOut = _rescaleTuningOutputs(notesV2St, pedsV2St, stateTensor, 1.0 / ratio)
+        else:
+            views[2] = _rescaleViewNotes(notesV2St, 1.0 / ratio)
+    if useV3:
+        views[3], pedalsOut = _runDereverbView3(yWork, sampleRate, hallRt60Sec, ratio, device, stateTensor, adapterPath)
+    return views, pedalsOut
 
 
 def isSoloPianoPreset(preset: InstrumentationPreset) -> bool:

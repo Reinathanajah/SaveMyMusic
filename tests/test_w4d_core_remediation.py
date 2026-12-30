@@ -187,7 +187,7 @@ def test_w4d_02_domain3_priors_live_wiring_non44_and_ood_guard() -> None:
     ambNotes = [
         _mkNote(60 + (k % 4), b * spb + frac * spb, b * spb + frac * spb + 0.08, "piano_rh")
         for b in range(8)
-        for k, frac in enumerate((0.0, 0.28, 0.62))
+        for k, frac in enumerate((0.0, 0.26, 0.68))
     ]
     baseGraph = CandidateNoteGraph(
         presetName="solo_piano",

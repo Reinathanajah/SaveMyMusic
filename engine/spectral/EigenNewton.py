@@ -9,26 +9,22 @@ import numpy as np
 
 from engine.calibration.DeTailStore import DeTailStore
 from engine.Config import CQTConfig
+from engine.coupled.DomainFusionContract import _estimateNotesSplitMidpoint
 from engine.ingress.CodecProfile import CodecProfile, computeCodecCqtWeights
+from engine.synthesis.BusModels import resolveRobCodecBandwidthHz
 from engine.ropetree.OrchestrationPrior import OrchestrationPrior
 from engine.Schema import CandidateNoteGraph, InstrumentationPreset, NoteEvent, ResidualBar
 from engine.structure.BarGridSSOT import canonicalBarBoundsFromGraph
-from engine.spectral.GaussNewtonSolver import (  # noqa: F401  (re-exported public API)
-    GaussNewtonAcousticSolution,
-    _cqt3bandEqCurve,
-    _fastProjectGraphBasis,
-    applyGaussNewtonToMixTarget,
-    optimizeContinuousAcousticsGaussNewton,
+from engine.spectral.GaussNewtonSolver import (  # noqa: F401
+    GaussNewtonAcousticSolution, _cqt3bandEqCurve, _fastProjectGraphBasis,
+    applyGaussNewtonToMixTarget, optimizeContinuousAcousticsGaussNewton,
 )
 from engine.spectral.HotSpectralDB import HotSpectralDB, buildHotSpectralDb  # noqa: F401
-
-
-from engine.spectral.EigenModels import (  # noqa: F401  (re-exported public API)
-    EigenAnomalyReport,
-    MissingNoteEigenCandidate,
-    PairedSwapEigenCandidate,
-    SpuriousNoteEigenCandidate,
+from engine.spectral.EigenModels import (  # noqa: F401
+    EigenAnomalyReport, MissingNoteEigenCandidate, PairedSwapEigenCandidate, SpuriousNoteEigenCandidate,
 )
+
+
 @dataclass
 class _EigenContext:
     """Shared read-only spectral state for one eigen-anomaly audit."""
@@ -46,6 +42,7 @@ class _EigenContext:
     noiseFloor: float
     bpo: float
     fminHz: float
+    codecBandwidthHz: float = 13500.0
 
     def midiBin(self, p: int) -> int:
         f0 = float(librosa.midi_to_hz(p))
@@ -82,38 +79,31 @@ def _buildPitchEigenmodes(
     return wPitch, pitchHasCol
 
 
+def _stratifyBarBounds(bounds: list[tuple[int, float, float]], effMax: int) -> list[ResidualBar]:
+    chosen = [bounds[i] for i in sorted({int(i) for i in np.linspace(0, len(bounds) - 1, effMax, dtype=int)})] if len(bounds) > effMax else bounds
+    return [ResidualBar(measureNumber=mNum, startSec=t0, endSec=t1, cqtResidual=0.5, confidence=0.5, flagged=True) for mNum, t0, t1 in chosen]
+
+
 def _selectAuditBars(
-    graph: CandidateNoteGraph,
-    flaggedBars: list[ResidualBar] | None,
-    maxBarsToAudit: int,
+    graph: CandidateNoteGraph, flaggedBars: list[ResidualBar] | None, maxBarsToAudit: int | None = None,
 ) -> list[ResidualBar]:
-    """Select top flagged dirty bars (or stratified canonical SSOT bar windows across full duration)."""
-    if maxBarsToAudit <= 0:
-        return []
+    """Select top flagged dirty bars with proportional cap `ceil(0.25*totalBars)` clipped to `[12, 60]`."""
     barsSrc = flaggedBars if flaggedBars is not None else graph.residualBars
-    if barsSrc:
-        flaggedOnly = [b for b in barsSrc if b.flagged]
-        if flaggedOnly:
-            auditBars = sorted(flaggedOnly, key=lambda b: -b.cqtResidual)[:maxBarsToAudit]
-        else:
-            elevated = [b for b in barsSrc if b.cqtResidual >= 0.45]
-            if not elevated:
-                return []
-            auditBars = sorted(elevated, key=lambda b: -b.cqtResidual)[: min(3, maxBarsToAudit)]
-        auditBars.sort(key=lambda b: b.measureNumber)
-        return auditBars
-    bounds = canonicalBarBoundsFromGraph(graph)
-    if not bounds:
+    bounds = canonicalBarBoundsFromGraph(graph) if not barsSrc else []
+    totalBars = len(barsSrc) if barsSrc else len(bounds)
+    effMax = max(12, min(60, int(math.ceil(0.25 * max(1, totalBars))))) if maxBarsToAudit is None else int(maxBarsToAudit)
+    if effMax <= 0:
         return []
-    if len(bounds) > maxBarsToAudit:
-        idxs = sorted({int(i) for i in np.linspace(0, len(bounds) - 1, maxBarsToAudit, dtype=int)})
-        chosen = [bounds[i] for i in idxs]
+    if not barsSrc:
+        return _stratifyBarBounds(bounds, effMax) if bounds else []
+    flaggedOnly = [b for b in barsSrc if b.flagged]
+    if flaggedOnly:
+        auditBars = sorted(flaggedOnly, key=lambda b: -b.cqtResidual)[:effMax]
     else:
-        chosen = bounds
-    return [
-        ResidualBar(measureNumber=mNum, startSec=t0, endSec=t1, cqtResidual=0.5, confidence=0.5, flagged=True)
-        for mNum, t0, t1 in chosen
-    ]
+        elevated = [b for b in barsSrc if b.cqtResidual >= 0.45]
+        auditBars = sorted(elevated, key=lambda b: -b.cqtResidual)[: min(3, effMax)]
+    auditBars.sort(key=lambda b: b.measureNumber)
+    return auditBars
 
 
 def _missingAlreadyProposed(
@@ -197,22 +187,24 @@ def _queryPitchCoherence(
     return float(ctx.hotDb.pitchPhaseCoherence(pitch, f0, f1))
 
 
+def _suggestPianoHand(candPitch: int, barNotesIndexed: list[tuple[int, NoteEvent]] | None) -> str:
+    ctxNotes = [n for _, n in barNotesIndexed] if barNotesIndexed else []
+    splitPitch = _estimateNotesSplitMidpoint(ctxNotes) or 60.0
+    return "piano_rh" if float(candPitch) >= splitPitch else "piano_lh"
+
+
 def _suggestInstrument(
     preset: InstrumentationPreset, candPitch: int, barNotesIndexed: list[tuple[int, NoteEvent]] | None = None
 ) -> str:
-    """Assign best playable preset instrument by tessitura & active context (safe on empty presets)."""
+    """Assign best playable preset instrument by register-adaptive split & tessitura (safe on empty presets)."""
     insts = getattr(preset, "instruments", None) or []
     if not insts:
         return "unknown"
-    ids = {i.id for i in insts}
-    if ids == {"piano_rh", "piano_lh"}:
-        return "piano_rh" if candPitch >= 60 else "piano_lh"
+    if {i.id for i in insts} == {"piano_rh", "piano_lh"}:
+        return _suggestPianoHand(candPitch, barNotesIndexed)
     playable = [i for i in insts if i.midiMin <= candPitch <= i.midiMax] or list(insts)
-    activeInsts = {n.instrumentId for _, n in (barNotesIndexed or []) if abs(n.midiPitch - candPitch) <= 12}
-    return min(
-        playable,
-        key=lambda i: abs(candPitch - 0.5 * (i.midiMin + i.midiMax)) - (4.0 if i.id in activeInsts else 0.0),
-    ).id
+    activeInsts = {n.instrumentId for _, n in (barNotesIndexed or ()) if abs(n.midiPitch - candPitch) <= 12}
+    return min(playable, key=lambda i: abs(candPitch - 0.5 * (i.midiMin + i.midiMax)) - (4.0 if i.id in activeInsts else 0.0)).id
 
 
 def _missingPriorAdjust(
@@ -302,7 +294,7 @@ def _detectMissingInBar(
     stepF = max(2, winF // 2)
     barMissingCount = 0
     for relF in range(0, max(1, rPos.shape[1] - winF + 1), stepF):
-        if barMissingCount >= 4:
+        if barMissingCount >= 2:
             break
         cand = _evaluateMissingWindow(
             ctx, rb, eProj, relF, winF, bf0, barPeak, barNotesIndexed, preset, missingCands, prior=prior
@@ -341,10 +333,18 @@ def _spuriousRefPeak(
     return min(barPeakObs, max(treblePeak, 0.15 * barPeakObs))
 
 
+def _codecProtectedTreble(midiPitch: int, codecProfile: CodecProfile, codecBandwidthHz: float) -> bool:
+    if codecProfile == "none":
+        return False
+    f0Hz = 440.0 * (2.0 ** ((float(midiPitch) - 69.0) / 12.0))
+    kneeHz = resolveRobCodecBandwidthHz(codecProfile, 44100)
+    return (2.0 * f0Hz) > min(kneeHz, 0.25 * float(codecBandwidthHz))
+
+
 def _evaluateSpuriousNote(
     ctx: _EigenContext, rb: ResidualBar, nIdx: int, n: NoteEvent, barPeakObs: float, codecProfile: CodecProfile,
 ) -> SpuriousNoteEigenCandidate | None:
-    if codecProfile != "none" and n.midiPitch >= 86:
+    if _codecProtectedTreble(n.midiPitch, codecProfile, ctx.codecBandwidthHz):
         return None
     rawV = int(n.rawVelocity) if n.rawVelocity is not None else int(n.velocity)
     nf0 = max(0, min(ctx.T - 1, int(round(n.onsetSec / ctx.fsec))))
@@ -430,16 +430,10 @@ def _pairSwapCandidates(
 
 
 def _buildEigenContext(
-    hotDb: HotSpectralDB,
-    cqtCfg: CQTConfig,
-    gn: GaussNewtonAcousticSolution,
-    vObs: np.ndarray,
-    vDry: np.ndarray,
-    vWet: np.ndarray,
-    weights: np.ndarray,
-    keys: list[tuple[str, int]],
-    wSustain: np.ndarray,
-    recs: list | None = None,
+    hotDb: HotSpectralDB, cqtCfg: CQTConfig, gn: GaussNewtonAcousticSolution,
+    vObs: np.ndarray, vDry: np.ndarray, vWet: np.ndarray, weights: np.ndarray,
+    keys: list[tuple[str, int]], wSustain: np.ndarray, recs: list | None = None,
+    codecBandwidthHz: float = 13500.0,
 ) -> _EigenContext:
     """Build EQ- and gain-aligned predicted spectrogram with NaN/T==0 guards & robust active noiseFloor."""
     nBins = min(vObs.shape[0], vDry.shape[0], vWet.shape[0], len(hotDb.cqtFreqsHz), len(weights))
@@ -451,16 +445,14 @@ def _buildEigenContext(
         return _EigenContext(
             hotDb=hotDb, Vo=empty, vPred=empty, rSigned=empty, nBins=max(0, nBins), T=max(0, T),
             wPitch=wPitch, pitchHasCol=pitchHasCol, fsec=hotDb.frameDurationSec, fluxMed=0.1,
-            noiseFloor=1e-5, bpo=float(cqtCfg.binsPerOctave), fminHz=fminHz,
+            noiseFloor=1e-5, bpo=float(cqtCfg.binsPerOctave), fminHz=fminHz, codecBandwidthHz=float(codecBandwidthHz),
         )
     Vo = np.maximum(0.0, np.nan_to_num(np.asarray(vObs[:nBins, :T], dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0))
     Vd = np.maximum(0.0, np.nan_to_num(np.asarray(vDry[:nBins, :T], dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0))
     Vw = np.maximum(0.0, np.nan_to_num(np.asarray(vWet[:nBins, :T], dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0))
     eq = _cqt3bandEqCurve(hotDb.cqtFreqsHz[:nBins], gn.lowShelfDb, gn.midGainDb, gn.trebleShelfDb)[:, None]
     scaleRef = float(np.mean(Vo)) + 1e-8
-    vdN = Vd / (float(np.mean(Vd)) + 1e-8)
-    vwN = Vw / (float(np.mean(Vw)) + 1e-8)
-    vPred = scaleRef * eq * (np.maximum(0.0, gn.alphaDry * vdN + gn.betaWet * vwN) ** gn.velocityGamma)
+    vPred = scaleRef * eq * (np.maximum(0.0, gn.alphaDry * (Vd / (float(np.mean(Vd)) + 1e-8)) + gn.betaWet * (Vw / (float(np.mean(Vw)) + 1e-8))) ** gn.velocityGamma)
     rSigned = (Vo - vPred) * weights[:nBins, None]
     flux = hotDb.transientFlux
     posFlux = flux[np.isfinite(flux) & (flux > 0)] if flux.size > 0 else np.empty(0)
@@ -469,7 +461,8 @@ def _buildEigenContext(
     noiseFloor = max(1e-5, 0.02 * float(np.median(posVo))) if posVo.size > 0 else 1e-5
     return _EigenContext(
         hotDb=hotDb, Vo=Vo, vPred=vPred, rSigned=rSigned, nBins=nBins, T=T, wPitch=wPitch, pitchHasCol=pitchHasCol,
-        fsec=hotDb.frameDurationSec, fluxMed=fluxMed, noiseFloor=noiseFloor, bpo=float(cqtCfg.binsPerOctave), fminHz=fminHz,
+        fsec=hotDb.frameDurationSec, fluxMed=fluxMed, noiseFloor=noiseFloor, bpo=float(cqtCfg.binsPerOctave),
+        fminHz=fminHz, codecBandwidthHz=float(codecBandwidthHz),
     )
 
 
@@ -489,18 +482,10 @@ def _captureEigenPitchEnergy(ctx: _EigenContext) -> np.ndarray:
 
 
 def analyzeEigenAnomaliesAndGaussNewton(
-    graph: CandidateNoteGraph,
-    hotDb: HotSpectralDB,
-    preset: InstrumentationPreset,
-    store: DeTailStore,
-    cqtCfg: CQTConfig,
-    codecProfile: CodecProfile = "social_lossy_mix",
-    prior: OrchestrationPrior | None = None,
-    flaggedBars: list[ResidualBar] | None = None,
-    maxBarsToAudit: int = 12,
-    vSynDryOverride: np.ndarray | None = None,
-    vSynWetOverride: np.ndarray | None = None,
-    stateTensor: Any | None = None,
+    graph: CandidateNoteGraph, hotDb: HotSpectralDB, preset: InstrumentationPreset, store: DeTailStore,
+    cqtCfg: CQTConfig, codecProfile: CodecProfile = "social_lossy_mix", prior: OrchestrationPrior | None = None,
+    flaggedBars: list[ResidualBar] | None = None, maxBarsToAudit: int | None = None,
+    vSynDryOverride: np.ndarray | None = None, vSynWetOverride: np.ndarray | None = None, stateTensor: Any | None = None,
 ) -> EigenAnomalyReport:
     """Unified Hot Spectral Eigenmode + Inner Gauss-Newton Acoustic Analyzer (Zero-Audio-Egress safe)."""
     if (vSynDryOverride is None) != (vSynWetOverride is None):
@@ -522,7 +507,8 @@ def analyzeEigenAnomaliesAndGaussNewton(
     gn = optimizeContinuousAcousticsGaussNewton(
         vObs=vObs, vSynDry=vDry, vSynWet=vWet, cqtFreqsHz=hotDb.cqtFreqsHz, codecWeights=weights,
     )
-    ctx = _buildEigenContext(hotDb, cqtCfg, gn, vObs, vDry, vWet, weights, keys, wSustain, recs=recs)
+    codecBwHz = float(getattr(stateTensor, "codecBandwidthHz", None) or (0.5 * float(cqtCfg.sampleRate) if codecProfile == "none" else 13500.0))
+    ctx = _buildEigenContext(hotDb, cqtCfg, gn, vObs, vDry, vWet, weights, keys, wSustain, recs=recs, codecBandwidthHz=codecBwHz)
     if stateTensor is not None:
         stateTensor.eigenPitchEnergy = _captureEigenPitchEnergy(ctx)
         stateTensor.eigenFrameSec = float(ctx.fsec)
@@ -539,11 +525,11 @@ def analyzeEigenAnomaliesAndGaussNewton(
         _detectMissingInBar(ctx, rb, bf0, bf1, barNotesIndexed, preset, missingCands, prior=prior)
         _detectSpuriousInBar(ctx, rb, bf0, bf1, barNotesIndexed, codecProfile, spuriousCands)
 
+    editCap = max(4, min(16, int(math.ceil(0.02 * max(1, len(graph.notes))))))
     missingCands.sort(key=lambda c: (-c.confidence, -c.surplusDb))
     spuriousCands = _dedupSpuriousCandidates(spuriousCands)
     pairedSwaps = _pairSwapCandidates(spuriousCands, missingCands)
-
     return EigenAnomalyReport(
-        gaussNewton=gn, missingNoteCandidates=missingCands[:16], spuriousNoteCandidates=spuriousCands[:16],
-        pairedSwapCandidates=pairedSwaps[:12], barsAudited=len(auditBars),
+        gaussNewton=gn, missingNoteCandidates=missingCands[:editCap], spuriousNoteCandidates=spuriousCands[:editCap],
+        pairedSwapCandidates=pairedSwaps[: min(12, editCap)], barsAudited=len(auditBars),
     )
