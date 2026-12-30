@@ -16,7 +16,8 @@ def _collectMeasureVisBarriers(
     visBarriers: dict[int, int], transientDivs: set[int], lastVis: str | None,
 ) -> str | None:
     if buckets is not None:
-        for ev in sorted(buckets.get((iid, 1, mIdx), ()), key=lambda e: (int(e[0]), bool(e[3]))):
+        barEvs = [ev for v in (1, 2, 3, 4) for ev in buckets.get((iid, v, mIdx), ())]
+        for ev in sorted(barEvs, key=lambda e: (int(e[0]), bool(e[3]))):
             dyn = str(ev[5])
             if not ev[3] and dyn in _DYN_RANK and dyn != lastVis:
                 visBarriers[base + int(ev[0])] = _DYN_RANK[dyn]
@@ -156,7 +157,7 @@ def _splitSingleWedgeAtBarriers(
     for idx in range(len(pts) - 1):
         a, b = pts[idx], pts[idx + 1]
         if a in transientDivs and a > sAbs:
-            a += divisions
+            a += max(1, divisions // 2)
         spanLen = b - a
         if spanLen < minSeg:
             continue
@@ -212,34 +213,78 @@ def _contradictsExprWords(
     return False
 
 
+def _isCanonicalSwellAbutment(
+    aS: int, aE: int, aType: str, sAbs: int, eAbs: int, wType: str,
+) -> bool:
+    if aType == "crescendo" and wType == "diminuendo" and sAbs == aE:
+        return True
+    return wType == "crescendo" and aType == "diminuendo" and eAbs == aS
+
+
 def _hasUnanchoredOppositeAbutment(
     sAbs: int, eAbs: int, wType: str, isHid: bool, accepted: list[tuple[int, int, str, bool]], anchorDivs: set[int] | None,
 ) -> bool:
     if anchorDivs is None:
         return False
     for aS, aE, aType, aHid in accepted:
-        if isHid and aHid:
+        if (isHid and aHid) or aType == wType or _isCanonicalSwellAbutment(aS, aE, aType, sAbs, eAbs, wType):
             continue
-        if aType != wType:
-            if (sAbs == aE and sAbs not in anchorDivs) or (eAbs == aS and eAbs not in anchorDivs):
-                return True
+        if (sAbs == aE and sAbs not in anchorDivs) or (eAbs == aS and eAbs not in anchorDivs):
+            return True
     return False
+
+
+def _subtractIntervals(
+    sAbs: int, eAbs: int, covered: list[tuple[int, int, str, bool]],
+) -> list[tuple[int, int]]:
+    rem = [(sAbs, eAbs)]
+    for cS, cE, _, _ in covered:
+        nxt: list[tuple[int, int]] = []
+        for a, b in rem:
+            if cE <= a or cS >= b:
+                nxt.append((a, b))
+            else:
+                if a < cS:
+                    nxt.append((a, cS))
+                if cE < b:
+                    nxt.append((cE, b))
+        rem = nxt
+        if not rem:
+            break
+    return rem
+
+
+def _selectHiddenWedgeLane(
+    hidRaw: list[tuple[int, int, str, bool]],
+    visAcc: list[tuple[int, int, str, bool]],
+    minSpan: int,
+    anchorDivs: set[int] | None,
+) -> list[tuple[int, int, str, bool]]:
+    hidAcc: list[tuple[int, int, str, bool]] = []
+    for sAbs, eAbs, wType, _ in hidRaw:
+        for cS, cE in _subtractIntervals(sAbs, eAbs, visAcc):
+            if (cE - cS) < minSpan or any(not (cE <= aS or cS >= aE) for aS, aE, _, _ in hidAcc):
+                continue
+            if _hasUnanchoredOppositeAbutment(cS, cE, wType, True, visAcc, anchorDivs):
+                continue
+            hidAcc.append((cS, cE, wType, True))
+    return hidAcc
 
 
 def _selectNonOverlappingWedges(
     spans: list[tuple[int, int, str, bool]], minSpan: int, anchorDivs: set[int] | None = None,
 ) -> list[tuple[int, int, str, bool]]:
-    spans.sort(key=lambda x: (1 if x[3] else 0, x[0], -(x[1] - x[0])))
-    accepted: list[tuple[int, int, str, bool]] = []
-    for sAbs, eAbs, wType, isHid in spans:
-        if (eAbs - sAbs) < minSpan:
+    visRaw = sorted((s for s in spans if not s[3]), key=lambda x: (x[0], -(x[1] - x[0])))
+    hidRaw = sorted((s for s in spans if s[3]), key=lambda x: (x[0], -(x[1] - x[0])))
+    visAcc: list[tuple[int, int, str, bool]] = []
+    for sAbs, eAbs, wType, _ in visRaw:
+        if (eAbs - sAbs) < minSpan or any(not (eAbs <= aS or sAbs >= aE) for aS, aE, _, _ in visAcc):
             continue
-        if any(not (eAbs <= aS or sAbs >= aE) for aS, aE, _, _ in accepted):
+        if _hasUnanchoredOppositeAbutment(sAbs, eAbs, wType, False, visAcc, anchorDivs):
             continue
-        if _hasUnanchoredOppositeAbutment(sAbs, eAbs, wType, isHid, accepted, anchorDivs):
-            continue
-        accepted.append((sAbs, eAbs, wType, isHid))
-    return sorted(accepted, key=lambda x: x[0])
+        visAcc.append((sAbs, eAbs, wType, False))
+    hidAcc = _selectHiddenWedgeLane(hidRaw, visAcc, minSpan, anchorDivs)
+    return sorted(visAcc + hidAcc, key=lambda x: x[0])
 
 
 def planWedgeMaps(

@@ -33,8 +33,8 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `3` module(s) (`BarGridSSOT.py, ClosingCadenceAligner.py, MeterTempoMap.py`)
-- **Graphify Community Membership**: `Community 14`, `Community 15`, `Community 24`, `Community 70`, `Community 73`, `Community 75`, `Community 119`, `Community 128`, `Community 140`, `Community 161`, `Community 166`, `Community 199`, `Community 215`
-- **Live AST Footprint**: `64` Graphify symbol nodes, `734` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 14`, `Community 15`, `Community 24`, `Community 69`, `Community 70`, `Community 114`, `Community 119`, `Community 138`, `Community 140`
+- **Live AST Footprint**: `64` Graphify symbol nodes, `737` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -101,7 +101,7 @@ flowchart LR
 | `engine/ropetree/HybridRefiner.py` | `5` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 | `engine/synthesis/ResidualEvaluator.py` | `5` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/synthesis/SphereManifold.py` | `5` | [37-Sphere-Emotional-Manifold](37-Sphere-Emotional-Manifold.md) |
-| `engine/conductor/GridGateRules.py` | `3` | [27-Grid-Viterbi-DP-Quantizer](27-Grid-Viterbi-DP-Quantizer.md) |
+| `engine/conductor/ConductorPass.py` | `3` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -133,7 +133,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/structure/BarGridSSOT.py` | `engine.structure.BarGridSSOT` | `464` | `12` | `C166` | `392` | `0` | `1` | `15` / `7` |
+| `engine/structure/BarGridSSOT.py` | `engine.structure.BarGridSSOT` | `464` | `12` | `C138` | `395` | `0` | `1` | `15` / `7` |
 | `engine/structure/ClosingCadenceAligner.py` | `engine.structure.ClosingCadenceAligner` | `166` | `15` | `C70` | `55` | `0` | `0` | `1` / `6` |
 | `engine/structure/MeterTempoMap.py` | `engine.structure.MeterTempoMap` | `538` | `14` | `C70` | `287` | `2` | `0` | `0` / `31` |
 

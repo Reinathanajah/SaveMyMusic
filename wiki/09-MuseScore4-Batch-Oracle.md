@@ -39,8 +39,8 @@ $$
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
 - **Owned Tree Nodes**: `3` module(s) (`MuseScoreOracle.py, OracleProbeXml.py, __init__.py`)
-- **Graphify Community Membership**: `Community 46`, `Community 164`
-- **Live AST Footprint**: `22` Graphify symbol nodes, `334` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 46`, `Community 49`
+- **Live AST Footprint**: `25` Graphify symbol nodes, `358` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -133,6 +133,7 @@ flowchart LR
 | `tests/test_sprint3_pedal_deinflation.py` | `3` |
 | `tests/test_sprint4_leadin_and_fermata.py` | `3` |
 | `tests/test_t1_octave_urtext_and_audio_flow.py` | `3` |
+| `tests/test_w4d2_05_dynamics_mscx_and_ms4.py` | `3` |
 | `tests/test_wp1_stateless_dual_sphere.py` | `3` |
 | `tests/conftest.py` | `2` |
 | `tests/test_sprint10_dna_byok_closedloop_rms.py` | `1` |
@@ -143,9 +144,9 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/calibration/MuseScoreOracle.py` | `engine.calibration.MuseScoreOracle` | `413` | `13` | `C164` | `268` | `1` | `0` | `4` / `7` |
-| `engine/calibration/OracleProbeXml.py` | `engine.calibration.OracleProbeXml` | `200` | `10` | `C164` | `57` | `4` | `0` | `1` / `7` |
-| `engine/calibration/__init__.py` | `engine.calibration` | `19` | `0` | `C164` | `9` | `0` | `0` | `0` / `0` |
+| `engine/calibration/MuseScoreOracle.py` | `engine.calibration.MuseScoreOracle` | `478` | `11` | `C49` | `293` | `3` | `0` | `4` / `10` |
+| `engine/calibration/OracleProbeXml.py` | `engine.calibration.OracleProbeXml` | `200` | `10` | `C49` | `56` | `4` | `0` | `1` / `7` |
+| `engine/calibration/__init__.py` | `engine.calibration` | `19` | `0` | `C49` | `9` | `0` | `0` | `0` / `0` |
 
 ### `engine/calibration/MuseScoreOracle.py`
 
@@ -153,23 +154,28 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_SINGLE_LOSSY_CODECS` | `L37` | `frozenset({'youtube_opus128', 'youtube_aac128', 'tiktok_aac96', 'repost_mp3_128'})` |
+| `_SINGLE_LOSSY_CODECS` | `L41` | `frozenset({'youtube_opus128', 'youtube_aac128', 'tiktok_aac96', 'repost_mp3_128'})` |
+| `_MS4_BATCH_CHUNK_MAX` | `L116` | `12` |
+| `_MS4_LOCK_POLL_SEC` | `L117` | `0.05` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_shiftSingleTemplate` | internal | `L42` | `1` | `(p, refPitch, entry, binsPerOctave) -> tuple[DeTailRecord, np.ndarray, np.ndarray]` | - |
-| `_blendMidpointTemplates` | internal | `L60` | `4` | `(p, loPitch, hiPitch, loEntry, hiEntry, binsPerOctave) -> tuple[DeTailRecord, np.ndarray, np...` | - |
-| `_expandSemitoneTemplates` | internal | `L89` | `8` | `(measured, probePitches, targetPitches, binsPerOctave) -> list[tuple[DeTailRecord, np.ndarra...` | - |
-| `_renderProbeJobs` | internal | `L112` | `12` | `(jobList, maxPitches, mscore, timeoutSec) -> None` | - |
-| `_measureAndStoreTuning` | internal | `L147` | `9` | `(jobList, ccfg, ffmpegPath, store, presetName, dynamics) -> float` | - |
-| `runMusescoreBatch` | **public** | `L178` | `13` | `(jobs, musescorePath, timeoutSec) -> list[Path]` | Execute multiple MuseScore 4 conversions/renders in a single `-j batch.json` invocation. |
-| `convertMusicxmlToMscz` | **public** | `L229` | `8` | `(musicxmlPath, msczPath, musescorePath, timeoutSec) -> Path` | Convert MusicXML 4.0 cleanly to native MuseScore 4 `.mscz`. |
-| `calibratePreset` | **public** | `L263` | `2` | `(preset, store, cqtCfg, calCfg, musescorePath, ffmpegPath, pitchesByInstrument) -> int` | Calibrate every instrument in `preset` via the unified tuning/OOM-guarded calibration pipeline. |
-| `_prepareMultiDynamicJobs` | internal | `L288` | `6` | `(preset, dynamics, step, baseKcfg, pitchesByInstrument, tmp) -> tuple[list[tuple[Path, Path]...` | - |
-| `_saveCalibratedCodecWeights` | internal | `L319` | `11` | `(store, presetName, codecProfiles, socialEntries, ccfg) -> None` | - |
-| `calibratePresetMultiDynamic` | **public** | `L351` | `10` | `(preset, store, dynamics, codecProfiles, cqtCfg, calCfg, musescorePath, ffmpegPath, pitchesB...` | Calibrate every instrument in `preset` across dynamic layers onto canonical A4=440 CQT grid. |
+| `_shiftSingleTemplate` | internal | `L46` | `1` | `(p, refPitch, entry, binsPerOctave) -> tuple[DeTailRecord, np.ndarray, np.ndarray]` | - |
+| `_blendMidpointTemplates` | internal | `L64` | `4` | `(p, loPitch, hiPitch, loEntry, hiEntry, binsPerOctave) -> tuple[DeTailRecord, np.ndarray, np...` | - |
+| `_expandSemitoneTemplates` | internal | `L93` | `8` | `(measured, probePitches, targetPitches, binsPerOctave) -> list[tuple[DeTailRecord, np.ndarra...` | - |
+| `_musescoreProcessLock` | internal | `L121` | `9` | `(timeoutSec) -> Iterator[None]` | Serialize `MuseScore4.exe` launches across OS processes to prevent Windows Qt single-instance IPC contention. |
+| `_partitionMusescoreBatch` | internal | `L166` | `10` | `(resolvedPairs, maxChunkSize) -> list[list[tuple[Path, Path, Path]]]` | Split batch jobs so `.png` never mixes with non-`.png`, no input repeats per chunk, and chunk size <= maxChunkSize. |
+| `_renderProbeJobs` | internal | `L191` | `3` | `(jobList, maxPitches, mscore, timeoutSec) -> None` | - |
+| `_measureAndStoreTuning` | internal | `L204` | `9` | `(jobList, ccfg, ffmpegPath, store, presetName, dynamics) -> float` | - |
+| `_runSingleMusescoreChunk` | internal | `L235` | `8` | `(mscore, chunk, batchJson, tSec) -> None` | - |
+| `runMusescoreBatch` | **public** | `L258` | `8` | `(jobs, musescorePath, timeoutSec) -> list[Path]` | Execute multiple MuseScore 4 conversions/renders in a single `-j batch.json` invocation. |
+| `convertMusicxmlToMscz` | **public** | `L293` | `8` | `(musicxmlPath, msczPath, musescorePath, timeoutSec) -> Path` | Convert MusicXML 4.0 cleanly to native MuseScore 4 `.mscz`. |
+| `calibratePreset` | **public** | `L328` | `2` | `(preset, store, cqtCfg, calCfg, musescorePath, ffmpegPath, pitchesByInstrument) -> int` | Calibrate every instrument in `preset` via the unified tuning/OOM-guarded calibration pipeline. |
+| `_prepareMultiDynamicJobs` | internal | `L353` | `6` | `(preset, dynamics, step, baseKcfg, pitchesByInstrument, tmp) -> tuple[list[tuple[Path, Path]...` | - |
+| `_saveCalibratedCodecWeights` | internal | `L384` | `11` | `(store, presetName, codecProfiles, socialEntries, ccfg) -> None` | - |
+| `calibratePresetMultiDynamic` | **public** | `L416` | `10` | `(preset, store, dynamics, codecProfiles, cqtCfg, calCfg, musescorePath, ffmpegPath, pitchesB...` | Calibrate every instrument in `preset` across dynamic layers onto canonical A4=440 CQT grid. |
 
 ### `engine/calibration/OracleProbeXml.py`
 

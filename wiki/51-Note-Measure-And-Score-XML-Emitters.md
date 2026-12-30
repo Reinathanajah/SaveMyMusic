@@ -54,8 +54,8 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `13` module(s) (`DirectionXMLBuilder.py, EngravingLayoutPass.py, ExportDirectionMaps.py, HarmonicPitchSpeller.py, MeasureXMLEmitter.py, MscxLayoutPatcher.py, MusicXMLWriter.py, NoteXMLBuilder.py, OctaveShiftPlanner.py, OrnamentXMLBuilder.py, ScoreMapBuilder.py, ScoreXMLAssembler.py, WedgeDirectionPlanner.py`)
-- **Graphify Community Membership**: `Community 2`, `Community 69`, `Community 98`, `Community 116`, `Community 123`, `Community 134`, `Community 140`, `Community 144`, `Community 145`, `Community 146`, `Community 163`, `Community 166`, `Community 187`
-- **Live AST Footprint**: `275` Graphify symbol nodes, `2250` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 2`, `Community 69`, `Community 75`, `Community 98`, `Community 116`, `Community 123`, `Community 134`, `Community 140`, `Community 144`, `Community 145`, `Community 146`, `Community 163`, `Community 170`, `Community 171`
+- **Live AST Footprint**: `284` Graphify symbol nodes, `2338` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -86,7 +86,7 @@ flowchart LR
   end
   subgraph Downstream["Downstream Dependencies"]
     DN_engine_Schema_py["Schema.py (107)"]
-    DN_engine_export_DurationDecomposer_py["DurationDecomposer.py (15)"]
+    DN_engine_export_DurationDecomposer_py["DurationDecomposer.py (14)"]
     DN_engine_Config_py["Config.py (13)"]
     DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (11)"]
     DN_engine_SchemaBase_py["SchemaBase.py (7)"]
@@ -124,8 +124,8 @@ flowchart LR
   OW_engine_export_MusicXMLWriter_py --> DN_engine_export_DurationDecomposer_py
   OW_engine_export_OrnamentXMLBuilder_py --> OW_engine_export_NoteXMLBuilder_py
   OW_engine_export_MeasureXMLEmitter_py --> OW_engine_export_NoteXMLBuilder_py
-  OW_engine_export_MusicXMLWriter_py --> OW_engine_export_NoteXMLBuilder_py
   OW_engine_export_ScoreXMLAssembler_py --> OW_engine_export_NoteXMLBuilder_py
+  OW_engine_export_MusicXMLWriter_py --> OW_engine_export_NoteXMLBuilder_py
   OW_engine_export_NoteXMLBuilder_py --> DN_engine_calibration_MuseScoreOracle_py
   OW_engine_export_ExportDirectionMaps_py --> OW_engine_export_OctaveShiftPlanner_py
   OW_engine_export_ScoreXMLAssembler_py --> OW_engine_export_OctaveShiftPlanner_py
@@ -167,12 +167,13 @@ flowchart LR
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/Schema.py` | `107` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/export/DurationDecomposer.py` | `15` | [50-Duration-Decomposer-And-Tuplet-Rules](50-Duration-Decomposer-And-Tuplet-Rules.md) |
+| `engine/export/DurationDecomposer.py` | `14` | [50-Duration-Decomposer-And-Tuplet-Rules](50-Duration-Decomposer-And-Tuplet-Rules.md) |
 | `engine/Config.py` | `13` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/structure/BarGridSSOT.py` | `11` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/SchemaBase.py` | `7` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/calibration/MuseScoreOracle.py` | `6` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
 | `engine/conductor/BeamingRules.py` | `6` | [30-Standard-Meter-Beaming-Rules](30-Standard-Meter-Beaming-Rules.md) |
+| `engine/coupled/DomainFusionContract.py` | `6` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/export/AcousticLayer.py` | `4` | [53-Virtual-Acoustic-Layer-And-MuseScore-Adapter](53-Virtual-Acoustic-Layer-And-MuseScore-Adapter.md) |
 | `engine/conductor/ChordClusterSSOT.py` | `3` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
 | `engine/conductor/RhythmQuantizer.py` | `3` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
@@ -183,6 +184,7 @@ flowchart LR
 | Test Suite | Graphify Reference Edges |
 |---|---:|
 | `tests/test_pre_t5b_blok1_blok2.py` | `33` |
+| `tests/test_w4d2_04_export_xml_integrity.py` | `24` |
 | `tests/test_engraving_layout_pass_unit.py` | `21` |
 | `tests/test_musicxml_writer_unit.py` | `18` |
 | `tests/test_export_direction_maps_unit.py` | `17` |
@@ -193,6 +195,7 @@ flowchart LR
 | `tests/test_cp4d_w3_dynamics_hairpins_lexicon.py` | `11` |
 | `tests/test_measure_xml_emitter_unit.py` | `10` |
 | `tests/test_note_xml_builder_unit.py` | `10` |
+| `tests/test_w4d2_05_dynamics_mscx_and_ms4.py` | `10` |
 | `tests/test_cp4d_w6_matrix_wiring_and_forensic_gate.py` | `9` |
 | `tests/test_cpu_trainer_bugfixes.py` | `9` |
 | `tests/test_score_xml_assembler_unit.py` | `9` |
@@ -226,18 +229,18 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/export/DirectionXMLBuilder.py` | `engine.export.DirectionXMLBuilder` | `267` | `13` | `C123` | `102` | `8` | `0` | `0` / `16` |
-| `engine/export/EngravingLayoutPass.py` | `engine.export.EngravingLayoutPass` | `549` | `13` | `C140` | `255` | `5` | `0` | `16` / `22` |
+| `engine/export/EngravingLayoutPass.py` | `engine.export.EngravingLayoutPass` | `542` | `13` | `C140` | `264` | `5` | `0` | `17` / `22` |
 | `engine/export/ExportDirectionMaps.py` | `engine.export.ExportDirectionMaps` | `494` | `14` | `C69` | `213` | `6` | `0` | `0` / `22` |
-| `engine/export/HarmonicPitchSpeller.py` | `engine.export.HarmonicPitchSpeller` | `288` | `15` | `C146` | `92` | `9` | `0` | `4` / `11` |
-| `engine/export/MeasureXMLEmitter.py` | `engine.export.MeasureXMLEmitter` | `547` | `13` | `C2` | `267` | `0` | `1` | `0` / `25` |
-| `engine/export/MscxLayoutPatcher.py` | `engine.export.MscxLayoutPatcher` | `368` | `14` | `C145` | `154` | `5` | `0` | `1` / `22` |
+| `engine/export/HarmonicPitchSpeller.py` | `engine.export.HarmonicPitchSpeller` | `299` | `15` | `C146` | `98` | `9` | `0` | `4` / `11` |
+| `engine/export/MeasureXMLEmitter.py` | `engine.export.MeasureXMLEmitter` | `540` | `13` | `C2` | `273` | `0` | `1` | `0` / `25` |
+| `engine/export/MscxLayoutPatcher.py` | `engine.export.MscxLayoutPatcher` | `395` | `15` | `C145` | `166` | `5` | `0` | `1` / `23` |
 | `engine/export/MusicXMLWriter.py` | `engine.export.MusicXMLWriter` | `429` | `15` | `C134` | `368` | `3` | `1` | `4` / `14` |
-| `engine/export/NoteXMLBuilder.py` | `engine.export.NoteXMLBuilder` | `317` | `15` | `C123` | `123` | `6` | `0` | `0` / `16` |
-| `engine/export/OctaveShiftPlanner.py` | `engine.export.OctaveShiftPlanner` | `237` | `11` | `C69` | `78` | `3` | `0` | `2` / `10` |
-| `engine/export/OrnamentXMLBuilder.py` | `engine.export.OrnamentXMLBuilder` | `438` | `13` | `C144` | `147` | `4` | `0` | `6` / `13` |
-| `engine/export/ScoreMapBuilder.py` | `engine.export.ScoreMapBuilder` | `263` | `15` | `C69` | `111` | `2` | `1` | `0` / `8` |
-| `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `544` | `14` | `C116` | `254` | `1` | `0` | `0` / `25` |
-| `engine/export/WedgeDirectionPlanner.py` | `engine.export.WedgeDirectionPlanner` | `297` | `15` | `C163` | `86` | `4` | `0` | `1` / `14` |
+| `engine/export/NoteXMLBuilder.py` | `engine.export.NoteXMLBuilder` | `339` | `15` | `C123` | `130` | `6` | `0` | `1` / `16` |
+| `engine/export/OctaveShiftPlanner.py` | `engine.export.OctaveShiftPlanner` | `239` | `11` | `C170` | `81` | `3` | `0` | `2` / `10` |
+| `engine/export/OrnamentXMLBuilder.py` | `engine.export.OrnamentXMLBuilder` | `498` | `15` | `C144` | `165` | `5` | `0` | `6` / `15` |
+| `engine/export/ScoreMapBuilder.py` | `engine.export.ScoreMapBuilder` | `268` | `13` | `C69` | `118` | `2` | `1` | `0` / `9` |
+| `engine/export/ScoreXMLAssembler.py` | `engine.export.ScoreXMLAssembler` | `549` | `14` | `C116` | `257` | `1` | `0` | `0` / `25` |
+| `engine/export/WedgeDirectionPlanner.py` | `engine.export.WedgeDirectionPlanner` | `342` | `15` | `C163` | `103` | `4` | `0` | `1` / `17` |
 
 ### `engine/export/DirectionXMLBuilder.py`
 
@@ -281,54 +284,55 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_PEDAL_PAIR_REDUCE` | `L18` | `{('start', 'stop'): None, ('change', 'stop'): 'stop', ('stop', 'start'): 'change', ('start', 'change'): 'start', ('change', 'change'): 'change', ('start', 'start'): 'start', ('stop', 'stop'): 'stop', ('stop', 'change'...` |
-| `_ARTICULATION_PRIORITY` | `L23` | `{'accent': 4, 'staccatissimo': 3, 'staccato': 2, 'tenuto': 1}` |
-| `_SIMILE_ACTIVATE_RUN` | `L24` | `6` |
-| `_MIN_PERSISTENT_KEY_BARS` | `L25` | `8` |
-| `_OOD_ALPHA_FLOOR` | `L26` | `0.15` |
+| `_PEDAL_PAIR_REDUCE` | `L13` | `{('start', 'stop'): None, ('change', 'stop'): 'stop', ('stop', 'start'): 'change', ('start', 'change'): 'start', ('change', 'change'): 'change', ('start', 'start'): 'start', ('stop', 'stop'): 'stop', ('stop', 'change'...` |
+| `_ARTICULATION_PRIORITY` | `L18` | `{'accent': 4, 'staccatissimo': 3, 'staccato': 2, 'tenuto': 1}` |
+| `_SIMILE_ACTIVATE_RUN` | `L19` | `6` |
+| `_MIN_PERSISTENT_KEY_BARS` | `L20` | `8` |
+| `_OOD_ALPHA_FLOOR` | `L21` | `0.15` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_dnaEffectiveChromaticTolerance` | internal | `L29` | `5` | `(softDnaSummary) -> float` | - |
-| `_requiredKeyRunBars` | internal | `L40` | `8` | `(candFifths, curFifths, globalFifths, runEnd, totalMeasures, minRun, dnaCt) -> int` | - |
-| `estimateChromaticTension` | **public** | `L51` | `6` | `(graph) -> float` | - |
-| `_scanKeyGapEnd` | internal | `L59` | `6` | `(seq, pos, totalMeasures, candFifths, curFifths, maxGap) -> int` | - |
-| `_extendedKeyRunEnd` | internal | `L70` | `12` | `(seq, mIdx, totalMeasures, candFifths, curFifths, globalFifths) -> tuple[int, int]` | - |
-| `_resolveOpeningPrintedKey` | internal | `L93` | `9` | `(seq, totalMeasures, globalKey, minRun, dnaCt) -> tuple[int, str]` | - |
-| `computePrintedKeyChanges` | **public** | `L107` | `8` | `(barLocalKeys, totalMeasures, globalKey, ctEff, softDnaSummary) -> dict[int, tuple[int, str]]` | - |
-| `_barTupletBeatSet` | internal | `L147` | `5` | `(evts, divisions) -> set[int]` | - |
-| `planSharedTupletBeats` | **public** | `L157` | `6` | `(buckets, totalMeasures, divisions) -> dict[int, set[int]]` | - |
-| `resolveTupletStyle` | **public** | `L177` | `10` | `(staffNum, posDiv, divisions, sharedTupletBeats, isBeamed, ratio, simileState) -> tuple[str...` | - |
-| `_rawRhClefTarget` | internal | `L198` | `9` | `(curClef, p) -> tuple[str, str]` | - |
-| `_rawLhClefTarget` | internal | `L207` | `9` | `(curClef, p) -> tuple[str, str]` | - |
-| `_barOpeningBeatsPitches` | internal | `L216` | `3` | `(evts, maxDiv) -> list[int]` | - |
-| `_shouldHoldDelayedClefReturn` | internal | `L220` | `12` | `(cur, nxt, evts, isRh) -> bool` | - |
-| `_shouldOpenLhTrebleEarly` | internal | `L233` | `13` | `(cur, nxt, evts, isRh) -> bool` | - |
-| `_rawBarClefTarget` | internal | `L243` | `4` | `(curClef, evts, isRh) -> tuple[str, str]` | - |
-| `_isDeepClefSwitchBar` | internal | `L252` | `4` | `(evts, isRh) -> bool` | - |
-| `_planSingleStaffBarClefs` | internal | `L259` | `9` | `(evtsByBar, initClef, isRh) -> dict[int, tuple[str, str]]` | - |
-| `planGrandStaffBarClefs` | **public** | `L282` | `7` | `(buckets, totalMeasures) -> tuple[dict[int, tuple[str, str]], dict[int, tuple[str, str]]]` | - |
-| `_beatNeedsClefSwitch` | internal | `L299` | `8` | `(pitches, curClef) -> tuple[str, str] \| None` | - |
-| `_beatExtremeLedgerClefSwitch` | internal | `L310` | `8` | `(pitches, curClef) -> tuple[str, str] \| None` | - |
-| `_beatConfirmsMidClef` | internal | `L321` | `5` | `(b, nBeats, byBeat, curClef, cand, nextBarClef) -> bool` | - |
-| `_subBeatSplitMatchesClef` | internal | `L332` | `5` | `(headP, tailP, cand) -> bool` | - |
-| `_findSubBeatExtremeClefSwitch` | internal | `L340` | `12` | `(beatEvts, curClef, nextBeatPitches, nextBarClef, isLastBeat) -> tuple[int, tuple[str, str]]...` | - |
-| `_findBeatClefSwitch` | internal | `L362` | `4` | `(b, nBeats, divisions, byBeat, evtsByBeat, curClef, nextBarClef) -> tuple[int, tuple[str, st...` | - |
-| `planMidMeasureClefs` | **public** | `L375` | `9` | `(evts, startClef, measureDivs, divisions, nextBarClef) -> dict[int, tuple[str, str]]` | - |
-| `resolveChordArticulation` | **public** | `L402` | `3` | `(chordGroup) -> str` | - |
-| `reducePedalActionsAtDiv` | **public** | `L413` | `4` | `(actions) -> list[str]` | - |
-| `emitMidBarClefsUpTo` | **public** | `L420` | `6` | `(measureEl, staffNum, midBarClefs, usedMidClefs, posDiv) -> None` | - |
-| `_isUniformTupletGroup` | internal | `L435` | `9` | `(plan, tokIdx, tupletMarks) -> bool` | - |
-| `resolveTokenTupletStyle` | **public** | `L449` | `8` | `(staffNum, divisions, sharedTupletBeats, simileState, isRest, isTrip, tMark, tokPosDiv, tokB...` | - |
-| `appendScoreDefaults` | **public** | `L474` | `2` | `(scoreEl, isGrandStaff) -> None` | - |
-| `_mergeActiveDivSpans` | internal | `L483` | `8` | `(evts, measureDivs) -> list[tuple[int, int]]` | - |
-| `computeSecondaryActiveDivs` | **public** | `L500` | `5` | `(secondaryEvtsList, measureDivs) -> list[tuple[int, int]]` | - |
-| `isRestCoveredBySecondary` | **public** | `L505` | `5` | `(tokStartDiv, tokDurDivs, secActiveSpans) -> bool` | - |
-| `computeMultiVoiceOverlapDivs` | **public** | `L512` | `10` | `(primaryEvts, secondaryEvtsList, measureDivs) -> list[tuple[int, int]]` | Compute sorted non-empty `[s, e)` division spans where primary and secondary voices overlap. |
-| `resolveChunkSlurFlags` | **public** | `L533` | `9` | `(slurStartFlag, slurStopFlag, isFirst, isLast, isLead, nChunks, tsStart, tsStop) -> tuple[bo...` | - |
-| `resolveMultiVoiceStemAndSlur` | **public** | `L544` | `6` | `(tokStartDiv, tokDurDivs, isSecondaryVoice, overlapIntervals) -> tuple[str \| None, str \| N...` | - |
+| `_dnaEffectiveChromaticTolerance` | internal | `L24` | `5` | `(softDnaSummary, totalMeasures) -> float` | - |
+| `_requiredKeyRunBars` | internal | `L35` | `8` | `(candFifths, curFifths, globalFifths, runEnd, totalMeasures, minRun, dnaCt) -> int` | - |
+| `estimateChromaticTension` | **public** | `L46` | `6` | `(graph) -> float` | - |
+| `_scanKeyGapEnd` | internal | `L54` | `6` | `(seq, pos, totalMeasures, candFifths, curFifths, maxGap) -> int` | - |
+| `_extendedKeyRunEnd` | internal | `L65` | `12` | `(seq, mIdx, totalMeasures, candFifths, curFifths, globalFifths) -> tuple[int, int]` | - |
+| `_resolveOpeningPrintedKey` | internal | `L88` | `9` | `(seq, totalMeasures, globalKey, minRun, dnaCt) -> tuple[int, str]` | - |
+| `computePrintedKeyChanges` | **public** | `L102` | `8` | `(barLocalKeys, totalMeasures, globalKey, ctEff, softDnaSummary) -> dict[int, tuple[int, str]]` | - |
+| `_barTupletBeatSet` | internal | `L134` | `5` | `(evts, divisions) -> set[int]` | - |
+| `planSharedTupletBeats` | **public** | `L144` | `6` | `(buckets, totalMeasures, divisions) -> dict[int, set[int]]` | - |
+| `resolveTupletStyle` | **public** | `L164` | `10` | `(staffNum, posDiv, divisions, sharedTupletBeats, isBeamed, ratio, simileState) -> tuple[str...` | - |
+| `_rawRhClefTarget` | internal | `L185` | `9` | `(curClef, p) -> tuple[str, str]` | - |
+| `_rawLhClefTarget` | internal | `L194` | `9` | `(curClef, p) -> tuple[str, str]` | - |
+| `_barOpeningBeatsPitches` | internal | `L203` | `3` | `(evts, maxDiv) -> list[int]` | - |
+| `_shouldHoldDelayedClefReturn` | internal | `L207` | `12` | `(cur, nxt, evts, isRh) -> bool` | - |
+| `_shouldOpenLhTrebleEarly` | internal | `L220` | `13` | `(cur, nxt, evts, isRh) -> bool` | - |
+| `_rawBarClefTarget` | internal | `L230` | `4` | `(curClef, evts, isRh) -> tuple[str, str]` | - |
+| `_isDeepClefSwitchBar` | internal | `L239` | `4` | `(evts, isRh) -> bool` | - |
+| `_planSingleStaffBarClefs` | internal | `L246` | `9` | `(evtsByBar, initClef, isRh) -> dict[int, tuple[str, str]]` | - |
+| `planGrandStaffBarClefs` | **public** | `L269` | `7` | `(buckets, totalMeasures) -> tuple[dict[int, tuple[str, str]], dict[int, tuple[str, str]]]` | - |
+| `_beatNeedsClefSwitch` | internal | `L277` | `8` | `(pitches, curClef) -> tuple[str, str] \| None` | - |
+| `_beatExtremeLedgerClefSwitch` | internal | `L288` | `8` | `(pitches, curClef) -> tuple[str, str] \| None` | - |
+| `_beatConfirmsMidClef` | internal | `L299` | `5` | `(b, nBeats, byBeat, curClef, cand, nextBarClef) -> bool` | - |
+| `_subBeatSplitMatchesClef` | internal | `L310` | `5` | `(headP, tailP, cand) -> bool` | - |
+| `_findSubBeatExtremeClefSwitch` | internal | `L318` | `12` | `(beatEvts, curClef, nextBeatPitches, nextBarClef, isLastBeat) -> tuple[int, tuple[str, str]]...` | - |
+| `_findBeatClefSwitch` | internal | `L340` | `4` | `(b, nBeats, divisions, byBeat, evtsByBeat, curClef, nextBarClef) -> tuple[int, tuple[str, st...` | - |
+| `planMidMeasureClefs` | **public** | `L353` | `9` | `(evts, startClef, measureDivs, divisions, nextBarClef) -> dict[int, tuple[str, str]]` | - |
+| `resolveChordArticulation` | **public** | `L380` | `3` | `(chordGroup) -> str` | - |
+| `reducePedalActionsAtDiv` | **public** | `L391` | `4` | `(actions) -> list[str]` | - |
+| `emitMidBarClefsUpTo` | **public** | `L398` | `6` | `(measureEl, staffNum, midBarClefs, usedMidClefs, posDiv) -> None` | - |
+| `_isUniformTupletGroup` | internal | `L413` | `9` | `(plan, tokIdx, tupletMarks) -> bool` | - |
+| `resolveTokenTupletStyle` | **public** | `L427` | `8` | `(staffNum, divisions, sharedTupletBeats, simileState, isRest, isTrip, tMark, tokPosDiv, tokB...` | - |
+| `appendScoreDefaults` | **public** | `L452` | `2` | `(scoreEl, isGrandStaff) -> None` | - |
+| `_mergeActiveDivSpans` | internal | `L461` | `8` | `(evts, measureDivs) -> list[tuple[int, int]]` | - |
+| `computeSecondaryActiveDivs` | **public** | `L478` | `5` | `(secondaryEvtsList, measureDivs) -> list[tuple[int, int]]` | - |
+| `isRestCoveredBySecondary` | **public** | `L483` | `5` | `(tokStartDiv, tokDurDivs, secActiveSpans) -> bool` | - |
+| `computeMultiVoiceOverlapDivs` | **public** | `L490` | `10` | `(primaryEvts, secondaryEvtsList, measureDivs) -> list[tuple[int, int]]` | Compute sorted non-empty `[s, e)` division spans where primary and secondary voices overlap. |
+| `resolveChunkSlurFlags` | **public** | `L511` | `9` | `(slurStartFlag, slurStopFlag, isFirst, isLast, isLead, nChunks, tsStart, tsStop) -> tuple[bo...` | - |
+| `syncChunkSlurState` | **public** | `L522` | `11` | `(slurState, slStart, slStop, plan, nEmitted) -> None` | Keep `slurState` strictly coherent when tied-chunk suppression skips `<slur start\\|stop>`. |
+| `resolveMultiVoiceStemAndSlur` | **public** | `L537` | `6` | `(tokStartDiv, tokDurDivs, isSecondaryVoice, overlapIntervals) -> tuple[str \| None, str \| N...` | - |
 
 ### `engine/export/ExportDirectionMaps.py`
 
@@ -378,41 +382,41 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_STEP_NAT_PC` | `L6` | `{'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}` |
-| `_LETTER_IDX` | `L7` | `{'C': 0, 'D': 1, 'E': 2, 'F': 3, 'G': 4, 'A': 5, 'B': 6}` |
-| `_LETTER_BASE_TPC` | `L8` | `{'F': -1, 'C': 0, 'G': 1, 'D': 2, 'A': 3, 'E': 4, 'B': 5}` |
-| `_SHARP_LETTERS` | `L9` | `('F', 'C', 'G', 'D', 'A', 'E', 'B')` |
-| `_FLAT_LETTERS` | `L10` | `('B', 'E', 'A', 'D', 'G', 'C', 'F')` |
-| `_MINOR_SUBTONIC_BY_FIFTHS` | `L11` | `('G', 'D', 'A', 'E', 'B', 'F', 'C')` |
-| `_WHITE_ENHARMONICS` | `L12` | `frozenset({('E', 1), ('B', 1), ('C', -1), ('F', -1)})` |
-| `_CLASSICAL_STYLE_KEYS` | `L13` | `('classical', 'romantic', 'baroque', 'late_romantic', 'impressionist')` |
-| `_VERTICAL_INTERVAL_COSTS` | `L86` | `{3: (2, -1.35, 1.5), 4: (2, -1.35, 1.5), 5: (3, -0.5, 0.5), 7: (4, -0.8, 1.2), 8: (5, -0.95, 1.15), 9: (5, -0.95, 1.15)}` |
+| `_STEP_NAT_PC` | `L8` | `{'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}` |
+| `_LETTER_IDX` | `L9` | `{'C': 0, 'D': 1, 'E': 2, 'F': 3, 'G': 4, 'A': 5, 'B': 6}` |
+| `_LETTER_BASE_TPC` | `L10` | `{'F': -1, 'C': 0, 'G': 1, 'D': 2, 'A': 3, 'E': 4, 'B': 5}` |
+| `_SHARP_LETTERS` | `L11` | `('F', 'C', 'G', 'D', 'A', 'E', 'B')` |
+| `_FLAT_LETTERS` | `L12` | `('B', 'E', 'A', 'D', 'G', 'C', 'F')` |
+| `_MINOR_SUBTONIC_BY_FIFTHS` | `L13` | `('G', 'D', 'A', 'E', 'B', 'F', 'C')` |
+| `_WHITE_ENHARMONICS` | `L14` | `frozenset({('E', 1), ('B', 1), ('C', -1), ('F', -1)})` |
+| `_CLASSICAL_STYLE_KEYS` | `L15` | `('bach', 'mozart', 'chopin', 'liszt', 'mahler', 'classical', 'romantic', 'baroque', 'late_romantic', 'impressionist', 'romantic_lyric', 'romantic_virtuoso')` |
+| `_VERTICAL_INTERVAL_COSTS` | `L97` | `{3: (2, -1.35, 1.5), 4: (2, -1.35, 1.5), 5: (3, -0.5, 0.5), 7: (4, -0.8, 1.2), 8: (5, -0.95, 1.15), 9: (5, -0.95, 1.15)}` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_buildCandidatesByPc` | internal | `L18` | `8` | `() -> tuple[dict[int, tuple[SpellingCand, ...]], dict[int, tuple[SpellingCand, ...]]]` | - |
-| `resolveDoubleAccidentalPrior` | **public** | `L38` | `7` | `(softDnaSummary) -> tuple[bool, float]` | Return `(allowDoubleAccidentals, dnaBonus)` using SoftDnaSummary as a 10% orthographic prior. |
-| `_keyScaleInfo` | internal | `L50` | `7` | `(keyFifths, keyMode) -> tuple[float, set[tuple[str, int]], tuple[str, int] \| None]` | - |
-| `_unaryPitchCost` | internal | `L66` | `7` | `(cand, keyCenter, diatonic, leadTone, dnaBonus) -> float` | - |
-| `_pairVerticalCost` | internal | `L96` | `10` | `(pLo, cLo, pHi, cHi) -> float` | - |
-| `_buildSliceStates` | internal | `L109` | `6` | `(pitches, candTable, keyCenter, diatonic, leadTone, dnaBonus, beamWidth) -> list[tuple[float...` | - |
-| `_stepDirectionMatches` | internal | `L137` | `4` | `(dp, dLet) -> bool` | - |
-| `_chromaticDirBias` | internal | `L141` | `7` | `(dp, prevAlt, curAlt) -> float` | - |
-| `_chromaticHalfStepCost` | internal | `L148` | `15` | `(dp, dLet, prevAlt, curAlt) -> float` | - |
-| `_pairTransitionCost` | internal | `L161` | `6` | `(pPrev, cPrev, pCur, cCur) -> float` | - |
-| `_sliceTransitionCost` | internal | `L173` | `4` | `(prevPitches, prevState, curPitches, curState) -> float` | - |
-| `_toStepAlterOctave` | internal | `L188` | `1` | `(midi, cand) -> tuple[str, int, int]` | - |
-| `spellPitchSequenceViterbi` | **public** | `L194` | `13` | `(chordSlices, keyFifths, keyMode, softDnaSummary, allowDoubleAccidentals) -> list[list[tuple...` | Spell a chronological sequence of chord pitch slices via Viterbi DP over `alter in {-2..+2}`. |
-| `reconcileSpellingFifths` | **public** | `L246` | `5` | `(localFifths, printedFifths) -> int` | Reconcile suppressed local fifths against printed key signature across enharmonic seam. |
-| `spellMeasurePlan` | **public** | `L257` | `11` | `(plan, keyFifths, keyMode, softDnaSummary) -> dict[int, list[tuple[str, int, int]]]` | Spell all pitched tokens in a MeasureXMLEmitter voice plan with tied-note invariance. |
+| `_buildCandidatesByPc` | internal | `L23` | `8` | `() -> tuple[dict[int, tuple[SpellingCand, ...]], dict[int, tuple[SpellingCand, ...]]]` | - |
+| `resolveDoubleAccidentalPrior` | **public** | `L43` | `8` | `(softDnaSummary) -> tuple[bool, float]` | Return `(allowDoubleAccidentals, dnaBonus)` bounded tie-breaker (`<= 0.25x`) via smooth `computeDnaTrustWeight`. |
+| `_keyScaleInfo` | internal | `L61` | `7` | `(keyFifths, keyMode) -> tuple[float, set[tuple[str, int]], tuple[str, int] \| None]` | - |
+| `_unaryPitchCost` | internal | `L77` | `7` | `(cand, keyCenter, diatonic, leadTone, dnaBonus) -> float` | - |
+| `_pairVerticalCost` | internal | `L107` | `10` | `(pLo, cLo, pHi, cHi) -> float` | - |
+| `_buildSliceStates` | internal | `L120` | `6` | `(pitches, candTable, keyCenter, diatonic, leadTone, dnaBonus, beamWidth) -> list[tuple[float...` | - |
+| `_stepDirectionMatches` | internal | `L148` | `4` | `(dp, dLet) -> bool` | - |
+| `_chromaticDirBias` | internal | `L152` | `7` | `(dp, prevAlt, curAlt) -> float` | - |
+| `_chromaticHalfStepCost` | internal | `L159` | `15` | `(dp, dLet, prevAlt, curAlt) -> float` | - |
+| `_pairTransitionCost` | internal | `L172` | `6` | `(pPrev, cPrev, pCur, cCur) -> float` | - |
+| `_sliceTransitionCost` | internal | `L184` | `4` | `(prevPitches, prevState, curPitches, curState) -> float` | - |
+| `_toStepAlterOctave` | internal | `L199` | `1` | `(midi, cand) -> tuple[str, int, int]` | - |
+| `spellPitchSequenceViterbi` | **public** | `L205` | `13` | `(chordSlices, keyFifths, keyMode, softDnaSummary, allowDoubleAccidentals) -> list[list[tuple...` | Spell a chronological sequence of chord pitch slices via Viterbi DP over `alter in {-2..+2}`. |
+| `reconcileSpellingFifths` | **public** | `L257` | `5` | `(localFifths, printedFifths) -> int` | Reconcile suppressed local fifths against printed key signature across enharmonic seam. |
+| `spellMeasurePlan` | **public** | `L268` | `11` | `(plan, keyFifths, keyMode, softDnaSummary) -> dict[int, list[tuple[str, int, int]]]` | Spell all pitched tokens in a MeasureXMLEmitter voice plan with tied-note invariance. |
 
 ### `engine/export/MeasureXMLEmitter.py`
 
 #### Classes & Complete Data Contracts
 
-##### `_MeasureEmitContext` (`L56`)
+##### `_MeasureEmitContext` (`L57`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -472,43 +476,43 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_fermataSegDivs` | internal | `L111` | `6` | `(posDiv, durDivs, isFerm) -> int \| None` | - |
-| `_recordSoundTempo` | internal | `L117` | `3` | `(effBpm, isFerm) -> None` | - |
-| `emitTokenTempo` | **public** | `L121` | `11` | `(tokIdxCur, posDiv, durDivs, isFerm, isRest) -> None` | - |
-| `_emitOffsetDirections` | internal | `L138` | `11` | `(evts, used, posDiv, cursorDiv, isPedal) -> None` | - |
-| `emitInlineDirectionsUpTo` | **public** | `L153` | `6` | `(posDiv, curCursorDiv) -> None` | - |
-| `emitTransientDynsUpTo` | **public** | `L164` | `8` | `(posDiv, printedAtDiv) -> None` | - |
-| `collectChronologicalWedgesUpTo` | **public** | `L175` | `8` | `(posDiv, collectStarts) -> list[tuple[int, int, object]]` | Collect `(div, kind, payload)` where `kind=0` is stop and `kind=1` is start, sorted chronologically. |
+| `_fermataSegDivs` | internal | `L112` | `6` | `(posDiv, durDivs, isFerm) -> int \| None` | - |
+| `_recordSoundTempo` | internal | `L118` | `3` | `(effBpm, isFerm) -> None` | - |
+| `emitTokenTempo` | **public** | `L122` | `11` | `(tokIdxCur, posDiv, durDivs, isFerm, isRest) -> None` | - |
+| `_emitOffsetDirections` | internal | `L139` | `11` | `(evts, used, posDiv, cursorDiv, isPedal) -> None` | - |
+| `emitInlineDirectionsUpTo` | **public** | `L154` | `6` | `(posDiv, curCursorDiv) -> None` | - |
+| `emitTransientDynsUpTo` | **public** | `L165` | `8` | `(posDiv, printedAtDiv) -> None` | - |
+| `collectChronologicalWedgesUpTo` | **public** | `L176` | `8` | `(posDiv, collectStarts) -> list[tuple[int, int, object]]` | Collect `(div, kind, payload)` where `kind=0` is stop and `kind=1` is start, sorted chronologically. |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_findSlurAttackChunkIdx` | internal | `L24` | `6` | `(plan, lastIdx) -> int` | - |
-| `_closeOpenSlurBeforeRest` | internal | `L35` | `12` | `(ctx, plan) -> None` | R10 hard rest-barrier & EOF slur closer: close on last black pitched note (never on rests). |
-| `_popHiddenDynUpTo` | internal | `L191` | `5` | `(ctx, tokPosDiv) -> str \| None` | - |
-| `_maybeEmitHiddenPlaybackDyn` | internal | `L201` | `10` | `(ctx, tokPosDiv, emitDyn, offsetDivs) -> None` | - |
-| `_emitVisibleDyn` | internal | `L216` | `2` | `(ctx, emitDyn) -> None` | - |
-| `_emitWedgeStop` | internal | `L222` | `7` | `(ctx, wStaff, payload, offsetDivs) -> None` | - |
-| `_emitWedgeStart` | internal | `L233` | `5` | `(ctx, wStaff, wt, wHid, offsetDivs) -> None` | - |
-| `_emitWedgeAndDynGroup` | internal | `L243` | `12` | `(ctx, posDiv, wedges, emitDyn, emitHiddenDyn, offsetDivs) -> None` | - |
-| `_collectEmptyMeasureCutDivs` | internal | `L265` | `7` | `(ctx) -> list[int]` | - |
-| `_emitOffsetEmptyCut` | internal | `L272` | `9` | `(ctx, cutDiv) -> None` | - |
-| `_emitEmptyVoiceMeasure` | internal | `L287` | `4` | `(ctx) -> None` | - |
-| `_appendRestGap` | internal | `L300` | `2` | `(ctx, cursor, gapDivs, collectStarts, emittedTokens, plan) -> int` | - |
-| `_resolveSlurTransition` | internal | `L313` | `11` | `(ctx, art, plan) -> tuple[bool, bool]` | - |
-| `_resolveLeadDynAndSlur` | internal | `L326` | `11` | `(ctx, chordGroup, plan) -> tuple[str \| None, bool, bool]` | - |
-| `_computeNoteDynPct` | internal | `L341` | `4` | `(cVel, emitNoteVelocity, isFirstChunk, tsStop) -> float \| None` | - |
-| `_buildSingleNoteSpec` | internal | `L347` | `9` | `(ev, nIdx, cIdx, nChunks, emitNoteVelocity, slurStartFlag, slurStopFlag, allowTieFromPrev, a...` | - |
-| `_buildChunkChordSpecs` | internal | `L361` | `3` | `(chordGroup, cIdx, nChunks, emitNoteVelocity, slurStartFlag, slurStopFlag, allowTieFromPrev,...` | - |
-| `_collectSimultaneousChordGroup` | internal | `L369` | `8` | `(events, idx, cursor, s, measureDivs) -> tuple[list[_MeasureEvent], int]` | - |
-| `_buildVoicePlan` | internal | `L383` | `13` | `(ctx, events) -> tuple[list[BeamableToken], list[tuple]]` | - |
-| `_emitChordNotes` | internal | `L424` | `13` | `(ctx, tokIdx, tokPosDiv, cDivs, cType, cDots, isTrip, tMark, tNorm, tAct, tNor, tokBeams, is...` | - |
-| `_emitPlannedToken` | internal | `L453` | `8` | `(ctx, plan, tokIdx, beamMap, tupletMarks, tupletNormTypes, tupletRatios, lastNoteTokIdx) ->...` | - |
-| `_validateMeasureGrid` | internal | `L482` | `5` | `(measureDivs, divisions) -> None` | - |
-| `_resolveFermataTokenIdx` | internal | `L487` | `6` | `(plan, fermataEnd) -> int` | - |
-| `_d` | internal | `L494` | `2` | `(val) -> dict` | - |
-| `_emitVoiceMeasure` | internal | `L498` | `8` | `(measureEl, events, measureDivs, voice, timeSigNum, timeSigDen, divisions, dynState, slurSta...` | - |
+| `_findSlurAttackChunkIdx` | internal | `L25` | `6` | `(plan, lastIdx) -> int` | - |
+| `_closeOpenSlurBeforeRest` | internal | `L36` | `12` | `(ctx, plan) -> None` | R10 hard rest-barrier & EOF slur closer: close on last black pitched note (never on rests). |
+| `_popHiddenDynUpTo` | internal | `L192` | `5` | `(ctx, tokPosDiv) -> str \| None` | - |
+| `_maybeEmitHiddenPlaybackDyn` | internal | `L202` | `10` | `(ctx, tokPosDiv, emitDyn, offsetDivs) -> None` | - |
+| `_emitVisibleDyn` | internal | `L217` | `2` | `(ctx, emitDyn) -> None` | - |
+| `_emitWedgeStop` | internal | `L223` | `7` | `(ctx, wStaff, payload, offsetDivs) -> None` | - |
+| `_emitWedgeStart` | internal | `L234` | `5` | `(ctx, wStaff, wt, wHid, offsetDivs) -> None` | - |
+| `_emitWedgeAndDynGroup` | internal | `L244` | `12` | `(ctx, posDiv, wedges, emitDyn, emitHiddenDyn, offsetDivs) -> None` | - |
+| `_collectEmptyMeasureCutDivs` | internal | `L266` | `4` | `(ctx) -> list[int]` | - |
+| `_emitOffsetEmptyCut` | internal | `L271` | `4` | `(ctx, cutDiv) -> None` | - |
+| `_emitEmptyVoiceMeasure` | internal | `L279` | `4` | `(ctx) -> None` | - |
+| `_appendRestGap` | internal | `L292` | `2` | `(ctx, cursor, gapDivs, collectStarts, emittedTokens, plan) -> int` | - |
+| `_resolveSlurTransition` | internal | `L305` | `11` | `(ctx, art, plan) -> tuple[bool, bool]` | - |
+| `_resolveLeadDynAndSlur` | internal | `L318` | `11` | `(ctx, chordGroup, plan) -> tuple[str \| None, bool, bool]` | - |
+| `_computeNoteDynPct` | internal | `L333` | `4` | `(cVel, emitNoteVelocity, isFirstChunk, tsStop) -> float \| None` | - |
+| `_buildSingleNoteSpec` | internal | `L339` | `9` | `(ev, nIdx, cIdx, nChunks, emitNoteVelocity, slurStartFlag, slurStopFlag, allowTieFromPrev, a...` | - |
+| `_buildChunkChordSpecs` | internal | `L353` | `3` | `(chordGroup, cIdx, nChunks, emitNoteVelocity, slurStartFlag, slurStopFlag, allowTieFromPrev,...` | - |
+| `_collectSimultaneousChordGroup` | internal | `L361` | `8` | `(events, idx, cursor, s, measureDivs) -> tuple[list[_MeasureEvent], int]` | - |
+| `_buildVoicePlan` | internal | `L375` | `13` | `(ctx, events) -> tuple[list[BeamableToken], list[tuple]]` | - |
+| `_emitChordNotes` | internal | `L417` | `13` | `(ctx, tokIdx, tokPosDiv, cDivs, cType, cDots, isTrip, tMark, tNorm, tAct, tNor, tokBeams, is...` | - |
+| `_emitPlannedToken` | internal | `L446` | `8` | `(ctx, plan, tokIdx, beamMap, tupletMarks, tupletNormTypes, tupletRatios, lastNoteTokIdx) ->...` | - |
+| `_validateMeasureGrid` | internal | `L475` | `5` | `(measureDivs, divisions) -> None` | - |
+| `_resolveFermataTokenIdx` | internal | `L480` | `6` | `(plan, fermataEnd) -> int` | - |
+| `_d` | internal | `L487` | `2` | `(val) -> dict` | - |
+| `_emitVoiceMeasure` | internal | `L491` | `8` | `(measureEl, events, measureDivs, voice, timeSigNum, timeSigDen, divisions, dynState, slurSta...` | - |
 
 ### `engine/export/MscxLayoutPatcher.py`
 
@@ -528,27 +532,28 @@ flowchart LR
 |---|---|---:|---:|---|---|
 | `_patchStyleTag` | internal | `L36` | `3` | `(xmlText, tag, value) -> tuple[str, bool]` | - |
 | `_copyZipInfoDet` | internal | `L47` | `1` | `(info) -> zipfile.ZipInfo` | - |
-| `_extractXmlTupletMeta` | internal | `L54` | `11` | `(xmlPath) -> dict[tuple[int, int, int], tuple[str \| None, str \| None, str \| None]]` | - |
-| `_setChildText` | internal | `L73` | `2` | `(parent, tag, val) -> None` | - |
-| `_applyTupletPatchesToRoot` | internal | `L80` | `10` | `(root, xmlMeta) -> bool` | - |
-| `_parseFrac` | internal | `L106` | `3` | `(text) -> Fraction` | - |
-| `_fmtSp` | internal | `L111` | `2` | `(val) -> str` | - |
-| `_invisDynClearSp` | internal | `L117` | `2` | `(subtype, isShortSpan) -> float` | - |
-| `_measureLengthsForStaff` | internal | `L122` | `8` | `(measures) -> list[Fraction]` | - |
-| `_chordOrRestDuration` | internal | `L134` | `11` | `(el, measureLen, tupletStack) -> Fraction` | - |
-| `_normalizeMeasureTick` | internal | `L152` | `5` | `(mIdx, tick, measureLens) -> tuple[int, Fraction]` | - |
-| `_recordSpannerHairpin` | internal | `L163` | `5` | `(el, mIdx, tick, measureLens, hairpins) -> None` | - |
-| `_scanVoiceForDynAndHairpins` | internal | `L181` | `14` | `(voiceEl, mIdx, measureLens, invisDyns, hairpins) -> None` | - |
-| `_setPointAttr` | internal | `L209` | `4` | `(parent, tag, xStr, yStr) -> bool` | - |
-| `_applyHairpinSegmentOffsets` | internal | `L221` | `10` | `(hpEl, dL, dR) -> bool` | - |
-| `_hairpinSpanFrac` | internal | `L242` | `3` | `(startPos, endPos, measureLens) -> Fraction` | - |
-| `_applyHairpinPatchesToRoot` | internal | `L254` | `9` | `(root) -> bool` | - |
-| `_serializeMscx` | internal | `L277` | `1` | `(root) -> bytes` | - |
-| `_patchMscxTuplets` | internal | `L282` | `3` | `(mscxBytes, xmlMeta) -> tuple[bytes, bool]` | - |
-| `_patchMscxHairpinDynamics` | internal | `L293` | `2` | `(mscxBytes) -> tuple[bytes, bool]` | - |
-| `_patchMscxScoreXml` | internal | `L300` | `3` | `(mscxBytes, xmlMeta) -> tuple[bytes, bool]` | - |
-| `_applyMsczEntryPatches` | internal | `L311` | `10` | `(entries, xmlMeta, maxAkkoladeDistance, staffDistance) -> tuple[list[tuple[zipfile.ZipInfo,...` | - |
-| `patchMsczLayoutStyle` | **public** | `L341` | `7` | `(msczPath, maxAkkoladeDistance, staffDistance, xmlPath) -> bool` | - |
+| `_extractXmlTupletMeta` | internal | `L54` | `15` | `(xmlPath) -> dict[tuple[int, int, int], tuple[str \| None, str \| None, str \| None]]` | - |
+| `_setChildText` | internal | `L82` | `2` | `(parent, tag, val) -> None` | - |
+| `_applyTupletPatchesToRoot` | internal | `L89` | `10` | `(root, xmlMeta) -> bool` | - |
+| `_parseFrac` | internal | `L115` | `3` | `(text) -> Fraction` | - |
+| `_fmtSp` | internal | `L120` | `2` | `(val) -> str` | - |
+| `_invisDynClearSp` | internal | `L126` | `2` | `(subtype, isShortSpan) -> float` | - |
+| `_measureLengthsForStaff` | internal | `L131` | `8` | `(measures) -> list[Fraction]` | - |
+| `_chordOrRestDuration` | internal | `L143` | `11` | `(el, measureLen, tupletStack) -> Fraction` | - |
+| `_normalizeMeasureTick` | internal | `L161` | `5` | `(mIdx, tick, measureLens) -> tuple[int, Fraction]` | - |
+| `_recordSpannerHairpin` | internal | `L172` | `5` | `(el, mIdx, tick, measureLens, hairpins) -> None` | - |
+| `_scanVoiceForDynAndHairpins` | internal | `L190` | `14` | `(voiceEl, mIdx, measureLens, invisDyns, hairpins) -> None` | - |
+| `_setPointAttr` | internal | `L218` | `4` | `(parent, tag, xStr, yStr) -> bool` | - |
+| `_stripNonZeroYOffset` | internal | `L230` | `5` | `(seg) -> bool` | - |
+| `_applyHairpinSegmentOffsets` | internal | `L245` | `13` | `(hpEl, dL, dR) -> bool` | - |
+| `_hairpinSpanFrac` | internal | `L269` | `3` | `(startPos, endPos, measureLens) -> Fraction` | - |
+| `_applyHairpinPatchesToRoot` | internal | `L281` | `9` | `(root) -> bool` | - |
+| `_serializeMscx` | internal | `L304` | `1` | `(root) -> bytes` | - |
+| `_patchMscxTuplets` | internal | `L309` | `3` | `(mscxBytes, xmlMeta) -> tuple[bytes, bool]` | - |
+| `_patchMscxHairpinDynamics` | internal | `L320` | `2` | `(mscxBytes) -> tuple[bytes, bool]` | - |
+| `_patchMscxScoreXml` | internal | `L327` | `3` | `(mscxBytes, xmlMeta) -> tuple[bytes, bool]` | - |
+| `_applyMsczEntryPatches` | internal | `L338` | `10` | `(entries, xmlMeta, maxAkkoladeDistance, staffDistance) -> tuple[list[tuple[zipfile.ZipInfo,...` | - |
+| `patchMsczLayoutStyle` | **public** | `L368` | `7` | `(msczPath, maxAkkoladeDistance, staffDistance, xmlPath) -> bool` | - |
 
 ### `engine/export/MusicXMLWriter.py`
 
@@ -618,18 +623,19 @@ flowchart LR
 | `_activeMeasureAlter` | internal | `L48` | `9` | `(measureEl, step, octave, refFifths, staffNum) -> int` | - |
 | `_resolveAccidentalText` | internal | `L63` | `6` | `(measureEl, pitchInfo, refFifths, tieStop, staffNum, accidentalState) -> str \| None` | - |
 | `_hasOpenTupletInMeasure` | internal | `L80` | `6` | `(measureEl, voice) -> bool` | - |
-| `_prevNoteHasTimeMod` | internal | `L95` | `4` | `(measureEl, voice) -> bool` | - |
-| `_appendPitchOrRest` | internal | `L103` | `5` | `(noteEl, midiPitch, measureRest, keyFifths, keyMode, melodicDir, spelledPitch) -> tuple[str,...` | - |
-| `_appendPitchedNotations` | internal | `L123` | `8` | `(notations, tieStart, tieStop, articulation, slurStart, slurStop, slurNumber, hasArt, isAdvi...` | - |
-| `_resolveNotationFlags` | internal | `L152` | `10` | `(isPitched, chord, tieStop, articulation, slurStart, slurStop, tupletMark, fermata, measureR...` | - |
-| `_buildTupletAttrs` | internal | `L164` | `7` | `(tupletMark, bracketTuplet, tupletPlacement, tupletShowNumber) -> dict[str, str]` | - |
-| `_appendNoteNotations` | internal | `L178` | `10` | `(noteEl, isPitched, chord, tieStart, tieStop, articulation, slurStart, slurStop, slurNumber,...` | - |
-| `_appendNoteTimingAndBeams` | internal | `L204` | `15` | `(noteEl, isPitched, chord, nType, dots, emitTimeMod, tripletNormalType, tupletActual, tuplet...` | - |
-| `_resolveTupletEmission` | internal | `L231` | `8` | `(measureEl, voice, chord, measureRest, isTriplet, tupletMark, tupletActual, tupletNormal) ->...` | - |
-| `_buildNoteAttributes` | internal | `L246` | `8` | `(isPitched, tieStop, playbackDynamicsPct, isAdvisoryRedNote, hideRest) -> dict[str, str]` | - |
-| `_validateNoteTiming` | internal | `L261` | `5` | `(divs, voice, tupletActual, tupletNormal) -> None` | - |
-| `_appendDurationAndTies` | internal | `L266` | `4` | `(noteEl, divs, isPitched, tieStart, tieStop) -> None` | - |
-| `_appendNoteElement` | internal | `L276` | `5` | `(measureEl, midiPitch, divs, nType, dots, voice, tieStart, tieStop, chord, articulation, slu...` | - |
+| `reconcilePartSlurs` | **public** | `L95` | `10` | `(partEl) -> None` | Enforce exact `<slur>` start/stop stack balance per slur number across an entire part. |
+| `_prevNoteHasTimeMod` | internal | `L117` | `4` | `(measureEl, voice) -> bool` | - |
+| `_appendPitchOrRest` | internal | `L125` | `5` | `(noteEl, midiPitch, measureRest, keyFifths, keyMode, melodicDir, spelledPitch) -> tuple[str,...` | - |
+| `_appendPitchedNotations` | internal | `L145` | `8` | `(notations, tieStart, tieStop, articulation, slurStart, slurStop, slurNumber, hasArt, isAdvi...` | - |
+| `_resolveNotationFlags` | internal | `L174` | `10` | `(isPitched, chord, tieStop, articulation, slurStart, slurStop, tupletMark, fermata, measureR...` | - |
+| `_buildTupletAttrs` | internal | `L186` | `7` | `(tupletMark, bracketTuplet, tupletPlacement, tupletShowNumber) -> dict[str, str]` | - |
+| `_appendNoteNotations` | internal | `L200` | `10` | `(noteEl, isPitched, chord, tieStart, tieStop, articulation, slurStart, slurStop, slurNumber,...` | - |
+| `_appendNoteTimingAndBeams` | internal | `L226` | `15` | `(noteEl, isPitched, chord, nType, dots, emitTimeMod, tripletNormalType, tupletActual, tuplet...` | - |
+| `_resolveTupletEmission` | internal | `L253` | `8` | `(measureEl, voice, chord, measureRest, isTriplet, tupletMark, tupletActual, tupletNormal) ->...` | - |
+| `_buildNoteAttributes` | internal | `L268` | `8` | `(isPitched, tieStop, playbackDynamicsPct, isAdvisoryRedNote, hideRest) -> dict[str, str]` | - |
+| `_validateNoteTiming` | internal | `L283` | `5` | `(divs, voice, tupletActual, tupletNormal) -> None` | - |
+| `_appendDurationAndTies` | internal | `L288` | `4` | `(noteEl, divs, isPitched, tieStart, tieStop) -> None` | - |
+| `_appendNoteElement` | internal | `L298` | `5` | `(measureEl, midiPitch, divs, nType, dots, voice, tieStart, tieStop, chord, articulation, slu...` | - |
 
 ### `engine/export/OctaveShiftPlanner.py`
 
@@ -656,9 +662,9 @@ flowchart LR
 | `_resolveMutuallyExclusiveOctaveSpans` | internal | `L110` | `6` | `(spans, minSpanDivs, divisions, measureDivs, iid, buckets) -> list[tuple[int, int, str]]` | - |
 | `_cadenzaBarsByInst` | internal | `L125` | `4` | `(graph) -> dict[str, set[int]]` | - |
 | `_splitSpanAroundCadenzaBars` | internal | `L135` | `11` | `(sAbs, eAbs, cadBars, measureDivs) -> list[tuple[int, int]]` | - |
-| `closeOpenSpannersForCadenza` | **public** | `L157` | `10` | `(mEl, openOctaveByStaff, activeWedgeRh, activeWedgeLh, activeWedgeRhHid, activeWedgeLhHid) -...` | Close any open wedges and 8va/8vb octave-shift spanners cleanly before a cadenza measure. |
-| `_collectRawOctaveSpans` | internal | `L179` | `10` | `(graph, validInstIds, measureDivs, divisions, maxTotal, minSpanDivs, buckets, finiteSpanFn,...` | - |
-| `planOctaveShiftMap` | **public** | `L212` | `6` | `(graph, validInstIds, measureDivs, totalMeasures, divisions, buckets, finiteSpanFn, snapFn)...` | Map 8va/8vb spans cleanly to beat/barline boundaries with 1-beat extreme-ledger (>=95) support. |
+| `closeOpenSpannersForCadenza` | **public** | `L157` | `11` | `(mEl, openOctaveByStaff, activeWedgeRh, activeWedgeLh, activeWedgeRhHid, activeWedgeLhHid, c...` | Close open wedges and cadenza-staff 8va/8vb spanners without severing a non-cadenza companion staff. |
+| `_collectRawOctaveSpans` | internal | `L181` | `10` | `(graph, validInstIds, measureDivs, divisions, maxTotal, minSpanDivs, buckets, finiteSpanFn,...` | - |
+| `planOctaveShiftMap` | **public** | `L214` | `6` | `(graph, validInstIds, measureDivs, totalMeasures, divisions, buckets, finiteSpanFn, snapFn)...` | Map 8va/8vb spans cleanly to beat/barline boundaries with 1-beat extreme-ledger (>=95) support. |
 
 ### `engine/export/OrnamentXMLBuilder.py`
 
@@ -670,6 +676,7 @@ flowchart LR
 | `CADENZA_DIVISIONS` | `L20` | `480` |
 | `_MAX_CADENZA_DIV_SCALE` | `L21` | `4096` |
 | `_CADENZA_CHORD_GAP_SEC` | `L22` | `0.022` |
+| `_FULL_BAR_UNITS` | `L306` | `((6.0, 'whole', True), (4.0, 'whole', False), (3.0, 'half', True), (2.0, 'half', False), (1.5, 'quarter', True), (1.0, 'quarter', False), (0.75, 'eighth', True), (0.5, 'eighth', False))` |
 
 #### All Functions (Public API + Internal Helpers)
 
@@ -681,19 +688,21 @@ flowchart LR
 | `appendDivisionsChange` | **public** | `L114` | `1` | `(measureEl, divisions) -> None` | Switch `<attributes><divisions>` locally at a measure boundary. |
 | `_groupCadenzaStrikes` | internal | `L120` | `3` | `(notes) -> list[list[NoteEvent]]` | - |
 | `_emitCadenzaTempoDir` | internal | `L132` | `9` | `(measureEl, staffNum, timeSigNum, timeSigDen, fallbackBpm, tempoChangeEvent, hiddenBeatTempo...` | - |
-| `_resolveCadenzaNotes` | internal | `L160` | `7` | `(orn, graph) -> list[NoteEvent]` | - |
-| `computeCadenzaMeasureDivScale` | **public** | `L168` | `6` | `(rhCad, lhCad, graph, measureDivs) -> int` | Compute minimal exact LCM division scale so all cadenza voices have uniform integer durations. |
-| `_emitCadenzaPedalAndUna` | internal | `L190` | `13` | `(measureEl, staffNum, pedalEvents, unaCordaEvents, usedPed, usedUna, curScaledDiv, divScale,...` | - |
-| `_groupsPitchBounds` | internal | `L215` | `5` | `(groups) -> tuple[int, int]` | - |
-| `_shouldSwitchCadenzaToTreble` | internal | `L227` | `6` | `(remCount, curLo, remLo, remHi) -> bool` | - |
-| `_shouldSwitchCadenzaToBass` | internal | `L233` | `6` | `(remCount, curHi, remLo, remHi) -> bool` | - |
-| `_resolveCadenzaMidClef` | internal | `L239` | `7` | `(curClef, groups, grpIdx) -> tuple[str, str] \| None` | - |
-| `_appendCadenzaClefChange` | internal | `L256` | `2` | `(measureEl, staffNum, clef) -> None` | - |
-| `_emitCadenzaHeaderDirections` | internal | `L262` | `6` | `(measureEl, staffNum, timeSigNum, timeSigDen, fallbackBpm, tempoChangeEvent, hiddenBeatTempo...` | - |
-| `_fullBarNoteType` | internal | `L285` | `4` | `(beatsPerMeasure) -> tuple[str, bool]` | - |
-| `_appendFullBarCompanionNoteXml` | internal | `L295` | `6` | `(measureEl, note, dur, voice, staffNum, isChord, beatsPerMeasure, keyFifths, keyMode, scoreK...` | - |
-| `_appendCadenzaNoteXml` | internal | `L325` | `13` | `(measureEl, note, dur, voice, staffNum, isChord, nGroups, normalSixteenths, grpIdx, keyFifth...` | - |
-| `emitCadenzaMeasureVoice` | **public** | `L369` | `9` | `(measureEl, orn, graph, measureDivs, voice, staffNum, keyFifths, keyMode, scoreKeyFifths, dy...` | Emit a `cadenza_fioritura` staff with LCM-scaled divisions, proportional pedals, and mid-bar clef carry-over. |
+| `_emitCadenzaMidTemposUpTo` | internal | `L160` | `10` | `(measureEl, hiddenBeatTempos, usedTempos, curScaledDiv, divScale, lastSoundTempo) -> None` | - |
+| `_resolveCadenzaNotes` | internal | `L180` | `7` | `(orn, graph) -> list[NoteEvent]` | - |
+| `computeCadenzaMeasureDivScale` | **public** | `L188` | `7` | `(rhCad, lhCad, graph, measureDivs) -> int` | Compute minimal exact LCM division scale so all cadenza voices have uniform integer durations. |
+| `_emitCadenzaPedalAndUna` | internal | `L211` | `13` | `(measureEl, staffNum, pedalEvents, unaCordaEvents, usedPed, usedUna, curScaledDiv, divScale,...` | - |
+| `_groupsPitchBounds` | internal | `L236` | `5` | `(groups) -> tuple[int, int]` | - |
+| `_shouldSwitchCadenzaToTreble` | internal | `L248` | `6` | `(remCount, curLo, remLo, remHi) -> bool` | - |
+| `_shouldSwitchCadenzaToBass` | internal | `L254` | `6` | `(remCount, curHi, remLo, remHi) -> bool` | - |
+| `_resolveCadenzaMidClef` | internal | `L260` | `7` | `(curClef, groups, grpIdx) -> tuple[str, str] \| None` | - |
+| `_appendCadenzaClefChange` | internal | `L277` | `2` | `(measureEl, staffNum, clef) -> None` | - |
+| `_emitCadenzaHeaderDirections` | internal | `L283` | `6` | `(measureEl, staffNum, timeSigNum, timeSigDen, fallbackBpm, tempoChangeEvent, hiddenBeatTempo...` | - |
+| `_fullBarNoteSegments` | internal | `L318` | `5` | `(beatsPerMeasure) -> list[tuple[str, bool, float]]` | Decompose any bar length (3/8, 2/4, 3/4, 6/8, 7/8, 4/4, 5/4, 12/8) into exact tied noteheads. |
+| `_fullBarNoteType` | internal | `L331` | `1` | `(beatsPerMeasure) -> tuple[str, bool]` | - |
+| `_appendFullBarCompanionNoteXml` | internal | `L336` | `15` | `(measureEl, note, dur, voice, staffNum, isChord, beatsPerMeasure, keyFifths, keyMode, scoreK...` | - |
+| `_appendCadenzaNoteXml` | internal | `L383` | `13` | `(measureEl, note, dur, voice, staffNum, isChord, nGroups, normalSixteenths, grpIdx, keyFifth...` | - |
+| `emitCadenzaMeasureVoice` | **public** | `L427` | `9` | `(measureEl, orn, graph, measureDivs, voice, staffNum, keyFifths, keyMode, scoreKeyFifths, dy...` | Emit a `cadenza_fioritura` staff with LCM-scaled divisions, proportional pedals, and mid-bar clef carry-over. |
 
 ### `engine/export/ScoreMapBuilder.py`
 
@@ -739,11 +748,12 @@ flowchart LR
 | `_computeTotalMeasures` | internal | `L46` | `6` | `(graph, measureDivs, beatsPerMeasure, stepBeats) -> int` | - |
 | `_bucketGraphEvents` | internal | `L63` | `10` | `(graph, validInstIds, measureDivs, totalMeasures, divisions, cfg) -> dict[tuple[str, int, in...` | - |
 | `_buildBeatIndexedMap` | internal | `L103` | `7` | `(seq, measureDivs, totalMeasures, divPerBeat, cast, downbeatBeatIndices, beatsPerBar) -> dic...` | Map beat-indexed values onto exact `(measureIdx, divInMeasure)` with 0 drift on odd `/8` & pickup meters. |
-| `_isHiddenTempoContradiction` | internal | `L124` | `15` | `(label, mIdx, hiddenTempoByM) -> bool` | - |
-| `_filterContradictoryTempoWords` | internal | `L146` | `13` | `(tempoWords, tempoChangeByM, hiddenTempoByM) -> dict[int, list[str]]` | Suppress `accel.`/`rit.` contradicting either printed metronomes or actual emitted `beatTemposBpm`. |
-| `_collectMeasureMarkers` | internal | `L176` | `11` | `(graph, totalMeasures, measureDivs, divisions, dropOutOfRange, hiddenTempoByM) -> tuple[dict...` | - |
-| `_buildInstBeatDynMap` | internal | `L209` | `6` | `(byInst, validInstIds, measureDivs, totalMeasures, divPerBeat, downbeatBeatIndices, beatsPer...` | - |
-| `_prepareScoreMaps` | internal | `L222` | `13` | `(graph, preset, divisions, cfg, lockedTotalMeasures, editorialUrtext) -> _ScoreMaps` | - |
+| `_classifyTempoWordDir` | internal | `L124` | `6` | `(label) -> int` | - |
+| `_isHiddenTempoContradiction` | internal | `L133` | `9` | `(label, mIdx, hiddenTempoByM) -> bool` | - |
+| `_filterContradictoryTempoWords` | internal | `L151` | `13` | `(tempoWords, tempoChangeByM, hiddenTempoByM) -> dict[int, list[str]]` | Suppress `accel.`/`rit.` contradicting either printed metronomes or actual emitted `beatTemposBpm`. |
+| `_collectMeasureMarkers` | internal | `L181` | `11` | `(graph, totalMeasures, measureDivs, divisions, dropOutOfRange, hiddenTempoByM) -> tuple[dict...` | - |
+| `_buildInstBeatDynMap` | internal | `L214` | `6` | `(byInst, validInstIds, measureDivs, totalMeasures, divPerBeat, downbeatBeatIndices, beatsPer...` | - |
+| `_prepareScoreMaps` | internal | `L227` | `13` | `(graph, preset, divisions, cfg, lockedTotalMeasures, editorialUrtext) -> _ScoreMaps` | - |
 
 ### `engine/export/ScoreXMLAssembler.py`
 
@@ -772,16 +782,16 @@ flowchart LR
 | `_emitGrandStaffMeasureAttrs` | internal | `L174` | `7` | `(mEl, mIdx, targetDivs, curDivs, printedKey, targetRhClef, targetLhClef, rhClef, lhClef, gra...` | - |
 | `_resolveGrandStaffTargetClefs` | internal | `L201` | `5` | `(mIdx, rhClef, lhClef, rhBarClefs, lhBarClefs, buckets) -> tuple[tuple[str, str], tuple[str,...` | - |
 | `_writeGrandStaffPiano` | internal | `L211` | `12` | `(score, partList, graph, preset, smaps) -> None` | - |
-| `_scaleEventsForCadenza` | internal | `L281` | `2` | `(evts, divScale) -> list[_MeasureEvent]` | - |
-| `_scaleDirMapForCadenza` | internal | `L285` | `4` | `(dMap, divScale) -> dict[int, list[str]] \| None` | - |
-| `_emitGrandStaffCadenzaVoices` | internal | `L291` | `5` | `(mEl, mIdx, rhCad, lhCad, graph, smaps, dynState, lastSoundTempo, locKey, scoreKeyFifths, di...` | - |
-| `_emitGrandStaffMeasureVoices` | internal | `L343` | `14` | `(mEl, mIdx, mForms, graph, smaps, dynState, slurs, lastSoundTempo, lastPlaybackDyn, activeWe...` | - |
-| `_partAcceptsPedals` | internal | `L418` | `6` | `(inst, preset) -> bool` | - |
-| `_transposeMeasureEvents` | internal | `L425` | `6` | `(events, transposeSemitones) -> list[_MeasureEvent]` | - |
-| `_writeMultipartEnsemble` | internal | `L433` | `8` | `(score, partList, graph, preset, smaps) -> None` | - |
-| `_emitEnsembleMeasureHeaders` | internal | `L458` | `7` | `(mEl, mIdx, pIdx, instId, mForms, smaps) -> None` | - |
-| `_emitEnsembleMeasureAttrs` | internal | `L474` | `4` | `(mEl, mIdx, curLocalKey, pKey, curPrintedFifths, tSemi, inst, graph, divisions) -> int` | - |
-| `_writeSingleEnsemblePart` | internal | `L491` | `13` | `(score, pid, pIdx, inst, graph, preset, smaps) -> None` | - |
+| `_scaleEventsForCadenza` | internal | `L282` | `2` | `(evts, divScale) -> list[_MeasureEvent]` | - |
+| `_scaleDirMapForCadenza` | internal | `L286` | `4` | `(dMap, divScale) -> dict[int, list[str]] \| None` | - |
+| `_emitGrandStaffCadenzaVoices` | internal | `L292` | `7` | `(mEl, mIdx, rhCad, lhCad, graph, smaps, dynState, lastSoundTempo, locKey, scoreKeyFifths, di...` | - |
+| `_emitGrandStaffMeasureVoices` | internal | `L347` | `14` | `(mEl, mIdx, mForms, graph, smaps, dynState, slurs, lastSoundTempo, lastPlaybackDyn, activeWe...` | - |
+| `_partAcceptsPedals` | internal | `L422` | `6` | `(inst, preset) -> bool` | - |
+| `_transposeMeasureEvents` | internal | `L429` | `6` | `(events, transposeSemitones) -> list[_MeasureEvent]` | - |
+| `_writeMultipartEnsemble` | internal | `L437` | `8` | `(score, partList, graph, preset, smaps) -> None` | - |
+| `_emitEnsembleMeasureHeaders` | internal | `L462` | `7` | `(mEl, mIdx, pIdx, instId, mForms, smaps) -> None` | - |
+| `_emitEnsembleMeasureAttrs` | internal | `L478` | `4` | `(mEl, mIdx, curLocalKey, pKey, curPrintedFifths, tSemi, inst, graph, divisions) -> int` | - |
+| `_writeSingleEnsemblePart` | internal | `L495` | `13` | `(score, pid, pIdx, inst, graph, preset, smaps) -> None` | - |
 
 ### `engine/export/WedgeDirectionPlanner.py`
 
@@ -798,21 +808,24 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_collectMeasureVisBarriers` | internal | `L13` | `9` | `(iid, mIdx, base, buckets, transientDynMap, visBarriers, transientDivs, lastVis) -> str \| None` | - |
-| `_collectMeasureHidBarriers` | internal | `L33` | `15` | `(iid, mIdx, base, hiddenDynByMeasure, hiddenDynByInstMeasure, visBarriers, hidBarriers, last...` | - |
-| `_collectDynamicBarriers` | internal | `L58` | `2` | `(iid, buckets, transientDynMap, hiddenDynByMeasure, hiddenDynByInstMeasure, measureDivs, tot...` | - |
-| `_rankAtOrBefore` | internal | `L81` | `10` | `(pos, primary, fallback) -> int` | - |
-| `_effectiveStartRank` | internal | `L95` | `3` | `(pos, visBarriers, hidBarriers) -> int` | - |
-| `_pairContradictsSlope` | internal | `L103` | `7` | `(wType, rStart, rEnd, rejectEqual) -> bool` | - |
-| `_nextBarrierRank` | internal | `L113` | `6` | `(pos, maxDiv, visBarriers, hidBarriers) -> int` | - |
-| `_isSlopeContradictory` | internal | `L123` | `10` | `(wType, a, b, isPostSplit, isSubHid, visBarriers, hidBarriers, transientDivs, divisions) ->...` | - |
-| `_splitSingleWedgeAtBarriers` | internal | `L147` | `12` | `(sAbs, eAbs, wType, isHid, divisions, visBarriers, hidBarriers, transientDivs) -> list[tuple...` | - |
-| `_trimSpanAtCadenzaBars` | internal | `L170` | `6` | `(sAbs, eAbs, measureDivs, cadenzaBars) -> tuple[int, int] \| None` | - |
-| `_wordClashesWithWedge` | internal | `L185` | `11` | `(txt, wType, isHid, atStartBar) -> bool` | - |
-| `_contradictsExprWords` | internal | `L194` | `7` | `(iid, sAbs, eAbs, wType, measureDivs, exprWordsMap, isHid) -> bool` | - |
-| `_hasUnanchoredOppositeAbutment` | internal | `L215` | `10` | `(sAbs, eAbs, wType, isHid, accepted, anchorDivs) -> bool` | - |
-| `_selectNonOverlappingWedges` | internal | `L229` | `8` | `(spans, minSpan, anchorDivs) -> list[tuple[int, int, str, bool]]` | - |
-| `planWedgeMaps` | **public** | `L245` | `15` | `(graph, validInstIds, measureDivs, totalMeasures, divisions, finiteSpanFn, editorialUrtext,...` | - |
+| `_collectMeasureVisBarriers` | internal | `L13` | `11` | `(iid, mIdx, base, buckets, transientDynMap, visBarriers, transientDivs, lastVis) -> str \| None` | - |
+| `_collectMeasureHidBarriers` | internal | `L34` | `15` | `(iid, mIdx, base, hiddenDynByMeasure, hiddenDynByInstMeasure, visBarriers, hidBarriers, last...` | - |
+| `_collectDynamicBarriers` | internal | `L59` | `2` | `(iid, buckets, transientDynMap, hiddenDynByMeasure, hiddenDynByInstMeasure, measureDivs, tot...` | - |
+| `_rankAtOrBefore` | internal | `L82` | `10` | `(pos, primary, fallback) -> int` | - |
+| `_effectiveStartRank` | internal | `L96` | `3` | `(pos, visBarriers, hidBarriers) -> int` | - |
+| `_pairContradictsSlope` | internal | `L104` | `7` | `(wType, rStart, rEnd, rejectEqual) -> bool` | - |
+| `_nextBarrierRank` | internal | `L114` | `6` | `(pos, maxDiv, visBarriers, hidBarriers) -> int` | - |
+| `_isSlopeContradictory` | internal | `L124` | `10` | `(wType, a, b, isPostSplit, isSubHid, visBarriers, hidBarriers, transientDivs, divisions) ->...` | - |
+| `_splitSingleWedgeAtBarriers` | internal | `L148` | `12` | `(sAbs, eAbs, wType, isHid, divisions, visBarriers, hidBarriers, transientDivs) -> list[tuple...` | - |
+| `_trimSpanAtCadenzaBars` | internal | `L171` | `6` | `(sAbs, eAbs, measureDivs, cadenzaBars) -> tuple[int, int] \| None` | - |
+| `_wordClashesWithWedge` | internal | `L186` | `11` | `(txt, wType, isHid, atStartBar) -> bool` | - |
+| `_contradictsExprWords` | internal | `L195` | `7` | `(iid, sAbs, eAbs, wType, measureDivs, exprWordsMap, isHid) -> bool` | - |
+| `_isCanonicalSwellAbutment` | internal | `L216` | `6` | `(aS, aE, aType, sAbs, eAbs, wType) -> bool` | - |
+| `_hasUnanchoredOppositeAbutment` | internal | `L224` | `11` | `(sAbs, eAbs, wType, isHid, accepted, anchorDivs) -> bool` | - |
+| `_subtractIntervals` | internal | `L237` | `8` | `(sAbs, eAbs, covered) -> list[tuple[int, int]]` | - |
+| `_selectHiddenWedgeLane` | internal | `L257` | `8` | `(hidRaw, visAcc, minSpan, anchorDivs) -> list[tuple[int, int, str, bool]]` | - |
+| `_selectNonOverlappingWedges` | internal | `L274` | `11` | `(spans, minSpan, anchorDivs) -> list[tuple[int, int, str, bool]]` | - |
+| `planWedgeMaps` | **public** | `L290` | `15` | `(graph, validInstIds, measureDivs, totalMeasures, divisions, finiteSpanFn, editorialUrtext,...` | - |
 
 ---
 

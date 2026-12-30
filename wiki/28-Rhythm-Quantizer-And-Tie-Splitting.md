@@ -37,7 +37,7 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `4` module(s) (`CadenzaAndGraceHelpers.py, NeuralOrnamentPrior.py, OrnamentPromoter.py, RhythmQuantizer.py`)
-- **Graphify Community Membership**: `Community 59`, `Community 98`, `Community 110`, `Community 155`, `Community 185`, `Community 199`
+- **Graphify Community Membership**: `Community 59`, `Community 110`, `Community 155`, `Community 185`
 - **Live AST Footprint**: `102` Graphify symbol nodes, `822` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import math
 import os
 import re
+import struct
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
@@ -402,6 +404,83 @@ def _atomicWriteAdaptedZip(
         raise
 
 
+_MUSEFX_PROEQ_PATHS: tuple[Path, ...] = (
+    Path(r"C:\Program Files\Common Files\VST3\MuseFX\ProEQ.vst3"),
+    Path("/Library/Audio/Plug-Ins/VST3/MuseFX/ProEQ.vst3"),
+)
+
+
+def hasInstalledMuseFxEq() -> bool:
+    """Return True when the native MuseFX ProEQ VST3 plugin binary is installed locally."""
+    return any(p.exists() for p in _MUSEFX_PROEQ_PATHS)
+
+
+def buildMuseFxProEqChainEntry(
+    lowShelfDb: float,
+    midGainDb: float,
+    trebleShelfDb: float,
+    chainOrder: int = 0,
+) -> dict[str, Any]:
+    """Build MuseScore 4 `audiosettings.json` `fxChain` entry for MuseFX `ProEQ` (`vst_plugin`, JUCE `VC2!` state)."""
+    lo = float(np.clip(_requireFiniteFloat("lowShelfDb", lowShelfDb), -12.0, 12.0))
+    mi = float(np.clip(_requireFiniteFloat("midGainDb", midGainDb), -12.0, 12.0))
+    hi = float(np.clip(_requireFiniteFloat("trebleShelfDb", trebleShelfDb), -12.0, 12.0))
+    xmlBytes = (
+        f'<Plugin Version="1">'
+        f'<PARAM id="GainLow" value="{lo:.3f}"/>'
+        f'<PARAM id="GainLowMids" value="{0.5 * (lo + mi):.3f}"/>'
+        f'<PARAM id="GainMids" value="{mi:.3f}"/>'
+        f'<PARAM id="GainHigh" value="{hi:.3f}"/>'
+        f"</Plugin>"
+    ).encode("utf-8")
+    blob = b"VC2!" + struct.pack("<I", len(xmlBytes)) + xmlBytes + b"\x00"
+    return {
+        "active": True,
+        "chainOrder": int(chainOrder),
+        "resourceMeta": {
+            "attributes": {"categories": "Fx|EQ"},
+            "hasNativeEditorSupport": True,
+            "id": "ProEQ",
+            "type": "vst_plugin",
+            "vendor": "MuseFX",
+        },
+        "unitConfiguration": {
+            "componentState": base64.b64encode(blob).decode("ascii"),
+        },
+    }
+
+
+def _loadExistingAudioCfg(entries: list[tuple[zipfile.ZipInfo, bytes]], dst: Path) -> dict[str, Any]:
+    for info, data in entries:
+        if info.filename.lower() == "audiosettings.json":
+            try:
+                parsed = json.loads(data.decode("utf-8"), parse_constant=_rejectNonFiniteJson)
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ValueError(f"Corrupt audiosettings.json in {dst}: {exc}") from exc
+            return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def _buildMasterAudioObj(
+    existingAudioCfg: dict[str, Any],
+    mix: VirtualAcousticMixTarget,
+    attachMuseFxEq: bool,
+) -> tuple[dict[str, Any], bool]:
+    masterObj = dict(existingAudioCfg.get("master") or {})
+    masterObj.setdefault("balance", 0.0)
+    masterObj["volumeDb"] = float(mix.masterVolumeDb)
+    rawFx = masterObj.get("fxChain")
+    masterFx = dict(rawFx) if isinstance(rawFx, dict) else {}
+    hasEqTilt = abs(mix.lowShelfDb) >= 0.1 or abs(mix.midGainDb) >= 0.1 or abs(mix.trebleShelfDb) >= 0.1
+    eqAttached = False
+    if attachMuseFxEq and hasEqTilt and hasInstalledMuseFxEq():
+        # shortcut: MS4 4.7.8 headless -j VstAudioClient races & crashes 0xC0000005 on VST3 teardown; upgrade to default True once MS4 CLI fixes sync VST3 init/teardown
+        masterFx["0"] = buildMuseFxProEqChainEntry(mix.lowShelfDb, mix.midGainDb, mix.trebleShelfDb, chainOrder=0)
+        eqAttached = True
+    masterObj["fxChain"] = masterFx
+    return masterObj, eqAttached
+
+
 def adaptMsczVirtualAcoustics(
     msczPath: str | Path,
     graph: CandidateNoteGraph,
@@ -409,6 +488,7 @@ def adaptMsczVirtualAcoustics(
     hallProfile: HallAcousticProfile | None = None,
     mixTarget: VirtualAcousticMixTarget | None = None,
     soundProfile: str = "MuseSounds",
+    attachMuseFxEq: bool = False,
 ) -> MuseScoreAdapterReport:
     """Surgically update `audiosettings.json` inside `.mscz`, preserving MuseSounds patches & deterministic ZIP."""
     dst = Path(msczPath)
@@ -420,25 +500,15 @@ def adaptMsczVirtualAcoustics(
         entries = [(info, zin.read(info.filename)) for info in zin.infolist()]
 
     mscxBytes = _selectRootMscxBytes(entries, dst)
-    existingAudioCfg: dict[str, Any] = {}
-    for info, data in entries:
-        if info.filename.lower() == "audiosettings.json":
-            try:
-                parsed = json.loads(data.decode("utf-8"), parse_constant=_rejectNonFiniteJson)
-            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-                raise ValueError(f"Corrupt audiosettings.json in {dst}: {exc}") from exc
-            if isinstance(parsed, dict):
-                existingAudioCfg = parsed
-            break
-
+    existingAudioCfg = _loadExistingAudioCfg(entries, dst)
     parts = _extractPartsFromMscx(mscxBytes, dst)
     auxList = _buildAuxList(existingAudioCfg, mix)
-    existingTracksByPid: dict[str, dict[str, Any]] = {}
-    if isinstance(existingAudioCfg.get("tracks"), list):
-        for tr in existingAudioCfg["tracks"]:
-            if isinstance(tr, dict) and tr.get("partId") is not None:
-                existingTracksByPid[str(tr["partId"])] = tr
-
+    rawTracks = existingAudioCfg.get("tracks")
+    existingTracksByPid = {
+        str(tr["partId"]): tr
+        for tr in (rawTracks if isinstance(rawTracks, list) else ())
+        if isinstance(tr, dict) and tr.get("partId") is not None
+    }
     isGrandPiano = {s.id for s in preset.instruments} == {"piano_rh", "piano_lh"}
     tracksList = [
         _buildMergedTrackEntry(
@@ -447,30 +517,15 @@ def adaptMsczVirtualAcoustics(
         )
         for pid, instId, tname in parts
     ]
-
-    masterObj = dict(existingAudioCfg.get("master") or {})
-    masterObj.setdefault("balance", 0.0)
-    masterObj["volumeDb"] = float(mix.masterVolumeDb)
-    masterObj.setdefault("fxChain", {})
-
-    newAudioCfg = dict(existingAudioCfg)
-    newAudioCfg["activeSoundProfile"] = soundProfile
-    newAudioCfg["aux"] = auxList
-    newAudioCfg["master"] = masterObj
-    newAudioCfg["tracks"] = tracksList
-    newAudioBytes = (json.dumps(newAudioCfg, indent=4, allow_nan=False) + "\n").encode("utf-8")
-
-    _atomicWriteAdaptedZip(dst, entries, newAudioBytes)
-
+    masterObj, eqAttached = _buildMasterAudioObj(existingAudioCfg, mix, attachMuseFxEq)
+    newAudioCfg = {
+        **existingAudioCfg, "activeSoundProfile": soundProfile,
+        "aux": auxList, "master": masterObj, "tracks": tracksList,
+    }
+    _atomicWriteAdaptedZip(dst, entries, (json.dumps(newAudioCfg, indent=4, allow_nan=False) + "\n").encode("utf-8"))
     return MuseScoreAdapterReport(
-        msczPath=dst,
-        partsConfigured=len(tracksList),
-        activeSoundProfile=soundProfile,
-        reverbAuxSend=mix.reverbAuxSend,
-        reverbAuxReturnDb=mix.reverbAuxReturnDb,
-        masterVolumeDb=mix.masterVolumeDb,
-        lowShelfDb=mix.lowShelfDb,
-        midGainDb=mix.midGainDb,
-        trebleShelfDb=mix.trebleShelfDb,
-        musefxEqAttached=False,
+        msczPath=dst, partsConfigured=len(tracksList), activeSoundProfile=soundProfile,
+        reverbAuxSend=mix.reverbAuxSend, reverbAuxReturnDb=mix.reverbAuxReturnDb,
+        masterVolumeDb=mix.masterVolumeDb, lowShelfDb=mix.lowShelfDb, midGainDb=mix.midGainDb,
+        trebleShelfDb=mix.trebleShelfDb, musefxEqAttached=eqAttached,
     )

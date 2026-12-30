@@ -121,13 +121,18 @@ def _buildBeatIndexedMap(
     return out
 
 
-def _isHiddenTempoContradiction(label: str, mIdx: int, hiddenTempoByM: dict[int, dict[int, float]] | None) -> bool:
-    if not hiddenTempoByM:
-        return False
+def _classifyTempoWordDir(label: str) -> int:
     low = label.strip().lower()
-    isAcc = low.startswith("accel") or low == "stringendo"
-    isRit = low.startswith("rit") or low.startswith("rall") or low in ("allargando", "morendo")
-    if not (isAcc or isRit):
+    if low.startswith("accel") or low == "stringendo":
+        return 1
+    if low.startswith("rit") or low.startswith("rall") or low in ("allargando", "morendo"):
+        return -1
+    return 0
+
+
+def _isHiddenTempoContradiction(label: str, mIdx: int, hiddenTempoByM: dict[int, dict[int, float]] | None) -> bool:
+    tDir = _classifyTempoWordDir(label)
+    if not hiddenTempoByM or tDir == 0:
         return False
     curMap = hiddenTempoByM.get(mIdx)
     if not curMap:
@@ -136,11 +141,11 @@ def _isHiddenTempoContradiction(label: str, mIdx: int, hiddenTempoByM: dict[int,
     curMean = sum(curVals) / float(len(curVals))
     nxtMap = hiddenTempoByM.get(mIdx + 1)
     nxtMean = (sum(nxtMap.values()) / float(len(nxtMap))) if nxtMap else curVals[-1]
-    intraSlope = curVals[-1] - curVals[0]
-    crossSlope = nxtMean - curMean
-    if isAcc:
-        return crossSlope < -2.0 or (intraSlope < -4.0 and crossSlope <= 0.0)
-    return crossSlope > 2.0 or (intraSlope > 4.0 and crossSlope >= 0.0)
+    intra = float(tDir) * (curVals[-1] - curVals[0])
+    cross = float(tDir) * (nxtMean - curMean)
+    if intra > 2.0:
+        return False
+    return intra < -2.0 or (intra <= 1.0 and cross < -2.0)
 
 
 def _filterContradictoryTempoWords(

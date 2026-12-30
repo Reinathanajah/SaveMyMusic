@@ -41,7 +41,7 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `3` module(s) (`FormAnalyzer.py, KeyDetector.py, NeuralKeyPrior.py`)
-- **Graphify Community Membership**: `Community 50`, `Community 51`, `Community 75`, `Community 89`, `Community 98`, `Community 109`
+- **Graphify Community Membership**: `Community 50`, `Community 51`, `Community 75`, `Community 98`, `Community 109`
 - **Live AST Footprint**: `66` Graphify symbol nodes, `627` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

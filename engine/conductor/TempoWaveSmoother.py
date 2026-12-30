@@ -322,8 +322,11 @@ def _stepInverseBeatDynamics(
         loB, hiB = _printedRankBoundsForBeat(k, bpb, printedBarDyns, levels, maxDelta=1, downbeatBeatIndices=downbeatBeatIndices)
         anchorIdx = _printedBarAnchorIdx(k, bpb, printedBarDyns, levels, downbeatBeatIndices)
         if anchorIdx is not None:
+            changed = (not seenActive) or (anchorIdx != curIdx)
             transitions += int(seenActive and anchorIdx != curIdx)
-            curIdx, lastChgBeat, seenActive = anchorIdx, k, True
+            if changed:
+                lastChgBeat = k
+            curIdx, seenActive = anchorIdx, True
             beatDyns.append(levels[curIdx])
             continue
         if not hasNotes[k]:

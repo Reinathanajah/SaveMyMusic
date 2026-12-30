@@ -11,6 +11,7 @@ from engine.export.DurationDecomposer import (
 from engine.export.EngravingLayoutPass import (
     emitMidBarClefsUpTo, isRestCoveredBySecondary, reducePedalActionsAtDiv as _reducePedalActionsAtDiv,
     resolveChordArticulation, resolveChunkSlurFlags, resolveMultiVoiceStemAndSlur, resolveTokenTupletStyle,
+    syncChunkSlurState,
 )
 from engine.export.HarmonicPitchSpeller import spellMeasurePlan
 from engine.export.NoteXMLBuilder import (
@@ -264,19 +265,10 @@ def _emitWedgeAndDynGroup(
 
 def _collectEmptyMeasureCutDivs(ctx: _MeasureEmitContext) -> list[int]:
     cuts = {d for m in (ctx.oEvts, ctx.hdEvts, ctx.wStarts, ctx.wStops) for d in m if 0 < d < ctx.measureDivs}
-    if len(set(ctx.tEvts.values())) > 1:
-        cuts.update(d for d in ctx.tEvts if 0 < d < ctx.measureDivs)
     return sorted(cuts)
 
 
 def _emitOffsetEmptyCut(ctx: _MeasureEmitContext, cutDiv: int) -> None:
-    if cutDiv in ctx.tEvts:
-        effBpm = computeTokenEffectiveTempo(cutDiv, ctx.divisions, ctx.tEvts, ctx.divisions, ctx.fallbackMeasureBpm, False, ctx.fermataStretch)
-        prevBpm = ctx.lastSoundTempo[0] if ctx.lastSoundTempo is not None else None
-        if prevBpm is None or abs(effBpm - prevBpm) >= 0.20:
-            _appendHiddenTempoDirection(ctx.measureEl, effBpm, staffNum=ctx.staffNum, offsetDivs=cutDiv)
-            if ctx.lastSoundTempo is not None:
-                ctx.lastSoundTempo[0] = effBpm
     if cutDiv in ctx.oEvts and cutDiv not in ctx.usedODivs:
         for act in ctx.oEvts[cutDiv]:
             _appendOctaveShiftDirection(ctx.measureEl, act, staffNum=ctx.staffNum, openOctaveByStaff=ctx.openOctaveByStaff, offsetDivs=cutDiv)
@@ -287,7 +279,7 @@ def _emitOffsetEmptyCut(ctx: _MeasureEmitContext, cutDiv: int) -> None:
 def _emitEmptyVoiceMeasure(ctx: _MeasureEmitContext) -> None:
     if ctx.slurState is not None and ctx.slurState[0]:
         ctx.slurState[0] = False
-    ctx.emitTokenTempo(0, 0, ctx.measureDivs, isFerm=ctx.fermataEnd)
+    ctx.emitTokenTempo(0, 0, ctx.measureDivs, isFerm=ctx.fermataEnd, isRest=True)
     ctx.emitInlineDirectionsUpTo(0)
     _emitWedgeAndDynGroup(ctx, 0, ctx.collectChronologicalWedgesUpTo(0, collectStarts=True), None)
     for cutDiv in _collectEmptyMeasureCutDivs(ctx):
@@ -412,6 +404,7 @@ def _buildVoicePlan(ctx: _MeasureEmitContext, events: list[_MeasureEvent]) -> tu
             emittedTokens.append(BeamableToken(cursor, cDivs, cType, isRest=False, breakBefore=(cursor in ctx.midBarClefs)))
             plan.append((False, cursor, cDivs, cType, cDots, isTrip, tNorm, emitDyn if cIdx == 0 else None, wEvents, [], specs))
             cursor += cDivs
+        syncChunkSlurState(ctx.slurState, slStart, slStop, plan, len(chunks))
         idx = j
 
     if cursor < ctx.measureDivs:

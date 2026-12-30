@@ -18,8 +18,8 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `1` module(s) (`SphereManifold.py`)
-- **Graphify Community Membership**: `Community 37`, `Community 106`, `Community 112`, `Community 119`
-- **Live AST Footprint**: `19` Graphify symbol nodes, `232` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 52`, `Community 106`, `Community 112`, `Community 119`
+- **Live AST Footprint**: `19` Graphify symbol nodes, `236` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -27,7 +27,7 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_conductor_GlobalController_py["GlobalController.py (11)"]
-    UP_engine_export_MuseScoreAdapter_py["MuseScoreAdapter.py (7)"]
+    UP_engine_export_MuseScoreAdapter_py["MuseScoreAdapter.py (8)"]
     UP_engine_PipelineRefinement_py["PipelineRefinement.py (6)"]
     UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (5)"]
     UP_engine_export_AcousticLayer_py["AcousticLayer.py (5)"]
@@ -59,7 +59,7 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/conductor/GlobalController.py` | `11` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
-| `engine/export/MuseScoreAdapter.py` | `7` | [53-Virtual-Acoustic-Layer-And-MuseScore-Adapter](53-Virtual-Acoustic-Layer-And-MuseScore-Adapter.md) |
+| `engine/export/MuseScoreAdapter.py` | `8` | [53-Virtual-Acoustic-Layer-And-MuseScore-Adapter](53-Virtual-Acoustic-Layer-And-MuseScore-Adapter.md) |
 | `engine/PipelineRefinement.py` | `6` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineRMSExport.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/export/AcousticLayer.py` | `5` | [53-Virtual-Acoustic-Layer-And-MuseScore-Adapter](53-Virtual-Acoustic-Layer-And-MuseScore-Adapter.md) |
@@ -81,6 +81,7 @@ flowchart LR
 | `tests/test_sphere_manifold_unit.py` | `27` |
 | `tests/test_global_controller_unit.py` | `3` |
 | `tests/test_musescore_adapter_unit.py` | `3` |
+| `tests/test_w4d2_05_dynamics_mscx_and_ms4.py` | `3` |
 | `tests/test_w4d_core_remediation.py` | `3` |
 | `tests/test_gauss_newton_unit.py` | `2` |
 | `tests/test_synthesis_lazy_exports.py` | `2` |
@@ -89,7 +90,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/SphereManifold.py` | `engine.synthesis.SphereManifold` | `541` | `15` | `C112` | `232` | `6` | `3` | `1` / `14` |
+| `engine/synthesis/SphereManifold.py` | `engine.synthesis.SphereManifold` | `541` | `15` | `C112` | `236` | `6` | `3` | `1` / `14` |
 
 ### `engine/synthesis/SphereManifold.py`
 

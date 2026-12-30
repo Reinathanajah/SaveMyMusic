@@ -87,11 +87,11 @@ def test_t1_b2_multivoice_fermata_segment_tempo_and_audio_flow_anti_goodhart() -
 
     liveDyn, bts = _synthBeats(pitches, [0.5] * 16, gains, sr=sr)
     synFlat, _ = _synthBeats(pitches, [0.5] * 16, [-20.0] * 16, sr=sr)
-    repFlat = evaluateAudioFlowPolar(liveDyn, synFlat, [120.0] * 16, beatsPerBar=4, sampleRate=sr, liveBeatTimesSec=bts, synBeatTimesSec=bts, applyHallMatch=False)
+    repFlat = evaluateAudioFlowPolar(liveDyn, synFlat, [120.0] * 16, beatsPerBar=4, sampleRate=sr, liveBeatTimesSec=bts, applyHallMatch=False)
     assert repFlat.loudnessAxisScore < 0.55, f"Flat DR synth scored too high on loudnessAxisScore: {repFlat}"
 
     synQuiet = (liveDyn * (10.0 ** (-28.0 / 20.0))).astype(np.float32)
-    repQuiet = evaluateAudioFlowPolar(liveDyn, synQuiet, [120.0] * 16, beatsPerBar=4, sampleRate=sr, liveBeatTimesSec=bts, synBeatTimesSec=bts, applyHallMatch=False)
+    repQuiet = evaluateAudioFlowPolar(liveDyn, synQuiet, [120.0] * 16, beatsPerBar=4, sampleRate=sr, liveBeatTimesSec=bts, applyHallMatch=False)
     assert repQuiet.contaminatedBeats == 0, f"Quiet harmonic solo piano falsely flagged as applause: {repQuiet}"
 
 

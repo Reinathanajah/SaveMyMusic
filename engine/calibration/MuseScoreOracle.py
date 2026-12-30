@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import math
+import os
 import subprocess
 import tempfile
+import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
@@ -109,6 +113,81 @@ def _expandSemitoneTemplates(
     return out
 
 
+_MS4_BATCH_CHUNK_MAX: int = 12
+_MS4_LOCK_POLL_SEC: float = 0.05
+
+
+@contextlib.contextmanager
+def _musescoreProcessLock(timeoutSec: float = 600.0) -> Iterator[None]:
+    """Serialize `MuseScore4.exe` launches across OS processes to prevent Windows Qt single-instance IPC contention."""
+    lockPath = Path(tempfile.gettempdir()) / "smm_ms4.lock"
+    lockPath.parent.mkdir(parents=True, exist_ok=True)
+    fh = lockPath.open("a+b")
+    acquired = False
+    deadline = time.monotonic() + max(5.0, float(timeoutSec))
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            fh.seek(0)
+            if fh.tell() == 0 and lockPath.stat().st_size == 0:
+                fh.write(b"0")
+                fh.flush()
+            while True:
+                fh.seek(0)
+                try:
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                    acquired = True
+                    break
+                except OSError as exc:
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError(f"Timed out waiting for MuseScore4 lockfile {lockPath}") from exc
+                    time.sleep(_MS4_LOCK_POLL_SEC)
+        else:
+            import fcntl
+
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            acquired = True
+        yield
+    finally:
+        if acquired:
+            if os.name == "nt":
+                import msvcrt
+
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        fh.close()
+
+
+def _partitionMusescoreBatch(
+    resolvedPairs: list[tuple[Path, Path, Path]],
+    maxChunkSize: int = _MS4_BATCH_CHUNK_MAX,
+) -> list[list[tuple[Path, Path, Path]]]:
+    """Split batch jobs so `.png` never mixes with non-`.png`, no input repeats per chunk, and chunk size <= maxChunkSize."""
+    cap = max(1, int(maxChunkSize))
+    groups = [
+        [p for p in resolvedPairs if p[1].suffix.lower() == ".png"],
+        [p for p in resolvedPairs if p[1].suffix.lower() != ".png"],
+    ]
+    chunks: list[list[tuple[Path, Path, Path]]] = []
+    for grp in groups:
+        cur: list[tuple[Path, Path, Path]] = []
+        seenSrc: set[Path] = set()
+        for item in grp:
+            if item[0] in seenSrc or len(cur) >= cap:
+                chunks.append(cur)
+                cur, seenSrc = [], set()
+            cur.append(item)
+            seenSrc.add(item[0])
+        if cur:
+            chunks.append(cur)
+    return chunks
+
+
 def _renderProbeJobs(
     jobList: list[tuple[Path, Path]],
     maxPitches: int,
@@ -116,32 +195,10 @@ def _renderProbeJobs(
     timeoutSec: int = DEFAULT_MS4_BATCH_TIMEOUT_SEC,
 ) -> None:
     tSec = _validateTimeoutSec(timeoutSec)
-    if len(jobList) >= 2 and maxPitches >= 40:
-        resolvedJobs = [(Path(x).resolve(), Path(w).resolve()) for x, w in jobList]
-        for xmlRes, _ in resolvedJobs:
-            if not xmlRes.is_file():
-                raise FileNotFoundError(f"Calibration probe MusicXML not found: {xmlRes}")
-        for xmlRes, wavRes in resolvedJobs:
-            wavRes.parent.mkdir(parents=True, exist_ok=True)
-            if wavRes.is_file():
-                wavRes.unlink()
-            try:
-                res = subprocess.run(
-                    [str(mscore), "-o", str(wavRes), str(xmlRes)],
-                    capture_output=True, text=True, timeout=tSec, check=False,
-                )
-            except subprocess.TimeoutExpired as exc:
-                raise RuntimeError(f"MuseScore 4 probe render timed out after {tSec:.0f}s for '{xmlRes.name}'") from exc
-            if res.returncode != 0:
-                raise RuntimeError(
-                    f"MuseScore 4 failed rendering calibration probe '{xmlRes.name}' (rc={res.returncode}): "
-                    f"{res.stderr.strip() or res.stdout.strip()}"
-                )
-            err = _validateRenderedOutput(wavRes)
-            if err is not None:
-                raise RuntimeError(f"MuseScore 4 produced invalid probe WAV for '{xmlRes.name}': {err}")
-    else:
-        runMusescoreBatch(jobList, musescorePath=mscore, timeoutSec=max(int(tSec), 600))
+    chunkSize = 6 if maxPitches >= 40 else _MS4_BATCH_CHUNK_MAX
+    batchTimeout = max(int(tSec), 600)
+    for start in range(0, len(jobList), chunkSize):
+        runMusescoreBatch(jobList[start : start + chunkSize], musescorePath=mscore, timeoutSec=batchTimeout)
 
 
 def _measureAndStoreTuning(
@@ -175,6 +232,29 @@ def _measureAndStoreTuning(
     return synTuningBins
 
 
+def _runSingleMusescoreChunk(
+    mscore: Path,
+    chunk: list[tuple[Path, Path, Path]],
+    batchJson: Path,
+    tSec: float,
+) -> None:
+    payload = [{"in": str(s), "out": str(d)} for s, d, _ in chunk]
+    batchJson.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    try:
+        res = subprocess.run(
+            [str(mscore), "-j", str(batchJson)], capture_output=True, text=True, timeout=tSec, check=False
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"MuseScore 4 batch timed out after {tSec:.0f}s") from exc
+    if res.returncode != 0:
+        raise RuntimeError(
+            f"MuseScore 4 batch failed (rc={res.returncode}): {res.stderr.strip() or res.stdout.strip()}"
+        )
+    invalid = [err for _, _, origP in chunk if (err := _validateRenderedOutput(origP)) is not None]
+    if invalid:
+        raise RuntimeError(f"MuseScore 4 batch produced invalid outputs: {'; '.join(invalid)}")
+
+
 def runMusescoreBatch(
     jobs: list[tuple[Path, Path]],
     musescorePath: Path | None = None,
@@ -186,7 +266,6 @@ def runMusescoreBatch(
     tSec = _validateTimeoutSec(timeoutSec)
     mscore = resolveMusescorePath(musescorePath)
 
-    # Pass 1: validate ALL inputs before creating any directory or unlinking any existing output
     resolvedPairs: list[tuple[Path, Path, Path]] = []
     for src, dst in jobs:
         srcRes = Path(src).resolve()
@@ -197,32 +276,17 @@ def runMusescoreBatch(
             raise IsADirectoryError(f"MuseScore 4 batch output is a directory: {dstRes}")
         resolvedPairs.append((srcRes, dstRes, dst))
 
-    # Pass 2: prepare output destinations and build batch payload
-    payload = []
     outputs: list[Path] = []
-    for srcRes, dstRes, origDst in resolvedPairs:
+    for _, dstRes, origDst in resolvedPairs:
         dstRes.parent.mkdir(parents=True, exist_ok=True)
         if dstRes.is_file():
             dstRes.unlink()
-        payload.append({"in": str(srcRes), "out": str(dstRes)})
         outputs.append(origDst)
 
-    with tempfile.TemporaryDirectory(prefix="smm_ms4_batch_") as tmpdir:
-        batchJson = Path(tmpdir) / "batch.json"
-        batchJson.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        try:
-            res = subprocess.run(
-                [str(mscore), "-j", str(batchJson)], capture_output=True, text=True, timeout=tSec, check=False
-            )
-        except subprocess.TimeoutExpired as exc:
-            raise RuntimeError(f"MuseScore 4 batch timed out after {tSec:.0f}s") from exc
-        if res.returncode != 0:
-            raise RuntimeError(
-                f"MuseScore 4 batch failed (rc={res.returncode}): {res.stderr.strip() or res.stdout.strip()}"
-            )
-        invalid = [err for p in outputs if (err := _validateRenderedOutput(p)) is not None]
-        if invalid:
-            raise RuntimeError(f"MuseScore 4 batch produced invalid outputs: {'; '.join(invalid)}")
+    chunks = _partitionMusescoreBatch(resolvedPairs, maxChunkSize=_MS4_BATCH_CHUNK_MAX)
+    with _musescoreProcessLock(timeoutSec=tSec), tempfile.TemporaryDirectory(prefix="smm_ms4_batch_") as tmpdir:
+        for cIdx, chunk in enumerate(chunks):
+            _runSingleMusescoreChunk(mscore, chunk, Path(tmpdir) / f"batch_{cIdx:02d}.json", tSec)
     return outputs
 
 
@@ -243,12 +307,13 @@ def convertMusicxmlToMscz(
     dst.parent.mkdir(parents=True, exist_ok=True)
     if dst.is_file():
         dst.unlink()
-    try:
-        res = subprocess.run(
-            [str(mscore), "-o", str(dst), str(src)], capture_output=True, text=True, timeout=tSec, check=False
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise RuntimeError(f"MuseScore 4 conversion timed out after {tSec:.0f}s for '{src}'") from exc
+    with _musescoreProcessLock(timeoutSec=tSec):
+        try:
+            res = subprocess.run(
+                [str(mscore), "-o", str(dst), str(src)], capture_output=True, text=True, timeout=tSec, check=False
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f"MuseScore 4 conversion timed out after {tSec:.0f}s for '{src}'") from exc
     if res.returncode != 0:
         raise RuntimeError(
             f"MuseScore 4 failed converting '{src}' to '{dst}' (rc={res.returncode}): "

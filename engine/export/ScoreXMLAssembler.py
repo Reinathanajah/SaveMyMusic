@@ -10,7 +10,7 @@ from engine.export.EngravingLayoutPass import (
 )
 from engine.export.HarmonicPitchSpeller import reconcileSpellingFifths
 from engine.export.MeasureXMLEmitter import _emitVoiceMeasure
-from engine.export.NoteXMLBuilder import _appendBarlineElements, _appendFormDirection, _appendTempoWordDirection
+from engine.export.NoteXMLBuilder import _appendBarlineElements, _appendFormDirection, _appendTempoWordDirection, reconcilePartSlurs
 from engine.export.OctaveShiftPlanner import closeOpenSpannersForCadenza
 from engine.export.OrnamentXMLBuilder import appendDivisionsChange, computeCadenzaMeasureDivScale, emitCadenzaMeasureVoice
 from engine.export.ScoreMapBuilder import (  # noqa: F401
@@ -276,6 +276,7 @@ def _writeGrandStaffPiano(
                 activeWedgeRhHid=activeWedgeRhHid, activeWedgeLhHid=activeWedgeLhHid,
             )
         _appendBarlineElements(mEl, mForms, location="right")
+    reconcilePartSlurs(partEl)
 
 
 def _scaleEventsForCadenza(evts: list[_MeasureEvent], divScale: int) -> list[_MeasureEvent]:
@@ -297,7 +298,8 @@ def _emitGrandStaffCadenzaVoices(
     activeWedgeRhHid: list[bool | None] | None = None, activeWedgeLhHid: list[bool | None] | None = None,
     openOctaveByStaff: dict[int | None, tuple[str, int]] | None = None,
 ) -> tuple[tuple[str, str], tuple[str, str]]:
-    closeOpenSpannersForCadenza(mEl, openOctaveByStaff, activeWedgeRh, activeWedgeLh, activeWedgeRhHid, activeWedgeLhHid)
+    cadStaves = ({1} if rhCad is not None else set()) | ({2} if lhCad is not None else set())
+    closeOpenSpannersForCadenza(mEl, openOctaveByStaff, activeWedgeRh, activeWedgeLh, activeWedgeRhHid, activeWedgeLhHid, cadenzaStaves=cadStaves)
     locFifths, locMode = locKey
     cadDivs = smaps.divisions * divScale
     endRh, endLh = rhClef, lhClef
@@ -316,7 +318,8 @@ def _emitGrandStaffCadenzaVoices(
             timeSigDen=graph.timeSigDen, divisions=cadDivs, staffNum=1,
             keyFifths=locFifths, keyMode=locMode, scoreKeyFifths=scoreKeyFifths, dynState=dynState, emitDynamics=True,
             tempoChangeEvent=smaps.tempoChangeByMeasure.get(mIdx), lastSoundTempo=lastSoundTempo,
-            softDnaSummary=graph.softDnaSummary,
+            octaveEvents=_scaleDirMapForCadenza(smaps.octaveMap.get(("piano_rh", mIdx)), divScale),
+            openOctaveByStaff=openOctaveByStaff, softDnaSummary=graph.softDnaSummary,
         )
     _appendBackup(mEl, smaps.measureDivs * divScale)
     if lhCad is not None:
@@ -334,8 +337,9 @@ def _emitGrandStaffCadenzaVoices(
             timeSigDen=graph.timeSigDen, divisions=cadDivs, staffNum=2,
             keyFifths=locFifths, keyMode=locMode, scoreKeyFifths=scoreKeyFifths, emitDynamics=False,
             pedalEvents=_scaleDirMapForCadenza(smaps.pedalMapByMeasure.get(mIdx), divScale),
+            octaveEvents=_scaleDirMapForCadenza(smaps.octaveMap.get(("piano_lh", mIdx)), divScale),
             unaCordaEvents=_scaleDirMapForCadenza(smaps.unaCordaMapByMeasure.get(mIdx), divScale),
-            softDnaSummary=graph.softDnaSummary,
+            openOctaveByStaff=openOctaveByStaff, softDnaSummary=graph.softDnaSummary,
         )
     return endRh, endLh
 
@@ -542,3 +546,4 @@ def _writeSingleEnsemblePart(
             multiVoiceOverlaps=partMvOverlaps,
         )
         _appendBarlineElements(mEl, mForms, location="right")
+    reconcilePartSlurs(partEl)

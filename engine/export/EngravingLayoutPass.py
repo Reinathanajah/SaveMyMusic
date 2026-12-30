@@ -1,17 +1,12 @@
 from __future__ import annotations
 
-import math
 import xml.etree.ElementTree as ET
 
+from engine.coupled.DomainFusionContract import computeDnaTrustWeight
 from engine.export.DurationDecomposer import _MeasureEvent
 from engine.export.MscxLayoutPatcher import (  # noqa: F401
-    _applyMsczEntryPatches,
-    _copyZipInfoDet,
-    _extractXmlTupletMeta,
-    _patchMscxHairpinDynamics,
-    _patchMscxTuplets,
-    _patchStyleTag,
-    patchMsczLayoutStyle,
+    _applyMsczEntryPatches, _copyZipInfoDet, _extractXmlTupletMeta,
+    _patchMscxHairpinDynamics, _patchMscxTuplets, _patchStyleTag, patchMsczLayoutStyle,
 )
 from engine.Schema import CandidateNoteGraph
 
@@ -26,15 +21,15 @@ _MIN_PERSISTENT_KEY_BARS: int = 8
 _OOD_ALPHA_FLOOR: float = 0.15
 
 
-def _dnaEffectiveChromaticTolerance(softDnaSummary: object | None) -> float:
+def _dnaEffectiveChromaticTolerance(softDnaSummary: object | None, totalMeasures: int = 16) -> float:
     if softDnaSummary is None:
         return 0.0
     alphaBar = float(getattr(softDnaSummary, "alphaBar", 0.0) or 0.0)
-    if alphaBar < _OOD_ALPHA_FLOOR:
+    w3 = computeDnaTrustWeight(alphaBar, nBars=max(1, int(totalMeasures)))
+    if w3 <= 0.0:
         return 0.0
     rawCt = float(getattr(softDnaSummary, "chromaticTolerance", 0.35) or 0.35)
-    effAlpha = math.tanh(min(1.0, max(0.0, alphaBar)) / _OOD_ALPHA_FLOOR)
-    return round(min(1.0, max(0.0, 0.35 + effAlpha * (rawCt - 0.35))), 4)
+    return round(min(1.0, max(0.0, 0.35 + w3 * (rawCt - 0.35))), 4)
 
 
 def _requiredKeyRunBars(
@@ -42,7 +37,7 @@ def _requiredKeyRunBars(
 ) -> int:
     dFifths = abs(candFifths - curFifths)
     if dnaCt >= 0.45 and dFifths == 1 and candFifths != globalFifths and runEnd < totalMeasures:
-        return max(minRun, int(round((0.20 + 0.70 * dnaCt) * float(totalMeasures))))
+        return min(16, max(minRun, int(round(10.0 + 10.0 * dnaCt))))
     if dFifths >= 4 and candFifths != globalFifths and runEnd < totalMeasures:
         return max(minRun, minRun + 2 * (dFifths - 2))
     return minRun
@@ -105,11 +100,8 @@ def _resolveOpeningPrintedKey(
 
 
 def computePrintedKeyChanges(
-    barLocalKeys: dict[int, tuple[int, str]],
-    totalMeasures: int,
-    globalKey: tuple[int, str],
-    ctEff: float = 0.0,
-    softDnaSummary: object | None = None,
+    barLocalKeys: dict[int, tuple[int, str]], totalMeasures: int, globalKey: tuple[int, str],
+    ctEff: float = 0.0, softDnaSummary: object | None = None,
 ) -> dict[int, tuple[int, str]]:
     if totalMeasures <= 0:
         return {}
@@ -119,17 +111,12 @@ def computePrintedKeyChanges(
         if m in barLocalKeys:
             curLocal = barLocalKeys[m]
         seq.append(curLocal)
-
-    dnaCt = _dnaEffectiveChromaticTolerance(softDnaSummary)
+    dnaCt = _dnaEffectiveChromaticTolerance(softDnaSummary, totalMeasures=totalMeasures)
     effCt = max(float(ctEff), dnaCt)
-    minRun = 1 if totalMeasures < _MIN_PERSISTENT_KEY_BARS else max(
-        _MIN_PERSISTENT_KEY_BARS,
-        int(round(8.0 + 4.0 * max(0.0, min(1.0, effCt)))),
-    )
+    minRun = 1 if totalMeasures < _MIN_PERSISTENT_KEY_BARS else max(_MIN_PERSISTENT_KEY_BARS, int(round(8.0 + 4.0 * max(0.0, min(1.0, effCt)))))
     startKey = _resolveOpeningPrintedKey(seq, totalMeasures, globalKey, minRun, dnaCt)
     printed: dict[int, tuple[int, str]] = {1: startKey}
-    curFifths = startKey[0]
-    mIdx = 1
+    curFifths, mIdx = startKey[0], 1
     while mIdx < totalMeasures:
         candFifths, candMode = seq[mIdx]
         if candFifths == curFifths:
@@ -282,18 +269,9 @@ def _planSingleStaffBarClefs(
 def planGrandStaffBarClefs(
     buckets: dict[tuple[str, int, int], list[_MeasureEvent]], totalMeasures: int,
 ) -> tuple[dict[int, tuple[str, str]], dict[int, tuple[str, str]]]:
-    rhByBar = [
-        [e for v in (1, 2, 3, 4) for e in buckets.get(("piano_rh", v, m), ())]
-        for m in range(totalMeasures)
-    ]
-    lhByBar = [
-        [e for v in (1, 2, 3, 4) for e in buckets.get(("piano_lh", v, m), ())]
-        for m in range(totalMeasures)
-    ]
-    return (
-        _planSingleStaffBarClefs(rhByBar, ("G", "2"), isRh=True),
-        _planSingleStaffBarClefs(lhByBar, ("F", "4"), isRh=False),
-    )
+    rhByBar = [[e for v in (1, 2, 3, 4) for e in buckets.get(("piano_rh", v, m), ())] for m in range(totalMeasures)]
+    lhByBar = [[e for v in (1, 2, 3, 4) for e in buckets.get(("piano_lh", v, m), ())] for m in range(totalMeasures)]
+    return _planSingleStaffBarClefs(rhByBar, ("G", "2"), isRh=True), _planSingleStaffBarClefs(lhByBar, ("F", "4"), isRh=False)
 
 
 def _beatNeedsClefSwitch(pitches: list[int], curClef: tuple[str, str]) -> tuple[str, str] | None:
@@ -539,6 +517,21 @@ def resolveChunkSlurFlags(
     slStart = slurStartFlag and (isLast if nChunks > 1 else isFirst) and (not tsStart)
     slStop = slurStopFlag and isLast and (not (tsStop and nChunks == 1 and tsStart))
     return slStart, slStop
+
+
+def syncChunkSlurState(
+    slurState: list[bool] | None, slStart: bool, slStop: bool, plan: list[tuple], nEmitted: int,
+) -> None:
+    """Keep `slurState` strictly coherent when tied-chunk suppression skips `<slur start|stop>`."""
+    if slurState is None or nEmitted <= 0:
+        return
+    tail = plan[-nEmitted:]
+    emStart = any(bool(tok[10] and tok[10][0][5]) for tok in tail)
+    emStop = any(bool(tok[10] and tok[10][0][6]) for tok in tail)
+    if slStart and not emStart:
+        slurState[0] = False
+    elif slStop and not emStop:
+        slurState[0] = True
 
 
 def resolveMultiVoiceStemAndSlur(

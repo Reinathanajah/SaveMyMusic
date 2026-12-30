@@ -33,7 +33,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `1` module(s) (`GaussNewtonSolver.py`)
-- **Graphify Community Membership**: `Community 10`, `Community 54`, `Community 106`
+- **Graphify Community Membership**: `Community 10`
 - **Live AST Footprint**: `19` Graphify symbol nodes, `189` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -96,7 +96,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/GaussNewtonSolver.py` | `engine.spectral.GaussNewtonSolver` | `405` | `11` | `C106` | `189` | `1` | `0` | `2` / `15` |
+| `engine/spectral/GaussNewtonSolver.py` | `engine.spectral.GaussNewtonSolver` | `405` | `11` | `C10` | `189` | `1` | `0` | `2` / `15` |
 
 ### `engine/spectral/GaussNewtonSolver.py`
 

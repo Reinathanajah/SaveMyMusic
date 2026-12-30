@@ -28,7 +28,7 @@ from engine.export.MusicXMLWriter import BatchExportSpec, exportCandidateGraph, 
 from engine.export.ResidualHeatmap import exportResidualHeatmap
 from engine.ingress.CodecProfile import CodecProfile
 from engine.ingress.FFmpegLoader import decodeAudio
-from engine.ingress.HallReverb import HallAcousticProfile
+from engine.ingress.HallReverb import HallAcousticProfile, applyHallConvolution
 from engine.Schema import (
     CandidateNoteGraph,
     InstrumentationPreset,
@@ -99,6 +99,16 @@ def shouldRunClosedLoopRms(
     )
 
 
+def _applyOptionalHallMatch(
+    synY: np.ndarray,
+    hallProfile: HallAcousticProfile | None,
+    sr: int,
+) -> np.ndarray:
+    if hallProfile is not None and hallProfile.rt60Sec >= 0.15 and hallProfile.wetDryRatio > 1e-4:
+        return applyHallConvolution(synY, hallProfile, sampleRate=sr)
+    return synY
+
+
 def _renderAndMeasureDryWav(
     graph: CandidateNoteGraph,
     preset: InstrumentationPreset,
@@ -110,6 +120,7 @@ def _renderAndMeasureDryWav(
     beatsPerBar: int,
     cfg: EngineConfig,
     writeXml: bool = True,
+    hallProfile: HallAcousticProfile | None = None,
 ) -> tuple[np.ndarray, dict[str, float]]:
     if writeXml:
         exportCandidateGraph(
@@ -127,6 +138,7 @@ def _renderAndMeasureDryWav(
             f"MuseScore4 batch did not produce a valid WAV (> {_MIN_VALID_WAV_BYTES} bytes) at {wavPath}"
         )
     synY, _ = decodeAudio(wavPath, sampleRate=sr, ffmpegPath=cfg.ffmpegPath)
+    synY = _applyOptionalHallMatch(synY, hallProfile, sr)
     metrics = evaluateDryWavEnvelopeMetrics(
         liveAudio=liveAudio,
         synAudio=synY,
@@ -174,6 +186,7 @@ def _runPolishPasses(
     beatsPerBar: int,
     title: str,
     cfg: EngineConfig,
+    hallProfile: HallAcousticProfile | None = None,
 ) -> tuple[CandidateNoteGraph, int]:
     extraIters = 0
     for pIdx, (pDamp, pDead, pHyst, pSig, maeTrigger) in enumerate(_POLISH_PASS_SCHEDULE, start=3):
@@ -206,6 +219,7 @@ def _runPolishPasses(
             sr=sr,
             beatsPerBar=beatsPerBar,
             cfg=cfg,
+            hallProfile=hallProfile,
         )
         if _isRmsPassImproved(mPk, curM, 0.015, 0.01, 0.008, 0.003, 0.008):
             graph, curY, curM = candPk, yPk, mPk
@@ -224,6 +238,8 @@ def runClosedLoopRmsCalibration(
     xmlOut: Path,
     title: str,
     cfg: EngineConfig,
+    hallProfile: HallAcousticProfile | None = None,
+    maxMs4Passes: int = 2,
 ) -> tuple[CandidateNoteGraph, int]:
     if not shouldRunClosedLoopRms(graph, audio, sr, routingPlan, cfg):
         return graph, 0
@@ -241,16 +257,9 @@ def runClosedLoopRmsCalibration(
         with tempfile.TemporaryDirectory(prefix="smm_clrms_") as tmpCl:
             tmpDir = Path(tmpCl)
             yP1, mP1 = _renderAndMeasureDryWav(
-                graph=graph,
-                preset=preset,
-                xmlPath=xmlPathP1,
-                wavPath=tmpDir / "pass1_dry.wav",
-                title=title,
-                liveAudio=audio,
-                sr=sr,
-                beatsPerBar=beatsPerBar,
-                cfg=cfg,
-                writeXml=False,
+                graph=graph, preset=preset, xmlPath=xmlPathP1, wavPath=tmpDir / "pass1_dry.wav",
+                title=title, liveAudio=audio, sr=sr, beatsPerBar=beatsPerBar, cfg=cfg,
+                writeXml=False, hallProfile=hallProfile,
             )
             candGraph, clRep = calibrateBeatDynamicsClosedLoopRms(
                 graph=graph, liveAudio=audio, synAudio=yP1, preset=preset, sampleRate=sr,
@@ -258,34 +267,21 @@ def runClosedLoopRmsCalibration(
             )
             if clRep.dynamicLevelsChanged <= 0:
                 return graph, 0
-            candGraph = syncDualEntitySphereHairpins(
-                graph=candGraph, audio=audio, preset=preset, sampleRate=sr
-            )
+            candGraph = syncDualEntitySphereHairpins(graph=candGraph, audio=audio, preset=preset, sampleRate=sr)
             candGraph = reconcileHairpinsToCalibratedDynamics(candGraph)
             yP2, mP2 = _renderAndMeasureDryWav(
-                graph=candGraph,
-                preset=preset,
-                xmlPath=tmpDir / "pass2.musicxml",
-                wavPath=tmpDir / "pass2_dry.wav",
-                title=title,
-                liveAudio=audio,
-                sr=sr,
-                beatsPerBar=beatsPerBar,
-                cfg=cfg,
+                graph=candGraph, preset=preset, xmlPath=tmpDir / "pass2.musicxml",
+                wavPath=tmpDir / "pass2_dry.wav", title=title, liveAudio=audio, sr=sr,
+                beatsPerBar=beatsPerBar, cfg=cfg, hallProfile=hallProfile,
             )
             if not _isRmsPassImproved(mP2, mP1, 0.05, 0.02, 0.015, 0.005, 0.015):
                 return graph, 0
+            if maxMs4Passes <= 2:
+                return candGraph, 1
             graph, extraIters = _runPolishPasses(
-                graph=candGraph,
-                curY=yP2,
-                curM=mP2,
-                tmpDir=tmpDir,
-                liveAudio=audio,
-                preset=preset,
-                sr=sr,
-                beatsPerBar=beatsPerBar,
-                title=title,
-                cfg=cfg,
+                graph=candGraph, curY=yP2, curM=mP2, tmpDir=tmpDir, liveAudio=audio,
+                preset=preset, sr=sr, beatsPerBar=beatsPerBar, title=title, cfg=cfg,
+                hallProfile=hallProfile,
             )
             return graph, 1 + extraIters
     except ValidationError:
@@ -421,6 +417,7 @@ def finalizeAndExportDualTracks(
         xmlOut=xmlAOut,
         title=scoreTitle,
         cfg=cfg,
+        hallProfile=hallProf,
     )
 
     specs = [

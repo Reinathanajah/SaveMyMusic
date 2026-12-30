@@ -26,8 +26,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `5` module(s) (`SymbolicCatalog.py, GlobalController.py, RoutingPolicy.py, SymbolicLexicon.py, VoicingVelocityShaper.py`)
-- **Graphify Community Membership**: `Community 13`, `Community 15`, `Community 23`, `Community 54`, `Community 70`, `Community 119`, `Community 140`, `Community 156`
-- **Live AST Footprint**: `78` Graphify symbol nodes, `835` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 13`, `Community 15`, `Community 66`, `Community 70`, `Community 114`, `Community 119`
+- **Live AST Footprint**: `78` Graphify symbol nodes, `840` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -35,9 +35,9 @@ $$
 flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (6)"]
+    UP_engine_conductor_SphereHairpinBuilder_py["SphereHairpinBuilder.py (6)"]
     UP_engine_coupled_CoupledGraphRunner_py["CoupledGraphRunner.py (6)"]
     UP_engine_PipelineRMSExport_py["PipelineRMSExport.py (5)"]
-    UP_engine_conductor_SphereHairpinBuilder_py["SphereHairpinBuilder.py (4)"]
     UP_engine_structure_MeterTempoMap_py["MeterTempoMap.py (4)"]
     UP_engine_conductor_RMSGainCalibrator_py["RMSGainCalibrator.py (3)"]
   end
@@ -88,9 +88,9 @@ flowchart LR
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/PipelineFrontend.py` | `6` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/conductor/SphereHairpinBuilder.py` | `6` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/coupled/CoupledGraphRunner.py` | `6` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/PipelineRMSExport.py` | `5` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
-| `engine/conductor/SphereHairpinBuilder.py` | `4` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/structure/MeterTempoMap.py` | `4` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/conductor/RMSGainCalibrator.py` | `3` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
 | `engine/conductor/__init__.py` | `3` | [27-Grid-Viterbi-DP-Quantizer](27-Grid-Viterbi-DP-Quantizer.md) |
@@ -143,6 +143,7 @@ flowchart LR
 | `tests/test_urtext_arbitrator_unit.py` | `3` |
 | `tests/test_urtext_track_builder_unit.py` | `3` |
 | `tests/test_w2_chord_ssot_and_grid_cascade.py` | `3` |
+| `tests/test_w4d2_05_dynamics_mscx_and_ms4.py` | `3` |
 | `tests/test_w4d_core_remediation.py` | `3` |
 | `tests/test_wave3_risk_cleansing.py` | `3` |
 | `tests/test_cpu_trainer_bugfixes.py` | `2` |
@@ -161,10 +162,10 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/SymbolicCatalog.py` | `engine.SymbolicCatalog` | `338` | `12` | `C15` | `84` | `10` | `1` | `6` / `3` |
-| `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `456` | `13` | `C119` | `258` | `0` | `1` | `1` / `12` |
-| `engine/conductor/RoutingPolicy.py` | `engine.conductor.RoutingPolicy` | `445` | `12` | `C119` | `192` | `11` | `1` | `3` / `14` |
+| `engine/conductor/GlobalController.py` | `engine.conductor.GlobalController` | `459` | `13` | `C119` | `258` | `0` | `1` | `1` / `12` |
+| `engine/conductor/RoutingPolicy.py` | `engine.conductor.RoutingPolicy` | `445` | `12` | `C66` | `197` | `11` | `1` | `3` / `14` |
 | `engine/conductor/SymbolicLexicon.py` | `engine.conductor.SymbolicLexicon` | `501` | `15` | `C15` | `211` | `3` | `2` | `3` / `17` |
-| `engine/conductor/VoicingVelocityShaper.py` | `engine.conductor.VoicingVelocityShaper` | `185` | `15` | `C54` | `90` | `0` | `0` | `0` / `9` |
+| `engine/conductor/VoicingVelocityShaper.py` | `engine.conductor.VoicingVelocityShaper` | `185` | `15` | `C119` | `90` | `0` | `0` | `0` / `9` |
 
 ### `engine/SymbolicCatalog.py`
 
@@ -250,13 +251,13 @@ flowchart LR
 | `_selectSphereLeadInstrument` | internal | `L161` | `9` | `(preset, notes) -> str \| None` | Choose a non-empty staff for dual-entity sphere hairpins on solo 1- or 2-staff presets. |
 | `_beatHasRawNoteMask` | internal | `L174` | `10` | `(notes, beatSpans) -> np.ndarray` | - |
 | `_buildSphereHairpinsForPreset` | internal | `L194` | `4` | `(baseGraph, preset, hiddenBeatDyns, hiddenDynTransitions, beatSpans, smoothBeatRmsDb, printe...` | - |
-| `_resolveDominantArchetype` | internal | `L229` | `6` | `(preset, notes) -> InstrumentArchetype` | Select dominant active instrument archetype so mixed ensembles do not lock onto `instruments[0]`. |
-| `_fermataBeatIndices` | internal | `L245` | `4` | `(formMarkers, beatsPerBar, nBeats, downbeatBeatIndices) -> set[int]` | - |
-| `_countNotesByInst` | internal | `L257` | `6` | `(notes, preset) -> tuple[dict[str, int], float]` | - |
-| `_assembleGcOutput` | internal | `L266` | `9` | `(baseGraph, baseProfile, preset, finalNotes, sphereHairpins, smoothBeatBpms, hiddenBeatDyns,...` | - |
-| `_solvePlaybackAndHairpins` | internal | `L308` | `11` | `(baseGraph, audio, preset, sampleRate, shapedNotes, beatSpans, smoothBeatRmsDb, printedBarDy...` | - |
-| `_computeBlendedPrintedBarDb` | internal | `L353` | `6` | `(notes, pedals, beatSpans, smoothBeatRmsDb, barRmsDb, barBeatRanges, suddenBeats, suddenBars...` | - |
-| `runGlobalController` | **public** | `L380` | `13` | `(graph, audio, preset, sampleRate, hallProfile, referenceDryAudio, stateTensor, mixerSolutio...` | Central Captain (`GlobalController`) coordinating expressive & structural internal features. |
+| `_resolveDominantArchetype` | internal | `L231` | `6` | `(preset, notes) -> InstrumentArchetype` | Select dominant active instrument archetype so mixed ensembles do not lock onto `instruments[0]`. |
+| `_fermataBeatIndices` | internal | `L247` | `4` | `(formMarkers, beatsPerBar, nBeats, downbeatBeatIndices) -> set[int]` | - |
+| `_countNotesByInst` | internal | `L259` | `6` | `(notes, preset) -> tuple[dict[str, int], float]` | - |
+| `_assembleGcOutput` | internal | `L268` | `9` | `(baseGraph, baseProfile, preset, finalNotes, sphereHairpins, smoothBeatBpms, hiddenBeatDyns,...` | - |
+| `_solvePlaybackAndHairpins` | internal | `L310` | `11` | `(baseGraph, audio, preset, sampleRate, shapedNotes, beatSpans, smoothBeatRmsDb, printedBarDy...` | - |
+| `_computeBlendedPrintedBarDb` | internal | `L356` | `6` | `(notes, pedals, beatSpans, smoothBeatRmsDb, barRmsDb, barBeatRanges, suddenBeats, suddenBars...` | - |
+| `runGlobalController` | **public** | `L383` | `13` | `(graph, audio, preset, sampleRate, hallProfile, referenceDryAudio, stateTensor, mixerSolutio...` | Central Captain (`GlobalController`) coordinating expressive & structural internal features. |
 
 ### `engine/conductor/RoutingPolicy.py`
 

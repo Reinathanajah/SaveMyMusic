@@ -92,6 +92,28 @@ def _hasOpenTupletInMeasure(measureEl: ET.Element, voice: int) -> bool:
     return openCnt > 0
 
 
+def reconcilePartSlurs(partEl: ET.Element) -> None:
+    """Enforce exact `<slur>` start/stop stack balance per slur number across an entire part."""
+    openStarts: dict[str, list[tuple[ET.Element, ET.Element]]] = {}
+    for mEl in partEl.findall("measure"):
+        for nEl in mEl.findall("note"):
+            notEl = nEl.find("notations")
+            if notEl is None:
+                continue
+            for slEl in list(notEl.findall("slur")):
+                sNum, sType = slEl.attrib.get("number", "1"), slEl.attrib.get("type", "")
+                if sType == "start":
+                    openStarts.setdefault(sNum, []).append((notEl, slEl))
+                elif sType == "stop":
+                    if openStarts.get(sNum):
+                        openStarts[sNum].pop()
+                    else:
+                        notEl.remove(slEl)
+    for stack in openStarts.values():
+        for notEl, slEl in stack:
+            notEl.remove(slEl)
+
+
 def _prevNoteHasTimeMod(measureEl: ET.Element, voice: int) -> bool:
     vStr = str(voice)
     for nEl in reversed(measureEl.findall("note")):

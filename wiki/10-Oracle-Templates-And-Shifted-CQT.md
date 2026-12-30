@@ -29,7 +29,7 @@ $$
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
 - **Owned Tree Nodes**: `1` module(s) (`OracleTemplates.py`)
-- **Graphify Community Membership**: `Community 33`, `Community 46`, `Community 178`
+- **Graphify Community Membership**: `Community 46`, `Community 178`
 - **Live AST Footprint**: `15` Graphify symbol nodes, `153` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage

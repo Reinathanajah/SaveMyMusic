@@ -38,7 +38,7 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `7` module(s) (`BarPacker.py, BarPackerFeatures.py, CSRIndex.py, CSRIndexIO.py, InstrumentTaxonomy.py, LaplaceShard.py, VEBUniverse.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 5`, `Community 26`, `Community 46`, `Community 54`, `Community 73`, `Community 127`, `Community 166`, `Community 169`, `Community 199`, `Community 203`
+- **Graphify Community Membership**: `Community 0`, `Community 5`, `Community 26`, `Community 33`, `Community 45`, `Community 46`, `Community 60`, `Community 83`, `Community 138`, `Community 141`, `Community 169`
 - **Live AST Footprint**: `156` Graphify symbol nodes, `1537` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -167,8 +167,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `493` | `13` | `C73` | `249` | `3` | `0` | `2` / `16` |
-| `engine/dna/BarPackerFeatures.py` | `engine.dna.BarPackerFeatures` | `531` | `13` | `C73` | `196` | `6` | `0` | `3` / `21` |
+| `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `493` | `13` | `C138` | `249` | `3` | `0` | `2` / `16` |
+| `engine/dna/BarPackerFeatures.py` | `engine.dna.BarPackerFeatures` | `531` | `13` | `C60` | `196` | `6` | `0` | `3` / `21` |
 | `engine/dna/CSRIndex.py` | `engine.dna.CSRIndex` | `474` | `13` | `C169` | `261` | `7` | `1` | `5` / `4` |
 | `engine/dna/CSRIndexIO.py` | `engine.dna.CSRIndexIO` | `222` | `14` | `C169` | `77` | `10` | `0` | `6` / `3` |
 | `engine/dna/InstrumentTaxonomy.py` | `engine.dna.InstrumentTaxonomy` | `547` | `15` | `C26` | `227` | `16` | `3` | `7` / `11` |

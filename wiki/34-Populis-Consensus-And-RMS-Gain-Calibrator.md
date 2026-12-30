@@ -28,15 +28,15 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `3` module(s) (`PopulisConsensus.py, RMSGainCalibrator.py, RmsEnvelopeMetrics.py`)
-- **Graphify Community Membership**: `Community 43`, `Community 128`, `Community 139`
-- **Live AST Footprint**: `55` Graphify symbol nodes, `508` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 15`, `Community 43`, `Community 114`, `Community 128`
+- **Live AST Footprint**: `55` Graphify symbol nodes, `507` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_evaluation_AudioFlowPolarEvaluator_py["AudioFlowPolarEvaluator.py (12)"]
+    UP_engine_evaluation_AudioFlowPolarEvaluator_py["AudioFlowPolarEvaluator.py (11)"]
     UP_engine_conductor_GlobalController_py["GlobalController.py (9)"]
     UP_engine_coupled_UrtextTrackBuilder_py["UrtextTrackBuilder.py (3)"]
   end
@@ -76,7 +76,7 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/evaluation/AudioFlowPolarEvaluator.py` | `12` | [55-Testing-Suite-And-Real-Oracle-Verification](55-Testing-Suite-And-Real-Oracle-Verification.md) |
+| `engine/evaluation/AudioFlowPolarEvaluator.py` | `11` | [55-Testing-Suite-And-Real-Oracle-Verification](55-Testing-Suite-And-Real-Oracle-Verification.md) |
 | `engine/conductor/GlobalController.py` | `9` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/coupled/UrtextTrackBuilder.py` | `3` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 
@@ -115,7 +115,7 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/conductor/PopulisConsensus.py` | `engine.conductor.PopulisConsensus` | `528` | `15` | `C43` | `246` | `2` | `1` | `0` / `26` |
 | `engine/conductor/RMSGainCalibrator.py` | `engine.conductor.RMSGainCalibrator` | `353` | `15` | `C128` | `148` | `0` | `0` | `1` / `13` |
-| `engine/conductor/RmsEnvelopeMetrics.py` | `engine.conductor.RmsEnvelopeMetrics` | `215` | `15` | `C128` | `114` | `0` | `1` | `1` / `9` |
+| `engine/conductor/RmsEnvelopeMetrics.py` | `engine.conductor.RmsEnvelopeMetrics` | `215` | `15` | `C128` | `113` | `0` | `1` | `1` / `9` |
 
 ### `engine/conductor/PopulisConsensus.py`
 

@@ -56,17 +56,26 @@ def _extractXmlTupletMeta(xmlPath: Path | None) -> dict[tuple[int, int, int], tu
         return {}
     xmlRoot = ET.parse(xmlPath).getroot()
     out: dict[tuple[int, int, int], tuple[str | None, str | None, str | None]] = {}
-    for mIdx, m in enumerate(xmlRoot.findall("./part/measure")):
-        cntBySt: dict[int, int] = {}
-        for n in m.findall("note"):
-            st = int(n.findtext("staff") or "1")
-            for t in n.findall("./notations/tuplet"):
-                if t.attrib.get("type") == "start":
-                    ti = cntBySt.get(st, 0)
-                    cntBySt[st] = ti + 1
-                    place, showNum, bracket = t.attrib.get("placement"), t.attrib.get("show-number"), t.attrib.get("bracket")
-                    if place in ("above", "below") or showNum == "none" or bracket == "no":
-                        out[(st, mIdx, ti)] = (place, showNum, bracket)
+    staffOffset = 0
+    for part in xmlRoot.findall("./part"):
+        maxLocalSt = 1
+        for mIdx, m in enumerate(part.findall("measure")):
+            stEl = m.find("./attributes/staves")
+            if stEl is not None and stEl.text and stEl.text.strip().isdigit():
+                maxLocalSt = max(maxLocalSt, int(stEl.text.strip()))
+            cntBySt: dict[int, int] = {}
+            for n in m.findall("note"):
+                localSt = int(n.findtext("staff") or "1")
+                maxLocalSt = max(maxLocalSt, localSt)
+                st = staffOffset + localSt
+                for t in n.findall("./notations/tuplet"):
+                    if t.attrib.get("type") == "start":
+                        ti = cntBySt.get(st, 0)
+                        cntBySt[st] = ti + 1
+                        place, showNum, bracket = t.attrib.get("placement"), t.attrib.get("show-number"), t.attrib.get("bracket")
+                        if place in ("above", "below") or showNum == "none" or bracket == "no":
+                            out[(st, mIdx, ti)] = (place, showNum, bracket)
+        staffOffset += maxLocalSt
     return out
 
 
@@ -218,6 +227,21 @@ def _setPointAttr(parent: ET.Element, tag: str, xStr: str, yStr: str) -> bool:
     return True
 
 
+def _stripNonZeroYOffset(seg: ET.Element) -> bool:
+    offEl = seg.find("offset")
+    if offEl is None:
+        return False
+    yTxt = (offEl.attrib.get("y") or "0").strip()
+    try:
+        hasDrift = abs(float(yTxt)) > 1e-6
+    except ValueError:
+        hasDrift = yTxt != "0"
+    if not hasDrift:
+        return False
+    offEl.attrib["y"] = "0"
+    return True
+
+
 def _applyHairpinSegmentOffsets(hpEl: ET.Element, dL: float, dR: float) -> bool:
     segs = hpEl.findall("Segment")
     if segs:
@@ -226,6 +250,9 @@ def _applyHairpinSegmentOffsets(hpEl: ET.Element, dL: float, dR: float) -> bool:
             segType = (seg.findtext("subtype") or "0").strip()
             sL = dL if segType in ("0", "1") else 0.0
             sR = dR if segType in ("0", "3") else 0.0
+            if abs(sL) < 1e-6 and abs(sR) < 1e-6:
+                changed = _stripNonZeroYOffset(seg) or changed
+                continue
             c1 = _setPointAttr(seg, "offset", _fmtSp(sL), "0")
             c2 = _setPointAttr(seg, "off2", _fmtSp(-(sL + sR)), "0")
             changed = changed or c1 or c2

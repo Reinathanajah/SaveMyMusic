@@ -9,6 +9,7 @@ import numpy as np
 from engine.Config import ConductorConfig
 from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
 from engine.conductor.RTree2D import RTree2D, SpatialNoteItem
+from engine.structure.BarGridSSOT import canonicalBarBoundsFromGraph
 from engine.Schema import (
     DYNAMICS_ORDER_8,
     CandidateNoteGraph,
@@ -96,6 +97,23 @@ def _applyBarFamilyPromotions(
     return promotions
 
 
+def _resolvePromotionBarSpans(
+    updated: list[NoteEvent],
+    secPerBeat: float,
+    beatsPerBar: float,
+    barBounds: list[tuple[float, float]] | None,
+) -> list[tuple[float, float]]:
+    if not math.isfinite(secPerBeat) or secPerBeat <= 0.0 or not math.isfinite(beatsPerBar) or beatsPerBar <= 0.0:
+        raise ValueError(f"Invalid bar timing: secPerBeat={secPerBeat}, beatsPerBar={beatsPerBar}")
+    totalEnd = max(n.offsetSec for n in updated)
+    if not math.isfinite(totalEnd) or totalEnd < 0.0:
+        raise ValueError(f"Invalid totalEnd={totalEnd}")
+    if barBounds:
+        return barBounds
+    barSec = max(0.25, beatsPerBar * secPerBeat)
+    return [(b * barSec, (b + 1) * barSec) for b in range(max(1, int(math.ceil(totalEnd / barSec))))]
+
+
 def _promoteFamilyDynamics(
     notes: list[NoteEvent],
     rtree: RTree2D,
@@ -103,28 +121,21 @@ def _promoteFamilyDynamics(
     secPerBeat: float,
     beatsPerBar: float,
     cfg: ConductorConfig,
+    barBounds: list[tuple[float, float]] | None = None,
 ) -> tuple[list[NoteEvent], int]:
     """Circle 2 (Vertical Ensemble Sweep): promote lagging non-ramping outliers upward within each family."""
     del preset
     updated = [n.model_copy() for n in notes]
     if not updated:
         return updated, 0
-    if not math.isfinite(secPerBeat) or secPerBeat <= 0.0 or not math.isfinite(beatsPerBar) or beatsPerBar <= 0.0:
-        raise ValueError(f"Invalid bar timing: secPerBeat={secPerBeat}, beatsPerBar={beatsPerBar}")
-
-    barSec = max(0.25, beatsPerBar * secPerBeat)
-    totalEnd = max(n.offsetSec for n in updated)
-    if not math.isfinite(totalEnd) or totalEnd < 0.0:
-        raise ValueError(f"Invalid totalEnd={totalEnd}")
-    nBars = max(1, int(math.ceil(totalEnd / barSec)))
+    spans = _resolvePromotionBarSpans(updated, secPerBeat, beatsPerBar, barBounds)
     promotions = 0
     promotedIndices: set[int] = set()
 
     for fam, (rLo, rHi) in rtree.familySpans.items():
         if rHi - rLo < 1:
             continue
-        for bIdx in range(nBars):
-            tStart, tEnd = bIdx * barSec, (bIdx + 1) * barSec
+        for tStart, tEnd in spans:
             hits = rtree.queryFamilyRange(tStart, max(tStart, tEnd - 1e-4), fam)
             consensus = _evaluateBarFamilyConsensus(hits, notes, cfg.familyPromotionMinRatio) if hits else None
             if consensus is not None:
@@ -460,9 +471,12 @@ def _smoothOverlapWindowOutliers(
 ) -> None:
     """1-Beat-Hop Overlap Window boundary smoothing reusing a single RTree2D instance."""
     winRtree = rtree if rtree is not None else RTree2D(promotedNotes, preset)
+    fallbackBpm = float(getattr(structure, "globalTempoBpm", 120.0) or 120.0)
     for seg in structure.segments:
+        segBpm = float(getattr(seg, "tempoBpm", fallbackBpm) or fallbackBpm)
+        minWinSec = min(0.35, 0.75 * (60.0 / max(20.0, segBpm)))
         for bw in seg.windows:
-            if (bw.endSec - bw.startSec) < 0.50:
+            if (bw.endSec - bw.startSec) < minWinSec:
                 continue
             for inst in preset.instruments:
                 hits = winRtree.queryInstrumentRange(bw.startSec, bw.endSec, inst.id)
@@ -510,8 +524,9 @@ def runConductorPass(
     secPerBeat, beatsPerBar = _validateGraphForConductor(graph)
     rtree = RTree2D(graph.notes, preset)
     if enableCircle2FamilyPromotion:
+        barBounds = canonicalBarBoundsFromGraph(graph) if len(graph.beatTimesSec) >= 2 else None
         promotedNotes, promotions = _promoteFamilyDynamics(
-            graph.notes, rtree, preset, secPerBeat, beatsPerBar, ccfg
+            graph.notes, rtree, preset, secPerBeat, beatsPerBar, ccfg, barBounds=barBounds
         )
     else:
         promotedNotes, promotions = [n.model_copy() for n in graph.notes], 0

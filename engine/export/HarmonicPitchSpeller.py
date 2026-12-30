@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from engine.coupled.DomainFusionContract import computeDnaTrustWeight
+
 _STEP_NAT_PC: dict[str, int] = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 _LETTER_IDX: dict[str, int] = {"C": 0, "D": 1, "E": 2, "F": 3, "G": 4, "A": 5, "B": 6}
 _LETTER_BASE_TPC: dict[str, int] = {"F": -1, "C": 0, "G": 1, "D": 2, "A": 3, "E": 4, "B": 5}
@@ -10,7 +12,10 @@ _SHARP_LETTERS: tuple[str, ...] = ("F", "C", "G", "D", "A", "E", "B")
 _FLAT_LETTERS: tuple[str, ...] = ("B", "E", "A", "D", "G", "C", "F")
 _MINOR_SUBTONIC_BY_FIFTHS: tuple[str, ...] = ("G", "D", "A", "E", "B", "F", "C")
 _WHITE_ENHARMONICS: frozenset[tuple[str, int]] = frozenset({("E", 1), ("B", 1), ("C", -1), ("F", -1)})
-_CLASSICAL_STYLE_KEYS: tuple[str, ...] = ("classical", "romantic", "baroque", "late_romantic", "impressionist")
+_CLASSICAL_STYLE_KEYS: tuple[str, ...] = (
+    "bach", "mozart", "chopin", "liszt", "mahler",
+    "classical", "romantic", "baroque", "late_romantic", "impressionist", "romantic_lyric", "romantic_virtuoso",
+)
 
 SpellingCand = tuple[str, int, int]
 
@@ -36,15 +41,21 @@ _CANDS_FULL, _CANDS_SIMPLE = _buildCandidatesByPc()
 
 
 def resolveDoubleAccidentalPrior(softDnaSummary: Any = None) -> tuple[bool, float]:
-    """Return `(allowDoubleAccidentals, dnaBonus)` using SoftDnaSummary as a 10% orthographic prior."""
+    """Return `(allowDoubleAccidentals, dnaBonus)` bounded tie-breaker (`<= 0.25x`) via smooth `computeDnaTrustWeight`."""
     if softDnaSummary is None:
         return True, 0.0
     alphaBar = float(getattr(softDnaSummary, "alphaBar", 0.0) or 0.0)
     if alphaBar < 0.15:
         return False, 0.0
     aff = getattr(softDnaSummary, "styleAffinities", None) or {}
-    clShare = sum(float(aff.get(k, 0.0)) for k in _CLASSICAL_STYLE_KEYS) if aff else 1.0
-    return True, 0.10 * min(1.0, alphaBar) * min(1.0, max(0.0, clShare))
+    if aff:
+        totalAff = sum(max(0.0, float(v)) for v in aff.values())
+        clShare = min(1.0, sum(max(0.0, float(aff.get(k, 0.0))) for k in _CLASSICAL_STYLE_KEYS) / max(1e-6, totalAff))
+        styleMargin = max(0.0, 2.0 * clShare - 1.0)
+    else:
+        clShare, styleMargin = 1.0, 1.0
+    w3 = computeDnaTrustWeight(alphaBar, styleMargin=styleMargin)
+    return True, round(min(0.20, 0.20 * w3 * clShare), 4)
 
 
 def _keyScaleInfo(keyFifths: int, keyMode: str) -> tuple[float, set[tuple[str, int]], tuple[str, int] | None]:

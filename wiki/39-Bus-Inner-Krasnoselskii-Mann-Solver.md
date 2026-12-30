@@ -22,7 +22,7 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `3` module(s) (`BusFeatureExtract.py, BusGramSolver.py, BusInnerSolver.py`)
-- **Graphify Community Membership**: `Community 52`, `Community 57`, `Community 76`
+- **Graphify Community Membership**: `Community 6`, `Community 11`
 - **Live AST Footprint**: `26` Graphify symbol nodes, `395` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -106,9 +106,9 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/BusFeatureExtract.py` | `engine.synthesis.BusFeatureExtract` | `308` | `14` | `C57` | `127` | `0` | `0` | `4` / `4` |
-| `engine/synthesis/BusGramSolver.py` | `engine.synthesis.BusGramSolver` | `218` | `11` | `C52` | `86` | `0` | `0` | `0` / `7` |
-| `engine/synthesis/BusInnerSolver.py` | `engine.synthesis.BusInnerSolver` | `338` | `12` | `C76` | `182` | `0` | `0` | `2` / `7` |
+| `engine/synthesis/BusFeatureExtract.py` | `engine.synthesis.BusFeatureExtract` | `308` | `14` | `C6` | `127` | `0` | `0` | `4` / `4` |
+| `engine/synthesis/BusGramSolver.py` | `engine.synthesis.BusGramSolver` | `218` | `11` | `C11` | `86` | `0` | `0` | `0` / `7` |
+| `engine/synthesis/BusInnerSolver.py` | `engine.synthesis.BusInnerSolver` | `338` | `12` | `C6` | `182` | `0` | `0` | `2` / `7` |
 
 ### `engine/synthesis/BusFeatureExtract.py`
 

@@ -205,6 +205,7 @@ def _buildSphereHairpinsForPreset(
     activeNotes: list[NoteEvent] | None = None,
     excCurveLDyn: np.ndarray | None = None,
     hasNotes: np.ndarray | None = None,
+    primaryArchetype: str = "hammered_plucked_poly",
 ) -> tuple[list[HairpinEvent], int, int, int]:
     notesForLead = activeNotes if activeNotes is not None else baseGraph.notes
     leadId = _selectSphereLeadInstrument(preset, notesForLead)
@@ -223,6 +224,7 @@ def _buildSphereHairpinsForPreset(
         hasNotes=hasNotes,
         softDnaSummary=baseGraph.softDnaSummary,
         downbeatBeatIndices=baseGraph.downbeatBeatIndices or None,
+        primaryArchetype=primaryArchetype,
     )
 
 
@@ -345,7 +347,8 @@ def _solvePlaybackAndHairpins(
     sphereHairpins, nSpPrint, nSpPerf, nSpKnots = _buildSphereHairpinsForPreset(
         baseGraph, preset, hiddenBeatDyns, hiddenDynTransitions,
         beatSpans, smoothBeatRmsDb, printedBarDyns, suddenBeats, suddenBars, beatsPerBar,
-        activeNotes=shapedNotes, excCurveLDyn=excCurveLDyn if nBeats > 0 else None, hasNotes=hasRawNotes,
+        activeNotes=shapedNotes, excCurveLDyn=excCurveLDyn if nBeats > 0 else None,
+        hasNotes=hasRawNotes, primaryArchetype=primaryArch,
     )
     return hiddenBeatDyns, hiddenDynTransitions, sphereHairpins, nSpPrint, nSpPerf, nSpKnots, transientDyns, beatDynsByInst
 

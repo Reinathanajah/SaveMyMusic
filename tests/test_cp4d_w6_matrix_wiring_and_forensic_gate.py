@@ -83,7 +83,7 @@ def test_p4d_21_governor_1r_ood_neutrality_and_baroque_vs_romantic() -> None:
 
     barKeys: dict[int, tuple[int, str]] = {}
     for m in range(1, 97):
-        if 21 <= m <= 59:
+        if 21 <= m <= 33:
             barKeys[m] = (1, "minor")
         elif 60 <= m <= 68:
             barKeys[m] = (-1, "minor")

@@ -28,7 +28,7 @@ $$
 
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `3` module(s) (`MeterTempo.py, SilenceSegmenter.py, __init__.py`)
-- **Graphify Community Membership**: `Community 56`, `Community 89`
+- **Graphify Community Membership**: `Community 56`, `Community 89`, `Community 94`, `Community 109`
 - **Live AST Footprint**: `32` Graphify symbol nodes, `300` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -111,7 +111,7 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/structure/MeterTempo.py` | `engine.structure.MeterTempo` | `295` | `13` | `C89` | `113` | `0` | `0` | `2` / `10` |
 | `engine/structure/SilenceSegmenter.py` | `engine.structure.SilenceSegmenter` | `320` | `11` | `C56` | `102` | `10` | `0` | `1` / `12` |
-| `engine/structure/__init__.py` | `engine.structure` | `161` | `11` | `C89` | `85` | `0` | `0` | `2` / `2` |
+| `engine/structure/__init__.py` | `engine.structure` | `161` | `11` | `C94` | `85` | `0` | `0` | `2` / `2` |
 
 ### `engine/structure/MeterTempo.py`
 

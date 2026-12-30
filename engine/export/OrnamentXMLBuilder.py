@@ -157,6 +157,26 @@ def _emitCadenzaTempoDir(
             lastSoundTempo[0] = bpm0
 
 
+def _emitCadenzaMidTemposUpTo(
+    measureEl: ET.Element,
+    hiddenBeatTempos: dict[int, float] | None,
+    usedTempos: set[int],
+    curScaledDiv: int,
+    divScale: int,
+    lastSoundTempo: list[float | None] | None,
+) -> None:
+    if not hiddenBeatTempos:
+        return
+    for d in sorted(hiddenBeatTempos):
+        if d > 0 and d not in usedTempos and d * divScale <= curScaledDiv:
+            bpm = float(hiddenBeatTempos[d])
+            usedTempos.add(d)
+            if lastSoundTempo is None or lastSoundTempo[0] is None or abs(bpm - lastSoundTempo[0]) >= 0.4:
+                ET.SubElement(measureEl, "sound", tempo=f"{bpm:.2f}")
+                if lastSoundTempo is not None:
+                    lastSoundTempo[0] = bpm
+
+
 def _resolveCadenzaNotes(orn: OrnamentEvent, graph: CandidateNoteGraph) -> list[NoteEvent]:
     if orn.ornamentId:
         byId = [n for n in graph.notes if n.ornamentId == orn.ornamentId]
@@ -182,8 +202,9 @@ def computeCadenzaMeasureDivScale(
             cand = math.lcm(scale, req)
             if cand <= _MAX_CADENZA_DIV_SCALE:
                 scale = cand
-            elif scale == 1:
-                scale = CADENZA_DIV_SCALE
+            elif scale < CADENZA_DIV_SCALE:
+                fallback = math.lcm(scale, CADENZA_DIV_SCALE)
+                scale = fallback if fallback <= _MAX_CADENZA_DIV_SCALE else CADENZA_DIV_SCALE
     return max(1, scale)
 
 
@@ -282,14 +303,34 @@ def _emitCadenzaHeaderDirections(
             dynState[0] = firstDyn
 
 
+_FULL_BAR_UNITS: tuple[tuple[float, str, bool], ...] = (
+    (6.0, "whole", True),
+    (4.0, "whole", False),
+    (3.0, "half", True),
+    (2.0, "half", False),
+    (1.5, "quarter", True),
+    (1.0, "quarter", False),
+    (0.75, "eighth", True),
+    (0.5, "eighth", False),
+)
+
+
+def _fullBarNoteSegments(beatsPerMeasure: float) -> list[tuple[str, bool, float]]:
+    """Decompose any bar length (3/8, 2/4, 3/4, 6/8, 7/8, 4/4, 5/4, 12/8) into exact tied noteheads."""
+    rem = max(0.5, round(float(beatsPerMeasure) * 4.0) / 4.0)
+    if abs(rem - 3.5) < 1e-6:
+        return [("half", False, 2.0), ("quarter", True, 1.5)]
+    segs: list[tuple[str, bool, float]] = []
+    for unit, nType, dotted in _FULL_BAR_UNITS:
+        while rem + 1e-6 >= unit:
+            segs.append((nType, dotted, unit))
+            rem = round(rem - unit, 4)
+    return segs or [("quarter", False, 1.0)]
+
+
 def _fullBarNoteType(beatsPerMeasure: float) -> tuple[str, bool]:
-    if beatsPerMeasure >= 3.5:
-        return "whole", False
-    if beatsPerMeasure >= 2.5:
-        return "half", True
-    if beatsPerMeasure >= 1.5:
-        return "half", False
-    return "quarter", False
+    segs = _fullBarNoteSegments(beatsPerMeasure)
+    return segs[0][0], segs[0][1]
 
 
 def _appendFullBarCompanionNoteXml(
@@ -304,22 +345,39 @@ def _appendFullBarCompanionNoteXml(
     keyMode: str,
     scoreKeyFifths: int | None,
 ) -> None:
-    noteEl = ET.SubElement(measureEl, "note")
-    if isChord:
-        ET.SubElement(noteEl, "chord")
+    segs = _fullBarNoteSegments(beatsPerMeasure)
+    totalUnits = sum(s[2] for s in segs)
     refFifths = scoreKeyFifths if scoreKeyFifths is not None else keyFifths
-    pitchInfo = _appendPitchOrRest(noteEl, int(note.midiPitch), False, reconcileSpellingFifths(keyFifths, refFifths), keyMode, 0)
-    ET.SubElement(noteEl, "duration").text = str(int(dur))
-    ET.SubElement(noteEl, "voice").text = str(voice)
-    barType, isDotted = _fullBarNoteType(beatsPerMeasure)
-    ET.SubElement(noteEl, "type").text = barType
-    if isDotted:
-        ET.SubElement(noteEl, "dot")
-    accText = _resolveAccidentalText(measureEl, pitchInfo, refFifths, False, staffNum)
-    if accText:
-        ET.SubElement(noteEl, "accidental").text = accText
-    if staffNum is not None:
-        ET.SubElement(noteEl, "staff").text = str(staffNum)
+    spellFifths = reconcileSpellingFifths(keyFifths, refFifths)
+    remDur = int(dur)
+    for sIdx, (barType, isDotted, unit) in enumerate(segs):
+        segDur = remDur if sIdx == len(segs) - 1 else max(1, int(round(int(dur) * (unit / totalUnits))))
+        remDur = max(1, remDur - segDur)
+        tieStop, tieStart = (sIdx > 0), (sIdx < len(segs) - 1)
+        noteEl = ET.SubElement(measureEl, "note")
+        if isChord:
+            ET.SubElement(noteEl, "chord")
+        pitchInfo = _appendPitchOrRest(noteEl, int(note.midiPitch), False, spellFifths, keyMode, 0)
+        ET.SubElement(noteEl, "duration").text = str(segDur)
+        if tieStop:
+            ET.SubElement(noteEl, "tie", type="stop")
+        if tieStart:
+            ET.SubElement(noteEl, "tie", type="start")
+        ET.SubElement(noteEl, "voice").text = str(voice)
+        ET.SubElement(noteEl, "type").text = barType
+        if isDotted:
+            ET.SubElement(noteEl, "dot")
+        accText = _resolveAccidentalText(measureEl, pitchInfo, refFifths, tieStop, staffNum)
+        if accText:
+            ET.SubElement(noteEl, "accidental").text = accText
+        if staffNum is not None:
+            ET.SubElement(noteEl, "staff").text = str(staffNum)
+        if tieStop or tieStart:
+            notEl = ET.SubElement(noteEl, "notations")
+            if tieStop:
+                ET.SubElement(notEl, "tied", type="stop")
+            if tieStart:
+                ET.SubElement(notEl, "tied", type="start")
 
 
 def _appendCadenzaNoteXml(
@@ -412,7 +470,9 @@ def emitCadenzaMeasureVoice(
     nGroups = len(groups)
     prevEdge = 0
     curClef = startClef
+    usedTempos: set[int] = {0}
     for grpIdx, grp in enumerate(groups):
+        _emitCadenzaMidTemposUpTo(measureEl, hiddenBeatTempos, usedTempos, prevEdge, effScale, lastSoundTempo)
         _emitCadenzaPedalAndUna(measureEl, staffNum, pedalEvents, unaCordaEvents, usedPed, usedUna, prevEdge, effScale)
         nxtClef = _resolveCadenzaMidClef(curClef, groups, grpIdx)
         if nxtClef is not None and nxtClef != curClef:

@@ -17,10 +17,10 @@ _DURATION_TABLE: list[tuple[int, str, int]] = [
     (3, "32nd", 0),
 ]
 
-# Sub-32nd exact remainder chunks (`rem in {1, 2}`) preserving strict sum(cDivs) == dur without orphan tuplets
-_SUB_32ND_TABLE: list[tuple[int, str, int]] = [
-    (2, "32nd", 0),
-    (1, "64th", 0),
+# Sub-32nd exact remainder chunks (`rem in {1, 2}`) emitted as 3:2 32nd/64th tuplets (`sum(cDivs) == dur`)
+_SUB_32ND_TABLE: list[tuple[int, str, int, str]] = [
+    (2, "32nd", 0, "32nd"),
+    (1, "64th", 0, "64th"),
 ]
 
 _VALID_DYNAMICS = {"ppp", "pp", "p", "mp", "mf", "f", "ff", "fff"}
@@ -99,9 +99,9 @@ def _appendBinaryChunks(parts: list[_DurationChunk], rem: int) -> int:
         while rem >= dVal:
             parts.append((dVal, nType, dots, False, None))
             rem -= dVal
-    for dVal, nType, dots in _SUB_32ND_TABLE:
+    for dVal, nType, dots, tNorm in _SUB_32ND_TABLE:
         while rem >= dVal:
-            parts.append((dVal, nType, dots, False, None))
+            parts.append((dVal, nType, dots, True, tNorm))
             rem -= dVal
     return rem
 
@@ -121,6 +121,10 @@ def _decomposeDuration(
     rem = int(divs)
     if rem <= 0:
         return []
+    if rem == 1:
+        return [(1, "64th", 0, True, "64th")]
+    if rem == 2:
+        return [(2, "32nd", 0, True, "32nd")]
     if rem == 4:
         return [(4, "16th", 0, True, "16th")]
     if rem == 8:
@@ -218,6 +222,8 @@ def _decomposeTupletContained(
 _METER_SPLIT_RULES: dict[tuple[int, int, int], tuple[tuple[int, ...], frozenset[tuple[int, int]]]] = {
     (4, 4, 96): ((48,), frozenset({(0, 96), (0, 72), (24, 72)})),
     (2, 2, 96): ((48,), frozenset({(0, 96), (0, 72), (24, 72)})),
+    (3, 4, 72): ((24, 48), frozenset({(0, 72), (0, 48), (24, 72), (12, 36), (36, 60)})),
+    (2, 4, 48): ((24,), frozenset({(0, 48)})),
     (6, 8, 72): ((36,), frozenset({(0, 72)})),
     (12, 8, 144): ((72,), frozenset({(0, 144), (0, 108), (36, 108)})),
     (9, 8, 108): ((36, 72), frozenset({(0, 108), (0, 72), (36, 108)})),
@@ -390,6 +396,24 @@ def _matchSpanTuplet(
     return j
 
 
+def _matchSubBeatTupletAt(
+    plan: list[tuple],
+    i: int,
+    startPos: int,
+    marks: list[str | None],
+    normTypes: list[str | None],
+    ratios: list[tuple[int, int]],
+    covered: list[bool],
+) -> int | None:
+    if startPos % 6 == 0:
+        nxt6 = _matchSpanTuplet(plan, i, 6, "32nd", 4, marks, normTypes, ratios, covered)
+        if nxt6 is not None:
+            return nxt6
+    if startPos % 3 == 0:
+        return _matchSpanTuplet(plan, i, 3, "64th", 2, marks, normTypes, ratios, covered)
+    return None
+
+
 def _tryMatchTupletAt(
     plan: list[tuple],
     i: int,
@@ -401,24 +425,24 @@ def _tryMatchTupletAt(
     timeSigDen: int | None = None,
 ) -> int:
     startPos = plan[i][1]
-    if startPos % 12 != 0:
-        return i + 1
-    allow24 = _isValidBeat24Origin(startPos, timeSigNum, timeSigDen)
-    if allow24:
-        nxt24 = _matchBeat24Tuplet(plan, i, marks, normTypes, ratios, covered, timeSigNum, timeSigDen)
-        if nxt24 is not None:
-            return nxt24
-    nxt12 = _matchSpanTuplet(plan, i, 12, "16th", 8, marks, normTypes, ratios, covered)
-    if nxt12 is not None:
-        return nxt12
-    legacyCompound = timeSigNum is None and timeSigDen is None and startPos % 36 == 0
-    if allow24 or legacyCompound:
-        nxtFallback = _matchSpanTuplet(
-            plan, i, 24, "eighth", 16, marks, normTypes, ratios, covered, strictEighthOnly=(not allow24)
-        )
-        if nxtFallback is not None:
-            return nxtFallback
-    return i + 1
+    if startPos % 12 == 0:
+        allow24 = _isValidBeat24Origin(startPos, timeSigNum, timeSigDen)
+        if allow24:
+            nxt24 = _matchBeat24Tuplet(plan, i, marks, normTypes, ratios, covered, timeSigNum, timeSigDen)
+            if nxt24 is not None:
+                return nxt24
+        nxt12 = _matchSpanTuplet(plan, i, 12, "16th", 8, marks, normTypes, ratios, covered)
+        if nxt12 is not None:
+            return nxt12
+        legacyCompound = timeSigNum is None and timeSigDen is None and startPos % 36 == 0
+        if allow24 or legacyCompound:
+            nxtFallback = _matchSpanTuplet(
+                plan, i, 24, "eighth", 16, marks, normTypes, ratios, covered, strictEighthOnly=(not allow24)
+            )
+            if nxtFallback is not None:
+                return nxtFallback
+    nxtSub = _matchSubBeatTupletAt(plan, i, startPos, marks, normTypes, ratios, covered)
+    return nxtSub if nxtSub is not None else (i + 1)
 
 
 def _computeTupletMarks(

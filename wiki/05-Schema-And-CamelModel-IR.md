@@ -76,8 +76,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `2` module(s) (`Schema.py, SchemaBase.py`)
-- **Graphify Community Membership**: `Community 1`, `Community 6`, `Community 13`, `Community 15`, `Community 16`, `Community 19`, `Community 46`, `Community 55`, `Community 70`, `Community 75`, `Community 116`, `Community 119`, `Community 126`, `Community 138`, `Community 143`, `Community 153`, `Community 158`, `Community 166`, `Community 185`, `Community 215`
-- **Live AST Footprint**: `63` Graphify symbol nodes, `4149` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 1`, `Community 6`, `Community 13`, `Community 15`, `Community 17`, `Community 19`, `Community 30`, `Community 37`, `Community 45`, `Community 46`, `Community 55`, `Community 68`, `Community 70`, `Community 75`, `Community 78`, `Community 83`, `Community 96`, `Community 110`, `Community 116`, `Community 117`, `Community 135`, `Community 144`, `Community 153`, `Community 158`, `Community 171`, `Community 185`, `Community 215`
+- **Live AST Footprint**: `63` Graphify symbol nodes, `4173` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -88,7 +88,7 @@ flowchart LR
     UP_engine_PipelineFrontend_py["PipelineFrontend.py (45)"]
     UP_engine_structure_FormAnalyzer_py["FormAnalyzer.py (42)"]
     UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (40)"]
-    UP_engine_conductor_ConductorPass_py["ConductorPass.py (38)"]
+    UP_engine_conductor_ConductorPass_py["ConductorPass.py (39)"]
     UP_engine_conductor_GlobalController_py["GlobalController.py (38)"]
   end
   subgraph Owned["This Wiki Page Scope"]
@@ -113,7 +113,7 @@ flowchart LR
 | `engine/PipelineFrontend.py` | `45` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/structure/FormAnalyzer.py` | `42` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
 | `engine/ropetree/HybridRefiner.py` | `40` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
-| `engine/conductor/ConductorPass.py` | `38` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
+| `engine/conductor/ConductorPass.py` | `39` | [31-Conductor-2D-RTree-And-Circle2-Promotion](31-Conductor-2D-RTree-And-Circle2-Promotion.md) |
 | `engine/conductor/GlobalController.py` | `38` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/conductor/RhythmQuantizer.py` | `37` | [28-Rhythm-Quantizer-And-Tie-Splitting](28-Rhythm-Quantizer-And-Tie-Splitting.md) |
 | `engine/coupled/RedNoteSlotOverlay.py` | `36` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
@@ -185,7 +185,7 @@ flowchart LR
 | `tests/test_bus_rob_gate_unit.py` | `18` |
 | `tests/test_dynamic_mixer_unit.py` | `18` |
 | `tests/test_w4b_domain3_dna_matrix_and_kmgat.py` | `18` |
-| `tests/test_bus_outer_loop_unit.py` | `17` |
+| `tests/test_w4d2_05_dynamics_mscx_and_ms4.py` | `18` |
 | `tests/test_symbolic_lexicon_unit.py` | `4` |
 | `tests/test_cp4b_core_acoustics_unit.py` | `3` |
 | `tests/test_cp4d_w6_matrix_wiring_and_forensic_gate.py` | `3` |
@@ -199,8 +199,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Schema.py` | `engine.Schema` | `490` | `9` | `C158` | `3864` | `0` | `20` | `0` / `0` |
-| `engine/SchemaBase.py` | `engine.SchemaBase` | `225` | `9` | `C138` | `285` | `7` | `9` | `2` / `3` |
+| `engine/Schema.py` | `engine.Schema` | `490` | `9` | `C158` | `3888` | `0` | `20` | `0` / `0` |
+| `engine/SchemaBase.py` | `engine.SchemaBase` | `225` | `9` | `C45` | `285` | `7` | `9` | `2` / `3` |
 
 ### `engine/Schema.py`
 

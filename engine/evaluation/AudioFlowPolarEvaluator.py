@@ -314,40 +314,71 @@ def _computePitchSpectralAxis(
     return octCos, chrCos
 
 
-def _unbiasedOnsetAc(oEnv: np.ndarray, hiLag: int) -> np.ndarray | None:
-    n = len(oEnv)
-    if n < max(16, hiLag + 2) or float(np.std(oEnv)) <= 1e-6:
-        return None
-    x = oEnv - float(np.mean(oEnv))
-    nFft = 1 << int(math.ceil(math.log2(2 * n)))
-    acRaw = np.fft.irfft(np.abs(np.fft.rfft(x, n=nFft)) ** 2, n=nFft)[: min(n, hiLag + 2)]
-    if acRaw[0] <= 1e-9 or hiLag >= len(acRaw):
-        return None
-    overlap = np.maximum(1.0, n - np.arange(len(acRaw), dtype=np.float64))
-    return (acRaw / overlap) / (acRaw[0] / float(n))
+def _packTempoDtwFeatures(mono: np.ndarray, sampleRate: int, hop: int) -> np.ndarray:
+    y32 = mono.astype(np.float32)
+    chroma = librosa.feature.chroma_stft(y=y32, sr=sampleRate, n_fft=4096, hop_length=hop)
+    onset = librosa.onset.onset_strength(y=y32, sr=sampleRate, hop_length=hop)
+    nFr = min(chroma.shape[1], len(onset))
+    if nFr < 4:
+        return np.zeros((14, 0), dtype=np.float64)
+    oScale = float(np.percentile(onset[:nFr], 95)) + 1e-6
+    raw = np.vstack([chroma[:, :nFr], np.clip(onset[:nFr] / oScale, 0.0, 2.0)[None, :], np.zeros((1, nFr))])
+    silent = np.linalg.norm(raw[:-1], axis=0) < 1e-5
+    raw[-1, silent] = 1.0
+    return raw / np.maximum(1e-8, np.linalg.norm(raw, axis=0, keepdims=True))
 
 
-def _firstStrongAcPeak(ac: np.ndarray, loLag: int, hiLag: int) -> tuple[float, float] | None:
-    sl = ac[loLag : hiLag + 1]
-    peakVal = float(np.max(sl)) if sl.size else 0.0
-    if peakVal <= 0.05:
+def _dtwWarpPathLiveOfSyn(fL: np.ndarray, fS: np.ndarray) -> np.ndarray | None:
+    nL, nS = fL.shape[1], fS.shape[1]
+    costMat = np.clip(1.0 - (fL.T @ fS), 0.0, 2.0)
+    steps = (
+        np.array([[1, 1], [1, 2], [2, 1]])
+        if max(nL, nS) <= int(1.90 * min(nL, nS))
+        else np.array([[1, 1], [1, 0], [0, 1]])
+    )
+    _, wp = librosa.sequence.dtw(C=costMat, step_sizes_sigma=steps)
+    sums = np.zeros(nS, dtype=np.float64)
+    counts = np.zeros(nS, dtype=np.float64)
+    for iL, jS in wp:
+        sums[int(jS)] += float(iL)
+        counts[int(jS)] += 1.0
+    ok = counts > 0
+    if int(np.sum(ok)) < 8:
         return None
-    bestLag = float(loLag + int(np.argmax(sl)))
-    for idx in range(1, len(sl) - 1):
-        candLag = float(loLag + idx)
-        if candLag >= 0.65 * bestLag:
-            break
-        ratio = bestLag / candLag
-        kMult = round(ratio)
-        if (
-            kMult >= 2
-            and abs(ratio - float(kMult)) <= 0.08 * float(kMult)
-            and sl[idx] >= 0.80 * peakVal
-            and sl[idx] >= sl[idx - 1]
-            and sl[idx] >= sl[idx + 1]
-        ):
-            return candLag, peakVal
-    return bestLag, peakVal
+    jIdx = np.arange(nS, dtype=np.float64)
+    return np.interp(jIdx, jIdx[ok], sums[ok] / counts[ok])
+
+
+def _resolveAcousticTempoBounds(
+    liveMonoLen: int,
+    synMonoLen: int,
+    liveSpans: list[tuple[float, float]],
+    synSpans: list[tuple[float, float]],
+    valid: np.ndarray,
+    sampleRate: int,
+    liveDb: np.ndarray | None,
+    synDb: np.ndarray | None,
+    contam: np.ndarray,
+) -> tuple[int, int, int, int] | None:
+    validIdx = np.flatnonzero(valid)
+    if len(validIdx) < 4:
+        return None
+    liveAct = np.flatnonzero((~contam) & (liveDb > _SILENCE_DBFS)) if liveDb is not None else validIdx
+    if synDb is not None:
+        synPeak = float(np.max(synDb)) if len(synDb) else -120.0
+        synFloor = min(_SILENCE_DBFS, synPeak - 35.0) if synPeak > -95.0 else _SILENCE_DBFS
+        synAct = np.flatnonzero(synDb > synFloor)
+    else:
+        synAct = validIdx
+    if len(liveAct) < 4 or len(synAct) < 4:
+        return None
+    l0 = max(0, int(round(liveSpans[int(liveAct[0])][0] * sampleRate)))
+    l1 = min(liveMonoLen, int(round(liveSpans[int(liveAct[-1])][1] * sampleRate)))
+    s0 = max(0, int(round(synSpans[int(synAct[0])][0] * sampleRate)))
+    s1 = min(synMonoLen, int(round(synSpans[int(synAct[-1])][1] * sampleRate)))
+    if (l1 - l0) < sampleRate or (s1 - s0) < sampleRate:
+        return None
+    return l0, l1, s0, s1
 
 
 def _estimateAcousticTempoAxis(
@@ -357,45 +388,70 @@ def _estimateAcousticTempoAxis(
     synSpans: list[tuple[float, float]],
     valid: np.ndarray,
     sampleRate: int,
+    liveDb: np.ndarray | None = None,
+    synDb: np.ndarray | None = None,
+    contaminated: np.ndarray | None = None,
 ) -> tuple[float, float]:
-    validIdx = np.flatnonzero(valid)
-    if len(validIdx) < 4:
+    contam = contaminated if contaminated is not None else np.zeros(len(valid), dtype=bool)
+    bounds = _resolveAcousticTempoBounds(
+        len(liveMono), len(synMono), liveSpans, synSpans, valid, sampleRate, liveDb, synDb, contam,
+    )
+    if bounds is None:
         return 0.0, 9.9
-    l0 = max(0, int(round(liveSpans[int(validIdx[0])][0] * sampleRate)))
-    l1 = min(len(liveMono), int(round(liveSpans[int(validIdx[-1])][1] * sampleRate)))
-    s0 = max(0, int(round(synSpans[int(validIdx[0])][0] * sampleRate)))
-    s1 = min(len(synMono), int(round(synSpans[int(validIdx[-1])][1] * sampleRate)))
-    if (l1 - l0) < 4 * _STFT_HOP or (s1 - s0) < 4 * _STFT_HOP:
+    l0, l1, s0, s1 = bounds
+    hop = max(512, int(round(0.08 * sampleRate)))
+    fL = _packTempoDtwFeatures(liveMono[l0:l1], sampleRate, hop)
+    fS = _packTempoDtwFeatures(synMono[s0:s1], sampleRate, hop)
+    if fL.shape[1] < 8 or fS.shape[1] < 8:
         return 0.0, 9.9
-    oLive = librosa.onset.onset_strength(y=liveMono[l0:l1].astype(np.float32), sr=sampleRate, hop_length=_STFT_HOP)
-    oSyn = librosa.onset.onset_strength(y=synMono[s0:s1].astype(np.float32), sr=sampleRate, hop_length=_STFT_HOP)
-    fps = float(sampleRate) / float(_STFT_HOP)
-    loLag = max(4, int(round(0.20 * fps)))
-    hiLag = min(max(8, int(round(1.80 * fps))), len(oLive) - 2, len(oSyn) - 2)
-    acL, acS = _unbiasedOnsetAc(oLive, hiLag), _unbiasedOnsetAc(oSyn, hiLag)
-    pkL = _firstStrongAcPeak(acL, loLag, hiLag) if acL is not None else None
-    pkS = _firstStrongAcPeak(acS, loLag, hiLag) if acS is not None else None
-    if acL is None or acS is None or pkL is None or pkS is None:
+    phi = _dtwWarpPathLiveOfSyn(fL, fS)
+    if phi is None:
         return 0.0, 9.9
-    pL, maxL = pkL
-    pS, maxS = pkS
-    logErr = abs(math.log(pL / pS))
-    acCorr = _safeCorr(acL[loLag : hiLag + 1], acS[loLag : hiLag + 1], minStd=1e-6)
-    sharedAtS = float(acL[int(round(pS))]) / max(1e-6, maxL)
-    sharedAtL = float(acS[int(round(pL))]) / max(1e-6, maxS)
-    if logErr > 0.30 and sharedAtS >= 0.55 and sharedAtL >= 0.55 and acCorr >= 0.65:
-        logErr = max(0.0, 0.20 * (1.0 - min(sharedAtS, sharedAtL)))
-    corr = float(np.clip(acCorr if logErr >= 0.04 else max(acCorr, 1.0 - logErr / 0.25), 0.0, 1.0))
-    return round(corr, 4), round(logErr, 4)
+    nS, fps = len(phi), float(sampleRate) / float(hop)
+    winF = max(8, min(int(round(6.0 * fps)), max(8, int(round(0.35 * nS)))))
+    hopF = max(2, winF // 4)
+    synMidS = np.array([0.5 * (a + b) for a, b in synSpans], dtype=np.float64) - (s0 / float(sampleRate))
+    logRatios: list[float] = []
+    for j in range(0, max(1, nS - winF), hopF):
+        kNear = int(np.argmin(np.abs(synMidS - (j + 0.5 * winF) / fps)))
+        if not contam[kNear]:
+            r = max(1e-3, float(phi[j + winF] - phi[j])) / float(winF)
+            logRatios.append(math.log(max(0.1, min(10.0, r))))
+    if not logRatios:
+        logRatios = [math.log(max(1e-3, float(phi[-1] - phi[0])) / max(1.0, float(nS - 1)))]
+    lr = np.asarray(logRatios, dtype=np.float64)
+    logMae, logStd = float(np.mean(np.abs(lr))), float(np.std(lr))
+    corr = float(np.clip(math.exp(-logStd / 0.25) * math.exp(-max(0.0, logMae - 0.02) / 0.30), 0.0, 1.0))
+    if logMae >= 0.45:
+        corr = min(corr, max(0.0, 1.0 - logMae / 0.60))
+    return round(corr, 4), round(logMae, 4)
+
+
+def _validateNonIdenticalBeatLists(
+    liveBeatTimesSec: list[float] | None,
+    synBeatTimesSec: list[float] | None,
+) -> None:
+    if liveBeatTimesSec is None or synBeatTimesSec is None:
+        return
+    if len(liveBeatTimesSec) >= 2 and len(liveBeatTimesSec) == len(synBeatTimesSec):
+        maxDiff = max(abs(float(a) - float(b)) for a, b in zip(liveBeatTimesSec, synBeatTimesSec))
+        if maxDiff <= 1e-6:
+            raise ValueError(
+                "liveBeatTimesSec and synBeatTimesSec are identical (maxDiff <= 1e-6); "
+                "refusing tautological tempo evaluation. Pass synBeatTimesSec=None for acoustic tempo."
+            )
 
 
 def _computeTempoAxis(
     liveSpans: list[tuple[float, float]], synSpans: list[tuple[float, float]], valid: np.ndarray,
 ) -> tuple[float, float]:
-    lBpms = np.array([60.0 / max(0.05, t1 - t0) for t0, t1 in liveSpans], dtype=np.float64)[valid]
-    sBpms = np.array([60.0 / max(0.05, t1 - t0) for t0, t1 in synSpans], dtype=np.float64)[valid]
-    if len(lBpms) < 2:
+    lDts = np.array([max(0.05, t1 - t0) for t0, t1 in liveSpans], dtype=np.float64)[valid]
+    sDts = np.array([max(0.05, t1 - t0) for t0, t1 in synSpans], dtype=np.float64)[valid]
+    if len(lDts) < 2:
         return 0.0, 9.9
+    if len(lDts) == len(sDts) and float(np.max(np.abs(lDts - sDts))) <= 1e-6:
+        raise ValueError("Identical liveSpans and synSpans durations passed to _computeTempoAxis (tautological tempo=1.0).")
+    lBpms, sBpms = 60.0 / lDts, 60.0 / sDts
     logMae = float(np.mean(np.abs(np.log(np.maximum(1.0, sBpms) / np.maximum(1.0, lBpms)))))
     if float(np.std(lBpms)) < 1.5 and float(np.std(sBpms)) < 1.5:
         corr = 1.0 if logMae < 0.03 else max(0.0, 1.0 - logMae / 0.25)
@@ -429,6 +485,7 @@ def evaluateAudioFlowPolar(
 ) -> AudioFlowPolarReport:
     """Measure applause-robust 4-axis musical flow parity (`Recovered.wav` vs live `.mp4`/`.m4a`)."""
     srInt, bpbInt, leadF = _validateFlowArgs(sampleRate, beatsPerBar, leadInSec)
+    _validateNonIdenticalBeatLists(liveBeatTimesSec, synBeatTimesSec)
     liveMono, synMono, nBeats = _toMonoFloat64(liveAudio), _toMonoFloat64(synAudio), len(beatTemposBpm)
     if nBeats == 0 or len(liveMono) < _STFT_N_FFT or len(synMono) < _STFT_N_FFT:
         return AudioFlowPolarReport(totalBeats=nBeats)
@@ -455,11 +512,9 @@ def evaluateAudioFlowPolar(
     bCorr, bMae, barCorr, barMae, dynRatio = _computeLoudnessAxis(liveDb, synDb, valid, bpbInt, downbeatBeatIndices)
     hpCorr, hpSign, hpMoves, p95Cliff, maxCliff = _computeHairpinSlopeAxis(liveDb, synDb, valid)
     octCos, chrCos = _computePitchSpectralAxis(liveMono, synEval, liveSpans, synSpans, valid, srInt)
-    hasIndepLive = liveBeatTimesSec is not None and len(liveBeatTimesSec) >= nBeats
-    tmpCorr, tmpLogMae = (
-        _computeTempoAxis(liveSpans, synSpans, valid)
-        if hasIndepLive
-        else _estimateAcousticTempoAxis(liveMono, synEval, liveSpans, synSpans, valid, srInt)
+    tmpCorr, tmpLogMae = _estimateAcousticTempoAxis(
+        liveMono, synEval, liveSpans, synSpans, valid, srInt,
+        liveDb=liveDb, synDb=synDb, contaminated=contaminated,
     )
 
     drScore = math.exp(-abs(math.log(max(0.05, dynRatio))) / 0.65)

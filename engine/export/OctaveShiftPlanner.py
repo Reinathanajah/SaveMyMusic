@@ -161,8 +161,9 @@ def closeOpenSpannersForCadenza(
     activeWedgeLh: list[bool] | None = None,
     activeWedgeRhHid: list[bool | None] | None = None,
     activeWedgeLhHid: list[bool | None] | None = None,
+    cadenzaStaves: set[int] | None = None,
 ) -> None:
-    """Close any open wedges and 8va/8vb octave-shift spanners cleanly before a cadenza measure."""
+    """Close open wedges and cadenza-staff 8va/8vb spanners without severing a non-cadenza companion staff."""
     for stNum, actW, actH in ((1, activeWedgeRh, activeWedgeRhHid), (2, activeWedgeLh, activeWedgeLhHid)):
         if actW is not None and actW[0]:
             isHid = bool(actH[0]) if (actH and actH[0] is not None) else True
@@ -171,7 +172,8 @@ def closeOpenSpannersForCadenza(
             if actH is not None:
                 actH[0] = None
     if openOctaveByStaff:
-        for stNum in (1, 2):
+        targetStaves = (1, 2) if cadenzaStaves is None else tuple(sorted(cadenzaStaves))
+        for stNum in targetStaves:
             if stNum in openOctaveByStaff:
                 _appendOctaveShiftDirection(mEl, "stop", staffNum=stNum, openOctaveByStaff=openOctaveByStaff)
 

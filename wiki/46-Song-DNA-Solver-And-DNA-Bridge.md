@@ -43,7 +43,7 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `5` module(s) (`BarNodeMatrix.py, Benchmark.py, DNABridge.py, DNASolver.py, NeuralDnaHeads.py`)
-- **Graphify Community Membership**: `Community 0`, `Community 16`, `Community 45`, `Community 55`, `Community 94`, `Community 138`, `Community 161`
+- **Graphify Community Membership**: `Community 0`, `Community 16`, `Community 45`, `Community 55`, `Community 76`, `Community 121`, `Community 138`
 - **Live AST Footprint**: `126` Graphify symbol nodes, `1234` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -183,8 +183,8 @@ flowchart LR
 | `engine/dna/BarNodeMatrix.py` | `engine.dna.BarNodeMatrix` | `493` | `11` | `C55` | `247` | `15` | `1` | `5` / `17` |
 | `engine/dna/Benchmark.py` | `engine.dna.Benchmark` | `411` | `13` | `C45` | `211` | `2` | `2` | `2` / `17` |
 | `engine/dna/DNABridge.py` | `engine.dna.DNABridge` | `444` | `13` | `C16` | `255` | `0` | `1` | `5` / `22` |
-| `engine/dna/DNASolver.py` | `engine.dna.DNASolver` | `547` | `15` | `C0` | `359` | `5` | `4` | `2` / `20` |
-| `engine/dna/NeuralDnaHeads.py` | `engine.dna.NeuralDnaHeads` | `266` | `9` | `C94` | `162` | `11` | `1` | `3` / `12` |
+| `engine/dna/DNASolver.py` | `engine.dna.DNASolver` | `547` | `15` | `C121` | `359` | `5` | `4` | `2` / `20` |
+| `engine/dna/NeuralDnaHeads.py` | `engine.dna.NeuralDnaHeads` | `266` | `9` | `C76` | `162` | `11` | `1` | `3` / `12` |
 
 ### `engine/dna/BarNodeMatrix.py`
 

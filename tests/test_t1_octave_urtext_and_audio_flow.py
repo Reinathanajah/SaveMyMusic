@@ -139,7 +139,7 @@ def test_t1_04_audio_flow_polar_applause_robustness_and_anti_goodhart_guards() -
     cleanSig, beatStarts = _synthHarmonicPianoBeatSequence(pitches, beatDurs, gainDb, sr=sr)
     repClean = evaluateAudioFlowPolar(
         liveAudio=cleanSig, synAudio=cleanSig, beatTemposBpm=beatBpms,
-        beatsPerBar=4, sampleRate=sr, liveBeatTimesSec=beatStarts, synBeatTimesSec=beatStarts,
+        beatsPerBar=4, sampleRate=sr, liveBeatTimesSec=beatStarts, synBeatTimesSec=None,
         applyHallMatch=False,
     )
     assert repClean.contaminatedBeats == 0 and repClean.contaminatedBeatFrac == 0.0
@@ -174,7 +174,7 @@ def test_t1_04_audio_flow_polar_applause_robustness_and_anti_goodhart_guards() -
     shiftedOctSig, _ = _synthHarmonicPianoBeatSequence(pitches, beatDurs, gainDb, sr=sr, shiftSemitones=12)
     repOct = evaluateAudioFlowPolar(
         liveAudio=cleanSig, synAudio=shiftedOctSig, beatTemposBpm=beatBpms,
-        beatsPerBar=4, sampleRate=sr, liveBeatTimesSec=beatStarts, synBeatTimesSec=beatStarts,
+        beatsPerBar=4, sampleRate=sr, liveBeatTimesSec=beatStarts, synBeatTimesSec=None,
         applyHallMatch=False,
     )
     assert repOct.flowBarDbCorr >= 0.95
@@ -186,7 +186,7 @@ def test_t1_04_audio_flow_polar_applause_robustness_and_anti_goodhart_guards() -
     invSig, _ = _synthHarmonicPianoBeatSequence(pitches, beatDurs, invGainDb, sr=sr)
     repInv = evaluateAudioFlowPolar(
         liveAudio=cleanSig, synAudio=invSig, beatTemposBpm=beatBpms,
-        beatsPerBar=4, sampleRate=sr, liveBeatTimesSec=beatStarts, synBeatTimesSec=beatStarts,
+        beatsPerBar=4, sampleRate=sr, liveBeatTimesSec=beatStarts, synBeatTimesSec=None,
         applyHallMatch=False,
     )
     assert repInv.hairpinSignAgreement <= 0.25, f"Inverted hairpin not caught: {repInv.hairpinSignAgreement}"
@@ -196,7 +196,7 @@ def test_t1_04_audio_flow_polar_applause_robustness_and_anti_goodhart_guards() -
     hall = HallAcousticProfile(rt60Sec=1.2, wetDryRatio=0.35, referenceA4Hz=440.0)
     repHall = evaluateAudioFlowPolar(
         liveAudio=cleanSig, synAudio=cleanSig, beatTemposBpm=beatBpms,
-        beatsPerBar=4, sampleRate=sr, liveBeatTimesSec=beatStarts, synBeatTimesSec=beatStarts,
+        beatsPerBar=4, sampleRate=sr, liveBeatTimesSec=beatStarts, synBeatTimesSec=None,
         hallProfile=hall, applyHallMatch=True,
     )
     assert repHall.hallMatched is True and repHall.polarAudioFlowScore >= 0.80

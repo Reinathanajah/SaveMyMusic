@@ -30,8 +30,8 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `2` module(s) (`AcousticLayer.py, MuseScoreAdapter.py`)
-- **Graphify Community Membership**: `Community 106`
-- **Live AST Footprint**: `34` Graphify symbol nodes, `308` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 98`, `Community 106`
+- **Live AST Footprint**: `38` Graphify symbol nodes, `347` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -47,7 +47,7 @@ flowchart LR
   end
   subgraph Downstream["Downstream Dependencies"]
     DN_engine_Schema_py["Schema.py (20)"]
-    DN_engine_synthesis_SphereManifold_py["SphereManifold.py (12)"]
+    DN_engine_synthesis_SphereManifold_py["SphereManifold.py (13)"]
     DN_engine_ingress_HallReverb_py["HallReverb.py (11)"]
     DN_engine_spectral_GaussNewtonSolver_py["GaussNewtonSolver.py (3)"]
     DN_engine_SchemaBase_py["SchemaBase.py (2)"]
@@ -77,7 +77,7 @@ flowchart LR
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/Schema.py` | `20` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/synthesis/SphereManifold.py` | `12` | [37-Sphere-Emotional-Manifold](37-Sphere-Emotional-Manifold.md) |
+| `engine/synthesis/SphereManifold.py` | `13` | [37-Sphere-Emotional-Manifold](37-Sphere-Emotional-Manifold.md) |
 | `engine/ingress/HallReverb.py` | `11` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
 | `engine/spectral/GaussNewtonSolver.py` | `3` | [25-Continuous-Gauss-Newton-Optimizer](25-Continuous-Gauss-Newton-Optimizer.md) |
 | `engine/SchemaBase.py` | `2` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
@@ -88,13 +88,14 @@ flowchart LR
 |---|---:|
 | `tests/test_acoustic_layer_unit.py` | `20` |
 | `tests/test_musescore_adapter_unit.py` | `12` |
+| `tests/test_w4d2_05_dynamics_mscx_and_ms4.py` | `7` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/export/AcousticLayer.py` | `engine.export.AcousticLayer` | `330` | `13` | `C106` | `140` | `5` | `2` | `1` / `10` |
-| `engine/export/MuseScoreAdapter.py` | `engine.export.MuseScoreAdapter` | `476` | `15` | `C106` | `168` | `4` | `1` | `2` / `15` |
+| `engine/export/MuseScoreAdapter.py` | `engine.export.MuseScoreAdapter` | `531` | `15` | `C106` | `207` | `5` | `1` | `4` / `17` |
 
 ### `engine/export/AcousticLayer.py`
 
@@ -155,14 +156,15 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_LOGGER` | `L22` | `logging.getLogger(__name__)` |
-| `_DETERMINISTIC_ZIP_DATE` | `L23` | `(2020, 1, 1, 0, 0, 0)` |
-| `_ROMAN_SUFFIX_MAP` | `L24` | `{'i': '1', 'ii': '2', 'iii': '3', 'iv': '4', 'v': '5', 'vi': '6'}` |
-| `_CONCERT_STAGE_BALANCE` | `L27` | `{'piano_rh': 0.0, 'piano_lh': 0.0, 'piano': 0.0, 'violin_solo': -0.35, 'violin_1': -0.45, 'violin': -0.42, 'violin_2': -0.22, 'viola': 0.12, 'cello': 0.36, 'cello_1': 0.32, 'cello_2': 0.4, 'contrabass': 0.48, 'flute':...` |
+| `_LOGGER` | `L24` | `logging.getLogger(__name__)` |
+| `_DETERMINISTIC_ZIP_DATE` | `L25` | `(2020, 1, 1, 0, 0, 0)` |
+| `_ROMAN_SUFFIX_MAP` | `L26` | `{'i': '1', 'ii': '2', 'iii': '3', 'iv': '4', 'v': '5', 'vi': '6'}` |
+| `_CONCERT_STAGE_BALANCE` | `L29` | `{'piano_rh': 0.0, 'piano_lh': 0.0, 'piano': 0.0, 'violin_solo': -0.35, 'violin_1': -0.45, 'violin': -0.42, 'violin_2': -0.22, 'viola': 0.12, 'cello': 0.36, 'cello_1': 0.32, 'cello_2': 0.4, 'contrabass': 0.48, 'flute':...` |
+| `_MUSEFX_PROEQ_PATHS` | `L407` | `(Path('C:\\Program Files\\Common Files\\VST3\\MuseFX\\ProEQ.vst3'), Path('/Library/Audio/Plug-Ins/VST3/MuseFX/ProEQ.vst3'))` |
 
 #### Classes & Complete Data Contracts
 
-##### `MuseScoreAdapterReport` (`L76`)
+##### `MuseScoreAdapterReport` (`L78`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -181,23 +183,27 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_rejectNonFiniteJson` | internal | `L89` | `1` | `(token) -> Any` | - |
-| `_requireFiniteFloat` | internal | `L93` | `3` | `(name, val) -> float` | - |
-| `_hallValuesToMixTarget` | internal | `L102` | `1` | `(rt60, wet, hf) -> VirtualAcousticMixTarget` | - |
-| `_selectRootMscxBytes` | internal | `L117` | `7` | `(entries, dst) -> bytes` | Pick the archive-root `.mscx` score (strictly preferring root over `Excerpts/*.mscx`). |
-| `_extractPartsFromMscx` | internal | `L136` | `11` | `(mscxXml, msczPath) -> list[tuple[str, str, str]]` | Parse native MuseScore 4 `.mscx` XML to recover exact `(partId, instrumentId, trackName)` pairs. |
-| `_extractMixTarget` | internal | `L158` | `9` | `(graph, hallProfile, mixTarget) -> VirtualAcousticMixTarget` | - |
-| `_normalizeDeskToken` | internal | `L180` | `5` | `(text) -> str` | - |
-| `_resolveStagePan` | internal | `L187` | `3` | `(matchedId) -> float` | - |
-| `_matchByNameOrToken` | internal | `L197` | `6` | `(trackName, preset) -> str \| None` | - |
-| `_matchPresetInstrumentId` | internal | `L211` | `11` | `(trackName, instId, preset) -> str \| None` | - |
-| `_matchTrackGainAndPan` | internal | `L226` | `10` | `(trackName, instId, graph, preset) -> tuple[float, float]` | Compute calibrated track `volumeDb` and stereo stage `balance` for one `.mscx` Part. |
-| `apply3bandEqTiltPcm` | **public** | `L252` | `15` | `(audio, sampleRate, lowShelfDb, midGainDb, trebleShelfDb) -> np.ndarray` | Zero-phase 3-band acoustic EQ matching `GaussNewtonSolver._cqt3bandEqCurve` (Low < 250 Hz, Mid 250..2000 Hz, Treble > 2000 Hz) across mon... |
-| `_copyDeterministicZipInfo` | internal | `L298` | `1` | `(info) -> zipfile.ZipInfo` | - |
-| `_buildAuxList` | internal | `L309` | `8` | `(existingAudioCfg, mix) -> list[dict[str, Any]]` | - |
-| `_buildMergedTrackEntry` | internal | `L339` | `12` | `(pid, instId, tname, existingTrack, auxCount, mix, graph, preset, isGrandPiano) -> dict[str,...` | - |
-| `_atomicWriteAdaptedZip` | internal | `L378` | `6` | `(dst, entries, newAudioBytes) -> None` | - |
-| `adaptMsczVirtualAcoustics` | **public** | `L405` | `14` | `(msczPath, graph, preset, hallProfile, mixTarget, soundProfile) -> MuseScoreAdapterReport` | Surgically update `audiosettings.json` inside `.mscz`, preserving MuseSounds patches & deterministic ZIP. |
+| `_rejectNonFiniteJson` | internal | `L91` | `1` | `(token) -> Any` | - |
+| `_requireFiniteFloat` | internal | `L95` | `3` | `(name, val) -> float` | - |
+| `_hallValuesToMixTarget` | internal | `L104` | `1` | `(rt60, wet, hf) -> VirtualAcousticMixTarget` | - |
+| `_selectRootMscxBytes` | internal | `L119` | `7` | `(entries, dst) -> bytes` | Pick the archive-root `.mscx` score (strictly preferring root over `Excerpts/*.mscx`). |
+| `_extractPartsFromMscx` | internal | `L138` | `11` | `(mscxXml, msczPath) -> list[tuple[str, str, str]]` | Parse native MuseScore 4 `.mscx` XML to recover exact `(partId, instrumentId, trackName)` pairs. |
+| `_extractMixTarget` | internal | `L160` | `9` | `(graph, hallProfile, mixTarget) -> VirtualAcousticMixTarget` | - |
+| `_normalizeDeskToken` | internal | `L182` | `5` | `(text) -> str` | - |
+| `_resolveStagePan` | internal | `L189` | `3` | `(matchedId) -> float` | - |
+| `_matchByNameOrToken` | internal | `L199` | `6` | `(trackName, preset) -> str \| None` | - |
+| `_matchPresetInstrumentId` | internal | `L213` | `11` | `(trackName, instId, preset) -> str \| None` | - |
+| `_matchTrackGainAndPan` | internal | `L228` | `10` | `(trackName, instId, graph, preset) -> tuple[float, float]` | Compute calibrated track `volumeDb` and stereo stage `balance` for one `.mscx` Part. |
+| `apply3bandEqTiltPcm` | **public** | `L254` | `15` | `(audio, sampleRate, lowShelfDb, midGainDb, trebleShelfDb) -> np.ndarray` | Zero-phase 3-band acoustic EQ matching `GaussNewtonSolver._cqt3bandEqCurve` (Low < 250 Hz, Mid 250..2000 Hz, Treble > 2000 Hz) across mon... |
+| `_copyDeterministicZipInfo` | internal | `L300` | `1` | `(info) -> zipfile.ZipInfo` | - |
+| `_buildAuxList` | internal | `L311` | `8` | `(existingAudioCfg, mix) -> list[dict[str, Any]]` | - |
+| `_buildMergedTrackEntry` | internal | `L341` | `12` | `(pid, instId, tname, existingTrack, auxCount, mix, graph, preset, isGrandPiano) -> dict[str,...` | - |
+| `_atomicWriteAdaptedZip` | internal | `L380` | `6` | `(dst, entries, newAudioBytes) -> None` | - |
+| `hasInstalledMuseFxEq` | **public** | `L413` | `2` | `() -> bool` | Return True when the native MuseFX ProEQ VST3 plugin binary is installed locally. |
+| `buildMuseFxProEqChainEntry` | **public** | `L418` | `1` | `(lowShelfDb, midGainDb, trebleShelfDb, chainOrder) -> dict[str, Any]` | Build MuseScore 4 `audiosettings.json` `fxChain` entry for MuseFX `ProEQ` (`vst_plugin`, JUCE `VC2!` state). |
+| `_loadExistingAudioCfg` | internal | `L453` | `5` | `(entries, dst) -> dict[str, Any]` | - |
+| `_buildMasterAudioObj` | internal | `L464` | `8` | `(existingAudioCfg, mix, attachMuseFxEq) -> tuple[dict[str, Any], bool]` | - |
+| `adaptMsczVirtualAcoustics` | **public** | `L484` | `9` | `(msczPath, graph, preset, hallProfile, mixTarget, soundProfile, attachMuseFxEq) -> MuseScore...` | Surgically update `audiosettings.json` inside `.mscz`, preserving MuseSounds patches & deterministic ZIP. |
 
 ---
 

@@ -10,7 +10,7 @@ from engine.conductor.ExcitationCurve import (  # noqa: F401
 from engine.conductor.HairpinPlaSolver import (
     PlaSegment, applyAclRampCoupling, extractContinuousPavaRamps, solvePlane2HairpinPlaDp,
 )
-from engine.conductor.RoutingPolicy import MUSESOUNDS_1NOTE_DBFS, _MUSESOUNDS_DYN_ORDER
+from engine.conductor.RoutingPolicy import MUSESOUNDS_1NOTE_DBFS, _MUSESOUNDS_DYN_ORDER, classifyInstrumentArchetype
 from engine.conductor.SymbolicLexicon import syncMultibarDynamicTexts
 from engine.conductor.TempoWaveSmoother import _noteBarIndex, _smoothConnectedEnergyWave
 from engine.Schema import CandidateNoteGraph, HairpinEvent, InstrumentationPreset
@@ -279,8 +279,9 @@ def _mergePlaAndPavaRamps(
 def _extractPlaRawRamps(
     excCurveLDyn: np.ndarray, hasNotes: np.ndarray | None, idxs: list[int], breakBeats: set[int],
     printedChangeBeats: set[int], bpb: int, baroqueW: float = 0.0, barStartSet: set[int] | None = None,
+    primaryArchetype: str = "hammered_plucked_poly",
 ) -> list[tuple[int, int, int, float, bool]]:
-    table = MUSESOUNDS_1NOTE_DBFS["hammered_plucked_poly"]
+    table = MUSESOUNDS_1NOTE_DBFS.get(primaryArchetype, MUSESOUNDS_1NOTE_DBFS["hammered_plucked_poly"])
     levelDbs = np.array([table[lv] for lv in _MUSESOUNDS_DYN_ORDER], dtype=np.float64)
     nBeats = min(len(excCurveLDyn), len(idxs))
     if nBeats < 3:
@@ -334,6 +335,7 @@ def buildDualEntitySphereHairpins(
     printedBarDyns: list[str], suddenBeats: set[int], suddenBars: set[int], beatsPerBar: int,
     leadInstrumentId: str, excCurveLDyn: np.ndarray | None = None, hasNotes: np.ndarray | None = None,
     softDnaSummary: object | None = None, downbeatBeatIndices: list[int] | None = None,
+    primaryArchetype: str = "hammered_plucked_poly",
 ) -> tuple[list[HairpinEvent], int, int, int]:
     """Dual-Entity 3-Law Gradual Hairpin Synthesizer (`Sphere_Print <= 10 beats` + `Sphere_Perform` hidden)."""
     nBeats = min(len(beatPlaybackDynamics), len(beatSpans), len(smoothBeatRmsDb))
@@ -351,7 +353,7 @@ def buildDualEntitySphereHairpins(
     chgBars = [mI for mI in range(1, len(printedBarDyns)) if printedBarDyns[mI] != printedBarDyns[mI - 1]]
     printedChangeBeats = _barStartBeatsForIndices(chgBars, downbeatBeatIndices, bpb, nBeats)
     if excCurveLDyn is not None and len(excCurveLDyn) >= nBeats:
-        rawRamps = _extractPlaRawRamps(excCurveLDyn, hasNotes, idxs, breakBeats, printedChangeBeats, bpb, baroqueW=baroqueW, barStartSet=barStartSet)
+        rawRamps = _extractPlaRawRamps(excCurveLDyn, hasNotes, idxs, breakBeats, printedChangeBeats, bpb, baroqueW=baroqueW, barStartSet=barStartSet, primaryArchetype=primaryArchetype)
         curveRef = np.asarray(excCurveLDyn[:nBeats], dtype=np.float64)
     else:
         subSegments = _buildRampSubSegments(nBeats, breakBeats, printedChangeBeats)
@@ -361,8 +363,7 @@ def buildDualEntitySphereHairpins(
         curveRef = eDb
     rawRamps = _trimSilentRampEdges(rawRamps, hasNotes, printedChangeBeats)
     rawRamps, aclBridgeKeys = applyAclRampCoupling(
-        rawRamps, idxs, curveRef, hasNotes, breakBeats, printedChangeBeats,
-        baroqueW=baroqueW, maxVisibleBeats=_MAX_VISIBLE_WEDGE_BEATS, snapBreakBeats=dynBreakBeats,
+        rawRamps, idxs, curveRef, hasNotes, breakBeats, printedChangeBeats, baroqueW=baroqueW, maxVisibleBeats=_MAX_VISIBLE_WEDGE_BEATS, snapBreakBeats=dynBreakBeats,
     )
     chosenVis = _selectVisiblePrintRamps(rawRamps, idxs, nBeats, bpb, baroqueW=baroqueW, hiddenOnlyKeys=aclBridgeKeys)
     return _materializeSphereHairpins(rawRamps, chosenVis, beatPlaybackDynamics, beatSpans, leadInstrumentId, nBeats)
@@ -468,17 +469,15 @@ def syncDualEntitySphereHairpins(
     printedBarDyns = _extractPrintedBarDyns(graph, preset, leadId, max(1, len(barBounds)), beatsPerBar)
     breakBeats = canonicalSuddenBreakBeats(suddenBeats, suddenBars, barBeatRanges, nBeats, beatsPerBar)
     excCurveLDyn, _, hasNotes = computeDeconfoundedExcitationCurve(graph.notes, graph.pedals, beatSpans, smoothBeatRmsDb, breakBeats)
+    leadSpec = next((inst for inst in preset.instruments if inst.id == leadId), None)
+    arch = classifyInstrumentArchetype(leadSpec) if leadSpec is not None else "hammered_plucked_poly"
     hpList, nPrint, nPerf, nKnots = buildDualEntitySphereHairpins(
-        graph.beatPlaybackDynamics, beatSpans, smoothBeatRmsDb, printedBarDyns,
-        suddenBeats, suddenBars, beatsPerBar, leadId,
-        excCurveLDyn=excCurveLDyn, hasNotes=hasNotes, softDnaSummary=graph.softDnaSummary,
-        downbeatBeatIndices=dbs,
+        graph.beatPlaybackDynamics, beatSpans, smoothBeatRmsDb, printedBarDyns, suddenBeats, suddenBars, beatsPerBar, leadId,
+        excCurveLDyn=excCurveLDyn, hasNotes=hasNotes, softDnaSummary=graph.softDnaSummary, downbeatBeatIndices=dbs, primaryArchetype=arch,
     )
     _updateSyncReportCounts(gcRep, nPrint, nPerf, nKnots)
     keptOther = [h for h in graph.hairpins if h.instrumentId != leadId and h.source not in ("sphere_print", "sphere_perform")]
-    updated = graph.model_copy(
-        update={"hairpins": sorted(keptOther + hpList, key=lambda h: (h.startSec, h.instrumentId)), "globalControllerReport": gcRep}
-    )
+    updated = graph.model_copy(update={"hairpins": sorted(keptOther + hpList, key=lambda h: (h.startSec, h.instrumentId)), "globalControllerReport": gcRep})
     return syncMultibarDynamicTexts(updated, preset)
 
 
