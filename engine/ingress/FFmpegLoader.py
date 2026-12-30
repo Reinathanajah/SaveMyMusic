@@ -38,18 +38,52 @@ def _toMonoSanitized(audio: np.ndarray) -> np.ndarray:
 
 
 def _highpassLeadWindow(
-    audio: np.ndarray,
-    sampleRate: int,
-    maxScanSec: float,
+    audio: np.ndarray, sampleRate: int, maxScanSec: float,
+    cutoffHz: float = _LEAD_IN_HPF_HZ, order: int = 3,
 ) -> np.ndarray:
-    """Causal 35 Hz HPF on leading window: rejects DC/sub-rumble with zero pre-ringing while keeping 45-80 Hz bass."""
+    """Causal HPF on leading window: rejects DC/rumble with zero pre-ringing."""
     scanN = max(0, min(len(audio), int(round(maxScanSec * sampleRate))))
     head = audio[:scanN].astype(np.float64, copy=False)
     nyq = 0.5 * float(sampleRate)
-    if scanN >= 128 and nyq > (_LEAD_IN_HPF_HZ * 2.0):
-        sos = butter(3, _LEAD_IN_HPF_HZ / nyq, btype="high", output="sos")
-        return sosfilt(sos, head)
+    if scanN >= 128 and nyq > (cutoffHz * 2.0):
+        return sosfilt(butter(order, cutoffHz / nyq, btype="high", output="sos"), head)
     return head
+
+
+def _isLowBassTonalWindow(headLow: np.ndarray, startSample: int, sampleRate: int) -> bool:
+    """Confirm narrowband A0..E1 fundamental peak in 25..100 Hz (rejects broadband applause/rumble)."""
+    rem = len(headLow) - startSample
+    segLen = min(rem, max(512, int(round(0.18 * sampleRate))))
+    if segLen < 256:
+        return False
+    seg = headLow[startSample : startSample + segLen]
+    spec = np.abs(np.fft.rfft(seg * np.hanning(segLen))) + 1e-12
+    freqs = np.fft.rfftfreq(segLen, d=1.0 / float(sampleRate))
+    band = spec[(freqs >= 25.0) & (freqs <= 100.0)]
+    if band.size < 4:
+        return False
+    return 20.0 * math.log10(float(np.max(band)) / float(np.median(band))) >= 18.0
+
+
+def _findBassOnsetFrame(
+    mono: np.ndarray, sr: int, scanSec: float, hop: int, win: int, gP95Db: float, rmsHp35: np.ndarray,
+) -> tuple[int, np.ndarray, float]:
+    """Detect genuine sub-35 Hz A0..E1 bass attacks with >=2.5 dB sub-HPF excess and tonal peak SNR >=18 dB."""
+    headLow = _highpassLeadWindow(mono, sr, scanSec, cutoffHz=25.0, order=2)
+    if len(headLow) < win + 6 * hop:
+        return -1, headLow, -48.0
+    rmsLow = _computeFrameRmsDb(headLow, win, hop)
+    nCmp = min(len(rmsLow), len(rmsHp35))
+    if nCmp < 8:
+        return -1, headLow, -48.0
+    openLowDb = float(np.median(rmsLow[:4]))
+    thrLow = min(gP95Db - 6.0, max(openLowDb + 14.0, -48.0))
+    for i in range(3, nCmp - 2):
+        if rmsLow[i] >= thrLow and rmsLow[i + 1] >= thrLow and rmsLow[i + 2] >= thrLow:
+            excess = max(rmsLow[i] - rmsHp35[i], rmsLow[i + 1] - rmsHp35[i + 1], rmsLow[i + 2] - rmsHp35[i + 2])
+            if excess >= 2.5 and _isLowBassTonalWindow(headLow, i * hop, sr):
+                return i, headLow, thrLow
+    return -1, headLow, thrLow
 
 
 def _computeFrameRmsDb(samples: np.ndarray, win: int, hop: int) -> np.ndarray:
@@ -190,60 +224,39 @@ def _requirePositiveSampleRate(sampleRate: int) -> int:
     return int(sampleRate)
 
 
-def detectAudioLeadInSec(
-    audio: np.ndarray,
-    sampleRate: int = 44100,
-    maxScanSec: float = 15.0,
-) -> float:
-    """
-    F01 Ingress Lead-In Detector:
-      Detect exact wall-clock start time (seconds) of the first genuine musical note attack,
-      preserving ppp intros, 45-80 Hz bass, 25 ms pizzicato, and soft pickups while rejecting
-      leading silence and broadband concert-hall rumble.
-    """
+def detectAudioLeadInSec(audio: np.ndarray, sampleRate: int = 44100, maxScanSec: float = 15.0) -> float:
+    """F01 Ingress Lead-In Detector preserving ppp intros, A0..E1 bass, 25 ms pizzicato & soft pickups while rejecting hum."""
     sr = _requirePositiveSampleRate(sampleRate)
     if isinstance(maxScanSec, bool) or not math.isfinite(float(maxScanSec)) or float(maxScanSec) <= 0.0:
         raise ValueError(f"maxScanSec must be finite and > 0 (not bool), got {maxScanSec!r}")
     scanSec = float(maxScanSec)
-
     mono = _toMonoSanitized(audio)
     nSamples = len(mono)
     if nSamples < max(256, int(0.10 * sr)) or float(np.max(np.abs(mono))) < 1e-5:
         return 0.0
-
     blockG = max(1, int(round(0.050 * sr)))
     nG = max(1, nSamples // blockG)
-    trimmed = mono[: nG * blockG].reshape(nG, blockG)
-    gRms = np.sqrt(np.mean(trimmed * trimmed, axis=1))
+    gRms = np.sqrt(np.mean(mono[: nG * blockG].reshape(nG, blockG) ** 2, axis=1))
     gP95Db = float(20.0 * np.log10(max(1e-8, float(np.percentile(gRms, 95)))))
-
     headHp = _highpassLeadWindow(mono, sr, scanSec)
-    hop = max(1, int(round(0.005 * sr)))
-    win = max(hop, int(round(0.020 * sr)))
+    hop, win = max(1, int(round(0.005 * sr))), max(1, int(round(0.020 * sr)))
     if len(headHp) < win + 4 * hop:
         return 0.0
     rmsDb = _computeFrameRmsDb(headHp, win, hop)
-    nFr = len(rmsDb)
-
     immThrDb = max(gP95Db - 28.0, -45.0)
-    immMedDb = float(np.median(rmsDb[:3])) if nFr >= 3 else -160.0
-    if immMedDb >= immThrDb or (
-        immMedDb >= -48.0 and _isTonalCandidateWindow(headHp, 0, sr, minPeakHz=_IMMEDIATE_TONAL_MIN_HZ)
-    ):
+    immMedDb = float(np.median(rmsDb[:3])) if len(rmsDb) >= 3 else -160.0
+    if immMedDb >= immThrDb or (immMedDb >= -48.0 and _isTonalCandidateWindow(headHp, 0, sr, minPeakHz=_IMMEDIATE_TONAL_MIN_HZ)):
         return 0.0
-
     floorDb = _estimateAmbientFloorDb(rmsDb, gP95Db)
     thrDb = min(gP95Db - 6.0, max(floorDb + 12.0, -48.0))
     quietZoneDb = max(gP95Db - 18.0, -30.0)
-
-    hitIdx = _findSustainedOnsetFrame(
-        rmsDb, thrDb, headHp=headHp, hop=hop, sampleRate=sr, quietZoneDb=quietZoneDb
-    )
+    hitIdx = _findSustainedOnsetFrame(rmsDb, thrDb, headHp=headHp, hop=hop, sampleRate=sr, quietZoneDb=quietZoneDb)
+    bassIdx, headLow, thrLow = _findBassOnsetFrame(mono, sr, scanSec, hop, win, gP95Db, rmsDb)
+    if bassIdx > 0 and (hitIdx <= 0 or bassIdx < hitIdx - 2):
+        return _refineLeadInAttack(headLow, bassIdx * (hop / float(sr)), thrLow, sr)
     if hitIdx <= 0:
         return 0.0
-
-    tCoarse = hitIdx * (hop / float(sr))
-    return _refineLeadInAttack(headHp, tCoarse, thrDb, sr)
+    return _refineLeadInAttack(headHp, hitIdx * (hop / float(sr)), thrDb, sr)
 
 
 def _safeFfmpegPath(path: Path) -> str:
@@ -339,15 +352,29 @@ def _sanitizeDecodedPcm(pcm: np.ndarray, src: Path) -> np.ndarray:
     return np.clip(arr, -1.0, 1.0, out=arr)
 
 
+def applySoftKneeQuietGain(y: np.ndarray, *, peakCap: float = 0.95) -> np.ndarray:
+    """Continuous C^1 soft-knee gain without the -8.94 dB cliff at peak=0.025 (rolls off smoothly below 0.005)."""
+    arr = np.asarray(y, dtype=np.float32)
+    if arr.size == 0:
+        return arr
+    peak = float(np.max(np.abs(arr)))
+    if peak > 1.0:
+        return (arr / peak * float(peakCap)).astype(np.float32)
+    if 0.005 <= peak < 0.25:
+        gain = 1.0 + 1.8 * ((0.25 - peak) / 0.245) ** 2
+        return (arr * np.float32(gain)).astype(np.float32)
+    if 0.0 < peak < 0.005:
+        t = peak / 0.005
+        gain = 1.0 + 1.8 * (t * t * (3.0 - 2.0 * t))
+        return (arr * np.float32(gain)).astype(np.float32)
+    return arr
+
+
 def prepareAudio16kForYourmt3(
-    audio: np.ndarray,
-    sampleRate: int,
-    targetSr: int = 16000,
-    applyQuietGain: bool = True,
+    audio: np.ndarray, sampleRate: int, targetSr: int = 16000, applyQuietGain: bool = True,
 ) -> np.ndarray:
-    """Shared deterministic mono finite float32 + soxr 16k resampling + soft-knee quiet-peak scaling."""
-    sr = _requirePositiveSampleRate(sampleRate)
-    tSr = _requirePositiveSampleRate(targetSr)
+    """Shared deterministic mono finite float32 + soxr 16k resampling + continuous soft-knee quiet-peak scaling."""
+    sr, tSr = _requirePositiveSampleRate(sampleRate), _requirePositiveSampleRate(targetSr)
     y = np.asarray(audio, dtype=np.float32)
     if y.ndim == 2:
         axis = 0 if (y.shape[0] <= 8 and y.shape[1] > y.shape[0]) else 1
@@ -361,11 +388,10 @@ def prepareAudio16kForYourmt3(
     if sr != tSr:
         import soxr
         y = soxr.resample(y, sr, tSr).astype(np.float32)
-    peak = float(np.max(np.abs(y))) if y.size > 0 else 0.0
-    if peak > 1.0:
-        y = (y / peak * 0.90).astype(np.float32)
-    elif applyQuietGain and 0.025 <= peak < 0.25:
-        y = (y * (1.0 + 1.8 * ((0.25 - peak) / 0.225) ** 2)).astype(np.float32)
+    if applyQuietGain:
+        y = applySoftKneeQuietGain(y, peakCap=0.90)
+    elif float(np.max(np.abs(y))) > 1.0:
+        y = (y / float(np.max(np.abs(y))) * 0.90).astype(np.float32)
     return np.ascontiguousarray(y, dtype=np.float32)
 
 
@@ -418,12 +444,8 @@ def _probeViaFfprobe(src: Path, ffprobe: Path) -> AudioMetadata | None:
         )
     br = _parsePositiveInt(st.get("bit_rate")) or _parsePositiveInt(fmt.get("bit_rate"))
     return AudioMetadata(
-        sourcePath=src.resolve(),
-        durationSec=durSec,
-        sampleRate=sr,
-        channels=ch,
-        codec=str(st.get("codec_name") or "unknown"),
-        bitRate=br,
+        sourcePath=src.resolve(), durationSec=durSec, sampleRate=sr,
+        channels=ch, codec=str(st.get("codec_name") or "unknown"), bitRate=br,
     )
 
 
@@ -431,36 +453,19 @@ def probeAudio(sourcePath: str | Path, ffmpegPath: Path | None = None) -> AudioM
     src = Path(sourcePath)
     if not src.is_file():
         raise FileNotFoundError(f"Audio source does not exist: {src}")
-
     ffprobe = resolveFfprobePath(ffmpegPath)
     if ffprobe is not None:
         meta = _probeViaFfprobe(src, ffprobe)
         if meta is not None:
             return meta
-
     info = sf.info(str(src.resolve()))
-    durSec = _parsePositiveFloat(info.duration)
-    sr = _parsePositiveInt(info.samplerate)
-    ch = _parsePositiveInt(info.channels)
+    durSec, sr, ch = _parsePositiveFloat(info.duration), _parsePositiveInt(info.samplerate), _parsePositiveInt(info.channels)
     if durSec is None or sr is None or ch is None:
-        raise ValueError(
-            f"Invalid soundfile metadata for '{src}': duration={info.duration}, sampleRate={info.samplerate}, channels={info.channels}"
-        )
-    return AudioMetadata(
-        sourcePath=src.resolve(),
-        durationSec=durSec,
-        sampleRate=sr,
-        channels=ch,
-        codec=str(info.subtype),
-        bitRate=None,
-    )
+        raise ValueError(f"Invalid soundfile metadata for '{src}': duration={info.duration}, sampleRate={info.samplerate}, channels={info.channels}")
+    return AudioMetadata(sourcePath=src.resolve(), durationSec=durSec, sampleRate=sr, channels=ch, codec=str(info.subtype), bitRate=None)
 
 
-def decodeAudio(
-    sourcePath: str | Path,
-    sampleRate: int = 44100,
-    ffmpegPath: Path | None = None,
-) -> tuple[np.ndarray, int]:
+def decodeAudio(sourcePath: str | Path, sampleRate: int = 44100, ffmpegPath: Path | None = None) -> tuple[np.ndarray, int]:
     """Decode MP4/WAV/MP3/FLAC/OGG/AIFF into mono float32 PCM in [-1.0, 1.0]."""
     targetSr = _requirePositiveSampleRate(sampleRate)
     src = Path(sourcePath)

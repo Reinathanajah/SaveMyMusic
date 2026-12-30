@@ -19,50 +19,48 @@ from engine.conductor.RoutingPolicy import (
     _MUSESOUNDS_DYN_ORDER,
 )
 from engine.Schema import FormMarkerEvent, NoteEvent, PedalEvent
+from engine.structure.BarGridSSOT import beatIndexToMeasureBeat, measureBeatSpan, measureBeatToBeatIndex
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
 
 def _noteBarIndex(
-    onsetSec: float,
-    beatTimesSec: list[float],
-    tempoBpm: float,
-    beatsPerBar: int,
+    onsetSec: float, beatTimesSec: list[float], tempoBpm: float, beatsPerBar: int,
+    downbeatBeatIndices: list[int] | None = None,
 ) -> int:
-    """Return 1-based measure number for `onsetSec`."""
+    """Return 1-based measure number for `onsetSec`, pickup-safe via `BarGridSSOT`."""
     if not (math.isfinite(onsetSec) and math.isfinite(tempoBpm)):
         raise ValueError(f"Non-finite onsetSec/tempoBpm in _noteBarIndex: {onsetSec}, {tempoBpm}")
-    if len(beatTimesSec) >= 2:
-        b = mapTimeToFractionalBeat(onsetSec, beatTimesSec, tempoBpm)
-    else:
-        b = max(0.0, onsetSec / (60.0 / max(20.0, float(tempoBpm))))
-    return max(1, int(math.floor(max(0.0, b + 0.045) / float(max(1, beatsPerBar)))) + 1)
+    b = mapTimeToFractionalBeat(onsetSec, beatTimesSec, tempoBpm) if len(beatTimesSec) >= 2 else max(0.0, onsetSec / (60.0 / max(20.0, float(tempoBpm))))
+    bIdx = max(0, int(math.floor(max(0.0, b + 0.045))))
+    return beatIndexToMeasureBeat(bIdx, downbeatBeatIndices, max(1, int(beatsPerBar)))[0]
 
 
-def _addBarCut(barIdx: int, bpb: int, nBeats: int, nBars: int, suddenBeats: set[int], suddenBars: set[int]) -> None:
+def _addBarCut(
+    barIdx: int, bpb: int, nBeats: int, nBars: int, suddenBeats: set[int], suddenBars: set[int],
+    downbeatBeatIndices: list[int] | None = None,
+) -> None:
     if 0 < barIdx < nBars:
         suddenBars.add(barIdx)
-        if 0 < barIdx * bpb < nBeats:
-            suddenBeats.add(barIdx * bpb)
+        bCut = measureBeatToBeatIndex(barIdx + 1, 0, downbeatBeatIndices, bpb, nBeats)
+        if 0 < bCut < nBeats:
+            suddenBeats.add(bCut)
 
 
 def _addFormMarkerBreakpoints(
-    formMarkers: list[FormMarkerEvent],
-    beatsPerBar: int,
-    nBeats: int,
-    nBars: int,
-    suddenBeats: set[int],
-    suddenBars: set[int],
+    formMarkers: list[FormMarkerEvent], beatsPerBar: int, nBeats: int, nBars: int,
+    suddenBeats: set[int], suddenBars: set[int], downbeatBeatIndices: list[int] | None = None,
 ) -> None:
     bpb = max(1, int(beatsPerBar))
     for fm in formMarkers:
         mIdx = max(0, int(fm.measureNumber) - 1)
         if fm.markerType in ("rehearsal", "coda", "segno"):
-            _addBarCut(mIdx, bpb, nBeats, nBars, suddenBeats, suddenBars)
+            _addBarCut(mIdx, bpb, nBeats, nBars, suddenBeats, suddenBars, downbeatBeatIndices)
         elif fm.markerType in ("double_barline", "final_barline"):
             cutIdx = mIdx if getattr(fm, "placement", "right") == "left" else (mIdx + 1)
-            _addBarCut(cutIdx, bpb, nBeats, nBars, suddenBeats, suddenBars)
+            _addBarCut(cutIdx, bpb, nBeats, nBars, suddenBeats, suddenBars, downbeatBeatIndices)
         elif fm.markerType == "fermata":
-            for bK in ((mIdx + 1) * bpb - 1, (mIdx + 1) * bpb):
+            _, bEnd = measureBeatSpan(mIdx + 1, downbeatBeatIndices, bpb, nBeats)
+            for bK in (bEnd - 1, bEnd):
                 if 0 < bK < nBeats:
                     suddenBeats.add(bK)
             if 0 < mIdx + 1 < nBars:
@@ -70,11 +68,8 @@ def _addFormMarkerBreakpoints(
 
 
 def _addTempoCliffBreakpoints(
-    beatBpms: list[float],
-    beatsPerBar: int,
-    nBars: int,
-    suddenBeats: set[int],
-    suddenBars: set[int],
+    beatBpms: list[float], beatsPerBar: int, nBars: int, suddenBeats: set[int], suddenBars: set[int],
+    downbeatBeatIndices: list[int] | None = None,
 ) -> None:
     nBeats = len(beatBpms)
     if nBeats < 3:
@@ -90,23 +85,17 @@ def _addTempoCliffBreakpoints(
         localStep = abs(math.log2(max(20.0, bpmArr[k]) / max(20.0, bpmArr[k - 1])))
         twoStep = abs(math.log2(max(20.0, bpmArr[min(nBeats - 1, k + 1)]) / max(20.0, bpmArr[k - 1])))
         sameDir = k + 1 < nBeats and (bpmArr[k] - bpmArr[k - 1]) * (bpmArr[k + 1] - bpmArr[k]) > 0.0
-        isCliff = stepRatio >= 0.36 and (localStep >= 0.28 or (sameDir and twoStep >= 0.44 and localStep >= 0.22))
-        if isCliff:
+        if stepRatio >= 0.36 and (localStep >= 0.28 or (sameDir and twoStep >= 0.44 and localStep >= 0.22)):
             suddenBeats.add(k)
-            mIdx = k // bpb
+            mIdx = beatIndexToMeasureBeat(k, downbeatBeatIndices, bpb, nBeats)[0] - 1
             if 0 < mIdx < nBars:
                 suddenBars.add(mIdx)
 
 
 def _addRegimeBoundaryBreakpoints(
-    regimeBoundariesSec: list[float] | None,
-    beatTimesSec: list[float] | None,
-    tempoBpm: float,
-    beatsPerBar: int,
-    nBeats: int,
-    nBars: int,
-    suddenBeats: set[int],
-    suddenBars: set[int],
+    regimeBoundariesSec: list[float] | None, beatTimesSec: list[float] | None, tempoBpm: float,
+    beatsPerBar: int, nBeats: int, nBars: int, suddenBeats: set[int], suddenBars: set[int],
+    downbeatBeatIndices: list[int] | None = None,
 ) -> None:
     """R14: Honor BeatTracker macro regime boundaries so tempo smoothing never blurs rubato transitions."""
     if not regimeBoundariesSec:
@@ -120,20 +109,16 @@ def _addRegimeBoundaryBreakpoints(
         bIdx = int(round(bPos))
         if 0 < bIdx < nBeats:
             suddenBeats.add(bIdx)
-            mIdx = bIdx // max(1, beatsPerBar)
+            mIdx = beatIndexToMeasureBeat(bIdx, downbeatBeatIndices, max(1, beatsPerBar), nBeats)[0] - 1
             if 0 < mIdx < nBars:
                 suddenBars.add(mIdx)
 
 
 def _detectIntentionalBreakpoints(
-    beatBpms: list[float],
-    barRmsDb: np.ndarray,
-    barPeakVel: np.ndarray,
-    beatsPerBar: int,
-    formMarkers: list[FormMarkerEvent],
-    regimeBoundariesSec: list[float] | None = None,
-    beatTimesSec: list[float] | None = None,
-    tempoBpm: float = 100.0,
+    beatBpms: list[float], barRmsDb: np.ndarray, barPeakVel: np.ndarray, beatsPerBar: int,
+    formMarkers: list[FormMarkerEvent], regimeBoundariesSec: list[float] | None = None,
+    beatTimesSec: list[float] | None = None, tempoBpm: float = 100.0,
+    downbeatBeatIndices: list[int] | None = None,
 ) -> tuple[set[int], set[int]]:
     """Identify genuine performer-intended sudden discontinuities (never blurred by Sphere wave)."""
     nBeats, nBars = len(beatBpms), len(barRmsDb)
@@ -144,10 +129,10 @@ def _detectIntentionalBreakpoints(
     suddenBeats: set[int] = set()
     suddenBars: set[int] = set()
 
-    _addFormMarkerBreakpoints(formMarkers, beatsPerBar, nBeats, nBars, suddenBeats, suddenBars)
-    _addTempoCliffBreakpoints(beatBpms, beatsPerBar, nBars, suddenBeats, suddenBars)
+    _addFormMarkerBreakpoints(formMarkers, beatsPerBar, nBeats, nBars, suddenBeats, suddenBars, downbeatBeatIndices)
+    _addTempoCliffBreakpoints(beatBpms, beatsPerBar, nBars, suddenBeats, suddenBars, downbeatBeatIndices)
     _addRegimeBoundaryBreakpoints(
-        regimeBoundariesSec, beatTimesSec, tempoBpm, beatsPerBar, nBeats, nBars, suddenBeats, suddenBars
+        regimeBoundariesSec, beatTimesSec, tempoBpm, beatsPerBar, nBeats, nBars, suddenBeats, suddenBars, downbeatBeatIndices
     )
 
     # Genuine subito dynamic cliffs (>= 6.5 dB RMS jump AND >= 14 MIDI velocity jump, or >= 9.0 dB)
@@ -227,11 +212,8 @@ def _smoothConnectedTempoWave(
 
 
 def _smoothConnectedEnergyWave(
-    beatRmsDb: np.ndarray,
-    suddenBeats: set[int],
-    suddenBars: set[int],
-    beatsPerBar: int,
-    sigmaBeats: float = 1.35,
+    beatRmsDb: np.ndarray, suddenBeats: set[int], suddenBars: set[int], beatsPerBar: int,
+    sigmaBeats: float = 1.35, downbeatBeatIndices: list[int] | None = None,
 ) -> np.ndarray:
     """Piecewise-C^1 connected loudness wave across beats, preserving sharp subito contrasts."""
     if sigmaBeats <= 0.0 or not math.isfinite(sigmaBeats):
@@ -243,7 +225,8 @@ def _smoothConnectedEnergyWave(
     if n < 3:
         return arr.copy()
     bpb = max(1, int(beatsPerBar))
-    breakBeats = set(suddenBeats) | {m * bpb for m in suddenBars if 0 < m * bpb < n}
+    barBreaks = {measureBeatToBeatIndex(m + 1, 0, downbeatBeatIndices, bpb, n) for m in suddenBars}
+    breakBeats = set(suddenBeats) | {b for b in barBreaks if 0 < b < n}
     cuts = sorted({0, n} | {b for b in breakBeats if 0 < b < n})
     out = arr.copy()
     for idxC in range(len(cuts) - 1):
@@ -257,27 +240,30 @@ def _smoothConnectedEnergyWave(
 
 
 def _printedRankBoundsForBeat(
-    beatIdx: int,
-    beatsPerBar: int,
-    printedBarDyns: list[str] | None,
-    levels: tuple[str, ...],
-    maxDelta: int = 2,
+    beatIdx: int, beatsPerBar: int, printedBarDyns: list[str] | None, levels: tuple[str, ...],
+    maxDelta: int = 2, downbeatBeatIndices: list[int] | None = None,
 ) -> tuple[int, int]:
     """Symmetric timbral ceiling guard clamping hidden rank to `[printedBarRank - maxDelta, printedBarRank + maxDelta]`."""
     if not printedBarDyns:
         return 0, len(levels) - 1
     mfIdx = levels.index("mf") if "mf" in levels else len(levels) // 2
-    mIdx = min(len(printedBarDyns) - 1, max(0, beatIdx // max(1, beatsPerBar)))
+    mNum, _ = beatIndexToMeasureBeat(max(0, beatIdx), downbeatBeatIndices, max(1, beatsPerBar))
+    mIdx = min(len(printedBarDyns) - 1, max(0, mNum - 1))
     pLv = printedBarDyns[mIdx]
     pRank = levels.index(pLv) if pLv in levels else mfIdx
     delta = max(0, int(maxDelta))
     return max(0, pRank - delta), min(len(levels) - 1, pRank + delta)
 
 
-def _isPrintedBarTransition(k: int, bpb: int, printedBarDyns: list[str] | None) -> bool:
-    if not printedBarDyns or k <= 0 or (k % bpb) != 0:
+def _isPrintedBarTransition(
+    k: int, bpb: int, printedBarDyns: list[str] | None, downbeatBeatIndices: list[int] | None = None,
+) -> bool:
+    if not printedBarDyns or k <= 0:
         return False
-    mIdx = min(len(printedBarDyns) - 1, k // bpb)
+    mNum, bIn = beatIndexToMeasureBeat(k, downbeatBeatIndices, max(1, bpb))
+    if bIn != 0:
+        return False
+    mIdx = min(len(printedBarDyns) - 1, max(0, mNum - 1))
     return mIdx > 0 and printedBarDyns[mIdx] != printedBarDyns[mIdx - 1]
 
 
@@ -307,28 +293,23 @@ def _stepSingleInverseBeat(
 
 def _printedBarAnchorIdx(
     k: int, bpb: int, printedBarDyns: list[str] | None, levels: tuple[str, ...],
+    downbeatBeatIndices: list[int] | None = None,
 ) -> int | None:
     if not printedBarDyns:
         return None
-    if k != 0 and not _isPrintedBarTransition(k, bpb, printedBarDyns):
+    if k != 0 and not _isPrintedBarTransition(k, bpb, printedBarDyns, downbeatBeatIndices):
         return None
-    mIdx = k // bpb
+    mIdx = beatIndexToMeasureBeat(k, downbeatBeatIndices, max(1, bpb))[0] - 1
     if mIdx >= len(printedBarDyns) or printedBarDyns[mIdx] not in levels:
         return None
     return levels.index(printedBarDyns[mIdx])
 
 
 def _stepInverseBeatDynamics(
-    hasNotes: np.ndarray,
-    smoothBeatRmsDb: np.ndarray,
-    boostDb: np.ndarray,
-    breakBeats: set[int],
-    levelDbs: np.ndarray,
-    climaxTotalSynDb: float,
-    liveP95Db: float,
-    hysteresisDb: float,
-    beatsPerBar: int = 4,
-    printedBarDyns: list[str] | None = None,
+    hasNotes: np.ndarray, smoothBeatRmsDb: np.ndarray, boostDb: np.ndarray, breakBeats: set[int],
+    levelDbs: np.ndarray, climaxTotalSynDb: float, liveP95Db: float, hysteresisDb: float,
+    beatsPerBar: int = 4, printedBarDyns: list[str] | None = None,
+    downbeatBeatIndices: list[int] | None = None,
 ) -> tuple[list[str], int]:
     levels = _MUSESOUNDS_DYN_ORDER
     mfIdx = levels.index("mf") if "mf" in levels else len(levels) // 2
@@ -338,8 +319,8 @@ def _stepInverseBeatDynamics(
     effHyst = max(0.0, float(hysteresisDb))
     nBeats = len(hasNotes)
     for k in range(nBeats):
-        loB, hiB = _printedRankBoundsForBeat(k, bpb, printedBarDyns, levels, maxDelta=1)
-        anchorIdx = _printedBarAnchorIdx(k, bpb, printedBarDyns, levels)
+        loB, hiB = _printedRankBoundsForBeat(k, bpb, printedBarDyns, levels, maxDelta=1, downbeatBeatIndices=downbeatBeatIndices)
+        anchorIdx = _printedBarAnchorIdx(k, bpb, printedBarDyns, levels, downbeatBeatIndices)
         if anchorIdx is not None:
             transitions += int(seenActive and anchorIdx != curIdx)
             curIdx, lastChgBeat, seenActive = anchorIdx, k, True
@@ -352,7 +333,7 @@ def _stepInverseBeatDynamics(
         req1noteDb = (climaxTotalSynDb + float(smoothBeatRmsDb[k]) - liveP95Db) - float(boostDb[k])
         bestIdx = max(loB, min(hiB, int(np.argmin(np.abs(levelDbs - req1noteDb)))))
         isBreak = (not seenActive) or (k in breakBeats)
-        nextPrintedChg = (k + 1) < nBeats and _isPrintedBarTransition(k + 1, bpb, printedBarDyns)
+        nextPrintedChg = (k + 1) < nBeats and _isPrintedBarTransition(k + 1, bpb, printedBarDyns, downbeatBeatIndices)
         if nextPrintedChg and not isBreak:
             curIdx = max(loB, min(hiB, curIdx))
             beatDyns.append(levels[curIdx])
@@ -366,9 +347,7 @@ def _stepInverseBeatDynamics(
 
 
 def _resolveUnifiedClimaxAnchorDb(
-    liveP95Db: float,
-    table: dict[str, float],
-    printedBarDyns: list[str] | None,
+    liveP95Db: float, table: dict[str, float], printedBarDyns: list[str] | None,
 ) -> float:
     if printedBarDyns:
         pDbs = np.array([table.get(lv, table["mf"]) for lv in printedBarDyns], dtype=np.float64)
@@ -378,16 +357,10 @@ def _resolveUnifiedClimaxAnchorDb(
 
 
 def solveMusesoundsInverseBeatDynamics(
-    notes: list[NoteEvent],
-    pedals: list[PedalEvent],
-    beatSpans: list[tuple[float, float]],
-    smoothBeatRmsDb: np.ndarray,
-    suddenBeats: set[int],
-    suddenBars: set[int],
-    beatsPerBar: int,
-    primaryArchetype: InstrumentArchetype = "hammered_plucked_poly",
-    hysteresisDb: float = 2.8,
-    printedBarDyns: list[str] | None = None,
+    notes: list[NoteEvent], pedals: list[PedalEvent], beatSpans: list[tuple[float, float]],
+    smoothBeatRmsDb: np.ndarray, suddenBeats: set[int], suddenBars: set[int], beatsPerBar: int,
+    primaryArchetype: InstrumentArchetype = "hammered_plucked_poly", hysteresisDb: float = 2.8,
+    printedBarDyns: list[str] | None = None, downbeatBeatIndices: list[int] | None = None,
 ) -> tuple[list[str], int]:
     """Unified Plane-1 MuseSounds Inverse Transfer Solver (`<dynamics print-object="no">`)."""
     nBeats = min(len(beatSpans), len(smoothBeatRmsDb))
@@ -400,7 +373,8 @@ def solveMusesoundsInverseBeatDynamics(
     table = MUSESOUNDS_1NOTE_DBFS.get(primaryArchetype, MUSESOUNDS_1NOTE_DBFS["hammered_plucked_poly"])
     levelDbs = np.array([table[lv] for lv in _MUSESOUNDS_DYN_ORDER], dtype=np.float64)
     bpb = max(1, int(beatsPerBar))
-    breakBeats = {b for b in suddenBeats if 0 < b < nBeats} | {m * bpb for m in suddenBars if 0 < m * bpb < nBeats}
+    barBreaks = {measureBeatToBeatIndex(m + 1, 0, downbeatBeatIndices, bpb, nBeats) for m in suddenBars}
+    breakBeats = {b for b in suddenBeats if 0 < b < nBeats} | {b for b in barBreaks if 0 < b < nBeats}
     lDyn, nPhys, hasNotes = computeDeconfoundedExcitationCurve(notes, pedals, beatSpans[:nBeats], rmsSlice, breakBeats)
     activeMask = hasNotes & (nPhys > 0.05)
     if not np.any(activeMask):
@@ -410,7 +384,7 @@ def solveMusesoundsInverseBeatDynamics(
     climaxTotalSynDb = _resolveUnifiedClimaxAnchorDb(liveP95Db, table, printedBarDyns)
     return _stepInverseBeatDynamics(
         hasNotes, lDyn, np.zeros(nBeats, dtype=np.float64), breakBeats, levelDbs, climaxTotalSynDb, liveP95Db,
-        hysteresisDb, beatsPerBar=bpb, printedBarDyns=printedBarDyns,
+        hysteresisDb, beatsPerBar=bpb, printedBarDyns=printedBarDyns, downbeatBeatIndices=downbeatBeatIndices,
     )
 
 

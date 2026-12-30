@@ -12,7 +12,7 @@ from engine.export.ExportDirectionMaps import (
 )
 from engine.export.OrnamentXMLBuilder import buildOrnamentEmitMaps
 from engine.Schema import CandidateNoteGraph, FormMarkerEvent, GraceNoteSpec, InstrumentationPreset, OrnamentEvent, TempoChangeEvent
-from engine.structure.BarGridSSOT import resolveBeatStepForMeter
+from engine.structure.BarGridSSOT import beatIndexToMeasureBeat, resolveBeatStepForMeter
 
 _T = TypeVar("_T")
 _MIN_TEMPO_BPM: float = 20.0
@@ -102,15 +102,22 @@ def _bucketGraphEvents(
 
 def _buildBeatIndexedMap(
     seq: list, measureDivs: int, totalMeasures: int, divPerBeat: int, cast: Callable[[object], _T],
+    downbeatBeatIndices: list[int] | None = None, beatsPerBar: int | None = None,
 ) -> dict[int, dict[int, _T]]:
-    """Map beat-indexed values onto exact `(measureIdx, divInMeasure)` with 0 drift on odd `/8` meters."""
+    """Map beat-indexed values onto exact `(measureIdx, divInMeasure)` with 0 drift on odd `/8` & pickup meters."""
     out: dict[int, dict[int, _T]] = {}
+    hasPickup = bool(downbeatBeatIndices) and min(int(d) for d in downbeatBeatIndices) > 0
+    bpbEff = max(1, int(beatsPerBar)) if beatsPerBar is not None else max(1, int(round(measureDivs / float(max(1, divPerBeat)))))
     for bIdx, val in enumerate(seq):
-        absDiv = bIdx * divPerBeat
-        mI = absDiv // measureDivs
+        if hasPickup:
+            mNum, bIn = beatIndexToMeasureBeat(bIdx, downbeatBeatIndices, bpbEff, len(seq))
+            mI, divOff = mNum - 1, min(measureDivs - 1, bIn * divPerBeat)
+        else:
+            absDiv = bIdx * divPerBeat
+            mI, divOff = absDiv // measureDivs, absDiv % measureDivs
         if mI >= totalMeasures:
             break
-        out.setdefault(mI, {})[absDiv % measureDivs] = cast(val)
+        out.setdefault(mI, {})[divOff] = cast(val)
     return out
 
 
@@ -201,12 +208,13 @@ def _collectMeasureMarkers(
 
 def _buildInstBeatDynMap(
     byInst: dict[str, list[str]], validInstIds: set[str], measureDivs: int, totalMeasures: int, divPerBeat: int,
+    downbeatBeatIndices: list[int] | None = None, beatsPerBar: int | None = None,
 ) -> dict[tuple[str, int], dict[int, str]]:
     out: dict[tuple[str, int], dict[int, str]] = {}
     for iid, seq in (byInst or {}).items():
         if iid not in validInstIds or not seq:
             continue
-        for mI, divMap in _buildBeatIndexedMap(seq, measureDivs, totalMeasures, divPerBeat, str).items():
+        for mI, divMap in _buildBeatIndexedMap(seq, measureDivs, totalMeasures, divPerBeat, str, downbeatBeatIndices, beatsPerBar).items():
             out[(iid, mI)] = divMap
     return out
 
@@ -220,21 +228,23 @@ def _prepareScoreMaps(
     beatsPerMeasure = graph.timeSigNum * (4.0 / float(graph.timeSigDen))
     measureDivs = max(1, int(round(beatsPerMeasure * divisions)))
     spb = 60.0 / max(_MIN_TEMPO_BPM, float(graph.tempoBpm))
-    stepBeats = max(0.25, resolveBeatStepForMeter(graph.timeSigNum, graph.timeSigDen, graph.beatTimesSec, spb, None))
+    dbs = graph.downbeatBeatIndices or None
+    stepBeats = max(0.25, resolveBeatStepForMeter(graph.timeSigNum, graph.timeSigDen, graph.beatTimesSec, spb, None, downbeatBeatIndices=dbs))
+    bpbStep = max(1, int(round(stepBeats)))
     divPerBeat = max(1, int(round(measureDivs / stepBeats)))
     totalMeasures = max(1, int(lockedTotalMeasures)) if lockedTotalMeasures is not None else _computeTotalMeasures(graph, measureDivs, beatsPerMeasure, stepBeats)
     validInstIds = {inst.id for inst in preset.instruments}
     buckets = _bucketGraphEvents(graph, validInstIds, measureDivs, totalMeasures, divisions, cfg)
     pedalMap, unaMap = _buildPedalMaps(graph, measureDivs, totalMeasures, divisions, editorialUrtext=editorialUrtext, buckets=buckets, preset=preset)
     exprMap = _buildExpressionMap(graph, totalMeasures, validInstIds=validInstIds)
-    hiddenTempo = {} if editorialUrtext else _buildBeatIndexedMap(graph.beatTemposBpm, measureDivs, totalMeasures, divPerBeat, float)
+    hiddenTempo = {} if editorialUrtext else _buildBeatIndexedMap(graph.beatTemposBpm, measureDivs, totalMeasures, divPerBeat, float, dbs, bpbStep)
     tempoChangeByM, tempoWords, formByM = _collectMeasureMarkers(
         graph, totalMeasures, measureDivs, divisions, dropOutOfRange=(lockedTotalMeasures is not None),
         hiddenTempoByM=hiddenTempo,
     )
     octaveMap = _buildOctaveShiftMap(graph, validInstIds, measureDivs, totalMeasures, divisions, buckets=buckets)
-    hiddenDyn = {} if editorialUrtext else _buildBeatIndexedMap(graph.beatPlaybackDynamics, measureDivs, totalMeasures, divPerBeat, str)
-    hiddenDynByInst = {} if editorialUrtext else _buildInstBeatDynMap(graph.beatPlaybackDynamicsByInstrument, validInstIds, measureDivs, totalMeasures, divPerBeat)
+    hiddenDyn = {} if editorialUrtext else _buildBeatIndexedMap(graph.beatPlaybackDynamics, measureDivs, totalMeasures, divPerBeat, str, dbs, bpbStep)
+    hiddenDynByInst = {} if editorialUrtext else _buildInstBeatDynMap(graph.beatPlaybackDynamicsByInstrument, validInstIds, measureDivs, totalMeasures, divPerBeat, dbs, bpbStep)
     arpMaps, graceMaps, cadenzaByStaffBar = buildOrnamentEmitMaps(graph, measureDivs, totalMeasures)
     transientDynMap = _buildTransientDynMap(graph, validInstIds, measureDivs, totalMeasures, divisions)
     wedgeStarts, wedgeStops = _buildWedgeMaps(

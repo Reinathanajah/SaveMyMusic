@@ -249,6 +249,7 @@ class StructureConfig(CamelModel):
     defaultBpm: float = Field(default=100.0, gt=0.0)
     bpmMin: float = Field(default=48.0, gt=0.0)
     bpmMax: float = Field(default=180.0, gt=0.0)
+    neuralBpmMax: float = Field(default=260.0, gt=0.0)
     windowOverlapHopBeats: int = Field(default=1, ge=1)
 
     @model_validator(mode="after")
@@ -399,6 +400,19 @@ class ExportConfig(CamelModel):
     externalVst3PluginPath: Path | None = None  # Optional separate-layer VST3 FX hook
 
 
+class DomainFusionFlags(CamelModel):
+    enableD1DiscreteBus: bool = False
+    enableD2HandTcn: bool = True
+    enableD2KeyTcn: bool = True
+    enableD2GridTcn: bool = True
+    enableD2OrnamentTcn: bool = True
+    enableD2VoiceTcn: bool = True
+    enableD3BarNodeMatrix: bool = True
+    enableD3ExternalDna: bool = True
+    enableD3TrackBRedNotes: bool = False
+    enablePass2PreUpCache: bool = False
+
+
 class EngineConfig(CamelModel):
     preset: NonEmptyStr = "chamber_strings"
     cqt: CQTConfig = Field(default_factory=CQTConfig)
@@ -410,6 +424,8 @@ class EngineConfig(CamelModel):
     conductor: ConductorConfig = Field(default_factory=ConductorConfig)
     dna: DNAUniverseConfig = Field(default_factory=DNAUniverseConfig)
     export: ExportConfig = Field(default_factory=ExportConfig)
+    fusionFlags: DomainFusionFlags = Field(default_factory=DomainFusionFlags)
+    inferenceDevice: Literal["auto", "cpu", "cuda"] = "auto"
     musescorePath: Path | None = None
     ffmpegPath: Path | None = None
     transkunAdapterPath: Path | None = None

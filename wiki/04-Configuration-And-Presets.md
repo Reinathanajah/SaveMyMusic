@@ -53,8 +53,8 @@ $$
 
 - **Architectural Layer**: **Core & Contracts**
 - **Owned Tree Nodes**: `1` module(s) (`Config.py`)
-- **Graphify Community Membership**: `Community 4`, `Community 9`, `Community 18`, `Community 56`, `Community 68`, `Community 95`, `Community 126`, `Community 131`, `Community 139`, `Community 177`
-- **Live AST Footprint**: `35` Graphify symbol nodes, `1909` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 18`, `Community 19`, `Community 33`, `Community 34`, `Community 46`, `Community 78`, `Community 89`, `Community 98`, `Community 111`, `Community 122`, `Community 134`, `Community 138`, `Community 159`, `Community 164`, `Community 206`
+- **Live AST Footprint**: `36` Graphify symbol nodes, `1941` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -72,7 +72,7 @@ flowchart LR
     OW_engine_Config_py["Config.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_SchemaBase_py["SchemaBase.py (10)"]
+    DN_engine_SchemaBase_py["SchemaBase.py (11)"]
     DN_engine_Schema_py["Schema.py (3)"]
   end
   UP_engine_CLI_py --> OW_engine_Config_py
@@ -98,7 +98,7 @@ flowchart LR
 | `engine/calibration/MuseScoreOracle.py` | `15` | [09-MuseScore4-Batch-Oracle](09-MuseScore4-Batch-Oracle.md) |
 | `engine/Pipeline.py` | `14` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/synthesis/BusPhysics.py` | `13` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
-| `engine/coupled/CoupledGraphRunner.py` | `11` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
+| `engine/coupled/CoupledGraphRunner.py` | `12` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
 | `engine/dna/Benchmark.py` | `11` | [46-Song-DNA-Solver-And-DNA-Bridge](46-Song-DNA-Solver-And-DNA-Bridge.md) |
 | `engine/dna/CorpusBuilder.py` | `11` | [47-External-Corpus-Builder-And-Score-Parsers](47-External-Corpus-Builder-And-Score-Parsers.md) |
 | `engine/dna/LaplaceShard.py` | `11` | [45-DNA-Universe-Store-And-Laplace-Shards](45-DNA-Universe-Store-And-Laplace-Shards.md) |
@@ -119,7 +119,7 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/SchemaBase.py` | `10` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/SchemaBase.py` | `11` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/Schema.py` | `3` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 
 ### Verifying Test Suites (`tests/`)
@@ -156,7 +156,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/Config.py` | `engine.Config` | `461` | `13` | `C68` | `1909` | `6` | `11` | `4` / `5` |
+| `engine/Config.py` | `engine.Config` | `477` | `13` | `C159` | `1941` | `6` | `12` | `4` / `5` |
 
 ### `engine/Config.py`
 
@@ -199,13 +199,14 @@ flowchart LR
 | `defaultBpm` | `float` | `Field(default=100.0, gt=0.0)` |
 | `bpmMin` | `float` | `Field(default=48.0, gt=0.0)` |
 | `bpmMax` | `float` | `Field(default=180.0, gt=0.0)` |
+| `neuralBpmMax` | `float` | `Field(default=260.0, gt=0.0)` |
 | `windowOverlapHopBeats` | `int` | `Field(default=1, ge=1)` |
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_validateTempoRange` | internal | `L255` | `3` | `() -> StructureConfig` | - |
+| `_validateTempoRange` | internal | `L256` | `3` | `() -> StructureConfig` | - |
 
-##### `_OwnerRef` (`L265`) — Non-propagating weakref carrier so deepcopy/model_copy never aliases the original parent.
+##### `_OwnerRef` (`L266`) — Non-propagating weakref carrier so deepcopy/model_copy never aliases the original parent.
 
 | Field | Type | Default |
 |---|---|---|
@@ -213,10 +214,10 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__init__` | **public** | `L270` | `1` | `(owner) -> None` | - |
-| `__deepcopy__` | **public** | `L273` | `1` | `(memo) -> None` | - |
+| `__init__` | **public** | `L271` | `1` | `(owner) -> None` | - |
+| `__deepcopy__` | **public** | `L274` | `1` | `(memo) -> None` | - |
 
-##### `CalibrationConfig(CamelModel)` (`L277`)
+##### `CalibrationConfig(CamelModel)` (`L278`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -231,9 +232,9 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__setattr__` | **public** | `L287` | `5` | `(name, value) -> None` | - |
+| `__setattr__` | **public** | `L288` | `5` | `(name, value) -> None` | - |
 
-##### `NMFConfig(CamelModel)` (`L296`)
+##### `NMFConfig(CamelModel)` (`L297`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -250,7 +251,7 @@ flowchart LR
 | `enableTopDownPeeling` | `bool` | `True` |
 | `seedMidiBoost` | `float` | `Field(default=2.0, ge=0.0)` |
 
-##### `RopeTreeConfig(CamelModel)` (`L311`)
+##### `RopeTreeConfig(CamelModel)` (`L312`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -265,9 +266,9 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_validateDensityThresholds` | internal | `L322` | `2` | `() -> RopeTreeConfig` | - |
+| `_validateDensityThresholds` | internal | `L323` | `2` | `() -> RopeTreeConfig` | - |
 
-##### `SynthesisConfig(CamelModel)` (`L331`)
+##### `SynthesisConfig(CamelModel)` (`L332`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -285,9 +286,9 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_validateSynthesisBounds` | internal | `L345` | `3` | `() -> SynthesisConfig` | - |
+| `_validateSynthesisBounds` | internal | `L346` | `3` | `() -> SynthesisConfig` | - |
 
-##### `ConductorConfig(CamelModel)` (`L357`)
+##### `ConductorConfig(CamelModel)` (`L358`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -300,7 +301,7 @@ flowchart LR
 | `enableConductorPass` | `bool` | `True` |
 | `enableDpQuantizer` | `bool` | `True` |
 
-##### `DNAUniverseConfig(CamelModel)` (`L368`)
+##### `DNAUniverseConfig(CamelModel)` (`L369`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -318,9 +319,9 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `__setattr__` | **public** | `L381` | `5` | `(name, value) -> None` | - |
+| `__setattr__` | **public** | `L382` | `5` | `(name, value) -> None` | - |
 
-##### `ExportConfig(CamelModel)` (`L390`)
+##### `ExportConfig(CamelModel)` (`L391`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -334,7 +335,22 @@ flowchart LR
 | `acousticStageBaseline` | `Literal['berlin_philharmonie', 'live_matched']` | `'berlin_philharmonie'` |
 | `externalVst3PluginPath` | `Path \| None` | `None` |
 
-##### `EngineConfig(CamelModel)` (`L402`)
+##### `DomainFusionFlags(CamelModel)` (`L403`)
+
+| Field | Type | Default |
+|---|---|---|
+| `enableD1DiscreteBus` | `bool` | `False` |
+| `enableD2HandTcn` | `bool` | `True` |
+| `enableD2KeyTcn` | `bool` | `True` |
+| `enableD2GridTcn` | `bool` | `True` |
+| `enableD2OrnamentTcn` | `bool` | `True` |
+| `enableD2VoiceTcn` | `bool` | `True` |
+| `enableD3BarNodeMatrix` | `bool` | `True` |
+| `enableD3ExternalDna` | `bool` | `True` |
+| `enableD3TrackBRedNotes` | `bool` | `False` |
+| `enablePass2PreUpCache` | `bool` | `False` |
+
+##### `EngineConfig(CamelModel)` (`L416`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -348,6 +364,8 @@ flowchart LR
 | `conductor` | `ConductorConfig` | `Field(default_factory=ConductorConfig)` |
 | `dna` | `DNAUniverseConfig` | `Field(default_factory=DNAUniverseConfig)` |
 | `export` | `ExportConfig` | `Field(default_factory=ExportConfig)` |
+| `fusionFlags` | `DomainFusionFlags` | `Field(default_factory=DomainFusionFlags)` |
+| `inferenceDevice` | `Literal['auto', 'cpu', 'cuda']` | `'auto'` |
 | `musescorePath` | `Path \| None` | `None` |
 | `ffmpegPath` | `Path \| None` | `None` |
 | `transkunAdapterPath` | `Path \| None` | `None` |
@@ -355,10 +373,10 @@ flowchart LR
 
 | Method | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_validateCrossConfig` | internal | `L419` | `8` | `() -> EngineConfig` | - |
-| `_bindCodecSync` | internal | `L447` | `1` | `() -> None` | - |
-| `__deepcopy__` | **public** | `L452` | `1` | `(memo) -> EngineConfig` | - |
-| `model_copy` | **public** | `L457` | `2` | `(*, update, deep) -> EngineConfig` | - |
+| `_validateCrossConfig` | internal | `L435` | `8` | `() -> EngineConfig` | - |
+| `_bindCodecSync` | internal | `L463` | `1` | `() -> None` | - |
+| `__deepcopy__` | **public** | `L468` | `1` | `(memo) -> EngineConfig` | - |
+| `model_copy` | **public** | `L473` | `2` | `(*, update, deep) -> EngineConfig` | - |
 
 #### All Functions (Public API + Internal Helpers)
 

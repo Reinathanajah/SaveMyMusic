@@ -390,11 +390,16 @@ def _localPrevBeatMedian(bts: list[float], bStart: int, bEnd: int, excludePenult
 
 
 def _hasPreTransitionFermata(graph: CandidateNoteGraph, prevM: int, beatsPerBar: int) -> bool:
-    if prevM < 1 or len(graph.beatTimesSec) <= prevM * beatsPerBar:
+    from engine.structure.BarGridSSOT import measureBeatSpan
+
+    bts = graph.beatTimesSec
+    if prevM < 1 or len(bts) < 2:
         return False
-    bEnd = prevM * beatsPerBar
-    lastBeatDt = float(graph.beatTimesSec[bEnd]) - float(graph.beatTimesSec[bEnd - 1])
-    medPrevDt = _localPrevBeatMedian(graph.beatTimesSec, max(0, (prevM - 1) * beatsPerBar), bEnd)
+    bStart, bEnd = measureBeatSpan(prevM, graph.downbeatBeatIndices, beatsPerBar, len(bts))
+    if bEnd <= bStart or bEnd >= len(bts):
+        return False
+    lastBeatDt = float(bts[bEnd]) - float(bts[bEnd - 1])
+    medPrevDt = _localPrevBeatMedian(bts, bStart, bEnd)
     return medPrevDt is not None and (lastBeatDt / medPrevDt) >= _FERMATA_REL_RATIO
 
 
@@ -406,22 +411,24 @@ def _countBarAttackClusters(realOnsets: list[float], t0: float, t1: float) -> in
 def _detectInteriorPhraseFermatas(
     graph: CandidateNoteGraph, beatsPerBar: int, markers: list[FormMarkerEvent], seenKeys: set[tuple[int, str, str]], totalMeasures: int,
 ) -> None:
+    from engine.structure.BarGridSSOT import measureBeatSpan
+
     bts = graph.beatTimesSec
     if len(bts) < 2 * beatsPerBar + 1:
         return
     realOnsets = [n.onsetSec for n in graph.notes if not getattr(n, "isAdvisoryRedNote", False)]
     for mNum in range(2, totalMeasures):
-        bEnd = mNum * beatsPerBar
-        if bEnd + 1 >= len(bts):
+        bStart, bEnd = measureBeatSpan(mNum, graph.downbeatBeatIndices, beatsPerBar, len(bts))
+        if bEnd <= bStart or bEnd + 1 >= len(bts):
             break
         lastDt, nextDt = float(bts[bEnd] - bts[bEnd - 1]), float(bts[bEnd + 1] - bts[bEnd])
-        medPrevDt = _localPrevBeatMedian(bts, (mNum - 1) * beatsPerBar, bEnd, excludePenultimate=True)
+        medPrevDt = _localPrevBeatMedian(bts, bStart, bEnd, excludePenultimate=True)
         if medPrevDt is None or nextDt > 0.78 * lastDt:
             continue
         ratio = lastDt / medPrevDt
         if ratio < _FERMATA_REL_RATIO and not (ratio >= 1.45 and nextDt <= 0.72 * lastDt):
             continue
-        if _countBarAttackClusters(realOnsets, float(bts[(mNum - 1) * beatsPerBar]), float(bts[bEnd])) <= 8:
+        if _countBarAttackClusters(realOnsets, float(bts[bStart]), float(bts[bEnd])) <= 8:
             _addFormMarker(markers, seenKeys, totalMeasures, mNum, "fermata", placement="right")
 
 

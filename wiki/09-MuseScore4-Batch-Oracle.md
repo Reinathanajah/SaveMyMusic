@@ -39,7 +39,7 @@ $$
 
 - **Architectural Layer**: **Layer 1: Calibration & Oracle**
 - **Owned Tree Nodes**: `3` module(s) (`MuseScoreOracle.py, OracleProbeXml.py, __init__.py`)
-- **Graphify Community Membership**: `Community 4`, `Community 17`, `Community 46`, `Community 68`, `Community 199`
+- **Graphify Community Membership**: `Community 46`, `Community 164`
 - **Live AST Footprint**: `22` Graphify symbol nodes, `334` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -143,9 +143,9 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/calibration/MuseScoreOracle.py` | `engine.calibration.MuseScoreOracle` | `413` | `13` | `C68` | `268` | `1` | `0` | `4` / `7` |
-| `engine/calibration/OracleProbeXml.py` | `engine.calibration.OracleProbeXml` | `200` | `10` | `C199` | `57` | `4` | `0` | `1` / `7` |
-| `engine/calibration/__init__.py` | `engine.calibration` | `19` | `0` | `C68` | `9` | `0` | `0` | `0` / `0` |
+| `engine/calibration/MuseScoreOracle.py` | `engine.calibration.MuseScoreOracle` | `413` | `13` | `C164` | `268` | `1` | `0` | `4` / `7` |
+| `engine/calibration/OracleProbeXml.py` | `engine.calibration.OracleProbeXml` | `200` | `10` | `C164` | `57` | `4` | `0` | `1` / `7` |
+| `engine/calibration/__init__.py` | `engine.calibration` | `19` | `0` | `C164` | `9` | `0` | `0` | `0` / `0` |
 
 ### `engine/calibration/MuseScoreOracle.py`
 

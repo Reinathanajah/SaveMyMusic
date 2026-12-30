@@ -180,16 +180,21 @@ def _classifyMusicalBeats(
 
 def _computeLoudnessAxis(
     liveDb: np.ndarray, synDb: np.ndarray, valid: np.ndarray, beatsPerBar: int,
+    downbeatBeatIndices: list[int] | None = None,
 ) -> tuple[float, float, float, float, float]:
+    from engine.structure.BarGridSSOT import canonicalMeasureStartBeats
+
     lVal, sVal = liveDb[valid], synDb[valid]
     medOff = float(np.median(lVal - sVal))
     beatMae = float(np.mean(np.abs((sVal + medOff) - lVal)))
     beatCorr = _safeCorr(lVal, sVal, minStd=1e-6)
-    nBars = max(1, int(math.ceil(len(liveDb) / float(beatsPerBar))))
+    starts = canonicalMeasureStartBeats(len(liveDb), downbeatBeatIndices, beatsPerBar)
     barL: list[float] = []
     barS: list[float] = []
-    for m in range(nBars):
-        b0, b1 = m * beatsPerBar, min(len(liveDb), (m + 1) * beatsPerBar)
+    for idx, b0 in enumerate(starts):
+        b1 = starts[idx + 1] if idx + 1 < len(starts) else len(liveDb)
+        if b1 <= b0:
+            continue
         vSlice = valid[b0:b1]
         if int(np.sum(vSlice)) >= max(1, int(math.ceil(0.5 * (b1 - b0)))):
             barL.append(float(np.mean(liveDb[b0:b1][vSlice])))
@@ -420,6 +425,7 @@ def evaluateAudioFlowPolar(
     hallProfile: HallAcousticProfile | None = None,
     synBeatTimesSec: list[float] | None = None,
     applyHallMatch: bool = True,
+    downbeatBeatIndices: list[int] | None = None,
 ) -> AudioFlowPolarReport:
     """Measure applause-robust 4-axis musical flow parity (`Recovered.wav` vs live `.mp4`/`.m4a`)."""
     srInt, bpbInt, leadF = _validateFlowArgs(sampleRate, beatsPerBar, leadInSec)
@@ -446,7 +452,7 @@ def evaluateAudioFlowPolar(
             applauseMaskedSec=maskedSec, outsideMusicNoiseSec=outsideSec, hallMatched=hallMatched,
         )
 
-    bCorr, bMae, barCorr, barMae, dynRatio = _computeLoudnessAxis(liveDb, synDb, valid, bpbInt)
+    bCorr, bMae, barCorr, barMae, dynRatio = _computeLoudnessAxis(liveDb, synDb, valid, bpbInt, downbeatBeatIndices)
     hpCorr, hpSign, hpMoves, p95Cliff, maxCliff = _computeHairpinSlopeAxis(liveDb, synDb, valid)
     octCos, chrCos = _computePitchSpectralAxis(liveMono, synEval, liveSpans, synSpans, valid, srInt)
     hasIndepLive = liveBeatTimesSec is not None and len(liveBeatTimesSec) >= nBeats

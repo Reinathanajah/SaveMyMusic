@@ -16,11 +16,11 @@ _LOGGER = logging.getLogger(__name__)
 # Temperley / Krumhansl-Schmuckler balanced major & minor key pitch-class profiles (C=0 .. B=11)
 # (Temperley 1999 classical-repertoire profiles reduce the fifth-degree minor bias of raw KS profiles)
 _KS_MAJOR = np.array(
-    [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88],
+    [5.0, 2.0, 3.5, 2.0, 4.5, 4.0, 2.0, 4.5, 2.0, 3.5, 1.5, 4.0],
     dtype=np.float64,
 )
 _KS_MINOR = np.array(
-    [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.45],
+    [5.0, 2.0, 3.5, 4.5, 2.0, 4.0, 2.0, 4.5, 3.5, 2.0, 1.5, 4.0],
     dtype=np.float64,
 )
 
@@ -59,10 +59,10 @@ def _scorePitchClassProfile(
             bNorm = bArr / bSum
     cadSet = set(cadencePcs or [])
 
-    candidates: list[tuple[float, int, Literal["major", "minor"]]] = []
+    candidates: list[tuple[float, float, int, Literal["major", "minor"]]] = []
     for pc in range(12):
-        sMaj = _pearson(prof, np.roll(_KS_MAJOR, pc))
-        sMin = _pearson(prof, np.roll(_KS_MINOR, pc))
+        rMaj = _pearson(prof, np.roll(_KS_MAJOR, pc))
+        rMin = _pearson(prof, np.roll(_KS_MINOR, pc))
 
         bassBonus = 0.0
         if bNorm is not None:
@@ -72,20 +72,20 @@ def _scorePitchClassProfile(
 
         m3Sym = float(np.clip(pNorm[(pc + 3) % 12] - pNorm[(pc + 4) % 12], -0.25, 0.25))
         leadToneBonus = 0.12 * min(0.25, float(pNorm[(pc + 11) % 12])) if m3Sym > 0.02 else 0.0
-        sMin += bassBonus + 0.18 * m3Sym + leadToneBonus
-        sMaj += bassBonus - 0.18 * m3Sym
+        sMin = rMin + bassBonus + 0.18 * m3Sym + leadToneBonus
+        sMaj = rMaj + bassBonus - 0.18 * m3Sym
         if neuralStateBonus is not None:
             sMaj += float(neuralStateBonus[pc])
             sMin += float(neuralStateBonus[12 + pc])
 
-        candidates.append((sMaj, pc, "major"))
-        candidates.append((sMin, pc, "minor"))
+        candidates.append((sMaj, rMaj, pc, "major"))
+        candidates.append((sMin, rMin, pc, "minor"))
 
     candidates.sort(key=lambda item: item[0], reverse=True)
-    top1, bestPc, bestMode = candidates[0]
+    top1, bestPearson, bestPc, bestMode = candidates[0]
     top2 = candidates[1][0]
     margin = max(0.0, top1 - top2)
-    baseFit = max(0.0, min(1.0, top1))
+    baseFit = max(0.0, min(1.0, bestPearson))
     confidence = float(baseFit * (1.0 - math.exp(-margin / 0.12))) if pSum > 1e-9 else 0.0
 
     if bestMode == "major":

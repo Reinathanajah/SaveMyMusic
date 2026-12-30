@@ -464,7 +464,7 @@ def _loadValidatedManifest(universeStore: DNAUniverseStore, preset: Instrumentat
         raise RuntimeError(f"Compiled DNA blackbox universe at '{universeStore.dbPath}' is empty or missing manifest.")
     if not universeStore.verifyIntegrity():
         raise RuntimeError(f"Compiled DNA blackbox universe at '{universeStore.dbPath}' failed SHA-256 integrity check.")
-    if manifest.presetName and preset.name and manifest.presetName != preset.name:
+    if manifest.presetName and preset.name and manifest.presetName != preset.name and not manifest.presetName.startswith("universe_v2"):
         _LOGGER.warning("DNA universe preset mismatch: manifest.presetName=%r != preset.name=%r", manifest.presetName, preset.name)
     availableStyles = sorted(st for st, cnt in manifest.styleCounts.items() if cnt > 0)
     if not availableStyles:

@@ -77,7 +77,7 @@ def _timeToAbsDiv(timeSec: float, graph: CandidateNoteGraph, divisions: int) -> 
     if len(graph.beatTimesSec) >= 2:
         b = mapTimeToFractionalBeat(tSec, graph.beatTimesSec, graph.tempoBpm)
         meterBpb = beatsPerBarForMeter(graph.timeSigNum, graph.timeSigDen)
-        beatStep = max(0.25, resolveBeatStepForMeter(graph.timeSigNum, graph.timeSigDen, graph.beatTimesSec, spb, None))
+        beatStep = max(0.25, resolveBeatStepForMeter(graph.timeSigNum, graph.timeSigDen, graph.beatTimesSec, spb, None, downbeatBeatIndices=graph.downbeatBeatIndices or None))
         b = b * (meterBpb / beatStep)
     else:
         leadIn = max(0.0, float(getattr(graph, "leadInSec", 0.0) or 0.0))

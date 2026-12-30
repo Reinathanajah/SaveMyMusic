@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import defaultdict, deque
 from collections.abc import Iterator
 from contextlib import contextmanager
+import inspect
 import logging
 import math
 import time
@@ -35,6 +36,7 @@ from engine.Schema import CandidateNoteGraph, RecoveryResult, StructureMap
 from engine.spectral.DualBandInterpolator import applyDualBandPerNoteInterpolation
 from engine.spectral.EigenNewton import HotSpectralDB, buildHotSpectralDb
 from engine.spectral.MIDISeed import loadSeedMidi
+from engine.spectral.NeuralPiano import isSoloPianoPreset
 from engine.spectral.PianoHandSplitter import reassignPianoHandsOnNotes
 from engine.structure import analyzeMusicalForm, analyzeStructure
 from engine.structure.BarGridSSOT import beatsPerBarForMeter, buildCanonicalBarWindows
@@ -308,19 +310,14 @@ def _resolveCodecBandwidthHz(sr: int, codecProfile: str) -> float:
 
 
 def _syncCodecConfig(cfg: EngineConfig, codecProfile: Any) -> EngineConfig:
-    return cfg.model_copy(
-        update={
-            "calibration": cfg.calibration.model_copy(update={"youtubeCodec": codecProfile}),
-            "dna": cfg.dna.model_copy(update={"codecProfile": codecProfile}),
-        }
-    )
+    return cfg.model_copy(update={
+        "calibration": cfg.calibration.model_copy(update={"youtubeCodec": codecProfile}),
+        "dna": cfg.dna.model_copy(update={"codecProfile": codecProfile}),
+    })
 
 
 def _buildMotifGraphWithBarBounds(
-    graph: CandidateNoteGraph,
-    barBounds: list[tuple[int, float, float]],
-    nBars: int,
-    beatsPerBar: float,
+    graph: CandidateNoteGraph, barBounds: list[tuple[int, float, float]], nBars: int, beatsPerBar: float,
 ) -> Any:
     if not barBounds or not graph.notes:
         return buildScoreMotifGraph(
@@ -411,6 +408,23 @@ def _applyWave5BarNodeDnaPriors(
     return outGraph
 
 
+def _validateRunInputs(inputAudio: str | Path, seedMidi: str | Path | None) -> Path:
+    src = Path(inputAudio).resolve()
+    if not src.is_file():
+        raise FileNotFoundError(f"Input audio file not found: {src}")
+    if seedMidi is not None and not Path(seedMidi).is_file():
+        raise FileNotFoundError(f"Seed MIDI file not found: {seedMidi}")
+    return src
+
+
+def _analyzeWave1Structure(
+    audio: np.ndarray, sr: int, src: Path, syncedCfg: EngineConfig, preset: Any,
+) -> StructureMap:
+    if isSoloPianoPreset(preset) and ("skipBeatAndKey" in inspect.signature(analyzeStructure).parameters):
+        return analyzeStructure(audio, sr, sourcePath=src, cfg=syncedCfg.structure, skipBeatAndKey=True)
+    return analyzeStructure(audio, sr, sourcePath=src, cfg=syncedCfg.structure)
+
+
 def runCoupled12WaveGraph(
     inputAudio: str | Path, outDir: str | Path, cfg: EngineConfig,
     seedMidi: str | Path | None = None, exportMscz: bool = True,
@@ -418,11 +432,7 @@ def runCoupled12WaveGraph(
 ) -> RecoveryResult:
     """Execute the 12-Wave Hazard-Free Coupled DAG over a run-local `StateTensor Z`."""
     t0 = time.perf_counter()
-    src = Path(inputAudio).resolve()
-    if not src.is_file():
-        raise FileNotFoundError(f"Input audio file not found: {src}")
-    if seedMidi is not None and not Path(seedMidi).is_file():
-        raise FileNotFoundError(f"Seed MIDI file not found: {seedMidi}")
+    src = _validateRunInputs(inputAudio, seedMidi)
     preset, outRoot = loadPreset(cfg.preset), Path(outDir).resolve()
     outRoot.mkdir(parents=True, exist_ok=True)
     effectiveRunId = runId or f"{src.stem}_{uuid.uuid4().hex[:8]}"
@@ -433,7 +443,7 @@ def runCoupled12WaveGraph(
         audio, sr = decodeAudio(src, sampleRate=syncedCfg.cqt.sampleRate, ffmpegPath=syncedCfg.ffmpegPath)
         hallProf = estimateHallAcoustics(audio, sampleRate=sr, cqtCfg=syncedCfg.cqt)
         hotDb: HotSpectralDB | None = buildHotSpectralDb(audio=audio, cqtCfg=syncedCfg.cqt, hallProfile=hallProf) if len(audio) >= 4096 else None
-        structure = analyzeStructure(audio, sr, sourcePath=src, cfg=syncedCfg.structure)
+        structure = _analyzeWave1Structure(audio, sr, src, syncedCfg, preset)
         routingPlan = computeRoutingPlan(preset, audio, sr, syncedCfg, hallProf, structure.durationSec)
         prior = OrchestrationPrior.loadFromSqlite(syncedCfg.calibration.calibrationDbPath, preset.name)
         seedNotes = loadSeedMidi(seedMidi, preset) if seedMidi else None
@@ -442,8 +452,8 @@ def runCoupled12WaveGraph(
             runId=effectiveRunId, sampleRate=sr, durationSec=structure.durationSec,
             leadInSec=structure.leadInSec, tuningCents=float(hallProf.tuningCents),
             codecBandwidthHz=_resolveCodecBandwidthHz(sr, codecProfile),
-            primaryArchetype=routingPlan.primaryArchetype,
-            cqtHopLength=syncedCfg.cqt.hopLength,
+            primaryArchetype=routingPlan.primaryArchetype, cqtHopLength=syncedCfg.cqt.hopLength,
+            enablePreUpCache=bool(syncedCfg.fusionFlags.enablePass2PreUpCache),
         ) as stateTensor:
             stateTensor.commitSlot("audioMeta", "Pipeline.ingress", {"sr": sr, "samples": len(audio)})
             stateTensor.commitSlot("hotSpectralDb", "HotSpectralDB", hotDb)
@@ -459,12 +469,7 @@ def runCoupled12WaveGraph(
             _commitSlotIfUnwritten(stateTensor, "transkunCache", "TranskunCacheBridge", len(stateTensor.transkunSegments))
             _commitSlotIfUnwritten(stateTensor, "yourmt3Cache", "YourMT3CacheBridge", len(stateTensor.yourmt3Segments))
             _commitSlotIfUnwritten(stateTensor, "posteriors", "NeuralFrontend", len(stateTensor.posteriors))
-            _commitSlotIfUnwritten(
-                stateTensor,
-                "t5Fusion",
-                "PosteriorAttributeFuser",
-                T5FusionSummary(applied=False, soloPianoMode=fe.soloPianoMode, notesProcessed=len(fe.graph.notes)),
-            )
+            _commitSlotIfUnwritten(stateTensor, "t5Fusion", "PosteriorAttributeFuser", T5FusionSummary(applied=False, soloPianoMode=fe.soloPianoMode, notesProcessed=len(fe.graph.notes)))
             graph, structure = fe.graph, fe.structure
             itersDone, meanSliceRes = fe.itersDone, fe.meanSliceRes
 
@@ -504,16 +509,11 @@ def runCoupled12WaveGraph(
                 )
                 stateTensor.commitSlot("eigenReport", "EigenNewton", ej.eigenReport)
                 finalResidualBars = list(ej.graph.residualBars or residualBars)
-                refreshedTrackA, motifGraph = _refreshPostRefinementArtifacts(
-                    ej.graph, preset, stateTensor, residualBars=finalResidualBars,
-                )
-                refreshedTrackA, _ = applySymbolicLexiconWave10a(
-                    refreshedTrackA, preset, songDna=dnaOut.songDna, stateTensor=stateTensor,
-                )
+                refreshedTrackA, motifGraph = _refreshPostRefinementArtifacts(ej.graph, preset, stateTensor, residualBars=finalResidualBars)
+                refreshedTrackA, _ = applySymbolicLexiconWave10a(refreshedTrackA, preset, songDna=dnaOut.songDna, stateTensor=stateTensor)
                 stateTensor.commitSlot("trackAPreQuant", "Pipeline.dualOutput", len(refreshedTrackA.notes))
 
-                stem = src.stem
-                scoreTitle = title or f"Recovered - {stem}"
+                stem, scoreTitle = src.stem, (title or f"Recovered - {src.stem}")
                 dualOut = finalizeAndExportDualTracks(
                     trackAPreQuant=refreshedTrackA, outRoot=outRoot, stem=stem, scoreTitle=scoreTitle,
                     preset=preset, routingPlan=routingPlan, cfg=syncedCfg, audio=audio, sr=sr,
@@ -532,15 +532,15 @@ def runCoupled12WaveGraph(
                 )
 
     dnaNormAfter = dnaOut.songDna.meanInternalNorm if dnaOut.songDna is not None else None
+    dnaDbPath = str(getattr(dnaOut, "universePath", None) or "") or None
     return assembleRecoveryResult(
-        src=src, xmlPath=xmlPath, msczPath=msczPath, heatmapJsonPath=hmJson,
-        heatmapHtmlPath=hmHtml, structure=structure, graph=graph, meanSliceRes=meanSliceRes,
-        itersDone=itersDone, codecProfile=codecProfile, frontendMode=fe.frontendMode,
-        conductorReport=conductorReport, songDna=dnaOut.songDna,
-        dnaNormBefore=dnaOut.dnaNormBefore, dnaNormAfter=dnaNormAfter,
-        mixerSol=mixerSol, residualBars=residualBars, hallProf=hallProf,
-        eigenReport=ej.eigenReport, sphereProf=ej.sphereProf,
-        elapsedSec=time.perf_counter() - t0, urtextMusicxmlPath=dualOut.urtextXmlPath,
-        urtextMsczPath=dualOut.urtextMsczPath, urtextDiffPath=dualOut.urtextDiffPath,
-        urtextEditsApplied=dualOut.urtextEditsApplied, urtextNoteCount=dualOut.urtextNoteCount,
+        src=src, xmlPath=xmlPath, msczPath=msczPath, heatmapJsonPath=hmJson, heatmapHtmlPath=hmHtml,
+        structure=structure, graph=graph, meanSliceRes=meanSliceRes, itersDone=itersDone,
+        codecProfile=codecProfile, frontendMode=fe.frontendMode, conductorReport=conductorReport,
+        songDna=dnaOut.songDna, dnaNormBefore=dnaOut.dnaNormBefore, dnaNormAfter=dnaNormAfter,
+        mixerSol=mixerSol, residualBars=residualBars, hallProf=hallProf, eigenReport=ej.eigenReport,
+        sphereProf=ej.sphereProf, elapsedSec=time.perf_counter() - t0,
+        urtextMusicxmlPath=dualOut.urtextXmlPath, urtextMsczPath=dualOut.urtextMsczPath,
+        urtextDiffPath=dualOut.urtextDiffPath, urtextEditsApplied=dualOut.urtextEditsApplied,
+        urtextNoteCount=dualOut.urtextNoteCount, dnaUniversePath=dnaDbPath,
     )

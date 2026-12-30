@@ -40,15 +40,15 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `4` module(s) (`BusModels.py, BusPhysics.py, BusRobGate.py, DualClockBus.py`)
-- **Graphify Community Membership**: `Community 6`, `Community 9`, `Community 17`, `Community 34`, `Community 76`, `Community 109`, `Community 184`, `Community 211`
-- **Live AST Footprint**: `75` Graphify symbol nodes, `1023` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 6`, `Community 46`, `Community 52`, `Community 76`, `Community 160`, `Community 211`
+- **Live AST Footprint**: `75` Graphify symbol nodes, `1022` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_synthesis_BusDiscreteRefiner_py["BusDiscreteRefiner.py (46)"]
+    UP_engine_synthesis_BusDiscreteRefiner_py["BusDiscreteRefiner.py (45)"]
     UP_engine_synthesis_BusInnerSolver_py["BusInnerSolver.py (43)"]
     UP_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py (36)"]
     UP_engine_synthesis_BusGramSolver_py["BusGramSolver.py (23)"]
@@ -103,7 +103,7 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/synthesis/BusDiscreteRefiner.py` | `46` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
+| `engine/synthesis/BusDiscreteRefiner.py` | `45` | [40-Bus-Discrete-Refiner-And-Missing-Note-Recovery](40-Bus-Discrete-Refiner-And-Missing-Note-Recovery.md) |
 | `engine/synthesis/BusInnerSolver.py` | `43` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
 | `engine/synthesis/BusOuterLoop.py` | `36` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/synthesis/BusGramSolver.py` | `23` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
@@ -148,9 +148,9 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/synthesis/BusModels.py` | `engine.synthesis.BusModels` | `546` | `9` | `C211` | `367` | `7` | `9` | `2` / `4` |
-| `engine/synthesis/BusPhysics.py` | `engine.synthesis.BusPhysics` | `500` | `13` | `C9` | `384` | `1` | `0` | `1` / `23` |
+| `engine/synthesis/BusPhysics.py` | `engine.synthesis.BusPhysics` | `500` | `13` | `C52` | `383` | `1` | `0` | `1` / `23` |
 | `engine/synthesis/BusRobGate.py` | `engine.synthesis.BusRobGate` | `541` | `12` | `C6` | `261` | `0` | `0` | `5` / `17` |
-| `engine/synthesis/DualClockBus.py` | `engine.synthesis.DualClockBus` | `61` | `3` | `C184` | `11` | `2` | `0` | `0` / `2` |
+| `engine/synthesis/DualClockBus.py` | `engine.synthesis.DualClockBus` | `61` | `3` | `C160` | `11` | `2` | `0` | `0` / `2` |
 
 ### `engine/synthesis/BusModels.py`
 

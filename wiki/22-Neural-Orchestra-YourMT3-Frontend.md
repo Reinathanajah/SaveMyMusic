@@ -27,15 +27,15 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `2` module(s) (`NeuralOrchestra.py, NeuralOrchestraRouting.py`)
-- **Graphify Community Membership**: `Community 1`, `Community 7`
-- **Live AST Footprint**: `38` Graphify symbol nodes, `348` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 1`, `Community 9`, `Community 13`, `Community 209`
+- **Live AST Footprint**: `38` Graphify symbol nodes, `349` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
 ```mermaid
 flowchart LR
   subgraph Upstream["Upstream Callers"]
-    UP_engine_PipelineFrontend_py["PipelineFrontend.py (3)"]
+    UP_engine_PipelineFrontend_py["PipelineFrontend.py (4)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_spectral_NeuralOrchestra_py["NeuralOrchestra.py"]
@@ -49,8 +49,8 @@ flowchart LR
     DN_engine_neural_yourmt3_YourMT3Runner_py["YourMT3Runner.py (2)"]
     DN_engine_Config_py["Config.py (1)"]
   end
-  OW_engine_spectral_NeuralOrchestraRouting_py --> OW_engine_spectral_NeuralOrchestra_py
   UP_engine_PipelineFrontend_py --> OW_engine_spectral_NeuralOrchestra_py
+  OW_engine_spectral_NeuralOrchestraRouting_py --> OW_engine_spectral_NeuralOrchestra_py
   OW_engine_spectral_NeuralOrchestra_py --> DN_engine_Schema_py
   OW_engine_spectral_NeuralOrchestra_py --> DN_engine_coupled_YourMT3CacheBridge_py
   OW_engine_spectral_NeuralOrchestra_py --> DN_engine_ingress_FFmpegLoader_py
@@ -65,7 +65,7 @@ flowchart LR
 
 | Caller Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/PipelineFrontend.py` | `3` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
+| `engine/PipelineFrontend.py` | `4` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -95,7 +95,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/NeuralOrchestra.py` | `engine.spectral.NeuralOrchestra` | `320` | `15` | `C1` | `169` | `6` | `1` | `4` / `8` |
+| `engine/spectral/NeuralOrchestra.py` | `engine.spectral.NeuralOrchestra` | `320` | `15` | `C9` | `170` | `6` | `1` | `4` / `8` |
 | `engine/spectral/NeuralOrchestraRouting.py` | `engine.spectral.NeuralOrchestraRouting` | `449` | `14` | `C1` | `179` | `2` | `0` | `2` / `19` |
 
 ### `engine/spectral/NeuralOrchestra.py`

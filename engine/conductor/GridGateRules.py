@@ -6,6 +6,7 @@ from typing import Literal
 
 from engine.conductor.ChordClusterSSOT import resolveCanonicalChordClusters
 from engine.Schema import NoteEvent
+from engine.structure.BarGridSSOT import beatIndexToMeasureBeat
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
 DIVISIONS_PER_QUARTER = 24
@@ -125,18 +126,8 @@ def alignNoteOnsetsWithCardPriors(
 def _barNumberForBeatIndex(
     bIdx: int, beatsPerMeasure: float, downbeatBeatIndices: list[int] | None,
 ) -> int:
-    if downbeatBeatIndices:
-        dbs = sorted(int(d) for d in downbeatBeatIndices)
-        if bIdx < dbs[0]:
-            return 1
-        bar = 1
-        for d in dbs[1:]:
-            if bIdx >= d:
-                bar += 1
-            else:
-                break
-        return bar
-    return int(math.floor(float(bIdx) / max(0.5, float(beatsPerMeasure)) + 1e-6)) + 1
+    bpb = max(1, int(round(max(0.5, float(beatsPerMeasure)))))
+    return beatIndexToMeasureBeat(bIdx, downbeatBeatIndices, bpb)[0]
 
 
 def _extractChordAtomicBeatAttacks(

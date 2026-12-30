@@ -24,7 +24,7 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `1` module(s) (`MIDISeed.py`)
-- **Graphify Community Membership**: `Community 95`, `Community 147`
+- **Graphify Community Membership**: `Community 90`, `Community 206`
 - **Live AST Footprint**: `23` Graphify symbol nodes, `174` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
@@ -80,7 +80,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/MIDISeed.py` | `engine.spectral.MIDISeed` | `468` | `13` | `C147` | `174` | `3` | `1` | `2` / `19` |
+| `engine/spectral/MIDISeed.py` | `engine.spectral.MIDISeed` | `468` | `13` | `C90` | `174` | `3` | `1` | `2` / `19` |
 
 ### `engine/spectral/MIDISeed.py`
 

@@ -38,8 +38,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `4` module(s) (`BitstringCodec.py, Schema.py, VEBTree.py, __init__.py`)
-- **Graphify Community Membership**: `Community 83`, `Community 135`, `Community 142`
-- **Live AST Footprint**: `64` Graphify symbol nodes, `708` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 5`, `Community 55`, `Community 83`, `Community 142`
+- **Live AST Footprint**: `64` Graphify symbol nodes, `709` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -152,9 +152,9 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/dna/BitstringCodec.py` | `engine.dna.BitstringCodec` | `273` | `9` | `C83` | `158` | `17` | `0` | `5` / `7` |
-| `engine/dna/Schema.py` | `engine.dna.Schema` | `358` | `8` | `C83` | `346` | `8` | `5` | `0` / `2` |
-| `engine/dna/VEBTree.py` | `engine.dna.VEBTree` | `231` | `15` | `C135` | `128` | `2` | `2` | `3` / `0` |
-| `engine/dna/__init__.py` | `engine.dna` | `190` | `2` | `C83` | `76` | `1` | `0` | `0` / `2` |
+| `engine/dna/Schema.py` | `engine.dna.Schema` | `358` | `8` | `C83` | `347` | `8` | `5` | `0` / `2` |
+| `engine/dna/VEBTree.py` | `engine.dna.VEBTree` | `231` | `15` | `C55` | `128` | `2` | `2` | `3` / `0` |
+| `engine/dna/__init__.py` | `engine.dna` | `190` | `2` | `C5` | `76` | `1` | `0` | `0` / `2` |
 
 ### `engine/dna/BitstringCodec.py`
 

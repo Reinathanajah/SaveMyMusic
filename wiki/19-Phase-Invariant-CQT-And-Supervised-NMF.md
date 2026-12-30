@@ -40,8 +40,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `3` module(s) (`CQTNMF.py, NMFActivationDecoder.py, __init__.py`)
-- **Graphify Community Membership**: `Community 18`, `Community 35`, `Community 63`
-- **Live AST Footprint**: `29` Graphify symbol nodes, `360` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 18`, `Community 48`, `Community 138`
+- **Live AST Footprint**: `29` Graphify symbol nodes, `361` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -123,6 +123,7 @@ flowchart LR
 | `tests/test_eigen_models_unit.py` | `1` |
 | `tests/test_neural_orchestra_unit.py` | `1` |
 | `tests/test_s04_statetensor_transkun_rob.py` | `1` |
+| `tests/test_w4d2_01_fusion_contract_and_ssa.py` | `1` |
 | `tests/test_yourmt3_loader_and_cache.py` | `1` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
@@ -131,7 +132,7 @@ flowchart LR
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/spectral/CQTNMF.py` | `engine.spectral.CQTNMF` | `306` | `13` | `C18` | `234` | `2` | `0` | `6` / `6` |
 | `engine/spectral/NMFActivationDecoder.py` | `engine.spectral.NMFActivationDecoder` | `267` | `14` | `C18` | `116` | `1` | `0` | `1` / `11` |
-| `engine/spectral/__init__.py` | `engine.spectral` | `34` | `2` | `C63` | `10` | `1` | `0` | `0` / `2` |
+| `engine/spectral/__init__.py` | `engine.spectral` | `34` | `2` | `C138` | `11` | `1` | `0` | `0` / `2` |
 
 ### `engine/spectral/CQTNMF.py`
 

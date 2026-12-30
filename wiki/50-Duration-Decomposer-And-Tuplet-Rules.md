@@ -35,8 +35,8 @@ $$
 
 - **Architectural Layer**: **Layer 7: MusicXML & MS4 Export**
 - **Owned Tree Nodes**: `2` module(s) (`DurationDecomposer.py, __init__.py`)
-- **Graphify Community Membership**: `Community 106`, `Community 115`
-- **Live AST Footprint**: `23` Graphify symbol nodes, `147` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 115`, `Community 134`
+- **Live AST Footprint**: `25` Graphify symbol nodes, `162` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -94,14 +94,16 @@ flowchart LR
 | Test Suite | Graphify Reference Edges |
 |---|---:|
 | `tests/test_duration_decomposer_unit.py` | `12` |
+| `tests/test_w4d_core_remediation.py` | `3` |
 | `tests/test_wave1_t1_t4_bugfixes.py` | `3` |
+| `tests/test_w4d2_03_bargrid_structure_and_frontend.py` | `2` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/export/DurationDecomposer.py` | `engine.export.DurationDecomposer` | `418` | `13` | `C115` | `134` | `5` | `0` | `1` / `20` |
-| `engine/export/__init__.py` | `engine.export` | `31` | `0` | `C106` | `13` | `0` | `0` | `0` / `0` |
+| `engine/export/DurationDecomposer.py` | `engine.export.DurationDecomposer` | `450` | `14` | `C115` | `149` | `5` | `0` | `1` / `22` |
+| `engine/export/__init__.py` | `engine.export` | `31` | `0` | `C134` | `13` | `0` | `0` | `0` / `0` |
 
 ### `engine/export/DurationDecomposer.py`
 
@@ -113,33 +115,35 @@ flowchart LR
 | `_SUB_32ND_TABLE` | `L21` | `[(2, '32nd', 0), (1, '64th', 0)]` |
 | `_VALID_DYNAMICS` | `L26` | `{'ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff'}` |
 | `MUSESCORE_FERMATA_STRETCH` | `L29` | `2.0` |
-| `_METER_SPLIT_RULES` | `L207` | `{(4, 4, 96): ((48,), frozenset({(0, 96), (0, 72), (24, 72)})), (2, 2, 96): ((48,), frozenset({(0, 96), (0, 72), (24, 72)})), (6, 8, 72): ((36,), frozenset({(0, 72)})), (12, 8, 144): ((72,), frozenset({(0, 144), (0, 10...` |
+| `_METER_SPLIT_RULES` | `L218` | `{(4, 4, 96): ((48,), frozenset({(0, 96), (0, 72), (24, 72)})), (2, 2, 96): ((48,), frozenset({(0, 96), (0, 72), (24, 72)})), (6, 8, 72): ((36,), frozenset({(0, 72)})), (12, 8, 144): ((72,), frozenset({(0, 144), (0, 10...` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
 | `_validatePositiveFinite` | internal | `L38` | `3` | `(name, val) -> float` | - |
-| `computeTokenEffectiveTempo` | **public** | `L45` | `11` | `(posDiv, durDivs, measureBeatTempos, divisions, fallbackBpm, isFermata, fermataStretch, ferm...` | F14 Exact Duration-Aware Token Tempo & Multi-Voice Segment Fermata Compensator. |
-| `_appendBinaryChunks` | internal | `L86` | `5` | `(parts, rem) -> int` | - |
-| `_absorbRest32ndTail` | internal | `L98` | `1` | `(parts, rem) -> int` | Preserve exact metrical boundaries (never rewrite clean 12+3 into off-grid 9+6). |
-| `_decomposeDuration` | internal | `L103` | `7` | `(divs, isRest, tripletBase) -> list[_DurationChunk]` | Decompose any positive integer duration (24/quarter divs) with exact `sum(cDivs) == divs`. |
-| `_tupletOrigin` | internal | `L126` | `5` | `(pos, timeSigNum, timeSigDen) -> int` | - |
-| `_isHalfBeatTripletSpan` | internal | `L134` | `13` | `(startDiv, endDiv, dur, timeSigNum, timeSigDen) -> bool` | - |
-| `_cellEndAfter` | internal | `L151` | `3` | `(pos, timeSigNum, timeSigDen, halfBeat) -> tuple[int, str]` | - |
-| `_cellStartBefore` | internal | `L162` | `3` | `(pos, timeSigNum, timeSigDen, halfBeat) -> tuple[int, str]` | - |
-| `_decomposeTupletContained` | internal | `L170` | `7` | `(startDiv, endDiv, dur, measureDivs, timeSigNum, timeSigDen, isRest) -> list[_DurationChunk]` | Isolate only off-grid head/tail tuplet cells; keep binary interior unshattered. |
-| `_isLegalSimpleMetricRest` | internal | `L218` | `9` | `(startDiv, endDiv, measureDivs, timeSigNum, timeSigDen) -> bool` | - |
-| `_simpleMeterRestSplit` | internal | `L229` | `8` | `(startDiv, endDiv, measureDivs, timeSigNum, timeSigDen) -> int \| None` | - |
-| `_meterSplitPoints` | internal | `L246` | `8` | `(startDiv, endDiv, measureDivs, timeSigNum, timeSigDen, isRest) -> int \| None` | Return a single metrical midpoint/beat split inside `(startDiv, endDiv)`, or None if valid unsplit. |
-| `_decomposeWithMidpoint` | internal | `L264` | `6` | `(startDiv, dur, measureDivs, timeSigNum, timeSigDen, isRest) -> list[_DurationChunk]` | Decompose `(startDiv, dur)` respecting tuplet containment, non-4/4 midpoints, and exact conservation. |
-| `_matchTupletSpan` | internal | `L288` | `5` | `(plan, i, groupSpan) -> tuple[int, int]` | - |
-| `_applyTupletRange` | internal | `L297` | `2` | `(marks, normTypes, ratios, covered, i, j, ntype, ratio) -> None` | - |
-| `_isValidBeat24Origin` | internal | `L314` | `5` | `(startPos, timeSigNum, timeSigDen) -> bool` | - |
-| `_matchBeat24Tuplet` | internal | `L320` | `11` | `(plan, i, marks, normTypes, ratios, covered, timeSigNum, timeSigDen) -> int \| None` | - |
-| `_matchSpanTuplet` | internal | `L346` | `9` | `(plan, i, groupSpan, ntype, maxAllowed, marks, normTypes, ratios, covered, strictEighthOnly)...` | - |
-| `_tryMatchTupletAt` | internal | `L368` | `10` | `(plan, i, marks, normTypes, ratios, covered, timeSigNum, timeSigDen) -> int` | - |
-| `_computeTupletMarks` | internal | `L399` | `7` | `(plan, timeSigNum, timeSigDen) -> tuple[list[str \| None], list[str \| None], list[tuple[int...` | Assign valid `<tuplet type="start\\|stop"/>`, `normal_type`, and ratios; strip any orphan tuplet flags. |
+| `_resolveMeasureTempoStep` | internal | `L45` | `9` | `(measureBeatTempos, divs) -> int` | - |
+| `computeTokenEffectiveTempo` | **public** | `L55` | `11` | `(posDiv, durDivs, measureBeatTempos, divisions, fallbackBpm, isFermata, fermataStretch, ferm...` | F14 Exact Duration-Aware Token Tempo & Multi-Voice Segment Fermata Compensator. |
+| `_appendBinaryChunks` | internal | `L97` | `5` | `(parts, rem) -> int` | - |
+| `_absorbRest32ndTail` | internal | `L109` | `1` | `(parts, rem) -> int` | Preserve exact metrical boundaries (never rewrite clean 12+3 into off-grid 9+6). |
+| `_decomposeDuration` | internal | `L114` | `7` | `(divs, isRest, tripletBase) -> list[_DurationChunk]` | Decompose any positive integer duration (24/quarter divs) with exact `sum(cDivs) == divs`. |
+| `_tupletOrigin` | internal | `L137` | `5` | `(pos, timeSigNum, timeSigDen) -> int` | - |
+| `_isHalfBeatTripletSpan` | internal | `L145` | `13` | `(startDiv, endDiv, dur, timeSigNum, timeSigDen) -> bool` | - |
+| `_cellEndAfter` | internal | `L162` | `3` | `(pos, timeSigNum, timeSigDen, halfBeat) -> tuple[int, str]` | - |
+| `_cellStartBefore` | internal | `L173` | `3` | `(pos, timeSigNum, timeSigDen, halfBeat) -> tuple[int, str]` | - |
+| `_decomposeTupletContained` | internal | `L181` | `7` | `(startDiv, endDiv, dur, measureDivs, timeSigNum, timeSigDen, isRest) -> list[_DurationChunk]` | Isolate only off-grid head/tail tuplet cells; keep binary interior unshattered. |
+| `_isLegalSimpleMetricRest` | internal | `L229` | `9` | `(startDiv, endDiv, measureDivs, timeSigNum, timeSigDen) -> bool` | - |
+| `_simpleMeterRestSplit` | internal | `L240` | `8` | `(startDiv, endDiv, measureDivs, timeSigNum, timeSigDen) -> int \| None` | - |
+| `_meterSplitPoints` | internal | `L257` | `8` | `(startDiv, endDiv, measureDivs, timeSigNum, timeSigDen, isRest) -> int \| None` | Return a single metrical midpoint/beat split inside `(startDiv, endDiv)`, or None if valid unsplit. |
+| `_scaleBase24Chunks` | internal | `L275` | `2` | `(startDiv, dur, measureDivs, timeSigNum, timeSigDen, isRest, scale) -> list[_DurationChunk]` | - |
+| `_decomposeWithMidpoint` | internal | `L284` | `11` | `(startDiv, dur, measureDivs, timeSigNum, timeSigDen, isRest, divisions) -> list[_DurationChunk]` | Decompose `(startDiv, dur)` respecting tuplet containment, non-4/4 midpoints, `divisions`, and exact conservation. |
+| `_matchTupletSpan` | internal | `L313` | `5` | `(plan, i, groupSpan) -> tuple[int, int]` | - |
+| `_applyTupletRange` | internal | `L322` | `2` | `(marks, normTypes, ratios, covered, i, j, ntype, ratio) -> None` | - |
+| `_isValidBeat24Origin` | internal | `L339` | `5` | `(startPos, timeSigNum, timeSigDen) -> bool` | - |
+| `_matchBeat24Tuplet` | internal | `L345` | `11` | `(plan, i, marks, normTypes, ratios, covered, timeSigNum, timeSigDen) -> int \| None` | - |
+| `_matchSpanTuplet` | internal | `L371` | `9` | `(plan, i, groupSpan, ntype, maxAllowed, marks, normTypes, ratios, covered, strictEighthOnly)...` | - |
+| `_tryMatchTupletAt` | internal | `L393` | `10` | `(plan, i, marks, normTypes, ratios, covered, timeSigNum, timeSigDen) -> int` | - |
+| `_computeTupletMarks` | internal | `L424` | `14` | `(plan, timeSigNum, timeSigDen, divisions) -> tuple[list[str \| None], list[str \| None], lis...` | Assign valid `<tuplet type="start\\|stop"/>`, `normal_type`, and ratios; strip any orphan tuplet flags. |
 
 ### `engine/export/__init__.py`
 

@@ -499,6 +499,7 @@ def assembleRecoveryResult(
     elapsedSec: float, urtextMusicxmlPath: Path | None = None,
     urtextMsczPath: Path | None = None, urtextDiffPath: Path | None = None,
     urtextEditsApplied: int = 0, urtextNoteCount: int | None = None,
+    dnaUniversePath: str | None = None,
 ) -> RecoveryResult:
     notesPerInst: dict[str, int] = {k: 0 for k in graph.notesPerInstrument}
     for note in graph.notes:
@@ -520,6 +521,6 @@ def assembleRecoveryResult(
         residualBars=residualBars, pedalCount=len(graph.pedals),
         formMarkerCount=len(graph.formMarkers), hallRt60Sec=hallProf.rt60Sec,
         hallTuningA4Hz=hallProf.referenceA4Hz, sphereHiddenBeats=len(graph.beatTemposBpm),
-        elapsedSec=round(elapsedSec, 3),
+        elapsedSec=round(elapsedSec, 3), dnaUniversePath=dnaUniversePath,
         **optFields,  # type: ignore[arg-type]
     )

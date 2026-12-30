@@ -33,7 +33,12 @@ from engine.conductor.TempoWaveSmoother import (
 )
 from engine.ingress.FFmpegLoader import alignAudioToLeadIn  # noqa: F401  (re-exported)
 from engine.Schema import CandidateNoteGraph, InstrumentationPreset
-from engine.structure.BarGridSSOT import canonicalBarBoundsFromGraph
+from engine.structure.BarGridSSOT import (
+    beatIndexToMeasureBeat,
+    canonicalBarBoundsFromGraph,
+    canonicalMeasureStartBeats,
+    measureBeatToBeatIndex,
+)
 
 
 def _buildAlignedBeatSpans(
@@ -68,20 +73,22 @@ def _computeBlendedBeatRms(
     synSpans: list[tuple[float, float]],
     beatsPerBar: int,
     sampleRate: int,
+    downbeatBeatIndices: list[int] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     nBeats = len(liveSpans)
     liveBeatDb = np.array([_segDb(aLive, t0, t1, sampleRate) for t0, t1 in liveSpans], dtype=np.float64)
     synBeatDb = np.array([_segDb(bSyn, t0, t1, sampleRate) for t0, t1 in synSpans], dtype=np.float64)
-    nBars = max(1, int(math.ceil(nBeats / float(beatsPerBar))))
+    starts = canonicalMeasureStartBeats(nBeats, downbeatBeatIndices, beatsPerBar)
+    nBars = max(1, len(starts))
     liveBarDb = np.array(
-        [_segDb(aLive, liveSpans[m * beatsPerBar][0], liveSpans[min(nBeats, (m + 1) * beatsPerBar) - 1][1], sampleRate) for m in range(nBars)],
+        [_segDb(aLive, liveSpans[b0][0], liveSpans[(starts[m + 1] if m + 1 < nBars else nBeats) - 1][1], sampleRate) for m, b0 in enumerate(starts)],
         dtype=np.float64,
     )
     synBarDb = np.array(
-        [_segDb(bSyn, synSpans[m * beatsPerBar][0], synSpans[min(nBeats, (m + 1) * beatsPerBar) - 1][1], sampleRate) for m in range(nBars)],
+        [_segDb(bSyn, synSpans[b0][0], synSpans[(starts[m + 1] if m + 1 < nBars else nBeats) - 1][1], sampleRate) for m, b0 in enumerate(starts)],
         dtype=np.float64,
     )
-    barIdx = np.minimum(nBars - 1, np.arange(nBeats) // beatsPerBar)
+    barIdx = np.array([min(nBars - 1, beatIndexToMeasureBeat(k, downbeatBeatIndices, beatsPerBar, nBeats)[0] - 1) for k in range(nBeats)], dtype=np.int64)
     return 0.35 * liveBeatDb + 0.65 * liveBarDb[barIdx], 0.35 * synBeatDb + 0.65 * synBarDb[barIdx]
 
 
@@ -202,12 +209,13 @@ def _quantizeCalibratedLadder(
     newDyns: list[str] = []
     changed, lastChgBeat, prevIdx = 0, -99, mfIdx
     nBeats = len(graph.beatPlaybackDynamics)
+    dbs = graph.downbeatBeatIndices or None
     for k, p1Lv in enumerate(graph.beatPlaybackDynamics):
-        loB, hiB = _printedRankBoundsForBeat(k, bpb, printedBarDyns, levels, maxDelta=1)
+        loB, hiB = _printedRankBoundsForBeat(k, bpb, printedBarDyns, levels, maxDelta=1, downbeatBeatIndices=dbs)
         p1Idx = max(loB, min(hiB, levels.index(p1Lv) if p1Lv in levels else mfIdx))
-        anchorIdx = _printedBarAnchorIdx(k, bpb, printedBarDyns, levels)
+        anchorIdx = _printedBarAnchorIdx(k, bpb, printedBarDyns, levels, dbs)
         isBreak = (k == 0) or (k in breakBeats)
-        nextPrintedChg = (k + 1) < nBeats and _isPrintedBarTransition(k + 1, bpb, printedBarDyns)
+        nextPrintedChg = (k + 1) < nBeats and _isPrintedBarTransition(k + 1, bpb, printedBarDyns, dbs)
         isSparse = (float(beatBpms[k]) < 75.0) or (float(nPhys[k]) < 2.0)
         curIdx, lastChgBeat = _resolveCalibratedBeatIdx(
             k, p1Lv, graph.beatPlaybackDynamics, p1Idx, prevIdx,
@@ -221,14 +229,13 @@ def _quantizeCalibratedLadder(
     return newDyns, changed
 
 
-def _extractBreakBeatsFromReport(gcRep: dict, beatsPerBar: int, nBeats: int) -> tuple[set[int], list[int]]:
+def _extractBreakBeatsFromReport(
+    gcRep: dict, beatsPerBar: int, nBeats: int, downbeatBeatIndices: list[int] | None = None,
+) -> tuple[set[int], list[int]]:
     tempoBps = list(gcRep.get("suddenTempoBreakpoints") or []) + list(gcRep.get("sudden_tempo_breakpoints") or [])
     dynBps = list(gcRep.get("suddenDynamicBreakpoints") or []) + list(gcRep.get("sudden_dynamic_breakpoints") or [])
-    breakBeats = {int(x) for x in tempoBps if 0 <= int(x) < nBeats} | {
-        (int(x) - 1) * beatsPerBar
-        for x in dynBps
-        if 0 < (int(x) - 1) * beatsPerBar < nBeats
-    }
+    dynBeatIdxs = {measureBeatToBeatIndex(int(x), 0, downbeatBeatIndices, beatsPerBar, nBeats) for x in dynBps}
+    breakBeats = {int(x) for x in tempoBps if 0 <= int(x) < nBeats} | {b for b in dynBeatIdxs if 0 < b < nBeats}
     return breakBeats, sorted({0, nBeats} | {x for x in breakBeats if 0 < x < nBeats})
 
 
@@ -302,9 +309,10 @@ def calibrateBeatDynamicsClosedLoopRms(
         )
     )
 
+    dbs = graph.downbeatBeatIndices or None
     liveSpans, synSpans = _buildAlignedBeatSpans(graph, nBeats)
     liveBlend, synBlend = _computeBlendedBeatRms(
-        liveMono, synMono, liveSpans, synSpans, beatsPerBar, sampleRate,
+        liveMono, synMono, liveSpans, synSpans, beatsPerBar, sampleRate, downbeatBeatIndices=dbs,
     )
     active = (liveBlend > -58.0) & (synBlend > -58.0)
     if int(np.sum(active)) < 2:
@@ -312,7 +320,7 @@ def calibrateBeatDynamicsClosedLoopRms(
 
     medOff = float(np.median(liveBlend[active]) - np.median(synBlend[active]))
     errDb = np.where(active, liveBlend - (synBlend + medOff), 0.0)
-    breakBeats, cuts = _extractBreakBeatsFromReport(graph.globalControllerReport or {}, beatsPerBar, nBeats)
+    breakBeats, cuts = _extractBreakBeatsFromReport(graph.globalControllerReport or {}, beatsPerBar, nBeats, dbs)
     errSm = _smoothActiveError(errDb, active, cuts, sigmaSmooth)
 
     pass1Dbs = np.array([table.get(d, table["mf"]) for d in graph.beatPlaybackDynamics], dtype=np.float64)
@@ -322,7 +330,7 @@ def calibrateBeatDynamicsClosedLoopRms(
 
     actT = rawTargets[active]
     cShift = _computeHeadroomShiftDb(actT, table)
-    nBars = max(1, int(math.ceil(nBeats / float(beatsPerBar))))
+    nBars = max(1, len(canonicalMeasureStartBeats(nBeats, dbs, beatsPerBar)))
     printedBarDyns = _printedBarDynsFromNotes(graph, beatsPerBar, nBars)
     _, nPhys, _ = computeDeconfoundedExcitationCurve(graph.notes, graph.pedals, liveSpans, liveBlend, breakBeats)
     newDyns, changed = _quantizeCalibratedLadder(

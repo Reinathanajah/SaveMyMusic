@@ -38,8 +38,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `7` module(s) (`BarPacker.py, BarPackerFeatures.py, CSRIndex.py, CSRIndexIO.py, InstrumentTaxonomy.py, LaplaceShard.py, VEBUniverse.py`)
-- **Graphify Community Membership**: `Community 5`, `Community 26`, `Community 73`, `Community 83`, `Community 95`, `Community 161`, `Community 166`, `Community 169`
-- **Live AST Footprint**: `156` Graphify symbol nodes, `1534` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 0`, `Community 5`, `Community 26`, `Community 46`, `Community 54`, `Community 73`, `Community 127`, `Community 166`, `Community 169`, `Community 199`, `Community 203`
+- **Live AST Footprint**: `156` Graphify symbol nodes, `1537` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -167,13 +167,13 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `493` | `13` | `C161` | `246` | `3` | `0` | `2` / `16` |
+| `engine/dna/BarPacker.py` | `engine.dna.BarPacker` | `493` | `13` | `C73` | `249` | `3` | `0` | `2` / `16` |
 | `engine/dna/BarPackerFeatures.py` | `engine.dna.BarPackerFeatures` | `531` | `13` | `C73` | `196` | `6` | `0` | `3` / `21` |
-| `engine/dna/CSRIndex.py` | `engine.dna.CSRIndex` | `474` | `13` | `C26` | `261` | `7` | `1` | `5` / `4` |
+| `engine/dna/CSRIndex.py` | `engine.dna.CSRIndex` | `474` | `13` | `C169` | `261` | `7` | `1` | `5` / `4` |
 | `engine/dna/CSRIndexIO.py` | `engine.dna.CSRIndexIO` | `222` | `14` | `C169` | `77` | `10` | `0` | `6` / `3` |
 | `engine/dna/InstrumentTaxonomy.py` | `engine.dna.InstrumentTaxonomy` | `547` | `15` | `C26` | `227` | `16` | `3` | `7` / `11` |
 | `engine/dna/LaplaceShard.py` | `engine.dna.LaplaceShard` | `547` | `14` | `C5` | `193` | `1` | `0` | `2` / `18` |
-| `engine/dna/VEBUniverse.py` | `engine.dna.VEBUniverse` | `542` | `14` | `C83` | `334` | `5` | `3` | `0` / `7` |
+| `engine/dna/VEBUniverse.py` | `engine.dna.VEBUniverse` | `542` | `14` | `C0` | `334` | `5` | `3` | `0` / `7` |
 
 ### `engine/dna/BarPacker.py`
 

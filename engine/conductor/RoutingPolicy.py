@@ -421,3 +421,25 @@ def planFeatureRouting(
         featuresSleeping=sleeping,
         **switches,
     )
+
+
+def validateRoutingPlanExecutable(
+    plan: FeatureRoutingPlan,
+    *,
+    soloPianoMode: bool = False,
+    neuralOrchAvailable: bool = False,
+    durationSec: float = 0.0,
+    nInstruments: int = 1,
+) -> None:
+    """Fail-loud guard verifying that the planned `pitchFrontend` has an executable handler (`PROD-44`)."""
+    if plan.pitchFrontend == "monophonic_f0":
+        raise NotImplementedError(
+            "Routing mode 'monophonic_f0' has no registered pitch frontend handler; "
+            "switch to 'nmf_spectral' or register a monophonic F0 backend."
+        )
+    if plan.pitchFrontend == "transkun_piano" and not soloPianoMode:
+        raise ValueError("Routing mode 'transkun_piano' requires a solo piano preset.")
+    if plan.pitchFrontend in ("yourmt3_orchestra", "dual_head_concerto"):
+        if nInstruments < 2 or durationSec < 0.0:
+            raise ValueError(f"Invalid ensemble parameters for {plan.pitchFrontend!r}: nInst={nInstruments}, dur={durationSec}")
+        _ = neuralOrchAvailable

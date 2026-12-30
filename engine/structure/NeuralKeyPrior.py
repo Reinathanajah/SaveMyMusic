@@ -16,18 +16,26 @@ KEY_PRIOR_DILATIONS: tuple[int, ...] = (1, 2, 4, 8, 16)
 KEY_PRIOR_NUM_STATES: int = 24
 _LOG12: float = math.log(12.0)
 _TEMPERLEY_MAJOR = np.array(
-    [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88],
+    [5.0, 2.0, 3.5, 2.0, 4.5, 4.0, 2.0, 4.5, 2.0, 3.5, 1.5, 4.0],
     dtype=np.float64,
 )
 _TEMPERLEY_MINOR = np.array(
-    [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.45],
+    [5.0, 2.0, 3.5, 4.5, 2.0, 4.0, 2.0, 4.5, 3.5, 2.0, 1.5, 4.0],
+    dtype=np.float64,
+)
+_LEGACY_KS1982_MAJOR = np.array(
+    [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88],
+    dtype=np.float64,
+)
+_LEGACY_KS1982_MINOR = np.array(
+    [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17],
     dtype=np.float64,
 )
 
 
-def _buildKsTemplateMatrixT() -> np.ndarray:
+def _buildKsTemplateMatrixT(majProf: np.ndarray = _TEMPERLEY_MAJOR, minProf: np.ndarray = _TEMPERLEY_MINOR) -> np.ndarray:
     rows: list[np.ndarray] = []
-    for base in (_TEMPERLEY_MAJOR, _TEMPERLEY_MINOR):
+    for base in (majProf, minProf):
         for pc in range(12):
             v = np.roll(base, pc)
             v0 = v - float(np.mean(v))
@@ -35,7 +43,8 @@ def _buildKsTemplateMatrixT() -> np.ndarray:
     return np.ascontiguousarray(np.vstack(rows).T)
 
 
-_KS_TEMPLATES_24_T: np.ndarray = _buildKsTemplateMatrixT()
+_KS_TEMPLATES_24_T: np.ndarray = _buildKsTemplateMatrixT(_TEMPERLEY_MAJOR, _TEMPERLEY_MINOR)
+_LEGACY_KS_TEMPLATES_24_T: np.ndarray = _buildKsTemplateMatrixT(_LEGACY_KS1982_MAJOR, _LEGACY_KS1982_MINOR)
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +71,7 @@ class DilatedTcnKeyWeights:
     modTemperature: float
     defaultLocalLambda: float
     defaultGlobalLambda: float
+    profileVersion: str = "ks1982"
 
 
 _KEY_WEIGHT_CACHE: dict[tuple[str, int, int], DilatedTcnKeyWeights] = {}
@@ -76,7 +86,12 @@ def _l1NormRows(mat: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return normed, active
 
 
-def extractBarKeyFeatures(barChroma: np.ndarray, barBass: np.ndarray) -> np.ndarray:
+def extractBarKeyFeatures(
+    barChroma: np.ndarray,
+    barBass: np.ndarray,
+    *,
+    profileVersion: str = "temperley1999",
+) -> np.ndarray:
     """Extract 52-D key/modulation features `[M, 52]` from per-bar 12-PC chroma & bass matrices."""
     cArr = np.asarray(barChroma, dtype=np.float64)
     bArr = np.asarray(barBass, dtype=np.float64)
@@ -109,7 +124,8 @@ def extractBarKeyFeatures(barChroma: np.ndarray, barBass: np.ndarray) -> np.ndar
     cZeroMean = cNorm - np.mean(cNorm, axis=1, keepdims=True)
     cStdNorm = np.linalg.norm(cZeroMean, axis=1, keepdims=True)
     cCentered = np.where(cStdNorm > 1e-9, cZeroMean / np.maximum(cStdNorm, 1e-9), 0.0)
-    ksCorr = np.clip(cCentered @ _KS_TEMPLATES_24_T, -1.0, 1.0)
+    templatesT = _LEGACY_KS_TEMPLATES_24_T if profileVersion == "ks1982" else _KS_TEMPLATES_24_T
+    ksCorr = np.clip(cCentered @ templatesT, -1.0, 1.0)
     feats[:, 28:52] = np.where(cAct[:, None], ksCorr, 0.0).astype(np.float32)
     return feats
 
@@ -193,6 +209,7 @@ def loadNeuralKeyPrior(modelPath: Path | None = None) -> DilatedTcnKeyWeights | 
         modTemp = _parsePosMeta(meta, "mod_temperature", "1.0", 0.05)
         locLam = _parsePosMeta(meta, "default_local_lambda", "0.35", 0.0)
         globLam = _parsePosMeta(meta, "default_global_lambda", "0.28", 0.0)
+        profVer = str(meta.get("profile_version", "ks1982")).strip() or "ks1982"
         stemW = _requireTensor(reader, "stem.weight", 2)
         stemB = _requireTensor(reader, "stem.bias", 1)
         if stemW.shape[1] != KEY_PRIOR_FEATURE_DIM:
@@ -216,6 +233,7 @@ def loadNeuralKeyPrior(modelPath: Path | None = None) -> DilatedTcnKeyWeights | 
         modTemperature=modTemp,
         defaultLocalLambda=locLam,
         defaultGlobalLambda=globLam,
+        profileVersion=profVer,
     )
     _KEY_WEIGHT_CACHE[cacheKey] = loaded
     return loaded
@@ -232,7 +250,7 @@ def predictBarKeyPosteriors(
     w = weights if weights is not None else loadNeuralKeyPrior(modelPath)
     if w is None:
         return None
-    feats = extractBarKeyFeatures(barChroma, barBass)
+    feats = extractBarKeyFeatures(barChroma, barBass, profileVersion=w.profileVersion)
     if feats.shape[0] == 0:
         return (
             np.zeros((0, KEY_PRIOR_NUM_STATES), dtype=np.float64),

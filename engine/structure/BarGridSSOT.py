@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 import math
 from collections.abc import Sequence
 from typing import Any, NamedTuple
@@ -40,25 +40,42 @@ def isOddAsymmetricMeter(timeSigNum: int, timeSigDen: int = 4) -> bool:
     return not (den in (4, 8, 16) and num in (6, 9, 12))
 
 
+def _resolveDownbeatStep8(num: int, downbeatBeatIndices: Sequence[int] | None) -> float | None:
+    if not downbeatBeatIndices or len(downbeatBeatIndices) < 2:
+        return None
+    dbDiffs = [int(b) - int(a) for a, b in zip(downbeatBeatIndices, downbeatBeatIndices[1:]) if int(b) > int(a)]
+    if not dbDiffs:
+        return None
+    medStep = int(round(float(np.median(dbDiffs))))
+    allowed = (num, num // 3) if (num >= 6 and num % 3 == 0) else (num,)
+    return float(medStep) if medStep in allowed else None
+
+
 def resolveBeatStepForMeter(
     timeSigNum: int,
     timeSigDen: int,
     beats: Sequence[float],
     secPerBeat: float,
     beatsPerBarOverride: float | None = None,
+    *,
+    downbeatBeatIndices: Sequence[int] | None = None,
 ) -> float:
     bpb = float(beatsPerBarOverride) if beatsPerBarOverride is not None else beatsPerBarForMeter(timeSigNum, timeSigDen)
     num = int(timeSigNum)
-    if beatsPerBarOverride is None and int(timeSigDen) == 8 and num >= 2 and len(beats) >= 2:
-        diffs = np.diff(np.asarray(beats, dtype=np.float64))
-        posDiffs = diffs[diffs > 1e-4]
-        if len(posDiffs) > 0:
-            medDt = float(np.median(posDiffs))
-            quarterErr = abs(medDt - secPerBeat) * 0.7
-            if num >= 6 and num % 3 == 0 and abs(medDt - 1.5 * secPerBeat) < quarterErr:
-                return float(num // 3)
-            if abs(medDt - 0.5 * secPerBeat) < quarterErr:
-                return float(num)
+    if beatsPerBarOverride is None and int(timeSigDen) == 8 and num >= 2:
+        dbStep = _resolveDownbeatStep8(num, downbeatBeatIndices)
+        if dbStep is not None:
+            return dbStep
+        if len(beats) >= 2:
+            diffs = np.diff(np.asarray(beats, dtype=np.float64))
+            posDiffs = diffs[diffs > 1e-4]
+            if len(posDiffs) > 0:
+                medDt = float(np.median(posDiffs))
+                quarterErr = abs(medDt - secPerBeat) * 0.7
+                if num >= 6 and num % 3 == 0 and abs(medDt - 1.5 * secPerBeat) < quarterErr:
+                    return float(num // 3)
+                if abs(medDt - 0.5 * secPerBeat) < quarterErr:
+                    return float(num)
     return max(0.25, bpb)
 
 
@@ -340,3 +357,108 @@ def canonicalSuddenBreakBeats(
         if 0 < bIdx < nBeats:
             out.add(bIdx)
     return out
+
+
+def canonicalMeasureStartBeats(
+    nBeats: int,
+    downbeatBeatIndices: Sequence[int] | None,
+    beatsPerBar: int,
+) -> list[int]:
+    """Return 0-based beat index where each 1-based measure starts (prepends 0 when pickup downbeats[0] > 0)."""
+    bpb = max(1, int(beatsPerBar))
+    nB = max(1, int(nBeats))
+    valid = sorted({int(d) for d in (downbeatBeatIndices or ()) if 0 <= int(d) < nB})
+    if valid:
+        return ([0] + valid) if valid[0] > 0 else valid
+    return list(range(0, nB, bpb))
+
+
+def beatIndexToMeasureBeat(
+    beatIdx: int,
+    downbeatBeatIndices: Sequence[int] | None,
+    beatsPerBar: int,
+    nBeats: int | None = None,
+) -> tuple[int, int]:
+    """Map 0-based `beatIdx` to `(measureNumber [1-based], beatInBar [0-based])` safely across pickups."""
+    bpb = max(1, int(beatsPerBar))
+    bi = max(0, int(beatIdx))
+    if not downbeatBeatIndices:
+        return (bi // bpb) + 1, bi % bpb
+    lim = max(bi + 1, int(nBeats)) if nBeats is not None else max(bi + 1, max(int(d) for d in downbeatBeatIndices) + bpb)
+    starts = canonicalMeasureStartBeats(lim, downbeatBeatIndices, bpb)
+    pos = bisect_right(starts, bi) - 1
+    if pos < 0:
+        return 1, bi
+    if pos == len(starts) - 1 and (bi - starts[pos]) >= bpb:
+        extra = bi - starts[pos]
+        return len(starts) + (extra // bpb), extra % bpb
+    return pos + 1, bi - starts[pos]
+
+
+def measureBeatToBeatIndex(
+    measureNumber: int,
+    beatInBar: int,
+    downbeatBeatIndices: Sequence[int] | None,
+    beatsPerBar: int,
+    nBeats: int | None = None,
+) -> int:
+    """Map 1-based `measureNumber` and 0-based `beatInBar` back to 0-based beat index safely across pickups."""
+    bpb = max(1, int(beatsPerBar))
+    mNum = max(1, int(measureNumber))
+    bIn = max(0, int(beatInBar))
+    if not downbeatBeatIndices:
+        return (mNum - 1) * bpb + bIn
+    lim = int(nBeats) if nBeats is not None else max(mNum * bpb, max(int(d) for d in downbeatBeatIndices) + bpb)
+    starts = canonicalMeasureStartBeats(max(1, lim), downbeatBeatIndices, bpb)
+    if mNum <= len(starts):
+        return starts[mNum - 1] + bIn
+    return starts[-1] + (mNum - len(starts)) * bpb + bIn
+
+
+def measureBeatSpan(
+    measureNumber: int,
+    downbeatBeatIndices: Sequence[int] | None,
+    beatsPerBar: int,
+    nBeats: int,
+) -> tuple[int, int]:
+    """Return half-open `[b0, b1)` beat index slice for 1-based `measureNumber`, clamped to `[0, nBeats]`."""
+    nB = max(0, int(nBeats))
+    if nB == 0:
+        return 0, 0
+    bpb = max(1, int(beatsPerBar))
+    mNum = max(1, int(measureNumber))
+    if not downbeatBeatIndices:
+        b0 = min(nB, (mNum - 1) * bpb)
+        return b0, min(nB, mNum * bpb)
+    starts = canonicalMeasureStartBeats(nB, downbeatBeatIndices, bpb)
+    if mNum <= len(starts):
+        b0 = starts[mNum - 1]
+        b1 = starts[mNum] if mNum < len(starts) else min(nB, b0 + bpb)
+        return max(0, min(nB, b0)), max(0, min(nB, b1))
+    b0 = min(nB, starts[-1] + (mNum - len(starts)) * bpb)
+    return b0, min(nB, b0 + bpb)
+
+
+def measureTimeBounds(
+    measureNumber: int,
+    beatTimesSec: Sequence[float],
+    downbeatBeatIndices: Sequence[int] | None,
+    beatsPerBar: int,
+    fallbackTempoBpm: float = 100.0,
+) -> tuple[float, float]:
+    """Return `(startSec, endSec)` wall-clock bounds for 1-based `measureNumber`, pickup-safe."""
+    nB = len(beatTimesSec)
+    spb = 60.0 / max(20.0, float(fallbackTempoBpm))
+    if nB < 2:
+        bpb = max(1, int(beatsPerBar))
+        t0 = max(0, int(measureNumber) - 1) * bpb * spb
+        return round(t0, 4), round(t0 + bpb * spb, 4)
+    b0, b1 = measureBeatSpan(measureNumber, downbeatBeatIndices, beatsPerBar, nB)
+    b0 = max(0, min(nB - 1, b0))
+    t0 = float(beatTimesSec[b0])
+    if b1 < nB and b1 > b0:
+        t1 = float(beatTimesSec[b1])
+    else:
+        tailDt = max(0.15, float(beatTimesSec[-1] - beatTimesSec[-2]))
+        t1 = float(beatTimesSec[min(nB - 1, max(b0, b1 - 1))]) + tailDt
+    return round(t0, 4), round(max(t0 + 0.05, t1), 4)

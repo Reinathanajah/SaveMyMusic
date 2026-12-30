@@ -68,8 +68,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `4` module(s) (`ExcitationCurve.py, HairpinPlaSolver.py, SphereHairpinBuilder.py, TempoWaveSmoother.py`)
-- **Graphify Community Membership**: `Community 15`, `Community 24`, `Community 101`, `Community 114`, `Community 133`
-- **Live AST Footprint**: `99` Graphify symbol nodes, `787` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 15`, `Community 24`, `Community 30`, `Community 55`, `Community 101`, `Community 114`, `Community 128`
+- **Live AST Footprint**: `100` Graphify symbol nodes, `821` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -88,7 +88,7 @@ flowchart LR
   end
   subgraph Downstream["Downstream Dependencies"]
     DN_engine_Schema_py["Schema.py (40)"]
-    DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (9)"]
+    DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (27)"]
     DN_engine_structure_BeatTracker_py["BeatTracker.py (4)"]
     DN_engine_conductor_SymbolicLexicon_py["SymbolicLexicon.py (3)"]
     DN_engine_SchemaBase_py["SchemaBase.py (2)"]
@@ -110,6 +110,7 @@ flowchart LR
   UP_engine_conductor_RMSGainCalibrator_py --> OW_engine_conductor_TempoWaveSmoother_py
   OW_engine_conductor_SphereHairpinBuilder_py --> OW_engine_conductor_TempoWaveSmoother_py
   UP_engine_conductor_PopulisConsensus_py --> OW_engine_conductor_TempoWaveSmoother_py
+  OW_engine_conductor_TempoWaveSmoother_py --> DN_engine_structure_BarGridSSOT_py
   OW_engine_conductor_TempoWaveSmoother_py --> DN_engine_Schema_py
   OW_engine_conductor_TempoWaveSmoother_py --> DN_engine_structure_BeatTracker_py
   OW_engine_conductor_TempoWaveSmoother_py --> DN_engine_conductor_RoutingPolicy_py
@@ -128,7 +129,7 @@ flowchart LR
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/Schema.py` | `40` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/structure/BarGridSSOT.py` | `9` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
+| `engine/structure/BarGridSSOT.py` | `27` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/structure/BeatTracker.py` | `4` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
 | `engine/conductor/SymbolicLexicon.py` | `3` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/SchemaBase.py` | `2` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
@@ -142,6 +143,7 @@ flowchart LR
 | `tests/test_cp4d_w3_dynamics_hairpins_lexicon.py` | `18` |
 | `tests/test_tempo_wave_smoother_unit.py` | `18` |
 | `tests/test_hairpin_pla_and_excitation_unit.py` | `11` |
+| `tests/test_w4d2_03_bargrid_structure_and_frontend.py` | `9` |
 | `tests/test_cp4d_w7b_dynamics_spelling_clefs_hand.py` | `6` |
 | `tests/test_cp4d_w8_tuplet_unchord_and_acl_hairpin.py` | `6` |
 | `tests/test_cp4d_w2_rhythm_structure.py` | `3` |
@@ -152,6 +154,7 @@ flowchart LR
 | `tests/test_s12_coupled_graph_runner.py` | `3` |
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
 | `tests/test_w1_foundation_and_physics_parity.py` | `3` |
+| `tests/test_w4d_core_remediation.py` | `3` |
 | `tests/test_wave3_risk_cleansing.py` | `3` |
 | `tests/test_cpu_trainer_bugfixes.py` | `2` |
 
@@ -159,10 +162,10 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/ExcitationCurve.py` | `engine.conductor.ExcitationCurve` | `444` | `15` | `C133` | `183` | `2` | `0` | `2` / `19` |
+| `engine/conductor/ExcitationCurve.py` | `engine.conductor.ExcitationCurve` | `444` | `15` | `C30` | `183` | `2` | `0` | `2` / `19` |
 | `engine/conductor/HairpinPlaSolver.py` | `engine.conductor.HairpinPlaSolver` | `518` | `14` | `C101` | `152` | `0` | `1` | `5` / `16` |
-| `engine/conductor/SphereHairpinBuilder.py` | `engine.conductor.SphereHairpinBuilder` | `547` | `14` | `C24` | `240` | `2` | `0` | `3` / `26` |
-| `engine/conductor/TempoWaveSmoother.py` | `engine.conductor.TempoWaveSmoother` | `520` | `15` | `C114` | `212` | `0` | `0` | `1` / `22` |
+| `engine/conductor/SphereHairpinBuilder.py` | `engine.conductor.SphereHairpinBuilder` | `547` | `15` | `C24` | `248` | `2` | `0` | `3` / `27` |
+| `engine/conductor/TempoWaveSmoother.py` | `engine.conductor.TempoWaveSmoother` | `494` | `15` | `C114` | `238` | `0` | `0` | `1` / `22` |
 
 ### `engine/conductor/ExcitationCurve.py`
 
@@ -250,36 +253,37 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `_MAX_VISIBLE_WEDGE_BEATS` | `L21` | `10` |
-| `_BAROQUE_DNA_KEYS` | `L22` | `('bach', 'baroque', 'handel', 'scarlatti', 'vivaldi')` |
+| `_MAX_VISIBLE_WEDGE_BEATS` | `L22` | `10` |
+| `_BAROQUE_DNA_KEYS` | `L23` | `('bach', 'baroque', 'handel', 'scarlatti', 'vivaldi')` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_baroqueDnaWeight` | internal | `L25` | `6` | `(softDnaSummary) -> float` | - |
-| `_buildRampSubSegments` | internal | `L36` | `10` | `(nBeats, breakBeats, printedChangeBeats) -> list[tuple[int, int]]` | - |
-| `_extendMonotonicRamp` | internal | `L54` | `7` | `(idxs, kChg, p, bIncl, sgn, maxSpan, maxLookahead) -> int` | - |
-| `_pickFohRampStart` | internal | `L77` | `9` | `(kChg, kEnd, loBound, sgn, eDb) -> int` | - |
-| `_extractRawRamps` | internal | `L91` | `11` | `(idxs, eDb, subSegments, printedChangeBeats) -> list[tuple[int, int, int, float, bool]]` | - |
-| `_chooseGouldSplitBeat` | internal | `L116` | `14` | `(cur, k1, sgn, idxs, printedChangeBeats, bpb, maxBeats) -> int` | - |
-| `_decomposeGouldLongRamps` | internal | `L132` | `9` | `(ramps, idxs, curveDb, printedChangeBeats, bpb, maxBeats) -> list[tuple[int, int, int, float...` | - |
-| `_isVisibleRampEligible` | internal | `L159` | `10` | `(dRungs, spanB, dRms, endsPrinted, baroqueW) -> bool` | - |
-| `_conflictsWithVisible` | internal | `L170` | `11` | `(k0, k1, sgn, chosenSpans) -> bool` | - |
-| `_selectVisiblePrintRamps` | internal | `L182` | `8` | `(rawRamps, idxs, nBeats, bpb, baroqueW, hiddenOnlyKeys) -> set[int]` | - |
-| `_materializeSphereHairpins` | internal | `L203` | `10` | `(rawRamps, chosenVis, beatPlaybackDynamics, beatSpans, leadInstrumentId, nBeats) -> tuple[li...` | - |
-| `_pruneOscillatingRamps` | internal | `L240` | `9` | `(ramps) -> list[tuple[int, int, int, float, bool]]` | - |
-| `_mergePlaAndPavaRamps` | internal | `L258` | `13` | `(plaSegs, pavaRamps, idxs, printedChangeBeats, minDeltaDb) -> list[tuple[int, int, int, floa...` | - |
-| `_extractPlaRawRamps` | internal | `L280` | `6` | `(excCurveLDyn, hasNotes, idxs, breakBeats, printedChangeBeats, bpb, baroqueW) -> list[tuple[...` | - |
-| `_trimSilentRampEdges` | internal | `L307` | `9` | `(ramps, hasNotes, printedChangeBeats) -> list[tuple[int, int, int, float, bool]]` | - |
-| `buildDualEntitySphereHairpins` | **public** | `L327` | `14` | `(beatPlaybackDynamics, beatSpans, smoothBeatRmsDb, printedBarDyns, suddenBeats, suddenBars,...` | Dual-Entity 3-Law Gradual Hairpin Synthesizer (`Sphere_Print <= 10 beats` + `Sphere_Perform` hidden). |
-| `_updateEarliestBarDyn` | internal | `L374` | `3` | `(slots, mI, onsetSec, dynamic) -> None` | - |
-| `_extractPrintedBarDyns` | internal | `L380` | `12` | `(graph, preset, leadId, nBars, beatsPerBar) -> list[str]` | - |
-| `_extractSyncBreakpoints` | internal | `L405` | `9` | `(gcRep, nBeats) -> tuple[set[int], set[int]]` | - |
-| `_updateSyncReportCounts` | internal | `L411` | `7` | `(gcRep, nPrint, nPerf, nKnots) -> None` | - |
-| `_twoStaffPair` | internal | `L424` | `5` | `(ids) -> tuple[str, str] \| None` | - |
-| `_selectSyncLeadInstrument` | internal | `L434` | `10` | `(preset, graph) -> str \| None` | - |
-| `syncDualEntitySphereHairpins` | **public** | `L450` | `10` | `(graph, audio, preset, sampleRate) -> CandidateNoteGraph` | Re-synchronize `Sphere_Print` + `Sphere_Perform` hairpins & multi-bar `cresc.`/`dim.` after RMS calibration. |
+| `_baroqueDnaWeight` | internal | `L26` | `6` | `(softDnaSummary) -> float` | - |
+| `_buildRampSubSegments` | internal | `L37` | `10` | `(nBeats, breakBeats, printedChangeBeats) -> list[tuple[int, int]]` | - |
+| `_extendMonotonicRamp` | internal | `L55` | `7` | `(idxs, kChg, p, bIncl, sgn, maxSpan, maxLookahead) -> int` | - |
+| `_pickFohRampStart` | internal | `L78` | `9` | `(kChg, kEnd, loBound, sgn, eDb) -> int` | - |
+| `_extractRawRamps` | internal | `L92` | `11` | `(idxs, eDb, subSegments, printedChangeBeats) -> list[tuple[int, int, int, float, bool]]` | - |
+| `_chooseGouldSplitBeat` | internal | `L117` | `15` | `(cur, k1, sgn, idxs, printedChangeBeats, bpb, maxBeats, barStartSet) -> int` | - |
+| `_decomposeGouldLongRamps` | internal | `L134` | `9` | `(ramps, idxs, curveDb, printedChangeBeats, bpb, maxBeats, barStartSet) -> list[tuple[int, in...` | - |
+| `_isVisibleRampEligible` | internal | `L158` | `10` | `(dRungs, spanB, dRms, endsPrinted, baroqueW) -> bool` | - |
+| `_conflictsWithVisible` | internal | `L169` | `11` | `(k0, k1, sgn, chosenSpans) -> bool` | - |
+| `_selectVisiblePrintRamps` | internal | `L181` | `8` | `(rawRamps, idxs, nBeats, bpb, baroqueW, hiddenOnlyKeys) -> set[int]` | - |
+| `_materializeSphereHairpins` | internal | `L202` | `10` | `(rawRamps, chosenVis, beatPlaybackDynamics, beatSpans, leadInstrumentId, nBeats) -> tuple[li...` | - |
+| `_pruneOscillatingRamps` | internal | `L239` | `9` | `(ramps) -> list[tuple[int, int, int, float, bool]]` | - |
+| `_mergePlaAndPavaRamps` | internal | `L257` | `13` | `(plaSegs, pavaRamps, idxs, printedChangeBeats, minDeltaDb) -> list[tuple[int, int, int, floa...` | - |
+| `_extractPlaRawRamps` | internal | `L279` | `6` | `(excCurveLDyn, hasNotes, idxs, breakBeats, printedChangeBeats, bpb, baroqueW, barStartSet) -...` | - |
+| `_trimSilentRampEdges` | internal | `L301` | `9` | `(ramps, hasNotes, printedChangeBeats) -> list[tuple[int, int, int, float, bool]]` | - |
+| `_barStartBeatsForIndices` | internal | `L321` | `3` | `(barIndices, downbeatBeatIndices, bpb, nBeats) -> set[int]` | - |
+| `buildDualEntitySphereHairpins` | **public** | `L332` | `11` | `(beatPlaybackDynamics, beatSpans, smoothBeatRmsDb, printedBarDyns, suddenBeats, suddenBars,...` | Dual-Entity 3-Law Gradual Hairpin Synthesizer (`Sphere_Print <= 10 beats` + `Sphere_Perform` hidden). |
+| `_updateEarliestBarDyn` | internal | `L371` | `3` | `(slots, mI, onsetSec, dynamic) -> None` | - |
+| `_extractPrintedBarDyns` | internal | `L377` | `13` | `(graph, preset, leadId, nBars, beatsPerBar) -> list[str]` | - |
+| `_extractSyncBreakpoints` | internal | `L403` | `9` | `(gcRep, nBeats) -> tuple[set[int], set[int]]` | - |
+| `_updateSyncReportCounts` | internal | `L409` | `7` | `(gcRep, nPrint, nPerf, nKnots) -> None` | - |
+| `_twoStaffPair` | internal | `L422` | `5` | `(ids) -> tuple[str, str] \| None` | - |
+| `_selectSyncLeadInstrument` | internal | `L432` | `10` | `(preset, graph) -> str \| None` | - |
+| `syncDualEntitySphereHairpins` | **public** | `L448` | `11` | `(graph, audio, preset, sampleRate) -> CandidateNoteGraph` | Re-synchronize `Sphere_Print` + `Sphere_Perform` hairpins & multi-bar `cresc.`/`dim.` after RMS calibration. |
 | `_mapSecToBeatIdx` | internal | `L485` | `2` | `(sec, btsArr, tempoBpm, nB) -> int` | - |
 | `_isHairpinMonotonic` | internal | `L491` | `10` | `(wedgeType, ranks, allowFlat) -> bool` | - |
 | `_windowPrintedRanks` | internal | `L502` | `3` | `(notes, tLo, tHi, lvlRank, mfIdx) -> list[int]` | - |
@@ -293,29 +297,29 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_noteBarIndex` | internal | `L25` | `4` | `(onsetSec, beatTimesSec, tempoBpm, beatsPerBar) -> int` | Return 1-based measure number for `onsetSec`. |
-| `_addBarCut` | internal | `L41` | `3` | `(barIdx, bpb, nBeats, nBars, suddenBeats, suddenBars) -> None` | - |
-| `_addFormMarkerBreakpoints` | internal | `L48` | `9` | `(formMarkers, beatsPerBar, nBeats, nBars, suddenBeats, suddenBars) -> None` | - |
-| `_addTempoCliffBreakpoints` | internal | `L72` | `11` | `(beatBpms, beatsPerBar, nBars, suddenBeats, suddenBars) -> None` | - |
-| `_addRegimeBoundaryBreakpoints` | internal | `L101` | `8` | `(regimeBoundariesSec, beatTimesSec, tempoBpm, beatsPerBar, nBeats, nBars, suddenBeats, sudde...` | R14: Honor BeatTracker macro regime boundaries so tempo smoothing never blurs rubato transitions. |
-| `_detectIntentionalBreakpoints` | internal | `L128` | `10` | `(beatBpms, barRmsDb, barPeakVel, beatsPerBar, formMarkers, regimeBoundariesSec, beatTimesSec...` | Identify genuine performer-intended sudden discontinuities (never blurred by Sphere wave). |
-| `_meanNonBreakTempoJitter` | internal | `L162` | `6` | `(arr, suddenBeats, fermataBeatIndices) -> float` | - |
-| `_conserveSegmentTempoDuration` | internal | `L175` | `5` | `(segRaw, segSm) -> np.ndarray` | - |
-| `_smoothConnectedTempoWave` | internal | `L186` | `15` | `(rawBpms, suddenBeats, fermataBeatIndices, sigmaBeats) -> tuple[list[float], float, float, f...` | Smooth per-beat tempo trajectory per segment while conserving segment wall-clock duration in [15, 240] BPM. |
-| `_smoothConnectedEnergyWave` | internal | `L229` | `12` | `(beatRmsDb, suddenBeats, suddenBars, beatsPerBar, sigmaBeats) -> np.ndarray` | Piecewise-C^1 connected loudness wave across beats, preserving sharp subito contrasts. |
-| `_printedRankBoundsForBeat` | internal | `L259` | `4` | `(beatIdx, beatsPerBar, printedBarDyns, levels, maxDelta) -> tuple[int, int]` | Symmetric timbral ceiling guard clamping hidden rank to `[printedBarRank - maxDelta, printedBarRank + maxDelta]`. |
-| `_isPrintedBarTransition` | internal | `L277` | `5` | `(k, bpb, printedBarDyns) -> bool` | - |
-| `_stepSingleInverseBeat` | internal | `L284` | `7` | `(k, curIdx, bestIdx, req1noteDb, levelDbs, loB, hiB, isBreak, seenActive, lastChgBeat, effHy...` | - |
-| `_printedBarAnchorIdx` | internal | `L308` | `6` | `(k, bpb, printedBarDyns, levels) -> int \| None` | - |
-| `_stepInverseBeatDynamics` | internal | `L321` | `10` | `(hasNotes, smoothBeatRmsDb, boostDb, breakBeats, levelDbs, climaxTotalSynDb, liveP95Db, hyst...` | - |
-| `_resolveUnifiedClimaxAnchorDb` | internal | `L368` | `3` | `(liveP95Db, table, printedBarDyns) -> float` | - |
-| `solveMusesoundsInverseBeatDynamics` | **public** | `L380` | `9` | `(notes, pedals, beatSpans, smoothBeatRmsDb, suddenBeats, suddenBars, beatsPerBar, primaryArc...` | Unified Plane-1 MuseSounds Inverse Transfer Solver (`<dynamics print-object="no">`). |
-| `_barCombinedRank` | internal | `L417` | `5` | `(rmsN, velN, noteCount, mI, nBars, maxRank) -> float` | - |
-| `_smoothBarRankTrajectory` | internal | `L423` | `9` | `(rawRanks, activeMask, suddenBars, nBars) -> np.ndarray` | - |
-| `_computeRawPrintedRanks` | internal | `L434` | `11` | `(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars) -> tuple[np.ndarray, np.ndarray]` | - |
-| `_shouldStepPrintedDynamic` | internal | `L474` | `9` | `(mI, curRank, tgt, barsSince, isSudden, nxtConfirms, minHoldBars) -> bool` | - |
-| `_roundRank` | internal | `L486` | `1` | `(val, maxRank) -> int` | - |
-| `_solveGlobalPrintedDynamics` | internal | `L490` | `10` | `(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars, minHoldBars) -> tuple[list[str], int]` | Generalized Urtext Global Printed Dynamics Solver (8-level ppp..fff + subito + last-bar support). |
+| `_noteBarIndex` | internal | `L26` | `4` | `(onsetSec, beatTimesSec, tempoBpm, beatsPerBar, downbeatBeatIndices) -> int` | Return 1-based measure number for `onsetSec`, pickup-safe via `BarGridSSOT`. |
+| `_addBarCut` | internal | `L38` | `3` | `(barIdx, bpb, nBeats, nBars, suddenBeats, suddenBars, downbeatBeatIndices) -> None` | - |
+| `_addFormMarkerBreakpoints` | internal | `L49` | `9` | `(formMarkers, beatsPerBar, nBeats, nBars, suddenBeats, suddenBars, downbeatBeatIndices) -> None` | - |
+| `_addTempoCliffBreakpoints` | internal | `L70` | `11` | `(beatBpms, beatsPerBar, nBars, suddenBeats, suddenBars, downbeatBeatIndices) -> None` | - |
+| `_addRegimeBoundaryBreakpoints` | internal | `L95` | `8` | `(regimeBoundariesSec, beatTimesSec, tempoBpm, beatsPerBar, nBeats, nBars, suddenBeats, sudde...` | R14: Honor BeatTracker macro regime boundaries so tempo smoothing never blurs rubato transitions. |
+| `_detectIntentionalBreakpoints` | internal | `L117` | `10` | `(beatBpms, barRmsDb, barPeakVel, beatsPerBar, formMarkers, regimeBoundariesSec, beatTimesSec...` | Identify genuine performer-intended sudden discontinuities (never blurred by Sphere wave). |
+| `_meanNonBreakTempoJitter` | internal | `L147` | `6` | `(arr, suddenBeats, fermataBeatIndices) -> float` | - |
+| `_conserveSegmentTempoDuration` | internal | `L160` | `5` | `(segRaw, segSm) -> np.ndarray` | - |
+| `_smoothConnectedTempoWave` | internal | `L171` | `15` | `(rawBpms, suddenBeats, fermataBeatIndices, sigmaBeats) -> tuple[list[float], float, float, f...` | Smooth per-beat tempo trajectory per segment while conserving segment wall-clock duration in [15, 240] BPM. |
+| `_smoothConnectedEnergyWave` | internal | `L214` | `13` | `(beatRmsDb, suddenBeats, suddenBars, beatsPerBar, sigmaBeats, downbeatBeatIndices) -> np.nda...` | Piecewise-C^1 connected loudness wave across beats, preserving sharp subito contrasts. |
+| `_printedRankBoundsForBeat` | internal | `L242` | `4` | `(beatIdx, beatsPerBar, printedBarDyns, levels, maxDelta, downbeatBeatIndices) -> tuple[int,...` | Symmetric timbral ceiling guard clamping hidden rank to `[printedBarRank - maxDelta, printedBarRank + maxDelta]`. |
+| `_isPrintedBarTransition` | internal | `L258` | `5` | `(k, bpb, printedBarDyns, downbeatBeatIndices) -> bool` | - |
+| `_stepSingleInverseBeat` | internal | `L270` | `7` | `(k, curIdx, bestIdx, req1noteDb, levelDbs, loB, hiB, isBreak, seenActive, lastChgBeat, effHy...` | - |
+| `_printedBarAnchorIdx` | internal | `L294` | `6` | `(k, bpb, printedBarDyns, levels, downbeatBeatIndices) -> int \| None` | - |
+| `_stepInverseBeatDynamics` | internal | `L308` | `10` | `(hasNotes, smoothBeatRmsDb, boostDb, breakBeats, levelDbs, climaxTotalSynDb, liveP95Db, hyst...` | - |
+| `_resolveUnifiedClimaxAnchorDb` | internal | `L349` | `3` | `(liveP95Db, table, printedBarDyns) -> float` | - |
+| `solveMusesoundsInverseBeatDynamics` | **public** | `L359` | `10` | `(notes, pedals, beatSpans, smoothBeatRmsDb, suddenBeats, suddenBars, beatsPerBar, primaryArc...` | Unified Plane-1 MuseSounds Inverse Transfer Solver (`<dynamics print-object="no">`). |
+| `_barCombinedRank` | internal | `L391` | `6` | `(rmsN, velN, noteCount, mI, nBars, maxRank) -> float` | - |
+| `_smoothBarRankTrajectory` | internal | `L397` | `9` | `(rawRanks, activeMask, suddenBars, nBars) -> np.ndarray` | - |
+| `_computeRawPrintedRanks` | internal | `L408` | `11` | `(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars) -> tuple[np.ndarray, np.ndarray]` | - |
+| `_shouldStepPrintedDynamic` | internal | `L448` | `9` | `(mI, curRank, tgt, barsSince, isSudden, nxtConfirms, minHoldBars) -> bool` | - |
+| `_roundRank` | internal | `L460` | `1` | `(val, maxRank) -> int` | - |
+| `_solveGlobalPrintedDynamics` | internal | `L464` | `10` | `(nBars, barRmsDb, barPeakVel, barNoteCounts, suddenBars, minHoldBars) -> tuple[list[str], int]` | Generalized Urtext Global Printed Dynamics Solver (8-level ppp..fff + subito + last-bar support). |
 
 ---
 

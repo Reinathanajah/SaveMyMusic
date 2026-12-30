@@ -50,6 +50,7 @@ from engine.structure.BarGridSSOT import (
     canonicalBarBoundsFromGraph,
     canonicalMedianBeatsPerBar,
     canonicalSuddenBreakBeats,
+    measureBeatSpan,
 )
 from engine.synthesis.SphereManifold import (
     SphereBarNode, SphereManifoldProfile, _harmonicMeanBpm, buildSphereEmotionalManifold,
@@ -93,6 +94,7 @@ def _smoothSphereBarNodes(
     suddenBars: set[int],
     nBars: int,
     beatsPerBar: int,
+    downbeatBeatIndices: list[int] | None = None,
 ) -> tuple[list[SphereBarNode], np.ndarray]:
     if not baseBars or nBars <= 0:
         return [], np.zeros(0, dtype=np.float64)
@@ -109,8 +111,8 @@ def _smoothSphereBarNodes(
     bpb = max(1, beatsPerBar)
     connected: list[SphereBarNode] = []
     for mI, bn in enumerate(baseBars):
-        b0, b1 = mI * bpb, min(len(smoothBeatBpms), (mI + 1) * bpb)
-        mBpms = smoothBeatBpms[b0:b1] if b0 < len(smoothBeatBpms) else [bn.meanBpm]
+        b0, b1 = measureBeatSpan(mI + 1, downbeatBeatIndices, bpb, len(smoothBeatBpms))
+        mBpms = smoothBeatBpms[b0:b1] if b0 < b1 else [bn.meanBpm]
         connected.append(
             bn.model_copy(
                 update={
@@ -131,12 +133,13 @@ def _collectBarVelocityStats(
     tempoBpm: float,
     nBars: int,
     beatsPerBar: int,
+    downbeatBeatIndices: list[int] | None = None,
 ) -> tuple[list[int], np.ndarray]:
     if nBars <= 0:
         return [], np.zeros(0, dtype=np.float64)
     barVels: list[list[int]] = [[] for _ in range(nBars)]
     for n in ergNotes:
-        mI = max(0, min(nBars - 1, _noteBarIndex(n.onsetSec, bts, tempoBpm, beatsPerBar) - 1))
+        mI = max(0, min(nBars - 1, _noteBarIndex(n.onsetSec, bts, tempoBpm, beatsPerBar, downbeatBeatIndices) - 1))
         barVels[mI].append(n.velocity)
     barNoteCounts = [len(v) for v in barVels]
     barPeakVel = np.array([float(np.percentile(v, 80)) if v else 0.0 for v in barVels], dtype=np.float64)
@@ -219,6 +222,7 @@ def _buildSphereHairpinsForPreset(
         excCurveLDyn=excCurveLDyn,
         hasNotes=hasNotes,
         softDnaSummary=baseGraph.softDnaSummary,
+        downbeatBeatIndices=baseGraph.downbeatBeatIndices or None,
     )
 
 
@@ -238,12 +242,16 @@ def _resolveDominantArchetype(preset: InstrumentationPreset, notes: list[NoteEve
     return classifyInstrumentArchetype(preset.instruments[0])
 
 
-def _fermataBeatIndices(formMarkers: list[FormMarkerEvent], beatsPerBar: int, nBeats: int) -> set[int]:
-    return {
-        fm.measureNumber * beatsPerBar - 1
-        for fm in formMarkers
-        if fm.markerType == "fermata" and 0 <= fm.measureNumber * beatsPerBar - 1 < nBeats
-    }
+def _fermataBeatIndices(
+    formMarkers: list[FormMarkerEvent], beatsPerBar: int, nBeats: int, downbeatBeatIndices: list[int] | None = None,
+) -> set[int]:
+    out: set[int] = set()
+    for fm in formMarkers:
+        if fm.markerType == "fermata":
+            _, bEnd = measureBeatSpan(fm.measureNumber, downbeatBeatIndices, beatsPerBar, nBeats)
+            if 0 <= bEnd - 1 < nBeats:
+                out.add(bEnd - 1)
+    return out
 
 
 def _countNotesByInst(notes: list[NoteEvent], preset: InstrumentationPreset) -> tuple[dict[str, int], float]:
@@ -315,10 +323,11 @@ def _solvePlaybackAndHairpins(
 ) -> tuple[list[str], int, list[HairpinEvent], int, int, int, list[TransientDynamicEvent], dict[str, list[str]]]:
     primaryArch = _resolveDominantArchetype(preset, shapedNotes)
     if nBeats > 0:
+        dbs = baseGraph.downbeatBeatIndices or None
         hiddenBeatDyns, hiddenDynTransitions = solveMusesoundsInverseBeatDynamics(
             shapedNotes, baseGraph.pedals, beatSpans, smoothBeatRmsDb,
             suddenBeats, suddenBars, beatsPerBar, primaryArch, hysteresisDb=3.4,
-            printedBarDyns=printedBarDyns,
+            printedBarDyns=printedBarDyns, downbeatBeatIndices=dbs,
         )
         breakBeats = canonicalSuddenBreakBeats(suddenBeats, suddenBars, barBeatRanges, nBeats, beatsPerBar)
         excCurveLDyn, _, _ = computeDeconfoundedExcitationCurve(
@@ -397,18 +406,20 @@ def runGlobalController(
     beatsPerBar = canonicalMedianBeatsPerBar(barBeatRanges, int(baseGraph.timeSigNum), int(baseGraph.timeSigDen))
     nBars = max(1, len(baseProfile.bars) if baseProfile.bars else len(barBounds))
 
+    dbs = baseGraph.downbeatBeatIndices or None
     barRmsDb = np.array([bn.rmsDb for bn in baseProfile.bars], dtype=np.float64) if baseProfile.bars else np.full(nBars, -24.0)
-    barNoteCounts, barPeakVel = _collectBarVelocityStats(ergNotes, bts, baseGraph.tempoBpm, nBars, beatsPerBar)
+    barNoteCounts, barPeakVel = _collectBarVelocityStats(ergNotes, bts, baseGraph.tempoBpm, nBars, beatsPerBar, dbs)
     suddenBeats, suddenBars = _detectIntentionalBreakpoints(
         baseProfile.beatTemposBpm, barRmsDb, barPeakVel, beatsPerBar, baseGraph.formMarkers,
         regimeBoundariesSec=baseGraph.regimeBoundariesSec, beatTimesSec=bts, tempoBpm=baseGraph.tempoBpm,
+        downbeatBeatIndices=dbs,
     )
     smoothBeatBpms, jitterBefore, jitterAfter, driftMs = _smoothConnectedTempoWave(
-        baseProfile.beatTemposBpm, suddenBeats, _fermataBeatIndices(baseGraph.formMarkers, beatsPerBar, nBeats), 1.65
+        baseProfile.beatTemposBpm, suddenBeats, _fermataBeatIndices(baseGraph.formMarkers, beatsPerBar, nBeats, dbs), 1.65
     )
     beatSpans, rawBeatRmsDb = _measureBeatSpansAndRms(audio, sampleRate, bts, baseGraph.durationSec, baseGraph.tempoBpm, max(1, nBeats))
-    smoothBeatRmsDb = _smoothConnectedEnergyWave(rawBeatRmsDb, suddenBeats, suddenBars, beatsPerBar, 1.35)
-    connectedBars, phisArr = _smoothSphereBarNodes(baseProfile.bars, smoothBeatBpms, suddenBars, nBars, beatsPerBar)
+    smoothBeatRmsDb = _smoothConnectedEnergyWave(rawBeatRmsDb, suddenBeats, suddenBars, beatsPerBar, 1.35, downbeatBeatIndices=dbs)
+    connectedBars, phisArr = _smoothSphereBarNodes(baseProfile.bars, smoothBeatBpms, suddenBars, nBars, beatsPerBar, dbs)
     barPrintedDb = _computeBlendedPrintedBarDb(
         ergNotes, baseGraph.pedals, beatSpans, smoothBeatRmsDb, barRmsDb, barBeatRanges,
         suddenBeats, suddenBars, nBeats, beatsPerBar, nBars,
@@ -430,6 +441,7 @@ def runGlobalController(
     motifGraph = buildScoreMotifGraph(notes=shapedNotes, nBars=nBars, beatTimesSec=bts, tempoBpm=baseGraph.tempoBpm, beatsPerBar=beatsPerBar)
     finalNotes, preferredGrids, populisDescs, artCleared = _runPopulisNodeConsensus(
         shapedNotes, nBars, bts, baseGraph.tempoBpm, beatsPerBar, suddenBars, motifGraph=motifGraph,
+        downbeatBeatIndices=dbs,
     )
     return _assembleGcOutput(
         baseGraph, baseProfile, preset, finalNotes, sphereHairpins, smoothBeatBpms,

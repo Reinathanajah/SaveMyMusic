@@ -31,8 +31,8 @@ $$
 
 - **Architectural Layer**: **Layer 0: Ingress & Acoustics**
 - **Owned Tree Nodes**: `2` module(s) (`FFmpegLoader.py, __init__.py`)
-- **Graphify Community Membership**: `Community 1`, `Community 68`, `Community 128`, `Community 194`
-- **Live AST Footprint**: `27` Graphify symbol nodes, `398` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 12`, `Community 68`, `Community 98`
+- **Live AST Footprint**: `30` Graphify symbol nodes, `431` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -88,6 +88,7 @@ flowchart LR
 | `engine/structure/__init__.py` | `3` | [13-Silence-Segmentation-And-Meter-Tempo](13-Silence-Segmentation-And-Meter-Tempo.md) |
 | `engine/synthesis/BusOuterLoop.py` | `3` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
 | `engine/conductor/RMSGainCalibrator.py` | `2` | [34-Populis-Consensus-And-RMS-Gain-Calibrator](34-Populis-Consensus-And-RMS-Gain-Calibrator.md) |
+| `engine/spectral/NeuralPiano.py` | `2` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
 
 ### Downstream Dependencies & Callees (`engine/`)
 
@@ -108,6 +109,7 @@ flowchart LR
 | `tests/test_structure.py` | `7` |
 | `tests/test_wp3_dual_clock_bus.py` | `6` |
 | `tests/test_sprint8_tuning_detail_codec.py` | `5` |
+| `tests/test_w4d2_02_ingress_and_physics.py` | `5` |
 | `tests/test_dna_part_a.py` | `4` |
 | `tests/test_real_world_blind_benchmarks.py` | `4` |
 | `tests/test_sprint5_structural_bass_and_phaselock.py` | `4` |
@@ -124,8 +126,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ingress/FFmpegLoader.py` | `engine.ingress.FFmpegLoader` | `540` | `13` | `C68` | `376` | `9` | `0` | `6` / `19` |
-| `engine/ingress/__init__.py` | `engine.ingress` | `55` | `0` | `C68` | `22` | `0` | `0` | `0` / `0` |
+| `engine/ingress/FFmpegLoader.py` | `engine.ingress.FFmpegLoader` | `545` | `15` | `C68` | `409` | `9` | `0` | `7` / `21` |
+| `engine/ingress/__init__.py` | `engine.ingress` | `55` | `0` | `C12` | `22` | `0` | `0` | `0` / `0` |
 
 ### `engine/ingress/FFmpegLoader.py`
 
@@ -148,30 +150,33 @@ flowchart LR
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
 | `_toMonoSanitized` | internal | `L30` | `5` | `(audio) -> np.ndarray` | Convert 1D or 2D stereo (C, N)/(N, C) audio to finite 1D float64 mono. |
-| `_highpassLeadWindow` | internal | `L40` | `3` | `(audio, sampleRate, maxScanSec) -> np.ndarray` | Causal 35 Hz HPF on leading window: rejects DC/sub-rumble with zero pre-ringing while keeping 45-80 Hz bass. |
-| `_computeFrameRmsDb` | internal | `L55` | `4` | `(samples, win, hop) -> np.ndarray` | Vectorized per-frame RMS envelope in dBFS via sliding_window_view (0 loops, spike-cancellation immune). |
-| `_maxLocalPeakSnrDb` | internal | `L67` | `7` | `(band) -> float` | Compute highest local peak-to-median narrowband SNR (dB) against +-12 bin neighborhood. |
-| `_isTonalCandidateWindow` | internal | `L89` | `7` | `(headHp, startSample, sampleRate, minPeakHz) -> bool` | Pass narrowband tonal ppp/bass/pizzicato attacks or high-crest impulsive percussion; reject room rumble. |
-| `_findSustainedOnsetFrame` | internal | `L116` | `8` | `(rmsDb, thrDb, headHp, hop, sampleRate, quietZoneDb) -> int` | Find first frame with 3 consecutive frames >= thrDb (applies tonality gate in quiet room-tone zone). |
-| `_refineLeadInAttack` | internal | `L135` | `9` | `(headHp, tCoarse, thrDb, sampleRate) -> float` | Forward-scanning sub-5 ms attack-edge refinement (preserves soft pickups & eliminates early bias). |
-| `_estimateAmbientFloorDb` | internal | `L177` | `4` | `(rmsDb, gP95Db) -> float` | Estimate leading ambient floor (dBFS) using p10 so early 0.05s ppp above hall noise cannot inflate it. |
-| `_requirePositiveSampleRate` | internal | `L187` | `3` | `(sampleRate) -> int` | - |
-| `detectAudioLeadInSec` | **public** | `L193` | `12` | `(audio, sampleRate, maxScanSec) -> float` | F01 Ingress Lead-In Detector: |
-| `_safeFfmpegPath` | internal | `L249` | `2` | `(path) -> str` | Resolve path to an absolute path so filenames starting with '-' cannot inject FFmpeg CLI flags. |
-| `_parsePositiveFloat` | internal | `L255` | `7` | `(raw) -> float \| None` | - |
-| `_parsePositiveInt` | internal | `L268` | `3` | `(raw) -> int \| None` | - |
-| `_parseDurationTag` | internal | `L276` | `5` | `(raw) -> float \| None` | - |
-| `_extractTagDuration` | internal | `L287` | `7` | `(container) -> float \| None` | - |
-| `_extractFfprobeDuration` | internal | `L299` | `7` | `(src, st, fmt) -> float \| None` | - |
-| `_runSubprocess` | internal | `L315` | `2` | `(cmd, *, timeoutSec, text, context) -> subprocess.CompletedProcess` | - |
-| `_pickDefaultAudioStream` | internal | `L324` | `9` | `(streams) -> dict \| None` | - |
-| `_sanitizeDecodedPcm` | internal | `L335` | `3` | `(pcm, src) -> np.ndarray` | - |
-| `prepareAudio16kForYourmt3` | **public** | `L342` | `12` | `(audio, sampleRate, targetSr, applyQuietGain) -> np.ndarray` | Shared deterministic mono finite float32 + soxr 16k resampling + soft-knee quiet-peak scaling. |
-| `alignAudioToLeadIn` | **public** | `L372` | `13` | `(audio, sampleRate, leadInSec) -> np.ndarray` | Trim exact `leadInSec` leading silence along the time axis (1D or 2D stereo; returns copy). |
-| `_probeViaFfprobe` | internal | `L396` | `11` | `(src, ffprobe) -> AudioMetadata \| None` | - |
-| `probeAudio` | **public** | `L430` | `7` | `(sourcePath, ffmpegPath) -> AudioMetadata` | - |
-| `decodeAudio` | **public** | `L459` | `9` | `(sourcePath, sampleRate, ffmpegPath) -> tuple[np.ndarray, int]` | Decode MP4/WAV/MP3/FLAC/OGG/AIFF into mono float32 PCM in [-1.0, 1.0]. |
-| `exportSlice` | **public** | `L501` | `11` | `(sourcePath, outWav, startSec, endSec, sampleRate, ffmpegPath) -> Path` | Slice an audio/video file cleanly to a mono WAV segment (validates inputs & binary before mkdir). |
+| `_highpassLeadWindow` | internal | `L40` | `3` | `(audio, sampleRate, maxScanSec, cutoffHz, order) -> np.ndarray` | Causal HPF on leading window: rejects DC/rumble with zero pre-ringing. |
+| `_isLowBassTonalWindow` | internal | `L53` | `3` | `(headLow, startSample, sampleRate) -> bool` | Confirm narrowband A0..E1 fundamental peak in 25..100 Hz (rejects broadband applause/rumble). |
+| `_findBassOnsetFrame` | internal | `L68` | `9` | `(mono, sr, scanSec, hop, win, gP95Db, rmsHp35) -> tuple[int, np.ndarray, float]` | Detect genuine sub-35 Hz A0..E1 bass attacks with >=2.5 dB sub-HPF excess and tonal peak SNR >=18 dB. |
+| `_computeFrameRmsDb` | internal | `L89` | `4` | `(samples, win, hop) -> np.ndarray` | Vectorized per-frame RMS envelope in dBFS via sliding_window_view (0 loops, spike-cancellation immune). |
+| `_maxLocalPeakSnrDb` | internal | `L101` | `7` | `(band) -> float` | Compute highest local peak-to-median narrowband SNR (dB) against +-12 bin neighborhood. |
+| `_isTonalCandidateWindow` | internal | `L123` | `7` | `(headHp, startSample, sampleRate, minPeakHz) -> bool` | Pass narrowband tonal ppp/bass/pizzicato attacks or high-crest impulsive percussion; reject room rumble. |
+| `_findSustainedOnsetFrame` | internal | `L150` | `8` | `(rmsDb, thrDb, headHp, hop, sampleRate, quietZoneDb) -> int` | Find first frame with 3 consecutive frames >= thrDb (applies tonality gate in quiet room-tone zone). |
+| `_refineLeadInAttack` | internal | `L169` | `9` | `(headHp, tCoarse, thrDb, sampleRate) -> float` | Forward-scanning sub-5 ms attack-edge refinement (preserves soft pickups & eliminates early bias). |
+| `_estimateAmbientFloorDb` | internal | `L211` | `4` | `(rmsDb, gP95Db) -> float` | Estimate leading ambient floor (dBFS) using p10 so early 0.05s ppp above hall noise cannot inflate it. |
+| `_requirePositiveSampleRate` | internal | `L221` | `3` | `(sampleRate) -> int` | - |
+| `detectAudioLeadInSec` | **public** | `L227` | `15` | `(audio, sampleRate, maxScanSec) -> float` | F01 Ingress Lead-In Detector preserving ppp intros, A0..E1 bass, 25 ms pizzicato & soft pickups while rejecting hum. |
+| `_safeFfmpegPath` | internal | `L262` | `2` | `(path) -> str` | Resolve path to an absolute path so filenames starting with '-' cannot inject FFmpeg CLI flags. |
+| `_parsePositiveFloat` | internal | `L268` | `7` | `(raw) -> float \| None` | - |
+| `_parsePositiveInt` | internal | `L281` | `3` | `(raw) -> int \| None` | - |
+| `_parseDurationTag` | internal | `L289` | `5` | `(raw) -> float \| None` | - |
+| `_extractTagDuration` | internal | `L300` | `7` | `(container) -> float \| None` | - |
+| `_extractFfprobeDuration` | internal | `L312` | `7` | `(src, st, fmt) -> float \| None` | - |
+| `_runSubprocess` | internal | `L328` | `2` | `(cmd, *, timeoutSec, text, context) -> subprocess.CompletedProcess` | - |
+| `_pickDefaultAudioStream` | internal | `L337` | `9` | `(streams) -> dict \| None` | - |
+| `_sanitizeDecodedPcm` | internal | `L348` | `3` | `(pcm, src) -> np.ndarray` | - |
+| `applySoftKneeQuietGain` | **public** | `L355` | `5` | `(y, *, peakCap) -> np.ndarray` | Continuous C^1 soft-knee gain without the -8.94 dB cliff at peak=0.025 (rolls off smoothly below 0.005). |
+| `prepareAudio16kForYourmt3` | **public** | `L373` | `10` | `(audio, sampleRate, targetSr, applyQuietGain) -> np.ndarray` | Shared deterministic mono finite float32 + soxr 16k resampling + continuous soft-knee quiet-peak scaling. |
+| `alignAudioToLeadIn` | **public** | `L398` | `13` | `(audio, sampleRate, leadInSec) -> np.ndarray` | Trim exact `leadInSec` leading silence along the time axis (1D or 2D stereo; returns copy). |
+| `_probeViaFfprobe` | internal | `L422` | `11` | `(src, ffprobe) -> AudioMetadata \| None` | - |
+| `probeAudio` | **public** | `L452` | `7` | `(sourcePath, ffmpegPath) -> AudioMetadata` | - |
+| `decodeAudio` | **public** | `L468` | `9` | `(sourcePath, sampleRate, ffmpegPath) -> tuple[np.ndarray, int]` | Decode MP4/WAV/MP3/FLAC/OGG/AIFF into mono float32 PCM in [-1.0, 1.0]. |
+| `exportSlice` | **public** | `L506` | `11` | `(sourcePath, outWav, startSec, endSec, sampleRate, ffmpegPath) -> Path` | Slice an audio/video file cleanly to a mono WAV segment (validates inputs & binary before mkdir). |
 
 ### `engine/ingress/__init__.py`
 

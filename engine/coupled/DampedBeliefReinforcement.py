@@ -220,6 +220,7 @@ def _activeBeatsByInst(graph: CandidateNoteGraph) -> dict[str, set[int]]:
 def _restVetoReason(
     prop: GapWitnessProposal, ac: AcousticGrayZoneResult, bpb: int,
     phraseFinalBars: set[int], activeBeats: dict[str, set[int]],
+    downbeatBeatIndices: list[int] | None = None,
 ) -> str | None:
     """Enforce Dual-Evidence Law (zScore > 0), V2 phrase-final drop (NaN-safe), and V3 active-beat window."""
     if (not ac.passesAcoustic) or (not math.isfinite(float(ac.zScore))) or float(ac.zScore) <= Z_ABSTAIN_FLOOR:
@@ -230,7 +231,9 @@ def _restVetoReason(
         return "V2_phrase_final_drop"
     if not rmsFinite:
         return "A_veto:non_finite_rms"
-    bAbs = (prop.measureNumber - 1) * bpb + prop.beatInBar
+    from engine.structure.BarGridSSOT import measureBeatToBeatIndex
+
+    bAbs = measureBeatToBeatIndex(prop.measureNumber, prop.beatInBar, downbeatBeatIndices, bpb)
     instSet = activeBeats.get(prop.instrumentId, set())
     if not ({bAbs - 2, bAbs - 1, bAbs, bAbs + 1, bAbs + 2} & instSet):
         return "V3_multi_beat_tacet"
@@ -441,7 +444,7 @@ def _evaluateAllCandidates(
     phraseFinalBars = {fm.measureNumber for fm in graphCleaned.formMarkers if fm.markerType in ("fermata", "double_barline", "final_barline")}
     activeBeats = _activeBeatsByInst(graphCleaned)
     acResults = [queryAcousticGrayZone(p.midiPitch, p.onsetSec, p.expectedDurSec, effHotDb, stateTensor, codecBandwidthHz) for p in proposals]
-    vetoes = [_restVetoReason(p, ac, bpb, phraseFinalBars, activeBeats) for p, ac in zip(proposals, acResults)]
+    vetoes = [_restVetoReason(p, ac, bpb, phraseFinalBars, activeBeats, graphCleaned.downbeatBeatIndices or None) for p, ac in zip(proposals, acResults)]
     return acResults, vetoes
 
 

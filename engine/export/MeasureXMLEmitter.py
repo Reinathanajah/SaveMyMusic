@@ -302,7 +302,7 @@ def _appendRestGap(
     emittedTokens: list[BeamableToken], plan: list[tuple],
 ) -> int:
     _closeOpenSlurBeforeRest(ctx, plan)
-    for d, nt, dots, isTrip, tNorm in _decomposeWithMidpoint(cursor, gapDivs, ctx.measureDivs, ctx.timeSigNum, ctx.timeSigDen, isRest=True):
+    for d, nt, dots, isTrip, tNorm in _decomposeWithMidpoint(cursor, gapDivs, ctx.measureDivs, ctx.timeSigNum, ctx.timeSigDen, isRest=True, divisions=ctx.divisions):
         wEvents = ctx.collectChronologicalWedgesUpTo(cursor, collectStarts=collectStarts)
         emittedTokens.append(BeamableToken(cursor, d, nt, isRest=True))
         plan.append((True, cursor, d, nt, dots, isTrip, tNorm, None, wEvents, [], []))
@@ -403,7 +403,7 @@ def _buildVoicePlan(ctx: _MeasureEmitContext, events: list[_MeasureEvent]) -> tu
 
         emitDyn, slStart, slStop = _resolveLeadDynAndSlur(ctx, chordGroup, plan)
         allowFromPrev, allowToNext = (cursor == 0), ((cursor + dur) >= ctx.measureDivs)
-        chunks = _decomposeWithMidpoint(cursor, dur, ctx.measureDivs, ctx.timeSigNum, ctx.timeSigDen, isRest=False)
+        chunks = _decomposeWithMidpoint(cursor, dur, ctx.measureDivs, ctx.timeSigNum, ctx.timeSigDen, isRest=False, divisions=ctx.divisions)
         for cIdx, (cDivs, cType, cDots, isTrip, tNorm) in enumerate(chunks):
             wEvents = ctx.collectChronologicalWedgesUpTo(cursor, collectStarts=True) if cIdx == 0 else []
             specs = _buildChunkChordSpecs(
@@ -539,7 +539,7 @@ def _emitVoiceMeasure(
     emittedTokens, plan = _buildVoicePlan(ctx, events)
     ctx.spelledByTok = spellMeasurePlan(plan, keyFifths=ctx.keyFifths, keyMode=ctx.keyMode, softDnaSummary=softDnaSummary)
     beamMap = computeMeasureBeams(emittedTokens, timeSigNum=timeSigNum, timeSigDen=timeSigDen, divisions=divisions)
-    tupletMarks, tupletNormTypes, tupletRatios = _computeTupletMarks(plan, timeSigNum=timeSigNum, timeSigDen=timeSigDen)
+    tupletMarks, tupletNormTypes, tupletRatios = _computeTupletMarks(plan, timeSigNum=timeSigNum, timeSigDen=timeSigDen, divisions=divisions)
     lastNoteTokIdx = _resolveFermataTokenIdx(plan, fermataEnd)
     for tokIdx in range(len(plan)):
         _emitPlannedToken(ctx, plan, tokIdx, beamMap, tupletMarks, tupletNormTypes, tupletRatios, lastNoteTokIdx)

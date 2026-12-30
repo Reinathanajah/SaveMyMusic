@@ -232,10 +232,14 @@ class StateTensor:
     eigenFrameSec: float = 0.0
     dnaSiblingConflictProbes: list[dict[str, Any]] = field(default_factory=list)
     dereverbedProfile: Any = None
+    activeD1Backends: tuple[str, ...] = ()
+    s0ConditionedParams: dict[str, float] = field(default_factory=dict)
+    enablePreUpCache: bool = True
     slots: dict[str, Any] = field(default_factory=dict)
     _transkunTimeScaleExplicit: bool = field(default=False, repr=False)
     _writtenSlots: dict[str, str] = field(default_factory=dict, repr=False)
     _readSlots: dict[str, set[str]] = field(default_factory=dict, repr=False)
+    _slotReadCounts: dict[str, int] = field(default_factory=dict, repr=False)
     _memmaps: dict[str, np.memmap] = field(default_factory=dict, repr=False)
     _memmapOriginals: dict[str, str] = field(default_factory=dict, repr=False)
     _tmpHandle: tempfile.TemporaryDirectory[str] | None = field(default=None, repr=False)
@@ -314,6 +318,7 @@ class StateTensor:
         transkunHopSamples: int = 1024,
         cqtHopLength: int = 512,
         transkunTimeScale: float | None = None,
+        enablePreUpCache: bool = True,
     ) -> Iterator[StateTensor]:
         """Open run-local StateTensor backed by an auto-cleaned portable memmap directory."""
         safeId = re.sub(r"[^A-Za-z0-9_.-]+", "_", runId)[:40] or "run"
@@ -327,6 +332,7 @@ class StateTensor:
                 tempDir=Path(tmpHandle.name), transkunHopSamples=int(transkunHopSamples),
                 cqtHopLength=int(cqtHopLength),
                 transkunTimeScale=1.0 if transkunTimeScale is None else float(transkunTimeScale),
+                enablePreUpCache=bool(enablePreUpCache),
                 _transkunTimeScaleExplicit=transkunTimeScale is not None,
                 _tmpHandle=tmpHandle,
             )
@@ -361,7 +367,12 @@ class StateTensor:
         if slot not in self._writtenSlots:
             raise RuntimeError(f"RAW hazard: reader {reader!r} attempted to read unwritten slot {slot!r}")
         self._readSlots.setdefault(slot, set()).add(reader)
+        self._slotReadCounts[slot] = self._slotReadCounts.get(slot, 0) + 1
         return self.slots[slot]
+
+    def slotAuditReport(self) -> dict[str, int]:
+        """Return per-committed-slot read counts for SSA write-only slot auditing."""
+        return {slot: self._slotReadCounts.get(slot, 0) for slot in self._writtenSlots}
 
     def allocateMemmap(self, name: str, shape: tuple[int, ...], dtype: Any = np.float32) -> np.memmap:
         self._ensureOpen()
@@ -399,8 +410,14 @@ class StateTensor:
             raise ValueError(f"Expected hTarget_pre_up shape [1, nSym, D, T_down] with dims > 0, got {arr.shape}")
         if not np.all(np.isfinite(arr)):
             raise ValueError("hTarget_pre_up contains non-finite values (NaN or Inf)")
-        key = f"transkun_preup_seg{int(segIdx):04d}"
         shape4 = (int(arr.shape[0]), int(arr.shape[1]), int(arr.shape[2]), int(arr.shape[3]))
+        if not self.enablePreUpCache:
+            entry = TranskunSegmentCacheEntry(
+                int(segIdx), "", shape4, int(nFrames), float(beginTimeSec), tuple(int(v) for v in forcedStartPos)
+            )
+            self.transkunSegments[int(segIdx)] = entry
+            return entry
+        key = f"transkun_preup_seg{int(segIdx):04d}"
         mm = self.allocateMemmap(key, shape4, dtype=np.float32)
         mm[...] = arr
         mm.flush()

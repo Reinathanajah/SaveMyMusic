@@ -283,7 +283,8 @@ def estimateHallAcoustics(
 
     from engine.spectral.CQTNMF import estimateAudioTuningBins  # lazy: breaks ingress<->spectral import cycle
 
-    tuningBins = float(estimateAudioTuningBins(y, ccfg))
+    maxTuningBins = 50.0 * float(ccfg.binsPerOctave) / 1200.0
+    tuningBins = float(np.clip(float(estimateAudioTuningBins(y, ccfg)), -maxTuningBins, maxTuningBins))
     tuningCents = round(float(np.clip(tuningBins * (1200.0 / float(ccfg.binsPerOctave)), -50.0, 50.0)), 2)
     refA4 = round(float(np.clip(440.0 * (2.0 ** (tuningCents / 1200.0)), 415.0, 465.0)), 2)
 
@@ -338,7 +339,7 @@ def _effectiveWetRatio(profile: HallAcousticProfile) -> float:
     baseWet = float(profile.wetDryRatio)
     if profile.drrDb is None or not math.isfinite(float(profile.drrDb)):
         return baseWet
-    drrWet = 1.0 / (1.0 + 10.0 ** (float(profile.drrDb) / 20.0))
+    drrWet = 1.0 / (1.0 + 10.0 ** (float(profile.drrDb) / 10.0))
     return float(np.clip(0.55 * baseWet + 0.45 * drrWet, 0.0, 0.80))
 
 

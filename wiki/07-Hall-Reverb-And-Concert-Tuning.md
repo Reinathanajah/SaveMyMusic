@@ -50,8 +50,8 @@ $$
 
 - **Architectural Layer**: **Layer 0: Ingress & Acoustics**
 - **Owned Tree Nodes**: `1` module(s) (`HallReverb.py`)
-- **Graphify Community Membership**: `Community 9`, `Community 12`
-- **Live AST Footprint**: `23` Graphify symbol nodes, `478` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 12`
+- **Live AST Footprint**: `23` Graphify symbol nodes, `489` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -60,10 +60,10 @@ flowchart LR
   subgraph Upstream["Upstream Callers"]
     UP_engine_ropetree_HybridRefiner_py["HybridRefiner.py (15)"]
     UP_engine_synthesis_BusOuterLoop_py["BusOuterLoop.py (8)"]
+    UP_engine_PipelineFrontend_py["PipelineFrontend.py (7)"]
     UP_engine_export_AcousticLayer_py["AcousticLayer.py (7)"]
     UP_engine_ingress___init___py["__init__.py (7)"]
     UP_engine_synthesis_BusPhysics_py["BusPhysics.py (7)"]
-    UP_engine_PipelineFrontend_py["PipelineFrontend.py (6)"]
   end
   subgraph Owned["This Wiki Page Scope"]
     OW_engine_ingress_HallReverb_py["HallReverb.py"]
@@ -79,8 +79,8 @@ flowchart LR
   UP_engine_synthesis_BusOuterLoop_py --> OW_engine_ingress_HallReverb_py
   UP_engine_ingress___init___py --> OW_engine_ingress_HallReverb_py
   UP_engine_export_AcousticLayer_py --> OW_engine_ingress_HallReverb_py
-  UP_engine_synthesis_BusPhysics_py --> OW_engine_ingress_HallReverb_py
   UP_engine_PipelineFrontend_py --> OW_engine_ingress_HallReverb_py
+  UP_engine_synthesis_BusPhysics_py --> OW_engine_ingress_HallReverb_py
   OW_engine_ingress_HallReverb_py --> DN_engine_spectral_CQTNMF_py
   OW_engine_ingress_HallReverb_py --> DN_engine_Config_py
   OW_engine_ingress_HallReverb_py --> DN_engine_ingress_CodecProfile_py
@@ -94,10 +94,10 @@ flowchart LR
 |---|---:|---|
 | `engine/ropetree/HybridRefiner.py` | `15` | [43-Orchestration-Prior-And-Hybrid-Refiner](43-Orchestration-Prior-And-Hybrid-Refiner.md) |
 | `engine/synthesis/BusOuterLoop.py` | `8` | [41-Bus-Outer-MS4-Loop-And-Residual-Evaluator](41-Bus-Outer-MS4-Loop-And-Residual-Evaluator.md) |
+| `engine/PipelineFrontend.py` | `7` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/export/AcousticLayer.py` | `7` | [53-Virtual-Acoustic-Layer-And-MuseScore-Adapter](53-Virtual-Acoustic-Layer-And-MuseScore-Adapter.md) |
 | `engine/ingress/__init__.py` | `7` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
 | `engine/synthesis/BusPhysics.py` | `7` | [38-Dual-Clock-Bus-Architecture-And-Physics](38-Dual-Clock-Bus-Architecture-And-Physics.md) |
-| `engine/PipelineFrontend.py` | `6` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/PipelineRMSExport.py` | `6` | [02-Pipeline-Orchestration](02-Pipeline-Orchestration.md) |
 | `engine/spectral/NeuralPiano.py` | `6` | [20-Neural-Piano-Transkun-Frontend](20-Neural-Piano-Transkun-Frontend.md) |
 | `engine/synthesis/BusInnerSolver.py` | `6` | [39-Bus-Inner-Krasnoselskii-Mann-Solver](39-Bus-Inner-Krasnoselskii-Mann-Solver.md) |
@@ -132,6 +132,7 @@ flowchart LR
 | `tests/test_bus_inner_solver_unit.py` | `8` |
 | `tests/test_pipeline_refinement_contracts.py` | `8` |
 | `tests/test_cp4d_w6_matrix_wiring_and_forensic_gate.py` | `7` |
+| `tests/test_w4d2_02_ingress_and_physics.py` | `7` |
 | `tests/test_wp3_dual_clock_bus.py` | `7` |
 | `tests/test_bus_rob_gate_unit.py` | `6` |
 | `tests/test_cp4b_core_acoustics_unit.py` | `6` |
@@ -151,13 +152,12 @@ flowchart LR
 | `tests/test_s01_hygiene_bugs_polar.py` | `3` |
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
 | `tests/test_s09_urtext_dual_output.py` | `3` |
-| `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/ingress/HallReverb.py` | `engine.ingress.HallReverb` | `522` | `13` | `C12` | `478` | `1` | `1` | `6` / `15` |
+| `engine/ingress/HallReverb.py` | `engine.ingress.HallReverb` | `523` | `13` | `C12` | `489` | `1` | `1` | `6` / `15` |
 
 ### `engine/ingress/HallReverb.py`
 
@@ -202,15 +202,15 @@ flowchart LR
 | `_estimateBandDrrDb` | internal | `L227` | `8` | `(y, hop, frameSec) -> float \| None` | - |
 | `_estimateFourBandRt60AndDrr` | internal | `L248` | `4` | `(y, sr, hop, frameSec, rt60Lo, rt60Hi) -> tuple[dict[str, float], float \| None]` | - |
 | `estimateHallAcoustics` | **public** | `L263` | `11` | `(audio, sampleRate, cqtCfg) -> HallAcousticProfile` | Unit 1A Concert Hall Acoustic Profiler: |
-| `_synthesizeMultibandDiffuse` | internal | `L316` | `10` | `(noise, t, sr, profile) -> np.ndarray` | - |
-| `_effectiveWetRatio` | internal | `L337` | `3` | `(profile) -> float` | - |
-| `synthesizeHallRir` | **public** | `L345` | `10` | `(profile, sampleRate, maxRirSec) -> np.ndarray` | - |
-| `applyHallConvolution` | **public** | `L388` | `3` | `(dryAudio, profile, sampleRate) -> np.ndarray` | Convolve dry audio causally (`mode='full'[:N]`) with Concert Hall RIR, preserving length and RMS. |
-| `_smoothDereverbGain` | internal | `L405` | `3` | `(gain) -> np.ndarray` | Separable 3-bin x 3-frame edge-padded smoothing to suppress Wiener musical noise. |
-| `computeDereverbAlphaSub` | **public** | `L418` | `4` | `(profile) -> float` | - |
-| `_buildPerBinDereverbDecay` | internal | `L431` | `3` | `(nFft, sr, hop, profile) -> np.ndarray` | - |
-| `applyCausalHallDereverb` | **public** | `L446` | `10` | `(audio, profile, sampleRate, minRt60Sec) -> np.ndarray` | - |
-| `computeHallMatchedCqtResidual` | **public** | `L486` | `9` | `(liveAudio, dryRenderAudio, hallProfile, cqtCfg, codecWeights, synTuningBins) -> tuple[float...` | - |
+| `_synthesizeMultibandDiffuse` | internal | `L317` | `10` | `(noise, t, sr, profile) -> np.ndarray` | - |
+| `_effectiveWetRatio` | internal | `L338` | `3` | `(profile) -> float` | - |
+| `synthesizeHallRir` | **public** | `L346` | `10` | `(profile, sampleRate, maxRirSec) -> np.ndarray` | - |
+| `applyHallConvolution` | **public** | `L389` | `3` | `(dryAudio, profile, sampleRate) -> np.ndarray` | Convolve dry audio causally (`mode='full'[:N]`) with Concert Hall RIR, preserving length and RMS. |
+| `_smoothDereverbGain` | internal | `L406` | `3` | `(gain) -> np.ndarray` | Separable 3-bin x 3-frame edge-padded smoothing to suppress Wiener musical noise. |
+| `computeDereverbAlphaSub` | **public** | `L419` | `4` | `(profile) -> float` | - |
+| `_buildPerBinDereverbDecay` | internal | `L432` | `3` | `(nFft, sr, hop, profile) -> np.ndarray` | - |
+| `applyCausalHallDereverb` | **public** | `L447` | `10` | `(audio, profile, sampleRate, minRt60Sec) -> np.ndarray` | - |
+| `computeHallMatchedCqtResidual` | **public** | `L487` | `9` | `(liveAudio, dryRenderAudio, hallProfile, cqtCfg, codecWeights, synTuningBins) -> tuple[float...` | - |
 
 ---
 

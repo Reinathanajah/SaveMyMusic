@@ -155,3 +155,72 @@ def shiftBeatsForPickupWithMedianDt(
     shiftedDbs = [0] + [db + leadNeeded for db in downbeats if 0 <= db + leadNeeded < len(shiftedBeats)]
     shiftedRbs = [rb + leadNeeded for rb in regimeBoundaryBeats]
     return shiftedBeats, shiftedDbs, shiftedRbs
+
+
+def _nearestClusterTime(cTimes: np.ndarray, tMid: float, t0: float, t1: float) -> float:
+    j = int(np.searchsorted(cTimes, tMid))
+    best = tMid
+    bestDist = 1e9
+    for idx in (j - 1, j):
+        if 0 <= idx < len(cTimes):
+            c = float(cTimes[idx])
+            if t0 + 0.08 < c < t1 - 0.08 and abs(c - tMid) < bestDist:
+                best, bestDist = c, abs(c - tMid)
+    return best if bestDist <= 0.055 else tMid
+
+
+def _isHalfTimeBeatLock(allBeats: list[float], cTimes: np.ndarray, bpmMax: float) -> bool:
+    dts = np.diff(np.asarray(allBeats, dtype=np.float64))
+    posDts = dts[np.isfinite(dts) & (dts > 0.05)]
+    if posDts.size < 4:
+        return False
+    medDt = float(np.median(posDts))
+    medBpm = 60.0 / max(1e-4, medDt)
+    if medBpm >= 105.0 or (2.0 * medBpm) > float(bpmMax):
+        return False
+    cIois = np.diff(cTimes)
+    posIois = cIois[(cIois >= 0.035) & (cIois <= 0.35)]
+    if posIois.size < 16:
+        return False
+    medIoi = float(np.median(posIois))
+    if not (0.065 <= medIoi <= 0.130) or abs(medDt / medIoi - 8.0) > 1.8:
+        return False
+    denseCount = 0
+    midErrs: list[float] = []
+    for k in range(len(allBeats) - 1):
+        t0, t1 = float(allBeats[k]), float(allBeats[k + 1])
+        i0 = int(np.searchsorted(cTimes, t0 - 0.02, side="left"))
+        i1 = int(np.searchsorted(cTimes, t1 - 0.02, side="left"))
+        if (i1 - i0) >= 6:
+            denseCount += 1
+            tMid = 0.5 * (t0 + t1)
+            j = int(np.searchsorted(cTimes, tMid))
+            dLo = abs(float(cTimes[j - 1]) - tMid) if j > 0 else 1e9
+            dHi = abs(float(cTimes[j]) - tMid) if j < len(cTimes) else 1e9
+            midErrs.append(min(dLo, dHi))
+    return (denseCount / float(len(allBeats) - 1)) >= 0.65 and bool(midErrs) and float(np.median(midErrs)) <= 0.045
+
+
+def disambiguateHalfTimeBeats(
+    allBeats: list[float],
+    clusters: list[tuple[float, list]],
+    regimeBoundaryBeats: list[int],
+    bpmMax: float = 252.0,
+) -> tuple[list[float], list[int]]:
+    """Subdivide half-time beat locks (e.g. 8x16th/beat @ <105 BPM) using onset-cluster IOI physics."""
+    if len(allBeats) < 8 or len(clusters) < 32:
+        return allBeats, regimeBoundaryBeats
+    cTimes = np.asarray(sorted(float(c[0]) for c in clusters), dtype=np.float64)
+    if not _isHalfTimeBeatLock(allBeats, cTimes, bpmMax):
+        return allBeats, regimeBoundaryBeats
+    rbSet = set(regimeBoundaryBeats)
+    doubled: list[float] = []
+    newRbs: list[int] = []
+    for k in range(len(allBeats) - 1):
+        if k in rbSet:
+            newRbs.append(len(doubled))
+        t0, t1 = float(allBeats[k]), float(allBeats[k + 1])
+        doubled.append(t0)
+        doubled.append(_nearestClusterTime(cTimes, 0.5 * (t0 + t1), t0, t1))
+    doubled.append(float(allBeats[-1]))
+    return doubled, newRbs

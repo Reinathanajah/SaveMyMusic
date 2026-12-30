@@ -9,7 +9,9 @@ from scipy.signal import butter, sosfilt, sosfilt_zi
 _MIN_FRAME_SAMPLES: int = 64
 _MIN_HOP_SAMPLES: int = 32
 _HPF_ORDER: int = 6
-_HPF_CUTOFF_HZ: float = 80.0
+_HPF_CUTOFF_HZ: float = 65.0
+_BASS_HPF_ORDER: int = 2
+_BASS_HPF_CUTOFF_HZ: float = 25.0
 _ADAPTIVE_DYNAMIC_RANGE_DB: float = 42.0
 _ADAPTIVE_FLOOR_DB: float = -58.0
 _RMS_EPS: float = 1e-12
@@ -83,13 +85,15 @@ def _frameEndSample(idx: int, hopLen: int, frameLen: int, nMain: int, nSamples: 
     return nSamples if idx >= nMain else min(nSamples, idx * hopLen + frameLen)
 
 
-def _computeFrameRmsDbfs(
+def _computeBandRmsDbfs(
     mono: np.ndarray,
     sampleRate: int,
     frameLen: int,
     hopLen: int,
+    hpfOrder: int,
+    hpfCutoffHz: float,
 ) -> tuple[np.ndarray, int]:
-    """Chunked sliding_window_view RMS (dBFS) with 80 Hz HPF & min(raw, hpf) zero-ringing gate."""
+    """Chunked sliding_window_view RMS (dBFS) with causal HPF & min(raw, hpf) zero-ringing gate."""
     n = len(mono)
     nMain = 1 + (n - frameLen) // hopLen
     hasTail = ((nMain - 1) * hopLen + frameLen) < n
@@ -97,8 +101,8 @@ def _computeFrameRmsDbfs(
     rmsOut = np.empty(nTotal, dtype=np.float64)
 
     nyq = 0.5 * float(sampleRate)
-    useHpf = nyq > (_HPF_CUTOFF_HZ * 1.5)
-    sos = butter(_HPF_ORDER, _HPF_CUTOFF_HZ / nyq, btype="high", output="sos") if useHpf else None
+    useHpf = nyq > (hpfCutoffHz * 1.5)
+    sos = butter(hpfOrder, hpfCutoffHz / nyq, btype="high", output="sos") if useHpf else None
     zi = (sosfilt_zi(sos) * float(mono[0])) if sos is not None else None
     dcOffset = np.float32(0.0 if useHpf else float(np.mean(mono, dtype=np.float64)))
 
@@ -125,7 +129,6 @@ def _computeFrameRmsDbfs(
         hpFrames = sliding_window_view(hpBuf, frameLen)[::hopLen]
         rawMeanSq = np.einsum("ij,ij->i", rawFrames, rawFrames) / float(frameLen)
         hpMeanSq = np.einsum("ij,ij->i", hpFrames, hpFrames) / float(frameLen)
-        # min(raw, hp) eliminates causal IIR ringing inside digital silence while preserving 80 Hz rumble rejection
         rmsOut[fStart:fEnd] = np.sqrt(np.maximum(np.minimum(rawMeanSq, hpMeanSq), 0.0))
 
     if hasTail:
@@ -144,14 +147,49 @@ def _computeFrameRmsDbfs(
     return 20.0 * np.log10(np.maximum(rmsOut, _RMS_EPS)), nMain
 
 
+def _computeFrameRmsDbfs(
+    mono: np.ndarray,
+    sampleRate: int,
+    frameLen: int,
+    hopLen: int,
+) -> tuple[np.ndarray, int]:
+    """Primary 65 Hz rumble-rejecting RMS (dBFS) preserving C2/A1 and rejecting 40-45 Hz HVAC rumble."""
+    return _computeBandRmsDbfs(mono, sampleRate, frameLen, hopLen, _HPF_ORDER, _HPF_CUTOFF_HZ)
+
+
+def _computeBassActivityMask(
+    lowDb: np.ndarray,
+    effThreshold: float,
+    hopSec: float,
+) -> np.ndarray:
+    """Rescue genuine A0..E1 bass notes (dynamic contrast or articulated envelope) without triggering on steady HVAC hum."""
+    if lowDb.size == 0:
+        return np.zeros(0, dtype=bool)
+    lowFloorDb = float(np.percentile(lowDb, 15))
+    jumpActive = (lowDb >= max(effThreshold, lowFloorDb + 12.0)) & (lowDb > -48.0)
+    winFr = max(5, int(round(0.8 / max(1e-3, hopSec))))
+    if lowDb.size < winFr:
+        return jumpActive
+    padL = winFr // 2
+    padded = np.pad(lowDb, (padL, winFr - 1 - padL), mode="edge")
+    localStd = np.std(sliding_window_view(padded, winFr), axis=1)
+    articulatedBass = (lowDb >= max(effThreshold, lowFloorDb + 3.0, -42.0)) & (localStd >= 0.45)
+    return jumpActive | articulatedBass
+
+
 def _computeSilenceMask(
     dbfs: np.ndarray,
     thresholdDbfs: float,
+    lowDb: np.ndarray | None = None,
+    hopSec: float = 0.025,
 ) -> np.ndarray:
-    """Classify silent frames using an adaptive floor bounded above by thresholdDbfs."""
+    """Classify silent frames using an adaptive floor bounded above by thresholdDbfs with low-bass rescue."""
     peakDb = float(np.percentile(dbfs, 95))
     effThreshold = min(float(thresholdDbfs), max(peakDb - _ADAPTIVE_DYNAMIC_RANGE_DB, _ADAPTIVE_FLOOR_DB))
-    return dbfs <= effThreshold
+    isSilent = dbfs <= effThreshold
+    if lowDb is not None and lowDb.shape == dbfs.shape:
+        isSilent = isSilent & (~_computeBassActivityMask(lowDb, effThreshold, hopSec))
+    return isSilent
 
 
 def _findSplitSilenceRuns(
@@ -268,7 +306,8 @@ def segmentBySilence(
         return [(0.0, duration)]
 
     dbfs, nMain = _computeFrameRmsDbfs(mono, sr, frameLen, hopLen)
-    isSilent = _computeSilenceMask(dbfs, thresholdDbfs)
+    lowDb, _ = _computeBandRmsDbfs(mono, sr, frameLen, hopLen, _BASS_HPF_ORDER, _BASS_HPF_CUTOFF_HZ)
+    isSilent = _computeSilenceMask(dbfs, thresholdDbfs, lowDb=lowDb, hopSec=float(hopLen) / float(sr))
 
     # A true silence of length S guarantees at least floor((S*sr - frameLen) / hopLen) strictly interior frames
     minSilenceSamples = int(round(minSilenceSec * sr))

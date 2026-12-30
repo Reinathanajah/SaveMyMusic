@@ -28,8 +28,8 @@ $$
 
 - **Architectural Layer**: **Layer 2: Spectral & Neural**
 - **Owned Tree Nodes**: `5` module(s) (`AcousticBleedAndEchoSanitizer.py, DamperOffsetRefiner.py, DualBandInterpolator.py, EigenNewton.py, PedalCleaner.py`)
-- **Graphify Community Membership**: `Community 39`, `Community 48`, `Community 134`, `Community 143`, `Community 188`, `Community 215`
-- **Live AST Footprint**: `99` Graphify symbol nodes, `862` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 23`, `Community 39`, `Community 48`, `Community 143`, `Community 197`, `Community 215`
+- **Live AST Footprint**: `100` Graphify symbol nodes, `869` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -50,7 +50,7 @@ flowchart LR
     OW_engine_spectral_PedalCleaner_py["PedalCleaner.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (81)"]
+    DN_engine_Schema_py["Schema.py (82)"]
     DN_engine_spectral_EigenModels_py["EigenModels.py (19)"]
     DN_engine_spectral_HotSpectralDB_py["HotSpectralDB.py (17)"]
     DN_engine_Config_py["Config.py (11)"]
@@ -92,7 +92,7 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `81` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `82` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/spectral/EigenModels.py` | `19` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/spectral/HotSpectralDB.py` | `17` | [24-Hot-Float64-Spectral-DB](24-Hot-Float64-Spectral-DB.md) |
 | `engine/Config.py` | `11` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
@@ -130,8 +130,8 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/spectral/AcousticBleedAndEchoSanitizer.py` | `engine.spectral.AcousticBleedAndEchoSanitizer` | `442` | `14` | `C39` | `167` | `18` | `1` | `1` / `20` |
-| `engine/spectral/DamperOffsetRefiner.py` | `engine.spectral.DamperOffsetRefiner` | `179` | `15` | `C188` | `51` | `6` | `0` | `2` / `5` |
+| `engine/spectral/AcousticBleedAndEchoSanitizer.py` | `engine.spectral.AcousticBleedAndEchoSanitizer` | `463` | `15` | `C39` | `174` | `18` | `1` | `1` / `21` |
+| `engine/spectral/DamperOffsetRefiner.py` | `engine.spectral.DamperOffsetRefiner` | `179` | `15` | `C197` | `51` | `6` | `0` | `2` / `5` |
 | `engine/spectral/DualBandInterpolator.py` | `engine.spectral.DualBandInterpolator` | `492` | `15` | `C48` | `167` | `5` | `1` | `1` / `20` |
 | `engine/spectral/EigenNewton.py` | `engine.spectral.EigenNewton` | `549` | `15` | `C215` | `319` | `1` | `1` | `1` / `21` |
 | `engine/spectral/PedalCleaner.py` | `engine.spectral.PedalCleaner` | `362` | `14` | `C143` | `158` | `0` | `0` | `0` / `18` |
@@ -199,7 +199,8 @@ flowchart LR
 | `_isPostChordSympatheticGhost` | internal | `L315` | `9` | `(note, notes, mono, sr, tuningCents, s0Lookup, spb) -> bool` | Pass 2: Strict conjunction pruner for fleeting tempo-scaled post-chord +-1..2st sympathetic ghosts. |
 | `_isSubContraBassBleed` | internal | `L345` | `9` | `(note, notes, mono, sr, tuningCents) -> bool` | Pass 3: Strict conjunction pruner for sub-contra (MIDI <= 35, f0 <= 61.7 Hz) +-1..2st bleed ghosts. |
 | `_syncRemovedPosteriors` | internal | `L373` | `9` | `(stateTensor, removedKeys) -> None` | - |
-| `sanitizeAcousticBleedAndEchoes` | **public** | `L391` | `14` | `(graph, audio, sampleRate, tuningCents, stateTensor) -> tuple[CandidateNoteGraph, AcousticSa...` | Wave 2b physics-verified cleaner with `localSpb`-scaled echo, post-chord ghost, and sub-contra bleed passes. |
+| `_inferPreBeatFallbackSpb` | internal | `L391` | `8` | `(notes, defaultSpb) -> float` | Protect Prestissimo pieces when sanitizing before beat sync without altering normal-tempo thresholds. |
+| `sanitizeAcousticBleedAndEchoes` | **public** | `L410` | `15` | `(graph, audio, sampleRate, tuningCents, stateTensor) -> tuple[CandidateNoteGraph, AcousticSa...` | Wave 2b physics-verified cleaner with `localSpb`-scaled echo, post-chord ghost, and sub-contra bleed passes. |
 
 ### `engine/spectral/DamperOffsetRefiner.py`
 

@@ -29,7 +29,7 @@ $$
 - **Architectural Layer**: **Layer 1.5: Structure & Meter**
 - **Owned Tree Nodes**: `3` module(s) (`MeterTempo.py, SilenceSegmenter.py, __init__.py`)
 - **Graphify Community Membership**: `Community 56`, `Community 89`
-- **Live AST Footprint**: `29` Graphify symbol nodes, `270` incident edges, **`0` circular imports**
+- **Live AST Footprint**: `32` Graphify symbol nodes, `300` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -48,9 +48,9 @@ flowchart LR
     OW_engine_structure___init___py["__init__.py"]
   end
   subgraph Downstream["Downstream Dependencies"]
-    DN_engine_Schema_py["Schema.py (8)"]
+    DN_engine_Schema_py["Schema.py (9)"]
+    DN_engine_Config_py["Config.py (5)"]
     DN_engine_structure_KeyDetector_py["KeyDetector.py (5)"]
-    DN_engine_Config_py["Config.py (4)"]
     DN_engine_structure_BeatTracker_py["BeatTracker.py (4)"]
     DN_engine_ingress_FFmpegLoader_py["FFmpegLoader.py (3)"]
     DN_engine_structure_FormAnalyzer_py["FormAnalyzer.py (3)"]
@@ -85,9 +85,9 @@ flowchart LR
 
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
-| `engine/Schema.py` | `8` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Schema.py` | `9` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/Config.py` | `5` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/structure/KeyDetector.py` | `5` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
-| `engine/Config.py` | `4` | [04-Configuration-And-Presets](04-Configuration-And-Presets.md) |
 | `engine/structure/BeatTracker.py` | `4` | [16-Bar-Phase-DP-Beat-Tracker](16-Bar-Phase-DP-Beat-Tracker.md) |
 | `engine/ingress/FFmpegLoader.py` | `3` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
 | `engine/structure/FormAnalyzer.py` | `3` | [18-Key-Viterbi-HMM-And-Form-Analyzer](18-Key-Viterbi-HMM-And-Form-Analyzer.md) |
@@ -102,14 +102,16 @@ flowchart LR
 | `tests/test_silence_segmenter_unit.py` | `10` |
 | `tests/test_s01_hygiene_bugs_polar.py` | `3` |
 | `tests/test_s09_urtext_dual_output.py` | `3` |
+| `tests/test_w4d2_02_ingress_and_physics.py` | `3` |
+| `tests/test_w4d2_03_bargrid_structure_and_frontend.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/structure/MeterTempo.py` | `engine.structure.MeterTempo` | `295` | `13` | `C89` | `113` | `0` | `0` | `2` / `10` |
-| `engine/structure/SilenceSegmenter.py` | `engine.structure.SilenceSegmenter` | `281` | `11` | `C56` | `84` | `8` | `0` | `1` / `10` |
-| `engine/structure/__init__.py` | `engine.structure` | `138` | `11` | `C56` | `73` | `0` | `0` | `1` / `2` |
+| `engine/structure/SilenceSegmenter.py` | `engine.structure.SilenceSegmenter` | `320` | `11` | `C56` | `102` | `10` | `0` | `1` / `12` |
+| `engine/structure/__init__.py` | `engine.structure` | `161` | `11` | `C89` | `85` | `0` | `0` | `2` / `2` |
 
 ### `engine/structure/MeterTempo.py`
 
@@ -139,27 +141,31 @@ flowchart LR
 | `_MIN_FRAME_SAMPLES` | `L9` | `64` |
 | `_MIN_HOP_SAMPLES` | `L10` | `32` |
 | `_HPF_ORDER` | `L11` | `6` |
-| `_HPF_CUTOFF_HZ` | `L12` | `80.0` |
-| `_ADAPTIVE_DYNAMIC_RANGE_DB` | `L13` | `42.0` |
-| `_ADAPTIVE_FLOOR_DB` | `L14` | `-58.0` |
-| `_RMS_EPS` | `L15` | `1e-12` |
-| `_CHUNK_FRAMES` | `L16` | `2048` |
+| `_HPF_CUTOFF_HZ` | `L12` | `65.0` |
+| `_BASS_HPF_ORDER` | `L13` | `2` |
+| `_BASS_HPF_CUTOFF_HZ` | `L14` | `25.0` |
+| `_ADAPTIVE_DYNAMIC_RANGE_DB` | `L15` | `42.0` |
+| `_ADAPTIVE_FLOOR_DB` | `L16` | `-58.0` |
+| `_RMS_EPS` | `L17` | `1e-12` |
+| `_CHUNK_FRAMES` | `L18` | `2048` |
 
 #### All Functions (Public API + Internal Helpers)
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_requireFiniteFloat` | internal | `L19` | `7` | `(name, val, minVal, strict) -> float` | - |
-| `_validateParams` | internal | `L29` | `5` | `(sampleRate, minSilenceSec, thresholdDbfs, minSegmentSec, frameSec, hopSec) -> None` | - |
-| `_toMonoFloat32` | internal | `L48` | `11` | `(audio) -> tuple[np.ndarray, bool]` | Normalize 1D/2D (N, C) or (C, N) audio into 1D finite float32 mono without 2x float64 copies. |
-| `_frameStartSample` | internal | `L78` | `2` | `(idx, hopLen, nMain, tailStart) -> int` | - |
-| `_frameEndSample` | internal | `L82` | `2` | `(idx, hopLen, frameLen, nMain, nSamples) -> int` | - |
-| `_computeFrameRmsDbfs` | internal | `L86` | `11` | `(mono, sampleRate, frameLen, hopLen) -> tuple[np.ndarray, int]` | Chunked sliding_window_view RMS (dBFS) with 80 Hz HPF & min(raw, hpf) zero-ringing gate. |
-| `_computeSilenceMask` | internal | `L147` | `1` | `(dbfs, thresholdDbfs) -> np.ndarray` | Classify silent frames using an adaptive floor bounded above by thresholdDbfs. |
-| `_findSplitSilenceRuns` | internal | `L157` | `6` | `(isSilent, minSilentFrames) -> list[tuple[int, int]]` | Return contiguous silent frame runs [i, j) meeting minSilentFrames. |
-| `_extractActiveSpans` | internal | `L178` | `7` | `(isSilent, splitRuns, hopLen, frameLen, nMain, nSamples, sampleRate) -> list[tuple[float, fl...` | Partition frames by splitRuns into exact-sample active (t0, t1) spans with 0 <= t0 < t1 <= duration. |
-| `_mergeShortSpans` | internal | `L219` | `8` | `(spans, minSegmentSec) -> list[tuple[float, float]]` | Merge active spans shorter than minSegmentSec into their nearest neighbor instead of dropping motifs. |
-| `segmentBySilence` | **public** | `L246` | `5` | `(audio, sampleRate, minSilenceSec, thresholdDbfs, minSegmentSec, frameSec, hopSec) -> list[t...` | Split movements/themes at long pauses (>= minSilenceSec and <= adaptive thresholdDbfs). |
+| `_requireFiniteFloat` | internal | `L21` | `7` | `(name, val, minVal, strict) -> float` | - |
+| `_validateParams` | internal | `L31` | `5` | `(sampleRate, minSilenceSec, thresholdDbfs, minSegmentSec, frameSec, hopSec) -> None` | - |
+| `_toMonoFloat32` | internal | `L50` | `11` | `(audio) -> tuple[np.ndarray, bool]` | Normalize 1D/2D (N, C) or (C, N) audio into 1D finite float32 mono without 2x float64 copies. |
+| `_frameStartSample` | internal | `L80` | `2` | `(idx, hopLen, nMain, tailStart) -> int` | - |
+| `_frameEndSample` | internal | `L84` | `2` | `(idx, hopLen, frameLen, nMain, nSamples) -> int` | - |
+| `_computeBandRmsDbfs` | internal | `L88` | `11` | `(mono, sampleRate, frameLen, hopLen, hpfOrder, hpfCutoffHz) -> tuple[np.ndarray, int]` | Chunked sliding_window_view RMS (dBFS) with causal HPF & min(raw, hpf) zero-ringing gate. |
+| `_computeFrameRmsDbfs` | internal | `L150` | `1` | `(mono, sampleRate, frameLen, hopLen) -> tuple[np.ndarray, int]` | Primary 65 Hz rumble-rejecting RMS (dBFS) preserving C2/A1 and rejecting 40-45 Hz HVAC rumble. |
+| `_computeBassActivityMask` | internal | `L160` | `3` | `(lowDb, effThreshold, hopSec) -> np.ndarray` | Rescue genuine A0..E1 bass notes (dynamic contrast or articulated envelope) without triggering on steady HVAC hum. |
+| `_computeSilenceMask` | internal | `L180` | `3` | `(dbfs, thresholdDbfs, lowDb, hopSec) -> np.ndarray` | Classify silent frames using an adaptive floor bounded above by thresholdDbfs with low-bass rescue. |
+| `_findSplitSilenceRuns` | internal | `L195` | `6` | `(isSilent, minSilentFrames) -> list[tuple[int, int]]` | Return contiguous silent frame runs [i, j) meeting minSilentFrames. |
+| `_extractActiveSpans` | internal | `L216` | `7` | `(isSilent, splitRuns, hopLen, frameLen, nMain, nSamples, sampleRate) -> list[tuple[float, fl...` | Partition frames by splitRuns into exact-sample active (t0, t1) spans with 0 <= t0 < t1 <= duration. |
+| `_mergeShortSpans` | internal | `L257` | `8` | `(spans, minSegmentSec) -> list[tuple[float, float]]` | Merge active spans shorter than minSegmentSec into their nearest neighbor instead of dropping motifs. |
+| `segmentBySilence` | **public** | `L284` | `5` | `(audio, sampleRate, minSilenceSec, thresholdDbfs, minSegmentSec, frameSec, hopSec) -> list[t...` | Split movements/themes at long pauses (>= minSilenceSec and <= adaptive thresholdDbfs). |
 
 ### `engine/structure/__init__.py`
 
@@ -169,7 +175,8 @@ flowchart LR
 |---|---|---:|---:|---|---|
 | `_validateStructureSampleRate` | internal | `L25` | `4` | `(sampleRate) -> int` | - |
 | `_assembleStructureMap` | internal | `L31` | `11` | `(sourcePath, durationSec, srInt, scfg, segments, leadInSec) -> StructureMap` | - |
-| `analyzeStructure` | **public** | `L58` | `6` | `(audio, sampleRate, sourcePath, cfg) -> StructureMap` | Run silence splitting, tempo/meter tracking, overlapping windows, and key detection. |
+| `analyzeStructure` | **public** | `L58` | `7` | `(audio, sampleRate, sourcePath, cfg, *, skipBeatAndKey) -> StructureMap` | Run silence splitting, lead-in probing, and (unless `skipBeatAndKey=True`) tempo/meter/key analysis. |
+| `analyzeIngressStructure` | **public** | `L137` | `1` | `(audio, sampleRate, sourcePath, cfg) -> StructureMap` | Lightweight Wave-1 structure ingress (silence + lead-in only) when Wave-2 neural frontend syncs beats/keys. |
 
 ---
 

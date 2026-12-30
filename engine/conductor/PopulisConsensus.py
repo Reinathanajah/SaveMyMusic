@@ -10,6 +10,7 @@ from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
 from engine.conductor.TempoWaveSmoother import _noteBarIndex
 from engine.coupled.ScoreMotifGraph import ScoreMotifGraph, buildScoreMotifGraph
 from engine.Schema import CamelModel, NoteEvent
+from engine.structure.BarGridSSOT import measureBeatSpan
 
 GridLabel = Literal["1/16", "1/12", "1/24", "1/32"]
 ONSET_CLUSTER_WINDOW_SEC: float = 0.032
@@ -424,35 +425,26 @@ def _propagateChainConsensus(
 
 
 def _indexNotesByBarAndFeatures(
-    notes: list[NoteEvent],
-    nBars: int,
-    beatTimesSec: list[float],
-    tempoBpm: float,
-    beatsPerBar: int,
+    notes: list[NoteEvent], nBars: int, beatTimesSec: list[float], tempoBpm: float, beatsPerBar: int,
+    downbeatBeatIndices: list[int] | None = None,
 ) -> tuple[
-    dict[int, list[int]],
-    dict[int, np.ndarray],
-    dict[int, np.ndarray],
-    dict[int, np.ndarray],
-    dict[int, GridLabel],
-    dict[int, tuple[int, float, float]],
+    dict[int, list[int]], dict[int, np.ndarray], dict[int, np.ndarray],
+    dict[int, np.ndarray], dict[int, GridLabel], dict[int, tuple[int, float, float]],
 ]:
     barNotesIdx: dict[int, list[int]] = {m: [] for m in range(1, nBars + 1)}
     for idxN, n in enumerate(notes):
         if n.isAdvisoryRedNote:
             continue
-        mNum = max(1, min(nBars, _noteBarIndex(n.onsetSec, beatTimesSec, tempoBpm, beatsPerBar)))
+        mNum = max(1, min(nBars, _noteBarIndex(n.onsetSec, beatTimesSec, tempoBpm, beatsPerBar, downbeatBeatIndices)))
         barNotesIdx.setdefault(mNum, []).append(idxN)
-    barVecs: dict[int, np.ndarray] = {}
-    barChromas: dict[int, np.ndarray] = {}
-    barTexVecs: dict[int, np.ndarray] = {}
-    barInferredGrid: dict[int, GridLabel] = {}
-    barStats: dict[int, tuple[int, float, float]] = {}
+    barVecs, barChromas, barTexVecs, barInferredGrid, barStats = {}, {}, {}, {}, {}
+    nBts = len(beatTimesSec)
     for mNum in range(1, nBars + 1):
         bNotes = [notes[i] for i in barNotesIdx.get(mNum, [])]
-        b0, b1 = (mNum - 1) * beatsPerBar, mNum * beatsPerBar
-        barBpm = (60.0 * beatsPerBar) / (beatTimesSec[b1] - beatTimesSec[b0]) if (b1 < len(beatTimesSec) and (beatTimesSec[b1] - beatTimesSec[b0]) >= 0.25) else tempoBpm
-        fv, ch, tv, g, st = _computeBarThematicFeatures(bNotes, beatsPerBar, tempoBpm=barBpm)
+        b0, b1 = measureBeatSpan(mNum, downbeatBeatIndices, beatsPerBar, nBts)
+        nBarB = max(1, b1 - b0)
+        barBpm = (60.0 * nBarB) / (beatTimesSec[b1] - beatTimesSec[b0]) if (b1 < nBts and (beatTimesSec[b1] - beatTimesSec[b0]) >= 0.25) else tempoBpm
+        fv, ch, tv, g, st = _computeBarThematicFeatures(bNotes, nBarB, tempoBpm=barBpm)
         barVecs[mNum], barChromas[mNum], barTexVecs[mNum] = fv, ch, tv
         barInferredGrid[mNum], barStats[mNum] = g, st
     return barNotesIdx, barVecs, barChromas, barTexVecs, barInferredGrid, barStats
@@ -511,6 +503,7 @@ def _buildPopulisChainsAndDescriptors(
 def _runPopulisNodeConsensus(
     notes: list[NoteEvent], nBars: int, beatTimesSec: list[float], tempoBpm: float,
     beatsPerBar: int, suddenBars: set[int], motifGraph: ScoreMotifGraph | None = None,
+    downbeatBeatIndices: list[int] | None = None,
 ) -> tuple[list[NoteEvent], dict[int, GridLabel], list[PopulisBarDescriptor], int]:
     """Populis Node: 16D thematic descriptors, chains, O(1) ScoreMotifGraph reprises, and consensus grids."""
     if nBars < 0 or beatsPerBar <= 0 or not math.isfinite(tempoBpm) or tempoBpm <= 0.0:
@@ -523,7 +516,7 @@ def _runPopulisNodeConsensus(
         notes=blackNotes, nBars=nBars, beatTimesSec=beatTimesSec, tempoBpm=tempoBpm, beatsPerBar=beatsPerBar,
     )
     barNotesIdx, barVecs, barChromas, barTexVecs, barInferredGrid, barStats = _indexNotesByBarAndFeatures(
-        notes, nBars, beatTimesSec, tempoBpm, beatsPerBar,
+        notes, nBars, beatTimesSec, tempoBpm, beatsPerBar, downbeatBeatIndices,
     )
     chains, descriptors = _buildPopulisChainsAndDescriptors(
         nBars, barVecs, barChromas, barTexVecs, barInferredGrid, barStats, suddenBars, graph,

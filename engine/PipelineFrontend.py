@@ -12,7 +12,9 @@ import numpy as np
 from engine.calibration.DeTailStore import DeTailStore
 from engine.calibration.MuseScoreOracle import calibratePreset
 from engine.conductor.GlobalController import FeatureRoutingPlan, planFeatureRouting
+from engine.conductor.RoutingPolicy import validateRoutingPlanExecutable
 from engine.Config import DEFAULT_DNA_UNIVERSE_DB, EngineConfig
+from engine.coupled.DomainFusionContract import resolveInferenceDevice
 from engine.coupled.PosteriorAttributeFuser import applyT5OnsetAndDualOffsetFusion
 from engine.dna.DNABridge import adaptPriorToDna
 from engine.dna.DNASolver import SongDNAProfile, solveSongDna, summarizeSoftDna
@@ -63,6 +65,15 @@ class DnaStageOutput:
     songDna: SongDNAProfile | None
     universeStore: DNAUniverseStore | None
     dnaNormBefore: float | None
+    universePath: Path | None = None
+
+
+_DNA_ERA_STYLE_ALIASES: dict[str, tuple[str, ...]] = {
+    "baroque": ("bach", "baroque"),
+    "classical": ("mozart", "classical"),
+    "romantic": ("chopin", "liszt", "mahler", "romantic"),
+    "modern": ("extended_modern", "modern"),
+}
 
 
 def _hasCompleteInstrumentTemplates(
@@ -185,9 +196,11 @@ def _resolveSafeLeadInSec(
     cleanNotes: list[NoteEvent],
 ) -> float:
     effLeadIn = float(baseLeadIn)
-    if beatTimesSec and 0.0 <= float(beatTimesSec[0]) <= 15.0:
+    if beatTimesSec and 0.0 <= float(beatTimesSec[0]) <= 60.0:
         candLeadIn = float(beatTimesSec[0])
         firstNoteSec = min((n.onsetSec for n in cleanNotes), default=None)
+        if candLeadIn > 15.0 and (firstNoteSec is None or firstNoteSec < candLeadIn - 0.50):
+            return round(max(0.0, firstNoteSec), 4) if firstNoteSec is not None else effLeadIn
         if firstNoteSec is not None and firstNoteSec < candLeadIn - 0.08:
             return round(max(0.0, min(effLeadIn, firstNoteSec)), 4)
         return round(candLeadIn, 4)
@@ -202,12 +215,15 @@ def _syncNeuralBeatsAndKeys(
     soloPianoMode: bool,
     hallProf: HallAcousticProfile,
     stateTensor: "StateTensor | None" = None,
+    bpmMax: float = 260.0,
 ) -> tuple[CandidateNoteGraph, StructureMap]:
+    _ = soloPianoMode
     cleanNotes = _trimTailApplauseGlitches(graph.notes, strictGap=True)
     beatRes = trackDynamicBeatsAndTempo(
         audio=audio,
         sampleRate=sr,
-        notes=cleanNotes if soloPianoMode else None,
+        notes=cleanNotes if cleanNotes else None,
+        bpmMax=float(bpmMax),
     )
     bpbVal = beatsPerBarForMeter(beatRes.timeSigNum, beatRes.timeSigDen)
     if not math.isfinite(float(beatRes.globalTempoBpm)) or float(beatRes.globalTempoBpm) <= 0.0:
@@ -259,49 +275,84 @@ def _syncNeuralBeatsAndKeys(
     return newGraph, newStruct
 
 
+def _mergeConcertoGraphs(
+    pianoGraph: CandidateNoteGraph, orchGraph: CandidateNoteGraph, preset: InstrumentationPreset,
+) -> CandidateNoteGraph:
+    pianoIds = {i.id for i in preset.instruments if i.family == "keyboard" or "piano" in i.id.lower()}
+    pNotes = [n for n in pianoGraph.notes if n.instrumentId in pianoIds]
+    pIdx: dict[int, list[float]] = {}
+    for n in pNotes:
+        pIdx.setdefault(int(n.midiPitch), []).append(float(n.onsetSec))
+    keptOrch = [
+        n for n in orchGraph.notes
+        if n.instrumentId not in pianoIds and not any(abs(float(n.onsetSec) - pt) <= 0.045 for pt in pIdx.get(int(n.midiPitch), ()))
+    ]
+    merged = sorted(pNotes + keptOrch, key=lambda n: (n.onsetSec, n.instrumentId, -n.midiPitch))
+    counts = _countNotesPerInstrument(merged, {i.id: 0 for i in preset.instruments})
+    return pianoGraph.model_copy(update={"presetName": preset.name, "notes": merged, "notesPerInstrument": counts})
+
+
+def _runConcertoFrontends(
+    audio: np.ndarray, sr: int, structure: StructureMap, preset: InstrumentationPreset,
+    hallProf: HallAcousticProfile, effDevice: str, prior: OrchestrationPrior | None,
+    stateTensor: "StateTensor | None", adapterPath: Path | None, yourmt3AdapterPath: Path | None,
+    pedalFn: Any,
+) -> CandidateNoteGraph:
+    pianoInsts = [i for i in preset.instruments if i.family == "keyboard" or "piano" in i.id.lower()]
+    orchInsts = [i for i in preset.instruments if i not in pianoInsts]
+    pPreset = preset.model_copy(update={"instruments": pianoInsts}) if pianoInsts else preset
+    oPreset = preset.model_copy(update={"instruments": orchInsts}) if orchInsts else preset
+    pGraph, rawPedals = transcribeSoloPianoNeural(
+        audio=audio, structure=structure, preset=pPreset, sampleRate=sr, device=effDevice,
+        prior=prior, stateTensor=stateTensor, adapterPath=adapterPath, tuningCents=float(hallProf.tuningCents),
+    )
+    pGraph = pGraph.model_copy(update={"pedals": pedalFn(rawPedals), "hallProfile": hallProf.model_dump()})
+    oGraph = transcribeOrchestraNeural(
+        audio=audio, structure=structure, preset=oPreset, sampleRate=sr, device=effDevice,
+        stateTensor=stateTensor, adapterPath=yourmt3AdapterPath,
+    )
+    return _mergeConcertoGraphs(pGraph, oGraph, preset)
+
+
 def _runNeuralFrontend(
-    audio: np.ndarray,
-    sr: int,
-    structure: StructureMap,
-    preset: InstrumentationPreset,
-    hallProf: HallAcousticProfile,
-    soloPianoMode: bool,
-    seedNotes: list[NoteEvent] | None,
-    prior: OrchestrationPrior | None = None,
-    stateTensor: "StateTensor | None" = None,
-    adapterPath: Path | None = None,
-    yourmt3AdapterPath: Path | None = None,
+    audio: np.ndarray, sr: int, structure: StructureMap, preset: InstrumentationPreset,
+    hallProf: HallAcousticProfile, soloPianoMode: bool, seedNotes: list[NoteEvent] | None,
+    prior: OrchestrationPrior | None = None, stateTensor: "StateTensor | None" = None,
+    adapterPath: Path | None = None, yourmt3AdapterPath: Path | None = None,
+    device: str = "auto", hotDb: "HotSpectralDB | None" = None,
+    runPostCleanup: bool = False, neuralBpmMax: float = 260.0, pitchFrontend: str = "",
 ) -> tuple[CandidateNoteGraph, StructureMap, str]:
-    if soloPianoMode:
-        graph, rawPedals = transcribeSoloPianoNeural(
-            audio=audio, structure=structure, preset=preset, sampleRate=sr,
-            prior=prior, stateTensor=stateTensor, adapterPath=adapterPath,
-            tuningCents=float(hallProf.tuningCents),
-        )
-        pedalEvents: list[PedalEvent] = []
+    effDevice = resolveInferenceDevice(device)
+    def _buildPedals(rawPedals: list[Any]) -> list[PedalEvent]:
+        out: list[PedalEvent] = []
         for p in rawPedals:
             if (p.endSec - p.startSec) < 0.04:
                 continue
             cc = int(p.ccNumber)
-            pKw = {
-                "startSec": round(float(p.startSec), 4),
-                "endSec": round(max(float(p.startSec) + 0.04, float(p.endSec)), 4),
-                "confidence": float(getattr(p, "confidence", 0.85)),
-                "source": str(getattr(p, "source", "neural_piano")),
-            }
+            pKw = {"startSec": round(float(p.startSec), 4), "endSec": round(max(float(p.startSec) + 0.04, float(p.endSec)), 4), "confidence": float(getattr(p, "confidence", 0.85)), "source": str(getattr(p, "source", "neural_piano"))}
             if cc == 67:
-                pedalEvents.append(PedalEvent(ccNumber=67, pedalType="una_corda", **pKw))
+                out.append(PedalEvent(ccNumber=67, pedalType="una_corda", **pKw))
             elif cc == 66:
-                pedalEvents.append(PedalEvent(ccNumber=66, pedalType="sostenuto", **pKw))
+                out.append(PedalEvent(ccNumber=66, pedalType="sostenuto", **pKw))
             elif cc == 64:
-                pedalEvents.append(PedalEvent(ccNumber=64, pedalType="sustain", **pKw))
+                out.append(PedalEvent(ccNumber=64, pedalType="sustain", **pKw))
             else:
                 sys.stderr.write(f"WARNING: ignoring unsupported pedal CC {cc} (expected 64/66/67).\n")
-        graph = graph.model_copy(update={"pedals": pedalEvents, "hallProfile": hallProf.model_dump()})
+        return out
+
+    if soloPianoMode:
+        graph, rawPedals = transcribeSoloPianoNeural(
+            audio=audio, structure=structure, preset=preset, sampleRate=sr, device=effDevice,
+            prior=prior, stateTensor=stateTensor, adapterPath=adapterPath, tuningCents=float(hallProf.tuningCents),
+        )
+        graph = graph.model_copy(update={"pedals": _buildPedals(rawPedals), "hallProfile": hallProf.model_dump()})
         frontendMode = "neural_piano_transkun"
+    elif pitchFrontend == "dual_head_concerto":
+        graph = _runConcertoFrontends(audio, sr, structure, preset, hallProf, effDevice, prior, stateTensor, adapterPath, yourmt3AdapterPath, _buildPedals)
+        frontendMode = "dual_head_concerto"
     else:
         graph = transcribeOrchestraNeural(
-            audio=audio, structure=structure, preset=preset, sampleRate=sr,
+            audio=audio, structure=structure, preset=preset, sampleRate=sr, device=effDevice,
             stateTensor=stateTensor, adapterPath=yourmt3AdapterPath,
         )
         graph = graph.model_copy(update={"hallProfile": hallProf.model_dump()})
@@ -309,78 +360,50 @@ def _runNeuralFrontend(
 
     if seedNotes:
         graph = fuseSeedMidi(graph, seedNotes)
+    if soloPianoMode and runPostCleanup:
+        graph, _ = sanitizeAcousticBleedAndEchoes(graph=graph, audio=audio, sampleRate=sr, tuningCents=float(hallProf.tuningCents), stateTensor=stateTensor)
     graph, structure = _syncNeuralBeatsAndKeys(
         graph=graph, structure=structure, audio=audio, sr=sr,
-        soloPianoMode=soloPianoMode, hallProf=hallProf, stateTensor=stateTensor,
+        soloPianoMode=soloPianoMode, hallProf=hallProf, stateTensor=stateTensor, bpmMax=neuralBpmMax,
     )
+    if soloPianoMode and runPostCleanup and hotDb is not None and stateTensor is not None:
+        graph, _ = applyT5OnsetAndDualOffsetFusion(graph=graph, hotDb=hotDb, stateTensor=stateTensor, hallRt60Sec=float(hallProf.rt60Sec))
     return graph, structure, frontendMode
 
 
 def _runNmfRopetreeFrontend(
-    audio: np.ndarray,
-    sr: int,
-    structure: StructureMap,
-    preset: InstrumentationPreset,
-    store: DeTailStore,
-    prior: OrchestrationPrior,
-    cfg: EngineConfig,
-    codecProfile: CodecProfile,
-    effectiveDynKey: str,
-    effectiveRunId: str,
-    seedNotes: list[NoteEvent] | None,
-    hotDb: "HotSpectralDB | None" = None,
-    hallTuningBins: float = 0.0,
+    audio: np.ndarray, sr: int, structure: StructureMap, preset: InstrumentationPreset,
+    store: DeTailStore, prior: OrchestrationPrior, cfg: EngineConfig, codecProfile: CodecProfile,
+    effectiveDynKey: str, effectiveRunId: str, seedNotes: list[NoteEvent] | None,
+    hotDb: "HotSpectralDB | None" = None, hallTuningBins: float = 0.0,
 ) -> tuple[CandidateNoteGraph, list[NoteEvent], int, float | None, dict[int, ResidualBar]]:
     effSyn = store.loadSynTuningBins(preset.name)
-    # Preserve tuning-compensated hotDb.vCqt and pass real hallTuningBins onto canonical A4=440 Hz lattice.
     vObsPre = hotDb.vCqt if hotDb is not None else None
     graph = transcribeAudioNmf(
         audio=audio, structure=structure, preset=preset, store=store, cqtCfg=cfg.cqt,
         nmfCfg=cfg.nmf, dynamic=effectiveDynKey, seedNotes=seedNotes, vObsPrecomputed=vObsPre,
     )
-
-    tree = partitionGraphIntoRopeTree(
-        graph=graph, audio=audio, sampleRate=sr, preset=preset, ropeCfg=cfg.ropetree
-    )
+    tree = partitionGraphIntoRopeTree(graph=graph, audio=audio, sampleRate=sr, preset=preset, ropeCfg=cfg.ropetree)
     latestBars: dict[int, ResidualBar] = {}
 
     def _evalDirty(dirtySlices: list[RopeSlice]) -> dict[int, float]:
         if not cfg.synthesis.renderDirtySlices:
             return {s.sliceIndex: graph.nmfReconstructionError for s in dirtySlices}
         resMap, bars = evaluateDirtySlicesMusescore(
-            dirtySlices=dirtySlices,
-            fullAudio=audio,
-            sampleRate=sr,
-            baseGraph=graph,
-            preset=preset,
-            cqtCfg=cfg.cqt,
-            exportCfg=cfg.export,
-            store=store,
-            runId=effectiveRunId,
-            musescorePath=cfg.musescorePath,
-            ffmpegPath=cfg.ffmpegPath,
-            dirtyThreshold=cfg.ropetree.residualDirtyThreshold,
-            codecProfile=codecProfile,
-            obsTuningBins=hallTuningBins,
-            synTuningBins=effSyn,
+            dirtySlices=dirtySlices, fullAudio=audio, sampleRate=sr, baseGraph=graph, preset=preset,
+            cqtCfg=cfg.cqt, exportCfg=cfg.export, store=store, runId=effectiveRunId,
+            musescorePath=cfg.musescorePath, ffmpegPath=cfg.ffmpegPath,
+            dirtyThreshold=cfg.ropetree.residualDirtyThreshold, codecProfile=codecProfile,
+            obsTuningBins=hallTuningBins, synTuningBins=effSyn,
         )
         for rb in bars:
             latestBars[rb.measureNumber] = rb
         return resMap
 
     tree, itersDone, _ = runAdaptiveRefinementLoop(
-        tree=tree,
-        fullAudio=audio,
-        sampleRate=sr,
-        preset=preset,
-        store=store,
-        prior=prior,
-        cqtCfg=cfg.cqt,
-        nmfCfg=cfg.nmf,
-        ropeCfg=cfg.ropetree,
-        residualEvalFn=_evalDirty,
-        dynamic=effectiveDynKey,
-        vObsPrecomputed=vObsPre,
+        tree=tree, fullAudio=audio, sampleRate=sr, preset=preset, store=store, prior=prior,
+        cqtCfg=cfg.cqt, nmfCfg=cfg.nmf, ropeCfg=cfg.ropetree, residualEvalFn=_evalDirty,
+        dynamic=effectiveDynKey, vObsPrecomputed=vObsPre,
     )
     refinedNotes = tree.flattenNotes()
     allS = tree.allSlices()
@@ -401,6 +424,11 @@ def runFrontendStage(
     stateTensor: "StateTensor | None" = None, hotDb: "HotSpectralDB | None" = None,
 ) -> FrontendStageOutput:
     soloPianoMode = isSoloPianoPreset(preset)
+    if routingPlan.pitchFrontend == "monophonic_f0":
+        validateRoutingPlanExecutable(
+            routingPlan, soloPianoMode=soloPianoMode, neuralOrchAvailable=DEFAULT_YOURMT3_CKPT.is_file(),
+            durationSec=structure.durationSec, nInstruments=len(preset.instruments),
+        )
     requestedNeuralOrch = routingPlan.pitchFrontend in ("yourmt3_orchestra", "dual_head_concerto")
     neuralOrchMode = (
         (not soloPianoMode) and requestedNeuralOrch and len(preset.instruments) >= 4
@@ -411,17 +439,10 @@ def runFrontendStage(
             audio=audio, sr=sr, structure=structure, preset=preset, hallProf=hallProf,
             soloPianoMode=soloPianoMode, seedNotes=seedNotes, prior=prior,
             stateTensor=stateTensor, adapterPath=cfg.transkunAdapterPath,
-            yourmt3AdapterPath=cfg.yourmt3AdapterPath,
+            yourmt3AdapterPath=cfg.yourmt3AdapterPath, device=cfg.inferenceDevice,
+            hotDb=hotDb, runPostCleanup=True, neuralBpmMax=cfg.structure.neuralBpmMax,
+            pitchFrontend=routingPlan.pitchFrontend,
         )
-        if soloPianoMode:
-            graph, _ = sanitizeAcousticBleedAndEchoes(
-                graph=graph, audio=audio, sampleRate=sr,
-                tuningCents=float(hallProf.tuningCents), stateTensor=stateTensor,
-            )
-        if soloPianoMode and hotDb is not None and stateTensor is not None:
-            graph, _ = applyT5OnsetAndDualOffsetFusion(
-                graph=graph, hotDb=hotDb, stateTensor=stateTensor, hallRt60Sec=float(hallProf.rt60Sec),
-            )
         return FrontendStageOutput(
             graph=graph, structure=structure, refinedNotes=graph.notes, frontendMode=frontendMode,
             soloPianoMode=soloPianoMode, neuralOrchMode=neuralOrchMode, itersDone=0,
@@ -453,16 +474,29 @@ def _resolveUniversePath(cfg: EngineConfig, preset: InstrumentationPreset, soloP
     v2Db = universePath.parent / "dna_universe_v2.smmdna"
     pianoDb = universePath.parent / "dna_universe_piano.smmdna"
     if soloPianoMode:
-        if pianoDb.is_file():
-            return pianoDb
         if v2Db.is_file():
             return v2Db
+        if pianoDb.is_file():
+            return pianoDb
     orchDb = universePath.parent / "dna_universe_orchestra.smmdna"
     if preset.name == "full_orchestra" and orchDb.is_file():
         return orchDb
     if v2Db.is_file():
         return v2Db
     return universePath
+
+
+def _expandAllowedStyleAliases(rawStyles: list[str] | None) -> set[str] | None:
+    if not rawStyles:
+        return None
+    expanded: set[str] = set()
+    for tok in rawStyles:
+        low = tok.strip().lower()
+        if not low:
+            continue
+        expanded.add(low)
+        expanded.update(_DNA_ERA_STYLE_ALIASES.get(low, ()))
+    return expanded or None
 
 
 def runDnaBridgeStage(
@@ -472,14 +506,14 @@ def runDnaBridgeStage(
     codecProfile: CodecProfile | None = None,
 ) -> DnaStageOutput:
     if not cfg.dna.enableDnaBridge:
-        return DnaStageOutput(graph=graph, prior=prior, songDna=None, universeStore=None, dnaNormBefore=None)
+        return DnaStageOutput(graph=graph, prior=prior, songDna=None, universeStore=None, dnaNormBefore=None, universePath=None)
     isExplicitCustomPath = Path(cfg.dna.universeDbPath).resolve() != DEFAULT_DNA_UNIVERSE_DB.resolve()
     universePath = _resolveUniversePath(cfg, preset, soloPianoMode)
     if not universePath.is_file():
         if isExplicitCustomPath:
             raise FileNotFoundError(f"Explicit DNA universe DB not found: {universePath}")
         sys.stderr.write(f"WARNING: default DNA universe DB not found ({universePath}); skipping DNA bridge.\n")
-        return DnaStageOutput(graph=graph, prior=prior, songDna=None, universeStore=None, dnaNormBefore=None)
+        return DnaStageOutput(graph=graph, prior=prior, songDna=None, universeStore=None, dnaNormBefore=None, universePath=None)
     effCodec = codecProfile if codecProfile is not None else cfg.dna.codecProfile
     dnaDynKey = (
         effectiveDynKey.strip()
@@ -488,7 +522,7 @@ def runDnaBridgeStage(
     )
     universeStore = DNAUniverseStore(universePath)
     try:
-        effAllowed = set(cfg.dna.allowedStyles) if cfg.dna.allowedStyles else None
+        effAllowed = _expandAllowedStyleAliases(cfg.dna.allowedStyles)
         songDna = solveSongDna(
             graph=graph, preset=preset, universeStore=universeStore, audio=audio,
             sampleRate=sr, calibrationStore=store, dynamicKey=dnaDynKey, cqtCfg=cfg.cqt,
@@ -503,5 +537,5 @@ def runDnaBridgeStage(
     graph = graph.model_copy(update={"softDnaSummary": summarizeSoftDna(songDna)})
     return DnaStageOutput(
         graph=graph, prior=prior, songDna=songDna,
-        universeStore=None, dnaNormBefore=songDna.meanInternalNorm,
+        universeStore=None, dnaNormBefore=songDna.meanInternalNorm, universePath=universePath,
     )

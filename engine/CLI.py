@@ -200,7 +200,11 @@ def buildParser() -> argparse.ArgumentParser:
         help="Compiled .smmdna vEB blackbox store for Stage 3++ Bidirectional Song DNA Bridge.",
     )
     pRec.add_argument("--no-dna", action="store_true", help="Disable Stage 3++ Dynamic Song DNA reinforcement bridge.")
-    pRec.add_argument("--dna-styles", default=None, help="Optional comma-separated DNA style shelf filter (e.g. baroque,classical).")
+    pRec.add_argument(
+        "--dna-styles",
+        default=None,
+        help="Optional comma-separated DNA style shelf filter (labels: bach,chopin,extended_modern,liszt,mahler,mozart; era aliases: baroque,classical,romantic).",
+    )
     pRec.add_argument("--urtext", action="store_true", help="Opt-in Track-B editorial Urtext output alongside Recovered score.")
     pRec.add_argument("--no-urtext", action="store_true", help="Keep default Recovered-only output (overrides --urtext).")
     pRec.add_argument("--red-notes", action="store_true", help="Opt-in advisory red-note imputation on Track-B Urtext (requires --urtext).")

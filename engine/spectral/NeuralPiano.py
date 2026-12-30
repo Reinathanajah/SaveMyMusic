@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import math
 from pathlib import Path
+import threading
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
 
 _CACHED_TRANSKUN: tuple[Any, int] | None = None
 _CACHED_TRANSKUN_KEY: tuple[str, str, str] | None = None
+_TRANSKUN_CACHE_LOCK = threading.Lock()
 _FILE_SHA256_CACHE: dict[tuple[str, int, int], str] = {}
 _MAX_SHA256_CACHE = 256
 _NON_PIANO_KEYS = ("harpsichord", "organ", "celesta", "accordion", "synth", "clav")
@@ -129,6 +131,8 @@ def _instantiateTranskunFromMeta(confPath: Path, weightPath: Path, adapterPath: 
 def _loadTranskunModel(device: str = "cpu", weightPath: Path | None = None, adapterPath: Path | None = None) -> tuple[Any, int]:
     """Load and cache in-repo Transkun 2.0 keyed by `(ckptSha256, adapterSha256, normalizedDevice)`."""
     global _CACHED_TRANSKUN, _CACHED_TRANSKUN_KEY
+    from engine.coupled.DomainFusionContract import resolveInferenceDevice
+    effDevice = resolveInferenceDevice(device)
     pkgDir = Path(__file__).resolve().parents[1] / "neural" / "transkun"
     confPath = pkgDir / "pretrained" / "2.0.conf"
     if not confPath.exists():
@@ -138,13 +142,14 @@ def _loadTranskunModel(device: str = "cpu", weightPath: Path | None = None, adap
         raise FileNotFoundError(f"Transkun 2.0 weight missing at {resolvedWeight}")
     if adapterPath is not None and not adapterPath.exists():
         raise FileNotFoundError(f"Transkun adapter weight missing at {adapterPath}")
-    cacheKey = (_computeFileSha256(resolvedWeight), _computeFileSha256(adapterPath), _normalizeDeviceKey(device))
-    if _CACHED_TRANSKUN is not None and _CACHED_TRANSKUN_KEY == cacheKey:
+    cacheKey = (_computeFileSha256(resolvedWeight), _computeFileSha256(adapterPath), _normalizeDeviceKey(effDevice))
+    with _TRANSKUN_CACHE_LOCK:
+        if _CACHED_TRANSKUN is not None and _CACHED_TRANSKUN_KEY == cacheKey:
+            return _CACHED_TRANSKUN
+        _CACHED_TRANSKUN, _CACHED_TRANSKUN_KEY = None, None
+        model = _instantiateTranskunFromMeta(confPath, resolvedWeight, adapterPath, effDevice)
+        _CACHED_TRANSKUN, _CACHED_TRANSKUN_KEY = (model, int(model.fs)), cacheKey
         return _CACHED_TRANSKUN
-    _CACHED_TRANSKUN, _CACHED_TRANSKUN_KEY = None, None
-    model = _instantiateTranskunFromMeta(confPath, resolvedWeight, adapterPath, device)
-    _CACHED_TRANSKUN, _CACHED_TRANSKUN_KEY = (model, int(model.fs)), cacheKey
-    return _CACHED_TRANSKUN
 
 
 def _prepareMonoPianoAudio(audio: np.ndarray, sampleRate: int) -> np.ndarray:
@@ -238,16 +243,15 @@ def transcribePianoRawTranskun(
     if len(y) < minSamples or float(np.max(np.abs(y))) < 1e-6:
         return [], []
     import torch
-    model, targetFs = _loadTranskunModel(device=device, adapterPath=adapterPath)
+    from engine.coupled.DomainFusionContract import resolveInferenceDevice
+    effDevice = resolveInferenceDevice(device)
+    model, targetFs = _loadTranskunModel(device=effDevice, adapterPath=adapterPath)
     if sampleRate != targetFs:
         import soxr
         y = soxr.resample(y, sampleRate, targetFs).astype(np.float32)
-    peak = float(np.max(np.abs(y)))
-    if peak > 1.0:
-        y = (y / peak * 0.95).astype(np.float32)
-    elif 0.025 <= peak < 0.25:
-        y = (y * (1.0 + 1.8 * ((0.25 - peak) / 0.225) ** 2)).astype(np.float32)
-    x = torch.from_numpy(y[:, None]).to(device)
+    from engine.ingress.FFmpegLoader import applySoftKneeQuietGain
+    y = applySoftKneeQuietGain(y, peakCap=0.95)
+    x = torch.from_numpy(y[:, None]).to(effDevice)
     bridgeKw = {"timeScale": timeScale} if abs(float(timeScale) - 1.0) > 1e-9 else {}
     with torch.no_grad():
         rawEvents, rawPosteriors = transcribeWithCacheAndPosteriors(

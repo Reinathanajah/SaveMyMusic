@@ -60,8 +60,10 @@ def analyzeStructure(
     sampleRate: int,
     sourcePath: str | Path,
     cfg: StructureConfig | None = None,
+    *,
+    skipBeatAndKey: bool = False,
 ) -> StructureMap:
-    """Run silence splitting, tempo/meter tracking, overlapping windows, and key detection."""
+    """Run silence splitting, lead-in probing, and (unless `skipBeatAndKey=True`) tempo/meter/key analysis."""
     srInt = _validateStructureSampleRate(sampleRate)
     scfg = cfg or StructureConfig()
     monoAudio = _prepareMonoFloatAudio(audio)
@@ -77,6 +79,16 @@ def analyzeStructure(
 
     segments: list[SegmentStructure] = []
     for idx, (segStart, segEnd) in enumerate(rawIntervals):
+        if skipBeatAndKey:
+            segments.append(
+                SegmentStructure(
+                    segmentIndex=idx, startSec=round(segStart, 4), endSec=round(segEnd, 4),
+                    tempoBpm=round(float(scfg.defaultBpm), 2), timeSigNum=4, timeSigDen=4,
+                    keyTonic="C", keyMode="major", keyFifths=0, keyConfidence=0.0,
+                    beatTimesSec=[], windows=[],
+                )
+            )
+            continue
         s0 = max(0, int(round(segStart * srInt)))
         s1 = min(len(monoAudio), int(round(segEnd * srInt)))
         segAudio = monoAudio[s0:s1]
@@ -122,7 +134,18 @@ def analyzeStructure(
     return _assembleStructureMap(sourcePath, durationSec, srInt, scfg, segments, leadInSec)
 
 
+def analyzeIngressStructure(
+    audio: np.ndarray,
+    sampleRate: int,
+    sourcePath: str | Path,
+    cfg: StructureConfig | None = None,
+) -> StructureMap:
+    """Lightweight Wave-1 structure ingress (silence + lead-in only) when Wave-2 neural frontend syncs beats/keys."""
+    return analyzeStructure(audio, sampleRate, sourcePath, cfg=cfg, skipBeatAndKey=True)
+
+
 __all__ = [
+    "analyzeIngressStructure",
     "analyzeMusicalForm",
     "analyzeStructure",
     "detectOctaveShifts",

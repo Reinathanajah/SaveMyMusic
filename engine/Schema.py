@@ -151,6 +151,7 @@ class NoteEvent(CamelModel):
     advisoryConfidence: float | None = Field(default=None, ge=0.0, le=1.0)
     ornamentId: str | None = None
     chordClusterId: int | None = Field(default=None, ge=0)
+    noteUid: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def _validateTimes(self) -> "NoteEvent":
@@ -467,6 +468,7 @@ class RecoveryResult(CamelModel):
     dnaProtectedBars: list[int] = Field(default_factory=list)
     dnaNormBefore: float | None = None
     dnaNormAfter: float | None = None
+    dnaUniversePath: Path | None = None
     mixerBypassed: bool = True
     instrumentGains: dict[str, float] = Field(default_factory=dict)
     residualBars: list[ResidualBar] = Field(default_factory=list)

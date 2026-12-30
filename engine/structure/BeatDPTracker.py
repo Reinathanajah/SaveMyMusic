@@ -164,6 +164,53 @@ def _buildTransitionPenalties(
     return penCols + subPen, curCnt
 
 
+def _fallbackRelaxedPredecessor4(
+    D4: np.ndarray,
+    back4: np.ndarray,
+    obsVal: float,
+    pBonusRow: np.ndarray,
+    prevPhaseOrder: np.ndarray,
+    t: int,
+    tau: float,
+) -> None:
+    """Link across extreme fermata/rubato gaps so backtracking never severs the first half of the piece."""
+    rLo = max(0, int(round(t - 6.0 * tau)))
+    if rLo < t:
+        prevBlock = D4[rLo:t, :][:, prevPhaseOrder]
+        deltas = np.maximum(1.0, (t - np.arange(rLo, t, dtype=np.float64)) / max(1.0, tau))
+        pen = np.minimum(25.0, 2.0 + 3.0 * (np.log(deltas) ** 2))[:, None]
+        relaxed = prevBlock - pen
+        relIdx = np.argmax(relaxed, axis=0)
+        relVals = relaxed[relIdx, np.arange(D4.shape[1])]
+        ok = relVals > _DP_VALID_FLOOR
+        if np.any(ok):
+            D4[t, ok] = obsVal + pBonusRow[ok] + relVals[ok]
+            back4[t, ok] = rLo + relIdx[ok]
+            if not np.all(ok):
+                D4[t, ~ok] = obsVal + pBonusRow[~ok] - 2.0
+            return
+    D4[t, :] = obsVal + pBonusRow - 2.0
+
+
+def _fallbackRelaxedPredecessor1(
+    D: np.ndarray,
+    back: np.ndarray,
+    obsVal: float,
+    t: int,
+    tau: float,
+) -> None:
+    rLo = max(0, int(round(t - 6.0 * tau)))
+    if rLo < t:
+        deltas = np.maximum(1.0, (t - np.arange(rLo, t, dtype=np.float64)) / max(1.0, tau))
+        relaxed = D[rLo:t] - np.minimum(25.0, 2.0 + 3.0 * (np.log(deltas) ** 2))
+        bestRel = int(np.argmax(relaxed))
+        if float(relaxed[bestRel]) > _DP_VALID_FLOOR:
+            D[t] = obsVal + float(relaxed[bestRel])
+            back[t] = rLo + bestRel
+            return
+    D[t], back[t] = obsVal - 2.0, -1
+
+
 def _solve4stateBarPhaseDp(
     obs: np.ndarray,
     tau50: np.ndarray,
@@ -229,7 +276,7 @@ def _solve4stateBarPhaseDp(
                     np.where(oldEma >= 3.5, 0.82 * oldEma + 0.18 * chosenCnt, chosenCnt),
                 )
         else:
-            D4[t, :] = obsClean[t] + pBonus[t, :] - 2.0
+            _fallbackRelaxedPredecessor4(D4, back4, float(obsClean[t]), pBonus[t, :], prevPhaseOrder, t, tau)
 
     tailTau = float(np.median(tauClean[-min(nDp, 10) :]))
     tailStart = max(0, nDp - max(10, int(round(1.6 * tailTau))))
@@ -267,7 +314,7 @@ def _solve1stateEllisDp(obs: np.ndarray, tau50: np.ndarray, tightness: float) ->
         if float(cands[relBest]) > _DP_VALID_FLOOR:
             D[t], back[t] = obsClean[t] + float(cands[relBest]), sLo + relBest
         else:
-            D[t], back[t] = obsClean[t] - 2.0, -1
+            _fallbackRelaxedPredecessor1(D, back, float(obsClean[t]), t, tau)
 
     tailTau = float(np.median(tauClean[-min(nDp, 10) :]))
     tailStart = max(0, nDp - max(10, int(round(1.6 * tailTau))))

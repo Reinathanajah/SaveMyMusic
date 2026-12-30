@@ -272,6 +272,15 @@ def _meterSplitPoints(
     return None
 
 
+def _scaleBase24Chunks(
+    startDiv: int, dur: int, measureDivs: int, timeSigNum: int, timeSigDen: int, isRest: bool, scale: int,
+) -> list[_DurationChunk]:
+    base = _decomposeWithMidpoint(
+        startDiv // scale, dur // scale, measureDivs // scale, timeSigNum, timeSigDen, isRest=isRest, divisions=24,
+    )
+    return [(cDivs * scale, cType, cDots, isTrip, tNorm) for cDivs, cType, cDots, isTrip, tNorm in base]
+
+
 def _decomposeWithMidpoint(
     startDiv: int,
     dur: int,
@@ -279,10 +288,15 @@ def _decomposeWithMidpoint(
     timeSigNum: int,
     timeSigDen: int,
     isRest: bool = False,
+    divisions: int = 24,
 ) -> list[_DurationChunk]:
-    """Decompose `(startDiv, dur)` respecting tuplet containment, non-4/4 midpoints, and exact conservation."""
+    """Decompose `(startDiv, dur)` respecting tuplet containment, non-4/4 midpoints, `divisions`, and exact conservation."""
     if dur <= 0:
         return []
+    if divisions > 24 and divisions % 24 == 0:
+        scale = divisions // 24
+        if startDiv % scale == 0 and dur % scale == 0 and measureDivs % scale == 0:
+            return _scaleBase24Chunks(startDiv, dur, measureDivs, timeSigNum, timeSigDen, isRest, scale)
     endDiv = startDiv + dur
     if (startDiv % 3 != 0) or (endDiv % 3 != 0) or (dur % 3 != 0):
         return _decomposeTupletContained(startDiv, endDiv, dur, measureDivs, timeSigNum, timeSigDen, isRest)
@@ -411,6 +425,7 @@ def _computeTupletMarks(
     plan: list[tuple],
     timeSigNum: int | None = None,
     timeSigDen: int | None = None,
+    divisions: int = 24,
 ) -> tuple[list[str | None], list[str | None], list[tuple[int, int]]]:
     """Assign valid `<tuplet type="start|stop"/>`, `normal_type`, and ratios; strip any orphan tuplet flags."""
     n = len(plan)
@@ -418,9 +433,15 @@ def _computeTupletMarks(
     normTypes: list[str | None] = [entry[6] for entry in plan]
     ratios: list[tuple[int, int]] = [(1, 1)] * n
     covered: list[bool] = [False] * n
+    scale = (divisions // 24) if (divisions > 24 and divisions % 24 == 0) else 1
+    workPlan = (
+        [(e[0], e[1] // scale, e[2] // scale, *e[3:]) for e in plan]
+        if (scale > 1 and all((e[1] % scale == 0 and e[2] % scale == 0) for e in plan))
+        else plan
+    )
     i = 0
     while i < n:
-        i = _tryMatchTupletAt(plan, i, marks, normTypes, ratios, covered, timeSigNum, timeSigDen) if plan[i][5] else i + 1
+        i = _tryMatchTupletAt(workPlan, i, marks, normTypes, ratios, covered, timeSigNum, timeSigDen) if workPlan[i][5] else i + 1
     for k in range(n):
         if plan[k][5] and not covered[k]:
             plan[k] = (*plan[k][:5], False, None, *plan[k][7:])

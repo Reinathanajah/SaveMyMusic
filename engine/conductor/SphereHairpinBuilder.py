@@ -15,7 +15,8 @@ from engine.conductor.SymbolicLexicon import syncMultibarDynamicTexts
 from engine.conductor.TempoWaveSmoother import _noteBarIndex, _smoothConnectedEnergyWave
 from engine.Schema import CandidateNoteGraph, HairpinEvent, InstrumentationPreset
 from engine.structure.BarGridSSOT import (
-    canonicalBarBeatRanges, canonicalBarBoundsFromGraph, canonicalMedianBeatsPerBar, canonicalSuddenBreakBeats,
+    canonicalBarBeatRanges, canonicalBarBoundsFromGraph, canonicalMeasureStartBeats,
+    canonicalMedianBeatsPerBar, canonicalSuddenBreakBeats, measureBeatToBeatIndex,
 )
 
 _MAX_VISIBLE_WEDGE_BEATS: int = 10
@@ -115,27 +116,25 @@ def _extractRawRamps(
 
 def _chooseGouldSplitBeat(
     cur: int, k1: int, sgn: int, idxs: list[int], printedChangeBeats: set[int], bpb: int, maxBeats: int,
+    barStartSet: set[int] | None = None,
 ) -> int:
-    lo = cur + 2
-    hi = min(k1 - 2, cur + maxBeats)
+    lo, hi = cur + 2, min(k1 - 2, cur + maxBeats)
     if hi < lo:
         return min(k1 - 1, cur + maxBeats)
     mono = [q for q in range(lo, hi + 1) if sgn * (idxs[q] - idxs[cur]) >= 0 and sgn * (idxs[k1] - idxs[q]) >= 0]
     cands = mono if mono else list(range(lo, hi + 1))
-    anchors = [q for q in cands if q in printedChangeBeats or (q % bpb == 0 and idxs[q] != idxs[cur])]
+    isBar = (lambda q: q in barStartSet) if barStartSet is not None else (lambda q: q % bpb == 0)
+    anchors = [q for q in cands if q in printedChangeBeats or (isBar(q) and idxs[q] != idxs[cur])]
     if anchors:
         return anchors[-1]
-    barlines = [q for q in cands if q % bpb == 0]
+    barlines = [q for q in cands if isBar(q)]
     return barlines[-1] if barlines else cands[len(cands) // 2]
 
 
 def _decomposeGouldLongRamps(
-    ramps: list[tuple[int, int, int, float, bool]],
-    idxs: list[int],
-    curveDb: np.ndarray,
-    printedChangeBeats: set[int],
-    bpb: int,
-    maxBeats: int = _MAX_VISIBLE_WEDGE_BEATS,
+    ramps: list[tuple[int, int, int, float, bool]], idxs: list[int], curveDb: np.ndarray,
+    printedChangeBeats: set[int], bpb: int, maxBeats: int = _MAX_VISIBLE_WEDGE_BEATS,
+    barStartSet: set[int] | None = None,
 ) -> list[tuple[int, int, int, float, bool]]:
     out: list[tuple[int, int, int, float, bool]] = []
     for k0, k1, sgn, dDb, endsP in ramps:
@@ -145,7 +144,7 @@ def _decomposeGouldLongRamps(
             continue
         cur = k0
         while (k1 - cur) > maxBeats:
-            cut = _chooseGouldSplitBeat(cur, k1, sgn, idxs, printedChangeBeats, bpb, maxBeats)
+            cut = _chooseGouldSplitBeat(cur, k1, sgn, idxs, printedChangeBeats, bpb, maxBeats, barStartSet)
             if cut <= cur:
                 break
             if sgn * (idxs[cut] - idxs[cur]) >= 0:
@@ -278,13 +277,8 @@ def _mergePlaAndPavaRamps(
 
 
 def _extractPlaRawRamps(
-    excCurveLDyn: np.ndarray,
-    hasNotes: np.ndarray | None,
-    idxs: list[int],
-    breakBeats: set[int],
-    printedChangeBeats: set[int],
-    bpb: int,
-    baroqueW: float = 0.0,
+    excCurveLDyn: np.ndarray, hasNotes: np.ndarray | None, idxs: list[int], breakBeats: set[int],
+    printedChangeBeats: set[int], bpb: int, baroqueW: float = 0.0, barStartSet: set[int] | None = None,
 ) -> list[tuple[int, int, int, float, bool]]:
     table = MUSESOUNDS_1NOTE_DBFS["hammered_plucked_poly"]
     levelDbs = np.array([table[lv] for lv in _MUSESOUNDS_DYN_ORDER], dtype=np.float64)
@@ -301,7 +295,7 @@ def _extractPlaRawRamps(
     plaSegs = solvePlane2HairpinPlaDp(shifted, act, levelDbs, breakBeats)
     pavaRamps = extractContinuousPavaRamps(shifted, act, breakBeats, minDeltaDb=minDelta, minSpan=2)
     merged = _mergePlaAndPavaRamps(plaSegs, pavaRamps, idxs, printedChangeBeats, minDeltaDb=minDelta)
-    return _decomposeGouldLongRamps(merged, idxs, shifted, printedChangeBeats, bpb)
+    return _decomposeGouldLongRamps(merged, idxs, shifted, printedChangeBeats, bpb, barStartSet=barStartSet)
 
 
 def _trimSilentRampEdges(
@@ -324,18 +318,22 @@ def _trimSilentRampEdges(
     return out
 
 
+def _barStartBeatsForIndices(
+    barIndices: list[int] | set[int], downbeatBeatIndices: list[int] | None, bpb: int, nBeats: int,
+) -> set[int]:
+    out: set[int] = set()
+    for mI in barIndices:
+        b = measureBeatToBeatIndex(mI + 1, 0, downbeatBeatIndices, bpb, nBeats)
+        if 0 < b < nBeats:
+            out.add(b)
+    return out
+
+
 def buildDualEntitySphereHairpins(
-    beatPlaybackDynamics: list[str],
-    beatSpans: list[tuple[float, float]],
-    smoothBeatRmsDb: np.ndarray,
-    printedBarDyns: list[str],
-    suddenBeats: set[int],
-    suddenBars: set[int],
-    beatsPerBar: int,
-    leadInstrumentId: str,
-    excCurveLDyn: np.ndarray | None = None,
-    hasNotes: np.ndarray | None = None,
-    softDnaSummary: object | None = None,
+    beatPlaybackDynamics: list[str], beatSpans: list[tuple[float, float]], smoothBeatRmsDb: np.ndarray,
+    printedBarDyns: list[str], suddenBeats: set[int], suddenBars: set[int], beatsPerBar: int,
+    leadInstrumentId: str, excCurveLDyn: np.ndarray | None = None, hasNotes: np.ndarray | None = None,
+    softDnaSummary: object | None = None, downbeatBeatIndices: list[int] | None = None,
 ) -> tuple[list[HairpinEvent], int, int, int]:
     """Dual-Entity 3-Law Gradual Hairpin Synthesizer (`Sphere_Print <= 10 beats` + `Sphere_Perform` hidden)."""
     nBeats = min(len(beatPlaybackDynamics), len(beatSpans), len(smoothBeatRmsDb))
@@ -347,19 +345,18 @@ def buildDualEntitySphereHairpins(
     eDb = np.asarray(smoothBeatRmsDb[:nBeats], dtype=np.float64)
     bpb = max(1, int(beatsPerBar))
     baroqueW = _baroqueDnaWeight(softDnaSummary)
-    dynBreakBeats = {m * bpb for m in suddenBars if 0 < m * bpb < nBeats}
+    barStartSet = set(canonicalMeasureStartBeats(nBeats, downbeatBeatIndices, bpb))
+    dynBreakBeats = _barStartBeatsForIndices(suddenBars, downbeatBeatIndices, bpb, nBeats)
     breakBeats = {b for b in suddenBeats if 0 < b < nBeats} | dynBreakBeats
-    printedChangeBeats = {
-        mI * bpb for mI in range(1, len(printedBarDyns))
-        if printedBarDyns[mI] != printedBarDyns[mI - 1] and 0 < mI * bpb < nBeats
-    }
+    chgBars = [mI for mI in range(1, len(printedBarDyns)) if printedBarDyns[mI] != printedBarDyns[mI - 1]]
+    printedChangeBeats = _barStartBeatsForIndices(chgBars, downbeatBeatIndices, bpb, nBeats)
     if excCurveLDyn is not None and len(excCurveLDyn) >= nBeats:
-        rawRamps = _extractPlaRawRamps(excCurveLDyn, hasNotes, idxs, breakBeats, printedChangeBeats, bpb, baroqueW=baroqueW)
+        rawRamps = _extractPlaRawRamps(excCurveLDyn, hasNotes, idxs, breakBeats, printedChangeBeats, bpb, baroqueW=baroqueW, barStartSet=barStartSet)
         curveRef = np.asarray(excCurveLDyn[:nBeats], dtype=np.float64)
     else:
         subSegments = _buildRampSubSegments(nBeats, breakBeats, printedChangeBeats)
         rawRamps = _decomposeGouldLongRamps(
-            _extractRawRamps(idxs, eDb, subSegments, printedChangeBeats), idxs, eDb, printedChangeBeats, bpb
+            _extractRawRamps(idxs, eDb, subSegments, printedChangeBeats), idxs, eDb, printedChangeBeats, bpb, barStartSet=barStartSet
         )
         curveRef = eDb
     rawRamps = _trimSilentRampEdges(rawRamps, hasNotes, printedChangeBeats)
@@ -386,8 +383,9 @@ def _extractPrintedBarDyns(
     barFirstAny: list[tuple[float, str] | None] = [None] * nBars
     validIds = {inst.id for inst in preset.instruments}
     isSingle = len(preset.instruments) == 1
+    dbs = graph.downbeatBeatIndices or None
     for n in graph.notes:
-        mI = max(0, min(nBars - 1, _noteBarIndex(n.onsetSec, graph.beatTimesSec, graph.tempoBpm, beatsPerBar) - 1))
+        mI = max(0, min(nBars - 1, _noteBarIndex(n.onsetSec, graph.beatTimesSec, graph.tempoBpm, beatsPerBar, dbs) - 1))
         if not validIds or n.instrumentId in validIds:
             _updateEarliestBarDyn(barFirstAny, mI, n.onsetSec, n.dynamic)
         if (isSingle or n.instrumentId == leadId) and n.voice <= 1:
@@ -465,7 +463,8 @@ def syncDualEntitySphereHairpins(
     )
     gcRep = dict(graph.globalControllerReport or {})
     suddenBeats, suddenBars = _extractSyncBreakpoints(gcRep, nBeats)
-    smoothBeatRmsDb = _smoothConnectedEnergyWave(rawBeatRmsDb, suddenBeats, suddenBars, beatsPerBar, 1.35)
+    dbs = graph.downbeatBeatIndices or None
+    smoothBeatRmsDb = _smoothConnectedEnergyWave(rawBeatRmsDb, suddenBeats, suddenBars, beatsPerBar, 1.35, downbeatBeatIndices=dbs)
     printedBarDyns = _extractPrintedBarDyns(graph, preset, leadId, max(1, len(barBounds)), beatsPerBar)
     breakBeats = canonicalSuddenBreakBeats(suddenBeats, suddenBars, barBeatRanges, nBeats, beatsPerBar)
     excCurveLDyn, _, hasNotes = computeDeconfoundedExcitationCurve(graph.notes, graph.pedals, beatSpans, smoothBeatRmsDb, breakBeats)
@@ -473,6 +472,7 @@ def syncDualEntitySphereHairpins(
         graph.beatPlaybackDynamics, beatSpans, smoothBeatRmsDb, printedBarDyns,
         suddenBeats, suddenBars, beatsPerBar, leadId,
         excCurveLDyn=excCurveLDyn, hasNotes=hasNotes, softDnaSummary=graph.softDnaSummary,
+        downbeatBeatIndices=dbs,
     )
     _updateSyncReportCounts(gcRep, nPrint, nPerf, nKnots)
     keptOther = [h for h in graph.hairpins if h.instrumentId != leadId and h.source not in ("sphere_print", "sphere_perform")]

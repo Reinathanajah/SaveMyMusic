@@ -28,8 +28,8 @@ $$
 
 - **Architectural Layer**: **Layer 3: Conductor & Engraving**
 - **Owned Tree Nodes**: `3` module(s) (`PopulisConsensus.py, RMSGainCalibrator.py, RmsEnvelopeMetrics.py`)
-- **Graphify Community Membership**: `Community 43`, `Community 128`, `Community 153`
-- **Live AST Footprint**: `54` Graphify symbol nodes, `487` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 43`, `Community 128`, `Community 139`
+- **Live AST Footprint**: `55` Graphify symbol nodes, `508` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -47,22 +47,23 @@ flowchart LR
   end
   subgraph Downstream["Downstream Dependencies"]
     DN_engine_Schema_py["Schema.py (32)"]
+    DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (16)"]
     DN_engine_conductor_TempoWaveSmoother_py["TempoWaveSmoother.py (12)"]
     DN_engine_coupled_ScoreMotifGraph_py["ScoreMotifGraph.py (9)"]
-    DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (6)"]
     DN_engine_ingress_FFmpegLoader_py["FFmpegLoader.py (5)"]
-    DN_engine_conductor_ExcitationCurve_py["ExcitationCurve.py (3)"]
+    DN_engine_conductor_ChordClusterSSOT_py["ChordClusterSSOT.py (3)"]
   end
   UP_engine_conductor_GlobalController_py --> OW_engine_conductor_PopulisConsensus_py
   UP_engine_coupled_UrtextTrackBuilder_py --> OW_engine_conductor_PopulisConsensus_py
   OW_engine_conductor_PopulisConsensus_py --> DN_engine_Schema_py
   OW_engine_conductor_PopulisConsensus_py --> DN_engine_coupled_ScoreMotifGraph_py
+  OW_engine_conductor_PopulisConsensus_py --> DN_engine_conductor_ChordClusterSSOT_py
   OW_engine_conductor_PopulisConsensus_py --> DN_engine_conductor_TempoWaveSmoother_py
+  OW_engine_conductor_PopulisConsensus_py --> DN_engine_structure_BarGridSSOT_py
   UP_engine_conductor_GlobalController_py --> OW_engine_conductor_RMSGainCalibrator_py
+  OW_engine_conductor_RMSGainCalibrator_py --> DN_engine_structure_BarGridSSOT_py
   OW_engine_conductor_RMSGainCalibrator_py --> DN_engine_conductor_TempoWaveSmoother_py
   OW_engine_conductor_RMSGainCalibrator_py --> DN_engine_Schema_py
-  OW_engine_conductor_RMSGainCalibrator_py --> DN_engine_conductor_ExcitationCurve_py
-  OW_engine_conductor_RMSGainCalibrator_py --> DN_engine_structure_BarGridSSOT_py
   OW_engine_conductor_RMSGainCalibrator_py --> DN_engine_ingress_FFmpegLoader_py
   OW_engine_conductor_RMSGainCalibrator_py --> OW_engine_conductor_RmsEnvelopeMetrics_py
   UP_engine_evaluation_AudioFlowPolarEvaluator_py --> OW_engine_conductor_RmsEnvelopeMetrics_py
@@ -84,10 +85,11 @@ flowchart LR
 | Dependency Module | Graphify Edges | Owning Wiki Page |
 |---|---:|---|
 | `engine/Schema.py` | `32` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
+| `engine/structure/BarGridSSOT.py` | `16` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/conductor/TempoWaveSmoother.py` | `12` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/coupled/ScoreMotifGraph.py` | `9` | [56-Next-Phase-Roadmap-3Way-Transkun-Bus](56-Next-Phase-Roadmap-3Way-Transkun-Bus.md) |
-| `engine/structure/BarGridSSOT.py` | `6` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/ingress/FFmpegLoader.py` | `5` | [06-FFmpeg-Audio-Ingress-And-Lead-In](06-FFmpeg-Audio-Ingress-And-Lead-In.md) |
+| `engine/conductor/ChordClusterSSOT.py` | `3` | [29-Voice-Slot-Cleaner-And-Chord-Collapsing](29-Voice-Slot-Cleaner-And-Chord-Collapsing.md) |
 | `engine/conductor/ExcitationCurve.py` | `3` | [33-Tempo-Wave-Smoother-And-Sphere-Hairpins](33-Tempo-Wave-Smoother-And-Sphere-Hairpins.md) |
 | `engine/conductor/RoutingPolicy.py` | `3` | [32-GlobalController-Routing-Policy](32-GlobalController-Routing-Policy.md) |
 | `engine/SchemaBase.py` | `2` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
@@ -104,13 +106,15 @@ flowchart LR
 | `tests/test_s07_taxonomy_motif_graph_populis.py` | `3` |
 | `tests/test_s09_5a_forensic_repairs.py` | `3` |
 | `tests/test_s09_5b_engraving_urtext_dynamics.py` | `3` |
+| `tests/test_w4d2_03_bargrid_structure_and_frontend.py` | `3` |
+| `tests/test_w4d_core_remediation.py` | `3` |
 
 ## Complete Module & Symbol Tree (Zero-Truncation AST)
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/conductor/PopulisConsensus.py` | `engine.conductor.PopulisConsensus` | `550` | `15` | `C43` | `240` | `2` | `1` | `0` / `26` |
-| `engine/conductor/RMSGainCalibrator.py` | `engine.conductor.RMSGainCalibrator` | `340` | `15` | `C128` | `133` | `0` | `0` | `1` / `12` |
+| `engine/conductor/PopulisConsensus.py` | `engine.conductor.PopulisConsensus` | `528` | `15` | `C43` | `246` | `2` | `1` | `0` / `26` |
+| `engine/conductor/RMSGainCalibrator.py` | `engine.conductor.RMSGainCalibrator` | `353` | `15` | `C128` | `148` | `0` | `0` | `1` / `13` |
 | `engine/conductor/RmsEnvelopeMetrics.py` | `engine.conductor.RmsEnvelopeMetrics` | `215` | `15` | `C128` | `114` | `0` | `1` | `1` / `9` |
 
 ### `engine/conductor/PopulisConsensus.py`
@@ -119,12 +123,12 @@ flowchart LR
 
 | Constant | Line | Value / Annotation |
 |---|---:|---|
-| `ONSET_CLUSTER_WINDOW_SEC` | `L14` | `0.032` |
-| `GRID_PRIORITY` | `L15` | `{'1/16': 0, '1/12': 1, '1/24': 2, '1/32': 3}` |
+| `ONSET_CLUSTER_WINDOW_SEC` | `L16` | `0.032` |
+| `GRID_PRIORITY` | `L17` | `{'1/16': 0, '1/12': 1, '1/24': 2, '1/32': 3}` |
 
 #### Classes & Complete Data Contracts
 
-##### `PopulisBarDescriptor(CamelModel)` (`L18`)
+##### `PopulisBarDescriptor(CamelModel)` (`L20`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -141,32 +145,32 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_validateNoteTimesFinite` | internal | `L31` | `6` | `(notes) -> None` | - |
-| `_clusterIndicesByOnset` | internal | `L39` | `4` | `(notes, indices, windowSec) -> list[list[int]]` | - |
-| `_clusterNotesForErgonomics` | internal | `L63` | `1` | `(work) -> list[list[int]]` | - |
-| `_resolveTwoStaffPair` | internal | `L67` | `7` | `(work) -> tuple[str, str] \| None` | - |
-| `_splitParallelOctaveRuns` | internal | `L79` | `15` | `(work, clusters, cTimes, lhId, rhId) -> int` | - |
-| `_applyOctaveRunSplit` | internal | `L115` | `11` | `(work, clusters, cTimes, i, j, lhId, rhId) -> int` | - |
-| `_repairIsolatedHandFlips` | internal | `L145` | `13` | `(work, clusters, i, j, dirs) -> int` | - |
-| `_smoothMonophonicScaleHandFlips` | internal | `L163` | `10` | `(work, clusters, cTimes) -> int` | - |
-| `_runPairErgonomics` | internal | `L191` | `6` | `(pairNotes, lhId, rhId) -> tuple[int, int]` | - |
-| `_enforceScalarRunErgonomics` | internal | `L201` | `12` | `(notes, isTwoHandPiano) -> tuple[list[NoteEvent], int, int]` | Generalized Populis Scalar-Run & Two-Hand Ergonomics Engine. |
-| `_inferGridFromDensity` | internal | `L221` | `14` | `(maxInstPerBeat, ioisSec, tempoBpm) -> GridLabel` | - |
-| `_barChromaAndInstGroups` | internal | `L250` | `3` | `(bNotes) -> tuple[np.ndarray, dict[str, list[NoteEvent]]]` | - |
-| `_textureSimilarity` | internal | `L264` | `3` | `(tA, tB) -> float` | - |
-| `_collectInstAttackIois` | internal | `L270` | `6` | `(byInst, windowSec) -> tuple[int, list[float]]` | - |
-| `_computeBarThematicFeatures` | internal | `L286` | `12` | `(bNotes, beatsPerBar, tempoBpm) -> tuple[np.ndarray, np.ndarray, np.ndarray, GridLabel, tupl...` | - |
-| `_motifCandidateBars` | internal | `L330` | `5` | `(mNum, barVecs, motifGraph) -> list[int]` | - |
-| `_scoreMotifCandidate` | internal | `L337` | `5` | `(cCur, tCur, cPrev, tPrev) -> float` | - |
-| `_findMotifAnchor` | internal | `L347` | `8` | `(mNum, barVecs, barChromas, barTexVecs, motifGraph) -> int \| None` | - |
-| `_clearInstBarStaccatoGlitches` | internal | `L364` | `14` | `(grp, workNotes) -> int` | - |
-| `_clearBarStaccatoGlitches` | internal | `L384` | `4` | `(bIdxs, workNotes) -> int` | Clear isolated rapid staccato glitches per instrument chord-atomically (B20). |
-| `_clearChainStaccatoGlitches` | internal | `L393` | `9` | `(ch, barNotesIdx, workNotes) -> int` | - |
-| `_propagateChainConsensus` | internal | `L407` | `13` | `(chains, barInferredGrid, barNotesIdx, descriptors, workNotes) -> tuple[dict[int, GridLabel]...` | - |
-| `_indexNotesByBarAndFeatures` | internal | `L441` | `8` | `(notes, nBars, beatTimesSec, tempoBpm, beatsPerBar) -> tuple[dict[int, list[int]], dict[int,...` | - |
-| `_adjacentBarSimilarity` | internal | `L476` | `3` | `(mNum, barChromas, barTexVecs, barInferredGrid) -> float` | - |
-| `_buildPopulisChainsAndDescriptors` | internal | `L490` | `9` | `(nBars, barVecs, barChromas, barTexVecs, barInferredGrid, barStats, suddenBars, graph) -> tu...` | - |
-| `_runPopulisNodeConsensus` | internal | `L526` | `11` | `(notes, nBars, beatTimesSec, tempoBpm, beatsPerBar, suddenBars, motifGraph) -> tuple[list[No...` | Populis Node: 16D thematic descriptors, chains, O(1) ScoreMotifGraph reprises, and consensus grids. |
+| `_validateNoteTimesFinite` | internal | `L33` | `6` | `(notes) -> None` | - |
+| `_clusterIndicesByOnset` | internal | `L41` | `2` | `(notes, indices, windowSec) -> list[list[int]]` | - |
+| `_clusterNotesForErgonomics` | internal | `L49` | `1` | `(work) -> list[list[int]]` | - |
+| `_resolveTwoStaffPair` | internal | `L53` | `7` | `(work) -> tuple[str, str] \| None` | - |
+| `_splitParallelOctaveRuns` | internal | `L65` | `15` | `(work, clusters, cTimes, lhId, rhId) -> int` | - |
+| `_applyOctaveRunSplit` | internal | `L101` | `11` | `(work, clusters, cTimes, i, j, lhId, rhId) -> int` | - |
+| `_repairIsolatedHandFlips` | internal | `L131` | `13` | `(work, clusters, i, j, dirs) -> int` | - |
+| `_smoothMonophonicScaleHandFlips` | internal | `L149` | `10` | `(work, clusters, cTimes) -> int` | - |
+| `_runPairErgonomics` | internal | `L177` | `6` | `(pairNotes, lhId, rhId) -> tuple[int, int]` | - |
+| `_enforceScalarRunErgonomics` | internal | `L187` | `12` | `(notes, isTwoHandPiano) -> tuple[list[NoteEvent], int, int]` | Generalized Populis Scalar-Run & Two-Hand Ergonomics Engine. |
+| `_inferGridFromDensity` | internal | `L207` | `14` | `(maxInstPerBeat, ioisSec, tempoBpm) -> GridLabel` | - |
+| `_barChromaAndInstGroups` | internal | `L236` | `3` | `(bNotes) -> tuple[np.ndarray, dict[str, list[NoteEvent]]]` | - |
+| `_textureSimilarity` | internal | `L250` | `3` | `(tA, tB) -> float` | - |
+| `_collectInstAttackIois` | internal | `L256` | `6` | `(byInst, windowSec) -> tuple[int, list[float]]` | - |
+| `_computeBarThematicFeatures` | internal | `L272` | `12` | `(bNotes, beatsPerBar, tempoBpm) -> tuple[np.ndarray, np.ndarray, np.ndarray, GridLabel, tupl...` | - |
+| `_motifCandidateBars` | internal | `L316` | `5` | `(mNum, barVecs, motifGraph) -> list[int]` | - |
+| `_scoreMotifCandidate` | internal | `L323` | `5` | `(cCur, tCur, cPrev, tPrev) -> float` | - |
+| `_findMotifAnchor` | internal | `L333` | `8` | `(mNum, barVecs, barChromas, barTexVecs, motifGraph) -> int \| None` | - |
+| `_clearInstBarStaccatoGlitches` | internal | `L350` | `14` | `(grp, workNotes) -> int` | - |
+| `_clearBarStaccatoGlitches` | internal | `L370` | `4` | `(bIdxs, workNotes) -> int` | Clear isolated rapid staccato glitches per instrument chord-atomically (B20). |
+| `_clearChainStaccatoGlitches` | internal | `L379` | `9` | `(ch, barNotesIdx, workNotes) -> int` | - |
+| `_propagateChainConsensus` | internal | `L393` | `13` | `(chains, barInferredGrid, barNotesIdx, descriptors, workNotes) -> tuple[dict[int, GridLabel]...` | - |
+| `_indexNotesByBarAndFeatures` | internal | `L427` | `8` | `(notes, nBars, beatTimesSec, tempoBpm, beatsPerBar, downbeatBeatIndices) -> tuple[dict[int,...` | - |
+| `_adjacentBarSimilarity` | internal | `L453` | `3` | `(mNum, barChromas, barTexVecs, barInferredGrid) -> float` | - |
+| `_buildPopulisChainsAndDescriptors` | internal | `L467` | `9` | `(nBars, barVecs, barChromas, barTexVecs, barInferredGrid, barStats, suddenBars, graph) -> tu...` | - |
+| `_runPopulisNodeConsensus` | internal | `L503` | `11` | `(notes, nBars, beatTimesSec, tempoBpm, beatsPerBar, suddenBars, motifGraph, downbeatBeatIndi...` | Populis Node: 16D thematic descriptors, chains, O(1) ScoreMotifGraph reprises, and consensus grids. |
 
 ### `engine/conductor/RMSGainCalibrator.py`
 
@@ -174,19 +178,20 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_buildAlignedBeatSpans` | internal | `L39` | `7` | `(graph, nBeats) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]` | - |
-| `_computeBlendedBeatRms` | internal | `L64` | `5` | `(aLive, bSyn, liveSpans, synSpans, beatsPerBar, sampleRate) -> tuple[np.ndarray, np.ndarray]` | - |
-| `_printedBarDynsFromNotes` | internal | `L88` | `10` | `(graph, beatsPerBar, nBars) -> list[str]` | - |
-| `_minCalibDwellBeats` | internal | `L111` | `2` | `(errVal) -> int` | - |
-| `_stepCalibratedBeatRank` | internal | `L115` | `15` | `(k, p1Idx, prevIdx, tgtDb, errVal, cShift, loB, hiB, isBreak, isSlowOrSparse, lastChgBeat, l...` | - |
-| `_resolveNeutralPass1Idx` | internal | `L149` | `5` | `(k, p1Lv, p1Dyns, p1Idx, prevIdx, loB, hiB, isBreak, lastChgBeat) -> int` | - |
-| `_resolveCalibratedBeatIdx` | internal | `L159` | `11` | `(k, p1Lv, p1Dyns, p1Idx, prevIdx, targetDb, errDb, cShift, isActive, loB, hiB, isBreak, isSp...` | - |
-| `_quantizeCalibratedLadder` | internal | `L180` | `7` | `(graph, targets, effErr, active, breakBeats, levelDbs, cShift, hysteresisDb, beatsPerBar, pr...` | - |
-| `_extractBreakBeatsFromReport` | internal | `L219` | `11` | `(gcRep, beatsPerBar, nBeats) -> tuple[set[int], list[int]]` | - |
-| `_smoothActiveError` | internal | `L230` | `4` | `(errDb, active, cuts, sigmaSmooth) -> np.ndarray` | Smooth active-beat error segments without bleeding 0.0 from adjacent silent beats. |
-| `_syncInstrumentDynamics` | internal | `L244` | `3` | `(byInst, newDyns) -> dict[str, list[str]]` | - |
-| `_computeHeadroomShiftDb` | internal | `L250` | `2` | `(actT, table) -> float` | - |
-| `calibrateBeatDynamicsClosedLoopRms` | **public** | `L256` | `14` | `(graph, liveAudio, synAudio, preset, sampleRate, damping, deadbandDb, hysteresisDb, sigmaSmo...` | Sprint 10 (`F25`) 1-Pass Deadband Closed-Loop Bar/Beat RMS Calibration against real MS4 WAV. |
+| `_buildAlignedBeatSpans` | internal | `L44` | `7` | `(graph, nBeats) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]` | - |
+| `_computeBlendedBeatRms` | internal | `L69` | `8` | `(aLive, bSyn, liveSpans, synSpans, beatsPerBar, sampleRate, downbeatBeatIndices) -> tuple[np...` | - |
+| `_printedBarDynsFromNotes` | internal | `L95` | `10` | `(graph, beatsPerBar, nBars) -> list[str]` | - |
+| `_minCalibDwellBeats` | internal | `L118` | `2` | `(errVal) -> int` | - |
+| `_stepCalibratedBeatRank` | internal | `L122` | `15` | `(k, p1Idx, prevIdx, tgtDb, errVal, cShift, loB, hiB, isBreak, isSlowOrSparse, lastChgBeat, l...` | - |
+| `_resolveNeutralPass1Idx` | internal | `L156` | `5` | `(k, p1Lv, p1Dyns, p1Idx, prevIdx, loB, hiB, isBreak, lastChgBeat) -> int` | - |
+| `_allowTightBreakOverride` | internal | `L166` | `4` | `(isBreak, isActive, errDb, hysteresisDb) -> bool` | - |
+| `_resolveCalibratedBeatIdx` | internal | `L171` | `14` | `(k, p1Lv, p1Dyns, p1Idx, prevIdx, targetDb, errDb, cShift, isActive, loB, hiB, isBreak, isSp...` | - |
+| `_quantizeCalibratedLadder` | internal | `L192` | `8` | `(graph, targets, effErr, active, breakBeats, levelDbs, cShift, hysteresisDb, beatsPerBar, pr...` | - |
+| `_extractBreakBeatsFromReport` | internal | `L232` | `12` | `(gcRep, beatsPerBar, nBeats, downbeatBeatIndices) -> tuple[set[int], list[int]]` | - |
+| `_smoothActiveError` | internal | `L242` | `4` | `(errDb, active, cuts, sigmaSmooth) -> np.ndarray` | Smooth active-beat error segments without bleeding 0.0 from adjacent silent beats. |
+| `_syncInstrumentDynamics` | internal | `L256` | `3` | `(byInst, newDyns) -> dict[str, list[str]]` | - |
+| `_computeHeadroomShiftDb` | internal | `L262` | `2` | `(actT, table) -> float` | - |
+| `calibrateBeatDynamicsClosedLoopRms` | **public** | `L268` | `15` | `(graph, liveAudio, synAudio, preset, sampleRate, damping, deadbandDb, hysteresisDb, sigmaSmo...` | Sprint 10 (`F25`) 1-Pass Deadband Closed-Loop Bar/Beat RMS Calibration against real MS4 WAV. |
 
 ### `engine/conductor/RmsEnvelopeMetrics.py`
 

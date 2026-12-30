@@ -18,8 +18,8 @@ $$
 
 - **Architectural Layer**: **Layer 4: Synthesis & Dual-Clock Bus**
 - **Owned Tree Nodes**: `1` module(s) (`SphereManifold.py`)
-- **Graphify Community Membership**: `Community 106`, `Community 112`, `Community 119`, `Community 134`
-- **Live AST Footprint**: `19` Graphify symbol nodes, `227` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 37`, `Community 106`, `Community 112`, `Community 119`
+- **Live AST Footprint**: `19` Graphify symbol nodes, `232` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -39,8 +39,8 @@ flowchart LR
   subgraph Downstream["Downstream Dependencies"]
     DN_engine_Schema_py["Schema.py (10)"]
     DN_engine_ingress_HallReverb_py["HallReverb.py (5)"]
+    DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (5)"]
     DN_engine_SchemaBase_py["SchemaBase.py (3)"]
-    DN_engine_structure_BarGridSSOT_py["BarGridSSOT.py (3)"]
   end
   UP_engine_conductor_GlobalController_py --> OW_engine_synthesis_SphereManifold_py
   UP_engine_export_MuseScoreAdapter_py --> OW_engine_synthesis_SphereManifold_py
@@ -49,8 +49,8 @@ flowchart LR
   UP_engine_PipelineRMSExport_py --> OW_engine_synthesis_SphereManifold_py
   UP_engine_spectral_GaussNewtonSolver_py --> OW_engine_synthesis_SphereManifold_py
   OW_engine_synthesis_SphereManifold_py --> DN_engine_Schema_py
-  OW_engine_synthesis_SphereManifold_py --> DN_engine_ingress_HallReverb_py
   OW_engine_synthesis_SphereManifold_py --> DN_engine_structure_BarGridSSOT_py
+  OW_engine_synthesis_SphereManifold_py --> DN_engine_ingress_HallReverb_py
   OW_engine_synthesis_SphereManifold_py --> DN_engine_SchemaBase_py
 ```
 
@@ -71,8 +71,8 @@ flowchart LR
 |---|---:|---|
 | `engine/Schema.py` | `10` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
 | `engine/ingress/HallReverb.py` | `5` | [07-Hall-Reverb-And-Concert-Tuning](07-Hall-Reverb-And-Concert-Tuning.md) |
+| `engine/structure/BarGridSSOT.py` | `5` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 | `engine/SchemaBase.py` | `3` | [05-Schema-And-CamelModel-IR](05-Schema-And-CamelModel-IR.md) |
-| `engine/structure/BarGridSSOT.py` | `3` | [17-Meter-Downbeat-And-Cadence-Allargando](17-Meter-Downbeat-And-Cadence-Allargando.md) |
 
 ### Verifying Test Suites (`tests/`)
 
@@ -81,6 +81,7 @@ flowchart LR
 | `tests/test_sphere_manifold_unit.py` | `27` |
 | `tests/test_global_controller_unit.py` | `3` |
 | `tests/test_musescore_adapter_unit.py` | `3` |
+| `tests/test_w4d_core_remediation.py` | `3` |
 | `tests/test_gauss_newton_unit.py` | `2` |
 | `tests/test_synthesis_lazy_exports.py` | `2` |
 
@@ -88,7 +89,7 @@ flowchart LR
 
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
-| `engine/synthesis/SphereManifold.py` | `engine.synthesis.SphereManifold` | `545` | `13` | `C112` | `227` | `6` | `3` | `1` / `14` |
+| `engine/synthesis/SphereManifold.py` | `engine.synthesis.SphereManifold` | `541` | `15` | `C112` | `232` | `6` | `3` | `1` / `14` |
 
 ### `engine/synthesis/SphereManifold.py`
 
@@ -159,15 +160,15 @@ flowchart LR
 | `_analyzeAudioSpectrum` | internal | `L104` | `5` | `(mono, sampleRate) -> tuple[float, float, float, float, float, bool]` | Vectorized active-frame 3-band spectral profile & active RMS (dBFS). |
 | `_compute3bandSpectralProfile` | internal | `L155` | `1` | `(audio, sampleRate) -> tuple[float, float, float, float]` | Compute energy-weighted 3-band spectral distribution (Low 55..250 Hz, Mid 250..2000 Hz, Treble 2000..10000 Hz) and spectral centroid of t... |
 | `_smoothTempoOutliersConservingTime` | internal | `L168` | `10` | `(rawBpms, fermataBeatSet, safeFb, dtMin, dtMax) -> list[float]` | Damp single-beat jitter spikes while conserving 3-beat cumulative duration. |
-| `_computeBeatTemposFromGrid` | internal | `L195` | `13` | `(beatTimesSec, fallbackBpm, fermataMeasures, beatsPerBar, durationSec, leadInSec) -> list[fl...` | Compute per-beat human playback tempos (`beatTemposBpm[k]`) from inter-beat durations `dt_k = t_{k+1} - t_k` with time-conserving outlier... |
-| `_extractBarRmsAndSpans` | internal | `L235` | `9` | `(graph, audio, sampleRate, nBars, beatsPerBar, tailDt) -> tuple[np.ndarray, list[tuple[float...` | Per-bar live audio RMS energy envelope (dB) and `(t0, t1)` time spans. |
-| `_indexNotesByBar` | internal | `L281` | `7` | `(notes, barTimeSpans, nBars) -> dict[int, list[NoteEvent]]` | Bucket notes into 1-based bar numbers in `O(N log M)` via `np.searchsorted`. |
-| `_barPitchSlope` | internal | `L299` | `5` | `(mNotes) -> float` | Order-invariant melodic pitch slope across distinct onset clusters (static chords -> 0.0). |
-| `_buildBarNodes` | internal | `L314` | `7` | `(nBars, beatsPerBar, beatBpms, refBpmGlobal, rmsDbArr, rmsP10, dynRangeDb, rmsMedDb, notesBy...` | Build per-bar `SphereBarNode` coordinates `(theta, phi, radius)` on `S^2 x R_+`. |
-| `_safeHallFloat` | internal | `L379` | `5` | `(data, key, default, lo, hi) -> float` | - |
-| `_resolveHallScalars` | internal | `L392` | `3` | `(hallProfile, graph) -> tuple[float, float, float]` | Extract finite bounded `(rt60Sec, wetDryRatio, hfDampingRatio)` with fallback defaults. |
-| `_buildVirtualAcousticMix` | internal | `L412` | `7` | `(audio, sampleRate, hallProfile, graph, referenceDryAudio) -> VirtualAcousticMixTarget` | Compute 3-band spectral tilt & calibrated Virtual Acoustic Mix Target for MuseScore 4.7.8. |
-| `buildSphereEmotionalManifold` | **public** | `L468` | `7` | `(graph, audio, sampleRate, hallProfile, referenceDryAudio) -> tuple[CandidateNoteGraph, Sphe...` | Construct the `S^2 x R_+` Sphere Emotional Manifold per bar & beat and derive: |
+| `_computeBeatTemposFromGrid` | internal | `L195` | `15` | `(beatTimesSec, fallbackBpm, fermataMeasures, beatsPerBar, durationSec, leadInSec, unitScale)...` | Compute per-beat quarter-note playback tempos (`beatTemposBpm[k]`) from inter-beat durations. |
+| `_extractBarRmsAndSpans` | internal | `L229` | `9` | `(graph, audio, sampleRate, nBars, beatsPerBar, tailDt) -> tuple[np.ndarray, list[tuple[float...` | Per-bar live audio RMS energy envelope (dB) and `(t0, t1)` time spans. |
+| `_indexNotesByBar` | internal | `L275` | `7` | `(notes, barTimeSpans, nBars) -> dict[int, list[NoteEvent]]` | Bucket notes into 1-based bar numbers in `O(N log M)` via `np.searchsorted`. |
+| `_barPitchSlope` | internal | `L293` | `5` | `(mNotes) -> float` | Order-invariant melodic pitch slope across distinct onset clusters (static chords -> 0.0). |
+| `_buildBarNodes` | internal | `L308` | `7` | `(nBars, beatsPerBar, beatBpms, refBpmGlobal, rmsDbArr, rmsP10, dynRangeDb, rmsMedDb, notesBy...` | Build per-bar `SphereBarNode` coordinates `(theta, phi, radius)` on `S^2 x R_+`. |
+| `_safeHallFloat` | internal | `L373` | `5` | `(data, key, default, lo, hi) -> float` | - |
+| `_resolveHallScalars` | internal | `L386` | `3` | `(hallProfile, graph) -> tuple[float, float, float]` | Extract finite bounded `(rt60Sec, wetDryRatio, hfDampingRatio)` with fallback defaults. |
+| `_buildVirtualAcousticMix` | internal | `L406` | `7` | `(audio, sampleRate, hallProfile, graph, referenceDryAudio) -> VirtualAcousticMixTarget` | Compute 3-band spectral tilt & calibrated Virtual Acoustic Mix Target for MuseScore 4.7.8. |
+| `buildSphereEmotionalManifold` | **public** | `L462` | `7` | `(graph, audio, sampleRate, hallProfile, referenceDryAudio) -> tuple[CandidateNoteGraph, Sphe...` | Construct the `S^2 x R_+` Sphere Emotional Manifold per bar & beat and derive: |
 
 ---
 

@@ -388,6 +388,25 @@ def _syncRemovedPosteriors(stateTensor: Any | None, removedKeys: list[tuple[int,
     stateTensor.posteriors = kept
 
 
+def _inferPreBeatFallbackSpb(notes: list[NoteEvent], defaultSpb: float) -> float:
+    """Protect Prestissimo pieces when sanitizing before beat sync without altering normal-tempo thresholds."""
+    if len(notes) < 8:
+        return defaultSpb
+    onsets = sorted(float(n.onsetSec) for n in notes)
+    clusters: list[float] = [onsets[0]]
+    for t in onsets[1:]:
+        if t - clusters[-1] > 0.025:
+            clusters.append(t)
+    if len(clusters) < 7:
+        return defaultSpb
+    iois = np.diff(np.asarray(clusters, dtype=np.float64))
+    valid = iois[(iois >= 0.04) & (iois <= 1.50)]
+    if valid.size < 6:
+        return defaultSpb
+    p50 = float(np.median(valid))
+    return min(defaultSpb, max(0.24, 4.0 * p50)) if p50 < 0.105 else defaultSpb
+
+
 def sanitizeAcousticBleedAndEchoes(
     graph: CandidateNoteGraph,
     audio: np.ndarray,
@@ -405,6 +424,8 @@ def sanitizeAcousticBleedAndEchoes(
 
     beatTimes = list(graph.beatTimesSec or ())
     fallbackSpb = 60.0 / max(20.0, float(graph.tempoBpm))
+    if not beatTimes:
+        fallbackSpb = _inferPreBeatFallbackSpb(origNotes, fallbackSpb)
     afterPass1, removedKeys, mergedCount = _mergeRefractoryAndFractureEchoes(
         origNotes, mono, int(sampleRate), list(graph.pedals or []), beatTimes, fallbackSpb,
     )

@@ -25,8 +25,8 @@ $$
 
 - **Architectural Layer**: **Layer 5B: Stage 3++ vEB DNA**
 - **Owned Tree Nodes**: `5` module(s) (`CorpusBuilder.py, CorpusCatalog.py, ExternalFetcher.py, ScoreParsers.py, ScorePartRouting.py`)
-- **Graphify Community Membership**: `Community 85`, `Community 86`, `Community 87`, `Community 111`, `Community 117`, `Community 127`, `Community 141`, `Community 187`
-- **Live AST Footprint**: `126` Graphify symbol nodes, `1208` incident edges, **`0` circular imports**
+- **Graphify Community Membership**: `Community 85`, `Community 86`, `Community 117`, `Community 127`, `Community 141`, `Community 182`
+- **Live AST Footprint**: `126` Graphify symbol nodes, `1211` incident edges, **`0` circular imports**
 
 ### Directed Graphify Dependency Lineage
 
@@ -128,6 +128,7 @@ flowchart LR
 | `tests/test_s09_urtext_dual_output.py` | `3` |
 | `tests/test_s14a_oracle_gap_and_transkun_fixes.py` | `3` |
 | `tests/test_s14b_rednote_and_belief_reinforcement.py` | `3` |
+| `tests/test_w4d_core_remediation.py` | `3` |
 | `tests/test_wave2_t2_t3_t5a_bugfixes.py` | `3` |
 | `tests/test_dna_part_b.py` | `2` |
 | `tests/test_dna_part_c.py` | `2` |
@@ -139,7 +140,7 @@ flowchart LR
 | Module Path | Import Path | LOC | Max CC | Community | Edges | Constants | Classes | Functions (Pub / Int) |
 |---|---|---:|---:|---|---:|---:|---:|---|
 | `engine/dna/CorpusBuilder.py` | `engine.dna.CorpusBuilder` | `549` | `10` | `C141` | `304` | `4` | `0` | `2` / `21` |
-| `engine/dna/CorpusCatalog.py` | `engine.dna.CorpusCatalog` | `337` | `12` | `C127` | `139` | `12` | `2` | `2` / `11` |
+| `engine/dna/CorpusCatalog.py` | `engine.dna.CorpusCatalog` | `347` | `12` | `C127` | `142` | `12` | `2` | `2` / `11` |
 | `engine/dna/ExternalFetcher.py` | `engine.dna.ExternalFetcher` | `538` | `12` | `C86` | `310` | `1` | `0` | `6` / `24` |
 | `engine/dna/ScoreParsers.py` | `engine.dna.ScoreParsers` | `529` | `14` | `C85` | `282` | `6` | `0` | `2` / `30` |
 | `engine/dna/ScorePartRouting.py` | `engine.dna.ScorePartRouting` | `374` | `13` | `C117` | `173` | `11` | `0` | `1` / `19` |
@@ -193,18 +194,18 @@ flowchart LR
 | `DEFAULT_SCALED_CORPUS_DIR` | `L17` | `DATA_DIR / 'external_corpus_scaled'` |
 | `DEFAULT_BLIND_BENCHMARK_DIR` | `L18` | `DATA_DIR / 'blind_benchmarks'` |
 | `HOLD_OUT_PATTERNS` | `L20` | `('etudes_op_25/11', 'etudes_op_25_11', 'winter_wind', 'winterwind', 'op25_11', 'op_25_11', 'op_25_no_11', 'mountain_king', 'peer_gynt', 'don_juan', 'donjuan', 'strauss_op_20', 'strauss_op20', 'bwv_1007', 'bwv1007', 'b...` |
-| `_HTTP_HEADERS` | `L58` | `{'User-Agent': 'SaveMyMusic-RealCorpusFetcher/1.0 (https://github.com/SaveMyMusic; academic-research)'}` |
-| `_ASAP_RAW` | `L59` | `'https://raw.githubusercontent.com/fosfrancesco/asap-dataset/master'` |
-| `_OPENSCORE_LIEDER_RAW` | `L60` | `'https://raw.githubusercontent.com/OpenScore/Lieder/main/scores'` |
-| `REAL_EXTERNAL_CORPUS_SPECS` | `L82` | `[ExternalScoreSpec(pieceId='bach_bwv_846_prelude', styleLabel='bach', composer='Bach', title='WTC Book 1 Prelude No. 1 in C major BWV 846', scoreUrl=f'{_ASAP_RAW}/Bach/Prelude/bwv_846/xml_score.musicxml', scoreExt='.m...` |
-| `BLIND_BENCHMARK_SPECS` | `L119` | `{'chopin_winter_wind': {'title': 'Chopin Etude Op. 25 No. 11 in A minor (Winter Wind)', 'preset': 'solo_piano', 'expected_style': 'chopin', 'score_url': f'{_ASAP_RAW}/Chopin/Etudes_op_25/11/xml_score.musicxml', 'score...` |
-| `SCALED_LIVE_AUDIO_MAP` | `L140` | `{'bach/prelude/bwv_846': 'File:JS Bach - Well Tempered Clavier - Prelude in Fugue No.1 in C major.ogg', 'bach/prelude/bwv_847': 'File:Kimiko Ishizaka - Bach - Well-Tempered Clavier, Book 1 - 03 Prelude No. 2 in C mino...` |
-| `_EXTRA_HOLDOUT_REGEXES` | `L206` | `(re.compile('(?<![a-z0-9])(?:etudes?\|chopin)(?:\\s+op(?:us)?)?\\s+25(?:\\s+no)?\\s+11(?![0-9])'), re.compile('(?<![a-z0-9])op(?:us)?\\s+25(?:\\s+no)?\\s+11(?![0-9])'), re.compile('(?<![a-z0-9])grieg(?:\\s+[a-z0-9]+){...` |
-| `_HOLD_OUT_NORM_REGEXES` | `L215` | `(*tuple((_compileHoldoutRegex(pat) for pat in HOLD_OUT_PATTERNS)), *_EXTRA_HOLDOUT_REGEXES)` |
+| `_HTTP_HEADERS` | `L67` | `{'User-Agent': 'SaveMyMusic-RealCorpusFetcher/1.0 (https://github.com/SaveMyMusic; academic-research)'}` |
+| `_ASAP_RAW` | `L68` | `'https://raw.githubusercontent.com/fosfrancesco/asap-dataset/master'` |
+| `_OPENSCORE_LIEDER_RAW` | `L69` | `'https://raw.githubusercontent.com/OpenScore/Lieder/main/scores'` |
+| `REAL_EXTERNAL_CORPUS_SPECS` | `L91` | `[ExternalScoreSpec(pieceId='bach_bwv_846_prelude', styleLabel='bach', composer='Bach', title='WTC Book 1 Prelude No. 1 in C major BWV 846', scoreUrl=f'{_ASAP_RAW}/Bach/Prelude/bwv_846/xml_score.musicxml', scoreExt='.m...` |
+| `BLIND_BENCHMARK_SPECS` | `L126` | `{'chopin_winter_wind': {'title': 'Chopin Etude Op. 25 No. 11 in A minor (Winter Wind)', 'preset': 'solo_piano', 'expected_style': 'chopin', 'score_url': f'{_ASAP_RAW}/Chopin/Etudes_op_25/11/xml_score.musicxml', 'score...` |
+| `SCALED_LIVE_AUDIO_MAP` | `L147` | `{'bach/prelude/bwv_846': 'File:JS Bach - Well Tempered Clavier - Prelude in Fugue No.1 in C major.ogg', 'bach/prelude/bwv_847': 'File:Kimiko Ishizaka - Bach - Well-Tempered Clavier, Book 1 - 03 Prelude No. 2 in C mino...` |
+| `_EXTRA_HOLDOUT_REGEXES` | `L212` | `(re.compile('(?<![a-z0-9])(?:etudes?\|chopin)(?:\\s+op(?:us)?)?\\s+25(?:\\s+no)?\\s+11(?![0-9])'), re.compile('(?<![a-z0-9])op(?:us)?\\s+25(?:\\s+no)?\\s+11(?![0-9])'), re.compile('(?<![a-z0-9])grieg(?:\\s+[a-z0-9]+){...` |
+| `_HOLD_OUT_NORM_REGEXES` | `L225` | `(*tuple((_compileHoldoutRegex(pat) for pat in HOLD_OUT_PATTERNS)), *_EXTRA_HOLDOUT_REGEXES)` |
 
 #### Classes & Complete Data Contracts
 
-##### `ExternalScoreSpec(CamelModel)` (`L63`)
+##### `ExternalScoreSpec(CamelModel)` (`L72`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -217,7 +218,7 @@ flowchart LR
 | `liveAudioWikiTitle` | `str \| None` | `None` |
 | `asapPerfMidiUrl` | `str \| None` | `None` |
 
-##### `DownloadedExternalItem(CamelModel)` (`L74`)
+##### `DownloadedExternalItem(CamelModel)` (`L83`)
 
 | Field | Type | Default |
 |---|---|---|
@@ -231,19 +232,19 @@ flowchart LR
 
 | Function | Visibility | Line | CC | Signature | Summary |
 |---|---|---:|---:|---|---|
-| `_foldAccents` | internal | `L179` | `3` | `(raw) -> str` | - |
-| `_normalizeHoldoutText` | internal | `L184` | `3` | `(raw) -> str` | Iteratively URL-unquote (max 5 passes), NFKD-fold, split CamelCase & letter-digit boundaries, and normalize spaces. |
-| `_compileHoldoutRegex` | internal | `L200` | `3` | `(pattern) -> re.Pattern[str]` | - |
-| `isHeldOutPath` | **public** | `L221` | `2` | `(pathOrUrl) -> bool` | - |
-| `_sha256File` | internal | `L226` | `2` | `(path) -> str` | - |
-| `_filterDictRows` | internal | `L234` | `3` | `(items) -> list[dict[str, Any]]` | - |
-| `_loadManifestRecords` | internal | `L238` | `10` | `(manifestPath) -> list[dict[str, Any]]` | - |
-| `_collectBlockedHashes` | internal | `L256` | `12` | `(holdoutHashes, holdoutAudioDirs) -> set[str]` | - |
-| `verifyDatasetHoldoutFirewall` | **public** | `L274` | `11` | `(datasetManifestPath, holdoutHashes, holdoutAudioDirs) -> dict[str, int]` | Fail-loud holdout firewall verifying normalized work keys/paths AND audio SHA-256 digests. |
-| `_slugifyPieceId` | internal | `L300` | `2` | `(raw) -> str` | - |
-| `_mapAsapComposerToStyle` | internal | `L305` | `5` | `(composer, scoreRel) -> str` | - |
-| `_mapOpenscoreComposerToStyle` | internal | `L320` | `10` | `(folder) -> str \| None` | - |
-| `_matchScaledLiveAudio` | internal | `L335` | `3` | `(scoreRel) -> str \| None` | - |
+| `_foldAccents` | internal | `L185` | `3` | `(raw) -> str` | - |
+| `_normalizeHoldoutText` | internal | `L190` | `3` | `(raw) -> str` | Iteratively URL-unquote (max 5 passes), NFKD-fold, split CamelCase & letter-digit boundaries, and normalize spaces. |
+| `_compileHoldoutRegex` | internal | `L206` | `3` | `(pattern) -> re.Pattern[str]` | - |
+| `isHeldOutPath` | **public** | `L231` | `2` | `(pathOrUrl) -> bool` | - |
+| `_sha256File` | internal | `L236` | `2` | `(path) -> str` | - |
+| `_filterDictRows` | internal | `L244` | `3` | `(items) -> list[dict[str, Any]]` | - |
+| `_loadManifestRecords` | internal | `L248` | `10` | `(manifestPath) -> list[dict[str, Any]]` | - |
+| `_collectBlockedHashes` | internal | `L266` | `12` | `(holdoutHashes, holdoutAudioDirs) -> set[str]` | - |
+| `verifyDatasetHoldoutFirewall` | **public** | `L284` | `11` | `(datasetManifestPath, holdoutHashes, holdoutAudioDirs) -> dict[str, int]` | Fail-loud holdout firewall verifying normalized work keys/paths AND audio SHA-256 digests. |
+| `_slugifyPieceId` | internal | `L310` | `2` | `(raw) -> str` | - |
+| `_mapAsapComposerToStyle` | internal | `L315` | `5` | `(composer, scoreRel) -> str` | - |
+| `_mapOpenscoreComposerToStyle` | internal | `L330` | `10` | `(folder) -> str \| None` | - |
+| `_matchScaledLiveAudio` | internal | `L345` | `3` | `(scoreRel) -> str \| None` | - |
 
 ### `engine/dna/ExternalFetcher.py`
 

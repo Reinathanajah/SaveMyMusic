@@ -99,10 +99,7 @@ def _bestPhaseForMeter(combined: np.ndarray, m: int, regimeBoundaryBeats: list[i
 
 
 def _buildPerRegimeDownbeats(
-    combined: np.ndarray,
-    bestMeter: int,
-    bestPhase: int,
-    regimeBoundaryBeats: list[int],
+    combined: np.ndarray, bestMeter: int, bestPhase: int, regimeBoundaryBeats: list[int],
 ) -> list[int]:
     nBeats = len(combined)
     validRbs = sorted({int(rb) for rb in regimeBoundaryBeats if 0 < int(rb) < nBeats})
@@ -153,20 +150,21 @@ def _subBeatTripleRatio(beatTimes: list[float], bassClean: np.ndarray, fpsInt: i
 
 
 def _meterPeriodBic(combined: np.ndarray, m: int, regimeBoundaryBeats: list[int]) -> float:
+    """Shared-profile phase-aligned Rissanen MDL / Schwarz BIC."""
     nBeats = len(combined)
     validRbs = sorted({int(rb) for rb in regimeBoundaryBeats if m <= int(rb) < nBeats - m + 1})
-    rss = 0.0
-    kParams = 0
-    for a, b in zip([0] + validRbs, validRbs + [nBeats]):
-        seg = combined[a:b]
-        for r in range(m):
-            vals = seg[r::m]
+    segs = [combined[a:b] for a, b in zip([0] + validRbs, validRbs + [nBeats]) if (b - a) > 0]
+    buckets: list[list[np.ndarray]] = [[] for _ in range(m)]
+    for seg in segs:
+        segC = seg - float(np.mean(seg))
+        bestP = max(range(m), key=lambda p: float(np.mean(segC[p::m])) if len(segC[p::m]) > 0 else -1e9)
+        for offset in range(m):
+            vals = segC[((bestP + offset) % m)::m]
             if len(vals) > 0:
-                kParams += 1
-            if len(vals) > 1:
-                diff = vals - float(np.mean(vals))
-                rss += float(np.dot(diff, diff))
-    return float(nBeats) * math.log(max(rss / float(max(1, nBeats)), 1e-4)) + float(kParams) * math.log(float(max(2, nBeats)))
+                buckets[offset].append(vals)
+    rss = sum(float(np.dot(d, d)) for parts in buckets if parts for p in (np.concatenate(parts),) for d in (p - float(np.mean(p)),))
+    phasePen = float(max(0, len(segs) - 1)) * math.log(float(max(2, m)))
+    return float(nBeats) * math.log(max(rss / float(max(1, nBeats)), 1e-4)) + float(m) * math.log(float(max(2, nBeats))) + phasePen
 
 
 def _mapPeriodToMeter(bestM: int, tripleRatio: float) -> tuple[int, int, int]:
@@ -443,8 +441,7 @@ def _extendTempoCurveEnd(smoothBpms: np.ndarray, m: int, direction: int, regimeB
 
 def _buildCurveEvent(
     smoothBpms: np.ndarray, barStarts: list[float], startM: int, endM: int,
-    direction: int, timeSigNum: int, unitScale: float,
-    rawBarBpms: np.ndarray | None = None,
+    direction: int, quartersPerBar: float, rawBarBpms: np.ndarray | None = None,
 ) -> TempoCurveEvent | None:
     if startM + 3 > endM or not _isLinearMonotonicCurve(smoothBpms[startM:endM], direction):
         return None
@@ -456,23 +453,19 @@ def _buildCurveEvent(
     if direction * (eBpm - sBpm) <= 0.0 or direction * (eBpm - sBpm) / max(20.0, sBpm) < 0.10:
         return None
     nMeasures, t0 = len(smoothBpms), barStarts[startM]
-    t1 = barStarts[endM] if endM < nMeasures else (barStarts[nMeasures - 1] + (60.0 * timeSigNum * unitScale / max(30.0, eBpm)))
+    t1 = barStarts[endM] if endM < nMeasures else (barStarts[nMeasures - 1] + (60.0 * quartersPerBar / max(30.0, eBpm)))
     return TempoCurveEvent(
         label="accel." if direction > 0 else "rit.",
         startSec=round(t0, 4), endSec=round(max(t0 + 0.5, t1), 4), startBpm=sBpm, endBpm=eBpm,
     )
 
 
-def _skipRawOppositeCurveStart(
-    rawBarBpms: np.ndarray | None, startM: int, endM: int, direction: int,
-) -> int:
+def _skipRawOppositeCurveStart(rawBarBpms: np.ndarray | None, startM: int, endM: int, direction: int) -> int:
     """Never open an `accel.`/`rit.` on a bar whose raw unsmoothed tempo moves strongly opposite."""
     if rawBarBpms is None or startM <= 0 or startM + 3 >= endM or startM >= len(rawBarBpms):
         return startM
     prevRaw, curRaw = float(rawBarBpms[startM - 1]), float(rawBarBpms[startM])
-    if direction * (curRaw - prevRaw) < -0.07 * max(20.0, prevRaw):
-        return startM + 1
-    return startM
+    return startM + 1 if direction * (curRaw - prevRaw) < -0.07 * max(20.0, prevRaw) else startM
 
 
 def _detectTempoCurves(
@@ -483,7 +476,7 @@ def _detectTempoCurves(
     nMeasures, curves = len(smoothBpms), []
     changeDir = _tempoChangeDirectionByBar(tempoChanges)
     hasBar1Opening = any(tc.measureNumber == 1 for tc in (tempoChanges or ()))
-    unitScale = 4.0 / float(max(1, int(timeSigDen)))
+    quartersPerBar = float(timeSigNum) * (4.0 / float(max(1, int(timeSigDen))))
     m = 0
     while m + 4 <= nMeasures:
         if any(rb in range(m + 1, m + 4) for rb in regimeBarSet):
@@ -497,7 +490,7 @@ def _detectTempoCurves(
         endM = _extendTempoCurveEnd(smoothBpms, m, direction, regimeBarSet)
         startM = m + int(direction * changeDir.get(m, 0) < 0 or (m == 0 and direction < 0 and hasBar1Opening))
         startM = _skipRawOppositeCurveStart(rawBarBpms, startM, endM, direction)
-        evt = _buildCurveEvent(smoothBpms, barStarts, startM, endM, direction, timeSigNum, unitScale, rawBarBpms=rawBarBpms)
+        evt = _buildCurveEvent(smoothBpms, barStarts, startM, endM, direction, quartersPerBar, rawBarBpms=rawBarBpms)
         if evt is not None:
             curves.append(evt)
             m = endM

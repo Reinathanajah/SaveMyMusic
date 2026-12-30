@@ -277,9 +277,14 @@ def _buildTempoGrid(
     fps: int,
     nBins: int = 92,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Build strictly increasing BPM bins with deduplicated integer lags (0 lag collisions)."""
-    rawBpms = np.geomspace(bpmMin, bpmMax, nBins)
+    """Build strictly increasing BPM bins with deduplicated integer lags (preserves <=220 BPM resolution)."""
+    baseMax = min(float(bpmMax), 220.0)
+    rawBpms = np.geomspace(bpmMin, max(float(bpmMin) + 1.0, baseMax), nBins)
     rawLags = np.rint(float(fps) * 60.0 / rawBpms).astype(int)
+    if float(bpmMax) > 220.0:
+        hiLo = max(2, int(math.floor(float(fps) * 60.0 / float(bpmMax))))
+        hiHi = max(hiLo, int(round(float(fps) * 60.0 / baseMax)))
+        rawLags = np.concatenate((rawLags, np.arange(hiLo, hiHi, dtype=int)))
     uniqueLags = np.unique(rawLags[rawLags >= 2])[::-1]
     if uniqueLags.size == 0:
         return rawBpms, np.maximum(1, rawLags)
