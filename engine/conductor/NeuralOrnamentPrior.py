@@ -91,7 +91,9 @@ def _barDensityArrays(
     bIdx = np.clip(np.searchsorted(ends, onsets, side="right"), 0, len(bounds) - 1)
     counts = np.bincount(bIdx, minlength=len(bounds)).astype(np.float64)
     medSpb = float(np.median(spbs)) if spbs.size else 0.5
-    barDens = counts / np.maximum(1.0, barDurs / max(0.15, medSpb))
+    sumSpb = np.bincount(bIdx, weights=spbs, minlength=len(bounds)).astype(np.float64)
+    barSpb = np.where(counts > 0.0, sumSpb / np.maximum(1.0, counts), medSpb)
+    barDens = counts / np.maximum(1.0, barDurs / np.maximum(0.15, barSpb))
     pos = barDens[counts > 0]
     medDens = float(np.median(pos)) if pos.size else 2.0
     densAtStage = barDens[bIdx]

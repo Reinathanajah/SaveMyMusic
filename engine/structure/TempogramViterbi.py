@@ -117,11 +117,11 @@ def _refineHalvedAsymmetricBassPrior(
     halfTarget = 0.5 * medBassIoi
     quarterTarget = 0.25 * medBassIoi
     allMedIoi = float(np.median(allIois))
-    if medBBpm < 80.0 and abs(allMedIoi - quarterTarget) <= 0.16 * quarterTarget:
+    halfBassFrac = float(np.mean(np.abs(validB - halfTarget) <= 0.16 * halfTarget))
+    if medBBpm < 80.0 and abs(allMedIoi - quarterTarget) <= 0.16 * quarterTarget and halfBassFrac >= 0.20:
         return 2.0 * medBBpm
     if abs(allMedIoi - halfTarget) > 0.15 * halfTarget:
         return medBBpm
-    halfBassFrac = float(np.mean(np.abs(validB - halfTarget) <= 0.16 * halfTarget))
     if halfBassFrac >= 0.22:
         return 2.0 * medBBpm
     q25, q75 = np.percentile(validB, [25.0, 75.0])

@@ -328,7 +328,7 @@ def transcribePianoPhysicsMultiview(
         rawProf = HallAcousticProfile(rt60Sec=min(4.5, max(0.15, float(hallRt60Sec))))
         yDerev = applyCausalHallDereverb(yWork, rawProf, sampleRate=sampleRate)
         if stateTensor is not None:
-            setattr(stateTensor, "dereverbedProfile", rawProf.model_copy(update={"alreadyDereverbedFraction": computeDereverbAlphaSub(rawProf)}))
+            stateTensor.dereverbedProfile = rawProf.model_copy(update={"alreadyDereverbedFraction": computeDereverbAlphaSub(rawProf)})
         notesV3St, _ = transcribePianoRawTranskun(audio=yDerev, sampleRate=sampleRate, device=device, adapterPath=adapterPath, timeScale=ratio)
         views[3] = _rescaleViewNotes(notesV3St, 1.0 / ratio)
     return views, pedalsV1

@@ -7,7 +7,7 @@ from pydantic import Field
 
 from engine.ingress.HallReverb import HallAcousticProfile
 from engine.Schema import CamelModel, CandidateNoteGraph, FrozenCamelModel, NoteEvent
-from engine.structure.BarGridSSOT import resolveBeatStepForMeter
+from engine.structure.BarGridSSOT import beatsPerBarForMeter, resolveBeatStepForMeter
 
 _PIANO_REF_BANDS: tuple[float, float, float] = (0.34, 0.54, 0.12)
 _DEFAULT_CENTROID_HZ: float = 1200.0
@@ -193,35 +193,29 @@ def _smoothTempoOutliersConservingTime(
 
 
 def _computeBeatTemposFromGrid(
-    beatTimesSec: list[float],
-    fallbackBpm: float,
-    fermataMeasures: set[int],
-    beatsPerBar: int,
-    durationSec: float = 0.0,
-    leadInSec: float = 0.0,
+    beatTimesSec: list[float], fallbackBpm: float, fermataMeasures: set[int], beatsPerBar: int,
+    durationSec: float = 0.0, leadInSec: float = 0.0, unitScale: float = 1.0,
 ) -> list[float]:
-    """
-    Compute per-beat human playback tempos (`beatTemposBpm[k]`) from inter-beat durations
-    `dt_k = t_{k+1} - t_k` with time-conserving outlier damping and synthetic multi-bar
-    expansion when `len(beatTimesSec) < 2`.
-    """
+    """Compute per-beat quarter-note playback tempos (`beatTemposBpm[k]`) from inter-beat durations."""
     safeFb = float(np.clip(fallbackBpm if math.isfinite(fallbackBpm) else 120.0, _MIN_BPM, _MAX_BPM))
+    safeScale = float(unitScale) if (math.isfinite(float(unitScale)) and float(unitScale) > 0.0) else 1.0
     n = len(beatTimesSec)
     if n < 2:
         effDur = max(0.0, float(durationSec) - max(0.0, float(leadInSec)))
-        estBeats = max(1, int(round(effDur / (60.0 / safeFb)))) if effDur > 0.0 else 1
+        estBeats = max(1, int(round(effDur / ((60.0 * safeScale) / safeFb)))) if effDur > 0.0 else 1
         return [round(safeFb, 2)] * estBeats
 
     fermataBeatSet = {
         fmM * beatsPerBar - 1 for fmM in fermataMeasures if 0 <= fmM * beatsPerBar - 1 < n
     }
     dtMin, dtMax = 60.0 / _MAX_BPM, 60.0 / _MIN_BPM
+    rawDtMin, rawDtMax = dtMin * safeScale, dtMax * safeScale
     rawBpms: list[float] = []
     for k in range(n - 1):
         dt = float(beatTimesSec[k + 1]) - float(beatTimesSec[k])
         if not math.isfinite(dt):
             raise ValueError(f"Non-finite beat interval at beat {k}: dt={dt!r}")
-        rawBpms.append(float(np.clip(60.0 / max(dtMin, min(dtMax, dt)), _MIN_BPM, _MAX_BPM)))
+        rawBpms.append(float(np.clip((60.0 * safeScale) / max(rawDtMin, min(rawDtMax, dt)), _MIN_BPM, _MAX_BPM)))
     if (n - 2) in fermataBeatSet:
         nonFerm = [b for idx, b in enumerate(rawBpms) if idx not in fermataBeatSet]
         rawBpms.append(_harmonicMeanBpm(nonFerm, safeFb))
@@ -487,6 +481,7 @@ def buildSphereEmotionalManifold(
     den = max(1, int(graph.timeSigDen))
     bts = graph.beatTimesSec
     beatsPerBar = max(1, int(round(resolveBeatStepForMeter(max(1, int(graph.timeSigNum)), den, bts, 60.0 / max(_MIN_BPM, float(graph.tempoBpm)), None))))
+    unitScale = beatsPerBarForMeter(max(1, int(graph.timeSigNum)), den) / float(beatsPerBar)
     fermataMeasures = {fm.measureNumber for fm in graph.formMarkers if fm.markerType == "fermata"}
 
     beatBpms = _computeBeatTemposFromGrid(
@@ -496,6 +491,7 @@ def buildSphereEmotionalManifold(
         beatsPerBar=beatsPerBar,
         durationSec=graph.durationSec,
         leadInSec=graph.leadInSec,
+        unitScale=unitScale,
     )
     nBeats = len(beatBpms)
     nBars = max(1, int(math.ceil(nBeats / float(beatsPerBar))))

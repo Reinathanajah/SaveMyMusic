@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import defaultdict, deque
 from collections.abc import Iterator
 from contextlib import contextmanager
 import logging
@@ -19,25 +20,15 @@ from engine.conductor.OrnamentPromoter import promoteHigherOrderOrnaments
 from engine.conductor.RhythmQuantizer import quantizeGraphDp
 from engine.conductor.SymbolicLexicon import applySymbolicLexiconWave10a
 from engine.Config import EngineConfig, loadPreset
-from engine.coupled.DampedBeliefReinforcement import runTrackABarNodeBeliefPropagation
 from engine.coupled.ScoreMotifGraph import _noteWeight, buildScoreMotifGraph, buildScoreMotifGraphFromArrays
 from engine.coupled.StateTensor import SINGLE_WRITER_OWNERS, BeatClockLedger, StateTensor, T5FusionSummary
-from engine.dna.BarNodeMatrix import buildBarNodeMatrix
+from engine.dna.BarNodeMatrix import buildBarNodeMatrix, runTrackABarNodeBeliefPropagation
 from engine.ingress.CodecProfile import _CODEC_CURVE_PARAMS, resolveEffectiveCodecProfile
 from engine.ingress.FFmpegLoader import decodeAudio
 from engine.ingress.HallReverb import estimateHallAcoustics
-from engine.PipelineFrontend import (
-    computeRoutingPlan,
-    ensureCalibrationTemplates,
-    runDnaBridgeStage,
-    runFrontendStage,
-)
+from engine.PipelineFrontend import computeRoutingPlan, ensureCalibrationTemplates, runDnaBridgeStage, runFrontendStage
 from engine.PipelineRefinement import runEigenAndDnaJudgeStage
-from engine.PipelineRMSExport import (
-    assembleRecoveryResult,
-    exportOptionalHeatmap,
-    finalizeAndExportDualTracks,
-)
+from engine.PipelineRMSExport import assembleRecoveryResult, exportOptionalHeatmap, finalizeAndExportDualTracks
 from engine.ropetree.HybridRefiner import runHybridRopetreeDnaLoop
 from engine.ropetree.OrchestrationPrior import OrchestrationPrior
 from engine.Schema import CandidateNoteGraph, RecoveryResult, StructureMap
@@ -382,13 +373,19 @@ def _refreshPostRefinementArtifacts(
 def _patchScopedBarHands(
     notes: list[Any], reSplit: list[Any], barBounds: tuple[tuple[int, float, float], ...], activeBars: set[int],
 ) -> list[Any]:
-    newHand = {(round(n.onsetSec, 4), n.midiPitch, n.velocity): n.instrumentId for n in reSplit}
+    handQueues: dict[tuple[float, int, int], deque[str]] = defaultdict(deque)
+    for n in reSplit:
+        handQueues[(round(n.onsetSec, 4), n.midiPitch, n.velocity)].append(n.instrumentId)
     starts = np.fromiter((b[1] for b in barBounds), dtype=np.float64, count=len(barBounds))
     out = []
     for n in notes:
+        q = handQueues.get((round(n.onsetSec, 4), n.midiPitch, n.velocity))
+        tgt = q.popleft() if q else None
         mNum = barBounds[max(0, min(len(barBounds) - 1, int(np.searchsorted(starts, n.onsetSec + 1e-4, side="right")) - 1))][0]
-        tgt = newHand.get((round(n.onsetSec, 4), n.midiPitch, n.velocity)) if (mNum in activeBars and n.ornamentId is None and not n.isAdvisoryRedNote) else None
-        out.append(n.model_copy(update={"instrumentId": tgt, "voice": 1}) if (tgt is not None and tgt != n.instrumentId) else n)
+        if tgt is not None and mNum in activeBars and n.ornamentId is None and not n.isAdvisoryRedNote and tgt != n.instrumentId:
+            out.append(n.model_copy(update={"instrumentId": tgt, "voice": 1}))
+        else:
+            out.append(n)
     return out
 
 
@@ -407,7 +404,11 @@ def _applyWave5BarNodeDnaPriors(
         pedSpans = [(float(p.startSec), float(p.endSec)) for p in graph.pedals if int(p.ccNumber) == 64]
         reSplit = reassignPianoHandsOnNotes(graph.notes, prior=prior, pedalIntervals=pedSpans or None, barBounds=list(barMat.barBounds), barNodeHandPriors=handPriors)
         upd["notes"] = _patchScopedBarHands(graph.notes, reSplit, barMat.barBounds, activeBars)
-    return graph.model_copy(update=upd)
+    outGraph = graph.model_copy(update=upd)
+    if any(abs(v) > 1e-4 for bMap in priors.ornamentBiases.values() for v in bMap.values()):
+        cleanNotes = [n.model_copy(update={"ornamentId": None}) if n.ornamentId is not None else n for n in outGraph.notes]
+        outGraph, _ = promoteHigherOrderOrnaments(outGraph.model_copy(update={"notes": cleanNotes, "ornaments": []}), barBounds=list(barMat.barBounds), stateTensor=None)
+    return outGraph
 
 
 def runCoupled12WaveGraph(

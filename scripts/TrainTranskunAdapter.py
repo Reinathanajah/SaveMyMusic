@@ -1,13 +1,16 @@
-"""Train & CPU-preflight the Transkun V2 `downConvSkip (8,4)` + encoder[4..5] LoRA adapter (`Wave T5a/T5b`)."""
+"""Train & CPU-preflight the Transkun V2 centered `downConvSkip (9,5)` + encoder[4..5] LoRA adapter (`Wave T5a/T5b`)."""
 from __future__ import annotations
 
 import argparse
 from collections.abc import Iterator
 from contextlib import contextmanager
 import csv
+import importlib
 import json
 import math
+import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -787,139 +790,266 @@ def _evaluateFixedValidationSet(
     return float(np.mean(losses)) if losses else float("inf")
 
 
-def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:
-    entries: list[PairedTrackEntry] = []
-    valEntries: list[PairedTrackEntry] = []
-    if args.maestro_dir:
-        mTrain = collectMaestroEntries(Path(args.maestro_dir), split="train")
-        mVal = collectMaestroEntries(Path(args.maestro_dir), split="validation")
-        if not mTrain:
-            raise ValueError(f"--maestro-dir={args.maestro_dir!r} yielded 0 valid non-holdout train tracks")
-        entries.extend(mTrain)
-        valEntries.extend(mVal)
-    if args.synthetic_dir:
-        entries.extend(collectSyntheticPairedEntries(Path(args.synthetic_dir)))
-    if not entries:
-        raise ValueError("Provide at least one non-empty --maestro-dir or --synthetic-dir (or pass --smoke-test)")
-    if not valEntries and len(entries) >= 4:
-        splitRng = np.random.default_rng(args.seed + 17)
-        perm = splitRng.permutation(len(entries))
-        nValSplit = max(1, len(entries) // 10)
-        valSet = set(int(i) for i in perm[:nValSplit])
-        valEntries = [entries[i] for i in range(len(entries)) if i in valSet]
-        entries = [entries[i] for i in range(len(entries)) if i not in valSet]
+_STOP_REQUESTED: bool = False
+DEFAULT_QUOTA_LEDGER_PATH: str = "/content/drive/MyDrive/SaveMyMusic_GPU_Checkpoints/quota_ledger.json"
 
-    maestroReplay = [e for e in entries if e.sourceTag == "maestro"] or entries
-    device = str(args.device)
-    model, sr = _loadTranskunModel(device=device)
-    baseRefSnap = snapshotBaseReferenceWeights(model)
-    unfreezeHeads = bool(getattr(args, "unfreeze_heads", False))
-    paramStats = attachTranskunTrainableAdapter(
-        model, loraRank=args.lora_rank, loraAlpha=args.lora_alpha, loraLayerIndices=(4, 5),
-        trainScorer=unfreezeHeads, trainVelocity=unfreezeHeads,
-    )
-    _setAdapterTrainModes(model)
-    model.backbone.useGradientCheckpoint = True
-    trainParams = [p for p in model.parameters() if p.requires_grad]
-    opt = torch.optim.AdamW(trainParams, lr=args.lr, weight_decay=1e-2)
-    rng = np.random.default_rng(args.seed)
-    valRng = np.random.default_rng(args.seed + 1000)
-    valAugRng = np.random.default_rng(args.seed + 2000)
-    useBf16 = bool(args.bf16 and (device.startswith("cuda") or args.allow_cpu_bf16))
-    klWeight = float(getattr(args, "kl_weight", 0.35))
-    midiCache: dict[tuple[str, bool], list[Note]] = {}
-    durCache: dict[str, float] = {}
-    fixedValBatches: list[tuple[torch.Tensor, list[list[Note]], torch.Tensor]] = []
-    fixedAugValBatches: list[tuple[torch.Tensor, list[list[Note]], torch.Tensor]] = []
-    if valEntries:
-        nFixedVal = max(1, min(8, (32 + args.batch_size - 1) // max(1, args.batch_size)))
-        vBs = min(args.batch_size, len(valEntries))
-        for _ in range(nFixedVal):
-            fixedValBatches.append(
-                _sampleBatchFromEntries(valEntries, vBs, args.clip_sec, sr, valRng, False, midiCache, durCache, augment=False)
-            )
-            fixedAugValBatches.append(
-                _sampleBatchFromEntries(valEntries, vBs, args.clip_sec, sr, valAugRng, False, midiCache, durCache, augment=True)
-            )
-    outPath = Path(args.output)
+
+def _handleStopSignal(signum: int, _frame: Any) -> None:
+    global _STOP_REQUESTED
+    _STOP_REQUESTED = True
+    print(f"[T5-QUOTA] Signal {signum} received; stopping cleanly after current step.", flush=True)
+
+
+def resolveEffectiveBf16(
+    requested: bool,
+    deviceStr: str,
+    allowCpuBf16: bool = False,
+    bf16Supported: bool | None = None,
+) -> bool:
+    if not requested:
+        return False
+    if str(deviceStr).startswith("cuda"):
+        if bf16Supported is not None:
+            return bool(bf16Supported)
+        return bool(torch.cuda.is_available() and torch.cuda.is_bf16_supported())
+    return bool(allowCpuBf16)
+
+
+def _atomicSaveSafetensors(stateDict: dict[str, torch.Tensor], outPath: Path) -> None:
     outPath.parent.mkdir(parents=True, exist_ok=True)
-    bestPath = outPath.with_suffix(".best.safetensors")
-    warmupSteps = max(1, int(args.warmup_steps))
-    valEvery = max(1, int(args.val_every))
-    saveEvery = max(1, int(args.save_every))
-    maxTotalNan = max(20, int(0.05 * args.steps))
+    tmpPath = outPath.with_name(f"{outPath.name}.tmp")
+    save_file(stateDict, str(tmpPath))
+    os.replace(str(tmpPath), str(outPath))
 
-    history: list[float] = []
-    bestValLoss = float("inf")
-    bestSaved = False
-    skippedNan, consecNan = 0, 0
-    for step in range(1, args.steps + 1):
-        stepLr = _computeStepLr(step, args.steps, warmupSteps, float(args.lr))
-        for pg in opt.param_groups:
-            pg["lr"] = stepLr
-        _setAdapterTrainModes(model)
-        xBatch, notesBatch, pMask = _sampleBatchFromEntries(entries, args.batch_size, args.clip_sec, sr, rng, args.codec_aug, midiCache, durCache)
-        xClean = None
-        if klWeight > 0.0:
-            xClean, _, _ = _sampleBatchFromEntries(maestroReplay, 1, args.clip_sec, sr, rng, False, midiCache, durCache, augment=False)
-            xClean = xClean.to(device)
-        opt.zero_grad(set_to_none=True)
-        loss, _ = computeAdapterBatchLoss(
-            model, xBatch.to(device), notesBatch, pMask.to(device),
-            useBf16=useBf16, klWeight=klWeight, xCleanBatch=xClean, baseRefSnap=baseRefSnap,
+
+def _atomicSaveTorchCheckpoint(payload: dict[str, Any], ckptPath: Path) -> None:
+    ckptPath.parent.mkdir(parents=True, exist_ok=True)
+    tmpPath = ckptPath.with_name(f"{ckptPath.name}.tmp")
+    torch.save(payload, str(tmpPath))
+    os.replace(str(tmpPath), str(ckptPath))
+
+
+def _checkQuotaOrStop(
+    tStart: float, maxWallSec: float, stopFile: str, maxUnits: float, burnRate: float,
+) -> str | None:
+    if _STOP_REQUESTED:
+        return "signal"
+    if stopFile and Path(stopFile).exists():
+        return "stop_file"
+    elapsed = time.perf_counter() - tStart
+    if maxWallSec > 0.0 and elapsed >= maxWallSec:
+        return "max_wall_minutes"
+    usedUnits = (elapsed / 3600.0) * max(0.0, burnRate)
+    if maxUnits > 0.0 and usedUnits >= maxUnits:
+        return "max_compute_units"
+    return None
+
+
+def _updateQuotaLedger(
+    ledgerPath: str, runId: str, elapsedSec: float, burnRatePerHour: float, status: str, metrics: dict[str, Any],
+) -> None:
+    if not ledgerPath:
+        return
+    p = Path(ledgerPath)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    data: dict[str, Any] = {"runs": [], "total_units": 0.0}
+    if p.is_file():
+        data = json.loads(p.read_text(encoding="utf-8"))
+    usedUnits = round((elapsedSec / 3600.0) * max(0.0, float(burnRatePerHour)), 4)
+    runs = list(data.get("runs", []))
+    runs.append({"run_id": runId, "elapsed_sec": round(elapsedSec, 2), "units_used": usedUnits, "status": status, "metrics": metrics})
+    data["runs"] = runs
+    data["total_units"] = round(sum(float(r.get("units_used", 0.0)) for r in runs), 4)
+    tmp = p.with_name(f"{p.name}.tmp")
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    os.replace(str(tmp), str(p))
+
+
+def _unassignColabRuntime() -> None:
+    if importlib.util.find_spec("google.colab.runtime") is not None:
+        mod = importlib.import_module("google.colab.runtime")
+        unassignFn = getattr(mod, "unassign", None)
+        if callable(unassignFn):
+            unassignFn()
+
+
+def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:
+    global _STOP_REQUESTED
+    _STOP_REQUESTED = False
+    signal.signal(signal.SIGTERM, _handleStopSignal)
+    signal.signal(signal.SIGINT, _handleStopSignal)
+    tStart = time.perf_counter()
+    maxUnits = float(getattr(args, "max_compute_units", 0.0))
+    burnRate = float(getattr(args, "unit_burn_rate", 2.0))
+    maxWallMin = float(getattr(args, "max_wall_minutes", 0.0))
+    maxWallSec = maxWallMin * 60.0 if maxWallMin > 0.0 else ((maxUnits / max(1e-4, burnRate)) * 3600.0 if maxUnits > 0.0 else 0.0)
+    stopFile = str(getattr(args, "stop_file", "") or "")
+    resumeCkpt = str(getattr(args, "resume_checkpoint", "") or "")
+    quotaLedger = str(getattr(args, "quota_ledger", "") or "")
+    noUnassign = bool(getattr(args, "no_unassign", False))
+    status = "ok"
+    report: dict[str, Any] = {}
+    try:
+        entries: list[PairedTrackEntry] = []
+        valEntries: list[PairedTrackEntry] = []
+        if args.maestro_dir:
+            mTrain = collectMaestroEntries(Path(args.maestro_dir), split="train")
+            mVal = collectMaestroEntries(Path(args.maestro_dir), split="validation")
+            if not mTrain:
+                raise ValueError(f"--maestro-dir={args.maestro_dir!r} yielded 0 valid non-holdout train tracks")
+            entries.extend(mTrain)
+            valEntries.extend(mVal)
+        if args.synthetic_dir:
+            entries.extend(collectSyntheticPairedEntries(Path(args.synthetic_dir)))
+        if not entries:
+            raise ValueError("Provide at least one non-empty --maestro-dir or --synthetic-dir (or pass --smoke-test)")
+        if not valEntries and len(entries) >= 4:
+            splitRng = np.random.default_rng(args.seed + 17)
+            perm = splitRng.permutation(len(entries))
+            nValSplit = max(1, len(entries) // 10)
+            valSet = set(int(i) for i in perm[:nValSplit])
+            valEntries = [entries[i] for i in range(len(entries)) if i in valSet]
+            entries = [entries[i] for i in range(len(entries)) if i not in valSet]
+
+        maestroReplay = [e for e in entries if e.sourceTag == "maestro"] or entries
+        device = str(args.device)
+        model, sr = _loadTranskunModel(device=device)
+        baseRefSnap = snapshotBaseReferenceWeights(model)
+        unfreezeHeads = bool(getattr(args, "unfreeze_heads", False))
+        paramStats = attachTranskunTrainableAdapter(
+            model, loraRank=args.lora_rank, loraAlpha=args.lora_alpha, loraLayerIndices=(4, 5),
+            trainScorer=unfreezeHeads, trainVelocity=unfreezeHeads,
         )
-        if not bool(torch.isfinite(loss)):
-            skippedNan += 1
-            consecNan += 1
-            print(f"[T5] step={step}/{args.steps} NON-FINITE LOSS skipped (consec={consecNan}, total={skippedNan})", flush=True)
-            if consecNan > 10 or skippedNan > maxTotalNan:
-                raise RuntimeError(f"Aborted T5 training due to runaway non-finite losses: consec={consecNan}, total={skippedNan}")
-            continue
-        loss.backward()
-        totalNorm = torch.nn.utils.clip_grad_norm_(trainParams, 1.0)
-        if not bool(torch.isfinite(totalNorm)):
-            opt.zero_grad(set_to_none=True)
-            skippedNan += 1
-            consecNan += 1
-            print(f"[T5] step={step}/{args.steps} NON-FINITE GRAD skipped (consec={consecNan}, total={skippedNan})", flush=True)
-            if consecNan > 10 or skippedNan > maxTotalNan:
-                raise RuntimeError(f"Aborted T5 training due to runaway non-finite gradients: consec={consecNan}, total={skippedNan}")
-            continue
-        opt.step()
-        consecNan = 0
-        val = float(loss.detach().item())
-        history.append(val)
-        if step == 1 or step % max(1, args.log_every) == 0 or step == args.steps:
-            print(f"[T5] step={step}/{args.steps} lr={stepLr:.2e} loss={val:.4f} nanSkip={skippedNan}", flush=True)
-        if fixedValBatches and (step % valEvery == 0 or step == args.steps):
-            vClean = _evaluateFixedValidationSet(model, fixedValBatches, device, useBf16)
-            vAug = _evaluateFixedValidationSet(model, fixedAugValBatches, device, useBf16) if fixedAugValBatches else vClean
-            vComp = 0.5 * vClean + 0.5 * vAug
-            print(f"[T5-VAL] step={step}/{args.steps} clean={vClean:.4f} aug={vAug:.4f} composite={vComp:.4f}", flush=True)
-            if vComp < bestValLoss:
-                bestValLoss = vComp
-                save_file(extractTranskunAdapterStateDict(model), str(bestPath))
-                bestSaved = True
-        if step % saveEvery == 0:
-            save_file(extractTranskunAdapterStateDict(model), str(outPath))
+        _setAdapterTrainModes(model)
+        model.backbone.useGradientCheckpoint = True
+        trainParams = [p for p in model.parameters() if p.requires_grad]
+        opt = torch.optim.AdamW(trainParams, lr=args.lr, weight_decay=1e-2)
+        rng = np.random.default_rng(args.seed)
+        valRng = np.random.default_rng(args.seed + 1000)
+        valAugRng = np.random.default_rng(args.seed + 2000)
+        useBf16 = resolveEffectiveBf16(bool(args.bf16), device, allowCpuBf16=bool(args.allow_cpu_bf16))
+        klWeight = float(getattr(args, "kl_weight", 0.35))
+        midiCache: dict[tuple[str, bool], list[Note]] = {}
+        durCache: dict[str, float] = {}
+        fixedValBatches: list[tuple[torch.Tensor, list[list[Note]], torch.Tensor]] = []
+        fixedAugValBatches: list[tuple[torch.Tensor, list[list[Note]], torch.Tensor]] = []
+        if valEntries:
+            nFixedVal = max(1, min(8, (32 + args.batch_size - 1) // max(1, args.batch_size)))
+            vBs = min(args.batch_size, len(valEntries))
+            for _ in range(nFixedVal):
+                fixedValBatches.append(
+                    _sampleBatchFromEntries(valEntries, vBs, args.clip_sec, sr, valRng, False, midiCache, durCache, augment=False)
+                )
+                fixedAugValBatches.append(
+                    _sampleBatchFromEntries(valEntries, vBs, args.clip_sec, sr, valAugRng, False, midiCache, durCache, augment=True)
+                )
+        outPath = Path(args.output)
+        outPath.parent.mkdir(parents=True, exist_ok=True)
+        bestPath = outPath.with_suffix(".best.safetensors")
+        warmupSteps = max(1, int(args.warmup_steps))
+        valEvery = max(1, int(args.val_every))
+        saveEvery = max(1, int(args.save_every))
+        maxTotalNan = max(20, int(0.05 * args.steps))
 
-    restored = _restoreBestTrainableAdapter(model, bestPath) if bestSaved else False
-    if fixedValBatches and not restored:
-        raise RuntimeError(f"Expected best validation checkpoint at {bestPath}, but none was saved")
-    s0Temp, s0Bias = _calibrateS0OnValidation(
-        model, valEntries, args.clip_sec, sr, device, midiCache, durCache, baseRefSnap=baseRefSnap,
-    )
-    save_file(extractTranskunAdapterStateDict(model, s0Temperature=s0Temp, s0Bias=s0Bias), str(outPath))
-    return {
-        "status": "ok", "steps": args.steps, "entries": len(entries), "valEntries": len(valEntries),
-        "paramStats": paramStats, "finalLoss": history[-1] if history else float("nan"),
-        "bestValLoss": bestValLoss, "skippedNanSteps": skippedNan,
-        "s0Temperature": s0Temp, "s0Bias": s0Bias, "output": str(outPath),
-    }
+        history: list[float] = []
+        bestValLoss = float("inf")
+        bestSaved = False
+        skippedNan, consecNan = 0, 0
+        startStep = 1
+        if resumeCkpt and Path(resumeCkpt).is_file():
+            ckpt = torch.load(resumeCkpt, map_location=device, weights_only=True)
+            model.load_state_dict(ckpt["adapter"], strict=False)
+            opt.load_state_dict(ckpt["opt"])
+            startStep = int(ckpt.get("step", 0)) + 1
+            bestValLoss = float(ckpt.get("bestValLoss", float("inf")))
+            bestSaved = bool(bestPath.is_file())
+        for step in range(startStep, args.steps + 1):
+            reason = _checkQuotaOrStop(tStart, maxWallSec, stopFile, maxUnits, burnRate)
+            if reason is not None:
+                status = f"early_stop:{reason}"
+                print(f"[T5-QUOTA] Early stop triggered ({reason}) at step {step}/{args.steps}", flush=True)
+                break
+            stepLr = _computeStepLr(step, args.steps, warmupSteps, float(args.lr))
+            for pg in opt.param_groups:
+                pg["lr"] = stepLr
+            _setAdapterTrainModes(model)
+            xBatch, notesBatch, pMask = _sampleBatchFromEntries(entries, args.batch_size, args.clip_sec, sr, rng, args.codec_aug, midiCache, durCache)
+            xClean = None
+            if klWeight > 0.0:
+                xClean, _, _ = _sampleBatchFromEntries(maestroReplay, 1, args.clip_sec, sr, rng, False, midiCache, durCache, augment=False)
+                xClean = xClean.to(device)
+            opt.zero_grad(set_to_none=True)
+            loss, _ = computeAdapterBatchLoss(
+                model, xBatch.to(device), notesBatch, pMask.to(device),
+                useBf16=useBf16, klWeight=klWeight, xCleanBatch=xClean, baseRefSnap=baseRefSnap,
+            )
+            if not bool(torch.isfinite(loss)):
+                skippedNan += 1
+                consecNan += 1
+                print(f"[T5] step={step}/{args.steps} NON-FINITE LOSS skipped (consec={consecNan}, total={skippedNan})", flush=True)
+                if consecNan > 10 or skippedNan > maxTotalNan:
+                    raise RuntimeError(f"Aborted T5 training due to runaway non-finite losses: consec={consecNan}, total={skippedNan}")
+                continue
+            loss.backward()
+            totalNorm = torch.nn.utils.clip_grad_norm_(trainParams, 1.0)
+            if not bool(torch.isfinite(totalNorm)):
+                opt.zero_grad(set_to_none=True)
+                skippedNan += 1
+                consecNan += 1
+                print(f"[T5] step={step}/{args.steps} NON-FINITE GRAD skipped (consec={consecNan}, total={skippedNan})", flush=True)
+                if consecNan > 10 or skippedNan > maxTotalNan:
+                    raise RuntimeError(f"Aborted T5 training due to runaway non-finite gradients: consec={consecNan}, total={skippedNan}")
+                continue
+            opt.step()
+            consecNan = 0
+            val = float(loss.detach().item())
+            history.append(val)
+            if step == 1 or step % max(1, args.log_every) == 0 or step == args.steps:
+                print(f"[T5] step={step}/{args.steps} lr={stepLr:.2e} loss={val:.4f} nanSkip={skippedNan}", flush=True)
+            if fixedValBatches and (step % valEvery == 0 or step == args.steps):
+                vClean = _evaluateFixedValidationSet(model, fixedValBatches, device, useBf16)
+                vAug = _evaluateFixedValidationSet(model, fixedAugValBatches, device, useBf16) if fixedAugValBatches else vClean
+                vComp = 0.5 * vClean + 0.5 * vAug
+                print(f"[T5-VAL] step={step}/{args.steps} clean={vClean:.4f} aug={vAug:.4f} composite={vComp:.4f}", flush=True)
+                if vComp < bestValLoss:
+                    bestValLoss = vComp
+                    _atomicSaveSafetensors(extractTranskunAdapterStateDict(model), bestPath)
+                    bestSaved = True
+            if step % saveEvery == 0:
+                _atomicSaveSafetensors(extractTranskunAdapterStateDict(model), outPath)
+                if resumeCkpt:
+                    _atomicSaveTorchCheckpoint(
+                        {"step": step, "adapter": extractTranskunAdapterStateDict(model), "opt": opt.state_dict(), "bestValLoss": bestValLoss},
+                        Path(resumeCkpt),
+                    )
+
+        restored = _restoreBestTrainableAdapter(model, bestPath) if bestSaved else False
+        if fixedValBatches and not restored and status == "ok":
+            raise RuntimeError(f"Expected best validation checkpoint at {bestPath}, but none was saved")
+        s0Temp, s0Bias = _calibrateS0OnValidation(
+            model, valEntries, args.clip_sec, sr, device, midiCache, durCache, baseRefSnap=baseRefSnap,
+        )
+        _atomicSaveSafetensors(extractTranskunAdapterStateDict(model, s0Temperature=s0Temp, s0Bias=s0Bias), outPath)
+        report = {
+            "status": status, "steps": args.steps, "entries": len(entries), "valEntries": len(valEntries),
+            "paramStats": paramStats, "finalLoss": history[-1] if history else float("nan"),
+            "bestValLoss": bestValLoss, "skippedNanSteps": skippedNan,
+            "s0Temperature": s0Temp, "s0Bias": s0Bias, "output": str(outPath),
+        }
+        return report
+    finally:
+        elapsed = time.perf_counter() - tStart
+        if quotaLedger:
+            try:
+                _updateQuotaLedger(quotaLedger, f"w5a_t5_{int(time.time())}", elapsed, burnRate, status, {"bestValLoss": report.get("bestValLoss")})
+            except OSError as exc:
+                print(f"[T5-QUOTA] Quota ledger write skipped ({exc})", flush=True)
+        if not noUnassign:
+            _unassignColabRuntime()
 
 
 def buildArgParser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="Train or CPU-preflight Transkun V2 downConvSkip + LoRA adapter.")
+    p = argparse.ArgumentParser(description="Train or CPU-preflight Transkun V2 centered (9,5) downConvSkip + LoRA adapter.")
     p.add_argument("--smoke-test", action="store_true", help="Run $0 CPU 2-step pre-flight verification and exit.")
     p.add_argument("--maestro-dir", type=str, default="", help="Root directory containing MAESTRO v3.0.0.")
     p.add_argument("--synthetic-dir", type=str, default="", help="Root directory containing paired synthetic audio/MIDI.")
@@ -942,6 +1072,13 @@ def buildArgParser() -> argparse.ArgumentParser:
     p.add_argument("--codec-aug", action="store_true")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--log-every", type=int, default=25)
+    p.add_argument("--max-compute-units", type=float, default=100.0)
+    p.add_argument("--unit-burn-rate", type=float, default=2.0)
+    p.add_argument("--quota-ledger", type=str, default=DEFAULT_QUOTA_LEDGER_PATH)
+    p.add_argument("--max-wall-minutes", type=float, default=0.0)
+    p.add_argument("--stop-file", type=str, default="")
+    p.add_argument("--resume-checkpoint", type=str, default="")
+    p.add_argument("--no-unassign", action="store_true")
     return p
 
 

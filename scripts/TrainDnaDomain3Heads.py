@@ -26,8 +26,15 @@ import torch.nn.functional as F
 from torch.nn.utils.parametrizations import spectral_norm
 
 from engine.Config import DATA_DIR, loadPreset
-from engine.coupled.DampedBeliefReinforcement import BETA_SUM, KM_LAMBDA, MAX_BP_ITERS
-from engine.dna.BarNodeMatrix import _bucketNotesByBar, _extractOneBarVectors, buildBarNodeMatrix
+from engine.dna.BarNodeMatrix import (
+    TRACK_A_BETA_SUM as BETA_SUM,
+    TRACK_A_KM_LAMBDA as KM_LAMBDA,
+    TRACK_A_MAX_BP_ITERS as MAX_BP_ITERS,
+    _bucketNotesByBar,
+    _extractOneBarVectors,
+    buildBarNodeMatrix,
+)
+from engine.dna.BarPacker import packGraphToBarFootprints
 from engine.dna.BitstringCodec import encodeBitstringU64, encodeMortonU24
 from engine.dna.CorpusBuilder import STYLE_CATALOG
 from engine.dna.CorpusCatalog import isHeldOutPath
@@ -208,14 +215,59 @@ class DnaSpectralGatH3Net(nn.Module):
         return self.wout(h) * _H3_FACTOR_SPEC_CAP
 
 
+_COMPOSER_DEATH_YEARS: dict[str, int] = {
+    "bach": 1750, "scarlatti": 1757, "handel": 1759, "haydn": 1809, "mozart": 1791,
+    "beethoven": 1827, "schubert": 1828, "clementi": 1832, "mendelssohn": 1847,
+    "chopin": 1849, "schumann": 1856, "czerny": 1857, "mussorgsky": 1881,
+    "liszt": 1886, "franck": 1890, "tchaikovsky": 1893, "brahms": 1897,
+    "dvorak": 1904, "grieg": 1907, "albeniz": 1909, "balakirev": 1910,
+    "mahler": 1911, "scriabin": 1915, "granados": 1916, "debussy": 1918,
+    "faure": 1924, "berg": 1935, "ravel": 1937, "rachmaninoff": 1943,
+    "bartok": 1945, "medtner": 1951, "prokofiev": 1953,
+}
+
+
+def _resolveComposerPdYears(composer: str) -> tuple[int | None, int | None, bool]:
+    low = str(composer or "").lower()
+    for key, deathYr in _COMPOSER_DEATH_YEARS.items():
+        if key in low:
+            return deathYr, max(1650, deathYr - 12), True
+    return None, None, False
+
+
+def _readMidiTempoAndMeter(midiPath: Path) -> tuple[float, int, int]:
+    import mido
+
+    tempoBpm, tsNum, tsDen = 120.0, 4, 4
+    mid = mido.MidiFile(str(midiPath))
+    gotTempo, gotMeter = False, False
+    for trk in mid.tracks:
+        for msg in trk:
+            if not gotTempo and msg.type == "set_tempo" and int(getattr(msg, "tempo", 0)) > 0:
+                tempoBpm = float(np.clip(mido.tempo2bpm(msg.tempo), 36.0, 240.0))
+                gotTempo = True
+            elif not gotMeter and msg.type == "time_signature":
+                tsNum = max(1, min(12, int(getattr(msg, "numerator", 4))))
+                tsDen = int(getattr(msg, "denominator", 4))
+                if tsDen not in (2, 4, 8):
+                    tsDen = 4
+                gotMeter = True
+            if gotTempo and gotMeter:
+                return tempoBpm, tsNum, tsDen
+    return tempoBpm, tsNum, tsDen
+
+
 def _packMidiToPieceSample(midiPath: Path, composer: str, maxBars: int = 96) -> dict[str, Any] | None:
     try:
         rawNotes = parseMIDIFile(str(midiPath))
+        tempoBpm, tsNum, tsDen = _readMidiTempoAndMeter(midiPath)
     except (OSError, ValueError, RuntimeError, EOFError, KeyError) as exc:
         print(f"[W4B-DATA] Skipping malformed MIDI {midiPath.name}: {exc}", flush=True)
         return None
     if len(rawNotes) < 40:
         return None
+    barDurSec = (60.0 / max(36.0, tempoBpm)) * (float(tsNum) * (4.0 / float(tsDen)))
+    maxSec = maxBars * max(0.5, barDurSec)
     notes: list[NoteEvent] = []
     for rn in rawNotes:
         p = int(rn.pitch)
@@ -223,7 +275,7 @@ def _packMidiToPieceSample(midiPath: Path, composer: str, maxBars: int = 96) -> 
             continue
         on = max(0.0, float(rn.start))
         off = max(on + 0.03, float(rn.end))
-        if on >= maxBars * 2.0:
+        if on >= maxSec:
             break
         notes.append(
             NoteEvent(
@@ -237,8 +289,11 @@ def _packMidiToPieceSample(midiPath: Path, composer: str, maxBars: int = 96) -> 
         )
     if len(notes) < 32:
         return None
-    dur = min(maxBars * 2.0, max(n.offsetSec for n in notes) + 0.2)
-    graph = CandidateNoteGraph(presetName="solo_piano", durationSec=max(4.0, dur), tempoBpm=120.0, notes=notes)
+    dur = min(maxSec, max(n.offsetSec for n in notes) + 0.2)
+    graph = CandidateNoteGraph(
+        presetName="solo_piano", durationSec=max(4.0, dur), tempoBpm=round(tempoBpm, 2),
+        timeSigNum=tsNum, timeSigDen=tsDen, notes=notes,
+    )
     mat = buildBarNodeMatrix(graph, dnaHeads=loadNeuralDnaHeads(modelPath=None))
     return _extractPieceArraysFromGraph(graph, mat, pieceId=midiPath.stem, sourcePath=str(midiPath), composer=composer, styleLabel=_composerToStyle(composer), instId=1)
 
@@ -277,15 +332,33 @@ def _extractPieceArraysFromGraph(
 
     feats75 = np.zeros((m, DNA_H1_IN_DIM), dtype=np.float32)
     cont24 = np.zeros((m, DNA_H4_IN_DIM), dtype=np.float32)
+    planar48 = np.zeros((m, 48), dtype=np.float32)
+    u64Arr = np.zeros(m, dtype=np.uint64)
+    m24Arr = np.zeros(m, dtype=np.uint32)
     spec = INSTRUMENT_BY_ID[instId]
     famHot = np.zeros(5, dtype=np.float32)
     famHot[spec.familyIdx] = 1.0
+    beatsInBar = max(1.0, float(graph.timeSigNum) * (4.0 / float(max(1, graph.timeSigDen))))
+    fpByBar: dict[int, list[BarFootprintNode]] = {}
+    preset = loadPreset(graph.presetName) if graph.presetName in ("solo_piano", "full_orchestra") else loadPreset("solo_piano")
+    for fpNode in packGraphToBarFootprints(graph, preset, pieceId=pieceId, styleLabel=styleLabel, symbolicOnly=True):
+        fpByBar.setdefault(int(fpNode.measureNumber), []).append(fpNode)
     for i, (bNum, t0, t1) in enumerate(bounds):
-        f75, c24, _, _, _, _ = _extractOneBarVectors(bNum, byBar.get(bNum, []), t0, t1, ornByBar)
-        f75[32:37] = famHot
+        f75, c24, _, _, _, _ = _extractOneBarVectors(
+            bNum, byBar.get(bNum, []), t0, t1, ornByBar, beatsInBar=beatsInBar, familyOnehot5=famHot,
+        )
+        barFps = fpByBar.get(bNum, [])
+        if barFps:
+            p48 = np.mean(np.stack([fp.planarVector48() for fp in barFps], axis=0), axis=0).astype(np.float32)
+            p48[32:37] = famHot
+            u64Arr[i] = np.uint64(barFps[0].bitstringU64)
+            m24Arr[i] = np.uint32(barFps[0].mortonU24)
+        else:
+            p48 = np.clip(f75[:48].copy(), 0.0, 1.0)
         if instId == 18:
             f75[:48] *= UNPITCHED_RHYTHMIC_MASK_48
-        feats75[i], cont24[i] = f75, c24
+            p48 *= UNPITCHED_RHYTHMIC_MASK_48
+        feats75[i], cont24[i], planar48[i] = f75, c24, np.clip(p48, 0.0, 1.0)
     return {
         "pieceId": pieceId,
         "sourcePath": sourcePath,
@@ -293,6 +366,9 @@ def _extractPieceArraysFromGraph(
         "styleLabel": styleLabel,
         "instId": instId,
         "feats75": feats75,
+        "planar48": planar48,
+        "u64": u64Arr,
+        "m24": m24Arr,
         "cont24": cont24,
         "x0": mat.barFeaturesX0.copy(),
         "aff": mat.fusedAffinity.copy(),
@@ -417,6 +493,7 @@ def _exportDomain3Npz(
     h3: DnaSpectralGatH3Net,
     h4: DnaMotifH4Net,
     outPath: Path,
+    metaScalars: dict[str, float] | None = None,
 ) -> float:
     h1.eval()
     h3.eval()
@@ -457,6 +534,8 @@ def _exportDomain3Npz(
         "h4_w3": h4.fc3.weight.detach().cpu().numpy().T.astype(np.float32),
         "h4_b3": h4.fc3.bias.detach().cpu().numpy().astype(np.float32),
     }
+    for mKey, mVal in (metaScalars or {}).items():
+        arrays[f"meta_{mKey}"] = np.array(float(mVal), dtype=np.float32)
     outPath.parent.mkdir(parents=True, exist_ok=True)
     tmpPath = outPath.with_name(f"{outPath.stem}_tmp.npz")
     np.savez(str(tmpPath), **arrays)
@@ -556,18 +635,25 @@ def compileAndSaveUniverseV2(samples: list[dict[str, Any]], outDbPath: Path) -> 
     m24List: list[int] = []
     recs: list[ProvenanceRecord] = []
     for samp in samples:
-        f48 = np.clip(samp["feats75"][:, :48], 0.0, 1.0)
+        f48 = np.clip(samp["planar48"] if "planar48" in samp else samp["feats75"][:, :48], 0.0, 1.0)
+        u64Src = samp.get("u64")
+        m24Src = samp.get("m24")
+        deathYr, pubYr, isCc0 = _resolveComposerPdYears(samp["composer"])
         for barIdx in range(f48.shape[0]):
             nc = int(samp["noteCounts"][barIdx])
             if nc <= 0:
                 continue
             v = f48[barIdx].copy()
             rows48.append(v)
-            b1 = Basis1MelodicVector(noteDensity=float(v[0]), pitchCenterNorm=float(v[1]))
-            b2 = Basis2OrnamentVector(dynamicLevelNorm=float(v[20]))
-            b3 = Basis3SoundVector(familyOnehot5=tuple(float(x) for x in v[32:37]) if float(np.sum(v[32:37])) <= 1.0 else (0.0, 0.0, 0.0, 0.0, 1.0))
-            u64List.append(encodeBitstringU64(b1, b2, b3))
-            m24List.append(encodeMortonU24(b1, b2, b3))
+            if u64Src is not None and m24Src is not None and int(u64Src[barIdx]) != 0:
+                u64List.append(int(u64Src[barIdx]))
+                m24List.append(int(m24Src[barIdx]))
+            else:
+                b1 = Basis1MelodicVector(noteDensity=float(v[0]), pitchCenterNorm=float(v[1]))
+                b2 = Basis2OrnamentVector(dynamicLevelNorm=float(v[20]))
+                b3 = Basis3SoundVector(familyOnehot5=tuple(float(x) for x in v[32:37]) if float(np.sum(v[32:37])) <= 1.0 else (0.0, 0.0, 0.0, 0.0, 1.0))
+                u64List.append(encodeBitstringU64(b1, b2, b3))
+                m24List.append(encodeMortonU24(b1, b2, b3))
             recs.append(
                 ProvenanceRecord(
                     pieceId=samp["pieceId"],
@@ -576,9 +662,9 @@ def compileAndSaveUniverseV2(samples: list[dict[str, Any]], outDbPath: Path) -> 
                     era=STYLE_CATALOG.get(samp["styleLabel"], ("classical", ""))[0],
                     styleLabel=samp["styleLabel"],
                     instId=int(samp["instId"]),
-                    deathYear=1900,
-                    pubYear=1910,
-                    isCc0=True,
+                    deathYear=deathYr,
+                    pubYear=pubYr,
+                    isCc0=isCc0,
                     measureNumber=barIdx + 1,
                     noteCount=nc,
                 )
@@ -686,7 +772,16 @@ def runDomain3Training(args: argparse.Namespace) -> dict[str, Any]:
                 rp.parent.mkdir(parents=True, exist_ok=True)
                 torch.save({"epoch": epoch, "h1": h1.state_dict(), "h3": h3.state_dict(), "h4": h4.state_dict(), "opt": opt.state_dict()}, str(rp))
 
-        empLip = _exportDomain3Npz(h1, h3, h4, Path(args.output))
+        empLip = _exportDomain3Npz(
+            h1, h3, h4, Path(args.output),
+            metaScalars={
+                "h1_loss": float(lastLosses["h1"]),
+                "h3_loss": float(lastLosses["h3"]),
+                "h4_loss": float(lastLosses["h4"]),
+                "pieces_used": float(len(samples)),
+                "epochs": float(args.epochs),
+            },
+        )
         compiled = compileAndSaveUniverseV2(samples, Path(args.universe_out)) if not args.skip_universe else None
         paramCounts = {
             "h1": sum(p.numel() for p in h1.parameters()),

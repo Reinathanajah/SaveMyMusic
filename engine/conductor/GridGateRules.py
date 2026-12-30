@@ -95,11 +95,58 @@ def _selectDominantBeatAttacks(voiceBuckets: dict[int, list[tuple[float, int, fl
     return max(clustered, key=lambda pair: (len(pair[1]), -pair[0]))[1]
 
 
+def alignNoteOnsetsWithCardPriors(
+    normalNotes: list[NoteEvent], cardPriors: dict[int, float], quarterBts: list[float],
+    tempoBpm: float, secPerBeat: float, useDynamic: bool, beatsPerMeasure: float, scaledDownbeats: list[int] | None,
+) -> dict[int, float]:
+    byVoice: dict[int, list[tuple[int, NoteEvent]]] = {}
+    for idx, n in enumerate(normalNotes):
+        byVoice.setdefault(int(n.voice), []).append((idx, n))
+    aligned: dict[int, float] = {}
+    nBts = len(quarterBts)
+    for items in byVoice.values():
+        items.sort(key=lambda pair: (pair[1].onsetSec, -pair[1].midiPitch))
+        vNotes = [n for _, n in items]
+        vSpbs, vPriors = [], []
+        for n in vNotes:
+            bp = mapTimeToFractionalBeat(n.onsetSec, quarterBts, tempoBpm) if useDynamic else (n.onsetSec / secPerBeat)
+            bIdx = max(0, int(math.floor(bp + 0.045)))
+            spbLoc = (float(quarterBts[bIdx + 1]) - float(quarterBts[bIdx])) if (useDynamic and 0 <= bIdx < nBts - 1) else secPerBeat
+            vSpbs.append(spbLoc if 0.12 <= spbLoc <= 3.0 else secPerBeat)
+            vPriors.append(cardPriors.get(_barNumberForBeatIndex(bIdx, beatsPerMeasure, scaledDownbeats)))
+        idxByObj = {id(n): origIdx for origIdx, n in items}
+        for cl in resolveCanonicalChordClusters(vNotes, localSpb=secPerBeat, localSpbs=vSpbs, barNodeChordCardPriors=vPriors):
+            tAnc = float(cl[0].onsetSec)
+            for n in cl:
+                aligned[idxByObj[id(n)]] = tAnc
+    return aligned
+
+
+def _barNumberForBeatIndex(
+    bIdx: int, beatsPerMeasure: float, downbeatBeatIndices: list[int] | None,
+) -> int:
+    if downbeatBeatIndices:
+        dbs = sorted(int(d) for d in downbeatBeatIndices)
+        if bIdx < dbs[0]:
+            return 1
+        bar = 1
+        for d in dbs[1:]:
+            if bIdx >= d:
+                bar += 1
+            else:
+                break
+        return bar
+    return int(math.floor(float(bIdx) / max(0.5, float(beatsPerMeasure)) + 1e-6)) + 1
+
+
 def _extractChordAtomicBeatAttacks(
     notes: list[NoteEvent],
     tempoBpm: float,
     nBeats: int,
     bts: list[float],
+    barNodeChordCardPriors: dict[int, float] | None = None,
+    beatsPerMeasure: float = 4.0,
+    downbeatBeatIndices: list[int] | None = None,
 ) -> list[list[float]]:
     """Extract per-beat dominant-voice attack positions on canonical chord-atomic clusters."""
     useDynamic = len(bts) >= 2
@@ -112,11 +159,17 @@ def _extractChordAtomicBeatAttacks(
     for v, vNotes in byVoice.items():
         vNotes.sort(key=lambda n: (n.onsetSec, -n.midiPitch))
         noteSpbs: list[float] = []
+        noteCardPriors: list[float | None] | None = [] if barNodeChordCardPriors else None
         for n in vNotes:
             bp = mapTimeToFractionalBeat(n.onsetSec, bts, tempoBpm) if useDynamic else (n.onsetSec / secPerBeat)
             bClamped = max(0, min(nBeats - 1, int(math.floor(bp + 0.045))))
             noteSpbs.append(beatDurs[bClamped])
-        for cl in resolveCanonicalChordClusters(vNotes, localSpb=medianSpb, localSpbs=noteSpbs):
+            if noteCardPriors is not None and barNodeChordCardPriors is not None:
+                mNum = _barNumberForBeatIndex(bClamped, beatsPerMeasure, downbeatBeatIndices)
+                noteCardPriors.append(barNodeChordCardPriors.get(mNum))
+        for cl in resolveCanonicalChordClusters(
+            vNotes, localSpb=medianSpb, localSpbs=noteSpbs, barNodeChordCardPriors=noteCardPriors,
+        ):
             tRep = float(cl[0].onsetSec)
             bp = mapTimeToFractionalBeat(tRep, bts, tempoBpm) if useDynamic else (tRep / secPerBeat)
             rawIdx = int(math.floor(bp + 0.045))

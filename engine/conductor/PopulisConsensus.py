@@ -6,6 +6,7 @@ from typing import Literal
 import numpy as np
 from pydantic import ConfigDict, Field
 
+from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
 from engine.conductor.TempoWaveSmoother import _noteBarIndex
 from engine.coupled.ScoreMotifGraph import ScoreMotifGraph, buildScoreMotifGraph
 from engine.Schema import CamelModel, NoteEvent
@@ -37,27 +38,11 @@ def _validateNoteTimesFinite(notes: list[NoteEvent]) -> None:
 
 
 def _clusterIndicesByOnset(
-    notes: list[NoteEvent],
-    indices: list[int],
-    windowSec: float = ONSET_CLUSTER_WINDOW_SEC,
+    notes: list[NoteEvent], indices: list[int], windowSec: float = ONSET_CLUSTER_WINDOW_SEC,
 ) -> list[list[int]]:
-    if not indices:
-        return []
-    order = sorted(indices, key=lambda i: (notes[i].onsetSec, notes[i].midiPitch))
-    clusters: list[list[int]] = []
-    cur: list[int] = [order[0]]
-    tRef = notes[order[0]].onsetSec
-    for idx in order[1:]:
-        if notes[idx].onsetSec - tRef <= windowSec:
-            cur.append(idx)
-        else:
-            cur.sort(key=lambda i: notes[i].midiPitch)
-            clusters.append(cur)
-            cur = [idx]
-            tRef = notes[idx].onsetSec
-    cur.sort(key=lambda i: notes[i].midiPitch)
-    clusters.append(cur)
-    return clusters
+    ordered = sorted(indices, key=lambda i: (notes[i].onsetSec, notes[i].midiPitch))
+    raw = clusterNotesByOnset(ordered, windowSec, onsetKey=lambda i: float(notes[i].onsetSec))
+    return [sorted(grp, key=lambda i: notes[i].midiPitch) for grp in raw]
 
 
 def _clusterNotesForErgonomics(work: list[NoteEvent]) -> list[list[int]]:

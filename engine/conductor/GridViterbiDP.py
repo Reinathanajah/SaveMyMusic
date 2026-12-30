@@ -390,10 +390,17 @@ def extractBeatAttackGrid(
     tempoBpm: float,
     totalBeats: int,
     beatTimesSec: list[float] | None = None,
+    barNodeChordCardPriors: dict[int, float] | None = None,
+    beatsPerMeasure: float = 4.0,
+    downbeatBeatIndices: list[int] | None = None,
 ) -> list[list[float]]:
     """Extract per-beat dominant-voice chord-atomic fractional onset attacks for DP and cross-hand sync."""
     nBeats = max(1, int(totalBeats))
-    return _extractChordAtomicBeatAttacks(notes, tempoBpm, nBeats, beatTimesSec or [])
+    return _extractChordAtomicBeatAttacks(
+        notes, tempoBpm, nBeats, beatTimesSec or [],
+        barNodeChordCardPriors=barNodeChordCardPriors,
+        beatsPerMeasure=beatsPerMeasure, downbeatBeatIndices=downbeatBeatIndices,
+    )
 
 
 def selectOptimalBeatGridsDp(
@@ -404,6 +411,7 @@ def selectOptimalBeatGridsDp(
     partnerBeatGrids: list[GridName] | None = None,
     partnerBeatAttacks: list[list[float]] | None = None,
     barNodeGridPriors: dict[int, dict[str, float]] | None = None,
+    barNodeChordCardPriors: dict[int, float] | None = None,
 ) -> list[GridName]:
     """Per-staff deterministic Viterbi DP beat-grid selector with optional bilateral cross-hand sync."""
     if int(divisionsPerQuarter) <= 0:
@@ -411,7 +419,11 @@ def selectOptimalBeatGridsDp(
     ccfg = cfg or ConductorConfig()
     nBeats = max(1, int(totalBeats))
     beatDurs, medianSpb = _computeBeatDurationsAndMedian(nBeats, tempoBpm, beatTimesSec)
-    beatAttacks = extractBeatAttackGrid(notes, tempoBpm, nBeats, beatTimesSec=beatTimesSec)
+    beatAttacks = extractBeatAttackGrid(
+        notes, tempoBpm, nBeats, beatTimesSec=beatTimesSec,
+        barNodeChordCardPriors=barNodeChordCardPriors,
+        beatsPerMeasure=beatsPerMeasure, downbeatBeatIndices=downbeatBeatIndices,
+    )
     return _runViterbiGridDp(
         nBeats=nBeats, beatAttacks=beatAttacks, nAttacks=[len(a) for a in beatAttacks],
         medDts=_computeBeatMedianDts(beatAttacks), isClearTriplet=_detectClearTripletBeats(beatAttacks),
@@ -444,6 +456,8 @@ def precomputeBilateralPartnerGrids(
     populisPreferredGrids: dict[int, str] | None,
     beatsPerMeasure: float,
     downbeatBeatIndices: list[int] | None,
+    barNodeGridPriors: dict[int, dict[str, float]] | None = None,
+    barNodeChordCardPriors: dict[int, float] | None = None,
 ) -> dict[str, tuple[list[GridName], list[list[float]]]]:
     pre: dict[str, tuple[list[GridName], list[list[float]]]] = {}
     for iid in sorted(pairMap):
@@ -452,8 +466,13 @@ def precomputeBilateralPartnerGrids(
             staffNotes, tempoBpm, totalBeats, cfg=cfg, beatTimesSec=beatTimesSec,
             populisPreferredGrids=populisPreferredGrids,
             beatsPerMeasure=beatsPerMeasure, downbeatBeatIndices=downbeatBeatIndices,
+            barNodeGridPriors=barNodeGridPriors, barNodeChordCardPriors=barNodeChordCardPriors,
         )
-        attacks = extractBeatAttackGrid(staffNotes, tempoBpm, totalBeats, beatTimesSec=beatTimesSec)
+        attacks = extractBeatAttackGrid(
+            staffNotes, tempoBpm, totalBeats, beatTimesSec=beatTimesSec,
+            barNodeChordCardPriors=barNodeChordCardPriors,
+            beatsPerMeasure=beatsPerMeasure, downbeatBeatIndices=downbeatBeatIndices,
+        )
         pre[iid] = (grids, attacks)
     return pre
 

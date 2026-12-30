@@ -415,7 +415,7 @@ def solveMusesoundsInverseBeatDynamics(
 
 
 def _barCombinedRank(rmsN: float, velN: float, noteCount: int, mI: int, nBars: int, maxRank: float) -> float:
-    isPeak = noteCount > 0 and (mI == nBars - 1 or (mI >= 1 and rmsN < velN - 0.25))
+    isPeak = noteCount > 0 and ((mI == nBars - 1 and rmsN < velN - 0.15) or (mI >= 1 and rmsN < velN - 0.25))
     comb = (0.35 * rmsN + 0.65 * velN) if isPeak else (0.58 * rmsN + 0.42 * velN)
     return float(np.clip(comb * maxRank, 0.0, maxRank))
 

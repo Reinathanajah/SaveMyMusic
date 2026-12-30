@@ -272,33 +272,53 @@ def _spanBeatBounds(spanNotes: list[NoteEvent], quarterBts: list[float], spb: fl
     return bStart, max(bStart + 2, int(math.ceil(hi * beatsPerMeasure - 1e-6)) + 1, int(math.ceil(maxB)) + 2)
 
 
-def _quantizeDirtySpanSlots(
-    graphB: CandidateNoteGraph, spanNotes: list[NoteEvent], lo: int, hi: int, editedMeasures: set[int],
-    beatsPerMeasure: float, measureDivs: int, cfg: "EngineConfig", maxTotalDivs: int | None = None,
-) -> list[QuantizedSlot]:
-    """Quantize a dirty bar halo using BarGridSSOT extrapolated quarter beats (never drops when bEnd-bStart < 2)."""
-    if not spanNotes or not cfg.conductor.enableDpQuantizer:
-        return []
-    quarterBts, scaledDbs, spb = _normalizeQuarterBeats(graphB, beatsPerMeasure)
-    bStart, targetEnd = _spanBeatBounds(spanNotes, quarterBts, spb, float(graphB.tempoBpm), lo, hi, beatsPerMeasure)
-    spanBts = _buildSpanBeatTimes(quarterBts, bStart, targetEnd, spb)
+def _buildDirtySubGraph(
+    graphB: CandidateNoteGraph, spanNotes: list[NoteEvent], spanBts: list[float],
+    scaledDbs: list[int], bStart: int, targetEnd: int, beatsPerMeasure: float,
+) -> CandidateNoteGraph:
+    tWinLo, tWinHi = spanBts[0] - 0.5, spanBts[-1] + 0.5
     baseBar = int(math.floor(bStart / max(0.25, beatsPerMeasure) + 1e-6)) + 1
     nSubBars = max(1, int(math.ceil((targetEnd - bStart) / max(0.25, beatsPerMeasure))))
-    subGraph = graphB.model_copy(update={
+    spanDbs = [db - bStart for db in scaledDbs if bStart <= db < targetEnd]
+    spanPeds = [p for p in graphB.pedals if float(p.endSec) >= tWinLo and float(p.startSec) <= tWinHi]
+    spanOrns = [o for o in graphB.ornaments if float(o.endSec) >= tWinLo and float(o.startSec) <= tWinHi]
+    spanPop = {k: graphB.populisPreferredGrids[baseBar + k - 1] for k in range(1, nSubBars + 1) if (baseBar + k - 1) in graphB.populisPreferredGrids}
+    durSec = max(spanBts[-1], max((float(n.offsetSec) for n in spanNotes), default=spanBts[-1]), 0.1)
+    return graphB.model_copy(update={
         "notes": spanNotes, "quantizedSlots": [], "beatTimesSec": spanBts, "leadInSec": 0.0,
-        "downbeatBeatIndices": [db - bStart for db in scaledDbs if bStart <= db < targetEnd],
-        "durationSec": max(spanBts[-1], max((float(n.offsetSec) for n in spanNotes), default=spanBts[-1]), 0.1),
-        "populisPreferredGrids": {k: graphB.populisPreferredGrids[baseBar + k - 1] for k in range(1, nSubBars + 1) if (baseBar + k - 1) in graphB.populisPreferredGrids},
+        "downbeatBeatIndices": spanDbs, "durationSec": durSec,
+        "pedals": spanPeds, "ornaments": spanOrns, "populisPreferredGrids": spanPop,
     })
-    qSub, _ = quantizeGraphDp(subGraph, cfg=cfg.conductor)
-    shiftDiv, out = bStart * DIVISIONS_PER_QUARTER, []
-    for sl in qSub.quantizedSlots:
+
+
+def _shiftDirtySlots(
+    slots: list[QuantizedSlot], shiftDiv: int, measureDivs: int, editedMeasures: set[int], maxTotalDivs: int | None,
+) -> list[QuantizedSlot]:
+    out: list[QuantizedSlot] = []
+    for sl in slots:
         sAbs, eAbs = sl.startDiv + shiftDiv, sl.endDiv + shiftDiv
         if maxTotalDivs is not None and maxTotalDivs <= sAbs < maxTotalDivs + _TAIL_OVERSHOOT_SNAP_DIVS:
             sAbs, eAbs = max(0, maxTotalDivs - max(3, min(_TAIL_OVERSHOOT_SNAP_DIVS, eAbs - sAbs))), maxTotalDivs
         if ((sAbs // measureDivs) + 1) in editedMeasures:
             out.append(sl.model_copy(update={"startDiv": sAbs, "endDiv": max(sAbs + 1, eAbs)}))
     return out
+
+
+def _quantizeDirtySpanSlots(
+    graphB: CandidateNoteGraph, spanNotes: list[NoteEvent], lo: int, hi: int, editedMeasures: set[int],
+    beatsPerMeasure: float, measureDivs: int, cfg: "EngineConfig", maxTotalDivs: int | None = None,
+    normCache: tuple[list[float], list[int], float] | None = None,
+    targetInstIds: set[str] | None = None,
+) -> list[QuantizedSlot]:
+    """Quantize a dirty bar halo using BarGridSSOT extrapolated quarter beats (never drops when bEnd-bStart < 2)."""
+    if not spanNotes or not cfg.conductor.enableDpQuantizer:
+        return []
+    quarterBts, scaledDbs, spb = normCache if normCache is not None else _normalizeQuarterBeats(graphB, beatsPerMeasure)
+    bStart, targetEnd = _spanBeatBounds(spanNotes, quarterBts, spb, float(graphB.tempoBpm), lo, hi, beatsPerMeasure)
+    spanBts = _buildSpanBeatTimes(quarterBts, bStart, targetEnd, spb)
+    subGraph = _buildDirtySubGraph(graphB, spanNotes, spanBts, scaledDbs, bStart, targetEnd, beatsPerMeasure)
+    qSub, _ = quantizeGraphDp(subGraph, cfg=cfg.conductor, targetInstIds=targetInstIds)
+    return _shiftDirtySlots(qSub.quantizedSlots, bStart * DIVISIONS_PER_QUARTER, measureDivs, editedMeasures, maxTotalDivs)
 
 
 def _clampAndSortLockedSlots(merged: list[QuantizedSlot], maxTotalDivs: int) -> list[QuantizedSlot]:
@@ -330,9 +350,14 @@ def _requantizeEditedBarsLocked(
         sl for sl in trackAPostRms.quantizedSlots
         if (((sl.startDiv // measureDivs) + 1) not in editedMeasures) or (not _slotMatchesDirtyTarget(sl, editedInsts, editedStreams, bothHandsEdited))
     ]
+    normCache = _normalizeQuarterBeats(graphB, beatsPerMeasure)
+    tgtInsts = None if bothHandsEdited else editedInsts
     for (lo, hi), spanNotes in haloBySpan.items():
         if spanNotes:
-            newSlots = _quantizeDirtySpanSlots(graphB, spanNotes, lo, hi, editedMeasures, beatsPerMeasure, measureDivs, cfg, maxTotalDivs=maxTotalDivs)
+            newSlots = _quantizeDirtySpanSlots(
+                graphB, spanNotes, lo, hi, editedMeasures, beatsPerMeasure, measureDivs, cfg,
+                maxTotalDivs=maxTotalDivs, normCache=normCache, targetInstIds=tgtInsts,
+            )
             merged.extend(sl for sl in newSlots if _slotMatchesDirtyTarget(sl, editedInsts, editedStreams, bothHandsEdited))
     return _clampAndSortLockedSlots(merged, maxTotalDivs)
 
@@ -394,6 +419,20 @@ def _applyWpE2RedNoteOverlay(
     return ovOut.graphB, ledger, redPayload
 
 
+def _scopeNotesToDirtyHalos(
+    notes: list[NoteEvent], windows: list[CanonicalBarWindow], dirtyMeasures: set[int], clearRed: bool,
+) -> list[NoteEvent]:
+    if not windows:
+        return notes
+    haloBars = {m + d for m in dirtyMeasures for d in (-1, 0, 1) if 1 <= m + d <= len(windows)}
+    spans = [(windows[m - 1].startSec - 0.05, windows[m - 1].endSec + 0.05) for m in sorted(haloBars)]
+    out: list[NoteEvent] = []
+    for n in notes:
+        if any(lo <= float(n.onsetSec) <= hi for lo, hi in spans):
+            out.append(n.model_copy(update={"isAdvisoryRedNote": False, "source": "nmf"}) if (clearRed and n.isAdvisoryRedNote) else n)
+    return out
+
+
 def _syncPostOverlayAttributes(
     graphB: CandidateNoteGraph, trackAPostRms: CandidateNoteGraph, preset: InstrumentationPreset,
     windows: list[CanonicalBarWindow], editedMeasures: set[int], redPayload: list[dict[str, Any]],
@@ -405,9 +444,11 @@ def _syncPostOverlayAttributes(
         updates["populisPreferredGrids"] = _refreshEditedBarPopulisGrids(graphB, redMeasures, starts, max(1, len(windows)), windows=windows)
         updates["notesPerInstrument"] = _countNotesByInstrument(graphB.notes, preset)
     if dirtyMeasures:
-        evalGraph = graphB.model_copy(update={"notes": [n.model_copy(update={"isAdvisoryRedNote": False, "source": "nmf"}) if n.isAdvisoryRedNote else n for n in graphB.notes]}) if redMeasures else graphB
+        haloNotes = _scopeNotesToDirtyHalos(graphB.notes, windows, dirtyMeasures, clearRed=bool(redMeasures))
+        evalGraph = graphB.model_copy(update={"notes": haloNotes})
         updates["octaveShifts"] = _mergeDirtyOctaveShifts(trackAPostRms.octaveShifts, detectOctaveShifts(evalGraph, preset), windows, dirtyMeasures)
-    return reconcileHairpinsToCalibratedDynamics(graphB.model_copy(update=updates) if updates else graphB)
+    outGraph = graphB.model_copy(update=updates) if updates else graphB
+    return reconcileHairpinsToCalibratedDynamics(outGraph) if outGraph.hairpins else outGraph
 
 
 def _extractHotSpectralDb(stateTensor: Any) -> Any:

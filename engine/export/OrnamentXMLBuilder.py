@@ -3,7 +3,9 @@ from __future__ import annotations
 import math
 import xml.etree.ElementTree as ET
 
+from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
 from engine.export.EngravingLayoutPass import reducePedalActionsAtDiv
+from engine.export.HarmonicPitchSpeller import reconcileSpellingFifths
 from engine.export.NoteXMLBuilder import (
     _appendDynamicDirection,
     _appendPedalDirection,
@@ -72,10 +74,11 @@ def appendLeadingGraces(
 ) -> None:
     """Emit zero-duration MusicXML 4.0 `<grace slash='yes|no'/>` notes right before their host."""
     refFifths = scoreKeyFifths if scoreKeyFifths is not None else keyFifths
+    spellFifths = reconcileSpellingFifths(keyFifths, refFifths)
     for idx, g in enumerate(graces):
         noteEl = ET.SubElement(measureEl, "note")
         ET.SubElement(noteEl, "grace", slash="yes" if g.slash else "no")
-        pitchInfo = _appendPitchOrRest(noteEl, int(g.midiPitch), False, keyFifths, keyMode, 0)
+        pitchInfo = _appendPitchOrRest(noteEl, int(g.midiPitch), False, spellFifths, keyMode, 0)
         ET.SubElement(noteEl, "voice").text = str(voice)
         useSixteenth = g.slash or len(graces) >= 4
         ET.SubElement(noteEl, "type").text = "16th" if useSixteenth else "eighth"
@@ -116,16 +119,14 @@ def appendDivisionsChange(measureEl: ET.Element, divisions: int) -> None:
 
 def _groupCadenzaStrikes(notes: list[NoteEvent]) -> list[list[NoteEvent]]:
     ordered = sorted(notes, key=lambda n: (n.onsetSec, n.midiPitch))
-    if not ordered:
-        return []
-    groups: list[list[NoteEvent]] = [[ordered[0]]]
-    for n in ordered[1:]:
-        if float(n.onsetSec) - float(groups[-1][0].onsetSec) <= _CADENZA_CHORD_GAP_SEC:
-            if all(existing.midiPitch != n.midiPitch for existing in groups[-1]):
-                groups[-1].append(n)
-        else:
-            groups.append([n])
-    return groups
+    raw = clusterNotesByOnset(ordered, _CADENZA_CHORD_GAP_SEC, onsetKey=lambda n: float(n.onsetSec))
+    out: list[list[NoteEvent]] = []
+    for grp in raw:
+        dedup: dict[int, NoteEvent] = {}
+        for n in sorted(grp, key=lambda x: (x.onsetSec, x.midiPitch)):
+            dedup.setdefault(n.midiPitch, n)
+        out.append(list(dedup.values()))
+    return out
 
 
 def _emitCadenzaTempoDir(
@@ -306,14 +307,14 @@ def _appendFullBarCompanionNoteXml(
     noteEl = ET.SubElement(measureEl, "note")
     if isChord:
         ET.SubElement(noteEl, "chord")
-    pitchInfo = _appendPitchOrRest(noteEl, int(note.midiPitch), False, keyFifths, keyMode, 0)
+    refFifths = scoreKeyFifths if scoreKeyFifths is not None else keyFifths
+    pitchInfo = _appendPitchOrRest(noteEl, int(note.midiPitch), False, reconcileSpellingFifths(keyFifths, refFifths), keyMode, 0)
     ET.SubElement(noteEl, "duration").text = str(int(dur))
     ET.SubElement(noteEl, "voice").text = str(voice)
     barType, isDotted = _fullBarNoteType(beatsPerMeasure)
     ET.SubElement(noteEl, "type").text = barType
     if isDotted:
         ET.SubElement(noteEl, "dot")
-    refFifths = scoreKeyFifths if scoreKeyFifths is not None else keyFifths
     accText = _resolveAccidentalText(measureEl, pitchInfo, refFifths, False, staffNum)
     if accText:
         ET.SubElement(noteEl, "accidental").text = accText
@@ -338,12 +339,12 @@ def _appendCadenzaNoteXml(
     noteEl = ET.SubElement(measureEl, "note")
     if isChord:
         ET.SubElement(noteEl, "chord")
-    pitchInfo = _appendPitchOrRest(noteEl, int(note.midiPitch), False, keyFifths, keyMode, 0)
+    refFifths = scoreKeyFifths if scoreKeyFifths is not None else keyFifths
+    pitchInfo = _appendPitchOrRest(noteEl, int(note.midiPitch), False, reconcileSpellingFifths(keyFifths, refFifths), keyMode, 0)
     ET.SubElement(noteEl, "duration").text = str(int(dur))
     ET.SubElement(noteEl, "voice").text = str(voice)
     typeEl = ET.SubElement(noteEl, "type", size="cue")
     typeEl.text = "16th"
-    refFifths = scoreKeyFifths if scoreKeyFifths is not None else keyFifths
     accText = _resolveAccidentalText(measureEl, pitchInfo, refFifths, False, staffNum)
     if accText:
         ET.SubElement(noteEl, "accidental").text = accText

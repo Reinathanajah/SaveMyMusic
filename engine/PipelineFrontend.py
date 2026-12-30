@@ -226,6 +226,7 @@ def _syncNeuralBeatsAndKeys(
     localBarKeys = detectLocalBarKeysViterbi(
         notes=cleanNotes, beatTimesSec=beatRes.beatTimesSec, tempoBpm=beatRes.globalTempoBpm,
         beatsPerMeasure=ssotBpm, globalFifths=kFifths, globalMode=kMode, globalKeyPrior=keyPrior,
+        downbeatBeatIndices=beatRes.downbeatBeatIndices,
     )
     if stateTensor is not None:
         stateTensor.leadInSec = effLeadIn
@@ -449,12 +450,18 @@ def _resolveUniversePath(cfg: EngineConfig, preset: InstrumentationPreset, soloP
     universePath = Path(cfg.dna.universeDbPath)
     if universePath.name != "dna_universe.smmdna":
         return universePath
+    v2Db = universePath.parent / "dna_universe_v2.smmdna"
     pianoDb = universePath.parent / "dna_universe_piano.smmdna"
-    if soloPianoMode and pianoDb.is_file():
-        return pianoDb
+    if soloPianoMode:
+        if pianoDb.is_file():
+            return pianoDb
+        if v2Db.is_file():
+            return v2Db
     orchDb = universePath.parent / "dna_universe_orchestra.smmdna"
     if preset.name == "full_orchestra" and orchDb.is_file():
         return orchDb
+    if v2Db.is_file():
+        return v2Db
     return universePath
 
 

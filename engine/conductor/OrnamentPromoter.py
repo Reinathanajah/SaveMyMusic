@@ -7,6 +7,8 @@ import numpy as np
 
 from engine.conductor.CadenzaAndGraceHelpers import (
     GRACE_STAGE_GAP_SEC,
+    _clusterGraceStageIndices,
+    _clusterOrderedIndices as _clusterNoteIndices,
     _isInsideUniformFastRun,
     detectFreeCadenzaRuns,
     detectIsolatedFlourishes,
@@ -64,19 +66,6 @@ def _effectiveSoundingOffset(note: NoteEvent, sustainSpans: list[tuple[float, fl
         if pStart - 0.04 <= tOn <= pEnd:
             return max(eff, pEnd if nextSamePitchOnset is None else min(pEnd, nextSamePitchOnset))
     return eff
-
-
-def _clusterNoteIndices(notes: list[NoteEvent], indices: list[int], gapSec: float) -> list[list[int]]:
-    if not indices:
-        return []
-    ordered = sorted(indices, key=lambda idx: (notes[idx].onsetSec, notes[idx].midiPitch))
-    clusters: list[list[int]] = [[ordered[0]]]
-    for idx in ordered[1:]:
-        if float(notes[idx].onsetSec) - float(notes[clusters[-1][0]].onsetSec) <= gapSec:
-            clusters[-1].append(idx)
-        else:
-            clusters.append([idx])
-    return clusters
 
 
 def _contourTurnRatioAndSpan(notes: list[NoteEvent], clusters: list[list[int]]) -> tuple[float, int, str]:
@@ -464,7 +453,7 @@ def _detectStaffGraces(
     bounds: list[tuple[int, float, float]], firstBarStart: float, fallbackSpb: float, seqStart: int,
     ornamentPriorPath: Path | None = DEFAULT_ORNAMENT_PRIOR_MODEL_PATH,
 ) -> tuple[list[OrnamentEvent], set[int], int]:
-    stages = _clusterNoteIndices(graph.notes, idxs, GRACE_STAGE_GAP_SEC)
+    stages = _clusterGraceStageIndices(graph.notes, idxs, GRACE_STAGE_GAP_SEC)
     if len(stages) < 2:
         return [], set(), seqStart
     stageProbs = (

@@ -231,6 +231,7 @@ class StateTensor:
     cqtHopLength: int = 512
     eigenFrameSec: float = 0.0
     dnaSiblingConflictProbes: list[dict[str, Any]] = field(default_factory=list)
+    dereverbedProfile: Any = None
     slots: dict[str, Any] = field(default_factory=dict)
     _transkunTimeScaleExplicit: bool = field(default=False, repr=False)
     _writtenSlots: dict[str, str] = field(default_factory=dict, repr=False)

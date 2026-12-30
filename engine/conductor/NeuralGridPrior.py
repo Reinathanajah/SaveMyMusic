@@ -212,9 +212,11 @@ def _readGridPayload(path: Path) -> tuple[dict[str, np.ndarray], dict[str, str]]
         return tensors, meta
 
 
-def loadNeuralGridPrior(modelPath: Path | None = None) -> DilatedTcnGridWeights | None:
-    """Load cached folded-BN Beat-Subdivision TCN weights (.npz or .safetensors); fail loud on corruption."""
-    path = Path(modelPath) if modelPath is not None else DEFAULT_GRID_PRIOR_MODEL_PATH
+def loadNeuralGridPrior(modelPath: Path | None = DEFAULT_GRID_PRIOR_MODEL_PATH) -> DilatedTcnGridWeights | None:
+    """Load cached folded-BN Beat-Subdivision TCN weights (.npz or .safetensors); None disables, fail loud on corruption."""
+    if modelPath is None:
+        return None
+    path = Path(modelPath)
     if not path.is_file():
         return None
     st = path.stat()
@@ -249,13 +251,37 @@ def loadNeuralGridPrior(modelPath: Path | None = None) -> DilatedTcnGridWeights 
     return loaded
 
 
+def _beatPhaseErr(att: list[float], subdiv: int) -> float:
+    return sum(abs(f - round(f * subdiv) / float(subdiv)) for f in att) / float(len(att))
+
+
+def _clampPrestissimoSpilloverBias(
+    out: np.ndarray, beatAttacks: list[list[float]], beatDurs: list[float],
+) -> None:
+    nB = len(beatAttacks)
+    for b, att in enumerate(beatAttacks):
+        if len(att) < 4 or float(beatDurs[b]) >= 0.34:
+            continue
+        norm16 = _beatPhaseErr(att, 4) * 4.0
+        norm24 = _beatPhaseErr(att, 6) * 6.0
+        ternNbrs = 0
+        for nb in (b - 1, b + 1):
+            if 0 <= nb < nB and len(beatAttacks[nb]) in (3, 6):
+                if _beatPhaseErr(beatAttacks[nb], 6) * 6.0 + 0.04 < _beatPhaseErr(beatAttacks[nb], 4) * 4.0:
+                    ternNbrs += 1
+        trueTern = len(att) == 6 and norm24 < 0.16 and norm24 + 0.05 < norm16 and ternNbrs >= 1
+        if not trueTern:
+            out[b, 2] = max(0.0, float(out[b, 2]))
+            out[b, 0] = min(0.0, float(out[b, 0]))
+
+
 def predictBeatGridPotentials(
     beatAttacks: list[list[float]],
     beatDurs: list[float],
     medianSpb: float,
     *,
     weights: DilatedTcnGridWeights | None = None,
-    modelPath: Path | None = None,
+    modelPath: Path | None = DEFAULT_GRID_PRIOR_MODEL_PATH,
 ) -> np.ndarray | None:
     """Return bounded per-beat unary cost adjustments `[B, 4]` for `("1/16","1/12","1/24","1/32")` or None."""
     w = weights if weights is not None else loadNeuralGridPrior(modelPath)
@@ -270,6 +296,7 @@ def predictBeatGridPotentials(
     logOdds = np.log(probs / 0.25)
     rawAdj = -float(w.defaultLambda) * logOdds
     out = np.clip(rawAdj, -0.036, 0.052)
+    _clampPrestissimoSpilloverBias(out, beatAttacks, beatDurs)
     emptyMask = np.array([len(att) == 0 for att in beatAttacks], dtype=bool)
     if bool(np.any(emptyMask)):
         out[emptyMask] = 0.0

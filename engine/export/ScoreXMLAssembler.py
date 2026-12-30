@@ -3,14 +3,15 @@ from __future__ import annotations
 import math
 import xml.etree.ElementTree as ET
 
-from engine.export.DirectionXMLBuilder import _appendWedgeDirection
 from engine.export.DurationDecomposer import _MeasureEvent
 from engine.export.EngravingLayoutPass import (
     _rawBarClefTarget, computeMultiVoiceOverlapDivs, computePrintedKeyChanges, computeSecondaryActiveDivs,
     estimateChromaticTension, planGrandStaffBarClefs, planMidMeasureClefs, planSharedTupletBeats,
 )
+from engine.export.HarmonicPitchSpeller import reconcileSpellingFifths
 from engine.export.MeasureXMLEmitter import _emitVoiceMeasure
 from engine.export.NoteXMLBuilder import _appendBarlineElements, _appendFormDirection, _appendTempoWordDirection
+from engine.export.OctaveShiftPlanner import closeOpenSpannersForCadenza
 from engine.export.OrnamentXMLBuilder import appendDivisionsChange, computeCadenzaMeasureDivScale, emitCadenzaMeasureVoice
 from engine.export.ScoreMapBuilder import (  # noqa: F401
     _MIN_TEMPO_BPM, _ScoreMaps, _bucketGraphEvents, _buildBeatIndexedMap, _collectMeasureMarkers,
@@ -241,6 +242,7 @@ def _writeGrandStaffPiano(
         pKey = printedKeys.get(mIdx + 1)
         if pKey is not None:
             curPrintedFifths = pKey[0]
+        effLocalKey = (reconcileSpellingFifths(curLocalKey[0], curPrintedFifths), curLocalKey[1])
         rhCad = smaps.cadenzaByStaffBar.get(("piano_rh", mIdx))
         lhCad = smaps.cadenzaByStaffBar.get(("piano_lh", mIdx))
         isCadM = (rhCad is not None) or (lhCad is not None)
@@ -262,13 +264,13 @@ def _writeGrandStaffPiano(
             _appendTempoWordDirection(mEl, barExpr, staffNum=1, placement="below")
         if isCadM:
             rhClef, lhClef = _emitGrandStaffCadenzaVoices(
-                mEl, mIdx, rhCad, lhCad, graph, smaps, dynState, lastSoundTempo, curLocalKey, curPrintedFifths,
-                cadScale, rhClef, lhClef, activeWedgeRh, activeWedgeLh, activeWedgeRhHid, activeWedgeLhHid,
+                mEl, mIdx, rhCad, lhCad, graph, smaps, dynState, lastSoundTempo, effLocalKey, curPrintedFifths,
+                cadScale, rhClef, lhClef, activeWedgeRh, activeWedgeLh, activeWedgeRhHid, activeWedgeLhHid, openOctaveByStaff,
             )
         else:
             rhClef, lhClef = _emitGrandStaffMeasureVoices(
                 mEl, mIdx, mForms, graph, smaps, dynState, slurs, lastSoundTempo,
-                lastPlaybackDyn, activeWedgeRh, activeWedgeLh, curLocalKey, curPrintedFifths,
+                lastPlaybackDyn, activeWedgeRh, activeWedgeLh, effLocalKey, curPrintedFifths,
                 openOctaveByStaff, rhClef, lhClef, sharedTupByBar.get(mIdx, set()), simileRh, simileLh,
                 nextRhClef=rhBarClefs.get(mIdx + 1), nextLhClef=lhBarClefs.get(mIdx + 1),
                 activeWedgeRhHid=activeWedgeRhHid, activeWedgeLhHid=activeWedgeLhHid,
@@ -293,17 +295,9 @@ def _emitGrandStaffCadenzaVoices(
     divScale: int, rhClef: tuple[str, str], lhClef: tuple[str, str],
     activeWedgeRh: list[bool] | None = None, activeWedgeLh: list[bool] | None = None,
     activeWedgeRhHid: list[bool | None] | None = None, activeWedgeLhHid: list[bool | None] | None = None,
+    openOctaveByStaff: dict[int | None, tuple[str, int]] | None = None,
 ) -> tuple[tuple[str, str], tuple[str, str]]:
-    if activeWedgeRh is not None and activeWedgeRh[0]:
-        _appendWedgeDirection(mEl, "stop", staffNum=1, hidden=bool(activeWedgeRhHid[0]) if (activeWedgeRhHid and activeWedgeRhHid[0] is not None) else True)
-        activeWedgeRh[0] = False
-        if activeWedgeRhHid is not None:
-            activeWedgeRhHid[0] = None
-    if activeWedgeLh is not None and activeWedgeLh[0]:
-        _appendWedgeDirection(mEl, "stop", staffNum=2, hidden=bool(activeWedgeLhHid[0]) if (activeWedgeLhHid and activeWedgeLhHid[0] is not None) else True)
-        activeWedgeLh[0] = False
-        if activeWedgeLhHid is not None:
-            activeWedgeLhHid[0] = None
+    closeOpenSpannersForCadenza(mEl, openOctaveByStaff, activeWedgeRh, activeWedgeLh, activeWedgeRhHid, activeWedgeLhHid)
     locFifths, locMode = locKey
     cadDivs = smaps.divisions * divScale
     endRh, endLh = rhClef, lhClef
@@ -514,8 +508,8 @@ def _writeSingleEnsemblePart(
     for mIdx in range(smaps.totalMeasures):
         mEl = ET.SubElement(partEl, "measure", number=str(mIdx + 1))
         curLocalKey = graph.barLocalKeys.get(mIdx + 1, curLocalKey)
-        wFifths = _writtenKeyFifths(curLocalKey[0], tSemi)
         curPrintedFifths = _emitEnsembleMeasureAttrs(mEl, mIdx, curLocalKey, printedKeys.get(mIdx + 1), curPrintedFifths, tSemi, inst, graph, smaps.divisions)
+        wFifths = reconcileSpellingFifths(_writtenKeyFifths(curLocalKey[0], tSemi), curPrintedFifths)
         mForms = smaps.formByMeasure.get(mIdx, [])
         _emitEnsembleMeasureHeaders(mEl, mIdx, pIdx, inst.id, mForms, smaps)
         v1Evts = _transposeMeasureEvents(smaps.buckets.get((inst.id, 1, mIdx), []), tSemi)

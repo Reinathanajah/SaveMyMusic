@@ -53,6 +53,15 @@ HOLD_OUT_PATTERNS: tuple[str, ...] = (
     "yuja",
     "bumblebee",
     "bitmidi.com/uploads/75763",
+    "bwv_866",
+    "bwv866",
+    "moonlight",
+    "pour_le_piano",
+    "turkish_march",
+    "alla_turca",
+    "k_331",
+    "k331",
+    "kissin",
 )
 
 _HTTP_HEADERS = {"User-Agent": "SaveMyMusic-RealCorpusFetcher/1.0 (https://github.com/SaveMyMusic; academic-research)"}
@@ -89,12 +98,10 @@ REAL_EXTERNAL_CORPUS_SPECS: list[ExternalScoreSpec] = [
     ExternalScoreSpec(pieceId="mozart_k332_2", styleLabel="mozart", composer="Mozart", title="Piano Sonata No. 12 in F major K.332 II. Adagio", scoreUrl=f"{_ASAP_RAW}/Mozart/Piano_Sonatas/12-2/xml_score.musicxml", scoreExt=".musicxml", liveAudioWikiTitle="File:Mozart - Piano Sonata No. 12 in F Major, K.332 - II. Adagio.ogg"),
     ExternalScoreSpec(pieceId="mozart_k332_1", styleLabel="mozart", composer="Mozart", title="Piano Sonata No. 12 in F major K.332 I. Allegro", scoreUrl=f"{_ASAP_RAW}/Mozart/Piano_Sonatas/12-1/xml_score.musicxml", scoreExt=".musicxml"),
     ExternalScoreSpec(pieceId="mozart_k332_3", styleLabel="mozart", composer="Mozart", title="Piano Sonata No. 12 in F major K.332 III. Allegro assai", scoreUrl=f"{_ASAP_RAW}/Mozart/Piano_Sonatas/12-3/xml_score.musicxml", scoreExt=".musicxml"),
-    ExternalScoreSpec(pieceId="mozart_k331_3", styleLabel="mozart", composer="Mozart", title="Piano Sonata No. 11 in A major K.331 III. Alla Turca", scoreUrl=f"{_ASAP_RAW}/Mozart/Piano_Sonatas/11-3/xml_score.musicxml", scoreExt=".musicxml"),
     ExternalScoreSpec(pieceId="mozart_k310_1", styleLabel="mozart", composer="Mozart", title="Piano Sonata No. 8 in A minor K.310 I. Allegro maestoso", scoreUrl=f"{_ASAP_RAW}/Mozart/Piano_Sonatas/8-1/xml_score.musicxml", scoreExt=".musicxml"),
     ExternalScoreSpec(pieceId="mozart_fantasie_475", styleLabel="mozart", composer="Mozart", title="Fantasie in C minor K.475", scoreUrl=f"{_ASAP_RAW}/Mozart/Fantasie_475/xml_score.musicxml", scoreExt=".musicxml"),
     ExternalScoreSpec(pieceId="chopin_scherzo_20", styleLabel="chopin", composer="Chopin", title="Scherzo No. 1 in B minor Op. 20", scoreUrl=f"{_ASAP_RAW}/Chopin/Scherzos/20/xml_score.musicxml", scoreExt=".musicxml", liveAudioWikiTitle="File:Chopin Scherzo no. 1 in B minor, Op. 20, Alice Gi-Young Hwang.ogg"),
     ExternalScoreSpec(pieceId="chopin_scherzo_39", styleLabel="chopin", composer="Chopin", title="Scherzo No. 3 in C# minor Op. 39", scoreUrl=f"{_ASAP_RAW}/Chopin/Scherzos/39/xml_score.musicxml", scoreExt=".musicxml", liveAudioWikiTitle="File:Chopin - Scherzo No. 3.ogg"),
-    ExternalScoreSpec(pieceId="chopin_ballade_1", styleLabel="chopin", composer="Chopin", title="Ballade No. 1 in G minor Op. 23", scoreUrl=f"{_ASAP_RAW}/Chopin/Ballades/1/xml_score.musicxml", scoreExt=".musicxml"),
     ExternalScoreSpec(pieceId="chopin_etude_10_12", styleLabel="chopin", composer="Chopin", title="Etude Op. 10 No. 12 Revolutionary", scoreUrl=f"{_ASAP_RAW}/Chopin/Etudes_op_10/12/xml_score.musicxml", scoreExt=".musicxml"),
     ExternalScoreSpec(pieceId="chopin_etude_25_1", styleLabel="chopin", composer="Chopin", title="Etude Op. 25 No. 1 Aeolian Harp", scoreUrl=f"{_ASAP_RAW}/Chopin/Etudes_op_25/1/xml_score.musicxml", scoreExt=".musicxml"),
     ExternalScoreSpec(pieceId="chopin_etude_25_12", styleLabel="chopin", composer="Chopin", title="Etude Op. 25 No. 12 Ocean", scoreUrl=f"{_ASAP_RAW}/Chopin/Etudes_op_25/12/xml_score.musicxml", scoreExt=".musicxml"),
@@ -155,7 +162,6 @@ SCALED_LIVE_AUDIO_MAP: dict[str, str] = {
     "k465/1": "File:Mozart - String Quartet No. 19 in C major, K465 'Dissonance' - I. Adagio - Allegro (Musopen String Quartet).flac",
     "chopin/scherzos/20": "File:Chopin Scherzo no. 1 in B minor, Op. 20, Alice Gi-Young Hwang.ogg",
     "chopin/scherzos/39": "File:Chopin - Scherzo No. 3.ogg",
-    "chopin/ballades/1": "File:Chopin - Ballade No. 1 in G minor, Op. 23 (Frank Levy).flac",
     "chopin/ballades/2": "File:Chopin - Ballade No. 2 in F major, Op. 38 (Frank Levy).flac",
     "chopin/ballades/3": "File:Chopin - Ballade No. 3 in A-flat major, Op. 47 (Frank Levy).flac",
     "chopin/ballades/4": "File:Chopin - Ballade No. 4 in F minor, Op. 52 (Frank Levy).flac",
@@ -210,6 +216,10 @@ _EXTRA_HOLDOUT_REGEXES: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?<![a-z0-9])bach\s+10(?![0-9])"),
     re.compile(r"(?<![a-z0-9])strauss(?:\s+[a-z0-9]+){0,4}\s+op(?:us)?\s+20(?![0-9])"),
     re.compile(r"(?<![a-z0-9])(?:urmp|music\s*net|maestro)(?:\s+v\s*3)?\s+test(?![a-z])"),
+    re.compile(r"(?<![a-z0-9])beethoven(?:\s+[a-z0-9]+){0,6}\s+14\s+3(?![0-9])"),
+    re.compile(r"(?<![a-z0-9])(?:beethoven(?:\s+[a-z0-9]+){0,4}\s+)?op(?:us)?\s+27(?:\s+no)?\s+2(?![0-9])"),
+    re.compile(r"(?<![a-z0-9])chopin(?:\s+[a-z0-9]+){0,4}\s+(?:ballades?\s+(?:no\s+)?1|op(?:us)?\s+23)(?![0-9])"),
+    re.compile(r"(?<![a-z0-9])mozart(?:\s+(?:piano|sonatas?|k|kv|no|op(?:us)?|alla|turca)){0,4}\s+(?:11\s+3|k\s*331)(?![0-9])"),
 )
 
 _HOLD_OUT_NORM_REGEXES: tuple[re.Pattern[str], ...] = (

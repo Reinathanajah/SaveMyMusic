@@ -28,7 +28,6 @@ from engine.synthesis.BusPhysics import (
     _buildCarryoverMatrix,
     _evaluateBarState,
     _hallDecayFromProfile,
-    _hallDecayPerBin,
     _makeEqGainCurve,
     _materializeSpecOutputs,
     _midiToCqtBin,

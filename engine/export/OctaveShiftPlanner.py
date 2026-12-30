@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import xml.etree.ElementTree as ET
 
+from engine.export.DirectionXMLBuilder import _appendOctaveShiftDirection, _appendWedgeDirection
 from engine.Schema import CandidateNoteGraph
 
 _EXTREME_8VA_TRIGGER_MIDI: int = 95
@@ -86,12 +88,16 @@ def _trimTrailingNonPeakBars(
 
 
 def _mergeSameTypeOctaveSpans(
-    spans: list[tuple[int, int]], iid: str, sType: str, divisions: int, measureDivs: int, buckets: dict | None,
+    spans: list[tuple[int, int]], iid: str, sType: str, divisions: int, measureDivs: int,
+    buckets: dict | None, cadBars: set[int] | None = None,
 ) -> list[tuple[int, int, str]]:
     merged: list[tuple[int, int]] = []
+    cBars = cadBars or set()
     for sAbs, eAbs in sorted(spans):
+        gapBars = set(range(merged[-1][1] // measureDivs, max(merged[-1][1] // measureDivs, (sAbs - 1) // measureDivs) + 1)) if (merged and sAbs > merged[-1][1]) else set()
         if (
             merged
+            and not (gapBars & cBars)
             and (sAbs - merged[-1][1]) <= (2 * divisions)
             and _spanHasSafeBucketPitches(buckets, iid, merged[-1][1], sAbs, measureDivs, sType == "8va", requireNotes=False)
         ):
@@ -116,6 +122,60 @@ def _resolveMutuallyExclusiveOctaveSpans(
     return resolved
 
 
+def _cadenzaBarsByInst(graph: CandidateNoteGraph) -> dict[str, set[int]]:
+    byInst: dict[str, set[int]] = {}
+    for orn in graph.ornaments:
+        if orn.ornamentType == "cadenza_fioritura":
+            mIdx = int(orn.barNumber) - 1
+            if mIdx >= 0:
+                byInst.setdefault(orn.instrumentId, set()).add(mIdx)
+    return byInst
+
+
+def _splitSpanAroundCadenzaBars(
+    sAbs: int, eAbs: int, cadBars: set[int], measureDivs: int,
+) -> list[tuple[int, int]]:
+    if not cadBars or eAbs <= sAbs:
+        return [(sAbs, eAbs)] if eAbs > sAbs else []
+    sm, em = sAbs // measureDivs, max(sAbs // measureDivs, (eAbs - 1) // measureDivs)
+    segments: list[tuple[int, int]] = []
+    curStart: int | None = None
+    for mIdx in range(sm, em + 1):
+        mLo = max(sAbs, mIdx * measureDivs)
+        mHi = min(eAbs, (mIdx + 1) * measureDivs)
+        if mIdx in cadBars:
+            if curStart is not None and mLo > curStart:
+                segments.append((curStart, mLo))
+            curStart = None
+        elif curStart is None:
+            curStart = mLo
+    if curStart is not None and eAbs > curStart:
+        segments.append((curStart, eAbs))
+    return segments
+
+
+def closeOpenSpannersForCadenza(
+    mEl: ET.Element,
+    openOctaveByStaff: dict[int | None, tuple[str, int]] | None,
+    activeWedgeRh: list[bool] | None = None,
+    activeWedgeLh: list[bool] | None = None,
+    activeWedgeRhHid: list[bool | None] | None = None,
+    activeWedgeLhHid: list[bool | None] | None = None,
+) -> None:
+    """Close any open wedges and 8va/8vb octave-shift spanners cleanly before a cadenza measure."""
+    for stNum, actW, actH in ((1, activeWedgeRh, activeWedgeRhHid), (2, activeWedgeLh, activeWedgeLhHid)):
+        if actW is not None and actW[0]:
+            isHid = bool(actH[0]) if (actH and actH[0] is not None) else True
+            _appendWedgeDirection(mEl, "stop", staffNum=stNum, hidden=isHid)
+            actW[0] = False
+            if actH is not None:
+                actH[0] = None
+    if openOctaveByStaff:
+        for stNum in (1, 2):
+            if stNum in openOctaveByStaff:
+                _appendOctaveShiftDirection(mEl, "stop", staffNum=stNum, openOctaveByStaff=openOctaveByStaff)
+
+
 def _collectRawOctaveSpans(
     graph: CandidateNoteGraph, validInstIds: set[str], measureDivs: int, divisions: int,
     maxTotal: int, minSpanDivs: int, buckets: dict | None,
@@ -123,6 +183,7 @@ def _collectRawOctaveSpans(
     snapFn: Callable[[int, int, int, int], int],
 ) -> dict[tuple[str, str], list[tuple[int, int]]]:
     tol = max(1, divisions // 6)
+    cadByInst = _cadenzaBarsByInst(graph)
     rawByInst: dict[tuple[str, str], list[tuple[int, int]]] = {}
     for osh in graph.octaveShifts:
         if osh.instrumentId not in validInstIds:
@@ -130,20 +191,21 @@ def _collectRawOctaveSpans(
         span = finiteSpanFn(osh.startSec, osh.endSec, graph, divisions, maxTotal)
         if span is None:
             continue
-        sAbs = max(0, min(maxTotal, snapFn(span[0], divisions, measureDivs, tol)))
-        eAbs = max(0, min(maxTotal, snapFn(span[1], divisions, measureDivs, tol)))
+        rawS = max(0, min(maxTotal, snapFn(span[0], divisions, measureDivs, tol)))
+        rawE = max(0, min(maxTotal, snapFn(span[1], divisions, measureDivs, tol)))
         is8va = osh.shiftType == "8va"
-        isExtreme = _spanHasExtreme8vaPeak(buckets, osh.instrumentId, sAbs, eAbs, measureDivs, is8va)
-        effMin = divisions if isExtreme else minSpanDivs
-        if (eAbs - sAbs) < effMin:
-            continue
-        sAbs, eAbs = _trimTrailingNonPeakBars(sAbs, eAbs, osh.instrumentId, osh.shiftType, measureDivs, effMin, buckets)
-        if not _spanHasSafeBucketPitches(
-            buckets, osh.instrumentId, sAbs, eAbs, measureDivs, is8va,
-            minNotes=(1 if isExtreme else (3 if maxTotal >= 4 * measureDivs else 1)),
-        ):
-            continue
-        rawByInst.setdefault((osh.instrumentId, osh.shiftType), []).append((sAbs, eAbs))
+        for sAbs, eAbs in _splitSpanAroundCadenzaBars(rawS, rawE, cadByInst.get(osh.instrumentId, set()), measureDivs):
+            isExtreme = _spanHasExtreme8vaPeak(buckets, osh.instrumentId, sAbs, eAbs, measureDivs, is8va)
+            effMin = divisions if isExtreme else minSpanDivs
+            if (eAbs - sAbs) < effMin:
+                continue
+            sAbs, eAbs = _trimTrailingNonPeakBars(sAbs, eAbs, osh.instrumentId, osh.shiftType, measureDivs, effMin, buckets)
+            if not _spanHasSafeBucketPitches(
+                buckets, osh.instrumentId, sAbs, eAbs, measureDivs, is8va,
+                minNotes=(1 if isExtreme else (3 if maxTotal >= 4 * measureDivs else 1)),
+            ):
+                continue
+            rawByInst.setdefault((osh.instrumentId, osh.shiftType), []).append((sAbs, eAbs))
     return rawByInst
 
 
@@ -160,10 +222,11 @@ def planOctaveShiftMap(
     rawByInst = _collectRawOctaveSpans(
         graph, validInstIds, measureDivs, divisions, maxTotal, minSpanDivs, buckets, finiteSpanFn, snapFn
     )
+    cadByInst = _cadenzaBarsByInst(graph)
     combinedByInst: dict[str, list[tuple[int, int, str]]] = {}
     for (iid, sType), spans in rawByInst.items():
         combinedByInst.setdefault(iid, []).extend(
-            _mergeSameTypeOctaveSpans(spans, iid, sType, divisions, measureDivs, buckets)
+            _mergeSameTypeOctaveSpans(spans, iid, sType, divisions, measureDivs, buckets, cadBars=cadByInst.get(iid))
         )
     for iid, allSpans in combinedByInst.items():
         for sAbs, eAbs, sType in _resolveMutuallyExclusiveOctaveSpans(allSpans, minSpanDivs, divisions, measureDivs, iid, buckets):

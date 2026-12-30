@@ -56,6 +56,17 @@ def estimateChromaticTension(graph: CandidateNoteGraph) -> float:
     return min(1.0, switches / max(1.0, float(len(ordered) - 1)))
 
 
+def _scanKeyGapEnd(
+    seq: list[tuple[int, str]], pos: int, totalMeasures: int, candFifths: int, curFifths: int, maxGap: int,
+) -> int:
+    gapEnd = pos
+    while gapEnd < totalMeasures and (gapEnd - pos) < maxGap and seq[gapEnd][0] != candFifths:
+        if seq[gapEnd][0] == curFifths and (gapEnd - pos) >= 1:
+            break
+        gapEnd += 1
+    return gapEnd
+
+
 def _extendedKeyRunEnd(
     seq: list[tuple[int, str]], mIdx: int, totalMeasures: int, candFifths: int, curFifths: int, globalFifths: int,
 ) -> tuple[int, int]:
@@ -64,20 +75,18 @@ def _extendedKeyRunEnd(
         runEnd += 1
     if abs(candFifths - curFifths) < 2 and candFifths != globalFifths:
         return runEnd, runEnd - mIdx
-    candCnt = runEnd - mIdx
-    pos = runEnd
+    candCnt, pos, maxGap = runEnd - mIdx, runEnd, (3 if abs(candFifths - curFifths) >= 3 else 2)
     while pos < totalMeasures:
-        gapEnd = pos
-        while gapEnd < totalMeasures and (gapEnd - pos) < 2 and seq[gapEnd][0] != candFifths and seq[gapEnd][0] != curFifths:
-            gapEnd += 1
+        gapEnd = _scanKeyGapEnd(seq, pos, totalMeasures, candFifths, curFifths, maxGap)
         if gapEnd >= totalMeasures or seq[gapEnd][0] != candFifths:
             break
         nxtEnd = gapEnd + 1
         while nxtEnd < totalMeasures and seq[nxtEnd][0] == candFifths:
             nxtEnd += 1
+        if (candCnt + (nxtEnd - gapEnd)) < int(0.70 * float(nxtEnd - mIdx)):
+            break
         candCnt += nxtEnd - gapEnd
-        runEnd = nxtEnd
-        pos = nxtEnd
+        runEnd, pos = nxtEnd, nxtEnd
     return runEnd, candCnt
 
 
@@ -488,18 +497,12 @@ def _mergeActiveDivSpans(evts: list[_MeasureEvent], measureDivs: int) -> list[tu
     return merged
 
 
-def computeSecondaryActiveDivs(
-    secondaryEvtsList: list[list[_MeasureEvent]], measureDivs: int,
-) -> list[tuple[int, int]]:
-    if not secondaryEvtsList:
-        return []
-    secAll: list[_MeasureEvent] = [e for seq in secondaryEvtsList for e in seq]
+def computeSecondaryActiveDivs(secondaryEvtsList: list[list[_MeasureEvent]], measureDivs: int) -> list[tuple[int, int]]:
+    secAll: list[_MeasureEvent] = [e for seq in secondaryEvtsList for e in seq] if secondaryEvtsList else []
     return _mergeActiveDivSpans(secAll, measureDivs) if secAll else []
 
 
-def isRestCoveredBySecondary(
-    tokStartDiv: int, tokDurDivs: int, secActiveSpans: list[tuple[int, int]] | None,
-) -> bool:
+def isRestCoveredBySecondary(tokStartDiv: int, tokDurDivs: int, secActiveSpans: list[tuple[int, int]] | None) -> bool:
     if not secActiveSpans or tokDurDivs <= 0:
         return False
     tokEnd = tokStartDiv + tokDurDivs
@@ -507,23 +510,17 @@ def isRestCoveredBySecondary(
 
 
 def computeMultiVoiceOverlapDivs(
-    primaryEvts: list[_MeasureEvent],
-    secondaryEvtsList: list[list[_MeasureEvent]],
-    measureDivs: int,
+    primaryEvts: list[_MeasureEvent], secondaryEvtsList: list[list[_MeasureEvent]], measureDivs: int,
 ) -> list[tuple[int, int]]:
     """Compute sorted non-empty `[s, e)` division spans where primary and secondary voices overlap."""
-    if not primaryEvts or not secondaryEvtsList:
-        return []
-    secAll: list[_MeasureEvent] = [e for seq in secondaryEvtsList for e in seq]
+    secAll: list[_MeasureEvent] = [e for seq in secondaryEvtsList for e in seq] if (primaryEvts and secondaryEvtsList) else []
     if not secAll:
         return []
-    pSpans = _mergeActiveDivSpans(primaryEvts, measureDivs)
-    sSpans = _mergeActiveDivSpans(secAll, measureDivs)
+    pSpans, sSpans = _mergeActiveDivSpans(primaryEvts, measureDivs), _mergeActiveDivSpans(secAll, measureDivs)
     overlaps: list[tuple[int, int]] = []
     i = j = 0
     while i < len(pSpans) and j < len(sSpans):
-        lo = max(pSpans[i][0], sSpans[j][0])
-        hi = min(pSpans[i][1], sSpans[j][1])
+        lo, hi = max(pSpans[i][0], sSpans[j][0]), min(pSpans[i][1], sSpans[j][1])
         if lo < hi:
             overlaps.append((lo, hi))
         if pSpans[i][1] < sSpans[j][1]:
@@ -533,12 +530,20 @@ def computeMultiVoiceOverlapDivs(
     return overlaps
 
 
+def resolveChunkSlurFlags(
+    slurStartFlag: bool, slurStopFlag: bool, isFirst: bool, isLast: bool, isLead: bool,
+    nChunks: int, tsStart: bool, tsStop: bool,
+) -> tuple[bool, bool]:
+    if not isLead:
+        return False, False
+    slStart = slurStartFlag and (isLast if nChunks > 1 else isFirst) and (not tsStart)
+    slStop = slurStopFlag and isLast and (not (tsStop and nChunks == 1 and tsStart))
+    return slStart, slStop
+
+
 def resolveMultiVoiceStemAndSlur(
     tokStartDiv: int, tokDurDivs: int, isSecondaryVoice: bool, overlapIntervals: list[tuple[int, int]] | None,
 ) -> tuple[str | None, str | None]:
-    if not overlapIntervals:
-        return None, None
-    tokEnd = tokStartDiv + tokDurDivs
-    if any(tokStartDiv < hi and tokEnd > lo for lo, hi in overlapIntervals):
+    if overlapIntervals and any(tokStartDiv < hi and (tokStartDiv + tokDurDivs) > lo for lo, hi in overlapIntervals):
         return ("down", "below") if isSecondaryVoice else ("up", "above")
     return None, None

@@ -38,7 +38,8 @@ def isProtectedNoteOvercorrection(
     beatTimesSec: list[float] | None = None, downbeatBeatIndices: list[int] | None = None, leadInSec: float = 0.0,
 ) -> bool:
     """True if editing an already-playable note in a DNA-protected bar (aligned via BarGridSSOT)."""
-    if dna is None or not (allowedMin <= oldMidiPitch <= allowedMax):
+    alphaRaw = getattr(dna, "alphaBar", None)
+    if dna is None or (alphaRaw is not None and float(alphaRaw) < 0.15) or not (allowedMin <= oldMidiPitch <= allowedMax):
         return False
     bts = list(beatTimesSec or ())
     spb = 60.0 / max(20.0, float(tempoBpm))

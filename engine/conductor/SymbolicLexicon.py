@@ -54,6 +54,9 @@ class SymbolicRegimeLedger:
 def _openingSpanDynRank(dynPrefix: np.ndarray | None, r: int, m: int) -> float | None:
     if dynPrefix is None:
         return None
+    startR = float(dynPrefix[r + 1] - dynPrefix[r])
+    if startR <= 3.0 or startR >= 5.5:
+        return startR
     nOpen = min(4, max(1, m - r))
     openR = float(dynPrefix[r + nOpen] - dynPrefix[r]) / float(nOpen)
     meanR = float(dynPrefix[m] - dynPrefix[r]) / float(max(1, m - r))
@@ -81,7 +84,8 @@ def _spanBestArchetype(
     bestK, bestCost = 0, float("inf")
     for k in range(len(CHARACTER_ARCHETYPES)):
         diff = meanZ - ARCHETYPE_PROTOTYPES[k]
-        protoCost = n * (float(np.dot(FEAT_WEIGHTS, diff * diff)) + archetypeEraBias(k, era, minorFrac, meanNps, meanDynRank=meanDynRank))
+        loudLightPen = 18.0 if (meanDynRank is not None and meanDynRank >= 5.5 and CHARACTER_ARCHETYPES[k] == "arch_light_playful") else 0.0
+        protoCost = n * (float(np.dot(FEAT_WEIGHTS, diff * diff)) + archetypeEraBias(k, era, minorFrac, meanNps, meanDynRank=meanDynRank) + loudLightPen)
         tot = baseVar + protoCost
         if tot < bestCost:
             bestCost, bestK = tot, k
@@ -234,13 +238,10 @@ def _collectBreakBars(graph: CandidateNoteGraph, starts: np.ndarray, nBars: int)
 def _meanChordPolyphony(bn: list[Any]) -> float:
     if not bn:
         return 1.0
-    onsets = sorted(float(x.onsetSec) for x in bn)
-    nClusters = 1
-    prevT = onsets[0]
-    for t in onsets[1:]:
-        if t - prevT > 0.04:
-            nClusters += 1
-            prevT = t
+    from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
+
+    ordered = sorted(bn, key=lambda x: float(x.onsetSec))
+    nClusters = max(1, len(clusterNotesByOnset(ordered, 0.04, onsetKey=lambda x: float(x.onsetSec))))
     return min(6.0, float(len(bn)) / float(nClusters))
 
 
@@ -451,10 +452,13 @@ def _extractBarDynamicRanks(
             buckets[idx].append(_DYN_RANK_MAP[str(n.dynamic)])
     ranks: list[float] = []
     lastR = 4.0
-    for vals in buckets:
+    ucSpans = [(float(p.startSec), float(p.endSec)) for p in graph.pedals if int(p.ccNumber) == 67 and float(p.endSec) > float(p.startSec)]
+    for barIdx, vals in enumerate(buckets):
         if vals:
             lastR = float(np.median(vals))
-        ranks.append(lastR)
+        bStart, bEnd = float(barBounds[barIdx][1]), float(barBounds[barIdx][2])
+        hasUc = any(s <= bStart + 0.25 and e >= bStart + 0.05 for s, e in ucSpans)
+        ranks.append(min(lastR, 2.0) if hasUc else lastR)
     return ranks
 
 

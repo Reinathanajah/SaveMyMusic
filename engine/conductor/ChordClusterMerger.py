@@ -17,11 +17,14 @@ def _shouldMergeIntoChord(
     nextItem: _RawSlot,
     localMedIoi: float | None = None,
     localSpb: float = 0.5,
+    barNodeChordCardPrior: float | None = None,
 ) -> bool:
     """Delegate pitch-motion-aware chord clustering to canonical `ChordClusterSSOT`."""
     curDesc = [(x[0], x[1], x[2].midiPitch) for x in curCluster]
     nxtDesc = (nextItem[0], nextItem[1], nextItem[2].midiPitch)
-    return shouldMergeCanonicalPair(curDesc, nxtDesc, localMedIoi=localMedIoi, localSpb=localSpb)
+    return shouldMergeCanonicalPair(
+        curDesc, nxtDesc, localMedIoi=localMedIoi, localSpb=localSpb, barNodeChordCardPrior=barNodeChordCardPrior,
+    )
 
 
 def _localMedianIoiSec(rawSlots: list[_RawSlot], idx: int, localSpb: float = 0.5) -> float | None:

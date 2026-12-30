@@ -4,9 +4,11 @@ from dataclasses import dataclass
 import math
 from pathlib import Path
 from typing import Sequence
+import zipfile
 
 import numpy as np
 
+from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
 from engine.Schema import NoteEvent
 
 DEFAULT_DNA_HEADS_MODEL_PATH: Path = Path(__file__).resolve().parents[2] / "data" / "models" / "dna_domain3_v2.npz"
@@ -50,16 +52,8 @@ def _spectralNorm2(mat: np.ndarray) -> float:
 
 
 def _clusterBarOnsetsSimple(notes: Sequence[NoteEvent], gapSec: float = 0.032) -> list[list[NoteEvent]]:
-    if not notes:
-        return []
-    ordered = sorted(notes, key=lambda n: (float(n.onsetSec), int(n.midiPitch)))
-    clusters: list[list[NoteEvent]] = [[ordered[0]]]
-    for nt in ordered[1:]:
-        if float(nt.onsetSec) - float(clusters[-1][0].onsetSec) <= gapSec:
-            clusters[-1].append(nt)
-        else:
-            clusters.append([nt])
-    return clusters
+    ordered = sorted(notes, key=lambda n: (n.onsetSec, n.midiPitch))
+    return clusterNotesByOnset(ordered, gapSec, onsetKey=lambda n: float(n.onsetSec))
 
 
 def _fillMelodicStepContour(out: np.ndarray, clusters: list[list[NoteEvent]]) -> None:
@@ -94,14 +88,18 @@ def _fillChordIntervalClasses(out: np.ndarray, clusters: list[list[NoteEvent]]) 
     return polyClusters
 
 
-def _fillRhythmTexture(out: np.ndarray, clusters: list[list[NoteEvent]], nNotes: int, polyClusters: int, barStart: float, barEnd: float) -> None:
+def _fillRhythmTexture(
+    out: np.ndarray, clusters: list[list[NoteEvent]], nNotes: int, polyClusters: int,
+    barStart: float, barEnd: float, beatsInBar: float = 4.0,
+) -> None:
     barDur = max(0.10, float(barEnd) - float(barStart))
+    bScale = max(1.0, float(beatsInBar))
     clTimes = np.array([float(cl[0].onsetSec) for cl in clusters], dtype=np.float64)
     relPos = np.clip((clTimes - float(barStart)) / barDur, 0.0, 0.9999)
     nCl = float(max(1, len(clusters)))
     out[20] = float(min(1.0, float(nNotes) / 24.0))
     out[21] = float(polyClusters) / nCl
-    out[22] = float(np.sum(np.abs(relPos * 4.0 - np.round(relPos * 4.0)) > 0.18)) / nCl
+    out[22] = float(np.sum(np.abs(relPos * bScale - np.round(relPos * bScale)) > 0.18)) / nCl
     if len(clusters) >= 3:
         iois = np.diff(clTimes)
         med = float(np.median(iois))
@@ -111,7 +109,9 @@ def _fillRhythmTexture(out: np.ndarray, clusters: list[list[NoteEvent]], nNotes:
         out[23] = 0.5
 
 
-def extractTranspositionInvariantContour24(barNotes: Sequence[NoteEvent], barStartSec: float, barEndSec: float) -> np.ndarray:
+def extractTranspositionInvariantContour24(
+    barNotes: Sequence[NoteEvent], barStartSec: float, barEndSec: float, beatsInBar: float = 4.0,
+) -> np.ndarray:
     """Extract 24D strictly pitch-interval-invariant motif contour vector (exact under p -> p + dp)."""
     out = np.zeros(DNA_H4_IN_DIM, dtype=np.float32)
     if not barNotes:
@@ -119,7 +119,7 @@ def extractTranspositionInvariantContour24(barNotes: Sequence[NoteEvent], barSta
     clusters = _clusterBarOnsetsSimple(barNotes)
     _fillMelodicStepContour(out, clusters)
     polyClusters = _fillChordIntervalClasses(out, clusters)
-    _fillRhythmTexture(out, clusters, len(barNotes), polyClusters, barStartSec, barEndSec)
+    _fillRhythmTexture(out, clusters, len(barNotes), polyClusters, barStartSec, barEndSec, beatsInBar=beatsInBar)
     return out
 
 
@@ -257,7 +257,7 @@ def loadNeuralDnaHeads(modelPath: Path | str | None = DEFAULT_DNA_HEADS_MODEL_PA
     try:
         with np.load(path, allow_pickle=False) as arc:
             loaded = {k: np.asarray(arc[k], dtype=np.float32) for k in arc.files}
-    except Exception as exc:
+    except (OSError, ValueError, zipfile.BadZipFile, EOFError) as exc:
         raise ValueError(f"Failed to load DNA Domain-3 archive '{path}': {exc}") from exc
     return NeuralDnaHeads(
         weights=loaded, isTrained=True, empiricalLipschitz=_validateTrainedWeights(loaded),

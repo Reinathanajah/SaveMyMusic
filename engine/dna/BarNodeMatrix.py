@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 
+from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
 from engine.dna.DNASolver import SongDNAProfile
 from engine.dna.NeuralDnaHeads import (
     DNA_H1_IN_DIM,
@@ -18,13 +19,17 @@ from engine.dna.NeuralDnaHeads import (
 from engine.dna.VEBTree import RootedVebHierarchy, nextPowerOfTwo
 from engine.Schema import BarNodeStructuralPriors, CandidateNoteGraph, InstrumentationPreset, NoteEvent
 from engine.SchemaBase import isAdvisoryNote
-from engine.structure.BarGridSSOT import buildCanonicalBarWindows
+from engine.structure.BarGridSSOT import beatsPerBarForMeter, buildCanonicalBarWindows
 
 TAU_A_AFFINITY: float = 0.12
 TAU_DNA_ANCHOR: float = 0.35
 TAU_CQT_ANCHOR: float = 0.40
 EQUIV_CLASS_THRESHOLD: float = 0.68
 SIBLING_CONFLICT_MIN_AFFINITY: float = 0.78
+TRACK_A_BETA_SUM: float = 0.80
+TRACK_A_KM_LAMBDA: float = 0.5
+TRACK_A_MAX_BP_ITERS: int = 3
+_FAMILY_ORDER_5: tuple[str, ...] = ("strings", "woodwind", "brass", "percussion", "keyboard")
 _WEIGHT_Z: float = 0.45
 _WEIGHT_C: float = 0.35
 _WEIGHT_R: float = 0.20
@@ -94,25 +99,34 @@ def _bucketNotesByBar(notes: list[NoteEvent], bounds: list[tuple[int, float, flo
 
 
 def _clusterOnsetsForBar(barNotes: list[NoteEvent], gapSec: float = 0.032) -> list[list[NoteEvent]]:
-    if not barNotes:
-        return []
-    ordered = sorted(barNotes, key=lambda n: (float(n.onsetSec), int(n.midiPitch)))
-    clusters: list[list[NoteEvent]] = [[ordered[0]]]
-    for nt in ordered[1:]:
-        if float(nt.onsetSec) - float(clusters[-1][0].onsetSec) <= gapSec:
-            clusters[-1].append(nt)
-        else:
-            clusters.append([nt])
-    return clusters
+    ordered = sorted(barNotes, key=lambda n: (n.onsetSec, n.midiPitch))
+    return clusterNotesByOnset(ordered, gapSec, onsetKey=lambda n: float(n.onsetSec))
 
 
-def _estimateBarGridDist4(clusters: list[list[NoteEvent]], barStart: float, barDur: float) -> np.ndarray:
+def _familyOnehotFromPreset(preset: InstrumentationPreset | None) -> np.ndarray:
+    vec = np.zeros(5, dtype=np.float32)
+    if preset is not None and preset.instruments:
+        for inst in preset.instruments:
+            fam = str(getattr(inst, "family", "keyboard") or "keyboard").lower()
+            idx = _FAMILY_ORDER_5.index(fam) if fam in _FAMILY_ORDER_5 else 4
+            vec[idx] += 1.0
+        s = float(np.sum(vec))
+        if s > 0.0:
+            return vec / np.float32(s)
+    vec[4] = 1.0
+    return vec
+
+
+def _estimateBarGridDist4(
+    clusters: list[list[NoteEvent]], barStart: float, barDur: float, beatsInBar: float = 4.0,
+) -> np.ndarray:
     if len(clusters) < 2:
         return np.array([0.70, 0.12, 0.10, 0.08], dtype=np.float32)
+    bScale = max(1.0, float(beatsInBar))
     rel = np.clip((np.array([float(c[0].onsetSec) for c in clusters]) - barStart) / max(0.1, barDur), 0.0, 0.9999)
-    bf = (rel * 4.0) % 1.0
+    bf = (rel * bScale) % 1.0
     errs = np.array([float(np.mean(np.abs(bf - np.round(bf * s) / float(s)))) for s in (4, 3, 6, 8)], dtype=np.float32)
-    d = float(len(clusters)) / 4.0
+    d = float(len(clusters)) / bScale
     pen = np.array([0.0, 0.015 if d < 2.2 else 0.005, 0.035 if d < 4.0 else 0.004, 0.055 if d < 6.0 else 0.008], dtype=np.float32)
     logits = -(errs + pen) / np.float32(0.035)
     exps = np.exp(np.clip(logits - float(np.max(logits)), -20.0, 0.0))
@@ -152,11 +166,12 @@ def _fillChromaAndRhythm(barNotes: list[NoteEvent], barStart: float, barDur: flo
 
 def _extractOneBarVectors(
     mNum: int, barNotes: list[NoteEvent], barStart: float, barEnd: float, ornTypesByBar: dict[int, set[str]],
+    beatsInBar: float = 4.0, familyOnehot5: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict[str, Any]]:
     barDur = max(0.10, barEnd - barStart)
     feat75 = np.zeros(DNA_H1_IN_DIM, dtype=np.float32)
     x0 = np.zeros(DNA_H3_NODE_DIM, dtype=np.float32)
-    contour24 = extractTranspositionInvariantContour24(barNotes, barStart, barEnd)
+    contour24 = extractTranspositionInvariantContour24(barNotes, barStart, barEnd, beatsInBar=beatsInBar)
     if not barNotes:
         x0[:4] = np.array([0.85, 0.05, 0.05, 0.05], dtype=np.float32)
         return feat75, contour24, np.zeros(12, dtype=np.float32), np.zeros(16, dtype=np.float32), x0, {
@@ -177,11 +192,12 @@ def _extractOneBarVectors(
     feat75[6] = float(contour24[4] + contour24[5] + contour24[7] + contour24[8])
     feat75[7], feat75[14:20] = float(max(0.0, 1.0 - feat75[6] - contour24[6])), np.clip(contour24[6:12], 0.0, 1.0)
     feat75[20], feat75[21] = float(np.clip(float(np.mean(vels)) / 127.0, 0.0, 1.0)), float(np.clip(float(np.std(vels)) / 40.0, 0.0, 1.0))
-    feat75[32:37], feat75[37] = np.array([0.0, 0.0, 0.0, 0.0, 1.0], dtype=np.float32), feat75[1]
+    famVec = familyOnehot5 if familyOnehot5 is not None else np.array([0.0, 0.0, 0.0, 0.0, 1.0], dtype=np.float32)
+    feat75[32:37], feat75[37] = famVec, feat75[1]
     feat75[48:60] = chroma / max(1e-6, float(np.sum(chroma)))
     feat75[60:75] = rhythm[:15] / max(1e-6, float(np.sum(rhythm)))
     oTypes = ornTypesByBar.get(mNum, set())
-    x0[0:4] = _estimateBarGridDist4(clusters, barStart, barDur)
+    x0[0:4] = _estimateBarGridDist4(clusters, barStart, barDur, beatsInBar=beatsInBar)
     x0[4:10] = [min(1.0, float(np.mean(cards)) / 6.0), min(1.0, float(max(cards)) / 8.0), float(contour24[21]), float(np.clip((splitPitch - 21.0) / 87.0, 0.0, 1.0)), twoHandFrac, lhFrac]
     x0[10:16] = [1.0 if ("acciaccatura" in oTypes or "appoggiatura" in oTypes) else 0.0, 1.0 if "arpeggiate" in oTypes else 0.0, 1.0 if "cadenza_fioritura" in oTypes else 0.0, feat75[0], feat75[20], meanConf]
     return feat75, contour24, chroma, rhythm, x0, {
@@ -280,24 +296,32 @@ def computeAnchorWeights(
     return out
 
 
+def _updateOnsetProbsFromPosteriors(
+    pOn: dict[int, float], barBounds: list[tuple[int, float, float]], posteriors: Any,
+) -> None:
+    if not posteriors:
+        return
+    starts = np.fromiter((b[1] for b in barBounds), dtype=np.float64, count=len(barBounds))
+    byBarP: dict[int, list[float]] = defaultdict(list)
+    for rec in posteriors:
+        idx = max(0, min(len(barBounds) - 1, int(np.searchsorted(starts, float(rec.onsetSec) + 1e-4, side="right")) - 1))
+        byBarP[barBounds[idx][0]].append(float(rec.pOnset))
+    for mNum, vals in byBarP.items():
+        pOn[mNum] = float(np.clip(float(np.mean(vals)), 0.05, 1.0))
+
+
 def _collectBarQualitySignals(
     graph: CandidateNoteGraph, barBounds: list[tuple[int, float, float]], barStats: dict[int, dict[str, Any]],
     songDna: SongDNAProfile | None, stateTensor: Any | None,
 ) -> tuple[dict[int, float], dict[int, float], dict[int, float]]:
-    dNorm = {int(bd.measureNumber): float(bd.meanInternalNorm) for bd in songDna.barDna} if (songDna is not None and float(songDna.alphaBar) >= 0.15) else {}
+    alpha = float(getattr(songDna, "alphaBar", 0.0) or 0.0) if songDna is not None else 0.0
+    barDnaList = getattr(songDna, "barDna", ()) or () if songDna is not None else ()
+    dNorm = {int(bd.measureNumber): float(bd.meanInternalNorm) for bd in barDnaList} if alpha >= 0.15 else {}
     rCqt = {int(rb.measureNumber): float(rb.cqtResidual) for rb in graph.residualBars}
     for mNum, bn in (getattr(stateTensor, "busBaseline", None) or {}).items():
         rCqt.setdefault(int(mNum), float(bn.baselineResidual))
     pOn = {m: float(st["meanConf"]) for m, st in barStats.items()}
-    posteriors = getattr(stateTensor, "posteriors", None) or ()
-    if posteriors:
-        starts = np.fromiter((b[1] for b in barBounds), dtype=np.float64, count=len(barBounds))
-        byBarP: dict[int, list[float]] = defaultdict(list)
-        for rec in posteriors:
-            idx = max(0, min(len(barBounds) - 1, int(np.searchsorted(starts, float(rec.onsetSec) + 1e-4, side="right")) - 1))
-            byBarP[barBounds[idx][0]].append(float(rec.pOnset))
-        for mNum, vals in byBarP.items():
-            pOn[mNum] = float(np.clip(float(np.mean(vals)), 0.05, 1.0))
+    _updateOnsetProbsFromPosteriors(pOn, barBounds, getattr(stateTensor, "posteriors", None))
     return dNorm, pOn, rCqt
 
 
@@ -356,7 +380,8 @@ def buildBarNodeMatrix(
     dnaHeads: NeuralDnaHeads | None = None, tauA: float = TAU_A_AFFINITY,
 ) -> BarNodeStructuralGraph:
     """Build Domain-3 Level-0 (2^k x 2^k) + Level-1 (N x N) matrices, Rooted Bar-1 vEB tree, and anchor weights."""
-    _ = preset
+    beatsInBar = max(1.0, float(beatsPerBarForMeter(int(graph.timeSigNum), int(graph.timeSigDen))))
+    famVec = _familyOnehotFromPreset(preset)
     bounds = _resolveBarBounds(graph)
     m, nSq, nPairs = max(1, len(bounds)), nextPowerOfTwo(max(1, len(bounds))), (max(1, len(bounds)) + 1) // 2
     byBar = _bucketNotesByBar(graph.notes, bounds)
@@ -368,7 +393,9 @@ def buildBarNodeMatrix(
     chromas, rhythms, x0Mat = np.zeros((m, 12), dtype=np.float32), np.zeros((m, 16), dtype=np.float32), np.zeros((m, DNA_H3_NODE_DIM), dtype=np.float32)
     barStats: dict[int, dict[str, Any]] = {}
     for i, (mNum, t0, t1) in enumerate(bounds):
-        feats75[i], contours24[i], chromas[i], rhythms[i], x0Mat[i], barStats[mNum] = _extractOneBarVectors(mNum, byBar.get(mNum, []), t0, t1, ornByBar)
+        feats75[i], contours24[i], chromas[i], rhythms[i], x0Mat[i], barStats[mNum] = _extractOneBarVectors(
+            mNum, byBar.get(mNum, []), t0, t1, ornByBar, beatsInBar=beatsInBar, familyOnehot5=famVec,
+        )
 
     heads = dnaHeads if dnaHeads is not None else loadNeuralDnaHeads()
     zH1, shelfLogits = heads.encodeSwitchbarH1(feats75)
@@ -437,3 +464,30 @@ def decodeBarNodeStructuralPriors(
         ornamentBiases=ornBiases, externalOodClamped=extOodClamped,
         kmIterations=kmIters, maxContractionRatio=round(maxCont, 6), empiricalLipschitz=round(empLip, 6),
     )
+
+
+def runTrackABarNodeBeliefPropagation(
+    graph: CandidateNoteGraph, barMatrix: BarNodeStructuralGraph, *,
+    songDna: Any | None = None, stateTensor: Any | None = None,
+    dnaHeads: NeuralDnaHeads | None = None, nIters: int = TRACK_A_MAX_BP_ITERS, dampingLambda: float = TRACK_A_KM_LAMBDA,
+) -> tuple[BarNodeStructuralPriors, list[dict[str, Any]]]:
+    """Track-A KM-damped Banach-contractive DNA-H3 propagation (4 bounded soft priors, 0 pitch mutation)."""
+    heads = dnaHeads if dnaHeads is not None else barMatrix.dnaHeads
+    x0 = np.asarray(barMatrix.barFeaturesX0, dtype=np.float32)
+    aff, embZ = barMatrix.fusedAffinity, barMatrix.barEmbeddingsZ
+    pMat = heads.computeAttentionMatrix(aff, embZ)
+    xCur, kEff, lam = x0.copy(), min(TRACK_A_MAX_BP_ITERS, max(1, int(nIters))), float(dampingLambda)
+    prevStep, maxCont = None, 0.0
+    for _ in range(kEff):
+        msg = heads.propagateGatH3(xCur, aff, embZ, precomputedP=pMat)
+        xNext = (1.0 - lam) * xCur + lam * ((1.0 - TRACK_A_BETA_SUM) * x0 + TRACK_A_BETA_SUM * msg)
+        step = float(np.max(np.abs(xNext - xCur))) if xNext.size > 0 else 0.0
+        if prevStep is not None and prevStep > 1e-12:
+            maxCont = max(maxCont, step / prevStep)
+        prevStep, xCur = step, xNext
+    extOodClamped = (songDna is None) or (float(getattr(songDna, "alphaBar", 0.0) or 0.0) < 0.15)
+    priors = barMatrix.decodeStructuralPriors(xCur, extOodClamped, kEff, maxCont, float(heads.empiricalLipschitz))
+    probes = barMatrix.extractSiblingConflictProbes(graph)
+    if stateTensor is not None:
+        stateTensor.dnaSiblingConflictProbes = list(probes)
+    return priors, probes

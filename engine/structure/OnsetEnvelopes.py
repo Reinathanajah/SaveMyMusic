@@ -519,8 +519,8 @@ def _coalesceSparseBeatAnchors(cT: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         t0, t1 = prim[k], prim[k + 1]
         dt = t1 - t0
         localRef = max(medBeat, min(prevBeatDt, 1.35 * medBeat)) if medBeat >= 0.70 else 0.5 * (medBeat + min(prevBeatDt, 1.25 * medBeat))
-        if (k < len(prim) - 2) and (1.65 * localRef <= dt <= 6.5 * localRef):
-            nSub = max(2, min(8, int(round(dt / localRef))))
+        if (k < len(prim) - 2) and (1.65 * localRef <= dt <= 24.0 * localRef):
+            nSub = max(2, min(24, int(round(dt / localRef))))
             step = dt / float(nSub)
             for s in range(1, nSub):
                 expanded.append(t0 + s * step)

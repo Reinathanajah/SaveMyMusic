@@ -293,11 +293,14 @@ def _buildBarChromaAndBass(
     spb: float,
     bpb: float,
     nBars: int,
+    downbeatBeatIndices: Sequence[int] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     if nBars <= 0:
         return np.zeros((0, 12), dtype=np.float64), np.zeros((0, 12), dtype=np.float64)
+    import bisect
     from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
+    dbs = sorted(int(d) for d in downbeatBeatIndices) if downbeatBeatIndices else []
     barChroma = np.zeros((nBars, 12), dtype=np.float64)
     barBass = np.zeros((nBars, 12), dtype=np.float64)
     for n in notes:
@@ -306,7 +309,11 @@ def _buildBarChromaAndBass(
         bp = mapTimeToFractionalBeat(n.onsetSec, bts, tempoBpm) if useDyn else max(0.0, n.onsetSec / spb)
         if not math.isfinite(bp):
             continue
-        mI = int(math.floor(max(0.0, bp + 0.045) / bpb))
+        if dbs:
+            bIdx = int(math.floor(max(0.0, bp + 0.045)))
+            mI = bisect.bisect_right(dbs, bIdx) - (1 if dbs[0] == 0 else 0)
+        else:
+            mI = int(math.floor(max(0.0, bp + 0.045) / bpb))
         if mI < 0 or mI >= nBars:
             continue
         w, bassW = _noteKeyWeight(n)
@@ -448,6 +455,18 @@ def _viterbiDecodeBarKeys(
     return seq
 
 
+def _resolveViterbiBarCount(
+    notes: Sequence[NoteEvent], bts: list[float], useDyn: bool, spb: float, bpb: float, dbs: list[int],
+) -> int:
+    if dbs:
+        return max(1, len(dbs) + (1 if dbs[0] > 0 else 0))
+    if useDyn:
+        return max(1, int(math.ceil(len(bts) / bpb)))
+    finiteOffsets = [n.offsetSec for n in notes if math.isfinite(n.offsetSec)]
+    maxT = max(finiteOffsets, default=spb * bpb)
+    return max(1, int(math.ceil((maxT / spb) / bpb)))
+
+
 def detectLocalBarKeysViterbi(
     notes: Sequence[NoteEvent],
     beatTimesSec: Sequence[float] | None,
@@ -457,6 +476,7 @@ def detectLocalBarKeysViterbi(
     globalMode: Literal["major", "minor"] = "minor",
     switchPenalty: float = 0.72,
     globalKeyPrior: float = 0.30,
+    downbeatBeatIndices: Sequence[int] | None = None,
 ) -> dict[int, tuple[int, Literal["major", "minor"]]]:
     """
     Sprint 7 (`F11`) Conservative 24-State Local Key / Modulation Viterbi HMM:
@@ -475,14 +495,8 @@ def detectLocalBarKeysViterbi(
     useDyn = len(bts) >= 2
     spb = 60.0 / max(20.0, float(tempoBpm)) if math.isfinite(tempoBpm) else 0.6
     bpb = max(1.0, float(beatsPerMeasure)) if math.isfinite(beatsPerMeasure) else 4.0
-
-    if useDyn:
-        nBars = max(1, int(math.ceil(len(bts) / bpb)))
-    else:
-        finiteOffsets = [n.offsetSec for n in notes if math.isfinite(n.offsetSec)]
-        maxT = max(finiteOffsets, default=spb * bpb)
-        nBars = max(1, int(math.ceil((maxT / spb) / bpb)))
-
+    dbs = sorted(int(d) for d in downbeatBeatIndices) if downbeatBeatIndices else []
+    nBars = _resolveViterbiBarCount(notes, bts, useDyn, spb, bpb, dbs)
     states: list[tuple[int, Literal["major", "minor"], int]] = [
         (pc, "major", _MAJOR_FIFTHS[pc]) for pc in range(12)
     ] + [
@@ -490,10 +504,9 @@ def detectLocalBarKeysViterbi(
     ]
     templates = [np.roll(_KS_MAJOR, pc) for pc in range(12)] + [np.roll(_KS_MINOR, pc) for pc in range(12)]
     globalIdx = _resolveGlobalStateIdx(globalFifths, globalMode)
-    # Preserve exact enharmonic spelling for +-6/+-7 keys (Gb, Cb, C#, D#m, A#m, Abm)
     states[globalIdx] = (states[globalIdx][0], globalMode, int(globalFifths))
 
-    barChroma, barBass = _buildBarChromaAndBass(notes, bts, useDyn, tempoBpm, spb, bpb, nBars)
+    barChroma, barBass = _buildBarChromaAndBass(notes, bts, useDyn, tempoBpm, spb, bpb, nBars, downbeatBeatIndices=dbs)
     seq = _viterbiDecodeBarKeys(
         barChroma, barBass, nBars, states, templates, globalIdx, switchPenalty, globalKeyPrior
     )

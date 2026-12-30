@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from engine.calibration.NeuralVoicePrior import (
     DEFAULT_VOICE_PRIOR_MODEL_PATH,
+    computeNoteLocalSpbs,
     predictVoiceAllocationProbs,
     resolveNeuralCounterpointFlags,
     resolveNeuralSplitTier,
@@ -347,18 +348,11 @@ def _buildBarSpansFromBeats(
 
 
 def _barHasPrimaryVoice(assigned: list[NoteEvent], b0: float, b1: float) -> bool:
-    for n in assigned:
-        if n.voice == 1 and not n.isAdvisoryRedNote and float(n.onsetSec) < b1 - 0.02 and float(n.offsetSec) > b0 + 0.02:
-            return True
-    return False
+    return any(n.voice == 1 and not n.isAdvisoryRedNote and float(n.onsetSec) < b1 - 0.02 and float(n.offsetSec) > b0 + 0.02 for n in assigned)
 
 
 def _collectBarV2PromotionIndices(assigned: list[NoteEvent], b0: float, b1: float) -> set[int]:
-    return {
-        idx
-        for idx, n in enumerate(assigned)
-        if n.voice == 2 and not n.isAdvisoryRedNote and b0 - 0.02 <= float(n.onsetSec) < b1 - 0.02
-    }
+    return {idx for idx, n in enumerate(assigned) if n.voice == 2 and not n.isAdvisoryRedNote and b0 - 0.02 <= float(n.onsetSec) < b1 - 0.02}
 
 
 def _promoteVoicesToPrimary(assigned: list[NoteEvent], indices: set[int] | None = None) -> list[NoteEvent]:
@@ -368,11 +362,8 @@ def _promoteVoicesToPrimary(assigned: list[NoteEvent], indices: set[int] | None 
 
 
 def _ensureNonEmptyPrimaryVoice(
-    assigned: list[NoteEvent],
-    beatTimesSec: Sequence[float] | None,
-    beatsPerBar: int = 4,
-    barBounds: Sequence[tuple[int, float, float]] | None = None,
-    tempoBpm: float | None = None,
+    assigned: list[NoteEvent], beatTimesSec: Sequence[float] | None, beatsPerBar: int = 4,
+    barBounds: Sequence[tuple[int, float, float]] | None = None, tempoBpm: float | None = None,
 ) -> list[NoteEvent]:
     if not assigned:
         return assigned
@@ -446,9 +437,12 @@ def _assignValidatedInstrumentVoices(
     sortedNotes = sorted(blackNotes, key=lambda x: (x.onsetSec, -x.midiPitch))
     clusters = _clusterChordOnsets(sortedNotes, effChordWindow)
     isLhStaff = _isLeftHandStaff(instrumentId)
-    initSpb = _localSpbAt(float(sortedNotes[0].onsetSec), beatTimesSec, tempoBpm) or 0.50
+    localSpbVec = computeNoteLocalSpbs(sortedNotes, beatTimesSec, tempoBpm)
     voicePriors = (
-        predictVoiceAllocationProbs(sortedNotes, effChordWindow=effChordWindow, localSpb=initSpb, modelPath=voicePriorPath)
+        predictVoiceAllocationProbs(
+            sortedNotes, effChordWindow=effChordWindow, localSpb=float(localSpbVec[0]),
+            modelPath=voicePriorPath, localSpbs=localSpbVec,
+        )
         if (voicePriorPath is not None and len(sortedNotes) >= 4)
         else None
     )

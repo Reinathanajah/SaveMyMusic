@@ -8,6 +8,31 @@ GRACE_STAGE_GAP_SEC: float = 0.012
 _CADENZA_CLUSTER_GAP_SEC: float = 0.025
 
 
+def _isCrushedStepwiseGracePair(prevNote: NoteEvent, curNote: NoteEvent, dt: float) -> bool:
+    if dt < 0.004:
+        return False
+    dp = abs(int(curNote.midiPitch) - int(prevNote.midiPitch))
+    if dp not in (1, 2):
+        return False
+    prevDur = max(0.0, float(prevNote.offsetSec) - float(prevNote.onsetSec))
+    curDur = max(0.0, float(curNote.offsetSec) - float(curNote.onsetSec))
+    return (prevDur <= min(0.065, 0.40 * curDur)) and (int(prevNote.velocity) <= int(curNote.velocity) - 4)
+
+
+def _clusterGraceStageIndices(notes: list[NoteEvent], indices: list[int], gapSec: float = GRACE_STAGE_GAP_SEC) -> list[list[int]]:
+    if not indices:
+        return []
+    ordered = sorted(indices, key=lambda idx: (float(notes[idx].onsetSec), notes[idx].midiPitch))
+    clusters: list[list[int]] = [[ordered[0]]]
+    for idx in ordered[1:]:
+        dt = float(notes[idx].onsetSec) - float(notes[clusters[-1][0]].onsetSec)
+        if dt <= gapSec and not (len(clusters[-1]) == 1 and _isCrushedStepwiseGracePair(notes[clusters[-1][0]], notes[idx], dt)):
+            clusters[-1].append(idx)
+        else:
+            clusters.append([idx])
+    return clusters
+
+
 def _clusterOrderedIndices(notes: list[NoteEvent], indices: list[int], gapSec: float) -> list[list[int]]:
     if not indices:
         return []
@@ -358,9 +383,11 @@ def _matchStepwiseAcciaccatura(
     gP = int(graceNote.midiPitch)
     stepTargets = [hp for hp in hostPitches if 1 <= abs(hp - gP) <= 2]
     maxDt = min(0.068, 0.145 * spb) if spb < 0.36 else min(0.085, 0.24 * spb)
-    if not stepTargets or not (0.014 <= dt <= maxDt):
-        return None
     hVel = max(int(h.velocity) for h in hostStage)
+    gDur = max(0.0, float(graceNote.offsetSec) - float(graceNote.onsetSec))
+    minDt = 0.004 if (gDur <= min(0.065, 0.40 * hDur) and int(graceNote.velocity) <= hVel - 4) else 0.014
+    if not stepTargets or not (minDt <= dt <= maxDt):
+        return None
     okGates = _passesStepwiseGraceGates(
         int(graceNote.velocity), hVel, dt, hOn - float(graceNote.offsetSec), max(hDur, nextIoi), prevIoi, nextIoi, spb, barMedIoi,
     )
@@ -378,7 +405,7 @@ def matchDtAcciaccatura(
     gOn = float(graceNote.onsetSec)
     hOn = min(float(h.onsetSec) for h in hostStage)
     dt = hOn - gOn
-    if dt <= 0.008 or len(hostStage) > 4:
+    if dt < 0.004 or len(hostStage) > 4:
         return None
     hDur = max(float(h.offsetSec) - float(h.onsetSec) for h in hostStage)
     prevIoi = (gOn - stageOnsets[idx - 1]) if idx > 0 else 9.9

@@ -156,14 +156,19 @@ def _resolveNeutralPass1Idx(
     return max(loB, min(hiB, prevIdx))
 
 
+def _allowTightBreakOverride(isBreak: bool, isActive: bool, errDb: float, hysteresisDb: float) -> bool:
+    hyst = float(hysteresisDb)
+    return isBreak and isActive and hyst <= 1.0 and abs(errDb) >= max(1.0, hyst)
+
+
 def _resolveCalibratedBeatIdx(
     k: int, p1Lv: str, p1Dyns: list[str], p1Idx: int, prevIdx: int,
     targetDb: float, errDb: float, cShift: float, isActive: bool,
     loB: int, hiB: int, isBreak: bool, isSparse: bool, lastChgBeat: int,
     levelDbs: np.ndarray, hysteresisDb: float, anchorIdx: int | None, nextPrintedChg: bool,
 ) -> tuple[int, int]:
-    if anchorIdx is not None:
-        return anchorIdx, k
+    if anchorIdx is not None and not _allowTightBreakOverride(isBreak, isActive, errDb, hysteresisDb):
+        return anchorIdx, (k if (k == 0 or anchorIdx != prevIdx) else lastChgBeat)
     if nextPrintedChg and not isBreak:
         return max(loB, min(hiB, prevIdx)), lastChgBeat
     if not isActive or (abs(errDb) < 1e-6 and abs(cShift) < 1e-6):

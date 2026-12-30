@@ -42,6 +42,16 @@ def _validatePositiveFinite(name: str, val: float) -> float:
     return fVal
 
 
+def _resolveMeasureTempoStep(measureBeatTempos: dict[int, float], divs: int) -> int:
+    keys = sorted(int(k) for k in measureBeatTempos)
+    if len(keys) >= 2:
+        diffs = [b - a for a, b in zip(keys, keys[1:]) if b > a]
+        return max(1, math.gcd(*diffs)) if diffs else divs
+    if len(keys) == 1 and keys[0] > 0 and (keys[0] % divs) != 0:
+        return max(1, math.gcd(keys[0], divs))
+    return divs
+
+
 def computeTokenEffectiveTempo(
     posDiv: int,
     durDivs: int,
@@ -61,16 +71,17 @@ def computeTokenEffectiveTempo(
     if durDivs <= 0:
         return round(fb, 2)
 
+    step = _resolveMeasureTempoStep(measureBeatTempos, divs)
     endDiv = posDiv + durDivs
-    bStart = posDiv // divs
-    bEnd = (endDiv - 1) // divs
+    bStart = posDiv // step
+    bEnd = (endDiv - 1) // step
     targetSec = 0.0
     for bIdx in range(bStart, bEnd + 1):
-        ov = max(0, min(endDiv, (bIdx + 1) * divs) - max(posDiv, bIdx * divs))
+        ov = max(0, min(endDiv, (bIdx + 1) * step) - max(posDiv, bIdx * step))
         if ov <= 0:
             continue
-        rawBpm = measureBeatTempos.get(bIdx * divs, fb)
-        bpmB = max(12.0, min(480.0, _validatePositiveFinite(f"beatTempo[{bIdx * divs}]", rawBpm)))
+        rawBpm = measureBeatTempos.get(bIdx * step, fb)
+        bpmB = max(12.0, min(480.0, _validatePositiveFinite(f"beatTempo[{bIdx * step}]", rawBpm)))
         targetSec += (ov / float(divs)) * (60.0 / bpmB)
 
     if targetSec <= 1e-6:

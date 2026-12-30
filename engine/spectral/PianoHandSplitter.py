@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import bisect
 import math
 from typing import TYPE_CHECKING
 
@@ -276,8 +277,9 @@ def _barNodeHandPriorCosts(
 ) -> list[float] | None:
     if not barNodeHandPriors or not barBounds:
         return None
-    mNum = next((bNum for bNum, _, bEnd in barBounds if tNow < bEnd - 0.015), barBounds[-1][0])
-    entry = barNodeHandPriors.get(mNum)
+    starts = [b[1] for b in barBounds]
+    idx = max(0, min(len(barBounds) - 1, bisect.bisect_right(starts, tNow + 1e-4) - 1))
+    entry = barNodeHandPriors.get(barBounds[idx][0])
     if entry is None:
         return None
     strength, splitPitch = max(-2.5, min(2.5, float(entry[0]))), float(entry[1])

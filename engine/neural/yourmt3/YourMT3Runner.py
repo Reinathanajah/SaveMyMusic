@@ -12,21 +12,22 @@ import zipfile
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import mido
 import numpy as np
 import torch
 
+if TYPE_CHECKING:
+    import mido
+
 from engine.ingress.FFmpegLoader import prepareAudio16kForYourmt3
 from engine.neural.yourmt3.config.vocabulary import program_vocab_presets
-from engine.neural.yourmt3.inference_loader import _checkpoint_unpickling_module_alias, load_model_for_inference
 from engine.neural.yourmt3.utils.audio import slice_padded_array
 from engine.neural.yourmt3.utils.event2note import merge_zipped_note_events_and_ties_to_notes
 from engine.neural.yourmt3.utils.note2event import mix_notes
-from engine.neural.yourmt3.utils.utils import create_inverse_vocab, write_model_output_as_midi
 
 _LogProbKey = tuple[bool, int, int, int]
+load_model_for_inference: Any = None
 
 
 @dataclass(frozen=True)
@@ -74,6 +75,8 @@ def resolveYourmt3TaskName(checkpointPath: Path) -> str:
     """Resolve YourMT3+ task configuration directly from `.ckpt` `hyper_parameters`."""
     ckpt = Path(checkpointPath)
     if _isTorchArchiveFile(ckpt):
+        from engine.neural.yourmt3.inference_loader import _checkpoint_unpickling_module_alias
+
         with _checkpoint_unpickling_module_alias():
             payload = torch.load(ckpt, map_location="cpu", weights_only=False)
         if isinstance(payload, dict) and isinstance(payload.get("hyper_parameters"), dict):
@@ -398,6 +401,9 @@ class YourMT3NativeRunner:
 
     def decode(self, predTokenArr: list[np.ndarray]) -> mido.MidiFile:
         """Detokenize multi-channel YourMT3+ predictions into a multi-track `mido.MidiFile` (`MT3_FULL_PLUS`)."""
+        import mido
+        from engine.neural.yourmt3.utils.utils import create_inverse_vocab, write_model_output_as_midi
+
         normToks, _ = _normalizeTokenBatches(predTokenArr)
         totalSegments = sum(int(arr.shape[0]) for arr in normToks)
         if totalSegments == 0:
@@ -454,7 +460,11 @@ def loadYourmt3Native(
     }
     if adapterPath is not None:
         loadKwargs["adapter_path"] = str(adapterPath)
-    model = load_model_for_inference(**loadKwargs)
+    loaderFn = load_model_for_inference
+    if loaderFn is None:
+        from engine.neural.yourmt3.inference_loader import load_model_for_inference as loaderFn
+
+    model = loaderFn(**loadKwargs)
     return YourMT3NativeRunner(
         model=model,
         device=resolvedDevice,

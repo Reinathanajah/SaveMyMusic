@@ -122,7 +122,13 @@ def shouldMergeCanonicalPair(curNotes: Sequence[_NoteDesc], nextNote: _NoteDesc,
         return not _isTightStepwiseScalePair(curNotes, nextNote, dt, minDp, localMedIoi, spb)
     return _isStepwiseChordMerge(curNotes, nextNote, dt, minDp, maxOv, localMedIoi, spb) if minDp in (1, 2) else dt <= harmCap
 
-def _clusterIndexedNotes(indexed: list[tuple[int, NoteEvent]], spb: float, bh1PairProbs: dict[tuple[int, int], float] | None, localSpbs: Sequence[float] | None, barNodeChordCardPrior: float | None = None) -> list[list[tuple[int, NoteEvent]]]:
+def _clusterIndexedNotes(
+    indexed: list[tuple[int, NoteEvent]], spb: float,
+    bh1PairProbs: dict[tuple[int, int], float] | None,
+    localSpbs: Sequence[float] | None,
+    barNodeChordCardPrior: float | None = None,
+    barNodeChordCardPriors: Sequence[float | None] | None = None,
+) -> list[list[tuple[int, NoteEvent]]]:
     iois = computePreClusteredLocalIoi([n.onsetSec for _, n in indexed], [n.midiPitch for _, n in indexed], localSpb=spb)
     clusters, cur = [], [indexed[0]]
     curDesc: list[_NoteDesc] = [(indexed[0][1].onsetSec, indexed[0][1].offsetSec, indexed[0][1].midiPitch)]
@@ -130,8 +136,9 @@ def _clusterIndexedNotes(indexed: list[tuple[int, NoteEvent]], spb: float, bh1Pa
         oIdx, note = indexed[pos]
         desc: _NoteDesc = (note.onsetSec, note.offsetSec, note.midiPitch)
         nSpb = float(localSpbs[oIdx]) if localSpbs is not None else spb
+        cPrior = barNodeChordCardPriors[oIdx] if barNodeChordCardPriors is not None else barNodeChordCardPrior
         prob = _lookupBh1Prob(bh1PairProbs, cur[0][0], cur[-1][0], oIdx)
-        if shouldMergeCanonicalPair(curDesc, desc, localMedIoi=iois[pos], localSpb=nSpb, bh1Prob=prob, barNodeChordCardPrior=barNodeChordCardPrior):
+        if shouldMergeCanonicalPair(curDesc, desc, localMedIoi=iois[pos], localSpb=nSpb, bh1Prob=prob, barNodeChordCardPrior=cPrior):
             cur.append((oIdx, note))
             curDesc.append(desc)
         else:
@@ -140,13 +147,19 @@ def _clusterIndexedNotes(indexed: list[tuple[int, NoteEvent]], spb: float, bh1Pa
     clusters.append(cur)
     return clusters
 
-def resolveCanonicalChordClusters(notes: Sequence[NoteEvent], localSpb: float = 0.5, bh1PairProbs: dict[tuple[int, int], float] | None = None, localSpbs: Sequence[float] | None = None, barNodeChordCardPrior: float | None = None) -> list[list[NoteEvent]]:
+def resolveCanonicalChordClusters(
+    notes: Sequence[NoteEvent], localSpb: float = 0.5,
+    bh1PairProbs: dict[tuple[int, int], float] | None = None,
+    localSpbs: Sequence[float] | None = None,
+    barNodeChordCardPrior: float | None = None,
+    barNodeChordCardPriors: Sequence[float | None] | None = None,
+) -> list[list[NoteEvent]]:
     """Partition notes into canonical atomic chord clusters using tempo-scaled physics or `B-H1` probs."""
     spb = _validateSpbAndBh1(localSpb, bh1PairProbs)
     if not notes:
         return []
     indexed = sorted(enumerate(notes), key=lambda p: (p[1].onsetSec, -p[1].midiPitch))
-    return [[n for _, n in cl] for cl in _clusterIndexedNotes(indexed, spb, bh1PairProbs, localSpbs, barNodeChordCardPrior)]
+    return [[n for _, n in cl] for cl in _clusterIndexedNotes(indexed, spb, bh1PairProbs, localSpbs, barNodeChordCardPrior, barNodeChordCardPriors)]
 
 def assignChordClusterIds(notes: Sequence[NoteEvent], localSpb: float = 0.5, bh1PairProbs: dict[tuple[int, int], float] | None = None, barNodeChordCardPrior: float | None = None) -> list[NoteEvent]:
     """Return non-mutating copies of `notes` stamped with canonical chronological `chordClusterId`s."""

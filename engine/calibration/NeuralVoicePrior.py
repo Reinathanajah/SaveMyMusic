@@ -46,7 +46,7 @@ _VOICE_WEIGHT_CACHE: dict[tuple[str, int, int], DilatedTcnVoiceWeights] = {}
 
 
 def _overlapAndRestrikeFeatures(
-    p: np.ndarray, on: np.ndarray, off: np.ndarray, spb: float,
+    p: np.ndarray, on: np.ndarray, off: np.ndarray, spbArr: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     n = int(p.shape[0])
     abv, blw = np.zeros(n, dtype=np.float32), np.zeros(n, dtype=np.float32)
@@ -62,7 +62,7 @@ def _overlapAndRestrikeFeatures(
         hi, lo = act & (p[:-k] > p[k:] + 0.5), act & (p[:-k] < p[k:] - 0.5)
         abv[k:] += hi.astype(np.float32)
         blw[k:] += lo.astype(np.float32)
-        remRatio = np.clip(rem / spb, 0.0, 3.0).astype(np.float32)
+        remRatio = np.clip(rem / spbArr[k:], 0.0, 3.0).astype(np.float32)
         remAbv[k:] = np.where(hi, np.maximum(remAbv[k:], remRatio), remAbv[k:])
         remBlw[k:] = np.where(lo, np.maximum(remBlw[k:], remRatio), remBlw[k:])
         futCov[:-k] += act.astype(np.float32)
@@ -98,21 +98,38 @@ def _clusterNoteStats(
     return cSize, cRank, cSpan, cTopP, cMaxD, cMinD, cTopD
 
 
+def computeNoteLocalSpbs(
+    notes: Sequence[NoteEvent], beatTimesSec: Sequence[float] | None, tempoBpm: float | None,
+) -> np.ndarray:
+    fb = (60.0 / max(20.0, float(tempoBpm))) if (tempoBpm is not None and math.isfinite(float(tempoBpm)) and float(tempoBpm) > 0.0) else 0.50
+    fb = float(np.clip(fb, 0.15, 2.5))
+    n = len(notes)
+    if n == 0 or not beatTimesSec or len(beatTimesSec) < 2:
+        return np.full(n, fb, dtype=np.float64)
+    bts = np.asarray(beatTimesSec, dtype=np.float64)
+    on = np.asarray([float(x.onsetSec) for x in notes], dtype=np.float64)
+    idx = np.clip(np.searchsorted(bts, on, side="right") - 1, 0, len(bts) - 2)
+    dts = bts[idx + 1] - bts[idx]
+    return np.where((dts >= 0.15) & (dts <= 2.5), dts, fb)
+
+
 def extractVoiceNoteFeatures(
     notes: Sequence[NoteEvent], effChordWindow: float = 0.045, localSpb: float = 0.5,
+    localSpbs: Sequence[float] | None = None,
 ) -> np.ndarray:
     """Extract 20 overlap, register, duration-ratio, and melodic-continuity features `[N, 20]` (float32)."""
     n = len(notes)
     if n == 0:
         return np.zeros((0, VOICE_PRIOR_FEATURE_DIM), dtype=np.float32)
     spb = max(0.15, float(localSpb))
+    spbArr = np.clip(np.asarray(localSpbs, dtype=np.float64), 0.15, 2.5) if (localSpbs is not None and len(localSpbs) == n) else np.full(n, spb, dtype=np.float64)
     p = np.asarray([float(x.midiPitch) for x in notes], dtype=np.float64)
     on = np.asarray([float(x.onsetSec) for x in notes], dtype=np.float64)
     off = np.asarray([max(float(x.onsetSec) + 0.02, float(x.offsetSec)) for x in notes], dtype=np.float64)
     dur = np.maximum(0.02, off - on)
-    abv, blw, remAbv, remBlw, futCov, restrike = _overlapAndRestrikeFeatures(p, on, off, spb)
+    abv, blw, remAbv, remBlw, futCov, restrike = _overlapAndRestrikeFeatures(p, on, off, spbArr)
     cSize, cRank, cSpan, cTopP, cMaxD, cMinD, cTopD = _clusterNoteStats(p, on, dur, effChordWindow)
-    dtPrev, dtNext, dpPrev, dpNext = np.full(n, spb), np.full(n, spb), np.zeros(n), np.zeros(n)
+    dtPrev, dtNext, dpPrev, dpNext = spbArr.copy(), spbArr.copy(), np.zeros(n), np.zeros(n)
     if n > 1:
         diffs, dp = np.maximum(0.0, np.diff(on)), np.diff(p)
         dtPrev[1:], dtNext[:-1], dpPrev[1:], dpNext[:-1] = diffs, diffs, dp, dp
@@ -121,10 +138,10 @@ def extractVoiceNoteFeatures(
     feats[:, 0], feats[:, 1], feats[:, 2], feats[:, 3], feats[:, 4], feats[:, 5] = abv, blw, remAbv, remBlw, futCov, restrike
     feats[:, 6], feats[:, 7] = ((p - 60.0) / 24.0), np.clip((p - float(np.median(p))) / 12.0, -3.0, 3.0)
     feats[:, 8], feats[:, 9], feats[:, 10] = cSize, cRank, cSpan
-    feats[:, 11], feats[:, 12] = np.clip((cTopP - p) / 12.0, 0.0, 3.0), np.clip(dur / spb, 0.0, 4.0)
+    feats[:, 11], feats[:, 12] = np.clip((cTopP - p) / 12.0, 0.0, 3.0), np.clip(dur / spbArr, 0.0, 4.0)
     feats[:, 13] = np.clip(np.log((dur + 0.02) / (cMaxD + 0.02)) / 2.5, -2.0, 2.0)
     feats[:, 14] = np.clip(np.log((dur + 0.02) / (cMinD + 0.02)) / 2.5, -2.0, 2.0)
-    feats[:, 15] = np.clip((dur - cTopD) / spb, -3.0, 3.0)
+    feats[:, 15] = np.clip((dur - cTopD) / spbArr, -3.0, 3.0)
     feats[:, 16] = np.clip(np.log1p(dtPrev / 0.05) / 3.5, 0.0, 2.0)
     feats[:, 17] = np.clip(np.log1p(dtNext / 0.05) / 3.5, 0.0, 2.0)
     feats[:, 18] = np.clip(dpPrev / 12.0, -3.0, 3.0)
@@ -220,12 +237,15 @@ def loadNeuralVoicePrior(modelPath: Path | None = None) -> DilatedTcnVoiceWeight
 def predictVoiceAllocationProbs(
     notes: Sequence[NoteEvent], effChordWindow: float = 0.045, localSpb: float = 0.5,
     *, weights: DilatedTcnVoiceWeights | None = None, modelPath: Path | None = DEFAULT_VOICE_PRIOR_MODEL_PATH,
+    localSpbs: Sequence[float] | None = None,
 ) -> tuple[np.ndarray, np.ndarray] | None:
     """Return calibrated `(P(split_v1_v2)[N], P(voice_2_member)[N])` in `[0, 1]` or None when absent."""
     w = weights if weights is not None else loadNeuralVoicePrior(modelPath)
     if w is None or not notes:
         return None
-    sLog, vLog = _forwardVoiceTcn(extractVoiceNoteFeatures(notes, effChordWindow=effChordWindow, localSpb=localSpb), w)
+    sLog, vLog = _forwardVoiceTcn(
+        extractVoiceNoteFeatures(notes, effChordWindow=effChordWindow, localSpb=localSpb, localSpbs=localSpbs), w
+    )
     return (
         1.0 / (1.0 + np.exp(-np.clip(sLog / w.splitTemperature, -30.0, 30.0))),
         1.0 / (1.0 + np.exp(-np.clip(vLog / w.v2Temperature, -30.0, 30.0))),

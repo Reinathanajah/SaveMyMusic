@@ -10,7 +10,7 @@ from engine.export.DurationDecomposer import (
 )
 from engine.export.EngravingLayoutPass import (
     emitMidBarClefsUpTo, isRestCoveredBySecondary, reducePedalActionsAtDiv as _reducePedalActionsAtDiv,
-    resolveChordArticulation, resolveMultiVoiceStemAndSlur, resolveTokenTupletStyle,
+    resolveChordArticulation, resolveChunkSlurFlags, resolveMultiVoiceStemAndSlur, resolveTokenTupletStyle,
 )
 from engine.export.HarmonicPitchSpeller import spellMeasurePlan
 from engine.export.NoteXMLBuilder import (
@@ -114,15 +114,18 @@ class _MeasureEmitContext:
         nxt = min((d for d in self.measureOnsetDivs if posDiv < d < posDiv + durDivs), default=0)
         return (nxt - posDiv) if nxt > posDiv else None
 
+    def _recordSoundTempo(self, effBpm: float, isFerm: bool) -> None:
+        if self.lastSoundTempo is not None:
+            self.lastSoundTempo[0] = None if isFerm else effBpm
+
     def emitTokenTempo(self, tokIdxCur: int, posDiv: int, durDivs: int, isFerm: bool, isRest: bool = False) -> None:
-        if isRest and tokIdxCur > 0:
+        if isRest and (tokIdxCur > 0 or self.tempoChangeEvent is None):
             return
         segDivs = self._fermataSegDivs(posDiv, durDivs, isFerm)
         if tokIdxCur == 0 and self.tempoChangeEvent is not None:
             effBpm = computeTokenEffectiveTempo(posDiv, durDivs, self.tEvts, self.divisions, float(self.tempoChangeEvent.tempoBpm), isFerm, self.fermataStretch, fermataSegDivs=segDivs)
             _appendTempoChangeDirection(self.measureEl, float(self.tempoChangeEvent.tempoBpm), label=self.tempoChangeEvent.label, staffNum=self.staffNum, playbackTempoBpm=effBpm, timeSigNum=self.timeSigNum, timeSigDen=self.timeSigDen)
-            if self.lastSoundTempo is not None:
-                self.lastSoundTempo[0] = None if isFerm else effBpm
+            self._recordSoundTempo(effBpm, isFerm)
             return
         if not self.tEvts:
             return
@@ -130,8 +133,7 @@ class _MeasureEmitContext:
         prevBpm = self.lastSoundTempo[0] if self.lastSoundTempo is not None else None
         if prevBpm is None or isFerm or abs(effBpm - prevBpm) >= 0.20:
             ET.SubElement(self.measureEl, "sound", tempo=f"{effBpm:.2f}")
-            if self.lastSoundTempo is not None:
-                self.lastSoundTempo[0] = None if isFerm else effBpm
+            self._recordSoundTempo(effBpm, isFerm)
 
     def _emitOffsetDirections(
         self, evts: dict[int, list[str]], used: set[int], posDiv: int, cursorDiv: int, isPedal: bool,
@@ -344,18 +346,16 @@ def _computeNoteDynPct(cVel: int, emitNoteVelocity: bool, isFirstChunk: bool, ts
 
 def _buildSingleNoteSpec(
     ev: _MeasureEvent, nIdx: int, cIdx: int, nChunks: int, emitNoteVelocity: bool,
-    slurStartFlag: bool, slurStopFlag: bool, allowTieFromPrev: bool, allowTieToNext: bool,
-    leadArt: str,
+    slurStartFlag: bool, slurStopFlag: bool, allowTieFromPrev: bool, allowTieToNext: bool, leadArt: str,
 ) -> tuple:
     _, _, cPitch, cTStop, cTStart, _, _, cVel, cRed = ev
     isFirst, isLast, isLead = (cIdx == 0), (cIdx == nChunks - 1), (nIdx == 0)
-    tsStop = (not isFirst) or (cTStop and allowTieFromPrev)
-    tsStart = (not isLast) or (cTStart and allowTieToNext)
+    tsStop, tsStart = ((not isFirst) or (cTStop and allowTieFromPrev)), ((not isLast) or (cTStart and allowTieToNext))
     dynPct = _computeNoteDynPct(cVel, emitNoteVelocity, isFirst, tsStop)
     rawArt = leadArt if isLead else "none"
     effArt = rawArt if (isFirst and not (rawArt in ("staccato", "staccatissimo") and tsStart)) else "none"
-    slStart = slurStartFlag and isLead and (isLast if nChunks > 1 else isFirst)
-    return (cPitch, tsStart, tsStop, not isLead, effArt, slStart, slurStopFlag and isLast and isLead, dynPct, bool(cRed))
+    slStart, slStop = resolveChunkSlurFlags(slurStartFlag, slurStopFlag, isFirst, isLast, isLead, nChunks, tsStart, tsStop)
+    return (cPitch, tsStart, tsStop, not isLead, effArt, slStart, slStop, dynPct, bool(cRed))
 
 
 def _buildChunkChordSpecs(
@@ -510,10 +510,9 @@ def _emitVoiceMeasure(
     fermataStretch: float = MUSESCORE_FERMATA_STRETCH, closeSlurAtMeasureEnd: bool = False,
     arpMap: dict[tuple[int, int], tuple[str, int]] | None = None, graceMap: dict[int, list[GraceNoteSpec]] | None = None,
     transientDyns: dict[int, str] | None = None, scoreKeyFifths: int | None = None,
-    openOctaveByStaff: dict[int | None, tuple[str, int]] | None = None,
-    midBarClefs: dict[int, tuple[str, str]] | None = None, sharedTupletBeats: set[int] | None = None,
-    tupletSimileState: list[object] | None = None, wedgeStaffNum: int | None = None,
-    accidentalState: dict[tuple[int | None, str, int], int] | None = None,
+    openOctaveByStaff: dict[int | None, tuple[str, int]] | None = None, midBarClefs: dict[int, tuple[str, str]] | None = None,
+    sharedTupletBeats: set[int] | None = None, tupletSimileState: list[object] | None = None,
+    wedgeStaffNum: int | None = None, accidentalState: dict[tuple[int | None, str, int], int] | None = None,
     hideFillerRests: bool = False, multiVoiceOverlaps: list[tuple[int, int]] | None = None,
     softDnaSummary: object | None = None, activeWedgeHidden: list[bool | None] | None = None,
     measureOnsetDivs: set[int] | None = None, secActiveSpans: list[tuple[int, int]] | None = None,
@@ -524,14 +523,14 @@ def _emitVoiceMeasure(
         divisions=divisions, staffNum=staffNum, keyFifths=keyFifths, keyMode=keyMode, emitDynamics=emitDynamics,
         slurNumber=slurNumber, emitNoteVelocity=emitNoteVelocity, fermataEnd=fermataEnd, tempoChangeEvent=tempoChangeEvent,
         fallbackMeasureBpm=fallbackMeasureBpm, fermataStretch=fermataStretch, dynState=dynState, slurState=slurState,
-        activeWedgeState=activeWedgeState, activeWedgeHidden=activeWedgeHidden, lastSoundTempo=lastSoundTempo, lastPlaybackDyn=lastPlaybackDyn,
-        pEvts=_d(pedalEvents), oEvts=_d(octaveEvents), uEvts=_d(unaCordaEvents), tEvts=_d(hiddenBeatTempos),
-        hdEvts=_d(hiddenBeatDynamics), wStarts=_d(wedgeStarts), wStops=_d(wedgeStops),
+        activeWedgeState=activeWedgeState, activeWedgeHidden=activeWedgeHidden, lastSoundTempo=lastSoundTempo,
+        lastPlaybackDyn=lastPlaybackDyn, pEvts=_d(pedalEvents), oEvts=_d(octaveEvents), uEvts=_d(unaCordaEvents),
+        tEvts=_d(hiddenBeatTempos), hdEvts=_d(hiddenBeatDynamics), wStarts=_d(wedgeStarts), wStops=_d(wedgeStops),
         closeSlurAtMeasureEnd=closeSlurAtMeasureEnd, arpMap=_d(arpMap), graceMap=_d(graceMap), trEvts=_d(transientDyns),
         scoreKeyFifths=scoreKeyFifths, openOctaveByStaff=openOctaveByStaff, midBarClefs=_d(midBarClefs),
         sharedTupletBeats=set() if sharedTupletBeats is None else sharedTupletBeats, tupletSimileState=tupletSimileState,
-        wedgeStaffNum=(staffNum if wedgeStaffNum is None else wedgeStaffNum),
-        hideFillerRests=hideFillerRests, multiVoiceOverlaps=[] if multiVoiceOverlaps is None else multiVoiceOverlaps,
+        wedgeStaffNum=(staffNum if wedgeStaffNum is None else wedgeStaffNum), hideFillerRests=hideFillerRests,
+        multiVoiceOverlaps=[] if multiVoiceOverlaps is None else multiVoiceOverlaps,
         secActiveSpans=[] if secActiveSpans is None else secActiveSpans,
         measureOnsetDivs=set() if measureOnsetDivs is None else measureOnsetDivs, accidentalState=_d(accidentalState),
     )

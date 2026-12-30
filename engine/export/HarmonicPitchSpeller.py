@@ -243,6 +243,17 @@ def spellPitchSequenceViterbi(
     ]
 
 
+def reconcileSpellingFifths(localFifths: int, printedFifths: int) -> int:
+    """Reconcile suppressed local fifths against printed key signature across enharmonic seam."""
+    loc, pr = int(localFifths), int(printedFifths)
+    if abs(loc - pr) < 6:
+        return loc
+    shifted = loc + 12 if loc < pr else loc - 12
+    if -7 <= shifted <= 7 and abs(shifted - pr) <= 3:
+        return shifted
+    return pr
+
+
 def spellMeasurePlan(
     plan: list[tuple],
     keyFifths: int = 0,
