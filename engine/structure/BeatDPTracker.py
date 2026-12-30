@@ -5,22 +5,56 @@ import math
 import numpy as np
 
 from engine.Schema import NoteEvent
-from engine.structure.PickupAndCadenzaHelpers import isOpeningAnacrusisPulse
 
 _MIN_BEAT_SPACING_SEC: float = 0.15
 _DP_NEG_INF: float = -1e9
 _DP_VALID_FLOOR: float = -1e8
 
 
+def _hasStrongPickupPeak(
+    segDb100: np.ndarray,
+    tau100: float,
+    zeroSpan: int,
+    nPhases: int,
+    thresh: float,
+) -> bool:
+    nDb = len(segDb100)
+    rad = max(3, int(round(0.18 * tau100)))
+    for p in range(1, nPhases):
+        center = int(round(p * tau100))
+        lo = max(zeroSpan, center - rad)
+        hi = min(nDb, center + rad + 1)
+        if hi > lo and float(np.max(segDb100[lo:hi])) >= thresh:
+            return True
+    return False
+
+
+def isOpeningAnacrusisPulse(
+    segDb100: np.ndarray,
+    tauClean: np.ndarray,
+    nPhases: int,
+    decim: int = 2,
+) -> bool:
+    """Return True when frame 0 lacks a downbeat accent while a strong downbeat lands at beat offset 1..nPhases-1."""
+    if nPhases < 2 or len(segDb100) < 4 or len(tauClean) == 0:
+        return False
+    zeroSpan = min(len(segDb100), max(3, int(decim) * 2))
+    db0 = float(np.max(segDb100[:zeroSpan]))
+    if db0 >= 0.15:
+        return False
+    tau100 = max(4.0, float(tauClean[0]) * max(1, int(decim)))
+    return _hasStrongPickupPeak(segDb100, tau100, zeroSpan, nPhases, max(1.5, 4.0 * db0))
+
+
 def _cleanSortedClusters(
     clusters: list[tuple[float, list[NoteEvent]]],
 ) -> list[tuple[float, list[NoteEvent]]]:
-    """Filter Track-B advisory red notes & non-finite timestamps and sort chronologically."""
+    """Filter non-finite timestamps and sort clusters chronologically."""
     cleaned: list[tuple[float, list[NoteEvent]]] = []
     for tC, grp in clusters:
         if not math.isfinite(float(tC)):
             continue
-        realGrp = [n for n in grp if not getattr(n, "isAdvisoryRedNote", False)]
+        realGrp = list(grp)
         if realGrp:
             cleaned.append((float(tC), realGrp))
     cleaned.sort(key=lambda c: c[0])
@@ -208,7 +242,8 @@ def _fallbackRelaxedPredecessor1(
             D[t] = obsVal + float(relaxed[bestRel])
             back[t] = rLo + bestRel
             return
-    D[t], back[t] = obsVal - 2.0, -1
+    D[t] = obsVal - 2.0
+    back[t] = -1
 
 
 def _solve4stateBarPhaseDp(
@@ -247,7 +282,8 @@ def _solve4stateBarPhaseDp(
 
     for t in range(1, nDp):
         tau = float(tauClean[t])
-        sLo, sHi = max(0, int(round(t - 2.15 * tau))), min(t, int(round(t - 0.68 * tau)) + 1)
+        sLo = max(0, int(round(t - 2.15 * tau)))
+        sHi = min(t, int(round(t - 0.68 * tau)) + 1)
         if sHi <= sLo:
             if t <= int(round(0.60 * tau)):
                 D4[t, :] = obsClean[t] + pBonus[t, :]
@@ -281,7 +317,8 @@ def _solve4stateBarPhaseDp(
     tailTau = float(np.median(tauClean[-min(nDp, 10) :]))
     tailStart = max(0, nDp - max(10, int(round(1.6 * tailTau))))
     flatBest = int(np.argmax(D4[tailStart:, :]))
-    curT, curP = tailStart + (flatBest // nPhases), flatBest % nPhases
+    curT = tailStart + (flatBest // nPhases)
+    curP = flatBest % nPhases
     frames: list[int] = []
     while curT >= 0:
         frames.append(curT)
@@ -303,16 +340,19 @@ def _solve1stateEllisDp(obs: np.ndarray, tau50: np.ndarray, tightness: float) ->
     D[0] = obsClean[0]
     for t in range(1, nDp):
         tau = float(tauClean[t])
-        sLo, sHi = max(0, int(round(t - 1.75 * tau))), min(t, int(round(t - 0.60 * tau)) + 1)
+        sLo = max(0, int(round(t - 1.75 * tau)))
+        sHi = min(t, int(round(t - 0.60 * tau)) + 1)
         if sHi <= sLo:
             if t <= int(round(0.60 * tau)):
-                D[t], back[t] = obsClean[t], -1
+                D[t] = obsClean[t]
+                back[t] = -1
             continue
         deltas = (t - np.arange(sLo, sHi, dtype=np.float64)) / tau
         cands = D[sLo:sHi] - tightness * (np.log(deltas) ** 2)
         relBest = int(np.argmax(cands))
         if float(cands[relBest]) > _DP_VALID_FLOOR:
-            D[t], back[t] = obsClean[t] + float(cands[relBest]), sLo + relBest
+            D[t] = obsClean[t] + float(cands[relBest])
+            back[t] = sLo + relBest
         else:
             _fallbackRelaxedPredecessor1(D, back, float(obsClean[t]), t, tau)
 
@@ -475,7 +515,8 @@ def _trackBeatsTimeVaryingDp(
     if not (math.isfinite(regimeStartSec) and math.isfinite(regimeEndSec)) or regimeEndSec <= regimeStartSec:
         return []
     envClean = np.nan_to_num(np.asarray(env, dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
-    i0, i1 = max(0, int(round(regimeStartSec * fpsInt))), min(len(envClean), int(round(regimeEndSec * fpsInt)))
+    i0 = max(0, int(round(regimeStartSec * fpsInt)))
+    i1 = min(len(envClean), int(round(regimeEndSec * fpsInt)))
     segEnv = envClean[i0:i1]
     if len(segEnv) < max(4, int(round(0.20 * fpsInt))):
         return []

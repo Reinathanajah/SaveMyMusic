@@ -1,3 +1,4 @@
+"""Minimal ingress structure builder and symbolic beat/key analysis exports."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -5,21 +6,14 @@ from pathlib import Path
 import numpy as np
 
 from engine.Config import StructureConfig
-from engine.ingress.FFmpegLoader import detectAudioLeadInSec
+from engine.ingress.FFmpegLoader import detectAudioLeadInSec, toMonoFiniteFloat32
 from engine.Schema import SegmentStructure, StructureMap
 from engine.structure.BeatTracker import (
     DynamicBeatResult,
     mapTimeToFractionalBeat,
     trackDynamicBeatsAndTempo,
 )
-from engine.structure.FormAnalyzer import analyzeMusicalForm, detectOctaveShifts
-from engine.structure.KeyDetector import detectKey, detectKeyFromNotes, detectLocalBarKeysViterbi
-from engine.structure.MeterTempo import (
-    _prepareMonoFloatAudio,
-    buildOverlappingWindows,
-    estimateTempoAndMeter,
-)
-from engine.structure.SilenceSegmenter import segmentBySilence
+from engine.structure.KeyDetector import detectKeyFromNotes, detectLocalBarKeysViterbi
 
 
 def _validateStructureSampleRate(sampleRate: int) -> int:
@@ -28,134 +22,59 @@ def _validateStructureSampleRate(sampleRate: int) -> int:
     return int(sampleRate)
 
 
-def _assembleStructureMap(
-    sourcePath: str | Path,
-    durationSec: float,
-    srInt: int,
-    scfg: StructureConfig,
-    segments: list[SegmentStructure],
-    leadInSec: float,
-) -> StructureMap:
-    primary = max(segments, key=lambda s: s.durationSec) if segments else None
-    allBeats = sorted(bt for s in segments for bt in s.beatTimesSec)
-    return StructureMap(
-        sourcePath=Path(sourcePath),
-        durationSec=round(durationSec, 4),
-        sampleRate=srInt,
-        globalTempoBpm=primary.tempoBpm if primary else scfg.defaultBpm,
-        globalTimeSigNum=primary.timeSigNum if primary else 4,
-        globalTimeSigDen=primary.timeSigDen if primary else 4,
-        globalKeyTonic=primary.keyTonic if primary else "C",
-        globalKeyMode=primary.keyMode if primary else "major",
-        globalKeyFifths=primary.keyFifths if primary else 0,
-        globalKeyConfidence=primary.keyConfidence if primary else 0.0,
-        beatTimesSec=allBeats,
-        leadInSec=round(float(leadInSec), 4),
-        segments=segments,
-    )
-
-
 def analyzeStructure(
     audio: np.ndarray,
     sampleRate: int,
     sourcePath: str | Path,
     cfg: StructureConfig | None = None,
-    *,
-    skipBeatAndKey: bool = False,
 ) -> StructureMap:
-    """Run silence splitting, lead-in probing, and (unless `skipBeatAndKey=True`) tempo/meter/key analysis."""
+    """Compute lightweight ingress duration and lead-in timing prior to neural beat/key sync."""
     srInt = _validateStructureSampleRate(sampleRate)
     scfg = cfg or StructureConfig()
-    monoAudio = _prepareMonoFloatAudio(audio)
+    monoAudio = toMonoFiniteFloat32(audio)
     durationSec = float(len(monoAudio)) / float(srInt) if len(monoAudio) else 0.0
-
-    rawIntervals = segmentBySilence(
-        audio=monoAudio,
-        sampleRate=srInt,
-        minSilenceSec=scfg.silenceMinDurationSec,
-        thresholdDbfs=scfg.silenceThresholdDbfs,
-        minSegmentSec=scfg.minSegmentDurationSec,
-    )
-
+    leadInSec = detectAudioLeadInSec(audio=monoAudio, sampleRate=srInt)
+    defaultBpm = round(float(scfg.defaultBpm), 2)
     segments: list[SegmentStructure] = []
-    for idx, (segStart, segEnd) in enumerate(rawIntervals):
-        if skipBeatAndKey:
-            segments.append(
-                SegmentStructure(
-                    segmentIndex=idx, startSec=round(segStart, 4), endSec=round(segEnd, 4),
-                    tempoBpm=round(float(scfg.defaultBpm), 2), timeSigNum=4, timeSigDen=4,
-                    keyTonic="C", keyMode="major", keyFifths=0, keyConfidence=0.0,
-                    beatTimesSec=[], windows=[],
-                )
-            )
-            continue
-        s0 = max(0, int(round(segStart * srInt)))
-        s1 = min(len(monoAudio), int(round(segEnd * srInt)))
-        segAudio = monoAudio[s0:s1]
-
-        tempoBpm, timeSigNum, timeSigDen, beatTimesRel = estimateTempoAndMeter(
-            audio=segAudio,
-            sampleRate=srInt,
-            defaultBpm=scfg.defaultBpm,
-            bpmMin=scfg.bpmMin,
-            bpmMax=scfg.bpmMax,
-        )
-        beatTimesAbs = [round(segStart + bt, 4) for bt in beatTimesRel]
-        anchorSec = beatTimesAbs[0] if beatTimesAbs else None
-        windows = buildOverlappingWindows(
-            segmentStartSec=segStart,
-            segmentEndSec=segEnd,
-            tempoBpm=tempoBpm,
-            timeSigNum=timeSigNum,
-            timeSigDen=timeSigDen,
-            hopBeats=scfg.windowOverlapHopBeats,
-            anchorSec=anchorSec,
-        )
-        tonic, mode, fifths, conf = detectKey(segAudio, srInt)
-
+    if durationSec > 0.0:
         segments.append(
             SegmentStructure(
-                segmentIndex=idx,
-                startSec=round(segStart, 4),
-                endSec=round(segEnd, 4),
-                tempoBpm=round(tempoBpm, 2),
-                timeSigNum=timeSigNum,
-                timeSigDen=timeSigDen,
-                keyTonic=tonic,
-                keyMode=mode,
-                keyFifths=fifths,
-                keyConfidence=round(conf, 4),
-                beatTimesSec=beatTimesAbs,
-                windows=windows,
+                segmentIndex=0,
+                startSec=0.0,
+                endSec=round(durationSec, 4),
+                tempoBpm=defaultBpm,
+                timeSigNum=4,
+                timeSigDen=4,
+                keyTonic="C",
+                keyMode="major",
+                keyFifths=0,
+                keyConfidence=0.0,
+                beatTimesSec=[],
+                windows=[],
             )
         )
-
-    leadInSec = detectAudioLeadInSec(audio=monoAudio, sampleRate=srInt)
-    return _assembleStructureMap(sourcePath, durationSec, srInt, scfg, segments, leadInSec)
-
-
-def analyzeIngressStructure(
-    audio: np.ndarray,
-    sampleRate: int,
-    sourcePath: str | Path,
-    cfg: StructureConfig | None = None,
-) -> StructureMap:
-    """Lightweight Wave-1 structure ingress (silence + lead-in only) when Wave-2 neural frontend syncs beats/keys."""
-    return analyzeStructure(audio, sampleRate, sourcePath, cfg=cfg, skipBeatAndKey=True)
+    return StructureMap(
+        sourcePath=Path(sourcePath),
+        durationSec=max(1e-4, round(durationSec, 4)),
+        sampleRate=srInt,
+        globalTempoBpm=defaultBpm,
+        globalTimeSigNum=4,
+        globalTimeSigDen=4,
+        globalKeyTonic="C",
+        globalKeyMode="major",
+        globalKeyFifths=0,
+        globalKeyConfidence=0.0,
+        beatTimesSec=[],
+        leadInSec=round(float(leadInSec), 4),
+        segments=segments,
+    )
 
 
 __all__ = [
-    "analyzeIngressStructure",
-    "analyzeMusicalForm",
+    "DynamicBeatResult",
     "analyzeStructure",
-    "detectOctaveShifts",
-    "segmentBySilence",
-    "estimateTempoAndMeter",
-    "buildOverlappingWindows",
-    "detectKey",
     "detectKeyFromNotes",
     "detectLocalBarKeysViterbi",
-    "DynamicBeatResult",
-    "trackDynamicBeatsAndTempo",
     "mapTimeToFractionalBeat",
+    "trackDynamicBeatsAndTempo",
 ]

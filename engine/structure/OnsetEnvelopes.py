@@ -54,10 +54,10 @@ def _sanitizeAudioMono(audio: np.ndarray) -> np.ndarray:
 
 
 def _filterMusicalNotes(notes: list[NoteEvent]) -> list[NoteEvent]:
-    """Exclude Track-B advisory red notes and notes with non-finite/negative timestamps."""
+    """Exclude notes with non-finite or negative timestamps."""
     return [
         n for n in notes
-        if (not getattr(n, "isAdvisoryRedNote", False)) and math.isfinite(n.onsetSec) and math.isfinite(n.offsetSec) and n.onsetSec >= 0.0
+        if math.isfinite(n.onsetSec) and math.isfinite(n.offsetSec) and n.onsetSec >= 0.0
     ]
 
 
@@ -109,7 +109,8 @@ def _tagBassClusters(clusters: list[tuple[float, list[NoteEvent]]]) -> tuple[lis
     minPitches: list[int] = []
     for ci, (_, grp) in enumerate(clusters):
         hasLhBass = any(n.instrumentId == "piano_lh" and n.midiPitch <= 72 for n in grp)
-        minP, maxP = min(n.midiPitch for n in grp), max(n.midiPitch for n in grp)
+        minP = min(n.midiPitch for n in grp)
+        maxP = max(n.midiPitch for n in grp)
         minPitches.append(minP)
         isB = hasLhBass or minP <= 52 or (minP <= 57 and maxP - minP >= 12)
         bassFlags.append(isB)
@@ -144,7 +145,8 @@ def _bassNeighborIois(bi: int, bassIndices: list[int], clusters: list[tuple[floa
 
 def _estimateLocalBassSpb(bi: int, bassIndices: list[int], clusters: list[tuple[float, list[NoteEvent]]]) -> float:
     nBi = len(bassIndices)
-    lo, hi = max(0, bi - 10), min(nBi - 1, bi + 10)
+    lo = max(0, bi - 10)
+    hi = min(nBi - 1, bi + 10)
     beatIois: list[float] = []
     for j in range(lo, hi):
         if j in (bi - 1, bi):
@@ -173,7 +175,9 @@ def _isExpressiveBassPickup(
 ) -> bool:
     if bi + 1 >= len(bassIndices) or localSpb <= 1e-4:
         return False
-    relPrev, relNext, relNext2 = dtPrev / localSpb, dtNext / localSpb, dtNext2 / localSpb
+    relPrev = dtPrev / localSpb
+    relNext = dtNext / localSpb
+    relNext2 = dtNext2 / localSpb
     if not (relPrev >= 1.20 and relNext < 0.36 and relNext < 0.35 * relPrev and relNext2 >= 0.22):
         return False
     return _resolvesOctaveOrHarmony(clusters[bassIndices[bi]][1], clusters[bassIndices[bi + 1]][1])
@@ -367,7 +371,9 @@ def _refineRegimeCliffTime(cTimes: np.ndarray, tCand: float) -> float:
     nearIdx = np.where((cTimes >= tCand - 2.5) & (cTimes <= tCand + 2.5))[0]
     if len(nearIdx) < 3:
         return tCand
-    bestCliff, bestCi, bestSlowToFast = 0.0, -1, False
+    bestCliff = 0.0
+    bestCi = -1
+    bestSlowToFast = False
     for ci in nearIdx:
         if ci < 2 or ci + 3 >= len(cTimes):
             continue
@@ -375,7 +381,9 @@ def _refineRegimeCliffTime(cTimes: np.ndarray, tCand: float) -> float:
         ioiA = float(np.median(np.diff(cTimes[ci : min(len(cTimes), ci + 5)])))
         ratio = max(ioiB / max(0.03, ioiA), ioiA / max(0.03, ioiB))
         if ratio > bestCliff:
-            bestCliff, bestCi, bestSlowToFast = ratio, int(ci), ioiB > ioiA
+            bestCliff = ratio
+            bestCi = int(ci)
+            bestSlowToFast = ioiB > ioiA
     if bestCi < 1:
         return tCand
     if bestSlowToFast:
@@ -392,7 +400,8 @@ def _computeDensityJumpScores(cTimes: np.ndarray, tGrid: np.ndarray, win: float 
     """Vectorized O(G log N) density-jump scoring via np.searchsorted."""
     if len(cTimes) < 2 or len(tGrid) == 0:
         return np.zeros(len(tGrid), dtype=np.float64)
-    activeStart, activeEnd = float(cTimes[0]), float(cTimes[-1])
+    activeStart = float(cTimes[0])
+    activeEnd = float(cTimes[-1])
     span = activeEnd - activeStart
     headMargin = min(win, max(2.5, 0.15 * span))
     tailMargin = min(12.0, 0.15 * span) if span >= 30.0 else headMargin
@@ -418,7 +427,8 @@ def _isRealRegimeTransition(cTimes: np.ndarray, tSplit: float) -> bool:
     rightMus = rightIois[(rightIois > 0.0) & (rightIois < 2.0)]
     if leftMus.size < 2 or rightMus.size < 2:
         return False
-    medL, medR = float(np.median(leftMus)), float(np.median(rightMus))
+    medL = float(np.median(leftMus))
+    medR = float(np.median(rightMus))
     return max(medL / max(0.03, medR), medR / max(0.03, medL)) >= 2.2
 
 
@@ -476,7 +486,8 @@ def _detectMacroRegimes(
 
 def _extractPrimaryAnchors(arr: np.ndarray, minBeatDt: float) -> list[float]:
     prim: list[float] = [float(arr[0])]
-    i, n = 1, len(arr)
+    i = 1
+    n = len(arr)
     while i < n:
         dtPrev = float(arr[i]) - prim[-1]
         if i + 1 < n:
@@ -516,7 +527,8 @@ def _coalesceSparseBeatAnchors(cT: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     subIois: list[float] = []
     prevBeatDt = medBeat
     for k in range(len(prim) - 1):
-        t0, t1 = prim[k], prim[k + 1]
+        t0 = prim[k]
+        t1 = prim[k + 1]
         dt = t1 - t0
         localRef = max(medBeat, min(prevBeatDt, 1.35 * medBeat)) if medBeat >= 0.70 else 0.5 * (medBeat + min(prevBeatDt, 1.25 * medBeat))
         if (k < len(prim) - 2) and (1.65 * localRef <= dt <= 24.0 * localRef):

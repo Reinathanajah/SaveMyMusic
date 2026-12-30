@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy as np
 
+from engine.ingress.FFmpegLoader import toMonoFiniteFloat32
 from engine.Schema import CandidateNoteGraph, NoteEvent, PedalEvent
 
 _REFRACTORY_HARD_SEC = 0.045
@@ -54,13 +55,7 @@ def _toFiniteMono(audio: np.ndarray | None) -> np.ndarray:
     """Convert audio tensor `[N]` or `[C, N]` / `[N, C]` to finite float64 mono `[N]`."""
     if audio is None:
         return np.empty(0, dtype=np.float64)
-    arr = np.asarray(audio, dtype=np.float64)
-    if arr.ndim == 2:
-        axis = 0 if (arr.shape[0] <= 8 and arr.shape[1] > arr.shape[0]) else 1
-        arr = np.mean(arr, axis=axis)
-    elif arr.ndim != 1:
-        return np.empty(0, dtype=np.float64)
-    return np.nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0)
+    return toMonoFiniteFloat32(audio).astype(np.float64)
 
 
 def _noteRawVel(n: NoteEvent) -> int:
@@ -193,7 +188,8 @@ def _shouldMergeSamePitchNote(
     hardRef = min(_REFRACTORY_HARD_SEC, 0.095 * spb)
     if dt < hardRef:
         return True
-    prevV, curV = _noteRawVel(prevN), _noteRawVel(curN)
+    prevV = _noteRawVel(prevN)
+    curV = _noteRawVel(curN)
     if hasIntervening:
         curDur = float(curN.offsetSec) - float(curN.onsetSec)
         if curV > prevV - 22 or curDur >= 0.045:
@@ -235,7 +231,8 @@ def _mergeRefractoryAndFractureEchoes(
         keepPtr = idxs[0]
         for pos in range(1, len(idxs)):
             curIdx = idxs[pos]
-            prevN, curN = updated[keepPtr], updated[curIdx]
+            prevN = updated[keepPtr]
+            curN = updated[curIdx]
             if prevN is None or curN is None:
                 keepPtr = curIdx
                 continue
@@ -276,16 +273,19 @@ def _lookupS0Nat(note: NoteEvent, lookup: dict[int, list[tuple[float, float]]]) 
     if not cands:
         return None
     t = float(note.onsetSec)
-    bestDt, bestS0 = 0.035, None
+    bestDt = 0.035
+    bestS0: float | None = None
     for ot, s0 in cands:
         d = abs(ot - t)
         if d <= bestDt:
-            bestDt, bestS0 = d, s0
+            bestDt = d
+            bestS0 = s0
     return bestS0
 
 
 def _anchorHasLocalChordPeer(anchor: NoteEvent, notes: list[NoteEvent]) -> bool:
-    aOn, aP = float(anchor.onsetSec), int(anchor.midiPitch)
+    aOn = float(anchor.onsetSec)
+    aP = int(anchor.midiPitch)
     return any(
         m is not anchor
         and abs(float(m.onsetSec) - aOn) <= _POST_CHORD_CHORD_SPREAD_SEC
@@ -305,12 +305,14 @@ def _simultaneousPeerPitches(note: NoteEvent, notes: list[NoteEvent], windowSec:
 
 
 def _findPostChordGhostAnchors(note: NoteEvent, notes: list[NoteEvent], dtMax: float) -> list[NoteEvent]:
-    curV, t, p = _noteRawVel(note), float(note.onsetSec), int(note.midiPitch)
+    curV = _noteRawVel(note)
+    onsetSec = float(note.onsetSec)
+    midiPitch = int(note.midiPitch)
     return [
         o for o in notes
         if o is not note
-        and _POST_CHORD_DT_MIN_SEC <= (t - float(o.onsetSec)) <= dtMax
-        and 1 <= abs(int(o.midiPitch) - p) <= 2
+        and _POST_CHORD_DT_MIN_SEC <= (onsetSec - float(o.onsetSec)) <= dtMax
+        and 1 <= abs(int(o.midiPitch) - midiPitch) <= 2
         and _noteRawVel(o) >= _POST_CHORD_ANCHOR_VEL_MIN
         and curV <= _noteRawVel(o) - _POST_CHORD_VEL_DROP_MIN
     ]

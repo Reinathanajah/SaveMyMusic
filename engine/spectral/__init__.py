@@ -5,16 +5,9 @@ from typing import Any
 
 _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "computePhaseInvariantCqt": ("engine.spectral.CQTNMF", "computePhaseInvariantCqt"),
-    "decodeActivationsToNotes": ("engine.spectral.CQTNMF", "decodeActivationsToNotes"),
-    "runSupervisedNmf": ("engine.spectral.CQTNMF", "runSupervisedNmf"),
-    "transcribeAudioNmf": ("engine.spectral.CQTNMF", "transcribeAudioNmf"),
-    "fuseSeedMidi": ("engine.spectral.MIDISeed", "fuseSeedMidi"),
-    "loadSeedMidi": ("engine.spectral.MIDISeed", "loadSeedMidi"),
-    "EigenAnomalyReport": ("engine.spectral.EigenModels", "EigenAnomalyReport"),
-    "GaussNewtonAcousticSolution": ("engine.spectral.EigenModels", "GaussNewtonAcousticSolution"),
-    "MissingNoteEigenCandidate": ("engine.spectral.EigenModels", "MissingNoteEigenCandidate"),
-    "PairedSwapEigenCandidate": ("engine.spectral.EigenModels", "PairedSwapEigenCandidate"),
-    "SpuriousNoteEigenCandidate": ("engine.spectral.EigenModels", "SpuriousNoteEigenCandidate"),
+    "estimateAudioTuningBins": ("engine.spectral.CQTNMF", "estimateAudioTuningBins"),
+    "tuningBinsToA4Hz": ("engine.spectral.CQTNMF", "tuningBinsToA4Hz"),
+    "tuningBinsToCents": ("engine.spectral.CQTNMF", "tuningBinsToCents"),
 }
 
 __all__ = sorted(_LAZY_EXPORTS.keys())

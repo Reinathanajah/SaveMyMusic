@@ -177,17 +177,17 @@ def _barRawRank(
 
     bVel = float(np.percentile(rawVels, 75))
     velRank = float(np.clip((bVel - 20.0) / 14.0, 0.0, float(_MAX_RANK)))
-    if rmsRank is None:
+    if rmsRank is None or isMultiInstrument:
         return velRank
-    rmsWeight = 0.20 if isMultiInstrument else 0.72
-    return rmsWeight * rmsRank + (1.0 - rmsWeight) * velRank
+    return 0.72 * rmsRank + 0.28 * velRank
 
 
 def _smoothOpeningBars(activeBars: list[int], rawRanks: dict[int, float]) -> None:
     """Smooth true opening Bars 0 & 1 only when nearly flat (never crush opening crescendos or mid-piece entries)."""
     if len(activeBars) < 2 or activeBars[0] != 0 or activeBars[1] != 1:
         return
-    r0, r1 = rawRanks[0], rawRanks[1]
+    r0 = rawRanks[0]
+    r1 = rawRanks[1]
     if abs(r0 - r1) > 0.75:
         return
     if len(activeBars) >= 3 and activeBars[2] == 2:
@@ -314,7 +314,6 @@ def estimatePhraseDynamics(
 
     bts = list(beatTimesSec or ())
     noteBarIdx = _makeBarIndexFn(bts, tempoBpm, timeSigNum, timeSigDen)
-    hasAudio, rmsDb, refPeakDb = _globalRmsDb(audio, sampleRate=sampleRate)
 
     hasGrandPiano = {"piano_rh", "piano_lh"}.issubset(set(instIds))
     isMultiInstrument = len({_instrumentGroupKey(i, hasGrandPiano) for i in instIds}) >= 2
@@ -323,6 +322,15 @@ def estimatePhraseDynamics(
     groupBarNotes: dict[str, dict[int, list[NoteEvent]]] = {}
     for n, gk, bIdx in noteBars:
         groupBarNotes.setdefault(gk, {}).setdefault(bIdx, []).append(n)
+
+    skipMixRms = isMultiInstrument and all(_groupVelRange(bd) for bd in groupBarNotes.values())
+    if skipMixRms:
+        _toMonoFiniteAudio(audio)
+        hasAudio = False
+        rmsDb = np.zeros(1, dtype=np.float64)
+        refPeakDb = -66.0
+    else:
+        hasAudio, rmsDb, refPeakDb = _globalRmsDb(audio, sampleRate=sampleRate)
 
     groupBarDyn: dict[tuple[str, int], str] = {}
     instBarRanks: dict[str, list[int]] = {}

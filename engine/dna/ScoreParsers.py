@@ -1,47 +1,348 @@
 from __future__ import annotations
 
-from bisect import bisect_right
-from collections import deque
 import math
-from pathlib import Path
 import re
+import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
+from bisect import bisect_right
+from collections import deque
+from pathlib import Path
 
 import mido
 import numpy as np
 
-from engine.dna.ScorePartRouting import _mapInstrumentForExternal
 from engine.Schema import (
-    _DYNAMICS_RANK, CandidateNoteGraph, HairpinEvent, InstrumentationPreset, InstrumentSpec,
-    NoteEvent, TempoChangeEvent, TempoCurveEvent,
+    DYNAMICS_ORDER_8,
+    CandidateNoteGraph,
+    InstrumentationPreset,
+    InstrumentSpec,
+    NoteEvent,
+    TempoChangeEvent,
 )
-from engine.SchemaBase import DYNAMICS_ORDER_8
 from engine.structure.KeyDetector import detectKeyFromNotes
 
-STYLE_CATALOG: dict[str, tuple[str, str]] = {
-    "bach": ("baroque", "Real Bach WTC counterpoint: stepwise diatonic polyphony, terraced dynamics, crisp Baroque phrasing"),
-    "mozart": ("classical", "Real Mozart Sonatas & Fantasie: Galant balanced phrasing, Alberti clarity, graceful ornaments"),
-    "chopin": ("romantic_lyric", "Real Chopin Ballades, Scherzos & Etudes: cantabile lyricism, chromatic passagework, expressive rubato"),
-    "liszt": ("romantic_virtuoso", "Real Liszt Sonata, Rhapsodies & Concert Etudes: virtuosic wide spans, dramatic chromaticism, fortissimo climaxes"),
-    "mahler": ("late_romantic", "Real Mahler Kindertotenlieder (OpenScore): late-Romantic expressive leaps, sweeping dynamic swells, lush countermelody"),
-    "extended_modern": ("modern_extended", "Real Debussy, Ravel, Scriabin & Prokofiev: polychordal extended harmony, impressionist clusters, syncopated chromaticism"),
-}
 _STEP_TO_PC = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 _BEAT_UNIT_Q = {"whole": 4.0, "half": 2.0, "quarter": 1.0, "eighth": 0.5, "16th": 0.25}
 _VALID_DYNS = frozenset(DYNAMICS_ORDER_8)
-_RIT_PAT = re.compile(r"\b(?:rit(?:ardando|enuto)?|rall(?:entando)?)\b\.?", re.IGNORECASE)
-_ACCEL_PAT = re.compile(r"\b(?:accel(?:erando)?|stringendo)\b\.?", re.IGNORECASE)
-_BPM_MIN, _BPM_MAX, _MIN_NOTE_DUR_SEC = 20.0, 360.0, 0.015
+_BPM_MIN = 20.0
+_BPM_MAX = 360.0
+_MIN_NOTE_DUR_SEC = 0.015
+
+_PART_NAME_KEYWORDS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("contrabassoon", "contrafagott", "bassoon", "basson", "fagott", "fagotto"), "bassoon"),
+    (("contrabass clarinet", "bass clarinet", "basset horn", "clarinet", "clarinette", "klarinette"), "clarinet"),
+    (("piccolo trumpet", "trumpet", "trompette", "tromba", "trompete", "cornet"), "trumpet"),
+    (("english horn", "cor anglais", "corno inglese", "oboe", "hautbois"), "oboe"),
+    (("contrabass", "contrebasse", "double bass", "kontrabass", "string bass"), "contrabass"),
+    (("violoncello", "cello"), "cello"),
+    (("viola", "bratsche"), "viola"),
+    (("violin", "violon", "violino", "geige"), "violin"),
+    (("piccolo", "flute", "flauto", "flote"), "flute"),
+    (("french horn", "waldhorn", "corno", "horn"), "horn"),
+    (("trombone", "posaune"), "trombone"),
+    (("tuba", "euphonium"), "tuba"),
+    (("timpani", "pauken", "kettledrum"), "timpani"),
+    (("organ", "orgel", "orgue", "organo", "pipe organ", "hammond", "harmonium"), "organ"),
+    (("harpsichord", "clavecin", "cembalo", "piano", "pianoforte", "fortepiano", "klavier", "clavichord", "keyboard"), "keyboard"),
+    (("harp", "harfe", "arpa"), "harp"),
+)
+
+_KEYBOARD_PART_KW: tuple[str, ...] = (
+    "piano", "pianoforte", "fortepiano", "klavier", "cembalo", "harpsichord", "clavecin", "clavichord", "keyboard",
+)
+
+_NON_KEYBOARD_PART_KW: tuple[str, ...] = (
+    "violin", "violon", "violino", "geige", "viola", "bratsche", "cello", "violoncello",
+    "contrabass", "contrebasse", "double bass", "kontrabass", "string bass", "upright bass",
+    "flute", "flauto", "flote", "piccolo", "recorder", "blockflote", "ocarina", "fife", "bagpipe", "bagpipes",
+    "oboe", "hautbois", "english horn", "cor anglais", "corno inglese",
+    "clarinet", "clarinette", "klarinette", "bassoon", "basson", "fagott", "fagotto", "contrabassoon", "contrafagott",
+    "horn", "corno", "waldhorn", "trumpet", "trompette", "tromba", "trompete",
+    "cornet", "cornett", "flugelhorn", "fluegelhorn", "euphonium", "sousaphone", "bugle", "ophicleide", "saxhorn", "brass",
+    "trombone", "posaune", "tuba", "timpani", "pauken", "kettledrum", "harp", "harfe", "arpa",
+    "sax", "saxophone", "guitar", "guitare", "gitarre", "chitarra", "bass guitar", "electric bass",
+    "acoustic bass", "fretless bass", "slap bass", "synth bass",
+    "banjo", "mandolin", "mandoline", "ukulele", "lute", "laute", "luth", "balalaika", "sitar", "koto", "zither", "oud", "bouzouki",
+    "organ", "orgel", "orgue", "organo", "hammond", "harmonium", "accordion", "harmonica", "bandoneon", "concertina",
+    "vibraphone", "marimba", "glockenspiel", "celesta", "xylophone", "tubular bells", "chimes",
+    "drum", "drums", "drum kit", "drumset", "snare", "bass drum", "kick", "cymbal", "cymbals",
+    "hi hat", "hihat", "tom", "toms", "triangle", "tambourine", "tam tam", "gong", "percussion", "perc",
+    "claves", "woodblock", "castanets", "bongo", "bongos", "conga", "congas", "cajon", "schlagzeug", "batterie",
+    "synth", "synthesizer", "pad", "lead", "theremin", "ondes martenot",
+    "voice", "vocal", "soprano", "mezzo", "alto", "contralto", "countertenor", "tenor", "baritone",
+    "basso", "bass voice", "singstimme", "gesang", "choir", "chorus", "choral", "voix", "voce", "narrator",
+)
 
 
-def _foldPitchToSpec(pitch: int, spec: InstrumentSpec) -> int:
-    p = int(pitch)
-    while p < spec.midiMin:
-        p += 12
-    while p > spec.midiMax:
-        p -= 12
-    return max(spec.midiMin, min(spec.midiMax, p))
+def _compileWordPattern(keywords: tuple[str, ...]) -> re.Pattern[str]:
+    return re.compile(
+        "|".join(rf"(?<![a-z]){re.escape(kw)}(?![a-z])" for kw in keywords),
+        flags=re.IGNORECASE,
+    )
+
+
+_PART_NAME_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+    (_compileWordPattern(kws), canon) for kws, canon in _PART_NAME_KEYWORDS
+)
+_KEYBOARD_PAT = _compileWordPattern(_KEYBOARD_PART_KW)
+_NON_KEYBOARD_PAT = _compileWordPattern(_NON_KEYBOARD_PART_KW)
+_GENERIC_BASS_PAT = re.compile(r"(?<![a-z])bass(?![a-z])", flags=re.IGNORECASE)
+_LEFT_HAND_PAT = re.compile(
+    r"(?<![a-z])(?:left(?:\s+hand)?|l\.?\s*h\.?|mano\s+sinistra|main\s+gauche|linke\s+hand)(?![a-z])",
+    flags=re.IGNORECASE,
+)
+_RIGHT_HAND_PAT = re.compile(
+    r"(?<![a-z])(?:right(?:\s+hand)?|r\.?\s*h\.?|mano\s+destra|main\s+droite|rechte\s+hand)(?![a-z])",
+    flags=re.IGNORECASE,
+)
+_ORDINAL_TOKEN_PAT = re.compile(
+    r"(?<![a-z0-9])(viii|vii|vi|iv|v|iii|ii|i|[1-8](?:st|nd|rd|th)?)(?![a-z0-9])",
+    flags=re.IGNORECASE,
+)
+_ORDINAL_VALUE_MAP: dict[str, int] = {
+    "i": 1, "1": 1, "1st": 1,
+    "ii": 2, "2": 2, "2nd": 2,
+    "iii": 3, "3": 3, "3rd": 3,
+    "iv": 4, "4": 4, "4th": 4,
+    "v": 5, "5": 5, "5th": 5,
+    "vi": 6, "6": 6, "6th": 6,
+    "vii": 7, "7": 7, "7th": 7,
+    "viii": 8, "8": 8, "8th": 8,
+}
+
+
+def _normalizePartName(partName: str) -> str:
+    """Fold Unicode diacritics (NFKD), lowercase, and replace punctuation delimiters with spaces."""
+    decomposed = unicodedata.normalize("NFKD", partName)
+    folded = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    cleaned = re.sub(r"[_\-()/.,]+", " ", folded.lower())
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _normalizeGmProgram(midiProgram: int | None) -> int | None:
+    """Normalize GM program to 1-based [1..128] (accepts 0-based Acoustic Grand Piano `0 -> 1`)."""
+    if midiProgram is None:
+        return None
+    p = int(midiProgram)
+    if p == 0:
+        return 1
+    return p if 1 <= p <= 128 else None
+
+
+def _isNonKeyboardPart(midiProgram: int | None, partName: str) -> bool:
+    """Reject non-keyboard (outside GM 1..8 or non-keyboard instrument name) from solo_piano parsing."""
+    p = _normalizeGmProgram(midiProgram) if midiProgram is not None else None
+    if midiProgram is not None and (p is None or not (1 <= p <= 8)):
+        return True
+    norm = _normalizePartName(partName)
+    if not norm:
+        return False
+    if _NON_KEYBOARD_PAT.search(norm):
+        return True
+    if _KEYBOARD_PAT.search(norm) or (p is not None and 1 <= p <= 8):
+        return False
+    return bool(_GENERIC_BASS_PAT.search(norm))
+
+
+def _inferPianoHandByLabel(partName: str) -> str | None:
+    rawFolded = "".join(ch for ch in unicodedata.normalize("NFKD", partName).lower() if not unicodedata.combining(ch))
+    hasLeft = bool(_LEFT_HAND_PAT.search(rawFolded))
+    hasRight = bool(_RIGHT_HAND_PAT.search(rawFolded))
+    if hasLeft and not hasRight:
+        return "piano_lh"
+    if hasRight and not hasLeft:
+        return "piano_rh"
+    norm = _normalizePartName(partName)
+    if norm in ("bass", "bass clef", "piano bass"):
+        return "piano_lh"
+    if norm in ("treble", "treble clef", "piano treble"):
+        return "piano_rh"
+    return None
+
+
+def _routePianoStaff(
+    instIds: dict[str, InstrumentSpec],
+    avgPitch: float,
+    staffNum: int | None,
+    partName: str,
+    midiProgram: int | None = None,
+) -> InstrumentSpec | None:
+    if "piano_lh" not in instIds or "piano_rh" not in instIds:
+        return None
+    if _isNonKeyboardPart(midiProgram, partName):
+        return None
+    byLabel = _inferPianoHandByLabel(partName)
+    if byLabel is not None:
+        return instIds[byLabel]
+    if staffNum == 2:
+        return instIds["piano_lh"]
+    if staffNum == 1:
+        return instIds["piano_rh"]
+    if not math.isfinite(float(avgPitch)):
+        return None
+    return instIds["piano_rh"] if float(avgPitch) >= 60.0 else instIds["piano_lh"]
+
+
+def _gmProgramFamily(midiProgram: int | None) -> str | None:
+    p = _normalizeGmProgram(midiProgram)
+    if p is None:
+        return None
+    if 1 <= p <= 8 or 17 <= p <= 24:
+        return "keyboard"
+    if 9 <= p <= 16 or p == 48 or 113 <= p <= 120:
+        return "percussion"
+    if p in (41, 42, 43, 44, 45, 46, 47, 49, 50):
+        return "strings"
+    if 57 <= p <= 64:
+        return "brass"
+    if 65 <= p <= 80:
+        return "woodwinds"
+    return None
+
+
+def _extractPartOrdinal(text: str) -> int | None:
+    """Extract primary multi-part index (1..8) ignoring parenthetical notes (takes first ordinal token)."""
+    primary = re.sub(r"\([^)]*\)", " ", text)
+    tokens = _ORDINAL_TOKEN_PAT.findall(_normalizePartName(primary))
+    if not tokens:
+        return None
+    return _ORDINAL_VALUE_MAP.get(tokens[0].lower())
+
+
+def _pickOrdinalMatch(partName: str, matches: list[InstrumentSpec]) -> InstrumentSpec:
+    if len(matches) == 1:
+        return matches[0]
+    partOrd = _extractPartOrdinal(partName)
+    if partOrd is None:
+        return matches[0]
+    for inst in matches:
+        if _extractPartOrdinal(inst.id) == partOrd or _extractPartOrdinal(inst.name) == partOrd:
+            return inst
+    return matches[partOrd - 1] if 1 <= partOrd <= len(matches) else matches[0]
+
+
+def _matchPresetByPartName(partName: str, preset: InstrumentationPreset) -> InstrumentSpec | None:
+    norm = _normalizePartName(partName)
+    if not norm:
+        return None
+    for pat, canonical in _PART_NAME_PATTERNS:
+        if not pat.search(norm):
+            continue
+        if canonical == "keyboard":
+            return next((i for i in preset.instruments if i.family == "keyboard"), None)
+        canonPat = re.compile(rf"(?<![a-z]){re.escape(canonical)}(?![a-z])", flags=re.IGNORECASE)
+        matches = [
+            inst
+            for inst in preset.instruments
+            if not (canonical == "horn" and inst.family != "brass")
+            and (canonPat.search(_normalizePartName(inst.id)) or canonPat.search(_normalizePartName(inst.name)))
+        ]
+        return _pickOrdinalMatch(partName, matches) if matches else None
+    return None
+
+
+def _nearestByMidpoint(cands: list[InstrumentSpec], avgPitch: float) -> InstrumentSpec | None:
+    if not cands or not math.isfinite(float(avgPitch)):
+        return None
+    pitch = float(avgPitch)
+    return min(cands, key=lambda i: abs(pitch - 0.5 * (i.midiMin + i.midiMax)))
+
+
+def _filterFamilyCandidates(sameFam: list[InstrumentSpec], gmNorm: int | None) -> list[InstrumentSpec]:
+    if gmNorm is not None and 17 <= gmNorm <= 24:
+        return [i for i in sameFam if 17 <= int(i.midiProgram) <= 24]
+    if gmNorm == 47:
+        return [
+            i
+            for i in sameFam
+            if int(i.midiProgram) == 47
+            or "harp" in _normalizePartName(i.id)
+            or "harp" in _normalizePartName(i.name)
+        ]
+    return sameFam
+
+
+def _isExplicitKeyboardInput(midiProgram: int | None, partName: str) -> bool:
+    if _isNonKeyboardPart(midiProgram, partName):
+        return False
+    p = _normalizeGmProgram(midiProgram)
+    if p is not None and 1 <= p <= 8:
+        return True
+    norm = _normalizePartName(partName)
+    return bool(norm and _KEYBOARD_PAT.search(norm))
+
+
+def _shouldRouteToGrandPiano(
+    instIds: dict[str, InstrumentSpec],
+    preset: InstrumentationPreset,
+    midiProgram: int | None,
+    partName: str,
+) -> bool:
+    if "piano_rh" not in instIds or "piano_lh" not in instIds:
+        return False
+    if all(i.family == "keyboard" for i in preset.instruments):
+        return True
+    return _isExplicitKeyboardInput(midiProgram, partName)
+
+
+def _isExplicitUnmatchedName(partName: str) -> bool:
+    """True when `partName` explicitly names a non-keyboard instrument absent from the preset."""
+    norm = _normalizePartName(partName)
+    if not norm:
+        return False
+    if any(pat.search(norm) for pat, canon in _PART_NAME_PATTERNS if canon != "keyboard"):
+        return True
+    return bool(_NON_KEYBOARD_PAT.search(norm))
+
+
+def _allowsKeyboardGm(nonKb: bool, inst: InstrumentSpec, gmNorm: int | None) -> bool:
+    if not nonKb or inst.family != "keyboard":
+        return True
+    return gmNorm is not None and 17 <= gmNorm <= 24 and 17 <= int(inst.midiProgram) <= 24
+
+
+def _matchPresetByGm(
+    preset: InstrumentationPreset,
+    midiProgram: int | None,
+    avgPitch: float,
+    partName: str,
+) -> InstrumentSpec | None:
+    gmNorm = _normalizeGmProgram(midiProgram)
+    nonKb = _isNonKeyboardPart(midiProgram, partName)
+    eligible = [i for i in preset.instruments if _allowsKeyboardGm(nonKb, i, gmNorm)]
+    if gmNorm is not None:
+        exact = next((i for i in eligible if i.midiProgram == gmNorm), None)
+        if exact is not None:
+            return exact
+    gmFam = _gmProgramFamily(midiProgram)
+    if gmFam is None:
+        return None
+    sameFam = _filterFamilyCandidates([i for i in eligible if i.family == gmFam], gmNorm)
+    return _nearestByMidpoint(sameFam, avgPitch) if sameFam else None
+
+
+def mapInstrumentForExternal(
+    midiProgram: int | None,
+    avgPitch: float,
+    preset: InstrumentationPreset,
+    staffNum: int | None = None,
+    partName: str = "",
+) -> InstrumentSpec | None:
+    """Strict external part-to-preset mapper (zero cross-family or non-keyboard contamination)."""
+    instIds = {i.id: i for i in preset.instruments}
+    if _shouldRouteToGrandPiano(instIds, preset, midiProgram, partName):
+        return _routePianoStaff(instIds, avgPitch, staffNum, partName, midiProgram=midiProgram)
+    byName = _matchPresetByPartName(partName, preset)
+    if byName is not None:
+        return byName
+    if _isExplicitUnmatchedName(partName):
+        return None
+    if not _KEYBOARD_PAT.search(_normalizePartName(partName)):
+        byGm = _matchPresetByGm(preset, midiProgram, avgPitch, partName)
+        if byGm is not None:
+            return byGm
+    return None
 
 
 def _dynFromVelocity(vel: int) -> str:
@@ -55,18 +356,6 @@ def _velFromDyn(dyn: str) -> int:
     return {"ppp": 24, "pp": 36, "p": 52, "mp": 68, "mf": 84, "f": 100, "ff": 116, "fff": 124}.get(dyn, 84)
 
 
-def _inferStyleFromPath(scorePath: Path, rootDir: Path) -> str:
-    if scorePath.is_relative_to(rootDir):
-        rel = scorePath.relative_to(rootDir)
-        if len(rel.parts) >= 2 and rel.parts[0].strip():
-            return rel.parts[0].strip().lower().replace(" ", "_")
-    stem = scorePath.stem.lower()
-    for known in STYLE_CATALOG:
-        if known in stem:
-            return known
-    return "extended_modern" if any(k in stem for k in ("debussy", "ravel", "scriabin", "prokofiev")) else "classical_external"
-
-
 def _stripXmlNamespaces(root: ET.Element) -> ET.Element:
     for el in root.iter():
         if isinstance(el.tag, str) and "}" in el.tag:
@@ -76,26 +365,28 @@ def _stripXmlNamespaces(root: ET.Element) -> ET.Element:
     return root
 
 
-def _resolveMxlTarget(zf: zipfile.ZipFile) -> str | None:
-    names = zf.namelist()
-    lowerMap = {n.lower(): n for n in names}
-    containerKey = lowerMap.get("meta-inf/container.xml")
-    if containerKey is not None:
-        rf = ET.fromstring(zf.read(containerKey)).find(".//{*}rootfile")
-        rawTarget = rf.attrib.get("full-path") if rf is not None else None
-        if rawTarget:
-            return rawTarget if rawTarget in names else lowerMap.get(rawTarget.lower())
-    cands = [n for n in names if n.lower().endswith((".musicxml", ".xml")) and not n.lower().startswith("meta-inf/")]
-    return cands[0] if cands else None
-
-
 def _loadMusicxmlRoot(xmlPath: Path) -> ET.Element | None:
-    """Load XML root from `.musicxml`/`.xml`/`.mxl` and strip XML namespaces cleanly."""
     try:
         if xmlPath.suffix.lower() != ".mxl":
             return _stripXmlNamespaces(ET.parse(xmlPath).getroot())
         with zipfile.ZipFile(xmlPath, "r") as zf:
-            target = _resolveMxlTarget(zf)
+            names = zf.namelist()
+            lowerMap = {n.lower(): n for n in names}
+            target: str | None = None
+            if "meta-inf/container.xml" in lowerMap:
+                rf = ET.fromstring(zf.read(lowerMap["meta-inf/container.xml"])).find(".//{*}rootfile")
+                fp = rf.attrib.get("full-path") if rf is not None else None
+                if fp:
+                    target = fp if fp in names else lowerMap.get(fp.lower())
+            if target is None:
+                target = next(
+                    (
+                        n
+                        for n in names
+                        if n.lower().endswith((".musicxml", ".xml")) and not n.lower().startswith("meta-inf/")
+                    ),
+                    None,
+                )
             return _stripXmlNamespaces(ET.fromstring(zf.read(target))) if target else None
     except (ET.ParseError, zipfile.BadZipFile, OSError, KeyError):
         return None
@@ -114,32 +405,6 @@ def _safeFloat(text: str | None, default: float) -> float:
 def _safeInt(text: str | None, default: int) -> int:
     val = _safeFloat(text, float("nan"))
     return int(round(val)) if math.isfinite(val) else default
-
-
-def _parseXmlScoreHeader(root: ET.Element) -> tuple[dict[str, int | None], dict[str, str], float, int, int, int, str]:
-    partPrograms: dict[str, int | None] = {}
-    partNames: dict[str, str] = {}
-    for sp in root.findall("./part-list/score-part"):
-        pid = sp.attrib.get("id", "")
-        progVal = _safeInt(sp.findtext(".//midi-instrument/midi-program"), -1)
-        partPrograms[pid] = progVal if 0 <= progVal <= 128 else None
-        partNames[pid] = (sp.findtext("part-name") or "").strip()
-
-    bpm = 96.0
-    soundEl = root.find(".//sound[@tempo]")
-    met = root.find(".//direction-type/metronome")
-    if soundEl is not None and "tempo" in soundEl.attrib:
-        bpm = float(np.clip(_safeFloat(soundEl.attrib["tempo"], 96.0), _BPM_MIN, _BPM_MAX))
-    elif met is not None and met.findtext("per-minute"):
-        unit = (met.findtext("beat-unit") or "quarter").strip().lower()
-        mult = _BEAT_UNIT_Q.get(unit, 1.0) * (1.5 if met.find("beat-unit-dot") is not None else 1.0)
-        bpm = float(np.clip(_safeFloat(met.findtext("per-minute"), 96.0) * mult, _BPM_MIN, _BPM_MAX))
-
-    tsNum = max(1, min(32, _safeInt(root.findtext(".//attributes/time/beats"), 4)))
-    tsDen = max(1, min(32, _safeInt(root.findtext(".//attributes/time/beat-type"), 4)))
-    fifths = int(np.clip(_safeInt(root.findtext(".//attributes/key/fifths"), 0), -7, 7))
-    mode = "minor" if (root.findtext(".//attributes/key/mode") or "").strip().lower() == "minor" else "major"
-    return partPrograms, partNames, bpm, tsNum, tsDen, fifths, mode
 
 
 def _qToSec(qPos: float, mStartSec: float, segTempos: list[tuple[float, float]]) -> float:
@@ -165,226 +430,158 @@ def _recordSegTempo(segTempos: list[tuple[float, float]], qPos: float, bpm: floa
     segTempos.append((qPos, bpm))
 
 
-def _extractNoteArticulation(child: ET.Element, isGrace: bool) -> str:
-    if isGrace or any(child.find(p) is not None for p in (".//ornaments/trill-mark", ".//ornaments/mordent", ".//ornaments/inverted-mordent", ".//ornaments/turn")):
-        return "appoggiatura"
-    if child.find(".//articulations/staccato") is not None:
+def _extractXmlArticulation(noteEl: ET.Element) -> str:
+    if noteEl.find(".//articulations/staccato") is not None:
         return "staccato"
-    if child.find(".//articulations/accent") is not None or child.find(".//articulations/strong-accent") is not None:
+    if noteEl.find(".//articulations/accent") is not None:
         return "accent"
-    if child.find(".//articulations/tenuto") is not None:
+    if noteEl.find(".//articulations/tenuto") is not None:
         return "tenuto"
-    return "legato" if child.find(".//notations/slur") is not None else "none"
+    if noteEl.find(".//notations/slur") is not None:
+        return "legato"
+    return "none"
 
 
-def _updateOpenWedge(child: ET.Element, pid: str, cursorSec: float, curDyn: str, openWedges: dict[tuple[str, int, str], tuple[str, float, str]], rawHairpins: list[tuple[str, int, str, float, float, str, str]]) -> None:
-    wedge = child.find(".//wedge")
-    if wedge is None:
-        return
-    wt = wedge.attrib.get("type", "").lower()
-    sNum = max(1, _safeInt(child.findtext("staff"), 1))
-    key = (pid, sNum, wedge.attrib.get("number", "1").strip() or "1")
-    if wt in ("crescendo", "diminuendo"):
-        openWedges[key] = (wt, cursorSec, curDyn)
-    elif wt == "stop":
-        opened = openWedges.pop(key, None)
-        if opened is None:
-            alt = next((k for k in openWedges if k[0] == pid and k[1] == sNum), None)
-            opened = openWedges.pop(alt, None) if alt is not None else None
-        if opened is not None and cursorSec > opened[1] + 0.15:
-            rawHairpins.append((pid, sNum, opened[0], round(opened[1], 4), round(cursorSec, 4), opened[2], curDyn))
-
-
-def _appendTempoWordCurve(child: ET.Element, cursorSec: float, mBpm: float, barQuarters: float, tempoCurves: list[TempoCurveEvent]) -> None:
-    wtxt = (child.findtext(".//words") or "").strip()
-    if not wtxt:
-        return
-    endSec = round(cursorSec + barQuarters * (60.0 / mBpm), 4)
-    if _RIT_PAT.search(wtxt):
-        tempoCurves.append(TempoCurveEvent(label="rit.", startSec=round(cursorSec, 4), endSec=endSec, startBpm=mBpm, endBpm=max(_BPM_MIN, mBpm * 0.85)))
-    elif _ACCEL_PAT.search(wtxt):
-        tempoCurves.append(TempoCurveEvent(label="accel.", startSec=round(cursorSec, 4), endSec=endSec, startBpm=mBpm, endBpm=min(_BPM_MAX, mBpm * 1.18)))
-
-
-def _handleXmlDirection(child: ET.Element, pid: str, cursorSec: float, mBpm: float, curDyn: str, staffDyns: dict[int, str], barQuarters: float, openWedges: dict[tuple[str, int, str], tuple[str, float, str]], rawHairpins: list[tuple[str, int, str, float, float, str, str]], tempoCurves: list[TempoCurveEvent]) -> tuple[float, str, bool]:
-    changed = False
-    sDir = child.find("sound[@tempo]")
-    if sDir is not None and "tempo" in sDir.attrib:
-        newBpm = float(np.clip(_safeFloat(sDir.attrib["tempo"], mBpm), _BPM_MIN, _BPM_MAX))
-        changed = abs(newBpm - mBpm) > 1e-4
-        mBpm = newBpm
-    sNum = max(1, _safeInt(child.findtext("staff"), 1))
-    dynParent = child.find(".//dynamics")
-    if dynParent is not None and len(list(dynParent)) > 0:
-        cand = list(dynParent)[0].tag.lower()
-        if cand in _VALID_DYNS:
-            curDyn = cand
-            staffDyns[sNum] = curDyn
-    _updateOpenWedge(child, pid, cursorSec, staffDyns.get(sNum, curDyn), openWedges, rawHairpins)
-    _appendTempoWordCurve(child, cursorSec, mBpm, barQuarters, tempoCurves)
-    return mBpm, curDyn, changed
-
-
-def _applyXmlAttributes(attrEl: ET.Element, divisions: int, transposeSt: int, barQuarters: float) -> tuple[int, int, float]:
-    divTxt = attrEl.findtext("divisions")
-    if divTxt:
-        divisions = max(1, _safeInt(divTxt, divisions))
-    bTxt, btTxt = attrEl.findtext("time/beats"), attrEl.findtext("time/beat-type")
-    if bTxt and btTxt:
-        barQuarters = max(1, min(32, _safeInt(bTxt, 4))) * (4.0 / max(1, min(32, _safeInt(btTxt, 4))))
-    tr = attrEl.find("transpose")
-    if tr is not None:
-        transposeSt = _safeInt(tr.findtext("chromatic"), 0) + 12 * _safeInt(tr.findtext("octave-change"), 0)
-    return divisions, transposeSt, barQuarters
-
-
-def _extendTiedXmlNote(bucket: list[tuple[int, float, float, str, str, int]], midi: int, vClamped: int, onsetSec: float, endSec: float) -> bool:
-    for idx in range(len(bucket) - 1, max(-1, len(bucket) - 64), -1):
-        pm, t0, t1, dyn, art, pv = bucket[idx]
-        if pm == midi and pv == vClamped and abs(t1 - onsetSec) <= 0.03:
-            bucket[idx] = (pm, t0, max(t1, endSec), dyn, art, pv)
-            return True
-    return False
-
-
-def _extractXmlNoteEntry(child: ET.Element, pid: str, onsetSec: float, durSec: float, isGrace: bool, curDyn: str, transposeSt: int, rawPartNotes: dict[tuple[str, int], list[tuple[int, float, float, str, str, int]]], partStaffSets: dict[str, set[int]]) -> None:
-    if child.find("rest") is not None or durSec <= 0.0:
-        return
-    pitchEl = child.find("pitch")
-    stepTxt = pitchEl.findtext("step") if pitchEl is not None else None
-    octVal = _safeInt(pitchEl.findtext("octave") if pitchEl is not None else None, -999)
-    if not stepTxt or not (-2 <= octVal <= 10):
-        return
-    midi = (octVal + 1) * 12 + _STEP_TO_PC.get(stepTxt.strip().upper(), 0) + _safeInt(pitchEl.findtext("alter"), 0) + transposeSt  # type: ignore[union-attr]
-    if not (21 <= midi <= 108):
-        return
-    sNum = max(1, _safeInt(child.findtext("staff"), 1))
-    vClamped = max(1, min(4, _safeInt(child.findtext("voice"), 1)))
-    partStaffSets.setdefault(pid, set()).add(sNum)
-    bucket = rawPartNotes.setdefault((pid, sNum), [])
-    isTieStop = any(t.attrib.get("type") == "stop" for t in child.findall("tie"))
-    if isTieStop and _extendTiedXmlNote(bucket, midi, vClamped, onsetSec, onsetSec + durSec):
-        return
-    bucket.append((midi, onsetSec, onsetSec + durSec, curDyn, _extractNoteArticulation(child, isGrace), vClamped))
-
-
-def _handleXmlMeasureNote(child: ET.Element, pid: str, divisions: int, curBpm: float, mStartSec: float, cursorQ: float, lastOnsetQ: float, maxQ: float, curDyn: str, transposeSt: int, barQuarters: float, segTempos: list[tuple[float, float]], rawPartNotes: dict[tuple[str, int], list[tuple[int, float, float, str, str, int]]], partStaffSets: dict[str, set[int]]) -> tuple[float, float, float, bool]:
-    isGrace, isChord = child.find("grace") is not None, child.find("chord") is not None
-    restEl = child.find("rest")
-    rawDur = _safeFloat(child.findtext("duration"), 0.0)
-    isWholeRest = restEl is not None and (restEl.attrib.get("measure") == "yes" or rawDur <= 0.0)
-    durQ = barQuarters if isWholeRest else (0.12 if isGrace else (rawDur / divisions))
-    onsetQ = lastOnsetQ if isChord else cursorQ
-    onsetSec = _qToSec(onsetQ, mStartSec, segTempos)
-    endSec = onsetSec + durQ * (60.0 / curBpm) if isGrace else _qToSec(onsetQ + durQ, mStartSec, segTempos)
-    _extractXmlNoteEntry(child, pid, onsetSec, max(0.0, endSec - onsetSec), isGrace, curDyn, transposeSt, rawPartNotes, partStaffSets)
-    if not isChord and not isGrace:
-        lastOnsetQ, cursorQ = onsetQ, cursorQ + durQ
-        maxQ = max(maxQ, cursorQ)
-    return cursorQ, lastOnsetQ, maxQ, isWholeRest
-
-
-def _walkXmlMeasure(measure: ET.Element, pid: str, mBpm: float, divisions: int, transposeSt: int, mStartSec: float, curDyn: str, staffDyns: dict[int, str], barQuarters: float, openWedges: dict[tuple[str, int, str], tuple[str, float, str]], rawHairpins: list[tuple[str, int, str, float, float, str, str]], tempoCurves: list[TempoCurveEvent], rawPartNotes: dict[tuple[str, int], list[tuple[int, float, float, str, str, int]]], partStaffSets: dict[str, set[int]], baseSegTempos: list[tuple[float, float]] | None = None) -> tuple[int, int, float, str, float, list[tuple[float, float]], float]:
-    cursorQ = lastOnsetQ = maxQ = 0.0
+def _walkXmlMeasure(
+    measure: ET.Element,
+    pid: str,
+    mBpm: float,
+    divisions: int,
+    transposeSt: int,
+    mStartSec: float,
+    curDyn: str,
+    staffDyns: dict[int, str],
+    barQuarters: float,
+    rawPartNotes: dict[tuple[str, int], list[tuple[int, float, float, str, str, int]]],
+    partStaffSets: dict[str, set[int]],
+    baseSegTempos: list[tuple[float, float]] | None = None,
+) -> tuple[int, int, float, str, float, list[tuple[float, float]], float]:
+    cursorQ = 0.0
+    lastOnsetQ = 0.0
+    maxQ = 0.0
     segTempos: list[tuple[float, float]] = list(baseSegTempos) if baseSegTempos else [(0.0, mBpm)]
-    curBpm, sawWholeRest = segTempos[0][1], False
+    curBpm = segTempos[0][1]
+    sawWholeRest = False
     for child in measure:
         tag = child.tag
         if tag == "attributes":
-            divisions, transposeSt, barQuarters = _applyXmlAttributes(child, divisions, transposeSt, barQuarters)
+            dTxt = child.findtext("divisions")
+            if dTxt:
+                divisions = max(1, _safeInt(dTxt, divisions))
+            bTxt = child.findtext("time/beats")
+            btTxt = child.findtext("time/beat-type")
+            if bTxt and btTxt:
+                barQuarters = max(1, min(32, _safeInt(bTxt, 4))) * (4.0 / max(1, min(32, _safeInt(btTxt, 4))))
+            tr = child.find("transpose")
+            if tr is not None:
+                transposeSt = _safeInt(tr.findtext("chromatic"), 0) + 12 * _safeInt(tr.findtext("octave-change"), 0)
         elif tag == "sound" and "tempo" in child.attrib:
             curBpm = float(np.clip(_safeFloat(child.attrib["tempo"], curBpm), _BPM_MIN, _BPM_MAX))
             _recordSegTempo(segTempos, cursorQ, curBpm)
         elif tag == "direction":
-            curBpm, curDyn, changed = _handleXmlDirection(child, pid, _qToSec(cursorQ, mStartSec, segTempos), curBpm, curDyn, staffDyns, barQuarters, openWedges, rawHairpins, tempoCurves)
-            if changed:
-                _recordSegTempo(segTempos, cursorQ, curBpm)
+            sDir = child.find("sound[@tempo]")
+            if sDir is not None and "tempo" in sDir.attrib:
+                newBpm = float(np.clip(_safeFloat(sDir.attrib["tempo"], curBpm), _BPM_MIN, _BPM_MAX))
+                if abs(newBpm - curBpm) > 1e-4:
+                    curBpm = newBpm
+                    _recordSegTempo(segTempos, cursorQ, curBpm)
+            dp = child.find(".//dynamics")
+            if dp is not None and len(list(dp)) > 0:
+                cand = list(dp)[0].tag.lower()
+                if cand in _VALID_DYNS:
+                    curDyn = cand
+                    staffDyns[max(1, _safeInt(child.findtext("staff"), 1))] = curDyn
         elif tag == "backup":
             cursorQ = max(0.0, cursorQ - (_safeFloat(child.findtext("duration"), 0.0) / divisions))
         elif tag == "forward":
             cursorQ += _safeFloat(child.findtext("duration"), 0.0) / divisions
             maxQ = max(maxQ, cursorQ)
         elif tag == "note":
-            sNum = max(1, _safeInt(child.findtext("staff"), 1))
-            cursorQ, lastOnsetQ, maxQ, wRest = _handleXmlMeasureNote(child, pid, divisions, curBpm, mStartSec, cursorQ, lastOnsetQ, maxQ, staffDyns.get(sNum, curDyn), transposeSt, barQuarters, segTempos, rawPartNotes, partStaffSets)
-            sawWholeRest = sawWholeRest or wRest
+            isGrace = child.find("grace") is not None
+            isChord = child.find("chord") is not None
+            restEl = child.find("rest")
+            rawDur = _safeFloat(child.findtext("duration"), 0.0)
+            isWholeRest = restEl is not None and (restEl.attrib.get("measure") == "yes" or rawDur <= 0.0)
+            if isWholeRest:
+                durQ = barQuarters
+            elif isGrace:
+                durQ = 0.12
+            else:
+                durQ = rawDur / divisions
+            onsetQ = lastOnsetQ if isChord else cursorQ
+            onsetSec = _qToSec(onsetQ, mStartSec, segTempos)
+            endSec = onsetSec + durQ * (60.0 / curBpm) if isGrace else _qToSec(onsetQ + durQ, mStartSec, segTempos)
+            pitchEl = child.find("pitch")
+            if restEl is None and endSec > onsetSec and pitchEl is not None:
+                stepTxt = pitchEl.findtext("step")
+                octVal = _safeInt(pitchEl.findtext("octave"), -999)
+                if stepTxt and -2 <= octVal <= 10:
+                    midi = (
+                        (octVal + 1) * 12
+                        + _STEP_TO_PC.get(stepTxt.strip().upper(), 0)
+                        + _safeInt(pitchEl.findtext("alter"), 0)
+                        + transposeSt
+                    )
+                    if 21 <= midi <= 108:
+                        sNum = max(1, _safeInt(child.findtext("staff"), 1))
+                        vClamped = max(1, min(4, _safeInt(child.findtext("voice"), 1)))
+                        partStaffSets.setdefault(pid, set()).add(sNum)
+                        bucket = rawPartNotes.setdefault((pid, sNum), [])
+                        isTieStop = any(t.attrib.get("type") == "stop" for t in child.findall("tie"))
+                        extended = False
+                        if isTieStop:
+                            for idx in range(len(bucket) - 1, max(-1, len(bucket) - 64), -1):
+                                pm, t0, t1, d, a, pv = bucket[idx]
+                                if pm == midi and pv == vClamped and abs(t1 - onsetSec) <= 0.03:
+                                    bucket[idx] = (pm, t0, max(t1, endSec), d, a, pv)
+                                    extended = True
+                                    break
+                        if not extended:
+                            art = _extractXmlArticulation(child)
+                            bucket.append((midi, onsetSec, endSec, staffDyns.get(sNum, curDyn), art, vClamped))
+            if not isChord and not isGrace:
+                lastOnsetQ = onsetQ
+                cursorQ = cursorQ + durQ
+                maxQ = max(maxQ, cursorQ)
+            sawWholeRest = sawWholeRest or isWholeRest
     finalQ = max(maxQ, barQuarters) if (sawWholeRest or maxQ <= 1e-6) else maxQ
     return divisions, transposeSt, _qToSec(finalQ, mStartSec, segTempos), curDyn, barQuarters, segTempos, finalQ
 
 
-def _buildXmlNoteEvents(rawPartNotes: dict[tuple[str, int], list[tuple[int, float, float, str, str, int]]], partStaffSets: dict[str, set[int]], partPrograms: dict[str, int | None], partNames: dict[str, str], preset: InstrumentationPreset, *, allowStringsTranscription: bool = False) -> tuple[list[NoteEvent], dict[tuple[str, int], str]]:
-    notes: list[NoteEvent] = []
-    staffInstMap: dict[tuple[str, int], str] = {}
-    for (pid, sNum), evts in rawPartNotes.items():
-        effStaff = sNum if len(partStaffSets.get(pid, set())) >= 2 else None
-        spec = _mapInstrumentForExternal(partPrograms.get(pid), float(np.mean([e[0] for e in evts])), preset, effStaff, partNames.get(pid, ""), allowStringsTranscription=allowStringsTranscription)
-        if spec is None:
-            continue
-        staffInstMap[(pid, sNum)] = spec.id
-        for midi, t0, t1, dyn, art, voice in evts:
-            if t1 >= t0 + _MIN_NOTE_DUR_SEC:
-                notes.append(NoteEvent(instrumentId=spec.id, midiPitch=_foldPitchToSpec(midi, spec), onsetSec=t0, offsetSec=t1, velocity=_velFromDyn(dyn), dynamic=dyn, articulation=art, voice=voice))  # type: ignore[arg-type]
-    notes.sort(key=lambda n: (n.onsetSec, n.instrumentId, n.midiPitch))
-    return notes, staffInstMap
-
-
-def _reconcileSubitoEndDyn(wt: str, d0: str, d1: str) -> str:
-    r0, r1 = _DYNAMICS_RANK.get(d0, 4), _DYNAMICS_RANK.get(d1, 4)
-    if (wt == "crescendo" and r1 < r0) or (wt == "diminuendo" and r1 > r0):
-        return d0
-    return d1
-
-
-def _finalizeXmlDecorations(rawHairpins: list[tuple[str, int, str, float, float, str, str]], staffInstMap: dict[tuple[str, int], str], tempoCurves: list[TempoCurveEvent], actualDur: float) -> tuple[list[HairpinEvent], list[TempoCurveEvent]]:
-    hairpins: list[HairpinEvent] = []
-    for pid, sNum, wt, t0, t1, d0, d1 in rawHairpins:
-        endSec = min(actualDur, t1)
-        instId = (staffInstMap.get((pid, sNum)) or next((v for (p, _), v in staffInstMap.items() if p == pid), None)) if endSec > t0 else None
-        if instId is not None:
-            hairpins.append(HairpinEvent(instrumentId=instId, wedgeType=wt, startSec=t0, endSec=endSec, startDynamic=d0, endDynamic=_reconcileSubitoEndDyn(wt, d0, d1)))  # type: ignore[arg-type]
-    seen: set[tuple[str, int]] = set()
-    curves: list[TempoCurveEvent] = []
-    for tc in sorted(tempoCurves, key=lambda x: (x.startSec, x.label)):
-        key = (tc.label, int(round(tc.startSec * 20.0)))
-        if tc.startSec < actualDur and key not in seen:
-            seen.add(key)
-            curves.append(tc)
-    return hairpins, curves
-
-
-def _recordCanonicalMeasureTimeline(
-    mIdx: int, mStart: float, endSec: float, barQuarters: float, finalQ: float,
-    segTempos: list[tuple[float, float]], lastLoggedBpm: float, canonStarts: dict[int, float],
-    tempoChanges: list[TempoChangeEvent], beatTimesSec: list[float],
-    tsNum: int = 4, tsDen: int = 4,
-) -> float:
-    canonStarts[mIdx + 1] = endSec
-    for qSeg, segBpm in segTempos:
-        if abs(segBpm - lastLoggedBpm) > 1e-4:
-            tempoChanges.append(TempoChangeEvent(measureNumber=mIdx + 1, timeSec=round(_qToSec(qSeg, mStart, segTempos), 4), tempoBpm=round(segBpm, 3)))
-            lastLoggedBpm = segBpm
-    isCompound = tsDen == 8 and tsNum >= 6 and tsNum % 3 == 0
-    stepQ = 1.5 if isCompound else (0.5 if abs(barQuarters - round(barQuarters)) > 1e-4 else 1.0)
-    nSteps = max(1, int(np.ceil((finalQ - 1e-6) / stepQ)))
-    for k in range(nSteps):
-        tB = _qToSec(k * stepQ, mStart, segTempos)
-        if k == 0 or tB < endSec - 1e-4:
-            beatTimesSec.append(round(tB, 4))
-    return lastLoggedBpm
-
-
-def parseExternalMusicxmlToGraph(xmlPath: Path, preset: InstrumentationPreset, maxBars: int = 32, *, allowStringsTranscription: bool = False) -> CandidateNoteGraph | None:
-    """Parse a real `.musicxml`, `.xml`, or `.mxl` score into a concert-pitch CandidateNoteGraph."""
+def parseExternalMusicxmlToGraph(
+    xmlPath: Path,
+    preset: InstrumentationPreset,
+    maxBars: int = 32,
+) -> CandidateNoteGraph | None:
     if not preset.instruments:
         return None
     root = _loadMusicxmlRoot(xmlPath)
     if root is None:
         return None
-    partPrograms, partNames, bpm, tsNum, tsDen, fifths, mode = _parseXmlScoreHeader(root)
+    partPrograms: dict[str, int | None] = {}
+    partNames: dict[str, str] = {}
+    for sp in root.findall("./part-list/score-part"):
+        pid = sp.attrib.get("id", "")
+        progVal = _safeInt(sp.findtext(".//midi-instrument/midi-program"), -1)
+        partPrograms[pid] = progVal if 0 <= progVal <= 128 else None
+        partNames[pid] = (sp.findtext("part-name") or "").strip()
+
+    bpm = 96.0
+    soundEl = root.find(".//sound[@tempo]")
+    met = root.find(".//direction-type/metronome")
+    if soundEl is not None and "tempo" in soundEl.attrib:
+        bpm = float(np.clip(_safeFloat(soundEl.attrib["tempo"], 96.0), _BPM_MIN, _BPM_MAX))
+    elif met is not None and met.findtext("per-minute"):
+        unitQ = _BEAT_UNIT_Q.get((met.findtext("beat-unit") or "quarter").strip().lower(), 1.0)
+        dotMult = 1.5 if met.find("beat-unit-dot") is not None else 1.0
+        bpm = float(np.clip(_safeFloat(met.findtext("per-minute"), 96.0) * unitQ * dotMult, _BPM_MIN, _BPM_MAX))
+    tsNum = max(1, min(32, _safeInt(root.findtext(".//attributes/time/beats"), 4)))
+    tsDen = max(1, min(32, _safeInt(root.findtext(".//attributes/time/beat-type"), 4)))
+    fifths = int(np.clip(_safeInt(root.findtext(".//attributes/key/fifths"), 0), -7, 7))
+    mode = "minor" if (root.findtext(".//attributes/key/mode") or "").strip().lower() == "minor" else "major"
+
     rawPartNotes: dict[tuple[str, int], list[tuple[int, float, float, str, str, int]]] = {}
     partStaffSets: dict[str, set[int]] = {}
-    rawHairpins: list[tuple[str, int, str, float, float, str, str]] = []
-    tempoCurves: list[TempoCurveEvent] = []
     tempoChanges: list[TempoChangeEvent] = []
     beatTimesSec: list[float] = []
     canonStarts: dict[int, float] = {0: 0.0}
@@ -393,35 +590,117 @@ def parseExternalMusicxmlToGraph(xmlPath: Path, preset: InstrumentationPreset, m
 
     for pIdx, part in enumerate(root.findall("part")):
         pid = part.attrib.get("id", f"P{pIdx + 1}")
-        divisions, transposeSt, cursorSec, curDyn, barQ, partBpm = 1, 0, 0.0, "mf", tsNum * (4.0 / tsDen), bpm
+        divisions = 1
+        transposeSt = 0
+        cursorSec = 0.0
+        curDyn = "mf"
+        barQ = tsNum * (4.0 / tsDen)
+        partBpm = bpm
         staffDyns: dict[int, str] = {}
-        openWedges: dict[tuple[str, int, str], tuple[str, float, str]] = {}
         for mIdx, measure in enumerate(part.findall("measure")[:maxBars]):
             mStart = canonStarts.get(mIdx, cursorSec)
             baseSeg = canonSegTempos.get(mIdx) if pIdx > 0 else None
-            mBpmIn = baseSeg[0][1] if baseSeg else partBpm
-            divisions, transposeSt, cursorSec, curDyn, barQ, segTempos, finalQ = _walkXmlMeasure(measure, pid, mBpmIn, divisions, transposeSt, mStart, curDyn, staffDyns, barQ, openWedges, rawHairpins, tempoCurves, rawPartNotes, partStaffSets, baseSegTempos=baseSeg)
+            divisions, transposeSt, cursorSec, curDyn, barQ, segTempos, finalQ = _walkXmlMeasure(
+                measure,
+                pid,
+                baseSeg[0][1] if baseSeg else partBpm,
+                divisions,
+                transposeSt,
+                mStart,
+                curDyn,
+                staffDyns,
+                barQ,
+                rawPartNotes,
+                partStaffSets,
+                baseSegTempos=baseSeg,
+            )
             partBpm = segTempos[-1][1]
             if pIdx == 0:
                 canonSegTempos[mIdx] = list(segTempos)
-                lastBpm = _recordCanonicalMeasureTimeline(mIdx, mStart, cursorSec, barQ, finalQ, segTempos, lastBpm, canonStarts, tempoChanges, beatTimesSec, tsNum=tsNum, tsDen=tsDen)
+                canonStarts[mIdx + 1] = cursorSec
+                for qSeg, segBpm in segTempos:
+                    if abs(segBpm - lastBpm) > 1e-4:
+                        tempoChanges.append(
+                            TempoChangeEvent(
+                                measureNumber=mIdx + 1,
+                                timeSec=round(_qToSec(qSeg, mStart, segTempos), 4),
+                                tempoBpm=round(segBpm, 3),
+                            )
+                        )
+                        lastBpm = segBpm
+                if tsDen == 8 and tsNum >= 6 and tsNum % 3 == 0:
+                    stepQ = 1.5
+                elif abs(barQ - round(barQ)) > 1e-4:
+                    stepQ = 0.5
+                else:
+                    stepQ = 1.0
+                for k in range(max(1, int(np.ceil((finalQ - 1e-6) / stepQ)))):
+                    tB = _qToSec(k * stepQ, mStart, segTempos)
+                    if k == 0 or tB < cursorSec - 1e-4:
+                        beatTimesSec.append(round(tB, 4))
 
-    notes, staffInstMap = _buildXmlNoteEvents(rawPartNotes, partStaffSets, partPrograms, partNames, preset, allowStringsTranscription=allowStringsTranscription)
+    notes: list[NoteEvent] = []
+    for (pid, sNum), evts in rawPartNotes.items():
+        effStaff = sNum if len(partStaffSets.get(pid, set())) >= 2 else None
+        spec = mapInstrumentForExternal(
+            partPrograms.get(pid),
+            float(np.mean([e[0] for e in evts])),
+            preset,
+            effStaff,
+            partNames.get(pid, ""),
+        )
+        if spec is None:
+            continue
+        for midi, t0, t1, dyn, art, voice in evts:
+            if t1 >= t0 + _MIN_NOTE_DUR_SEC and spec.midiMin <= midi <= spec.midiMax:
+                notes.append(
+                    NoteEvent(
+                        instrumentId=spec.id,
+                        midiPitch=midi,
+                        onsetSec=t0,
+                        offsetSec=t1,
+                        velocity=_velFromDyn(dyn),
+                        dynamic=dyn,  # type: ignore[arg-type]
+                        articulation=art,  # type: ignore[arg-type]
+                        voice=voice,
+                    )
+                )
     if not notes:
         return None
+    notes.sort(key=lambda n: (n.onsetSec, n.instrumentId, n.midiPitch))
     actualDur = max(max(n.offsetSec for n in notes), canonStarts.get(max(canonStarts), 0.0))
-    hairpins, curves = _finalizeXmlDecorations(rawHairpins, staffInstMap, tempoCurves, actualDur)
     return CandidateNoteGraph(
-        presetName=preset.name, tempoBpm=bpm, timeSigNum=tsNum, timeSigDen=tsDen,
-        keyMode=mode, keyFifths=fifths, durationSec=actualDur, notes=notes,  # type: ignore[arg-type]
-        hairpins=hairpins, tempoCurves=curves, tempoChanges=tempoChanges, beatTimesSec=beatTimesSec,
+        presetName=preset.name,
+        tempoBpm=bpm,
+        timeSigNum=tsNum,
+        timeSigDen=tsDen,
+        keyMode=mode,  # type: ignore[arg-type]
+        keyFifths=fifths,
+        durationSec=actualDur,
+        notes=notes,
+        tempoChanges=tempoChanges,
+        beatTimesSec=beatTimesSec,
     )
 
 
-def _buildMidiTempoTable(mid: mido.MidiFile) -> tuple[float, int, int, list[int], list[tuple[int, float, int]]]:
+def parseExternalMidiToGraph(
+    midiPath: Path,
+    preset: InstrumentationPreset,
+    maxBars: int = 32,
+) -> CandidateNoteGraph | None:
+    if not preset.instruments:
+        return None
+    try:
+        mid = mido.MidiFile(str(midiPath))
+    except (OSError, ValueError, EOFError, TypeError):
+        return None
+    if getattr(mid, "type", 1) == 2:
+        return None
     tpb = max(1, int(getattr(mid, "ticks_per_beat", 480)))
     tempoEvts: dict[int, int] = {}
-    tsNum, tsDen, firstTsTick = 4, 4, None
+    tsNum = 4
+    tsDen = 4
+    firstTsTick: int | None = None
     for track in mid.tracks:
         absTick = 0
         for msg in track:
@@ -429,41 +708,25 @@ def _buildMidiTempoTable(mid: mido.MidiFile) -> tuple[float, int, int, list[int]
             if msg.is_meta and msg.type == "set_tempo" and msg.tempo > 0:
                 tempoEvts[absTick] = int(msg.tempo)
             elif msg.is_meta and msg.type == "time_signature" and (firstTsTick is None or absTick < firstTsTick):
-                tsNum, tsDen, firstTsTick = max(1, min(32, int(msg.numerator))), max(1, min(32, int(msg.denominator))), absTick
+                tsNum = max(1, min(32, int(msg.numerator)))
+                tsDen = max(1, min(32, int(msg.denominator)))
+                firstTsTick = absTick
     tempoEvts.setdefault(0, int(mido.bpm2tempo(96.0)))
     ticks = sorted(tempoEvts)
     table: list[tuple[int, float, int]] = []
-    curSec, prevTick, prevUs = 0.0, 0, tempoEvts[0]
+    curSec = 0.0
+    prevTick = 0
+    prevUs = tempoEvts[0]
     for tk in ticks:
         curSec += ((tk - prevTick) / float(tpb)) * (prevUs / 1_000_000.0)
         table.append((tk, curSec, tempoEvts[tk]))
-        prevTick, prevUs = tk, tempoEvts[tk]
-    return float(np.clip(mido.tempo2bpm(table[0][2]), _BPM_MIN, _BPM_MAX)), tsNum, tsDen, ticks, table
+        prevTick = tk
+        prevUs = tempoEvts[tk]
 
+    def _tk2sec(tick: int) -> float:
+        baseTk, baseSec, us = table[max(0, bisect_right(ticks, tick) - 1)]
+        return baseSec + ((tick - baseTk) / float(tpb)) * (us / 1_000_000.0)
 
-def _midiTickToSec(tick: int, tpb: int, ticks: list[int], table: list[tuple[int, float, int]]) -> float:
-    baseTk, baseSec, us = table[max(0, bisect_right(ticks, tick) - 1)]
-    return baseSec + ((tick - baseTk) / float(tpb)) * (us / 1_000_000.0)
-
-
-def _handleTrackMidiMsg(msg: mido.Message, trIdx: int, tSec: float, chProg: dict[int, int], active: dict[tuple[int, int], deque[tuple[float, int, int | None]]], rawStreams: dict[tuple[int, int, int | None], list[tuple[int, float, float, int]]]) -> None:
-    ch = getattr(msg, "channel", -1)
-    if ch < 0 or ch == 9:
-        return  # B8: skip GM percussion channel 10 (0-indexed 9)
-    if msg.type == "program_change":
-        chProg[ch] = int(msg.program) + 1
-    elif msg.type == "note_on" and msg.velocity > 0:
-        active.setdefault((ch, int(msg.note)), deque()).append((tSec, int(msg.velocity), chProg.get(ch)))
-    elif msg.type == "note_off" or (msg.type == "note_on" and msg.velocity == 0):
-        q = active.get((ch, int(msg.note)))
-        if q:
-            t0, vel, prog = q.popleft()
-            if tSec >= t0 + _MIN_NOTE_DUR_SEC and 21 <= int(msg.note) <= 108:
-                rawStreams.setdefault((trIdx, ch, prog), []).append((int(msg.note), t0, tSec, vel))
-
-
-def _collectMidiTrackStreams(mid: mido.MidiFile, ticks: list[int], table: list[tuple[int, float, int]]) -> tuple[dict[tuple[int, int, int | None], list[tuple[int, float, float, int]]], dict[int, str]]:
-    tpb = max(1, int(getattr(mid, "ticks_per_beat", 480)))
     rawStreams: dict[tuple[int, int, int | None], list[tuple[int, float, float, int]]] = {}
     trackNames: dict[int, str] = {}
     for trIdx, track in enumerate(mid.tracks):
@@ -476,54 +739,74 @@ def _collectMidiTrackStreams(mid: mido.MidiFile, ticks: list[int], table: list[t
                 if msg.type == "track_name" and getattr(msg, "name", "").strip():
                     trackNames[trIdx] = msg.name.strip()
                 continue
-            _handleTrackMidiMsg(msg, trIdx, _midiTickToSec(absTick, tpb, ticks, table), chProg, active, rawStreams)
-    return rawStreams, trackNames
-
-
-def _buildMidiNotes(rawStreams: dict[tuple[int, int, int | None], list[tuple[int, float, float, int]]], trackNames: dict[int, str], preset: InstrumentationPreset, maxSec: float, allowStringsTranscription: bool) -> list[NoteEvent]:
+            ch = getattr(msg, "channel", -1)
+            if ch < 0 or ch == 9:
+                continue
+            tSec = _tk2sec(absTick)
+            if msg.type == "program_change":
+                chProg[ch] = int(msg.program) + 1
+            elif msg.type == "note_on" and msg.velocity > 0:
+                active.setdefault((ch, int(msg.note)), deque()).append((tSec, int(msg.velocity), chProg.get(ch)))
+            elif msg.type == "note_off" or (msg.type == "note_on" and msg.velocity == 0):
+                q = active.get((ch, int(msg.note)))
+                if q:
+                    t0, vel, prog = q.popleft()
+                    if tSec >= t0 + _MIN_NOTE_DUR_SEC and 21 <= int(msg.note) <= 108:
+                        rawStreams.setdefault((trIdx, ch, prog), []).append((int(msg.note), t0, tSec, vel))
+    if not rawStreams:
+        return None
+    barTicks = max(1, int(round(tpb * tsNum * (4.0 / tsDen))))
+    maxSec = _tk2sec(maxBars * barTicks)
     notes: list[NoteEvent] = []
     for (trIdx, _, prog), evts in rawStreams.items():
-        spec = _mapInstrumentForExternal(prog, float(np.mean([e[0] for e in evts])), preset, partName=trackNames.get(trIdx, ""), allowStringsTranscription=allowStringsTranscription)
+        spec = mapInstrumentForExternal(
+            prog,
+            float(np.mean([e[0] for e in evts])),
+            preset,
+            partName=trackNames.get(trIdx, ""),
+        )
         if spec is None:
             continue
         for pitch, t0, t1, vel in evts:
             endT = min(maxSec, t1)
-            if t0 < maxSec - _MIN_NOTE_DUR_SEC and endT >= t0 + _MIN_NOTE_DUR_SEC:
-                notes.append(NoteEvent(instrumentId=spec.id, midiPitch=_foldPitchToSpec(pitch, spec), onsetSec=t0, offsetSec=endT, velocity=vel, dynamic=_dynFromVelocity(vel)))
-    notes.sort(key=lambda n: (n.onsetSec, n.instrumentId, n.midiPitch))
-    return notes
-
-
-def parseExternalMidiToGraph(midiPath: Path, preset: InstrumentationPreset, maxBars: int = 32, *, allowStringsTranscription: bool = False) -> CandidateNoteGraph | None:
-    """Parse a real `.mid`/`.midi` file into a CandidateNoteGraph with per-track isolation & dynamic tempo."""
-    if not preset.instruments:
-        return None
-    try:
-        mid = mido.MidiFile(str(midiPath))
-    except (OSError, ValueError, EOFError, TypeError):
-        return None
-    if getattr(mid, "type", 1) == 2:
-        return None
-    bpm, tsNum, tsDen, ticks, table = _buildMidiTempoTable(mid)
-    rawStreams, trackNames = _collectMidiTrackStreams(mid, ticks, table)
-    if not rawStreams:
-        return None
-    tpb = max(1, int(getattr(mid, "ticks_per_beat", 480)))
-    barTicks = max(1, int(round(tpb * tsNum * (4.0 / tsDen))))
-    notes = _buildMidiNotes(rawStreams, trackNames, preset, _midiTickToSec(maxBars * barTicks, tpb, ticks, table), allowStringsTranscription)
+            if t0 < maxSec - _MIN_NOTE_DUR_SEC and endT >= t0 + _MIN_NOTE_DUR_SEC and spec.midiMin <= pitch <= spec.midiMax:
+                notes.append(
+                    NoteEvent(
+                        instrumentId=spec.id,
+                        midiPitch=pitch,
+                        onsetSec=t0,
+                        offsetSec=endT,
+                        velocity=vel,
+                        dynamic=_dynFromVelocity(vel),  # type: ignore[arg-type]
+                    )
+                )
     if not notes:
         return None
+    notes.sort(key=lambda n: (n.onsetSec, n.instrumentId, n.midiPitch))
     maxNoteEnd = max(n.offsetSec for n in notes)
-    finalBar = next((b for b in range(1, maxBars + 1) if _midiTickToSec(b * barTicks, tpb, ticks, table) >= maxNoteEnd - 1e-4), maxBars)
+    finalBar = next((b for b in range(1, maxBars + 1) if _tk2sec(b * barTicks) >= maxNoteEnd - 1e-4), maxBars)
     finalTick = finalBar * barTicks
+    bpm = float(np.clip(mido.tempo2bpm(table[0][2]), _BPM_MIN, _BPM_MAX))
     tempoChanges = [
-        TempoChangeEvent(measureNumber=max(1, (tk // barTicks) + 1), timeSec=round(sec, 4), tempoBpm=round(float(np.clip(mido.tempo2bpm(us), _BPM_MIN, _BPM_MAX)), 3))
-        for tk, sec, us in table[1:] if tk <= finalTick
+        TempoChangeEvent(
+            measureNumber=max(1, (tk // barTicks) + 1),
+            timeSec=round(sec, 4),
+            tempoBpm=round(float(np.clip(mido.tempo2bpm(us), _BPM_MIN, _BPM_MAX)), 3),
+        )
+        for tk, sec, us in table[1:]
+        if tk <= finalTick
     ]
-    beatTimesSec = [round(_midiTickToSec(bt, tpb, ticks, table), 4) for bt in range(0, finalTick + 1, tpb)]
+    beatTimesSec = [round(_tk2sec(bt), 4) for bt in range(0, finalTick + 1, tpb)]
     _, keyMode, keyFifths, _ = detectKeyFromNotes(notes)
     return CandidateNoteGraph(
-        presetName=preset.name, tempoBpm=bpm, timeSigNum=tsNum, timeSigDen=tsDen,
-        keyMode=keyMode, keyFifths=keyFifths, durationSec=_midiTickToSec(finalTick, tpb, ticks, table),
-        notes=notes, tempoChanges=tempoChanges, beatTimesSec=beatTimesSec,
+        presetName=preset.name,
+        tempoBpm=bpm,
+        timeSigNum=tsNum,
+        timeSigDen=tsDen,
+        keyMode=keyMode,
+        keyFifths=keyFifths,
+        durationSec=_tk2sec(finalTick),
+        notes=notes,
+        tempoChanges=tempoChanges,
+        beatTimesSec=beatTimesSec,
     )

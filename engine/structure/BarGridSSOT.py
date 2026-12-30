@@ -34,10 +34,30 @@ def beatsPerBarForMeter(timeSigNum: int, timeSigDen: int) -> float:
 def isOddAsymmetricMeter(timeSigNum: int, timeSigDen: int = 4) -> bool:
     """Canonical SSOT: True for irregular/additive meters (5/4, 7/8, 10/8, 14/8, 15/8, 5/16), False for standard binary/compound."""
     beatsPerBarForMeter(timeSigNum, timeSigDen)
-    num, den = int(timeSigNum), int(timeSigDen)
+    num = int(timeSigNum)
+    den = int(timeSigDen)
     if num in (1, 2, 3, 4) or (num == 8 and den == 8):
         return False
     return not (den in (4, 8, 16) and num in (6, 9, 12))
+
+
+def localSpbAt(
+    onsetSec: float,
+    beatTimesSec: Sequence[float] | None,
+    fallbackSpb: float,
+    *,
+    minSpb: float = 0.15,
+    maxSpb: float = 2.50,
+) -> float:
+    """Return local beat interval in seconds at `onsetSec` using binary search on `beatTimesSec`."""
+    if beatTimesSec is None or len(beatTimesSec) < 2:
+        return fallbackSpb
+    idx = bisect_right(beatTimesSec, float(onsetSec))
+    hi = min(len(beatTimesSec) - 1, max(1, idx))
+    dt = float(beatTimesSec[hi]) - float(beatTimesSec[hi - 1])
+    if math.isfinite(dt) and dt > 0.05:
+        return float(max(minSpb, min(maxSpb, dt)))
+    return fallbackSpb
 
 
 def _resolveDownbeatStep8(num: int, downbeatBeatIndices: Sequence[int] | None) -> float | None:
@@ -77,9 +97,6 @@ def resolveBeatStepForMeter(
                 if abs(medDt - 0.5 * secPerBeat) < quarterErr:
                     return float(num)
     return max(0.25, bpb)
-
-
-_resolveBeatStepForMeter = resolveBeatStepForMeter
 
 
 def interpBeatTime(bts: Sequence[float], beatPos: float, fallbackSpb: float) -> float:
@@ -343,22 +360,6 @@ def canonicalMedianBeatsPerBar(
     return max(1, int(round(beatsPerBarForMeter(timeSigNum, timeSigDen))))
 
 
-def canonicalSuddenBreakBeats(
-    suddenBeats: Sequence[int] | set[int],
-    suddenBars: Sequence[int] | set[int],
-    barBeatRanges: Sequence[tuple[int, int]] | None,
-    nBeats: int,
-    beatsPerBar: int,
-) -> set[int]:
-    """Map bar-level and beat-level breakpoints to canonical beat indices without meter-rounding drift."""
-    out = {b for b in suddenBeats if 0 < b < nBeats}
-    for m in suddenBars:
-        bIdx = barBeatRanges[m][0] if (barBeatRanges and 0 <= m < len(barBeatRanges)) else m * beatsPerBar
-        if 0 < bIdx < nBeats:
-            out.add(bIdx)
-    return out
-
-
 def canonicalMeasureStartBeats(
     nBeats: int,
     downbeatBeatIndices: Sequence[int] | None,
@@ -393,72 +394,3 @@ def beatIndexToMeasureBeat(
         extra = bi - starts[pos]
         return len(starts) + (extra // bpb), extra % bpb
     return pos + 1, bi - starts[pos]
-
-
-def measureBeatToBeatIndex(
-    measureNumber: int,
-    beatInBar: int,
-    downbeatBeatIndices: Sequence[int] | None,
-    beatsPerBar: int,
-    nBeats: int | None = None,
-) -> int:
-    """Map 1-based `measureNumber` and 0-based `beatInBar` back to 0-based beat index safely across pickups."""
-    bpb = max(1, int(beatsPerBar))
-    mNum = max(1, int(measureNumber))
-    bIn = max(0, int(beatInBar))
-    if not downbeatBeatIndices:
-        return (mNum - 1) * bpb + bIn
-    lim = int(nBeats) if nBeats is not None else max(mNum * bpb, max(int(d) for d in downbeatBeatIndices) + bpb)
-    starts = canonicalMeasureStartBeats(max(1, lim), downbeatBeatIndices, bpb)
-    if mNum <= len(starts):
-        return starts[mNum - 1] + bIn
-    return starts[-1] + (mNum - len(starts)) * bpb + bIn
-
-
-def measureBeatSpan(
-    measureNumber: int,
-    downbeatBeatIndices: Sequence[int] | None,
-    beatsPerBar: int,
-    nBeats: int,
-) -> tuple[int, int]:
-    """Return half-open `[b0, b1)` beat index slice for 1-based `measureNumber`, clamped to `[0, nBeats]`."""
-    nB = max(0, int(nBeats))
-    if nB == 0:
-        return 0, 0
-    bpb = max(1, int(beatsPerBar))
-    mNum = max(1, int(measureNumber))
-    if not downbeatBeatIndices:
-        b0 = min(nB, (mNum - 1) * bpb)
-        return b0, min(nB, mNum * bpb)
-    starts = canonicalMeasureStartBeats(nB, downbeatBeatIndices, bpb)
-    if mNum <= len(starts):
-        b0 = starts[mNum - 1]
-        b1 = starts[mNum] if mNum < len(starts) else min(nB, b0 + bpb)
-        return max(0, min(nB, b0)), max(0, min(nB, b1))
-    b0 = min(nB, starts[-1] + (mNum - len(starts)) * bpb)
-    return b0, min(nB, b0 + bpb)
-
-
-def measureTimeBounds(
-    measureNumber: int,
-    beatTimesSec: Sequence[float],
-    downbeatBeatIndices: Sequence[int] | None,
-    beatsPerBar: int,
-    fallbackTempoBpm: float = 100.0,
-) -> tuple[float, float]:
-    """Return `(startSec, endSec)` wall-clock bounds for 1-based `measureNumber`, pickup-safe."""
-    nB = len(beatTimesSec)
-    spb = 60.0 / max(20.0, float(fallbackTempoBpm))
-    if nB < 2:
-        bpb = max(1, int(beatsPerBar))
-        t0 = max(0, int(measureNumber) - 1) * bpb * spb
-        return round(t0, 4), round(t0 + bpb * spb, 4)
-    b0, b1 = measureBeatSpan(measureNumber, downbeatBeatIndices, beatsPerBar, nB)
-    b0 = max(0, min(nB - 1, b0))
-    t0 = float(beatTimesSec[b0])
-    if b1 < nB and b1 > b0:
-        t1 = float(beatTimesSec[b1])
-    else:
-        tailDt = max(0.15, float(beatTimesSec[-1] - beatTimesSec[-2]))
-        t1 = float(beatTimesSec[min(nB - 1, max(b0, b1 - 1))]) + tailDt
-    return round(t0, 4), round(max(t0 + 0.05, t1), 4)

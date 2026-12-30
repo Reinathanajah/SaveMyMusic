@@ -1,3 +1,4 @@
+"""Transkun V2 Solo Piano Neural AMT Frontend with 440Hz tuning calibration and hand splitting."""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -14,12 +15,11 @@ from pydantic import Field, model_validator
 from engine.Config import DATA_DIR
 from engine.coupled.TranskunCacheBridge import transcribeWithCacheAndPosteriors
 from engine.Schema import CandidateNoteGraph, FrozenCamelModel, InstrumentationPreset, NoteEvent, PedalEvent, StructureMap
-from engine.spectral.PianoHandSplitter import (  # noqa: F401  (re-exported hand-splitting DP)
+from engine.spectral.PianoHandSplitter import (  # noqa: F401
     _handPartitionCost,
     _velocityToInitialDynamic,
     splitPianoHandsDp,
 )
-
 from engine.spectral.TranskunAdapter import applyTranskunAdapter as _applyTranskunAdapter
 
 if TYPE_CHECKING:
@@ -74,15 +74,13 @@ class PedalSpan(FrozenCamelModel):
 
 
 def _computeFileSha256(path: Path | None) -> str:
-    """Compute streamed SHA-256 digest cached with bounded LRU-like FIFO eviction."""
     if path is None:
         return ""
     resolved = path.resolve()
     st = resolved.stat()
     statKey = (str(resolved), int(st.st_size), int(st.st_mtime_ns))
-    cached = _FILE_SHA256_CACHE.get(statKey)
-    if cached is not None:
-        return cached
+    if statKey in _FILE_SHA256_CACHE:
+        return _FILE_SHA256_CACHE[statKey]
     h = hashlib.sha256()
     with resolved.open("rb") as fh:
         while chunk := fh.read(1 << 20):
@@ -94,13 +92,7 @@ def _computeFileSha256(path: Path | None) -> str:
     return digest
 
 
-def getCachedTranskunKey() -> tuple[str, str, str] | None:
-    """Return active `(ckptSha256, adapterSha256, device)` cache key, or None if cold."""
-    return _CACHED_TRANSKUN_KEY
-
-
 def _resolveTranskunWeightPath(pkgDir: Path) -> Path:
-    """Locate gitignored Transkun 2.0 weights in `data/models/transkun/` with venv fallback."""
     candidates = [DATA_DIR / "models" / "transkun" / "2.0.pt", pkgDir / "pretrained" / "2.0.pt"]
     for cand in candidates:
         if cand.exists():
@@ -114,11 +106,18 @@ def _resolveTranskunWeightPath(pkgDir: Path) -> Path:
 
 
 def _instantiateTranskunFromMeta(confPath: Path, weightPath: Path, adapterPath: Path | None, device: str) -> Any:
-    import moduleconf, torch
+    import moduleconf
+    import torch
+
     confMgr = moduleconf.parseFromFile(str(confPath))
     model = confMgr["Model"].module.TransKun(conf=confMgr["Model"].config).to(device)
     ckpt = torch.load(str(weightPath), map_location=device, weights_only=False)
-    state = ckpt["best_state_dict"] if isinstance(ckpt, dict) and "best_state_dict" in ckpt else (ckpt["state_dict"] if isinstance(ckpt, dict) and "state_dict" in ckpt else ckpt)
+    if isinstance(ckpt, dict) and "best_state_dict" in ckpt:
+        state = ckpt["best_state_dict"]
+    elif isinstance(ckpt, dict) and "state_dict" in ckpt:
+        state = ckpt["state_dict"]
+    else:
+        state = ckpt
     model.load_state_dict(state, strict=True)
     if adapterPath is not None:
         _applyTranskunAdapter(model, adapterPath, device)
@@ -146,14 +145,15 @@ def _loadTranskunModel(device: str = "cpu", weightPath: Path | None = None, adap
     with _TRANSKUN_CACHE_LOCK:
         if _CACHED_TRANSKUN is not None and _CACHED_TRANSKUN_KEY == cacheKey:
             return _CACHED_TRANSKUN
-        _CACHED_TRANSKUN, _CACHED_TRANSKUN_KEY = None, None
+        _CACHED_TRANSKUN = None
+        _CACHED_TRANSKUN_KEY = None
         model = _instantiateTranskunFromMeta(confPath, resolvedWeight, adapterPath, effDevice)
-        _CACHED_TRANSKUN, _CACHED_TRANSKUN_KEY = (model, int(model.fs)), cacheKey
+        _CACHED_TRANSKUN = (model, int(model.fs))
+        _CACHED_TRANSKUN_KEY = cacheKey
         return _CACHED_TRANSKUN
 
 
 def _prepareMonoPianoAudio(audio: np.ndarray, sampleRate: int) -> np.ndarray:
-    """Validate sampleRate & finiteness and downmix stereo `(2, N)` / `(N, 2)` to contiguous `float32`."""
     if int(sampleRate) <= 0:
         raise ValueError(f"sampleRate must be positive, got {sampleRate}")
     y = np.asarray(audio, dtype=np.float32)
@@ -181,48 +181,67 @@ def _safeOptFloat(val: Any, lo: float | None = None, hi: float | None = None) ->
 
 
 def _rawEventToNoteOrPedal(ev: Any, minDurationSec: float, minVelocity: int) -> tuple[RawPianoNote | None, PedalSpan | None]:
-    p, rawStart, rawEnd = int(ev.pitch), float(ev.start), float(ev.end)
+    p = int(ev.pitch)
+    rawStart = float(ev.start)
+    rawEnd = float(ev.end)
     if not (math.isfinite(rawStart) and math.isfinite(rawEnd)) or rawEnd <= max(0.0, rawStart):
         return None, None
-    t0, t1 = max(0.0, rawStart), rawEnd
+    t0 = max(0.0, rawStart)
+    t1 = rawEnd
     if p in (-64, -66, -67):
         return None, PedalSpan(ccNumber=-p, startSec=t0, endSec=t1)  # type: ignore[arg-type]
     rawVel = float(ev.velocity)
     if not math.isfinite(rawVel) or rawVel < float(minVelocity) or not (21 <= p <= 108) or (t1 - t0) < minDurationSec:
         return None, None
-    return RawPianoNote(
-        midiPitch=p, onsetSec=t0, offsetSec=t1, velocity=int(round(max(1.0, min(127.0, rawVel)))),
-        confidence=_safeOptFloat(getattr(ev, "pOnset", None), 0.0, 1.0), pActive=_safeOptFloat(getattr(ev, "pActive", None), 0.0, 1.0),
-        boundaryEntropy=_safeOptFloat(getattr(ev, "hBound", None), 0.0, None), s0Nat=_safeOptFloat(getattr(ev, "s0Nat", None)),
-    ), None
-
-
-def _popNearestPosterior(byPitch: dict[int, list[Any]], midiPitch: int, onsetSec: float, tolSec: float = 0.015) -> Any | None:
-    bucket = byPitch.get(midiPitch)
-    if not bucket:
-        return None
-    bestIdx, bestDt = -1, tolSec + 1e-12
-    for idx, rec in enumerate(bucket):
-        dt = abs(float(rec.onsetSec) - onsetSec)
-        if dt <= tolSec and dt < bestDt:
-            bestIdx, bestDt = idx, dt
-    return bucket.pop(bestIdx) if bestIdx >= 0 else None
+    return (
+        RawPianoNote(
+            midiPitch=p,
+            onsetSec=t0,
+            offsetSec=t1,
+            velocity=int(round(max(1.0, min(127.0, rawVel)))),
+            confidence=_safeOptFloat(getattr(ev, "pOnset", None), 0.0, 1.0),
+            pActive=_safeOptFloat(getattr(ev, "pActive", None), 0.0, 1.0),
+            boundaryEntropy=_safeOptFloat(getattr(ev, "hBound", None), 0.0, None),
+            s0Nat=_safeOptFloat(getattr(ev, "s0Nat", None)),
+        ),
+        None,
+    )
 
 
 def _syncFilteredPosteriors(
-    rawEvents: list[Any], rawPosteriors: list[Any], minDurationSec: float, minVelocity: int, stateTensor: "StateTensor | None",
+    rawEvents: list[Any],
+    rawPosteriors: list[Any],
+    minDurationSec: float,
+    minVelocity: int,
+    stateTensor: StateTensor | None,
 ) -> tuple[list[RawPianoNote], list[PedalSpan]]:
-    """Filter raw Transkun events and synchronize `stateTensor.posteriors` 1-to-1 with kept notes."""
-    srcPosts = list(rawPosteriors) if rawPosteriors else (list(stateTensor.posteriors) if stateTensor is not None else [])
+    if rawPosteriors:
+        srcPosts = list(rawPosteriors)
+    elif stateTensor is not None:
+        srcPosts = list(stateTensor.posteriors)
+    else:
+        srcPosts = []
     byPitch: dict[int, list[Any]] = {}
     for rec in srcPosts:
         byPitch.setdefault(int(rec.midiPitch), []).append(rec)
-    keptPairs: list[tuple[RawPianoNote, Any | None]] = []
+    keptPairs: list[tuple[RawPianoNote, Any]] = []
     pedals: list[PedalSpan] = []
     for ev in rawEvents:
         noteItem, pedalItem = _rawEventToNoteOrPedal(ev, minDurationSec, minVelocity)
         if noteItem is not None:
-            keptPairs.append((noteItem, _popNearestPosterior(byPitch, noteItem.midiPitch, noteItem.onsetSec)))
+            bucket = byPitch.get(noteItem.midiPitch)
+            matched = None
+            if bucket:
+                bestIdx = -1
+                bestDt = 0.015 + 1e-12
+                for idx, rec in enumerate(bucket):
+                    dt = abs(float(rec.onsetSec) - noteItem.onsetSec)
+                    if dt <= 0.015 and dt < bestDt:
+                        bestIdx = idx
+                        bestDt = dt
+                if bestIdx >= 0:
+                    matched = bucket.pop(bestIdx)
+            keptPairs.append((noteItem, matched))
         elif pedalItem is not None:
             pedals.append(pedalItem)
     keptPairs.sort(key=lambda pair: (pair[0].onsetSec, pair[0].midiPitch))
@@ -237,10 +256,9 @@ def transcribePianoRawTranskun(
     device: str = "cpu", stateTensor: "StateTensor | None" = None, adapterPath: Path | None = None,
     computeMarginals: bool = True, timeScale: float = 1.0,
 ) -> tuple[list[RawPianoNote], list[PedalSpan]]:
-    """Transcribe unified 88-key piano using Transkun 2.0 with clean stereo downmix, clip-only norm & synced posteriors."""
+    """Transcribe unified 88-key piano using Transkun 2.0 with clean stereo downmix & synced posteriors."""
     y = _prepareMonoPianoAudio(audio, sampleRate)
-    minSamples = max(256, int(round(0.023 * sampleRate)))
-    if len(y) < minSamples or float(np.max(np.abs(y))) < 1e-6:
+    if len(y) < max(256, int(round(0.023 * sampleRate))) or float(np.max(np.abs(y))) < 1e-6:
         return [], []
     import torch
     from engine.coupled.DomainFusionContract import resolveInferenceDevice
@@ -260,39 +278,6 @@ def transcribePianoRawTranskun(
     return _syncFilteredPosteriors(rawEvents, rawPosteriors, minDurationSec, minVelocity, stateTensor)
 
 
-def _resampleAudioForTuning(yF32: np.ndarray, sampleRate: int, tuningCents: float) -> tuple[np.ndarray, float]:
-    tc = float(tuningCents)
-    if not math.isfinite(tc):
-        raise ValueError(f"tuningCents must be finite, got {tuningCents!r}")
-    if abs(tc) < 6.0 or len(yF32) < max(256, int(round(0.023 * sampleRate))):
-        return yF32, 1.0
-    import soxr
-    ratio = float(2.0 ** (tc / 1200.0))
-    return soxr.resample(yF32, float(sampleRate) / ratio, float(sampleRate)).astype(np.float32), ratio
-
-
-def _rescaleViewNotes(notes: list[RawPianoNote], invRatio: float) -> list[RawPianoNote]:
-    return [RawPianoNote(
-        midiPitch=n.midiPitch, onsetSec=round(n.onsetSec * invRatio, 4),
-        offsetSec=round(max(n.onsetSec * invRatio + 0.025, n.offsetSec * invRatio), 4),
-        velocity=n.velocity, confidence=n.confidence, pActive=n.pActive, boundaryEntropy=n.boundaryEntropy, s0Nat=n.s0Nat,
-    ) for n in notes]
-
-
-def _rescaleTuningOutputs(
-    notes: list[RawPianoNote], pedals: list[PedalSpan], stateTensor: "StateTensor | None", invRatio: float,
-) -> tuple[list[RawPianoNote], list[PedalSpan]]:
-    scaledPedals = [PedalSpan(ccNumber=p.ccNumber, startSec=round(p.startSec * invRatio, 4), endSec=round(max(p.startSec * invRatio + 0.04, p.endSec * invRatio), 4)) for p in pedals]
-    if stateTensor is not None and stateTensor.posteriors:
-        stateTensor.posteriors = [replace(
-            r, onsetSec=round(float(r.onsetSec) * invRatio, 4),
-            offsetSec=round(max(float(r.onsetSec) * invRatio + 1e-4, float(r.offsetSec) * invRatio), 4),
-            acousticOffsetSec=round(max(float(r.onsetSec) * invRatio + 1e-4, float(r.acousticOffsetSec) * invRatio), 4),
-            notatedOffsetSec=round(max(float(r.onsetSec) * invRatio + 1e-4, float(r.notatedOffsetSec) * invRatio), 4),
-        ) for r in stateTensor.posteriors]
-    return _rescaleViewNotes(notes, invRatio), scaledPedals
-
-
 def _runTunedRawTranskun(
     audio: np.ndarray, sampleRate: int, device: str, stateTensor: "StateTensor | None", adapterPath: Path | None, tuningCents: float,
 ) -> tuple[list[RawPianoNote], list[PedalSpan]]:
@@ -301,85 +286,41 @@ def _runTunedRawTranskun(
         raise ValueError(f"tuningCents must be finite, got {tuningCents!r}")
     if abs(tc) < 6.0:
         return transcribePianoRawTranskun(audio=audio, sampleRate=sampleRate, device=device, stateTensor=stateTensor, adapterPath=adapterPath)
-    yWork, ratio = _resampleAudioForTuning(_prepareMonoPianoAudio(audio, sampleRate), sampleRate, tc)
-    rawNotes, pedals = transcribePianoRawTranskun(audio=yWork, sampleRate=sampleRate, device=device, stateTensor=stateTensor, adapterPath=adapterPath, timeScale=ratio)
-    return _rescaleTuningOutputs(rawNotes, pedals, stateTensor, 1.0 / ratio) if abs(ratio - 1.0) > 1e-9 else (rawNotes, pedals)
-
-
-def _runDereverbView3(
-    yWork: np.ndarray, sampleRate: int, hallRt60Sec: float, ratio: float,
-    device: str, stateTensor: "StateTensor | None", adapterPath: Path | None,
-) -> tuple[list[RawPianoNote], list[PedalSpan]]:
-    from engine.ingress.HallReverb import HallAcousticProfile, applyCausalHallDereverb, computeDereverbAlphaSub
-    rawProf = HallAcousticProfile(rt60Sec=min(4.5, max(0.15, float(hallRt60Sec))))
-    yDerev = applyCausalHallDereverb(yWork, rawProf, sampleRate=sampleRate)
-    notesV3St, pedsV3St = transcribePianoRawTranskun(
-        audio=yDerev, sampleRate=sampleRate, device=device,
-        stateTensor=stateTensor, adapterPath=adapterPath, timeScale=ratio,
-    )
-    if stateTensor is not None:
-        stateTensor.dereverbedProfile = rawProf.model_copy(update={"alreadyDereverbedFraction": computeDereverbAlphaSub(rawProf)})
-    return _rescaleTuningOutputs(notesV3St, pedsV3St, stateTensor, 1.0 / ratio) if abs(ratio - 1.0) > 1e-9 else (notesV3St, pedsV3St)
-
-
-def _unpackPrecomputedMultiview(
-    precomputedViews: dict[int, tuple[list[RawPianoNote], list[PedalSpan]]],
-) -> tuple[dict[int, list[RawPianoNote]], list[PedalSpan]]:
-    if not precomputedViews:
-        return {}, []
-    vNotes = {int(k): list(v[0]) for k, v in precomputedViews.items()}
-    primKey = 2 if 2 in precomputedViews else (1 if 1 in precomputedViews else next(iter(precomputedViews)))
-    return vNotes, list(precomputedViews[primKey][1])
-
-
-def transcribePianoPhysicsMultiview(
-    audio: np.ndarray, sampleRate: int = 44100, tuningCents: float = 0.0, hallRt60Sec: float = 0.0,
-    device: str = "cpu", enableMultiview: bool = True,
-    precomputedViews: dict[int, tuple[list[RawPianoNote], list[PedalSpan]]] | None = None,
-    stateTensor: "StateTensor | None" = None, adapterPath: Path | None = None,
-) -> tuple[dict[int, list[RawPianoNote]], list[PedalSpan]]:
-    if precomputedViews is not None:
-        return _unpackPrecomputedMultiview(precomputedViews)
     yF32 = _prepareMonoPianoAudio(audio, sampleRate)
-    canMulti = bool(enableMultiview) and len(yF32) >= sampleRate * 4
-    yWork, ratio = _resampleAudioForTuning(yF32, sampleRate, tuningCents) if canMulti else (yF32, 1.0)
-    useV2, useV3 = canMulti and abs(ratio - 1.0) > 1e-9, canMulti and float(hallRt60Sec) >= 1.25
-    primView = 3 if useV3 else (2 if useV2 else 1)
-    notesV1, pedalsOut = transcribePianoRawTranskun(
-        audio=yF32, sampleRate=sampleRate, device=device,
-        stateTensor=(stateTensor if primView == 1 else None), adapterPath=adapterPath,
-    )
-    views: dict[int, list[RawPianoNote]] = {1: notesV1}
-    if useV2:
-        notesV2St, pedsV2St = transcribePianoRawTranskun(
-            audio=yWork, sampleRate=sampleRate, device=device,
-            stateTensor=(stateTensor if primView == 2 else None), adapterPath=adapterPath, timeScale=ratio,
-        )
-        if primView == 2:
-            views[2], pedalsOut = _rescaleTuningOutputs(notesV2St, pedsV2St, stateTensor, 1.0 / ratio)
-        else:
-            views[2] = _rescaleViewNotes(notesV2St, 1.0 / ratio)
-    if useV3:
-        views[3], pedalsOut = _runDereverbView3(yWork, sampleRate, hallRt60Sec, ratio, device, stateTensor, adapterPath)
-    return views, pedalsOut
+    if len(yF32) < max(256, int(round(0.023 * sampleRate))):
+        return [], []
+    import soxr
+    ratio = float(2.0 ** (tc / 1200.0))
+    yWork = soxr.resample(yF32, float(sampleRate) / ratio, float(sampleRate)).astype(np.float32)
+    rawNotes, pedals = transcribePianoRawTranskun(audio=yWork, sampleRate=sampleRate, device=device, stateTensor=stateTensor, adapterPath=adapterPath, timeScale=ratio)
+    invRatio = 1.0 / ratio
+    if stateTensor is not None and stateTensor.posteriors:
+        stateTensor.posteriors = [replace(
+            r, onsetSec=round(float(r.onsetSec) * invRatio, 4),
+            offsetSec=round(max(float(r.onsetSec) * invRatio + 1e-4, float(r.offsetSec) * invRatio), 4),
+            acousticOffsetSec=round(max(float(r.onsetSec) * invRatio + 1e-4, float(r.acousticOffsetSec) * invRatio), 4),
+            notatedOffsetSec=round(max(float(r.onsetSec) * invRatio + 1e-4, float(r.notatedOffsetSec) * invRatio), 4),
+        ) for r in stateTensor.posteriors]
+    scaledNotes = [RawPianoNote(
+        midiPitch=n.midiPitch, onsetSec=round(n.onsetSec * invRatio, 4),
+        offsetSec=round(max(n.onsetSec * invRatio + 0.025, n.offsetSec * invRatio), 4),
+        velocity=n.velocity, confidence=n.confidence, pActive=n.pActive, boundaryEntropy=n.boundaryEntropy, s0Nat=n.s0Nat,
+    ) for n in rawNotes]
+    scaledPedals = [PedalSpan(ccNumber=p.ccNumber, startSec=round(p.startSec * invRatio, 4), endSec=round(max(p.startSec * invRatio + 0.04, p.endSec * invRatio), 4)) for p in pedals]
+    return scaledNotes, scaledPedals
 
 
 def isSoloPianoPreset(preset: InstrumentationPreset) -> bool:
-    """Return True only when the preset represents a single solo acoustic piano (1 or 2 RH/LH staves)."""
     insts = preset.instruments
     if not insts or len(insts) > 2:
         return False
     for inst in insts:
         txt = f"{inst.id} {inst.name}".lower()
-        if inst.family != "keyboard" or int(inst.midiProgram) not in (1, 2, 3):
-            return False
-        if any(tok in txt for tok in _NON_PIANO_KEYS):
+        if inst.family != "keyboard" or int(inst.midiProgram) not in (1, 2, 3) or any(tok in txt for tok in _NON_PIANO_KEYS):
             return False
     if len(insts) == 2:
         ids = {i.id.lower() for i in insts}
-        if ids == {"piano_rh", "piano_lh"}:
-            return True
-        return all(any(h in f"{i.id} {i.name}".lower() for h in _HAND_HINTS) for i in insts)
+        return ids == {"piano_rh", "piano_lh"} or all(any(h in f"{i.id} {i.name}".lower() for h in _HAND_HINTS) for i in insts)
     return True
 
 
@@ -413,11 +354,12 @@ def transcribeSoloPianoNeural(
     sampleRate: int = 44100, device: str = "cpu", prior: "OrchestrationPrior | None" = None,
     stateTensor: "StateTensor | None" = None, adapterPath: Path | None = None, tuningCents: float = 0.0,
 ) -> tuple[CandidateNoteGraph, list[PedalSpan]]:
-    """Gate 1 Solo Piano Neural AMT Frontend preserving full `StructureMap` timing, 440Hz tuning & pedal events."""
+    """Solo Piano Neural AMT Frontend preserving `StructureMap` timing, 440Hz tuning & pedal events."""
     if not preset.instruments:
         raise ValueError("preset.instruments must be non-empty")
     rawNotes, pedals = _runTunedRawTranskun(audio, sampleRate, device, stateTensor, adapterPath, tuningCents)
-    instIds, maxDur = [i.id for i in preset.instruments], float(structure.durationSec)
+    instIds = [i.id for i in preset.instruments]
+    maxDur = float(structure.durationSec)
     sustainSpans = [(p.startSec, p.endSec) for p in pedals if p.ccNumber == 64 and p.endSec > p.startSec]
     if "piano_rh" in instIds and "piano_lh" in instIds:
         notes = splitPianoHandsDp(rawNotes, rhId="piano_rh", lhId="piano_lh", prior=prior, durationSec=maxDur, pedalIntervals=sustainSpans)
@@ -437,6 +379,6 @@ def transcribeSoloPianoNeural(
         beatTimesSec=list(structure.beatTimesSec), downbeatBeatIndices=list(structure.downbeatBeatIndices),
         tempoChanges=list(structure.tempoChanges), regimeBoundariesSec=list(structure.regimeBoundariesSec),
         leadInSec=float(structure.leadInSec), pedals=_pedalSpansToEvents(clampedPedals),
-        notes=notes, nmfReconstructionError=0.0, notesPerInstrument=counts,
+        notes=notes, notesPerInstrument=counts,
     )
     return graph, clampedPedals

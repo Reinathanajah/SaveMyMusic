@@ -1,15 +1,24 @@
-"""Pure-NumPy zero-alloc folded-BN Dilated-TCN piano hand-split prior inference."""
+"""Pure-NumPy zero-alloc folded-BN Dilated-TCN piano hand-split prior (`E-H1`)."""
 from __future__ import annotations
 
-from dataclasses import dataclass
 import heapq
 import math
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from safetensors import safe_open
 
 from engine.Config import DATA_DIR
+from engine.spectral.DilatedTcn import (
+    TcnBlockWeights,
+    cacheKeyForPath,
+    forwardTcnHidden,
+    loadTcnBlocks,
+    parseDilationsMeta,
+    parsePositiveMeta,
+    readTcnArtifact,
+    requireTcnTensor,
+)
 
 DEFAULT_HAND_PRIOR_MODEL_PATH: Path = DATA_DIR / "models" / "hand_split" / "piano_tcn_v1.safetensors"
 HAND_PRIOR_FEATURE_DIM: int = 24
@@ -21,19 +30,7 @@ _CONTEXT_HALF_WIN_SEC: float = 0.75
 _PHRASE_HALF_WIN_SEC: float = 3.0
 _RHYTHM_HALF_WIN_SEC: float = 1.5
 _MAX_CLUSTER_SPAN: int = 24
-_MAX_POLY_LOOKBACK: int = 40
 _JEFFREYS_LOG_BF_MIN: float = math.log(3.0)
-
-
-@dataclass(frozen=True, slots=True)
-class TcnBlockWeights:
-    dilation: int
-    dwW0: np.ndarray
-    dwW1: np.ndarray
-    dwW2: np.ndarray
-    dwBias: np.ndarray
-    pwWeightT: np.ndarray
-    pwBias: np.ndarray
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,7 +49,8 @@ _WEIGHT_CACHE: dict[tuple[str, int, int], DilatedTcnHandWeights] = {}
 
 
 def _computeClusterFeaturesByIds(
-    p32: np.ndarray, clusterIds: np.ndarray,
+    p32: np.ndarray,
+    clusterIds: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     n = int(p32.shape[0])
     sizeNorm = np.zeros(n, dtype=np.float32)
@@ -68,18 +66,19 @@ def _computeClusterFeaturesByIds(
         if m <= 1:
             continue
         ps = p32[idxs]
-        cMin, cMax = float(np.min(ps)), float(np.max(ps))
+        cMin = float(np.min(ps))
+        cMax = float(np.max(ps))
         sz = min(1.0, float(m - 1) / 7.0)
         sp = min(3.0, (cMax - cMin) / 24.0)
         for i in idxs:
             pi = float(p32[i])
-            sb = int(np.sum(ps < pi - 0.5))
-            tc = int(np.sum(np.abs(ps - pi) <= 0.5))
             sizeNorm[i] = sz
-            rankInCl[i] = float(sb + 0.5 * (tc - 1)) / float(m - 1)
+            spanNorm[i] = sp
+            nBelow = int(np.sum(ps < pi - 0.5))
+            nTie = int(np.sum(np.abs(ps - pi) <= 0.5))
+            rankInCl[i] = float(nBelow + 0.5 * (nTie - 1)) / float(m - 1)
             diffMin[i] = min(3.0, (pi - cMin) / 12.0)
             diffMax[i] = min(3.0, (cMax - pi) / 12.0)
-            spanNorm[i] = sp
     return sizeNorm, rankInCl, diffMin, diffMax, spanNorm
 
 
@@ -109,13 +108,15 @@ def _computeClusterFeatures(
     strictBelow = np.sum(valid & (winP < p32[:, None] - np.float32(0.5)), axis=1)
     tieCount = np.sum(valid & (np.abs(winP - p32[:, None]) <= np.float32(0.5)), axis=1)
     effM = np.minimum(m, maxW)
-    denom = np.maximum(1, effM - 1).astype(np.float32)
-    rankInCl = np.where(effM > 1, (strictBelow + 0.5 * (tieCount - 1)) / denom, 0.5).astype(np.float32)
-    sizeNorm = np.minimum(1.0, (m - 1).astype(np.float32) / 7.0)
-    diffMin = np.where(m > 1, np.minimum(3.0, (p32 - cMin) / 12.0), 0.0).astype(np.float32)
-    diffMax = np.where(m > 1, np.minimum(3.0, (cMax - p32) / 12.0), 0.0).astype(np.float32)
-    spanNorm = np.where(m > 1, np.minimum(3.0, (cMax - cMin) / 24.0), 0.0).astype(np.float32)
-    return sizeNorm, rankInCl, diffMin, diffMax, spanNorm
+    rankDenom = np.maximum(1, effM - 1).astype(np.float32)
+    rankInCl = np.where(effM > 1, (strictBelow + 0.5 * (tieCount - 1)) / rankDenom, 0.5).astype(np.float32)
+    return (
+        np.minimum(1.0, (m - 1).astype(np.float32) / 7.0),
+        rankInCl,
+        np.where(m > 1, np.minimum(3.0, (p32 - cMin) / 12.0), 0.0).astype(np.float32),
+        np.where(m > 1, np.minimum(3.0, (cMax - p32) / 12.0), 0.0).astype(np.float32),
+        np.where(m > 1, np.minimum(3.0, (cMax - cMin) / 24.0), 0.0).astype(np.float32),
+    )
 
 
 def _computeActivePolyphonyFeatures(
@@ -123,41 +124,61 @@ def _computeActivePolyphonyFeatures(
     onsets: np.ndarray,
     offsets: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Exact O(N log K) active-interval sweep tracking arbitrarily long bass pedal-points without lookback truncation."""
     n = int(pitches.shape[0])
     if n <= 1:
         z = np.zeros(n, dtype=np.float32)
         return z, z, z, z
-    distMin = np.zeros(n, dtype=np.float32)
-    distMax = np.zeros(n, dtype=np.float32)
-    cntBelow = np.zeros(n, dtype=np.float32)
-    cntAbove = np.zeros(n, dtype=np.float32)
+    pList = pitches.tolist()
+    onList = onsets.tolist()
+    offList = offsets.tolist()
+    dMin = [0.0] * n
+    dMax = [0.0] * n
+    cBel = [0.0] * n
+    cAbv = [0.0] * n
     activeHeap: list[tuple[float, float]] = []
     actCounts: dict[float, int] = {}
+    heappop = heapq.heappop
+    heappush = heapq.heappush
     for i in range(n):
-        thr = float(onsets[i]) + 0.015
+        thr = onList[i] + 0.015
         while activeHeap and activeHeap[0][0] <= thr:
-            _, oldP = heapq.heappop(activeHeap)
-            rem = actCounts.get(oldP, 0) - 1
+            _, oldP = heappop(activeHeap)
+            rem = actCounts[oldP] - 1
             if rem <= 0:
-                actCounts.pop(oldP, None)
+                del actCounts[oldP]
             else:
                 actCounts[oldP] = rem
-        pi = float(pitches[i])
+        pi = pList[i]
         if actCounts:
-            pLo = min(pi, min(actCounts))
-            pHi = max(pi, max(actCounts))
-            blw = sum(c for ap, c in actCounts.items() if ap < pi - 0.5)
-            abv = sum(c for ap, c in actCounts.items() if ap > pi + 0.5)
-            distMin[i] = min(3.0, (pi - pLo) / 12.0)
-            distMax[i] = min(3.0, (pHi - pi) / 12.0)
-            cntBelow[i] = min(1.0, float(blw) / 4.0)
-            cntAbove[i] = min(1.0, float(abv) / 4.0)
-        offI = float(offsets[i])
+            loP = pi
+            hiP = pi
+            blw = 0
+            abv = 0
+            for ap, c in actCounts.items():
+                if ap < loP:
+                    loP = ap
+                if ap > hiP:
+                    hiP = ap
+                if ap < pi - 0.5:
+                    blw += c
+                elif ap > pi + 0.5:
+                    abv += c
+            vLo = (pi - loP) * (1.0 / 12.0)
+            vHi = (hiP - pi) * (1.0 / 12.0)
+            dMin[i] = 3.0 if vLo > 3.0 else vLo
+            dMax[i] = 3.0 if vHi > 3.0 else vHi
+            cBel[i] = 1.0 if blw >= 4 else blw * 0.25
+            cAbv[i] = 1.0 if abv >= 4 else abv * 0.25
+        offI = offList[i]
         if offI > thr:
-            heapq.heappush(activeHeap, (offI, pi))
+            heappush(activeHeap, (offI, pi))
             actCounts[pi] = actCounts.get(pi, 0) + 1
-    return distMin, distMax, cntBelow, cntAbove
+    return (
+        np.asarray(dMin, dtype=np.float32),
+        np.asarray(dMax, dtype=np.float32),
+        np.asarray(cBel, dtype=np.float32),
+        np.asarray(cAbv, dtype=np.float32),
+    )
 
 
 def _computePhraseContextFeatures(
@@ -173,9 +194,6 @@ def _computePhraseContextFeatures(
     pCnt = np.maximum(1, pHi - pLo).astype(np.float64)
     pMean = (csP[pHi] - csP[pLo]) / pCnt
     pStd = np.sqrt(np.maximum(0.0, (csP2[pHi] - csP2[pLo]) / pCnt - pMean * pMean))
-    phraseOff = np.clip((p - pMean) / 12.0, -3.0, 3.0).astype(np.float32)
-    phraseZ = np.clip((p - pMean) / (pStd + 6.0), -3.0, 3.0).astype(np.float32)
-
     rLo = np.searchsorted(on, on - _RHYTHM_HALF_WIN_SEC, side="left")
     rHi = np.searchsorted(on, on + _RHYTHM_HALF_WIN_SEC, side="right")
     rCnt = np.maximum(1, rHi - rLo).astype(np.float64)
@@ -184,23 +202,27 @@ def _computePhraseContextFeatures(
     csIoi = np.concatenate(([0.0], np.cumsum(clampedIoi)))
     locDur = (csDur[rHi] - csDur[rLo]) / rCnt
     locIoi = (csIoi[rHi] - csIoi[rLo]) / rCnt
-    relDur = np.clip(np.log((dur + 0.02) / (locDur + 0.02)) / 3.0, -1.5, 1.5).astype(np.float32)
-    relIoi = np.clip(np.log((clampedIoi + 0.015) / (locIoi + 0.015)) / 3.0, -1.5, 1.5).astype(np.float32)
-    return phraseOff, phraseZ, relDur, relIoi
+    return (
+        np.clip((p - pMean) / 12.0, -3.0, 3.0).astype(np.float32),
+        np.clip((p - pMean) / (pStd + 6.0), -3.0, 3.0).astype(np.float32),
+        np.clip(np.log((dur + 0.02) / (locDur + 0.02)) / 3.0, -1.5, 1.5).astype(np.float32),
+        np.clip(np.log((clampedIoi + 0.015) / (locIoi + 0.015)) / 3.0, -1.5, 1.5).astype(np.float32),
+    )
 
 
 def _computeSmoothRegisterFeatures(
-    p: np.ndarray, on: np.ndarray, csP: np.ndarray, csP2: np.ndarray,
+    p: np.ndarray,
+    on: np.ndarray,
+    csP: np.ndarray,
+    csP2: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
     rLo = np.searchsorted(on, on - _RHYTHM_HALF_WIN_SEC, side="left")
     rHi = np.searchsorted(on, on + _RHYTHM_HALF_WIN_SEC, side="right")
     rCnt = np.maximum(1, rHi - rLo).astype(np.float64)
     rMean = (csP[rHi] - csP[rLo]) / rCnt
     rStd = np.sqrt(np.maximum(0.0, (csP2[rHi] - csP2[rLo]) / rCnt - rMean * rMean))
-    relTanh = np.tanh((p - rMean) / 8.0).astype(np.float32)
     z = np.clip((p - rMean) / np.maximum(4.0, rStd), -12.0, 12.0)
-    relPct = (1.0 / (1.0 + np.exp(-z))).astype(np.float32)
-    return relTanh, relPct
+    return np.tanh((p - rMean) / 8.0).astype(np.float32), (1.0 / (1.0 + np.exp(-z))).astype(np.float32)
 
 
 def extractNoteHandFeatures(
@@ -223,142 +245,84 @@ def extractNoteHandFeatures(
         return np.zeros((0, HAND_PRIOR_FEATURE_DIM), dtype=np.float32)
     if not (bool(np.all(np.isfinite(p))) and bool(np.all(np.isfinite(on))) and bool(np.all(np.isfinite(off)))):
         raise ValueError("extractNoteHandFeatures received non-finite values")
-
     feats = np.zeros((n, HAND_PRIOR_FEATURE_DIM), dtype=np.float32)
     feats[:, 0] = ((p - 60.0) / 24.0).astype(np.float32)
     if int(featureVersion) < 2:
         feats[:, 1] = (p < 60.0).astype(np.float32)
         feats[:, 2] = (p >= 60.0).astype(np.float32)
-
-    dtPrev = np.empty(n, dtype=np.float64)
-    dtNext = np.empty(n, dtype=np.float64)
-    dtPrev[0] = 0.5
-    dtNext[-1] = 0.5
+    dtPrev = np.full(n, 0.5, dtype=np.float64)
+    dtNext = np.full(n, 0.5, dtype=np.float64)
     if n > 1:
         diffs = np.maximum(0.0, np.diff(on))
         dtPrev[1:] = diffs
         dtNext[:-1] = diffs
+        dp = np.clip(np.diff(p) / 12.0, -3.0, 3.0).astype(np.float32)
+        feats[1:, 6] = dp
+        feats[:-1, 7] = dp
     dur = np.clip(off - on, 0.02, 4.0)
     feats[:, 3] = (np.log1p(np.minimum(2.0, dtPrev) / 0.05) / 3.7).astype(np.float32)
     feats[:, 4] = (np.log1p(np.minimum(2.0, dtNext) / 0.05) / 3.7).astype(np.float32)
     feats[:, 5] = (np.log1p(dur / 0.10) / 3.7).astype(np.float32)
-
-    if n > 1:
-        dp = np.diff(p) / 12.0
-        feats[1:, 6] = np.clip(dp, -3.0, 3.0).astype(np.float32)
-        feats[:-1, 7] = np.clip(dp, -3.0, 3.0).astype(np.float32)
-
-    effWin = min(float(clusterWindowSec), 0.08 * max(0.12, float(localSpb))) if localSpb is not None else float(clusterWindowSec)
-    feats[:, 8], feats[:, 9], feats[:, 10], feats[:, 11], feats[:, 12] = _computeClusterFeatures(
-        p, on, effWin, chordClusterIds=chordClusterIds,
-    )
-
+    if localSpb is not None:
+        effWin = min(float(clusterWindowSec), 0.08 * max(0.12, float(localSpb)))
+    else:
+        effWin = float(clusterWindowSec)
+    cSz, cRk, cDMin, cDMax, cSp = _computeClusterFeatures(p, on, effWin, chordClusterIds=chordClusterIds)
+    feats[:, 8] = cSz
+    feats[:, 9] = cRk
+    feats[:, 10] = cDMin
+    feats[:, 11] = cDMax
+    feats[:, 12] = cSp
     loIdx = np.searchsorted(on, on - _CONTEXT_HALF_WIN_SEC, side="left")
     hiIdx = np.searchsorted(on, on + _CONTEXT_HALF_WIN_SEC, side="right")
     cnt = np.maximum(1, hiIdx - loIdx).astype(np.float64)
     csP = np.concatenate(([0.0], np.cumsum(p)))
     csP2 = np.concatenate(([0.0], np.cumsum(p * p)))
     if int(featureVersion) >= 2:
-        feats[:, 1], feats[:, 2] = _computeSmoothRegisterFeatures(p, on, csP, csP2)
+        regTanh, regSig = _computeSmoothRegisterFeatures(p, on, csP, csP2)
+        feats[:, 1] = regTanh
+        feats[:, 2] = regSig
     locMean = (csP[hiIdx] - csP[loIdx]) / cnt
     locVar = np.maximum(0.0, (csP2[hiIdx] - csP2[loIdx]) / cnt - locMean * locMean)
-    feats[:, 13] = np.clip((p - locMean) / 12.0, -3.0, 3.0).astype(np.float32)
-    feats[:, 14] = np.minimum(2.0, np.sqrt(locVar) / 12.0).astype(np.float32)
-    feats[:, 15] = (np.log1p(cnt / (2.0 * _CONTEXT_HALF_WIN_SEC)) / 4.0).astype(np.float32)
-    feats[:, 16], feats[:, 17], feats[:, 18], feats[:, 19] = _computeActivePolyphonyFeatures(p, on, off)
-    feats[:, 20], feats[:, 21], feats[:, 22], feats[:, 23] = _computePhraseContextFeatures(
-        p, on, dur, dtPrev, csP, csP2,
-    )
+    feats[:, 13] = np.clip((p - locMean) / 12.0, -3.0, 3.0)
+    feats[:, 14] = np.minimum(2.0, np.sqrt(locVar) / 12.0)
+    feats[:, 15] = np.log1p(cnt / (2.0 * _CONTEXT_HALF_WIN_SEC)) / 4.0
+    apDMin, apDMax, apBel, apAbv = _computeActivePolyphonyFeatures(p, on, off)
+    feats[:, 16] = apDMin
+    feats[:, 17] = apDMax
+    feats[:, 18] = apBel
+    feats[:, 19] = apAbv
+    phMean, phZ, phDur, phIoi = _computePhraseContextFeatures(p, on, dur, dtPrev, csP, csP2)
+    feats[:, 20] = phMean
+    feats[:, 21] = phZ
+    feats[:, 22] = phDur
+    feats[:, 23] = phIoi
     return feats
 
 
-def _forwardDilatedTcnLogits(feats: np.ndarray, weights: DilatedTcnHandWeights) -> np.ndarray:
-    n = int(feats.shape[0])
-    zero = np.float32(0.0)
-    h = feats @ weights.stemWeightT
-    h += weights.stemBias
-    np.maximum(h, zero, out=h)
-    z = np.empty_like(h)
-    tmp = np.empty_like(h)
-    for blk in weights.blocks:
-        np.multiply(h, blk.dwW1, out=z)
-        z += blk.dwBias
-        d = blk.dilation
-        if d < n:
-            np.multiply(h[:-d], blk.dwW0, out=tmp[:-d])
-            z[d:] += tmp[:-d]
-            np.multiply(h[d:], blk.dwW2, out=tmp[:-d])
-            z[:-d] += tmp[:-d]
-        np.maximum(z, zero, out=z)
-        np.matmul(z, blk.pwWeightT, out=tmp)
-        tmp += blk.pwBias
-        h += tmp
-    return (h @ weights.headWeightT + weights.headBias).reshape(-1).astype(np.float64)
-
-
-def _requireTensor(reader: safe_open, key: str, expectedNdim: int) -> np.ndarray:
-    arr = np.asarray(reader.get_tensor(key), dtype=np.float32)
-    if arr.ndim != expectedNdim or not bool(np.all(np.isfinite(arr))):
-        raise ValueError(f"Invalid TCN tensor '{key}': shape={arr.shape}, expected ndim={expectedNdim}")
-    return arr
-
-
-def _loadTcnBlocks(reader: safe_open, dilations: tuple[int, ...]) -> tuple[TcnBlockWeights, ...]:
-    blocks: list[TcnBlockWeights] = []
-    for idx, dil in enumerate(dilations):
-        dwW = _requireTensor(reader, f"blocks.{idx}.dw.weight", 3)[:, 0, :]
-        dwB = _requireTensor(reader, f"blocks.{idx}.dw.bias", 1)
-        pwW = _requireTensor(reader, f"blocks.{idx}.pw.weight", 3)[:, :, 0]
-        pwB = _requireTensor(reader, f"blocks.{idx}.pw.bias", 1)
-        blocks.append(
-            TcnBlockWeights(
-                dilation=dil,
-                dwW0=np.ascontiguousarray(dwW[:, 0]),
-                dwW1=np.ascontiguousarray(dwW[:, 1]),
-                dwW2=np.ascontiguousarray(dwW[:, 2]),
-                dwBias=np.ascontiguousarray(dwB),
-                pwWeightT=np.ascontiguousarray(pwW.T),
-                pwBias=np.ascontiguousarray(pwB),
-            )
-        )
-    return tuple(blocks)
-
-
-def _parsePositiveMeta(meta: dict[str, str], key: str, defaultVal: str, minVal: float) -> float:
-    val = float(meta.get(key, defaultVal))
-    if not (math.isfinite(val) and val >= minVal):
-        raise ValueError(f"Invalid TCN metadata '{key}': {val!r}")
-    return val
-
-
 def loadNeuralHandPrior(modelPath: Path | None = None) -> DilatedTcnHandWeights | None:
-    """Load cached calibrated folded-BN Dilated-TCN weights; return None if absent, fail loud on corruption."""
+    """Load cached calibrated folded-BN Dilated-TCN hand-split weights; return None if absent."""
     path = Path(modelPath) if modelPath is not None else DEFAULT_HAND_PRIOR_MODEL_PATH
     if not path.is_file():
         return None
-    st = path.stat()
-    cacheKey = (str(path.resolve()), int(st.st_mtime_ns), int(st.st_size))
-    cached = _WEIGHT_CACHE.get(cacheKey)
-    if cached is not None:
-        return cached
-    with safe_open(str(path), framework="numpy") as reader:
-        meta = reader.metadata() or {}
-        dilRaw = meta.get("dilations", ",".join(str(d) for d in HAND_PRIOR_DILATIONS))
-        dilations = tuple(int(tok.strip()) for tok in dilRaw.split(",") if tok.strip())
-        temperature = _parsePositiveMeta(meta, "temperature", "1.0", 0.05)
-        defaultLambda = _parsePositiveMeta(meta, "default_lambda", "1.8", 0.0)
-        featureVersion = int(meta.get("feature_version", "1"))
-        stemW = _requireTensor(reader, "stem.weight", 2)
-        stemB = _requireTensor(reader, "stem.bias", 1)
-        if stemW.shape[1] != HAND_PRIOR_FEATURE_DIM:
-            raise ValueError(f"Expected {HAND_PRIOR_FEATURE_DIM} input features, got {stemW.shape[1]}")
-        blocks = _loadTcnBlocks(reader, dilations)
-        headW = _requireTensor(reader, "head.weight", 2)
-        headB = _requireTensor(reader, "head.bias", 1)
+    cacheKey = cacheKeyForPath(path)
+    if cacheKey in _WEIGHT_CACHE:
+        return _WEIGHT_CACHE[cacheKey]
+    tensors, meta = readTcnArtifact(path)
+    dilations = parseDilationsMeta(meta, HAND_PRIOR_DILATIONS)
+    temperature = parsePositiveMeta(meta, "temperature", "1.0", 0.05)
+    defaultLambda = parsePositiveMeta(meta, "default_lambda", "1.8", 0.0)
+    featureVersion = int(meta.get("feature_version", "1"))
+    stemW = requireTcnTensor(tensors, "stem.weight", 2)
+    stemB = requireTcnTensor(tensors, "stem.bias", 1)
+    headW = requireTcnTensor(tensors, "head.weight", 2)
+    headB = requireTcnTensor(tensors, "head.bias", 1)
+    if stemW.shape[1] != HAND_PRIOR_FEATURE_DIM:
+        raise ValueError(f"Expected {HAND_PRIOR_FEATURE_DIM} input features, got {stemW.shape[1]}")
     loaded = DilatedTcnHandWeights(
         stemWeightT=np.ascontiguousarray(stemW.T),
         stemBias=np.ascontiguousarray(stemB),
-        blocks=blocks,
+        blocks=loadTcnBlocks(tensors, dilations),
         headWeightT=np.ascontiguousarray(headW.T),
         headBias=np.ascontiguousarray(headB),
         temperature=temperature,
@@ -380,18 +344,24 @@ def predictRightHandProbs(
     chordClusterIds: np.ndarray | None = None,
     localSpb: float | None = None,
 ) -> tuple[np.ndarray, float] | None:
-    """Return calibrated `(P(RH | ctx) in [0.02, 0.98], defaultLambda)` or None when model file is absent."""
+    """Return calibrated `(P(RH | ctx) in [0.02, 0.98], defaultLambda)` or None when absent."""
     w = weights if weights is not None else loadNeuralHandPrior(modelPath)
     if w is None:
         return None
     feats = extractNoteHandFeatures(
-        pitches, onsets, offsets, clusterWindowSec=clusterWindowSec, featureVersion=w.featureVersion,
-        chordClusterIds=chordClusterIds, localSpb=localSpb,
+        pitches,
+        onsets,
+        offsets,
+        clusterWindowSec=clusterWindowSec,
+        featureVersion=w.featureVersion,
+        chordClusterIds=chordClusterIds,
+        localSpb=localSpb,
     )
     if feats.shape[0] == 0:
         return np.zeros(0, dtype=np.float64), w.defaultLambda
-    scaledLogits = np.clip(_forwardDilatedTcnLogits(feats, w) / w.temperature, -40.0, 40.0)
-    probs = 1.0 / (1.0 + np.exp(-scaledLogits))
+    h = forwardTcnHidden(feats, w.stemWeightT, w.stemBias, w.blocks)
+    logits = (h @ w.headWeightT + w.headBias).reshape(-1).astype(np.float64)
+    probs = 1.0 / (1.0 + np.exp(-np.clip(logits / w.temperature, -40.0, 40.0)))
     return np.clip(probs, HAND_PRIOR_PROB_MIN, HAND_PRIOR_PROB_MAX), w.defaultLambda
 
 
@@ -403,10 +373,8 @@ def clusterNeuralPriorCosts(clusterProbs: np.ndarray, lam: float) -> np.ndarray:
         return np.zeros(m + 1, dtype=np.float64)
     llr = np.log(p / (1.0 - p))
     shrunk = np.sign(llr) * np.maximum(0.0, np.abs(llr) - _JEFFREYS_LOG_BF_MIN)
-    penLh = np.maximum(0.0, shrunk)
-    penRh = np.maximum(0.0, -shrunk)
-    prefLh = np.concatenate(([0.0], np.cumsum(penLh)))
-    suffRh = np.concatenate((np.cumsum(penRh[::-1])[::-1], [0.0]))
+    prefLh = np.concatenate(([0.0], np.cumsum(np.maximum(0.0, shrunk))))
+    suffRh = np.concatenate((np.cumsum(np.maximum(0.0, -shrunk)[::-1])[::-1], [0.0]))
     return float(lam) * (prefLh + suffRh)
 
 

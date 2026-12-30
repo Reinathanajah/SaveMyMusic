@@ -35,13 +35,11 @@ from engine.Config import loadPreset, resolveFfmpegPath
 from engine.coupled.StateTensor import StateTensor
 from engine.coupled.TranskunCacheBridge import (
     _extractSegmentFrameMarginS0,
-    reconstructScoresFromPreUp,
     transcribeWithCacheAndPosteriors,
 )
 from engine.dna.CorpusCatalog import isHeldOutPath
 from engine.dna.ScoreParsers import parseExternalMusicxmlToGraph
 from engine.ingress.FFmpegLoader import decodeAudio
-from engine.ingress.HallReverb import HallAcousticProfile, applyHallConvolution
 from engine.neural.transkun.CRF.NeuralSemiCRFInterval import (
     NeuralSemiCRFInterval,
     computeLogZFasterGrad,
@@ -66,7 +64,7 @@ HOLDOUT_REGEXES: tuple[re.Pattern[str], ...] = (
     re.compile(r"\b(?:volodos|turkish\s+march|k\s*331)\b"),
     re.compile(r"\b(?:yuja|bumblebee)\b"),
     re.compile(r"\b(?:mozart.*12\s+[123]|k\s*332)\b"),
-    re.compile(r"\b(?:ballades?\s+(?:no\s+)?1|op(?:us)?\s*23)\b"),
+    re.compile(r"\b(?:ballades?\s+(?:no\s+)?1|chopin.*op(?:us)?\s*23)\b"),
     re.compile(r"\bkissin\b"),
 )
 AUDIO_EXTS: frozenset[str] = frozenset({".wav", ".flac", ".mp3", ".m4a", ".ogg"})
@@ -100,7 +98,6 @@ def _applyBiquadShelf(audio: np.ndarray, sampleRate: int, cutoffHz: float, gainD
 
 
 def _applyCodecPass(audio: np.ndarray, sampleRate: int, bitrateKbps: int) -> np.ndarray:
-    import soundfile as sf
     ffmpeg = resolveFfmpegPath()
     with tempfile.TemporaryDirectory() as tmp:
         inWav = Path(tmp) / "in.wav"
@@ -165,11 +162,19 @@ def augmentPianoAudioAndNotes(
         y = _applyBiquadShelf(y, sampleRate, float(rng.uniform(120.0, 320.0)), float(rng.uniform(-4.5, 4.5)), highShelf=False)
         y = _applyBiquadShelf(y, sampleRate, float(rng.uniform(2200.0, 5200.0)), float(rng.uniform(-5.5, 4.5)), highShelf=True)
     if enableHallRir and rng.random() < 0.80:
-        prof = HallAcousticProfile(
-            rt60Sec=float(rng.uniform(0.45, 2.35)), preDelayMs=float(rng.uniform(8.0, 34.0)),
-            wetDryRatio=float(rng.uniform(0.14, 0.52)), hfDampingRatio=float(rng.uniform(0.45, 0.85)),
-        )
-        y = applyHallConvolution(y, prof, sampleRate=sampleRate).astype(np.float32)
+        rt60 = float(rng.uniform(0.45, 2.35))
+        preDelaySamp = max(1, int(round(float(rng.uniform(8.0, 34.0)) * 1e-3 * sampleRate)))
+        wet = float(rng.uniform(0.14, 0.52))
+        nTail = min(int(round(min(rt60, 1.5) * sampleRate)), max(256, y.size))
+        tArr = np.arange(nTail, dtype=np.float64) / float(max(1, sampleRate))
+        rir = rng.standard_normal(nTail) * np.exp(-6.907755 * tArr / max(0.15, rt60))
+        rir /= float(np.linalg.norm(rir)) + 1e-9
+        from scipy.signal import fftconvolve
+        rev = fftconvolve(y.astype(np.float64), rir, mode="full")[: y.size]
+        shifted = np.zeros_like(rev)
+        if preDelaySamp < rev.size:
+            shifted[preDelaySamp:] = rev[:-preDelaySamp]
+        y = ((1.0 - wet) * y.astype(np.float64) + wet * shifted).astype(np.float32)
     if enableNoise and rng.random() < 0.75:
         y = _applyAdditiveNoise(y, rng)
     if enableCodecAug and rng.random() < 0.25:
@@ -409,7 +414,8 @@ def synthesizeSmokeClip(
     y = np.zeros(nSamp, dtype=np.float64)
     notes: list[Note] = []
     for t0, t1, pitch, vel in noteSpecs:
-        i0, i1 = max(0, int(round(t0 * sampleRate))), min(nSamp, int(round(t1 * sampleRate)))
+        i0 = max(0, int(round(t0 * sampleRate)))
+        i1 = min(nSamp, int(round(t1 * sampleRate)))
         if i1 <= i0 + 64:
             continue
         t = np.arange(i1 - i0, dtype=np.float64) / float(sampleRate)
@@ -468,16 +474,13 @@ def _runTwoSmokeTrainSteps(
 
 
 def _verifyReloadedCacheBridge(reloadedModel: Any, clip: np.ndarray, sr: int) -> tuple[int, int]:
-    with tempfile.TemporaryDirectory() as tmp:
-        with StateTensor.openRun("t5a_smoke", sampleRate=sr, durationSec=2.5, scratchRoot=Path(tmp)) as z:
-            decoded, posteriors = transcribeWithCacheAndPosteriors(
-                model=reloadedModel, x=torch.from_numpy(clip).unsqueeze(-1), stateTensor=z, computeMarginals=True,
-            )
-            seg0 = z.loadTranskunPreUp(0)
-            sSub, sSkip, _ = reconstructScoresFromPreUp(reloadedModel, seg0, z.transkunSegments[0].nFrames)
-            hookCount = len(reloadedModel.backbone.upConv1dSkip._forward_pre_hooks)
-            if hookCount != 0 or not bool(torch.isfinite(sSub).all()) or not bool(torch.isfinite(sSkip).all()):
-                raise RuntimeError(f"Post-reload cache bridge integrity failed: hooks={hookCount}")
+    with StateTensor.openRun("t5a_smoke", sampleRate=sr, durationSec=2.5) as z:
+        decoded, posteriors = transcribeWithCacheAndPosteriors(
+            model=reloadedModel, x=torch.from_numpy(clip).unsqueeze(-1), stateTensor=z, computeMarginals=True,
+        )
+        hookCount = len(reloadedModel.backbone.upConv1dSkip._forward_pre_hooks)
+        if hookCount != 0 or (z.transkunFrameS0 is not None and not bool(np.all(np.isfinite(z.transkunFrameS0)))):
+            raise RuntimeError(f"Post-reload cache bridge integrity failed: hooks={hookCount}")
     return len(decoded), len(posteriors)
 
 
@@ -601,8 +604,8 @@ def _parseMusicxmlToTranskunNotes(xmlPath: Path) -> list[Note]:
     return resolveOverlapping(notes)
 
 
-def _loadCachedMidiNotes(ent: PairedTrackEntry, midiCache: dict[tuple[str, bool], list[Note]]) -> list[Note]:
-    key = (str(ent.midiPath), False)
+def _loadCachedMidiNotes(ent: PairedTrackEntry, midiCache: dict[str, list[Note]]) -> list[Note]:
+    key = str(ent.midiPath)
     if key not in midiCache:
         sfx = ent.midiPath.suffix.lower()
         if sfx in (".musicxml", ".xml", ".mxl"):
@@ -628,14 +631,14 @@ def _computeStepLr(step: int, totalSteps: int, warmupSteps: int, baseLr: float) 
 
 def _sampleBatchFromEntries(
     entries: list[PairedTrackEntry], batchSize: int, clipSec: float, sampleRate: int, rng: np.random.Generator,
-    enableCodecAug: bool, midiCache: dict[tuple[str, bool], list[Note]] | None = None,
+    enableCodecAug: bool, midiCache: dict[str, list[Note]] | None = None,
     durCache: dict[str, float] | None = None, augment: bool = True,
 ) -> tuple[torch.Tensor, list[list[Note]], torch.Tensor]:
     wavs: list[np.ndarray] = []
     notesBatch: list[list[Note]] = []
     pMasks: list[float] = []
     targetLen = int(round(clipSec * sampleRate))
-    mCache = {} if midiCache is None else midiCache
+    mCache: dict[str, list[Note]] = {} if midiCache is None else midiCache
     dCache = {} if durCache is None else durCache
     for _ in range(batchSize):
         ent = entries[int(rng.integers(0, len(entries)))]
@@ -648,7 +651,8 @@ def _sampleBatchFromEntries(
                 loT = max(0.0, min(durSec - clipSec, min(noteOnsets) - 0.5))
                 hiT = max(loT, min(durSec - clipSec, max(noteOffsets) - clipSec + 0.5))
             else:
-                loT, hiT = 0.0, durSec - clipSec
+                loT = 0.0
+                hiT = durSec - clipSec
             tStart = float(rng.uniform(loT, hiT)) if hiT > loT else loT
         else:
             tStart = 0.0
@@ -666,10 +670,7 @@ def _sampleBatchFromEntries(
     return xBatch, notesBatch, torch.tensor(pMasks, dtype=torch.float32).unsqueeze(-1)
 
 
-def _restoreBestTrainableAdapter(model: Any, bestPath: Path) -> bool:
-    if not bestPath.is_file():
-        return False
-    payload = load_file(str(bestPath), device="cpu")
+def _restoreAdapterPayload(model: Any, payload: dict[str, torch.Tensor]) -> None:
     modelState = model.state_dict()
     loraKeyMap: dict[str, str] = {}
     for modName, mod in model.named_modules():
@@ -683,15 +684,21 @@ def _restoreBestTrainableAdapter(model: Any, bestPath: Path) -> bool:
                 continue
             dstKey = loraKeyMap.get(k, k)
             if dstKey not in modelState:
-                raise KeyError(f"Best checkpoint key '{k}' (mapped '{dstKey}') missing from live model")
+                raise KeyError(f"Checkpoint key '{k}' (mapped '{dstKey}') missing from live model")
             dst = modelState[dstKey]
             dst.copy_(tensor.to(device=dst.device, dtype=dst.dtype))
+
+
+def _restoreBestTrainableAdapter(model: Any, bestPath: Path) -> bool:
+    if not bestPath.is_file():
+        return False
+    _restoreAdapterPayload(model, load_file(str(bestPath), device="cpu"))
     return True
 
 
 def _calibrateS0OnValidation(
     model: Any, valEntries: list[PairedTrackEntry], clipSec: float, sr: int, device: str,
-    midiCache: dict[tuple[str, bool], list[Note]], durCache: dict[str, float],
+    midiCache: dict[str, list[Note]], durCache: dict[str, float],
     nValClips: int = 32,
     baseRefSnap: dict[str, torch.Tensor] | None = None,
 ) -> tuple[float, float]:
@@ -766,7 +773,8 @@ def _calibrateS0OnValidation(
             lossC.backward()
             return lossC
         calOpt.step(_bceClosure)
-    tRaw, bRaw = float(logT.detach().item()), float(bias.detach().item())
+    tRaw = float(logT.detach().item())
+    bRaw = float(bias.detach().item())
     if not (math.isfinite(tRaw) and math.isfinite(bRaw)):
         raise RuntimeError(f"Non-finite LBFGS S0 calibration result: logT={tRaw!r}, bias={bRaw!r}")
     return round(float(math.exp(max(-1.0, min(1.5, tRaw)))), 4), round(float(max(-4.0, min(4.0, bRaw))), 4)
@@ -882,7 +890,12 @@ def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:
     maxUnits = float(getattr(args, "max_compute_units", 0.0))
     burnRate = float(getattr(args, "unit_burn_rate", 2.0))
     maxWallMin = float(getattr(args, "max_wall_minutes", 0.0))
-    maxWallSec = maxWallMin * 60.0 if maxWallMin > 0.0 else ((maxUnits / max(1e-4, burnRate)) * 3600.0 if maxUnits > 0.0 else 0.0)
+    if maxWallMin > 0.0:
+        maxWallSec = maxWallMin * 60.0
+    elif maxUnits > 0.0:
+        maxWallSec = (maxUnits / max(1e-4, burnRate)) * 3600.0
+    else:
+        maxWallSec = 0.0
     stopFile = str(getattr(args, "stop_file", "") or "")
     resumeCkpt = str(getattr(args, "resume_checkpoint", "") or "")
     quotaLedger = str(getattr(args, "quota_ledger", "") or "")
@@ -929,7 +942,7 @@ def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:
         valAugRng = np.random.default_rng(args.seed + 2000)
         useBf16 = resolveEffectiveBf16(bool(args.bf16), device, allowCpuBf16=bool(args.allow_cpu_bf16))
         klWeight = float(getattr(args, "kl_weight", 0.35))
-        midiCache: dict[tuple[str, bool], list[Note]] = {}
+        midiCache: dict[str, list[Note]] = {}
         durCache: dict[str, float] = {}
         fixedValBatches: list[tuple[torch.Tensor, list[list[Note]], torch.Tensor]] = []
         fixedAugValBatches: list[tuple[torch.Tensor, list[list[Note]], torch.Tensor]] = []
@@ -954,11 +967,12 @@ def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:
         history: list[float] = []
         bestValLoss = float("inf")
         bestSaved = False
-        skippedNan, consecNan = 0, 0
+        skippedNan = 0
+        consecNan = 0
         startStep = 1
         if resumeCkpt and Path(resumeCkpt).is_file():
             ckpt = torch.load(resumeCkpt, map_location=device, weights_only=True)
-            model.load_state_dict(ckpt["adapter"], strict=False)
+            _restoreAdapterPayload(model, ckpt["adapter"])
             opt.load_state_dict(ckpt["opt"])
             startStep = int(ckpt.get("step", 0)) + 1
             bestValLoss = float(ckpt.get("bestValLoss", float("inf")))

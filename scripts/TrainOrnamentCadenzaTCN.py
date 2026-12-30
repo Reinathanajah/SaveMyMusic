@@ -4,7 +4,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import math
-import re
 import sys
 import time
 from typing import Any, cast
@@ -25,15 +24,17 @@ from engine.conductor.NeuralOrnamentPrior import (
     ORNAMENT_PRIOR_FEATURE_DIM,
     extractOrnamentStageFeatures,
 )
-from scripts.TrainTranskunAdapter import isTranskunHoldoutPath
-
-STEP_PC: dict[str, int] = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
-CORPUS_ROOTS: tuple[Path, ...] = (
-    ROOT / "data/external_corpus",
-    ROOT / "data/external_corpus_scaled",
-    ROOT / "data/reference_scores",
-    ROOT / "data/blind_benchmarks",
+from scripts._TcnTrainCommon import (
+    CORPUS_ROOTS,
+    DilatedTcnBlock,
+    calibrateMulticlassTempAndBias,
+    foldBnConvNumpy,
+    foldBnLinearNumpy,
+    formatPerClassF1,
+    normWorkKey,
+    parseXmlPitch,
 )
+from scripts.TrainTranskunAdapter import isTranskunHoldoutPath
 
 
 @dataclass(slots=True)
@@ -42,17 +43,6 @@ class _StageNote:
     onsetSec: float
     offsetSec: float
     velocity: int
-
-
-def _parseXmlPitch(noteEl: ET.Element) -> int | None:
-    pEl = noteEl.find("pitch")
-    if pEl is None:
-        return None
-    step = pEl.findtext("step") or ""
-    if step not in STEP_PC:
-        return None
-    midi = (int(pEl.findtext("octave") or "4") + 1) * 12 + STEP_PC[step] + int(float(pEl.findtext("alter") or "0"))
-    return midi if 21 <= midi <= 108 else None
 
 
 def parseMusicxmlOrnamentStreams(
@@ -68,10 +58,12 @@ def parseMusicxmlOrnamentStreams(
         return None
     outStreams: list[tuple[list[tuple[float, list[int], int]], list[tuple[int, float, float]], float]] = []
     for part in parts[:2]:
-        curDiv, curBpm, curQPerBar, barStartQ = 24, 120.0, 4.0, 0.0
+        curDiv = 24
+        curBpm = 120.0
+        curQPerBar = 4.0
+        barStartQ = 0.0
         barBoundsQ: list[tuple[int, float, float]] = []
         staffEvents: dict[str, list[tuple[float, int, int]]] = {}
-        staffBarCounts: dict[tuple[str, int], int] = {}
         for mIdx, meas in enumerate(part.findall("measure")):
             bNum = mIdx + 1
             attr = meas.find("attributes")
@@ -80,21 +72,16 @@ def parseMusicxmlOrnamentStreams(
                     curDiv = max(1, int(attr.findtext("divisions") or "24"))
                 tEl = attr.find("time")
                 if tEl is not None and tEl.findtext("beats") and tEl.findtext("beat-type"):
-                    try:
-                        curQPerBar = float(max(1, int(tEl.findtext("beats") or "4"))) * (
-                            4.0 / float(max(1, int(tEl.findtext("beat-type") or "4")))
-                        )
-                    except ValueError:
-                        curQPerBar = curQPerBar
+                    curQPerBar = float(max(1, int(tEl.findtext("beats") or "4"))) * (
+                        4.0 / float(max(1, int(tEl.findtext("beat-type") or "4")))
+                    )
             snd = meas.find(".//sound[@tempo]")
             if snd is not None and snd.get("tempo"):
-                try:
-                    val = float(snd.get("tempo") or "120")
-                    if math.isfinite(val) and 25.0 <= val <= 320.0:
-                        curBpm = val
-                except ValueError:
-                    curBpm = curBpm
-            pos = maxPos = 0
+                val = float(snd.get("tempo") or "120")
+                if math.isfinite(val) and 25.0 <= val <= 320.0:
+                    curBpm = val
+            pos = 0
+            maxPos = 0
             pendingGraces: dict[str, list[int]] = {}
             for ch in meas:
                 if ch.tag == "backup":
@@ -106,7 +93,7 @@ def parseMusicxmlOrnamentStreams(
                     isGrace = ch.find("grace") is not None
                     dur = int(ch.findtext("duration") or "0")
                     if ch.find("rest") is None:
-                        midi = _parseXmlPitch(ch)
+                        midi = parseXmlPitch(ch)
                         tieStop = any(t.get("type") == "stop" for t in ch.findall("tie"))
                         if midi is not None and not tieStop:
                             st = ch.findtext("staff") or "1"
@@ -122,10 +109,10 @@ def parseMusicxmlOrnamentStreams(
                                         gQ = max(barStartQ - 0.15, absQ - 0.08 * float(nG - gi))
                                         staffEvents.setdefault(st, []).append((gQ, gp, 1))
                                 hasArp = ch.find("./notations/arpeggiate") is not None
-                                isCue = (ch.find("type") is not None and ch.find("type").attrib.get("size") == "cue")
+                                typeEl = ch.find("type")
+                                isCue = typeEl is not None and typeEl.attrib.get("size") == "cue"
                                 lbl = 3 if isCue else (2 if hasArp else 0)
                                 staffEvents.setdefault(st, []).append((absQ, midi, lbl))
-                                staffBarCounts[(st, bNum)] = staffBarCounts.get((st, bNum), 0) + 1
                     if not isChord and not isGrace:
                         pos += dur
                         maxPos = max(maxPos, pos)
@@ -146,15 +133,6 @@ def parseMusicxmlOrnamentStreams(
             if len(grouped) >= 24:
                 outStreams.append((grouped, barBoundsQ, curBpm))
     return outStreams if outStreams else None
-
-
-def _normWorkKey(fp: Path) -> str:
-    s = re.sub(r"[^a-z0-9]+", "_", fp.stem.lower()).strip("_")
-    return re.sub(
-        r"^(bach|chopin|liszt|mozart|mahler|extended_modern|beethoven|debussy|schubert|schumann|brahms|haydn|ravel|scriabin|prokofiev)_[0-9]+_",
-        "",
-        s,
-    )
 
 
 def _contentFingerprint(streams: list[tuple[list[tuple[float, list[int], int]], list[tuple[int, float, float]], float]]) -> str:
@@ -192,7 +170,7 @@ def collectOrnamentDataset() -> tuple[
         fprint = _contentFingerprint(parsed)
         if fprint in holdoutFps or fprint in seen:
             continue
-        k = _normWorkKey(fp)
+        k = normWorkKey(fp)
         n = len(parsed[0][0])
         if k not in byKey or n > byKey[k][0]:
             byKey[k] = (n, f"{fp.parent.name}/{fp.stem}", parsed)
@@ -328,21 +306,6 @@ def _synthesizeOrnamentStageSequence(
     return feats, np.asarray(labels, dtype=np.int64)
 
 
-class DilatedTcnBlock(nn.Module):
-    def __init__(self, hid: int, dilation: int, dropout: float = 0.08) -> None:
-        super().__init__()
-        self.dw = nn.Conv1d(hid, hid, kernel_size=3, padding=dilation, dilation=dilation, groups=hid)
-        self.bn1 = nn.BatchNorm1d(hid)
-        self.pw = nn.Conv1d(hid, hid, kernel_size=1)
-        self.bn2 = nn.BatchNorm1d(hid)
-        self.drop = nn.Dropout(dropout)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        z = torch.relu(self.bn1(self.dw(x)))
-        z = self.drop(self.bn2(self.pw(z)))
-        return x + z
-
-
 class OrnamentCadenzaTcnModel(nn.Module):
     def __init__(
         self,
@@ -363,51 +326,17 @@ class OrnamentCadenzaTcnModel(nn.Module):
         return self.head(h.transpose(1, 2))
 
 
-def _foldBnLinear(lin: nn.Linear, bn: nn.BatchNorm1d) -> tuple[np.ndarray, np.ndarray]:
-    s = bn.weight / torch.sqrt(bn.running_var + bn.eps)
-    w = (lin.weight * s[:, None]).detach().cpu().numpy().astype(np.float32)
-    b = ((lin.bias - bn.running_mean) * s + bn.bias).detach().cpu().numpy().astype(np.float32)
-    return np.ascontiguousarray(w), np.ascontiguousarray(b)
-
-
-def _foldBnConv(conv: nn.Conv1d, bn: nn.BatchNorm1d) -> tuple[np.ndarray, np.ndarray]:
-    s = bn.weight / torch.sqrt(bn.running_var + bn.eps)
-    w = (conv.weight * s[:, None, None]).detach().cpu().numpy().astype(np.float32)
-    b = ((conv.bias - bn.running_mean) * s + bn.bias).detach().cpu().numpy().astype(np.float32)
-    return np.ascontiguousarray(w), np.ascontiguousarray(b)
-
-
 def exportFoldedOrnamentTcn(model: OrnamentCadenzaTcnModel) -> dict[str, np.ndarray]:
     model.eval()
     out: dict[str, np.ndarray] = {}
-    out["stem.weight"], out["stem.bias"] = _foldBnLinear(model.stem, model.stemBn)
+    out["stem.weight"], out["stem.bias"] = foldBnLinearNumpy(model.stem, model.stemBn)
     for idx, blk in enumerate(model.blocks):
         assert isinstance(blk, DilatedTcnBlock)
-        out[f"blocks.{idx}.dw.weight"], out[f"blocks.{idx}.dw.bias"] = _foldBnConv(blk.dw, blk.bn1)
-        out[f"blocks.{idx}.pw.weight"], out[f"blocks.{idx}.pw.bias"] = _foldBnConv(blk.pw, blk.bn2)
+        out[f"blocks.{idx}.dw.weight"], out[f"blocks.{idx}.dw.bias"] = foldBnConvNumpy(blk.dw, blk.bn1)
+        out[f"blocks.{idx}.pw.weight"], out[f"blocks.{idx}.pw.bias"] = foldBnConvNumpy(blk.pw, blk.bn2)
     out["head.weight"] = np.ascontiguousarray(model.head.weight.detach().cpu().numpy().astype(np.float32))
     out["head.bias"] = np.ascontiguousarray(model.head.bias.detach().cpu().numpy().astype(np.float32))
     return out
-
-
-def _calibrateTempAndBias(logits: np.ndarray, targets: np.ndarray) -> tuple[float, np.ndarray]:
-    logT = torch.zeros(1, requires_grad=True, dtype=torch.float64)
-    bias = torch.zeros(4, requires_grad=True, dtype=torch.float64)
-    lT = torch.from_numpy(logits.astype(np.float64))
-    yT = torch.from_numpy(targets.astype(np.int64))
-    ce = nn.CrossEntropyLoss()
-    opt = torch.optim.LBFGS([logT, bias], lr=0.25, max_iter=60)
-
-    def _closure() -> torch.Tensor:
-        opt.zero_grad()
-        loss = ce((lT + bias) / torch.exp(logT).clamp(0.25, 4.0), yT)
-        loss.backward()
-        return loss
-
-    opt.step(_closure)
-    bCen = bias.detach().numpy()
-    bCen = bCen - float(np.mean(bCen))
-    return round(float(torch.exp(logT).clamp(0.25, 4.0).item()), 4), bCen.astype(np.float32)
 
 
 @torch.no_grad()
@@ -416,7 +345,8 @@ def _evalOrnamentStreams(
     valChunks: list[tuple[np.ndarray, np.ndarray]],
 ) -> tuple[np.ndarray, np.ndarray]:
     model.eval()
-    logs, tgts = [], []
+    logs: list[np.ndarray] = []
+    tgts: list[np.ndarray] = []
     for f, y in valChunks:
         logits = model(torch.from_numpy(f[None, :, :]))[0].numpy()
         logs.append(logits)
@@ -424,15 +354,7 @@ def _evalOrnamentStreams(
     return np.vstack(logs), np.concatenate(tgts)
 
 
-def _formatPerClassF1(preds: np.ndarray, tgts: np.ndarray) -> str:
-    parts: list[str] = []
-    for c, name in enumerate(("norm", "grace", "arp", "cad")):
-        tp = int(np.sum((preds == c) & (tgts == c)))
-        fp = int(np.sum((preds == c) & (tgts != c)))
-        fn = int(np.sum((preds != c) & (tgts == c)))
-        f1 = (2.0 * tp) / max(1, 2 * tp + fp + fn)
-        parts.append(f"{name}={f1:.3f}")
-    return " ".join(parts)
+_ORN_CLASS_NAMES: tuple[str, ...] = ("norm", "grace", "arp", "cad")
 
 
 def main() -> None:
@@ -474,7 +396,10 @@ def main() -> None:
     model = OrnamentCadenzaTcnModel(inCh=ORNAMENT_PRIOR_FEATURE_DIM, hid=52, dilations=ORNAMENT_PRIOR_DILATIONS)
     nParams = sum(p.numel() for p in model.parameters())
     opt = torch.optim.AdamW(model.parameters(), lr=3.5e-3, weight_decay=1e-4)
-    nEpochs, stepsPerEpoch, batchSize, chunkLen = 28, 65, 20, 192
+    nEpochs = 28
+    stepsPerEpoch = 65
+    batchSize = 20
+    chunkLen = 192
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=nEpochs, eta_min=1e-4)
     ceRaw = nn.CrossEntropyLoss(weight=torch.tensor([0.75, 2.2, 2.2, 2.0], dtype=torch.float32), reduction="none")
 
@@ -493,7 +418,9 @@ def main() -> None:
                 sub = evs[s0 : s0 + chunkLen]
                 f, y = _synthesizeOrnamentStageSequence(sub, bnds, bpm, rng, augment=True)
                 k = min(chunkLen, len(f))
-                xs[bi, :k], ys[bi, :k], vm[bi, :k] = f[:k], y[:k], 1.0
+                xs[bi, :k] = f[:k]
+                ys[bi, :k] = y[:k]
+                vm[bi, :k] = 1.0
             opt.zero_grad(set_to_none=True)
             logits = model(torch.from_numpy(xs))
             vmT = torch.from_numpy(vm).reshape(-1)
@@ -513,14 +440,14 @@ def main() -> None:
         if ep in (1, 10, 20, nEpochs):
             print(
                 f"  ep {ep:2d}/{nEpochs} | val_ce={valCe:.4f} | val_acc={valAcc*100:.2f}% | "
-                f"{_formatPerClassF1(np.argmax(vLog, axis=1), vTgt)} | {time.perf_counter()-t0:.1f}s",
+                f"{formatPerClassF1(np.argmax(vLog, axis=1), vTgt, _ORN_CLASS_NAMES)} | {time.perf_counter()-t0:.1f}s",
                 flush=True,
             )
 
     assert bestState is not None
     model.load_state_dict(bestState)
     vLog, vTgt = _evalOrnamentStreams(model, valChunks)
-    temp, priorBias = _calibrateTempAndBias(vLog, vTgt)
+    temp, priorBias = calibrateMulticlassTempAndBias(vLog, vTgt, numClasses=4)
     with torch.no_grad():
         model.head.bias.add_(torch.from_numpy(priorBias).to(model.head.bias.dtype))
     vCal = (vLog + priorBias[None, :]) / temp
@@ -529,15 +456,18 @@ def main() -> None:
     print(
         f"[OrnamentCadenza TCN Calib] T={temp} bias={np.round(priorBias, 3).tolist()} | "
         f"val_ce={bestLoss:.4f}->{valCeCal:.4f} | val_acc={valAccCal*100:.2f}% | "
-        f"{_formatPerClassF1(np.argmax(vCal, axis=1), vTgt)}",
+        f"{formatPerClassF1(np.argmax(vCal, axis=1), vTgt, _ORN_CLASS_NAMES)}",
         flush=True,
     )
 
     outPath = DEFAULT_ORNAMENT_PRIOR_MODEL_PATH
     outPath.parent.mkdir(parents=True, exist_ok=True)
     payload = exportFoldedOrnamentTcn(model)
+    valCounts = np.bincount(vTgt, minlength=4).astype(np.float64)
+    logPriors = np.log(np.clip(valCounts / max(1.0, float(valCounts.sum())), 1e-4, 1.0)).astype(np.float32)
     payload["meta_dilations"] = np.asarray(ORNAMENT_PRIOR_DILATIONS, dtype=np.int32)
     payload["meta_temperature"] = np.asarray([temp], dtype=np.float32)
+    payload["meta_log_class_priors"] = logPriors
     payload["meta_val_acc"] = np.asarray([valAccCal], dtype=np.float32)
     payload["meta_params"] = np.asarray([nParams], dtype=np.int32)
     np.savez(str(outPath), **payload)

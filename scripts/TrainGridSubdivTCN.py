@@ -5,7 +5,6 @@ import bisect
 from dataclasses import dataclass
 import hashlib
 import math
-import re
 import sys
 import time
 from typing import Any, cast
@@ -28,6 +27,16 @@ from engine.conductor.NeuralGridPrior import (
     extractBeatGridFeatures,
 )
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
+from scripts._TcnTrainCommon import (
+    CORPUS_ROOTS,
+    DilatedTcnBlock,
+    calibrateMulticlassTempAndBias,
+    foldBnConvNumpy,
+    foldBnLinearNumpy,
+    formatPerClassF1,
+    normWorkKey,
+    parseXmlPitch,
+)
 from scripts.TrainTranskunAdapter import isTranskunHoldoutPath
 
 
@@ -36,14 +45,6 @@ class _FastNote:
     onsetSec: float
     offsetSec: float
     midiPitch: int
-
-STEP_PC: dict[str, int] = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
-CORPUS_ROOTS: tuple[Path, ...] = (
-    ROOT / "data/external_corpus",
-    ROOT / "data/external_corpus_scaled",
-    ROOT / "data/reference_scores",
-    ROOT / "data/blind_benchmarks",
-)
 
 
 def _classifyBeatGridLabel(fracs: list[float], tupletActuals: set[int]) -> int:
@@ -66,17 +67,6 @@ def _classifyBeatGridLabel(fracs: list[float], tupletActuals: set[int]) -> int:
     return 0
 
 
-def _parseXmlPitch(noteEl: ET.Element) -> int | None:
-    pEl = noteEl.find("pitch")
-    if pEl is None:
-        return None
-    step = pEl.findtext("step") or ""
-    if step not in STEP_PC:
-        return None
-    midi = (int(pEl.findtext("octave") or "4") + 1) * 12 + STEP_PC[step] + int(float(pEl.findtext("alter") or "0"))
-    return midi if 21 <= midi <= 108 else None
-
-
 def parseMusicxmlChordAtomicStreams(
     xmlPath: Path,
 ) -> list[tuple[list[list[float]], list[tuple[float, float, int]], list[int], float]] | None:
@@ -90,7 +80,10 @@ def parseMusicxmlChordAtomicStreams(
         return None
     outStreams: list[tuple[list[list[float]], list[tuple[float, float, int]], list[int], float]] = []
     for part in parts[:2]:
-        curDiv, curBpm, curQPerBar, barStartQ = 24, 120.0, 4.0, 0.0
+        curDiv = 24
+        curBpm = 120.0
+        curQPerBar = 4.0
+        barStartQ = 0.0
         byStaffBeat: dict[tuple[str, int], dict[str, tuple[set[float], set[int], list[tuple[float, float, int]]]]] = {}
         for meas in part.findall("measure"):
             attr = meas.find("attributes")
@@ -99,21 +92,16 @@ def parseMusicxmlChordAtomicStreams(
                     curDiv = max(1, int(attr.findtext("divisions") or "24"))
                 tEl = attr.find("time")
                 if tEl is not None and tEl.findtext("beats") and tEl.findtext("beat-type"):
-                    try:
-                        tNum = max(1, int(tEl.findtext("beats") or "4"))
-                        tDen = max(1, int(tEl.findtext("beat-type") or "4"))
-                        curQPerBar = float(tNum) * (4.0 / float(tDen))
-                    except ValueError:
-                        curQPerBar = curQPerBar
+                    tNum = max(1, int(tEl.findtext("beats") or "4"))
+                    tDen = max(1, int(tEl.findtext("beat-type") or "4"))
+                    curQPerBar = float(tNum) * (4.0 / float(tDen))
             snd = meas.find(".//sound[@tempo]")
             if snd is not None and snd.get("tempo"):
-                try:
-                    val = float(snd.get("tempo") or "120")
-                    if math.isfinite(val) and 25.0 <= val <= 320.0:
-                        curBpm = val
-                except ValueError:
-                    curBpm = curBpm
-            pos = maxPos = 0
+                val = float(snd.get("tempo") or "120")
+                if math.isfinite(val) and 25.0 <= val <= 320.0:
+                    curBpm = val
+            pos = 0
+            maxPos = 0
             for ch in meas:
                 if ch.tag == "backup":
                     pos = max(0, pos - int(ch.findtext("duration") or "0"))
@@ -124,7 +112,7 @@ def parseMusicxmlChordAtomicStreams(
                     isGrace = ch.find("grace") is not None
                     dur = int(ch.findtext("duration") or "0")
                     if not isGrace and ch.find("rest") is None:
-                        midi = _parseXmlPitch(ch)
+                        midi = parseXmlPitch(ch)
                         tieStop = any(t.get("type") == "stop" for t in ch.findall("tie"))
                         if midi is not None and not tieStop:
                             st = ch.findtext("staff") or "1"
@@ -175,23 +163,6 @@ def parseMusicxmlChordAtomicStreams(
     return outStreams if outStreams else None
 
 
-def parseMusicxmlBeatGrids(xmlPath: Path) -> list[tuple[list[list[float]], list[int], float]] | None:
-    """Backward-compatible wrapper returning `[(beatAttacks, beatLabels, baseBpm), ...]`."""
-    parsed = parseMusicxmlChordAtomicStreams(xmlPath)
-    if parsed is None:
-        return None
-    return [(att, lab, bpm) for att, _, lab, bpm in parsed]
-
-
-def _normWorkKey(fp: Path) -> str:
-    s = re.sub(r"[^a-z0-9]+", "_", fp.stem.lower()).strip("_")
-    return re.sub(
-        r"^(bach|chopin|liszt|mozart|mahler|extended_modern|beethoven|debussy|schubert|schumann|brahms|haydn|ravel|scriabin|prokofiev)_[0-9]+_",
-        "",
-        s,
-    )
-
-
 def _contentFingerprint(streams: list[tuple[list[list[float]], list[tuple[float, float, int]], list[int], float]]) -> str:
     sig = bytes(min(15, len(a)) for a in streams[0][0][:48])
     return hashlib.sha1(sig + str(len(streams[0][0]) // 8).encode("ascii")).hexdigest()[:16]
@@ -226,7 +197,7 @@ def collectGridDataset() -> tuple[
         fprint = _contentFingerprint(parsed)
         if fprint in holdoutFps or fprint in seen:
             continue
-        k = _normWorkKey(fp)
+        k = normWorkKey(fp)
         n = len(parsed[0][0])
         if k not in byKey or n > byKey[k][0]:
             byKey[k] = (n, f"{fp.parent.name}/{fp.stem}", parsed)
@@ -257,63 +228,6 @@ def _injectBinarySpuriousAttacks(
         if hopQuant:
             tEx = round((tEx + phi0) / hopSec) * hopSec - phi0
         cur.append(float(np.clip(tEx / spb, 0.0, 0.995)))
-
-
-def _augmentBeatAttacks(
-    attSlice: list[list[float]],
-    labSlice: list[int],
-    baseBpm: float,
-    rng: np.random.Generator,
-    augment: bool,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Legacy beat-attack augmentation retained for unit test compatibility."""
-    nB = len(attSlice)
-    bpm = float(rng.uniform(45.0, 245.0)) if augment else float(baseBpm)
-    baseSpb = 60.0 / bpm
-    beatDurs = [baseSpb * (float(rng.uniform(0.84, 1.18)) if augment else 1.0) for _ in range(nB)]
-    hopQuant = augment and (rng.random() < 0.75)
-    hopSec = 1024.0 / 44100.0
-    dropRate = float(rng.uniform(0.0, 0.40)) if (augment and rng.random() < 0.55) else 0.0
-    jitterSec = float(rng.uniform(0.004, 0.018)) if augment else 0.0
-    barDrift = float(rng.normal(0.0, 0.032)) if (augment and rng.random() < 0.55) else 0.0
-    binSpillProb = (0.42 if baseSpb < 0.35 else 0.26) if augment else 0.0
-
-    augAtt: list[list[float]] = []
-    valid = np.zeros(nB, dtype=np.float32)
-    tCursor = float(rng.uniform(0.0, hopSec)) if augment else 0.0
-    for b in range(nB):
-        if augment and (b % 4 == 0) and rng.random() < 0.35:
-            barDrift = float(rng.normal(0.0, 0.032))
-        spb = beatDurs[b]
-        phi0 = tCursor % hopSec
-        tCursor += spb
-        orig = attSlice[b]
-        if not orig:
-            augAtt.append([])
-            continue
-        cur: list[float] = []
-        for f in orig:
-            if dropRate > 0.0 and len(orig) >= 3 and rng.random() < dropRate:
-                continue
-            t = (f + barDrift) * spb
-            if jitterSec > 0.0:
-                t += float(rng.normal(0.0, jitterSec))
-            if hopQuant:
-                t = round((t + phi0) / hopSec) * hopSec - phi0
-            cur.append(float(np.clip(t / spb, 0.0, 0.995)))
-        if not cur:
-            cur = [orig[0]]
-        if binSpillProb > 0.0 and labSlice[b] == 0 and len(cur) >= 2 and rng.random() < binSpillProb:
-            _injectBinarySpuriousAttacks(cur, spb, hopSec, hopQuant, phi0, rng)
-        cur.sort()
-        dedup: list[float] = [cur[0]]
-        for x in cur[1:]:
-            if x - dedup[-1] > 0.025:
-                dedup.append(x)
-        augAtt.append(dedup)
-        valid[b] = 1.0
-    feats = extractBeatGridFeatures(augAtt, beatDurs, baseSpb)
-    return feats, np.array(labSlice, dtype=np.int64), valid
 
 
 def _augmentBeatNoteEvents(
@@ -409,21 +323,6 @@ def _augmentBeatNoteEvents(
     return feats, np.array(labSlice, dtype=np.int64), valid
 
 
-class DilatedTcnBlock(nn.Module):
-    def __init__(self, hid: int, dilation: int, dropout: float = 0.08) -> None:
-        super().__init__()
-        self.dw = nn.Conv1d(hid, hid, kernel_size=3, padding=dilation, dilation=dilation, groups=hid)
-        self.bn1 = nn.BatchNorm1d(hid)
-        self.pw = nn.Conv1d(hid, hid, kernel_size=1)
-        self.bn2 = nn.BatchNorm1d(hid)
-        self.drop = nn.Dropout(dropout)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        z = torch.relu(self.bn1(self.dw(x)))
-        z = self.drop(self.bn2(self.pw(z)))
-        return x + z
-
-
 class GridSubdivTcnModel(nn.Module):
     def __init__(self, inCh: int = GRID_PRIOR_FEATURE_DIM, hid: int = 48, dilations: tuple[int, ...] = GRID_PRIOR_DILATIONS) -> None:
         super().__init__()
@@ -439,52 +338,17 @@ class GridSubdivTcnModel(nn.Module):
         return self.head(h.transpose(1, 2))
 
 
-def _foldBnLinear(lin: nn.Linear, bn: nn.BatchNorm1d) -> tuple[np.ndarray, np.ndarray]:
-    s = bn.weight / torch.sqrt(bn.running_var + bn.eps)
-    w = (lin.weight * s[:, None]).detach().cpu().numpy().astype(np.float32)
-    b = ((lin.bias - bn.running_mean) * s + bn.bias).detach().cpu().numpy().astype(np.float32)
-    return np.ascontiguousarray(w), np.ascontiguousarray(b)
-
-
-def _foldBnConv(conv: nn.Conv1d, bn: nn.BatchNorm1d) -> tuple[np.ndarray, np.ndarray]:
-    s = bn.weight / torch.sqrt(bn.running_var + bn.eps)
-    w = (conv.weight * s[:, None, None]).detach().cpu().numpy().astype(np.float32)
-    b = ((conv.bias - bn.running_mean) * s + bn.bias).detach().cpu().numpy().astype(np.float32)
-    return np.ascontiguousarray(w), np.ascontiguousarray(b)
-
-
 def exportFoldedGridTcn(model: GridSubdivTcnModel) -> dict[str, np.ndarray]:
     model.eval()
     out: dict[str, np.ndarray] = {}
-    out["stem.weight"], out["stem.bias"] = _foldBnLinear(model.stem, model.stemBn)
+    out["stem.weight"], out["stem.bias"] = foldBnLinearNumpy(model.stem, model.stemBn)
     for idx, blk in enumerate(model.blocks):
         assert isinstance(blk, DilatedTcnBlock)
-        out[f"blocks.{idx}.dw.weight"], out[f"blocks.{idx}.dw.bias"] = _foldBnConv(blk.dw, blk.bn1)
-        out[f"blocks.{idx}.pw.weight"], out[f"blocks.{idx}.pw.bias"] = _foldBnConv(blk.pw, blk.bn2)
+        out[f"blocks.{idx}.dw.weight"], out[f"blocks.{idx}.dw.bias"] = foldBnConvNumpy(blk.dw, blk.bn1)
+        out[f"blocks.{idx}.pw.weight"], out[f"blocks.{idx}.pw.bias"] = foldBnConvNumpy(blk.pw, blk.bn2)
     out["head.weight"] = np.ascontiguousarray(model.head.weight.detach().cpu().numpy().astype(np.float32))
     out["head.bias"] = np.ascontiguousarray(model.head.bias.detach().cpu().numpy().astype(np.float32))
     return out
-
-
-def _calibrateTempAndPriorBias(logits: np.ndarray, targets: np.ndarray) -> tuple[float, np.ndarray]:
-    """Fit exact unweighted Bayes-prior temperature + 4-class logit bias `(logits + bias) / T`."""
-    logT = torch.zeros(1, requires_grad=True, dtype=torch.float64)
-    bias = torch.zeros(4, requires_grad=True, dtype=torch.float64)
-    lT = torch.from_numpy(logits.astype(np.float64))
-    yT = torch.from_numpy(targets.astype(np.int64))
-    ce = nn.CrossEntropyLoss()
-    opt = torch.optim.LBFGS([logT, bias], lr=0.25, max_iter=60)
-
-    def _closure() -> torch.Tensor:
-        opt.zero_grad()
-        loss = ce((lT + bias) / torch.exp(logT).clamp(0.25, 4.0), yT)
-        loss.backward()
-        return loss
-
-    opt.step(_closure)
-    bCentered = bias.detach().numpy()
-    bCentered = bCentered - float(np.mean(bCentered))
-    return round(float(torch.exp(logT).clamp(0.25, 4.0).item()), 4), bCentered.astype(np.float32)
 
 
 @torch.no_grad()
@@ -493,7 +357,8 @@ def _evalGridChunks(
     valChunks: list[tuple[np.ndarray, np.ndarray, np.ndarray]],
 ) -> tuple[np.ndarray, np.ndarray]:
     model.eval()
-    logList, tgtList = [], []
+    logList: list[np.ndarray] = []
+    tgtList: list[np.ndarray] = []
     for f, y, v in valChunks:
         logits = model(torch.from_numpy(f[None, :, :]))[0].numpy()
         mask = v > 0.5
@@ -503,15 +368,7 @@ def _evalGridChunks(
     return np.vstack(logList), np.concatenate(tgtList)
 
 
-def _formatPerClassF1(preds: np.ndarray, tgts: np.ndarray) -> str:
-    parts: list[str] = []
-    for c, name in enumerate(("1/16", "1/12", "1/24", "1/32")):
-        tp = int(np.sum((preds == c) & (tgts == c)))
-        fp = int(np.sum((preds == c) & (tgts != c)))
-        fn = int(np.sum((preds != c) & (tgts == c)))
-        f1 = (2.0 * tp) / max(1, 2 * tp + fp + fn)
-        parts.append(f"{name}={f1:.3f}")
-    return " ".join(parts)
+_GRID_CLASS_NAMES: tuple[str, ...] = ("1/16", "1/12", "1/24", "1/32")
 
 
 def _sliceNoteIndexBounds(
@@ -569,7 +426,10 @@ def main() -> None:
     model = GridSubdivTcnModel(inCh=GRID_PRIOR_FEATURE_DIM, hid=48, dilations=GRID_PRIOR_DILATIONS)
     nParams = sum(p.numel() for p in model.parameters())
     opt = torch.optim.AdamW(model.parameters(), lr=3.5e-3, weight_decay=1e-4)
-    nEpochs, stepsPerEpoch, batchSize, chunkLen = 22, 65, 24, 128
+    nEpochs = 22
+    stepsPerEpoch = 65
+    batchSize = 24
+    chunkLen = 128
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=nEpochs, eta_min=1e-4)
     ceRaw = nn.CrossEntropyLoss(weight=torch.tensor(clsW, dtype=torch.float32), reduction="none")
     logClsW = np.log(clsW).astype(np.float32)
@@ -591,7 +451,9 @@ def main() -> None:
                 subNotes = _sliceNoteIndexBounds(notes, trainNoteQs[int(sIdx)], s0, s1)
                 f, y, v = _augmentBeatNoteEvents(subNotes, lab[s0:s1], bpm, rng, augment=True, startBeat=s0)
                 k = min(chunkLen, len(f))
-                xs[bi, :k], ys[bi, :k], vm[bi, :k] = f[:k], y[:k], v[:k]
+                xs[bi, :k] = f[:k]
+                ys[bi, :k] = y[:k]
+                vm[bi, :k] = v[:k]
             opt.zero_grad(set_to_none=True)
             logits = model(torch.from_numpy(xs))
             vmT = torch.from_numpy(vm).reshape(-1)
@@ -612,14 +474,14 @@ def main() -> None:
         if ep in (1, 8, 15, nEpochs):
             print(
                 f"  ep {ep:2d}/{nEpochs} | val_ce={valCe:.4f} | val_acc={valAcc*100:.2f}% | "
-                f"{_formatPerClassF1(np.argmax(vBayes, axis=1), vTgt)} | {time.perf_counter()-t0:.1f}s",
+                f"{formatPerClassF1(np.argmax(vBayes, axis=1), vTgt, _GRID_CLASS_NAMES)} | {time.perf_counter()-t0:.1f}s",
                 flush=True,
             )
 
     assert bestState is not None
     model.load_state_dict(bestState)
     vLog, vTgt = _evalGridChunks(model, valChunks)
-    temp, priorBias = _calibrateTempAndPriorBias(vLog, vTgt)
+    temp, priorBias = calibrateMulticlassTempAndBias(vLog, vTgt, numClasses=4)
     with torch.no_grad():
         model.head.bias.add_(torch.from_numpy(priorBias).to(model.head.bias.dtype))
     vCal = (vLog + priorBias[None, :]) / temp
@@ -628,16 +490,19 @@ def main() -> None:
     print(
         f"[GridSubdiv TCN v3 Calib] T={temp} priorBias={np.round(priorBias, 3).tolist()} | "
         f"val_ce={bestLoss:.4f}->{valCeCal:.4f} | val_acc={valAccCal*100:.2f}% | "
-        f"{_formatPerClassF1(np.argmax(vCal, axis=1), vTgt)}",
+        f"{formatPerClassF1(np.argmax(vCal, axis=1), vTgt, _GRID_CLASS_NAMES)}",
         flush=True,
     )
 
     outPath = DEFAULT_GRID_PRIOR_MODEL_PATH
     outPath.parent.mkdir(parents=True, exist_ok=True)
     payload = exportFoldedGridTcn(model)
+    valCounts = np.bincount(vTgt, minlength=4).astype(np.float64)
+    logPriors = np.log(np.clip(valCounts / max(1.0, float(valCounts.sum())), 1e-4, 1.0)).astype(np.float32)
     payload["meta_dilations"] = np.asarray(GRID_PRIOR_DILATIONS, dtype=np.int32)
     payload["meta_temperature"] = np.asarray([temp], dtype=np.float32)
     payload["meta_default_lambda"] = np.asarray([0.0240], dtype=np.float32)
+    payload["meta_log_class_priors"] = logPriors
     payload["meta_val_acc"] = np.asarray([valAccCal], dtype=np.float32)
     payload["meta_params"] = np.asarray([nParams], dtype=np.int32)
     payload["meta_version"] = np.asarray([3], dtype=np.int32)

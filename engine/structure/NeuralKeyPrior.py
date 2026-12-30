@@ -6,15 +6,25 @@ import math
 from pathlib import Path
 
 import numpy as np
-from safetensors import safe_open
 
 from engine.Config import DATA_DIR
+from engine.spectral.DilatedTcn import (
+    TcnBlockWeights,
+    cacheKeyForPath,
+    forwardTcnHidden,
+    loadTcnBlocks,
+    parseDilationsMeta,
+    parsePositiveMeta,
+    readTcnArtifact,
+    requireTcnTensor,
+)
 
 DEFAULT_KEY_PRIOR_MODEL_PATH: Path = DATA_DIR / "models" / "edge_heads" / "key_mod_tcn_v1.safetensors"
 KEY_PRIOR_FEATURE_DIM: int = 52
 KEY_PRIOR_DILATIONS: tuple[int, ...] = (1, 2, 4, 8, 16)
 KEY_PRIOR_NUM_STATES: int = 24
 _LOG12: float = math.log(12.0)
+
 _TEMPERLEY_MAJOR = np.array(
     [5.0, 2.0, 3.5, 2.0, 4.5, 4.0, 2.0, 4.5, 2.0, 3.5, 1.5, 4.0],
     dtype=np.float64,
@@ -33,7 +43,10 @@ _LEGACY_KS1982_MINOR = np.array(
 )
 
 
-def _buildKsTemplateMatrixT(majProf: np.ndarray = _TEMPERLEY_MAJOR, minProf: np.ndarray = _TEMPERLEY_MINOR) -> np.ndarray:
+def _buildKsTemplateMatrixT(
+    majProf: np.ndarray = _TEMPERLEY_MAJOR,
+    minProf: np.ndarray = _TEMPERLEY_MINOR,
+) -> np.ndarray:
     rows: list[np.ndarray] = []
     for base in (majProf, minProf):
         for pc in range(12):
@@ -48,21 +61,10 @@ _LEGACY_KS_TEMPLATES_24_T: np.ndarray = _buildKsTemplateMatrixT(_LEGACY_KS1982_M
 
 
 @dataclass(frozen=True, slots=True)
-class KeyTcnBlockWeights:
-    dilation: int
-    dwW0: np.ndarray
-    dwW1: np.ndarray
-    dwW2: np.ndarray
-    dwBias: np.ndarray
-    pwWeightT: np.ndarray
-    pwBias: np.ndarray
-
-
-@dataclass(frozen=True, slots=True)
 class DilatedTcnKeyWeights:
     stemWeightT: np.ndarray
     stemBias: np.ndarray
-    blocks: tuple[KeyTcnBlockWeights, ...]
+    blocks: tuple[TcnBlockWeights, ...]
     keyHeadWeightT: np.ndarray
     keyHeadBias: np.ndarray
     modHeadWeightT: np.ndarray
@@ -130,97 +132,33 @@ def extractBarKeyFeatures(
     return feats
 
 
-def _forwardKeyTcn(feats: np.ndarray, w: DilatedTcnKeyWeights) -> tuple[np.ndarray, np.ndarray]:
-    n = int(feats.shape[0])
-    zero = np.float32(0.0)
-    h = feats @ w.stemWeightT
-    h += w.stemBias
-    np.maximum(h, zero, out=h)
-    z = np.empty_like(h)
-    tmp = np.empty_like(h)
-    for blk in w.blocks:
-        np.multiply(h, blk.dwW1, out=z)
-        z += blk.dwBias
-        d = blk.dilation
-        if d < n:
-            np.multiply(h[:-d], blk.dwW0, out=tmp[:-d])
-            z[d:] += tmp[:-d]
-            np.multiply(h[d:], blk.dwW2, out=tmp[:-d])
-            z[:-d] += tmp[:-d]
-        np.maximum(z, zero, out=z)
-        np.matmul(z, blk.pwWeightT, out=tmp)
-        tmp += blk.pwBias
-        h += tmp
-    keyLogits = (h @ w.keyHeadWeightT + w.keyHeadBias).astype(np.float64)
-    modLogits = (h @ w.modHeadWeightT + w.modHeadBias).reshape(-1).astype(np.float64)
-    return keyLogits, modLogits
-
-
-def _requireTensor(reader: safe_open, key: str, expectedNdim: int) -> np.ndarray:
-    arr = np.asarray(reader.get_tensor(key), dtype=np.float32)
-    if arr.ndim != expectedNdim or not bool(np.all(np.isfinite(arr))):
-        raise ValueError(f"Invalid KeyTCN tensor '{key}': shape={arr.shape}, expected ndim={expectedNdim}")
-    return arr
-
-
-def _parsePosMeta(meta: dict[str, str], key: str, defaultVal: str, minVal: float) -> float:
-    val = float(meta.get(key, defaultVal))
-    if not (math.isfinite(val) and val >= minVal):
-        raise ValueError(f"Invalid KeyTCN metadata '{key}': {val!r}")
-    return val
-
-
-def _loadKeyBlocks(reader: safe_open, dilations: tuple[int, ...]) -> tuple[KeyTcnBlockWeights, ...]:
-    blocks: list[KeyTcnBlockWeights] = []
-    for idx, dil in enumerate(dilations):
-        dwW = _requireTensor(reader, f"blocks.{idx}.dw.weight", 3)[:, 0, :]
-        dwB = _requireTensor(reader, f"blocks.{idx}.dw.bias", 1)
-        pwW = _requireTensor(reader, f"blocks.{idx}.pw.weight", 3)[:, :, 0]
-        pwB = _requireTensor(reader, f"blocks.{idx}.pw.bias", 1)
-        blocks.append(
-            KeyTcnBlockWeights(
-                dilation=dil,
-                dwW0=np.ascontiguousarray(dwW[:, 0]),
-                dwW1=np.ascontiguousarray(dwW[:, 1]),
-                dwW2=np.ascontiguousarray(dwW[:, 2]),
-                dwBias=np.ascontiguousarray(dwB),
-                pwWeightT=np.ascontiguousarray(pwW.T),
-                pwBias=np.ascontiguousarray(pwB),
-            )
-        )
-    return tuple(blocks)
-
-
 def loadNeuralKeyPrior(modelPath: Path | None = None) -> DilatedTcnKeyWeights | None:
     """Load cached folded-BN Key/Modulation TCN weights; return None if absent, fail loud on corruption."""
     path = Path(modelPath) if modelPath is not None else DEFAULT_KEY_PRIOR_MODEL_PATH
     if not path.is_file():
         return None
-    st = path.stat()
-    cacheKey = (str(path.resolve()), int(st.st_mtime_ns), int(st.st_size))
+    cacheKey = cacheKeyForPath(path)
     cached = _KEY_WEIGHT_CACHE.get(cacheKey)
     if cached is not None:
         return cached
-    with safe_open(str(path), framework="numpy") as reader:
-        meta = reader.metadata() or {}
-        dilRaw = meta.get("dilations", ",".join(str(d) for d in KEY_PRIOR_DILATIONS))
-        dilations = tuple(int(tok.strip()) for tok in dilRaw.split(",") if tok.strip())
-        keyTemp = _parsePosMeta(meta, "key_temperature", "1.0", 0.05)
-        modTemp = _parsePosMeta(meta, "mod_temperature", "1.0", 0.05)
-        locLam = _parsePosMeta(meta, "default_local_lambda", "0.35", 0.0)
-        globLam = _parsePosMeta(meta, "default_global_lambda", "0.28", 0.0)
-        profVer = str(meta.get("profile_version", "ks1982")).strip() or "ks1982"
-        stemW = _requireTensor(reader, "stem.weight", 2)
-        stemB = _requireTensor(reader, "stem.bias", 1)
-        if stemW.shape[1] != KEY_PRIOR_FEATURE_DIM:
-            raise ValueError(f"Expected {KEY_PRIOR_FEATURE_DIM} key features, got {stemW.shape[1]}")
-        blocks = _loadKeyBlocks(reader, dilations)
-        kW = _requireTensor(reader, "key_head.weight", 2)
-        kB = _requireTensor(reader, "key_head.bias", 1)
-        mW = _requireTensor(reader, "mod_head.weight", 2)
-        mB = _requireTensor(reader, "mod_head.bias", 1)
-        if kW.shape[0] != KEY_PRIOR_NUM_STATES or mW.shape[0] != 1:
-            raise ValueError(f"Invalid KeyTCN head shapes: key={kW.shape}, mod={mW.shape}")
+    tensors, meta = readTcnArtifact(path)
+    dilations = parseDilationsMeta(meta, KEY_PRIOR_DILATIONS)
+    keyTemp = parsePositiveMeta(meta, "key_temperature", "1.0", 0.05)
+    modTemp = parsePositiveMeta(meta, "mod_temperature", "1.0", 0.05)
+    locLam = parsePositiveMeta(meta, "default_local_lambda", "0.35", 0.0)
+    globLam = parsePositiveMeta(meta, "default_global_lambda", "0.28", 0.0)
+    profVer = str(meta.get("profile_version", "ks1982")).strip() or "ks1982"
+    stemW = requireTcnTensor(tensors, "stem.weight", 2)
+    stemB = requireTcnTensor(tensors, "stem.bias", 1)
+    if stemW.shape[1] != KEY_PRIOR_FEATURE_DIM:
+        raise ValueError(f"Expected {KEY_PRIOR_FEATURE_DIM} key features, got {stemW.shape[1]}")
+    blocks = loadTcnBlocks(tensors, dilations)
+    kW = requireTcnTensor(tensors, "key_head.weight", 2)
+    kB = requireTcnTensor(tensors, "key_head.bias", 1)
+    mW = requireTcnTensor(tensors, "mod_head.weight", 2)
+    mB = requireTcnTensor(tensors, "mod_head.bias", 1)
+    if kW.shape[0] != KEY_PRIOR_NUM_STATES or mW.shape[0] != 1:
+        raise ValueError(f"Invalid KeyTCN head shapes: key={kW.shape}, mod={mW.shape}")
     loaded = DilatedTcnKeyWeights(
         stemWeightT=np.ascontiguousarray(stemW.T),
         stemBias=np.ascontiguousarray(stemB),
@@ -258,7 +196,9 @@ def predictBarKeyPosteriors(
             w.defaultLocalLambda,
             w.defaultGlobalLambda,
         )
-    kLogits, mLogits = _forwardKeyTcn(feats, w)
+    h = forwardTcnHidden(feats, w.stemWeightT, w.stemBias, w.blocks)
+    kLogits = (h @ w.keyHeadWeightT + w.keyHeadBias).astype(np.float64)
+    mLogits = (h @ w.modHeadWeightT + w.modHeadBias).reshape(-1).astype(np.float64)
     kScaled = np.clip(kLogits / w.keyTemperature, -40.0, 40.0)
     kShift = kScaled - np.max(kScaled, axis=1, keepdims=True)
     kExp = np.exp(kShift)
@@ -274,7 +214,6 @@ __all__ = [
     "KEY_PRIOR_DILATIONS",
     "KEY_PRIOR_FEATURE_DIM",
     "KEY_PRIOR_NUM_STATES",
-    "KeyTcnBlockWeights",
     "extractBarKeyFeatures",
     "loadNeuralKeyPrior",
     "predictBarKeyPosteriors",

@@ -21,7 +21,6 @@ from engine.conductor.RhythmQuantizer import (
     selectOptimalBeatGridsDp,
     splitSlotAcrossBarlines,
 )
-from engine.conductor.RTree2D import Rect2D, RTree2D, SpatialNoteItem, buildInstrumentRankMap
 
 __all__ = [
     "BarlineSegment",
@@ -33,10 +32,6 @@ __all__ = [
     "GlobalControllerReport",
     "GridName",
     "InstrumentArchetype",
-    "Rect2D",
-    "RTree2D",
-    "SpatialNoteItem",
-    "buildInstrumentRankMap",
     "classifyInstrumentArchetype",
     "computeMeasureBeams",
     "meterBeatGroupsDivs",

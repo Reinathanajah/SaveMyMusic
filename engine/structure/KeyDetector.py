@@ -1,17 +1,12 @@
 from __future__ import annotations
 
-import logging
 import math
 from typing import Literal, Sequence
 
-import librosa
 import numpy as np
 
 from engine.Schema import NoteEvent
-from engine.structure.MeterTempo import _prepareMonoFloatAudio
 from engine.structure.NeuralKeyPrior import predictBarKeyPosteriors
-
-_LOGGER = logging.getLogger(__name__)
 
 # Temperley / Krumhansl-Schmuckler balanced major & minor key pitch-class profiles (C=0 .. B=11)
 # (Temperley 1999 classical-repertoire profiles reduce the fifth-degree minor bias of raw KS profiles)
@@ -111,12 +106,6 @@ _BASS_INSTRUMENT_IDS = frozenset(
 )
 
 
-def _validatePositiveInt(val: int, name: str) -> int:
-    if isinstance(val, bool) or not isinstance(val, (int, np.integer)) or int(val) <= 0:
-        raise ValueError(f"{name} must be a positive int, got {val!r}")
-    return int(val)
-
-
 def _noteKeyWeight(n: NoteEvent) -> tuple[float, float]:
     rawD = float(n.rawDurationSec) if n.rawDurationSec is not None else float(n.durationSec)
     rawV = int(n.rawVelocity) if n.rawVelocity is not None else int(n.velocity)
@@ -193,8 +182,7 @@ def detectKeyFromNotes(
     realNotes = [
         n
         for n in notes
-        if not getattr(n, "isAdvisoryRedNote", False)
-        and n.midiPitch >= 0
+        if n.midiPitch >= 0
         and math.isfinite(n.onsetSec)
         and math.isfinite(n.offsetSec)
     ]
@@ -213,76 +201,6 @@ def detectKeyFromNotes(
     cadencePcs = _extractFinalCadencePcs(realNotes)
     neuralBonus = _computeGlobalNeuralKeyBonus(realNotes)
     return _scorePitchClassProfile(profile, bassProfile=bassProfile, cadencePcs=cadencePcs, neuralStateBonus=neuralBonus)
-
-
-def _extractBassKeyFeatures(
-    mono: np.ndarray,
-    srInt: int,
-    hopInt: int,
-) -> tuple[np.ndarray | None, list[int]]:
-    if len(mono) < max(4096, hopInt * 4):
-        return None, []
-    try:
-        cqtBass = np.abs(
-            librosa.cqt(
-                y=mono,
-                sr=srInt,
-                hop_length=hopInt,
-                fmin=float(librosa.midi_to_hz(24)),
-                n_bins=36,
-                bins_per_octave=12,
-            )
-        )
-        bassChroma = np.sum(cqtBass.reshape(3, 12, -1), axis=0)
-        bassE = np.sum(bassChroma, axis=0)
-        maxBassE = float(np.max(bassE)) if bassE.size else 0.0
-        if maxBassE <= 1e-9:
-            return None, []
-        activeBass = bassChroma[:, bassE > max(1e-7, 0.05 * maxBassE)]
-        if activeBass.shape[1] == 0:
-            return None, []
-        bassProf = np.mean(activeBass, axis=1).astype(np.float64)
-        nTail = max(4, int(round(3.0 * srInt / hopInt)))
-        tailBass = np.mean(activeBass[:, -min(activeBass.shape[1], nTail) :], axis=1)
-        cadPcs = [int(np.argmax(tailBass))] if float(np.max(tailBass)) > 1e-6 else []
-        return bassProf, cadPcs
-    except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
-        _LOGGER.warning("Bass chromagram extraction failed (%s); falling back to full-band key profile", exc)
-        return None, []
-
-
-def detectKey(
-    audio: np.ndarray,
-    sampleRate: int,
-    hopLength: int = 512,
-) -> tuple[str, Literal["major", "minor"], int, float]:
-    """
-    Estimate musical key via energy-weighted overtone-debiased CQT chromagram + low-register bass anchor.
-    Uses `norm=None` with active-frame energy gating so silent/hiss frames cannot poison the key profile.
-    """
-    srInt = _validatePositiveInt(sampleRate, "sampleRate")
-    hopInt = _validatePositiveInt(hopLength, "hopLength")
-    mono = _prepareMonoFloatAudio(audio)
-    if len(mono) < max(2048, int(round(0.25 * srInt))) or float(np.max(np.abs(mono))) < 1e-6:
-        return "C", "major", 0, 0.0
-
-    chroma = librosa.feature.chroma_cqt(y=mono, sr=srInt, hop_length=hopInt, norm=None)
-    frameE = np.sum(chroma, axis=0)
-    maxE = float(np.max(frameE)) if frameE.size else 0.0
-    if maxE <= 1e-9:
-        return "C", "major", 0, 0.0
-    activeMask = frameE > max(1e-7, 0.05 * maxE)
-    rawProf = np.mean(chroma[:, activeMask], axis=1).astype(np.float64)
-    if float(np.sum(rawProf)) < 1e-9:
-        return "C", "major", 0, 0.0
-
-    # Gentle 3rd-harmonic (+7 semitone = perfect fifth) overtone bleed subtraction
-    debiased = np.maximum(0.0, rawProf - 0.12 * np.roll(rawProf, 7))
-    if float(np.sum(debiased)) < 1e-9:
-        debiased = rawProf
-
-    bassProf, cadPcs = _extractBassKeyFeatures(mono, srInt, hopInt)
-    return _scorePitchClassProfile(debiased, bassProfile=bassProf, cadencePcs=cadPcs)
 
 
 def _buildBarChromaAndBass(
@@ -304,7 +222,7 @@ def _buildBarChromaAndBass(
     barChroma = np.zeros((nBars, 12), dtype=np.float64)
     barBass = np.zeros((nBars, 12), dtype=np.float64)
     for n in notes:
-        if getattr(n, "isAdvisoryRedNote", False) or n.midiPitch < 0 or not math.isfinite(n.onsetSec):
+        if n.midiPitch < 0 or not math.isfinite(n.onsetSec):
             continue
         bp = mapTimeToFractionalBeat(n.onsetSec, bts, tempoBpm) if useDyn else max(0.0, n.onsetSec / spb)
         if not math.isfinite(bp):

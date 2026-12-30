@@ -1,46 +1,25 @@
+"""Direction map planning for wedges, pedals, expressions, and beat/barline-snapped 8va/8vb spans."""
 from __future__ import annotations
 
 import math
+import xml.etree.ElementTree as ET
 
-from engine.export.OctaveShiftPlanner import (  # noqa: F401
-    _collectRawOctaveSpans,
-    _mergeSameTypeOctaveSpans,
-    _resolveMutuallyExclusiveOctaveSpans,
-    _spanHasSafeBucketPitches,
-    planOctaveShiftMap,
-)
-from engine.export.WedgeDirectionPlanner import (  # noqa: F401
-    _selectNonOverlappingWedges,
-    planWedgeMaps,
-)
-from engine.Schema import CandidateNoteGraph, InstrumentationPreset
+from engine.export.NoteXMLBuilder import _appendOctaveShiftDirection, _appendWedgeDirection
+from engine.Schema import CandidateNoteGraph, InstrumentationPreset, OctaveShiftEvent
 from engine.structure.BarGridSSOT import beatsPerBarForMeter, resolveBeatStepForMeter
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
 _DOWNBEAT_ANTICIPATION_BEATS: float = 0.045
 _MIN_TEMPO_BPM: float = 20.0
-_BAROQUE_DNA_KEYS: tuple[str, ...] = ("bach", "baroque", "handel", "scarlatti", "vivaldi")
-_ROMANTIC_DNA_KEYS: tuple[str, ...] = ("chopin", "liszt", "mahler", "romantic", "romantic_lyric", "romantic_virtuoso", "late_romantic")
-
-
-def _resolvePedalStyleWeights(softDnaSummary: object | None) -> tuple[float, float]:
-    if softDnaSummary is None:
-        return 0.0, 0.0
-    alphaBar = float(getattr(softDnaSummary, "alphaBar", 0.0) or 0.0)
-    if alphaBar < 0.15:
-        return 0.0, 0.0
-    aff = getattr(softDnaSummary, "styleAffinities", None) or {}
-    gEff = min(1.0, alphaBar)
-    bW = gEff * min(1.0, sum(float(aff.get(k, 0.0)) for k in _BAROQUE_DNA_KEYS))
-    rW = gEff * min(1.0, sum(float(aff.get(k, 0.0)) for k in _ROMANTIC_DNA_KEYS))
-    return bW, rW
+_EXTREME_8VA_TRIGGER_MIDI: int = 95
+_SUPER_EXTREME_8VA_MIDI: int = 96
+_EXTREME_8VB_TRIGGER_MIDI: int = 27
 
 _PLAYING_TECHNIQUES: frozenset[str] = frozenset({
     "pizz.", "pizz", "arco", "con sord.", "con sord", "senza sord.", "senza sord",
     "con sordino", "senza sordino", "sul pont.", "sul pont", "sul tasto", "col legno",
     "div.", "divisi", "unis.", "a 2", "solo", "tutti", "open", "stopped", "mute", "harm.", "trem.",
 })
-
 _DYNAMIC_TEXT_MARKERS: frozenset[str] = frozenset({
     "cresc.", "dim.", "crescendo", "diminuendo", "poco a poco cresc.", "poco a poco dim.",
     "perdendosi", "mancando", "morendo", "smorzando", "subito p", "subito f", "subito pp", "subito ff",
@@ -48,24 +27,16 @@ _DYNAMIC_TEXT_MARKERS: frozenset[str] = frozenset({
 
 
 def _validatePositiveGrid(divisions: int, measureDivs: int = 1, totalMeasures: int = 1) -> None:
-    if isinstance(divisions, bool) or int(divisions) <= 0:
-        raise ValueError(f"divisions must be positive, got {divisions!r}")
-    if isinstance(measureDivs, bool) or int(measureDivs) <= 0:
-        raise ValueError(f"measureDivs must be positive, got {measureDivs!r}")
-    if isinstance(totalMeasures, bool) or int(totalMeasures) <= 0:
-        raise ValueError(f"totalMeasures must be positive, got {totalMeasures!r}")
-
-
-def _finiteSpanDivs(
-    startSec: float, endSec: float, graph: CandidateNoteGraph, divisions: int, maxTotal: int
-) -> tuple[int, int] | None:
-    if not (math.isfinite(startSec) and math.isfinite(endSec)) or endSec <= startSec:
-        return None
-    rawS = _timeToAbsDiv(startSec, graph, divisions)
-    rawE = _timeToAbsDiv(endSec, graph, divisions)
-    if rawS >= maxTotal or rawE <= 0:
-        return None
-    return max(0, rawS), min(maxTotal, rawE)
+    invalid = (
+        isinstance(divisions, bool)
+        or int(divisions) <= 0
+        or isinstance(measureDivs, bool)
+        or int(measureDivs) <= 0
+        or isinstance(totalMeasures, bool)
+        or int(totalMeasures) <= 0
+    )
+    if invalid:
+        raise ValueError(f"Grid sizes must be positive, got ({divisions!r}, {measureDivs!r}, {totalMeasures!r})")
 
 
 def _timeToAbsDiv(timeSec: float, graph: CandidateNoteGraph, divisions: int) -> int:
@@ -77,7 +48,17 @@ def _timeToAbsDiv(timeSec: float, graph: CandidateNoteGraph, divisions: int) -> 
     if len(graph.beatTimesSec) >= 2:
         b = mapTimeToFractionalBeat(tSec, graph.beatTimesSec, graph.tempoBpm)
         meterBpb = beatsPerBarForMeter(graph.timeSigNum, graph.timeSigDen)
-        beatStep = max(0.25, resolveBeatStepForMeter(graph.timeSigNum, graph.timeSigDen, graph.beatTimesSec, spb, None, downbeatBeatIndices=graph.downbeatBeatIndices or None))
+        beatStep = max(
+            0.25,
+            resolveBeatStepForMeter(
+                graph.timeSigNum,
+                graph.timeSigDen,
+                graph.beatTimesSec,
+                spb,
+                None,
+                downbeatBeatIndices=graph.downbeatBeatIndices or None,
+            ),
+        )
         b = b * (meterBpb / beatStep)
     else:
         leadIn = max(0.0, float(getattr(graph, "leadInSec", 0.0) or 0.0))
@@ -88,8 +69,23 @@ def _timeToAbsDiv(timeSec: float, graph: CandidateNoteGraph, divisions: int) -> 
     return max(0, int(round(b * divisions)))
 
 
+def _finiteSpanDivs(
+    startSec: float,
+    endSec: float,
+    graph: CandidateNoteGraph,
+    divisions: int,
+    maxTotal: int,
+) -> tuple[int, int] | None:
+    if not (math.isfinite(startSec) and math.isfinite(endSec)) or endSec <= startSec:
+        return None
+    rawS = _timeToAbsDiv(startSec, graph, divisions)
+    rawE = _timeToAbsDiv(endSec, graph, divisions)
+    if rawS >= maxTotal or rawE <= 0:
+        return None
+    return max(0, rawS), min(maxTotal, rawE)
+
+
 def _snapToBeatOrBarline(posDiv: int, divisions: int, measureDivs: int, tol: int = 4) -> int:
-    """Snap a division offset to the nearest barline or measure-relative beat boundary within `tol` divs."""
     _validatePositiveGrid(divisions, measureDivs)
     if posDiv <= 0:
         return 0
@@ -113,21 +109,35 @@ def _buildWedgeMaps(
     measureDivs: int,
     totalMeasures: int,
     divisions: int,
-    editorialUrtext: bool = False,
-    buckets: dict | None = None,
-    transientDynMap: dict[tuple[str, int], dict[int, str]] | None = None,
-    hiddenDynByMeasure: dict[int, dict[int, str]] | None = None,
-    hiddenDynByInstMeasure: dict[tuple[str, int], dict[int, str]] | None = None,
     cadenzaBars: set[int] | None = None,
-    exprWordsMap: dict[tuple[str, int], list[str]] | None = None,
 ) -> tuple[dict[tuple[str, int], dict[int, tuple[str, bool]]], dict[tuple[str, int], dict[int, bool]]]:
+    """Place clean non-overlapping hairpin wedges while preserving explicit `hidden` flags."""
     _validatePositiveGrid(divisions, measureDivs, totalMeasures)
-    return planWedgeMaps(
-        graph, validInstIds, measureDivs, totalMeasures, divisions, _finiteSpanDivs,
-        editorialUrtext=editorialUrtext, buckets=buckets, transientDynMap=transientDynMap,
-        hiddenDynByMeasure=hiddenDynByMeasure, hiddenDynByInstMeasure=hiddenDynByInstMeasure,
-        cadenzaBars=cadenzaBars, exprWordsMap=exprWordsMap,
-    )
+    starts: dict[tuple[str, int], dict[int, tuple[str, bool]]] = {}
+    stops: dict[tuple[str, int], dict[int, bool]] = {}
+    maxTotal = totalMeasures * measureDivs
+    cadSet = cadenzaBars or set()
+    byInst: dict[str, list[tuple[int, int, str, bool]]] = {}
+    for hp in graph.hairpins:
+        if hp.instrumentId not in validInstIds:
+            continue
+        span = _finiteSpanDivs(hp.startSec, hp.endSec, graph, divisions, maxTotal)
+        if span is None or (span[1] - span[0]) < divisions:
+            continue
+        byInst.setdefault(hp.instrumentId, []).append((span[0], span[1], hp.wedgeType, bool(hp.hidden)))
+    for iid, spans in byInst.items():
+        lastEnd = -1
+        for sAbs, eAbs, wType, isHid in sorted(spans):
+            if sAbs < lastEnd:
+                continue
+            sm = min(totalMeasures - 1, sAbs // measureDivs)
+            em = min(totalMeasures - 1, max(0, eAbs - 1) // measureDivs)
+            if any(m in cadSet for m in range(sm, em + 1)):
+                continue
+            starts.setdefault((iid, sm), {})[sAbs - sm * measureDivs] = (wType, isHid)
+            stops.setdefault((iid, em), {})[eAbs - em * measureDivs] = isHid
+            lastEnd = eAbs
+    return starts, stops
 
 
 def _resolvePedaledStaffIds(
@@ -147,147 +157,16 @@ def _resolvePedaledStaffIds(
     return tuple(lhIds) if lhIds else tuple(instIds)
 
 
-def _measureNoteOnsets(buckets: dict, mIdx: int, staffIds: tuple[str, ...]) -> list[int]:
-    pts = {
-        int(e[0])
-        for sid in staffIds
-        for v in (1, 2, 3, 4)
-        for e in buckets.get((sid, v, mIdx), ())
-        if not e[3]
-    }
-    return sorted(pts)
-
-
-def _snapUnaEofTick(
-    buckets: dict | None, measureDivs: int, totalMeasures: int, divisions: int, staffIds: tuple[str, ...],
-) -> tuple[int, int]:
-    lastM = totalMeasures - 1
-    if buckets is not None:
-        onsets = _measureNoteOnsets(buckets, lastM, staffIds)
-        if not onsets:
-            onsets = _measureNoteOnsets(buckets, lastM, tuple(sorted({str(k[0]) for k in buckets})))
-        if onsets:
-            return lastM, min(measureDivs - 1, onsets[-1])
-    return lastM, max(0, measureDivs - max(1, divisions))
-
-
-def _snapUnaTickToOnset(
-    absDiv: int,
-    buckets: dict | None,
-    measureDivs: int,
-    totalMeasures: int,
-    divisions: int,
-    staffIds: tuple[str, ...],
-) -> tuple[int, int]:
-    maxTotal = totalMeasures * measureDivs
-    clamped = max(0, min(maxTotal, int(absDiv)))
-    if clamped >= maxTotal:
-        return _snapUnaEofTick(buckets, measureDivs, totalMeasures, divisions, staffIds)
-    mIdx = min(totalMeasures - 1, clamped // measureDivs)
-    rel = clamped - mIdx * measureDivs
-    if rel >= measureDivs - max(1, divisions // 2) and (mIdx + 1) < totalMeasures:
-        return mIdx + 1, 0
-    if buckets is None:
-        return mIdx, rel
-    onsets = _measureNoteOnsets(buckets, mIdx, staffIds)
-    if not onsets:
-        allIds = tuple(sorted({str(k[0]) for k in buckets}))
-        onsets = _measureNoteOnsets(buckets, mIdx, allIds)
-    if onsets:
-        nearest = min(onsets, key=lambda p: (abs(p - rel), p))
-        if abs(nearest - rel) <= divisions:
-            return mIdx, nearest
-    return mIdx, (rel // max(1, divisions)) * max(1, divisions)
-
-
-def _dedupUnaCordaSpans(
-    unaSpans: list[tuple[int, int]],
-    measureDivs: int,
-    totalMeasures: int,
-    buckets: dict | None = None,
-    minDurDivs: int = 48,
-    minGapDivs: int = 48,
-    divisions: int = 24,
-    staffIds: tuple[str, ...] | None = None,
-) -> dict[int, dict[int, list[str]]]:
-    """Deduplicate CC67 `una corda`/`tre corde` spans, snap to note onsets & promote near-barline edges."""
-    _validatePositiveGrid(divisions, measureDivs, totalMeasures)
-    unaMap: dict[int, dict[int, list[str]]] = {}
-    if not unaSpans:
-        return unaMap
-    merged: list[tuple[int, int]] = []
-    for sQ, eQ in sorted(unaSpans):
-        if merged and sQ <= merged[-1][1] + minGapDivs:
-            merged[-1] = (merged[-1][0], max(merged[-1][1], eQ))
+def _dedupSustainSpans(sustainSpans: list[tuple[int, int]], minDur: int) -> list[tuple[int, int]]:
+    dedup: list[tuple[int, int]] = []
+    for sQ, eQ in sorted(sustainSpans):
+        if eQ < sQ + minDur:
+            continue
+        if dedup and sQ < dedup[-1][1] and (sQ - dedup[-1][0]) < minDur:
+            dedup[-1] = (dedup[-1][0], max(dedup[-1][1], eQ))
         else:
-            merged.append((sQ, eQ))
-    effMinDur = minDurDivs if totalMeasures >= 4 else min(minDurDivs, measureDivs // 2)
-    effStaffIds = staffIds if staffIds is not None else _resolvePedaledStaffIds(buckets)
-    for sQ, eQ in merged:
-        if (eQ - sQ) < effMinDur:
-            continue
-        sm, sd = _snapUnaTickToOnset(sQ, buckets, measureDivs, totalMeasures, divisions, effStaffIds)
-        em, ed = _snapUnaTickToOnset(eQ, buckets, measureDivs, totalMeasures, divisions, effStaffIds)
-        if ed == measureDivs and em + 1 < totalMeasures:
-            em, ed = em + 1, 0
-        if (em, ed) <= (sm, sd):
-            continue
-        unaMap.setdefault(sm, {}).setdefault(sd, []).append("una corda")
-        unaMap.setdefault(em, {}).setdefault(ed, []).append("tre corde")
-    return unaMap
-
-
-def _chainSustainPedalEvents(
-    dedup: list[tuple[int, int]],
-    pedalMap: dict[int, dict[int, list[str]]],
-    measureDivs: int,
-    totalMeasures: int,
-    minPedalDurDivs: int = 6,
-    chainGapDivs: int = 12,
-) -> None:
-    _validatePositiveGrid(1, measureDivs, totalMeasures)
-    if not dedup:
-        return
-    pedalOpen, prevEnd = False, -999
-    for sQ, eQ in dedup:
-        sQ = max(sQ, prevEnd)
-        if eQ < sQ + minPedalDurDivs:
-            continue
-        sm = min(totalMeasures - 1, sQ // measureDivs)
-        sd = sQ - sm * measureDivs
-        if pedalOpen and (sQ - prevEnd) <= chainGapDivs:
-            pedalMap.setdefault(sm, {}).setdefault(sd, []).append("change")
-        else:
-            if pedalOpen:
-                pm = min(totalMeasures - 1, max(0, prevEnd - 1) // measureDivs)
-                pedalMap.setdefault(pm, {}).setdefault(prevEnd - pm * measureDivs, []).append("stop")
-            pedalMap.setdefault(sm, {}).setdefault(sd, []).append("start")
-            pedalOpen = True
-        prevEnd = eQ
-    if pedalOpen:
-        pm = min(totalMeasures - 1, max(0, prevEnd - 1) // measureDivs)
-        pedalMap.setdefault(pm, {}).setdefault(prevEnd - pm * measureDivs, []).append("stop")
-
-
-def _pedaledMeasureBoundaries(
-    buckets: dict,
-    mIdx: int,
-    measureDivs: int,
-    staffIds: tuple[str, ...],
-) -> tuple[list[int], bool]:
-    evts = [
-        e
-        for sid in staffIds
-        for v in (1, 2, 3, 4)
-        for e in buckets.get((sid, v, mIdx), ())
-    ]
-    if not evts:
-        return [0, measureDivs], True
-    pts = {0, measureDivs}
-    for e in evts:
-        pts.add(max(0, min(measureDivs, int(e[0]))))
-        pts.add(max(0, min(measureDivs, int(e[1]))))
-    return sorted(pts), False
+            dedup.append((sQ, eQ))
+    return dedup
 
 
 def _snapSinglePedalDiv(
@@ -305,74 +184,15 @@ def _snapSinglePedalDiv(
         return maxTotal
     mIdx = min(totalMeasures - 1, absDiv // measureDivs)
     rel = absDiv - mIdx * measureDivs
-    pts, isEmpty = _pedaledMeasureBoundaries(buckets, mIdx, measureDivs, staffIds)
-    if isEmpty:
+    evts = [e for sid in staffIds for v in (1, 2, 3, 4) for e in buckets.get((sid, v, mIdx), ())]
+    if not evts:
         if isStart:
-            return (mIdx + 1) * measureDivs if (rel >= measureDivs // 2 and mIdx + 1 < totalMeasures) else (mIdx * measureDivs)
+            if rel >= measureDivs // 2 and mIdx + 1 < totalMeasures:
+                return (mIdx + 1) * measureDivs
+            return mIdx * measureDivs
         return (mIdx + 1) * measureDivs if rel > 0 else (mIdx * measureDivs)
-    nearest = min(pts, key=lambda p: (abs(p - rel), p))
-    return mIdx * measureDivs + nearest
-
-
-def _snapSustainSpansToBuckets(
-    sustainSpans: list[tuple[int, int]],
-    buckets: dict | None,
-    measureDivs: int,
-    totalMeasures: int,
-    minDur: int,
-    staffIds: tuple[str, ...],
-) -> list[tuple[int, int]]:
-    if buckets is None or not sustainSpans:
-        return sustainSpans
-    snapped: list[tuple[int, int]] = []
-    for sQ, eQ in sustainSpans:
-        ns = _snapSinglePedalDiv(sQ, buckets, measureDivs, totalMeasures, isStart=True, staffIds=staffIds)
-        ne = _snapSinglePedalDiv(eQ, buckets, measureDivs, totalMeasures, isStart=False, staffIds=staffIds)
-        if ne >= ns + minDur:
-            snapped.append((ns, ne))
-    return snapped
-
-
-def _dedupSustainSpans(sustainSpans: list[tuple[int, int]], minDur: int) -> list[tuple[int, int]]:
-    dedup: list[tuple[int, int]] = []
-    for sQ, eQ in sorted(sustainSpans, key=lambda x: (x[0], x[1])):
-        if eQ < sQ + minDur:
-            continue
-        if dedup and sQ < dedup[-1][1] and (sQ - dedup[-1][0]) < minDur:
-            dedup[-1] = (dedup[-1][0], max(dedup[-1][1], eQ))
-        else:
-            dedup.append((sQ, eQ))
-    return dedup
-
-
-def _dropIsolatedShortPedals(
-    dedup: list[tuple[int, int]], divisions: int, chainGap: int
-) -> list[tuple[int, int]]:
-    isoMinDur = int(round(divisions * 7 / 6))
-    return [
-        sp
-        for i, sp in enumerate(dedup)
-        if not (
-            (sp[1] - sp[0]) < isoMinDur
-            and (i == 0 or (sp[0] - dedup[i - 1][1]) > chainGap)
-            and (i + 1 == len(dedup) or (dedup[i + 1][0] - sp[1]) > chainGap)
-        )
-    ]
-
-
-def _resolvePedalDurations(
-    graph: CandidateNoteGraph, divisions: int, editorialUrtext: bool,
-) -> tuple[int, int, int]:
-    qStep = max(1, divisions // 4)
-    minDur = divisions if editorialUrtext else qStep
-    chainGap = int(round(divisions * 5 / 4)) if editorialUrtext else max(1, divisions // 2)
-    baroqueW, romanticW = _resolvePedalStyleWeights(getattr(graph, "softDnaSummary", None))
-    if baroqueW > 0.0:
-        chainGap = max(0, int(round(chainGap * (1.0 - 0.85 * baroqueW))))
-        minDur = max(minDur, int(round(minDur + 0.5 * divisions * baroqueW)))
-    elif romanticW > 0.0 and not editorialUrtext:
-        chainGap = int(round(chainGap * (1.0 + 0.25 * romanticW)))
-    return qStep, minDur, chainGap
+    pts = sorted({0, measureDivs} | {max(0, min(measureDivs, int(e[k]))) for e in evts for k in (0, 1)})
+    return mIdx * measureDivs + min(pts, key=lambda p: (abs(p - rel), p))
 
 
 def _buildPedalMaps(
@@ -380,14 +200,16 @@ def _buildPedalMaps(
     measureDivs: int,
     totalMeasures: int,
     divisions: int,
-    editorialUrtext: bool = False,
     buckets: dict | None = None,
     preset: InstrumentationPreset | None = None,
 ) -> tuple[dict[int, dict[int, list[str]]], dict[int, dict[int, list[str]]]]:
     _validatePositiveGrid(divisions, measureDivs, totalMeasures)
     pedalMap: dict[int, dict[int, list[str]]] = {}
+    unaMap: dict[int, dict[int, list[str]]] = {}
     maxTotal = totalMeasures * measureDivs
-    qStep, minDur, chainGap = _resolvePedalDurations(graph, divisions, editorialUrtext)
+    qStep = max(1, divisions // 4)
+    minDur = qStep
+    chainGap = max(1, divisions // 2)
     sustainSpans: list[tuple[int, int]] = []
     unaSpans: list[tuple[int, int]] = []
     for ped in sorted(graph.pedals, key=lambda p: (p.startSec, p.endSec)):
@@ -409,16 +231,59 @@ def _buildPedalMaps(
     staffIds = _resolvePedaledStaffIds(buckets, preset)
     dedup = _dedupSustainSpans(sustainSpans, minDur)
     if buckets is not None and dedup:
-        dedup = _dedupSustainSpans(
-            _snapSustainSpansToBuckets(dedup, buckets, measureDivs, totalMeasures, minDur, staffIds), minDur
-        )
-    if editorialUrtext and dedup:
-        dedup = _dropIsolatedShortPedals(dedup, divisions, max(1, divisions // 2))
-    _chainSustainPedalEvents(dedup, pedalMap, measureDivs, totalMeasures, minPedalDurDivs=minDur, chainGapDivs=chainGap)
-    unaMap = _dedupUnaCordaSpans(
-        unaSpans, measureDivs, totalMeasures, buckets=buckets,
-        minDurDivs=2 * divisions, minGapDivs=2 * divisions, divisions=divisions, staffIds=staffIds,
-    )
+        snapped: list[tuple[int, int]] = []
+        for sQ, eQ in dedup:
+            ns = _snapSinglePedalDiv(sQ, buckets, measureDivs, totalMeasures, True, staffIds)
+            ne = _snapSinglePedalDiv(eQ, buckets, measureDivs, totalMeasures, False, staffIds)
+            if ne >= ns + minDur:
+                snapped.append((ns, ne))
+        dedup = _dedupSustainSpans(snapped, minDur)
+
+    pedalOpen = False
+    prevEnd = -999
+    for sQ, eQ in dedup:
+        sQ = max(sQ, prevEnd)
+        if eQ < sQ + minDur:
+            continue
+        sm = min(totalMeasures - 1, sQ // measureDivs)
+        sd = sQ - sm * measureDivs
+        if pedalOpen and (sQ - prevEnd) <= chainGap:
+            pedalMap.setdefault(sm, {}).setdefault(sd, []).append("change")
+        else:
+            if pedalOpen:
+                pm = min(totalMeasures - 1, max(0, prevEnd - 1) // measureDivs)
+                pedalMap.setdefault(pm, {}).setdefault(prevEnd - pm * measureDivs, []).append("stop")
+            pedalMap.setdefault(sm, {}).setdefault(sd, []).append("start")
+            pedalOpen = True
+        prevEnd = eQ
+    if pedalOpen:
+        pm = min(totalMeasures - 1, max(0, prevEnd - 1) // measureDivs)
+        pedalMap.setdefault(pm, {}).setdefault(prevEnd - pm * measureDivs, []).append("stop")
+
+    mergedUna: list[tuple[int, int]] = []
+    for sQ, eQ in sorted(unaSpans):
+        if mergedUna and sQ <= mergedUna[-1][1] + 2 * divisions:
+            mergedUna[-1] = (mergedUna[-1][0], max(mergedUna[-1][1], eQ))
+        else:
+            mergedUna.append((sQ, eQ))
+    effMinUna = (2 * divisions) if totalMeasures >= 4 else min(2 * divisions, measureDivs // 2)
+    for sQ, eQ in mergedUna:
+        if (eQ - sQ) < effMinUna:
+            continue
+        sm = min(totalMeasures - 1, sQ // measureDivs)
+        sd = ((sQ % measureDivs) // divisions) * divisions
+        if eQ > 0 and (eQ % measureDivs) == 0:
+            em = eQ // measureDivs
+            ed = 0
+            if em >= totalMeasures:
+                em = totalMeasures - 1
+                ed = measureDivs
+        else:
+            em = min(totalMeasures - 1, max(0, eQ - 1) // measureDivs)
+            ed = ((max(0, eQ - 1) % measureDivs) // divisions) * divisions
+        if (em, ed) > (sm, sd):
+            unaMap.setdefault(sm, {}).setdefault(sd, []).append("una corda")
+            unaMap.setdefault(em, {}).setdefault(ed, []).append("tre corde")
     return pedalMap, unaMap
 
 
@@ -427,11 +292,10 @@ def _buildExpressionMap(
     totalMeasures: int,
     validInstIds: set[str] | None = None,
 ) -> dict[tuple[str, int], list[str]]:
-    """Map expressions across 3 orthogonal lanes (playing-technique, dynamic-text, character)."""
     _validatePositiveGrid(1, 1, totalMeasures)
     exprMap: dict[tuple[str, int], list[str]] = {}
-    lastCharBarByInst: dict[tuple[str, str], int] = {}
-    usedCharBarByInst: dict[str, set[int]] = {}
+    lastCharBar: dict[tuple[str, str], int] = {}
+    usedCharBar: dict[str, set[int]] = {}
     for expr in sorted(graph.expressions, key=lambda e: (e.measureNumber, e.instrumentId)):
         iid = expr.instrumentId
         if validInstIds is not None and iid != "all" and iid not in validInstIds:
@@ -448,35 +312,268 @@ def _buildExpressionMap(
             if not any(t.lower() == key for t in existing):
                 existing.append(txt)
             continue
-        usedInst = usedCharBarByInst.setdefault(iid, set())
-        prevBar = lastCharBarByInst.get((iid, key))
+        usedInst = usedCharBar.setdefault(iid, set())
+        prevBar = lastCharBar.get((iid, key))
         if mIdx in usedInst or (prevBar is not None and (mIdx - prevBar) < 8):
             continue
         exprMap.setdefault((iid, mIdx), []).append(txt)
-        lastCharBarByInst[(iid, key)] = mIdx
+        lastCharBar[(iid, key)] = mIdx
         usedInst.add(mIdx)
     return exprMap
 
 
-def _buildTransientDynMap(
+def _spanBucketPitchSummary(
+    buckets: dict | None,
+    instId: str,
+    sAbs: int,
+    eAbs: int,
+    measureDivs: int,
+) -> tuple[int, int, int]:
+    if buckets is None:
+        return 0, 127, 0
+    sm = sAbs // measureDivs
+    em = max(sm, (eAbs - 1) // measureDivs)
+    noteCount = 0
+    minP = 127
+    maxP = 0
+    for mIdx in range(sm, em + 1):
+        base = mIdx * measureDivs
+        for v in (1, 2):
+            for ev in buckets.get((instId, v, mIdx), ()):
+                evStart = base + ev[0]
+                evEnd = base + (ev[1] if ev[1] > ev[0] else (ev[0] + max(1, ev[1])))
+                if evEnd > sAbs and evStart < eAbs:
+                    p = int(ev[2])
+                    noteCount += 1
+                    minP = min(minP, p)
+                    maxP = max(maxP, p)
+    return noteCount, minP, maxP
+
+
+def _spanHasSafeBucketPitches(
+    buckets: dict | None,
+    instId: str,
+    sAbs: int,
+    eAbs: int,
+    measureDivs: int,
+    is8va: bool,
+    minSafeHigh: int = 67,
+    maxSafeLow: int = 45,
+    requireNotes: bool = True,
+    minNotes: int = 1,
+) -> bool:
+    if buckets is None:
+        return True
+    noteCount, minP, maxP = _spanBucketPitchSummary(buckets, instId, sAbs, eAbs, measureDivs)
+    if noteCount > 0:
+        if is8va and minP < minSafeHigh:
+            return False
+        if (not is8va) and maxP > maxSafeLow:
+            return False
+    return (noteCount >= minNotes) if requireNotes else True
+
+
+def _spanHasExtreme8vaPeak(
+    buckets: dict | None,
+    instId: str,
+    sAbs: int,
+    eAbs: int,
+    measureDivs: int,
+    is8va: bool,
+) -> bool:
+    if buckets is None:
+        return False
+    noteCount, minP, maxP = _spanBucketPitchSummary(buckets, instId, sAbs, eAbs, measureDivs)
+    if noteCount <= 0:
+        return False
+    if is8va:
+        return minP >= 67 and maxP >= _EXTREME_8VA_TRIGGER_MIDI and (noteCount >= 3 or maxP >= _SUPER_EXTREME_8VA_MIDI)
+    return maxP <= 45 and minP <= _EXTREME_8VB_TRIGGER_MIDI
+
+
+def _barHasOctavePeak(
+    buckets: dict,
+    instId: str,
+    mIdx: int,
+    is8va: bool,
+    highPeak: int = 90,
+    lowPeak: int = 31,
+) -> bool:
+    for v in (1, 2):
+        for ev in buckets.get((instId, v, mIdx), ()):
+            p = int(ev[2])
+            if (is8va and p >= highPeak) or ((not is8va) and p <= lowPeak):
+                return True
+    return False
+
+
+def _trimTrailingNonPeakBars(
+    sAbs: int,
+    eAbs: int,
+    iid: str,
+    sType: str,
+    measureDivs: int,
+    minSpanDivs: int,
+    buckets: dict | None,
+) -> tuple[int, int]:
+    if buckets is None:
+        return sAbs, eAbs
+    is8va = sType == "8va"
+    sm = sAbs // measureDivs
+    em = max(sm, (eAbs - 1) // measureDivs)
+    if em <= sm or not any(_barHasOctavePeak(buckets, iid, m, is8va) for m in range(sm, em)):
+        return sAbs, eAbs
+    while em > sm and not _barHasOctavePeak(buckets, iid, em, is8va):
+        candEnd = em * measureDivs
+        if (candEnd - sAbs) < minSpanDivs:
+            break
+        eAbs = candEnd
+        em -= 1
+    return sAbs, eAbs
+
+
+def _mergeSameTypeOctaveSpans(
+    spans: list[tuple[int, int]],
+    iid: str,
+    sType: str,
+    divisions: int,
+    measureDivs: int,
+    buckets: dict | None,
+    cadBars: set[int] | None = None,
+) -> list[tuple[int, int, str]]:
+    merged: list[tuple[int, int]] = []
+    cBars = cadBars or set()
+    for sAbs, eAbs in sorted(spans):
+        gapBars: set[int] = set()
+        if merged and sAbs > merged[-1][1]:
+            gStart = merged[-1][1] // measureDivs
+            gEnd = max(gStart, (sAbs - 1) // measureDivs)
+            gapBars = set(range(gStart, gEnd + 1))
+        canBridge = (
+            bool(merged)
+            and not (gapBars & cBars)
+            and (sAbs - merged[-1][1]) <= (2 * divisions)
+            and _spanHasSafeBucketPitches(
+                buckets, iid, merged[-1][1], sAbs, measureDivs, sType == "8va", requireNotes=False
+            )
+        )
+        if canBridge:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], eAbs))
+        else:
+            merged.append((sAbs, eAbs))
+    return [(s, e, sType) for s, e in merged]
+
+
+def _resolveMutuallyExclusiveOctaveSpans(
+    spans: list[tuple[int, int, str]],
+    minSpanDivs: int,
+    divisions: int,
+    measureDivs: int,
+    iid: str,
+    buckets: dict | None,
+) -> list[tuple[int, int, str]]:
+    resolved: list[tuple[int, int, str]] = []
+    for sAbs, eAbs, sType in sorted(spans, key=lambda x: (x[0], -(x[1] - x[0]))):
+        if resolved and sAbs < resolved[-1][1]:
+            sAbs = resolved[-1][1]
+        isExtreme = _spanHasExtreme8vaPeak(buckets, iid, sAbs, eAbs, measureDivs, sType == "8va")
+        effMin = divisions if isExtreme else minSpanDivs
+        if (eAbs - sAbs) < effMin:
+            continue
+        resolved.append((sAbs, eAbs, sType))
+    return resolved
+
+
+def _cadenzaBarsByInst(graph: CandidateNoteGraph) -> dict[str, set[int]]:
+    byInst: dict[str, set[int]] = {}
+    for orn in graph.ornaments:
+        if orn.ornamentType == "cadenza_fioritura":
+            mIdx = int(orn.barNumber) - 1
+            if mIdx >= 0:
+                byInst.setdefault(orn.instrumentId, set()).add(mIdx)
+    return byInst
+
+
+def _splitSpanAroundCadenzaBars(
+    sAbs: int,
+    eAbs: int,
+    cadBars: set[int],
+    measureDivs: int,
+) -> list[tuple[int, int]]:
+    if not cadBars or eAbs <= sAbs:
+        return [(sAbs, eAbs)] if eAbs > sAbs else []
+    sm = sAbs // measureDivs
+    em = max(sm, (eAbs - 1) // measureDivs)
+    segments: list[tuple[int, int]] = []
+    curStart: int | None = None
+    for mIdx in range(sm, em + 1):
+        mLo = max(sAbs, mIdx * measureDivs)
+        if mIdx in cadBars:
+            if curStart is not None and mLo > curStart:
+                segments.append((curStart, mLo))
+            curStart = None
+        elif curStart is None:
+            curStart = mLo
+    if curStart is not None and eAbs > curStart:
+        segments.append((curStart, eAbs))
+    return segments
+
+
+def closeOpenSpannersForCadenza(
+    mEl: ET.Element,
+    openOctaveByStaff: dict[int | None, tuple[str, int]] | None,
+    activeWedgeRh: list[bool] | None = None,
+    activeWedgeLh: list[bool] | None = None,
+    cadenzaStaves: set[int] | None = None,
+) -> None:
+    """Close open wedges and cadenza-staff 8va/8vb spanners cleanly."""
+    for stNum, actW in ((1, activeWedgeRh), (2, activeWedgeLh)):
+        if actW is not None and actW[0]:
+            _appendWedgeDirection(mEl, "stop", staffNum=stNum, hidden=False)
+            actW[0] = False
+    if openOctaveByStaff:
+        targetStaves = (1, 2) if cadenzaStaves is None else tuple(sorted(cadenzaStaves))
+        for stNum in targetStaves:
+            if stNum in openOctaveByStaff:
+                _appendOctaveShiftDirection(mEl, "stop", staffNum=stNum, openOctaveByStaff=openOctaveByStaff)
+
+
+def _collectRawOctaveSpans(
     graph: CandidateNoteGraph,
     validInstIds: set[str],
     measureDivs: int,
-    totalMeasures: int,
     divisions: int,
-) -> dict[tuple[str, int], dict[int, str]]:
-    _validatePositiveGrid(divisions, measureDivs, totalMeasures)
-    out: dict[tuple[str, int], dict[int, str]] = {}
-    maxTotal = totalMeasures * measureDivs
-    for ev in graph.transientDynamics:
-        if ev.instrumentId not in validInstIds or not math.isfinite(float(ev.onsetSec)):
+    maxTotal: int,
+    minSpanDivs: int,
+    buckets: dict | None,
+) -> dict[tuple[str, str], list[tuple[int, int]]]:
+    tol = max(1, divisions // 6)
+    cadByInst = _cadenzaBarsByInst(graph)
+    rawByInst: dict[tuple[str, str], list[tuple[int, int]]] = {}
+    for osh in graph.octaveShifts:
+        if osh.instrumentId not in validInstIds:
             continue
-        absDiv = _snapToBeatOrBarline(_timeToAbsDiv(ev.onsetSec, graph, divisions), divisions, measureDivs)
-        if absDiv >= maxTotal:
+        span = _finiteSpanDivs(osh.startSec, osh.endSec, graph, divisions, maxTotal)
+        if span is None:
             continue
-        mIdx = absDiv // measureDivs
-        out.setdefault((ev.instrumentId, mIdx), {})[absDiv - mIdx * measureDivs] = ev.mark
-    return out
+        rawS = max(0, min(maxTotal, _snapToBeatOrBarline(span[0], divisions, measureDivs, tol)))
+        rawE = max(0, min(maxTotal, _snapToBeatOrBarline(span[1], divisions, measureDivs, tol)))
+        is8va = osh.shiftType == "8va"
+        for sAbs, eAbs in _splitSpanAroundCadenzaBars(rawS, rawE, cadByInst.get(osh.instrumentId, set()), measureDivs):
+            isExtreme = _spanHasExtreme8vaPeak(buckets, osh.instrumentId, sAbs, eAbs, measureDivs, is8va)
+            effMin = divisions if isExtreme else minSpanDivs
+            if (eAbs - sAbs) < effMin:
+                continue
+            sAbs, eAbs = _trimTrailingNonPeakBars(
+                sAbs, eAbs, osh.instrumentId, osh.shiftType, measureDivs, effMin, buckets
+            )
+            minNotes = 1 if isExtreme else (3 if maxTotal >= 4 * measureDivs else 1)
+            if not _spanHasSafeBucketPitches(
+                buckets, osh.instrumentId, sAbs, eAbs, measureDivs, is8va, minNotes=minNotes
+            ):
+                continue
+            rawByInst.setdefault((osh.instrumentId, osh.shiftType), []).append((sAbs, eAbs))
+    return rawByInst
 
 
 def _buildOctaveShiftMap(
@@ -487,8 +584,66 @@ def _buildOctaveShiftMap(
     divisions: int,
     buckets: dict | None = None,
 ) -> dict[tuple[str, int], dict[int, list[str]]]:
-    """Map 8va/8vb spans cleanly to beat/barline boundaries with mutual exclusion & safe pitch floor."""
+    """Map 8va/8vb spans cleanly to beat/barline boundaries with 1-beat extreme-ledger (>=95) support."""
     _validatePositiveGrid(divisions, measureDivs, totalMeasures)
-    return planOctaveShiftMap(
-        graph, validInstIds, measureDivs, totalMeasures, divisions, buckets, _finiteSpanDivs, _snapToBeatOrBarline
-    )
+    octaveMap: dict[tuple[str, int], dict[int, list[str]]] = {}
+    maxTotal = totalMeasures * measureDivs
+    minSpanDivs = (2 * divisions) if totalMeasures >= 4 else divisions
+    rawByInst = _collectRawOctaveSpans(graph, validInstIds, measureDivs, divisions, maxTotal, minSpanDivs, buckets)
+    cadByInst = _cadenzaBarsByInst(graph)
+    combinedByInst: dict[str, list[tuple[int, int, str]]] = {}
+    for (iid, sType), spans in rawByInst.items():
+        merged = _mergeSameTypeOctaveSpans(
+            spans, iid, sType, divisions, measureDivs, buckets, cadBars=cadByInst.get(iid)
+        )
+        combinedByInst.setdefault(iid, []).extend(merged)
+    for iid, allSpans in combinedByInst.items():
+        resolved = _resolveMutuallyExclusiveOctaveSpans(allSpans, minSpanDivs, divisions, measureDivs, iid, buckets)
+        for sAbs, eAbs, sType in resolved:
+            sm = min(totalMeasures - 1, sAbs // measureDivs)
+            em = min(totalMeasures - 1, max(0, eAbs - 1) // measureDivs)
+            octaveMap.setdefault((iid, sm), {}).setdefault(sAbs - sm * measureDivs, []).append(
+                "down" if sType == "8va" else "up"
+            )
+            octaveMap.setdefault((iid, em), {}).setdefault(eAbs - em * measureDivs, []).append("stop")
+    return octaveMap
+
+
+def detectOctaveShifts(notes: list, preset: object) -> list[OctaveShiftEvent]:
+    """Detect sustained extreme-register `8va` (>=86) / `8vb` (<=35) passages on keyboard staves."""
+    kbIds = {
+        inst.id
+        for inst in getattr(preset, "instruments", ())
+        if getattr(inst, "family", "") == "keyboard" or "piano" in str(getattr(inst, "id", "")).lower()
+    }
+    if not kbIds or not notes:
+        return []
+    out: list[OctaveShiftEvent] = []
+    for iid in sorted(kbIds):
+        seq = sorted((n for n in notes if n.instrumentId == iid), key=lambda n: (n.onsetSec, n.midiPitch))
+        for shiftType, pred in (("8va", lambda p: p >= 86), ("8vb", lambda p: p <= 35)):
+            run: list = []
+            for n in seq:
+                if pred(int(n.midiPitch)) and (not run or (n.onsetSec - run[-1].offsetSec) <= 0.75):
+                    run.append(n)
+                else:
+                    if len(run) >= 3 and (run[-1].offsetSec - run[0].onsetSec) >= 0.40:
+                        out.append(
+                            OctaveShiftEvent(
+                                instrumentId=iid,
+                                shiftType=shiftType,
+                                startSec=round(run[0].onsetSec, 4),
+                                endSec=round(run[-1].offsetSec, 4),
+                            )
+                        )
+                    run = [n] if pred(int(n.midiPitch)) else []
+            if len(run) >= 3 and (run[-1].offsetSec - run[0].onsetSec) >= 0.40:
+                out.append(
+                    OctaveShiftEvent(
+                        instrumentId=iid,
+                        shiftType=shiftType,
+                        startSec=round(run[0].onsetSec, 4),
+                        endSec=round(run[-1].offsetSec, 4),
+                    )
+                )
+    return out

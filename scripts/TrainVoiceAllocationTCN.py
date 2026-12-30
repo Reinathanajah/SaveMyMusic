@@ -4,7 +4,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import math
-import re
 import sys
 import time
 from typing import Any, cast
@@ -25,15 +24,16 @@ from engine.calibration.NeuralVoicePrior import (
     VOICE_PRIOR_FEATURE_DIM,
     extractVoiceNoteFeatures,
 )
-from scripts.TrainTranskunAdapter import isTranskunHoldoutPath
-
-STEP_PC: dict[str, int] = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
-CORPUS_ROOTS: tuple[Path, ...] = (
-    ROOT / "data/external_corpus",
-    ROOT / "data/external_corpus_scaled",
-    ROOT / "data/reference_scores",
-    ROOT / "data/blind_benchmarks",
+from scripts._TcnTrainCommon import (
+    CORPUS_ROOTS,
+    DilatedTcnBlock,
+    calibrateBinaryTempAndBias,
+    foldBnConvNumpy,
+    foldBnLinearNumpy,
+    normWorkKey,
+    parseXmlPitch,
 )
+from scripts.TrainTranskunAdapter import isTranskunHoldoutPath
 
 
 @dataclass(slots=True)
@@ -41,17 +41,6 @@ class _VoiceNote:
     midiPitch: int
     onsetSec: float
     offsetSec: float
-
-
-def _parseXmlPitch(noteEl: ET.Element) -> int | None:
-    pEl = noteEl.find("pitch")
-    if pEl is None:
-        return None
-    step = pEl.findtext("step") or ""
-    if step not in STEP_PC:
-        return None
-    midi = (int(pEl.findtext("octave") or "4") + 1) * 12 + STEP_PC[step] + int(float(pEl.findtext("alter") or "0"))
-    return midi if 21 <= midi <= 108 else None
 
 
 def parseMusicxmlVoiceStreams(
@@ -67,7 +56,9 @@ def parseMusicxmlVoiceStreams(
         return None
     outStreams: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, float]] = []
     for part in parts[:2]:
-        curDiv, curBpm, tBar = 24, 120.0, 0.0
+        curDiv = 24
+        curBpm = 120.0
+        tBar = 0.0
         byStaff: dict[str, list[list[float | int | str]]] = {}
         openTies: dict[tuple[str, str, int], int] = {}
         for mIdx, meas in enumerate(part.findall("measure")):
@@ -76,14 +67,12 @@ def parseMusicxmlVoiceStreams(
                 curDiv = max(1, int(attr.findtext("divisions") or "24"))
             snd = meas.find(".//sound[@tempo]")
             if snd is not None and snd.get("tempo"):
-                try:
-                    val = float(snd.get("tempo") or "120")
-                    if math.isfinite(val) and 25.0 <= val <= 320.0:
-                        curBpm = val
-                except ValueError:
-                    curBpm = curBpm
+                val = float(snd.get("tempo") or "120")
+                if math.isfinite(val) and 25.0 <= val <= 320.0:
+                    curBpm = val
             spb = 60.0 / curBpm
-            pos = maxPos = 0
+            pos = 0
+            maxPos = 0
             for ch in meas:
                 if ch.tag == "backup":
                     pos = max(0, pos - int(ch.findtext("duration") or "0"))
@@ -94,7 +83,7 @@ def parseMusicxmlVoiceStreams(
                     isGrace = ch.find("grace") is not None
                     dur = int(ch.findtext("duration") or "0")
                     if not isGrace and ch.find("rest") is None:
-                        midi = _parseXmlPitch(ch)
+                        midi = parseXmlPitch(ch)
                         if midi is not None:
                             st = ch.findtext("staff") or "1"
                             vStr = ch.findtext("voice") or "1"
@@ -165,15 +154,6 @@ def parseMusicxmlVoiceStreams(
     return outStreams if outStreams else None
 
 
-def _normWorkKey(fp: Path) -> str:
-    s = re.sub(r"[^a-z0-9]+", "_", fp.stem.lower()).strip("_")
-    return re.sub(
-        r"^(bach|chopin|liszt|mozart|mahler|extended_modern|beethoven|debussy|schubert|schumann|brahms|haydn|ravel|scriabin|prokofiev)_[0-9]+_",
-        "",
-        s,
-    )
-
-
 def _contentFingerprint(streams: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, float]]) -> str:
     sig = np.diff(streams[0][0][:48]).astype(np.int16).tobytes()
     return hashlib.sha1(sig + str(len(streams[0][0]) // 8).encode("ascii")).hexdigest()[:16]
@@ -208,7 +188,7 @@ def collectVoiceDataset() -> tuple[
         fprint = _contentFingerprint(parsed)
         if fprint in holdoutFps or fprint in seen:
             continue
-        k = _normWorkKey(fp)
+        k = normWorkKey(fp)
         n = int(parsed[0][0].shape[0])
         if k not in byKey or n > byKey[k][0]:
             byKey[k] = (n, f"{fp.parent.name}/{fp.stem}", parsed)
@@ -249,7 +229,11 @@ def _augmentVoiceChunk(
     n = int(p.shape[0])
     s0 = int(rng.integers(0, max(1, n - chunkLen + 1))) if (augment and n > chunkLen) else 0
     s1 = min(n, s0 + chunkLen)
-    pc, onc, offc, ysc, yvc = p[s0:s1].copy(), on[s0:s1].copy(), off[s0:s1].copy(), ys[s0:s1].copy(), yv[s0:s1].copy()
+    pc = p[s0:s1].copy()
+    onc = on[s0:s1].copy()
+    offc = off[s0:s1].copy()
+    ysc = ys[s0:s1].copy()
+    yvc = yv[s0:s1].copy()
     scale = float(rng.uniform(0.65, 1.45)) if augment else 1.0
     effBpm = float(np.clip(baseBpm / scale, 45.0, 220.0))
     spb = 60.0 / effBpm
@@ -266,26 +250,15 @@ def _augmentVoiceChunk(
         if rng.random() < 0.25 and len(pc) <= chunkLen - 14:
             pc, onc, offc, ysc, yvc = _injectHomophonicRestrikeNegatives(pc, onc, offc, ysc, yvc, spb, rng)
     order = np.lexsort((-pc, onc))
-    pc, onc, offc, ysc, yvc = pc[order], onc[order], offc[order], ysc[order], yvc[order]
+    pc = pc[order]
+    onc = onc[order]
+    offc = offc[order]
+    ysc = ysc[order]
+    yvc = yvc[order]
     notes = [_VoiceNote(int(pc[i]), float(onc[i]), float(offc[i])) for i in range(len(pc))]
     effWin = min(0.045, 0.5 * (spb / 8.0))
     feats = extractVoiceNoteFeatures(cast(Any, notes), effChordWindow=effWin, localSpb=spb)
     return feats, ysc, yvc
-
-
-class DilatedTcnBlock(nn.Module):
-    def __init__(self, hid: int, dilation: int, dropout: float = 0.08) -> None:
-        super().__init__()
-        self.dw = nn.Conv1d(hid, hid, kernel_size=3, padding=dilation, dilation=dilation, groups=hid)
-        self.bn1 = nn.BatchNorm1d(hid)
-        self.pw = nn.Conv1d(hid, hid, kernel_size=1)
-        self.bn2 = nn.BatchNorm1d(hid)
-        self.drop = nn.Dropout(dropout)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        z = torch.relu(self.bn1(self.dw(x)))
-        z = self.drop(self.bn2(self.pw(z)))
-        return x + z
 
 
 class VoiceAllocationTcnModel(nn.Module):
@@ -310,51 +283,19 @@ class VoiceAllocationTcnModel(nn.Module):
         return self.splitHead(ht).squeeze(-1), self.v2Head(ht).squeeze(-1)
 
 
-def _foldBnLinear(lin: nn.Linear, bn: nn.BatchNorm1d) -> tuple[np.ndarray, np.ndarray]:
-    s = bn.weight / torch.sqrt(bn.running_var + bn.eps)
-    w = (lin.weight * s[:, None]).detach().cpu().numpy().astype(np.float32)
-    b = ((lin.bias - bn.running_mean) * s + bn.bias).detach().cpu().numpy().astype(np.float32)
-    return np.ascontiguousarray(w), np.ascontiguousarray(b)
-
-
-def _foldBnConv(conv: nn.Conv1d, bn: nn.BatchNorm1d) -> tuple[np.ndarray, np.ndarray]:
-    s = bn.weight / torch.sqrt(bn.running_var + bn.eps)
-    w = (conv.weight * s[:, None, None]).detach().cpu().numpy().astype(np.float32)
-    b = ((conv.bias - bn.running_mean) * s + bn.bias).detach().cpu().numpy().astype(np.float32)
-    return np.ascontiguousarray(w), np.ascontiguousarray(b)
-
-
 def exportFoldedVoiceTcn(model: VoiceAllocationTcnModel) -> dict[str, np.ndarray]:
     model.eval()
     out: dict[str, np.ndarray] = {}
-    out["stem.weight"], out["stem.bias"] = _foldBnLinear(model.stem, model.stemBn)
+    out["stem.weight"], out["stem.bias"] = foldBnLinearNumpy(model.stem, model.stemBn)
     for idx, blk in enumerate(model.blocks):
         assert isinstance(blk, DilatedTcnBlock)
-        out[f"blocks.{idx}.dw.weight"], out[f"blocks.{idx}.dw.bias"] = _foldBnConv(blk.dw, blk.bn1)
-        out[f"blocks.{idx}.pw.weight"], out[f"blocks.{idx}.pw.bias"] = _foldBnConv(blk.pw, blk.bn2)
+        out[f"blocks.{idx}.dw.weight"], out[f"blocks.{idx}.dw.bias"] = foldBnConvNumpy(blk.dw, blk.bn1)
+        out[f"blocks.{idx}.pw.weight"], out[f"blocks.{idx}.pw.bias"] = foldBnConvNumpy(blk.pw, blk.bn2)
     out["split_head.weight"] = np.ascontiguousarray(model.splitHead.weight.detach().cpu().numpy().astype(np.float32))
     out["split_head.bias"] = np.ascontiguousarray(model.splitHead.bias.detach().cpu().numpy().astype(np.float32))
     out["v2_head.weight"] = np.ascontiguousarray(model.v2Head.weight.detach().cpu().numpy().astype(np.float32))
     out["v2_head.bias"] = np.ascontiguousarray(model.v2Head.bias.detach().cpu().numpy().astype(np.float32))
     return out
-
-
-def _calibrateBinaryTempAndBias(logits: np.ndarray, targets: np.ndarray) -> tuple[float, float]:
-    logT = torch.zeros(1, requires_grad=True, dtype=torch.float64)
-    bias = torch.zeros(1, requires_grad=True, dtype=torch.float64)
-    lT = torch.from_numpy(logits.astype(np.float64))
-    yT = torch.from_numpy(targets.astype(np.float64))
-    bce = nn.BCEWithLogitsLoss()
-    opt = torch.optim.LBFGS([logT, bias], lr=0.25, max_iter=50)
-
-    def _closure() -> torch.Tensor:
-        opt.zero_grad()
-        loss = bce((lT + bias) / torch.exp(logT).clamp(0.25, 4.0), yT)
-        loss.backward()
-        return loss
-
-    opt.step(_closure)
-    return round(float(torch.exp(logT).clamp(0.25, 4.0).item()), 4), float(bias.detach().item())
 
 
 @torch.no_grad()
@@ -363,7 +304,10 @@ def _evalVoiceChunks(
     valChunks: list[tuple[np.ndarray, np.ndarray, np.ndarray]],
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     model.eval()
-    sLogs, vLogs, sTgts, vTgts = [], [], [], []
+    sLogs: list[np.ndarray] = []
+    vLogs: list[np.ndarray] = []
+    sTgts: list[np.ndarray] = []
+    vTgts: list[np.ndarray] = []
     for f, ys, yv in valChunks:
         sl, vl = model(torch.from_numpy(f[None, :, :]))
         sLogs.append(sl[0].numpy())
@@ -421,7 +365,10 @@ def main() -> None:
     model = VoiceAllocationTcnModel(inCh=VOICE_PRIOR_FEATURE_DIM, hid=52, dilations=VOICE_PRIOR_DILATIONS)
     nParams = sum(p.numel() for p in model.parameters())
     opt = torch.optim.AdamW(model.parameters(), lr=3.5e-3, weight_decay=1e-4)
-    nEpochs, stepsPerEpoch, batchSize, chunkLen = 28, 65, 20, 224
+    nEpochs = 28
+    stepsPerEpoch = 65
+    batchSize = 20
+    chunkLen = 224
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=nEpochs, eta_min=1e-4)
     bceSplit = nn.BCEWithLogitsLoss(pos_weight=torch.tensor([1.8]), reduction="none")
     bceV2 = nn.BCEWithLogitsLoss(pos_weight=torch.tensor([2.4]), reduction="none")
@@ -440,7 +387,10 @@ def main() -> None:
                 _, p, on, off, ys, yv, bpm = trainStreams[int(sIdx)]
                 f, ysC, yvC = _augmentVoiceChunk(p, on, off, ys, yv, bpm, rng, chunkLen=chunkLen, augment=True)
                 k = min(chunkLen, len(f))
-                xs[bi, :k], yS[bi, :k], yV[bi, :k], vm[bi, :k] = f[:k], ysC[:k], yvC[:k], 1.0
+                xs[bi, :k] = f[:k]
+                yS[bi, :k] = ysC[:k]
+                yV[bi, :k] = yvC[:k]
+                vm[bi, :k] = 1.0
             opt.zero_grad(set_to_none=True)
             sLog, vLog = model(torch.from_numpy(xs))
             vmT = torch.from_numpy(vm)
@@ -475,8 +425,8 @@ def main() -> None:
     assert bestState is not None
     model.load_state_dict(bestState)
     sL, vL, sY, vY = _evalVoiceChunks(model, valChunks)
-    sTemp, sBias = _calibrateBinaryTempAndBias(sL, sY)
-    vTemp, vBias = _calibrateBinaryTempAndBias(vL, vY)
+    sTemp, sBias = calibrateBinaryTempAndBias(sL, sY)
+    vTemp, vBias = calibrateBinaryTempAndBias(vL, vY)
     with torch.no_grad():
         model.splitHead.bias.add_(float(sBias))
         model.v2Head.bias.add_(float(vBias))
@@ -493,9 +443,13 @@ def main() -> None:
     outPath = DEFAULT_VOICE_PRIOR_MODEL_PATH
     outPath.parent.mkdir(parents=True, exist_ok=True)
     payload = exportFoldedVoiceTcn(model)
+    sRate = float(np.clip(np.mean(sY >= 0.5), 1e-4, 1.0 - 1e-4))
+    vRate = float(np.clip(np.mean(vY >= 0.5), 1e-4, 1.0 - 1e-4))
     payload["meta_dilations"] = np.asarray(VOICE_PRIOR_DILATIONS, dtype=np.int32)
     payload["meta_split_temperature"] = np.asarray([sTemp], dtype=np.float32)
     payload["meta_v2_temperature"] = np.asarray([vTemp], dtype=np.float32)
+    payload["meta_split_log_prior"] = np.asarray([math.log(sRate / (1.0 - sRate))], dtype=np.float32)
+    payload["meta_v2_log_prior"] = np.asarray([math.log(vRate / (1.0 - vRate))], dtype=np.float32)
     payload["meta_split_acc"] = np.asarray([sAcc], dtype=np.float32)
     payload["meta_v2_acc"] = np.asarray([vAcc], dtype=np.float32)
     payload["meta_params"] = np.asarray([nParams], dtype=np.int32)

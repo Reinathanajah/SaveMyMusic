@@ -3,7 +3,6 @@ from __future__ import annotations
 import bisect
 import math
 
-from engine.calibration.DeTailStore import DeTailStore
 from engine.calibration.VoiceAllocator import assignDuplicateTailVoices
 from engine.Config import SynthesisConfig
 from engine.Schema import ArticulationType, NoteEvent, PedalEvent
@@ -57,7 +56,7 @@ def _clusterStream(seq: list[NoteEvent]) -> list[list[NoteEvent]]:
 
 
 def _isPedalSuppressedStaccato(
-    cDur: float, cVel: int, ioi: float, effAccentVel: int, underSustain: bool, secPerBeat: float
+    cDur: float, cVel: int, ioi: float, effAccentVel: int, underSustain: bool
 ) -> bool:
     """Suppress spurious staccato on pedaled legatissimo unless sharp martellato or crisp detached attack."""
     if not underSustain or ioi < _MIN_MEASURED_IOI_SEC:
@@ -125,7 +124,7 @@ def _classifyMeasuredIoi(
     if ratio <= min(0.42, cfg.staccatoRatioMax) and cDur <= stacMaxDur and ioi >= _MIN_MEASURED_IOI_SEC:
         if crossAcc and underSustain:
             return "accent"
-        if _isPedalSuppressedStaccato(cDur, cVel, ioi, effAccentVel, underSustain, secPerBeat):
+        if _isPedalSuppressedStaccato(cDur, cVel, ioi, effAccentVel, underSustain):
             return "none"
         return _staccatoKind(cDur, cVel, ratio, effAccentVel, secPerBeat, underSustain)
     if crossAcc or _isAccentVelocity(cVel, prevVel, localMedVel, effAccentVel, 16, 14.0, localMadVel=localMadVel):
@@ -232,7 +231,7 @@ def _articulateCluster(
     )
     outGrp: list[NoteEvent] = []
     for idxG, note in enumerate(grp):
-        if note.isAdvisoryRedNote or note.ornamentId is not None or note.articulation not in ("none", ""):
+        if note.ornamentId is not None or note.articulation not in ("none", ""):
             outGrp.append(note.model_copy())
         else:
             newArt: ArticulationType = articulation if idxG == leadIdx else "none"
@@ -247,7 +246,8 @@ def _medianOfSorted(vals: list[float]) -> float:
 
 
 def _localVelocityStats(clusterVels: list[int], idx: int) -> tuple[float | None, float | None]:
-    lo, hi = max(0, idx - 4), min(len(clusterVels), idx + 5)
+    lo = max(0, idx - 4)
+    hi = min(len(clusterVels), idx + 5)
     nbr = sorted(float(clusterVels[j]) for j in range(lo, hi) if j != idx)
     if not nbr:
         return None, None
@@ -307,7 +307,7 @@ def _buildOtherStaffVelIndex(
 
 
 def _crossHandVelocityRef(
-    tSec: float, localSpb: float, otherIdx: tuple[list[float], list[int]] | None, pieceP75: float,
+    tSec: float, localSpb: float, otherIdx: tuple[list[float], list[int]] | None, pieceP85: float,
 ) -> tuple[float, float, int, float] | None:
     if otherIdx is None:
         return None
@@ -319,14 +319,14 @@ def _crossHandVelocityRef(
         return None
     med = _medianOfSorted(win)
     mad = _medianOfSorted(sorted(abs(v - med) for v in win))
-    return med, mad, len(win), pieceP75
+    return med, mad, len(win), pieceP85
 
 
 def _articulateStream(
     seq: list[NoteEvent], effAccentVel: int, secPerBeat: float, maxPhraseIoi: float, cfg: SynthesisConfig,
     hallRt60Sec: float = 0.0, sustainSpans: list[tuple[float, float]] | None = None,
     beatTimesSec: list[float] | None = None, otherStaffIdx: tuple[list[float], list[int]] | None = None,
-    pieceP75: float = 80.0, beatsPerBar: int = 4,
+    pieceP85: float = 80.0, beatsPerBar: int = 4,
     acousticOffByKey: dict[tuple[str, int, float], float] | None = None,
 ) -> list[NoteEvent]:
     if not seq:
@@ -347,7 +347,7 @@ def _articulateStream(
         localSpbs.append(localSpb)
         locMaxIoi = (bpbF * localSpb) if useLocalBeats else maxPhraseIoi
         localMedVel, localMadVel = _localVelocityStats(clusterVels, i)
-        crossRef = _crossHandVelocityRef(clusterOnsets[i], localSpb, otherStaffIdx, pieceP75)
+        crossRef = _crossHandVelocityRef(clusterOnsets[i], localSpb, otherStaffIdx, pieceP85)
         artGrp, prevVel = _articulateCluster(
             grp, nxtGrp, prevVel, hallPad, spans, effAccentVel, localSpb, locMaxIoi, cfg,
             localMedVel=localMedVel, localMadVel=localMadVel, crossRef=crossRef,
@@ -399,7 +399,8 @@ def _extractValidSustainSpans(pedals: list[PedalEvent] | None) -> list[tuple[flo
     for p in pedals or []:
         if str(p.pedalType).lower() != "sustain":
             continue
-        s0, e0 = float(p.startSec), float(p.endSec)
+        s0 = float(p.startSec)
+        e0 = float(p.endSec)
         if math.isfinite(s0) and math.isfinite(e0) and e0 > s0:
             spans.append((s0, e0))
     spans.sort(key=lambda x: (x[0], x[1]))
@@ -410,8 +411,6 @@ def applyArticulationFsm(
     notes: list[NoteEvent],
     tempoBpm: float = 100.0,
     synthCfg: SynthesisConfig | None = None,
-    store: DeTailStore | None = None,
-    presetName: str | None = None,
     hallRt60Sec: float = 0.0,
     pedals: list[PedalEvent] | None = None,
     beatTimesSec: list[float] | None = None,
@@ -439,11 +438,11 @@ def applyArticulationFsm(
 
     copied = [n.model_copy() for n in notes]
     voiced = assignDuplicateTailVoices(
-        copied, store=store, presetName=presetName, tempoBpm=tempoBpm,
+        copied, tempoBpm=tempoBpm,
         beatTimesSec=beatTimesSec, beatsPerBar=beatsPerBar,
     )
     accentByInst = _perInstrumentAccentThresholds(voiced, cfg)
-    otherStaffIdxByInst, pieceP75 = _buildOtherStaffVelIndex(voiced)
+    otherStaffIdxByInst, pieceP85 = _buildOtherStaffVelIndex(voiced)
     sustainSpans = _extractValidSustainSpans(pedals)
 
     streams: dict[tuple[str, int], list[NoteEvent]] = {}
@@ -457,71 +456,10 @@ def applyArticulationFsm(
             _articulateStream(
                 seq, accentByInst.get(instId, cfg.accentVelocityMin), secPerBeat, maxPhraseIoi, cfg,
                 hallRt60Sec=float(hallRt60Sec), sustainSpans=instSpans, beatTimesSec=beatTimesSec,
-                otherStaffIdx=otherStaffIdxByInst.get(instId), pieceP75=pieceP75,
+                otherStaffIdx=otherStaffIdxByInst.get(instId), pieceP85=pieceP85,
                 beatsPerBar=beatsPerBar, acousticOffByKey=acousticOffByKey,
             )
         )
 
     result.sort(key=lambda n: (n.onsetSec, n.instrumentId, n.voice, -n.midiPitch, -n.offsetSec))
     return result
-
-
-def _clusterSeqWithLeadIndices(seq: list[NoteEvent]) -> list[tuple[int, float, float, str]]:
-    """Group sorted `seq` into chord clusters returning `(leadSeqIdx, minOnset, maxOffset, leadArt)`."""
-    from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
-
-    clusters: list[tuple[int, float, float, str]] = []
-    for idxCl in clusterNotesByOnset(list(range(len(seq))), windowSec=_CHORD_CLUSTER_SEC, onsetKey=lambda k: seq[k].onsetSec):
-        legIndices = [k for k in idxCl if seq[k].articulation == "legato"]
-        leadSeqIdx = legIndices[0] if legIndices else idxCl[0]
-        maxOff = max(seq[k].offsetSec for k in idxCl)
-        clusters.append((leadSeqIdx, seq[idxCl[0]].onsetSec, maxOff, seq[leadSeqIdx].articulation))
-    return clusters
-
-
-def _extractStreamSlurGroups(seq: list[NoteEvent], maxGapSec: float) -> list[tuple[int, int]]:
-    """Link contiguous legato clusters by lead index (zero intra-chord vertical slurs)."""
-    clusters = _clusterSeqWithLeadIndices(seq)
-    groups: list[tuple[int, int]] = []
-    cIdx, nCl = 0, len(clusters)
-    while cIdx < nCl:
-        if clusters[cIdx][3] != "legato":
-            cIdx += 1
-            continue
-        cStart = cIdx
-        while cIdx + 1 < nCl and clusters[cIdx][3] == "legato":
-            gap = clusters[cIdx + 1][1] - clusters[cIdx][2]
-            if gap > maxGapSec:
-                break
-            nxtArt = clusters[cIdx + 1][3]
-            if nxtArt in ("staccato", "staccatissimo"):
-                break
-            cIdx += 1
-            if nxtArt != "legato":
-                break
-        if cIdx > cStart:
-            groups.append((clusters[cStart][0], clusters[cIdx][0]))
-        cIdx += 1
-    return groups
-
-
-def extractLegatoSlurGroups(
-    notes: list[NoteEvent],
-    maxGapSec: float = 0.35,
-) -> dict[tuple[str, int], list[tuple[int, int]]]:
-    """
-    Identify contiguous cluster-level runs of `'legato'` notes within each `(instrumentId, voice)`
-    stream (linking cluster leads across chords without zero-duration intra-chord slurs).
-    Returns `{(instrumentId, voice): [(startSeqIdx, endSeqIdx), ...]}`.
-    """
-    streams: dict[tuple[str, int], list[NoteEvent]] = {}
-    for n in notes:
-        streams.setdefault((n.instrumentId, n.voice), []).append(n)
-
-    slurs: dict[tuple[str, int], list[tuple[int, int]]] = {}
-    for key, seq in streams.items():
-        seq.sort(key=lambda x: (x.onsetSec, -x.midiPitch, -x.offsetSec))
-        groups = _extractStreamSlurGroups(seq, float(maxGapSec))
-        if groups:
-            slurs[key] = groups
-    return slurs

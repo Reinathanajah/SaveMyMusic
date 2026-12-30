@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import math
-import re
 import sys
 import time
 import xml.etree.ElementTree as ET
@@ -26,16 +25,18 @@ from engine.structure.NeuralKeyPrior import (
     KEY_PRIOR_NUM_STATES,
     extractBarKeyFeatures,
 )
+from scripts._TcnTrainCommon import (
+    CORPUS_ROOTS,
+    STEP_PC,
+    DilatedTcnBlock,
+    calibrateBinaryTempAndBias,
+    foldBnConvTorch,
+    foldBnLinearTorch,
+    normWorkKey,
+)
 from scripts.TrainTranskunAdapter import isTranskunHoldoutPath
 
-STEP_PC: dict[str, int] = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 STEP_LOF: dict[str, int] = {"F": -1, "C": 0, "G": 1, "D": 2, "A": 3, "E": 4, "B": 5}
-CORPUS_ROOTS: tuple[Path, ...] = (
-    ROOT / "data/external_corpus",
-    ROOT / "data/external_corpus_scaled",
-    ROOT / "data/reference_scores",
-    ROOT / "data/blind_benchmarks",
-)
 
 _KS_TEMPLATES_24: list[np.ndarray] = [np.roll(_KS_MAJOR, pc) for pc in range(12)] + [np.roll(_KS_MINOR, pc) for pc in range(12)]
 _STATE_FIFTHS: list[int] = list(_MAJOR_FIFTHS) + list(_MINOR_FIFTHS)
@@ -98,7 +99,8 @@ def _decodePrivilegedLocalKeys(
     idxArr = np.arange(24)
 
     for mI in range(nMeas):
-        lo, hi = max(0, mI - 1), min(nMeas, mI + 2)
+        lo = max(0, mI - 1)
+        hi = min(nMeas, mI + 2)
         cw = np.sum(barChroma[lo:hi], axis=0)
         bw = np.sum(barBass[lo:hi], axis=0)
         cSum = float(np.sum(cw))
@@ -172,7 +174,8 @@ def parseMusicxmlBarKeys(xmlPath: Path) -> tuple[np.ndarray, np.ndarray, np.ndar
     barLof: list[dict[int, float]] = [{} for _ in range(nMeas)]
     rawFifths: list[int] = []
     rawModes: list[str] = []
-    curFifths, curMode = 0, ""
+    curFifths = 0
+    curMode = ""
 
     firstMeas = parts[0].findall("measure")
     for mIdx in range(nMeas):
@@ -232,11 +235,6 @@ def parseMusicxmlBarKeys(xmlPath: Path) -> tuple[np.ndarray, np.ndarray, np.ndar
     return barChroma, barBass, localStates
 
 
-def _normWorkKey(fp: Path) -> str:
-    s = re.sub(r"[^a-z0-9]+", "_", fp.stem.lower()).strip("_")
-    return re.sub(r"^(bach|chopin|liszt|mozart|mahler|extended_modern|beethoven|debussy|schubert|schumann|brahms|haydn|ravel|scriabin|prokofiev)_[0-9]+_", "", s)
-
-
 def _contentFingerprint(chroma: np.ndarray) -> str:
     top = np.argmax(chroma[:32], axis=1).astype(np.uint8).tobytes()
     return hashlib.sha1(top + str(len(chroma) // 4).encode("ascii")).hexdigest()[:16]
@@ -268,7 +266,7 @@ def collectKeyDataset() -> tuple[list[tuple[str, tuple[np.ndarray, np.ndarray, n
         fprint = _contentFingerprint(parsed[0])
         if fprint in holdoutFps or fprint in seen:
             continue
-        k = _normWorkKey(fp)
+        k = normWorkKey(fp)
         n = int(parsed[0].shape[0])
         if k not in byKey or n > byKey[k][0]:
             byKey[k] = (n, f"{fp.parent.name}/{fp.stem}", parsed)
@@ -307,13 +305,18 @@ def _augmentKeyChunk(
         cut = int(rng.integers(max(8, chunkLen // 4), max(9, (3 * chunkLen) // 4)))
         sA = int(rng.integers(0, max(1, len(cA) - min(cut, len(cA)) + 1)))
         sB = int(rng.integers(0, max(1, len(cB) - min(chunkLen - cut, len(cB)) + 1)))
-        shA, shB = int(rng.integers(0, 12)), int(rng.integers(0, 12))
-        cSegA, bSegA = np.roll(cA[sA : sA + cut], shA, axis=1), np.roll(bA[sA : sA + cut], shA, axis=1)
+        shA = int(rng.integers(0, 12))
+        shB = int(rng.integers(0, 12))
+        cSegA = np.roll(cA[sA : sA + cut], shA, axis=1)
+        bSegA = np.roll(bA[sA : sA + cut], shA, axis=1)
         ySegA = _transposeState(yA[sA : sA + cut], shA)
         rem = max(8, chunkLen - len(cSegA))
-        cSegB, bSegB = np.roll(cB[sB : sB + rem], shB, axis=1), np.roll(bB[sB : sB + rem], shB, axis=1)
+        cSegB = np.roll(cB[sB : sB + rem], shB, axis=1)
+        bSegB = np.roll(bB[sB : sB + rem], shB, axis=1)
         ySegB = _transposeState(yB[sB : sB + rem], shB)
-        c, b, y = np.vstack([cSegA, cSegB]), np.vstack([bSegA, bSegB]), np.concatenate([ySegA, ySegB])
+        c = np.vstack([cSegA, cSegB])
+        b = np.vstack([bSegA, bSegB])
+        y = np.concatenate([ySegA, ySegB])
     else:
         s0 = int(rng.integers(0, max(1, len(cA) - chunkLen + 1)))
         sh = int(rng.integers(0, 12)) if augment else 0
@@ -344,21 +347,6 @@ def _augmentKeyChunk(
     return feats, y.astype(np.int64), modY, valid
 
 
-class DilatedTcnBlock(nn.Module):
-    def __init__(self, hid: int, dilation: int, dropout: float = 0.10) -> None:
-        super().__init__()
-        self.dw = nn.Conv1d(hid, hid, kernel_size=3, padding=dilation, dilation=dilation, groups=hid)
-        self.bn1 = nn.BatchNorm1d(hid)
-        self.pw = nn.Conv1d(hid, hid, kernel_size=1)
-        self.bn2 = nn.BatchNorm1d(hid)
-        self.drop = nn.Dropout(dropout)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        z = torch.relu(self.bn1(self.dw(x)))
-        z = self.drop(self.bn2(self.pw(z)))
-        return x + z
-
-
 class KeyModTcnModel(nn.Module):
     def __init__(self, inCh: int = KEY_PRIOR_FEATURE_DIM, hid: int = 64, dilations: tuple[int, ...] = KEY_PRIOR_DILATIONS) -> None:
         super().__init__()
@@ -376,23 +364,14 @@ class KeyModTcnModel(nn.Module):
         return self.key_head(ht), self.mod_head(ht).squeeze(-1)
 
 
-def _foldBnLinear(lin: nn.Linear, bn: nn.BatchNorm1d) -> tuple[torch.Tensor, torch.Tensor]:
-    s = bn.weight / torch.sqrt(bn.running_var + bn.eps)
-    return (lin.weight * s[:, None]).detach().cpu().float().contiguous(), ((lin.bias - bn.running_mean) * s + bn.bias).detach().cpu().float().contiguous()
-
-
-def _foldBnConv(conv: nn.Conv1d, bn: nn.BatchNorm1d) -> tuple[torch.Tensor, torch.Tensor]:
-    s = bn.weight / torch.sqrt(bn.running_var + bn.eps)
-    return (conv.weight * s[:, None, None]).detach().cpu().float().contiguous(), ((conv.bias - bn.running_mean) * s + bn.bias).detach().cpu().float().contiguous()
-
-
 def exportFoldedKeyTcn(model: KeyModTcnModel) -> dict[str, torch.Tensor]:
     model.eval()
     out: dict[str, torch.Tensor] = {}
-    out["stem.weight"], out["stem.bias"] = _foldBnLinear(model.stem, model.stemBn)
+    out["stem.weight"], out["stem.bias"] = foldBnLinearTorch(model.stem, model.stemBn)
     for idx, blk in enumerate(model.blocks):
-        out[f"blocks.{idx}.dw.weight"], out[f"blocks.{idx}.dw.bias"] = _foldBnConv(blk.dw, blk.bn1)
-        out[f"blocks.{idx}.pw.weight"], out[f"blocks.{idx}.pw.bias"] = _foldBnConv(blk.pw, blk.bn2)
+        assert isinstance(blk, DilatedTcnBlock)
+        out[f"blocks.{idx}.dw.weight"], out[f"blocks.{idx}.dw.bias"] = foldBnConvTorch(blk.dw, blk.bn1)
+        out[f"blocks.{idx}.pw.weight"], out[f"blocks.{idx}.pw.bias"] = foldBnConvTorch(blk.pw, blk.bn2)
     out["key_head.weight"] = model.key_head.weight.detach().cpu().float().contiguous()
     out["key_head.bias"] = model.key_head.bias.detach().cpu().float().contiguous()
     out["mod_head.weight"] = model.mod_head.weight.detach().cpu().float().contiguous()
@@ -406,42 +385,34 @@ def _calibrateSoftmaxTemp(logits: np.ndarray, targets: np.ndarray) -> float:
     yT = torch.from_numpy(targets.astype(np.int64))
     ce = nn.CrossEntropyLoss()
     opt = torch.optim.LBFGS([logT], lr=0.25, max_iter=50)
+
     def _closure() -> torch.Tensor:
         opt.zero_grad()
         loss = ce(lT / torch.exp(logT).clamp(0.25, 4.0), yT)
         loss.backward()
         return loss
+
     opt.step(_closure)
     return round(float(torch.exp(logT).clamp(0.25, 4.0).item()), 4)
-
-
-def _calibrateBinaryTempAndBias(logits: np.ndarray, targets: np.ndarray) -> tuple[float, float]:
-    logT = torch.zeros(1, requires_grad=True, dtype=torch.float64)
-    b = torch.zeros(1, requires_grad=True, dtype=torch.float64)
-    lT = torch.from_numpy(logits.astype(np.float64))
-    yT = torch.from_numpy(targets.astype(np.float64))
-    bce = nn.BCEWithLogitsLoss()
-    opt = torch.optim.LBFGS([logT, b], lr=0.25, max_iter=50)
-    def _closure() -> torch.Tensor:
-        opt.zero_grad()
-        loss = bce((lT + b) / torch.exp(logT).clamp(0.25, 4.0), yT)
-        loss.backward()
-        return loss
-    opt.step(_closure)
-    return round(float(torch.exp(logT).clamp(0.25, 4.0).item()), 4), float(b.detach().item())
 
 
 @torch.no_grad()
 def _evalKeyWorks(model: KeyModTcnModel, valWorks: list[tuple[str, tuple[np.ndarray, np.ndarray, np.ndarray]]]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     model.eval()
-    kLogList, kTgtList, mLogList, mTgtList = [], [], [], []
+    kLogList: list[np.ndarray] = []
+    kTgtList: list[np.ndarray] = []
+    mLogList: list[np.ndarray] = []
+    mTgtList: list[np.ndarray] = []
     for _, (c, b, y) in valWorks:
         for sh in (0, 5, 7):
-            cR, bR, yR = np.roll(c, sh, axis=1), np.roll(b, sh, axis=1), _transposeState(y, sh)
+            cR = np.roll(c, sh, axis=1)
+            bR = np.roll(b, sh, axis=1)
+            yR = _transposeState(y, sh)
             feats = extractBarKeyFeatures(cR, bR)
             valid = np.sum(cR, axis=1) > 1e-6
             kLog, mLog = model(torch.from_numpy(feats[None, :, :]))
-            kNp, mNp = kLog[0].numpy(), mLog[0].numpy()
+            kNp = kLog[0].numpy()
+            mNp = mLog[0].numpy()
             modY = np.zeros(len(yR), dtype=np.float32)
             if len(yR) > 1:
                 modY[1:] = (yR[1:] != yR[:-1]).astype(np.float32)
@@ -485,7 +456,10 @@ def main() -> None:
     model = KeyModTcnModel(inCh=KEY_PRIOR_FEATURE_DIM, hid=64, dilations=KEY_PRIOR_DILATIONS)
     nParams = sum(p.numel() for p in model.parameters())
     opt = torch.optim.AdamW(model.parameters(), lr=3.0e-3, weight_decay=2e-4)
-    nEpochs, stepsPerEpoch, batchSize, chunkLen = 36, 75, 24, 96
+    nEpochs = 36
+    stepsPerEpoch = 75
+    batchSize = 24
+    chunkLen = 96
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=nEpochs, eta_min=1e-4)
     ceRaw = nn.CrossEntropyLoss(reduction="none", label_smoothing=0.03)
     bceRaw = nn.BCEWithLogitsLoss(reduction="none", pos_weight=torch.tensor([dynPosW]))
@@ -502,7 +476,10 @@ def main() -> None:
             for bi in range(batchSize):
                 f, y, m, v = _augmentKeyChunk(trainWorks, wProbs, rng, chunkLen, augment=True)
                 k = min(chunkLen, len(f))
-                xs[bi, :k], ky[bi, :k], my[bi, :k], vm[bi, :k] = f[:k], y[:k], m[:k], v[:k]
+                xs[bi, :k] = f[:k]
+                ky[bi, :k] = y[:k]
+                my[bi, :k] = m[:k]
+                vm[bi, :k] = v[:k]
             opt.zero_grad(set_to_none=True)
             kLog, mLog = model(torch.from_numpy(xs))
             vmT = torch.from_numpy(vm)
@@ -528,7 +505,7 @@ def main() -> None:
     model.load_state_dict(bestState)
     vkLog, vkTgt, vmLog, vmTgt = _evalKeyWorks(model, valWorks)
     kTemp = _calibrateSoftmaxTemp(vkLog, vkTgt)
-    mTemp, mBiasShift = _calibrateBinaryTempAndBias(vmLog, vmTgt)
+    mTemp, mBiasShift = calibrateBinaryTempAndBias(vmLog, vmTgt)
     with torch.no_grad():
         model.mod_head.bias.add_(float(mBiasShift))
     valAcc = float(np.mean(np.argmax(vkLog, axis=1) == vkTgt))
@@ -540,6 +517,7 @@ def main() -> None:
         str(outPath),
         metadata={
             "architecture": "KeyModDilatedTCNFoldedBN",
+            "profile_version": "temperley1999",
             "in_ch": str(KEY_PRIOR_FEATURE_DIM),
             "hid": "64",
             "dilations": ",".join(str(d) for d in KEY_PRIOR_DILATIONS),

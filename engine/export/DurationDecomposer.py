@@ -31,8 +31,8 @@ MUSESCORE_FERMATA_STRETCH: float = 2.0
 # (durationDivs, noteType, dots, isTriplet, tripletNormalType)
 _DurationChunk = tuple[int, str, int, bool, str | None]
 
-# Event tuple: (startDiv, endDiv, midiPitch, tiedFromPrev, tiedToNext, dynamic, articulation, velocity, isAdvisoryRed)
-_MeasureEvent = tuple[int, int, int, bool, bool, str, str, int, bool]
+# Event tuple: (startDiv, endDiv, midiPitch, tiedFromPrev, tiedToNext, dynamic, articulation, velocity)
+_MeasureEvent = tuple[int, int, int, bool, bool, str, str, int]
 
 
 def _validatePositiveFinite(name: str, val: float) -> float:
@@ -106,18 +106,12 @@ def _appendBinaryChunks(parts: list[_DurationChunk], rem: int) -> int:
     return rem
 
 
-def _absorbRest32ndTail(parts: list[_DurationChunk], rem: int) -> int:
-    """Preserve exact metrical boundaries (never rewrite clean 12+3 into off-grid 9+6)."""
-    return rem
-
-
 def _decomposeDuration(
     divs: int,
     isRest: bool = False,
     tripletBase: str | None = None,
 ) -> list[_DurationChunk]:
     """Decompose any positive integer duration (24/quarter divs) with exact `sum(cDivs) == divs`."""
-    _ = isRest
     rem = int(divs)
     if rem <= 0:
         return []
@@ -155,7 +149,8 @@ def _isHalfBeatTripletSpan(
         return True
     origS = _tupletOrigin(startDiv, timeSigNum, timeSigDen)
     origE = _tupletOrigin(endDiv, timeSigNum, timeSigDen)
-    relS, relE = startDiv - origS, endDiv - origE
+    relS = startDiv - origS
+    relE = endDiv - origE
     if relS in (4, 20) or relE in (4, 20):
         return True
     if relS in (8, 16) and relE in (8, 16) and origS == origE:
@@ -194,7 +189,8 @@ def _decomposeTupletContained(
     """Isolate only off-grid head/tail tuplet cells; keep binary interior unshattered."""
     halfBeat = _isHalfBeatTripletSpan(startDiv, endDiv, dur, timeSigNum, timeSigDen)
     out: list[_DurationChunk] = []
-    midStart, midEnd = startDiv, endDiv
+    midStart = startDiv
+    midEnd = endDiv
 
     if startDiv % 3 != 0:
         headEnd, headBase = _cellEndAfter(startDiv, timeSigNum, timeSigDen, halfBeat)
@@ -317,7 +313,9 @@ def _decomposeWithMidpoint(
 
 
 def _matchTupletSpan(plan: list[tuple], i: int, groupSpan: int) -> tuple[int, int]:
-    j, acc, expectedPos = i, 0, plan[i][1]
+    j = i
+    acc = 0
+    expectedPos = plan[i][1]
     while j < len(plan) and plan[j][5] and plan[j][1] == expectedPos and acc < groupSpan:
         acc += plan[j][2]
         expectedPos += plan[j][2]
@@ -335,7 +333,8 @@ def _applyTupletRange(
     ntype: str,
     ratio: tuple[int, int],
 ) -> None:
-    marks[i], marks[j - 1] = "start", "stop"
+    marks[i] = "start"
+    marks[j - 1] = "stop"
     for k in range(i, j):
         normTypes[k] = ntype
         ratios[k] = ratio

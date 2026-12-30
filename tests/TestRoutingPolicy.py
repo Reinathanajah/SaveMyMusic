@@ -1,0 +1,83 @@
+"""Unit tests for lean `RoutingPolicy` (`classifyInstrumentArchetype`, `_countLogicalPlayers`, `planFeatureRouting`)."""
+from __future__ import annotations
+
+import pytest
+
+from engine.conductor.RoutingPolicy import (
+    _countLogicalPlayers,
+    classifyInstrumentArchetype,
+    planFeatureRouting,
+)
+from engine.Config import loadPreset
+from engine.Schema import InstrumentationPreset, InstrumentSpec
+
+
+def _spec(iid: str, name: str, fam: str, sound: str, prog: int = 1, lo: int = 36, hi: int = 96) -> InstrumentSpec:
+    return InstrumentSpec(
+        id=iid, name=name, abbreviation=iid[:3], family=fam,  # type: ignore[arg-type]
+        musicxmlSound=sound, midiProgram=prog, midiMin=lo, midiMax=hi,
+    )
+
+
+def test_archetype_classification_and_logical_player_counts() -> None:
+    assert classifyInstrumentArchetype(_spec("timpani", "Timpani", "percussion", "drum.timpani", 48)) == "unpitched_percussion"
+    assert classifyInstrumentArchetype(_spec("basset_horn", "Basset Horn", "woodwinds", "wind.reed.clarinet.basset", 72)) == "woodwinds"
+    assert classifyInstrumentArchetype(_spec("alto_sax", "Alto Saxophone", "woodwinds", "wind.reed.saxophone.alto", 66)) == "woodwinds"
+    assert classifyInstrumentArchetype(_spec("classical_guitar", "Classical Guitar", "strings", "pluck.guitar.nylon-string", 25)) == "hammered_plucked_poly"
+
+    soloHarp = InstrumentationPreset(name="solo_harp", instruments=[
+        _spec("harp_rh", "Harp RH", "strings", "pluck.harp", 47),
+        _spec("harp_lh", "Harp LH", "strings", "pluck.harp", 47),
+    ])
+    soloOrgan = InstrumentationPreset(name="solo_organ", instruments=[
+        _spec("organ_rh", "Organ RH", "keyboard", "keyboard.organ", 20),
+        _spec("organ_lh", "Organ LH", "keyboard", "keyboard.organ", 20),
+        _spec("organ_ped", "Organ Pedal", "keyboard", "keyboard.organ", 20),
+    ])
+    assert _countLogicalPlayers(soloHarp)[0] == 1
+    assert _countLogicalPlayers(soloOrgan)[0] == 1
+    assert planFeatureRouting(soloHarp).ensembleTier == "tier_1b_solo_polyphonic"
+    assert planFeatureRouting(soloOrgan).ensembleTier == "tier_1b_solo_polyphonic"
+
+    dupPreset = InstrumentationPreset.model_construct(name="dup_vln", instruments=[
+        _spec("Violin_1", "Violin 1", "strings", "strings.violin", 41),
+        _spec("violin_1", "Violin 1", "strings", "strings.violin", 41),
+    ])
+    assert _countLogicalPlayers(dupPreset)[0] == 1
+
+
+def test_frontend_routing_solo_piano_cello_symphony_and_concerto() -> None:
+    assert planFeatureRouting(loadPreset("solo_piano")).pitchFrontend == "transkun_piano"
+
+    # Solo cello & chamber strings route directly to YourMT3+
+    celloPlan = planFeatureRouting(loadPreset("solo_cello"), durationSec=10.0)
+    assert celloPlan.ensembleTier == "tier_1a_solo_melodic"
+    assert celloPlan.pitchFrontend == "yourmt3_orchestra"
+
+    symphonyWithHarp = InstrumentationPreset(name="symphony_harp", instruments=[
+        _spec("flute_1", "Flute 1", "woodwinds", "wind.flutes.flute", 74),
+        _spec("violin_1", "Violin 1", "strings", "strings.violin", 41),
+        _spec("violin_2", "Violin 2", "strings", "strings.violin", 41),
+        _spec("viola", "Viola", "strings", "strings.viola", 42),
+        _spec("cello", "Cello", "strings", "strings.cello", 43),
+        _spec("harp", "Harp", "strings", "pluck.harp", 47),
+    ])
+    symPlan = planFeatureRouting(symphonyWithHarp, durationSec=30.0)
+    assert symPlan.primaryArchetype == "bowed_strings"
+    assert symPlan.pitchFrontend == "yourmt3_orchestra"
+
+    pianoConcerto = InstrumentationPreset(name="piano_concerto", instruments=[
+        _spec("piano_rh", "Piano RH", "keyboard", "keyboard.piano", 1),
+        _spec("piano_lh", "Piano LH", "keyboard", "keyboard.piano", 1),
+        _spec("violin_1", "Violin 1", "strings", "strings.violin", 41),
+        _spec("viola", "Viola", "strings", "strings.viola", 42),
+        _spec("cello", "Cello", "strings", "strings.cello", 43),
+    ])
+    assert planFeatureRouting(pianoConcerto, durationSec=30.0).pitchFrontend == "dual_head_concerto"
+
+    with pytest.raises(ValueError):
+        planFeatureRouting(InstrumentationPreset.model_construct(name="empty", instruments=[]))
+    with pytest.raises(ValueError):
+        planFeatureRouting(loadPreset("solo_cello"), tuningCents=float("nan"))
+    with pytest.raises(ValueError):
+        planFeatureRouting(loadPreset("solo_cello"), hallRt60Sec=float("inf"))

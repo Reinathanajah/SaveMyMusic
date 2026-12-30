@@ -45,12 +45,8 @@ def _beamLevel(noteType: str) -> int:
 
 
 def _tupletKey(tok: BeamableToken) -> object:
-    tg = getattr(tok, "tupletGroup", None)
-    if tg is not None:
-        return ("tg", tg)
-    isTrip = getattr(tok, "isTriplet", None)
-    if isTrip is not None:
-        return ("trip", bool(isTrip))
+    if tok.tupletGroup is not None:
+        return ("tg", tok.tupletGroup)
     return None
 
 

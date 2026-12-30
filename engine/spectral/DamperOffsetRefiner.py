@@ -11,7 +11,6 @@ _H3_SEMITONE_OFFSET = 19
 _MIN_NOTE_DUR_FOR_KINK_SEC = 0.16
 _MIN_KINK_WINDOW_SEC = 0.045
 _REBOUND_GUARD_SEC = 0.085
-_COLLISION_OFFSETS: tuple[tuple[int, int], ...] = ((0, -12), (0, -19), (0, -24), (1, 12), (1, 0), (2, 19), (2, 7))
 
 
 def _uncollidedPartialMask(midiPitch: int, activePitches: set[int] | None, nPartials: int) -> tuple[bool, ...]:

@@ -230,11 +230,12 @@ def _loadAdapterPayload(adapterPath: Path, device: str) -> dict[str, Any]:
         payload = load_file(str(adapterPath), device=str(device))
     else:
         raw = torch.load(str(adapterPath), map_location=device, weights_only=True)
-        payload = (
-            raw["best_state_dict"]
-            if isinstance(raw, dict) and isinstance(raw.get("best_state_dict"), dict)
-            else (raw["state_dict"] if isinstance(raw, dict) and isinstance(raw.get("state_dict"), dict) else raw)
-        )
+        if isinstance(raw, dict) and isinstance(raw.get("best_state_dict"), dict):
+            payload = raw["best_state_dict"]
+        elif isinstance(raw, dict) and isinstance(raw.get("state_dict"), dict):
+            payload = raw["state_dict"]
+        else:
+            payload = raw
     if not isinstance(payload, dict) or not payload:
         raise ValueError(f"Transkun adapter at {adapterPath} must be a non-empty tensor dict")
     return payload
@@ -271,7 +272,8 @@ def _mergeOneLoraPair(pref: str, payload: dict[str, Any], modelState: dict[str, 
     if targetKey not in modelState:
         raise KeyError(f"LoRA target '{targetKey}' not found in Transkun model")
     tgt = modelState[targetKey]
-    matA, matB = payload[kA].to(device=tgt.device, dtype=tgt.dtype), payload[kB].to(device=tgt.device, dtype=tgt.dtype)
+    matA = payload[kA].to(device=tgt.device, dtype=tgt.dtype)
+    matB = payload[kB].to(device=tgt.device, dtype=tgt.dtype)
     rank = _validateLoraMatrices(pref, matA, matB, adapterPath)
     alpha = _extractLoraAlpha(payload[kAlpha], pref) if kAlpha in payload else float(rank)
     delta = (alpha / float(rank)) * (matB @ matA)

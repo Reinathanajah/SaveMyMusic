@@ -4,7 +4,6 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import re
 import sys
 import time
 import xml.etree.ElementTree as ET
@@ -25,15 +24,15 @@ from engine.spectral.NeuralHandPrior import (
     HAND_PRIOR_FEATURE_DIM,
     extractNoteHandFeatures,
 )
-from scripts.TrainTranskunAdapter import isTranskunHoldoutPath
-
-STEP_PC: dict[str, int] = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
-CORPUS_ROOTS: tuple[Path, ...] = (
-    ROOT / "data/external_corpus",
-    ROOT / "data/external_corpus_scaled",
-    ROOT / "data/reference_scores",
-    ROOT / "data/blind_benchmarks",
+from scripts._TcnTrainCommon import (
+    CORPUS_ROOTS,
+    STEP_PC,
+    DilatedTcnBlock,
+    foldBnConvTorch,
+    foldBnLinearTorch,
+    normWorkKey,
 )
+from scripts.TrainTranskunAdapter import isTranskunHoldoutPath
 
 
 def _parseTempoVal(raw: str | None, fallback: float) -> float:
@@ -54,7 +53,8 @@ def _divPosToBarSec(divPos: int, curDiv: int, tempoChanges: list[tuple[int, floa
     if divPos <= 0:
         return 0.0
     sec = 0.0
-    prevD, prevBpm = 0, tempoChanges[0][1]
+    prevD = 0
+    prevBpm = tempoChanges[0][1]
     for chD, chBpm in tempoChanges[1:]:
         if chD >= divPos:
             break
@@ -76,7 +76,9 @@ def parseDualStaffMusicxml(xmlPath: Path) -> tuple[np.ndarray, np.ndarray, np.nd
     parts = root.findall("part")
     if len(parts) != 1 or parts[0].findtext(".//attributes/staves") != "2":
         return None
-    curDiv, curBpm, tBar = 24, 120.0, 0.0
+    curDiv = 24
+    curBpm = 120.0
+    tBar = 0.0
     rows: list[list[float | int]] = []
     openTies: dict[tuple[str, str, int], int] = {}
     for meas in parts[0].findall("measure"):
@@ -103,7 +105,8 @@ def parseDualStaffMusicxml(xmlPath: Path) -> tuple[np.ndarray, np.ndarray, np.nd
                 scanPos += int(child.findtext("duration") or "0")
         tempoList = sorted(tempoEvents.items())
 
-        pos = maxPos = 0
+        pos = 0
+        maxPos = 0
         for child in meas:
             if child.tag == "backup":
                 pos = max(0, pos - int(child.findtext("duration") or "0"))
@@ -128,7 +131,8 @@ def parseDualStaffMusicxml(xmlPath: Path) -> tuple[np.ndarray, np.ndarray, np.nd
                     if step in STEP_PC:
                         midi = (int(pEl.findtext("octave") or "4") + 1) * 12 + STEP_PC[step] + int(float(pEl.findtext("alter") or "0"))
                         if 21 <= midi <= 108:
-                            t0, t1 = tBar + t0Rel, tBar + t1Rel
+                            t0 = tBar + t0Rel
+                            t1 = tBar + t1Rel
                             tKey = (st, vStr, midi)
                             if isTieStop and tKey in openTies:
                                 origIdx = openTies[tKey]
@@ -152,12 +156,6 @@ def parseDualStaffMusicxml(xmlPath: Path) -> tuple[np.ndarray, np.ndarray, np.nd
     offsets = np.array([float(r[2]) for r in rows], dtype=np.float64)
     labels = np.array([int(r[3]) for r in rows], dtype=np.float32)
     return pitches, onsets, offsets, labels
-
-
-def _normWorkKey(fp: Path) -> str:
-    s = re.sub(r"[^a-z0-9]+", "_", fp.stem.lower()).strip("_")
-    s = re.sub(r"^(bach|chopin|liszt|mozart|mahler|extended_modern|beethoven|debussy|schubert|schumann|brahms|haydn|ravel|scriabin|prokofiev)_[0-9]+_", "", s)
-    return s
 
 
 def _contentFingerprint(pitches: np.ndarray) -> str:
@@ -194,7 +192,7 @@ def collectDeduplicatedDataset() -> tuple[list[tuple[str, tuple[np.ndarray, np.n
         fprint = _contentFingerprint(parsed[0])
         if fprint in holdoutFps or fprint in seenContent:
             continue
-        key = _normWorkKey(fp)
+        key = normWorkKey(fp)
         n = int(parsed[0].shape[0])
         if key not in byKey or n > byKey[key][0]:
             byKey[key] = (n, f"{fp.parent.name}/{fp.stem}", parsed)
@@ -202,21 +200,6 @@ def collectDeduplicatedDataset() -> tuple[list[tuple[str, tuple[np.ndarray, np.n
 
     works = sorted([(name, data) for _, name, data in byKey.values()], key=lambda x: x[0])
     return works, holdouts
-
-
-class DilatedTcnBlock(nn.Module):
-    def __init__(self, hid: int, dilation: int, dropout: float = 0.08) -> None:
-        super().__init__()
-        self.dw = nn.Conv1d(hid, hid, kernel_size=3, padding=dilation, dilation=dilation, groups=hid)
-        self.bn1 = nn.BatchNorm1d(hid)
-        self.pw = nn.Conv1d(hid, hid, kernel_size=1)
-        self.bn2 = nn.BatchNorm1d(hid)
-        self.drop = nn.Dropout(dropout)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        z = torch.relu(self.bn1(self.dw(x)))
-        z = self.drop(self.bn2(self.pw(z)))
-        return x + z
 
 
 class DilatedTCNHandSplitter(nn.Module):
@@ -241,37 +224,24 @@ class DilatedTCNHandSplitter(nn.Module):
         return self.head(h.transpose(1, 2)).squeeze(-1)
 
 
-def _foldBnIntoLinear(lin: nn.Linear, bn: nn.BatchNorm1d) -> tuple[torch.Tensor, torch.Tensor]:
-    scale = bn.weight / torch.sqrt(bn.running_var + bn.eps)
-    w = lin.weight * scale[:, None]
-    b = (lin.bias - bn.running_mean) * scale + bn.bias
-    return w.detach().cpu().float().contiguous(), b.detach().cpu().float().contiguous()
-
-
-def _foldBnIntoConv1d(conv: nn.Conv1d, bn: nn.BatchNorm1d) -> tuple[torch.Tensor, torch.Tensor]:
-    scale = bn.weight / torch.sqrt(bn.running_var + bn.eps)
-    w = conv.weight * scale[:, None, None]
-    b = (conv.bias - bn.running_mean) * scale + bn.bias
-    return w.detach().cpu().float().contiguous(), b.detach().cpu().float().contiguous()
-
-
 def exportFoldedStateDict(model: DilatedTCNHandSplitter) -> dict[str, torch.Tensor]:
     """Fold all BatchNorm1d layers exactly into Linear/Conv1d weights for 0.000ms norm inference."""
     model.eval()
     out: dict[str, torch.Tensor] = {}
-    out["stem.weight"], out["stem.bias"] = _foldBnIntoLinear(model.stem, model.stemBn)
+    out["stem.weight"], out["stem.bias"] = foldBnLinearTorch(model.stem, model.stemBn)
     for idx, blk in enumerate(model.blocks):
         assert isinstance(blk, DilatedTcnBlock)
-        out[f"blocks.{idx}.dw.weight"], out[f"blocks.{idx}.dw.bias"] = _foldBnIntoConv1d(blk.dw, blk.bn1)
-        out[f"blocks.{idx}.pw.weight"], out[f"blocks.{idx}.pw.bias"] = _foldBnIntoConv1d(blk.pw, blk.bn2)
+        out[f"blocks.{idx}.dw.weight"], out[f"blocks.{idx}.dw.bias"] = foldBnConvTorch(blk.dw, blk.bn1)
+        out[f"blocks.{idx}.pw.weight"], out[f"blocks.{idx}.pw.bias"] = foldBnConvTorch(blk.pw, blk.bn2)
     out["head.weight"] = model.head.weight.detach().cpu().float().contiguous()
     out["head.bias"] = model.head.bias.detach().cpu().float().contiguous()
     return out
 
 
-def _applySafeRegisterShift(p: np.ndarray, y: np.ndarray, rng: np.random.Generator, forceHighTreble: bool = False) -> np.ndarray:
+def _applySafeRegisterShift(p: np.ndarray, rng: np.random.Generator, forceHighTreble: bool = False) -> np.ndarray:
     """Apply guaranteed in-bounds transposition including genuine high-treble & low-bass two-hand duets."""
-    pMin, pMax = int(p.min()), int(p.max())
+    pMin = int(p.min())
+    pMax = int(p.max())
     maxUp = max(0, 108 - pMax)
     maxDn = max(0, pMin - 21)
     rTrans = 0.0 if forceHighTreble else rng.random()
@@ -310,11 +280,17 @@ def _augmentAndExtractChunk(
     if n > effLen:
         s0 = int(rng.integers(0, n - effLen + 1))
         s1 = s0 + effLen
-        p, on, off, y = pitches[s0:s1].copy(), onsets[s0:s1].copy(), offsets[s0:s1].copy(), labels[s0:s1].copy()
+        p = pitches[s0:s1].copy()
+        on = onsets[s0:s1].copy()
+        off = offsets[s0:s1].copy()
+        y = labels[s0:s1].copy()
     else:
-        p, on, off, y = pitches.copy(), onsets.copy(), offsets.copy(), labels.copy()
+        p = pitches.copy()
+        on = onsets.copy()
+        off = offsets.copy()
+        y = labels.copy()
     if augment and len(p) >= 20:
-        p = _applySafeRegisterShift(p, y, rng, forceHighTreble=forceHighTreble)
+        p = _applySafeRegisterShift(p, rng, forceHighTreble=forceHighTreble)
         tempoScale = float(rng.uniform(0.55, 1.55))
         tBase = float(on[0])
         durs = np.maximum(0.025, (off - on) * tempoScale * rng.uniform(0.75, 1.25, size=len(p)))
@@ -331,9 +307,15 @@ def _augmentAndExtractChunk(
             dropProb = float(rng.uniform(0.03, 0.50))
             keep = rng.random(len(p)) >= dropProb
             if int(keep.sum()) >= 20:
-                p, on, off, y = p[keep], on[keep], off[keep], y[keep]
+                p = p[keep]
+                on = on[keep]
+                off = off[keep]
+                y = y[keep]
         order = np.lexsort((p, on))
-        p, on, off, y = p[order], on[order], off[order], y[order]
+        p = p[order]
+        on = on[order]
+        off = off[order]
+        y = y[order]
     return extractNoteHandFeatures(p, on, off, featureVersion=2), y
 
 
@@ -521,7 +503,7 @@ def main() -> None:
         "val_aug_duet_acc": f"{aAccCal:.5f}",
     }
     save_file(folded, str(outPath), metadata=meta)
-    summaryPath = Path(r"D:\SaveMyMusicScratch\t3_train\t3_train_report.json")
+    summaryPath = outPath.with_suffix(".report.json")
     summaryPath.parent.mkdir(parents=True, exist_ok=True)
     summary = {
         "model_path": str(outPath),

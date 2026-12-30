@@ -23,11 +23,15 @@ venv/
 *.pt
 *.pth
 *.onnx
+*.safetensors
+*.npz
 *.smmdna
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
 .cache/
+data/.smm_dtw_cache/
+BUGS_SaveMyMusic/
 
 # Heavy local datasets, neural model weights, and experiment scratch folders
 data/models/
