@@ -11,7 +11,7 @@ from engine.conductor.OrnamentPromoter import promoteHigherOrderOrnaments
 from engine.conductor.RhythmQuantizer import quantizeGraphDp
 from engine.Config import EngineConfig, loadPreset
 from engine.coupled.StateTensor import StateTensor
-from engine.export.ExportDirectionMaps import detectOctaveShifts
+from engine.export.ExportDirectionMaps import detectOctaveShifts, detectPizzArcoExpressions
 from engine.export.MusicXMLWriter import exportCandidateGraph
 from engine.ingress.CodecProfile import codecBandwidthCeilingHz, resolveEffectiveCodecProfile
 from engine.ingress.FFmpegLoader import decodeAudio
@@ -141,7 +141,20 @@ def runCoupled12WaveGraph(
             enableCircle2FamilyPromotion=routingPlan.enableRtreeCircle2FamilyPromotion,
         )
         octaveShifts = detectOctaveShifts(graph.notes, preset)
-        graph = graph.model_copy(update={"octaveShifts": octaveShifts})
+        pizzArco = detectPizzArcoExpressions(
+            graph.notes,
+            preset,
+            tempoBpm=graph.tempoBpm,
+            timeSigNum=graph.timeSigNum,
+            timeSigDen=graph.timeSigDen,
+            beatTimesSec=list(graph.beatTimesSec or []) or None,
+            barBounds=barBounds or None,
+        )
+        existingTechInsts = {
+            e.instrumentId for e in graph.expressions if e.text.strip().lower() in ("pizz.", "pizz", "arco")
+        }
+        mergedExpressions = list(graph.expressions) + [e for e in pizzArco if e.instrumentId not in existingTechInsts]
+        graph = graph.model_copy(update={"octaveShifts": octaveShifts, "expressions": mergedExpressions})
         graph, _ = quantizeGraphDp(
             graph=graph,
             cfg=syncedCfg.conductor,

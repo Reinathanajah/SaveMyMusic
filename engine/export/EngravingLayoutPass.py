@@ -244,7 +244,7 @@ def _midMeasureClefCandidate(
     hi = max(ps)
     hiLook = max(hi, max(nxtPs)) if nxtPs else hi
     if not allowTenor:
-        if cur == ("G", "2") and hi <= 62 and lo <= 50:
+        if cur == ("G", "2") and hi <= 62 and lo <= 52:
             return ("F", "4")
         if cur == ("F", "4") and lo >= 56 and hi >= 68:
             return ("G", "2")
@@ -282,7 +282,7 @@ def _midMeasureClefConfirms(
         return max(nxtPs) <= (55 if allowTenor else 62)
     if cand == ("C", "4"):
         return min(nxtPs) >= 52 and max(nxtPs) <= 73
-    return min(nxtPs) >= 60
+    return min(nxtPs) >= 60 or ((not allowTenor) and min(nxtPs) >= 55 and max(nxtPs) >= 67)
 
 
 def planMidMeasureClefs(
@@ -476,13 +476,21 @@ def planCelloBarClefs(
         p25 = pitches[len(pitches) // 4]
         medP = pitches[len(pitches) // 2]
         p75 = pitches[(3 * len(pitches)) // 4]
-        hasHeavyBass = (p25 <= 45 or minP <= 43) and medP <= 66
-        wantTreble = (not hasHeavyBass) and ((minP >= 62 and medP >= 70 and maxP >= 74) or (maxP >= 74 and p75 >= 69 and medP >= 65))
+        hasExtremeBass = minP <= 43
+        hasHeavyBass = (p25 <= 45 or hasExtremeBass) and medP <= 66
+        wantTreble = (not hasHeavyBass) and (not hasExtremeBass) and (
+            (minP >= 62 and medP >= 70 and maxP >= 74) or (maxP >= 74 and p75 >= 69 and medP >= 65)
+        )
         wantBass = hasHeavyBass or (minP <= 48 and medP <= 54) or (maxP <= 56 and medP <= 52)
+        wantTenor = (not hasHeavyBass) and (
+            (minP >= 53 and medP >= 60 and maxP >= 65)
+            or (maxP >= 69 and p75 >= 64 and medP >= 58)
+            or (hasExtremeBass and maxP >= 72)
+        )
         if cur == ("F", "4"):
             if wantTreble:
                 cur = ("G", "2")
-            elif (not hasHeavyBass) and ((minP >= 53 and medP >= 60 and maxP >= 65) or (maxP >= 69 and p75 >= 64 and medP >= 58)):
+            elif wantTenor:
                 cur = ("C", "4")
         elif cur == ("C", "4"):
             if wantTreble:
@@ -492,7 +500,7 @@ def planCelloBarClefs(
         else:
             if wantBass:
                 cur = ("F", "4")
-            elif maxP <= 68 and medP <= 62:
+            elif hasExtremeBass or (maxP <= 68 and medP <= 62):
                 cur = ("C", "4")
         out[mIdx] = cur
     return out

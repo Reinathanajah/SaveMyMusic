@@ -127,9 +127,13 @@ def _scoreAcRow(ac: np.ndarray, W: int, bpms: np.ndarray, lags: np.ndarray, prio
     c4 = _sampleAcMultiple(ac, lags, 4, int(0.78 * W))
     val = c1 + 0.38 * c2 + 0.20 * np.maximum(c3, c4)
     halfL = lags // 2
-    halfOk = valid & (bpms < min(68.0, 0.78 * priorCenterBpm)) & (halfL >= 2) & (halfL < W)
+    halfOk = valid & (bpms < 0.62 * priorCenterBpm) & (halfL >= 2) & (halfL < W)
     halfAc = np.where(halfOk, ac[np.where(halfOk, halfL, 0)], 0.0)
     val = np.where(halfOk & (halfAc > 0.55 * c1), val * 0.45, val)
+    lag34 = np.rint(0.75 * lags).astype(int)
+    l34Ok = valid & (bpms >= 0.68 * priorCenterBpm) & (bpms <= 0.82 * priorCenterBpm) & (lag34 >= 2) & (lag34 < W)
+    ac34 = np.where(l34Ok, ac[np.where(l34Ok, lag34, 0)], 0.0)
+    val = np.where(l34Ok & (ac34 >= 0.60 * np.maximum(c1, 1e-6)), val * 0.45, val)
     lag15 = np.rint(1.5 * lags).astype(int)
     l15Ok = valid & (bpms > 1.20 * priorCenterBpm) & (lag15 < W)
     ac15 = np.where(l15Ok, ac[np.where(l15Ok, lag15, 0)], 0.0)
@@ -268,7 +272,7 @@ def _estimateRegimeTempoCurve(
     if rawMat.shape[0] >= 8:
         rowPeaks = np.max(rawMat, axis=1)
         strong = rowPeaks >= float(np.percentile(rowPeaks, 45))
-        band = (bpms >= max(float(bpms[0]), priorCenterBpm * 0.72)) & (bpms <= min(float(bpms[-1]), priorCenterBpm * 1.22))
+        band = (bpms >= max(float(bpms[0]), priorCenterBpm * 0.80)) & (bpms <= min(float(bpms[-1]), priorCenterBpm * 1.22))
         if np.any(strong) and np.any(band):
             perRow = [
                 float(bpms[int(np.argmax(rawMat[sI] * band))])
@@ -279,7 +283,7 @@ def _estimateRegimeTempoCurve(
                 priorCenterBpm = float(np.median(perRow))
 
     logBpms = np.log2(bpms)
-    loRub = priorCenterBpm * 0.72
+    loRub = priorCenterBpm * 0.80
     hiRub = priorCenterBpm * 1.24
     d = np.abs(logBpms - math.log2(priorCenterBpm))
     dist = np.where((bpms >= loRub) & (bpms <= hiRub), 0.28 * d, np.where(bpms > hiRub, 3.20 * d, 2.60 * d))

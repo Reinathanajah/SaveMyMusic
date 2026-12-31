@@ -297,7 +297,10 @@ def test_cello_scordatura_max_polyphony_and_orchestra_transpositions() -> None:
     assert orch.byId("horn").transposeSemitones == -7
     assert orch.byId("trumpet").transposeSemitones == -2
     assert orch.byId("tuba").maxPolyphony == 1
-    assert orch.byId("cello").maxPolyphony == 4
+    assert orch.byId("violin").maxPolyphony == 2
+    assert orch.byId("viola").maxPolyphony == 2
+    assert orch.byId("cello").maxPolyphony == 2
+    assert orch.byId("contrabass").maxPolyphony == 1
 
 
 def test_fix02_timpani_vs_drum_separation_and_acoustic_disambiguation(monkeypatch: pytest.MonkeyPatch) -> None:

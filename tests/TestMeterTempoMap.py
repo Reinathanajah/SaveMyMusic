@@ -383,6 +383,39 @@ def test_meter_6_4_alla_breve_and_dynamic_per_regime_time_sig_changes() -> None:
     assert (nW, dW) == (3, 4), f"Phase-slipped 240-beat 3/4 misclassified as {nW}/{dW}"
 
 
+def test_fast_alla_breve_bestm2_and_no_early_downbeat_pop_on_meter_change() -> None:
+    """Fast 2/2 half-pulse promotes to 2/2 even when bestM==2; 120 BPM 2/4 stays 2/4; meter change never pops lastDb."""
+    from engine.structure.MeterTempoMap import _stitchRegimeDownbeatsAndChanges
+
+    fps = 100
+    # 1) Fast 180 BPM strong-weak-strong-weak alla breve (c2 >= c4 -> bestM == 2) promotes to 2/2!
+    btsFast22 = [k * (60.0 / 180.0) for k in range(32)]
+    envFast22 = np.zeros(int(btsFast22[-1] * fps) + 40, dtype=np.float64)
+    for k, t in enumerate(btsFast22):
+        envFast22[int(round(t * fps))] = 1.0 if (k % 2 == 0) else 0.08
+    silentF = np.zeros(int((btsFast22[-1] + 1.0) * SR), dtype=np.float32)
+    nF, dF, _ = _alignMeterAndDownbeats(btsFast22, envFast22, silentF, SR, [], fps=fps)
+    assert (nF, dF) == (2, 2), f"Fast 180 BPM alla breve split into {nF}/{dF}"
+
+    # 2) Moderate 120 BPM 2/4 march stays 2/4 (must not promote to 2/2)
+    bts24 = [k * 0.50 for k in range(32)]
+    env24 = np.zeros(int(bts24[-1] * fps) + 40, dtype=np.float64)
+    for k, t in enumerate(bts24):
+        env24[int(round(t * fps))] = 1.0 if (k % 2 == 0) else 0.08
+    silent24 = np.zeros(int((bts24[-1] + 1.0) * SR), dtype=np.float32)
+    n24, d24, _ = _alignMeterAndDownbeats(bts24, env24, silent24, SR, [], fps=fps)
+    assert (n24, d24) == (2, 4), f"120 BPM 2/4 march misclassified as {n24}/{d24}"
+
+    # 3) _stitchRegimeDownbeatsAndChanges with rem=2 in 6/4 -> 4/4 keeps lastDb (never pops 1 bar early!)
+    btsSt = [k * 0.5 for k in range(40)]
+    combSt = np.zeros(40, dtype=np.float64)
+    _, _, dbsSt, chSt = _stitchRegimeDownbeatsAndChanges(
+        btsSt, combSt, segs=[(0, 20), (20, 40)], segMeters=[(6, 4, 6), (4, 4, 4)], validRbs=[20]
+    )
+    assert 18 in dbsSt and 20 in dbsSt, f"lastDb=18 was popped backward on 6/4->4/4 change: {dbsSt}"
+    assert chSt and chSt[0].timeSec == pytest.approx(btsSt[20], abs=1e-4)
+
+
 
 
 

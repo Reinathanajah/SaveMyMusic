@@ -123,3 +123,33 @@ def test_surface_rate_bass_prior_halves_double_time_without_affecting_presto() -
             prestoNotes.append(NoteEvent(instrumentId="piano_lh", midiPitch=40, onsetSec=t, offsetSec=t + 0.25, velocity=92))
     prestoBpm, prestoSigma = _estimateBassPrior(_clusterNoteOnsets(prestoNotes), 0.0, 10.0)
     assert 155.0 <= prestoBpm <= 180.0 and prestoSigma < 0.60
+
+
+def test_subharmonic_half_high_bpm_and_three_quarter_damping() -> None:
+    """_scoreAcRow damps both high-BPM 0.5x half-time (90 vs 180) and 0.75x (96 vs 128) subharmonics."""
+    from engine.structure.TempogramViterbi import _scoreAcRow
+
+    bpms, lags = _buildTempoGrid(36.0, 220.0, fps=100, nBins=92)
+    W = 600
+    # 1) 128 BPM periodic signal (lag=47): 96 BPM (lag=62, 0.75*62=47) must score well below 128 BPM
+    ac128 = np.zeros(W, dtype=np.float64)
+    for mult in range(1, 12):
+        idx = int(round(mult * (6000.0 / 128.0)))
+        if idx < W:
+            ac128[idx] = 0.90
+    ac128[int(round(6000.0 / 96.0))] = 0.85
+    s128 = _scoreAcRow(ac128, W, bpms, lags, priorCenterBpm=128.0)
+    idx128 = int(np.argmin(np.abs(bpms - 128.0)))
+    idx96 = int(np.argmin(np.abs(bpms - 96.0)))
+    assert s128[idx96] < 0.65 * s128[idx128]
+
+    # 2) 180 BPM periodic signal (lag=33): 90 BPM half-time (lag=67, >= 68 BPM!) must still be damped!
+    ac180 = np.zeros(W, dtype=np.float64)
+    for mult in range(1, 16):
+        idx = int(round(mult * (6000.0 / 180.0)))
+        if idx < W:
+            ac180[idx] = 0.90
+    s180 = _scoreAcRow(ac180, W, bpms, lags, priorCenterBpm=180.0)
+    idx180 = int(np.argmin(np.abs(bpms - 180.0)))
+    idx90 = int(np.argmin(np.abs(bpms - 90.0)))
+    assert s180[idx90] < 0.60 * s180[idx180]

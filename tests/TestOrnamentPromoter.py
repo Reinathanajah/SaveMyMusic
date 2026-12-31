@@ -380,3 +380,30 @@ def test_phase3_d2_detached_coda_chord_wide_24st_roll_grace_guard_and_archetype_
     ]
     gDrums = CandidateNoteGraph(presetName="solo_drums", durationSec=4.0, tempoBpm=120.0, notes=drumNotes)
     assert promoteHigherOrderOrnaments(gDrums, preset=loadPreset("solo_drums"))[1] == []
+
+    # 5. Fast wide 2-stage upward roll (span=16, tRoll=28ms >= 24ms) promotes to <arpeggiate/>
+    fastWide2 = [
+        NoteEvent(instrumentId="piano_lh", midiPitch=36, onsetSec=1.000, offsetSec=1.250, velocity=86),
+        NoteEvent(instrumentId="piano_lh", midiPitch=43, onsetSec=1.028, offsetSec=1.300, velocity=88),
+        NoteEvent(instrumentId="piano_lh", midiPitch=52, onsetSec=1.028, offsetSec=1.300, velocity=90),
+    ]
+    _, fwOrns = promoteHigherOrderOrnaments(_soloPianoGraph(fastWide2, tempoBpm=120.0, durationSec=4.0))
+    assert len([o for o in fwOrns if o.ornamentType == "arpeggiate"]) == 1
+
+    # 6. Near-bar-end detached final cadence chord (gap=0.19s after 20-note scale) detaches cleanly from last-bar cadenza
+    nearEndNotes: list[NoteEvent] = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.0, offsetSec=1.8, velocity=80),
+        NoteEvent(instrumentId="piano_lh", midiPitch=48, onsetSec=0.0, offsetSec=1.8, velocity=80),
+    ]
+    for k in range(20):
+        on = round(2.0 + k * 0.06, 4)
+        nearEndNotes.append(NoteEvent(instrumentId="piano_rh", midiPitch=52 + k, onsetSec=on, offsetSec=on + 0.05, velocity=90))
+        nearEndNotes.append(NoteEvent(instrumentId="piano_lh", midiPitch=36 + k, onsetSec=on, offsetSec=on + 0.05, velocity=88))
+    nearEndNotes.append(NoteEvent(instrumentId="piano_rh", midiPitch=81, onsetSec=3.75, offsetSec=4.10, velocity=110))
+    nearEndNotes.append(NoteEvent(instrumentId="piano_rh", midiPitch=93, onsetSec=3.75, offsetSec=4.10, velocity=112))
+    nearEndNotes.append(NoteEvent(instrumentId="piano_lh", midiPitch=69, onsetSec=3.75, offsetSec=4.10, velocity=108))
+    nearEndNotes.append(NoteEvent(instrumentId="piano_lh", midiPitch=81, onsetSec=3.75, offsetSec=4.10, velocity=108))
+    gNear = _soloPianoGraph(nearEndNotes, tempoBpm=120.0, durationSec=4.2, beatTimesSec=[k * 0.5 for k in range(9)])
+    promNear, _ = promoteHigherOrderOrnaments(gNear, barBounds=[(1, 0.0, 2.0), (2, 2.0, 4.2)], preset=loadPreset("solo_piano"))
+    endChords = [n for n in promNear.notes if n.onsetSec == 3.75]
+    assert len(endChords) == 4 and all(n.ornamentId is None for n in endChords)

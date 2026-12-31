@@ -911,11 +911,18 @@ def _updateQuotaLedger(
 
 
 def _unassignColabRuntime() -> None:
-    if importlib.util.find_spec("google.colab.runtime") is not None:
-        mod = importlib.import_module("google.colab.runtime")
-        unassignFn = getattr(mod, "unassign", None)
-        if callable(unassignFn):
-            unassignFn()
+    if importlib.util.find_spec("google") is None or importlib.util.find_spec("google.colab") is None:
+        return
+    if importlib.util.find_spec("google.colab.runtime") is None or importlib.util.find_spec("IPython") is None:
+        return
+    getIpy = getattr(importlib.import_module("IPython"), "get_ipython", None)
+    if not callable(getIpy) or getIpy() is None:
+        print("[COLAB-UNASSIGN] Subprocess has no IPython kernel; trigger runtime.unassign() from notebook cell.", flush=True)
+        return
+    mod = importlib.import_module("google.colab.runtime")
+    unassignFn = getattr(mod, "unassign", None)
+    if callable(unassignFn):
+        unassignFn()
 
 
 def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:

@@ -317,7 +317,7 @@ def _inferSegmentMeter(
     c4 = corrs.get(4, 0.0)
     pContrast3 = _meterPhaseContrast(segCombined, 3, rbs)
     pContrast4 = _meterPhaseContrast(segCombined, 4, rbs)
-    tripleEligible = c3 > 0.15 or (c3 > max(0.08, c4 + 0.05) and pContrast3 > pContrast4 + 0.15)
+    tripleEligible = c3 > 0.12 or (c3 > max(0.04, c4 + 0.04) and pContrast3 > pContrast4 + 0.08)
     if max(corrs.values(), default=0.0) < 0.12 and not tripleEligible:
         return 4, 4, 4, phaseInfo[4][1]
     eligible = [4]
@@ -334,7 +334,12 @@ def _inferSegmentMeter(
     tripleRatio = _subBeatTripleRatio(segBeats, bassClean, fpsInt)
     medBpm = _medianBeatBpm(segBeats)
     if bestM == 2:
-        tsNum, tsDen, stepPeriod = (6, 8, 2) if tripleRatio > 0.58 else (2, 4, 2)
+        if tripleRatio > 0.58:
+            tsNum, tsDen, stepPeriod = 6, 8, 2
+        elif medBpm >= 155.0 and c4 >= 0.15 and _isAllaBreveHalfPulse(segCombined, phaseInfo[4][1], corrs, medBpm):
+            tsNum, tsDen, stepPeriod = 2, 2, 4
+        else:
+            tsNum, tsDen, stepPeriod = 2, 4, 2
     elif bestM == 6:
         tsNum, tsDen, stepPeriod = (6, 4, 6) if (medBpm <= 145.0 and tripleRatio <= 0.58) else (6, 8, 6)
     elif bestM == 4 and _isAllaBreveHalfPulse(segCombined, phaseInfo[4][1], corrs, medBpm):
@@ -391,7 +396,8 @@ def _inferRegimeMeters(
     segMeters: list[tuple[int, int, int]] = []
     for segIdx, (a, b) in enumerate(segs):
         refNum, refDen, refStep = globMeter if segIdx == 0 else segMeters[-1]
-        if (b - a) < 12:
+        minSegBeats = 12 if segIdx == 0 else 16
+        if (b - a) < minSegBeats:
             segMeters.append((refNum, refDen, refStep))
             continue
         segComb = combined[a:b]
@@ -401,7 +407,8 @@ def _inferRegimeMeters(
             continue
         refBic = _meterPeriodBic(segComb, refStep, [])
         candBic = _meterPeriodBic(segComb, sStep, [])
-        segMeters.append((sNum, sDen, sStep) if (refBic - candBic) >= 6.0 else (refNum, refDen, refStep))
+        bicGate = 3.0 if segIdx == 0 else 6.0
+        segMeters.append((sNum, sDen, sStep) if (refBic - candBic) >= bicGate else (refNum, refDen, refStep))
     return segMeters
 
 
@@ -430,13 +437,10 @@ def _stitchRegimeDownbeatsAndChanges(
             continue
         if rem <= 0 or rem == curStep:
             changeBeat = a
-        elif (rem * 2) > curStep and (lastDb + curStep) < b:
+        elif (rem * 2) >= curStep and (lastDb + curStep) < b:
             changeBeat = lastDb + curStep
-        elif len(downbeats) > 1:
-            downbeats.pop()
-            changeBeat = lastDb
         else:
-            changeBeat = min(b - 1, lastDb + curStep)
+            changeBeat = a
         hasPickup = bool(downbeats) and downbeats[0] > 0
         changeMeasureNum = len(downbeats) + (1 if hasPickup else 0) + 1
         tSec = float(beatTimes[min(nBeats - 1, max(0, changeBeat))])

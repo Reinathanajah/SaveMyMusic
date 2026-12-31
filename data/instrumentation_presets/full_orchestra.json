@@ -140,7 +140,7 @@
       "midi_min": 55,
       "midi_max": 93,
       "transpose_semitones": 0,
-      "max_polyphony": 4
+      "max_polyphony": 2
     },
     {
       "id": "viola",
@@ -154,7 +154,7 @@
       "midi_min": 48,
       "midi_max": 81,
       "transpose_semitones": 0,
-      "max_polyphony": 4
+      "max_polyphony": 2
     },
     {
       "id": "cello",
@@ -168,7 +168,7 @@
       "midi_min": 35,
       "midi_max": 84,
       "transpose_semitones": 0,
-      "max_polyphony": 4
+      "max_polyphony": 2
     },
     {
       "id": "contrabass",
@@ -182,7 +182,7 @@
       "midi_min": 28,
       "midi_max": 58,
       "transpose_semitones": 0,
-      "max_polyphony": 2
+      "max_polyphony": 1
     }
   ]
 }

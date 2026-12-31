@@ -258,7 +258,7 @@ def test_silent_bars_do_not_trigger_printed_key_change_and_cello_3clef_planning(
         ("cello", 1, 0): [(0, 24, 35), (24, 48, 72), (48, 72, 74), (72, 96, 76)],
         ("cello", 1, 1): [(0, 24, 35), (0, 24, 42), (24, 48, 35), (48, 72, 71), (72, 96, 74)],
     }
-    assert planCelloBarClefs(mixedCelloBuckets, "cello", totalMeasures=2) == {0: ("G", "2"), 1: ("F", "4")}
+    assert planCelloBarClefs(mixedCelloBuckets, "cello", totalMeasures=2) == {0: ("C", "4"), 1: ("F", "4")}
 
     midCello = planMidMeasureClefs(
         [(0, 24, 35), (24, 48, 69), (48, 72, 74), (72, 96, 76)],
@@ -327,3 +327,14 @@ def test_phase3_d1_playability_clefs_lh_return_rh_hysteresis_midbar_and_orchestr
     }
     assert planDynamicPartBarClefs(vlaBuckets, instById["viola"], 3) == {0: ("C", "3"), 1: ("G", "2"), 2: ("C", "3")}
     assert planDynamicPartBarClefs({}, instById["horn"], 2) == {}
+
+    # Cello already in G2 MUST drop to C4 (never trap B1=35 under 8 ledger lines of G2!)
+    celloEscapeBuckets = {
+        ("cello", 1, 0): [(0, 48, 74), (48, 96, 79)],
+        ("cello", 1, 1): [(0, 24, 35), (24, 48, 74), (48, 72, 77), (72, 96, 79)],
+    }
+    assert planCelloBarClefs(celloEscapeBuckets, "cello", totalMeasures=2) == {0: ("G", "2"), 1: ("C", "4")}
+
+    # Piano mid-bar clef: RH dipping to E3 (52) switches G2->F4; LH chord [G#3=56, G#4=68] confirms F4->G2
+    assert planMidMeasureClefs([(0, 24, 67), (24, 48, 52), (48, 72, 55), (72, 96, 52)], ("G", "2"), 96, 24) == {24: ("F", "4")}
+    assert planMidMeasureClefs([(0, 24, 40), (24, 48, 69), (48, 72, 56), (48, 72, 68)], ("F", "4"), 96, 24) == {24: ("G", "2")}

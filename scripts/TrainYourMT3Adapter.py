@@ -1177,10 +1177,17 @@ def _updateQuotaLedger(ledgerPath: str, runId: str, elapsedSec: float, burnRate:
 
 
 def _unassignColabRuntime() -> None:
-    if importlib.util.find_spec("google.colab.runtime") is not None:
-        unassignFn = getattr(importlib.import_module("google.colab.runtime"), "unassign", None)
-        if callable(unassignFn):
-            unassignFn()
+    if importlib.util.find_spec("google") is None or importlib.util.find_spec("google.colab") is None:
+        return
+    if importlib.util.find_spec("google.colab.runtime") is None or importlib.util.find_spec("IPython") is None:
+        return
+    getIpy = getattr(importlib.import_module("IPython"), "get_ipython", None)
+    if not callable(getIpy) or getIpy() is None:
+        print("[COLAB-UNASSIGN] Subprocess has no IPython kernel; trigger runtime.unassign() from notebook cell.", flush=True)
+        return
+    unassignFn = getattr(importlib.import_module("google.colab.runtime"), "unassign", None)
+    if callable(unassignFn):
+        unassignFn()
 
 
 def _snapshotPreEncoderBnStats(model: nn.Module) -> dict[str, tuple[torch.Tensor, torch.Tensor]]:

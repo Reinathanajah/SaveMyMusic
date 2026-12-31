@@ -4,13 +4,15 @@ from __future__ import annotations
 import math
 import xml.etree.ElementTree as ET
 
+from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
 from engine.export.NoteXMLBuilder import _appendOctaveShiftDirection, _appendWedgeDirection
-from engine.Schema import CandidateNoteGraph, InstrumentationPreset, OctaveShiftEvent
+from engine.Schema import CandidateNoteGraph, ExpressionEvent, InstrumentationPreset, OctaveShiftEvent
 from engine.structure.BarGridSSOT import (
     MeasureDivGrid,
     beatsPerBarForMeter,
     buildQuarterBeatTimes,
     divToMeasureAndRel,
+    localSpbAt,
     resolveBeatStepForMeter,
 )
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
@@ -20,6 +22,7 @@ _MIN_TEMPO_BPM: float = 20.0
 _EXTREME_8VA_TRIGGER_MIDI: int = 92
 _SUPER_EXTREME_8VA_MIDI: int = 95
 _EXTREME_8VB_TRIGGER_MIDI: int = 27
+_BOWED_STRING_GM_PROGRAMS: frozenset[int] = frozenset({41, 42, 43, 44, 45, 46, 49, 50})
 
 _PLAYING_TECHNIQUES: frozenset[str] = frozenset({
     "pizz.", "pizz", "arco", "con sord.", "con sord", "senza sord.", "senza sord",
@@ -727,6 +730,14 @@ def detectOctaveShifts(notes: list, preset: InstrumentationPreset) -> list[Octav
                 if n is not None and pred(int(n.midiPitch)) and (not run or (n.onsetSec - run[-1].offsetSec) <= 0.75):
                     run.append(n)
                     continue
+                if (
+                    n is not None
+                    and run
+                    and shiftType == "8va"
+                    and int(n.midiPitch) >= 74
+                    and (n.onsetSec - run[-1].offsetSec) <= 0.35
+                ):
+                    continue
                 qualifies = len(run) >= 3 and (run[-1].offsetSec - run[0].onsetSec) >= 0.40
                 if (not qualifies) and shiftType == "8va" and run:
                     peakPitch = max(int(x.midiPitch) for x in run)
@@ -743,4 +754,121 @@ def detectOctaveShifts(notes: list, preset: InstrumentationPreset) -> list[Octav
                         )
                     )
                 run = [n] if (n is not None and pred(int(n.midiPitch))) else []
+    return out
+
+
+def _measureNumForTime(
+    tSec: float,
+    barBounds: list[tuple[int, float, float]] | None,
+    beatTimesSec: list[float],
+    tempoBpm: float,
+    stepBeats: float,
+) -> int:
+    if barBounds:
+        for mNum, bStart, bEnd in barBounds:
+            if tSec < bEnd - 1e-4:
+                return int(mNum)
+        return int(barBounds[-1][0])
+    spb = 60.0 / max(_MIN_TEMPO_BPM, float(tempoBpm))
+    beatPos = mapTimeToFractionalBeat(tSec, beatTimesSec, tempoBpm) if len(beatTimesSec) >= 2 else max(0.0, tSec / spb)
+    return max(1, int(beatPos // max(0.25, stepBeats)) + 1)
+
+
+def detectPizzArcoExpressions(
+    notes: list,
+    preset: InstrumentationPreset,
+    *,
+    tempoBpm: float = 100.0,
+    timeSigNum: int = 4,
+    timeSigDen: int = 4,
+    beatTimesSec: list[float] | None = None,
+    barBounds: list[tuple[int, float, float]] | None = None,
+) -> list[ExpressionEvent]:
+    """Audio-calibration-free heuristic `pizz.` / `arco` state detector for bowed strings from NoteEvent envelopes."""
+    bowedIds = sorted(
+        inst.id
+        for inst in preset.instruments
+        if inst.family == "strings" and int(inst.midiProgram) in _BOWED_STRING_GM_PROGRAMS
+    )
+    if not bowedIds or not notes:
+        return []
+    bts = list(beatTimesSec or ())
+    fallbackSpb = 60.0 / max(_MIN_TEMPO_BPM, float(tempoBpm))
+    stepBeats = resolveBeatStepForMeter(timeSigNum, timeSigDen, bts, fallbackSpb, None)
+    out: list[ExpressionEvent] = []
+
+    for iid in bowedIds:
+        seq = sorted((n for n in notes if n.instrumentId == iid), key=lambda n: (n.onsetSec, n.midiPitch))
+        if len(seq) < 2:
+            continue
+        clusters = clusterNotesByOnset(seq, windowSec=0.042, onsetKey=lambda n: float(n.onsetSec))
+        onsets = [min(float(n.onsetSec) for n in cl) for cl in clusters]
+        perBar: dict[int, list[tuple[bool, bool, int]]] = {}
+        pluckedFlags: list[bool] = []
+        clusterBars: list[int] = []
+        for idx, cl in enumerate(clusters):
+            cOn = onsets[idx]
+            cDur = max(
+                float(n.rawDurationSec) if n.rawDurationSec is not None else max(0.0, float(n.offsetSec) - float(n.onsetSec))
+                for n in cl
+            )
+            spb = localSpbAt(cOn, bts, fallbackSpb)
+            ioi = (onsets[idx + 1] - cOn) if (idx + 1 < len(onsets)) else None
+            if ioi is not None:
+                isPlucked = cDur <= min(0.22, 0.44 * spb) and ioi >= max(0.18, 0.42 * spb) and (cDur / ioi) <= 0.45
+                isBowed = cDur >= max(0.30, 0.68 * spb) or (ioi > 1e-4 and (cDur / ioi) >= 0.72)
+            else:
+                isPlucked = cDur <= min(0.18, 0.36 * spb) and (len(cl) >= 2 or (bool(pluckedFlags) and pluckedFlags[-1]))
+                isBowed = cDur >= max(0.30, 0.68 * spb)
+            mNum = _measureNumForTime(cOn, barBounds, bts, tempoBpm, stepBeats)
+            pluckedFlags.append(isPlucked)
+            clusterBars.append(mNum)
+            perBar.setdefault(mNum, []).append((isPlucked, isBowed, len(cl)))
+
+        consecRunByBar: dict[int, int] = {}
+        runLen = 0
+        runBars: list[int] = []
+        prevPluckOn: float | None = None
+        for idx, (flag, mNum) in enumerate(zip(pluckedFlags, clusterBars)):
+            cOn = onsets[idx]
+            spb = localSpbAt(cOn, bts, fallbackSpb)
+            contiguous = prevPluckOn is None or (cOn - prevPluckOn) <= 2.5 * spb
+            if flag and contiguous:
+                runLen += 1
+                runBars.append(mNum)
+                prevPluckOn = cOn
+            else:
+                for rb in runBars:
+                    consecRunByBar[rb] = max(consecRunByBar.get(rb, 0), runLen)
+                if flag:
+                    runLen = 1
+                    runBars = [mNum]
+                    prevPluckOn = cOn
+                else:
+                    runLen = 0
+                    runBars = []
+                    prevPluckOn = None
+        for rb in runBars:
+            consecRunByBar[rb] = max(consecRunByBar.get(rb, 0), runLen)
+
+        inPizz = False
+        for mNum in sorted(perBar):
+            rows = perBar[mNum]
+            nTotal = len(rows)
+            nPlucked = sum(1 for p, _, _ in rows if p)
+            nPluckedChords = sum(1 for p, _, sz in rows if p and sz >= 2)
+            hasBowed = any(b for _, b, _ in rows)
+            if not inPizz:
+                qualifies = (
+                    not hasBowed
+                    and nTotal > 0
+                    and (float(nPlucked) / float(nTotal)) >= 0.70
+                    and (nPluckedChords >= 2 or consecRunByBar.get(mNum, 0) >= 3)
+                )
+                if qualifies:
+                    out.append(ExpressionEvent(instrumentId=iid, measureNumber=mNum, text="pizz."))
+                    inPizz = True
+            elif hasBowed:
+                out.append(ExpressionEvent(instrumentId=iid, measureNumber=mNum, text="arco"))
+                inPizz = False
     return out

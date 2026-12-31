@@ -165,7 +165,7 @@ def _barRawRank(
     if hasAudio and len(rmsDb) > 0:
         activeFrames = _collectActiveBarRmsFrames(bNotes, rmsDb, sampleRate, effHopLen, barStartSec, barEndSec)
         if len(activeFrames) > 0:
-            barDb = float(np.percentile(activeFrames, 75))
+            barDb = float(np.percentile(activeFrames, 85))
             effectiveRefDb = max(float(refPeakDb), float(refFloorDb))
             relDb = barDb - effectiveRefDb
             # Map [-24.5 dB .. 0.0 dB] -> [0.0 (ppp) .. 7.0 (fff)] (3.5 dB/rank)

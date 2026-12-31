@@ -741,8 +741,17 @@ def _trimDetachedFinalCadenzaChord(
     while len(cls) >= 9 and trimmed < 2:
         lastOn = onsets[-1]
         prevOn = onsets[-2]
+        gap = lastOn - prevOn
         lastBeat = mapTimeToFractionalBeat(lastOn, beatTimesSec, tempoBpm) if useDyn else (lastOn / max(1e-4, localSpb))
-        if lastBeat >= nextBarBeat and (lastOn - prevOn) >= max(0.25, 3.0 * medIoi):
+        pastBarBoundary = lastBeat >= nextBarBeat and gap >= max(0.25, 3.0 * medIoi)
+        pitchJump = abs(max(int(notes[i].midiPitch) for i in cls[-1]) - max(int(notes[i].midiPitch) for i in cls[-2]))
+        nearBarEndCadence = (
+            len(cls) >= 16
+            and lastBeat >= startBeat + 0.85 * max(1.0, beatsPerBar)
+            and gap >= max(0.16, 2.8 * medIoi)
+            and (len(cls[-1]) >= 2 or pitchJump >= 7)
+        )
+        if pastBarBoundary or nearBarEndCadence:
             effEnd = min(effEnd, lastOn - 0.02)
             cls.pop()
             onsets.pop()
@@ -875,7 +884,8 @@ def _passesArpSpanShape(
     minNarrowRoll = max(0.038, min(0.055, 0.11 * spb))
     minNarrowStep = max(0.015, min(0.022, 0.044 * spb))
     if nStages == 2:
-        return span > 12 and direction == "up" and tRoll >= minNarrowRoll
+        minWideTwoStage = 0.024 if span >= 14 else minNarrowRoll
+        return span > 12 and direction == "up" and tRoll >= minWideTwoStage
     if span <= 12:
         return tRoll >= minNarrowRoll and minDelta >= minNarrowStep
     return tRoll >= minNarrowRoll if direction == "down" else True

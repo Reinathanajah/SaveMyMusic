@@ -11,6 +11,7 @@ from engine.export.ExportDirectionMaps import (
     _snapToBeatOrBarline,
     _timeToAbsDiv,
     detectOctaveShifts,
+    detectPizzArcoExpressions,
 )
 from engine.Schema import (
     CandidateNoteGraph,
@@ -319,4 +320,53 @@ def test_phase3_d3_extreme_high_8va_peaks_detect_and_expand_safely() -> None:
     assert "down" in octMap.get(("piano_rh", 0), {}).get(24, [])
     assert "stop" in octMap.get(("piano_rh", 0), {}).get(48, [])
     assert ("piano_rh", 1) not in octMap
+
+    # Zig-zag 8va (E6=88 -> G#5=80 -> F6=89 -> A5=81 -> F#6=90 -> B5=83 -> G6=91) stays ONE continuous span
+    zigPitches = [88, 80, 89, 81, 90, 83, 91, 80]
+    zigNotes = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=p, onsetSec=round(k * 0.08, 4), offsetSec=round(k * 0.08 + 0.07, 4), velocity=90)
+        for k, p in enumerate(zigPitches)
+    ]
+    zigShifts = detectOctaveShifts(zigNotes, piano)
+    assert len(zigShifts) == 1 and zigShifts[0].shiftType == "8va"
+    assert zigShifts[0].startSec == pytest.approx(0.0, abs=1e-4)
+    assert zigShifts[0].endSec == pytest.approx(0.55, abs=1e-4)
+
+
+def test_pizz_arco_heuristic_detector_bowed_strings_only_and_spiccato_guard() -> None:
+    """Audio-free pizz./arco detector triggers on plucked chords/beats, switches back to arco, ignores bowed 16ths & piano."""
+    cello = loadPreset("solo_cello")
+    piano = loadPreset("solo_piano")
+
+    # Bar 1 (0..2s): bowed 16th-note run (ioi=0.125s, dur=0.10s) -> must stay arco (0 pizz!)
+    # Bar 2 (2..4s): 3 detached pizzicato chords (ioi=0.50s, dur=0.11s) -> emits pizz. at m2
+    # Bar 3 (4..6s): sustained bowed chord (dur=0.90s) -> emits arco at m3
+    celloNotes: list[NoteEvent] = []
+    for k in range(16):
+        t = round(k * 0.125, 4)
+        celloNotes.append(NoteEvent(instrumentId="cello", midiPitch=50 + (k % 5), onsetSec=t, offsetSec=t + 0.10, rawDurationSec=0.10, velocity=80))
+    for b in range(3):
+        t = round(2.0 + b * 0.50, 4)
+        for p in (44, 51, 58, 65):
+            celloNotes.append(NoteEvent(instrumentId="cello", midiPitch=p, onsetSec=t, offsetSec=t + 0.11, rawDurationSec=0.11, velocity=88))
+    celloNotes.append(NoteEvent(instrumentId="cello", midiPitch=48, onsetSec=4.0, offsetSec=4.90, rawDurationSec=0.90, velocity=92))
+    celloNotes.append(NoteEvent(instrumentId="cello", midiPitch=55, onsetSec=4.0, offsetSec=4.90, rawDurationSec=0.90, velocity=92))
+
+    exprs = detectPizzArcoExpressions(celloNotes, cello, tempoBpm=120.0, timeSigNum=4, timeSigDen=4)
+    assert [(e.instrumentId, e.measureNumber, e.text) for e in exprs] == [
+        ("cello", 2, "pizz."),
+        ("cello", 3, "arco"),
+    ]
+
+    # Non-string preset (solo_piano) never emits pizz./arco even on detached chords
+    pianoNotes = [n.model_copy(update={"instrumentId": "piano_rh"}) for n in celloNotes]
+    assert detectPizzArcoExpressions(pianoNotes, piano, tempoBpm=120.0) == []
+
+    # Sparse isolated detached hits separated by >2.5 beats across bars must NOT falsely trigger pizz.
+    sparseHits = [
+        NoteEvent(instrumentId="cello", midiPitch=48, onsetSec=0.0, offsetSec=0.10, rawDurationSec=0.10, velocity=84),
+        NoteEvent(instrumentId="cello", midiPitch=48, onsetSec=2.0, offsetSec=2.10, rawDurationSec=0.10, velocity=84),
+        NoteEvent(instrumentId="cello", midiPitch=48, onsetSec=4.0, offsetSec=4.10, rawDurationSec=0.10, velocity=84),
+    ]
+    assert detectPizzArcoExpressions(sparseHits, cello, tempoBpm=120.0) == []
 
