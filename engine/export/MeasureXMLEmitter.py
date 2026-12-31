@@ -91,6 +91,7 @@ class _MeasureEmitContext:
     multiVoiceOverlaps: list[tuple[int, int]] = field(default_factory=list)
     secActiveSpans: list[tuple[int, int]] = field(default_factory=list)
     measureOnsetDivs: set[int] = field(default_factory=set)
+    isUnpitched: bool = False
     accidentalState: dict[tuple[int | None, str, int], int] = field(default_factory=dict)
     spelledByTok: dict[int, list[tuple[str, int, int]]] = field(default_factory=dict)
     usedPDivs: set[int] = field(default_factory=set)
@@ -408,6 +409,7 @@ def _emitVoiceMeasure(
     multiVoiceOverlaps: list[tuple[int, int]] | None = None,
     measureOnsetDivs: set[int] | None = None,
     secActiveSpans: list[tuple[int, int]] | None = None,
+    isUnpitched: bool = False,
 ) -> None:
     if isinstance(measureDivs, bool) or int(measureDivs) <= 0 or isinstance(divisions, bool) or int(divisions) <= 0:
         raise ValueError(f"measureDivs/divisions must be positive, got {measureDivs!r}/{divisions!r}")
@@ -424,13 +426,15 @@ def _emitVoiceMeasure(
         wedgeStaffNum=(staffNum if wedgeStaffNum is None else wedgeStaffNum), hideFillerRests=hideFillerRests,
         multiVoiceOverlaps=[] if multiVoiceOverlaps is None else multiVoiceOverlaps,
         secActiveSpans=[] if secActiveSpans is None else secActiveSpans,
-        measureOnsetDivs=set() if measureOnsetDivs is None else measureOnsetDivs, accidentalState={},
+        measureOnsetDivs=set() if measureOnsetDivs is None else measureOnsetDivs,
+        isUnpitched=isUnpitched,
+        accidentalState={},
     )
     if not events:
         _emitEmptyVoiceMeasure(ctx)
         return
     emittedTokens, plan = _buildVoicePlan(ctx, events)
-    ctx.spelledByTok = spellMeasurePlan(plan, keyFifths=ctx.keyFifths, keyMode=ctx.keyMode)
+    ctx.spelledByTok = {} if ctx.isUnpitched else spellMeasurePlan(plan, keyFifths=ctx.keyFifths, keyMode=ctx.keyMode)
     beamMap = computeMeasureBeams(emittedTokens, timeSigNum=timeSigNum, timeSigDen=timeSigDen, divisions=divisions)
     tupletMarks, tupletNormTypes, tupletRatios = _computeTupletMarks(plan, timeSigNum=timeSigNum, timeSigDen=timeSigDen, divisions=divisions)
     lastNoteTokIdx = -1
@@ -478,6 +482,7 @@ def _emitVoiceMeasure(
                 scoreKeyFifths=ctx.scoreKeyFifths, accidentalState=ctx.accidentalState,
                 tupletPlacement=tPlace, tupletShowNumber=tShow, stemDir=stemDir, slurPlacement=slurPlace,
                 spelledPitch=spList[idxC] if idxC < len(spList) else None,
+                isUnpitched=ctx.isUnpitched,
             )
             arpSpec = ctx.arpMap.get((tokPosDiv, cPitch)) if (ctx.arpMap and not tsStop) else None
             if arpSpec is not None:

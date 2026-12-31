@@ -20,9 +20,6 @@ _SOLO_CHANNELS_BY_FAMILY: dict[str, tuple[int, ...]] = {
     "brass": (0, 2, 5, 6, 9, 11),
     "keyboard": (0, 1, 2, 5),
 }
-_ENSEMBLE_CHANNELS_BY_FAMILY: dict[str, tuple[int, ...]] = {
-    "keyboard": (0,), "strings": (5,), "brass": (6,), "woodwinds": (7, 8), "percussion": (5,),
-}
 _FAMILY_GM_RANGES: dict[str, frozenset[int]] = {
     "keyboard": frozenset({0, 2, 8, 16}),
     "strings": frozenset({40, 41, 42, 43, 48, 50}),
@@ -112,6 +109,38 @@ def _isSoloPreset(preset: InstrumentationPreset) -> bool:
     return len(preset.instruments) <= 2 and all(i.family == "keyboard" for i in preset.instruments) and len({i.midiProgram for i in preset.instruments}) == 1
 
 
+def _selectEnsembleChannels(preset: InstrumentationPreset) -> set[int]:
+    families = {inst.family for inst in preset.instruments}
+    chs: set[int] = set()
+    if "keyboard" in families:
+        chs.add(0)
+        if any(i.family == "keyboard" and 16 <= (int(i.midiProgram) - 1) <= 23 for i in preset.instruments):
+            chs.add(2)
+    if "strings" in families:
+        chs.add(5)
+    if "brass" in families:
+        chs.add(6)
+    if "woodwinds" in families:
+        wwProgs = {max(0, min(127, int(i.midiProgram) - 1)) for i in preset.instruments if i.family == "woodwinds"}
+        if any(72 <= p <= 79 for p in wwProgs):
+            chs.add(8)
+        if any(not (72 <= p <= 79) for p in wwProgs) or not wwProgs:
+            chs.add(7)
+    if "percussion" in families:
+        for inst in preset.instruments:
+            if inst.family != "percussion":
+                continue
+            if inst.clefSign == "percussion" or int(inst.midiProgram) == 128:
+                chs.add(12)
+            elif int(inst.midiProgram) == 48:
+                chs.add(5)
+            else:
+                chs.add(1)
+    if families == {"strings"}:
+        chs.update({0, 4, 11})
+    return chs
+
+
 def selectActiveChannelsForPreset(preset: InstrumentationPreset | None, numChannels: int = 13) -> list[int]:
     if int(numChannels) <= 0:
         raise ValueError(f"numChannels must be > 0, got {numChannels}")
@@ -120,22 +149,22 @@ def selectActiveChannelsForPreset(preset: InstrumentationPreset | None, numChann
     if _isSoloPreset(preset):
         fam = preset.instruments[0].family
         if fam == "percussion":
-            chs = {1, 5, 12} if any(i.midiProgram != 48 for i in preset.instruments) else {5}
+            hasUnpitched = any(i.clefSign == "percussion" or int(i.midiProgram) == 128 for i in preset.instruments)
+            hasMallet = any(
+                i.clefSign != "percussion" and int(i.midiProgram) not in (48, 128) for i in preset.instruments
+            )
+            hasTimpani = any(i.clefSign != "percussion" and int(i.midiProgram) == 48 for i in preset.instruments)
+            chs: set[int] = set()
+            if hasUnpitched:
+                chs.add(12)
+            if hasMallet:
+                chs.update({1, 5})
+            if hasTimpani or not chs:
+                chs.add(5)
         else:
             chs = set(_SOLO_CHANNELS_BY_FAMILY.get(fam, (0, 5)))
     else:
-        families = {inst.family for inst in preset.instruments}
-        chs = set()
-        for fam in families:
-            chs.update(_ENSEMBLE_CHANNELS_BY_FAMILY.get(fam, ()))
-        if "strings" in families and any(inst.midiMin < 36 for inst in preset.instruments):
-            chs.add(4)
-        if any(inst.family == "percussion" and inst.midiProgram != 48 for inst in preset.instruments):
-            chs.update({1, 12})
-        if families == {"strings"}:
-            chs.update({0, 4, 11})
-        elif len(families) >= 3:
-            chs.update({0, 2, 9})
+        chs = _selectEnsembleChannels(preset)
     filtered = sorted(c for c in chs if 0 <= c < int(numChannels))
     return filtered if filtered else list(range(int(numChannels)))
 
@@ -143,11 +172,62 @@ def selectActiveChannelsForPreset(preset: InstrumentationPreset | None, numChann
 def _presetAllowedPrograms(preset: InstrumentationPreset) -> frozenset[int]:
     allowed: set[int] = set()
     for inst in preset.instruments:
+        if inst.family == "percussion" and (inst.clefSign == "percussion" or int(inst.midiProgram) == 128):
+            continue
         gm0 = max(0, min(127, int(inst.midiProgram) - 1))
         if gm0 in TRAINED_MT3_FULL_PLUS_PROGRAMS:
             allowed.add(gm0)
-        allowed.update({0, 2} if (inst.family == "keyboard" and gm0 <= 7) else _FAMILY_GM_RANGES.get(inst.family, frozenset()))
+        if inst.family == "keyboard" and gm0 <= 7:
+            allowed.update({0, 2})
+        elif inst.family == "percussion":
+            if int(inst.midiProgram) == 48:
+                allowed.add(47)
+            else:
+                allowed.update({p for p in range(8, 16) if p in TRAINED_MT3_FULL_PLUS_PROGRAMS})
+        else:
+            allowed.update(_FAMILY_GM_RANGES.get(inst.family, frozenset()))
     return frozenset(allowed)
+
+
+def _clampSlotPitchRange(rawMin: int, rawMax: int) -> tuple[int, int]:
+    pMin = max(0, min(127, max(21, rawMin) if rawMax >= 21 else rawMin))
+    pMax = max(pMin, min(127, min(108, rawMax) if rawMin <= 108 else rawMax))
+    return pMin, pMax
+
+
+def _channelPitchRangeForPreset(
+    preset: InstrumentationPreset,
+    ch: int,
+    chProgs: frozenset[int],
+    fallbackMin: int,
+    fallbackMax: int,
+) -> tuple[int, int]:
+    chInsts = []
+    for inst in preset.instruments:
+        if ch == 12:
+            if inst.family == "percussion" and (inst.clefSign == "percussion" or int(inst.midiProgram) == 128):
+                chInsts.append(inst)
+            continue
+        if inst.family == "percussion" and (inst.clefSign == "percussion" or int(inst.midiProgram) == 128):
+            continue
+        gm0 = max(0, min(127, int(inst.midiProgram) - 1))
+        if gm0 in chProgs:
+            chInsts.append(inst)
+        elif ch == 5 and inst.family == "strings":
+            chInsts.append(inst)
+        elif ch == 6 and inst.family == "brass":
+            chInsts.append(inst)
+        elif ch == 7 and inst.family == "woodwinds" and not (72 <= gm0 <= 79):
+            chInsts.append(inst)
+        elif ch == 8 and inst.family == "woodwinds" and (72 <= gm0 <= 79):
+            chInsts.append(inst)
+        elif ch == 0 and inst.family == "keyboard":
+            chInsts.append(inst)
+        elif ch == 1 and inst.family == "percussion" and int(inst.midiProgram) != 48:
+            chInsts.append(inst)
+    if not chInsts:
+        return fallbackMin, fallbackMax
+    return _clampSlotPitchRange(min(int(i.midiMin) for i in chInsts), max(int(i.midiMax) for i in chInsts))
 
 
 def buildPresetSlotConstraints(
@@ -165,11 +245,14 @@ def buildPresetSlotConstraints(
         hasDrumSlot = True
         presetProgs = None
     else:
-        rawMin = min(int(i.midiMin) for i in preset.instruments)
-        rawMax = max(int(i.midiMax) for i in preset.instruments)
-        pMin = max(0, min(127, max(21, rawMin) if rawMax >= 21 else rawMin))
-        pMax = max(pMin, min(127, min(108, rawMax) if rawMin <= 108 else rawMax))
-        hasDrumSlot = any(i.family == "percussion" and i.midiProgram != 48 for i in preset.instruments)
+        pMin, pMax = _clampSlotPitchRange(
+            min(int(i.midiMin) for i in preset.instruments),
+            max(int(i.midiMax) for i in preset.instruments),
+        )
+        hasDrumSlot = any(
+            i.family == "percussion" and (i.clefSign == "percussion" or int(i.midiProgram) == 128)
+            for i in preset.instruments
+        )
         presetProgs = _presetAllowedPrograms(preset)
 
     slots: list[SlotConstraint] = []
@@ -177,11 +260,32 @@ def buildPresetSlotConstraints(
         isDrumCh = int(ch) == 12
         if isDrumCh:
             progs: frozenset[int] = frozenset()
+            chPMin, chPMax = (
+                _channelPitchRangeForPreset(preset, 12, frozenset(), pMin, pMax)
+                if (preset is not None and preset.instruments)
+                else (pMin, pMax)
+            )
         else:
-            chProgs = frozenset(int(p) for p, info in p2c.items() if int(info["channel"]) == int(ch) and int(p) in TRAINED_MT3_FULL_PLUS_PROGRAMS)
+            chProgs = frozenset(
+                int(p) for p, info in p2c.items()
+                if int(info["channel"]) == int(ch) and int(p) in TRAINED_MT3_FULL_PLUS_PROGRAMS
+            )
             matched = (chProgs & presetProgs) if presetProgs is not None else chProgs
             progs = matched if matched else chProgs
-        slots.append(SlotConstraint(channelId=int(ch), allowedPrograms=progs, pitchMin=pMin, pitchMax=pMax, allowDrum=bool(isDrumCh and hasDrumSlot)))
+            chPMin, chPMax = (
+                _channelPitchRangeForPreset(preset, int(ch), chProgs, pMin, pMax)
+                if (preset is not None and preset.instruments)
+                else (pMin, pMax)
+            )
+        slots.append(
+            SlotConstraint(
+                channelId=int(ch),
+                allowedPrograms=progs,
+                pitchMin=chPMin,
+                pitchMax=chPMax,
+                allowDrum=bool(isDrumCh and hasDrumSlot),
+            )
+        )
     return slots
 
 

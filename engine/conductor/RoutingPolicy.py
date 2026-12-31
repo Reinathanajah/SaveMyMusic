@@ -20,6 +20,7 @@ InstrumentArchetype = Literal[
     "bowed_strings",
     "woodwinds",
     "brass",
+    "pitched_percussion",
     "unpitched_percussion",
 ]
 
@@ -36,11 +37,15 @@ _WOODWIND_KW = (
 _BRASS_KW = ("horn", "trumpet", "trombone", "tuba")
 _STRING_KW = ("violin", "viola", "cello", "contrabass", "double_bass")
 _HAMMERED_PLUCKED_KW = ("piano", "harp", "organ", "harpsichord", "celesta", "guitar")
+_PITCHED_PERC_KW = (
+    "timpani", "marimba", "vibraphone", "xylophone", "glockenspiel", "tubular", "chimes", "bells",
+)
 _ARCH_TIE_ORDER: tuple[InstrumentArchetype, ...] = (
     "bowed_strings",
     "hammered_plucked_poly",
     "woodwinds",
     "brass",
+    "pitched_percussion",
     "unpitched_percussion",
 )
 _MULTI_STAFF_SUFFIXES = ("_rh", "_lh", "_ped", "_pedal")
@@ -81,6 +86,16 @@ def classifyInstrumentArchetype(inst: InstrumentSpec) -> InstrumentArchetype:
         return "brass"
     if fam == "strings" or any(k in iid for k in _STRING_KW):
         return "bowed_strings"
+    isPitchedPerc = (
+        inst.clefSign != "percussion"
+        and (
+            int(inst.midiProgram) == 48
+            or (9 <= int(inst.midiProgram) <= 16)
+            or any(k in iid or k in iname or k in sound for k in _PITCHED_PERC_KW)
+        )
+    )
+    if isPitchedPerc:
+        return "pitched_percussion"
     return "unpitched_percussion"
 
 

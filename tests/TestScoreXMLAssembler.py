@@ -468,3 +468,53 @@ def test_dynamic_time_signature_changes_grand_staff_and_ensemble_conservation() 
     assert (pC.findtext("./measure[@number='2']/attributes/time/beats"), pC.findtext("./measure[@number='2']/attributes/time/beat-type")) == ("6", "4")
     assert (pC.findtext("./measure[@number='3']/attributes/time/beats"), pC.findtext("./measure[@number='3']/attributes/time/beat-type")) == ("2", "2")
 
+
+def test_fix02_timpani_melodic_midi_vs_unpitched_drums_xml_and_noteheads() -> None:
+    """Timpani uses melodic MIDI channel + <pitch>; unpitched Percussion uses ch 10 + <unpitched> + x noteheads."""
+    symPreset = loadPreset("symphonic_orchestra_percussion")
+    g = CandidateNoteGraph(
+        presetName="symphonic_orchestra_percussion",
+        durationSec=2.0,
+        tempoBpm=120.0,
+        keyFifths=3,
+        keyMode="major",
+        notes=[
+            NoteEvent(instrumentId="timpani", midiPitch=45, onsetSec=0.0, offsetSec=1.0, articulation="legato"),
+            NoteEvent(instrumentId="percussion", midiPitch=36, onsetSec=0.0, offsetSec=0.5, articulation="legato"),
+            NoteEvent(instrumentId="percussion", midiPitch=42, onsetSec=0.0, offsetSec=0.5, articulation="legato"),
+            NoteEvent(instrumentId="percussion", midiPitch=38, onsetSec=0.5, offsetSec=1.0, articulation="legato"),
+            NoteEvent(instrumentId="percussion", midiPitch=49, onsetSec=1.0, offsetSec=1.5, articulation="legato"),
+        ],
+    )
+    gQ, _ = quantizeGraphDp(g, divisionsPerQuarter=24)
+    smaps = _prepareScoreMaps(gQ, symPreset, divisions=24, cfg=ExportConfig())
+    sc = ET.Element("score-partwise", version="4.0")
+    pl = ET.SubElement(sc, "part-list")
+    _writeMultipartEnsemble(sc, pl, gQ, symPreset, smaps)
+
+    timpIdx = next(i + 1 for i, inst in enumerate(symPreset.instruments) if inst.id == "timpani")
+    percIdx = next(i + 1 for i, inst in enumerate(symPreset.instruments) if inst.id == "percussion")
+    spTimp = pl.find(f"./score-part[@id='P{timpIdx}']")
+    spPerc = pl.find(f"./score-part[@id='P{percIdx}']")
+    assert spTimp is not None and spPerc is not None
+    assert spTimp.findtext("./midi-instrument/midi-channel") != "10"
+    assert spTimp.findtext("./midi-instrument/midi-program") == "48"
+    assert spPerc.findtext("./midi-instrument/midi-channel") == "10"
+    assert spPerc.findtext("./midi-instrument/midi-program") == "1"
+
+    pTimp = sc.find(f"./part[@id='P{timpIdx}']")
+    pPerc = sc.find(f"./part[@id='P{percIdx}']")
+    assert pTimp is not None and pPerc is not None
+    _assertExactMeasureDurations(pTimp, [96])
+    _assertExactMeasureDurations(pPerc, [96])
+    assert pTimp.find(".//pitch") is not None and pTimp.find(".//unpitched") is None
+    assert pPerc.findtext("./measure[@number='1']/attributes/clef/sign") == "percussion"
+    assert pPerc.find(".//pitch") is None
+    assert pPerc.find(".//accidental") is None
+    assert pPerc.find(".//slur") is None
+    unpNotes = pPerc.findall(".//unpitched")
+    assert len(unpNotes) == 4
+    xHeads = [nh.text for nh in pPerc.findall(".//notehead")]
+    assert xHeads.count("x") == 2
+
+

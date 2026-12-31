@@ -20,7 +20,12 @@ def _spec(iid: str, name: str, fam: str, sound: str, prog: int = 1, lo: int = 36
 
 
 def test_archetype_classification_and_logical_player_counts() -> None:
-    assert classifyInstrumentArchetype(_spec("timpani", "Timpani", "percussion", "drum.timpani", 48)) == "unpitched_percussion"
+    assert classifyInstrumentArchetype(_spec("timpani", "Timpani", "percussion", "drum.timpani", 48)) == "pitched_percussion"
+    drumSpec = InstrumentSpec(
+        id="drums", name="Drum Set", abbreviation="Drs.", family="percussion",
+        musicxmlSound="drum.group.set", midiProgram=128, clefSign="percussion", clefLine=2, midiMin=35, midiMax=81,
+    )
+    assert classifyInstrumentArchetype(drumSpec) == "unpitched_percussion"
     assert classifyInstrumentArchetype(_spec("basset_horn", "Basset Horn", "woodwinds", "wind.reed.clarinet.basset", 72)) == "woodwinds"
     assert classifyInstrumentArchetype(_spec("alto_sax", "Alto Saxophone", "woodwinds", "wind.reed.saxophone.alto", 66)) == "woodwinds"
     assert classifyInstrumentArchetype(_spec("classical_guitar", "Classical Guitar", "strings", "pluck.guitar.nylon-string", 25)) == "hammered_plucked_poly"
@@ -81,3 +86,18 @@ def test_frontend_routing_solo_piano_cello_symphony_and_concerto() -> None:
         planFeatureRouting(loadPreset("solo_cello"), tuningCents=float("nan"))
     with pytest.raises(ValueError):
         planFeatureRouting(loadPreset("solo_cello"), hallRt60Sec=float("inf"))
+
+    # Verify all 6 Phase 2 anchor/symphonic presets load and route to expected archetypes & tiers
+    for pName, expTier, expArch in (
+        ("solo_horn", "tier_1a_solo_melodic", "brass"),
+        ("solo_clarinet", "tier_1a_solo_melodic", "woodwinds"),
+        ("solo_flute", "tier_1a_solo_melodic", "woodwinds"),
+        ("solo_timpani", "tier_1a_solo_melodic", "pitched_percussion"),
+        ("solo_drums", "tier_1a_solo_melodic", "unpitched_percussion"),
+        ("symphonic_orchestra_percussion", "tier_3_orchestra", "bowed_strings"),
+    ):
+        plan = planFeatureRouting(loadPreset(pName))
+        assert plan.ensembleTier == expTier and plan.primaryArchetype == expArch and plan.pitchFrontend == "yourmt3_orchestra"
+    symPlan2 = planFeatureRouting(loadPreset("symphonic_orchestra_percussion"))
+    assert "pitched_percussion" in symPlan2.archetypesPresent and "unpitched_percussion" in symPlan2.archetypesPresent
+

@@ -1,0 +1,20 @@
+{
+  "name": "solo_timpani",
+  "description": "Solo Timpani preset (pitched percussion anchor).",
+  "instruments": [
+    {
+      "id": "timpani",
+      "name": "Timpani",
+      "abbreviation": "Timp.",
+      "family": "percussion",
+      "musicxml_sound": "drum.timpani",
+      "midi_program": 48,
+      "clef_sign": "F",
+      "clef_line": 4,
+      "midi_min": 38,
+      "midi_max": 57,
+      "transpose_semitones": 0,
+      "max_polyphony": 2
+    }
+  ]
+}

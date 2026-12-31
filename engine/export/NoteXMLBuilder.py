@@ -18,6 +18,34 @@ _ALTER_TO_ACCIDENTAL: dict[int, str] = {
     1: "sharp",
     2: "double-sharp",
 }
+_GM_DRUM_DISPLAY_MAP: dict[int, tuple[str, int, str | None]] = {
+    35: ("F", 4, None),
+    36: ("F", 4, None),
+    37: ("C", 5, "x"),
+    38: ("C", 5, None),
+    39: ("C", 5, "x"),
+    40: ("C", 5, None),
+    41: ("A", 4, None),
+    42: ("G", 5, "x"),
+    43: ("A", 4, None),
+    44: ("D", 4, "x"),
+    45: ("D", 5, None),
+    46: ("G", 5, "x"),
+    47: ("D", 5, None),
+    48: ("E", 5, None),
+    49: ("A", 5, "x"),
+    50: ("E", 5, None),
+    51: ("F", 5, "x"),
+    52: ("A", 5, "x"),
+    53: ("F", 5, "x"),
+    54: ("G", 5, "x"),
+    55: ("A", 5, "x"),
+    56: ("G", 5, "x"),
+    57: ("A", 5, "x"),
+    59: ("F", 5, "x"),
+    80: ("G", 5, "x"),
+    81: ("G", 5, "x"),
+}
 
 _BARLINE_TYPES = {"double_barline", "final_barline", "repeat_start", "repeat_end", "ending_1", "ending_2"}
 _BAR_STYLE_PRIORITY: tuple[tuple[str, str], ...] = (
@@ -397,12 +425,19 @@ def _appendPitchOrRest(
     keyFifths: int,
     keyMode: str,
     spelledPitch: tuple[str, int, int] | None = None,
+    isUnpitched: bool = False,
 ) -> tuple[str, int, int] | None:
     if midiPitch is None:
         if measureRest:
             ET.SubElement(noteEl, "rest", measure="yes")
         else:
             ET.SubElement(noteEl, "rest")
+        return None
+    if isUnpitched:
+        dispStep, dispOct, _ = _GM_DRUM_DISPLAY_MAP.get(int(midiPitch), ("C", 5, None))
+        unpEl = ET.SubElement(noteEl, "unpitched")
+        ET.SubElement(unpEl, "display-step").text = dispStep
+        ET.SubElement(unpEl, "display-octave").text = str(dispOct)
         return None
     if spelledPitch is not None:
         step, alter, octave = spelledPitch
@@ -542,6 +577,7 @@ def _appendNoteTimingAndBeams(
     measureRest: bool,
     accidentalText: str | None = None,
     stemDir: str | None = None,
+    noteheadShape: str | None = None,
 ) -> None:
     if not measureRest:
         ET.SubElement(noteEl, "type").text = nType
@@ -557,6 +593,8 @@ def _appendNoteTimingAndBeams(
             ET.SubElement(tm, "normal-type").text = tripletNormalType
     if isPitched and stemDir in ("up", "down"):
         ET.SubElement(noteEl, "stem").text = stemDir
+    if isPitched and noteheadShape is not None:
+        ET.SubElement(noteEl, "notehead").text = noteheadShape
     if staffNum is not None:
         ET.SubElement(noteEl, "staff").text = str(staffNum)
     if isPitched and not chord and beams and nType not in _NON_BEAMABLE_TYPES:
@@ -634,6 +672,7 @@ def _appendNoteElement(
     hideRest: bool = False,
     slurPlacement: str | None = None,
     spelledPitch: tuple[str, int, int] | None = None,
+    isUnpitched: bool = False,
 ) -> None:
     isPitched = midiPitch is not None
     if int(voice) <= 0 or int(tupletActual) <= 0 or int(tupletNormal) <= 0 or int(divs) <= 0:
@@ -646,7 +685,7 @@ def _appendNoteElement(
     if chord:
         ET.SubElement(noteEl, "chord")
     pitchInfo = _appendPitchOrRest(
-        noteEl, midiPitch, measureRest, keyFifths, keyMode, spelledPitch=spelledPitch
+        noteEl, midiPitch, measureRest, keyFifths, keyMode, spelledPitch=spelledPitch, isUnpitched=isUnpitched
     )
     ET.SubElement(noteEl, "duration").text = str(divs)
     if isPitched:
@@ -660,8 +699,17 @@ def _appendNoteElement(
         measureEl, voice, chord, measureRest, isTriplet, tupletMark, tupletActual, tupletNormal
     )
     refFifths = scoreKeyFifths if scoreKeyFifths is not None else keyFifths
-    accText = _resolveAccidentalText(
-        measureEl, pitchInfo, refFifths, tieStop, staffNum, accidentalState=accidentalState
+    accText = (
+        None
+        if isUnpitched
+        else _resolveAccidentalText(
+            measureEl, pitchInfo, refFifths, tieStop, staffNum, accidentalState=accidentalState
+        )
+    )
+    noteheadShape = (
+        _GM_DRUM_DISPLAY_MAP.get(int(midiPitch), ("C", 5, None))[2]
+        if (isUnpitched and midiPitch is not None)
+        else None
     )
     _appendNoteTimingAndBeams(
         noteEl,
@@ -678,6 +726,7 @@ def _appendNoteElement(
         measureRest,
         accidentalText=accText,
         stemDir=stemDir,
+        noteheadShape=noteheadShape,
     )
     bracketTuplet = (nType in _NON_BEAMABLE_TYPES) or (not isPitched) or (not beams)
     _appendNoteNotations(
@@ -687,8 +736,8 @@ def _appendNoteElement(
         tieStart,
         tieStop,
         articulation,
-        slurStart,
-        slurStop,
+        False if isUnpitched else slurStart,
+        False if isUnpitched else slurStop,
         slurNumber,
         effTupletMark,
         fermata,

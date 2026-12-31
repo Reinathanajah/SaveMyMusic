@@ -260,3 +260,45 @@ def test_rf2b4_20_21_where_mask_blocks_inf_nan_fp16_and_breaks_prog_vel_2cycles(
     outVelCyc = fsmCyc.processLogits(zeros, stepIdx=8)
     assert float(outVelCyc[0, 0, 0, lay.velOnId].item()) < -1000.0, "2-cycle velOn -> velOff -> velOn allowed!"
 
+
+def test_fix02_orchestra_channel_isolation_per_channel_pitch_bounds_and_drums() -> None:
+    """full_orchestra drops junk ch 0/2/9 and enforces per-channel pitch bounds; drums isolate strictly to ch 12."""
+    p2cFull = {
+        0: {"channel": 0}, 2: {"channel": 0}, 8: {"channel": 1}, 16: {"channel": 2},
+        40: {"channel": 5}, 41: {"channel": 5}, 42: {"channel": 5}, 43: {"channel": 5}, 47: {"channel": 5}, 48: {"channel": 5},
+        56: {"channel": 6}, 57: {"channel": 6}, 58: {"channel": 6}, 60: {"channel": 6},
+        68: {"channel": 7}, 70: {"channel": 7}, 71: {"channel": 7},
+        73: {"channel": 8},
+        80: {"channel": 9},
+    }
+    tm = SimpleNamespace(program2channel_vocab=p2cFull)
+
+    orch = loadPreset("full_orchestra")
+    orchChs = selectActiveChannelsForPreset(orch, numChannels=13)
+    assert orchChs == [5, 6, 7, 8], f"full_orchestra leaked non-orchestral channels: {orchChs}"
+    orchSlots = {s.channelId: s for s in buildPresetSlotConstraints(orch, tm, activeChannels=orchChs)}
+    assert (orchSlots[8].pitchMin, orchSlots[8].pitchMax) == (60, 96)
+    assert (orchSlots[6].pitchMin, orchSlots[6].pitchMax) == (28, 82)
+    assert (orchSlots[7].pitchMin, orchSlots[7].pitchMax) == (34, 88)
+    assert (orchSlots[5].pitchMin, orchSlots[5].pitchMax) == (28, 93)
+    assert all(not s.allowDrum for s in orchSlots.values())
+
+    sym = loadPreset("symphonic_orchestra_percussion")
+    symChs = selectActiveChannelsForPreset(sym, numChannels=13)
+    assert symChs == [5, 6, 7, 8, 12]
+    symSlots = {s.channelId: s for s in buildPresetSlotConstraints(sym, tm, activeChannels=symChs)}
+    assert symSlots[12].allowDrum is True and symSlots[12].allowedPrograms == frozenset()
+    assert (symSlots[12].pitchMin, symSlots[12].pitchMax) == (35, 81)
+    assert all(not symSlots[c].allowDrum for c in (5, 6, 7, 8))
+
+    soloDrums = loadPreset("solo_drums")
+    assert selectActiveChannelsForPreset(soloDrums, numChannels=13) == [12]
+    drumSlots = buildPresetSlotConstraints(soloDrums, tm, activeChannels=[12])
+    assert len(drumSlots) == 1 and drumSlots[0].allowDrum is True
+
+    soloTimp = loadPreset("solo_timpani")
+    assert selectActiveChannelsForPreset(soloTimp, numChannels=13) == [5]
+    timpSlots = buildPresetSlotConstraints(soloTimp, tm, activeChannels=[5])
+    assert len(timpSlots) == 1 and timpSlots[0].allowedPrograms == frozenset({47}) and timpSlots[0].allowDrum is False
+
+

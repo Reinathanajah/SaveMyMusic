@@ -86,7 +86,7 @@ def hasAvailableYourmt3Ckpt(ckptPath: Path | None = None) -> bool:
 
 
 class RawMT3Note(FrozenCamelModel):
-    gmProgram: int = Field(ge=0, le=127)
+    gmProgram: int = Field(ge=0, le=128)
     isDrum: bool
     midiPitch: int = Field(ge=0, le=127)
     onsetSec: float = Field(ge=0.0)
@@ -128,10 +128,66 @@ def _gmToTargetFamily(
     gmProg: int,
     hasPiano: bool = False,
     pianoFamily: str = "keyboard",
-) -> str:
+    isDrum: bool = False,
+) -> str | None:
+    if isDrum or gmProg == 128:
+        return "percussion"
     if hasPiano and (0 <= gmProg <= 7 or 16 <= gmProg <= 23):
         return pianoFamily
-    return _gmFixedFamily(gmProg) or "strings"
+    return _gmFixedFamily(gmProg)
+
+
+def _disambiguateAmbiguousFamilyByAcoustics(
+    rn: RawMT3Note,
+    audioMono: np.ndarray | None,
+    sampleRate: int,
+    candidateFamilies: list[str],
+    fallbackFam: str,
+) -> str:
+    """Resolve foreign/unassigned GM programs on multi-family ensembles via attack-window spectral physics."""
+    if not candidateFamilies:
+        return fallbackFam
+    if len(candidateFamilies) == 1 or audioMono is None or sampleRate <= 0:
+        return fallbackFam if fallbackFam in candidateFamilies else min(
+            candidateFamilies, key=lambda f: (_FAMILY_FALLBACK_ORDER.get(f, 99), f)
+        )
+    s0 = max(0, int(round(rn.onsetSec * float(sampleRate))))
+    s1 = min(len(audioMono), max(s0 + 512, int(round(min(rn.offsetSec, rn.onsetSec + 0.16) * float(sampleRate)))))
+    seg = audioMono[s0:s1]
+    if seg.size < 256:
+        return fallbackFam if fallbackFam in candidateFamilies else candidateFamilies[0]
+    win = seg.astype(np.float64) * np.hanning(seg.size)
+    mag = np.abs(np.fft.rfft(win))
+    energy = mag * mag
+    totE = float(np.sum(energy))
+    if not math.isfinite(totE) or totE <= 1e-12:
+        return fallbackFam if fallbackFam in candidateFamilies else candidateFamilies[0]
+    freqs = np.fft.rfftfreq(seg.size, d=1.0 / float(sampleRate))
+    centroidHz = float(np.sum(freqs * energy)) / totE
+    hfRatio = float(np.sum(energy[(freqs >= 2000.0) & (freqs <= 8000.0)])) / totE
+    f0 = 440.0 * (2.0 ** ((float(rn.midiPitch) - 69.0) / 12.0))
+    oddE = 0.0
+    harmTot = 0.0
+    for h in range(1, 7):
+        fh = f0 * float(h)
+        if fh >= 0.48 * float(sampleRate):
+            break
+        bw = max(25.0, 0.06 * fh)
+        eH = float(np.sum(energy[(freqs >= fh - bw) & (freqs <= fh + bw)]))
+        harmTot += eH
+        if h % 2 == 1:
+            oddE += eH
+    oddRatio = (oddE / harmTot) if harmTot > 1e-12 else 0.5
+
+    if "percussion" in candidateFamilies and rn.midiPitch <= 57 and centroidHz < 380.0 and hfRatio < 0.08:
+        return "percussion"
+    if "brass" in candidateFamilies and hfRatio >= 0.24 and centroidHz >= 1100.0:
+        return "brass"
+    if "woodwinds" in candidateFamilies and oddRatio >= 0.62 and hfRatio < 0.22:
+        return "woodwinds"
+    if fallbackFam in candidateFamilies:
+        return fallbackFam
+    return min(candidateFamilies, key=lambda f: (_FAMILY_FALLBACK_ORDER.get(f, 99), f))
 
 
 def _hasIntervalOverlap(spans: list[tuple[float, float]], onsetSec: float, offsetSec: float) -> bool:
@@ -222,7 +278,6 @@ def _assignFamilyClusterToSpecs(
     if not familySpecs:
         return []
     specsLowToHigh = sorted(familySpecs, key=lambda s: (s.midiMin + s.midiMax, s.midiMin))
-    specById = {s.id: s for s in specsLowToHigh}
     out: list[tuple[RawMT3Note, InstrumentSpec]] = []
     usedPitchInst: dict[tuple[str, int], list[tuple[float, float]]] = {}
     activeByInst: dict[str, list[tuple[float, float]]] = {}
@@ -250,18 +305,29 @@ def _assignFamilyClusterToSpecs(
             ),
         )
     for rn in ordered:
+        eligibleSpecs = [
+            s for s in specsLowToHigh
+            if (s.clefSign == "percussion") == bool(rn.isDrum)
+        ]
+        if not eligibleSpecs:
+            continue
+        eligibleById = {s.id: s for s in eligibleSpecs}
         fullIds = {
             s.id
-            for s in specsLowToHigh
+            for s in eligibleSpecs
             if s.maxPolyphony is not None
             and _countConcurrentSpans(activeByInst.get(s.id, []), rn.onsetSec, rn.offsetSec) >= s.maxPolyphony
         }
-        chosen = _matchExactGmSpecs(
-            rn.gmProgram, rn.midiPitch, specById, gmExactMap, usedPitchInst, rn.onsetSec, rn.offsetSec, fullIds=fullIds
+        chosen = (
+            None
+            if rn.isDrum
+            else _matchExactGmSpecs(
+                rn.gmProgram, rn.midiPitch, eligibleById, gmExactMap, usedPitchInst, rn.onsetSec, rn.offsetSec, fullIds=fullIds
+            )
         )
         if chosen is None:
             chosen = _registerStratifiedChoice(
-                rn.midiPitch, specsLowToHigh, usedPitchInst, rn.onsetSec, rn.offsetSec, fullIds=fullIds
+                rn.midiPitch, eligibleSpecs, usedPitchInst, rn.onsetSec, rn.offsetSec, fullIds=fullIds
             )
         if chosen is None:
             continue
@@ -278,23 +344,36 @@ def _bucketNotesByFamily(
     rawNotes: list[RawMT3Note],
     preset: InstrumentationPreset,
     byFamily: dict[str, list[InstrumentSpec]],
+    audioMono: np.ndarray | None = None,
+    sampleRate: int = 44100,
 ) -> dict[str, list[RawMT3Note]]:
     pianoInst = next((i for i in preset.instruments if i.family == "keyboard" or "piano" in i.id), None)
     hasPiano = pianoInst is not None
     pianoFamily = pianoInst.family if pianoInst is not None else "keyboard"
     fallbackFam = "strings" if "strings" in byFamily else preset.instruments[0].family
+    hasUnpitchedPerc = any(s.clefSign == "percussion" for s in byFamily.get("percussion", ()))
     famBuckets: dict[str, list[RawMT3Note]] = {}
     for rn in rawNotes:
-        fam = _gmToTargetFamily(rn.gmProgram, hasPiano=hasPiano, pianoFamily=pianoFamily)
-        target = fam if fam in byFamily else fallbackFam
-        if target in byFamily and any(s.midiMin <= rn.midiPitch <= s.midiMax for s in byFamily[target]):
-            playableFam = target
+        if rn.isDrum:
+            if hasUnpitchedPerc and any(
+                s.clefSign == "percussion" and s.midiMin <= rn.midiPitch <= s.midiMax
+                for s in byFamily.get("percussion", ())
+            ):
+                famBuckets.setdefault("percussion", []).append(rn)
+            continue
+        fam = _gmToTargetFamily(rn.gmProgram, hasPiano=hasPiano, pianoFamily=pianoFamily, isDrum=False)
+        playable = [
+            f
+            for f, specs in byFamily.items()
+            if any(s.clefSign != "percussion" and s.midiMin <= rn.midiPitch <= s.midiMax for s in specs)
+        ]
+        if not playable:
+            continue
+        if fam is not None and fam in playable:
+            playableFam = fam
+        elif fam is None:
+            playableFam = _disambiguateAmbiguousFamilyByAcoustics(rn, audioMono, sampleRate, playable, fallbackFam)
         else:
-            playable = [
-                f for f, specs in byFamily.items() if any(s.midiMin <= rn.midiPitch <= s.midiMax for s in specs)
-            ]
-            if not playable:
-                continue
             playableFam = min(
                 playable,
                 key=lambda f: (0 if f == fallbackFam else 1, _FAMILY_FALLBACK_ORDER.get(f, 99), f),
@@ -380,16 +459,22 @@ def _dedupeOverlappingNotes(routed: list[NoteEvent]) -> list[NoteEvent]:
     return sorted(deduped, key=lambda item: (item.onsetSec, item.instrumentId, -item.midiPitch))
 
 
-def mapYourmt3ToOrchestraPreset(rawNotes: list[RawMT3Note], preset: InstrumentationPreset) -> list[NoteEvent]:
+def mapYourmt3ToOrchestraPreset(
+    rawNotes: list[RawMT3Note],
+    preset: InstrumentationPreset,
+    audioMono: np.ndarray | None = None,
+    sampleRate: int = 44100,
+) -> list[NoteEvent]:
     if not rawNotes or not preset.instruments:
         return []
     byFamily: dict[str, list[InstrumentSpec]] = {}
     gmExactMap: dict[int, list[InstrumentSpec]] = {}
     for inst in preset.instruments:
         byFamily.setdefault(inst.family, []).append(inst)
-        gmExactMap.setdefault(max(0, inst.midiProgram - 1), []).append(inst)
+        if inst.clefSign != "percussion":
+            gmExactMap.setdefault(max(0, inst.midiProgram - 1), []).append(inst)
     routed: list[NoteEvent] = []
-    for fam, fNotes in _bucketNotesByFamily(rawNotes, preset, byFamily).items():
+    for fam, fNotes in _bucketNotesByFamily(rawNotes, preset, byFamily, audioMono=audioMono, sampleRate=sampleRate).items():
         routed.extend(_routeFamilyNotes(fNotes, byFamily[fam], gmExactMap))
     return _dedupeOverlappingNotes(routed)
 
@@ -473,24 +558,31 @@ def transcribeOrchestraRawYourmt3(
         soloOverlapStride=soloOverlapStride,
         preNormalized=True,
     )
+    acceptDrums = bool(
+        preset is not None
+        and any(i.family == "percussion" and (i.clefSign == "percussion" or int(i.midiProgram) == 128) for i in preset.instruments)
+    )
     rawNotes: list[RawMT3Note] = []
     for n in decoded.notes:
-        if n.isDrum or not (math.isfinite(float(n.onsetSec)) and math.isfinite(float(n.offsetSec))):
+        isDrum = bool(n.isDrum)
+        if (isDrum and not acceptDrums) or not (math.isfinite(float(n.onsetSec)) and math.isfinite(float(n.offsetSec))):
             continue
         p = int(n.midiPitch)
         t0 = max(0.0, float(n.onsetSec))
         t1 = min(audioEndSec, float(n.offsetSec))
         onR = round(t0, 4)
         offR = round(t1, 4)
-        if not (21 <= p <= 108) or (t1 - t0) < minDurationSec or offR <= onR or t0 >= audioEndSec:
+        effMinDur = min(minDurationSec, 0.015) if isDrum else minDurationSec
+        pitchOk = (0 <= p <= 127) if isDrum else (21 <= p <= 108)
+        if (not pitchOk) or (t1 - t0) < effMinDur or offR <= onR or t0 >= audioEndSec:
             continue
         lp: float | None = None
         if n.tokenLogProb is not None and math.isfinite(float(n.tokenLogProb)):
             lp = float(n.tokenLogProb)
         rawNotes.append(
             RawMT3Note(
-                gmProgram=max(0, min(127, int(n.gmProgram))),
-                isDrum=False,
+                gmProgram=128 if isDrum else max(0, min(127, int(n.gmProgram))),
+                isDrum=isDrum,
                 midiPitch=p,
                 onsetSec=onR,
                 offsetSec=offR,
@@ -515,8 +607,9 @@ def transcribeOrchestraNeural(
     useFsm: bool = True,
     adapterPath: Path | None = None,
 ) -> CandidateNoteGraph:
+    mono = toMonoFiniteFloat32(audio)
     rawNotes = transcribeOrchestraRawYourmt3(
-        audio=audio,
+        audio=mono,
         sampleRate=sampleRate,
         device=device,
         ckptPath=ckptPath,
@@ -525,7 +618,7 @@ def transcribeOrchestraNeural(
         useFsm=useFsm,
         adapterPath=adapterPath,
     )
-    notes = mapYourmt3ToOrchestraPreset(rawNotes, preset)
+    notes = mapYourmt3ToOrchestraPreset(rawNotes, preset, audioMono=mono, sampleRate=sampleRate)
     counts = {i.id: 0 for i in preset.instruments}
     for n in notes:
         counts[n.instrumentId] = counts.get(n.instrumentId, 0) + 1

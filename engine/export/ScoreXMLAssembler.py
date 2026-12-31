@@ -597,6 +597,7 @@ def _emitSecondaryVoices(
     scoreKeyFifths: int | None = None,
     sharedTupletBeats: set[int] | None = None,
     multiVoiceOverlaps: list[tuple[int, int]] | None = None,
+    isUnpitched: bool = False,
 ) -> None:
     curBarDivs = smaps.divGrid.measureDivsList[mIdx]
     curTsNum, curTsDen = smaps.divGrid.measureTimeSigs[mIdx]
@@ -604,7 +605,7 @@ def _emitSecondaryVoices(
         evts = smaps.buckets.get((instId, v, mIdx), [])
         if not evts:
             continue
-        if transposeSemitones != 0:
+        if transposeSemitones != 0 and not isUnpitched:
             evts = _transposeMeasureEvents(evts, transposeSemitones)
         safeSlurNum = ((slurOffset + v - 1) % 6) + 1
         _appendBackup(mEl, curBarDivs)
@@ -630,6 +631,7 @@ def _emitSecondaryVoices(
             sharedTupletBeats=sharedTupletBeats,
             hideFillerRests=True,
             multiVoiceOverlaps=multiVoiceOverlaps,
+            isUnpitched=isUnpitched,
         )
 
 
@@ -1083,12 +1085,13 @@ def _writeMultipartEnsemble(
     for idx, inst in enumerate(preset.instruments, start=1):
         pid = f"P{idx}"
         partIds[inst.id] = pid
-        if inst.family == "percussion":
+        if inst.clefSign == "percussion":
             ch = 10
         else:
             ch = _MELODIC_MIDI_CHANNELS[melodicIdx % len(_MELODIC_MIDI_CHANNELS)]
             melodicIdx += 1
-        _appendScorePart(partList, pid, inst.name, inst.abbreviation, inst.musicxmlSound, ch, inst.midiProgram, 80)
+        midiProg = 1 if inst.clefSign == "percussion" else inst.midiProgram
+        _appendScorePart(partList, pid, inst.name, inst.abbreviation, inst.musicxmlSound, ch, midiProg, 80)
 
     activeMeasures = {m + 1 for (_, _, m), evs in smaps.buckets.items() if evs}
     printedKeys = computePrintedKeyChanges(
@@ -1180,7 +1183,8 @@ def _writeSingleEnsemblePart(
     lastSoundTempoP: list[float | None] = [None]
     activeWedgeP = [False]
     acceptsPedals = _partAcceptsPedals(inst, preset)
-    tSemi = int(inst.transposeSemitones)
+    isUnpitchedPart = inst.clefSign == "percussion"
+    tSemi = 0 if isUnpitchedPart else int(inst.transposeSemitones)
     openOctaveByStaff: dict[int | None, tuple[str, int]] = {}
     curLocalKey = graph.barLocalKeys.get(1, (graph.keyFifths, graph.keyMode))
     curPrintedFifths = _writtenKeyFifths(printedKeys.get(1, curLocalKey)[0], tSemi)
@@ -1269,6 +1273,7 @@ def _writeSingleEnsemblePart(
             multiVoiceOverlaps=partMvOverlaps,
             secActiveSpans=partSecSpans,
             measureOnsetDivs=partOnsetDivs,
+            isUnpitched=isUnpitchedPart,
         )
         if partMidClefs:
             curPartClef = partMidClefs[max(partMidClefs)]
@@ -1287,6 +1292,7 @@ def _writeSingleEnsemblePart(
             transposeSemitones=tSemi,
             scoreKeyFifths=curPrintedFifths,
             multiVoiceOverlaps=partMvOverlaps,
+            isUnpitched=isUnpitchedPart,
         )
         _appendBarlineElements(mEl, mForms, location="right")
     reconcilePartSlurs(partEl)

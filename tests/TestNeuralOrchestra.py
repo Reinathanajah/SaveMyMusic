@@ -298,3 +298,52 @@ def test_cello_scordatura_max_polyphony_and_orchestra_transpositions() -> None:
     assert orch.byId("trumpet").transposeSemitones == -2
     assert orch.byId("tuba").maxPolyphony == 1
     assert orch.byId("cello").maxPolyphony == 4
+
+
+def test_fix02_timpani_vs_drum_separation_and_acoustic_disambiguation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Separate pitched Timpani from unpitched Drums, preserve Ch 12 drum hits, and disambiguate foreign GM by acoustics."""
+    from engine.Config import loadPreset
+
+    assert no._gmToTargetFamily(0, hasPiano=False) is None
+    assert no._gmToTargetFamily(80, hasPiano=False) is None
+    assert no._gmToTargetFamily(128, hasPiano=False, isDrum=True) == "percussion"
+
+    sym = loadPreset("symphonic_orchestra_percussion")
+    rawMix = [
+        no.RawMT3Note(gmProgram=47, isDrum=False, midiPitch=45, onsetSec=0.5, offsetSec=1.0, velocity=96, confidence=0.92),
+        no.RawMT3Note(gmProgram=128, isDrum=True, midiPitch=36, onsetSec=0.5, offsetSec=0.54, velocity=100, confidence=0.95),
+        no.RawMT3Note(gmProgram=128, isDrum=True, midiPitch=42, onsetSec=0.5, offsetSec=0.53, velocity=82, confidence=0.90),
+    ]
+    routedSym = no.mapYourmt3ToOrchestraPreset(rawMix, sym)
+    byInst = {n.midiPitch: n.instrumentId for n in routedSym}
+    assert byInst == {45: "timpani", 36: "percussion", 42: "percussion"}
+
+    # Acoustic disambiguation of foreign GM=80: bright brass flare -> brass; odd-harmonic tone -> woodwinds
+    sr = 44100
+    t = np.arange(sr, dtype=np.float64) / float(sr)
+    fBrass = 440.0
+    brassSig = (0.2 * np.sin(2 * np.pi * fBrass * t) + sum(0.35 * np.sin(2 * np.pi * fBrass * h * t) for h in (5, 6, 7, 8))).astype(np.float32)
+    fClar = 440.0
+    clarSig = (0.6 * np.sin(2 * np.pi * fClar * t) + 0.4 * np.sin(2 * np.pi * 3 * fClar * t)).astype(np.float32)
+    rnForeign = no.RawMT3Note(gmProgram=80, isDrum=False, midiPitch=69, onsetSec=0.1, offsetSec=0.4, velocity=90)
+    orch = loadPreset("full_orchestra")
+    routedBrass = no.mapYourmt3ToOrchestraPreset([rnForeign], orch, audioMono=brassSig, sampleRate=sr)
+    routedClar = no.mapYourmt3ToOrchestraPreset([rnForeign], orch, audioMono=clarSig, sampleRate=sr)
+    assert routedBrass and routedBrass[0].instrumentId in {"horn", "trumpet", "trombone"}
+    assert routedClar and routedClar[0].instrumentId in {"clarinet", "oboe", "flute", "bassoon"}
+
+    # transcribeOrchestraRawYourmt3 keeps short drum hits (18ms) on solo_drums and drops them on full_orchestra
+    fakeDec = SimpleNamespace(
+        notes=[
+            SimpleNamespace(gmProgram=128, isDrum=True, midiPitch=38, onsetSec=0.20, offsetSec=0.218, channelId=12, tokenLogProb=-0.1),
+            SimpleNamespace(gmProgram=47, isDrum=False, midiPitch=45, onsetSec=0.40, offsetSec=0.70, channelId=5, tokenLogProb=-0.1),
+        ]
+    )
+    monkeypatch.setattr(no, "_loadYourmt3Model", lambda **kw: SimpleNamespace())
+    monkeypatch.setattr(no, "transcribeYourmt3WithCache", lambda **kw: fakeDec)
+    tone = (0.2 * np.sin(2 * np.pi * 220.0 * t)).astype(np.float32)
+    drumRaw = no.transcribeOrchestraRawYourmt3(tone, sampleRate=sr, preset=loadPreset("solo_drums"))
+    orchRaw = no.transcribeOrchestraRawYourmt3(tone, sampleRate=sr, preset=orch)
+    assert any(r.isDrum and r.gmProgram == 128 and r.midiPitch == 38 for r in drumRaw)
+    assert all(not r.isDrum for r in orchRaw)
+

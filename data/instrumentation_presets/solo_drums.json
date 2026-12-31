@@ -1,0 +1,20 @@
+{
+  "name": "solo_drums",
+  "description": "Solo Drum Kit / Unpitched Percussion preset.",
+  "instruments": [
+    {
+      "id": "drums",
+      "name": "Drum Set",
+      "abbreviation": "Drs.",
+      "family": "percussion",
+      "musicxml_sound": "drum.group.set",
+      "midi_program": 128,
+      "clef_sign": "percussion",
+      "clef_line": 2,
+      "midi_min": 35,
+      "midi_max": 81,
+      "transpose_semitones": 0,
+      "max_polyphony": 4
+    }
+  ]
+}
