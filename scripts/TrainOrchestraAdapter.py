@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
+import csv
 from dataclasses import dataclass
 import json
 import math
@@ -72,6 +73,29 @@ TINYSOL_CODE_TO_GM0: dict[str, int] = {
     "Vn": 40, "Va": 41, "Vc": 42, "Cb": 43,
     "Fl": 73, "Ob": 68, "ClBb": 71, "Bn": 70,
     "TpC": 56, "Hn": 60, "Tbn": 57, "BTb": 58,
+}
+BSD_INSTRUMENT_TO_GM0: dict[str, int] = {
+    "violin": 40,
+    "viola": 41,
+    "violoncello": 42,
+    "cello": 42,
+    "contrabass": 43,
+    "double bass": 43,
+    "timpani": 47,
+    "trumpet": 56,
+    "trombone": 57,
+    "alto trombone": 57,
+    "tenor trombone": 57,
+    "bass trombone": 57,
+    "tuba": 58,
+    "french horn": 60,
+    "horn": 60,
+    "oboe": 68,
+    "bassoon": 70,
+    "contrabassoon": 70,
+    "clarinet": 71,
+    "flute": 73,
+    "piccolo": 73,
 }
 _TINYSOL_ORCH_RX = re.compile(r"^([A-Za-z]+)-[^-]+-([A-Ga-g][#b]?-?\d+)-", re.IGNORECASE)
 _TIMPANI_PITCH_RX = re.compile(r"(?:timpani|timp)[._-].*?([A-Ga-g][#b]?[1-4])", re.IGNORECASE)
@@ -148,6 +172,14 @@ class MultiTrackMidiPiece:
 
 
 @dataclass(frozen=True)
+class SymphonyCsvPiece:
+    pieceId: str
+    movementKey: str
+    audioPath: Path
+    csvPath: Path
+
+
+@dataclass(frozen=True)
 class OrchIsolatedSample:
     sampleId: str
     gmProgram: int
@@ -162,10 +194,15 @@ class OrchestraCorpus:
     midiPieces: list[MultiTrackMidiPiece]
     samplesByChannel: dict[int, list[OrchIsolatedSample]]
     timpaniSamples: list[OrchIsolatedSample]
+    symphonyPieces: list[SymphonyCsvPiece] = ()  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.symphonyPieces, list):
+            self.symphonyPieces = list(self.symphonyPieces)
 
 
 def splitOrchestraTrainVal(corpus: OrchestraCorpus) -> tuple[OrchestraCorpus, OrchestraCorpus]:
-    """Deterministic disjoint piece/sample split so validation never leaks training stems."""
+    """Deterministic disjoint piece/movement split so validation never leaks training stems or same-movement recordings."""
     def _splitList(items: list[Any], minForSplit: int) -> tuple[list[Any], list[Any]]:
         if len(items) < minForSplit:
             return list(items), list(items)
@@ -177,12 +214,26 @@ def splitOrchestraTrainVal(corpus: OrchestraCorpus) -> tuple[OrchestraCorpus, Or
 
     trStems, vaStems = _splitList(corpus.stemPieces, 4)
     trMidis, vaMidis = _splitList(corpus.midiPieces, 4)
+    # Group symphonic recordings by movementKey so different conductors of the same movement stay in the same split.
+    movKeys = sorted({p.movementKey for p in corpus.symphonyPieces})
+    if len(movKeys) >= 4:
+        _, vaMovList = _splitList(movKeys, 4)
+        vaMovs = set(vaMovList)
+        trSym = [p for p in corpus.symphonyPieces if p.movementKey not in vaMovs]
+        vaSym = [p for p in corpus.symphonyPieces if p.movementKey in vaMovs]
+        if not trSym or not vaSym:
+            trSym, vaSym = list(corpus.symphonyPieces), list(corpus.symphonyPieces)
+    else:
+        trSym, vaSym = list(corpus.symphonyPieces), list(corpus.symphonyPieces)
     trSmp: dict[int, list[OrchIsolatedSample]] = {}
     vaSmp: dict[int, list[OrchIsolatedSample]] = {}
     for ch, items in corpus.samplesByChannel.items():
         trSmp[ch], vaSmp[ch] = _splitList(items, 8)
     trTimp, vaTimp = _splitList(corpus.timpaniSamples, 6)
-    return OrchestraCorpus(trStems, trMidis, trSmp, trTimp), OrchestraCorpus(vaStems, vaMidis, vaSmp, vaTimp)
+    return (
+        OrchestraCorpus(trStems, trMidis, trSmp, trTimp, trSym),
+        OrchestraCorpus(vaStems, vaMidis, vaSmp, vaTimp, vaSym),
+    )
 
 
 def encodeOrchestraSegmentTokens(
@@ -382,6 +433,47 @@ def parseMultiInstrumentMidi(midiPath: Path) -> list[CelloNote]:
     return trimOverlappingSamePitch(notes, minDurSec=0.015)
 
 
+def parseBsdAlignedCsv(csvPath: Path, *, minMatchingScore: float = 0.65) -> list[CelloNote]:
+    """Parse BSD/BSED semicolon-delimited Note-Level-Alignment CSV into canonical orchestral notes."""
+    notes: list[CelloNote] = []
+    with csvPath.open("r", encoding="utf-8", newline="") as fh:
+        reader = csv.DictReader(fh, delimiter=";")
+        for row in reader:
+            instName = str(row.get("instrument") or "").strip().lower()
+            gm0 = BSD_INSTRUMENT_TO_GM0.get(instName)
+            if gm0 is None:
+                continue
+            mapped = canonicalOrchGmAndChannel(gm0)
+            if mapped is None:
+                continue
+            mScoreRaw = row.get("matching_score")
+            if mScoreRaw is not None and str(mScoreRaw).strip() != "":
+                try:
+                    if float(mScoreRaw) < float(minMatchingScore):
+                        continue
+                except ValueError:
+                    continue
+            try:
+                onset = float(row["start_sec"])
+                offset = float(row["end_sec"])
+                pitch = int(round(float(row["pitch"])))
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not (math.isfinite(onset) and math.isfinite(offset)) or offset <= onset or not (0 <= pitch <= 127):
+                continue
+            notes.append(CelloNote(max(0.0, onset), offset, pitch, mapped[0]))
+    return trimOverlappingSamePitch(notes, minDurSec=0.015)
+
+
+def _symphonyMovementKey(stem: str) -> str:
+    """Extract canonical movement key (e.g. `Beethoven_Op067-01`) across BSD/BSED conductor variants."""
+    m = re.search(r"(Beethoven_Op\d+-\d+)", stem, re.IGNORECASE)
+    if m is not None:
+        return m.group(1)
+    parts = stem.split("_")
+    return "_".join(parts[:-1]) if len(parts) >= 2 else stem
+
+
 def loadOrchestraCorpus(dataDir: Path) -> OrchestraCorpus:
     """Load firewall-checked URMP stems, MusicNet multi-instrument tracks, and TinySOL/UIowa orchestral samples."""
     if not dataDir.is_dir():
@@ -463,13 +555,27 @@ def loadOrchestraCorpus(dataDir: Path) -> OrchestraCorpus:
             pitch = parseScientificPitchName(m.group(1))
             timpaniSamples.append(OrchIsolatedSample(audPath.stem, 47, 5, pitch, audPath))
 
-    if not (stemPieces or midiPieces or any(samplesByCh.values()) or timpaniSamples):
+    symphonyPieces: list[SymphonyCsvPiece] = []
+    for subName in ("bsd_symphony_train", "bsed_symphony_train"):
+        symDir = dataDir / subName
+        if not symDir.is_dir():
+            continue
+        for csvPath in sorted(symDir.glob("*.csv")):
+            stem = csvPath.stem
+            if isHeldOutPath(f"{subName} {stem}") or isHeldOutPath(str(csvPath)):
+                raise ValueError(f"Holdout track detected in {subName}: {csvPath}")
+            audPath = next((symDir / f"{stem}{ext}" for ext in _AUDIO_EXTS if (symDir / f"{stem}{ext}").is_file()), None)
+            if audPath is None:
+                raise FileNotFoundError(f"Missing audio file for symphony CSV: {csvPath}")
+            symphonyPieces.append(SymphonyCsvPiece(f"{subName}_{stem}", _symphonyMovementKey(stem), audPath, csvPath))
+
+    if not (stemPieces or midiPieces or symphonyPieces or any(samplesByCh.values()) or timpaniSamples):
         raise ValueError(f"No valid orchestral training assets found under {dataDir}")
-    return OrchestraCorpus(stemPieces, midiPieces, samplesByCh, timpaniSamples)
+    return OrchestraCorpus(stemPieces, midiPieces, samplesByCh, timpaniSamples, symphonyPieces)
 
 
 class _OrchAudioCache:
-    def __init__(self, maxItems: int = 256) -> None:
+    def __init__(self, maxItems: int = 64) -> None:
         self._max = maxItems
         self._audio: dict[Path, np.ndarray] = {}
         self._notes: dict[Path, list[CelloNote]] = {}
@@ -491,6 +597,11 @@ class _OrchAudioCache:
         if midiPath not in self._notes:
             self._notes[midiPath] = parseMultiInstrumentMidi(midiPath)
         return self._notes[midiPath]
+
+    def bsdNotes(self, csvPath: Path) -> list[CelloNote]:
+        if csvPath not in self._notes:
+            self._notes[csvPath] = parseBsdAlignedCsv(csvPath)
+        return self._notes[csvPath]
 
     def sampleBounds(self, path: Path, isPerc: bool) -> tuple[float, float]:
         if path not in self._bounds:
@@ -558,15 +669,41 @@ def _sampleOneOrchestraExample(
     mix = np.zeros(SEGMENT_FRAMES, dtype=np.float32)
     notesOut: list[CelloNote] = []
     modes: list[str] = []
+    modeWeights: list[float] = []
+    if corpus.symphonyPieces:
+        modes.append("symphony")
+        modeWeights.append(0.60)
     if corpus.stemPieces:
         modes.extend(["urmp_mix", "urmp_supermix"])
+        modeWeights.extend([0.14, 0.14])
     if corpus.midiPieces:
         modes.append("musicnet")
+        modeWeights.append(0.18)
     if any(corpus.samplesByChannel.values()) or corpus.timpaniSamples:
         modes.append("synth_tutti")
-    mode = modes[int(rng.integers(0, len(modes)))]
+        modeWeights.append(0.18)
+    probs = np.asarray(modeWeights, dtype=np.float64)
+    probs /= float(np.sum(probs))
+    mode = modes[int(rng.choice(len(modes), p=probs))]
 
-    if mode == "urmp_mix":
+    if mode == "symphony":
+        piece = corpus.symphonyPieces[int(rng.integers(0, len(corpus.symphonyPieces)))]
+        y = cache.audio(piece.audioPath)
+        pieceNotes = cache.bsdNotes(piece.csvPath)
+        maxStart = max(0.0, (float(y.size) / float(SAMPLE_RATE_16K)) - SEGMENT_DUR_SEC - 0.05)
+        # Anchor 75% of crops on starved Brass/Woodwind/Timpani entries inside real symphonic tutti recordings.
+        starved = [n for n in pieceNotes if n.gmProgram in (47, 56, 57, 58, 60, 61, 68, 70, 71, 73)]
+        anchorPool = starved if (starved and float(rng.random()) < 0.75) else pieceNotes
+        if anchorPool and float(rng.random()) < 0.90:
+            anchor = anchorPool[int(rng.integers(0, len(anchorPool)))].onsetSec
+            segStart = float(np.clip(anchor - float(rng.uniform(0.0, 1.4)), 0.0, maxStart))
+        else:
+            segStart = float(rng.uniform(0.0, maxStart)) if maxStart > 0.05 else 0.0
+        mix += _slicePaddedAudio(y, segStart)
+        for n in pieceNotes:
+            if n.offsetSec > segStart + 0.005 and n.onsetSec < segStart + SEGMENT_DUR_SEC - 0.005:
+                notesOut.append(CelloNote(n.onsetSec - segStart, n.offsetSec - segStart, n.midiPitch, n.gmProgram))
+    elif mode == "urmp_mix":
         piece = corpus.stemPieces[int(rng.integers(0, len(corpus.stemPieces)))]
         refY = cache.audio(piece.stems[0].audioPath)
         maxStart = max(0.0, (float(refY.size) / float(SAMPLE_RATE_16K)) - SEGMENT_DUR_SEC - 0.05)

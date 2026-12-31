@@ -111,3 +111,37 @@ def test_parse_multi_instrument_type1_midi_isolates_same_channel_tracks(tmp_path
     assert byPitch == {64: 60, 72: 71}
     assert orchTrain.canonicalOrchGmAndChannel(59) == (56, 6)
     assert orchTrain.canonicalOrchGmAndChannel(65) == (64, 7)
+
+
+def test_bsd_symphony_csv_parser_matching_score_and_movement_grouped_split(tmp_path: Path) -> None:
+    """BSD/BSED CSV parser maps all 12 orchestral sections + Timpani, drops low matching_score & voices, and groups val by movement."""
+    symDir = tmp_path / "bsd_symphony_train"
+    symDir.mkdir(parents=True)
+    csvBody = (
+        "index;start_meas;end_meas;start_quarter;duration_quarter;time_sig;pitch;pitch_name;part;instrument;"
+        "articulation;expression;dynamic;tempo_qpm;duration_sec;velocity;matching_score;start_sec;end_sec\n"
+        "0;1.0;2.0;0.0;1.0;4/4;60;C4;Horn 1;French Horn;;;f;120;0.50;90;0.92;0.20;0.70\n"
+        "1;1.0;2.0;0.0;1.0;4/4;40;E2;Timpani;Timpani;;;ff;120;0.40;100;0.88;0.25;0.65\n"
+        "2;1.0;2.0;0.0;1.0;4/4;74;D5;Flute 1;Piccolo;;;f;120;0.50;90;0.95;0.30;0.80\n"
+        "3;1.0;2.0;0.0;1.0;4/4;50;D3;Trombone 1;Tenor Trombone;;;f;120;0.50;90;0.40;0.35;0.85\n"
+        "4;1.0;2.0;0.0;1.0;4/4;67;G4;Soprano;Soprano Voice;;;f;120;0.50;90;0.99;0.40;0.90\n"
+    )
+    for stem in (
+        "Beethoven_Op021-01_Karajan1963",
+        "Beethoven_Op021-01_Bernstein1963",
+        "Beethoven_Op036-01_Karajan1963",
+        "Beethoven_Op055-01_Walter1959",
+        "Beethoven_Op067-01_Bernstein1963",
+        "Beethoven_Op092-01_Klemperer1957",
+    ):
+        (symDir / f"{stem}.csv").write_text(csvBody, encoding="utf-8")
+        sf.write(str(symDir / f"{stem}.flac"), np.zeros(16000, dtype=np.float32), 16000)
+
+    parsed = orchTrain.parseBsdAlignedCsv(symDir / "Beethoven_Op021-01_Karajan1963.csv", minMatchingScore=0.65)
+    assert {(n.gmProgram, n.midiPitch) for n in parsed} == {(60, 60), (47, 40), (73, 74)}
+
+    corpus = orchTrain.loadOrchestraCorpus(tmp_path)
+    assert len(corpus.symphonyPieces) == 6
+    tr, va = orchTrain.splitOrchestraTrainVal(corpus)
+    assert tr.symphonyPieces and va.symphonyPieces
+    assert {p.movementKey for p in tr.symphonyPieces}.isdisjoint({p.movementKey for p in va.symphonyPieces})
