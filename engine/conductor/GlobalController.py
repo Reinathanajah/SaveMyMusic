@@ -2,46 +2,19 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
 
 import numpy as np
-from pydantic import Field
 
 from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
-from engine.conductor.RoutingPolicy import (
-    EnsembleTier,
-    FeatureRoutingPlan,
-    InstrumentArchetype,
-    PitchFrontendMode,
-    classifyInstrumentArchetype,
-    planFeatureRouting,
-)
 from engine.coupled.PosteriorAttributeFuser import fuseVelocityA9A20, indexPosteriorsByPitch, matchPosteriorRecord
 from engine.coupled.StateTensor import StateTensor
 from engine.ingress.FFmpegLoader import toMonoFiniteFloat32
-from engine.Schema import CamelModel, CandidateNoteGraph, InstrumentationPreset, NoteEvent
-from engine.structure.BarGridSSOT import canonicalBarBeatRanges, canonicalBarBoundsFromGraph, canonicalMedianBeatsPerBar
+from engine.Schema import CandidateNoteGraph, InstrumentationPreset, NoteEvent
 from engine.synthesis.PhraseDynamics import estimatePhraseDynamics
 
 __all__ = [
-    "EnsembleTier",
-    "FeatureRoutingPlan",
-    "GlobalControllerReport",
-    "InstrumentArchetype",
-    "PitchFrontendMode",
-    "classifyInstrumentArchetype",
-    "planFeatureRouting",
     "runGlobalController",
 ]
-
-
-class GlobalControllerReport(CamelModel):
-    """Minimal telemetry from `GlobalController`."""
-
-    totalBars: int = Field(default=0, ge=0)
-    totalBeats: int = Field(default=0, ge=0)
-    printedDynamicChanges: int = Field(default=0, ge=0)
-    velocitySpreadP90P10: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
 
 
 def _flagGroupTopVoices(indices: list[int], notes: list[NoteEvent], out: list[bool]) -> None:
@@ -106,28 +79,22 @@ def _shapeConnectedNoteVelocities(
     ergNotes: list[NoteEvent],
     beatSpans: list[tuple[float, float]],
     smoothBeatRmsDb: np.ndarray,
-    printedBarDyns: list[str],
-    nBars: int,
-    beatsPerBar: int,
     isTwoHandPiano: bool,
     stateTensor: StateTensor | None = None,
     nPresetInstruments: int = 1,
-    flagTopVoiceFn: Callable[..., list[bool]] = _flagTopVoiceNotes,
 ) -> list[NoteEvent]:
     if not ergNotes:
         return []
     if not beatSpans or smoothBeatRmsDb.size == 0:
-        return [n.model_copy() for n in ergNotes]
+        raise ValueError("beatSpans and smoothBeatRmsDb must be non-empty when shaping notes")
     _validateBeatSpansAndRms(beatSpans, smoothBeatRmsDb)
     maxBeatIdx = min(len(beatSpans), int(smoothBeatRmsDb.size)) - 1
-    bpb = max(1, beatsPerBar)
-    nBarsSafe = max(1, nBars)
     bP06 = float(np.percentile(smoothBeatRmsDb, 6))
     rawSpan = float(np.percentile(smoothBeatRmsDb, 95)) - bP06
     spanTrust = float(np.clip(rawSpan / 18.0, 0.0, 1.0))
     relSpan = max(6.0, rawSpan)
     beatStarts = np.array([s[0] for s in beatSpans[: maxBeatIdx + 1]], dtype=np.float64)
-    isTopVoice = flagTopVoiceFn(ergNotes, isMultiInst=(not isTwoHandPiano) and nPresetInstruments > 1)
+    isTopVoice = _flagTopVoiceNotes(ergNotes, isMultiInst=(not isTwoHandPiano) and nPresetInstruments > 1)
     postIdx = (
         indexPosteriorsByPitch(stateTensor.posteriors)
         if (stateTensor is not None and stateTensor.posteriors)
@@ -137,7 +104,6 @@ def _shapeConnectedNoteVelocities(
     finalNotes: list[NoteEvent] = []
     for idxN, n in enumerate(ergNotes):
         kBeat = _noteBeatIndex(n.onsetSec, beatStarts, beatSpans, maxBeatIdx)
-        mI = max(0, min(nBarsSafe - 1, kBeat // bpb))
         bT0, bT1 = beatSpans[kBeat]
         frac = float(np.clip((n.onsetSec - bT0) / max(0.05, bT1 - bT0), 0.0, 1.0))
         nxtK = min(maxBeatIdx, kBeat + 1)
@@ -149,8 +115,7 @@ def _shapeConnectedNoteVelocities(
         rec = matchPosteriorRecord(n.midiPitch, float(n.onsetSec), postIdx) if postIdx is not None else None
         voicingDelta = _noteVoicingDelta(n.instrumentId, isTopVoice[idxN], isTwoHandPiano)
         vFinal = fuseVelocityA9A20(rawV, acousticTarget, voicingDelta, rec)
-        barDyn = printedBarDyns[mI] if mI < len(printedBarDyns) else n.dynamic
-        finalNotes.append(n.model_copy(update={"velocity": vFinal, "dynamic": barDyn}))
+        finalNotes.append(n.model_copy(update={"velocity": vFinal}))
     return finalNotes
 
 
@@ -185,30 +150,17 @@ def _measureBeatSpansAndRms(
     return spans, rmsDb
 
 
-def _extractPrintedBarDyns(notes: list[NoteEvent], barBounds: list[tuple[int, float, float]]) -> tuple[list[str], int]:
-    nBars = max(1, len(barBounds))
-    out = ["mf"] * nBars
-    for mIdx, (_, t0, t1) in enumerate(barBounds):
-        barDyns = [n.dynamic for n in notes if t0 - 1e-4 <= n.onsetSec < t1 + 1e-4]
-        if barDyns:
-            out[mIdx] = barDyns[0]
-        elif mIdx > 0:
-            out[mIdx] = out[mIdx - 1]
-    changes = sum(1 for i in range(1, len(out)) if out[i] != out[i - 1])
-    return out, changes
-
-
 def runGlobalController(
     graph: CandidateNoteGraph,
     audio: np.ndarray,
     preset: InstrumentationPreset,
     sampleRate: int = 44100,
     stateTensor: StateTensor | None = None,
-) -> tuple[CandidateNoteGraph, GlobalControllerReport]:
+) -> CandidateNoteGraph:
     """Phrase-dynamics and voicing velocity shaper."""
     if graph.timeSigDen <= 0 or graph.timeSigNum <= 0:
         raise ValueError(f"Invalid time signature {graph.timeSigNum}/{graph.timeSigDen}")
-    dynNotes, _ = estimatePhraseDynamics(
+    dynNotes = estimatePhraseDynamics(
         notes=graph.notes,
         audio=audio,
         preset=preset,
@@ -218,48 +170,26 @@ def runGlobalController(
         timeSigDen=graph.timeSigDen,
         beatTimesSec=graph.beatTimesSec or None,
     )
-    barBounds = canonicalBarBoundsFromGraph(graph)
     beatSpans, beatRmsDb = _measureBeatSpansAndRms(
         audio, sampleRate, graph.beatTimesSec, graph.durationSec, graph.tempoBpm
     )
-    barBeatRanges = canonicalBarBeatRanges(barBounds, graph.beatTimesSec, len(beatSpans))
-    beatsPerBar = canonicalMedianBeatsPerBar(barBeatRanges, int(graph.timeSigNum), int(graph.timeSigDen))
-    nBars = max(1, len(barBounds))
-    printedBarDyns, dynChanges = _extractPrintedBarDyns(dynNotes, barBounds)
     isSoloTwoStaff = len(preset.instruments) == 2 and {i.id for i in preset.instruments} == {"piano_rh", "piano_lh"}
     shapedNotes = _shapeConnectedNoteVelocities(
         dynNotes,
         beatSpans,
         beatRmsDb,
-        printedBarDyns,
-        nBars,
-        beatsPerBar,
         isSoloTwoStaff,
         stateTensor=stateTensor,
         nPresetInstruments=(1 if isSoloTwoStaff else len(preset.instruments)),
-        flagTopVoiceFn=_flagTopVoiceNotes,
     )
     counts = {inst.id: 0 for inst in preset.instruments}
     for n in shapedNotes:
         counts[n.instrumentId] = counts.get(n.instrumentId, 0) + 1
-    if len(shapedNotes) >= 4:
-        vArr = np.array([n.velocity for n in shapedNotes], dtype=np.float64)
-        velSpread = round(float(np.percentile(vArr, 90) - np.percentile(vArr, 10)), 1)
-    else:
-        velSpread = 0.0
-    rep = GlobalControllerReport(
-        totalBars=nBars,
-        totalBeats=len(beatSpans),
-        printedDynamicChanges=dynChanges,
-        velocitySpreadP90P10=velSpread,
-    )
     beatTemposBpm = [round(float(np.clip(60.0 / max(0.10, t1 - t0), 30.0, 260.0)), 2) for t0, t1 in beatSpans]
-    updated = graph.model_copy(
+    return graph.model_copy(
         update={
             "notes": shapedNotes,
             "notesPerInstrument": counts,
             "beatTemposBpm": beatTemposBpm,
-            "globalControllerReport": rep.model_dump(),
         }
     )
-    return updated, rep

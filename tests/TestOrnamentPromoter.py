@@ -7,7 +7,6 @@ import pytest
 from engine.Config import ExportConfig, SynthesisConfig, loadPreset
 from engine.conductor.OrnamentPromoter import promoteHigherOrderOrnaments
 from engine.conductor.RhythmQuantizer import quantizeGraphDp
-from engine.coupled.StateTensor import StateTensor
 from engine.export.MusicXMLWriter import writeMusicxmlScore
 from engine.Schema import CandidateNoteGraph, NoteEvent, PedalEvent
 from engine.synthesis.ArticulationFSM import applyArticulationFsm
@@ -173,7 +172,6 @@ def test_cp2a_cadenza_fioritura_bar95_zero_spill_divisions480_size_cue() -> None
     promoted, ornaments = promoteHigherOrderOrnaments(graph)
     cads = [o for o in ornaments if o.ornamentType == "cadenza_fioritura"]
     assert {o.barNumber for o in cads} == {5}, f"Expected cadenza_fioritura ONLY on Bar 5 (Old-Gen B1..4 immune), got {cads}"
-    assert 5 in promoted.ornamentProtectedBars
 
     qGraph, _ = quantizeGraphDp(promoted)
     preset = loadPreset("solo_piano")
@@ -216,8 +214,6 @@ def test_cp2a_ornament_notes_bypass_articulation_fsm() -> None:
 
 def test_wide_arpeggiate_leak_filter_cadenza_threshold_and_running_stream_guard() -> None:
     """Wide 3-note roll promotes, weak leak rejected, 26-cluster cadenza promotes (25 immune), running stream not arp."""
-    from engine.Schema import PedalEvent
-
     spb100 = 60.0 / 100.0
     bts100 = [k * spb100 for k in range(9)]
     wide3 = [

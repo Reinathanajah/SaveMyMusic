@@ -1,4 +1,4 @@
-"""Unit tests for lean `MusicXMLWriter` (atomic write, divisions=24, XML 1.0 title sanitization, batch collisions)."""
+"""Unit tests for lean `MusicXMLWriter` (atomic write, divisions=24, XML 1.0 title sanitization, guards)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -6,19 +6,16 @@ from unittest.mock import patch
 
 import pytest
 
-import engine.export.MusicXMLWriter as writerMod
 from engine.Config import ExportConfig, loadPreset
 from engine.export.MusicXMLWriter import (
-    BatchExportSpec,
     exportCandidateGraph,
-    exportCandidateGraphBatch,
     writeMusicxmlScore,
 )
 from engine.Schema import CandidateNoteGraph, InstrumentationPreset, NoteEvent
-from tests._xml_helpers import parseXmlRootNoNs
+from tests._xml_helpers import auditMusicxmlDurationConservation, parseXmlRootNoNs
 
 
-def test_divisions_sanitization_atomic_write_and_all(tmp_path: Path) -> None:
+def test_divisions_sanitization_and_atomic_write(tmp_path: Path) -> None:
     preset = loadPreset("solo_piano")
     g = CandidateNoteGraph(
         presetName="solo_piano", durationSec=2.0, tempoBpm=120.0,
@@ -52,27 +49,10 @@ def test_divisions_sanitization_atomic_write_and_all(tmp_path: Path) -> None:
             writeMusicxmlScore(g, preset, xmlTarget)
     assert not xmlTarget.exists() and list(tmp_path.glob("*.musicxml.tmp")) == []
 
-    assert hasattr(writerMod, "__all__")
-    assert all(not name.startswith("_") for name in writerMod.__all__)
-    assert {"BatchExportSpec", "exportCandidateGraph", "exportCandidateGraphBatch", "writeMusicxmlScore"}.issubset(set(writerMod.__all__))
 
-
-def test_batch_collision_and_guard_contracts(tmp_path: Path) -> None:
+def test_export_guard_contracts(tmp_path: Path) -> None:
     preset = loadPreset("solo_piano")
     g = CandidateNoteGraph(presetName="solo_piano", durationSec=2.0, tempoBpm=120.0, notes=[])
-    dupXml = tmp_path / "dup.musicxml"
-    with pytest.raises(ValueError, match="collision"):
-        exportCandidateGraphBatch([
-            BatchExportSpec(g, preset, dupXml, tmp_path / "a.mscz"),
-            BatchExportSpec(g, preset, dupXml, tmp_path / "b.mscz"),
-        ])
-    assert not dupXml.exists()
-
-    with pytest.raises(ValueError, match="collision"):
-        exportCandidateGraphBatch([
-            BatchExportSpec(g, preset, tmp_path / "a.musicxml", tmp_path / "same.mscz"),
-            BatchExportSpec(g, preset, tmp_path / "b.musicxml", tmp_path / "same.mscz"),
-        ])
 
     with pytest.raises(ValueError, match="lockedTotalMeasures"):
         writeMusicxmlScore(g, preset, tmp_path / "bad_lock.musicxml", lockedTotalMeasures=0)
@@ -99,8 +79,6 @@ def _hasG4Voice2Tie(measure, tieType: str) -> bool:
 
 def test_musicxml_measure_durations_invariant(tmp_path, duet_preset) -> None:
     """Every measure in every voice must sum strictly to beats_per_measure * divisions, with intact cross-bar ties."""
-    from tests._xml_helpers import auditMusicxmlDurationConservation, parseXmlRootNoNs
-
     beat = 60.0 / 90.0
     notes = [
         NoteEvent(instrumentId="violin", midiPitch=76, onsetSec=0 * beat, offsetSec=2 * beat, velocity=85, confidence=1.0),

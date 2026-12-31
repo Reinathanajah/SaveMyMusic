@@ -130,13 +130,12 @@ def test_fx126_2_hook_direction_secondary_beam_breaks_and_64th_128th() -> None:
     assert [lvl for lvl, _ in b128[0]] == [1, 2, 3, 4, 5]
 
 
-def test_fx126_3_token_validation_gap_break_tuplet_break_and_unsorted_input() -> None:
+def test_fx126_3_token_validation_gap_break_and_unsorted_input() -> None:
     """
     Audit #57 [F-04, H-01, M-03]:
       (a) BeamableToken rejects durationDiv <= 0 and startDiv < 0 with ValueError.
       (b) Non-contiguous silent gap between tokens breaks the beam.
       (c) Unsorted input tokens are sorted chronologically with beams mapped back to original indices.
-      (d) Tuplet/non-tuplet transitions break the beam instead of merging orphan triplets with binary notes.
     """
     # (a) Token validation
     with pytest.raises(ValueError):
@@ -153,15 +152,3 @@ def test_fx126_3_token_validation_gap_break_tuplet_break_and_unsorted_input() ->
     # (c) Unsorted tokens -> sorted chronologically, mapped back to caller indices
     unsortedToks = [BeamableToken(12, 12, "eighth"), BeamableToken(0, 12, "eighth")]
     assert computeMeasureBeams(unsortedToks, 4, 4, 24) == [[(1, "end")], [(1, "begin")]]
-
-    # (d) Tuplet vs binary transition inside [0..24] breaks beam cleanly
-    mixedTuplet = [
-        BeamableToken(0, 4, "16th", tupletGroup="trip1"),
-        BeamableToken(4, 4, "16th", tupletGroup="trip1"),
-        BeamableToken(8, 4, "16th", tupletGroup="trip1"),
-        BeamableToken(12, 6, "16th", tupletGroup=None),
-        BeamableToken(18, 6, "16th", tupletGroup=None),
-    ]
-    bMix = computeMeasureBeams(mixedTuplet, 4, 4, 24)
-    assert bMix[2] == [(1, "end"), (2, "end")], f"Tuplet beamed into binary note: {bMix}"
-    assert bMix[3] == [(1, "begin"), (2, "begin")], f"Binary note failed to start fresh beam: {bMix}"

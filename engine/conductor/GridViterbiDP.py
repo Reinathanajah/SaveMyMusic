@@ -22,7 +22,6 @@ _BINARY_3SUBSETS: tuple[tuple[float, float], ...] = ((0.25, 0.50), (0.25, 0.75),
 _CROSS_HAND_SYNC_BONUS: float = -0.028
 _CROSS_HAND_SYNC_MIN_RHO: float = 0.65
 _CROSS_HAND_SYNC_TOL_FRAC: float = 0.22
-_GRID_B2_CAP: float = 0.045
 
 
 def _gridStepForDivisions(gName: GridName, divisionsPerQuarter: int) -> float:
@@ -69,7 +68,6 @@ def _extractChordAtomicBeatAttacks(
     tempoBpm: float,
     nBeats: int,
     bts: list[float],
-    bh1PairProbs: dict[tuple[int, int], float] | None = None,
 ) -> list[list[float]]:
     """Extract per-beat dominant-voice attack positions on canonical chord-atomic clusters."""
     useDynamic = len(bts) >= 2
@@ -89,7 +87,6 @@ def _extractChordAtomicBeatAttacks(
         clusters = resolveCanonicalChordClusters(
             vNotes,
             localSpb=medianSpb,
-            bh1PairProbs=bh1PairProbs,
             localSpbs=noteSpbs,
         )
         for cl in clusters:
@@ -219,18 +216,6 @@ def _localMedianBeatDur(beatDurs: list[float], bIdx: int, fallback: float) -> fl
     return max(0.12, med)
 
 
-def _hasBothDenseNeighbors(bIdx: int, nAttacks: list[int], minCnt: int = 7) -> bool:
-    return bIdx > 0 and nAttacks[bIdx - 1] >= minCnt and bIdx + 1 < len(nAttacks) and nAttacks[bIdx + 1] >= minCnt
-
-
-def _hasAnyDenseNeighbor(bIdx: int, nAttacks: list[int], minCnt: int = 7) -> bool:
-    return (bIdx > 0 and nAttacks[bIdx - 1] >= minCnt) or (bIdx + 1 < len(nAttacks) and nAttacks[bIdx + 1] >= minCnt)
-
-
-def _isMetronomic32ndAttacks(attacks: list[float] | None) -> bool:
-    return (not attacks) or (sum(_snapBeatFractionError(f, 3) for f in attacks) / float(len(attacks))) <= 0.015
-
-
 def _isGenuine32ndBeat(
     bIdx: int,
     cnt: int,
@@ -250,12 +235,15 @@ def _isGenuine32ndBeat(
             e24 = sum(_snapBeatFractionError(f, 4) for f in attacks) / 8.0
             if e32 <= 0.022 and e32 < 0.55 * e24:
                 return True
+        leftDense = bIdx > 0 and nAttacks[bIdx - 1] >= 7
+        rightDense = bIdx + 1 < len(nAttacks) and nAttacks[bIdx + 1] >= 7
         cand = (
-            cnt >= 8 and (mdt <= 0.1255 or (mdt <= 0.128 and _hasAnyDenseNeighbor(bIdx, nAttacks, 7)))
+            cnt >= 8 and (mdt <= 0.1255 or (mdt <= 0.128 and (leftDense or rightDense)))
         ) or (
-            cnt == 7 and mdt <= 0.115 and _hasBothDenseNeighbors(bIdx, nAttacks, 7)
+            cnt == 7 and mdt <= 0.115 and leftDense and rightDense
         )
-        return cand and _isMetronomic32ndAttacks(attacks)
+        isMetronomic = (not attacks) or (sum(_snapBeatFractionError(f, 3) for f in attacks) / float(len(attacks))) <= 0.015
+        return cand and isMetronomic
     return (cnt >= 8 and mdt <= 0.142) or (cnt >= 7 and mdt <= 0.128)
 
 
@@ -437,8 +425,7 @@ def _beatGridEmissionCost(
         collPen = min(collPen, 0.03)
     elif gName == "1/24" and cnt == 7 and not isGenuine32nd:
         collPen = min(collPen, 0.05)
-    d2Adj = max(-_GRID_B2_CAP, min(_GRID_B2_CAP, float(neuralAdj)))
-    return err + basePen + collPen + syncBonus + d2Adj
+    return err + basePen + collPen + syncBonus + float(neuralAdj)
 
 
 def _viterbiTransitionCost(
@@ -529,14 +516,12 @@ def extractBeatAttackGrid(
     tempoBpm: float,
     totalBeats: int,
     beatTimesSec: list[float] | None = None,
-    bh1PairProbs: dict[tuple[int, int], float] | None = None,
 ) -> list[list[float]]:
     return _extractChordAtomicBeatAttacks(
         notes,
         tempoBpm,
         max(1, int(totalBeats)),
         beatTimesSec or [],
-        bh1PairProbs=bh1PairProbs,
     )
 
 
@@ -546,15 +531,11 @@ def selectOptimalBeatGridsDp(
     totalBeats: int,
     cfg: ConductorConfig | None = None,
     beatTimesSec: list[float] | None = None,
-    divisionsPerQuarter: int = DIVISIONS_PER_QUARTER,
     partnerBeatGrids: list[GridName] | None = None,
     partnerBeatAttacks: list[list[float]] | None = None,
-    bh1PairProbs: dict[tuple[int, int], float] | None = None,
     precomputedBeatAttacks: list[list[float]] | None = None,
 ) -> list[GridName]:
     """Per-staff deterministic Viterbi DP beat-grid selector with optional bilateral cross-hand sync."""
-    if int(divisionsPerQuarter) <= 0:
-        raise ValueError(f"divisionsPerQuarter must be > 0, got {divisionsPerQuarter!r}")
     ccfg = cfg or ConductorConfig()
     nBeats = max(1, int(totalBeats))
     beatDurs, medianSpb = _computeBeatDurationsAndMedian(nBeats, tempoBpm, beatTimesSec)
@@ -566,7 +547,6 @@ def selectOptimalBeatGridsDp(
             tempoBpm,
             nBeats,
             beatTimesSec=beatTimesSec,
-            bh1PairProbs=bh1PairProbs,
         )
     )
     return _runViterbiGridDp(
@@ -601,7 +581,6 @@ def precomputeBilateralPartnerGrids(
     totalBeats: int,
     cfg: ConductorConfig,
     beatTimesSec: list[float] | None,
-    bh1PairProbs: dict[tuple[int, int], float] | None = None,
 ) -> dict[str, tuple[list[GridName], list[list[float]]]]:
     pre: dict[str, tuple[list[GridName], list[list[float]]]] = {}
     for iid in sorted(pairMap):
@@ -611,7 +590,6 @@ def precomputeBilateralPartnerGrids(
             tempoBpm,
             totalBeats,
             beatTimesSec=beatTimesSec,
-            bh1PairProbs=bh1PairProbs,
         )
         grids = selectOptimalBeatGridsDp(
             staffNotes,
@@ -619,7 +597,6 @@ def precomputeBilateralPartnerGrids(
             totalBeats,
             cfg=cfg,
             beatTimesSec=beatTimesSec,
-            bh1PairProbs=bh1PairProbs,
             precomputedBeatAttacks=attacks,
         )
         pre[iid] = (grids, attacks)

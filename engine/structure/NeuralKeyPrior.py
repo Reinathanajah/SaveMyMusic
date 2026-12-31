@@ -133,10 +133,10 @@ def extractBarKeyFeatures(
 
 
 def loadNeuralKeyPrior(modelPath: Path | None = None) -> DilatedTcnKeyWeights | None:
-    """Load cached folded-BN Key/Modulation TCN weights; return None if absent, fail loud on corruption."""
+    """Load cached folded-BN Key/Modulation TCN weights; fail loud on missing or corrupt files."""
     path = Path(modelPath) if modelPath is not None else DEFAULT_KEY_PRIOR_MODEL_PATH
     if not path.is_file():
-        return None
+        raise FileNotFoundError(f"Key/Modulation TCN weights not found: {path}")
     cacheKey = cacheKeyForPath(path)
     cached = _KEY_WEIGHT_CACHE.get(cacheKey)
     if cached is not None:

@@ -4,6 +4,7 @@ import bisect
 import math
 
 from engine.calibration.VoiceAllocator import assignDuplicateTailVoices
+from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
 from engine.Config import SynthesisConfig
 from engine.Schema import ArticulationType, NoteEvent, PedalEvent
 
@@ -41,18 +42,13 @@ def _isReleaseUnderSustain(cOnset: float, cDur: float, sustainSpans: list[tuple[
 
 def _rawDuration(n: NoteEvent) -> float:
     raw = float(n.rawDurationSec) if n.rawDurationSec is not None else float(n.durationSec)
-    return raw if (math.isfinite(raw) and raw > 0.0) else 0.0
+    if not math.isfinite(raw) or raw < 0.0:
+        raise ValueError(f"Non-finite or negative note duration: {raw!r}")
+    return raw
 
 
 def _rawVelocity(n: NoteEvent) -> int:
     return int(n.rawVelocity) if n.rawVelocity is not None else int(n.velocity)
-
-
-def _clusterStream(seq: list[NoteEvent]) -> list[list[NoteEvent]]:
-    """Collapse simultaneous chord attacks (`<= 42 ms`) via `ChordClusterSSOT`."""
-    from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
-
-    return clusterNotesByOnset(seq, windowSec=_CHORD_CLUSTER_SEC)
 
 
 def _isPedalSuppressedStaccato(
@@ -210,7 +206,7 @@ def _clusterRawOnsetAndDur(
 
 
 def _articulateCluster(
-    grp: list[NoteEvent], nxtGrp: list[NoteEvent] | None, prevVel: int | None, hallPad: float,
+    grp: list[NoteEvent], nxtOnset: float | None, prevVel: int | None, hallPad: float,
     spans: list[tuple[float, float]], effAccentVel: int, secPerBeat: float, maxPhraseIoi: float,
     cfg: SynthesisConfig, localMedVel: float | None = None, localMadVel: float | None = None,
     crossRef: tuple[float, float, int, float] | None = None,
@@ -221,9 +217,6 @@ def _articulateCluster(
     cOnset, cDurRaw = _clusterRawOnsetAndDur(grp, lead, acousticOffByKey=acousticOffByKey)
     cDur, underSustain = _effectiveClusterDuration(cOnset, cDurRaw, hallPad, spans)
     cVel = max(_rawVelocity(x) for x in grp)
-    nxtOnset: float | None = None
-    if nxtGrp is not None:
-        nxtOnset, _ = _clusterRawOnsetAndDur(nxtGrp, nxtGrp[_leadIndex(nxtGrp)])
     ioi = (nxtOnset - cOnset) if nxtOnset is not None else None
     articulation = _classifyClusterArticulation(
         cDur, cVel, prevVel, ioi, effAccentVel, secPerBeat, maxPhraseIoi, cfg,
@@ -332,7 +325,7 @@ def _articulateStream(
     if not seq:
         return []
     ordered = sorted(seq, key=lambda x: (x.onsetSec, -x.midiPitch, -x.offsetSec))
-    clusters = _clusterStream(ordered)
+    clusters = clusterNotesByOnset(ordered, windowSec=_CHORD_CLUSTER_SEC)
     clusterVels, clusterOnsets, origArts = _extractClusterStats(clusters)
     hallPad = min(0.085, 0.045 * max(0.0, float(hallRt60Sec) - 0.8)) if hallRt60Sec > 0.8 else 0.0
     spans = sustainSpans or []
@@ -342,14 +335,14 @@ def _articulateStream(
     artClusters: list[list[NoteEvent]] = []
     localSpbs: list[float] = []
     for i, grp in enumerate(clusters):
-        nxtGrp = clusters[i + 1] if i + 1 < len(clusters) else None
+        nxtOnset = clusterOnsets[i + 1] if i + 1 < len(clusters) else None
         localSpb = _localSpbAt(clusterOnsets[i], beatTimesSec, secPerBeat)
         localSpbs.append(localSpb)
         locMaxIoi = (bpbF * localSpb) if useLocalBeats else maxPhraseIoi
         localMedVel, localMadVel = _localVelocityStats(clusterVels, i)
         crossRef = _crossHandVelocityRef(clusterOnsets[i], localSpb, otherStaffIdx, pieceP85)
         artGrp, prevVel = _articulateCluster(
-            grp, nxtGrp, prevVel, hallPad, spans, effAccentVel, localSpb, locMaxIoi, cfg,
+            grp, nxtOnset, prevVel, hallPad, spans, effAccentVel, localSpb, locMaxIoi, cfg,
             localMedVel=localMedVel, localMadVel=localMadVel, crossRef=crossRef,
             acousticOffByKey=acousticOffByKey,
         )
@@ -429,12 +422,15 @@ def applyArticulationFsm(
     secPerBeat = 60.0 / max(20.0, float(tempoBpm))
     maxPhraseIoi = float(max(1, int(beatsPerBar))) * secPerBeat
     acousticOffByKey: dict[tuple[str, int, float], float] | None = None
-    if acousticOffsetsSec is not None and len(acousticOffsetsSec) == len(notes):
-        acousticOffByKey = {
-            (n.instrumentId, int(n.midiPitch), round(float(n.onsetSec), 4)): float(acOff)
-            for n, acOff in zip(notes, acousticOffsetsSec)
-            if math.isfinite(float(acOff))
-        }
+    if acousticOffsetsSec is not None:
+        if len(acousticOffsetsSec) != len(notes):
+            raise ValueError(f"acousticOffsetsSec length ({len(acousticOffsetsSec)}) must match notes ({len(notes)})")
+        acousticOffByKey = {}
+        for n, acOff in zip(notes, acousticOffsetsSec):
+            acVal = float(acOff)
+            if not math.isfinite(acVal):
+                raise ValueError(f"Non-finite acoustic offset: {acOff!r}")
+            acousticOffByKey[(n.instrumentId, int(n.midiPitch), round(float(n.onsetSec), 4))] = acVal
 
     copied = [n.model_copy() for n in notes]
     voiced = assignDuplicateTailVoices(

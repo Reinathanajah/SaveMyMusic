@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import ast
 import math
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -180,17 +178,6 @@ def test_fx46_musical_end_offset_sec_guards_inf_nan_and_no_dead_import() -> None
             beatTimesSec=[0.0], downbeatBeatIndices=[0], timeSigNum=4, timeSigDen=4,
             globalTempoBpm=-10.0, tempoChanges=[], tempoCurves=[], regimeBoundariesSec=[],
         )
-
-    # Dead import _clusterNoteOnsets must be removed from BeatTracker.py
-    srcPath = Path(__file__).resolve().parents[1] / "engine" / "structure" / "BeatTracker.py"
-    tree = ast.parse(srcPath.read_text(encoding="utf-8"))
-    importedNames = {
-        alias.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom)
-        for alias in node.names
-    }
-    assert "_clusterNoteOnsets" not in importedNames, "Dead import _clusterNoteOnsets still present in BeatTracker.py"
 
 
 def test_rf2b2_05_06_07_cache_mutation_anacrusis_non4_and_int_pcm(monkeypatch: pytest.MonkeyPatch) -> None:

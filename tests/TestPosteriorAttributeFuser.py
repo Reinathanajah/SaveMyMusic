@@ -65,7 +65,8 @@ def test_subframe_onset_alignment_and_nan_guards() -> None:
         fuseVelocityA9A20(80.0, float("nan"), 0.0, None)
 
     nanBound = NotePosteriorRecord(60, 1.008, 1.40, 1.40, 1.40, 0.70, 0.70, float("nan"), 2.0, 80.0, 0.5)
-    assert refineOnsetA9A3(60, 1.008, 1.40, nanBound, stub) == 1.008
+    with pytest.raises(ValueError, match="hBound"):
+        refineOnsetA9A3(60, 1.008, 1.40, nanBound, stub)
 
 
 def test_per_inst_isolation_sustain_spans_and_raw_duration_immutability() -> None:
@@ -82,7 +83,7 @@ def test_per_inst_isolation_sustain_spans_and_raw_duration_immutability() -> Non
             NotePosteriorRecord(60, 0.500, 1.200, 1.200, 1.200, 0.98, 0.95, 0.10, 4.0, 85.0, 0.2),
             NotePosteriorRecord(60, 0.700, 1.100, 1.100, 1.100, 0.98, 0.95, 0.10, 4.0, 82.0, 0.2),
         ]
-        fused, _ = applyT5OnsetAndDualOffsetFusion(graph, hotDb, z, hallRt60Sec=0.4)
+        fused = applyT5OnsetAndDualOffsetFusion(graph, hotDb, z, hallRt60Sec=0.4)
         outRh = next(n for n in fused.notes if n.instrumentId == "piano_rh")
         assert abs(outRh.offsetSec - 1.200) < 1e-3
 
@@ -94,7 +95,7 @@ def test_per_inst_isolation_sustain_spans_and_raw_duration_immutability() -> Non
     nFixed = NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.50, offsetSec=0.95, velocity=80, confidence=0.98, rawDurationSec=0.4321)
     with StateTensor.openRun("t5_rawdur") as z2:
         z2.posteriors = [NotePosteriorRecord(60, 0.50, 0.95, 0.95, 0.95, 0.98, 0.95, 0.15, 4.0, 80.0, 0.2)]
-        fusedTrim, _ = applyT5OnsetAndDualOffsetFusion(CandidateNoteGraph(presetName="solo_piano", durationSec=2.0, tempoBpm=120.0, notes=[nFixed]), hotTrim, z2, hallRt60Sec=1.6)
+        fusedTrim = applyT5OnsetAndDualOffsetFusion(CandidateNoteGraph(presetName="solo_piano", durationSec=2.0, tempoBpm=120.0, notes=[nFixed]), hotTrim, z2, hallRt60Sec=1.6)
         assert fusedTrim.notes[0].rawDurationSec == 0.4321
 
     microSec = 256.0 / 44100.0
@@ -125,5 +126,5 @@ def test_velocity_bounds_and_s0_calibration_normalization() -> None:
         z.s0Temperature = temp
         z.s0Bias = bias
         z.posteriors = [NotePosteriorRecord(60, 0.50, 1.10, 1.10, 1.10, 0.98, 0.95, 0.10, 3.0 * temp + bias, 85.0, 0.2)]
-        _, _ = applyT5OnsetAndDualOffsetFusion(graph, hotDb, z, hallRt60Sec=0.3)
+        applyT5OnsetAndDualOffsetFusion(graph, hotDb, z, hallRt60Sec=0.3)
         assert len(z.posteriors) == 1 and z.posteriors[0].s0Cal == pytest.approx(3.0, abs=1e-5)

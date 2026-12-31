@@ -231,10 +231,12 @@ def extractVoiceNoteFeatures(
 
 
 def loadNeuralVoicePrior(modelPath: Path | None = None) -> DilatedTcnVoiceWeights | None:
-    """Load cached folded-BN Voice Allocation TCN `.npz` weights; return None if absent."""
-    if modelPath is None or not Path(modelPath).is_file():
+    """Load cached folded-BN Voice Allocation TCN `.npz` weights; None disables, missing path fails loud."""
+    if modelPath is None:
         return None
     path = Path(modelPath)
+    if not path.is_file():
+        raise FileNotFoundError(f"VoiceAllocation TCN weights not found: {path}")
     cacheKey = cacheKeyForPath(path)
     if cacheKey in _VOICE_WEIGHT_CACHE:
         return _VOICE_WEIGHT_CACHE[cacheKey]

@@ -3,7 +3,6 @@ from __future__ import annotations
 from collections import defaultdict
 from types import SimpleNamespace
 
-import numpy as np
 import pytest
 import torch
 import torch.nn as nn
@@ -154,7 +153,7 @@ def test_fx149_1b_stitching_score_eff_parity_and_hbound_zero_nan(monkeypatch: py
     )
     assert bundle.frameS0 is not None and float(bundle.frameS0[symC4, 2]) >= 9.0
 
-    # Zero-mass marginal (bSum <= 1e-9) and NaN must return hBound=1.0 (maximum uncertainty, NEVER 0.0!)
+    # Zero-mass marginal (bSum <= 1e-9) returns hBound=1.0; NaN score fails loud with ValueError
     zeroScore = torch.full((10, 10, 2), -45.0, dtype=torch.float32)
     zeroNoise = torch.full((9, 2), 6.0, dtype=torch.float32)
     postZero = computeCalibratedIntervalPosteriors(zeroScore, zeroNoise, [[(2, 6)], []], [0, 0])
@@ -162,8 +161,8 @@ def test_fx149_1b_stitching_score_eff_parity_and_hbound_zero_nan(monkeypatch: py
 
     nanScore = zeroScore.clone()
     nanScore[6, 2, 0] = float("nan")
-    postNan = computeCalibratedIntervalPosteriors(nanScore, zeroNoise, [[(2, 6)], []], [0, 0])
-    assert postNan[(0, 2, 6)][2] == 1.0, f"NaN marginal returned fake certainty hBound={postNan[(0, 2, 6)][2]}"
+    with pytest.raises(ValueError, match="Non-finite"):
+        computeCalibratedIntervalPosteriors(nanScore, zeroNoise, [[(2, 6)], []], [0, 0])
 
     # Batched forward_backwardOld across distinct forcedStartPos matches exact per-track reference
     torch.manual_seed(7)

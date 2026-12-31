@@ -324,12 +324,28 @@ def isSoloPianoPreset(preset: InstrumentationPreset) -> bool:
 
 
 def _clampPedalSpans(pedals: list[PedalSpan], maxDur: float) -> list[PedalSpan]:
-    return [PedalSpan(ccNumber=p.ccNumber, startSec=round(p.startSec, 4), endSec=round(min(p.endSec, maxDur), 4)) for p in pedals if round(min(p.endSec, maxDur), 4) - round(p.startSec, 4) >= 0.04]
+    clamped: list[PedalSpan] = []
+    for p in pedals:
+        s0 = round(p.startSec, 4)
+        e0 = round(min(p.endSec, maxDur), 4)
+        if e0 - s0 >= 0.04:
+            clamped.append(PedalSpan(ccNumber=p.ccNumber, startSec=s0, endSec=e0))
+    return clamped
 
 
-def _pedalSpansToEvents(pedals: list[PedalSpan], maxDur: float | None = None) -> list[PedalEvent]:
-    spans = _clampPedalSpans(pedals, maxDur) if maxDur is not None else pedals
-    return [PedalEvent(ccNumber=p.ccNumber, pedalType=_CC_TO_PEDAL[p.ccNumber], startSec=round(p.startSec, 4), endSec=round(p.endSec, 4)) for p in spans if (p.endSec - p.startSec) >= 0.04]
+def _pedalSpansToEvents(pedals: list[PedalSpan]) -> list[PedalEvent]:
+    events: list[PedalEvent] = []
+    for p in pedals:
+        if (p.endSec - p.startSec) >= 0.04:
+            events.append(
+                PedalEvent(
+                    ccNumber=p.ccNumber,
+                    pedalType=_CC_TO_PEDAL[p.ccNumber],
+                    startSec=round(p.startSec, 4),
+                    endSec=round(p.endSec, 4),
+                )
+            )
+    return events
 
 
 def _buildSingleStaffPianoNotes(rawNotes: list[RawPianoNote], singleId: str, maxDur: float) -> list[NoteEvent]:

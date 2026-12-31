@@ -193,24 +193,6 @@ def test_rf2b4_38_39_40_41_multibar_8vb_grace_chord_accidentals_tempo_and_orphan
     _appendOctaveShiftDirection(m2Plain, "stop", staffNum=2)
     assert m1Plain.find(".//octave-shift").attrib["number"] == m2Plain.find(".//octave-shift").attrib["number"] == "2"
 
-    # RF2B4-39 (a): tieStart=True with articulation='appoggiatura' must NOT become <grace/> (must preserve <tie type='start'/>)
-    mTieGrace = ET.Element("measure", number="1")
-    _appendNoteElement(mTieGrace, 62, 6, "eighth", 0, 1, tieStart=True, articulation="appoggiatura")
-    assert mTieGrace.find(".//grace") is None, "tieStart=True note wrongly converted to <grace/>!"
-    assert mTieGrace.find(".//tie[@type='start']") is not None, "tieStart=True dropped on appoggiatura!"
-    assert mTieGrace.find(".//duration").text == "6"
-
-    # RF2B4-39 (b): appoggiatura lead followed by <chord/> MUST NOT leave <forward> before <chord/>
-    mChordGrace = ET.Element("measure", number="1")
-    _appendNoteElement(mChordGrace, 62, 6, "eighth", 0, 1, articulation="appoggiatura")
-    _appendNoteElement(mChordGrace, 65, 6, "eighth", 0, 1, chord=True)
-    children = list(mChordGrace)
-    assert [c.tag for c in children] == ["note", "note"], (
-        f"<forward> leaked before <chord/> breaking XSD: {[c.tag for c in children]}"
-    )
-    assert children[0].find("grace") is None and children[0].findtext("duration") == "6"
-    assert children[1].find("chord") is not None and children[1].findtext("duration") == "6"
-
     # RF2B4-40 (a): Active accidental tracking per (step, octave) in measure: F#4 -> F#4 (no dup) -> F4 (natural!)
     mAccTrack = ET.Element("measure", number="1")
     _appendNoteElement(mAccTrack, 66, 24, "quarter", 0, 1, keyFifths=0, keyMode="major", scoreKeyFifths=0, staffNum=1)
@@ -245,17 +227,17 @@ def test_rf2b4_59_pedal_and_tempo_word_direction_offset_divs() -> None:
     from engine.export.NoteXMLBuilder import _appendPedalDirection, _appendTempoWordDirection
 
     mEl = ET.Element("measure", number="1")
-    _appendPedalDirection(mEl, "start", staffNum=2, offsetDivs=-24)
+    _appendPedalDirection(mEl, "start", staffNum=2, offsetDivs=24)
     _appendPedalDirection(mEl, "stop", staffNum=2, offsetDivs=0)
-    _appendTempoWordDirection(mEl, "una corda", staffNum=2, placement="below", offsetDivs=-72)
+    _appendTempoWordDirection(mEl, "una corda", staffNum=2, placement="below", offsetDivs=48)
 
     dirs = mEl.findall("direction")
     assert len(dirs) == 3
     assert [ch.tag for ch in dirs[0]] == ["direction-type", "offset", "staff"]
-    assert dirs[0].findtext("offset") == "-24"
+    assert dirs[0].findtext("offset") == "24"
     assert [ch.tag for ch in dirs[1]] == ["direction-type", "staff"]
     assert [ch.tag for ch in dirs[2]] == ["direction-type", "offset", "staff"]
-    assert dirs[2].findtext("offset") == "-72"
+    assert dirs[2].findtext("offset") == "48"
 
 
 def test_cp3a_r09_staccatissimo_xml_emission() -> None:

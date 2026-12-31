@@ -175,17 +175,8 @@ def test_fx22_2_refine_attack_no_early_bias_and_preserves_pickup() -> None:
     assert abs(liPickup - 2.000) <= 0.010, f"Soft pickup chopped to downbeat: got {liPickup:.4f}s (expected ~2.000s)"
 
 
-def test_fx22_3_stereo_nan_bounds_vectorized_rms_and_sprint4_compat() -> None:
-    """FX22.3: 2D stereo (2,N)&(N,2), 1 NaN, sampleRate<=0, maxScanSec<=0, vectorized RMS, & Sprint 4 rumble compat."""
-    import ast
-    import inspect
-
-    # Vectorized _computeFrameRmsDb: ZERO Python for/while loops
-    srcRms = inspect.getsource(fl._computeFrameRmsDb)
-    tree = ast.parse(srcRms)
-    loops = [node for node in ast.walk(tree) if isinstance(node, (ast.For, ast.While))]
-    assert not loops, "_computeFrameRmsDb must be vectorized with NumPy (0 Python loops)"
-
+def test_fx22_3_stereo_nan_bounds_and_sprint4_compat() -> None:
+    """FX22.3: 2D stereo (2,N)&(N,2), 1 NaN, sampleRate<=0, maxScanSec<=0, & Sprint 4 rumble compat."""
     sr = 44100
     tArr = np.arange(sr * 2, dtype=np.float64) / float(sr)
     n0 = int(round(0.500 * sr))

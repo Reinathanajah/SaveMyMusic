@@ -87,7 +87,7 @@ def test_bar_raw_rank_clamps_to_bar_bounds_ignores_rests_and_isolates_orchestra(
     )
     assert _DYN_LEVELS[int(math.floor(rFlute + 0.5))] in {"ppp", "pp", "p"}
 
-    # (d) Note-density bias: 100 bars of 'p' (1 note/bar) + 8 bars of 'ff' (16 notes/bar) -> instDynamics != 'ff'
+    # (d) Note-density bias: 100 bars of 'p' (1 note/bar) + 8 bars of 'ff' (16 notes/bar) -> soft bars stay soft
     preset1 = InstrumentationPreset(name="solo_vln", instruments=[_inst("violin")])
     notesBias = [NoteEvent(instrumentId="violin", midiPitch=69, onsetSec=b * 2.0, offsetSec=b * 2.0 + 1.8, velocity=48) for b in range(100)]
     for b in range(100, 108):
@@ -95,8 +95,9 @@ def test_bar_raw_rank_clamps_to_bar_bounds_ignores_rests_and_isolates_orchestra(
             notesBias.append(
                 NoteEvent(instrumentId="violin", midiPitch=72, onsetSec=b * 2.0 + k * 0.12, offsetSec=b * 2.0 + k * 0.12 + 0.10, velocity=110)
             )
-    _, instDyn = estimatePhraseDynamics(notesBias, np.zeros(10, dtype=np.float32), preset1, tempoBpm=120.0)
-    assert instDyn["violin"] in {"ppp", "pp", "p", "mp"}
+    updBias = estimatePhraseDynamics(notesBias, np.zeros(10, dtype=np.float32), preset1, tempoBpm=120.0)
+    softBarDyns = [n.dynamic for n in updBias if n.onsetSec < 200.0]
+    assert all(d in {"ppp", "pp", "p", "mp"} for d in softBarDyns)
 
 
 def test_quiet_piece_not_inflated_to_ff_and_concerto_piano_safe() -> None:
@@ -112,10 +113,9 @@ def test_quiet_piece_not_inflated_to_ff_and_concerto_piano_safe() -> None:
         NoteEvent(instrumentId="piano_rh", midiPitch=64, onsetSec=b * 2.0 + 0.05, offsetSec=(b + 1) * 2.0 - 0.05, velocity=42)
         for b in range(4)
     ]
-    updated, instDyn = estimatePhraseDynamics(notes, quietAudio, presetSolo, sampleRate=sr, tempoBpm=120.0)
+    updated = estimatePhraseDynamics(notes, quietAudio, presetSolo, sampleRate=sr, tempoBpm=120.0)
     assert all(n.dynamic in DYNAMICS_ORDER_8 for n in updated)
     assert all(n.dynamic not in {"f", "ff", "fff"} for n in updated), f"Quiet piece inflated: {[n.dynamic for n in updated]}"
-    assert instDyn["piano_rh"] not in {"f", "ff", "fff"}
 
 
 def test_stereo_noise_nan_compound_meter_and_zero_den_guards() -> None:
@@ -173,16 +173,15 @@ def test_flat_pp_flute_in_multi_instrument_not_inflated_by_trumpet_mix_or_silenc
         notes.append(NoteEvent(instrumentId="trumpet", midiPitch=67, onsetSec=b * 2.0 + 0.05, offsetSec=b * 2.0 + 1.8, velocity=115))
         notes.append(NoteEvent(instrumentId="flute", midiPitch=79, onsetSec=b * 2.0 + 0.05, offsetSec=b * 2.0 + 1.8, velocity=fv))
 
-    updLoud, instLoud = estimatePhraseDynamics(notes, loudMix, presetOrch, sampleRate=sr, tempoBpm=120.0)
+    updLoud = estimatePhraseDynamics(notes, loudMix, presetOrch, sampleRate=sr, tempoBpm=120.0)
     fluteLoudDyns = [n.dynamic for n in updLoud if n.instrumentId == "flute"]
+    trumpetLoudDyns = [n.dynamic for n in updLoud if n.instrumentId == "trumpet"]
     assert all(d in {"ppp", "pp", "p"} for d in fluteLoudDyns), f"Flute leaked loud mix: {fluteLoudDyns}"
-    assert instLoud["flute"] in {"ppp", "pp", "p"}
-    assert instLoud["trumpet"] in {"f", "ff", "fff"}
+    assert all(d in {"f", "ff", "fff"} for d in trumpetLoudDyns), f"Trumpet lost ff dynamic: {trumpetLoudDyns}"
 
-    updSilent, instSilent = estimatePhraseDynamics(notes, silentMix, presetOrch, sampleRate=sr, tempoBpm=120.0)
+    updSilent = estimatePhraseDynamics(notes, silentMix, presetOrch, sampleRate=sr, tempoBpm=120.0)
     fluteSilentDyns = [n.dynamic for n in updSilent if n.instrumentId == "flute"]
     assert all(d in {"ppp", "pp", "p"} for d in fluteSilentDyns), f"Flute defaulted to mf on silence: {fluteSilentDyns}"
-    assert instSilent["flute"] in {"ppp", "pp", "p"}
 
 
 def test_beat_times_nonfinite_nonmonotonic_and_bool_sample_rate_fail_loud() -> None:

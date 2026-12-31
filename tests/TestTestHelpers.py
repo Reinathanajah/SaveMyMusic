@@ -1,16 +1,14 @@
 """Unit tests for shared test helpers (`tests/conftest.py` and `tests/_audio_helpers.py`)."""
 from __future__ import annotations
 
-import ast
-
 import numpy as np
 import pytest
 
-from engine.Config import PROJECT_ROOT, loadPreset
+from engine.Config import loadPreset
 
 
-def test_duet_preset_ssot_and_conftest_lean_imports() -> None:
-    """makeDuetPreset derives Violin & Cello ranges from chamber_strings.json; conftest stays lean."""
+def test_duet_preset_derives_from_chamber_strings() -> None:
+    """makeDuetPreset derives Violin & Cello ranges directly from chamber_strings.json."""
     import tests.conftest as cf
 
     chamber = loadPreset("chamber_strings")
@@ -23,12 +21,6 @@ def test_duet_preset_ssot_and_conftest_lean_imports() -> None:
         assert duetById[instId].midiMin == chamberById[instId].midiMin
         assert duetById[instId].midiMax == chamberById[instId].midiMax
         assert duetById[instId].midiProgram == chamberById[instId].midiProgram
-
-    conftestSrc = (PROJECT_ROOT / "tests" / "conftest.py").read_text(encoding="utf-8")
-    tree = ast.parse(conftestSrc)
-    topImports = [node.module or "" for node in tree.body if isinstance(node, ast.ImportFrom)]
-    assert not any("MuseScoreOracle" in m or "DeTailStore" in m for m in topImports)
-    assert "(88 - 55 + 1)" not in conftestSrc
 
 
 def test_audio_helpers_synthesize_validation_and_post_envelope_norm() -> None:

@@ -51,7 +51,7 @@ def test_rejects_nan_inf_extra_and_invalid_assignment() -> None:
     assert p1.ccNumber == 67 and p1.pedalType == "una_corda"
 
     with pytest.raises(ValidationError):
-        CandidateNoteGraph(presetName="solo_piano", durationSec=4.0, tempoBpm=120.0, instrumentGains={"piano_rh": float("nan")})
+        CandidateNoteGraph(presetName="solo_piano", durationSec=4.0, tempoBpm=120.0, leadInSec=float("nan"))
 
 
 def test_frozen_camel_model_and_aliases() -> None:
@@ -103,8 +103,6 @@ def test_presets_ssot_form_markers_and_bool_guards() -> None:
     for pName in ("solo_piano", "solo_cello", "chamber_strings", "full_orchestra"):
         assert len(loadPreset(pName).instruments) >= 1
 
-    assert not hasattr(schemaMod, "DeTailRecord") and not hasattr(schemaMod, "RopeSlice")
-
     fm = FormMarkerEvent(measureNumber=96, markerType="final_barline")
     assert fm.placement == "right"
     fm.markerType = "repeat_start"
@@ -119,4 +117,3 @@ def test_presets_ssot_form_markers_and_bool_guards() -> None:
     struct = StructureMap(sourcePath=Path("a.wav"), durationSec=4.0, sampleRate=44100, globalTempoBpm=120.0, segments=[])
     with pytest.raises(ValidationError):
         RecoveryResult(inputAudio=Path("a.wav"), musicxmlPath=Path("a.xml"), structure=struct, noteCount=-1)
-    assert not hasattr(schemaMod, "SoftDnaSummary") and not hasattr(schemaMod, "MixerSolution")

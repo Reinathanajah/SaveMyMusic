@@ -50,7 +50,7 @@ def test_frontend_routing_solo_piano_cello_symphony_and_concerto() -> None:
     assert planFeatureRouting(loadPreset("solo_piano")).pitchFrontend == "transkun_piano"
 
     # Solo cello & chamber strings route directly to YourMT3+
-    celloPlan = planFeatureRouting(loadPreset("solo_cello"), durationSec=10.0)
+    celloPlan = planFeatureRouting(loadPreset("solo_cello"))
     assert celloPlan.ensembleTier == "tier_1a_solo_melodic"
     assert celloPlan.pitchFrontend == "yourmt3_orchestra"
 
@@ -62,7 +62,7 @@ def test_frontend_routing_solo_piano_cello_symphony_and_concerto() -> None:
         _spec("cello", "Cello", "strings", "strings.cello", 43),
         _spec("harp", "Harp", "strings", "pluck.harp", 47),
     ])
-    symPlan = planFeatureRouting(symphonyWithHarp, durationSec=30.0)
+    symPlan = planFeatureRouting(symphonyWithHarp)
     assert symPlan.primaryArchetype == "bowed_strings"
     assert symPlan.pitchFrontend == "yourmt3_orchestra"
 
@@ -73,7 +73,7 @@ def test_frontend_routing_solo_piano_cello_symphony_and_concerto() -> None:
         _spec("viola", "Viola", "strings", "strings.viola", 42),
         _spec("cello", "Cello", "strings", "strings.cello", 43),
     ])
-    assert planFeatureRouting(pianoConcerto, durationSec=30.0).pitchFrontend == "dual_head_concerto"
+    assert planFeatureRouting(pianoConcerto).pitchFrontend == "dual_head_concerto"
 
     with pytest.raises(ValueError):
         planFeatureRouting(InstrumentationPreset.model_construct(name="empty", instruments=[]))

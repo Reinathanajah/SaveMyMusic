@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 
-from engine.conductor.ChordSlotHelpers import (  # noqa: F401
+from engine.conductor.ChordSlotHelpers import (
     _ChordSlot,
     _RawSlot,
     _activeSustainEndSec,
@@ -11,6 +11,7 @@ from engine.conductor.ChordSlotHelpers import (  # noqa: F401
     _collapseClustersToChords,
     _groupOnsetClusters,
     _localSpb,
+    _mergeNotesByPitchKeepLoudest,
     _validateBeatTimesSec,
 )
 from engine.conductor.GridViterbiDP import (
@@ -24,7 +25,6 @@ from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
 _BINARY_CLEAN_DUR_DIVS: tuple[int, ...] = (3, 6, 12, 18, 24, 36, 48, 72, 96, 120, 144)
 _TUPLET_CLEAN_DUR_DIVS: tuple[int, ...] = (4, 8, 12, 16, 20, 24, 36, 48, 72, 96, 120, 144)
-_CLEAN_DUR_DIVS: tuple[int, ...] = _BINARY_CLEAN_DUR_DIVS
 
 _BEAT_METRIC_FILL_DIVS: tuple[int, ...] = (96, 72, 48, 36, 24, 18, 12)
 _TUPLET_BEAT_METRIC_FILL_DIVS: tuple[int, ...] = (96, 72, 48, 36, 24, 16, 12)
@@ -58,10 +58,6 @@ def _pedaledFillAvailDivs(
     pedDur = pedEndDiv - sDiv
     grace = 12 if (pedDur >= 12 and avail >= 24) else 6
     return min(avail, max(0, pedDur + grace))
-
-
-def _isStaccatoFillBlocked(notesU: list[NoteEvent]) -> bool:
-    return any(ne.articulation == "staccato" for ne in notesU)
 
 
 def _selectMetricFillTarget(
@@ -101,7 +97,7 @@ def _fillPedaledMetricDuration(
     relS = sDiv % measureDivs
     isBeat = (relS % DIVISIONS_PER_QUARTER) == 0
     isHalfBeat = (not isBeat) and ((relS % (DIVISIONS_PER_QUARTER // 2)) == 0)
-    if (not (isBeat or isHalfBeat)) or _isStaccatoFillBlocked(notesU):
+    if (not (isBeat or isHalfBeat)) or any(ne.articulation == "staccato" for ne in notesU):
         return None
     avail = _pedaledFillAvailDivs(sDiv, nxtS, mEndStart, pedEndDiv, localSpb, rDurSec)
     return _selectMetricFillTarget(sDiv, avail, isBeat, curEndDiv, step=step)
@@ -449,8 +445,6 @@ def _bridgeDurationToNext(
     if nxtS is None:
         dur = _roundIsolatedDuration(eDiv - sDiv, step)
         return _snapNonBarlineEndDiv(sDiv + dur, mEndStart, measureDivs, beatGrids)
-    if nxtS <= sDiv:
-        nxtS = sDiv + step
     gap = nxtS - eDiv
     spanToNext = nxtS - sDiv
     bridgeCrossesBarline = nxtS > mEndStart
@@ -497,12 +491,7 @@ def _normalizeMonotonicChords(chords: list[_ChordSlot]) -> list[_ChordSlot]:
     for sDiv, eDiv, gName, notesU in ordered[1:]:
         pS, pE, pG, pNotes = merged[-1]
         if sDiv <= pS:
-            byPitch = {ne.midiPitch: ne for ne in pNotes}
-            for ne in notesU:
-                prev = byPitch.get(ne.midiPitch)
-                if prev is None or ne.velocity > prev.velocity:
-                    byPitch[ne.midiPitch] = ne
-            merged[-1] = (pS, max(pE, eDiv), pG, list(byPitch.values()))
+            merged[-1] = (pS, max(pE, eDiv), pG, _mergeNotesByPitchKeepLoudest(pNotes, notesU))
         else:
             merged.append((sDiv, eDiv, gName, notesU))
     return merged

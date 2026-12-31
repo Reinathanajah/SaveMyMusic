@@ -23,7 +23,6 @@ _VEL_NUM_BINS = 128
 class SegmentDecodeBundle:
     notes: list[Note]
     lastPos: list[int]
-    nFrames: int
     frameS0: np.ndarray | None = None
 
 
@@ -42,15 +41,21 @@ def _intervalBoundaryEntropy(gradTrack: torch.Tensor, bLoc: int, eLoc: int, relS
     eGrid = torch.arange(eLo, eHi + 1, device=sub.device).unsqueeze(1)
     bGrid = torch.arange(bLo, bHi + 1, device=sub.device).unsqueeze(0)
     validVals = sub[eGrid >= bGrid]
-    if validVals.numel() == 0 or not bool(torch.all(torch.isfinite(validVals))):
+    if validVals.numel() == 0:
         return 1.0
+    if not bool(torch.all(torch.isfinite(validVals))):
+        raise ValueError("Non-finite marginal gradient values in _intervalBoundaryEntropy")
     block = validVals.clamp(min=0.0)
     bSum = float(block.sum().item())
-    if not math.isfinite(bSum) or bSum <= 1e-9:
+    if not math.isfinite(bSum):
+        raise ValueError(f"Non-finite marginal sum in _intervalBoundaryEntropy: {bSum}")
+    if bSum <= 1e-9:
         return 1.0
     q = block / bSum
     hBound = float((-(q * torch.log(q.clamp(min=1e-12))).sum()).clamp(min=0.0).item())
-    return hBound if math.isfinite(hBound) else 1.0
+    if not math.isfinite(hBound):
+        raise ValueError(f"Non-finite boundary entropy: {hBound}")
+    return hBound
 
 
 def computeCalibratedIntervalPosteriors(
@@ -59,6 +64,8 @@ def computeCalibratedIntervalPosteriors(
 ) -> dict[tuple[int, int, int], tuple[float, float, float, float]]:
     if score.ndim != 3 or score.shape[0] != score.shape[1]:
         raise ValueError(f"Expected score shape [T, T, nSym], got {tuple(score.shape)}")
+    if not bool(torch.all(torch.isfinite(score))) or not bool(torch.all(torch.isfinite(noiseScore))):
+        raise ValueError("Non-finite score or noiseScore passed to computeCalibratedIntervalPosteriors")
     tLen, _, nSym = score.shape
     starts = list(forcedStartPos) if forcedStartPos is not None else [0] * nSym
     activeSyms = [k for k, ivs in enumerate(intervalsByTrack) if ivs]
@@ -86,14 +93,14 @@ def computeCalibratedIntervalPosteriors(
             gTrack = grad[:, :, locIdx]
             gnTrack = gradNoise[:, locIdx]
             for b, e in intervalsByTrack[symK]:
-                rawS0 = float(scoreClean[e, b, symK].item())
-                s0Nat = rawS0 if math.isfinite(rawS0) else 0.0
+                s0Nat = float(scoreClean[e, b, symK].item())
                 bLoc = max(relStart, min(tEff - 1, b - fMin))
                 eLoc = max(relStart, min(tEff - 1, e - fMin))
                 bLo = max(relStart, bLoc - 1)
                 bHi = min(tEff - 1, bLoc + 1)
-                rawPOn = float(gTrack[relStart:, bLo : bHi + 1].sum().clamp(0.0, 1.0).item())
-                pOnset = rawPOn if math.isfinite(rawPOn) else 0.5
+                pOnset = float(gTrack[relStart:, bLo : bHi + 1].sum().clamp(0.0, 1.0).item())
+                if not (math.isfinite(s0Nat) and math.isfinite(pOnset)):
+                    raise ValueError(f"Non-finite interval posterior for track {symK} ({b}, {e})")
                 pActive = float(max(0.0, min(1.0, 1.0 - float(gnTrack[bLoc:eLoc].mean().clamp(0.0, 1.0).item())))) if eLoc > bLoc else pOnset
                 out[(symK, b, e)] = (pOnset, pActive, _intervalBoundaryEntropy(gTrack, bLoc, eLoc, relStart, tEff), s0Nat)
     return out
@@ -157,7 +164,7 @@ def _decodeAttributesAndBuildNotes(
 
 
 def _extractSegmentFrameMarginS0(
-    model: Any, scoreEff: torch.Tensor, noiseScore: torch.Tensor, maxDurFrames: int | None = None,
+    model: Any, scoreEff: torch.Tensor, noiseScore: torch.Tensor,
 ) -> np.ndarray:
     """Compute `[88, T]` Semi-CRF onset margin `max_L (S[b+L, b] - sum noise)`."""
     nFrame = int(scoreEff.shape[0])
@@ -166,7 +173,7 @@ def _extractSegmentFrameMarginS0(
         return out
     p2sym = {int(mp): idx for idx, mp in enumerate(model.targetMIDIPitch)}
     presentPairs = [(p - 21, p2sym[p]) for p in range(21, 109) if p in p2sym]
-    maxL = (nFrame - 1) if maxDurFrames is None else min(int(maxDurFrames), nFrame - 1)
+    maxL = nFrame - 1
     if not presentPairs or maxL < 1:
         return out
     keySlots = [pair[0] for pair in presentPairs]
@@ -202,7 +209,7 @@ def extractSegmentWithPreUpCache(
         path = NeuralSemiCRFInterval(scoreEff, noiseScore).decode(forcedStartPos=forcedStartPos, forward=False)
         posteriors = computeCalibratedIntervalPosteriors(scoreEff, noiseScore, path, forcedStartPos) if computeMarginals else {}
         notes, lastP = _decodeAttributesAndBuildNotes(model, ctxBatch, path, effLastFrame, posteriors, velocityCriterion)
-    return SegmentDecodeBundle(notes=notes, lastPos=lastP, nFrames=nFrame, frameS0=frameS0)
+    return SegmentDecodeBundle(notes=notes, lastPos=lastP, frameS0=frameS0)
 
 
 def _mergeSegmentNotes(eventsByType: dict[int, list[Note]], segNotes: list[Note], beginTime: float) -> None:

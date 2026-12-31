@@ -275,7 +275,6 @@ class NoteEvent(CamelModel):
     source: Literal["nmf", "fused", "neural_piano", "neural_orchestra"] = "neural_piano"
     ornamentId: str | None = None
     chordClusterId: int | None = Field(default=None, ge=0)
-    noteUid: int | None = Field(default=None, ge=0)
     notatedOffsetSec: float | None = Field(default=None, gt=0.0)
 
     @model_validator(mode="after")
@@ -440,7 +439,6 @@ class CandidateNoteGraph(CamelModel):
     keyMode: Literal["major", "minor"] = "major"
     notes: list[NoteEvent] = Field(default_factory=list)
     notesPerInstrument: dict[str, int] = Field(default_factory=dict)
-    instrumentGains: dict[str, float] = Field(default_factory=dict)
     hairpins: list[HairpinEvent] = Field(default_factory=list)
     tempoCurves: list[TempoCurveEvent] = Field(default_factory=list)
     tempoChanges: list[TempoChangeEvent] = Field(default_factory=list)
@@ -456,23 +454,13 @@ class CandidateNoteGraph(CamelModel):
     hallProfile: dict[str, Any] | None = None
     beatTemposBpm: list[float] = Field(default_factory=list)
     barLocalKeys: dict[int, tuple[int, str]] = Field(default_factory=dict)
-    globalControllerReport: dict[str, Any] | None = None
     featureRoutingPlan: dict[str, Any] | None = None
     ornaments: list[OrnamentEvent] = Field(default_factory=list)
-    ornamentProtectedBars: list[int] = Field(default_factory=list)
 
-    @field_validator("hallProfile", "globalControllerReport", "featureRoutingPlan")
+    @field_validator("hallProfile", "featureRoutingPlan")
     @classmethod
     def _validateFiniteAnyPayloads(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
         return _validateNoNonFiniteAny(v)
-
-    @field_validator("instrumentGains")
-    @classmethod
-    def _validateGraphGains(cls, v: dict[str, float]) -> dict[str, float]:
-        for iid, gain in v.items():
-            if gain < 0.0:
-                raise ValueError(f"CandidateNoteGraph gain for {iid!r} must be >= 0.0, got {gain}")
-        return v
 
 
 class RecoveryResult(CamelModel):

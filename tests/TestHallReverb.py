@@ -1,8 +1,6 @@
 """FX23 contract tests for engine/ingress/HallReverb.py L1-L237 (Audit #75)."""
 from __future__ import annotations
 
-import ast
-from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
@@ -93,8 +91,8 @@ def test_fx23_3a_stereo_2n_sr_mismatch_and_nan_guards() -> None:
         estimateHallAcoustics(badInf, sampleRate=sr)
 
 
-def test_fx23_3b_adaptive_hop_and_import_order() -> None:
-    """FX23.3b (R5-13 split): Adaptive hop scales with sampleRate and third-party imports precede engine.Schema."""
+def test_fx23_3b_adaptive_hop_scales_with_sr() -> None:
+    """FX23.3b (R5-13 split): Adaptive hop scales with sampleRate."""
     recordedHops: list[int] = []
     origBp = hr._bandpassRmsDb
 
@@ -110,11 +108,6 @@ def test_fx23_3b_adaptive_hop_and_import_order() -> None:
     ):
         estimateHallAcoustics(audio96, sampleRate=96000, cqtCfg=CQTConfig(sampleRate=96000))
     assert recordedHops and recordedHops[0] > 900, f"Hop was not scaled for 96 kHz: {recordedHops}"
-
-    srcLines = Path(hr.__file__).read_text(encoding="utf-8").splitlines()[:20]
-    scipyIdx = next(i for i, l in enumerate(srcLines) if l.startswith("from scipy"))
-    schemaIdx = next(i for i, l in enumerate(srcLines) if l.startswith("from engine.Schema"))
-    assert scipyIdx < schemaIdx, "engine.Schema import should be grouped after third-party scipy imports"
 
 
 def test_fx24_1_rt60_accuracy_no_hf_inversion_and_no_dry_dead_zone() -> None:
@@ -186,21 +179,10 @@ def test_rf5_r5_06_bandpass_rejects_inverted_nan_nonpositive_and_2d() -> None:
         _bandpassRmsDb(stereo2d, 44100, 150.0, 1400.0)
 
 
-def test_rf5_r5_07_tuning_bins_high_bpo_and_estimate_cc_under_12() -> None:
-    """[RF5/R5-07] HallAcousticProfile accepts bpo=360 tuningBins=+15.0 and estimateHallAcoustics has CC <= 12."""
+def test_rf5_r5_07_tuning_bins_high_bpo() -> None:
+    """[RF5/R5-07] HallAcousticProfile accepts bpo=360 tuningBins=+15.0."""
     prof = HallAcousticProfile(tuningBins=15.0, tuningCents=50.0, referenceA4Hz=452.89)
     assert prof.tuningBins == pytest.approx(15.0)
-
-    src = Path(hr.__file__).read_text(encoding="utf-8")
-    tree = ast.parse(src)
-    fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "estimateHallAcoustics")
-    cc = 1
-    for node in ast.walk(fn):
-        if isinstance(node, (ast.If, ast.For, ast.While, ast.ExceptHandler, ast.With, ast.IfExp, ast.Assert)):
-            cc += 1
-        elif isinstance(node, ast.BoolOp):
-            cc += len(node.values) - 1
-    assert cc <= 12, f"estimateHallAcoustics McCabe CC too high: {cc} > 12"
 
 
 def test_rf5_r5_08_dry_studio_020s_and_large_hall_280s_rt60() -> None:

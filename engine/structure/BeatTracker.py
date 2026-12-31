@@ -56,11 +56,6 @@ def _zNormalize(arr: np.ndarray) -> np.ndarray:
     return (arr - float(np.mean(arr))) / (float(np.std(arr)) + 1e-9)
 
 
-def _openingRegimeEnd(nBeats: int, phaseResetBeats: list[int], stepPeriod: int) -> int:
-    validResets = [rb for rb in phaseResetBeats if stepPeriod <= rb < nBeats]
-    return min(validResets) if validResets else nBeats
-
-
 def _sampleOpeningEnvelopes(
     beatTimes: list[float],
     envDeepBass: np.ndarray,
@@ -117,14 +112,6 @@ def _passesPickupPhaseDominance(
     return winFrac >= 0.65 and first4Wins >= 3
 
 
-def _applyPickupPhaseToDownbeats(downbeats: list[int], bestP: int, regEnd: int, stepPeriod: int) -> list[int]:
-    preDbs = list(range(bestP, regEnd, stepPeriod))
-    postDbs = [db for db in downbeats if db >= regEnd]
-    if preDbs and postDbs and (postDbs[0] - preDbs[-1]) < stepPeriod:
-        preDbs.pop()
-    return sorted(set(preDbs + postDbs))
-
-
 def detectAnacrusisPickupDownbeats(
     beatTimes: list[float],
     downbeats: list[int],
@@ -138,7 +125,8 @@ def detectAnacrusisPickupDownbeats(
     """Correct opening-regime downbeat phase when a bassless anacrusis precedes consistent strong downbeats."""
     if stepPeriod < 2 or not downbeats or downbeats[0] != 0 or len(beatTimes) < 4 * stepPeriod:
         return list(downbeats)
-    regEnd = _openingRegimeEnd(len(beatTimes), phaseResetBeats, stepPeriod)
+    validResets = [rb for rb in phaseResetBeats if stepPeriod <= rb < len(beatTimes)]
+    regEnd = min(validResets) if validResets else len(beatTimes)
     nBars = min(regEnd, 12 * stepPeriod) // stepPeriod
     if nBars < 4:
         return list(downbeats)
@@ -154,7 +142,11 @@ def detectAnacrusisPickupDownbeats(
     bestP = int(np.argmax(phaseDeep))
     if bestP == 0 or not _passesPickupPhaseDominance(deep, bass, harm, phaseDeep, stepPeriod, nBars, bestP, medDeep):
         return list(downbeats)
-    return _applyPickupPhaseToDownbeats(downbeats, bestP, regEnd, stepPeriod)
+    preDbs = list(range(bestP, regEnd, stepPeriod))
+    postDbs = [db for db in downbeats if db >= regEnd]
+    if preDbs and postDbs and (postDbs[0] - preDbs[-1]) < stepPeriod:
+        preDbs.pop()
+    return sorted(set(preDbs + postDbs))
 
 
 def shiftBeatsForPickupWithMedianDt(

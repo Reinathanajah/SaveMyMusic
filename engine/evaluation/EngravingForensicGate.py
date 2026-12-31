@@ -49,7 +49,7 @@ class _ParseState:
     clefByStaff: dict[int, tuple[str, int, int]] = field(default_factory=lambda: {1: ("G", 2, 0), 2: ("F", 4, 0)})
     octShiftByStaff: dict[int, int] = field(default_factory=dict)
     octStartPos: dict[int, tuple[int, int]] = field(default_factory=dict)
-    activeWedges: dict[tuple[int, str], tuple[int, int]] = field(default_factory=dict)
+    activeWedges: set[tuple[int, str]] = field(default_factory=set)
     slurOpenCount: dict[tuple[int, str], int] = field(default_factory=lambda: defaultdict(int))
     keyHistory: list[tuple[int, int]] = field(default_factory=list)
     findings: dict[int, list[str]] = field(default_factory=lambda: defaultdict(list))
@@ -122,9 +122,9 @@ def _auditDirection(ch: ET.Element, mNum: int, curDiv: int, pedAtDiv: dict[int, 
             wType = wdg.attrib.get("type", "")
             num = wdg.attrib.get("number", "1")
             if wType in ("crescendo", "diminuendo"):
-                st.activeWedges[(dirStaff, num)] = (mNum, curDiv + offsetDiv)
+                st.activeWedges.add((dirStaff, num))
             elif wType == "stop":
-                st.activeWedges.pop((dirStaff, num), None)
+                st.activeWedges.discard((dirStaff, num))
         if dt.find("dynamics") is not None and any(sStaff == dirStaff for sStaff, _ in st.activeWedges):
             rep.dynamicWedgeOverlaps += 1
             st.findings[mNum].append(f"dyn_wedge_overlap@{curDiv + offsetDiv}")
@@ -160,8 +160,8 @@ def _auditMeasure(mEl: ET.Element, mNum: int, st: _ParseState, rep: ForensicGate
     restsByVoice: dict[tuple[int, str], list[tuple[int, int]]] = defaultdict(list)
     attacksByVoice: dict[tuple[int, str], list[tuple[int, int]]] = defaultdict(list)
     pedAtDiv: dict[int, list[str]] = defaultdict(list)
-    tupletOpen: dict[tuple[int, str], tuple[int, list[int], bool]] = {}
-    tupletDone: list[tuple[int, list[int], bool]] = []
+    tupletOpen: dict[tuple[int, str], tuple[list[int], bool]] = {}
+    tupletDone: list[tuple[list[int], bool]] = []
     isImplicit = (mEl.attrib.get("implicit") or "").lower() == "yes"
 
     for ch in mEl:
@@ -214,11 +214,11 @@ def _auditMeasure(mEl: ET.Element, mNum: int, st: _ParseState, rep: ForensicGate
                 if nots is not None:
                     for tp in nots.findall("tuplet"):
                         if tp.attrib.get("type") == "start":
-                            tupletOpen[vKey] = (notePos, [], False)
+                            tupletOpen[vKey] = ([], False)
                 if vKey in tupletOpen:
-                    sPos, durs, hasR = tupletOpen[vKey]
+                    durs, hasR = tupletOpen[vKey]
                     nextDurs = durs if (isRest or dur <= 0) else [*durs, dur]
-                    tupletOpen[vKey] = (sPos, nextDurs, hasR or isRest)
+                    tupletOpen[vKey] = (nextDurs, hasR or isRest)
                 if nots is not None:
                     for tp in nots.findall("tuplet"):
                         if tp.attrib.get("type") == "stop" and vKey in tupletOpen:
@@ -287,7 +287,7 @@ def _auditMeasure(mEl: ET.Element, mNum: int, st: _ParseState, rep: ForensicGate
                 rep.choppyMicroRests += 1
             if idx + 1 < len(rList) and _canMergeRestPair(pos, dur, rList[idx + 1][0], rList[idx + 1][1], st.divPerQ, st.beats, st.beatType):
                 rep.adjacentUnconsolidatedRests += 1
-    for _, durs, hasR in tupletDone:
+    for durs, hasR in tupletDone:
         if hasR:
             rep.restInTuplets += 1
         if len(set(durs)) >= 2 and not (len(durs) >= 8 and (max(durs) - min(durs)) <= 1):

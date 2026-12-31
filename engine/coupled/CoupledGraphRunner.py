@@ -34,7 +34,7 @@ def _buildBarBounds(structure: StructureMap, durationSec: float) -> list[tuple[i
         timeSigDen=structure.globalTimeSigDen,
         tempoBpm=structure.globalTempoBpm,
         durationSec=durationSec,
-        leadInSec=getattr(structure, "leadInSec", 0.0),
+        leadInSec=structure.leadInSec,
     )
     return [(w.measureNumber, round(w.startSec, 4), round(w.endSec, 4)) for w in windows]
 
@@ -64,7 +64,7 @@ def runCoupled12WaveGraph(
     audio, sr = decodeAudio(src, sampleRate=syncedCfg.cqt.sampleRate, ffmpegPath=syncedCfg.ffmpegPath)
     hallProf = estimateHallAcoustics(audio, sampleRate=sr, cqtCfg=syncedCfg.cqt)
     structure = analyzeStructure(audio, sr, sourcePath=src, cfg=syncedCfg.structure)
-    routingPlan = computeRoutingPlan(preset, audio, sr, syncedCfg, hallProf, structure.durationSec)
+    routingPlan = computeRoutingPlan(preset, hallProf)
     needsHotDb = routingPlan.pitchFrontend in ("transkun_piano", "dual_head_concerto") and len(audio) >= 4096
     hotDb: HotSpectralDB | None = (
         buildHotSpectralDb(audio=audio, cqtCfg=syncedCfg.cqt, hallProfile=hallProf) if needsHotDb else None
@@ -99,7 +99,7 @@ def runCoupled12WaveGraph(
         graph, _ = promoteHigherOrderOrnaments(graph=graph, barBounds=barBounds or None)
 
         t5 = stateTensor.t5Fusion
-        acOff = list(getattr(t5, "acousticOffsetsSec", ()) or ())
+        acOff = list(t5.acousticOffsetsSec) if t5 is not None else []
         artNotes = applyArticulationFsm(
             notes=graph.notes,
             tempoBpm=graph.tempoBpm,
@@ -113,7 +113,7 @@ def runCoupled12WaveGraph(
         graph = graph.model_copy(update={"notes": artNotes, "featureRoutingPlan": routingPlan.model_dump()})
 
         if fe.soloPianoMode:
-            graph, _ = runGlobalController(
+            graph = runGlobalController(
                 graph=graph,
                 audio=audio,
                 preset=preset,
@@ -121,7 +121,7 @@ def runCoupled12WaveGraph(
                 stateTensor=stateTensor,
             )
         else:
-            dynNotes, _ = estimatePhraseDynamics(
+            dynNotes = estimatePhraseDynamics(
                 notes=graph.notes,
                 audio=audio,
                 preset=preset,
@@ -141,12 +141,11 @@ def runCoupled12WaveGraph(
         )
         octaveShifts = detectOctaveShifts(graph.notes, preset)
         graph = graph.model_copy(update={"octaveShifts": octaveShifts})
-        if syncedCfg.conductor.enableDpQuantizer:
-            graph, _ = quantizeGraphDp(
-                graph=graph,
-                cfg=syncedCfg.conductor,
-                divisionsPerQuarter=syncedCfg.export.divisionsPerQuarter,
-            )
+        graph, _ = quantizeGraphDp(
+            graph=graph,
+            cfg=syncedCfg.conductor,
+            divisionsPerQuarter=syncedCfg.export.divisionsPerQuarter,
+        )
 
         pStem = toPascalStem(src.stem).strip() or "Score"
         scoreTitle = title or f"Recovered - {src.stem}"
@@ -176,7 +175,7 @@ def runCoupled12WaveGraph(
         frontendMode=fe.frontendMode,
         hairpinCount=len(graph.hairpins),
         tempoCurveCount=len(graph.tempoCurves),
-        familyPromotions=int(getattr(conductorReport, "familyPromotions", 0)),
+        familyPromotions=int(conductorReport.familyPromotions),
         pedalCount=len(graph.pedals),
         formMarkerCount=len(graph.formMarkers),
         hallRt60Sec=round(float(hallProf.rt60Sec), 3),

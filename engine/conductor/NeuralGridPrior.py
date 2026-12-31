@@ -21,7 +21,6 @@ from engine.spectral.DilatedTcn import (
 DEFAULT_GRID_PRIOR_MODEL_PATH: Path = DATA_DIR / "models" / "edge_heads" / "grid_subdiv_tcn_v3.npz"
 GRID_PRIOR_FEATURE_DIM: int = 24
 GRID_PRIOR_DILATIONS: tuple[int, ...] = (1, 2, 4, 8, 16)
-GRID_PRIOR_CLASSES: tuple[str, ...] = ("1/16", "1/12", "1/24", "1/32")
 _GRID_PRIOR_NUM_CLASSES: int = 4
 _GRID_PRIOR_STEPS: tuple[int, ...] = (6, 8, 4, 3)
 _GRID_B2_CAP: float = 0.045
@@ -72,11 +71,11 @@ def _fillBeatIntervalStats(feats: np.ndarray, beatAttacks: list[list[float]]) ->
     n = len(beatAttacks)
     bIdList: list[int] = []
     flatList: list[float] = []
-    r14 = [0.0] * n
-    r15 = [0.0] * n
-    r16 = [0.0] * n
-    r17 = [0.0] * n
-    r18 = [0.0] * n
+    medDts = [0.0] * n
+    minDts = [0.0] * n
+    maxDts = [0.0] * n
+    spans = [0.0] * n
+    firstOnsets = [0.0] * n
     for bIdx, rawAtt in enumerate(beatAttacks):
         cnt = len(rawAtt)
         if cnt == 0:
@@ -84,20 +83,20 @@ def _fillBeatIntervalStats(feats: np.ndarray, beatAttacks: list[list[float]]) ->
         att = sorted(rawAtt) if cnt >= 2 else rawAtt
         bIdList.extend([bIdx] * cnt)
         flatList.extend(att)
-        r18[bIdx] = max(0.0, min(1.0, att[0]))
+        firstOnsets[bIdx] = max(0.0, min(1.0, att[0]))
         if cnt >= 2:
             dts = sorted(max(0.0, att[k + 1] - att[k]) for k in range(cnt - 1))
             mid = len(dts) // 2
             med = dts[mid] if (len(dts) & 1) else 0.5 * (dts[mid - 1] + dts[mid])
-            r14[bIdx] = min(1.0, med)
-            r15[bIdx] = min(1.0, dts[0])
-            r16[bIdx] = min(1.0, dts[-1])
-            r17[bIdx] = min(1.0, max(0.0, att[-1] - att[0]))
-    feats[:, 14] = r14
-    feats[:, 15] = r15
-    feats[:, 16] = r16
-    feats[:, 17] = r17
-    feats[:, 18] = r18
+            medDts[bIdx] = min(1.0, med)
+            minDts[bIdx] = min(1.0, dts[0])
+            maxDts[bIdx] = min(1.0, dts[-1])
+            spans[bIdx] = min(1.0, max(0.0, att[-1] - att[0]))
+    feats[:, 14] = medDts
+    feats[:, 15] = minDts
+    feats[:, 16] = maxDts
+    feats[:, 17] = spans
+    feats[:, 18] = firstOnsets
     return bIdList, flatList
 
 
@@ -134,9 +133,11 @@ def extractBeatGridFeatures(beatAttacks: list[list[float]], beatDurs: list[float
 
 def loadNeuralGridPrior(modelPath: Path | None = DEFAULT_GRID_PRIOR_MODEL_PATH) -> DilatedTcnGridWeights | None:
     """Load cached folded-BN Beat-Subdivision TCN weights (.npz or .safetensors); None disables."""
-    if modelPath is None or not Path(modelPath).is_file():
+    if modelPath is None:
         return None
     path = Path(modelPath)
+    if not path.is_file():
+        raise FileNotFoundError(f"GridSubdiv TCN weights not found: {path}")
     cacheKey = cacheKeyForPath(path)
     if cacheKey in _GRID_WEIGHT_CACHE:
         return _GRID_WEIGHT_CACHE[cacheKey]
@@ -165,22 +166,21 @@ def loadNeuralGridPrior(modelPath: Path | None = DEFAULT_GRID_PRIOR_MODEL_PATH) 
     return loaded
 
 
-def _beatPhaseErr(att: list[float], subdiv: int) -> float:
-    return sum(abs(f - round(f * subdiv) / float(subdiv)) for f in att) / float(len(att))
-
-
 def _clampPrestissimoSpilloverBias(out: np.ndarray, beatAttacks: list[list[float]], beatDurs: list[float]) -> None:
     nB = len(beatAttacks)
     for b, att in enumerate(beatAttacks):
         if len(att) < 4 or float(beatDurs[b]) >= 0.36:
             continue
-        norm16 = _beatPhaseErr(att, 4) * 4.0
-        norm24 = _beatPhaseErr(att, 6) * 6.0
-        ternNbrs = sum(
-            1 for nb in (b - 1, b + 1)
-            if 0 <= nb < nB and len(beatAttacks[nb]) in (3, 6)
-            and _beatPhaseErr(beatAttacks[nb], 6) * 6.0 + 0.04 < _beatPhaseErr(beatAttacks[nb], 4) * 4.0
-        )
+        norm16 = (sum(abs(f - round(f * 4) / 4.0) for f in att) / float(len(att))) * 4.0
+        norm24 = (sum(abs(f - round(f * 6) / 6.0) for f in att) / float(len(att))) * 6.0
+        ternNbrs = 0
+        for nb in (b - 1, b + 1):
+            if 0 <= nb < nB and len(beatAttacks[nb]) in (3, 6):
+                nbAtt = beatAttacks[nb]
+                nbNorm24 = (sum(abs(f - round(f * 6) / 6.0) for f in nbAtt) / float(len(nbAtt))) * 6.0
+                nbNorm16 = (sum(abs(f - round(f * 4) / 4.0) for f in nbAtt) / float(len(nbAtt))) * 4.0
+                if nbNorm24 + 0.04 < nbNorm16:
+                    ternNbrs += 1
         if not (len(att) == 6 and norm24 < 0.16 and norm24 + 0.05 < norm16 and ternNbrs >= 1):
             damp = 0.010 if (len(att) <= 5 and norm16 <= norm24 + 0.08) else 0.0
             out[b, 2] = min(_GRID_B2_CAP, max(damp, float(out[b, 2])))
@@ -210,7 +210,7 @@ def predictBeatGridPotentials(
 
 
 __all__ = [
-    "DEFAULT_GRID_PRIOR_MODEL_PATH", "DilatedTcnGridWeights", "GRID_PRIOR_CLASSES",
+    "DEFAULT_GRID_PRIOR_MODEL_PATH", "DilatedTcnGridWeights",
     "GRID_PRIOR_DILATIONS", "GRID_PRIOR_FEATURE_DIM",
     "extractBeatGridFeatures", "loadNeuralGridPrior", "predictBeatGridPotentials",
 ]

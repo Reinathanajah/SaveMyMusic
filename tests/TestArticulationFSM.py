@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
+from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
 from engine.Config import SynthesisConfig
 from engine.Schema import NoteEvent, PedalEvent
 from engine.synthesis.ArticulationFSM import (
     _articulateStream,
-    _clusterStream,
     _effectiveClusterDuration,
     _isPedalSuppressedStaccato,
     _isReleaseUnderSustain,
@@ -224,8 +222,8 @@ def test_preserves_upstream_articulations_and_no_inplace_mutation() -> None:
     assert byOnset[1.0].articulation == "staccato"
 
 
-def test_tempo_scaled_thresholds_empty_cluster_grace_chord_nan_and_direct_import() -> None:
-    """Tempo scaling, _clusterStream([]), grace chord, NaN guard, clean VoiceAllocator import."""
+def test_tempo_scaled_thresholds_empty_cluster_grace_chord_and_nan_guards() -> None:
+    """Tempo scaling, empty clustering, grace chord, and fail-loud NaN/length guards."""
     cfg = SynthesisConfig()
 
     leg120 = [
@@ -250,7 +248,7 @@ def test_tempo_scaled_thresholds_empty_cluster_grace_chord_nan_and_direct_import
     art50 = _articulateStream(stac50, effAccentVel=115, secPerBeat=1.2, maxPhraseIoi=4.8, cfg=cfg)
     assert [n.articulation for n in art50[:3]] == ["staccato", "staccato", "staccato"]
 
-    assert _clusterStream([]) == []
+    assert clusterNotesByOnset([], windowSec=0.035) == []
     dLo, _ = _effectiveClusterDuration(0.0, 0.120, 0.085, [])
     dHi, _ = _effectiveClusterDuration(0.0, 0.121, 0.085, [])
     assert abs(dHi - dLo) < 0.01
@@ -261,10 +259,10 @@ def test_tempo_scaled_thresholds_empty_cluster_grace_chord_nan_and_direct_import
 
     with pytest.raises(ValueError):
         applyArticulationFsm(leg120, tempoBpm=float("nan"))
-
-    src = Path("engine/synthesis/ArticulationFSM.py").read_text(encoding="utf-8")
-    assert "from engine.calibration.VoiceAllocator import assignDuplicateTailVoices" in src
-    assert "type: ignore" not in src
+    with pytest.raises(ValueError, match="acousticOffsetsSec"):
+        applyArticulationFsm([nA, nTgt], tempoBpm=120.0, acousticOffsetsSec=[0.05])
+    with pytest.raises(ValueError, match="Non-finite acoustic offset"):
+        applyArticulationFsm([nA, nTgt], tempoBpm=120.0, acousticOffsetsSec=[0.05, float("nan")])
 
 
 def test_pedaled_staccato_suppression_at_allegro_ioi() -> None:

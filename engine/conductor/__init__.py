@@ -4,14 +4,13 @@ from engine.conductor.BeamingRules import (
     meterBeatGroupsDivs,
 )
 from engine.conductor.ConductorPass import ConductorReport, runConductorPass
-from engine.conductor.GlobalController import (
+from engine.conductor.GlobalController import runGlobalController
+from engine.conductor.RoutingPolicy import (
     EnsembleTier,
     FeatureRoutingPlan,
-    GlobalControllerReport,
     InstrumentArchetype,
     classifyInstrumentArchetype,
     planFeatureRouting,
-    runGlobalController,
 )
 from engine.conductor.RhythmQuantizer import (
     DIVISIONS_PER_QUARTER,
@@ -29,7 +28,6 @@ __all__ = [
     "DIVISIONS_PER_QUARTER",
     "EnsembleTier",
     "FeatureRoutingPlan",
-    "GlobalControllerReport",
     "GridName",
     "InstrumentArchetype",
     "classifyInstrumentArchetype",

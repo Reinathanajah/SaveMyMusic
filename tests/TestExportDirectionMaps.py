@@ -153,10 +153,10 @@ def test_fx164_3_wedges_eof_inverted_octave_exclusion_rests_and_odd_eighths() ->
 
     # (b) 8va vs 8vb mutual exclusion on same instrument & NO bracket over pure rest measures
     buckets = {
-        ("piano_rh", 1, 0): [(0, 48, 88), (48, 48, 90)],
-        ("piano_rh", 1, 1): [(0, 48, 89), (48, 48, 91)],
+        ("piano_rh", 1, 0): [(0, 48, 88), (48, 96, 90)],
+        ("piano_rh", 1, 1): [(0, 48, 89), (48, 96, 91)],
         # Measure 2 is completely empty (rests only!)
-        ("piano_rh", 1, 3): [(0, 48, 36), (48, 48, 38)],
+        ("piano_rh", 1, 3): [(0, 48, 36), (48, 96, 38)],
     }
     gOct = _baseGraph(
         durationSec=8.0,

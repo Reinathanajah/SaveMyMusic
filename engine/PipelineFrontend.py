@@ -50,19 +50,12 @@ class FrontendStageOutput:
 
 def computeRoutingPlan(
     preset: InstrumentationPreset,
-    audio: np.ndarray,
-    sr: int,
-    cfg: EngineConfig,
     hallProf: HallAcousticProfile | None,
-    durationSec: float,
 ) -> FeatureRoutingPlan:
-    _ = (audio, cfg)
     return planFeatureRouting(
         preset=preset,
-        sampleRate=sr,
         hallRt60Sec=float(hallProf.rt60Sec) if hallProf is not None else 0.0,
         tuningCents=float(hallProf.tuningCents) if hallProf is not None else 0.0,
-        durationSec=float(durationSec),
     )
 
 
@@ -160,7 +153,7 @@ def _syncNeuralBeatsAndKeys(
         durationSec=structure.durationSec,
         leadInSec=effLeadIn,
     )
-    ssotBpm = float(np.median([w.actualBeatsInBar for w in canonWins])) if canonWins else bpbVal
+    beatsPerBar = float(np.median([w.actualBeatsInBar for w in canonWins])) if canonWins else bpbVal
     kTonic, kMode, kFifths, kConf = detectKeyFromNotes(cleanNotes)
     segConfs = [float(s.keyConfidence) for s in structure.segments if s.keyConfidence > 0.0]
     effKeyConf = kConf if kConf > 0.0 else (float(np.mean(segConfs)) if segConfs else 0.5)
@@ -169,7 +162,7 @@ def _syncNeuralBeatsAndKeys(
         notes=cleanNotes,
         beatTimesSec=beatRes.beatTimesSec,
         tempoBpm=beatRes.globalTempoBpm,
-        beatsPerMeasure=ssotBpm,
+        beatsPerMeasure=beatsPerBar,
         globalFifths=kFifths,
         globalMode=kMode,
         globalKeyPrior=keyPrior,
@@ -393,7 +386,7 @@ def _runNeuralFrontend(
         bpmMax=neuralBpmMax,
     )
     if hasTranskunPiano and hotDb is not None and stateTensor is not None:
-        graph, _ = applyT5OnsetAndDualOffsetFusion(
+        graph = applyT5OnsetAndDualOffsetFusion(
             graph=graph,
             hotDb=hotDb,
             stateTensor=stateTensor,

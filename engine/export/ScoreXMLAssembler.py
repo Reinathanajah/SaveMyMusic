@@ -660,10 +660,6 @@ def _writeGrandStaffPiano(
     reconcilePartSlurs(partEl)
 
 
-def _scaleEventsForCadenza(evts: list[_MeasureEvent], divScale: int) -> list[_MeasureEvent]:
-    return [(e[0] * divScale, e[1] * divScale, *e[2:]) for e in evts]
-
-
 def _scaleDirMapForCadenza(dMap: dict[int, list[str]] | None, divScale: int) -> dict[int, list[str]] | None:
     if not dMap or divScale == 1:
         return dMap
@@ -692,10 +688,8 @@ def _emitGrandStaffCadenzaVoices(
     closeOpenSpannersForCadenza(mEl, openOctaveByStaff, activeWedgeRh, activeWedgeLh, cadenzaStaves=cadStaves)
     locFifths, locMode = locKey
     cadDivs = smaps.divisions * divScale
-    endRh = rhClef
-    endLh = lhClef
     if rhCad is not None:
-        endRh = emitCadenzaMeasureVoice(
+        emitCadenzaMeasureVoice(
             mEl,
             rhCad,
             graph,
@@ -710,12 +704,12 @@ def _emitGrandStaffCadenzaVoices(
             tempoChangeEvent=smaps.tempoChangeByMeasure.get(mIdx),
             lastSoundTempo=lastSoundTempo,
             divScale=divScale,
-            startClef=rhClef,
-        ) or rhClef
+        )
     else:
+        rhEvts = [(e[0] * divScale, e[1] * divScale, *e[2:]) for e in smaps.buckets.get(("piano_rh", 1, mIdx), [])]
         _emitVoiceMeasure(
             mEl,
-            _scaleEventsForCadenza(smaps.buckets.get(("piano_rh", 1, mIdx), []), divScale),
+            rhEvts,
             smaps.measureDivs * divScale,
             voice=1,
             timeSigNum=graph.timeSigNum,
@@ -734,7 +728,7 @@ def _emitGrandStaffCadenzaVoices(
         )
     _appendBackup(mEl, smaps.measureDivs * divScale)
     if lhCad is not None:
-        endLh = emitCadenzaMeasureVoice(
+        emitCadenzaMeasureVoice(
             mEl,
             lhCad,
             graph,
@@ -748,12 +742,12 @@ def _emitGrandStaffCadenzaVoices(
             emitDynamics=False,
             pedalEvents=smaps.pedalMapByMeasure.get(mIdx),
             divScale=divScale,
-            startClef=lhClef,
-        ) or lhClef
+        )
     else:
+        lhEvts = [(e[0] * divScale, e[1] * divScale, *e[2:]) for e in smaps.buckets.get(("piano_lh", 1, mIdx), [])]
         _emitVoiceMeasure(
             mEl,
-            _scaleEventsForCadenza(smaps.buckets.get(("piano_lh", 1, mIdx), []), divScale),
+            lhEvts,
             smaps.measureDivs * divScale,
             voice=5,
             timeSigNum=graph.timeSigNum,
@@ -769,7 +763,7 @@ def _emitGrandStaffCadenzaVoices(
             unaCordaEvents=_scaleDirMapForCadenza(smaps.unaCordaMapByMeasure.get(mIdx), divScale),
             openOctaveByStaff=openOctaveByStaff,
         )
-    return endRh, endLh
+    return rhClef, lhClef
 
 
 def _emitGrandStaffMeasureVoices(
@@ -934,9 +928,15 @@ def _partAcceptsPedals(inst: InstrumentSpec, preset: InstrumentationPreset) -> b
 def _transposeMeasureEvents(events: list[_MeasureEvent], transposeSemitones: int) -> list[_MeasureEvent]:
     if transposeSemitones == 0 or not events:
         return events
-    if not all(0 <= int(e[2]) - transposeSemitones <= 127 for e in events):
-        return events
-    return [(e[0], e[1], int(e[2]) - transposeSemitones, *e[3:]) for e in events]
+    out: list[_MeasureEvent] = []
+    for e in events:
+        writtenPitch = int(e[2]) - transposeSemitones
+        if not (0 <= writtenPitch <= 127):
+            raise ValueError(
+                f"Transposed MIDI pitch {writtenPitch} out of [0, 127] (sounding={e[2]}, transpose={transposeSemitones})"
+            )
+        out.append((e[0], e[1], writtenPitch, *e[3:]))
+    return out
 
 
 def _writeMultipartEnsemble(
@@ -958,10 +958,7 @@ def _writeMultipartEnsemble(
         else:
             ch = _MELODIC_MIDI_CHANNELS[melodicIdx % len(_MELODIC_MIDI_CHANNELS)]
             melodicIdx += 1
-        rawGain = float(graph.instrumentGains.get(inst.id, 1.0))
-        safeGain = rawGain if math.isfinite(rawGain) and rawGain > 0.0 else 1.0
-        vol = int(round(max(15.0, min(100.0, 80.0 * safeGain))))
-        _appendScorePart(partList, pid, inst.name, inst.abbreviation, inst.musicxmlSound, ch, inst.midiProgram, vol)
+        _appendScorePart(partList, pid, inst.name, inst.abbreviation, inst.musicxmlSound, ch, inst.midiProgram, 80)
 
     activeMeasures = {m + 1 for (_, _, m), evs in smaps.buckets.items() if evs}
     printedKeys = computePrintedKeyChanges(
@@ -1039,7 +1036,7 @@ def _writeSingleEnsemblePart(
     graph: CandidateNoteGraph,
     preset: InstrumentationPreset,
     smaps: _ScoreMaps,
-    printedKeys: dict[int, tuple[int, str]] | None = None,
+    printedKeys: dict[int, tuple[int, str]],
 ) -> None:
     partEl = ET.SubElement(score, "part", id=pid)
     dynStateP: list[str | None] = [None]
@@ -1047,20 +1044,10 @@ def _writeSingleEnsemblePart(
     lastSoundTempoP: list[float | None] = [None]
     activeWedgeP = [False]
     acceptsPedals = _partAcceptsPedals(inst, preset)
-    tSemi = int(getattr(inst, "transposeSemitones", 0) or 0)
-    resolvedPrintedKeys = (
-        printedKeys
-        if printedKeys is not None
-        else computePrintedKeyChanges(
-            graph.barLocalKeys,
-            smaps.totalMeasures,
-            (graph.keyFifths, graph.keyMode),
-            estimateChromaticTension(graph),
-        )
-    )
+    tSemi = int(inst.transposeSemitones)
     openOctaveByStaff: dict[int | None, tuple[str, int]] = {}
     curLocalKey = graph.barLocalKeys.get(1, (graph.keyFifths, graph.keyMode))
-    curPrintedFifths = _writtenKeyFifths(resolvedPrintedKeys.get(1, curLocalKey)[0], tSemi)
+    curPrintedFifths = _writtenKeyFifths(printedKeys.get(1, curLocalKey)[0], tSemi)
     celloClefs = planCelloBarClefs(smaps.buckets, inst.id, smaps.totalMeasures) if isCelloInstrument(inst) else {}
     curPartClef: tuple[str, str] = celloClefs.get(0, (inst.clefSign, str(inst.clefLine)))
 
@@ -1071,7 +1058,7 @@ def _writeSingleEnsemblePart(
             mEl,
             mIdx,
             curLocalKey,
-            resolvedPrintedKeys.get(mIdx + 1),
+            printedKeys.get(mIdx + 1),
             curPrintedFifths,
             tSemi,
             inst,

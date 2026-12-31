@@ -30,7 +30,6 @@ class BeamableToken:
     durationDiv: int
     noteType: str
     isRest: bool = False
-    tupletGroup: str | int | None = None
     breakBefore: bool = False
 
     def __post_init__(self) -> None:
@@ -42,12 +41,6 @@ class BeamableToken:
 
 def _beamLevel(noteType: str) -> int:
     return _BEAM_LEVELS.get(noteType.lower(), 0)
-
-
-def _tupletKey(tok: BeamableToken) -> object:
-    if tok.tupletGroup is not None:
-        return ("tg", tok.tupletGroup)
-    return None
 
 
 def _additiveUnitCounts(timeSigNum: int) -> list[int]:
@@ -121,26 +114,23 @@ def _collectBeamableRuns(
     tokens: list[BeamableToken],
     groups: list[tuple[int, int]],
 ) -> list[tuple[list[int], int]]:
-    """Identify contiguous, same-group, same-tuplet runs of beamable non-rest tokens (chronologically sorted)."""
+    """Identify contiguous, same-group runs of beamable non-rest tokens (chronologically sorted)."""
     ordered = sorted(range(len(tokens)), key=lambda i: (tokens[i].startDiv, i))
     runs: list[tuple[list[int], int]] = []
     curRun: list[int] = []
     curGroup = -1
-    curTuplet: object = None
     prevEnd = -1
 
     for idx in ordered:
         tok = tokens[idx]
         lvl = 0 if tok.isRest else _beamLevel(tok.noteType)
         grp = _groupIndexForToken(tok, groups) if lvl > 0 else -1
-        tKey = _tupletKey(tok)
         if lvl > 0 and grp >= 0:
             contiguous = (
                 bool(curRun)
                 and not tok.breakBefore
                 and grp == curGroup
                 and tok.startDiv == prevEnd
-                and tKey == curTuplet
             )
             if contiguous:
                 curRun.append(idx)
@@ -149,14 +139,12 @@ def _collectBeamableRuns(
                     runs.append((curRun, curGroup))
                 curRun = [idx]
                 curGroup = grp
-                curTuplet = tKey
             prevEnd = tok.startDiv + tok.durationDiv
         else:
             if len(curRun) >= 2:
                 runs.append((curRun, curGroup))
             curRun = []
             curGroup = -1
-            curTuplet = None
             prevEnd = -1
     if len(curRun) >= 2:
         runs.append((curRun, curGroup))
@@ -164,7 +152,6 @@ def _collectBeamableRuns(
 
 
 def _beamValueForPosition(
-    pos: int,
     prevHas: bool,
     nextHas: bool,
     *,
@@ -176,8 +163,7 @@ def _beamValueForPosition(
         return "begin"
     if prevHas and not nextHas:
         return "end"
-    # Single shorter subdivision inside a longer beamed group -> hook
-    return "forward hook" if (pos == 0 or preferForward) else "backward hook"
+    return "forward hook" if preferForward else "backward hook"
 
 
 def _secondaryBreakUnit(groupLen: int, divisions: int, maxLvl: int) -> int:
@@ -190,18 +176,13 @@ def _secondaryBreakUnit(groupLen: int, divisions: int, maxLvl: int) -> int:
 
 def _shouldBreakSecondary(
     level: int,
-    prevTok: BeamableToken,
     curTok: BeamableToken,
     g0: int,
     secUnit: int,
 ) -> bool:
     if level < 2 or secUnit <= 0:
         return False
-    return (
-        curTok.startDiv > g0
-        and (curTok.startDiv - g0) % secUnit == 0
-        and (prevTok.startDiv + prevTok.durationDiv) == curTok.startDiv
-    )
+    return curTok.startDiv > g0 and (curTok.startDiv - g0) % secUnit == 0
 
 
 def _preferForwardHook(
@@ -252,15 +233,15 @@ def _annotateRunBeams(
             prevHas = (
                 prevTok is not None
                 and _beamLevel(prevTok.noteType) >= level
-                and not _shouldBreakSecondary(level, prevTok, tok, g0, secUnit)
+                and not _shouldBreakSecondary(level, tok, g0, secUnit)
             )
             nextHas = (
                 nextTok is not None
                 and _beamLevel(nextTok.noteType) >= level
-                and not _shouldBreakSecondary(level, tok, nextTok, g0, secUnit)
+                and not _shouldBreakSecondary(level, nextTok, g0, secUnit)
             )
             prefFwd = _preferForwardHook(pos, runLen, tok, prevTok, nextTok, g0, hookUnit)
-            out[tokIdx].append((level, _beamValueForPosition(pos, prevHas, nextHas, preferForward=prefFwd)))
+            out[tokIdx].append((level, _beamValueForPosition(prevHas, nextHas, preferForward=prefFwd)))
 
 
 def computeMeasureBeams(

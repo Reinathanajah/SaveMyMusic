@@ -107,7 +107,7 @@ def test_mscz_inspect_valid_corrupt_dir_and_bad_utf8(tmp_path: Path) -> None:
         zf.writestr("score.mscx", "<museScore version='4.0'><Score><Staff id='1'><Measure/></Staff></Score></museScore>")
     info = inspectMsczArchive(goodMscz)
     assert info["hasScore"] is True and info["measureCount"] == 1
-    assert inspectMsczArchive(str(goodMscz))["measureCount"] == 1  # type: ignore[arg-type]
+    assert inspectMsczArchive(str(goodMscz))["measureCount"] == 1
 
     badMscz = tmp_path / "corrupt_xml.mscz"
     with zipfile.ZipFile(badMscz, "w") as zf:

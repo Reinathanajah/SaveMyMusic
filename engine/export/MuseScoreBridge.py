@@ -60,7 +60,7 @@ def _musescoreProcessLock(timeoutSec: float = 600.0) -> Iterator[None]:
             import msvcrt
 
             fh.seek(0)
-            if fh.tell() == 0 and lockPath.stat().st_size == 0:
+            if lockPath.stat().st_size == 0:
                 fh.write(b"0")
                 fh.flush()
             while True:

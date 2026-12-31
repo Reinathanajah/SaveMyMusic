@@ -6,7 +6,6 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-import engine.Config as config_mod
 from engine.Config import (
     PRESETS_DIR,
     CalibrationConfig,
@@ -27,10 +26,6 @@ def test_cqt_config_bounds_and_nyquist_guard() -> None:
     defaultCqt = CQTConfig()
     assert defaultCqt.fminMidi == 21 and defaultCqt.fmaxMidi == 108
     assert defaultCqt.binsPerOctave == 36 and defaultCqt.nBins == 264
-    assert not hasattr(config_mod, "RefinerConfig")
-    assert not hasattr(config_mod, "DNAUniverseConfig")
-    assert not hasattr(config_mod, "NMFConfig")
-    assert not hasattr(config_mod, "RopeTreeConfig")
 
     for badKw in (
         {"fminMidi": 60, "fmaxMidi": 40},

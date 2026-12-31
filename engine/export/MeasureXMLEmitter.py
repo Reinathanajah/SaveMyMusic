@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 from engine.conductor.BeamingRules import BeamableToken, computeMeasureBeams
 from engine.export.DurationDecomposer import (
-    MUSESCORE_FERMATA_STRETCH, _VALID_DYNAMICS, _MeasureEvent,
+    _VALID_DYNAMICS, _MeasureEvent,
     _computeTupletMarks, _decomposeWithMidpoint, computeTokenEffectiveTempo,
 )
 from engine.export.EngravingLayoutPass import (
@@ -25,9 +25,9 @@ from engine.Schema import GraceNoteSpec, TempoChangeEvent
 
 def _findSlurAttackChunkIdx(plan: list[tuple], lastIdx: int) -> int:
     atkIdx = lastIdx
-    leadPitch = plan[lastIdx][10][0][0]
-    while atkIdx > 0 and not plan[atkIdx - 1][0] and plan[atkIdx][10][0][2]:
-        prevSpecs = plan[atkIdx - 1][10]
+    leadPitch = plan[lastIdx][9][0][0]
+    while atkIdx > 0 and not plan[atkIdx - 1][0] and plan[atkIdx][9][0][2]:
+        prevSpecs = plan[atkIdx - 1][9]
         if not prevSpecs or prevSpecs[0][0] != leadPitch:
             break
         atkIdx -= 1
@@ -37,17 +37,17 @@ def _findSlurAttackChunkIdx(plan: list[tuple], lastIdx: int) -> int:
 def _closeOpenSlurBeforeRest(ctx: _MeasureEmitContext, plan: list[tuple]) -> None:
     if ctx.slurState is None or not ctx.slurState[0]:
         return
-    lastIdx = next((k for k in range(len(plan) - 1, -1, -1) if not plan[k][0] and plan[k][10]), -1)
+    lastIdx = next((k for k in range(len(plan) - 1, -1, -1) if not plan[k][0] and plan[k][9]), -1)
     if lastIdx >= 0:
         atkIdx = _findSlurAttackChunkIdx(plan, lastIdx)
-        atkSpec = plan[atkIdx][10][0]
-        endSpec = plan[lastIdx][10][0]
+        atkSpec = plan[atkIdx][9][0]
+        endSpec = plan[lastIdx][9][0]
         if atkSpec[5] and not atkSpec[6]:
-            plan[atkIdx][10][0] = (*atkSpec[:5], False, atkSpec[6], *atkSpec[7:])
+            plan[atkIdx][9][0] = (*atkSpec[:5], False, atkSpec[6], *atkSpec[7:])
         elif endSpec[5] and not endSpec[6]:
-            plan[lastIdx][10][0] = (*endSpec[:5], False, endSpec[6], *endSpec[7:])
+            plan[lastIdx][9][0] = (*endSpec[:5], False, endSpec[6], *endSpec[7:])
         else:
-            plan[lastIdx][10][0] = (*endSpec[:6], True, *endSpec[7:])
+            plan[lastIdx][9][0] = (*endSpec[:6], True, *endSpec[7:])
     ctx.slurState[0] = False
 
 
@@ -68,7 +68,6 @@ class _MeasureEmitContext:
     fermataEnd: bool
     tempoChangeEvent: TempoChangeEvent | None
     fallbackMeasureBpm: float
-    fermataStretch: float
     dynState: list[str | None] | None
     slurState: list[bool] | None
     activeWedgeState: list[bool] | None
@@ -118,13 +117,13 @@ class _MeasureEmitContext:
             return
         segDivs = self._fermataSegDivs(posDiv, durDivs, isFerm)
         if tokIdxCur == 0 and self.tempoChangeEvent is not None:
-            effBpm = computeTokenEffectiveTempo(posDiv, durDivs, self.tEvts, self.divisions, float(self.tempoChangeEvent.tempoBpm), isFerm, self.fermataStretch, fermataSegDivs=segDivs)
+            effBpm = computeTokenEffectiveTempo(posDiv, durDivs, self.tEvts, self.divisions, float(self.tempoChangeEvent.tempoBpm), isFerm, fermataSegDivs=segDivs)
             _appendTempoChangeDirection(self.measureEl, float(self.tempoChangeEvent.tempoBpm), label=self.tempoChangeEvent.label, staffNum=self.staffNum, playbackTempoBpm=effBpm, timeSigNum=self.timeSigNum, timeSigDen=self.timeSigDen)
             self._recordSoundTempo(effBpm, isFerm)
             return
         if not self.tEvts:
             return
-        effBpm = computeTokenEffectiveTempo(posDiv, durDivs, self.tEvts, self.divisions, self.fallbackMeasureBpm, isFerm, self.fermataStretch, fermataSegDivs=segDivs)
+        effBpm = computeTokenEffectiveTempo(posDiv, durDivs, self.tEvts, self.divisions, self.fallbackMeasureBpm, isFerm, fermataSegDivs=segDivs)
         prevBpm = self.lastSoundTempo[0] if self.lastSoundTempo is not None else None
         if prevBpm is None or isFerm or abs(effBpm - prevBpm) >= 0.20:
             ET.SubElement(self.measureEl, "sound", tempo=f"{effBpm:.2f}")
@@ -244,11 +243,11 @@ def _emitEmptyVoiceMeasure(ctx: _MeasureEmitContext) -> None:
     cutDivs = sorted({d for m in (ctx.oEvts, ctx.wStarts, ctx.wStops, ctx.tEvts) for d in m if 0 < d < ctx.measureDivs})
     for cutDiv in cutDivs:
         if cutDiv in ctx.tEvts:
-            bpm = computeTokenEffectiveTempo(cutDiv, max(1, ctx.measureDivs - cutDiv), ctx.tEvts, ctx.divisions, ctx.fallbackMeasureBpm, False, ctx.fermataStretch)
+            bpm = computeTokenEffectiveTempo(cutDiv, max(1, ctx.measureDivs - cutDiv), ctx.tEvts, ctx.divisions, ctx.fallbackMeasureBpm, False)
             prevBpm = ctx.lastSoundTempo[0] if ctx.lastSoundTempo is not None else None
             if prevBpm is None or abs(bpm - prevBpm) >= 0.20:
                 dEl = ET.SubElement(ctx.measureEl, "direction")
-                ET.SubElement(dEl, "direction-type")
+                ET.SubElement(ET.SubElement(dEl, "direction-type"), "words", **{"print-object": "no"})
                 ET.SubElement(dEl, "offset").text = str(cutDiv)
                 ET.SubElement(dEl, "sound", tempo=f"{bpm:.2f}")
                 ctx._recordSoundTempo(bpm, False)
@@ -270,7 +269,7 @@ def _appendRestGap(
     for d, nt, dots, isTrip, tNorm in _decomposeWithMidpoint(cursor, gapDivs, ctx.measureDivs, ctx.timeSigNum, ctx.timeSigDen, isRest=True, divisions=ctx.divisions):
         wEvents = ctx.collectChronologicalWedgesUpTo(cursor, collectStarts=True)
         emittedTokens.append(BeamableToken(cursor, d, nt, isRest=True))
-        plan.append((True, cursor, d, nt, dots, isTrip, tNorm, None, wEvents, [], []))
+        plan.append((True, cursor, d, nt, dots, isTrip, tNorm, None, wEvents, []))
         cursor += d
     return cursor
 
@@ -297,7 +296,7 @@ def _resolveLeadDynAndSlur(ctx: _MeasureEmitContext, chordGroup: list[_MeasureEv
         return emitDyn, True, False
     if not isOpen or slurArt == "legato":
         return emitDyn, False, False
-    if slurArt in ("staccato", "staccatissimo") and any(not p[0] and p[10] for p in plan):
+    if slurArt in ("staccato", "staccatissimo") and any(not p[0] and p[9] for p in plan):
         _closeOpenSlurBeforeRest(ctx, plan)
         return emitDyn, False, False
     ctx.slurState[0] = False
@@ -358,7 +357,7 @@ def _buildVoicePlan(ctx: _MeasureEmitContext, events: list[_MeasureEvent]) -> tu
             wEvents = ctx.collectChronologicalWedgesUpTo(cursor, collectStarts=True) if cIdx == 0 else []
             specs = _buildChunkChordSpecs(chordGroup, cIdx, len(chunks), ctx.emitNoteVelocity, slStart, slStop, allowFromPrev, allowToNext)
             emittedTokens.append(BeamableToken(cursor, cDivs, cType, isRest=False, breakBefore=(cursor in ctx.midBarClefs)))
-            plan.append((False, cursor, cDivs, cType, cDots, isTrip, tNorm, emitDyn if cIdx == 0 else None, wEvents, [], specs))
+            plan.append((False, cursor, cDivs, cType, cDots, isTrip, tNorm, emitDyn if cIdx == 0 else None, wEvents, specs))
             cursor += cDivs
         syncChunkSlurState(ctx.slurState, slStart, slStop, plan, len(chunks))
         idx = j
@@ -396,7 +395,6 @@ def _emitVoiceMeasure(
     emitNoteVelocity: bool = True,
     tempoChangeEvent: TempoChangeEvent | None = None,
     fallbackMeasureBpm: float = 100.0,
-    fermataStretch: float = MUSESCORE_FERMATA_STRETCH,
     closeSlurAtMeasureEnd: bool = False,
     arpMap: dict[tuple[int, int], tuple[str, int]] | None = None,
     graceMap: dict[int, list[GraceNoteSpec]] | None = None,
@@ -406,7 +404,6 @@ def _emitVoiceMeasure(
     sharedTupletBeats: set[int] | None = None,
     tupletSimileState: list[object] | None = None,
     wedgeStaffNum: int | None = None,
-    accidentalState: dict[tuple[int | None, str, int], int] | None = None,
     hideFillerRests: bool = False,
     multiVoiceOverlaps: list[tuple[int, int]] | None = None,
     measureOnsetDivs: set[int] | None = None,
@@ -418,7 +415,7 @@ def _emitVoiceMeasure(
         measureEl=measureEl, measureDivs=measureDivs, voice=voice, timeSigNum=timeSigNum, timeSigDen=timeSigDen,
         divisions=divisions, staffNum=staffNum, keyFifths=keyFifths, keyMode=keyMode, emitDynamics=emitDynamics,
         slurNumber=slurNumber, emitNoteVelocity=emitNoteVelocity, fermataEnd=fermataEnd, tempoChangeEvent=tempoChangeEvent,
-        fallbackMeasureBpm=fallbackMeasureBpm, fermataStretch=fermataStretch, dynState=dynState, slurState=slurState,
+        fallbackMeasureBpm=fallbackMeasureBpm, dynState=dynState, slurState=slurState,
         activeWedgeState=activeWedgeState, lastSoundTempo=lastSoundTempo, pEvts=pedalEvents or {}, oEvts=octaveEvents or {},
         uEvts=unaCordaEvents or {}, tEvts=hiddenBeatTempos or {}, wStarts=wedgeStarts or {}, wStops=wedgeStops or {},
         closeSlurAtMeasureEnd=closeSlurAtMeasureEnd, arpMap=arpMap or {}, graceMap=graceMap or {},
@@ -427,7 +424,7 @@ def _emitVoiceMeasure(
         wedgeStaffNum=(staffNum if wedgeStaffNum is None else wedgeStaffNum), hideFillerRests=hideFillerRests,
         multiVoiceOverlaps=[] if multiVoiceOverlaps is None else multiVoiceOverlaps,
         secActiveSpans=[] if secActiveSpans is None else secActiveSpans,
-        measureOnsetDivs=set() if measureOnsetDivs is None else measureOnsetDivs, accidentalState=accidentalState or {},
+        measureOnsetDivs=set() if measureOnsetDivs is None else measureOnsetDivs, accidentalState={},
     )
     if not events:
         _emitEmptyVoiceMeasure(ctx)
@@ -436,9 +433,11 @@ def _emitVoiceMeasure(
     ctx.spelledByTok = spellMeasurePlan(plan, keyFifths=ctx.keyFifths, keyMode=ctx.keyMode)
     beamMap = computeMeasureBeams(emittedTokens, timeSigNum=timeSigNum, timeSigDen=timeSigDen, divisions=divisions)
     tupletMarks, tupletNormTypes, tupletRatios = _computeTupletMarks(plan, timeSigNum=timeSigNum, timeSigDen=timeSigDen, divisions=divisions)
-    lastNoteTokIdx = (next((ti for ti in range(len(plan) - 1, -1, -1) if not plan[ti][0]), len(plan) - 1)) if (fermataEnd and plan) else -1
+    lastNoteTokIdx = -1
+    if fermataEnd and plan:
+        lastNoteTokIdx = next((ti for ti in range(len(plan) - 1, -1, -1) if not plan[ti][0]), len(plan) - 1)
     for tokIdx in range(len(plan)):
-        isRest, tokPosDiv, cDivs, cType, cDots, isTrip, _, emitDyn, wEvents, _, chordSpecs = plan[tokIdx]
+        isRest, tokPosDiv, cDivs, cType, cDots, isTrip, _, emitDyn, wEvents, chordSpecs = plan[tokIdx]
         isFermTok = ctx.fermataEnd and (tokIdx == lastNoteTokIdx)
         ctx.emitTokenTempo(tokIdx, tokPosDiv, cDivs, isFerm=isFermTok, isRest=isRest)
         ctx.emitInlineDirectionsUpTo(tokPosDiv)

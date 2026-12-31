@@ -213,8 +213,6 @@ class ConductorConfig(CamelModel):
     hairpinMinNotes: int = Field(default=3, ge=2)
     hairpinMinStepDelta: int = Field(default=2, ge=1)
     dpGridSwitchPenalty: float = Field(default=0.025, ge=0.0)
-    enableConductorPass: bool = True
-    enableDpQuantizer: bool = True
 
 
 class ExportConfig(CamelModel):

@@ -3,7 +3,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 
 from engine.export.DurationDecomposer import _MeasureEvent
-from engine.Schema import CandidateNoteGraph
+from engine.Schema import CandidateNoteGraph, InstrumentSpec
 
 _PEDAL_PAIR_REDUCE: dict[tuple[str, str], str | None] = {
     ("start", "stop"): None, ("change", "stop"): "stop", ("stop", "start"): "change",
@@ -144,32 +144,6 @@ def planSharedTupletBeats(
     return shared
 
 
-def resolveTupletStyle(
-    staffNum: int | None,
-    posDiv: int,
-    divisions: int,
-    sharedTupletBeats: set[int],
-    isBeamed: bool = False,
-    ratio: tuple[int, int] = (1, 1),
-    simileState: list[object] | None = None,
-) -> tuple[str | None, str | None]:
-    isShared = staffNum in (1, 2) and (posDiv // max(1, divisions)) in sharedTupletBeats
-    placement = ("above" if staffNum == 1 else "below") if isShared else None
-    showNumber: str | None = None
-    if simileState is not None:
-        prevRatio = simileState[0]
-        runCount = int(simileState[1])  # type: ignore[arg-type]
-        if isBeamed and ratio == prevRatio and ratio != (1, 1):
-            runCount += 1
-            simileState[1] = runCount
-            if runCount >= _SIMILE_ACTIVATE_RUN:
-                showNumber = "none"
-        else:
-            simileState[0] = ratio
-            simileState[1] = 1 if isBeamed else 0
-    return placement, showNumber
-
-
 def resolveTokenTupletStyle(
     staffNum: int | None,
     divisions: int,
@@ -188,15 +162,23 @@ def resolveTokenTupletStyle(
             simileState[0] = (1, 1)
             simileState[1] = 0
         return None, None
-    return resolveTupletStyle(
-        staffNum,
-        tokPosDiv,
-        divisions,
-        sharedTupletBeats,
-        isBeamed=bool(tokBeams),
-        ratio=(int(tAct), int(tNor)),
-        simileState=simileState,
-    )
+    isShared = staffNum in (1, 2) and (tokPosDiv // max(1, divisions)) in sharedTupletBeats
+    placement = ("above" if staffNum == 1 else "below") if isShared else None
+    showNumber: str | None = None
+    if simileState is not None:
+        isBeamed = bool(tokBeams)
+        ratio = (int(tAct), int(tNor))
+        prevRatio = simileState[0]
+        runCount = int(simileState[1])  # type: ignore[arg-type]
+        if isBeamed and ratio == prevRatio and ratio != (1, 1):
+            runCount += 1
+            simileState[1] = runCount
+            if runCount >= _SIMILE_ACTIVATE_RUN:
+                showNumber = "none"
+        else:
+            simileState[0] = ratio
+            simileState[1] = 1 if isBeamed else 0
+    return placement, showNumber
 
 
 def _rawBarClefTarget(curClef: tuple[str, str], evts: list[_MeasureEvent], isRh: bool) -> tuple[str, str]:
@@ -228,12 +210,7 @@ def _planSingleStaffBarClefs(evtsByBar: list[list[_MeasureEvent]], initClef: tup
         nxt = _rawBarClefTarget(cur, evts, isRh)
         if nxt != cur and (mIdx + 1) < total:
             pitches = [int(e[2]) for e in evts]
-            if not pitches:
-                deep = False
-            elif isRh:
-                deep = min(pitches) <= 50
-            else:
-                deep = max(pitches) >= 74
+            deep = (min(pitches) <= 50) if isRh else (max(pitches) >= 74)
             if (not deep) and _rawBarClefTarget(nxt, evtsByBar[mIdx + 1], isRh) == cur:
                 nxt = cur
         out[mIdx] = nxt
@@ -426,7 +403,7 @@ def resolveChunkSlurFlags(
 ) -> tuple[bool, bool]:
     if not isLead:
         return False, False
-    slStart = slurStartFlag and (isLast if nChunks > 1 else isFirst) and (not tsStart)
+    slStart = slurStartFlag and isLast and (not tsStart)
     slStop = slurStopFlag and isLast and (not (tsStop and nChunks == 1 and tsStart))
     return slStart, slStop
 
@@ -435,8 +412,8 @@ def syncChunkSlurState(slurState: list[bool] | None, slStart: bool, slStop: bool
     if slurState is None or nEmitted <= 0:
         return
     tail = plan[-nEmitted:]
-    emStart = any(bool(tok[10] and tok[10][0][5]) for tok in tail)
-    emStop = any(bool(tok[10] and tok[10][0][6]) for tok in tail)
+    emStart = any(bool(tok[9] and tok[9][0][5]) for tok in tail)
+    emStop = any(bool(tok[9] and tok[9][0][6]) for tok in tail)
     if slStart and not emStart:
         slurState[0] = False
     elif slStop and not emStop:
@@ -451,9 +428,9 @@ def resolveMultiVoiceStemAndSlur(
     return None, None
 
 
-def isCelloInstrument(inst: object) -> bool:
-    low = f"{getattr(inst, 'id', '')} {getattr(inst, 'name', '')}".lower()
-    return "cello" in low or int(getattr(inst, "midiProgram", 0) or 0) == 43
+def isCelloInstrument(inst: InstrumentSpec) -> bool:
+    low = f"{inst.id} {inst.name}".lower()
+    return "cello" in low or int(inst.midiProgram) == 43
 
 
 def planCelloBarClefs(

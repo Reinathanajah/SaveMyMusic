@@ -89,7 +89,8 @@ def test_t3_02_cluster_nll_exact_math_and_corruption_fail_loud(tmp_path: Path) -
         assert costs[k] == pytest.approx(expected, rel=1e-6)
 
     missing = tmp_path / "does_not_exist.safetensors"
-    assert loadNeuralHandPrior(missing) is None
+    with pytest.raises(FileNotFoundError):
+        loadNeuralHandPrior(missing)
 
     corrupt = tmp_path / "corrupt.safetensors"
     saveNumpySafetensors(
@@ -202,9 +203,9 @@ def test_hand_prior_v2_smooth_register_and_stream_continuity_costs() -> None:
     assert _dominantStreamCost([], [57], prev=72.0, m=1, edge=-1) == 0.0
     assert _dominantStreamCost([], [60], prev=72.0, m=1, edge=-1) > 0.0
 
-    if DEFAULT_HAND_PRIOR_MODEL_PATH.is_file():
-        w = loadNeuralHandPrior(DEFAULT_HAND_PRIOR_MODEL_PATH)
-        assert w is not None and w.featureVersion >= 2
-        pred = predictRightHandProbs(pHi, on, off, weights=w)
-        assert pred is not None and pred[0].shape == (8,)
-        assert bool(np.all(np.isfinite(pred[0]))) and float(pred[0].min()) >= 0.0 and float(pred[0].max()) <= 1.0
+    assert DEFAULT_HAND_PRIOR_MODEL_PATH.is_file(), f"Missing trained HandPrior weights at {DEFAULT_HAND_PRIOR_MODEL_PATH}"
+    w = loadNeuralHandPrior(DEFAULT_HAND_PRIOR_MODEL_PATH)
+    assert w is not None and w.featureVersion >= 2
+    pred = predictRightHandProbs(pHi, on, off, weights=w)
+    assert pred is not None and pred[0].shape == (8,)
+    assert bool(np.all(np.isfinite(pred[0]))) and float(pred[0].min()) >= 0.0 and float(pred[0].max()) <= 1.0

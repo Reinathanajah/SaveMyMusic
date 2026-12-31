@@ -1,7 +1,6 @@
 """FX175 Red-to-Green unit tests for engine/ropetree/OrchestrationPrior.py (Audit #60/#104)."""
 from __future__ import annotations
 
-import ast
 import math
 import sqlite3
 from pathlib import Path
@@ -227,17 +226,6 @@ def test_fx175_3_alpha_nan_normalization_and_atomic_sqlite(tmp_path: Path) -> No
         badPrior.saveToSqlite(dbPath)
     stillGood = OrchestrationPrior.loadFromSqlite(dbPath, "solo_piano")
     assert stillGood.scoresParsed == 7 and stillGood.cooccurrence[pk]["7"] == 42.0
-
-    # 4. No eager top-level `import mido`
-    tree = ast.parse(Path("engine/ropetree/OrchestrationPrior.py").read_text(encoding="utf-8"))
-    topImports = [
-        node for node in tree.body if isinstance(node, (ast.Import, ast.ImportFrom))
-    ]
-    for node in topImports:
-        if isinstance(node, ast.Import):
-            assert all(a.name != "mido" for a in node.names), "mido is still eagerly imported at top level!"
-        elif isinstance(node, ast.ImportFrom):
-            assert node.module != "mido", "mido is still eagerly imported at top level!"
 
 
 def test_wal_coexistence(tmp_path: Path) -> None:

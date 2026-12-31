@@ -296,12 +296,6 @@ def _isExplicitUnmatchedName(partName: str) -> bool:
     return bool(_NON_KEYBOARD_PAT.search(norm))
 
 
-def _allowsKeyboardGm(nonKb: bool, inst: InstrumentSpec, gmNorm: int | None) -> bool:
-    if not nonKb or inst.family != "keyboard":
-        return True
-    return gmNorm is not None and 17 <= gmNorm <= 24 and 17 <= int(inst.midiProgram) <= 24
-
-
 def _matchPresetByGm(
     preset: InstrumentationPreset,
     midiProgram: int | None,
@@ -310,7 +304,12 @@ def _matchPresetByGm(
 ) -> InstrumentSpec | None:
     gmNorm = _normalizeGmProgram(midiProgram)
     nonKb = _isNonKeyboardPart(midiProgram, partName)
-    eligible = [i for i in preset.instruments if _allowsKeyboardGm(nonKb, i, gmNorm)]
+    isOrganGm = gmNorm is not None and 17 <= gmNorm <= 24
+    eligible = [
+        i
+        for i in preset.instruments
+        if not nonKb or i.family != "keyboard" or (isOrganGm and 17 <= int(i.midiProgram) <= 24)
+    ]
     if gmNorm is not None:
         exact = next((i for i in eligible if i.midiProgram == gmNorm), None)
         if exact is not None:

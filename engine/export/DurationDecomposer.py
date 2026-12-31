@@ -94,7 +94,7 @@ def computeTokenEffectiveTempo(
     return round(max(12.0, min(480.0, 60.0 * msBeats / targetSec)), 2)
 
 
-def _appendBinaryChunks(parts: list[_DurationChunk], rem: int) -> int:
+def _appendBinaryChunks(parts: list[_DurationChunk], rem: int) -> None:
     for dVal, nType, dots in _DURATION_TABLE:
         while rem >= dVal:
             parts.append((dVal, nType, dots, False, None))
@@ -103,12 +103,10 @@ def _appendBinaryChunks(parts: list[_DurationChunk], rem: int) -> int:
         while rem >= dVal:
             parts.append((dVal, nType, dots, True, tNorm))
             rem -= dVal
-    return rem
 
 
 def _decomposeDuration(
     divs: int,
-    isRest: bool = False,
     tripletBase: str | None = None,
 ) -> list[_DurationChunk]:
     """Decompose any positive integer duration (24/quarter divs) with exact `sum(cDivs) == divs`."""
@@ -195,17 +193,17 @@ def _decomposeTupletContained(
     if startDiv % 3 != 0:
         headEnd, headBase = _cellEndAfter(startDiv, timeSigNum, timeSigDen, halfBeat)
         if headEnd >= endDiv:
-            return _decomposeDuration(dur, isRest=isRest, tripletBase=headBase)
-        out.extend(_decomposeDuration(headEnd - startDiv, isRest=isRest, tripletBase=headBase))
+            return _decomposeDuration(dur, tripletBase=headBase)
+        out.extend(_decomposeDuration(headEnd - startDiv, tripletBase=headBase))
         midStart = headEnd
 
     tailChunks: list[_DurationChunk] = []
     if endDiv % 3 != 0 and endDiv > midStart:
         tailStart, tailBase = _cellStartBefore(endDiv, timeSigNum, timeSigDen, halfBeat)
         if tailStart <= midStart:
-            out.extend(_decomposeDuration(endDiv - midStart, isRest=isRest, tripletBase=tailBase))
+            out.extend(_decomposeDuration(endDiv - midStart, tripletBase=tailBase))
             return out
-        tailChunks = _decomposeDuration(endDiv - tailStart, isRest=isRest, tripletBase=tailBase)
+        tailChunks = _decomposeDuration(endDiv - tailStart, tripletBase=tailBase)
         midEnd = tailStart
 
     if midEnd > midStart:
@@ -309,7 +307,7 @@ def _decomposeWithMidpoint(
             _decomposeWithMidpoint(startDiv, splitAt - startDiv, measureDivs, timeSigNum, timeSigDen, isRest=isRest)
             + _decomposeWithMidpoint(splitAt, endDiv - splitAt, measureDivs, timeSigNum, timeSigDen, isRest=isRest)
         )
-    return _decomposeDuration(dur, isRest=isRest)
+    return _decomposeDuration(dur)
 
 
 def _matchTupletSpan(plan: list[tuple], i: int, groupSpan: int) -> tuple[int, int]:
@@ -433,10 +431,9 @@ def _tryMatchTupletAt(
         nxt12 = _matchSpanTuplet(plan, i, 12, "16th", 8, marks, normTypes, ratios, covered)
         if nxt12 is not None:
             return nxt12
-        legacyCompound = timeSigNum is None and timeSigDen is None and startPos % 36 == 0
-        if allow24 or legacyCompound:
+        if allow24:
             nxtFallback = _matchSpanTuplet(
-                plan, i, 24, "eighth", 16, marks, normTypes, ratios, covered, strictEighthOnly=(not allow24)
+                plan, i, 24, "eighth", 16, marks, normTypes, ratios, covered, strictEighthOnly=False
             )
             if nxtFallback is not None:
                 return nxtFallback

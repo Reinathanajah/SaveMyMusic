@@ -33,7 +33,7 @@ def _resolveBarBounds(
         timeSigDen=graph.timeSigDen,
         tempoBpm=graph.tempoBpm,
         durationSec=graph.durationSec,
-        leadInSec=float(getattr(graph, "leadInSec", 0.0)),
+        leadInSec=float(graph.leadInSec),
     )
     return [(w.measureNumber, float(w.startSec), float(w.endSec)) for w in wins]
 
@@ -222,18 +222,6 @@ def _detectSoloFreeCadenzaHits(
     return hits
 
 
-def _handSurges(nCls: int, dens: float, medDens: float) -> bool:
-    return nCls >= 13 and (dens >= max(7.0, 2.2 * medDens) or dens >= 10.0)
-
-
-def _uniquePcCount(notes: list[NoteEvent], idxs: list[int]) -> int:
-    return len({int(notes[i].midiPitch) % 12 for i in idxs})
-
-
-def _minStaffPitch(notes: list[NoteEvent], idxs: list[int]) -> int:
-    return min((int(notes[i].midiPitch) for i in idxs), default=99)
-
-
 def _resolveUpperLowerStaffIds(
     notes: list[NoteEvent],
     byStaff: dict[str, list[int]],
@@ -271,8 +259,8 @@ def _altHandBarFlags(
     lhIdxs, lhCls = barStaff[(lowerId, bNum)]
     rhD = len(rhCls) / bpbSafe
     lhD = len(lhCls) / bpbSafe
-    lhSurge = _handSurges(len(lhCls), lhD, medStaff[lowerId])
-    rhSurge = _handSurges(len(rhCls), rhD, medStaff[upperId])
+    lhSurge = len(lhCls) >= 13 and (lhD >= max(7.0, 2.2 * medStaff[lowerId]) or lhD >= 10.0)
+    rhSurge = len(rhCls) >= 13 and (rhD >= max(7.0, 2.2 * medStaff[upperId]) or rhD >= 10.0)
     if lhSurge:
         leadHand = lowerId
     elif rhSurge:
@@ -282,13 +270,13 @@ def _altHandBarFlags(
     lhAnc = (
         lhSurge
         and rhD >= 2.5
-        and _uniquePcCount(notes, rhIdxs) <= 4
-        and (bass48 == 0 or _minStaffPitch(notes, lhIdxs) >= 55)
+        and len({int(notes[i].midiPitch) % 12 for i in rhIdxs}) <= 4
+        and (bass48 == 0 or min((int(notes[i].midiPitch) for i in lhIdxs), default=99) >= 55)
     )
     rhAnc = (
         rhSurge
         and lhD >= 2.5
-        and _uniquePcCount(notes, lhIdxs) <= 4
+        and len({int(notes[i].midiPitch) % 12 for i in lhIdxs}) <= 4
         and bass48 == 0
     )
     return (lhAnc or rhAnc), True, leadHand
@@ -344,7 +332,7 @@ def _detectAltHandCadenzaHits(
     return hits
 
 
-def detectFreeCadenzaRuns(
+def _detectFreeCadenzaRuns(
     notes: list[NoteEvent],
     byStaff: dict[str, list[int]],
     bounds: list[tuple[int, float, float]],
@@ -438,7 +426,7 @@ def _buildFlourishOrnament(
     )
 
 
-def detectIsolatedFlourishes(
+def _detectIsolatedFlourishes(
     graph: CandidateNoteGraph,
     byStaff: dict[str, list[int]],
     bounds: list[tuple[int, float, float]],
@@ -579,7 +567,7 @@ def _matchStepwiseAcciaccatura(
     return ornType, slash, min(stepTargets, key=lambda hp: abs(hp - gP))
 
 
-def matchDtAcciaccatura(
+def _matchDtAcciaccatura(
     graceNote: NoteEvent,
     hostStage: list[NoteEvent],
     stageOnsets: list[float],
@@ -724,7 +712,7 @@ def _detectCadenzaBars(
             ):
                 keptHits[(instId, bNum)] = (st[0], st[4])
     keptHits = {
-        **detectFreeCadenzaRuns(graph.notes, byStaff, bounds, beatsPerBar, keptBars),
+        **_detectFreeCadenzaRuns(graph.notes, byStaff, bounds, beatsPerBar, keptBars),
         **keptHits,
     }
     boundsByBar = {bNum: (bStart, bEnd) for bNum, bStart, bEnd in bounds}
@@ -1115,7 +1103,7 @@ def _detectStaffGraces(
             k += 1
             continue
         gBias = ornamentStageUnaryBias(stageProbs, k, 1, logClassPriors=logPriors)
-        res = matchDtAcciaccatura(graph.notes[gIdx], hNotes, stageOnsets, k, spb, barMedIoi.get(bNum))
+        res = _matchDtAcciaccatura(graph.notes[gIdx], hNotes, stageOnsets, k, spb, barMedIoi.get(bNum))
         if res is not None and abs(res[2] - int(graph.notes[gIdx].midiPitch)) <= 2 and gBias <= -0.32:
             res = None
         if res is None:
@@ -1178,7 +1166,7 @@ def promoteHigherOrderOrnaments(
     for idx, n in enumerate(graph.notes):
         if idx not in cadClaimed and idx not in arpClaimed:
             byStaffGrc.setdefault(n.instrumentId, []).append(idx)
-    grcOrns, grcClaimed, gSeq = detectIsolatedFlourishes(graph, byStaffGrc, bounds, fallbackSpb, 0)
+    grcOrns, grcClaimed, gSeq = _detectIsolatedFlourishes(graph, byStaffGrc, bounds, fallbackSpb, 0)
     firstBarStart = bounds[0][1] if bounds else 0.0
     for instId, idxs in byStaffGrc.items():
         remaining = [i for i in idxs if i not in grcClaimed]
@@ -1193,14 +1181,10 @@ def promoteHigherOrderOrnaments(
         n.model_copy(update={"ornamentId": idxToOrnId[i]}) if i in idxToOrnId else n
         for i, n in enumerate(graph.notes)
     ]
-    protectedBars = sorted(
-        {o.barNumber for o in allOrns if o.ornamentType in ("cadenza_fioritura", "arpeggiate")}
-    )
     updatedGraph = graph.model_copy(
         update={
             "notes": updatedNotes,
             "ornaments": allOrns,
-            "ornamentProtectedBars": protectedBars,
         }
     )
     return updatedGraph, allOrns

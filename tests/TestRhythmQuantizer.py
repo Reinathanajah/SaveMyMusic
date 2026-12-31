@@ -286,7 +286,6 @@ def test_multilevel_16th_32nd_and_additive_58_beaming() -> None:
 
 def test_compound_meter_68_barline_split_unison_and_boundary_dynamics(monkeypatch: pytest.MonkeyPatch) -> None:
     """Compound 6/8 alignment, barline split guards, same-hand unison, boundary dynamics, & piano-only pedals."""
-    from engine.conductor import GridViterbiDP as gvMod
     from engine.conductor import RhythmQuantizer as rqMod
     from engine.conductor.RhythmQuantizer import (
         _alignBarBoundarySlotDynamics,
@@ -394,9 +393,6 @@ def test_compound_meter_68_barline_split_unison_and_boundary_dynamics(monkeypatc
     gqOrch, _ = quantizeGraphDp(gOrch, cfg=ConductorConfig())
     assert len(seenPedalsByInst["piano_rh"]) == 1 and seenPedalsByInst["violin"] == []
     assert len([s for s in gqOrch.quantizedSlots if s.instrumentId == "violin"]) == 1
-
-    assert not hasattr(gvMod, "_clusterBeatOnsets")
-    assert not hasattr(rqMod, "_clusterBeatOnsets")
 
 
 def test_polyrhythm_isolation_and_bilateral_sextuplet_sync() -> None:

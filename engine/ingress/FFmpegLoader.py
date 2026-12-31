@@ -49,10 +49,6 @@ def toMonoFiniteFloat32(audio: np.ndarray) -> np.ndarray:
     return np.ascontiguousarray(clean, dtype=np.float32)
 
 
-def _toMonoSanitized(audio: np.ndarray) -> np.ndarray:
-    return toMonoFiniteFloat32(audio).astype(np.float64)
-
-
 def _highpassLeadWindow(
     audio: np.ndarray,
     sampleRate: int,
@@ -189,7 +185,7 @@ def detectAudioLeadInSec(audio: np.ndarray, sampleRate: int = 44100, maxScanSec:
     if isinstance(maxScanSec, bool) or not math.isfinite(float(maxScanSec)) or float(maxScanSec) <= 0.0:
         raise ValueError(f"maxScanSec must be finite and > 0, got {maxScanSec!r}")
     scanSec = float(maxScanSec)
-    mono = _toMonoSanitized(audio)
+    mono = toMonoFiniteFloat32(audio).astype(np.float64)
     if len(mono) < max(256, int(0.10 * sr)) or float(np.max(np.abs(mono))) < 1e-5:
         return 0.0
     blockG = max(1, int(round(0.050 * sr)))

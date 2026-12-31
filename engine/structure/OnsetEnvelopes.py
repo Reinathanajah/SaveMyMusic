@@ -432,26 +432,6 @@ def _isRealRegimeTransition(cTimes: np.ndarray, tSplit: float) -> bool:
     return max(medL / max(0.03, medR), medR / max(0.03, medL)) >= 2.2
 
 
-def _suppressRegimeScore(scoresWork: np.ndarray, bestI: int, tExact: float, step: float, accepted: bool, minSepSec: float) -> None:
-    if accepted:
-        rad = int(minSepSec / step)
-        cIdx = int(round(tExact / step))
-        scoresWork[max(0, cIdx - rad) : min(len(scoresWork), cIdx + rad + 1)] = 0.0
-    else:
-        rad = int(2.0 / step)
-        for cIdx in (bestI, int(round(tExact / step))):
-            scoresWork[max(0, cIdx - rad) : min(len(scoresWork), cIdx + rad + 1)] = 0.0
-    scoresWork[bestI] = 0.0
-
-
-def _acceptRegimeBoundary(cTimes: np.ndarray, tExact: float, durationSec: float, boundaries: list[float], minSepSec: float) -> bool:
-    return (
-        2.0 <= tExact <= durationSec - 2.0
-        and _isRealRegimeTransition(cTimes, tExact)
-        and all(abs(tExact - b) >= minSepSec for b in boundaries)
-    )
-
-
 def _detectMacroRegimes(
     durationSec: float, clusters: list[tuple[float, list[NoteEvent]]], audioEnv: np.ndarray, fps: int = 100,
 ) -> list[tuple[float, float, float]]:
@@ -474,10 +454,21 @@ def _detectMacroRegimes(
         if scoresWork[bestI] < 3.0:
             break
         tExact = _refineRegimeCliffTime(cTimes, float(tGrid[bestI]))
-        accepted = _acceptRegimeBoundary(cTimes, tExact, durationSec, boundaries, minSepSec)
+        accepted = (
+            2.0 <= tExact <= durationSec - 2.0
+            and _isRealRegimeTransition(cTimes, tExact)
+            and all(abs(tExact - b) >= minSepSec for b in boundaries)
+        )
         if accepted:
             boundaries.append(tExact)
-        _suppressRegimeScore(scoresWork, bestI, tExact, step, accepted, minSepSec)
+            rad = int(minSepSec / step)
+            cIdx = int(round(tExact / step))
+            scoresWork[max(0, cIdx - rad) : min(len(scoresWork), cIdx + rad + 1)] = 0.0
+        else:
+            rad = int(2.0 / step)
+            for cIdx in (bestI, int(round(tExact / step))):
+                scoresWork[max(0, cIdx - rad) : min(len(scoresWork), cIdx + rad + 1)] = 0.0
+        scoresWork[bestI] = 0.0
     boundaries.sort()
     pts = [0.0] + boundaries + [durationSec]
     regimes = [(a, b, len(cTimes[(cTimes >= a) & (cTimes < b)]) / max(1.0, b - a)) for a, b in zip(pts[:-1], pts[1:])]

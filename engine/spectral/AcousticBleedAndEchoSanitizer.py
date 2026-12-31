@@ -360,7 +360,8 @@ def _isSubContraBassBleed(
     dur = float(note.offsetSec) - float(note.onsetSec)
     if p > _SUB_CONTRA_MAX_MIDI or dur > _SUB_CONTRA_DUR_MAX_SEC:
         return False
-    t, curV = float(note.onsetSec), _noteRawVel(note)
+    t = float(note.onsetSec)
+    curV = _noteRawVel(note)
     hasLouderNeighbor = any(
         o is not note
         and int(o.midiPitch) <= _SUB_CONTRA_PEER_MAX_MIDI

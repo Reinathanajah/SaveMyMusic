@@ -16,7 +16,6 @@ from engine.Schema import (
     HairpinEvent,
     InstrumentationPreset,
     NoteEvent,
-    TempoCurveEvent,
 )
 from engine.structure.BarGridSSOT import canonicalBarBoundsFromGraph
 
@@ -29,7 +28,6 @@ _CHORD_ONSET_EPS_SEC: float = 0.025
 class ConductorReport:
     familyPromotions: int
     hairpins: list[HairpinEvent]
-    tempoCurves: list[TempoCurveEvent]
 
 
 @dataclass(frozen=True)
@@ -239,8 +237,8 @@ def runConductorPass(
 ) -> tuple[CandidateNoteGraph, ConductorReport]:
     """Execute lean conducting pass: Circle-2 family promotion (orchestra) + Circle-1 monotonic hairpins."""
     ccfg = cfg or ConductorConfig()
-    if not ccfg.enableConductorPass or not graph.notes:
-        return graph, ConductorReport(familyPromotions=0, hairpins=[], tempoCurves=list(graph.tempoCurves))
+    if not graph.notes:
+        return graph, ConductorReport(familyPromotions=0, hairpins=[])
     if graph.timeSigNum <= 0 or graph.timeSigDen <= 0 or not math.isfinite(float(graph.tempoBpm)) or float(graph.tempoBpm) <= 0.0:
         raise ValueError(f"Invalid graph timing: {graph.timeSigNum}/{graph.timeSigDen} @ {graph.tempoBpm}")
     secPerBeat = 60.0 / max(20.0, float(graph.tempoBpm))
@@ -255,6 +253,5 @@ def runConductorPass(
         promotions = 0
     secBounds = [tc.timeSec for tc in graph.tempoChanges if tc.measureNumber > 1 and tc.label]
     hairpins = list(graph.hairpins) if graph.hairpins else _consolidateHairpins(promotedNotes, index, preset, secPerBeat, ccfg, sectionBoundariesSec=secBounds)
-    tempoCurves = [c.model_copy() for c in graph.tempoCurves]
-    updatedGraph = graph.model_copy(update={"notes": promotedNotes, "hairpins": hairpins, "tempoCurves": tempoCurves})
-    return updatedGraph, ConductorReport(familyPromotions=promotions, hairpins=hairpins, tempoCurves=tempoCurves)
+    updatedGraph = graph.model_copy(update={"notes": promotedNotes, "hairpins": hairpins})
+    return updatedGraph, ConductorReport(familyPromotions=promotions, hairpins=hairpins)

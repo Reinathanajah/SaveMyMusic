@@ -115,11 +115,12 @@ def test_fx70_rt60_smooth_no_cliff_stereo_nan_and_una_corda_cc66_red_notes() -> 
     sig = 0.5 * np.sin(2.0 * np.pi * 440.0 * t).astype(np.float32)
     stereo2N = np.stack([sig, sig], axis=0)
 
-    # 1. Continuity across RT60=0.99 vs 1.01 (no -0.18s cliff!) & RT60=NaN safe
+    # 1. Continuity across RT60=0.99 vs 1.01 (no -0.18s cliff!) & RT60=NaN fails loud
     e99 = _trimHallOverhangSpan(0.0, 2.0, stereo2N, sr, hallRt60Sec=0.99)
     e101 = _trimHallOverhangSpan(0.0, 2.0, stereo2N, sr, hallRt60Sec=1.01)
     assert abs(e99 - e101) < 0.02, f"RT60 cliff at 1.0: e(0.99)={e99:.4f} vs e(1.01)={e101:.4f}"
-    assert _trimHallOverhangSpan(0.0, 2.0, stereo2N, sr, hallRt60Sec=float("nan")) == pytest.approx(2.0)
+    with pytest.raises(ValueError, match="hallRt60Sec"):
+        _trimHallOverhangSpan(0.0, 2.0, stereo2N, sr, hallRt60Sec=float("nan"))
 
     nanAudio = sig.copy()
     nanAudio[10] = float("nan")

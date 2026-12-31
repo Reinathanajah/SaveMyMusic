@@ -301,10 +301,10 @@ def extractNoteHandFeatures(
 
 
 def loadNeuralHandPrior(modelPath: Path | None = None) -> DilatedTcnHandWeights | None:
-    """Load cached calibrated folded-BN Dilated-TCN hand-split weights; return None if absent."""
+    """Load cached calibrated folded-BN Dilated-TCN hand-split weights; fail loud if missing."""
     path = Path(modelPath) if modelPath is not None else DEFAULT_HAND_PRIOR_MODEL_PATH
     if not path.is_file():
-        return None
+        raise FileNotFoundError(f"Hand-split TCN weights not found: {path}")
     cacheKey = cacheKeyForPath(path)
     if cacheKey in _WEIGHT_CACHE:
         return _WEIGHT_CACHE[cacheKey]

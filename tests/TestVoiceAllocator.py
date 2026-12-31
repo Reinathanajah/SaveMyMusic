@@ -1,8 +1,6 @@
 """FX33 unit tests for engine/calibration/VoiceAllocator.py (Audit #56)."""
 from __future__ import annotations
 
-import inspect
-
 import pytest
 
 import engine.calibration.VoiceAllocator as va
@@ -106,7 +104,6 @@ def test_fx33_2_sustained_soprano_bach_suspension_2nd_step_and_guards() -> None:
     resStep = assignDuplicateTailVoices(step2nd)
     assert {n.midiPitch: n.voice for n in resStep} == {74: 1, 72: 2, 73: 2}
 
-    assert "id(" not in inspect.getsource(va._splitClusterPedalNotes)
     assert assignDuplicateTailVoices([], chordWindowSec=0.045) == []
     with pytest.raises(ValueError, match="chordWindowSec"):
         assignDuplicateTailVoices([_note(60, 0.0, 1.0)], chordWindowSec=-0.01)
@@ -256,11 +253,8 @@ def test_rf10_r7_07_full_precision_sort_zero_chord_window() -> None:
     assert {n.midiPitch: n.voice for n in outSame} == {72: 1, 60: 2}
 
 
-def test_rf10_r7_08_r7_11_dead_param_generalized_lh_and_single_validation(monkeypatch: pytest.MonkeyPatch) -> None:
-    """RF10 / R7-08 & R7-11: Remove dead cOffset, generalize LH staff detection, avoid double internal validation."""
-    params = inspect.signature(va._isTrueCounterpointEntry).parameters
-    assert "cOffset" not in params, f"Dead parameter cOffset still present: {list(params)}"
-
+def test_rf10_r7_08_r7_11_generalized_lh_and_single_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """RF10 / R7-08 & R7-11: Generalized LH staff detection and single internal validation."""
     for lhId in ("piano_lh", "harp_lh", "organ_lh", "lh", "left_hand", "piano_left", "organ_pedal", "piano_lh_2"):
         assert va._isLeftHandStaff(lhId), f"Expected LH staff=True for {lhId!r}"
         waltz = [
@@ -299,20 +293,7 @@ def test_rf10_r7_08_r7_11_dead_param_generalized_lh_and_single_validation(monkey
 
 def test_production_callers_wire_tempo_bpm(monkeypatch: pytest.MonkeyPatch) -> None:
     """Production call sites pass tempoBpm to assignDuplicateTailVoices."""
-    import ast
-    from pathlib import Path
     import engine.synthesis.ArticulationFSM as af_mod
-
-    tree = ast.parse(Path("engine/synthesis/ArticulationFSM.py").read_text(encoding="utf-8"))
-    calls = [
-        node for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "assignDuplicateTailVoices"
-    ]
-    assert calls, "engine/synthesis/ArticulationFSM.py: expected >=1 assignDuplicateTailVoices call"
-    for call in calls:
-        assert "tempoBpm" in {kw.arg for kw in call.keywords}, f"ArticulationFSM:{call.lineno} missing tempoBpm= kwarg"
 
     seenArtTempos: list[float | None] = []
     origArtAssign = af_mod.assignDuplicateTailVoices

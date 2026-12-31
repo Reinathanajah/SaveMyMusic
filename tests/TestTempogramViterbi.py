@@ -1,9 +1,6 @@
 """Unit tests for lean `TempogramViterbi` (bilateral smoothing, bass prior, unique lags, Viterbi, guards)."""
 from __future__ import annotations
 
-import ast
-from pathlib import Path
-
 import numpy as np
 import pytest
 from scipy.ndimage import gaussian_filter1d
@@ -91,8 +88,3 @@ def test_unique_lags_bilateral_smoother_and_edge_guards() -> None:
         _estimateRegimeTempoCurve(env10s, env10s, 5.0, 5.0, 3.0, [], fps=100)
     with pytest.raises(ValueError):
         _estimateRegimeTempoCurve(env10s, env10s, 0.0, 10.0, 3.0, [], fps=0)
-
-    tree = ast.parse((Path(__file__).resolve().parents[1] / "engine" / "structure" / "TempogramViterbi.py").read_text(encoding="utf-8"))
-    target = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_scoreAcRow")
-    cc = 1 + sum(1 for node in ast.walk(target) if isinstance(node, (ast.If, ast.For, ast.While, ast.ExceptHandler, ast.IfExp, ast.comprehension)))
-    assert cc <= 12

@@ -28,25 +28,18 @@ class NotePosteriorRecord:
 
 @dataclass(frozen=True)
 class T5FusionSummary:
-    applied: bool = False
-    soloPianoMode: bool = False
-    notesProcessed: int = 0
-    onsetsRefined: int = 0
-    meanAbsOnsetShiftMs: float = 0.0
-    dualOffsetsSplit: int = 0
-    hallTailsTrimmed: int = 0
     acousticOffsetsSec: tuple[float, ...] = ()
 
 
 def normalizeCalibratedS0(
     rawS0: float,
-    stateTensor: Any = None,
+    stateTensor: StateTensor | None = None,
     *,
     s0Temperature: float | None = None,
     s0Bias: float | None = None,
 ) -> float:
-    temp = float(s0Temperature) if s0Temperature is not None else float(getattr(stateTensor, "s0Temperature", 1.0))
-    bias = float(s0Bias) if s0Bias is not None else float(getattr(stateTensor, "s0Bias", 0.0))
+    temp = float(s0Temperature) if s0Temperature is not None else (float(stateTensor.s0Temperature) if stateTensor is not None else 1.0)
+    bias = float(s0Bias) if s0Bias is not None else (float(stateTensor.s0Bias) if stateTensor is not None else 0.0)
     if not (math.isfinite(float(rawS0)) and math.isfinite(temp) and math.isfinite(bias)):
         raise ValueError(f"Non-finite S0 calibration inputs: rawS0={rawS0}, temp={temp}, bias={bias}")
     return (float(rawS0) - bias) / max(1e-3, temp)

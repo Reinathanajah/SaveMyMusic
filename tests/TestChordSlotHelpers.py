@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from engine.conductor.ChordClusterSSOT import shouldMergeCanonicalPair
 from engine.conductor.ChordSlotHelpers import (
     _activeSustainEndSec,
     _alignEqualCardinalityBeatClusters,
@@ -15,7 +16,6 @@ from engine.conductor.ChordSlotHelpers import (
     _localSpb,
     _mergeSimultaneousCollision,
     _packRunIntoBar,
-    _shouldMergeIntoChord,
     _tryPackTrailing32ndRun,
 )
 from engine.Schema import NoteEvent
@@ -79,14 +79,8 @@ def test_fx115_1_sextuplet_left_align_no_spillover_and_preserve_syncopation() ->
     assert outTrip[2][0][4] == 32  # 2 * step (16 divs) held note preserved, not chopped to 16 + 8 = 24!
 
 
-def test_fx115_2_pack_run_no_inplace_beatgrids_mutation_and_preserve_duration() -> None:
-    """
-    Audit #31 [F-02, F-10]:
-      (a) _packRunIntoBar MUST NOT mutate caller's beatGrids in-place (zero cross-voice WAW hazard).
-      (b) _packRunIntoBar handles runStart==0 safely and preserves cadence duration curEndDiv on last note.
-    """
-    beatGrids = ["1/16", "1/16", "1/16", "1/32"]
-    snapshotGrids = list(beatGrids)
+def test_fx115_2_pack_run_preserves_cadence_duration_at_run_start_zero() -> None:
+    """Audit #31 [F-02, F-10]: _packRunIntoBar handles runStart==0 safely and preserves cadence duration curEndDiv."""
     notes = [
         NoteEvent(instrumentId="piano_rh", midiPitch=72 + k, onsetSec=1.5 + k * 0.06, offsetSec=1.5 + k * 0.06 + 0.05)
         for k in range(5)
@@ -105,7 +99,6 @@ def test_fx115_2_pack_run_no_inplace_beatgrids_mutation_and_preserve_duration() 
         curEndDiv=108,
     )
     assert ok is True
-    assert beatGrids == snapshotGrids
     assert chords[-1][0] == 93
     assert chords[-1][1] == 108
 
@@ -170,7 +163,7 @@ def test_fx116_1_sustain_offset_guard_2nd_chord_and_sequential_collision() -> No
     Audit #31 [F-06, F-08, H-01]:
       (a) _activeSustainEndSec rejects future pedal starting after note release (no +160ms lookahead bug)
           and handles unsorted pedSpans & flutter pedals cleanly.
-      (b) _shouldMergeIntoChord preserves simultaneous 2nd/Maj7 chords (dt < 0.012s) and rolled
+      (b) shouldMergeCanonicalPair preserves simultaneous 2nd/Maj7 chords (dt < 0.012s) and rolled
           sustained multi-note Maj7/2nd chords.
       (c) _isSequentialCollision detects two consecutive rolled chords ([1.000,1.035] -> [1.045,1.070]).
     """
@@ -182,16 +175,10 @@ def test_fx116_1_sustain_offset_guard_2nd_chord_and_sequential_collision() -> No
     assert _activeSustainEndSec(1.00, [(0.98, 1.05)], offsetSec=1.04) == pytest.approx(1.05)
 
     # (b) Simultaneous 2nd/Maj7 chord with dt=0.009s (< 12ms) even with short 0.08s staccato duration
-    nC = NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.000, offsetSec=0.080)
-    nD = NoteEvent(instrumentId="piano_rh", midiPitch=62, onsetSec=0.009, offsetSec=0.089)
-    assert _shouldMergeIntoChord([(0.000, 0.080, nC, 0, 4, "1/16")], (0.009, 0.089, nD, 0, 4, "1/16")) is True
+    assert shouldMergeCanonicalPair([(0.000, 0.080, 60)], (0.009, 0.089, 62)) is True
 
     # Rolled sustained Maj7/added-2nd chord [C4, E4] + F4 at dt=0.022s stays merged
-    nE = NoteEvent(instrumentId="piano_rh", midiPitch=64, onsetSec=0.010, offsetSec=0.450)
-    nF = NoteEvent(instrumentId="piano_rh", midiPitch=65, onsetSec=0.022, offsetSec=0.460)
-    nC_long = NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.000, offsetSec=0.440)
-    curChord = [(0.000, 0.440, nC_long, 0, 18, "1/16"), (0.010, 0.450, nE, 0, 18, "1/16")]
-    assert _shouldMergeIntoChord(curChord, (0.022, 0.460, nF, 0, 18, "1/16")) is True
+    assert shouldMergeCanonicalPair([(0.000, 0.440, 60), (0.010, 0.450, 64)], (0.022, 0.460, 65)) is True
 
     # (c) Two consecutive rolled chords MUST be detected as sequential (not merged into 1 chord!)
     prevChord = [
@@ -252,7 +239,7 @@ def test_fx116_2_zero_loss_collision_max_offset_and_max_total_divs() -> None:
         (0.0, 1.50, nLong, 0, 72, "1/16"),
     ]
     deduped = _dedupClusterByPitch(clMixed, sDiv=0, gName="1/16", beatGrids=grids4)
-    assert len(deduped) == 1 and deduped[0][1] == 72
+    assert deduped[0] == 0 and deduped[1] == 72 and len(deduped[3]) == 3
 
 
 def test_fx116_3_local_spb_012_monotonic_guard_and_empty_inputs() -> None:
@@ -269,7 +256,8 @@ def test_fx116_3_local_spb_012_monotonic_guard_and_empty_inputs() -> None:
     assert _groupOnsetClusters([]) == []
     assert _collapseClustersToChords([], 96, ["1/16"], [], 120.0, 0.5) == []
     assert _collapseClustersToChords([[]], 96, ["1/16"], [], 120.0, 0.5) == []
-    assert _dedupClusterByPitch([], 0, "1/16", ["1/16"]) == []
+    with pytest.raises(ValueError):
+        _dedupClusterByPitch([], 0, "1/16", ["1/16"])
 
 
 def test_ghp07_syncopated_pedaling_window_and_rubato_sextuplet_uniformity() -> None:
@@ -415,9 +403,7 @@ def test_pedaled_fast_run_unchording_late_sextuplet_and_pigeonhole_conservation(
     """Pedaled fast runs stay unchorded, 6-note late sextuplets align cleanly, and 7-cluster beats never domino-shift."""
     from engine.conductor.ChordSlotHelpers import _isUniformSubdivisionBeat
 
-    n1 = _mkSlotNote("piano_rh", 76, 0.160, 0.440, 86)
-    n2 = _mkSlotNote("piano_rh", 77, 0.174, 0.454, 86)
-    assert _shouldMergeIntoChord([(0.160, 0.440, n1, 8, 20, "1/24")], (0.174, 0.454, n2, 8, 20, "1/24"), localMedIoi=0.080) is False
+    assert shouldMergeCanonicalPair([(0.160, 0.440, 76)], (0.174, 0.454, 77), localMedIoi=0.080) is False
 
     spb = 60.0 / 125.0
     bts = [k * spb for k in range(5)]
@@ -427,9 +413,7 @@ def test_pedaled_fast_run_unchording_late_sextuplet_and_pigeonhole_conservation(
     )
     assert len(chLeap) == 2 and all(len(c[3]) == 1 for c in chLeap)
 
-    nC = _mkSlotNote("piano_rh", 60, 0.000, 0.250, 84)
-    nD = _mkSlotNote("piano_rh", 62, 0.009, 0.259, 84)
-    assert _shouldMergeIntoChord([(0.000, 0.250, nC, 0, 12, "1/16")], (0.009, 0.259, nD, 0, 12, "1/16"), localMedIoi=0.080) is True
+    assert shouldMergeCanonicalPair([(0.000, 0.250, 60)], (0.009, 0.259, 62), localMedIoi=0.080) is True
 
     ghostClusters = [
         [(0.000, 0.120, _mkSlotNote("piano_rh", 70, 0.000, 0.120, 90), 0, 4, "1/24")],

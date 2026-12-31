@@ -61,7 +61,7 @@ def appendLeadingGraces(
     for idx, g in enumerate(graces):
         noteEl = ET.SubElement(measureEl, "note")
         ET.SubElement(noteEl, "grace", slash="yes" if g.slash else "no")
-        pitchInfo = _appendPitchOrRest(noteEl, int(g.midiPitch), False, spellFifths, keyMode, 0)
+        pitchInfo = _appendPitchOrRest(noteEl, int(g.midiPitch), False, spellFifths, keyMode)
         ET.SubElement(noteEl, "voice").text = str(voice)
         useSixteenth = g.slash or len(graces) >= 4
         ET.SubElement(noteEl, "type").text = "16th" if useSixteenth else "eighth"
@@ -78,11 +78,13 @@ def appendLeadingGraces(
 
 
 def attachArpeggiateToLastNote(measureEl: ET.Element, direction: str, number: int = 1) -> None:
-    if direction not in ("up", "down") or len(measureEl) == 0:
-        return
+    if direction not in ("up", "down"):
+        raise ValueError(f"Invalid arpeggiate direction: {direction!r}")
+    if len(measureEl) == 0:
+        raise ValueError("Cannot attach arpeggiate to empty measure")
     noteEl = measureEl[-1]
     if noteEl.tag != "note" or noteEl.find("pitch") is None:
-        return
+        raise ValueError("Cannot attach arpeggiate: last element is not a pitched <note>")
     notations = noteEl.find("notations")
     if notations is None:
         notations = ET.SubElement(noteEl, "notations")
@@ -142,8 +144,7 @@ def emitCadenzaMeasureVoice(
     lastSoundTempo: list[float | None] | None = None,
     pedalEvents: dict[int, list[str]] | None = None,
     divScale: int = 1,
-    startClef: tuple[str, str] | None = None,
-) -> tuple[str, str] | None:
+) -> None:
     effMeasureDivs = int(measureDivs) * max(1, int(divScale))
     groups = _groupCadenzaStrikes(orn, graph)
     if tempoChangeEvent is not None:
@@ -157,7 +158,7 @@ def emitCadenzaMeasureVoice(
         ET.SubElement(noteEl, "voice").text = str(voice)
         if staffNum is not None:
             ET.SubElement(noteEl, "staff").text = str(staffNum)
-        return startClef
+        return
     if emitDynamics and groups[0][0].dynamic and (dynState is None or dynState[0] != groups[0][0].dynamic):
         _appendDynamicDirection(measureEl, groups[0][0].dynamic, staffNum=staffNum)
         if dynState is not None:
@@ -179,7 +180,7 @@ def emitCadenzaMeasureVoice(
             noteEl = ET.SubElement(measureEl, "note")
             if nIdx > 0:
                 ET.SubElement(noteEl, "chord")
-            pitchInfo = _appendPitchOrRest(noteEl, int(note.midiPitch), False, spellFifths, keyMode, 0)
+            pitchInfo = _appendPitchOrRest(noteEl, int(note.midiPitch), False, spellFifths, keyMode)
             ET.SubElement(noteEl, "duration").text = str(dur)
             ET.SubElement(noteEl, "voice").text = str(voice)
             ET.SubElement(noteEl, "type", size="cue").text = "16th" if nGroups > 1 else "whole"
@@ -193,4 +194,3 @@ def emitCadenzaMeasureVoice(
                 ET.SubElement(tm, "normal-type").text = "16th"
             if staffNum is not None:
                 ET.SubElement(noteEl, "staff").text = str(staffNum)
-    return startClef

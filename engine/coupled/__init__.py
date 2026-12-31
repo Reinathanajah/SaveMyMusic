@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from engine.coupled.PosteriorAttributeFuser import (  # noqa: F401
-    T5FusionReport,
     applyT5OnsetAndDualOffsetFusion,
     computeDualOffsetsA7,
     fuseVelocityA9A20,

@@ -66,42 +66,44 @@ def test_runner_guards_input_before_mkdir_and_executes_cleanly(monkeypatch: pyte
     srcAudio.write_bytes(b"stub-wav")
     outDir = tmp_path / "coupled_out"
 
-    notes = [NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.0, offsetSec=0.5, velocity=80)]
-    monkeypatch.setattr(runner_mod, "resolveEffectiveCodecProfile", lambda src, req: "social_lossy_mix")
-    monkeypatch.setattr(runner_mod, "decodeAudio", lambda *a, **k: (np.zeros(8000, dtype=np.float32), 16000))
-    monkeypatch.setattr(runner_mod, "estimateHallAcoustics", lambda *a, **k: SimpleNamespace(rt60Sec=0.2, tuningCents=0.0, referenceA4Hz=440.0))
+    notes = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=60 + k, onsetSec=k * 0.5, offsetSec=k * 0.5 + 0.45, velocity=76 + k * 4)
+        for k in range(4)
+    ] + [
+        NoteEvent(instrumentId="piano_lh", midiPitch=48, onsetSec=0.0, offsetSec=1.9, velocity=72),
+    ]
+    sr = 16000
+    t = np.arange(sr * 6, dtype=np.float32) / float(sr)
+    synthAudio = (0.20 * np.sin(2.0 * np.pi * 261.63 * t)).astype(np.float32)
+
+    monkeypatch.setattr(runner_mod, "resolveEffectiveCodecProfile", lambda src, req: "none")
+    monkeypatch.setattr(runner_mod, "decodeAudio", lambda *a, **k: (synthAudio, sr))
+    monkeypatch.setattr(
+        runner_mod,
+        "estimateHallAcoustics",
+        lambda *a, **k: SimpleNamespace(rt60Sec=0.25, tuningCents=0.0, referenceA4Hz=440.0),
+    )
     monkeypatch.setattr(runner_mod, "buildHotSpectralDb", lambda *a, **k: None)
-    monkeypatch.setattr(runner_mod, "analyzeStructure", lambda *a, **k: _makeStructure(srcAudio, sr=16000))
+    monkeypatch.setattr(runner_mod, "analyzeStructure", lambda *a, **k: _makeStructure(srcAudio, sr=sr))
     monkeypatch.setattr(
-        runner_mod, "computeRoutingPlan",
-        lambda *a, **k: SimpleNamespace(
-            primaryArchetype="hammered_plucked_poly", pitchFrontend="transkun_piano",
-            enableRtreeCircle2FamilyPromotion=False,
-            model_dump=lambda: {"primary_archetype": "hammered_plucked_poly"},
-        ),
-    )
-    monkeypatch.setattr(runner_mod.OrchestrationPrior, "loadFromSqlite", classmethod(lambda cls, *a, **k: SimpleNamespace()))
-    monkeypatch.setattr(
-        runner_mod, "runFrontendStage",
+        runner_mod,
+        "runFrontendStage",
         lambda **k: SimpleNamespace(
-            graph=_makeGraph(notes), structure=k["structure"], soloPianoMode=True,
-            neuralOrchMode=False, frontendMode="neural_piano_transkun",
+            graph=_makeGraph(notes),
+            structure=k["structure"],
+            soloPianoMode=True,
+            neuralOrchMode=False,
+            frontendMode="neural_piano_transkun",
         ),
     )
-    monkeypatch.setattr(runner_mod, "applyArticulationFsm", lambda **k: list(k["notes"]))
-    monkeypatch.setattr(runner_mod, "promoteHigherOrderOrnaments", lambda **k: (k["graph"], []))
-    monkeypatch.setattr(runner_mod, "runGlobalController", lambda **k: (k["graph"], SimpleNamespace(model_dump=lambda: {})))
-    monkeypatch.setattr(runner_mod, "runConductorPass", lambda **k: (k["graph"], None))
-    monkeypatch.setattr(runner_mod, "quantizeGraphDp", lambda **k: (k["graph"], {}))
 
-    def _fakeExport(**kwargs):
-        outXml = kwargs["outMusicxml"]
-        outXml.write_text("<score-partwise/>", encoding="utf-8")
-        return outXml, None
-
-    monkeypatch.setattr(runner_mod, "exportCandidateGraph", _fakeExport)
     res = runCoupled12WaveGraph(
         inputAudio=srcAudio, outDir=outDir, cfg=EngineConfig(preset="solo_piano"), exportMscz=False,
     )
     assert res.musicxmlPath.exists()
-    assert res.noteCount == 1
+    assert res.noteCount == len(notes)
+
+    from tests._xml_helpers import auditMusicxmlDurationConservation
+
+    audit = auditMusicxmlDurationConservation(res.musicxmlPath)
+    assert audit["durErr"] == 0, f"Real downstream MusicXML duration errors: {audit['errors']}"

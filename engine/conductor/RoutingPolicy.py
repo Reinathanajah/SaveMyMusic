@@ -2,14 +2,11 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
 from pydantic import Field
 
 from engine.Schema import CamelModel, InstrumentSpec, InstrumentationPreset
-
-if TYPE_CHECKING:
-    from engine.Config import EngineConfig
 
 EnsembleTier = Literal[
     "tier_1a_solo_melodic",
@@ -118,8 +115,8 @@ def _hasPianoSoloist(uniqInsts: list[InstrumentSpec]) -> bool:
     return False
 
 
-def _countLogicalPlayers(preset: InstrumentationPreset) -> tuple[int, bool, bool]:
-    uniq = _uniqueInstruments(preset)
+def _countLogicalPlayers(preset: InstrumentationPreset, uniqInsts: list[InstrumentSpec] | None = None) -> tuple[int, bool, bool]:
+    uniq = _uniqueInstruments(preset) if uniqInsts is None else uniqInsts
     logical = max(1, len({_logicalPlayerKey(i.id.lower()) for i in uniq}))
     hasPianoOrHarp = any(
         i.family == "keyboard"
@@ -151,19 +148,14 @@ def _selectPrimaryArchetype(
 
 def planFeatureRouting(
     preset: InstrumentationPreset,
-    sampleRate: int = 44100,
     hallRt60Sec: float = 0.0,
     tuningCents: float = 0.0,
-    durationSec: float = 0.0,
 ) -> FeatureRoutingPlan:
-    if sampleRate <= 0:
-        raise ValueError(f"sampleRate must be > 0, got {sampleRate}")
-    finiteOk = math.isfinite(tuningCents) and math.isfinite(hallRt60Sec) and math.isfinite(durationSec)
-    if not finiteOk or durationSec < 0.0:
-        raise ValueError("tuningCents, hallRt60Sec, and durationSec must be finite (durationSec >= 0)")
+    if not (math.isfinite(tuningCents) and math.isfinite(hallRt60Sec)):
+        raise ValueError("tuningCents and hallRt60Sec must be finite")
 
     uniqInsts = _uniqueInstruments(preset)
-    logicalN, hasPianoOrHarp, isPureSoloPoly = _countLogicalPlayers(preset)
+    logicalN, hasPianoOrHarp, isPureSoloPoly = _countLogicalPlayers(preset, uniqInsts=uniqInsts)
     hasPiano = _hasPianoSoloist(uniqInsts)
     archetypesOrd, primaryArch = _selectPrimaryArchetype(uniqInsts, logicalN)
     if logicalN == 1:

@@ -1,13 +1,13 @@
 """Unit tests for `engine.export.HarmonicPitchSpeller.midiToStepAlterOctave`."""
 from __future__ import annotations
 
-import ast
-from pathlib import Path
-
 import pytest
 
-import engine.export.HarmonicPitchSpeller as hps
-from engine.export.HarmonicPitchSpeller import midiToStepAlterOctave
+from engine.export.HarmonicPitchSpeller import (
+    midiToStepAlterOctave,
+    reconcileSpellingFifths,
+    spellPitchSequenceViterbi,
+)
 
 
 def test_extreme_major_minor_octave_carry() -> None:
@@ -63,14 +63,14 @@ def test_validation_and_melodic_dir_guards() -> None:
         with pytest.raises(ValueError, match="melodicDir"):
             midiToStepAlterOctave(61, keyFifths=0, keyMode="major", melodicDir=badDir)  # type: ignore[arg-type]
 
-    assert not hasattr(hps, "_STEP_ALTER_1SHARP")
 
-    tree = ast.parse(Path(hps.__file__).read_text(encoding="utf-8"))
-    fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "midiToStepAlterOctave")
-    cc = 1
-    for node in ast.walk(fn):
-        if isinstance(node, (ast.If, ast.For, ast.While, ast.ExceptHandler, ast.With, ast.IfExp, ast.Assert)):
-            cc += 1
-        elif isinstance(node, ast.BoolOp):
-            cc += len(node.values) - 1
-    assert cc <= 12
+def test_viterbi_spelling_and_reconcile_fifths() -> None:
+    """Viterbi pitch speller keeps ascending/descending voice-leading smooth and reconciles distant local keys."""
+    asc = spellPitchSequenceViterbi([(60,), (61,), (62,)], keyFifths=0, keyMode="major")
+    assert asc[1][0][:2] == ("C", 1)
+    desc = spellPitchSequenceViterbi([(64,), (63,), (62,)], keyFifths=0, keyMode="major")
+    assert desc[1][0][:2] == ("E", -1)
+
+    assert reconcileSpellingFifths(localFifths=4, printedFifths=0) == 4
+    assert reconcileSpellingFifths(localFifths=6, printedFifths=-6) == -6
+    assert reconcileSpellingFifths(localFifths=-7, printedFifths=5) == 5

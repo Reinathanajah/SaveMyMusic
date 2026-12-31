@@ -1,10 +1,9 @@
 """Unit tests for CP1A Wave 2b AcousticBleedAndEchoSanitizer (real harmonic/transient physics, zero false deletions)."""
 from __future__ import annotations
 
-from types import SimpleNamespace
 import numpy as np
 
-from engine.coupled.StateTensor import NotePosteriorRecord
+from engine.coupled.StateTensor import NotePosteriorRecord, StateTensor
 from engine.Schema import CandidateNoteGraph, NoteEvent, PedalEvent
 from engine.spectral.AcousticBleedAndEchoSanitizer import sanitizeAcousticBleedAndEchoes
 
@@ -86,21 +85,20 @@ def test_cp1a_pass1_merges_sustained_fracture_and_hard_refractory_but_protects_t
     g1 = NoteEvent(instrumentId="piano_lh", midiPitch=55, onsetSec=1.55, offsetSec=1.67, velocity=80, rawVelocity=80)
     g2 = NoteEvent(instrumentId="piano_lh", midiPitch=55, onsetSec=1.675, offsetSec=1.90, velocity=78, rawVelocity=78)
 
-    st = SimpleNamespace(
-        posteriors=[
+    with StateTensor.openRun("cp1a_pass1") as st:
+        st.posteriors = [
             NotePosteriorRecord(midiPitch=n.midiPitch, onsetSec=n.onsetSec, offsetSec=n.offsetSec, acousticOffsetSec=n.offsetSec, notatedOffsetSec=n.offsetSec, pOnset=0.9, pActive=0.9, hBound=0.1, s0Nat=4.0, velocityMean=float(n.velocity))
             for n in [n1, n2, c1, c2, *trem, g1, g2]
         ]
-    )
-    outG, rep = sanitizeAcousticBleedAndEchoes(_mkGraph([n1, n2, c1, c2, *trem, g1, g2]), audio, sr, stateTensor=st)
-    assert rep.mergedEchoes == 2
-    d2Notes = [n for n in outG.notes if n.midiPitch == 38]
-    assert len(d2Notes) == 1 and d2Notes[0].offsetSec >= 1.39
-    c4Notes = [n for n in outG.notes if n.midiPitch == 60]
-    assert len(c4Notes) == 1 and c4Notes[0].offsetSec >= 1.04
-    assert len([n for n in outG.notes if n.midiPitch == 76]) == 4
-    assert len([n for n in outG.notes if n.midiPitch == 55]) == 2
-    assert len(st.posteriors) == len(outG.notes)
+        outG, rep = sanitizeAcousticBleedAndEchoes(_mkGraph([n1, n2, c1, c2, *trem, g1, g2]), audio, sr, stateTensor=st)
+        assert rep.mergedEchoes == 2
+        d2Notes = [n for n in outG.notes if n.midiPitch == 38]
+        assert len(d2Notes) == 1 and d2Notes[0].offsetSec >= 1.39
+        c4Notes = [n for n in outG.notes if n.midiPitch == 60]
+        assert len(c4Notes) == 1 and c4Notes[0].offsetSec >= 1.04
+        assert len([n for n in outG.notes if n.midiPitch == 76]) == 4
+        assert len([n for n in outG.notes if n.midiPitch == 55]) == 2
+        assert len(st.posteriors) == len(outG.notes)
 
 
 def test_cp1a_pass2_prunes_post_chord_ghost_but_protects_real_harmony_and_melodic_runs() -> None:
@@ -131,18 +129,17 @@ def test_cp1a_pass2_prunes_post_chord_ghost_but_protects_real_harmony_and_melodi
         NoteEvent(instrumentId="piano_rh", midiPitch=89, onsetSec=1.50, offsetSec=1.54, velocity=82, rawVelocity=82),
         NoteEvent(instrumentId="piano_rh", midiPitch=88, onsetSec=1.535, offsetSec=1.568, velocity=48, rawVelocity=48, confidence=0.65),
     ]
-    st = SimpleNamespace(
-        posteriors=[
+    with StateTensor.openRun("cp1a_pass2") as st:
+        st.posteriors = [
             NotePosteriorRecord(midiPitch=n.midiPitch, onsetSec=n.onsetSec, offsetSec=n.offsetSec, acousticOffsetSec=n.offsetSec, notatedOffsetSec=n.offsetSec, pOnset=0.9, pActive=0.9, hBound=0.1, s0Nat=0.5 if n.midiPitch in (58, 59, 88) else 5.0, velocityMean=float(n.velocity))
             for n in notes
         ]
-    )
-    outG, rep = sanitizeAcousticBleedAndEchoes(_mkGraph(notes), audio, sr, stateTensor=st)
-    assert rep.prunedPostChordGhosts == 1
-    pitches = [n.midiPitch for n in outG.notes]
-    assert 58 not in pitches
-    assert 59 in pitches
-    assert 88 in pitches
+        outG, rep = sanitizeAcousticBleedAndEchoes(_mkGraph(notes), audio, sr, stateTensor=st)
+        assert rep.prunedPostChordGhosts == 1
+        pitches = [n.midiPitch for n in outG.notes]
+        assert 58 not in pitches
+        assert 59 in pitches
+        assert 88 in pitches
 
 
 def test_cp1a_pass3_prunes_sub_contra_bleed_but_protects_real_sub_contra_cluster_and_mid_bass() -> None:

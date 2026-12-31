@@ -456,20 +456,6 @@ def _buildDpTauCurve(
     return np.clip(dpFps * 60.0 / bpmDp, tauLo, tauHi)
 
 
-def _validateTrackingFps(fps: int) -> int:
-    if isinstance(fps, bool) or not isinstance(fps, (int, np.integer)) or int(fps) <= 0:
-        raise ValueError(f"fps must be a positive int, got {fps!r}")
-    return int(fps)
-
-
-def _filterMinBeatSpacing(beatsSec: list[float]) -> list[float]:
-    cleanBeats: list[float] = []
-    for bt in beatsSec:
-        if not cleanBeats or bt > cleanBeats[-1] + _MIN_BEAT_SPACING_SEC:
-            cleanBeats.append(bt)
-    return cleanBeats
-
-
 def _dispatchBeatDp(
     obs: np.ndarray,
     tauDp: np.ndarray,
@@ -511,7 +497,9 @@ def _trackBeatsTimeVaryingDp(
     beatsPerBar: int = 4,
 ) -> list[float]:
     """Time-varying Ellis / Multi-Phase Viterbi DP beat tracker along local `bpmCurve`."""
-    fpsInt = _validateTrackingFps(fps)
+    if isinstance(fps, bool) or not isinstance(fps, (int, np.integer)) or int(fps) <= 0:
+        raise ValueError(f"fps must be a positive int, got {fps!r}")
+    fpsInt = int(fps)
     if not (math.isfinite(regimeStartSec) and math.isfinite(regimeEndSec)) or regimeEndSec <= regimeStartSec:
         return []
     envClean = np.nan_to_num(np.asarray(env, dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
@@ -546,4 +534,8 @@ def _trackBeatsTimeVaryingDp(
         tightness, downbeatWeight, beatsPerBar, decim, clusterCumCounts=cumCounts,
     )
     rawBeats = [tOrigin + (f / dpFps) for f in beatFrames]
-    return _filterMinBeatSpacing(_microSnapBeatsToClusters(rawBeats, segClusters))
+    cleanBeats: list[float] = []
+    for bt in _microSnapBeatsToClusters(rawBeats, segClusters):
+        if not cleanBeats or bt > cleanBeats[-1] + _MIN_BEAT_SPACING_SEC:
+            cleanBeats.append(bt)
+    return cleanBeats

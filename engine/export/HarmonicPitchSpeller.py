@@ -34,18 +34,23 @@ _VERTICAL_INTERVAL_COSTS: dict[int, tuple[int, float, float]] = {
 SpellingCand = tuple[str, int, int]
 
 
+def _keyLetterAlters(keyFifths: int) -> dict[str, int]:
+    f = max(-7, min(7, int(keyFifths)))
+    alters: dict[str, int] = {letter: 0 for letter in _STEP_NAT_PC}
+    if f > 0:
+        for letter in _SHARP_LETTERS[:f]:
+            alters[letter] = 1
+    elif f < 0:
+        for letter in _FLAT_LETTERS[:-f]:
+            alters[letter] = -1
+    return alters
+
+
 def _keyDiatonicAndLeadingMaps(
     keyFifths: int,
     keyMode: str,
 ) -> tuple[dict[int, tuple[str, int]], tuple[int, tuple[str, int]] | None]:
-    letterAlters: dict[str, int] = {letter: 0 for letter in _STEP_NAT_PC}
-    if keyFifths > 0:
-        for letter in _SHARP_LETTERS[:keyFifths]:
-            letterAlters[letter] = 1
-    elif keyFifths < 0:
-        for letter in _FLAT_LETTERS[:-keyFifths]:
-            letterAlters[letter] = -1
-
+    letterAlters = _keyLetterAlters(keyFifths)
     diatonicMap = {
         (_STEP_NAT_PC[letter] + alt) % 12: (letter, alt)
         for letter, alt in letterAlters.items()
@@ -103,35 +108,22 @@ def midiToStepAlterOctave(
     return step, alter, octave
 
 
-def _buildCandidatesByPc() -> tuple[dict[int, tuple[SpellingCand, ...]], dict[int, tuple[SpellingCand, ...]]]:
+def _buildCandidatesByPc() -> dict[int, tuple[SpellingCand, ...]]:
     full: dict[int, list[SpellingCand]] = {pc: [] for pc in range(12)}
-    simple: dict[int, list[SpellingCand]] = {pc: [] for pc in range(12)}
     for step, natPc in _STEP_NAT_PC.items():
         baseTpc = _LETTER_BASE_TPC[step]
         for alter in (-2, -1, 0, 1, 2):
             pc = (natPc + alter) % 12
-            cand = (step, alter, baseTpc + 7 * alter)
-            full[pc].append(cand)
-            if -1 <= alter <= 1:
-                simple[pc].append(cand)
-    return (
-        {pc: tuple(v) for pc, v in full.items()},
-        {pc: tuple(v) for pc, v in simple.items()},
-    )
+            full[pc].append((step, alter, baseTpc + 7 * alter))
+    return {pc: tuple(v) for pc, v in full.items()}
 
 
-_CANDS_FULL, _CANDS_SIMPLE = _buildCandidatesByPc()
+_CANDS_FULL: dict[int, tuple[SpellingCand, ...]] = _buildCandidatesByPc()
 
 
 def _keyScaleInfo(keyFifths: int, keyMode: str) -> tuple[float, set[tuple[str, int]], tuple[str, int] | None]:
     f = max(-7, min(7, int(keyFifths)))
-    alters = {lt: 0 for lt in _STEP_NAT_PC}
-    if f > 0:
-        for lt in _SHARP_LETTERS[:f]:
-            alters[lt] = 1
-    elif f < 0:
-        for lt in _FLAT_LETTERS[:-f]:
-            alters[lt] = -1
+    alters = _keyLetterAlters(f)
     diatonic = set(alters.items())
     if keyMode != "minor":
         return float(f) + 1.5, diatonic, None
@@ -259,14 +251,12 @@ def spellPitchSequenceViterbi(
     chordSlices: list[list[int]],
     keyFifths: int = 0,
     keyMode: str = "major",
-    allowDoubleAccidentals: bool = True,
 ) -> list[list[tuple[str, int, int]]]:
     """Spell a chronological sequence of chord pitch slices via Viterbi DP over `alter in {-2..+2}`."""
     if not chordSlices:
         return []
-    candTable = _CANDS_FULL if allowDoubleAccidentals else _CANDS_SIMPLE
     keyCenter, diatonic, leadTone = _keyScaleInfo(keyFifths, keyMode)
-    allStates = [_buildSliceStates(sl, candTable, keyCenter, diatonic, leadTone) for sl in chordSlices]
+    allStates = [_buildSliceStates(sl, _CANDS_FULL, keyCenter, diatonic, leadTone) for sl in chordSlices]
     nSteps = len(chordSlices)
     dpCosts: list[list[float]] = [[u for u, _ in allStates[0]]]
     backPtrs: list[list[int]] = [[-1] * len(allStates[0])]
@@ -321,9 +311,9 @@ def spellMeasurePlan(
     tokIndices: list[int] = []
     slices: list[list[int]] = []
     for tokIdx, tok in enumerate(plan):
-        if not tok[0] and tok[10]:
+        if not tok[0] and tok[9]:
             tokIndices.append(tokIdx)
-            slices.append([int(cs[0]) for cs in tok[10]])
+            slices.append([int(cs[0]) for cs in tok[9]])
     if not slices:
         return {}
     spelled = spellPitchSequenceViterbi(slices, keyFifths=keyFifths, keyMode=keyMode)
@@ -331,7 +321,7 @@ def spellMeasurePlan(
     tiedSpelling: dict[int, tuple[str, int, int]] = {}
     for tokIdx, spList in zip(tokIndices, spelled):
         resolved: list[tuple[str, int, int]] = []
-        for cs, sp in zip(plan[tokIdx][10], spList):
+        for cs, sp in zip(plan[tokIdx][9], spList):
             pitch = int(cs[0])
             tsStart = bool(cs[1])
             tsStop = bool(cs[2])

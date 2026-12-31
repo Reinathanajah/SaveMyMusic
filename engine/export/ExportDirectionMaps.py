@@ -61,7 +61,7 @@ def _timeToAbsDiv(timeSec: float, graph: CandidateNoteGraph, divisions: int) -> 
         )
         b = b * (meterBpb / beatStep)
     else:
-        leadIn = max(0.0, float(getattr(graph, "leadInSec", 0.0) or 0.0))
+        leadIn = max(0.0, float(graph.leadInSec))
         b = (tSec - leadIn) / spb
     ceilB = math.ceil(b)
     if 0.0 < (ceilB - b) <= _DOWNBEAT_ANTICIPATION_BEATS:
@@ -341,7 +341,7 @@ def _spanBucketPitchSummary(
         for v in (1, 2):
             for ev in buckets.get((instId, v, mIdx), ()):
                 evStart = base + ev[0]
-                evEnd = base + (ev[1] if ev[1] > ev[0] else (ev[0] + max(1, ev[1])))
+                evEnd = base + ev[1]
                 if evEnd > sAbs and evStart < eAbs:
                     p = int(ev[2])
                     noteCount += 1
@@ -609,12 +609,12 @@ def _buildOctaveShiftMap(
     return octaveMap
 
 
-def detectOctaveShifts(notes: list, preset: object) -> list[OctaveShiftEvent]:
+def detectOctaveShifts(notes: list, preset: InstrumentationPreset) -> list[OctaveShiftEvent]:
     """Detect sustained extreme-register `8va` (>=86) / `8vb` (<=35) passages on keyboard staves."""
     kbIds = {
         inst.id
-        for inst in getattr(preset, "instruments", ())
-        if getattr(inst, "family", "") == "keyboard" or "piano" in str(getattr(inst, "id", "")).lower()
+        for inst in preset.instruments
+        if inst.family == "keyboard" or "piano" in inst.id.lower()
     }
     if not kbIds or not notes:
         return []
@@ -623,27 +623,18 @@ def detectOctaveShifts(notes: list, preset: object) -> list[OctaveShiftEvent]:
         seq = sorted((n for n in notes if n.instrumentId == iid), key=lambda n: (n.onsetSec, n.midiPitch))
         for shiftType, pred in (("8va", lambda p: p >= 86), ("8vb", lambda p: p <= 35)):
             run: list = []
-            for n in seq:
-                if pred(int(n.midiPitch)) and (not run or (n.onsetSec - run[-1].offsetSec) <= 0.75):
+            for n in (*seq, None):
+                if n is not None and pred(int(n.midiPitch)) and (not run or (n.onsetSec - run[-1].offsetSec) <= 0.75):
                     run.append(n)
-                else:
-                    if len(run) >= 3 and (run[-1].offsetSec - run[0].onsetSec) >= 0.40:
-                        out.append(
-                            OctaveShiftEvent(
-                                instrumentId=iid,
-                                shiftType=shiftType,
-                                startSec=round(run[0].onsetSec, 4),
-                                endSec=round(run[-1].offsetSec, 4),
-                            )
+                    continue
+                if len(run) >= 3 and (run[-1].offsetSec - run[0].onsetSec) >= 0.40:
+                    out.append(
+                        OctaveShiftEvent(
+                            instrumentId=iid,
+                            shiftType=shiftType,
+                            startSec=round(run[0].onsetSec, 4),
+                            endSec=round(run[-1].offsetSec, 4),
                         )
-                    run = [n] if pred(int(n.midiPitch)) else []
-            if len(run) >= 3 and (run[-1].offsetSec - run[0].onsetSec) >= 0.40:
-                out.append(
-                    OctaveShiftEvent(
-                        instrumentId=iid,
-                        shiftType=shiftType,
-                        startSec=round(run[0].onsetSec, 4),
-                        endSec=round(run[-1].offsetSec, 4),
                     )
-                )
+                run = [n] if (n is not None and pred(int(n.midiPitch))) else []
     return out

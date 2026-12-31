@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from engine.Schema import CandidateNoteGraph
 
 _MIN_TEMPERATURE: float = 0.25
 
@@ -31,13 +34,12 @@ def calibrateLogitToLlr(
     return float((zc - zn) / tVal - (lpC - lpN))
 
 
-def resolveLocalSplitPitch(graph: Any) -> float:
+def resolveLocalSplitPitch(graph: CandidateNoteGraph) -> float:
     """Resolve register-adaptive RH/LH split pitch for `graph`."""
-    notes = list(getattr(graph, "notes", ()) or ())
-    if not notes:
+    if not graph.notes:
         return 60.0
-    rh = [int(n.midiPitch) for n in notes if str(getattr(n, "instrumentId", "")).lower().endswith("_rh")]
-    lh = [int(n.midiPitch) for n in notes if str(getattr(n, "instrumentId", "")).lower().endswith("_lh")]
+    rh = [int(n.midiPitch) for n in graph.notes if n.instrumentId.lower().endswith("_rh")]
+    lh = [int(n.midiPitch) for n in graph.notes if n.instrumentId.lower().endswith("_lh")]
     if rh and lh:
         return round(0.5 * (float(np.percentile(rh, 20)) + float(np.percentile(lh, 80))), 2)
     return 60.0

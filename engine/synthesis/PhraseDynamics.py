@@ -87,13 +87,10 @@ def _makeBarIndexFn(
 def _barTimeSpan(
     bIdx: int,
     bts: list[float],
-    tempoBpm: float,
-    timeSigNum: int,
-    timeSigDen: int,
+    spb: float,
+    stepBeats: float,
 ) -> tuple[float, float]:
     """Compute canonical `[barStartSec, barEndSec]` for 0-based bar index `bIdx`."""
-    spb = 60.0 / max(20.0, float(tempoBpm))
-    stepBeats = resolveBeatStepForMeter(timeSigNum, timeSigDen, bts, spb, None)
     if len(bts) >= 2:
         t0 = interpBeatTime(bts, bIdx * stepBeats, spb)
         t1 = interpBeatTime(bts, (bIdx + 1) * stepBeats, spb)
@@ -157,12 +154,13 @@ def _barRawRank(
     barStartSec: float | None = None,
     barEndSec: float | None = None,
     isMultiInstrument: bool = False,
+    hopLen: int | None = None,
 ) -> float:
     """Raw 8-level loudness rank `[0..7]` (`ppp..fff`) clipped to bar bounds & active note frames."""
-    _, hopLen = _rmsWindowAndHop(sampleRate)
+    effHopLen = _rmsWindowAndHop(sampleRate)[1] if hopLen is None else hopLen
     rmsRank: float | None = None
     if hasAudio and len(rmsDb) > 0:
-        activeFrames = _collectActiveBarRmsFrames(bNotes, rmsDb, sampleRate, hopLen, barStartSec, barEndSec)
+        activeFrames = _collectActiveBarRmsFrames(bNotes, rmsDb, sampleRate, effHopLen, barStartSec, barEndSec)
         if len(activeFrames) > 0:
             barDb = float(np.percentile(activeFrames, 75))
             effectiveRefDb = max(float(refPeakDb), _ABSOLUTE_REF_FLOOR_DB)
@@ -260,10 +258,10 @@ def _solveGroupBarDynamics(
     refPeakDb: float,
     hasAudio: bool,
     sampleRate: int,
+    hopLen: int,
     bts: list[float],
-    tempoBpm: float,
-    timeSigNum: int,
-    timeSigDen: int,
+    spb: float,
+    stepBeats: float,
     isMultiInstrument: bool,
 ) -> dict[int, int]:
     """Compute hysteresis-smoothed 8-level bar ranks for one logical instrument group."""
@@ -271,10 +269,10 @@ def _solveGroupBarDynamics(
     grpHasVel = _groupVelRange(barsDict)
     rawRanks: dict[int, float] = {}
     for bIdx in activeBars:
-        bStart, bEnd = _barTimeSpan(bIdx, bts, tempoBpm, timeSigNum, timeSigDen)
+        bStart, bEnd = _barTimeSpan(bIdx, bts, spb, stepBeats)
         rawRanks[bIdx] = _barRawRank(
             barsDict[bIdx], rmsDb, refPeakDb, hasAudio, grpHasVel, sampleRate,
-            barStartSec=bStart, barEndSec=bEnd, isMultiInstrument=isMultiInstrument,
+            barStartSec=bStart, barEndSec=bEnd, isMultiInstrument=isMultiInstrument, hopLen=hopLen,
         )
     _smoothOpeningBars(activeBars, rawRanks)
     return _hysteresisRanks(activeBars, rawRanks)
@@ -282,14 +280,6 @@ def _solveGroupBarDynamics(
 
 def _instrumentGroupKey(instId: str, hasGrandPiano: bool) -> str:
     return "piano_grand" if (hasGrandPiano and instId in {"piano_rh", "piano_lh"}) else instId
-
-
-def _summarizeInstrumentDynamics(instIds: list[str], instBarRanks: dict[str, list[int]]) -> dict[str, str]:
-    out: dict[str, str] = {}
-    for instId in instIds:
-        vals = instBarRanks.get(instId)
-        out[instId] = _DYN_LEVELS[_clampRank(float(np.median(vals)))] if vals else "mf"
-    return out
 
 
 def estimatePhraseDynamics(
@@ -301,19 +291,22 @@ def estimatePhraseDynamics(
     timeSigNum: int = 4,
     timeSigDen: int = 4,
     beatTimesSec: list[float] | None = None,
-) -> tuple[list[NoteEvent], dict[str, str]]:
+) -> list[NoteEvent]:
     """
     Gate 4 Global Phrase-Level Dynamic Estimator (`ppp..fff`, SSOT `DYNAMICS_ORDER_8`):
       - Sample-rate-scaled mono RMS envelope with hybrid absolute anchor (quiet pieces stay soft).
       - Clamps each bar strictly to `[barStartSec, barEndSec]` over active-note frames only.
-      - Isolates orchestral parts from mix-RMS bleed and computes bar-level `instDynamics`.
+      - Isolates orchestral parts from mix-RMS bleed.
     """
     instIds = list(dict.fromkeys(i.id for i in preset.instruments))
     if not notes:
-        return [], {i: "mf" for i in instIds}
+        return []
 
     bts = list(beatTimesSec or ())
     noteBarIdx = _makeBarIndexFn(bts, tempoBpm, timeSigNum, timeSigDen)
+    spb = 60.0 / max(20.0, float(tempoBpm))
+    stepBeats = resolveBeatStepForMeter(timeSigNum, timeSigDen, bts, spb, None)
+    _, hopLen = _rmsWindowAndHop(sampleRate)
 
     hasGrandPiano = {"piano_rh", "piano_lh"}.issubset(set(instIds))
     isMultiInstrument = len({_instrumentGroupKey(i, hasGrandPiano) for i in instIds}) >= 2
@@ -333,15 +326,11 @@ def estimatePhraseDynamics(
         hasAudio, rmsDb, refPeakDb = _globalRmsDb(audio, sampleRate=sampleRate)
 
     groupBarDyn: dict[tuple[str, int], str] = {}
-    instBarRanks: dict[str, list[int]] = {}
     for gk, barsDict in groupBarNotes.items():
         ranks = _solveGroupBarDynamics(
-            barsDict, rmsDb, refPeakDb, hasAudio, sampleRate, bts, tempoBpm, timeSigNum, timeSigDen, isMultiInstrument
+            barsDict, rmsDb, refPeakDb, hasAudio, sampleRate, hopLen, bts, spb, stepBeats, isMultiInstrument
         )
         for bIdx, rank in ranks.items():
             groupBarDyn[(gk, bIdx)] = _DYN_LEVELS[rank]
-            for instId in {n.instrumentId for n in barsDict[bIdx]}:
-                instBarRanks.setdefault(instId, []).append(rank)
 
-    updated = [n.model_copy(update={"dynamic": groupBarDyn.get((gk, bIdx), "mf")}) for n, gk, bIdx in noteBars]
-    return updated, _summarizeInstrumentDynamics(instIds, instBarRanks)
+    return [n.model_copy(update={"dynamic": groupBarDyn.get((gk, bIdx), "mf")}) for n, gk, bIdx in noteBars]

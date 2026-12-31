@@ -18,18 +18,6 @@ _RawSlot = tuple[float, float, NoteEvent, int, int, GridName]
 _ChordSlot = tuple[int, int, GridName, list[NoteEvent]]
 
 
-def _shouldMergeIntoChord(
-    curCluster: list[_RawSlot],
-    nextItem: _RawSlot,
-    localMedIoi: float | None = None,
-    localSpb: float = 0.5,
-) -> bool:
-    """Delegate pitch-motion-aware chord clustering to canonical `ChordClusterSSOT`."""
-    curDesc = [(x[0], x[1], x[2].midiPitch) for x in curCluster]
-    nxtDesc = (nextItem[0], nextItem[1], nextItem[2].midiPitch)
-    return shouldMergeCanonicalPair(curDesc, nxtDesc, localMedIoi=localMedIoi, localSpb=localSpb)
-
-
 def _canAbsorbInteriorLateTone(
     prevCl: list[_RawSlot],
     curItem: _RawSlot,
@@ -209,11 +197,6 @@ def _alignEqualCardinalityBeatClusters(
     return aligned
 
 
-def _isProtectedSubBeatChord(slot: _ChordSlot, step: int) -> bool:
-    oldS, _oldE, _oldG, oldNs = slot
-    return (oldS % 6) == 0 and (len(oldNs) >= 2 or step == 6)
-
-
 def _findInBeatFreeLeftPackStart(
     chords: list[_ChordSlot],
     beatStart: int,
@@ -225,8 +208,10 @@ def _findInBeatFreeLeftPackStart(
     runStart = endIdx
     while runStart > 0 and chords[runStart - 1][0] >= beatStart and (chords[runStart][0] - chords[runStart - 1][0]) == step:
         runStart -= 1
-    if any(_isProtectedSubBeatChord(chords[idx], step) for idx in range(runStart, endIdx + 1)):
-        return -1
+    for idx in range(runStart, endIdx + 1):
+        oldS, _, _, oldNs = chords[idx]
+        if (oldS % 6) == 0 and (len(oldNs) >= 2 or step == 6):
+            return -1
     if runStart > 0 and chords[runStart - 1][0] >= beatStart:
         floorDiv = chords[runStart - 1][0] + step
     else:
@@ -241,8 +226,6 @@ def _leftPackBeatSuffix(
     step: int,
     gridName: GridName,
 ) -> None:
-    if any(_isProtectedSubBeatChord(chords[idx], step) for idx in range(runStart, endIdx + 1)):
-        return
     for idx in range(runStart, endIdx + 1):
         oldS, oldE, _oldG, oldNs = chords[idx]
         ns = oldS - step
@@ -289,8 +272,8 @@ def _applySpilledTailPlacement(
         return True
     if (not targetBeatFull) or prevBp > (targetBeat - 0.085) or len(chords[-2][3]) > 1:
         return False
-    p2S, p2E, p2G, p2Notes = chords[-2]
-    chords[-2] = (p2S, min(prevS, max(p2E, prevS)), p2G, _mergeNotesByPitchKeepLoudest(p2Notes, prevNotes))
+    p2S, _, p2G, p2Notes = chords[-2]
+    chords[-2] = (p2S, prevS, p2G, _mergeNotesByPitchKeepLoudest(p2Notes, prevNotes))
     chords[-1] = (prevS, clampedE, gName, notesU)
     return True
 
@@ -348,7 +331,9 @@ def _groupOnsetClusters(
     clusters: list[list[_RawSlot]] = []
     cur = [rawSlots[0]]
     for idx, item in enumerate(rawSlots[1:], start=1):
-        if _shouldMergeIntoChord(cur, item, localMedIoi=iois[idx], localSpb=slotSpbs[idx]):
+        curDesc = [(x[0], x[1], x[2].midiPitch) for x in cur]
+        nxtDesc = (item[0], item[1], item[2].midiPitch)
+        if shouldMergeCanonicalPair(curDesc, nxtDesc, localMedIoi=iois[idx], localSpb=slotSpbs[idx]):
             cur.append(item)
         else:
             clusters.append(cur)
@@ -405,9 +390,7 @@ def _dedupClusterByPitch(
     sDiv: int,
     gName: GridName,
     beatGrids: list[GridName],
-) -> list[_ChordSlot]:
-    if not cl:
-        return []
+) -> _ChordSlot:
     step = _GRID_STEPS[gName]
     byPitch: dict[int, tuple[int, NoteEvent]] = {}
     for _, _, ne, _, eD, _ in cl:
@@ -420,7 +403,7 @@ def _dedupClusterByPitch(
     if eDiv <= sDiv:
         eDiv = sDiv + step
     notesU = [byPitch[p][1] for p in sorted(byPitch.keys(), reverse=True)]
-    return [(sDiv, eDiv, gName, notesU)]
+    return (sDiv, eDiv, gName, notesU)
 
 
 def _isFastStepwisePair(
@@ -506,11 +489,6 @@ def _findRapidRunStart(chords: list[_ChordSlot], rawBarStart: int) -> int:
     return runStart
 
 
-def _isBar124Consensus(beatGrids: list[GridName], barStartBi: int, lastBiBar: int) -> bool:
-    nSext = sum(1 for bi in range(max(0, barStartBi), min(lastBiBar, len(beatGrids))) if beatGrids[bi] == "1/24")
-    return nSext >= 2
-
-
 def _packRunIntoBar(
     chords: list[_ChordSlot],
     runStart: int,
@@ -584,7 +562,8 @@ def _tryPackTrailing32ndRun(
         return _packRunIntoBar(chords, runStart, rawBarStart, rawBarEnd, notesU, 4, "1/24", curEndDiv=curEndDiv)
     if lastGrid != "1/32":
         return False
-    if _isBar124Consensus(beatGrids, barStartBi, lastBiBar) and (nRun + 1) < 8:
+    nSext = sum(1 for bi in range(max(0, barStartBi), min(lastBiBar, len(beatGrids))) if beatGrids[bi] == "1/24")
+    if nSext >= 2 and (nRun + 1) < 8:
         return False
     return _packRunIntoBar(chords, runStart, rawBarStart, rawBarEnd, notesU, 3, "1/32", curEndDiv=curEndDiv)
 
@@ -641,7 +620,7 @@ def _mergeSimultaneousCollision(
     if nsDiv > prevS:
         chords.append((nsDiv, neDiv, ngName, orderedU))
     else:
-        chords[-1] = (prevS, min(maxTotalDivs, max(prevE, neDiv)), prevG, prevNotes + orderedU)
+        chords[-1] = (prevS, min(maxTotalDivs, max(prevE, neDiv)), prevG, _mergeNotesByPitchKeepLoudest(prevNotes, orderedU))
 
 
 def _spilledTailBeatPos(
@@ -854,23 +833,23 @@ def _collapseClustersToChords(
         sDiv, gName = _guardBarlineScaleSpillover(
             cl, anchor, sDiv, gName, chords, measureDivs, beatGrids, bts, tempoBpm,
         )
-        for gsDiv, geDiv, ggName, notesU in _dedupClusterByPitch(cl, sDiv, gName, beatGrids):
-            bIdx = gsDiv // DIVISIONS_PER_QUARTER
-            subdivs = _GRID_SUBDIVS[ggName]
-            allowFast = beatCounts.get(bIdx, 0) <= subdivs
-            targetFull = remInBeat[clIdx] >= subdivs
-            _appendResolvedGroup(
-                chords,
-                gsDiv,
-                geDiv,
-                ggName,
-                notesU,
-                measureDivs,
-                beatGrids,
-                bts,
-                tempoBpm,
-                spbFallback,
-                allowFastUnchord=allowFast,
-                targetBeatFull=targetFull,
-            )
+        gsDiv, geDiv, ggName, notesU = _dedupClusterByPitch(cl, sDiv, gName, beatGrids)
+        bIdx = gsDiv // DIVISIONS_PER_QUARTER
+        subdivs = _GRID_SUBDIVS[ggName]
+        allowFast = beatCounts.get(bIdx, 0) <= subdivs
+        targetFull = remInBeat[clIdx] >= subdivs
+        _appendResolvedGroup(
+            chords,
+            gsDiv,
+            geDiv,
+            ggName,
+            notesU,
+            measureDivs,
+            beatGrids,
+            bts,
+            tempoBpm,
+            spbFallback,
+            allowFastUnchord=allowFast,
+            targetBeatFull=targetFull,
+        )
     return chords

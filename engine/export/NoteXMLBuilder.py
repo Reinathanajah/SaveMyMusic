@@ -104,29 +104,20 @@ def _resolveOctavePlacementAndNumber(
     measureEl: ET.Element,
     shiftAction: str,
     staffNum: int | None,
-    number: int | None,
-    placement: str | None,
-    shiftType: str | None,
     openOctaveByStaff: dict[int | None, tuple[str, int]] | None = None,
 ) -> tuple[str, int]:
-    resolvedNum = _defaultStaffDirectionNumber(staffNum) if number is None else int(number)
+    resolvedNum = _defaultStaffDirectionNumber(staffNum)
     if shiftAction in ("down", "up"):
-        resolvedPlace = placement or ("above" if shiftAction == "down" else "below")
+        resolvedPlace = "above" if shiftAction == "down" else "below"
         if openOctaveByStaff is not None:
             openOctaveByStaff[staffNum] = (resolvedPlace, resolvedNum)
         return resolvedPlace, resolvedNum
     openInfo = openOctaveByStaff.pop(staffNum, None) if openOctaveByStaff is not None else None
     if openInfo is None:
         openInfo = _findOpenOctaveShift(measureEl, staffNum)
-    if shiftType == "8vb":
-        fallbackPlace = "below"
-    elif openInfo is not None:
-        fallbackPlace = openInfo[0]
-    else:
-        fallbackPlace = "above"
-    if number is None and openInfo is not None:
-        resolvedNum = openInfo[1]
-    return placement or fallbackPlace, resolvedNum
+    if openInfo is not None:
+        return openInfo[0], openInfo[1]
+    return "above", resolvedNum
 
 
 def _appendDynamicDirection(
@@ -134,7 +125,6 @@ def _appendDynamicDirection(
     dynamic: str,
     staffNum: int | None = None,
     hidden: bool = False,
-    offsetDivs: int = 0,
 ) -> None:
     if dynamic not in _VALID_DYNAMICS and dynamic not in _VALID_TRANSIENT_DYNAMICS:
         raise ValueError(f"Invalid dynamic marking {dynamic!r}")
@@ -144,8 +134,6 @@ def _appendDynamicDirection(
     if hidden:
         dynEl.set("print-object", "no")
     ET.SubElement(dynEl, dynamic)
-    if offsetDivs != 0:
-        ET.SubElement(direction, "offset").text = str(int(offsetDivs))
     if staffNum is not None:
         ET.SubElement(direction, "staff").text = str(staffNum)
 
@@ -155,12 +143,11 @@ def _appendWedgeDirection(
     wedgeType: str,
     staffNum: int | None = None,
     hidden: bool = False,
-    number: int | None = None,
     offsetDivs: int = 0,
 ) -> None:
     if wedgeType not in _VALID_WEDGE_TYPES:
         raise ValueError(f"Invalid wedgeType {wedgeType!r}")
-    resolvedNum = _defaultStaffDirectionNumber(staffNum) if number is None else int(number)
+    resolvedNum = _defaultStaffDirectionNumber(staffNum)
     direction = ET.SubElement(measureEl, "direction", placement="below")
     dt = ET.SubElement(direction, "direction-type")
     wEl = ET.SubElement(dt, "wedge", type=wedgeType, number=str(resolvedNum))
@@ -219,16 +206,13 @@ def _appendOctaveShiftDirection(
     measureEl: ET.Element,
     shiftAction: str,
     staffNum: int | None = None,
-    number: int | None = None,
-    placement: str | None = None,
-    shiftType: str | None = None,
     openOctaveByStaff: dict[int | None, tuple[str, int]] | None = None,
     offsetDivs: int = 0,
 ) -> None:
     if shiftAction not in _VALID_OCTAVE_ACTIONS:
         raise ValueError(f"Invalid octave-shift action {shiftAction!r}")
     resolvedPlace, resolvedNum = _resolveOctavePlacementAndNumber(
-        measureEl, shiftAction, staffNum, number, placement, shiftType, openOctaveByStaff=openOctaveByStaff
+        measureEl, shiftAction, staffNum, openOctaveByStaff=openOctaveByStaff
     )
     direction = ET.SubElement(measureEl, "direction", placement=resolvedPlace)
     dt = ET.SubElement(direction, "direction-type")
@@ -412,7 +396,6 @@ def _appendPitchOrRest(
     measureRest: bool,
     keyFifths: int,
     keyMode: str,
-    melodicDir: int,
     spelledPitch: tuple[str, int, int] | None = None,
 ) -> tuple[str, int, int] | None:
     if midiPitch is None:
@@ -424,9 +407,7 @@ def _appendPitchOrRest(
     if spelledPitch is not None:
         step, alter, octave = spelledPitch
     else:
-        step, alter, octave = midiToStepAlterOctave(
-            midiPitch, keyFifths=keyFifths, keyMode=keyMode, melodicDir=melodicDir
-        )
+        step, alter, octave = midiToStepAlterOctave(midiPitch, keyFifths=keyFifths, keyMode=keyMode)
     pitchEl = ET.SubElement(noteEl, "pitch")
     ET.SubElement(pitchEl, "step").text = step
     if alter != 0:
@@ -619,23 +600,6 @@ def _buildNoteAttributes(
     return noteAttrs
 
 
-def _validateNoteTiming(divs: int, voice: int, tupletActual: int, tupletNormal: int) -> None:
-    if int(voice) <= 0 or int(tupletActual) <= 0 or int(tupletNormal) <= 0 or int(divs) <= 0:
-        raise ValueError(
-            f"Invalid note timing params: divs={divs}, voice={voice}, tuplet={tupletActual}:{tupletNormal}"
-        )
-
-
-def _appendDurationAndTies(noteEl: ET.Element, divs: int, isPitched: bool, tieStart: bool, tieStop: bool) -> None:
-    ET.SubElement(noteEl, "duration").text = str(divs)
-    if not isPitched:
-        return
-    if tieStop:
-        ET.SubElement(noteEl, "tie", type="stop")
-    if tieStart:
-        ET.SubElement(noteEl, "tie", type="start")
-
-
 def _appendNoteElement(
     measureEl: ET.Element,
     midiPitch: int | None,
@@ -662,7 +626,6 @@ def _appendNoteElement(
     keyFifths: int = 0,
     keyMode: str = "major",
     playbackDynamicsPct: float | None = None,
-    melodicDir: int = 0,
     scoreKeyFifths: int | None = None,
     accidentalState: dict[tuple[int | None, str, int], int] | None = None,
     tupletPlacement: str | None = None,
@@ -673,16 +636,24 @@ def _appendNoteElement(
     spelledPitch: tuple[str, int, int] | None = None,
 ) -> None:
     isPitched = midiPitch is not None
-    _validateNoteTiming(divs, voice, tupletActual, tupletNormal)
+    if int(voice) <= 0 or int(tupletActual) <= 0 or int(tupletNormal) <= 0 or int(divs) <= 0:
+        raise ValueError(
+            f"Invalid note timing params: divs={divs}, voice={voice}, tuplet={tupletActual}:{tupletNormal}"
+        )
 
     noteAttrs = _buildNoteAttributes(isPitched, tieStop, playbackDynamicsPct, hideRest=hideRest)
     noteEl = ET.SubElement(measureEl, "note", **noteAttrs)
     if chord:
         ET.SubElement(noteEl, "chord")
     pitchInfo = _appendPitchOrRest(
-        noteEl, midiPitch, measureRest, keyFifths, keyMode, melodicDir, spelledPitch=spelledPitch
+        noteEl, midiPitch, measureRest, keyFifths, keyMode, spelledPitch=spelledPitch
     )
-    _appendDurationAndTies(noteEl, divs, isPitched, tieStart, tieStop)
+    ET.SubElement(noteEl, "duration").text = str(divs)
+    if isPitched:
+        if tieStop:
+            ET.SubElement(noteEl, "tie", type="stop")
+        if tieStart:
+            ET.SubElement(noteEl, "tie", type="start")
     ET.SubElement(noteEl, "voice").text = str(voice)
 
     emitTimeMod, effTupletMark = _resolveTupletEmission(

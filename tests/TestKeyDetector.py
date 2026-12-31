@@ -245,11 +245,6 @@ def test_fx52_build_bar_chroma_guards_n0_overflow_red_notes_and_no_last_bar_corr
         f"Future bars 5..8 corrupted final bar 4 chroma: F#={barChroma[3, 6]}, C={barChroma[3, 0]}"
     )
 
-    # 3) No lazy `import math` inside _buildBarChromaAndBass source
-    import inspect
-    src = inspect.getsource(_buildBarChromaAndBass)
-    assert "import math" not in src
-
 
 def test_key_modulation_tcn_invariants_fail_loud_and_wiring(tmp_path) -> None:
     """Key/Mod TCN feature shapes, fail-loud corruption, speed, and KeyDetector wiring."""
@@ -282,7 +277,8 @@ def test_key_modulation_tcn_invariants_fail_loud_and_wiring(tmp_path) -> None:
 
     with pytest.raises(ValueError):
         extractBarKeyFeatures(np.zeros((4, 10)), np.zeros((4, 10)))
-    assert loadNeuralKeyPrior(tmp_path / "missing.safetensors") is None
+    with pytest.raises(FileNotFoundError):
+        loadNeuralKeyPrior(tmp_path / "missing.safetensors")
 
     hid = 8
     synKeyPath = tmp_path / "syn_key.safetensors"
@@ -315,15 +311,15 @@ def test_key_modulation_tcn_invariants_fail_loud_and_wiring(tmp_path) -> None:
     with pytest.raises(ValueError):
         loadNeuralKeyPrior(corrupt)
 
-    if DEFAULT_KEY_PRIOR_MODEL_PATH.is_file():
-        w = loadNeuralKeyPrior(DEFAULT_KEY_PRIOR_MODEL_PATH)
-        assert w is not None and len(w.blocks) == len(KEY_PRIOR_DILATIONS)
-        t0 = time.perf_counter()
-        pred = predictBarKeyPosteriors(cMat, bMat, weights=w)
-        assert pred is not None and (time.perf_counter() - t0) * 1000.0 < 20.0
-        kProbs, mProbs, _, _ = pred
-        assert kProbs.shape == (16, KEY_PRIOR_NUM_STATES) and mProbs.shape == (16,)
-        assert np.allclose(np.sum(kProbs, axis=1), 1.0, atol=1e-4)
+    assert DEFAULT_KEY_PRIOR_MODEL_PATH.is_file(), f"Missing trained KeyPrior weights at {DEFAULT_KEY_PRIOR_MODEL_PATH}"
+    w = loadNeuralKeyPrior(DEFAULT_KEY_PRIOR_MODEL_PATH)
+    assert w is not None and len(w.blocks) == len(KEY_PRIOR_DILATIONS)
+    t0 = time.perf_counter()
+    pred = predictBarKeyPosteriors(cMat, bMat, weights=w)
+    assert pred is not None and (time.perf_counter() - t0) * 1000.0 < 20.0
+    kProbs, mProbs, _, _ = pred
+    assert kProbs.shape == (16, KEY_PRIOR_NUM_STATES) and mProbs.shape == (16,)
+    assert np.allclose(np.sum(kProbs, axis=1), 1.0, atol=1e-4)
 
     amNotes = [
         NoteEvent(instrumentId="piano_lh" if p < 55 else "piano_rh", midiPitch=p, onsetSec=b * 0.5, offsetSec=b * 0.5 + 0.45, velocity=80)

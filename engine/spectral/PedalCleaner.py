@@ -201,9 +201,11 @@ def _trimHallOverhangSpan(
     hallRt60Sec: float,
     monoPrecomputed: np.ndarray | None = None,
 ) -> float:
-    """Smooth continuous RT60 overhang trim (no cliff at 1.0s) & local-RMS tail check safe on stereo/NaN."""
+    """Smooth continuous RT60 overhang trim (no cliff at 1.0s) & local-RMS tail check."""
     rt60 = float(hallRt60Sec)
-    if not math.isfinite(rt60) or rt60 <= 0.50 or (e0 - s0) <= 0.35:
+    if not math.isfinite(rt60) or rt60 < 0.0:
+        raise ValueError(f"hallRt60Sec must be finite and >= 0, got {hallRt60Sec!r}")
+    if rt60 <= 0.50 or (e0 - s0) <= 0.35:
         return e0
     overhang = min(0.18, 0.08 * rt60) * min(1.0, (rt60 - 0.50) / 0.50)
     eEff = max(s0 + 0.16, e0 - overhang)
@@ -221,13 +223,8 @@ def _trimHallOverhangSpan(
     return eEff
 
 
-def _isPianoNote(n: NoteEvent) -> bool:
-    low = n.instrumentId.lower()
-    return "piano" in low or "keyboard" in low
-
-
 def _unaCordaSpanVelocities(sF: float, eF: float, notes: list[NoteEvent]) -> list[float]:
-    pianoOnly = [n for n in notes if _isPianoNote(n)]
+    pianoOnly = [n for n in notes if ("piano" in n.instrumentId.lower() or "keyboard" in n.instrumentId.lower())]
     pool = pianoOnly if pianoOnly else notes
     return [
         float(n.rawVelocity if n.rawVelocity is not None else n.velocity)

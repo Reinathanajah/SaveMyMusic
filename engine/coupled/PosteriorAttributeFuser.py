@@ -4,7 +4,6 @@ import bisect
 import heapq
 import math
 from collections import defaultdict
-from dataclasses import dataclass
 
 import numpy as np
 
@@ -16,16 +15,6 @@ from engine.spectral.HotSpectralDB import HotSpectralDB, MIDI_MAX_88, MIDI_MIN_8
 _MIN_NOTE_DUR_SEC = 0.020
 _MAX_ONSET_SHIFT_SEC = 0.011
 _POSTERIOR_MATCH_TOL_SEC = 0.055
-
-
-@dataclass(frozen=True)
-class T5FusionReport:
-    notesProcessed: int = 0
-    onsetsRefined: int = 0
-    meanAbsOnsetShiftMs: float = 0.0
-    dualOffsetsSplit: int = 0
-    hallTailsTrimmed: int = 0
-    acousticOffsetsSec: tuple[float, ...] = ()
 
 
 def indexPosteriorsByPitch(posteriors: list[NotePosteriorRecord]) -> dict[int, tuple[list[float], list[NotePosteriorRecord]]]:
@@ -97,7 +86,7 @@ def refineOnsetA9A3(
     if posterior is None or not (MIDI_MIN_88 <= midiPitch <= MIDI_MAX_88):
         return onsetSec
     if not (math.isfinite(float(posterior.hBound)) and math.isfinite(float(posterior.pOnset))):
-        return onsetSec
+        raise ValueError(f"Non-finite posterior hBound/pOnset: ({posterior.hBound}, {posterior.pOnset})")
     uncertainty = max(float(np.clip((posterior.hBound - 0.35) / 1.15, 0.0, 1.0)), float(np.clip((0.90 - posterior.pOnset) / 0.40, 0.0, 1.0)))
     if uncertainty <= 0.05:
         return onsetSec
@@ -164,7 +153,7 @@ def computeDualOffsetsA7(
     pedEnd = next((e0 for s0, e0 in spans if s0 <= notatedOff + tol and notatedOff < e0), None)
     in88 = MIDI_MIN_88 <= int(midiPitch) <= MIDI_MAX_88
     microSec = float(hotDb.microFrameDurationSec)
-    globalNoiseFloor = max(0.0, 0.005 * float(getattr(hotDb, "_globalH1P95", 0.0)))
+    globalNoiseFloor = max(0.0, 0.005 * float(hotDb._globalH1P95))
     magRow = hotDb.pitchMagH1[int(midiPitch) - MIDI_MIN_88] if in88 else None
 
     if in88 and pedEnd is None and magRow is not None:
@@ -217,9 +206,9 @@ def fuseVelocityA9A20(
 
 def applyT5OnsetAndDualOffsetFusion(
     graph: CandidateNoteGraph, hotDb: HotSpectralDB | None, stateTensor: StateTensor | None, hallRt60Sec: float = 0.0,
-) -> tuple[CandidateNoteGraph, T5FusionReport]:
+) -> CandidateNoteGraph:
     if not graph.notes or hotDb is None or stateTensor is None or not stateTensor.posteriors:
-        return graph, T5FusionReport(notesProcessed=len(graph.notes))
+        return graph
 
     origPosteriors = list(stateTensor.posteriors)
     buckets: dict[int, list[tuple[int, NotePosteriorRecord]]] = defaultdict(list)
@@ -231,7 +220,7 @@ def applyT5OnsetAndDualOffsetFusion(
         sortedPairs = sorted(pairs, key=lambda x: (x[1].onsetSec, x[0]))
         indexed[p] = ([item[1].onsetSec for item in sortedPairs], sortedPairs)
     usedIds: set[int] = set()
-    archetype = str(getattr(stateTensor, "primaryArchetype", "hammered_plucked_poly") or "hammered_plucked_poly")
+    archetype = stateTensor.primaryArchetype or "hammered_plucked_poly"
 
     entries: list[tuple[NoteEvent, int | None, NotePosteriorRecord | None, float, float]] = []
     for n in graph.notes:
@@ -274,30 +263,21 @@ def applyT5OnsetAndDualOffsetFusion(
         heapq.heappush(heap, (max(newOn + _MIN_NOTE_DUR_SEC, float(n.offsetSec)), idx, p))
 
     sustainSpans = _mergeSustainSpans([(float(p.startSec), float(p.endSec)) for p in graph.pedals if p.pedalType == "sustain"])
-    s0Temp = float(getattr(stateTensor, "s0Temperature", 1.0))
-    s0Bias = float(getattr(stateTensor, "s0Bias", 0.0))
+    s0Temp = float(stateTensor.s0Temperature)
+    s0Bias = float(stateTensor.s0Bias)
     pairsOut: list[tuple[NoteEvent, float]] = []
     fusedRawByIdx: dict[int, NotePosteriorRecord] = {}
-    onsetsRefined = 0
-    dualSplit = 0
-    hallTrimmedCnt = 0
-    totalShiftMs = 0.0
 
-    for idxE, (n, recIdx, rec, newOn, shiftMs) in enumerate(entries):
+    for idxE, (n, recIdx, rec, newOn, _) in enumerate(entries):
         pList = onsetsByKey[(n.instrumentId, n.midiPitch)]
         nxtIdx = bisect.bisect_right(pList, newOn + 1e-4)
         nxtOn = pList[nxtIdx] if nxtIdx < len(pList) else None
         baseOff = float(n.offsetSec) if float(n.offsetSec) > newOn + 1e-4 else (newOn + _MIN_NOTE_DUR_SEC)
-        notatedOff, acousticOff, trimmed = computeDualOffsetsA7(
+        notatedOff, acousticOff, _ = computeDualOffsetsA7(
             n.midiPitch, newOn, baseOff, sustainSpans, nxtOn, hotDb, float(hallRt60Sec), activePitches=activeSets[idxE], alreadyMerged=True,
         )
         rawDur = n.rawDurationSec if n.rawDurationSec is not None else max(1e-6, round(notatedOff - newOn, 6))
         updNote = n.model_copy(update={"onsetSec": newOn, "offsetSec": notatedOff, "rawDurationSec": rawDur})
-        if shiftMs >= 0.05:
-            onsetsRefined += 1
-            totalShiftMs += shiftMs
-        dualSplit += int(acousticOff > notatedOff + 0.015)
-        hallTrimmedCnt += int(trimmed)
         pairsOut.append((updNote, acousticOff))
         if recIdx is not None and rec is not None:
             s0Cal = normalizeCalibratedS0(rec.s0Nat, s0Temperature=s0Temp, s0Bias=s0Bias)
@@ -311,14 +291,5 @@ def applyT5OnsetAndDualOffsetFusion(
     updatedNotes = [pair[0] for pair in pairsOut]
     acousticOffsets = tuple(pair[1] for pair in pairsOut)
     stateTensor.posteriors = sorted((fusedRawByIdx.get(idx, r) for idx, r in enumerate(origPosteriors)), key=lambda r: (r.onsetSec, r.midiPitch, r.offsetSec))
-    report = T5FusionReport(
-        notesProcessed=len(updatedNotes), onsetsRefined=onsetsRefined,
-        meanAbsOnsetShiftMs=round(totalShiftMs / max(1, onsetsRefined), 2) if onsetsRefined else 0.0,
-        dualOffsetsSplit=dualSplit, hallTailsTrimmed=hallTrimmedCnt, acousticOffsetsSec=acousticOffsets,
-    )
-    stateTensor.t5Fusion = T5FusionSummary(
-        applied=True, soloPianoMode=True, notesProcessed=report.notesProcessed, onsetsRefined=report.onsetsRefined,
-        meanAbsOnsetShiftMs=report.meanAbsOnsetShiftMs, dualOffsetsSplit=report.dualOffsetsSplit,
-        hallTailsTrimmed=report.hallTailsTrimmed, acousticOffsetsSec=acousticOffsets,
-    )
-    return graph.model_copy(update={"notes": updatedNotes}), report
+    stateTensor.t5Fusion = T5FusionSummary(acousticOffsetsSec=acousticOffsets)
+    return graph.model_copy(update={"notes": updatedNotes})

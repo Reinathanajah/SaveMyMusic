@@ -12,26 +12,25 @@ from engine.export.DurationDecomposer import (
 
 
 def _makePlanFromChunks(startDiv: int, chunks: list[tuple]) -> list[tuple]:
-    """Build a MeasureXMLEmitter-compatible 11-element plan list from duration chunks."""
+    """Build a MeasureXMLEmitter-compatible 10-element plan list from duration chunks."""
     plan: list[tuple] = []
     cur = startDiv
     for cDivs, cType, cDots, isTrip, tNorm in chunks:
-        plan.append((False, cur, cDivs, cType, cDots, isTrip, tNorm, None, [], [], []))
+        plan.append((False, cur, cDivs, cType, cDots, isTrip, tNorm, None, [], []))
         cur += cDivs
     return plan
 
 
 def test_fx163_1_exact_duration_conservation_and_rest_32nd_tail() -> None:
     """[FX163.1] Exhaustive sum(cDivs) == dur for ALL dur in 1..144 & start in 0..95, plus clean 12+3 rest."""
-    # Direct _decomposeDuration conservation for all dur in 1..144 (both notes & rests, incl. rem in {1, 2, 5})
+    # Direct _decomposeDuration conservation for all dur in 1..144 (incl. rem in {1, 2, 5})
     for dur in range(1, 145):
-        for isRest in (False, True):
-            for tBase in (None, "16th", "eighth"):
-                chunks = _decomposeDuration(dur, isRest=isRest, tripletBase=tBase)
-                assert sum(c[0] for c in chunks) == dur, (
-                    f"_decomposeDuration({dur}, isRest={isRest}, tBase={tBase}) violated conservation: {chunks}"
-                )
-                assert all(c[0] > 0 for c in chunks)
+        for tBase in (None, "16th", "eighth"):
+            chunks = _decomposeDuration(dur, tripletBase=tBase)
+            assert sum(c[0] for c in chunks) == dur, (
+                f"_decomposeDuration({dur}, tBase={tBase}) violated conservation: {chunks}"
+            )
+            assert all(c[0] > 0 for c in chunks)
 
     # Exhaustive _decomposeWithMidpoint conservation across 4/4 (all start in 0..95, dur in 1..96-start)
     for start in range(0, 96):
@@ -42,8 +41,8 @@ def test_fx163_1_exact_duration_conservation_and_rest_32nd_tail() -> None:
                     f"_decomposeWithMidpoint(start={start}, dur={dur}, isRest={isRest}) leaked {sum(c[0] for c in chunks)} != {dur}: {chunks}"
                 )
 
-    # Rest of 15 divs (12+3) must NOT be corrupted into 9+6 (dotted-16th + 16th breaking sub-beat metric!)
-    rest15 = _decomposeDuration(15, isRest=True)
+    # 15 divs decomposes as 12+3 (never 9+6 breaking sub-beat metric!)
+    rest15 = _decomposeDuration(15)
     assert [c[0] for c in rest15] == [12, 3], f"Rest 15 divs corrupted metric into {rest15}"
 
 
@@ -76,7 +75,7 @@ def test_fx163_2_zero_orphan_tuplets_non_44_midpoints_and_no_shattering() -> Non
         f"6/8 Beat 2 triplet shattered: c0={c0}, c1={c1}, c2={c2}"
     )
     plan68 = _makePlanFromChunks(36, c0 + c1 + c2)
-    marks68, norms68, ratios68 = _computeTupletMarks(plan68)
+    marks68, norms68, ratios68 = _computeTupletMarks(plan68, timeSigNum=6, timeSigDen=8)
     assert marks68 == ["start", None, "stop"], f"6/8 Beat 2 triplet marks wrong: {marks68}"
     assert norms68 == ["eighth", "eighth", "eighth"] and ratios68 == [(3, 2), (3, 2), (3, 2)]
 
@@ -140,7 +139,7 @@ def test_rf2b4_35_offbeat_44_never_merges_cross_beat_24div_tuplet_and_keeps_68_b
     )
     assert normsA == ["16th"] * 6 and ratiosA == [(3, 2)] * 6
 
-    # Same check with legacy 1-arg call (used by MeasureXMLEmitter)
+    # Default 4/4 call matches explicit timeSigNum=4, timeSigDen=4
     planA1 = _makePlanFromChunks(12, chunksA)
     marksA1, _, ratiosA1 = _computeTupletMarks(planA1)
     assert marksA1 == ["start", None, "stop", "start", None, "stop"] and ratiosA1 == [(3, 2)] * 6

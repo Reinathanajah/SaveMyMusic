@@ -360,8 +360,6 @@ def test_ghp30_transkun_c1_soft_knee_quiet_boost_and_hiss_floor(monkeypatch: pyt
 
 def test_b5b_01_down_conv_skip_meta_and_device_key_norm(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """[T5a / B5B-01] _instantiateTranskunFromMeta loads downConvSkip (8,4) adapter, rejects legacy PixelUnshuffle, normalizes cuda->cuda:0."""
-    import torch.nn as nn
-
     assert hasattr(npMod, "_instantiateTranskunFromMeta"), "Missing extracted _instantiateTranskunFromMeta helper"
 
     class _FakeBackbone(nn.Module):
@@ -416,9 +414,6 @@ def test_b5b_01_down_conv_skip_meta_and_device_key_norm(monkeypatch: pytest.Monk
     torch.save({"backbone.upConv1dPixelShuffle.weight": torch.zeros((4, 4, 1))}, legacyAdapter)
     with pytest.raises(ValueError, match="upConv1dPixelShuffle"):
         npMod._instantiateTranskunFromMeta(fakeConf, fakeWeight, legacyAdapter, "cpu")
-
-
-
 
 
 @pytest.mark.live_weights

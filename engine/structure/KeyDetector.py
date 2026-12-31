@@ -322,12 +322,6 @@ def _computeBarKeyEmissions(
     return em
 
 
-def _neuralPosteriorConfidence(probs: np.ndarray) -> float:
-    safe = np.maximum(probs, 1e-12)
-    normH = float(-np.sum(safe * np.log(safe))) / math.log(24.0)
-    return float(np.clip(1.0 - normH, 0.0, 1.0))
-
-
 def _viterbiDecodeBarKeys(
     barChroma: np.ndarray,
     barBass: np.ndarray,
@@ -353,7 +347,11 @@ def _viterbiDecodeBarKeys(
         em = _computeBarKeyEmissions(
             barChroma, barBass, mI, nBars, states, templates, globalIdx, globalKeyPrior
         )
-        barConf = _neuralPosteriorConfidence(kProbs[mI]) if kProbs is not None else 0.0
+        barConf = 0.0
+        if kProbs is not None:
+            safeProbs = np.maximum(kProbs[mI], 1e-12)
+            normH = float(-np.sum(safeProbs * np.log(safeProbs))) / math.log(24.0)
+            barConf = float(np.clip(1.0 - normH, 0.0, 1.0))
         if kProbs is not None and locLam > 0.0 and float(np.sum(barChroma[mI])) > 1e-9:
             em = em + (locLam * barConf) * np.clip(np.log(np.maximum(kProbs[mI], 1e-3) * 24.0), -1.2, 2.4)
         if mI == 0:

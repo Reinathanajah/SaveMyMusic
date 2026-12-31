@@ -1,7 +1,6 @@
 """Contract tests for lean `engine.CLI` (`recover`, `calibrate`, `train-prior`, `verify`)."""
 from __future__ import annotations
 
-import ast
 import json
 import subprocess
 import sys
@@ -66,20 +65,10 @@ def test_cli_verify_and_error_handling(
     assert rcOk == 0 and json.loads(capsys.readouterr().out)["status"] == "ok"
 
 
-def test_cli_help_lazy_import_codecs_and_complexity() -> None:
+def test_cli_help_lazy_import_and_codecs() -> None:
     with pytest.raises(SystemExit) as exc:
         cli_mod.main(["--help"])
     assert exc.value.code == 0
-
-    src = Path(cli_mod.__file__).read_text(encoding="utf-8")
-    tree = ast.parse(src)
-    mainNode = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "main")
-    mainCc = 1 + sum(
-        isinstance(c, (ast.If, ast.For, ast.While, ast.ExceptHandler, ast.With, ast.Assert, ast.IfExp))
-        or (isinstance(c, ast.BoolOp) and len(c.values) - 1 > 0)
-        for c in ast.walk(mainNode)
-    )
-    assert mainCc <= 12
 
     probe = (
         "import sys, json, engine.CLI; engine.CLI.buildParser(); "

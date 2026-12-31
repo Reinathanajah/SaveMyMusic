@@ -9,7 +9,6 @@ from engine.conductor.VoiceSlotCleaner import (
     _computeChordRawDurDivs,
     _computeRawDurationCapDivs,
     _fillPedaledMetricDuration,
-    _isStaccatoFillBlocked,
     _pedCoversSlot,
     _pedaledFillAvailDivs,
     _roundIsolatedDuration,
@@ -104,7 +103,6 @@ def test_fx113_2_close_slow_unpedaled_15x_bypass_staccato_and_short_pedal() -> N
         instrumentId="piano_lh", midiPitch=48, onsetSec=0.0, offsetSec=0.08,
         rawDurationSec=0.08, velocity=82, articulation="staccato",
     )
-    assert _isStaccatoFillBlocked([nStac]) is True
     assert _fillPedaledMetricDuration(0, 48, 96, 94, 0.5, 0.08, [nStac]) is None
     slotsStac = _cleanSingleChordSlot(
         sDiv=0, eDiv=48, gName="1/16", notesU=[nStac], nxtS=48,
@@ -280,7 +278,7 @@ def test_fx114_3_preserve_red_note_no_inplace_mutation_and_guards() -> None:
 
     for instId in ("piano_lh", "piano", "organ_lh"):
         nSt = NoteEvent(instrumentId=instId, midiPitch=48, onsetSec=0.0, offsetSec=0.08, articulation="staccato")
-        assert _isStaccatoFillBlocked([nSt]) is True
+        assert _fillPedaledMetricDuration(0, 48, 96, 94, 0.5, 0.08, [nSt]) is None
 
 
 def test_rf2b3_30_odd_eighth_meter_barline_not_leaked_by_triplet_grid() -> None:

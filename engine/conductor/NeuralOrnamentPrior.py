@@ -25,7 +25,6 @@ from engine.spectral.DilatedTcn import (
 DEFAULT_ORNAMENT_PRIOR_MODEL_PATH: Path = DATA_DIR / "models" / "edge_heads" / "ornament_cadenza_tcn_v1.npz"
 ORNAMENT_PRIOR_FEATURE_DIM: int = 20
 ORNAMENT_PRIOR_DILATIONS: tuple[int, ...] = (1, 2, 4, 8, 16, 32)
-ORNAMENT_PRIOR_CLASSES: tuple[str, ...] = ("normal", "acciaccatura", "arp_roll", "free_cadenza")
 _ORNAMENT_NUM_CLASSES: int = 4
 _DEFAULT_ORNAMENT_LOG_PRIORS: tuple[float, ...] = (
     math.log(0.990), math.log(0.004), math.log(0.002), math.log(0.004),
@@ -50,38 +49,45 @@ def _stageBasicArrays(
     notes: Sequence[NoteEvent], stages: Sequence[Sequence[int]],
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     n = len(stages)
-    onL = [0.0] * n
-    pMinL = [0.0] * n
-    pMaxL = [0.0] * n
-    vMaxL = [0.0] * n
-    cL = [1.0] * n
-    sP: list[tuple[int, ...]] = []
+    onsets = [0.0] * n
+    minPitches = [0.0] * n
+    maxPitches = [0.0] * n
+    maxVels = [0.0] * n
+    cardinalities = [1.0] * n
+    stagePitches: list[tuple[int, ...]] = []
     for k, st in enumerate(stages):
         if len(st) == 1:
             nd = notes[st[0]]
             p0 = int(nd.midiPitch)
-            onL[k] = float(nd.onsetSec)
-            pMinL[k] = float(p0)
-            pMaxL[k] = float(p0)
-            vMaxL[k] = float(nd.velocity)
-            sP.append((p0,))
+            onsets[k] = float(nd.onsetSec)
+            minPitches[k] = float(p0)
+            maxPitches[k] = float(p0)
+            maxVels[k] = float(nd.velocity)
+            stagePitches.append((p0,))
         else:
             ps = tuple(int(notes[i].midiPitch) for i in st)
-            sP.append(ps)
-            onL[k] = min(float(notes[i].onsetSec) for i in st)
-            pMinL[k] = float(min(ps))
-            pMaxL[k] = float(max(ps))
-            vMaxL[k] = float(max(int(notes[i].velocity) for i in st))
-            cL[k] = float(len(st))
-    minStepL = [24.0] * n
+            stagePitches.append(ps)
+            onsets[k] = min(float(notes[i].onsetSec) for i in st)
+            minPitches[k] = float(min(ps))
+            maxPitches[k] = float(max(ps))
+            maxVels[k] = float(max(int(notes[i].velocity) for i in st))
+            cardinalities[k] = float(len(st))
+    minSteps = [24.0] * n
     for k in range(n - 1):
-        pa = sP[k]
-        pb = sP[k + 1]
+        pa = stagePitches[k]
+        pb = stagePitches[k + 1]
         if len(pa) == 1 and len(pb) == 1:
-            minStepL[k] = float(abs(pa[0] - pb[0]))
+            minSteps[k] = float(abs(pa[0] - pb[0]))
         else:
-            minStepL[k] = float(min(abs(a - b) for a in pa for b in pb))
-    return tuple(np.asarray(x, dtype=np.float64) for x in (onL, pMinL, pMaxL, vMaxL, cL, minStepL))  # type: ignore[return-value]
+            minSteps[k] = float(min(abs(a - b) for a in pa for b in pb))
+    return (
+        np.asarray(onsets, dtype=np.float64),
+        np.asarray(minPitches, dtype=np.float64),
+        np.asarray(maxPitches, dtype=np.float64),
+        np.asarray(maxVels, dtype=np.float64),
+        np.asarray(cardinalities, dtype=np.float64),
+        np.asarray(minSteps, dtype=np.float64),
+    )
 
 
 def _localSpbVector(onsets: np.ndarray, beatTimesSec: Sequence[float], fallbackSpb: float) -> np.ndarray:
@@ -191,10 +197,12 @@ def extractOrnamentStageFeatures(
 
 
 def loadNeuralOrnamentPrior(modelPath: Path | None = None) -> DilatedTcnOrnamentWeights | None:
-    """Load cached folded-BN Ornament & Cadenza TCN `.npz` weights; return None if absent."""
-    if modelPath is None or not Path(modelPath).is_file():
+    """Load cached folded-BN Ornament & Cadenza TCN `.npz` weights; None disables, missing path fails loud."""
+    if modelPath is None:
         return None
     path = Path(modelPath)
+    if not path.is_file():
+        raise FileNotFoundError(f"OrnamentTCN weights not found: {path}")
     cacheKey = cacheKeyForPath(path)
     if cacheKey in _ORNAMENT_WEIGHT_CACHE:
         return _ORNAMENT_WEIGHT_CACHE[cacheKey]
@@ -211,8 +219,9 @@ def loadNeuralOrnamentPrior(modelPath: Path | None = None) -> DilatedTcnOrnament
     logPriors: tuple[float, ...] | None = None
     if lpRaw:
         vals = [float(t.strip()) for t in lpRaw.split(",") if t.strip()]
-        if len(vals) == _ORNAMENT_NUM_CLASSES and all(math.isfinite(v) for v in vals):
-            logPriors = tuple(vals)
+        if len(vals) != _ORNAMENT_NUM_CLASSES or not all(math.isfinite(v) for v in vals):
+            raise ValueError(f"Invalid OrnamentTCN metadata 'log_class_priors': {lpRaw!r}")
+        logPriors = tuple(vals)
     loaded = DilatedTcnOrnamentWeights(
         np.ascontiguousarray(stemW.T), np.ascontiguousarray(stemB), loadTcnBlocks(tensors, dilations),
         np.ascontiguousarray(headW.T), np.ascontiguousarray(headB), temp, logPriors,
@@ -246,11 +255,18 @@ def ornamentStageUnaryBias(
     probs: np.ndarray | None, stageIdx: int, classIdx: int, *, logClassPriors: Sequence[float] | None = None,
 ) -> float:
     """Bounded pure Bayes-factor unary adjustment in `[-0.35, +0.35]`."""
-    if probs is None or stageIdx < 0 or stageIdx >= int(probs.shape[0]):
+    if probs is None:
         return 0.0
+    if not (0 <= stageIdx < int(probs.shape[0])):
+        raise ValueError(f"stageIdx {stageIdx} out of bounds for probs shape {probs.shape}")
+    if logClassPriors is None:
+        priors: Sequence[float] = _DEFAULT_ORNAMENT_LOG_PRIORS
+    elif len(logClassPriors) == _ORNAMENT_NUM_CLASSES:
+        priors = logClassPriors
+    else:
+        raise ValueError(f"Expected {_ORNAMENT_NUM_CLASSES} logClassPriors, got {len(logClassPriors)}")
     pCls = float(np.clip(probs[stageIdx, classIdx], 1e-6, 1.0 - 1e-6))
     pNorm = float(np.clip(probs[stageIdx, 0], 1e-6, 1.0 - 1e-6))
-    priors = logClassPriors if (logClassPriors is not None and len(logClassPriors) == _ORNAMENT_NUM_CLASSES) else _DEFAULT_ORNAMENT_LOG_PRIORS
     bfLlr = calibrateLogitToLlr(math.log(pCls), math.log(pNorm), 1.0, float(priors[classIdx]), float(priors[0]))
     return float(np.clip(0.12 * bfLlr, -0.35, 0.35))
 

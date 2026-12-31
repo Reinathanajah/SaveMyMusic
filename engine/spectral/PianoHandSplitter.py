@@ -152,10 +152,6 @@ def _isOppositeStreamCloser(p: int, ownPrev: float, otherPrev: float, otherStrea
     return dOther <= 5.0 and abs(float(p) - ownPrev) >= dOther + 6.0
 
 
-def _isSingleHandBassOctave(allP: list[int], isFastParallelOctave: bool) -> bool:
-    return len(allP) == 2 and (not isFastParallelOctave) and max(allP) <= 60 and (max(allP) - min(allP)) == 12
-
-
 def _fastLhStreamAbsorptionPenalty(
     lhPitches: list[int],
     rhPitches: list[int],
@@ -234,8 +230,14 @@ def _streamContinuityCost(
         pen += _fastLhStreamAbsorptionPenalty(lhPitches, rhPitches, prevRh, True)
         return pen
     if rhStreaming and lhStreaming and m >= 2:
+        isSingleHandBassOctave = (
+            len(allP) == 2
+            and not isFastParallelOctave
+            and max(allP) <= 60
+            and (max(allP) - min(allP)) == 12
+        )
         if (
-            _isSingleHandBassOctave(allP, isFastParallelOctave)
+            isSingleHandBassOctave
             or _isCompactSingleHandUnderDistantOpp(allP, prevLh, prevRh, isFastParallelOctave)
             or _isCompactSingleHandDyad(allP, prevLh, prevRh, isFastParallelOctave)
         ):
@@ -565,16 +567,14 @@ def _streamFlags(
     return lhStreaming, rhStreaming, lhDomFast, rhDomFast
 
 
-def _activeHeldBounds(held: _HeldNotes | tuple[int, int, float] | None, tNow: float) -> tuple[int, int] | None:
+def _activeHeldBounds(held: _HeldNotes | None, tNow: float) -> tuple[int, int] | None:
     if not held:
         return None
-    if len(held) == 3 and isinstance(held[0], int) and isinstance(held[1], int) and isinstance(held[2], (int, float)):
-        return (int(held[0]), int(held[1])) if float(held[2]) > tNow + 0.03 else None
-    active = [p for p, off in held if off > tNow + 0.03]  # type: ignore[misc]
+    active = [p for p, off in held if off > tNow + 0.03]
     return (min(active), max(active)) if active else None
 
 
-def _heldSpanConflict(handPitches: list[int], held: _HeldNotes | tuple[int, int, float] | None, tNow: float) -> float:
+def _heldSpanConflict(handPitches: list[int], held: _HeldNotes | None, tNow: float) -> float:
     """Biomechanical held-finger stretch cost (smooth tension 7..12st, hard veto > 12st)."""
     if not handPitches:
         return 0.0
@@ -652,10 +652,6 @@ def _heldAndReleaseCost(
     return lhPen + rhPen + relPen, lhCross, rhCross
 
 
-def _shouldWaiveRhDom(waiveRhDomLhEntry: bool, rhDomFast: bool, m: int, k: int, pRh: float, p0: int) -> bool:
-    return waiveRhDomLhEntry and rhDomFast and m == 1 and k == 1 and (pRh - float(p0)) >= 8.0
-
-
 def _expandBeam(
     prevBeam: list[BeamState],
     pitches: list[int],
@@ -685,7 +681,8 @@ def _expandBeam(
             heldPen, lhCross, rhCross = _heldAndReleaseCost(
                 lhP, rhP, offs[:k], offs[k:], hLh, hRh, tNow, isPedaled, lhStreaming=lhStreaming
             )
-            effRhDom = False if _shouldWaiveRhDom(waiveRhDomLhEntry, rhDomFast, m, k, pRh, pitches[0]) else rhDomFast
+            waiveRh = waiveRhDomLhEntry and rhDomFast and m == 1 and k == 1 and (pRh - float(pitches[0])) >= 8.0
+            effRhDom = False if waiveRh else rhDomFast
             neuralStep = float(neuralCosts[k]) if neuralCosts is not None else 0.0
             partCost = _handPartitionCost(
                 lhP,

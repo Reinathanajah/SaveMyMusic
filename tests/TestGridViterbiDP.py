@@ -311,18 +311,6 @@ def test_fx112_3_divisions_per_quarter_support() -> None:
     with pytest.raises(ValueError):
         _snapDivToOwnBeatGrid(12, ["1/16"], divisionsPerQuarter=0)
 
-    notes = [
-        NoteEvent(instrumentId="piano_rh", midiPitch=60 + k, onsetSec=k * 0.125, offsetSec=k * 0.125 + 0.10)
-        for k in range(4)
-    ]
-    grids = selectOptimalBeatGridsDp(
-        notes, tempoBpm=120.0, totalBeats=2, beatTimesSec=[0.0, 0.5, 1.0],
-        divisionsPerQuarter=48,
-    )
-    assert grids == ["1/16", "1/16"]
-    with pytest.raises(ValueError, match="divisionsPerQuarter"):
-        selectOptimalBeatGridsDp(notes, tempoBpm=120.0, totalBeats=2, divisionsPerQuarter=0)
-
 
 def test_rf2b3_27_binary_16th_with_single_7note_32nd_beat_not_hijacked_to_sextuplet() -> None:
     """[RF2B3-27] Binary 1/16 passage [4,4,7(dt=0.125),4,4] yields 1/32 on Beat 2; [6,6,7,6,6] stays 1/24."""
@@ -390,7 +378,9 @@ def test_grid_subdiv_tcn_invariants_fail_loud_and_wiring(tmp_path) -> None:
     feats = extractBeatGridFeatures(att, durs, 0.5)
     assert feats.shape == (16, GRID_PRIOR_FEATURE_DIM) and feats.dtype == np.float32
     assert bool(np.all(np.isfinite(feats))) and float(feats[0, 0]) == pytest.approx(0.0, abs=1e-5)
-    assert loadNeuralGridPrior(tmp_path / "missing.safetensors") is None
+    assert loadNeuralGridPrior(None) is None
+    with pytest.raises(FileNotFoundError):
+        loadNeuralGridPrior(tmp_path / "missing.safetensors")
 
     hid = 8
     synGridPath = tmp_path / "syn_grid.safetensors"
@@ -420,12 +410,12 @@ def test_grid_subdiv_tcn_invariants_fail_loud_and_wiring(tmp_path) -> None:
     with pytest.raises(ValueError):
         loadNeuralGridPrior(corrupt)
 
-    if DEFAULT_GRID_PRIOR_MODEL_PATH.is_file():
-        w = loadNeuralGridPrior(DEFAULT_GRID_PRIOR_MODEL_PATH)
-        assert w is not None and len(w.blocks) == len(GRID_PRIOR_DILATIONS)
-        pots = predictBeatGridPotentials(att, durs, 0.5, weights=w)
-        assert pots is not None and pots.shape == (16, 4)
-        assert float(pots.min()) >= -0.0361 and float(pots.max()) <= 0.0521
+    assert DEFAULT_GRID_PRIOR_MODEL_PATH.is_file(), f"Missing trained GridPrior weights at {DEFAULT_GRID_PRIOR_MODEL_PATH}"
+    w = loadNeuralGridPrior(DEFAULT_GRID_PRIOR_MODEL_PATH)
+    assert w is not None and len(w.blocks) == len(GRID_PRIOR_DILATIONS)
+    pots = predictBeatGridPotentials(att, durs, 0.5, weights=w)
+    assert pots is not None and pots.shape == (16, 4)
+    assert float(pots.min()) >= -0.0361 and float(pots.max()) <= 0.0521
 
     notes16 = [
         NoteEvent(instrumentId="piano_rh", midiPitch=64 + (k % 4), onsetSec=(b + k * 0.25) * 0.265, offsetSec=(b + k * 0.25) * 0.265 + 0.055, velocity=82)

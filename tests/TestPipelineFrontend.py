@@ -168,5 +168,8 @@ def test_rebuild_segment_windows_and_compute_routing_plan(monkeypatch: pytest.Mo
 
     seenRouting: dict[str, Any] = {}
     monkeypatch.setattr(fe_mod, "planFeatureRouting", lambda **k: (seenRouting.update(k) or SimpleNamespace(ok=True)))
-    computeRoutingPlan(loadPreset("solo_piano"), np.zeros(44100, dtype=np.float32), 44100, EngineConfig(preset="solo_piano"), HallAcousticProfile(rt60Sec=0.3, referenceA4Hz=440.0, tuningBins=0.5, tuningCents=18.5), 4.0)
+    computeRoutingPlan(
+        loadPreset("solo_piano"),
+        HallAcousticProfile(rt60Sec=0.3, referenceA4Hz=440.0, tuningBins=0.5, tuningCents=18.5),
+    )
     assert seenRouting["tuningCents"] == pytest.approx(18.5)
