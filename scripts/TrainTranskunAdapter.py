@@ -1136,7 +1136,7 @@ def buildArgParser() -> argparse.ArgumentParser:
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--log-every", type=int, default=25)
     p.add_argument("--max-compute-units", type=float, default=100.0)
-    p.add_argument("--unit-burn-rate", type=float, default=2.0)
+    p.add_argument("--unit-burn-rate", type=float, default=5.5)
     p.add_argument("--quota-ledger", type=str, default=DEFAULT_QUOTA_LEDGER_PATH)
     p.add_argument("--max-wall-minutes", type=float, default=0.0)
     p.add_argument("--stop-file", type=str, default="")

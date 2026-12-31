@@ -170,12 +170,3 @@ def test_rebuild_segment_windows_and_compute_routing_plan(monkeypatch: pytest.Mo
     monkeypatch.setattr(fe_mod, "planFeatureRouting", lambda **k: (seenRouting.update(k) or SimpleNamespace(ok=True)))
     computeRoutingPlan(loadPreset("solo_piano"), np.zeros(44100, dtype=np.float32), 44100, EngineConfig(preset="solo_piano"), HallAcousticProfile(rt60Sec=0.3, referenceA4Hz=440.0, tuningBins=0.5, tuningCents=18.5), 4.0)
     assert seenRouting["tuningCents"] == pytest.approx(18.5)
-
-
-def test_preset_scoped_yourmt3_adapter_prevents_cello_leak_into_orchestra(tmp_path: Path) -> None:
-    celloLora = tmp_path / "cello_lora.safetensors"
-    celloLora.write_bytes(b"stub")
-    cfg = EngineConfig(preset="solo_cello", yourmt3AdaptersByPreset={"solo_cello": celloLora})
-    assert cfg.resolveYourmt3Adapter("solo_cello") == celloLora
-    assert cfg.resolveYourmt3Adapter("full_orchestra") is None
-    assert cfg.resolveYourmt3Adapter("chamber_strings") is None

@@ -85,10 +85,6 @@ def hasAvailableYourmt3Ckpt(ckptPath: Path | None = None) -> bool:
     return resolveExistingYourmt3Ckpt(ckptPath) is not None
 
 
-def getCachedYourmt3Key() -> tuple[str, str, str] | None:
-    return _CACHED_YOURMT3_KEY
-
-
 class RawMT3Note(FrozenCamelModel):
     gmProgram: int = Field(ge=0, le=127)
     isDrum: bool

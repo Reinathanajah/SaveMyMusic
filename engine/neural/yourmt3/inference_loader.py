@@ -84,7 +84,6 @@ def _apply_adapter_weights(model: YourMT3, adapter_path: str | Path) -> None:
             if not isinstance(v, torch.Tensor) or tuple(v.shape) != tuple(params[k].shape):
                 raise ValueError(f"Direct adapter delta shape mismatch for '{k}': {getattr(v, 'shape', type(v))} vs {tuple(params[k].shape)}")
             directKeys[k] = v
-    loraTargetKeys: set[str] = set()
     for base, parts in loraBases.items():
         if "A" not in parts or "B" not in parts:
             raise ValueError(f"Incomplete LoRA pair for '{base}'")
@@ -105,7 +104,6 @@ def _apply_adapter_weights(model: YourMT3, adapter_path: str | Path) -> None:
         delta = bT @ aT * (alpha / float(rank))
         if tuple(delta.shape) != tuple(params[wKey].shape):
             raise ValueError(f"LoRA merged shape mismatch for '{wKey}': {tuple(delta.shape)} vs {tuple(params[wKey].shape)}")
-        loraTargetKeys.add(wKey)
         with torch.no_grad():
             params[wKey].add_(delta.to(device=params[wKey].device, dtype=params[wKey].dtype))
     for k, v in directKeys.items():

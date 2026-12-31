@@ -15,34 +15,32 @@ from engine.coupled.YourMT3LogitController import CodecTokenLayout
 from engine.neural.yourmt3.utils.event2note import merge_zipped_note_events_and_ties_to_notes
 from engine.neural.yourmt3.utils.task_manager import TaskManager
 from engine.spectral.TranskunAdapter import LoraLinear
-from engine.spectral.YourMT3Adapter import (
+from scripts.TrainYourMT3Adapter import (
     DEFAULT_YOURMT3_CKPT_REL,
+    SAMPLE_RATE_16K,
+    SEGMENT_DUR_SEC,
     SOLO_CELLO_CHANNEL,
     SOLO_CELLO_GM_PROGRAM,
     SOLO_CELLO_TRAIN_CHANNELS,
-    attachYourmt3TrainableLora,
-    computeYourmt3ChannelSlicedLoss,
-    discoverYourmt3LoraTargetNames,
-    extractYourmt3AdapterStateDict,
-    forwardYourmt3ChannelSlicedLogits,
-    restoreYourmt3AdapterStateDict,
-    setYourmt3AdapterTrainModes,
-)
-from scripts.TrainYourMT3Adapter import (
-    SAMPLE_RATE_16K,
-    SEGMENT_DUR_SEC,
     CelloCorpusSplit,
     CelloNote,
     ContinuousTrackEntry,
     IsolatedSampleEntry,
+    attachYourmt3TrainableLora,
     buildColabBundle,
+    computeYourmt3ChannelSlicedLoss,
     detectActiveSampleBounds,
+    discoverYourmt3LoraTargetNames,
     encodeSoloCelloSegmentTokens,
+    extractYourmt3AdapterStateDict,
+    forwardYourmt3ChannelSlicedLogits,
     loadCelloCorpus,
     parseMidiToCelloNotes,
     parseScientificPitchName,
     parseUrmpNotesTxt,
+    restoreYourmt3AdapterStateDict,
     runCpuPreflightSmokeTest,
+    setYourmt3AdapterTrainModes,
     splitTrainAndValCorpus,
     trimOverlappingSamePitch,
 )
@@ -387,10 +385,10 @@ def test_corpus_parsers_pitch_names_active_bounds_and_bundle_firewall(tmp_path: 
         buildColabBundle(rawRoot, tmp_path / "bundle_blocked")
 
     fullDummy = CelloCorpusSplit(
-        musicnet=[ContinuousTrackEntry(f"m{i}", "musicnet", midPath, midPath, "midi", False, 10.0) for i in range(6)],
-        urmp=[ContinuousTrackEntry(f"u{i}", "urmp", midPath, midPath, "urmp_notes", True, 10.0) for i in range(4)],
-        arcoSamples=[IsolatedSampleEntry(f"a{i}", "tinysol", midPath, "arco", 48, "mf", "C", 0.0, 1.0) for i in range(20)],
-        pizzSamples=[IsolatedSampleEntry(f"p{i}", "uiowa_pizz", midPath, "pizz", 48, "ff", "C", 0.0, 0.5) for i in range(10)],
+        musicnet=[ContinuousTrackEntry(f"m{i}", "musicnet", midPath, midPath, "midi", False) for i in range(6)],
+        urmp=[ContinuousTrackEntry(f"u{i}", "urmp", midPath, midPath, "urmp_notes", True) for i in range(4)],
+        arcoSamples=[IsolatedSampleEntry(f"a{i}", "tinysol", midPath, "arco", 48, "C", 0.0, 1.0) for i in range(20)],
+        pizzSamples=[IsolatedSampleEntry(f"p{i}", "uiowa_pizz", midPath, "pizz", 48, "C", 0.0, 0.5) for i in range(10)],
     )
     trSplit, vaSplit = splitTrainAndValCorpus(fullDummy)
     assert set(x.trackId for x in trSplit.musicnet).isdisjoint(x.trackId for x in vaSplit.musicnet)

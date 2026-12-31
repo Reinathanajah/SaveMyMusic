@@ -184,7 +184,7 @@ def _collectModuleTensors(mod: nn.Module | None, prefix: str, out: dict[str, tor
     if mod is None:
         return
     for name, tensor in mod.state_dict().items():
-        out[f"{prefix}.{name}"] = tensor.detach().to(device="cpu", dtype=torch.float32).contiguous()
+        out[f"{prefix}.{name}"] = tensor.detach().to(device="cpu", dtype=torch.float32).clone().contiguous()
 
 
 def extractTranskunAdapterStateDict(
@@ -200,13 +200,13 @@ def extractTranskunAdapterStateDict(
         _collectModuleTensors(bb.downConvSkip, "backbone.downConvSkip", out)
     for modName, mod in model.named_modules():
         if isinstance(mod, LoraLinear):
-            out[f"{modName}.lora_A"] = mod.lora_A.detach().to(device="cpu", dtype=torch.float32).contiguous()
-            out[f"{modName}.lora_B"] = mod.lora_B.detach().to(device="cpu", dtype=torch.float32).contiguous()
+            out[f"{modName}.lora_A"] = mod.lora_A.detach().to(device="cpu", dtype=torch.float32).clone().contiguous()
+            out[f"{modName}.lora_B"] = mod.lora_B.detach().to(device="cpu", dtype=torch.float32).clone().contiguous()
             out[f"{modName}.lora_alpha"] = torch.tensor(float(mod.alpha), dtype=torch.float32)
         elif isinstance(mod, LoraMatrixDelta) and ".loraAdapters." in modName:
             basePrefix = modName.replace(".loraAdapters.", ".")
-            out[f"{basePrefix}.lora_A"] = mod.lora_A.detach().to(device="cpu", dtype=torch.float32).contiguous()
-            out[f"{basePrefix}.lora_B"] = mod.lora_B.detach().to(device="cpu", dtype=torch.float32).contiguous()
+            out[f"{basePrefix}.lora_A"] = mod.lora_A.detach().to(device="cpu", dtype=torch.float32).clone().contiguous()
+            out[f"{basePrefix}.lora_B"] = mod.lora_B.detach().to(device="cpu", dtype=torch.float32).clone().contiguous()
             out[f"{basePrefix}.lora_alpha"] = torch.tensor(float(mod.alpha), dtype=torch.float32)
     for prefix, mod in (
         ("backbone.upConv1dSkip", getattr(bb, "upConv1dSkip", None)),

@@ -31,35 +31,6 @@ def beatsPerBarForMeter(timeSigNum: int, timeSigDen: int) -> float:
     return float(num) * (4.0 / float(den))
 
 
-def isOddAsymmetricMeter(timeSigNum: int, timeSigDen: int = 4) -> bool:
-    """Canonical SSOT: True for irregular/additive meters (5/4, 7/8, 10/8, 14/8, 15/8, 5/16), False for standard binary/compound."""
-    beatsPerBarForMeter(timeSigNum, timeSigDen)
-    num = int(timeSigNum)
-    den = int(timeSigDen)
-    if num in (1, 2, 3, 4) or (num == 8 and den == 8):
-        return False
-    return not (den in (4, 8, 16) and num in (6, 9, 12))
-
-
-def localSpbAt(
-    onsetSec: float,
-    beatTimesSec: Sequence[float] | None,
-    fallbackSpb: float,
-    *,
-    minSpb: float = 0.15,
-    maxSpb: float = 2.50,
-) -> float:
-    """Return local beat interval in seconds at `onsetSec` using binary search on `beatTimesSec`."""
-    if beatTimesSec is None or len(beatTimesSec) < 2:
-        return fallbackSpb
-    idx = bisect_right(beatTimesSec, float(onsetSec))
-    hi = min(len(beatTimesSec) - 1, max(1, idx))
-    dt = float(beatTimesSec[hi]) - float(beatTimesSec[hi - 1])
-    if math.isfinite(dt) and dt > 0.05:
-        return float(max(minSpb, min(maxSpb, dt)))
-    return fallbackSpb
-
-
 def _resolveDownbeatStep8(num: int, downbeatBeatIndices: Sequence[int] | None) -> float | None:
     if not downbeatBeatIndices or len(downbeatBeatIndices) < 2:
         return None

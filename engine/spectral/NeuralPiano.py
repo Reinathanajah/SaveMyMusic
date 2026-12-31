@@ -15,8 +15,7 @@ from pydantic import Field, model_validator
 from engine.Config import DATA_DIR
 from engine.coupled.TranskunCacheBridge import transcribeWithCacheAndPosteriors
 from engine.Schema import CandidateNoteGraph, FrozenCamelModel, InstrumentationPreset, NoteEvent, PedalEvent, StructureMap
-from engine.spectral.PianoHandSplitter import (  # noqa: F401
-    _handPartitionCost,
+from engine.spectral.PianoHandSplitter import (
     _velocityToInitialDynamic,
     splitPianoHandsDp,
 )

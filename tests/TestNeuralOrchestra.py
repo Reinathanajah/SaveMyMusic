@@ -53,12 +53,12 @@ def test_fx67_cache_lock_resets_stale_key_on_error_and_forwards_adapter_path(
 
     m1 = no._loadYourmt3Model(device="cpu", ckptPath=ckptA, adapterPath=adapter)
     assert seenCalls[-1][2] == adapter, f"adapterPath was dropped: {seenCalls[-1]}"
-    assert no.getCachedYourmt3Key() is not None and m1 is not None
+    assert no._CACHED_YOURMT3_KEY is not None and m1 is not None
 
     shouldFail["flag"] = True
     with pytest.raises(RuntimeError, match="boom"):
         no._loadYourmt3Model(device="cpu", ckptPath=ckptB)
-    assert no.getCachedYourmt3Key() is None, "Stale _CACHED_YOURMT3_KEY survived load failure!"
+    assert no._CACHED_YOURMT3_KEY is None, "Stale _CACHED_YOURMT3_KEY survived load failure!"
 
 
 def test_fx67_stereo_2xn_no_cliff_nan_rms_empty_and_eof_clamp(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -23,7 +23,6 @@ from engine.conductor.VoiceSlotCleaner import (
     _alignEqualCardinalityBeatClusters,
     _cleanVoiceSlots,
     _roundIsolatedDuration,
-    _shouldMergeIntoChord,
 )
 from engine.Config import ConductorConfig
 from engine.coupled.DomainFusionContract import resolveLocalSplitPitch
@@ -42,7 +41,6 @@ __all__ = [
     "_alignEqualCardinalityBeatClusters",
     "_cleanVoiceSlots",
     "_roundIsolatedDuration",
-    "_shouldMergeIntoChord",
     "_snapBeatFractionError",
     "_snapBeatPosToGrid",
     "_snapDivToOwnBeatGrid",

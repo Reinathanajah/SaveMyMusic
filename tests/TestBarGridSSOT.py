@@ -8,7 +8,6 @@ from engine.structure.BarGridSSOT import (
     beatsPerBarForMeter,
     buildCanonicalBarWindows,
     canonicalBarBoundsFromGraph,
-    isOddAsymmetricMeter,
     resolveBeatStepForMeter,
 )
 from engine.Schema import CandidateNoteGraph, NoteEvent
@@ -94,9 +93,4 @@ def test_odd_eighth_meter_beat_step_asymmetric_ssot_and_6_8_beaming() -> None:
     for num, expectedCompound in ((6, 2.0), (9, 3.0), (12, 4.0)):
         assert resolveBeatStepForMeter(num, 8, [round(0.75 * i, 4) for i in range(12)], 0.50, None) == pytest.approx(expectedCompound, abs=1e-6)
         assert beatsPerBarForMeter(num, 8) == pytest.approx(num * 0.5, abs=1e-6)
-
-    for num, den in ((5, 4), (7, 8), (10, 8), (14, 8), (15, 8), (5, 8), (11, 8), (5, 16), (7, 4)):
-        assert isOddAsymmetricMeter(num, den) is True
-    for num, den in ((2, 4), (3, 4), (4, 4), (2, 2), (3, 8), (6, 8), (9, 8), (12, 8), (8, 8), (6, 4)):
-        assert isOddAsymmetricMeter(num, den) is False
     assert meterBeatGroupsDivs(6, 8, divisions=24) == [(0, 36), (36, 72)]

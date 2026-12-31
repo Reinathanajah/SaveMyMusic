@@ -11,7 +11,6 @@ from engine.conductor.ChordSlotHelpers import (  # noqa: F401
     _collapseClustersToChords,
     _groupOnsetClusters,
     _localSpb,
-    _shouldMergeIntoChord,
     _validateBeatTimesSec,
 )
 from engine.conductor.GridViterbiDP import (
