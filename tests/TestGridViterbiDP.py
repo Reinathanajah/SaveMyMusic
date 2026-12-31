@@ -481,3 +481,36 @@ def test_voronoi_triplet_compact_sextuplet_and_rubato_binary_guards() -> None:
         for k, f in enumerate(fracs)
     ]
     assert selectOptimalBeatGridsDp(notesBinaryDrop, tempoBpm=120.0, totalBeats=4, beatTimesSec=bts[:5]) == ["1/16"] * 4
+
+
+def test_binary_16th_with_split_outliers_resists_sextuplet_leak_while_true_sextuplet_wins() -> None:
+    bts = [i * 0.5 for i in range(6)]
+    # Beat 1 has 5 attacks (rubato binary 16th + 1 split); Beat 3 has 6 attacks (binary 16th + 2 close splits)
+    splitBeats = [
+        [0.0, 0.25, 0.50, 0.75],
+        [0.0, 0.20, 0.49, 0.55, 0.75],
+        [0.0, 0.25, 0.50, 0.75],
+        [0.0, 0.04, 0.25, 0.50, 0.54, 0.75],
+        [0.0, 0.25, 0.50, 0.75],
+    ]
+    splitNotes = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=60 + k, onsetSec=(bi + f) * 0.5, offsetSec=(bi + f) * 0.5 + 0.04)
+        for bi, fracs in enumerate(splitBeats)
+        for k, f in enumerate(fracs)
+    ]
+    assert selectOptimalBeatGridsDp(splitNotes, tempoBpm=120.0, totalBeats=5, beatTimesSec=bts) == ["1/16"] * 5
+
+    # Genuine isolated 5-of-6 sextuplet on Beat 2 MUST still select 1/24
+    trueSextBeats = [
+        [0.0, 0.25, 0.50, 0.75],
+        [0.0, 0.25, 0.50, 0.75],
+        [0.0, 1.0 / 6.0, 2.0 / 6.0, 3.0 / 6.0, 4.0 / 6.0],
+        [0.0, 0.25, 0.50, 0.75],
+        [0.0, 0.25, 0.50, 0.75],
+    ]
+    trueSextNotes = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=60 + k, onsetSec=(bi + f) * 0.5, offsetSec=(bi + f) * 0.5 + 0.06)
+        for bi, fracs in enumerate(trueSextBeats)
+        for k, f in enumerate(fracs)
+    ]
+    assert selectOptimalBeatGridsDp(trueSextNotes, tempoBpm=120.0, totalBeats=5, beatTimesSec=bts)[2] == "1/24"

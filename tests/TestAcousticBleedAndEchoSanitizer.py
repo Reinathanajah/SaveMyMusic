@@ -191,3 +191,49 @@ def test_echo_sanitizer_presto_190bpm_32nd_reattack_protected() -> None:
     )
     outPresto, repPresto = sanitizeAcousticBleedAndEchoes(gPresto, audio, sr)
     assert len(outPresto.notes) == 2 and repPresto.mergedEchoes == 0
+
+
+def test_yourmt3_sustained_bow_fractures_merge_while_articulated_reattacks_and_unisons_survive() -> None:
+    sr = 44100
+    t = np.arange(sr * 3, dtype=np.float64) / float(sr)
+    audio = np.zeros_like(t)
+    # 1. Flat sustained cello B4(71) across 0.20..1.10s fractured into 6 back-to-back 150ms YourMT3 chunks
+    mSus = (t >= 0.20) & (t < 1.10)
+    audio[mSus] += 0.4 * np.sin(2.0 * np.pi * 493.88 * (t[mSus] - 0.20))
+    fracturedCello = [
+        NoteEvent(
+            instrumentId="cello", midiPitch=71, onsetSec=round(0.20 + k * 0.15, 4),
+            offsetSec=round(0.20 + (k + 1) * 0.15, 4), velocity=80, rawVelocity=80, source="neural_orchestra",
+        )
+        for k in range(6)
+    ]
+    # 2. Genuine articulated cello repeated strokes on D3(50) with clear dip/re-attack gap (35ms)
+    for k in range(3):
+        on = 1.40 + k * 0.20
+        audio += _synthTone(sr, 3.0, 50, on, on + 0.16, amp=0.5, nHarm=6, addHammerTransient=True)
+    articulatedCello = [
+        NoteEvent(
+            instrumentId="cello", midiPitch=50, onsetSec=round(1.40 + k * 0.20, 4),
+            offsetSec=round(1.40 + k * 0.20 + 0.16, 4), velocity=80, rawVelocity=80, source="neural_orchestra",
+        )
+        for k in range(3)
+    ]
+    # 3. Orchestral unison: violin_1 + flute play C5(72) within 15ms -> MUST NOT merge across instruments!
+    unisonNotes = [
+        NoteEvent(instrumentId="violin_1", midiPitch=72, onsetSec=2.20, offsetSec=2.70, velocity=80, source="neural_orchestra"),
+        NoteEvent(instrumentId="flute", midiPitch=72, onsetSec=2.215, offsetSec=2.70, velocity=80, source="neural_orchestra"),
+    ]
+    audio += _synthTone(sr, 3.0, 72, 2.20, 2.70, amp=0.4, nHarm=5)
+    gOrch = CandidateNoteGraph(
+        presetName="full_orchestra", durationSec=3.0, tempoBpm=100.0,
+        notes=[*fracturedCello, *articulatedCello, *unisonNotes],
+        notesPerInstrument={"cello": 9, "violin_1": 1, "flute": 1},
+    )
+    outG, rep = sanitizeAcousticBleedAndEchoes(gOrch, audio, sr)
+    b4Notes = [n for n in outG.notes if n.instrumentId == "cello" and n.midiPitch == 71]
+    d3Notes = [n for n in outG.notes if n.instrumentId == "cello" and n.midiPitch == 50]
+    unisonOut = [n for n in outG.notes if n.midiPitch == 72]
+    assert rep.mergedEchoes == 5
+    assert len(b4Notes) == 1 and b4Notes[0].offsetSec >= 1.09
+    assert len(d3Notes) == 3
+    assert {n.instrumentId for n in unisonOut} == {"violin_1", "flute"}

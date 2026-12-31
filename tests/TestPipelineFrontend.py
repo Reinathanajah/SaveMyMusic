@@ -69,8 +69,13 @@ def test_run_frontend_stage_forwards_transkun_and_yourmt3_adapter_paths(monkeypa
         seenOrch["adapterPath"] = k.get("adapterPath")
         return CandidateNoteGraph(presetName="solo_cello", tempoBpm=100.0, durationSec=20.0, notes=[NoteEvent(instrumentId="cello", midiPitch=48, onsetSec=0.2, offsetSec=0.8)])
 
+    def _spySanitize(**k: Any) -> tuple[CandidateNoteGraph, None]:
+        seenOrch["sanitizedPreset"] = k["graph"].presetName
+        return k["graph"], None
+
     monkeypatch.setattr(fe_mod, "hasAvailableYourmt3Ckpt", lambda explicit=None: True)
     monkeypatch.setattr(fe_mod, "transcribeOrchestraNeural", _spyOrch)
+    monkeypatch.setattr(fe_mod, "sanitizeAcousticBleedAndEchoes", _spySanitize)
     monkeypatch.setattr(fe_mod, "_syncNeuralBeatsAndKeys", lambda **k: (k["graph"], k["structure"]))
     celloPreset = loadPreset("solo_cello")
     outCello = runFrontendStage(
@@ -80,7 +85,7 @@ def test_run_frontend_stage_forwards_transkun_and_yourmt3_adapter_paths(monkeypa
         routingPlan=FeatureRoutingPlan(presetName="solo_cello", ensembleTier="tier_1a_solo_melodic", presetInstrumentCount=1, logicalPlayerCount=1, primaryArchetype="bowed_strings", pitchFrontend="yourmt3_orchestra"),
         cfg=EngineConfig(preset="solo_cello", yourmt3AdapterPath=oAdapter),
     )
-    assert outCello.neuralOrchMode is True and seenOrch["adapterPath"] == oAdapter
+    assert outCello.neuralOrchMode is True and seenOrch["adapterPath"] == oAdapter and seenOrch["sanitizedPreset"] == "solo_cello"
 
     monkeypatch.setattr(fe_mod, "hasAvailableYourmt3Ckpt", lambda explicit=None: False)
     with pytest.raises(FileNotFoundError, match="YourMT3"):

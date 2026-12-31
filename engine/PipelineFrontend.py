@@ -361,6 +361,12 @@ def _runNeuralFrontend(
             stateTensor=stateTensor,
             adapterPath=yourmt3AdapterPath,
         )
+        oGraph, _ = sanitizeAcousticBleedAndEchoes(
+            graph=oGraph,
+            audio=audio,
+            sampleRate=sr,
+            tuningCents=float(hallProf.tuningCents),
+        )
         graph = _mergeConcertoGraphs(pGraph, oGraph, preset)
         frontendMode = "dual_head_concerto"
     else:
@@ -374,6 +380,12 @@ def _runNeuralFrontend(
             adapterPath=yourmt3AdapterPath,
         )
         graph = graph.model_copy(update={"hallProfile": hallProf.model_dump()})
+        graph, _ = sanitizeAcousticBleedAndEchoes(
+            graph=graph,
+            audio=audio,
+            sampleRate=sr,
+            tuningCents=float(hallProf.tuningCents),
+        )
         frontendMode = "neural_orchestra_yourmt3_moe"
 
     graph, structure = _syncNeuralBeatsAndKeys(

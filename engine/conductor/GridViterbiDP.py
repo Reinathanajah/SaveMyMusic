@@ -248,13 +248,16 @@ def _isGenuine32ndBeat(
 
 
 def _isBinary16thWithGrace(attacks: list[float]) -> bool:
-    if len(attacks) != 5:
+    nAtt = len(attacks)
+    if nAtt not in (5, 6):
         return False
-    e16 = sum(_snapBeatFractionError(f, 6) for f in attacks) / 5.0
-    e24 = sum(_snapBeatFractionError(f, 4) for f in attacks) / 5.0
-    minDt = min(attacks[k + 1] - attacks[k] for k in range(4))
+    e16 = sum(_snapBeatFractionError(f, 6) for f in attacks) / float(nAtt)
+    e24 = sum(_snapBeatFractionError(f, 4) for f in attacks) / float(nAtt)
+    minDt = min(attacks[k + 1] - attacks[k] for k in range(nAtt - 1))
     nAligned = sum(1 for f in attacks if _snapBeatFractionError(f, 6) <= 0.045)
-    return nAligned >= 4 and minDt <= 0.14 and e16 < e24
+    if nAtt == 5:
+        return minDt <= 0.14 and e16 < e24 and (nAligned >= 4 or (nAligned >= 3 and e16 <= 0.042))
+    return nAligned >= 4 and minDt <= 0.10 and e16 < e24 and e16 <= 0.035
 
 
 def _matchesTupletSyncMargins(attacks: list[float], pGrid: GridName, meanErrP: float, meanErr16: float) -> bool:
@@ -341,7 +344,7 @@ def _gateGridBasePenalty(
         if cnt < 5 and not (cnt >= 3 and hasSupport):
             return 2.5, basePen
         if cnt >= 5 and not (isGrace16th and not bothNbrDense):
-            basePen = 0.004
+            basePen = 0.004 if (nbrDense or partnerSyncActive or cnt >= 6) else 0.028
         elif hasSupport:
             basePen = 0.012 if partnerSyncActive else 0.014
         return (0.55, basePen) if (isGenuine32nd and cnt >= 8) else (None, basePen)

@@ -81,16 +81,38 @@ def _bandRms(mono: np.ndarray, sr: int, ta: float, tb: float, fLo: float, fHi: f
     return float(np.sqrt(np.mean(spec[mask] ** 2))) + 1e-12
 
 
-def _hfHammerTransientDb(mono: np.ndarray, sr: int, onsetSec: float) -> float:
-    """Measure 2-8 kHz percussive felt-hammer transient surge (dB) across equal 30ms windows."""
+def _bandOnsetSurgeDb(
+    mono: np.ndarray,
+    sr: int,
+    onsetSec: float,
+    winSec: float,
+    fLo: float,
+    fHi: float,
+    preGapSec: float = 0.0,
+) -> float:
+    """Measure band-limited onset energy surge (dB) across equal attack and pre-onset windows."""
     if mono.size < 256 or sr <= 0:
         return 0.0
-    atk = _bandRms(mono, sr, onsetSec - 0.005, onsetSec + 0.025, 2000.0, 8000.0)
-    pre = _bandRms(mono, sr, onsetSec - 0.040, onsetSec - 0.010, 2000.0, 8000.0)
-    ia = max(0, int(round((onsetSec - 0.040) * sr)))
-    ib = min(int(mono.size), int(round((onsetSec + 0.025) * sr)))
+    atkStart = onsetSec - 0.005
+    atkEnd = atkStart + winSec
+    preEnd = atkStart - preGapSec
+    preStart = preEnd - winSec
+    atk = _bandRms(mono, sr, atkStart, atkEnd, fLo, fHi)
+    pre = _bandRms(mono, sr, preStart, preEnd, fLo, fHi)
+    ia = max(0, int(round(preStart * sr)))
+    ib = min(int(mono.size), int(round(atkEnd * sr)))
     broadFloor = (1e-4 * float(np.sqrt(np.mean(mono[ia:ib] ** 2)))) if ib > ia else 1e-12
     return float(20.0 * math.log10((atk + broadFloor) / max(1e-12, pre + broadFloor)))
+
+
+def _hfHammerTransientDb(mono: np.ndarray, sr: int, onsetSec: float) -> float:
+    """Measure 2-8 kHz percussive felt-hammer transient surge (dB) across equal 30ms windows."""
+    return _bandOnsetSurgeDb(mono, sr, onsetSec, winSec=0.030, fLo=2000.0, fHi=8000.0, preGapSec=0.005)
+
+
+def _broadbandOnsetSurgeDb(mono: np.ndarray, sr: int, onsetSec: float) -> float:
+    """Measure 80-4000 Hz sustained-envelope surge (dB) across equal 40ms windows."""
+    return _bandOnsetSurgeDb(mono, sr, onsetSec, winSec=0.040, fLo=80.0, fHi=4000.0)
 
 
 def _countDisjointPartialHits(
@@ -205,6 +227,29 @@ def _shouldMergeSamePitchNote(
     return _hfHammerTransientDb(mono, sr, float(curN.onsetSec)) < _FRACTURE_HF_DB_MAX
 
 
+def _pitchGroupKey(note: NoteEvent) -> tuple[str, int]:
+    instGroup = "piano" if note.instrumentId in ("piano_rh", "piano_lh") else note.instrumentId
+    return instGroup, int(note.midiPitch)
+
+
+def _isSustainedNonPianoFracture(
+    prevN: NoteEvent,
+    curN: NoteEvent,
+    prevChunkOnsetSec: float,
+    mono: np.ndarray,
+    sr: int,
+    spb: float,
+) -> bool:
+    if prevN.source != "neural_orchestra" or curN.source != "neural_orchestra":
+        return False
+    stepDt = float(curN.onsetSec) - float(prevChunkOnsetSec)
+    gap = float(curN.onsetSec) - float(prevN.offsetSec)
+    if stepDt < 0.0 or stepDt > min(0.32, 0.55 * spb) or gap > 0.025:
+        return False
+    tCur = float(curN.onsetSec)
+    return _hfHammerTransientDb(mono, sr, tCur) < 2.5 and _broadbandOnsetSurgeDb(mono, sr, tCur) < 1.5
+
+
 def _mergeRefractoryAndFractureEchoes(
     notes: list[NoteEvent],
     mono: np.ndarray,
@@ -213,17 +258,17 @@ def _mergeRefractoryAndFractureEchoes(
     beatTimes: list[float],
     fallbackSpb: float,
 ) -> tuple[list[NoteEvent], list[tuple[int, float]], int]:
-    """Pass 1: Merge tempo-scaled mechanical echoes and zero-gap sustained-tail fractures lacking hammer impact."""
-    byPitch: dict[int, list[int]] = {}
+    """Pass 1: Merge tempo-scaled mechanical echoes and zero-gap sustained-tail fractures lacking attack transients."""
+    byGroupPitch: dict[tuple[str, int], list[int]] = {}
     for idx, n in enumerate(notes):
-        byPitch.setdefault(int(n.midiPitch), []).append(idx)
+        byGroupPitch.setdefault(_pitchGroupKey(n), []).append(idx)
     sortedOnsets = sorted((float(n.onsetSec), int(n.midiPitch)) for n in notes)
     onsetTimes = [x[0] for x in sortedOnsets]
 
     updated: list[NoteEvent | None] = list(notes)
     removedKeys: list[tuple[int, float]] = []
     merged = 0
-    for pitch, idxs in byPitch.items():
+    for (_, pitch), idxs in byGroupPitch.items():
         if len(idxs) < 2:
             continue
         idxs.sort(key=lambda i: (float(notes[i].onsetSec), float(notes[i].offsetSec)))
@@ -237,13 +282,14 @@ def _mergeRefractoryAndFractureEchoes(
                 keepPtr = curIdx
                 continue
             spb = _localSpbAt(float(curN.onsetSec), beatTimes, fallbackSpb)
-            if _isPartOfRepeatedRun(onsets, pos, spb):
+            sustainedFrac = _isSustainedNonPianoFracture(prevN, curN, onsets[pos - 1], mono, sr, spb)
+            if (not sustainedFrac) and _isPartOfRepeatedRun(onsets, pos, spb):
                 keepPtr = curIdx
                 continue
             hasMid = _hasInterveningRegisterNote(
                 sortedOnsets, onsetTimes, pitch, float(prevN.onsetSec), float(curN.onsetSec)
             )
-            if _shouldMergeSamePitchNote(pitch, prevN, curN, mono, sr, pedals, spb, hasIntervening=hasMid):
+            if sustainedFrac or _shouldMergeSamePitchNote(pitch, prevN, curN, mono, sr, pedals, spb, hasIntervening=hasMid):
                 newOff = max(float(prevN.offsetSec), float(curN.offsetSec))
                 newDur = max(1e-4, round(newOff - float(prevN.onsetSec), 4))
                 updated[keepPtr] = prevN.model_copy(update={"offsetSec": round(newOff, 4), "rawDurationSec": newDur})
@@ -441,6 +487,9 @@ def sanitizeAcousticBleedAndEchoes(
     postChordPruned = 0
     subContraPruned = 0
     for n in afterPass1:
+        if n.source == "neural_orchestra":
+            keptNotes.append(n)
+            continue
         spb = _localSpbAt(float(n.onsetSec), beatTimes, fallbackSpb)
         if _isPostChordSympatheticGhost(n, afterPass1, mono, int(sampleRate), tuningCents, s0Lookup, spb):
             removedKeys.append((int(n.midiPitch), float(n.onsetSec)))
