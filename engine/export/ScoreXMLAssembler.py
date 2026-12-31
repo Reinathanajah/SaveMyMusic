@@ -924,10 +924,12 @@ def _emitGrandStaffMeasureVoices(
     locFifths, locMode = locKey
     curBarDivs = smaps.divGrid.measureDivsList[mIdx]
     curTsNum, curTsDen = smaps.divGrid.measureTimeSigs[mIdx]
-    rhMidClefs = planMidMeasureClefs(rhV1, rhClef, curBarDivs, smaps.divisions, nextBarClef=nextRhClef)
-    lhMidClefs = planMidMeasureClefs(lhV1, lhClef, curBarDivs, smaps.divisions, nextBarClef=nextLhClef)
     rhSec = [smaps.buckets.get(("piano_rh", v, mIdx), []) for v in (2, 3, 4)]
     lhSec = [smaps.buckets.get(("piano_lh", v, mIdx), []) for v in (2, 3, 4)]
+    rhAllEvts = rhV1 + [e for seq in rhSec for e in seq]
+    lhAllEvts = lhV1 + [e for seq in lhSec for e in seq]
+    rhMidClefs = planMidMeasureClefs(rhAllEvts, rhClef, curBarDivs, smaps.divisions, nextBarClef=nextRhClef)
+    lhMidClefs = planMidMeasureClefs(lhAllEvts, lhClef, curBarDivs, smaps.divisions, nextBarClef=nextLhClef)
     rhMvOverlaps = computeMultiVoiceOverlapDivs(rhV1, rhSec, curBarDivs)
     lhMvOverlaps = computeMultiVoiceOverlapDivs(lhV1, lhSec, curBarDivs)
     rhSecSpans = computeSecondaryActiveDivs(rhSec, curBarDivs)
@@ -1215,9 +1217,13 @@ def _writeSingleEnsemblePart(
         mForms = smaps.formByMeasure.get(mIdx, [])
         _emitEnsembleMeasureHeaders(mEl, mIdx, pIdx, inst.id, mForms, smaps)
         v1Evts = _transposeMeasureEvents(smaps.buckets.get((inst.id, 1, mIdx), []), tSemi)
+        partSec = [smaps.buckets.get((inst.id, v, mIdx), []) for v in (2, 3, 4)]
+        partAllEvts = v1Evts + [
+            ev for seq in partSec for ev in _transposeMeasureEvents(seq, tSemi)
+        ]
         partMidClefs = (
             planMidMeasureClefs(
-                v1Evts,
+                partAllEvts,
                 curPartClef,
                 curBarDivs,
                 smaps.divisions,
@@ -1227,7 +1233,6 @@ def _writeSingleEnsemblePart(
             if (partClefs and allowMidTenor)
             else None
         )
-        partSec = [smaps.buckets.get((inst.id, v, mIdx), []) for v in (2, 3, 4)]
         partMvOverlaps = computeMultiVoiceOverlapDivs(v1Evts, partSec, curBarDivs)
         partSecSpans = computeSecondaryActiveDivs(partSec, curBarDivs)
         hasFermP = any(fm.markerType == "fermata" for fm in mForms)

@@ -329,12 +329,22 @@ def _solve4stateBarPhaseDp(
     return frames
 
 
-def _solve1stateEllisDp(obs: np.ndarray, tau50: np.ndarray, tightness: float) -> list[int]:
+def _solve1stateEllisDp(
+    obs: np.ndarray,
+    tau50: np.ndarray,
+    tightness: float,
+    clusterCumCounts: np.ndarray | None = None,
+) -> list[int]:
     nDp = len(obs)
     if nDp == 0:
         return []
     obsClean = np.nan_to_num(np.asarray(obs, dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
     tauClean = np.maximum(2.0, _downsamplePair(tau50, nDp, decim=1, mode="mean", fillValue=25.0))
+    hasCum = clusterCumCounts is not None and len(clusterCumCounts) >= nDp + 1
+    cumArr = np.asarray(clusterCumCounts, dtype=np.int32) if hasCum else None
+    motorLocked = _computeMotorLockProfile(cumArr, tauClean, nDp)
+    prevCnt = np.zeros(nDp, dtype=np.float64)
+    emaCnt = np.zeros(nDp, dtype=np.float64)
     D = np.full(nDp, _DP_NEG_INF, dtype=np.float64)
     back = np.full(nDp, -1, dtype=np.int32)
     D[0] = obsClean[0]
@@ -348,11 +358,37 @@ def _solve1stateEllisDp(obs: np.ndarray, tau50: np.ndarray, tightness: float) ->
                 back[t] = -1
             continue
         deltas = (t - np.arange(sLo, sHi, dtype=np.float64)) / tau
-        cands = D[sLo:sHi] - tightness * (np.log(deltas) ** 2)
+        pen = tightness * (np.log(deltas) ** 2)
+        curCnt = (cumArr[t] - cumArr[sLo:sHi]).astype(np.float64) if cumArr is not None else None
+        if curCnt is not None and bool(motorLocked[t]):
+            pSlice = prevCnt[sLo:sHi]
+            eSlice = emaCnt[sLo:sHi]
+            refDen = np.maximum(4.0, eSlice)
+            diffPrev = np.where(pSlice >= 3.5, np.abs(curCnt - pSlice) / refDen, 0.0)
+            diffEma = np.where(eSlice >= 3.5, np.abs(curCnt - eSlice) / refDen, 0.0)
+            isCompress = (deltas > 1.12) & (eSlice >= 3.5) & (curCnt > 1.15 * eSlice)
+            isTruncate = (deltas < 0.88) & (eSlice >= 3.5) & (curCnt < 0.85 * eSlice)
+            isDensityDrop = (deltas >= 0.88) & (eSlice >= 3.5) & (curCnt < 0.45 * eSlice)
+            rawSubPen = (
+                2.4 * (diffEma ** 2)
+                + 1.2 * (diffPrev ** 2)
+                + np.where(isCompress | isTruncate, 16.0 * (diffEma ** 2), 0.0)
+            )
+            pen = pen + np.where(isDensityDrop, 0.0, rawSubPen)
+        cands = D[sLo:sHi] - pen
         relBest = int(np.argmax(cands))
         if float(cands[relBest]) > _DP_VALID_FLOOR:
+            bestS = sLo + relBest
             D[t] = obsClean[t] + float(cands[relBest])
-            back[t] = sLo + relBest
+            back[t] = bestS
+            if curCnt is not None:
+                chosenCnt = float(curCnt[relBest])
+                prevCnt[t] = chosenCnt
+                oldEma = float(emaCnt[bestS])
+                if chosenCnt < 3.5:
+                    emaCnt[t] = 0.0
+                else:
+                    emaCnt[t] = (0.82 * oldEma + 0.18 * chosenCnt) if oldEma >= 3.5 else chosenCnt
         else:
             _fallbackRelaxedPredecessor1(D, back, float(obsClean[t]), t, tau)
 
@@ -472,7 +508,7 @@ def _dispatchBeatDp(
     clusterCumCounts: np.ndarray | None = None,
 ) -> list[int]:
     if not enablePhaseLock or downbeatEnv is None or len(downbeatEnv) <= i0:
-        return _solve1stateEllisDp(obs, tauDp, tightness)
+        return _solve1stateEllisDp(obs, tauDp, tightness, clusterCumCounts=clusterCumCounts)
     dbSeg = np.asarray(downbeatEnv, dtype=np.float64)[i0:i1]
     subDb = dbSeg[startRel:endRel] if len(dbSeg) > startRel else np.zeros(0, dtype=np.float64)
     return _solve4stateBarPhaseDp(

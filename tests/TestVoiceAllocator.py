@@ -407,3 +407,23 @@ def test_local_beat_times_rubato_scaling_and_non_empty_primary_voice_per_bar() -
     assert any(n.voice == 1 for n in out if 2.0 <= n.onsetSec < 4.0)
 
 
+def test_orphan_short_stepwise_voice2_reverb_blip_collapses_to_voice1() -> None:
+    """Single short stepwise/third reverb-tail blip inside monophonic run stays Voice 1; true counterpoint survives."""
+    monophonicSmear = [
+        _note(47, 0.20, 0.96, inst="cello"),  # B2 reverb-extended tail
+        _note(46, 0.36, 0.57, inst="cello"),  # A#2 single 16th 1 semitone below B2
+        _note(44, 0.49, 0.88, inst="cello"),  # G#2 next 16th
+    ]
+    outCello = assignDuplicateTailVoices(monophonicSmear, tempoBpm=100.0)
+    assert all(n.voice == 1 for n in outCello), f"Orphan 16th-note reverb blip leaked into Voice 2: {outCello}"
+
+    # Multi-note 2nd counterpoint still stays Voice 2
+    trueStep2nd = [
+        _note(74, 0.0, 2.0, inst="cello"),
+        _note(72, 0.5, 0.72, inst="cello"),
+        _note(73, 0.75, 0.98, inst="cello"),
+    ]
+    outTrue = assignDuplicateTailVoices(trueStep2nd, tempoBpm=100.0)
+    assert {n.midiPitch: n.voice for n in outTrue} == {74: 1, 72: 2, 73: 2}
+
+

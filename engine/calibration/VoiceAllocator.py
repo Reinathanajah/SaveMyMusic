@@ -365,6 +365,50 @@ def _selectUnsplitClusterVoice(
     return 1
 
 
+def _coalesceOrphanLegatoVoice2Blips(
+    assigned: list[NoteEvent],
+    effChordWindow: float,
+    beatTimesSec: Sequence[float] | None,
+    tempoBpm: float | None,
+) -> list[NoteEvent]:
+    """Collapse isolated short stepwise/third Voice-2 reverb-tail blips back into Voice 1."""
+    v2Indices = [i for i, n in enumerate(assigned) if n.voice == 2]
+    if not v2Indices:
+        return assigned
+    v1Notes = [n for n in assigned if n.voice == 1]
+    if not v1Notes:
+        return assigned
+    v2Clusters: list[list[int]] = []
+    for idx in sorted(v2Indices, key=lambda i: (assigned[i].onsetSec, -assigned[i].midiPitch)):
+        if v2Clusters and (float(assigned[idx].onsetSec) - float(assigned[v2Clusters[-1][0]].onsetSec)) <= effChordWindow:
+            v2Clusters[-1].append(idx)
+        else:
+            v2Clusters.append([idx])
+    demoteIdx: set[int] = set()
+    nCl = len(v2Clusters)
+    for ci, clIdxs in enumerate(v2Clusters):
+        clNotes = [assigned[i] for i in clIdxs]
+        cOn, cOff, _, cMaxP = _clusterBounds(clNotes)
+        spb = _localSpbAt(cOn, beatTimesSec, tempoBpm) or (60.0 / float(tempoBpm) if tempoBpm else 0.55)
+        prevNear = ci > 0 and (cOn - max(float(assigned[i].offsetSec) for i in v2Clusters[ci - 1])) <= 1.2 * spb
+        nextNear = (ci + 1) < nCl and (min(float(assigned[i].onsetSec) for i in v2Clusters[ci + 1]) - cOff) <= 1.2 * spb
+        if prevNear or nextNear or (cOff - cOn) >= 0.60 * spb:
+            continue
+        overV1 = [
+            v1
+            for v1 in v1Notes
+            if float(v1.onsetSec) <= cOn - 0.05 and float(v1.offsetSec) >= cOff - 0.05
+        ]
+        if not overV1:
+            continue
+        v1MinP = min(int(v1.midiPitch) for v1 in overV1)
+        if 1 <= (v1MinP - cMaxP) <= 4:
+            demoteIdx.update(clIdxs)
+    if not demoteIdx:
+        return assigned
+    return [n.model_copy(update={"voice": 1}) if idx in demoteIdx else n for idx, n in enumerate(assigned)]
+
+
 def _assignValidatedInstrumentVoices(
     instNotes: list[NoteEvent], effChordWindow: float, instrumentId: str, overlapToleranceSec: float,
     tempoBpm: float | None, beatTimesSec: Sequence[float] | None = None, beatsPerBar: int = 4,
@@ -440,6 +484,7 @@ def _assignValidatedInstrumentVoices(
             if v1Onset != prevV1On:
                 v2OpenedForV1 = False
 
+    assigned = _coalesceOrphanLegatoVoice2Blips(assigned, effChordWindow, beatTimesSec, tempoBpm)
     return _ensureNonEmptyPrimaryVoice(assigned, beatTimesSec, beatsPerBar=beatsPerBar, barBounds=barBounds, tempoBpm=tempoBpm)
 
 

@@ -374,6 +374,7 @@ def _refineRegimeCliffTime(cTimes: np.ndarray, tCand: float) -> float:
     bestCliff = 0.0
     bestCi = -1
     bestSlowToFast = False
+    bestIoiB = 0.25
     for ci in nearIdx:
         if ci < 2 or ci + 3 >= len(cTimes):
             continue
@@ -384,6 +385,7 @@ def _refineRegimeCliffTime(cTimes: np.ndarray, tCand: float) -> float:
             bestCliff = ratio
             bestCi = int(ci)
             bestSlowToFast = ioiB > ioiA
+            bestIoiB = ioiB
     if bestCi < 1:
         return tCand
     if bestSlowToFast:
@@ -393,6 +395,13 @@ def _refineRegimeCliffTime(cTimes: np.ndarray, tCand: float) -> float:
             and (cTimes[bestCi - 1] - cTimes[bestCi - 2]) >= 0.65
         ):
             bestCi -= 1
+    else:
+        while (
+            bestCi + 2 < len(cTimes)
+            and (cTimes[bestCi + 1] - cTimes[bestCi]) <= max(0.35, 1.8 * bestIoiB)
+            and (cTimes[bestCi + 2] - cTimes[bestCi + 1]) >= max(0.45, 2.2 * bestIoiB)
+        ):
+            bestCi += 1
     return float(cTimes[bestCi])
 
 

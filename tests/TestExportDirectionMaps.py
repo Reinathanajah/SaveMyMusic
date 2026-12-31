@@ -370,3 +370,52 @@ def test_pizz_arco_heuristic_detector_bowed_strings_only_and_spiccato_guard() ->
     ]
     assert detectPizzArcoExpressions(sparseHits, cello, tempoBpm=120.0) == []
 
+
+def test_pizz_arco_acoustic_decay_detects_resonant_pizz_and_rejects_bowed_chords() -> None:
+    """Resonant decaying pizz. chords (dur=0.65s, >10 dB drop) trigger pizz.->arco; flat bowed chords stay arco."""
+    import numpy as np
+
+    cello = loadPreset("solo_cello")
+    sr = 22050
+    durSec = 6.0
+    tAll = np.arange(int(durSec * sr), dtype=np.float64) / float(sr)
+    sigPizz = np.zeros_like(tAll)
+    sigBowed = np.zeros_like(tAll)
+    notes: list[NoteEvent] = []
+    # Bar 1 (0..1.8s): sustained bowed chords (0 dB decay)
+    # Bar 2 (1.8..3.6s): 3 resonant pizzicato chords (fast exponential decay -14 dB by 200ms, yet ringing 0.65s)
+    # Bar 3 (3.6..5.4s): sustained bowed melody back to arco
+    for k in range(3):
+        t0 = k * 0.60
+        m = (tAll >= t0) & (tAll < t0 + 0.55)
+        tone = 0.25 * np.sin(2.0 * np.pi * 130.81 * (tAll[m] - t0))
+        sigPizz[m] += tone
+        sigBowed[m] += tone
+        for p in (48, 55):
+            notes.append(NoteEvent(instrumentId="cello", midiPitch=p, onsetSec=t0, offsetSec=t0 + 0.55, rawDurationSec=0.55, velocity=90))
+    for k in range(3):
+        t0 = 1.80 + k * 0.60
+        m = (tAll >= t0) & (tAll < t0 + 0.60)
+        dt = tAll[m] - t0
+        envDecay = np.exp(-dt / 0.08)
+        sigPizz[m] += 0.35 * envDecay * np.sin(2.0 * np.pi * 116.54 * dt)
+        sigBowed[m] += 0.25 * np.sin(2.0 * np.pi * 116.54 * dt)
+        for p in (46, 53, 58):
+            notes.append(NoteEvent(instrumentId="cello", midiPitch=p, onsetSec=t0, offsetSec=t0 + 0.65, rawDurationSec=0.65, velocity=92))
+    mEnd = (tAll >= 3.60) & (tAll < 5.20)
+    sigPizz[mEnd] += 0.25 * np.sin(2.0 * np.pi * 220.0 * (tAll[mEnd] - 3.60))
+    sigBowed[mEnd] += 0.25 * np.sin(2.0 * np.pi * 220.0 * (tAll[mEnd] - 3.60))
+    notes.append(NoteEvent(instrumentId="cello", midiPitch=57, onsetSec=3.60, offsetSec=5.20, rawDurationSec=1.60, velocity=88))
+
+    exprPizz = detectPizzArcoExpressions(
+        notes, cello, tempoBpm=100.0, timeSigNum=3, timeSigDen=4, audio=sigPizz.astype(np.float32), sampleRate=sr
+    )
+    assert [(e.instrumentId, e.measureNumber, e.text) for e in exprPizz] == [
+        ("cello", 2, "pizz."),
+        ("cello", 3, "arco"),
+    ]
+    exprBowed = detectPizzArcoExpressions(
+        notes, cello, tempoBpm=100.0, timeSigNum=3, timeSigDen=4, audio=sigBowed.astype(np.float32), sampleRate=sr
+    )
+    assert exprBowed == [], f"Sustained bowed chords falsely marked pizz.: {exprBowed}"
+

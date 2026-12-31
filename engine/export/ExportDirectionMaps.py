@@ -4,8 +4,11 @@ from __future__ import annotations
 import math
 import xml.etree.ElementTree as ET
 
+import numpy as np
+
 from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
 from engine.export.NoteXMLBuilder import _appendOctaveShiftDirection, _appendWedgeDirection
+from engine.ingress.FFmpegLoader import toMonoFiniteFloat32
 from engine.Schema import CandidateNoteGraph, ExpressionEvent, InstrumentationPreset, OctaveShiftEvent
 from engine.structure.BarGridSSOT import (
     MeasureDivGrid,
@@ -774,6 +777,41 @@ def _measureNumForTime(
     return max(1, int(beatPos // max(0.25, stepBeats)) + 1)
 
 
+def _measureClusterDecayDb(
+    mono: np.ndarray,
+    sampleRate: int,
+    onsetSec: float,
+    ioiSec: float | None,
+) -> float | None:
+    """Scale-invariant peak-to-tail RMS decay (dB) over 120-320 ms after acoustic attack peak."""
+    if sampleRate <= 0 or mono.size < 1024:
+        return None
+    tailEndOffset = min(0.32, max(0.18, (ioiSec - 0.05) if ioiSec is not None else 0.30))
+    sLo = max(0, int(round((onsetSec - 0.03) * sampleRate)))
+    sHi = min(mono.size, int(round((onsetSec + 0.14 + tailEndOffset) * sampleRate)))
+    frameLen = max(64, int(round(0.020 * sampleRate)))
+    hopLen = max(32, frameLen // 2)
+    seg = mono[sLo:sHi]
+    if seg.size < frameLen + hopLen * 4:
+        return None
+    nFrames = 1 + (seg.size - frameLen) // hopLen
+    sq = seg.astype(np.float64, copy=False) ** 2
+    csum = np.concatenate(([0.0], np.cumsum(sq)))
+    starts = np.arange(nFrames, dtype=np.int64) * hopLen
+    rms = np.sqrt(np.maximum((csum[starts + frameLen] - csum[starts]) / float(frameLen), 1e-14))
+    fps = float(sampleRate) / float(hopLen)
+    pkLim = min(nFrames, max(1, int(round(0.17 * fps))))
+    fPk = int(np.argmax(rms[:pkLim]))
+    fA1 = min(nFrames, fPk + max(2, int(round(0.05 * fps))))
+    fT0 = min(nFrames - 1, fPk + max(2, int(round(0.12 * fps))))
+    fT1 = min(nFrames, fPk + max(fT0 - fPk + 1, int(round(tailEndOffset * fps))))
+    if fT1 <= fT0:
+        return None
+    atkRms = float(np.max(rms[fPk:fA1]))
+    tailRms = float(np.median(rms[fT0:fT1]))
+    return 20.0 * math.log10(max(atkRms, 1e-7) / max(tailRms, 1e-7))
+
+
 def detectPizzArcoExpressions(
     notes: list,
     preset: InstrumentationPreset,
@@ -783,8 +821,10 @@ def detectPizzArcoExpressions(
     timeSigDen: int = 4,
     beatTimesSec: list[float] | None = None,
     barBounds: list[tuple[int, float, float]] | None = None,
+    audio: np.ndarray | None = None,
+    sampleRate: int = 44100,
 ) -> list[ExpressionEvent]:
-    """Audio-calibration-free heuristic `pizz.` / `arco` state detector for bowed strings from NoteEvent envelopes."""
+    """Calibration-free heuristic `pizz.` / `arco` detector using note envelopes and optional solo-string decay."""
     bowedIds = sorted(
         inst.id
         for inst in preset.instruments
@@ -795,6 +835,11 @@ def detectPizzArcoExpressions(
     bts = list(beatTimesSec or ())
     fallbackSpb = 60.0 / max(_MIN_TEMPO_BPM, float(tempoBpm))
     stepBeats = resolveBeatStepForMeter(timeSigNum, timeSigDen, bts, fallbackSpb, None)
+    soloMono = (
+        toMonoFiniteFloat32(audio)
+        if (audio is not None and len(preset.instruments) == 1 and sampleRate > 0)
+        else None
+    )
     out: list[ExpressionEvent] = []
 
     for iid in bowedIds:
@@ -814,12 +859,25 @@ def detectPizzArcoExpressions(
             )
             spb = localSpbAt(cOn, bts, fallbackSpb)
             ioi = (onsets[idx + 1] - cOn) if (idx + 1 < len(onsets)) else None
+            decayDb = (
+                _measureClusterDecayDb(soloMono, sampleRate, cOn, ioi)
+                if (soloMono is not None and (ioi is None or ioi >= max(0.35, 0.65 * spb)))
+                else None
+            )
+            isAcousticPluck = decayDb is not None and decayDb >= 7.5
             if ioi is not None:
-                isPlucked = cDur <= min(0.22, 0.44 * spb) and ioi >= max(0.18, 0.42 * spb) and (cDur / ioi) <= 0.45
-                isBowed = cDur >= max(0.30, 0.68 * spb) or (ioi > 1e-4 and (cDur / ioi) >= 0.72)
+                isShortPluck = cDur <= min(0.22, 0.44 * spb) and ioi >= max(0.18, 0.42 * spb) and (cDur / ioi) <= 0.45
+                isPlucked = isShortPluck or isAcousticPluck
+                if isAcousticPluck:
+                    isBowed = False
+                elif soloMono is not None and (not isShortPluck) and ioi < max(0.32, 0.58 * spb):
+                    isBowed = True
+                else:
+                    isBowed = cDur >= max(0.30, 0.68 * spb) or (ioi > 1e-4 and (cDur / ioi) >= 0.72)
             else:
-                isPlucked = cDur <= min(0.18, 0.36 * spb) and (len(cl) >= 2 or (bool(pluckedFlags) and pluckedFlags[-1]))
-                isBowed = cDur >= max(0.30, 0.68 * spb)
+                isShortPluck = cDur <= min(0.18, 0.36 * spb) and (len(cl) >= 2 or (bool(pluckedFlags) and pluckedFlags[-1]))
+                isPlucked = isShortPluck or isAcousticPluck
+                isBowed = (not isAcousticPluck) and cDur >= max(0.30, 0.68 * spb)
             mNum = _measureNumForTime(cOn, barBounds, bts, tempoBpm, stepBeats)
             pluckedFlags.append(isPlucked)
             clusterBars.append(mNum)

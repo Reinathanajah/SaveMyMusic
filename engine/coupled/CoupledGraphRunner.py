@@ -149,6 +149,8 @@ def runCoupled12WaveGraph(
             timeSigDen=graph.timeSigDen,
             beatTimesSec=list(graph.beatTimesSec or []) or None,
             barBounds=barBounds or None,
+            audio=audio,
+            sampleRate=sr,
         )
         existingTechInsts = {
             e.instrumentId for e in graph.expressions if e.text.strip().lower() in ("pizz.", "pizz", "arco")

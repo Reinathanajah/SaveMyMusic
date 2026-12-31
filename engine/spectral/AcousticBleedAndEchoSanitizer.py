@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 
-from engine.conductor.RoutingPolicy import ArchetypePhysicsProfile, resolvePresetPhysics
+from engine.conductor.RoutingPolicy import ArchetypePhysicsProfile, classifyInstrumentArchetype, resolvePresetPhysics
 from engine.ingress.FFmpegLoader import toMonoFiniteFloat32
 from engine.Schema import CandidateNoteGraph, InstrumentationPreset, NoteEvent, PedalEvent
 from engine.structure.BarGridSSOT import localSpbAt
@@ -43,6 +43,8 @@ class AcousticSanitizeReport:
     prunedSubContraBleeds: int
     notesBefore: int
     notesAfter: int
+    prunedNeuralGhosts: int = 0
+    reanchoredSmears: int = 0
 
 
 def _toFiniteMono(audio: np.ndarray | None) -> np.ndarray:
@@ -471,6 +473,261 @@ def _inferPreBeatFallbackSpb(notes: list[NoteEvent], defaultSpb: float) -> float
     return min(defaultSpb, max(0.24, 4.0 * p50)) if p50 < 0.105 else defaultSpb
 
 
+def _pitchHarmonicEnergy(
+    mono: np.ndarray,
+    sr: int,
+    t0: float,
+    t1: float,
+    midiPitch: int,
+    tuningCents: float,
+    harmonics: tuple[int, ...] = (1, 2, 3),
+) -> float:
+    """Window-length-invariant zero-padded harmonic peak sum for exact pitch energy comparison."""
+    ia = max(0, int(round(t0 * sr)))
+    ib = min(int(mono.size), int(round(t1 * sr)))
+    n = ib - ia
+    if n < 64 or sr <= 0:
+        return 1e-12
+    win = np.hanning(n)
+    winSum = max(1e-12, float(np.sum(win)))
+    nFft = max(8192, 1 << int(math.ceil(math.log2(max(256, 4 * n)))))
+    spec = np.abs(np.fft.rfft(mono[ia:ib] * win, n=nFft)) / winSum
+    df = float(sr) / float(nFft)
+    f0 = _midiHz(midiPitch, tuningCents)
+    fMax = 0.46 * float(sr)
+    total = 0.0
+    for k in harmonics:
+        fk = float(k) * f0
+        if fk >= fMax:
+            break
+        bw = max(0.028 * fk, 1.5 * df)
+        lo = max(0, int(math.floor((fk - bw) / df)))
+        hi = min(spec.size, int(math.ceil((fk + bw) / df)) + 1)
+        if hi > lo:
+            total += float(np.max(spec[lo:hi]))
+    return max(1e-12, total)
+
+
+def _pitchRelEnergyDb(
+    mono: np.ndarray,
+    sr: int,
+    onsetSec: float,
+    pitchA: int,
+    pitchB: int,
+    tuningCents: float,
+    winSec: float = 0.070,
+) -> float:
+    eA = _pitchHarmonicEnergy(mono, sr, onsetSec, onsetSec + winSec, pitchA, tuningCents)
+    eB = _pitchHarmonicEnergy(mono, sr, onsetSec, onsetSec + winSec, pitchB, tuningCents)
+    return float(20.0 * math.log10((eA + 1e-12) / (eB + 1e-12)))
+
+
+def _isNeuralLowConfGhost(
+    note: NoteEvent,
+    notes: list[NoteEvent],
+    mono: np.ndarray,
+    sr: int,
+    tuningCents: float,
+    profile: ArchetypePhysicsProfile | None,
+) -> bool:
+    """Prune low-confidence neural ghost companions and octave overtones verified against audio."""
+    if profile is not None and profile.isUnpitched:
+        return False
+    conf = float(note.confidence)
+    if conf > 0.30:
+        return False
+    t = float(note.onsetSec)
+    dur = float(note.durationSec)
+    pitch = int(note.midiPitch)
+    for peer in notes:
+        if peer is note or peer.instrumentId != note.instrumentId or float(peer.confidence) < 0.85:
+            continue
+        dt = abs(float(peer.onsetSec) - t)
+        if dt <= 0.042:
+            pDur = float(peer.durationSec)
+            if dur <= 0.045 and pDur >= 3.5 * dur:
+                return True
+            if conf <= 0.12:
+                if abs(int(peer.midiPitch) - pitch) <= 2:
+                    return True
+                if dur <= 0.45 * pDur and _pitchRelEnergyDb(mono, sr, t, pitch, int(peer.midiPitch), tuningCents) <= -8.0:
+                    return True
+        if conf <= 0.12 and int(peer.midiPitch) == pitch - 12 and float(peer.onsetSec) <= t <= float(peer.offsetSec) - 0.02:
+            relDb = _pitchRelEnergyDb(mono, sr, t, pitch, int(peer.midiPitch), tuningCents)
+            if relDb <= -10.0:
+                hits = _countDisjointPartialHits(mono, sr, pitch, t, [int(peer.midiPitch)], tuningCents, winLen=2048, hMin=1, hMax=5)
+                if hits == 0:
+                    return True
+    return False
+
+
+def _findDelayedMelodicOnset(
+    mono: np.ndarray,
+    sr: int,
+    t0: float,
+    wOff: float,
+    wPitch: int,
+    sPitch: int,
+    drop0Db: float,
+    tuningCents: float,
+) -> float | None:
+    """Locate a delayed sequential melodic onset via early-trough to late-overtake biphasic flip."""
+    scanEnd = min(wOff - 0.03, t0 + 0.32)
+    if scanEnd <= t0 + 0.06:
+        return None
+    traj: list[tuple[float, float, float]] = []
+    curT = t0
+    while curT <= scanEnd:
+        eW = _pitchHarmonicEnergy(mono, sr, curT, curT + 0.05, wPitch, tuningCents)
+        eS = _pitchHarmonicEnergy(mono, sr, curT, curT + 0.05, sPitch, tuningCents)
+        traj.append((curT, eW, eS))
+        curT += 0.025
+    early = [pt for pt in traj if pt[0] <= t0 + 0.145]
+    if not early:
+        return None
+    tMin, eWMin, eSMin = min(early, key=lambda pt: (pt[1] + 1e-12) / (pt[2] + 1e-12))
+    troughDropDb = 20.0 * math.log10((eSMin + 1e-12) / (eWMin + 1e-12))
+    if drop0Db < 3.0 and troughDropDb < 6.0:
+        return None
+    late = [pt for pt in traj if pt[0] > tMin + 0.015]
+    if not late:
+        return None
+    crossT: float | None = None
+    bestEW = 0.0
+    bestES = 1e-12
+    for ptT, eW, eS in late:
+        if eW > bestEW:
+            bestEW = eW
+            bestES = eS
+        if crossT is None and eW >= eS and eW > eWMin * 1.6:
+            crossT = ptT
+    if crossT is None or crossT <= t0 + 0.04:
+        return None
+    surgeDb = 20.0 * math.log10((bestEW + 1e-12) / (eWMin + 1e-12))
+    leadDb = 20.0 * math.log10((bestEW + 1e-12) / (bestES + 1e-12))
+    if surgeDb >= 6.0 and leadDb >= 3.0 and (troughDropDb + leadDb) >= 9.0 and (wOff - crossT) >= 0.05:
+        return round(crossT, 4)
+    return None
+
+
+def _isBowedSecondAbsentBleed(
+    mono: np.ndarray,
+    sr: int,
+    t0: float,
+    wOn: float,
+    wOff: float,
+    sPitch: int,
+    wPitch: int,
+    drop0Db: float,
+    tuningCents: float,
+) -> bool:
+    spanEnd = min(wOff, wOn + 0.35)
+    if drop0Db >= 12.0:
+        eSAll = _pitchHarmonicEnergy(mono, sr, wOn, spanEnd, sPitch, tuningCents)
+        eWAll = _pitchHarmonicEnergy(mono, sr, wOn, spanEnd, wPitch, tuningCents)
+        if 20.0 * math.log10((eSAll + 1e-12) / (eWAll + 1e-12)) >= 10.0:
+            return True
+    if drop0Db >= 3.0:
+        fS0 = _pitchHarmonicEnergy(mono, sr, t0, t0 + 0.10, sPitch, tuningCents, harmonics=(1,))
+        fW0 = _pitchHarmonicEnergy(mono, sr, t0, t0 + 0.10, wPitch, tuningCents, harmonics=(1,))
+        if 20.0 * math.log10((fS0 + 1e-12) / (fW0 + 1e-12)) >= 9.0:
+            bodyStart = t0 + 0.03 if (wOff - t0) >= 0.09 else wOn
+            bodyEnd = min(wOff, t0 + 0.18) if (wOff - t0) >= 0.09 else spanEnd
+            fSBody = _pitchHarmonicEnergy(mono, sr, bodyStart, bodyEnd, sPitch, tuningCents, harmonics=(1,))
+            fWBody = _pitchHarmonicEnergy(mono, sr, bodyStart, bodyEnd, wPitch, tuningCents, harmonics=(1,))
+            if 20.0 * math.log10((fSBody + 1e-12) / (fWBody + 1e-12)) >= 10.0:
+                return True
+    return False
+
+
+def _resolveBowedStringSecondCollisions(
+    notes: list[NoteEvent],
+    mono: np.ndarray,
+    sr: int,
+    tuningCents: float,
+    bowedInstIds: set[str],
+) -> tuple[list[NoteEvent], list[tuple[int, float]], int, int]:
+    """Resolve simultaneous 2nd-interval bowed-string neural bleeds and onset smears via harmonic energy."""
+    if not bowedInstIds or len(notes) < 2:
+        return notes, [], 0, 0
+    updated: list[NoteEvent | None] = list(notes)
+    removedKeys: list[tuple[int, float]] = []
+    pruned = 0
+    reanchored = 0
+    byInst: dict[str, list[int]] = {}
+    for idx, n in enumerate(notes):
+        if n.source == "neural_orchestra" and n.instrumentId in bowedInstIds:
+            byInst.setdefault(n.instrumentId, []).append(idx)
+    for idxs in byInst.values():
+        idxs.sort(key=lambda i: (float(notes[i].onsetSec), int(notes[i].midiPitch)))
+        for pos in range(len(idxs) - 1):
+            i = idxs[pos]
+            ni = updated[i]
+            if ni is None:
+                continue
+            for nxtPos in range(pos + 1, len(idxs)):
+                j = idxs[nxtPos]
+                nj = updated[j]
+                if nj is None:
+                    continue
+                if float(nj.onsetSec) - float(ni.onsetSec) > 0.025:
+                    break
+                if abs(int(nj.midiPitch) - int(ni.midiPitch)) not in (1, 2):
+                    continue
+                t0 = min(float(ni.onsetSec), float(nj.onsetSec))
+                eI0 = _pitchHarmonicEnergy(mono, sr, t0, t0 + 0.070, int(ni.midiPitch), tuningCents)
+                eJ0 = _pitchHarmonicEnergy(mono, sr, t0, t0 + 0.070, int(nj.midiPitch), tuningCents)
+                if eI0 >= eJ0:
+                    wIdx = j
+                    sIdx = i
+                    sNote = ni
+                    wNote = nj
+                    eS0 = eI0
+                    eW0 = eJ0
+                else:
+                    wIdx = i
+                    sIdx = j
+                    sNote = nj
+                    wNote = ni
+                    eS0 = eJ0
+                    eW0 = eI0
+                drop0Db = 20.0 * math.log10((eS0 + 1e-12) / (eW0 + 1e-12))
+                wOn = float(wNote.onsetSec)
+                wOff = float(wNote.offsetSec)
+                candOrder = [(wIdx, wNote, sNote, drop0Db)]
+                if drop0Db < 3.0:
+                    candOrder.append((sIdx, sNote, wNote, -drop0Db))
+                didReanchor = False
+                for targetIdx, targetNote, anchorNote, curDrop in candOrder:
+                    tOff = float(targetNote.offsetSec)
+                    newOn = _findDelayedMelodicOnset(
+                        mono, sr, t0, tOff, int(targetNote.midiPitch), int(anchorNote.midiPitch), curDrop, tuningCents,
+                    )
+                    if newOn is not None and newOn > t0 + 0.04:
+                        newDur = max(0.05, round(tOff - newOn, 4))
+                        updated[targetIdx] = targetNote.model_copy(update={"onsetSec": newOn, "rawDurationSec": newDur})
+                        reanchored += 1
+                        didReanchor = True
+                        break
+                if didReanchor:
+                    if updated[i] is not ni:
+                        break
+                    continue
+                if _isBowedSecondAbsentBleed(
+                    mono, sr, t0, wOn, wOff, int(sNote.midiPitch), int(wNote.midiPitch), drop0Db, tuningCents,
+                ):
+                    updated[wIdx] = None
+                    removedKeys.append((int(wNote.midiPitch), wOn))
+                    pruned += 1
+                    if wIdx == i:
+                        break
+                    continue
+    kept = [n for n in updated if n is not None]
+    if reanchored > 0:
+        kept.sort(key=lambda n: (n.onsetSec, n.instrumentId, -n.midiPitch))
+    return kept, removedKeys, pruned, reanchored
+
+
 def sanitizeAcousticBleedAndEchoes(
     graph: CandidateNoteGraph,
     audio: np.ndarray,
@@ -479,7 +736,7 @@ def sanitizeAcousticBleedAndEchoes(
     stateTensor: Any | None = None,
     preset: InstrumentationPreset | None = None,
 ) -> tuple[CandidateNoteGraph, AcousticSanitizeReport]:
-    """Wave 2b physics-verified cleaner with `localSpb`-scaled echo, post-chord ghost, and sub-contra bleed passes."""
+    """Wave 2b physics-verified cleaner with `localSpb`-scaled echo, ghost, bleed, and bowed-string smear passes."""
     origNotes = list(graph.notes)
     if len(origNotes) < 2:
         return graph, AcousticSanitizeReport(0, 0, 0, len(origNotes), len(origNotes))
@@ -488,6 +745,11 @@ def sanitizeAcousticBleedAndEchoes(
         return graph, AcousticSanitizeReport(0, 0, 0, len(origNotes), len(origNotes))
 
     physicsByInst = resolvePresetPhysics(preset)
+    bowedInstIds = (
+        {inst.id for inst in preset.instruments if classifyInstrumentArchetype(inst) == "bowed_strings"}
+        if preset is not None
+        else set()
+    )
     beatTimes = list(graph.beatTimesSec or ())
     fallbackSpb = 60.0 / max(20.0, float(graph.tempoBpm))
     if not beatTimes:
@@ -500,8 +762,14 @@ def sanitizeAcousticBleedAndEchoes(
     keptNotes: list[NoteEvent] = []
     postChordPruned = 0
     subContraPruned = 0
+    neuralGhostPruned = 0
     for n in afterPass1:
         if n.source == "neural_orchestra":
+            prof = physicsByInst.get(n.instrumentId)
+            if _isNeuralLowConfGhost(n, afterPass1, mono, int(sampleRate), tuningCents, prof):
+                removedKeys.append((int(n.midiPitch), float(n.onsetSec)))
+                neuralGhostPruned += 1
+                continue
             keptNotes.append(n)
             continue
         spb = localSpbAt(float(n.onsetSec), beatTimes, fallbackSpb)
@@ -515,7 +783,19 @@ def sanitizeAcousticBleedAndEchoes(
             continue
         keptNotes.append(n)
 
-    if mergedCount == 0 and postChordPruned == 0 and subContraPruned == 0:
+    keptNotes, bleedRemoved, bowedBleedPruned, reanchoredCount = _resolveBowedStringSecondCollisions(
+        keptNotes, mono, int(sampleRate), tuningCents, bowedInstIds,
+    )
+    removedKeys.extend(bleedRemoved)
+    neuralGhostPruned += bowedBleedPruned
+
+    if (
+        mergedCount == 0
+        and postChordPruned == 0
+        and subContraPruned == 0
+        and neuralGhostPruned == 0
+        and reanchoredCount == 0
+    ):
         return graph, AcousticSanitizeReport(0, 0, 0, len(origNotes), len(origNotes))
 
     _syncRemovedPosteriors(stateTensor, removedKeys)
@@ -529,5 +809,7 @@ def sanitizeAcousticBleedAndEchoes(
         prunedSubContraBleeds=subContraPruned,
         notesBefore=len(origNotes),
         notesAfter=len(keptNotes),
+        prunedNeuralGhosts=neuralGhostPruned,
+        reanchoredSmears=reanchoredCount,
     )
     return cleanGraph, report

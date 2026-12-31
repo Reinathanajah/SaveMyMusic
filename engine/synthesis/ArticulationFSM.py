@@ -66,7 +66,14 @@ def _isAccentVelocity(
         return False
     scale = max(4.0, 1.4826 * float(localMadVel or 0.0))
     zScore = (float(cVel) - float(localMedVel)) / scale
-    return zScore >= 2.6 and cVel >= localMedVel + deltaMed and cVel >= prevVel + max(10, deltaPrev - 4)
+    if zScore >= 2.6 and cVel >= localMedVel + deltaMed and cVel >= prevVel + max(10, deltaPrev - 4):
+        return True
+    return (
+        cVel >= 80
+        and zScore >= 2.0
+        and cVel >= localMedVel + max(10.0, 0.75 * deltaMed)
+        and cVel >= prevVel + max(12, deltaPrev - 2)
+    )
 
 
 def _staccatoKind(
@@ -117,7 +124,7 @@ def _classifyMeasuredIoi(
         return "accent"
     if allowLeg and legMin <= ratio <= cfg.legatoRatioMax and ioi >= _MIN_MEASURED_IOI_SEC:
         return "legato"
-    if allowLeg and (not underSustain) and cfg.tenutoRatioMin <= ratio < legMin and ioi >= max(0.36, 0.85 * secPerBeat):
+    if allowLeg and (not underSustain) and cfg.tenutoRatioMin <= ratio < legMin and ioi >= max(0.26, 0.45 * secPerBeat):
         return "tenuto"
     return "none"
 

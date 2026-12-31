@@ -351,3 +351,29 @@ def test_phase3_d5_archetype_physics_drums_and_timpani_articulation_gates() -> N
     outTimp = applyArticulationFsm(timpSeq, tempoBpm=120.0, preset=loadPreset("solo_timpani"))
     assert outTimp[0].articulation == "staccato"
     assert all(n.articulation not in ("legato", "tenuto") for n in outTimp)
+
+
+def test_eighth_note_tenuto_and_sub_ceiling_local_accent_without_16th_clutter() -> None:
+    """Eighth notes (0.30s @ 100 BPM) emit tenuto while 16ths (0.15s) do not; sharp local velocity peaks emit accent."""
+    cello = loadPreset("solo_cello")
+    eighths = [
+        NoteEvent(instrumentId="cello", midiPitch=55 + (k % 3), onsetSec=round(k * 0.30, 4), offsetSec=round(k * 0.30 + 0.235, 4), velocity=80)
+        for k in range(5)
+    ]
+    out8 = applyArticulationFsm(eighths, tempoBpm=100.0, preset=cello)
+    assert all(n.articulation == "tenuto" for n in out8[:-1]), f"8th-note tenuto missed: {[n.articulation for n in out8]}"
+
+    sixteenths = [
+        NoteEvent(instrumentId="cello", midiPitch=55 + (k % 3), onsetSec=round(k * 0.15, 4), offsetSec=round(k * 0.15 + 0.118, 4), velocity=80)
+        for k in range(5)
+    ]
+    out16 = applyArticulationFsm(sixteenths, tempoBpm=100.0, preset=cello)
+    assert all(n.articulation != "tenuto" for n in out16), f"16th-note run cluttered with tenuto: {[n.articulation for n in out16]}"
+
+    accentSeq = [
+        NoteEvent(instrumentId="cello", midiPitch=57 + (k % 4), onsetSec=round(k * 0.40, 4), offsetSec=round(k * 0.40 + 0.26, 4), velocity=v)
+        for k, v in enumerate([76, 78, 76, 98, 78, 76, 78])
+    ]
+    outAcc = applyArticulationFsm(accentSeq, tempoBpm=100.0, preset=cello)
+    assert outAcc[3].articulation == "accent", f"Local +22 sf peak missed accent: {[n.articulation for n in outAcc]}"
+    assert all(outAcc[i].articulation != "accent" for i in (0, 1, 2, 4, 5, 6))

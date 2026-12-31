@@ -263,3 +263,75 @@ def test_phase3_d5_drum_roll_survives_bleed_sanitizer_while_bounce_glitch_merges
     assert rep.mergedEchoes == 1
     assert len([n for n in outG.notes if n.midiPitch == 36]) == 1
     assert len([n for n in outG.notes if n.midiPitch == 38]) == 4
+
+
+def test_neural_bowed_string_ghost_bleed_and_smeared_second_reanchor() -> None:
+    """Neural low-conf ghosts & absent 2nd bleeds prune; smeared sequential 2nds re-anchor; real 2nd double-stops survive."""
+    sr = 44100
+    cello = loadPreset("solo_cello")
+    # 1. t=0.20s: B2(47) alone in audio; micro-ghost D3(50, dur=36ms, conf=0.25) & cluster ghost A#2(46, conf=0.06) -> pruned
+    audio = _synthTone(sr, 3.0, 47, 0.20, 0.44, amp=0.5, nHarm=6)
+    # 2. t=0.80s: Sequential B3(59) [0.80..0.95] -> C#4(61) [0.95..1.18] smeared together at 0.80/0.81 -> C#4 re-anchors!
+    audio += _synthTone(sr, 3.0, 59, 0.80, 0.96, amp=0.5, nHarm=5)
+    audio += _synthTone(sr, 3.0, 61, 0.95, 1.18, amp=0.55, nHarm=5)
+    # 3. t=1.50s: Chord A#3(58) present, C4(60) absent bleed (-20 dB) -> C4 pruned!
+    audio += _synthTone(sr, 3.0, 58, 1.50, 2.00, amp=0.5, nHarm=6)
+    # 4. t=2.20s: Real simultaneous major-2nd double-stop D3(50) + E3(52) both loud in audio -> BOTH survive!
+    audio += _synthTone(sr, 3.0, 50, 2.20, 2.70, amp=0.45, nHarm=6)
+    audio += _synthTone(sr, 3.0, 52, 2.20, 2.70, amp=0.45, nHarm=6)
+
+    notes = [
+        NoteEvent(instrumentId="cello", midiPitch=47, onsetSec=0.20, offsetSec=0.44, velocity=96, confidence=1.0, source="neural_orchestra"),
+        NoteEvent(instrumentId="cello", midiPitch=50, onsetSec=0.20, offsetSec=0.236, velocity=90, confidence=0.25, source="neural_orchestra"),
+        NoteEvent(instrumentId="cello", midiPitch=46, onsetSec=0.21, offsetSec=0.41, velocity=94, confidence=0.06, source="neural_orchestra"),
+        NoteEvent(instrumentId="cello", midiPitch=61, onsetSec=0.80, offsetSec=1.18, velocity=94, confidence=0.99, source="neural_orchestra"),
+        NoteEvent(instrumentId="cello", midiPitch=59, onsetSec=0.81, offsetSec=1.20, velocity=94, confidence=1.0, source="neural_orchestra"),
+        NoteEvent(instrumentId="cello", midiPitch=58, onsetSec=1.50, offsetSec=2.00, velocity=93, confidence=0.98, source="neural_orchestra"),
+        NoteEvent(instrumentId="cello", midiPitch=60, onsetSec=1.51, offsetSec=2.02, velocity=93, confidence=0.93, source="neural_orchestra"),
+        NoteEvent(instrumentId="cello", midiPitch=50, onsetSec=2.20, offsetSec=2.70, velocity=90, confidence=0.98, source="neural_orchestra"),
+        NoteEvent(instrumentId="cello", midiPitch=52, onsetSec=2.205, offsetSec=2.70, velocity=90, confidence=0.98, source="neural_orchestra"),
+    ]
+    g = CandidateNoteGraph(
+        presetName="solo_cello", durationSec=3.0, tempoBpm=100.0, notes=notes, notesPerInstrument={"cello": len(notes)},
+    )
+    outG, rep = sanitizeAcousticBleedAndEchoes(g, audio, sr, preset=cello)
+    assert rep.prunedNeuralGhosts == 3, f"Expected 3 pruned neural ghosts/bleeds, got {rep}"
+    assert rep.reanchoredSmears == 1, f"Expected 1 reanchored smeared 2nd, got {rep}"
+    at02 = [n.midiPitch for n in outG.notes if 0.15 <= n.onsetSec <= 0.30]
+    assert at02 == [47]
+    cSharp = next(n for n in outG.notes if n.midiPitch == 61)
+    assert 0.90 <= cSharp.onsetSec <= 1.02, f"C#4 did not re-anchor to sequential onset: {cSharp.onsetSec}"
+    at15 = [n.midiPitch for n in outG.notes if 1.45 <= n.onsetSec <= 1.60]
+    assert at15 == [58]
+    at22 = sorted(n.midiPitch for n in outG.notes if 2.15 <= n.onsetSec <= 2.30)
+    assert at22 == [50, 52]
+
+
+def test_bowed_second_biphasic_reverb_smear_and_h1_absent_overtone_masked_bleed() -> None:
+    """Biphasic smeared 2nds with initial reverb overlap still re-anchor; H1-absent chord bleeds masked at H2 still prune."""
+    sr = 44100
+    cello = loadPreset("solo_cello")
+    # 1. t=0.20s: lingering C#4(61) tail overlaps start of B3(59) [0.20..0.38], then C#4 re-attacks strongly at 0.38..0.60
+    audio = _synthTone(sr, 2.0, 61, 0.16, 0.25, amp=0.35, nHarm=4)
+    audio += _synthTone(sr, 2.0, 59, 0.20, 0.39, amp=0.50, nHarm=5)
+    audio += _synthTone(sr, 2.0, 61, 0.38, 0.62, amp=0.55, nHarm=5)
+    # 2. t=1.00s: chord [F3(53) + A#3(58)] where H3(F3)=C5=H2(C4) masks C4's H2, while C4(60) H1 is absent!
+    audio += _synthTone(sr, 2.0, 53, 1.00, 1.55, amp=0.45, nHarm=6)
+    audio += _synthTone(sr, 2.0, 58, 1.00, 1.55, amp=0.45, nHarm=6)
+
+    notes = [
+        NoteEvent(instrumentId="cello", midiPitch=61, onsetSec=0.20, offsetSec=0.62, velocity=92, confidence=0.98, source="neural_orchestra"),
+        NoteEvent(instrumentId="cello", midiPitch=59, onsetSec=0.21, offsetSec=0.62, velocity=92, confidence=1.0, source="neural_orchestra"),
+        NoteEvent(instrumentId="cello", midiPitch=53, onsetSec=1.00, offsetSec=1.55, velocity=92, confidence=1.0, source="neural_orchestra"),
+        NoteEvent(instrumentId="cello", midiPitch=58, onsetSec=1.00, offsetSec=1.55, velocity=92, confidence=0.98, source="neural_orchestra"),
+        NoteEvent(instrumentId="cello", midiPitch=60, onsetSec=1.005, offsetSec=1.55, velocity=92, confidence=0.92, source="neural_orchestra"),
+    ]
+    g = CandidateNoteGraph(
+        presetName="solo_cello", durationSec=2.0, tempoBpm=100.0, notes=notes, notesPerInstrument={"cello": len(notes)},
+    )
+    outG, rep = sanitizeAcousticBleedAndEchoes(g, audio, sr, preset=cello)
+    assert rep.reanchoredSmears == 1, f"Biphasic reverb-overlapped 2nd did not re-anchor: {rep}"
+    assert rep.prunedNeuralGhosts == 1, f"Overtone-masked H1-absent 2nd bleed did not prune: {rep}"
+    cSharp = next(n for n in outG.notes if n.midiPitch == 61)
+    assert 0.34 <= cSharp.onsetSec <= 0.44, f"Unexpected re-anchored onset for C#4: {cSharp.onsetSec}"
+    assert 60 not in [n.midiPitch for n in outG.notes if n.onsetSec >= 0.95]

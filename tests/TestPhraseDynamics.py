@@ -216,3 +216,25 @@ def test_phase3_d5_solo_melodic_headroom_and_quiet_bar_velocity_overshoot_guard(
     loudVelNote = [NoteEvent(instrumentId="piano_rh", midiPitch=64, onsetSec=0.0, offsetSec=1.0, velocity=112, rawVelocity=112)]
     rSoft = _barRawRank(loudVelNote, softRms, refPeakDb=0.0, hasAudio=True, hasVelRange=True, sampleRate=sr)
     assert rSoft < 2.5, f"Quiet bar inflated by velocity overshoot: rank={rSoft}"
+
+
+def test_wide_dynamic_range_quietly_mastered_solo_recovers_forte_while_flat_quiet_stays_soft() -> None:
+    """Quietly mastered wide-range (-50..-31 dBFS, 19 dB span) solo cello recovers f/ff without inflating narrow quiet pieces."""
+    sr = 44100
+    t = np.arange(sr * 8, dtype=np.float64) / float(sr)
+    celloPreset = InstrumentationPreset(name="solo_cello", instruments=[_inst("cello", "strings", 43)])
+    amp = np.where(t < 4.0, 10 ** (-49.0 / 20.0), 10 ** (-31.0 / 20.0)) * math.sqrt(2.0)
+    wideAudio = (amp * np.sin(2.0 * np.pi * 220.0 * t)).astype(np.float32)
+    notes = [
+        NoteEvent(
+            instrumentId="cello",
+            midiPitch=48,
+            onsetSec=b * 2.0 + 0.05,
+            offsetSec=(b + 1) * 2.0 - 0.05,
+            velocity=52 if b < 2 else 108,
+        )
+        for b in range(4)
+    ]
+    upd = estimatePhraseDynamics(notes, wideAudio, celloPreset, sampleRate=sr, tempoBpm=120.0)
+    assert upd[0].dynamic in {"ppp", "pp", "p"}, f"Quiet half over-inflated: {[n.dynamic for n in upd]}"
+    assert upd[2].dynamic in {"f", "ff", "fff"}, f"Loud climax crushed by fixed -22.5 dBFS floor: {[n.dynamic for n in upd]}"

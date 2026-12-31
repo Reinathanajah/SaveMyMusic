@@ -416,6 +416,33 @@ def test_fast_alla_breve_bestm2_and_no_early_downbeat_pop_on_meter_change() -> N
     assert chSt and chSt[0].timeSec == pytest.approx(btsSt[20], abs=1e-4)
 
 
+def test_hypermetric_3_4_and_aligned_regime_boundary_no_overlength_bar() -> None:
+    """2-bar alternating 3/4 (strong lag-6, weak lag-4, BIC(3)<BIC(6)) selects 3/4; aligned rb keeps continuous bars."""
+    from engine.structure.MeterTempoMap import _buildPerRegimeDownbeats
+
+    fps = 100
+    # Multi-section hypermetric 3/4: alternating 2-bar phrases make c3 < 0 & c4 < 0 while lag-6 dominates and BIC(3) < BIC(6)
+    rng = np.random.default_rng(42)
+    seqH = (
+        [0.2, 0.85, 0.25, 0.2, 0.2, 0.85] * 4
+        + [0.85, 0.2, 0.2, 0.25, 0.2, 0.2] * 4
+        + [0.7, 0.25, 0.2, 0.25, 0.7, 0.2] * 4
+    )
+    btsH = [k * 0.60 for k in range(len(seqH))]
+    envH = np.zeros(int(btsH[-1] * fps) + 40, dtype=np.float64)
+    for k, t in enumerate(btsH):
+        envH[int(round(t * fps))] = max(0.05, seqH[k] + float(rng.normal(0.0, 0.24)))
+    silentH = np.zeros(int((btsH[-1] + 1.0) * SR), dtype=np.float32)
+    nH, dH, dbsH = _alignMeterAndDownbeats(btsH, envH, silentH, SR, [], fps=fps)
+    assert (nH, dH) == (3, 4), f"Hypermetric 3/4 misclassified as {nH}/{dH}"
+    assert all(b - a == 3 for a, b in zip(dbsH, dbsH[1:]))
+
+    # Aligned regime boundary at beat 24 (24 % 3 == 0) with quiet negative tail must NOT insert a 5-beat bar (21 -> 26)
+    combTail = np.concatenate([np.tile([0.8, 0.1, -0.3], 8), np.tile([-0.4, -0.5, -0.1], 6)])
+    dbsTail = _buildPerRegimeDownbeats(combTail, bestMeter=3, bestPhase=0, regimeBoundaryBeats=[24])
+    assert 24 in dbsTail and max(b - a for a, b in zip(dbsTail, dbsTail[1:])) == 3, f"Over-length bar at rb=24: {dbsTail}"
+
+
 
 
 

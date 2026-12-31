@@ -288,6 +288,30 @@ def _instrumentGroupKey(instId: str, hasGrandPiano: bool) -> str:
     return "piano_grand" if (hasGrandPiano and instId in {"piano_rh", "piano_lh"}) else instId
 
 
+def _activeDynamicSpanDb(rmsDb: np.ndarray, refPeakDb: float) -> float:
+    activeDb = rmsDb[rmsDb > -66.0]
+    if len(activeDb) < 8:
+        return 0.0
+    return max(0.0, float(refPeakDb) - float(np.percentile(activeDb, 10)))
+
+
+def _resolveEffectiveRefFloorDb(
+    baseFloorDb: float,
+    refPeakDb: float,
+    rmsDb: np.ndarray,
+    hasAudio: bool,
+) -> float:
+    """Relax absolute dBFS floor for wide-dynamic-range recordings mastered quietly while protecting flat quiet pieces."""
+    if not hasAudio or refPeakDb >= baseFloorDb:
+        return baseFloorDb
+    spanDb = _activeDynamicSpanDb(rmsDb, refPeakDb)
+    if spanDb <= 12.0:
+        return baseFloorDb
+    spanTrust = float(np.clip((spanDb - 12.0) / 6.0, 0.0, 1.0))
+    targetFloor = min(baseFloorDb, float(refPeakDb) + 2.0)
+    return baseFloorDb - spanTrust * max(0.0, baseFloorDb - targetFloor)
+
+
 def estimatePhraseDynamics(
     notes: list[NoteEvent],
     audio: np.ndarray,
@@ -332,7 +356,8 @@ def estimatePhraseDynamics(
         hasAudio, rmsDb, refPeakDb = _globalRmsDb(audio, sampleRate=sampleRate)
 
     isSoloMelodic = planFeatureRouting(preset).ensembleTier == "tier_1a_solo_melodic"
-    refFloorDb = _SOLO_MELODIC_REF_FLOOR_DB if isSoloMelodic else _ABSOLUTE_REF_FLOOR_DB
+    baseFloorDb = _SOLO_MELODIC_REF_FLOOR_DB if isSoloMelodic else _ABSOLUTE_REF_FLOOR_DB
+    refFloorDb = _resolveEffectiveRefFloorDb(baseFloorDb, refPeakDb, rmsDb, hasAudio)
 
     groupBarDyn: dict[tuple[str, int], str] = {}
     for gk, barsDict in groupBarNotes.items():

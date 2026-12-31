@@ -35,6 +35,7 @@ class _OnsetChordEvent:
     onsetSec: float
     offsetSec: float
     rank: int
+    velocity: int = 80
 
 
 class _NoteTimeIndex:
@@ -129,7 +130,8 @@ def _aggregateOnsetChords(seq: list[NoteEvent]) -> list[_OnsetChordEvent]:
     for cl in clusterNotesByOnset(ordered, windowSec=_CHORD_ONSET_EPS_SEC):
         ranks = [r for x in cl if (r := _DYN_TO_RANK.get(x.dynamic)) is not None]
         if ranks:
-            events.append(_OnsetChordEvent(onsetSec=cl[0].onsetSec, offsetSec=max(x.offsetSec for x in cl), rank=max(ranks)))
+            maxVel = max(int(x.rawVelocity) if x.rawVelocity is not None else int(x.velocity) for x in cl)
+            events.append(_OnsetChordEvent(onsetSec=cl[0].onsetSec, offsetSec=max(x.offsetSec for x in cl), rank=max(ranks), velocity=maxVel))
     return events
 
 
@@ -156,28 +158,96 @@ def _traceMonotonicRamp(events: list[_OnsetChordEvent], startIdx: int, maxGapSec
     return j, direction
 
 
+def _clipToSectionBounds(hpStart: float, hpEnd: float, sectionBoundariesSec: list[float] | None) -> float:
+    clipped = hpEnd
+    for bSec in sectionBoundariesSec or ():
+        if hpStart < bSec < clipped:
+            clipped = bSec - 0.05
+    return clipped
+
+
+def _overlapsAnySpan(t0: float, t1: float, spans: list[tuple[float, float]]) -> bool:
+    return any(t0 < s1 - 1e-4 and t1 > s0 + 1e-4 for s0, s1 in spans)
+
+
+def _traceMonotonicVelRamp(events: list[_OnsetChordEvent], startIdx: int, maxGapSec: float) -> tuple[int, int]:
+    direction = 0
+    j = startIdx
+    nLen = len(events)
+    maxOff = events[startIdx].offsetSec
+    baseRank = events[startIdx].rank
+    while j + 1 < nLen:
+        if events[j + 1].rank != baseRank or (events[j + 1].onsetSec - maxOff) > maxGapSec:
+            break
+        diff = events[j + 1].velocity - events[j].velocity
+        if direction == 0:
+            if diff >= 3:
+                direction = 1
+            elif diff <= -3:
+                direction = -1
+            else:
+                break
+        elif (direction > 0 and diff < -2) or (direction < 0 and diff > 2):
+            break
+        j += 1
+        maxOff = max(maxOff, events[j].offsetSec)
+    return j, direction
+
+
+def _findSameRankLeadStart(
+    events: list[_OnsetChordEvent],
+    edgeIdx: int,
+    maxLeadSec: float,
+    maxGapSec: float,
+    sectionBoundariesSec: list[float] | None,
+) -> int:
+    """Walk backward across same-rank attacks preceding a 1-rank step to anchor a hidden lead-in ramp."""
+    sRank = events[edgeIdx].rank
+    targetEnd = events[edgeIdx + 1].onsetSec
+    leadIdx = edgeIdx
+    while leadIdx > 0:
+        prevEv = events[leadIdx - 1]
+        if prevEv.rank != sRank:
+            break
+        if (events[leadIdx].onsetSec - prevEv.offsetSec) > maxGapSec:
+            break
+        if (targetEnd - prevEv.onsetSec) > maxLeadSec:
+            break
+        if any(prevEv.onsetSec < bSec < targetEnd for bSec in sectionBoundariesSec or ()):
+            break
+        leadIdx -= 1
+    return leadIdx
+
+
 def _extractStaffHairpins(
-    instId: str, seq: list[NoteEvent], cfg: ConductorConfig, maxGapSec: float, sectionBoundariesSec: list[float] | None,
+    instId: str,
+    seq: list[NoteEvent],
+    cfg: ConductorConfig,
+    maxGapSec: float,
+    sectionBoundariesSec: list[float] | None,
+    secPerBeat: float = 0.6,
 ) -> list[HairpinEvent]:
     events = _aggregateOnsetChords(seq)
     out: list[HairpinEvent] = []
-    i = 0
+    occupied: list[tuple[float, float]] = []
     nLen = len(events)
+    minHiddenSpan = max(0.85, 1.5 * float(secPerBeat))
+
+    # Pass 1: Visible multi-step printed-dynamic ramps (delta >= hairpinMinStepDelta).
+    i = 0
     while i < nLen - 1:
         j, direction = _traceMonotonicRamp(events, i, maxGapSec)
+        rankDelta = abs(events[j].rank - events[i].rank)
         hasEnoughNotes = (j - i + 1) >= cfg.hairpinMinNotes
-        hasRankDelta = abs(events[j].rank - events[i].rank) >= cfg.hairpinMinStepDelta
         hasMinSpan = (events[j].offsetSec - events[i].onsetSec) >= 1.2
-        if direction != 0 and hasEnoughNotes and hasRankDelta and hasMinSpan:
+        if direction != 0 and hasEnoughNotes and rankDelta >= cfg.hairpinMinStepDelta and hasMinSpan:
             targetRank = events[j].rank
             endIdx = j
             while endIdx > i + 1 and events[endIdx - 1].rank == targetRank:
                 endIdx -= 1
             hpStart = events[i].onsetSec
             hpEnd = min(events[endIdx].onsetSec, hpStart + max(2.8, 1.5 * maxGapSec))
-            for bSec in sectionBoundariesSec or ():
-                if hpStart < bSec < hpEnd:
-                    hpEnd = bSec - 0.05
+            hpEnd = _clipToSectionBounds(hpStart, hpEnd, sectionBoundariesSec)
             if hpEnd > hpStart + 0.6:
                 actEnd = endIdx
                 while actEnd > i and events[actEnd].onsetSec > hpEnd + 1e-6:
@@ -185,15 +255,86 @@ def _extractStaffHairpins(
                 sRank = events[i].rank
                 eRank = events[actEnd].rank
                 if (direction > 0 and eRank > sRank) or (direction < 0 and eRank < sRank):
-                    out.append(HairpinEvent(
-                        instrumentId=instId,
-                        wedgeType="crescendo" if direction > 0 else "diminuendo",
-                        startSec=round(hpStart, 4), endSec=round(hpEnd, 4),
-                        startDynamic=_RANK_TO_DYN[sRank], endDynamic=_RANK_TO_DYN[eRank],
-                    ))
+                    visNow = abs(eRank - sRank) >= cfg.hairpinMinStepDelta
+                    sR = round(hpStart, 4)
+                    eR = round(hpEnd, 4)
+                    if not _overlapsAnySpan(sR, eR, occupied):
+                        out.append(HairpinEvent(
+                            instrumentId=instId,
+                            wedgeType="crescendo" if direction > 0 else "diminuendo",
+                            startSec=sR,
+                            endSec=eR,
+                            startDynamic=_RANK_TO_DYN[sRank],
+                            endDynamic=_RANK_TO_DYN[eRank],
+                            hidden=not visNow,
+                        ))
+                        occupied.append((sR, eR))
                     i = max(i + 1, actEnd + 1)
                     continue
         i += 1
+
+    # Pass 2: Hidden 1-rank gradual dynamic lead-in bridges (`print-object="no"`).
+    maxLeadSec = max(1.8, 3.2 * float(secPerBeat))
+    for edgeIdx in range(nLen - 1):
+        diff = events[edgeIdx + 1].rank - events[edgeIdx].rank
+        if abs(diff) != 1 or (events[edgeIdx + 1].onsetSec - events[edgeIdx].offsetSec) > maxGapSec:
+            continue
+        leadIdx = _findSameRankLeadStart(events, edgeIdx, maxLeadSec, maxGapSec, sectionBoundariesSec)
+        if (edgeIdx + 1 - leadIdx + 1) < cfg.hairpinMinNotes:
+            continue
+        hpStart = events[leadIdx].onsetSec
+        hpEnd = _clipToSectionBounds(hpStart, events[edgeIdx + 1].onsetSec, sectionBoundariesSec)
+        if (hpEnd - hpStart) < minHiddenSpan:
+            continue
+        sR = round(hpStart, 4)
+        eR = round(hpEnd, 4)
+        if not _overlapsAnySpan(sR, eR, occupied):
+            out.append(HairpinEvent(
+                instrumentId=instId,
+                wedgeType="crescendo" if diff > 0 else "diminuendo",
+                startSec=sR,
+                endSec=eR,
+                startDynamic=_RANK_TO_DYN[events[leadIdx].rank],
+                endDynamic=_RANK_TO_DYN[events[edgeIdx + 1].rank],
+                hidden=True,
+                source="phrase",
+            ))
+            occupied.append((sR, eR))
+
+    # Pass 3: Intra-phrase acoustic velocity ramps inside constant-dynamic regions.
+    minVelSpan = max(0.95, 1.6 * float(secPerBeat))
+    k = 0
+    while k < nLen - 1:
+        endK, vDir = _traceMonotonicVelRamp(events, k, maxGapSec)
+        velDelta = abs(events[endK].velocity - events[k].velocity)
+        spanSec = events[endK].offsetSec - events[k].onsetSec
+        if vDir != 0 and (endK - k + 1) >= cfg.hairpinMinNotes and velDelta >= 12 and spanSec >= minVelSpan:
+            hpStart = events[k].onsetSec
+            hpEnd = min(events[endK].offsetSec, hpStart + max(2.8, 1.5 * maxGapSec))
+            if endK + 1 < nLen and events[endK + 1].rank != events[endK].rank:
+                hpEnd = min(hpEnd, events[endK + 1].onsetSec)
+            hpEnd = _clipToSectionBounds(hpStart, hpEnd, sectionBoundariesSec)
+            if hpEnd > hpStart + max(0.65, 1.1 * float(secPerBeat)):
+                sR = round(hpStart, 4)
+                eR = round(hpEnd, 4)
+                if not _overlapsAnySpan(sR, eR, occupied):
+                    dynStr = _RANK_TO_DYN[events[k].rank]
+                    out.append(HairpinEvent(
+                        instrumentId=instId,
+                        wedgeType="crescendo" if vDir > 0 else "diminuendo",
+                        startSec=sR,
+                        endSec=eR,
+                        startDynamic=dynStr,
+                        endDynamic=dynStr,
+                        hidden=(velDelta < 20),
+                        source="phrase",
+                    ))
+                    occupied.append((sR, eR))
+                k = max(k + 1, endK + 1)
+                continue
+        k += 1
+
+    out.sort(key=lambda h: (h.startSec, h.endSec))
     return out
 
 
@@ -216,7 +357,7 @@ def _consolidateHairpins(
             seq = byVoice[voiceId]
             if len(seq) < cfg.hairpinMinNotes:
                 continue
-            for hp in _extractStaffHairpins(inst.id, seq, cfg, maxGapSec, sectionBoundariesSec):
+            for hp in _extractStaffHairpins(inst.id, seq, cfg, maxGapSec, sectionBoundariesSec, secPerBeat=secPerBeat):
                 key = (hp.wedgeType, hp.startSec, hp.endSec)
                 if key not in seenKeys:
                     seenKeys.add(key)

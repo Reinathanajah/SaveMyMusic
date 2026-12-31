@@ -338,3 +338,40 @@ def test_phase3_d1_playability_clefs_lh_return_rh_hysteresis_midbar_and_orchestr
     # Piano mid-bar clef: RH dipping to E3 (52) switches G2->F4; LH chord [G#3=56, G#4=68] confirms F4->G2
     assert planMidMeasureClefs([(0, 24, 67), (24, 48, 52), (48, 72, 55), (72, 96, 52)], ("G", "2"), 96, 24) == {24: ("F", "4")}
     assert planMidMeasureClefs([(0, 24, 40), (24, 48, 69), (48, 72, 56), (48, 72, 68)], ("F", "4"), 96, 24) == {24: ("G", "2")}
+
+
+def test_cello_midbar_anti_pingpong_and_single_bar_clef_flicker_guard() -> None:
+    """Mid-bar clef never ping-pongs G2->C4->G2 in 1 bar; 1-bar mild cello tenor flicker stays in F4."""
+    evtsPing = [(0, 24, 72), (24, 48, 54), (48, 72, 60), (72, 96, 76)]
+    mid = planMidMeasureClefs(evtsPing, ("G", "2"), measureDivs=96, divisions=24, nextBarClef=("G", "2"), allowTenor=True)
+    assert len(mid) <= 1 and ("G", "2") not in mid.values(), f"Mid-bar clef ping-ponged back to G2: {mid}"
+
+    flickerBuckets = {
+        ("cello", 1, 0): [(0, 24, 40), (24, 48, 47)],
+        ("cello", 1, 1): [(0, 24, 55), (24, 48, 62), (48, 72, 65)],
+        ("cello", 1, 2): [(0, 24, 40), (24, 48, 47)],
+    }
+    assert planCelloBarClefs(flickerBuckets, "cello", totalMeasures=3) == {0: ("F", "4"), 1: ("F", "4"), 2: ("F", "4")}
+
+
+def test_midbar_clef_respects_tied_low_chord_spanning_into_later_beat() -> None:
+    """A tied bass chord starting on Beat 2 and sustaining into Beat 3 must block a Beat-3 Treble clef trap."""
+    evtsTied = [
+        (0, 24, 73),   # Beat 1: C#5
+        (24, 60, 83),  # Beat 2..3.5: B5
+        (24, 60, 50),  # Beat 2..3.5: D3
+        (24, 60, 42),  # Beat 2..3.5: F#2 (tied into Beat 3!)
+        (60, 72, 81),  # Beat 3.5: A5
+    ]
+    mid = planMidMeasureClefs(evtsTied, ("C", "4"), measureDivs=72, divisions=24, nextBarClef=("G", "2"), allowTenor=True)
+    assert mid == {}, f"Mid-bar G2 clef split across tied low bass chord [F#2, D3, B5]: {mid}"
+
+
+def test_cello_treble_keeps_extreme_high_bar_without_tenor_flicker() -> None:
+    """Cello in G2 with A5/B5 (>=81) plus one bass chord stays in G2 instead of flickering to C4 for 1 bar."""
+    wideBuckets = {
+        ("cello", 1, 0): [(0, 24, 76), (24, 48, 80)],
+        ("cello", 1, 1): [(0, 24, 73), (24, 60, 83), (24, 60, 50), (24, 60, 42), (60, 72, 81)],
+        ("cello", 1, 2): [(0, 24, 80), (24, 48, 78)],
+    }
+    assert planCelloBarClefs(wideBuckets, "cello", totalMeasures=3) == {0: ("G", "2"), 1: ("G", "2"), 2: ("G", "2")}

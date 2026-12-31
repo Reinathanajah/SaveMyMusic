@@ -494,6 +494,50 @@ def _trackSingleRegimeBeats(
     )
 
 
+def _repairBoundaryPhaseSlip(
+    allBeats: list[float],
+    newT0: float,
+    floorIdx: int,
+    clusters: list[tuple[float, list]] | None = None,
+) -> None:
+    """Repair an isolated early beat contraction that leaves a compensating final stretch at a regime cliff."""
+    segLen = len(allBeats) - floorIdx
+    if segLen < 6:
+        return
+    refSlice = allBeats[max(floorIdx, len(allBeats) - 14) :]
+    refDiffs = np.diff(np.asarray(refSlice, dtype=np.float64))
+    posRef = refDiffs[refDiffs > 0.05]
+    if posRef.size < 4:
+        return
+    medDt = float(np.median(posRef))
+    if (newT0 - allBeats[-1]) <= 1.22 * medDt:
+        return
+    cTimes = np.asarray(sorted(float(c[0]) for c in clusters), dtype=np.float64) if clusters else None
+    maxBack = min(5, segLen - 1)
+    for k in range(1, maxBack + 1):
+        s = len(allBeats) - k
+        if (allBeats[s] - allBeats[s - 1]) >= 0.82 * medDt:
+            continue
+        nSteps = k + 1
+        avgStep = (newT0 - allBeats[s - 1]) / float(nSteps)
+        if not (0.92 * medDt <= avgStep <= 1.08 * medDt):
+            continue
+        anchorT = allBeats[s - 1]
+        for j in range(k):
+            tEst = anchorT + (j + 1) * avgStep
+            if cTimes is not None and cTimes.size > 0:
+                idx = int(np.searchsorted(cTimes, tEst))
+                bestT = tEst
+                bestD = 0.040
+                for ci in (idx - 1, idx):
+                    if 0 <= ci < cTimes.size and abs(float(cTimes[ci]) - tEst) < bestD:
+                        bestD = abs(float(cTimes[ci]) - tEst)
+                        bestT = float(cTimes[ci])
+                tEst = bestT
+            allBeats[s + j] = round(tEst, 4)
+        return
+
+
 def _alignRegimeBoundaryBeats(
     allBeats: list[float],
     newT0: float,
@@ -501,6 +545,7 @@ def _alignRegimeBoundaryBeats(
     fps: int,
     beatsPerBar: int = 4,
     prevBoundaryIdx: int = 0,
+    clusters: list[tuple[float, list]] | None = None,
 ) -> None:
     floorIdx = max(0, min(prevBoundaryIdx, len(allBeats)))
     if (len(allBeats) - floorIdx) >= 2:
@@ -513,6 +558,7 @@ def _alignRegimeBoundaryBeats(
         allBeats.pop()
     segLen = len(allBeats) - floorIdx
     if beatsPerBar < 2 or segLen < beatsPerBar + 1:
+        _repairBoundaryPhaseSlip(allBeats, newT0, floorIdx, clusters=clusters)
         return
     rem = segLen % beatsPerBar
     if rem == beatsPerBar - 1:
@@ -536,6 +582,7 @@ def _alignRegimeBoundaryBeats(
                 toPop = [bi for bi in ranked[:rem] if medE <= 1e-6 or _bE(bi) < 0.45 * medE]
             for bi in sorted(toPop, reverse=True):
                 allBeats.pop(bi)
+    _repairBoundaryPhaseSlip(allBeats, newT0, floorIdx, clusters=clusters)
 
 
 def _extendTailBeatsToMusicalEnd(
@@ -614,7 +661,9 @@ def trackDynamicBeatsAndTempo(
             if len(allBeats) - prevBIdx >= 8:
                 preTsNum, _, preDbs, _ = alignMeterPerRegimeAndDownbeats(allBeats[prevBIdx:], envBass, mono, sr, [], fps=fps)
                 preStep = _resolveDownbeatStepPeriod(preTsNum, preDbs)
-            _alignRegimeBoundaryBeats(allBeats, rBeats[0], envBeat, fps, beatsPerBar=preStep, prevBoundaryIdx=prevBIdx)
+            _alignRegimeBoundaryBeats(
+                allBeats, rBeats[0], envBeat, fps, beatsPerBar=preStep, prevBoundaryIdx=prevBIdx, clusters=clusters
+            )
             if len(allBeats) > prevBIdx:
                 regimeBoundaryBeats.append(len(allBeats))
                 regimeBoundariesSec.append(round(rBeats[0], 4))

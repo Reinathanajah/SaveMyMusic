@@ -93,3 +93,38 @@ def test_supports_full_8_level_hairpins_and_chordal_voice2() -> None:
         runConductorPass(graph.model_copy(update={"timeSigDen": 0}), piano, cfg=cfg)
     with pytest.raises(ValueError):
         runConductorPass(graph.model_copy(update={"tempoBpm": float("nan")}), piano, cfg=cfg)
+
+
+def test_emits_hidden_hairpins_for_1rank_transitions_and_visible_or_hidden_velocity_swells() -> None:
+    """1-rank gradual transitions emit hidden=True hairpins; intra-phrase velocity ramps emit visible (>=20) or hidden (12..19)."""
+    cello = loadPreset("solo_cello")
+    cfg = ConductorConfig()
+    # 1-rank ramp mp -> mf across 1.5s -> hidden=True crescendo
+    oneRankNotes = [
+        NoteEvent(instrumentId="cello", midiPitch=50 + k, onsetSec=k * 0.5, offsetSec=k * 0.5 + 0.45, velocity=80, dynamic=d)
+        for k, d in enumerate(["mp", "mp", "mp", "mf"])
+    ]
+    gOne = CandidateNoteGraph(presetName=cello.name, durationSec=3.0, tempoBpm=100.0, timeSigNum=3, timeSigDen=4, notes=oneRankNotes)
+    _, repOne = runConductorPass(gOne, cello, cfg=cfg, enableCircle2FamilyPromotion=False)
+    assert len(repOne.hairpins) == 1
+    assert repOne.hairpins[0].wedgeType == "crescendo" and repOne.hairpins[0].hidden is True
+
+    # Constant printed dynamic 'mf' with strong +28 velocity swell across 1.5s -> visible (hidden=False) crescendo
+    strongSwell = [
+        NoteEvent(instrumentId="cello", midiPitch=50 + k, onsetSec=k * 0.35, offsetSec=k * 0.35 + 0.32, velocity=76 + k * 7, dynamic="mf")
+        for k in range(5)
+    ]
+    gStrong = CandidateNoteGraph(presetName=cello.name, durationSec=3.0, tempoBpm=100.0, timeSigNum=3, timeSigDen=4, notes=strongSwell)
+    _, repStrong = runConductorPass(gStrong, cello, cfg=cfg, enableCircle2FamilyPromotion=False)
+    assert len(repStrong.hairpins) == 1
+    assert repStrong.hairpins[0].wedgeType == "crescendo" and repStrong.hairpins[0].hidden is False
+
+    # Constant printed dynamic 'mf' with subtle +15 velocity swell across 1.5s -> hidden (hidden=True) crescendo
+    subtleSwell = [
+        NoteEvent(instrumentId="cello", midiPitch=50 + k, onsetSec=k * 0.35, offsetSec=k * 0.35 + 0.32, velocity=76 + k * 4, dynamic="mf")
+        for k in range(5)
+    ]
+    gSubtle = CandidateNoteGraph(presetName=cello.name, durationSec=3.0, tempoBpm=100.0, timeSigNum=3, timeSigDen=4, notes=subtleSwell)
+    _, repSubtle = runConductorPass(gSubtle, cello, cfg=cfg, enableCircle2FamilyPromotion=False)
+    assert len(repSubtle.hairpins) == 1
+    assert repSubtle.hairpins[0].wedgeType == "crescendo" and repSubtle.hairpins[0].hidden is True

@@ -296,3 +296,48 @@ def test_over_subdivided_beats_fold_per_regime_and_preserve_fast_or_flat() -> No
     flatEnv = np.zeros(800, dtype=np.float64)
     keptFlat, _ = disambiguateOverSubdividedBeats(flatBeats, flatClusters, [], flatEnv, flatEnv, flatEnv, fps=fps)
     assert keptFlat == flatBeats
+
+
+def test_ellis_1state_motor_lock_prevents_premature_sixteenth_slip() -> None:
+    """In local 4x16th motoric runs, 1-state Ellis DP must not slip 1 sixteenth early onto a bass spike."""
+    from engine.structure.BeatDPTracker import _buildClusterCumCounts, _solve1stateEllisDp
+
+    dpFps = 50.0
+    nBeats = 10
+    beatSec = 0.60
+    nDp = int(round(nBeats * beatSec * dpFps)) + 10
+    clusters = [
+        (round(b * beatSec + sub * (beatSec / 4.0), 4), [NoteEvent(instrumentId="cello", midiPitch=44, onsetSec=0.0, offsetSec=0.1, velocity=90)])
+        for b in range(nBeats)
+        for sub in range(4)
+    ]
+    obs = np.full(nDp, -0.2, dtype=np.float64)
+    for b in range(nBeats):
+        obs[int(round(b * beatSec * dpFps))] = 1.0
+    # Inject a spurious louder low-note spike 1 sixteenth early before beat 6 (3.45s vs 3.60s)
+    obs[int(round((6 * beatSec - 0.15) * dpFps))] = 2.0
+    tau50 = np.full(nDp, beatSec * dpFps, dtype=np.float64)
+    cum = _buildClusterCumCounts(clusters, 0.0, nDp, dpFps)
+    frames = _solve1stateEllisDp(obs, tau50, tightness=18.0, clusterCumCounts=cum)
+    times = [f / dpFps for f in frames]
+    assert any(abs(t - 3.60) <= 0.04 for t in times), f"Motor-locked 1-state DP slipped off 3.60s: {times}"
+    assert all(abs(t - 3.45) > 0.04 for t in times), f"Motor-locked 1-state DP fell for premature 16th spike 3.45s: {times}"
+
+
+def test_boundary_phase_slip_repair_fixes_compensating_stretch_without_touching_ritardando() -> None:
+    """An early beat slip (0.46s) compensating a regime-cliff stretch (0.79s) re-aligns cleanly; true ritardando stays untouched."""
+    fps = 100
+    slipped = [0.0, 0.60, 1.20, 1.80, 2.40, 3.00, 3.60, 4.20, 4.80, 5.26, 5.86, 6.46]
+    env = np.ones(800, dtype=np.float64)
+    clusters = [(t, []) for t in (5.99, 6.60, 7.24)]
+    _alignRegimeBoundaryBeats(slipped, newT0=7.24, envBeat=env, fps=fps, beatsPerBar=3, prevBoundaryIdx=0, clusters=clusters)
+    assert len(slipped) == 12
+    assert slipped[9] == pytest.approx(5.41, abs=0.02)
+    assert slipped[10] == pytest.approx(5.99, abs=0.02)
+    assert slipped[11] == pytest.approx(6.60, abs=0.02)
+
+    # Anti-FP: genuine ritardando (no preceding <0.82*medDt contraction) must NOT be altered
+    rit = [0.0, 0.60, 1.20, 1.80, 2.40, 3.00, 3.60, 4.25, 4.95, 5.70, 6.50, 7.35]
+    snap = list(rit)
+    _alignRegimeBoundaryBeats(rit, newT0=8.35, envBeat=env, fps=fps, beatsPerBar=3, prevBoundaryIdx=0)
+    assert rit == snap

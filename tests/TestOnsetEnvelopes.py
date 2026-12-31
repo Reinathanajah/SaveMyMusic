@@ -390,3 +390,15 @@ def test_detect_macro_regimes_slow_to_moderate_sustained_without_brief_false_spl
     regBrief = _detectMacroRegimes(36.0, _cl(steady1 + flourish + steady2), np.zeros(3601, dtype=np.float64), fps=100)
     assert len(regBrief) == 1, f"Brief 2.4s flourish triggered false regime split: {regBrief}"
 
+
+def test_refine_regime_cliff_fast_to_slow_advances_to_arrival_downbeat() -> None:
+    """Fast-to-slow regime cliff must snap to the slow arrival note, not the final 16th note preceding it."""
+    from engine.structure.OnsetEnvelopes import _refineRegimeCliffTime
+
+    cTimes = np.array(
+        [42.00, 42.14, 42.30, 42.44, 42.59, 42.74, 42.94, 43.04, 43.23, 44.40, 45.01, 45.60, 46.21, 46.81],
+        dtype=np.float64,
+    )
+    tSplit = _refineRegimeCliffTime(cTimes, 43.00)
+    assert abs(tSplit - 43.23) < 1e-6, f"Fast-to-slow cliff trapped on final 16th note: got {tSplit}"
+

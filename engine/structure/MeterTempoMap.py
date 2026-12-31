@@ -163,7 +163,9 @@ def _buildPerRegimeDownbeats(
         if a == 0:
             pLoc = 0 if (validRbs[0] % bestMeter == 0) else bestPhase
         else:
-            pLoc = _bestPhaseForMeter(combined[a:b], bestMeter, [])[1]
+            bestS, pLoc = _bestPhaseForMeter(combined[a:b], bestMeter, [])
+            if pLoc > 0 and out and (a - out[-1]) == bestMeter and bestS <= 0.25:
+                pLoc = 0
         out.extend(range(a + pLoc, b, bestMeter))
     return sorted(set(out))
 
@@ -315,17 +317,19 @@ def _inferSegmentMeter(
     c2 = corrs.get(2, 0.0)
     c3 = corrs.get(3, 0.0)
     c4 = corrs.get(4, 0.0)
+    c6 = corrs.get(6, 0.0)
     pContrast3 = _meterPhaseContrast(segCombined, 3, rbs)
     pContrast4 = _meterPhaseContrast(segCombined, 4, rbs)
-    tripleEligible = c3 > 0.12 or (c3 > max(0.04, c4 + 0.04) and pContrast3 > pContrast4 + 0.08)
+    tripleHyper = nBeats >= 12 and c6 > 0.18 and c6 >= max(c4, c2) + 0.12 and c4 < 0.12 and c2 < 0.12
+    tripleEligible = c3 > 0.12 or (c3 > max(0.04, c4 + 0.04) and pContrast3 > pContrast4 + 0.08) or tripleHyper
     if max(corrs.values(), default=0.0) < 0.12 and not tripleEligible:
         return 4, 4, 4, phaseInfo[4][1]
-    eligible = [4]
+    eligible = [] if tripleHyper else [4]
     if tripleEligible:
         eligible.append(3)
     if c2 > max(0.18, c4 + 0.06) or (c2 > 0.18 and phaseInfo[2][0] >= phaseInfo[4][0] - 0.05):
         eligible.append(2)
-    if nBeats >= 12 and corrs.get(6, 0.0) > 0.18 and corrs.get(6, 0.0) >= c3 - 0.05:
+    if nBeats >= 12 and c6 > 0.18 and c6 >= c3 - 0.05:
         eligible.append(6)
     if nBeats >= 10 and corrs.get(5, 0.0) > max(0.18, max(c4, c3) + 0.08):
         eligible.append(5)

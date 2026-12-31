@@ -262,7 +262,7 @@ def _midMeasureClefCandidate(
     else:
         if hi <= 53 and lo <= 45:
             return ("F", "4")
-        if hi <= 66 and lo <= 58:
+        if hi <= 64 and lo <= 55:
             return ("C", "4")
     return None
 
@@ -295,16 +295,23 @@ def planMidMeasureClefs(
     nBeats = measureDivs // divisions
     byBeat: dict[int, list[int]] = {}
     for e in evts:
-        byBeat.setdefault(max(0, min(nBeats - 1, int(e[0]) // divisions)), []).append(int(e[2]))
+        sDiv = int(e[0])
+        eDiv = max(sDiv + 1, int(e[1]))
+        bStart = max(0, min(nBeats - 1, sDiv // divisions))
+        bEnd = max(bStart, min(nBeats - 1, (eDiv - 1) // divisions))
+        pitchVal = int(e[2])
+        for bIdx in range(bStart, bEnd + 1):
+            byBeat.setdefault(bIdx, []).append(pitchVal)
     planned: dict[int, tuple[str, str]] = {}
     cur = startClef
+    seenClefs: set[tuple[str, str]] = {startClef}
     for b in range(1, nBeats):
         ps = byBeat.get(b, [])
         if not ps:
             continue
         nxtPs = byBeat.get(b + 1, [])
         cand = _midMeasureClefCandidate(cur, ps, nxtPs, allowTenor=allowTenor)
-        if cand is not None:
+        if cand is not None and cand not in seenClefs:
             hasLaterBassPlunge = cand == ("G", "2") and any(
                 p <= 45 for rb in range(b + 1, nBeats) for p in byBeat.get(rb, ())
             )
@@ -313,6 +320,7 @@ def planMidMeasureClefs(
             ):
                 planned[b * divisions] = cand
                 cur = cand
+                seenClefs.add(cand)
     return planned
 
 
@@ -460,49 +468,66 @@ def _isViolaInstrument(inst: InstrumentSpec) -> bool:
     return "viola" in low or int(inst.midiProgram) == 42
 
 
+def _rawCelloBarClefTarget(cur: tuple[str, str], pitches: list[int]) -> tuple[str, str]:
+    if not pitches:
+        return cur
+    minP = pitches[0]
+    maxP = pitches[-1]
+    p25 = pitches[len(pitches) // 4]
+    medP = pitches[len(pitches) // 2]
+    p75 = pitches[(3 * len(pitches)) // 4]
+    hasExtremeBass = minP <= 43
+    hasHeavyBass = (p25 <= 45 or hasExtremeBass) and medP <= 66
+    wantTreble = (not hasHeavyBass) and (not hasExtremeBass) and (
+        (minP >= 62 and medP >= 70 and maxP >= 74) or (maxP >= 74 and p75 >= 69 and medP >= 65)
+    )
+    wantBass = hasHeavyBass or (minP <= 48 and medP <= 54) or (maxP <= 56 and medP <= 52)
+    wantTenor = (not hasHeavyBass) and (
+        (minP >= 53 and medP >= 60 and maxP >= 65)
+        or (maxP >= 69 and p75 >= 64 and medP >= 58)
+        or (hasExtremeBass and maxP >= 72)
+    )
+    if cur == ("F", "4"):
+        if wantTreble:
+            return ("G", "2")
+        if wantTenor:
+            return ("C", "4")
+    elif cur == ("C", "4"):
+        if wantTreble:
+            return ("G", "2")
+        if wantBass:
+            return ("F", "4")
+    else:
+        if wantBass:
+            return ("F", "4")
+        if (hasExtremeBass and maxP < 81) or (maxP <= 68 and medP <= 62):
+            return ("C", "4")
+    return cur
+
+
 def planCelloBarClefs(
     buckets: dict[tuple[str, int, int], list], instId: str, totalMeasures: int,
 ) -> dict[int, tuple[str, str]]:
-    """Idiomatic cello clef switching: Bass (F4) -> Tenor (C4) -> Treble (G2) with hysteresis."""
+    """Idiomatic cello clef switching: Bass (F4) -> Tenor (C4) -> Treble (G2) with 1-bar anti-flicker."""
+    byBar = [
+        sorted(int(e[2]) for v in (1, 2, 3, 4) for e in buckets.get((instId, v, mIdx), ()))
+        for mIdx in range(totalMeasures)
+    ]
     out: dict[int, tuple[str, str]] = {}
     cur: tuple[str, str] = ("F", "4")
     for mIdx in range(totalMeasures):
-        pitches = sorted(int(e[2]) for v in (1, 2, 3, 4) for e in buckets.get((instId, v, mIdx), ()))
-        if not pitches:
-            out[mIdx] = cur
-            continue
-        minP = pitches[0]
-        maxP = pitches[-1]
-        p25 = pitches[len(pitches) // 4]
-        medP = pitches[len(pitches) // 2]
-        p75 = pitches[(3 * len(pitches)) // 4]
-        hasExtremeBass = minP <= 43
-        hasHeavyBass = (p25 <= 45 or hasExtremeBass) and medP <= 66
-        wantTreble = (not hasHeavyBass) and (not hasExtremeBass) and (
-            (minP >= 62 and medP >= 70 and maxP >= 74) or (maxP >= 74 and p75 >= 69 and medP >= 65)
-        )
-        wantBass = hasHeavyBass or (minP <= 48 and medP <= 54) or (maxP <= 56 and medP <= 52)
-        wantTenor = (not hasHeavyBass) and (
-            (minP >= 53 and medP >= 60 and maxP >= 65)
-            or (maxP >= 69 and p75 >= 64 and medP >= 58)
-            or (hasExtremeBass and maxP >= 72)
-        )
-        if cur == ("F", "4"):
-            if wantTreble:
-                cur = ("G", "2")
-            elif wantTenor:
-                cur = ("C", "4")
-        elif cur == ("C", "4"):
-            if wantTreble:
-                cur = ("G", "2")
-            elif wantBass:
-                cur = ("F", "4")
-        else:
-            if wantBass:
-                cur = ("F", "4")
-            elif hasExtremeBass or (maxP <= 68 and medP <= 62):
-                cur = ("C", "4")
-        out[mIdx] = cur
+        pitches = byBar[mIdx]
+        nxt = _rawCelloBarClefTarget(cur, pitches)
+        if nxt != cur and (mIdx + 1) < totalMeasures and pitches:
+            urgent = (
+                (cur == ("G", "2") and pitches[0] <= 48 and pitches[-1] < 81)
+                or (cur == ("F", "4") and pitches[-1] >= 72)
+                or (cur == ("C", "4") and (pitches[-1] >= 77 or pitches[0] <= 43))
+            )
+            if (not urgent) and _rawCelloBarClefTarget(nxt, byBar[mIdx + 1]) == cur:
+                nxt = cur
+        out[mIdx] = nxt
+        cur = nxt
     return out
 
 
