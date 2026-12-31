@@ -217,6 +217,7 @@ _METER_SPLIT_RULES: dict[tuple[int, int, int], tuple[tuple[int, ...], frozenset[
     (4, 4, 96): ((48,), frozenset({(0, 96), (0, 72), (24, 72)})),
     (2, 2, 96): ((48,), frozenset({(0, 96), (0, 72), (24, 72)})),
     (3, 4, 72): ((24, 48), frozenset({(0, 72), (0, 48), (24, 72), (12, 36), (36, 60)})),
+    (6, 4, 144): ((72,), frozenset({(0, 144), (0, 108), (36, 108), (0, 72), (72, 144)})),
     (2, 4, 48): ((24,), frozenset({(0, 48)})),
     (6, 8, 72): ((36,), frozenset({(0, 72)})),
     (12, 8, 144): ((72,), frozenset({(0, 144), (0, 108), (36, 108)})),
@@ -233,6 +234,8 @@ def _isLegalSimpleMetricRest(
     if (startDiv, endDiv) == (0, measureDivs) or (dur in (24, 12, 6, 3) and startDiv % dur == 0):
         return True
     if timeSigNum in (4, 2) and timeSigDen in (4, 2) and (startDiv, endDiv) in ((0, 48), (48, 96)):
+        return True
+    if timeSigNum == 6 and timeSigDen == 4 and (startDiv, endDiv) in ((0, 48), (72, 120)):
         return True
     return timeSigNum == 3 and timeSigDen == 4 and (startDiv, endDiv) == (0, 48)
 

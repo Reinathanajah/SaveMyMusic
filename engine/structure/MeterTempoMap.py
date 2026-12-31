@@ -8,7 +8,7 @@ import numpy as np
 from scipy.ndimage import median_filter
 
 from engine.ingress.FFmpegLoader import toMonoFiniteFloat32
-from engine.Schema import TempoChangeEvent, TempoCurveEvent
+from engine.Schema import TempoChangeEvent, TempoCurveEvent, TimeSigChangeEvent
 
 _BPM_MIN: float = 36.0
 _BPM_MAX: float = 252.0
@@ -207,7 +207,18 @@ def _subBeatTripleRatio(beatTimes: list[float], bassClean: np.ndarray, fpsInt: i
 def _meterPeriodBic(combined: np.ndarray, m: int, regimeBoundaryBeats: list[int]) -> float:
     nBeats = len(combined)
     validRbs = sorted({int(rb) for rb in regimeBoundaryBeats if m <= int(rb) < nBeats - m + 1})
-    segs = [combined[a:b] for a, b in zip([0] + validRbs, validRbs + [nBeats]) if (b - a) > 0]
+    rawSegs = [combined[a:b] for a, b in zip([0] + validRbs, validRbs + [nBeats]) if (b - a) > 0]
+    # Subdivide long segments into uniform 48-beat blocks (divisible by 2,3,4,6) so isolated rubato slips do not smear phase means.
+    segs: list[np.ndarray] = []
+    blockStep = 48
+    for seg in rawSegs:
+        if len(seg) <= blockStep:
+            segs.append(seg)
+        else:
+            for startI in range(0, len(seg), blockStep):
+                part = seg[startI : startI + blockStep]
+                if len(part) >= m:
+                    segs.append(part)
     buckets: list[list[np.ndarray]] = [[] for _ in range(m)]
     for seg in segs:
         segC = seg - float(np.mean(seg))
@@ -223,10 +234,114 @@ def _meterPeriodBic(combined: np.ndarray, m: int, regimeBoundaryBeats: list[int]
         joined = np.concatenate(parts)
         diff = joined - float(np.mean(joined))
         rss += float(np.dot(diff, diff))
-    phasePen = float(max(0, len(segs) - 1)) * math.log(float(max(2, m)))
+    phasePen = float(max(0, len(rawSegs) - 1)) * math.log(float(max(2, m)))
     dataTerm = float(nBeats) * math.log(max(rss / float(max(1, nBeats)), 1e-4))
     complexityTerm = float(m) * math.log(float(max(2, nBeats)))
     return dataTerm + complexityTerm + phasePen
+
+
+def _meterPhaseContrast(combined: np.ndarray, m: int, regimeBoundaryBeats: list[int]) -> float:
+    nBeats = len(combined)
+    validRbs = sorted({int(rb) for rb in regimeBoundaryBeats if m <= int(rb) < nBeats - m + 1})
+    totalW = 0.0
+    weighted = 0.0
+    for a, b in zip([0] + validRbs, validRbs + [nBeats]):
+        seg = combined[a:b]
+        means = [float(np.mean(seg[p::m])) for p in range(m) if len(seg[p::m]) > 0]
+        if len(means) < 2:
+            continue
+        segW = float(b - a)
+        weighted += (max(means) - min(means)) * segW
+        totalW += segW
+    return (weighted / totalW) if totalW > 0.0 else 0.0
+
+
+def _medianBeatBpm(beatTimes: list[float]) -> float:
+    if len(beatTimes) < 2:
+        return 100.0
+    dts = np.diff(np.asarray(beatTimes, dtype=np.float64))
+    pos = dts[np.isfinite(dts) & (dts >= 0.08) & (dts <= 2.50)]
+    return (60.0 / float(np.median(pos))) if pos.size > 0 else 100.0
+
+
+def _isAllaBreveHalfPulse(
+    combined: np.ndarray,
+    bestPhase4: int,
+    corrs: dict[int, float],
+    medBeatBpm: float,
+) -> bool:
+    if medBeatBpm < 140.0 or corrs.get(2, 0.0) < 0.90 * max(0.15, corrs.get(4, 0.0)):
+        return False
+    pMeans = [float(np.mean(combined[((bestPhase4 + off) % 4) :: 4])) for off in range(4)]
+    halfSpread = 0.5 * (pMeans[0] + pMeans[2]) - 0.5 * (pMeans[1] + pMeans[3])
+    return halfSpread >= 0.45 and abs(pMeans[0] - pMeans[2]) <= 0.30 * halfSpread
+
+
+def _computeCombinedMeterSignal(
+    beatTimes: list[float],
+    envBass: np.ndarray,
+    audio: np.ndarray,
+    srInt: int,
+    fpsInt: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    bassClean = np.nan_to_num(np.asarray(envBass, dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
+    beatBass = np.array(
+        [
+            _sampleEnvWindowMax(bassClean, float(bt), fpsInt, rad=3) if math.isfinite(float(bt)) else 0.0
+            for bt in beatTimes
+        ],
+        dtype=np.float64,
+    )
+    if float(np.std(beatBass)) > 1e-6:
+        beatBass = (beatBass - float(np.mean(beatBass))) / float(np.std(beatBass))
+    combined = 0.55 * beatBass + 0.45 * _beatSyncHarmonicChange(beatTimes, audio, srInt)
+    return combined, bassClean
+
+
+def _inferSegmentMeter(
+    segBeats: list[float],
+    segCombined: np.ndarray,
+    bassClean: np.ndarray,
+    fpsInt: int,
+    regimeBoundaryBeats: list[int] | None = None,
+) -> tuple[int, int, int, int]:
+    nBeats = len(segCombined)
+    rbs = list(regimeBoundaryBeats or ())
+    if nBeats < 8 or float(np.std(segCombined)) <= 1e-6:
+        return 4, 4, 4, 0
+    acNum = segCombined - float(np.mean(segCombined))
+    corrs = {m: _unbiasedAutocorr(acNum, m) for m in (2, 3, 4, 5, 6) if nBeats > m}
+    phaseInfo = {m: _bestPhaseForMeter(segCombined, m, rbs) for m in (2, 3, 4, 5, 6)}
+    c2 = corrs.get(2, 0.0)
+    c3 = corrs.get(3, 0.0)
+    c4 = corrs.get(4, 0.0)
+    pContrast3 = _meterPhaseContrast(segCombined, 3, rbs)
+    pContrast4 = _meterPhaseContrast(segCombined, 4, rbs)
+    tripleEligible = c3 > 0.15 or (c3 > max(0.08, c4 + 0.05) and pContrast3 > pContrast4 + 0.15)
+    if max(corrs.values(), default=0.0) < 0.12 and not tripleEligible:
+        return 4, 4, 4, phaseInfo[4][1]
+    eligible = [4]
+    if tripleEligible:
+        eligible.append(3)
+    if c2 > max(0.18, c4 + 0.06) or (c2 > 0.18 and phaseInfo[2][0] >= phaseInfo[4][0] - 0.05):
+        eligible.append(2)
+    if nBeats >= 12 and corrs.get(6, 0.0) > 0.18 and corrs.get(6, 0.0) >= c3 - 0.05:
+        eligible.append(6)
+    if nBeats >= 10 and corrs.get(5, 0.0) > max(0.18, max(c4, c3) + 0.08):
+        eligible.append(5)
+    bics = {m: _meterPeriodBic(segCombined, m, rbs) for m in eligible}
+    bestM = min(eligible, key=lambda m: (bics[m], 0 if m == 4 else m))
+    tripleRatio = _subBeatTripleRatio(segBeats, bassClean, fpsInt)
+    medBpm = _medianBeatBpm(segBeats)
+    if bestM == 2:
+        tsNum, tsDen, stepPeriod = (6, 8, 2) if tripleRatio > 0.58 else (2, 4, 2)
+    elif bestM == 6:
+        tsNum, tsDen, stepPeriod = (6, 4, 6) if (medBpm <= 145.0 and tripleRatio <= 0.58) else (6, 8, 6)
+    elif bestM == 4 and _isAllaBreveHalfPulse(segCombined, phaseInfo[4][1], corrs, medBpm):
+        tsNum, tsDen, stepPeriod = 2, 2, 4
+    else:
+        tsNum, tsDen, stepPeriod = bestM, 4, bestM
+    return tsNum, tsDen, stepPeriod, phaseInfo[stepPeriod][1]
 
 
 def _alignMeterAndDownbeats(
@@ -242,52 +357,106 @@ def _alignMeterAndDownbeats(
     nBeats = len(beatTimes)
     if nBeats < 8:
         return 4, 4, list(range(0, nBeats, 4))
-    bassClean = np.nan_to_num(np.asarray(envBass, dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
-    beatBass = np.array(
-        [
-            _sampleEnvWindowMax(bassClean, float(bt), fpsInt, rad=3) if math.isfinite(float(bt)) else 0.0
-            for bt in beatTimes
-        ],
-        dtype=np.float64,
-    )
-    if float(np.std(beatBass)) > 1e-6:
-        beatBass = (beatBass - float(np.mean(beatBass))) / float(np.std(beatBass))
-    combined = 0.55 * beatBass + 0.45 * _beatSyncHarmonicChange(beatTimes, audio, srInt)
+    combined, bassClean = _computeCombinedMeterSignal(beatTimes, envBass, audio, srInt, fpsInt)
     if float(np.std(combined)) <= 1e-6:
         return 4, 4, list(range(0, nBeats, 4))
-    acNum = combined - float(np.mean(combined))
-    corrs = {m: _unbiasedAutocorr(acNum, m) for m in (2, 3, 4, 5, 6) if nBeats > m}
-    phaseInfo = {m: _bestPhaseForMeter(combined, m, regimeBoundaryBeats) for m in (2, 3, 4, 5, 6)}
-    if max(corrs.values(), default=0.0) < 0.12:
-        tsNum = 4
-        tsDen = 4
-        stepPeriod = 4
-    else:
-        eligible = [4]
-        if corrs.get(3, 0.0) > 0.15:
-            eligible.append(3)
-        c2 = corrs.get(2, 0.0)
-        c4 = corrs.get(4, 0.0)
-        if c2 > max(0.18, c4 + 0.06) or (c2 > 0.18 and phaseInfo[2][0] >= phaseInfo[4][0] - 0.05):
-            eligible.append(2)
-        if nBeats >= 12 and corrs.get(6, 0.0) > 0.18 and corrs.get(6, 0.0) >= corrs.get(3, 0.0) - 0.05:
-            eligible.append(6)
-        if nBeats >= 10 and corrs.get(5, 0.0) > max(0.18, max(c4, corrs.get(3, 0.0)) + 0.08):
-            eligible.append(5)
-        bics = {m: _meterPeriodBic(combined, m, regimeBoundaryBeats) for m in eligible}
-        bestM = min(eligible, key=lambda m: (bics[m], 0 if m == 4 else m))
-        tripleRatio = _subBeatTripleRatio(beatTimes, bassClean, fpsInt)
-        if bestM == 2:
-            if tripleRatio > 0.58:
-                tsNum, tsDen, stepPeriod = 6, 8, 2
-            else:
-                tsNum, tsDen, stepPeriod = 2, 4, 2
-        elif bestM == 6:
-            tsNum, tsDen, stepPeriod = 6, 8, 6
-        else:
-            tsNum, tsDen, stepPeriod = bestM, 4, bestM
-    downbeats = _buildPerRegimeDownbeats(combined, stepPeriod, phaseInfo[stepPeriod][1], regimeBoundaryBeats)
+    tsNum, tsDen, stepPeriod, bestPhase = _inferSegmentMeter(
+        beatTimes, combined, bassClean, fpsInt, regimeBoundaryBeats=regimeBoundaryBeats
+    )
+    downbeats = _buildPerRegimeDownbeats(combined, stepPeriod, bestPhase, regimeBoundaryBeats)
     return tsNum, tsDen, downbeats
+
+
+def alignMeterPerRegimeAndDownbeats(
+    beatTimes: list[float],
+    envBass: np.ndarray,
+    audio: np.ndarray,
+    sampleRate: int,
+    regimeBoundaryBeats: list[int],
+    fps: int = 100,
+) -> tuple[int, int, list[int], list[TimeSigChangeEvent]]:
+    """Infer opening meter, drift-free per-regime downbeats, and BIC-gated mid-piece `TimeSigChangeEvent`s."""
+    srInt = _validatePositiveInt(sampleRate, "sampleRate")
+    fpsInt = _validatePositiveInt(fps, "fps")
+    nBeats = len(beatTimes)
+    if nBeats < 8:
+        return 4, 4, list(range(0, nBeats, 4)), []
+    combined, bassClean = _computeCombinedMeterSignal(beatTimes, envBass, audio, srInt, fpsInt)
+    if float(np.std(combined)) <= 1e-6:
+        return 4, 4, list(range(0, nBeats, 4)), []
+    globNum, globDen, globStep, globPhase = _inferSegmentMeter(
+        beatTimes, combined, bassClean, fpsInt, regimeBoundaryBeats=regimeBoundaryBeats
+    )
+    validRbs = sorted({int(rb) for rb in regimeBoundaryBeats if 0 < int(rb) < nBeats})
+    if not validRbs:
+        return globNum, globDen, _buildPerRegimeDownbeats(combined, globStep, globPhase, []), []
+
+    segMeters: list[tuple[int, int, int]] = []
+    segs = list(zip([0] + validRbs, validRbs + [nBeats]))
+    for segIdx, (a, b) in enumerate(segs):
+        refNum, refDen, refStep = (globNum, globDen, globStep) if segIdx == 0 else segMeters[-1]
+        if (b - a) < 12:
+            segMeters.append((refNum, refDen, refStep))
+            continue
+        segComb = combined[a:b]
+        sNum, sDen, sStep, _ = _inferSegmentMeter(beatTimes[a:b], segComb, bassClean, fpsInt, regimeBoundaryBeats=[])
+        if (sNum, sDen) == (refNum, refDen):
+            segMeters.append((sNum, sDen, sStep))
+        elif sStep == refStep:
+            segMeters.append((sNum, sDen, sStep))
+        else:
+            refBic = _meterPeriodBic(segComb, refStep, [])
+            candBic = _meterPeriodBic(segComb, sStep, [])
+            if (refBic - candBic) >= 6.0:
+                segMeters.append((sNum, sDen, sStep))
+            else:
+                segMeters.append((refNum, refDen, refStep))
+
+    if len({(m[0], m[1]) for m in segMeters}) == 1:
+        num0, den0, step0 = segMeters[0]
+        p0 = _bestPhaseForMeter(combined, step0, validRbs)[1]
+        return num0, den0, _buildPerRegimeDownbeats(combined, step0, p0, validRbs), []
+
+    baseNum, baseDen, curStep = segMeters[0]
+    curMeter = (baseNum, baseDen)
+    a0, b0 = segs[0]
+    pLoc0 = 0 if (validRbs[0] % curStep == 0) else _bestPhaseForMeter(combined[a0:b0], curStep, [])[1]
+    downbeats: list[int] = list(range(a0 + pLoc0, b0, curStep))
+    changes: list[TimeSigChangeEvent] = []
+
+    for segIdx in range(1, len(segs)):
+        a, b = segs[segIdx]
+        sNum, sDen, sStep = segMeters[segIdx]
+        lastDb = downbeats[-1] if downbeats else 0
+        rem = a - lastDb
+        if (sNum, sDen) == curMeter:
+            startB = (lastDb + curStep) if (0 < rem < curStep and (lastDb + curStep) < b) else a
+            downbeats.extend(range(startB, b, sStep))
+            continue
+        if rem <= 0 or rem == curStep:
+            changeBeat = a
+        elif (rem * 2) > curStep and (lastDb + curStep) < b:
+            changeBeat = lastDb + curStep
+        elif len(downbeats) > 1:
+            downbeats.pop()
+            changeBeat = lastDb
+        else:
+            changeBeat = min(b - 1, lastDb + curStep)
+        hasPickup = bool(downbeats) and downbeats[0] > 0
+        changeMeasureNum = len(downbeats) + (1 if hasPickup else 0) + 1
+        tSec = float(beatTimes[min(nBeats - 1, max(0, changeBeat))])
+        changes.append(
+            TimeSigChangeEvent(
+                measureNumber=changeMeasureNum,
+                timeSec=round(max(0.0, tSec), 4),
+                timeSigNum=sNum,
+                timeSigDen=sDen,
+            )
+        )
+        curMeter = (sNum, sDen)
+        curStep = sStep
+        downbeats.extend(range(changeBeat, b, sStep))
+    return baseNum, baseDen, sorted(set(downbeats)), changes
 
 
 def _resolveDownbeatStepPeriod(timeSigNum: int, downbeats: list[int] | None) -> int:
@@ -328,11 +497,31 @@ def _mapRegimeBarBounds(regimeBoundaryBeats: list[int], barBeatStarts: list[int]
     return sorted(bounds)
 
 
+def _barMetersForMeasures(
+    nMeasures: int,
+    baseNum: int,
+    baseDen: int,
+    timeSigChanges: list[TimeSigChangeEvent] | None,
+) -> list[tuple[int, int]]:
+    changesByIdx = {
+        int(ev.measureNumber) - 1: (int(ev.timeSigNum), int(ev.timeSigDen))
+        for ev in sorted(timeSigChanges or (), key=lambda item: int(item.measureNumber))
+    }
+    cur = (baseNum, baseDen)
+    out: list[tuple[int, int]] = []
+    for mIdx in range(nMeasures):
+        if mIdx in changesByIdx:
+            cur = changesByIdx[mIdx]
+        out.append(cur)
+    return out
+
+
 def _computeRawBarBpms(
     bts: np.ndarray,
     barBeatStarts: list[int],
     unitScale: float,
     fallbackBpm: float,
+    barMeters: list[tuple[int, int]] | None = None,
 ) -> tuple[list[float], list[float]]:
     nBeats = len(bts)
     nMeasures = len(barBeatStarts)
@@ -351,7 +540,13 @@ def _computeRawBarBpms(
         else:
             dt = 0.0
         if b1 > b0 and math.isfinite(dt) and dt > 1e-4:
-            bpm = float(np.clip(60.0 * (b1 - b0) * unitScale / dt, _BPM_MIN, _BPM_MAX))
+            if barMeters is not None and mIdx < len(barMeters):
+                bNum, bDen = barMeters[mIdx]
+                barQuarters = float(bNum) * (4.0 / float(bDen))
+                effScale = (barQuarters / float(b1 - b0)) if (mIdx + 1 < nMeasures) else unitScale
+            else:
+                effScale = unitScale
+            bpm = float(np.clip(60.0 * (b1 - b0) * effScale / dt, _BPM_MIN, _BPM_MAX))
             barBpms.append(bpm)
         else:
             barBpms.append(barBpms[-1] if barBpms else fallbackBpm)
@@ -504,6 +699,7 @@ def _buildPiecewiseTempoMap(
     regimeBoundaryBeats: list[int],
     downbeats: list[int] | None = None,
     timeSigDen: int = 4,
+    timeSigChanges: list[TimeSigChangeEvent] | None = None,
 ) -> tuple[float, list[TempoChangeEvent], list[TempoCurveEvent]]:
     tsNum = _validatePositiveInt(timeSigNum, "timeSigNum")
     tsDen = _validatePositiveInt(timeSigDen, "timeSigDen")
@@ -518,8 +714,9 @@ def _buildPiecewiseTempoMap(
     else:
         globalBpm = 100.0
     barBeatStarts = _resolveMeasureBeatStarts(len(bts), tsNum, downbeats)
+    barMeters = _barMetersForMeasures(len(barBeatStarts), tsNum, tsDen, timeSigChanges) if timeSigChanges else None
     fallbackBpm = float(np.clip(globalBpm, _BPM_MIN, _BPM_MAX))
-    rawBpmsList, barStartsRaw = _computeRawBarBpms(bts, barBeatStarts, unitScale, fallbackBpm)
+    rawBpmsList, barStartsRaw = _computeRawBarBpms(bts, barBeatStarts, unitScale, fallbackBpm, barMeters=barMeters)
     smoothBpms, barStarts, regimeBarBounds = _computeSmoothBarBpms(
         bts,
         tsNum,
@@ -549,7 +746,8 @@ def _buildPiecewiseTempoMap(
         isInterior = (not isJump) and relDiff >= 0.18 and (mIdx - lastEmitBar) >= 4
         if isJump or isInterior:
             isBigJump = isJump and (curBpm >= activeBpm * 1.45 or curBpm <= activeBpm * 0.70)
-            lbl = classifyTempoHeading(curBpm / unitQ) if isBigJump else ""
+            barUnitQ = _metronomeBeatUnitQuarters(*barMeters[mIdx]) if barMeters is not None else unitQ
+            lbl = classifyTempoHeading(curBpm / barUnitQ) if isBigJump else ""
             changes.append(
                 TempoChangeEvent(
                     measureNumber=mIdx + 1,

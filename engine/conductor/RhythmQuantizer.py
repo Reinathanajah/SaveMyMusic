@@ -18,7 +18,13 @@ from engine.conductor.VoiceSlotCleaner import _cleanVoiceSlots
 from engine.Config import ConductorConfig
 from engine.coupled.DomainFusionContract import resolveLocalSplitPitch
 from engine.Schema import CandidateNoteGraph, GraceNoteSpec, NoteEvent, OrnamentEvent, QuantizedSlot
-from engine.structure.BarGridSSOT import interpBeatTime, resolveBeatStepForMeter
+from engine.structure.BarGridSSOT import (
+    MeasureDivGrid,
+    beatsPerBarForMeter,
+    buildMeasureDivGrid,
+    buildQuarterBeatTimes,
+    divToMeasureAndRel,
+)
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
 __all__ = [
@@ -68,56 +74,32 @@ def _validateQuantizeInputs(graph: CandidateNoteGraph, divisionsPerQuarter: int)
     return 60.0 / max(20.0, float(graph.tempoBpm)), bts
 
 
-def _normalizeBeatGridToQuarters(
-    bts: list[float],
-    timeSigNum: int,
-    timeSigDen: int,
-    secPerBeat: float,
-) -> tuple[list[float], float]:
-    quarterBeatsPerMeasure = float(timeSigNum) * (4.0 / float(timeSigDen))
-    if len(bts) < 2:
-        return bts, quarterBeatsPerMeasure
-    stepBeats = resolveBeatStepForMeter(timeSigNum, timeSigDen, bts, secPerBeat, None)
-    scaleToQuarter = quarterBeatsPerMeasure / max(0.25, stepBeats)
-    if abs(scaleToQuarter - 1.0) <= 1e-4:
-        return bts, quarterBeatsPerMeasure
-    nQuarterSteps = max(2, int(math.floor((len(bts) - 1) * scaleToQuarter)) + 1)
-    qBts = [interpBeatTime(bts, k / scaleToQuarter, secPerBeat) for k in range(nQuarterSteps)]
-    return qBts, quarterBeatsPerMeasure
-
-
-def _computeTotalBeats(
-    graph: CandidateNoteGraph,
-    useDynamic: bool,
-    secPerBeat: float,
-    quarterBeatTimes: list[float] | None = None,
-) -> int:
-    bts = quarterBeatTimes if quarterBeatTimes is not None else list(graph.beatTimesSec)
-    maxT = max(float(graph.durationSec), max((float(n.offsetSec) for n in graph.notes), default=0.0), secPerBeat)
-    if useDynamic and len(bts) >= 2:
-        return max(4, len(bts), int(math.ceil(mapTimeToFractionalBeat(maxT, bts, graph.tempoBpm))))
-    return max(1, int(math.ceil(maxT / secPerBeat)))
-
-
 def _packCadenzaOrnamentSlots(
     cadNotes: list[NoteEvent],
     orn: OrnamentEvent,
     measureDivs: int,
+    divGrid: MeasureDivGrid | None = None,
 ) -> list[tuple[QuantizedSlot, float]]:
     ordered = sorted(cadNotes, key=lambda n: (n.onsetSec, n.midiPitch))
     if not ordered:
         return []
-    barStartDiv = max(0, (int(orn.barNumber) - 1) * measureDivs)
-    barEndDiv = barStartDiv + measureDivs
+    if divGrid is not None:
+        mIdx = max(0, min(len(divGrid.measureStartDivs) - 1, int(orn.barNumber) - 1))
+        barStartDiv = divGrid.measureStartDivs[mIdx]
+        barDivs = divGrid.measureDivsList[mIdx]
+    else:
+        barStartDiv = max(0, (int(orn.barNumber) - 1) * measureDivs)
+        barDivs = measureDivs
+    barEndDiv = barStartDiv + barDivs
     t0 = float(orn.startSec)
     tSpan = max(0.05, float(orn.endSec) - t0)
     out: list[tuple[QuantizedSlot, float]] = []
     for idx, n in enumerate(ordered):
         rel = max(0.0, min(0.999, (float(n.onsetSec) - t0) / tSpan))
-        sDiv = min(barEndDiv - 1, barStartDiv + int(round(rel * max(1, measureDivs - 1))))
+        sDiv = min(barEndDiv - 1, barStartDiv + int(round(rel * max(1, barDivs - 1))))
         if idx + 1 < len(ordered):
             nxtRel = max(rel, min(1.0, (float(ordered[idx + 1].onsetSec) - t0) / tSpan))
-            eDiv = max(sDiv + 1, min(barEndDiv, barStartDiv + int(round(nxtRel * measureDivs))))
+            eDiv = max(sDiv + 1, min(barEndDiv, barStartDiv + int(round(nxtRel * barDivs))))
         else:
             eDiv = barEndDiv
         slot = QuantizedSlot(
@@ -243,6 +225,19 @@ def _partitionStaffOrnamentNotes(
     return normalNotes, arpMetaByKey, graceEntries, cadById
 
 
+def _computeTotalBeats(
+    graph: CandidateNoteGraph,
+    useDynamic: bool,
+    secPerBeat: float,
+    quarterBeatTimes: list[float] | None = None,
+) -> int:
+    bts = quarterBeatTimes if quarterBeatTimes is not None else list(graph.beatTimesSec)
+    maxT = max(float(graph.durationSec), max((float(n.offsetSec) for n in graph.notes), default=0.0), secPerBeat)
+    if useDynamic and len(bts) >= 2:
+        return max(4, len(bts), int(math.ceil(mapTimeToFractionalBeat(maxT, bts, graph.tempoBpm))))
+    return max(1, int(math.ceil(maxT / secPerBeat)))
+
+
 def _quantizeInstrumentStaff(
     instNotes: list[NoteEvent],
     graph: CandidateNoteGraph,
@@ -255,6 +250,7 @@ def _quantizeInstrumentStaff(
     ccfg: ConductorConfig,
     partnerBeatGrids: list[GridName] | None = None,
     partnerBeatAttacks: list[list[float]] | None = None,
+    divGrid: MeasureDivGrid | None = None,
 ) -> tuple[list[tuple[QuantizedSlot, float]], list[GridName]]:
     ornById = {o.ornamentId: o for o in graph.ornaments}
     normalNotes, arpMetaByKey, graceEntries, cadById = _partitionStaffOrnamentNotes(instNotes, ornById)
@@ -290,6 +286,7 @@ def _quantizeInstrumentStaff(
             beatTimesSec=quarterBts if useDynamic else None,
             tempoBpm=graph.tempoBpm,
             sustainSpansSec=sustainSpans,
+            divGrid=divGrid,
         )
         for sl, rawOn in cleaned:
             arpOrn = arpMetaByKey.get((sl.instrumentId, sl.voice, sl.midiPitch, round(rawOn, 4)))
@@ -312,7 +309,7 @@ def _quantizeInstrumentStaff(
         useDynamic=useDynamic,
     )
     for cadId, cNotes in cadById.items():
-        slotPairs.extend(_packCadenzaOrnamentSlots(cNotes, ornById[cadId], measureDivs))
+        slotPairs.extend(_packCadenzaOrnamentSlots(cNotes, ornById[cadId], measureDivs, divGrid=divGrid))
     return slotPairs, beatGrids
 
 
@@ -351,22 +348,29 @@ def _dedupPianoCrossHandSlots(
     return deduped
 
 
-def _alignBarBoundarySlotDynamics(slots: list[QuantizedSlot], measureDivs: int) -> list[QuantizedSlot]:
+def _alignBarBoundarySlotDynamics(
+    slots: list[QuantizedSlot],
+    measureDivs: int,
+    divGrid: MeasureDivGrid | None = None,
+) -> list[QuantizedSlot]:
     if not slots or measureDivs <= 0:
         return slots
     byBar: dict[tuple[str, int], list[int]] = {}
     for idx, sl in enumerate(slots):
-        byBar.setdefault((sl.instrumentId, sl.startDiv // measureDivs), []).append(idx)
+        mIdx = divToMeasureAndRel(sl.startDiv, divGrid)[0] if divGrid is not None else (sl.startDiv // measureDivs)
+        byBar.setdefault((sl.instrumentId, mIdx), []).append(idx)
     for idxs in byBar.values():
         idxs.sort(key=lambda i: (slots[i].startDiv, slots[i].voice, -slots[i].midiPitch))
     orig = list(slots)
     out = list(slots)
-    earlyLim = min(8, max(1, measureDivs // 12))
-    lateStart = measureDivs - earlyLim
     for (instId, mIdx), idxs in sorted(byBar.items()):
         if len(idxs) < 2:
             continue
-        midDyns = {orig[i].dynamic for i in idxs if earlyLim <= (orig[i].startDiv % measureDivs) < lateStart}
+        curBarDivs = divGrid.measureDivsList[mIdx] if (divGrid is not None and mIdx < len(divGrid.measureDivsList)) else measureDivs
+        barStart = divGrid.measureStartDivs[mIdx] if (divGrid is not None and mIdx < len(divGrid.measureStartDivs)) else (mIdx * measureDivs)
+        earlyLim = min(8, max(1, curBarDivs // 12))
+        lateStart = curBarDivs - earlyLim
+        midDyns = {orig[i].dynamic for i in idxs if earlyLim <= (orig[i].startDiv - barStart) < lateStart}
         if len(midDyns) != 1:
             continue
         barDyn = next(iter(midDyns))
@@ -375,7 +379,7 @@ def _alignBarBoundarySlotDynamics(slots: list[QuantizedSlot], measureDivs: int) 
         prevDyn = orig[prevIdxs[-1]].dynamic if prevIdxs else None
         nextDyn = orig[nextIdxs[0]].dynamic if nextIdxs else None
         for i in idxs:
-            rel = orig[i].startDiv % measureDivs
+            rel = orig[i].startDiv - barStart
             isEarlySpill = rel < earlyLim and prevDyn is not None and orig[i].dynamic == prevDyn != barDyn
             isLateSpill = rel >= lateStart and nextDyn is not None and orig[i].dynamic == nextDyn != barDyn
             if isEarlySpill or isLateSpill:
@@ -404,13 +408,29 @@ def quantizeGraphDp(
     ccfg = cfg or ConductorConfig()
     secPerBeat, rawBts = _validateQuantizeInputs(graph, divisionsPerQuarter)
     useDynamic = len(rawBts) >= 2
-    quarterBts, beatsPerMeasure = _normalizeBeatGridToQuarters(
-        rawBts, graph.timeSigNum, graph.timeSigDen, secPerBeat,
+    quarterBts, beatsPerMeasure = buildQuarterBeatTimes(
+        rawBts,
+        graph.timeSigNum,
+        graph.timeSigDen,
+        secPerBeat,
+        downbeatBeatIndices=graph.downbeatBeatIndices or None,
+        timeSigChanges=graph.timeSigChanges or None,
     )
     internalMeasureDivs = max(1, int(round(beatsPerMeasure * DIVISIONS_PER_QUARTER)))
     totalBeats = _computeTotalBeats(graph, useDynamic, secPerBeat, quarterBeatTimes=quarterBts)
     if not graph.notes:
         return graph, ["1/16"] * totalBeats
+    divGrid: MeasureDivGrid | None = None
+    if graph.timeSigChanges:
+        minBpb = min(
+            [beatsPerMeasure] + [beatsPerBarForMeter(c.timeSigNum, c.timeSigDen) for c in graph.timeSigChanges]
+        )
+        nEst = max(
+            1,
+            int(math.ceil(float(totalBeats) / max(0.5, minBpb))) + 4,
+            max(int(c.measureNumber) for c in graph.timeSigChanges) + 2,
+        )
+        divGrid = buildMeasureDivGrid(nEst, DIVISIONS_PER_QUARTER, graph.timeSigNum, graph.timeSigDen, graph.timeSigChanges)
     sustainSpans = sorted(
         (float(p.startSec), float(p.endSec))
         for p in graph.pedals
@@ -454,6 +474,7 @@ def quantizeGraphDp(
             ccfg,
             partnerBeatGrids=pGrids,
             partnerBeatAttacks=pAtts,
+            divGrid=divGrid,
         )
         if idxI == 0:
             primaryGrids = beatGrids
@@ -463,11 +484,19 @@ def quantizeGraphDp(
     else:
         allSlots = [sl for sl, _ in allSlotPairs]
     allSlots.sort(key=lambda s: (s.instrumentId, s.voice, s.startDiv, -s.midiPitch, -s.endDiv))
-    allSlots = _scaleSlotsToDivisions(_alignBarBoundarySlotDynamics(allSlots, internalMeasureDivs), divisionsPerQuarter)
+    allSlots = _scaleSlotsToDivisions(
+        _alignBarBoundarySlotDynamics(allSlots, internalMeasureDivs, divGrid=divGrid),
+        divisionsPerQuarter,
+    )
     return graph.model_copy(update={"quantizedSlots": allSlots}), primaryGrids
 
 
-def splitSlotAcrossBarlines(slot: QuantizedSlot, measureDivs: int, totalMeasures: int) -> list[BarlineSegment]:
+def splitSlotAcrossBarlines(
+    slot: QuantizedSlot,
+    measureDivs: int,
+    totalMeasures: int,
+    divGrid: MeasureDivGrid | None = None,
+) -> list[BarlineSegment]:
     """Deterministically split any quantized note slot crossing barlines with exact tie flags."""
     if measureDivs <= 0:
         raise ValueError(f"measureDivs must be > 0, got {measureDivs!r}")
@@ -477,19 +506,31 @@ def splitSlotAcrossBarlines(slot: QuantizedSlot, measureDivs: int, totalMeasures
     origStart = max(0, int(slot.startDiv))
     cur = origStart
     end = max(origStart + 1, int(slot.endDiv))
+    nLimit = min(totalMeasures, len(divGrid.measureStartDivs)) if divGrid is not None else totalMeasures
     while cur < end:
-        mIdx = cur // measureDivs
-        if mIdx >= totalMeasures:
-            break
-        segEnd = min(end, (mIdx + 1) * measureDivs)
+        if divGrid is not None:
+            if cur >= divGrid.totalDivs:
+                break
+            mIdx, _ = divToMeasureAndRel(cur, divGrid)
+            if mIdx >= nLimit:
+                break
+            barStart = divGrid.measureStartDivs[mIdx]
+            barEnd = barStart + divGrid.measureDivsList[mIdx]
+        else:
+            mIdx = cur // measureDivs
+            if mIdx >= nLimit:
+                break
+            barStart = mIdx * measureDivs
+            barEnd = barStart + measureDivs
+        segEnd = min(end, barEnd)
         segs.append(
             BarlineSegment(
                 measureIndex=mIdx,
-                startDiv=cur - mIdx * measureDivs,
-                endDiv=segEnd - mIdx * measureDivs,
+                startDiv=cur - barStart,
+                endDiv=segEnd - barStart,
                 midiPitch=slot.midiPitch,
                 tiedFromPrev=cur > origStart,
-                tiedToNext=segEnd < end and (mIdx + 1) < totalMeasures,
+                tiedToNext=segEnd < end and (mIdx + 1) < nLimit,
                 dynamic=slot.dynamic,
                 articulation=slot.articulation,
                 gridName=slot.gridName,

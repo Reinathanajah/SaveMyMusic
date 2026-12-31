@@ -198,16 +198,24 @@ def test_rf2b2_05_06_07_cache_mutation_anacrusis_non4_and_int_pcm(monkeypatch: p
     captured: dict[str, object] = {}
     origBuild = btMod._buildPiecewiseTempoMap
 
-    def _spyBuild(beatTimes, timeSigNum, regimeBoundaryBeats, downbeats=None, timeSigDen=4):
+    def _spyBuild(beatTimes, timeSigNum, regimeBoundaryBeats, downbeats=None, timeSigDen=4, timeSigChanges=None):
         captured["downbeats"] = downbeats
         captured["timeSigDen"] = timeSigDen
-        return origBuild(beatTimes, timeSigNum, regimeBoundaryBeats, downbeats=downbeats, timeSigDen=timeSigDen)
+        captured["timeSigChanges"] = timeSigChanges
+        return origBuild(
+            beatTimes,
+            timeSigNum,
+            regimeBoundaryBeats,
+            downbeats=downbeats,
+            timeSigDen=timeSigDen,
+            timeSigChanges=timeSigChanges,
+        )
 
     def _fakeAlign(beatTimes, envBass, audio, sampleRate, regimeBoundaryBeats, fps=100):
-        return 6, 8, list(range(2, len(beatTimes), 6))
+        return 6, 8, list(range(2, len(beatTimes), 6)), []
 
     monkeypatch.setattr(btMod, "_buildPiecewiseTempoMap", _spyBuild)
-    monkeypatch.setattr(btMod, "_alignMeterAndDownbeats", _fakeAlign)
+    monkeypatch.setattr(btMod, "alignMeterPerRegimeAndDownbeats", _fakeAlign)
     notes68 = [
         NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=round(k * 0.25, 4), offsetSec=round(k * 0.25 + 0.20, 4), velocity=80)
         for k in range(32)

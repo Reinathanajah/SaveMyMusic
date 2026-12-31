@@ -370,3 +370,23 @@ def test_fermata_adagio_hold_caps_virtual_beats_and_preserves_tempo_band() -> No
     holdBeats = [t for t in anc if 3.0 < float(t) < 9.5]
     assert len(holdBeats) == 3, f"6.5s fermata hold should insert 3 interior beats (4-beat cap), got {len(holdBeats)}"
     assert len(subIois) > 0 and float(np.max(subIois)) <= 1.35
+
+
+def test_detect_macro_regimes_slow_to_moderate_sustained_without_brief_false_split() -> None:
+    """Detect sustained Largo(0.8Hz)->Moderato(2.4Hz) transition while rejecting brief 2.5s cadence flourishes."""
+    def _cl(ts: list[float]) -> list[tuple[float, list[NoteEvent]]]:
+        return [(t, [NoteEvent(instrumentId="piano_rh", midiPitch=64, onsetSec=t, offsetSec=t + 0.08, velocity=80)]) for t in ts]
+
+    largo = [round(k * 1.25, 4) for k in range(16)]             # 0..18.75s (0.8 Hz)
+    moderato = [round(20.0 + k * 0.40, 4) for k in range(50)]  # 20..39.6s (2.5 Hz)
+    regSust = _detectMacroRegimes(42.0, _cl(largo + moderato), np.zeros(4201, dtype=np.float64), fps=100)
+    assert len(regSust) == 2, f"Missed sustained Largo->Moderato regime jump: {regSust}"
+    assert 17.5 <= regSust[0][1] <= 21.5
+
+    # Brief 2.4s flourish inside uniform 1.2 Hz piece must NOT split regimes
+    steady1 = [round(k * 0.80, 4) for k in range(15)]           # 0..11.2s
+    flourish = [round(12.0 + k * 0.30, 4) for k in range(8)]    # 12.0..14.1s
+    steady2 = [round(14.9 + k * 0.80, 4) for k in range(25)]    # 14.9..34.1s
+    regBrief = _detectMacroRegimes(36.0, _cl(steady1 + flourish + steady2), np.zeros(3601, dtype=np.float64), fps=100)
+    assert len(regBrief) == 1, f"Brief 2.4s flourish triggered false regime split: {regBrief}"
+

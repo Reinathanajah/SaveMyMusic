@@ -18,6 +18,127 @@ class CanonicalBarWindow(NamedTuple):
     actualBeatsInBar: float
 
 
+class MeasureDivGrid(NamedTuple):
+    """Cumulative per-measure division SSOT supporting dynamic mid-piece meter changes."""
+
+    measureStartDivs: tuple[int, ...]
+    measureDivsList: tuple[int, ...]
+    measureTimeSigs: tuple[tuple[int, int], ...]
+    totalDivs: int
+
+
+def _validatePositiveIntGridArg(val: int, name: str) -> int:
+    if isinstance(val, bool) or not isinstance(val, (int, np.integer)) or int(val) <= 0:
+        raise ValueError(f"{name} must be a positive int (not bool), got {val!r}")
+    return int(val)
+
+
+def buildMeasureDivGrid(
+    totalMeasures: int,
+    divisions: int,
+    baseTimeSigNum: int,
+    baseTimeSigDen: int,
+    timeSigChanges: Sequence[Any] | None = None,
+) -> MeasureDivGrid:
+    """Build exact cumulative measure start/length division arrays across optional mid-piece meter changes."""
+    nM = _validatePositiveIntGridArg(totalMeasures, "totalMeasures")
+    divs = _validatePositiveIntGridArg(divisions, "divisions")
+    curNum = _validatePositiveIntGridArg(baseTimeSigNum, "baseTimeSigNum")
+    curDen = _validatePositiveIntGridArg(baseTimeSigDen, "baseTimeSigDen")
+    _ = beatsPerBarForMeter(curNum, curDen)
+
+    changesByIdx: dict[int, tuple[int, int]] = {}
+    for ev in sorted(timeSigChanges or (), key=lambda item: int(item.measureNumber)):
+        mIdx = int(ev.measureNumber) - 1
+        evNum = _validatePositiveIntGridArg(int(ev.timeSigNum), "timeSigNum")
+        evDen = _validatePositiveIntGridArg(int(ev.timeSigDen), "timeSigDen")
+        _ = beatsPerBarForMeter(evNum, evDen)
+        if 0 <= mIdx < nM:
+            changesByIdx[mIdx] = (evNum, evDen)
+
+    starts: list[int] = []
+    lengths: list[int] = []
+    meters: list[tuple[int, int]] = []
+    curStart = 0
+    for mIdx in range(nM):
+        if mIdx in changesByIdx:
+            curNum, curDen = changesByIdx[mIdx]
+        mDivs = max(1, int(round(beatsPerBarForMeter(curNum, curDen) * float(divs))))
+        starts.append(curStart)
+        lengths.append(mDivs)
+        meters.append((curNum, curDen))
+        curStart += mDivs
+    return MeasureDivGrid(tuple(starts), tuple(lengths), tuple(meters), curStart)
+
+
+def divToMeasureAndRel(absDiv: int, grid: MeasureDivGrid) -> tuple[int, int]:
+    """Map an absolute division offset to `(measureIndex [0-based], relDivInMeasure)` in O(log M)."""
+    if not grid.measureStartDivs:
+        raise ValueError("MeasureDivGrid must contain at least one measure")
+    d = int(absDiv)
+    if d <= 0:
+        return 0, 0
+    pos = bisect_right(grid.measureStartDivs, d) - 1
+    pos = max(0, min(len(grid.measureStartDivs) - 1, pos))
+    return pos, d - grid.measureStartDivs[pos]
+
+
+def buildQuarterBeatTimes(
+    bts: Sequence[float],
+    timeSigNum: int,
+    timeSigDen: int,
+    secPerBeat: float,
+    downbeatBeatIndices: Sequence[int] | None = None,
+    timeSigChanges: Sequence[Any] | None = None,
+) -> tuple[list[float], float]:
+    """Return quarter-note beat timestamps aligned 1:1 with `MeasureDivGrid` across single or mixed meters."""
+    quarterBpb = beatsPerBarForMeter(timeSigNum, timeSigDen)
+    raw = [float(t) for t in bts]
+    if len(raw) < 2:
+        return raw, quarterBpb
+    if not timeSigChanges:
+        stepBeats = resolveBeatStepForMeter(
+            timeSigNum, timeSigDen, raw, secPerBeat, None, downbeatBeatIndices=downbeatBeatIndices
+        )
+        scaleToQuarter = quarterBpb / max(0.25, stepBeats)
+        if abs(scaleToQuarter - 1.0) <= 1e-4:
+            return raw, quarterBpb
+        nQuarterSteps = max(2, int(math.floor((len(raw) - 1) * scaleToQuarter)) + 1)
+        return [interpBeatTime(raw, k / scaleToQuarter, secPerBeat) for k in range(nQuarterSteps)], quarterBpb
+
+    if not downbeatBeatIndices:
+        allQuarterNative = int(timeSigDen) in (1, 2, 4) and all(int(c.timeSigDen) in (1, 2, 4) for c in timeSigChanges)
+        if allQuarterNative:
+            return raw, quarterBpb
+        return buildQuarterBeatTimes(raw, timeSigNum, timeSigDen, secPerBeat, None, None)
+
+    starts = canonicalMeasureStartBeats(len(raw), downbeatBeatIndices, max(1, int(round(quarterBpb))))
+    grid = buildMeasureDivGrid(len(starts), 24, timeSigNum, timeSigDen, timeSigChanges)
+    medDt = _medianPositiveDiff(raw, secPerBeat)
+    qBts: list[float] = []
+    for mIdx, b0 in enumerate(starts):
+        qCount = max(1, int(round(grid.measureDivsList[mIdx] / 24.0)))
+        if mIdx + 1 < len(starts):
+            b1 = starts[mIdx + 1]
+            span = b1 - b0
+            if span == qCount and b1 <= len(raw):
+                qBts.extend(raw[b0:b1])
+            elif span > 0:
+                qBts.extend(interpBeatTime(raw, b0 + k * (span / float(qCount)), medDt) for k in range(qCount))
+        else:
+            rem = len(raw) - b0
+            tailStep = (b0 - starts[mIdx - 1]) if mIdx > 0 else qCount
+            if rem > 0 and tailStep == qCount:
+                qBts.extend(raw[b0:])
+            else:
+                spanF = float(max(1, rem))
+                qOut = max(1, int(round(spanF * (float(qCount) / float(max(1, tailStep))))))
+                qBts.extend(interpBeatTime(raw, b0 + k * (spanF / float(qOut)), medDt) for k in range(qOut))
+    if qBts and raw[-1] > qBts[-1] + 1e-6:
+        qBts.append(raw[-1])
+    return (qBts if len(qBts) >= 2 else raw), quarterBpb
+
+
 def beatsPerBarForMeter(timeSigNum: int, timeSigDen: int) -> float:
     """Return quarter-note beats per measure with fail-loud validation on invalid meter components."""
     if isinstance(timeSigNum, bool) or isinstance(timeSigDen, bool):
@@ -200,15 +321,17 @@ def _resolveWindowEndAndBeats(
         if totalSec > 0.0:
             t1W = min(totalSec, t1W)
         nB = max(0.25, bEndPos - bStartPos)
-        if allowFullBarDur and nB >= 0.75 * step and t1W > t0W + 0.05:
+        minFullBeats = (0.75 * step) if idxI == 0 else min(1.5, 0.75 * step)
+        if allowFullBarDur and nB >= minFullBeats and t1W > t0W + 0.05:
             fullBarDurs.append(t1W - t0W)
         return t1W, nB
+    tailStep = (dbPos[idxI] - dbPos[idxI - 1]) if idxI > 0 else step
     tailDurs = fullBarDurs[-min(4, len(fullBarDurs)) :] if fullBarDurs else []
-    medianBarDur = float(np.median(tailDurs)) if tailDurs else (step * medBeatDt)
+    medianBarDur = float(np.median(tailDurs)) if tailDurs else (tailStep * medBeatDt)
     expectedEnd = t0Raw + medianBarDur
     t1W = min(totalSec, expectedEnd) if totalSec > t0W + 0.05 else expectedEnd
     frac = min(1.0, max(0.0, t1W - t0Raw) / max(1e-4, medianBarDur))
-    return t1W, max(0.25, step * frac)
+    return t1W, max(0.25, tailStep * frac)
 
 
 def _medianPositiveDiff(beats: list[float], fallback: float) -> float:

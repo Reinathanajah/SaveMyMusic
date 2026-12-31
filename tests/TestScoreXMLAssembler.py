@@ -4,6 +4,7 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
+from engine.conductor.RhythmQuantizer import quantizeGraphDp
 from engine.Config import ExportConfig, loadPreset
 from engine.export.ScoreXMLAssembler import (
     _bucketGraphEvents,
@@ -21,6 +22,7 @@ from engine.Schema import (
     PedalEvent,
     QuantizedSlot,
     TempoCurveEvent,
+    TimeSigChangeEvent,
 )
 
 
@@ -372,3 +374,97 @@ def test_solo_cello_bar1_respects_planned_treble_clef_and_returns_to_bass() -> N
     m2Clef = sc.find("./part[@id='P1']/measure[@number='2']/attributes/clef")
     assert m1Clef is not None and m1Clef.findtext("sign") == "G" and m1Clef.findtext("line") == "2"
     assert m2Clef is not None and m2Clef.findtext("sign") == "F" and m2Clef.findtext("line") == "4"
+
+
+def _assertExactMeasureDurations(partEl: ET.Element, expectedDivsByMeasure: list[int]) -> None:
+    measures = partEl.findall("measure")
+    assert len(measures) == len(expectedDivsByMeasure), f"Expected {len(expectedDivsByMeasure)} bars, got {len(measures)}"
+    for mEl, expDivs in zip(measures, expectedDivsByMeasure):
+        voiceTotals: dict[str, int] = {}
+        for noteEl in mEl.findall("note"):
+            if noteEl.find("grace") is not None or noteEl.find("chord") is not None:
+                continue
+            v = noteEl.findtext("voice") or "1"
+            dur = int(noteEl.findtext("duration") or "0")
+            voiceTotals[v] = voiceTotals.get(v, 0) + dur
+        assert voiceTotals, f"Measure {mEl.attrib['number']} has no voice durations"
+        for v, tot in voiceTotals.items():
+            assert tot == expDivs, f"Measure {mEl.attrib['number']} voice {v}: {tot} != {expDivs}"
+
+
+def test_dynamic_time_signature_changes_grand_staff_and_ensemble_conservation() -> None:
+    """Mid-piece 4/4 -> 6/4 -> 2/2 emits exact <time> changes, 0 duration mismatches, cross-bar ties, and hidden hairpins."""
+    tsChanges = [
+        TimeSigChangeEvent(measureNumber=2, timeSec=2.0, timeSigNum=6, timeSigDen=4),
+        TimeSigChangeEvent(measureNumber=3, timeSec=5.0, timeSigNum=2, timeSigDen=2),
+    ]
+    beats = [0.5 * k for k in range(15)]  # 4 + 6 + 4 = 14 quarter beats (7.0s @ 120 BPM)
+    pianoPreset = loadPreset("solo_piano")
+    gPiano = CandidateNoteGraph(
+        presetName="solo_piano",
+        durationSec=7.0,
+        tempoBpm=120.0,
+        timeSigNum=4,
+        timeSigDen=4,
+        beatTimesSec=beats,
+        downbeatBeatIndices=[0, 4, 10],
+        timeSigChanges=tsChanges,
+        notes=[
+            NoteEvent(instrumentId="piano_rh", midiPitch=67, onsetSec=0.0, offsetSec=1.5, dynamic="p"),
+            NoteEvent(instrumentId="piano_rh", midiPitch=69, onsetSec=1.5, offsetSec=2.5, dynamic="mf"),
+            NoteEvent(instrumentId="piano_rh", midiPitch=72, onsetSec=2.5, offsetSec=5.0, dynamic="f"),
+            NoteEvent(instrumentId="piano_rh", midiPitch=74, onsetSec=5.0, offsetSec=7.0, dynamic="ff"),
+            NoteEvent(instrumentId="piano_lh", midiPitch=48, onsetSec=0.0, offsetSec=2.0, dynamic="p"),
+            NoteEvent(instrumentId="piano_lh", midiPitch=43, onsetSec=2.0, offsetSec=5.0, dynamic="f"),
+            NoteEvent(instrumentId="piano_lh", midiPitch=48, onsetSec=5.0, offsetSec=7.0, dynamic="ff"),
+        ],
+        hairpins=[
+            HairpinEvent(instrumentId="piano_rh", wedgeType="crescendo", startSec=2.0, endSec=4.5, hidden=True),
+        ],
+        pedals=[
+            PedalEvent(ccNumber=64, pedalType="sustain", startSec=2.0, endSec=5.0),
+        ],
+    )
+    gQuant, _ = quantizeGraphDp(gPiano, divisionsPerQuarter=24)
+    smaps = _prepareScoreMaps(gQuant, pianoPreset, divisions=24, cfg=ExportConfig())
+    sc = ET.Element("score-partwise", version="4.0")
+    _writeGrandStaffPiano(sc, ET.SubElement(sc, "part-list"), gQuant, pianoPreset, smaps)
+    p1 = sc.find("part[@id='P1']")
+    assert p1 is not None
+    _assertExactMeasureDurations(p1, [96, 144, 96])
+    assert (p1.findtext("./measure[@number='1']/attributes/time/beats"), p1.findtext("./measure[@number='1']/attributes/time/beat-type")) == ("4", "4")
+    assert (p1.findtext("./measure[@number='2']/attributes/time/beats"), p1.findtext("./measure[@number='2']/attributes/time/beat-type")) == ("6", "4")
+    assert (p1.findtext("./measure[@number='3']/attributes/time/beats"), p1.findtext("./measure[@number='3']/attributes/time/beat-type")) == ("2", "2")
+    assert p1.findtext("./measure[@number='2']/backup/duration") == "144"
+    # Hidden hairpin inside the 6/4 measure remains intact with print-object="no"
+    m2Wedges = p1.findall("./measure[@number='2']//wedge")
+    assert any(w.attrib.get("type") == "crescendo" and w.attrib.get("print-object") == "no" for w in m2Wedges)
+    assert any(w.attrib.get("type") == "stop" and w.attrib.get("print-object") == "no" for w in m2Wedges)
+
+    # Ensemble path (solo cello) with identical mid-piece time signature changes
+    celloPreset = loadPreset("solo_cello")
+    gCello = CandidateNoteGraph(
+        presetName="solo_cello",
+        durationSec=7.0,
+        tempoBpm=120.0,
+        timeSigNum=4,
+        timeSigDen=4,
+        beatTimesSec=beats,
+        downbeatBeatIndices=[0, 4, 10],
+        timeSigChanges=tsChanges,
+        notes=[
+            NoteEvent(instrumentId="cello", midiPitch=48, onsetSec=0.0, offsetSec=2.0),
+            NoteEvent(instrumentId="cello", midiPitch=55, onsetSec=2.0, offsetSec=5.0),
+            NoteEvent(instrumentId="cello", midiPitch=60, onsetSec=5.0, offsetSec=7.0),
+        ],
+    )
+    gCelloQ, _ = quantizeGraphDp(gCello, divisionsPerQuarter=24)
+    smapsC = _prepareScoreMaps(gCelloQ, celloPreset, divisions=24, cfg=ExportConfig())
+    scC = ET.Element("score-partwise", version="4.0")
+    _writeMultipartEnsemble(scC, ET.SubElement(scC, "part-list"), gCelloQ, celloPreset, smapsC)
+    pC = scC.find("part[@id='P1']")
+    assert pC is not None
+    _assertExactMeasureDurations(pC, [96, 144, 96])
+    assert (pC.findtext("./measure[@number='2']/attributes/time/beats"), pC.findtext("./measure[@number='2']/attributes/time/beat-type")) == ("6", "4")
+    assert (pC.findtext("./measure[@number='3']/attributes/time/beats"), pC.findtext("./measure[@number='3']/attributes/time/beat-type")) == ("2", "2")
+

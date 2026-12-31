@@ -51,7 +51,15 @@ from engine.Schema import (
     OrnamentEvent,
     TempoChangeEvent,
 )
-from engine.structure.BarGridSSOT import beatIndexToMeasureBeat, resolveBeatStepForMeter
+from engine.structure.BarGridSSOT import (
+    MeasureDivGrid,
+    beatIndexToMeasureBeat,
+    beatsPerBarForMeter,
+    buildMeasureDivGrid,
+    canonicalMeasureStartBeats,
+    divToMeasureAndRel,
+    resolveBeatStepForMeter,
+)
 
 _MIN_TEMPO_BPM: float = 20.0
 _MELODIC_MIDI_CHANNELS: tuple[int, ...] = (1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16)
@@ -77,6 +85,8 @@ class _ScoreMaps:
     arpMaps: dict[tuple[str, int, int], dict[tuple[int, int], tuple[str, int]]]
     graceMaps: dict[tuple[str, int, int], dict[int, list[GraceNoteSpec]]]
     cadenzaByStaffBar: dict[tuple[str, int], OrnamentEvent]
+    divGrid: MeasureDivGrid
+    timeSigByMeasure: dict[int, tuple[int, int]]
 
 
 def _computeTotalMeasures(
@@ -84,7 +94,40 @@ def _computeTotalMeasures(
     measureDivs: int,
     beatsPerMeasure: float,
     stepBeats: float | None = None,
+    divisions: int = 24,
 ) -> int:
+    if graph.timeSigChanges:
+        changesByIdx = {
+            int(ev.measureNumber) - 1: (int(ev.timeSigNum), int(ev.timeSigDen))
+            for ev in sorted(graph.timeSigChanges, key=lambda item: int(item.measureNumber))
+        }
+        if graph.quantizedSlots:
+            maxEnd = max(s.endDiv for s in graph.quantizedSlots)
+            curNum, curDen = int(graph.timeSigNum), int(graph.timeSigDen)
+            curDiv = 0
+            mCount = 0
+            while curDiv < maxEnd or mCount == 0:
+                if mCount in changesByIdx:
+                    curNum, curDen = changesByIdx[mCount]
+                curDiv += max(1, int(round(beatsPerBarForMeter(curNum, curDen) * float(divisions))))
+                mCount += 1
+            return max(1, mCount)
+        if len(graph.beatTimesSec) >= 2 and graph.downbeatBeatIndices:
+            effBpb = max(1, int(round(stepBeats if stepBeats is not None else beatsPerMeasure)))
+            return max(1, len(canonicalMeasureStartBeats(len(graph.beatTimesSec), graph.downbeatBeatIndices, effBpb)))
+        secPerBeat = 60.0 / max(_MIN_TEMPO_BPM, float(graph.tempoBpm))
+        maxNoteEnd = max((n.offsetSec for n in graph.notes), default=graph.durationSec)
+        totalSec = max(graph.durationSec, maxNoteEnd, beatsPerMeasure * secPerBeat)
+        curNum, curDen = int(graph.timeSigNum), int(graph.timeSigDen)
+        curSec = 0.0
+        mCount = 0
+        while curSec < totalSec - 1e-6 or mCount == 0:
+            if mCount in changesByIdx:
+                curNum, curDen = changesByIdx[mCount]
+            curSec += beatsPerBarForMeter(curNum, curDen) * secPerBeat
+            mCount += 1
+        return max(1, mCount)
+
     if graph.quantizedSlots:
         return max(1, int(math.ceil(max(s.endDiv for s in graph.quantizedSlots) / float(measureDivs))))
     if len(graph.beatTimesSec) >= 2:
@@ -110,6 +153,7 @@ def _bucketGraphEvents(
     totalMeasures: int,
     divisions: int,
     cfg: ExportConfig,
+    divGrid: MeasureDivGrid | None = None,
 ) -> dict[tuple[str, int, int], list[_MeasureEvent]]:
     buckets: dict[tuple[str, int, int], list[_MeasureEvent]] = {}
     if graph.quantizedSlots:
@@ -117,7 +161,7 @@ def _bucketGraphEvents(
             if slot.instrumentId not in validInstIds:
                 continue
             v = max(1, min(4, int(slot.voice)))
-            for seg in splitSlotAcrossBarlines(slot, measureDivs, totalMeasures):
+            for seg in splitSlotAcrossBarlines(slot, measureDivs, totalMeasures, divGrid=divGrid):
                 buckets.setdefault((slot.instrumentId, v, seg.measureIndex), []).append(
                     (
                         seg.startDiv,
@@ -142,14 +186,25 @@ def _bucketGraphEvents(
         endQ = max(startQ + minQ, int(round(_timeToAbsDiv(n.offsetSec, graph, divisions) / float(gridDivs))) * gridDivs)
         cur = startQ
         while cur < endQ:
-            mIdx = cur // measureDivs
-            if mIdx >= totalMeasures:
-                break
-            segEnd = min(endQ, (mIdx + 1) * measureDivs)
+            if divGrid is not None:
+                if cur >= divGrid.totalDivs:
+                    break
+                mIdx, _ = divToMeasureAndRel(cur, divGrid)
+                if mIdx >= totalMeasures:
+                    break
+                barStart = divGrid.measureStartDivs[mIdx]
+                barEnd = barStart + divGrid.measureDivsList[mIdx]
+            else:
+                mIdx = cur // measureDivs
+                if mIdx >= totalMeasures:
+                    break
+                barStart = mIdx * measureDivs
+                barEnd = barStart + measureDivs
+            segEnd = min(endQ, barEnd)
             buckets.setdefault((n.instrumentId, v, mIdx), []).append(
                 (
-                    cur - mIdx * measureDivs,
-                    segEnd - mIdx * measureDivs,
+                    cur - barStart,
+                    segEnd - barStart,
                     n.midiPitch,
                     cur > startQ,
                     segEnd < endQ and (mIdx + 1) < totalMeasures,
@@ -169,6 +224,8 @@ def _buildHiddenBeatTempoMap(
     divPerBeat: int,
     downbeatBeatIndices: list[int] | None = None,
     beatsPerBar: int | None = None,
+    divGrid: MeasureDivGrid | None = None,
+    hasTimeSigChanges: bool = False,
 ) -> dict[int, dict[int, float]]:
     out: dict[int, dict[int, float]] = {}
     hasPickup = bool(downbeatBeatIndices) and min(int(d) for d in downbeatBeatIndices) > 0
@@ -176,11 +233,20 @@ def _buildHiddenBeatTempoMap(
         bpbEff = max(1, int(beatsPerBar))
     else:
         bpbEff = max(1, int(round(measureDivs / float(max(1, divPerBeat)))))
+    useDbMap = hasPickup or (hasTimeSigChanges and bool(downbeatBeatIndices))
     for bIdx, val in enumerate(seq):
-        if hasPickup:
+        if useDbMap:
             mNum, bIn = beatIndexToMeasureBeat(bIdx, downbeatBeatIndices, bpbEff, len(seq))
             mI = mNum - 1
-            divOff = min(measureDivs - 1, bIn * divPerBeat)
+            if mI >= totalMeasures:
+                break
+            curBarDivs = divGrid.measureDivsList[mI] if (divGrid is not None and mI < len(divGrid.measureDivsList)) else measureDivs
+            divOff = min(curBarDivs - 1, bIn * divPerBeat)
+        elif divGrid is not None and hasTimeSigChanges:
+            absDiv = bIdx * divPerBeat
+            if absDiv >= divGrid.totalDivs:
+                break
+            mI, divOff = divToMeasureAndRel(absDiv, divGrid)
         else:
             absDiv = bIdx * divPerBeat
             mI = absDiv // measureDivs
@@ -239,6 +305,7 @@ def _collectMeasureMarkers(
     divisions: int,
     dropOutOfRange: bool,
     hiddenTempoByM: dict[int, dict[int, float]] | None = None,
+    divGrid: MeasureDivGrid | None = None,
 ) -> tuple[dict[int, TempoChangeEvent], dict[int, list[str]], dict[int, list[FormMarkerEvent]]]:
     tempoChangeByM: dict[int, TempoChangeEvent] = {}
     for t in graph.tempoChanges:
@@ -250,7 +317,8 @@ def _collectMeasureMarkers(
     )
     tempoWords: dict[int, list[str]] = {}
     for tc in graph.tempoCurves:
-        rawM = max(0, _timeToAbsDiv(tc.startSec, graph, divisions) // measureDivs)
+        tDiv = _timeToAbsDiv(tc.startSec, graph, divisions)
+        rawM = max(0, divToMeasureAndRel(tDiv, divGrid)[0] if divGrid is not None else (tDiv // measureDivs))
         if not (dropOutOfRange and rawM >= totalMeasures):
             existing = tempoWords.setdefault(min(totalMeasures - 1, rawM), [])
             if tc.label not in existing:
@@ -288,12 +356,33 @@ def _prepareScoreMaps(
     if lockedTotalMeasures is not None:
         totalMeasures = max(1, int(lockedTotalMeasures))
     else:
-        totalMeasures = _computeTotalMeasures(graph, measureDivs, beatsPerMeasure, stepBeats)
+        totalMeasures = _computeTotalMeasures(graph, measureDivs, beatsPerMeasure, stepBeats, divisions=divisions)
+    divGrid = buildMeasureDivGrid(totalMeasures, divisions, graph.timeSigNum, graph.timeSigDen, graph.timeSigChanges)
+    timeSigByMeasure = {
+        mIdx: divGrid.measureTimeSigs[mIdx]
+        for mIdx in range(1, totalMeasures)
+        if divGrid.measureTimeSigs[mIdx] != divGrid.measureTimeSigs[mIdx - 1]
+    }
+    hasGridOverride = bool(timeSigByMeasure) or (
+        divGrid.measureTimeSigs[0] != (int(graph.timeSigNum), int(graph.timeSigDen))
+    )
+    gridArg = divGrid if hasGridOverride else None
     validInstIds = {inst.id for inst in preset.instruments}
-    buckets = _bucketGraphEvents(graph, validInstIds, measureDivs, totalMeasures, divisions, cfg)
-    pedalMap, unaMap = _buildPedalMaps(graph, measureDivs, totalMeasures, divisions, buckets=buckets, preset=preset)
+    buckets = _bucketGraphEvents(graph, validInstIds, measureDivs, totalMeasures, divisions, cfg, divGrid=gridArg)
+    pedalMap, unaMap = _buildPedalMaps(
+        graph, measureDivs, totalMeasures, divisions, buckets=buckets, preset=preset, divGrid=gridArg
+    )
     exprMap = _buildExpressionMap(graph, totalMeasures, validInstIds=validInstIds)
-    hiddenTempo = _buildHiddenBeatTempoMap(graph.beatTemposBpm, measureDivs, totalMeasures, divPerBeat, dbs, bpbStep)
+    hiddenTempo = _buildHiddenBeatTempoMap(
+        graph.beatTemposBpm,
+        measureDivs,
+        totalMeasures,
+        divPerBeat,
+        dbs,
+        bpbStep,
+        divGrid=divGrid,
+        hasTimeSigChanges=bool(timeSigByMeasure),
+    )
     tempoChangeByM, tempoWords, formByM = _collectMeasureMarkers(
         graph,
         totalMeasures,
@@ -301,9 +390,12 @@ def _prepareScoreMaps(
         divisions,
         dropOutOfRange=(lockedTotalMeasures is not None),
         hiddenTempoByM=hiddenTempo,
+        divGrid=gridArg,
     )
-    octaveMap = _buildOctaveShiftMap(graph, validInstIds, measureDivs, totalMeasures, divisions, buckets=buckets)
-    arpMaps, graceMaps, cadenzaByStaffBar = buildOrnamentEmitMaps(graph, measureDivs, totalMeasures)
+    octaveMap = _buildOctaveShiftMap(
+        graph, validInstIds, measureDivs, totalMeasures, divisions, buckets=buckets, divGrid=gridArg
+    )
+    arpMaps, graceMaps, cadenzaByStaffBar = buildOrnamentEmitMaps(graph, measureDivs, totalMeasures, divGrid=gridArg)
     wedgeStarts, wedgeStops = _buildWedgeMaps(
         graph,
         validInstIds,
@@ -311,6 +403,7 @@ def _prepareScoreMaps(
         totalMeasures,
         divisions,
         cadenzaBars={m for _, m in cadenzaByStaffBar},
+        divGrid=gridArg,
     )
     return _ScoreMaps(
         totalMeasures=totalMeasures,
@@ -331,6 +424,8 @@ def _prepareScoreMaps(
         arpMaps=arpMaps,
         graceMaps=graceMaps,
         cadenzaByStaffBar=cadenzaByStaffBar,
+        divGrid=divGrid,
+        timeSigByMeasure=timeSigByMeasure,
     )
 
 
@@ -419,6 +514,12 @@ def _appendKeyChangeAttributes(mEl: ET.Element, fifths: int, mode: str) -> None:
     ET.SubElement(keyEl, "mode").text = mode
 
 
+def _appendTimeChangeAttributes(mEl: ET.Element, timeSigNum: int, timeSigDen: int) -> None:
+    timeEl = ET.SubElement(ET.SubElement(mEl, "attributes"), "time")
+    ET.SubElement(timeEl, "beats").text = str(int(timeSigNum))
+    ET.SubElement(timeEl, "beat-type").text = str(int(timeSigDen))
+
+
 def _appendMeasureAttributes(
     mEl: ET.Element,
     graph: CandidateNoteGraph,
@@ -428,6 +529,7 @@ def _appendMeasureAttributes(
     transposeSemitones: int = 0,
     keyFifths: int | None = None,
     keyMode: str | None = None,
+    timeSig: tuple[int, int] | None = None,
 ) -> None:
     attr = ET.SubElement(mEl, "attributes")
     ET.SubElement(attr, "divisions").text = str(divisions)
@@ -436,8 +538,9 @@ def _appendMeasureAttributes(
     ET.SubElement(keyEl, "fifths").text = str(effFifths)
     ET.SubElement(keyEl, "mode").text = graph.keyMode if keyMode is None else keyMode
     timeEl = ET.SubElement(attr, "time")
-    ET.SubElement(timeEl, "beats").text = str(graph.timeSigNum)
-    ET.SubElement(timeEl, "beat-type").text = str(graph.timeSigDen)
+    tsNum, tsDen = timeSig if timeSig is not None else (graph.timeSigNum, graph.timeSigDen)
+    ET.SubElement(timeEl, "beats").text = str(int(tsNum))
+    ET.SubElement(timeEl, "beat-type").text = str(int(tsDen))
     if staves is not None:
         ET.SubElement(attr, "staves").text = str(staves)
     for cIdx, (sign, line) in enumerate(clefs, start=1):
@@ -495,6 +598,8 @@ def _emitSecondaryVoices(
     sharedTupletBeats: set[int] | None = None,
     multiVoiceOverlaps: list[tuple[int, int]] | None = None,
 ) -> None:
+    curBarDivs = smaps.divGrid.measureDivsList[mIdx]
+    curTsNum, curTsDen = smaps.divGrid.measureTimeSigs[mIdx]
     for v in (2, 3, 4):
         evts = smaps.buckets.get((instId, v, mIdx), [])
         if not evts:
@@ -502,14 +607,14 @@ def _emitSecondaryVoices(
         if transposeSemitones != 0:
             evts = _transposeMeasureEvents(evts, transposeSemitones)
         safeSlurNum = ((slurOffset + v - 1) % 6) + 1
-        _appendBackup(mEl, smaps.measureDivs)
+        _appendBackup(mEl, curBarDivs)
         _emitVoiceMeasure(
             mEl,
             evts,
-            smaps.measureDivs,
+            curBarDivs,
             voice=voiceOffset + v,
-            timeSigNum=graph.timeSigNum,
-            timeSigDen=graph.timeSigDen,
+            timeSigNum=curTsNum,
+            timeSigDen=curTsDen,
             divisions=smaps.divisions,
             slurState=slurs[slurOffset + v - 1],
             staffNum=staffNum,
@@ -534,11 +639,13 @@ def _emitGrandStaffMeasureAttrs(
     targetDivs: int,
     curDivs: int,
     printedKey: tuple[int, str] | None,
+    timeSigChange: tuple[int, int] | None,
     targetRhClef: tuple[str, str],
     targetLhClef: tuple[str, str],
     rhClef: tuple[str, str],
     lhClef: tuple[str, str],
     graph: CandidateNoteGraph,
+    initTimeSig: tuple[int, int] | None = None,
 ) -> tuple[tuple[str, str], tuple[str, str], int]:
     if mIdx == 0:
         initKey = printedKey if printedKey is not None else (graph.keyFifths, graph.keyMode)
@@ -550,12 +657,15 @@ def _emitGrandStaffMeasureAttrs(
             clefs=[targetRhClef, targetLhClef],
             keyFifths=initKey[0],
             keyMode=initKey[1],
+            timeSig=initTimeSig,
         )
         return targetRhClef, targetLhClef, targetDivs
     if targetDivs != curDivs:
         appendDivisionsChange(mEl, targetDivs)
     if printedKey is not None:
         _appendKeyChangeAttributes(mEl, printedKey[0], printedKey[1])
+    if timeSigChange is not None:
+        _appendTimeChangeAttributes(mEl, timeSigChange[0], timeSigChange[1])
     if targetRhClef != rhClef:
         rhClef = targetRhClef
         _appendStaffClefChange(mEl, staffNum=1, clef=rhClef)
@@ -625,13 +735,25 @@ def _writeGrandStaffPiano(
         if pKey is not None:
             curPrintedFifths = pKey[0]
         effLocalKey = (reconcileSpellingFifths(curLocalKey[0], curPrintedFifths), curLocalKey[1])
+        curBarDivs = smaps.divGrid.measureDivsList[mIdx]
         rhCad = smaps.cadenzaByStaffBar.get(("piano_rh", mIdx))
         lhCad = smaps.cadenzaByStaffBar.get(("piano_lh", mIdx))
         isCadM = (rhCad is not None) or (lhCad is not None)
-        cadScale = computeCadenzaMeasureDivScale(rhCad, lhCad, graph, smaps.measureDivs) if isCadM else 1
+        cadScale = computeCadenzaMeasureDivScale(rhCad, lhCad, graph, curBarDivs) if isCadM else 1
         tRh, tLh = _resolveGrandStaffTargetClefs(mIdx, rhClef, lhClef, rhBarClefs, lhBarClefs, smaps.buckets)
         rhClef, lhClef, curDivs = _emitGrandStaffMeasureAttrs(
-            mEl, mIdx, smaps.divisions * cadScale, curDivs, pKey, tRh, tLh, rhClef, lhClef, graph
+            mEl,
+            mIdx,
+            smaps.divisions * cadScale,
+            curDivs,
+            pKey,
+            smaps.timeSigByMeasure.get(mIdx),
+            tRh,
+            tLh,
+            rhClef,
+            lhClef,
+            graph,
+            initTimeSig=smaps.divGrid.measureTimeSigs[0],
         )
 
         mForms = smaps.formByMeasure.get(mIdx, [])
@@ -687,13 +809,15 @@ def _emitGrandStaffCadenzaVoices(
     cadStaves = ({1} if rhCad is not None else set()) | ({2} if lhCad is not None else set())
     closeOpenSpannersForCadenza(mEl, openOctaveByStaff, activeWedgeRh, activeWedgeLh, cadenzaStaves=cadStaves)
     locFifths, locMode = locKey
+    curBarDivs = smaps.divGrid.measureDivsList[mIdx]
+    curTsNum, curTsDen = smaps.divGrid.measureTimeSigs[mIdx]
     cadDivs = smaps.divisions * divScale
     if rhCad is not None:
         emitCadenzaMeasureVoice(
             mEl,
             rhCad,
             graph,
-            smaps.measureDivs,
+            curBarDivs,
             voice=1,
             staffNum=1,
             keyFifths=locFifths,
@@ -704,16 +828,18 @@ def _emitGrandStaffCadenzaVoices(
             tempoChangeEvent=smaps.tempoChangeByMeasure.get(mIdx),
             lastSoundTempo=lastSoundTempo,
             divScale=divScale,
+            timeSigNum=curTsNum,
+            timeSigDen=curTsDen,
         )
     else:
         rhEvts = [(e[0] * divScale, e[1] * divScale, *e[2:]) for e in smaps.buckets.get(("piano_rh", 1, mIdx), [])]
         _emitVoiceMeasure(
             mEl,
             rhEvts,
-            smaps.measureDivs * divScale,
+            curBarDivs * divScale,
             voice=1,
-            timeSigNum=graph.timeSigNum,
-            timeSigDen=graph.timeSigDen,
+            timeSigNum=curTsNum,
+            timeSigDen=curTsDen,
             divisions=cadDivs,
             staffNum=1,
             keyFifths=locFifths,
@@ -726,13 +852,13 @@ def _emitGrandStaffCadenzaVoices(
             octaveEvents=_scaleDirMapForCadenza(smaps.octaveMap.get(("piano_rh", mIdx)), divScale),
             openOctaveByStaff=openOctaveByStaff,
         )
-    _appendBackup(mEl, smaps.measureDivs * divScale)
+    _appendBackup(mEl, curBarDivs * divScale)
     if lhCad is not None:
         emitCadenzaMeasureVoice(
             mEl,
             lhCad,
             graph,
-            smaps.measureDivs,
+            curBarDivs,
             voice=5,
             staffNum=2,
             keyFifths=locFifths,
@@ -742,16 +868,18 @@ def _emitGrandStaffCadenzaVoices(
             emitDynamics=False,
             pedalEvents=smaps.pedalMapByMeasure.get(mIdx),
             divScale=divScale,
+            timeSigNum=curTsNum,
+            timeSigDen=curTsDen,
         )
     else:
         lhEvts = [(e[0] * divScale, e[1] * divScale, *e[2:]) for e in smaps.buckets.get(("piano_lh", 1, mIdx), [])]
         _emitVoiceMeasure(
             mEl,
             lhEvts,
-            smaps.measureDivs * divScale,
+            curBarDivs * divScale,
             voice=5,
-            timeSigNum=graph.timeSigNum,
-            timeSigDen=graph.timeSigDen,
+            timeSigNum=curTsNum,
+            timeSigDen=curTsDen,
             divisions=cadDivs,
             staffNum=2,
             keyFifths=locFifths,
@@ -797,23 +925,25 @@ def _emitGrandStaffMeasureVoices(
         (not rhV1) or abs(max(e[0] for e in lhV1) - max(e[0] for e in rhV1)) <= 3
     )
     locFifths, locMode = locKey
-    rhMidClefs = planMidMeasureClefs(rhV1, rhClef, smaps.measureDivs, smaps.divisions, nextBarClef=nextRhClef)
-    lhMidClefs = planMidMeasureClefs(lhV1, lhClef, smaps.measureDivs, smaps.divisions, nextBarClef=nextLhClef)
+    curBarDivs = smaps.divGrid.measureDivsList[mIdx]
+    curTsNum, curTsDen = smaps.divGrid.measureTimeSigs[mIdx]
+    rhMidClefs = planMidMeasureClefs(rhV1, rhClef, curBarDivs, smaps.divisions, nextBarClef=nextRhClef)
+    lhMidClefs = planMidMeasureClefs(lhV1, lhClef, curBarDivs, smaps.divisions, nextBarClef=nextLhClef)
     rhSec = [smaps.buckets.get(("piano_rh", v, mIdx), []) for v in (2, 3, 4)]
     lhSec = [smaps.buckets.get(("piano_lh", v, mIdx), []) for v in (2, 3, 4)]
-    rhMvOverlaps = computeMultiVoiceOverlapDivs(rhV1, rhSec, smaps.measureDivs)
-    lhMvOverlaps = computeMultiVoiceOverlapDivs(lhV1, lhSec, smaps.measureDivs)
-    rhSecSpans = computeSecondaryActiveDivs(rhSec, smaps.measureDivs)
-    lhSecSpans = computeSecondaryActiveDivs(lhSec, smaps.measureDivs)
+    rhMvOverlaps = computeMultiVoiceOverlapDivs(rhV1, rhSec, curBarDivs)
+    lhMvOverlaps = computeMultiVoiceOverlapDivs(lhV1, lhSec, curBarDivs)
+    rhSecSpans = computeSecondaryActiveDivs(rhSec, curBarDivs)
+    lhSecSpans = computeSecondaryActiveDivs(lhSec, curBarDivs)
     allOnsetDivs = _collectMeasureOnsetDivs(smaps.buckets, ("piano_rh", "piano_lh"), mIdx) if hasFerm else None
     lhDyn = None if rhHasAny else dynState
     _emitVoiceMeasure(
         mEl,
         rhV1,
-        smaps.measureDivs,
+        curBarDivs,
         voice=1,
-        timeSigNum=graph.timeSigNum,
-        timeSigDen=graph.timeSigDen,
+        timeSigNum=curTsNum,
+        timeSigDen=curTsDen,
         divisions=smaps.divisions,
         dynState=dynState,
         slurState=slurs[0],
@@ -861,14 +991,14 @@ def _emitGrandStaffMeasureVoices(
         sharedTupletBeats=sharedTupletBeats,
         multiVoiceOverlaps=rhMvOverlaps,
     )
-    _appendBackup(mEl, smaps.measureDivs)
+    _appendBackup(mEl, curBarDivs)
     _emitVoiceMeasure(
         mEl,
         lhV1,
-        smaps.measureDivs,
+        curBarDivs,
         voice=5,
-        timeSigNum=graph.timeSigNum,
-        timeSigDen=graph.timeSigDen,
+        timeSigNum=curTsNum,
+        timeSigDen=curTsDen,
         divisions=smaps.divisions,
         dynState=lhDyn,
         slurState=slurs[4],
@@ -1006,6 +1136,8 @@ def _emitEnsembleMeasureAttrs(
     graph: CandidateNoteGraph,
     divisions: int,
     initClef: tuple[str, str] | None = None,
+    timeSigChange: tuple[int, int] | None = None,
+    initTimeSig: tuple[int, int] | None = None,
 ) -> int:
     isKeyless = inst.family == "percussion"
     if mIdx == 0:
@@ -1021,10 +1153,14 @@ def _emitEnsembleMeasureAttrs(
             transposeSemitones=tSemi,
             keyFifths=curPrintedFifths,
             keyMode=initKey[1],
+            timeSig=initTimeSig,
         )
-    elif pKey is not None and not isKeyless:
-        curPrintedFifths = _writtenKeyFifths(pKey[0], tSemi)
-        _appendKeyChangeAttributes(mEl, curPrintedFifths, pKey[1])
+    else:
+        if pKey is not None and not isKeyless:
+            curPrintedFifths = _writtenKeyFifths(pKey[0], tSemi)
+            _appendKeyChangeAttributes(mEl, curPrintedFifths, pKey[1])
+        if timeSigChange is not None:
+            _appendTimeChangeAttributes(mEl, timeSigChange[0], timeSigChange[1])
     return curPrintedFifths
 
 
@@ -1053,6 +1189,8 @@ def _writeSingleEnsemblePart(
 
     for mIdx in range(smaps.totalMeasures):
         mEl = ET.SubElement(partEl, "measure", number=str(mIdx + 1))
+        curBarDivs = smaps.divGrid.measureDivsList[mIdx]
+        curTsNum, curTsDen = smaps.divGrid.measureTimeSigs[mIdx]
         curLocalKey = graph.barLocalKeys.get(mIdx + 1, curLocalKey)
         curPrintedFifths = _emitEnsembleMeasureAttrs(
             mEl,
@@ -1065,6 +1203,8 @@ def _writeSingleEnsemblePart(
             graph,
             smaps.divisions,
             initClef=curPartClef if mIdx == 0 else None,
+            timeSigChange=smaps.timeSigByMeasure.get(mIdx),
+            initTimeSig=smaps.divGrid.measureTimeSigs[0],
         )
         if mIdx > 0 and celloClefs:
             tgtClef = celloClefs.get(mIdx, curPartClef)
@@ -1081,7 +1221,7 @@ def _writeSingleEnsemblePart(
             planMidMeasureClefs(
                 v1Evts,
                 curPartClef,
-                smaps.measureDivs,
+                curBarDivs,
                 smaps.divisions,
                 nextBarClef=celloClefs.get(mIdx + 1),
                 allowTenor=True,
@@ -1090,17 +1230,17 @@ def _writeSingleEnsemblePart(
             else None
         )
         partSec = [smaps.buckets.get((inst.id, v, mIdx), []) for v in (2, 3, 4)]
-        partMvOverlaps = computeMultiVoiceOverlapDivs(v1Evts, partSec, smaps.measureDivs)
-        partSecSpans = computeSecondaryActiveDivs(partSec, smaps.measureDivs)
+        partMvOverlaps = computeMultiVoiceOverlapDivs(v1Evts, partSec, curBarDivs)
+        partSecSpans = computeSecondaryActiveDivs(partSec, curBarDivs)
         hasFermP = any(fm.markerType == "fermata" for fm in mForms)
         partOnsetDivs = _collectMeasureOnsetDivs(smaps.buckets, (inst.id,), mIdx) if (hasFermP and pIdx == 0) else None
         _emitVoiceMeasure(
             mEl,
             v1Evts,
-            smaps.measureDivs,
+            curBarDivs,
             voice=1,
-            timeSigNum=graph.timeSigNum,
-            timeSigDen=graph.timeSigDen,
+            timeSigNum=curTsNum,
+            timeSigDen=curTsDen,
             divisions=smaps.divisions,
             dynState=dynStateP,
             slurState=slurs[0],

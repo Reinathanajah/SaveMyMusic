@@ -12,6 +12,7 @@ from engine.conductor.GridViterbiDP import (
     _snapDivToOwnBeatGrid,
 )
 from engine.Schema import NoteEvent
+from engine.structure.BarGridSSOT import MeasureDivGrid, divToMeasureAndRel
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
 _RawSlot = tuple[float, float, NoteEvent, int, int, GridName]
@@ -354,6 +355,22 @@ def _interpBarTimeSec(bts: list[float], beatPos: float) -> float | None:
     return float(bts[lo]) + frac * float(bts[lo + 1] - bts[lo])
 
 
+def _barSpanDivsForBeat(
+    rawBeatPos: float,
+    measureDivs: int,
+    divGrid: MeasureDivGrid | None,
+) -> tuple[int, int, float]:
+    if divGrid is not None:
+        rawDiv = max(0, int(math.floor(max(0.0, rawBeatPos) * float(DIVISIONS_PER_QUARTER))))
+        mIdx, _ = divToMeasureAndRel(rawDiv, divGrid)
+        bStart = divGrid.measureStartDivs[mIdx]
+        bEnd = bStart + divGrid.measureDivsList[mIdx]
+        return bStart, bEnd, float(bEnd) / float(DIVISIONS_PER_QUARTER)
+    beatsPerBar = float(measureDivs) / float(DIVISIONS_PER_QUARTER)
+    rawBar = int(math.floor(max(0.0, rawBeatPos) / beatsPerBar))
+    return rawBar * measureDivs, (rawBar + 1) * measureDivs, float(rawBar + 1) * beatsPerBar
+
+
 def _guardBarlineScaleSpillover(
     cl: list[_RawSlot],
     anchor: _RawSlot,
@@ -364,24 +381,23 @@ def _guardBarlineScaleSpillover(
     beatGrids: list[GridName],
     bts: list[float],
     tempoBpm: float,
+    divGrid: MeasureDivGrid | None = None,
 ) -> tuple[int, GridName]:
     """Keep rapid stepwise scale notes whose true raw onset precedes a barline inside their exact measure."""
     if len(cl) != 1 or anchor[2].durationSec >= 0.14 or len(bts) < 2 or measureDivs <= 0:
         return sDiv, gName
-    beatsPerBar = float(measureDivs) / float(DIVISIONS_PER_QUARTER)
     rawBpA = mapTimeToFractionalBeat(anchor[0], bts, tempoBpm)
-    rawBarA = int(math.floor(max(0.0, rawBpA) / beatsPerBar))
-    barEndA = (rawBarA + 1) * measureDivs
+    barStartA, barEndA, barEndBeatsA = _barSpanDivsForBeat(rawBpA, measureDivs, divGrid)
     lastBIdx = max(0, (barEndA - 1) // DIVISIONS_PER_QUARTER)
     lastBeatIs32nd = (0 <= lastBIdx < len(beatGrids)) and (beatGrids[lastBIdx] == "1/32")
-    barTNext = _interpBarTimeSec(bts, float(rawBarA + 1) * beatsPerBar)
+    barTNext = _interpBarTimeSec(bts, barEndBeatsA)
     if not (lastBeatIs32nd and sDiv == barEndA and barTNext is not None):
         return sDiv, gName
     hasRapidPrev = (
-        bool(chords) and chords[-1][0] >= rawBarA * measureDivs and _GRID_STEPS[chords[-1][2]] <= 4
+        bool(chords) and chords[-1][0] >= barStartA and _GRID_STEPS[chords[-1][2]] <= 4
     )
     if (barTNext - anchor[0]) >= 0.015 and hasRapidPrev:
-        return max(rawBarA * measureDivs, barEndA - 3), "1/32"
+        return max(barStartA, barEndA - 3), "1/32"
     return sDiv, gName
 
 
@@ -538,6 +554,7 @@ def _tryPackTrailing32ndRun(
     tempoBpm: float,
     spbFallback: float,
     curEndDiv: int | None = None,
+    divGrid: MeasureDivGrid | None = None,
 ) -> bool:
     """In-Bar Cadenza/Scale Anti-Spillover Guard: pack trailing rapid runs cleanly inside their exact bar."""
     if measureDivs <= 0:
@@ -547,10 +564,7 @@ def _tryPackTrailing32ndRun(
         if len(bts) >= 2
         else max(0.0, curTMin / spbFallback)
     )
-    beatsPerBar = float(measureDivs) / float(DIVISIONS_PER_QUARTER)
-    rawBarIdx = int(math.floor(max(0.0, curBp) / beatsPerBar))
-    rawBarStart = rawBarIdx * measureDivs
-    rawBarEnd = (rawBarIdx + 1) * measureDivs
+    rawBarStart, rawBarEnd, _ = _barSpanDivsForBeat(curBp, measureDivs, divGrid)
     barStartBi = rawBarStart // DIVISIONS_PER_QUARTER
     lastBiBar = max(0, (rawBarEnd - 1) // DIVISIONS_PER_QUARTER)
     if not (0 <= lastBiBar < len(beatGrids) and candS >= rawBarEnd and prevS >= rawBarStart and prevStep <= 4):
@@ -663,6 +677,7 @@ def _tryPullSpilledTailBeforeDownbeat(
     tempoBpm: float,
     spbFallback: float,
     targetBeatFull: bool = False,
+    divGrid: MeasureDivGrid | None = None,
 ) -> bool:
     bps = _spilledTailBeatPos(chords, prevS, prevNotes, notesU, bts, tempoBpm, spbFallback)
     if bps is None:
@@ -676,7 +691,10 @@ def _tryPullSpilledTailBeforeDownbeat(
         return False
     maxTotalDivs = len(beatGrids) * DIVISIONS_PER_QUARTER if beatGrids else max(eDiv, prevS + _GRID_STEPS[gName])
     clampedE = min(maxTotalDivs, max(prevS + _GRID_STEPS[gName], eDiv))
-    isBarline = measureDivs > 0 and (prevS % measureDivs) == 0
+    if divGrid is not None:
+        isBarline = divToMeasureAndRel(prevS, divGrid)[1] == 0
+    else:
+        isBarline = measureDivs > 0 and (prevS % measureDivs) == 0
     return _applySpilledTailPlacement(
         chords,
         prevS,
@@ -728,6 +746,7 @@ def _appendResolvedGroup(
     spbFallback: float,
     allowFastUnchord: bool = True,
     targetBeatFull: bool = False,
+    divGrid: MeasureDivGrid | None = None,
 ) -> None:
     maxTotalDivs = len(beatGrids) * DIVISIONS_PER_QUARTER if beatGrids else max(eDiv, sDiv + 1)
     if not chords or sDiv > chords[-1][0]:
@@ -761,6 +780,7 @@ def _appendResolvedGroup(
         tempoBpm,
         spbFallback,
         targetBeatFull=targetBeatFull,
+        divGrid=divGrid,
     ):
         return
     if (not canStayInBeat) and packStart >= 0:
@@ -781,6 +801,7 @@ def _appendResolvedGroup(
         tempoBpm,
         spbFallback,
         curEndDiv=eDiv,
+        divGrid=divGrid,
     ):
         return
     nsDiv, neDiv, ngName = _clampAdvanceStart(prevS, prevStep, eDiv, beatGrids)
@@ -819,6 +840,7 @@ def _collapseClustersToChords(
     bts: list[float],
     tempoBpm: float,
     spbFallback: float,
+    divGrid: MeasureDivGrid | None = None,
 ) -> list[_ChordSlot]:
     if not clusters:
         return []
@@ -831,7 +853,7 @@ def _collapseClustersToChords(
         anchor = max(cl, key=lambda x: x[2].velocity)
         sDiv, gName = _snapDivToOwnBeatGrid(anchor[3], beatGrids)
         sDiv, gName = _guardBarlineScaleSpillover(
-            cl, anchor, sDiv, gName, chords, measureDivs, beatGrids, bts, tempoBpm,
+            cl, anchor, sDiv, gName, chords, measureDivs, beatGrids, bts, tempoBpm, divGrid=divGrid,
         )
         gsDiv, geDiv, ggName, notesU = _dedupClusterByPitch(cl, sDiv, gName, beatGrids)
         bIdx = gsDiv // DIVISIONS_PER_QUARTER
@@ -851,5 +873,6 @@ def _collapseClustersToChords(
             spbFallback,
             allowFastUnchord=allowFast,
             targetBeatFull=targetFull,
+            divGrid=divGrid,
         )
     return chords

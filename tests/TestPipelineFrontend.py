@@ -112,7 +112,7 @@ def test_sync_neural_beats_trims_and_guards_zero_den(monkeypatch: pytest.MonkeyP
     graph = CandidateNoteGraph(presetName="solo_piano", tempoBpm=100.0, durationSec=12.0, notes=notes, notesPerInstrument={"piano_rh": 4, "piano_lh": 0}, pedals=pedals)
     fakeBeatRes = SimpleNamespace(
         globalTempoBpm=120.0, timeSigNum=3, timeSigDen=4, beatTimesSec=[0.70, 1.20, 1.70, 2.20, 2.70, 3.20],
-        downbeatBeatIndices=[0, 3], tempoChanges=[], tempoCurves=[], regimeBoundariesSec=[],
+        downbeatBeatIndices=[0, 3], tempoChanges=[], timeSigChanges=[], tempoCurves=[], regimeBoundariesSec=[],
     )
     monkeypatch.setattr(fe_mod, "_trimTailApplauseGlitches", lambda ns, strictGap=True: ns[:3])
     monkeypatch.setattr(fe_mod, "trackDynamicBeatsAndTempo", lambda **k: fakeBeatRes)

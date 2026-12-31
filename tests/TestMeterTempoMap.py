@@ -5,7 +5,7 @@ import math
 import numpy as np
 import pytest
 
-from engine.Schema import NoteEvent, TempoChangeEvent, TempoCurveEvent
+from engine.Schema import NoteEvent, TempoChangeEvent, TempoCurveEvent, TimeSigChangeEvent
 from engine.structure.MeterTempoMap import (
     _alignMeterAndDownbeats,
     _beatSyncHarmonicChange,
@@ -13,6 +13,7 @@ from engine.structure.MeterTempoMap import (
     _buildPiecewiseTempoMap,
     _computeSmoothBarBpms,
     _detectTempoCurves,
+    alignMeterPerRegimeAndDownbeats,
 )
 from tests.conftest import SR, synthesizeHarmonicTone
 
@@ -308,6 +309,80 @@ def test_cp1b_r02_no_accel_on_slowing_bar() -> None:
     fermChanges = [TempoChangeEvent(measureNumber=1, timeSec=0.7, tempoBpm=57.2, label="Lento")]
     fermCurves = _detectTempoCurves(fermSmooth, fermStarts, timeSigNum=4, regimeBarSet=set(), tempoChanges=fermChanges, rawBarBpms=fermRaw)
     assert fermCurves == []
+
+
+def test_meter_6_4_alla_breve_and_dynamic_per_regime_time_sig_changes() -> None:
+    """Verify 6/4 vs 6/8, 2/2 vs 4/4, and multi-regime 4/4 -> 6/4 -> 2/2 TimeSigChangeEvent emission."""
+    fps = 100
+    # 1) 6/4 (110 BPM quarter beats, binary subdivision, 6-beat cycle) vs 6/8 (200 BPM eighth beats)
+    bts64 = [k * (60.0 / 110.0) for k in range(36)]
+    env64 = np.zeros(int(bts64[-1] * fps) + 40, dtype=np.float64)
+    for k, t in enumerate(bts64):
+        env64[int(round(t * fps))] = 1.0 if (k % 6 == 0) else (0.45 if k % 6 == 3 else 0.12)
+        if k + 1 < len(bts64):
+            env64[int(round((t + 0.5 * (bts64[k + 1] - t)) * fps))] = 0.25
+    num64, den64, _ = _alignMeterAndDownbeats(bts64, env64, np.zeros(int((bts64[-1] + 1) * SR), dtype=np.float32), SR, [], fps=fps)
+    assert (num64, den64) == (6, 4), f"Expected 6/4 at 110 BPM binary feel, got {num64}/{den64}"
+
+    bts68Fast = [k * 0.30 for k in range(36)]  # 200 BPM eighths
+    env68 = np.zeros(int(bts68Fast[-1] * fps) + 40, dtype=np.float64)
+    for k, t in enumerate(bts68Fast):
+        env68[int(round(t * fps))] = 1.0 if (k % 6 == 0) else (0.45 if k % 6 == 3 else 0.12)
+    num68, den68, _ = _alignMeterAndDownbeats(bts68Fast, env68, np.zeros(int((bts68Fast[-1] + 1) * SR), dtype=np.float32), SR, [], fps=fps)
+    assert (num68, den68) == (6, 8), f"Expected 6/8 at 200 BPM eighths, got {num68}/{den68}"
+
+    # 2) Multi-regime 4/4 (16 beats @ 60 BPM) -> 6/4 (24 beats @ 110 BPM) -> 2/2 (20 beats @ 160 BPM half-pulse)
+    btsMulti: list[float] = [0.0]
+    for _ in range(16):
+        btsMulti.append(btsMulti[-1] + 1.0)
+    for _ in range(24):
+        btsMulti.append(btsMulti[-1] + (60.0 / 110.0))
+    for _ in range(19):
+        btsMulti.append(btsMulti[-1] + (60.0 / 160.0))
+    envMulti = np.zeros(int(btsMulti[-1] * fps) + 40, dtype=np.float64)
+    for k, t in enumerate(btsMulti):
+        if k < 16:
+            envMulti[int(round(t * fps))] = 1.0 if (k % 4 == 0) else (0.35 if k % 4 == 2 else 0.10)
+        elif k < 40:
+            r = k - 16
+            envMulti[int(round(t * fps))] = 1.0 if (r % 6 == 0) else (0.40 if r % 6 == 3 else 0.10)
+        else:
+            r = k - 40
+            envMulti[int(round(t * fps))] = 1.0 if (r % 4 == 0) else (0.95 if r % 4 == 2 else 0.10)
+    silentM = np.zeros(int((btsMulti[-1] + 1.0) * SR), dtype=np.float32)
+    bNum, bDen, dbsM, tsChanges = alignMeterPerRegimeAndDownbeats(btsMulti, envMulti, silentM, SR, [16, 40], fps=fps)
+    assert (bNum, bDen) == (4, 4), f"Opening regime should be 4/4, got {bNum}/{bDen}"
+    assert [(c.measureNumber, c.timeSigNum, c.timeSigDen) for c in tsChanges] == [
+        (5, 6, 4),
+        (9, 2, 2),
+    ], f"Expected 4/4->6/4(m5)->2/2(m9), got {tsChanges}, dbs={dbsM}"
+    assert dbsM[:9] == [0, 4, 8, 12, 16, 22, 28, 34, 40]
+
+    # Piecewise tempo map with mixed meters keeps 6/4 bar tempo ~110 BPM (not distorted by 4/4 unitScale)
+    _, tempoCh, _ = _buildPiecewiseTempoMap(btsMulti, bNum, [16, 40], downbeats=dbsM, timeSigDen=bDen, timeSigChanges=tsChanges)
+    m5Tempos = [tc.tempoBpm for tc in tempoCh if tc.measureNumber == 5]
+    assert m5Tempos and 100.0 <= m5Tempos[0] <= 120.0, f"6/4 bar tempo distorted: {tempoCh}"
+
+    # 3) Long 240-beat 6/4 signal with mid-piece 1-beat rubato slip must NOT collapse to 3/4 or 2/4
+    btsLong = [k * 0.50 for k in range(241)]
+    envLong64 = np.zeros(int(btsLong[-1] * fps) + 40, dtype=np.float64)
+    for k, t in enumerate(btsLong):
+        shifted = k if k < 120 else (k - 1)  # 1-beat phase slip at beat 120
+        pos = shifted % 6
+        envLong64[int(round(t * fps))] = 1.0 if pos == 0 else (0.38 if pos == 3 else 0.08)
+    silentL = np.zeros(int((btsLong[-1] + 1.0) * SR), dtype=np.float32)
+    nLong, dLong, _ = _alignMeterAndDownbeats(btsLong, envLong64, silentL, SR, [], fps=fps)
+    assert (nLong, dLong) == (6, 4), f"Phase-slipped 240-beat 6/4 collapsed to {nLong}/{dLong}"
+
+    # Pure 240-beat 3/4 waltz with 1-beat phase slip must stay 3/4 (never falsely promote to 6/4)
+    envLong34 = np.zeros(int(btsLong[-1] * fps) + 40, dtype=np.float64)
+    for k, t in enumerate(btsLong):
+        shifted = k if k < 120 else (k - 1)
+        envLong34[int(round(t * fps))] = 1.0 if (shifted % 3 == 0) else 0.08
+    nW, dW, _ = _alignMeterAndDownbeats(btsLong, envLong34, silentL, SR, [], fps=fps)
+    assert (nW, dW) == (3, 4), f"Phase-slipped 240-beat 3/4 misclassified as {nW}/{dW}"
+
+
 
 
 

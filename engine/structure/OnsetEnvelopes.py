@@ -415,7 +415,17 @@ def _computeDensityJumpScores(cTimes: np.ndarray, tGrid: np.ndarray, win: float 
 
     ratio = np.maximum(rNext / np.maximum(0.35, rPrev), rPrev / np.maximum(0.35, rNext))
     hiRate = np.maximum(rPrev, rNext)
-    return np.where(valid & (hiRate >= 3.0) & (ratio >= 3.0), ratio, 0.0)
+    strongJump = valid & (hiRate >= 3.0) & (ratio >= 3.0)
+
+    winLong = max(win * 2.0, 8.0)
+    cLeftL = np.searchsorted(cTimes, tGrid - winLong, side="left")
+    cRightL = np.searchsorted(cTimes, tGrid + winLong, side="left")
+    rPrevL = (cMid - cLeftL).astype(np.float64) / winLong
+    rNextL = (cRightL - cMid).astype(np.float64) / winLong
+    ratioL = np.maximum(rNextL / np.maximum(0.35, rPrevL), rPrevL / np.maximum(0.35, rNextL))
+    hiRateL = np.maximum(rPrevL, rNextL)
+    sustainedJump = valid & (hiRate >= 1.8) & (ratio >= 2.2) & (hiRateL >= 1.7) & (ratioL >= 1.9)
+    return np.where(strongJump | sustainedJump, ratio, 0.0)
 
 
 def _isRealRegimeTransition(cTimes: np.ndarray, tSplit: float) -> bool:
@@ -451,7 +461,7 @@ def _detectMacroRegimes(
     minSepSec = 10.0
     while True:
         bestI = int(np.argmax(scoresWork))
-        if scoresWork[bestI] < 3.0:
+        if scoresWork[bestI] < 2.2:
             break
         tExact = _refineRegimeCliffTime(cTimes, float(tGrid[bestI]))
         accepted = (

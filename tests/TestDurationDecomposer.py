@@ -202,3 +202,23 @@ def test_cp2b_gould_three_level_simple_meter_rest_partition_and_compound_preserv
             assert sum(c[0] for c in chunks) == d
             assert all(c[2] == 0 for c in chunks), f"Dotted rest emitted in 4/4 at ({s}, +{d}): {chunks}"
 
+
+def test_meter_6_4_midpoint_rules_and_conservation() -> None:
+    """6/4 (144 divs) splits midpoint at Beat 4 (div 72), preserves dotted-half notes and half rests, zero leak."""
+    # Note crossing Beat 4 [24..96] splits at 72 into [48, 24]
+    assert [c[0] for c in _decomposeWithMidpoint(24, 72, 144, 6, 4, isRest=False)] == [48, 24]
+    # Legal dotted-half notes [0..72] and [72..144] stay unsplit
+    assert [c[0] for c in _decomposeWithMidpoint(0, 72, 144, 6, 4, isRest=False)] == [72]
+    assert [c[0] for c in _decomposeWithMidpoint(72, 72, 144, 6, 4, isRest=False)] == [72]
+    # Legal half rests [0..48] and [72..120] stay unsplit; rest crossing Beat 4 splits at 72
+    assert [c[0] for c in _decomposeWithMidpoint(0, 48, 144, 6, 4, isRest=True)] == [48]
+    assert [c[0] for c in _decomposeWithMidpoint(72, 48, 144, 6, 4, isRest=True)] == [48]
+    assert [c[0] for c in _decomposeWithMidpoint(24, 72, 144, 6, 4, isRest=True)] == [24, 24, 24]
+    # Conservation across all 3-div steps in 6/4
+    for s in range(0, 144, 6):
+        for d in range(6, 145 - s, 6):
+            for isRest in (False, True):
+                chunks = _decomposeWithMidpoint(s, d, 144, 6, 4, isRest=isRest)
+                assert sum(c[0] for c in chunks) == d
+
+

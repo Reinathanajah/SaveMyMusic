@@ -3,17 +3,19 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
-from engine.Schema import NoteEvent, TempoChangeEvent, TempoCurveEvent
+from engine.Schema import NoteEvent, TempoChangeEvent, TempoCurveEvent, TimeSigChangeEvent
+from engine.structure.BarGridSSOT import canonicalMeasureStartBeats
 from engine.structure.BeatDPTracker import _trackBeatsTimeVaryingDp
 from engine.structure.MeterTempoMap import (
     _alignMeterAndDownbeats,
     _buildPiecewiseTempoMap,
     _resolveDownbeatStepPeriod,
     _unbiasedAutocorr,
+    alignMeterPerRegimeAndDownbeats,
 )
 from engine.structure.OnsetEnvelopes import (
     _buildHarmonicChangeEnvelope,
@@ -35,6 +37,7 @@ class DynamicBeatResult:
     tempoChanges: list[TempoChangeEvent]
     tempoCurves: list[TempoCurveEvent]
     regimeBoundariesSec: list[float]
+    timeSigChanges: list[TimeSigChangeEvent] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if self.timeSigNum <= 0 or self.timeSigDen <= 0:
@@ -632,7 +635,9 @@ def trackDynamicBeatsAndTempo(
         regimeBoundariesSec = [round(float(allBeats[rb]), 4) for rb in regimeBoundaryBeats if 0 < rb < len(allBeats)]
 
     _extendTailBeatsToMusicalEnd(allBeats, list(cleanNotes or []), durationSec)
-    tsNum, tsDen, downbeats = _alignMeterAndDownbeats(allBeats, envBass, mono, sr, regimeBoundaryBeats, fps=fps)
+    tsNum, tsDen, downbeats, timeSigChanges = alignMeterPerRegimeAndDownbeats(
+        allBeats, envBass, mono, sr, regimeBoundaryBeats, fps=fps
+    )
     stepPeriod = _resolveDownbeatStepPeriod(tsNum, downbeats)
     downbeats = detectAnacrusisPickupDownbeats(
         allBeats, downbeats, regimeBoundaryBeats, envDeepBass, envBass, envHarm, stepPeriod, fps=fps
@@ -640,9 +645,18 @@ def trackDynamicBeatsAndTempo(
     allBeats, downbeats, regimeBoundaryBeats = shiftBeatsForPickupWithMedianDt(
         allBeats, downbeats, regimeBoundaryBeats, stepPeriod
     )
+    if timeSigChanges and allBeats:
+        mStarts = canonicalMeasureStartBeats(len(allBeats), downbeats, stepPeriod)
+        mStartTimes = [float(allBeats[min(len(allBeats) - 1, b)]) for b in mStarts]
+        alignedChanges: list[TimeSigChangeEvent] = []
+        for tc in timeSigChanges:
+            bestM = min(range(len(mStartTimes)), key=lambda i: abs(mStartTimes[i] - float(tc.timeSec)))
+            if bestM >= 1:
+                alignedChanges.append(tc.model_copy(update={"measureNumber": bestM + 1}))
+        timeSigChanges = alignedChanges
     regimeBoundaryBeats = [rb for rb in regimeBoundaryBeats if 0 < rb < len(allBeats)]
     globalBpm, tempoChanges, tempoCurves = _buildPiecewiseTempoMap(
-        allBeats, tsNum, regimeBoundaryBeats, downbeats=downbeats, timeSigDen=tsDen
+        allBeats, tsNum, regimeBoundaryBeats, downbeats=downbeats, timeSigDen=tsDen, timeSigChanges=timeSigChanges
     )
     return DynamicBeatResult(
         beatTimesSec=[round(float(t), 4) for t in allBeats],
@@ -653,6 +667,7 @@ def trackDynamicBeatsAndTempo(
         tempoChanges=tempoChanges,
         tempoCurves=tempoCurves,
         regimeBoundariesSec=regimeBoundariesSec,
+        timeSigChanges=timeSigChanges,
     )
 
 

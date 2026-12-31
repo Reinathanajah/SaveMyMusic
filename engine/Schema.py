@@ -255,6 +255,7 @@ class StructureMap(CamelModel):
     beatTimesSec: list[float] = Field(default_factory=list)
     downbeatBeatIndices: list[int] = Field(default_factory=list)
     tempoChanges: list[TempoChangeEvent] = Field(default_factory=list)
+    timeSigChanges: list[TimeSigChangeEvent] = Field(default_factory=list)
     regimeBoundariesSec: list[float] = Field(default_factory=list)
     leadInSec: float = Field(default=0.0, ge=0.0)
     segments: list[SegmentStructure] = Field(default_factory=list)
@@ -336,6 +337,23 @@ class TempoCurveEvent(CamelModel):
         if self.label in ("accel.", "stringendo") and self.endBpm <= self.startBpm:
             raise ValueError(f"{self.label} requires endBpm ({self.endBpm}) > startBpm ({self.startBpm})")
         return self
+
+
+_VALID_TIME_SIG_DENS: frozenset[int] = frozenset({1, 2, 4, 8, 16})
+
+
+class TimeSigChangeEvent(CamelModel):
+    measureNumber: int = Field(ge=1)
+    timeSec: float = Field(ge=0.0)
+    timeSigNum: int = Field(gt=0)
+    timeSigDen: int = Field(gt=0)
+
+    @field_validator("timeSigDen")
+    @classmethod
+    def _validateTimeSigDen(cls, v: int) -> int:
+        if v not in _VALID_TIME_SIG_DENS:
+            raise ValueError(f"timeSigDen must be in {sorted(_VALID_TIME_SIG_DENS)}, got {v!r}")
+        return v
 
 
 class TempoChangeEvent(CamelModel):
@@ -442,6 +460,7 @@ class CandidateNoteGraph(CamelModel):
     hairpins: list[HairpinEvent] = Field(default_factory=list)
     tempoCurves: list[TempoCurveEvent] = Field(default_factory=list)
     tempoChanges: list[TempoChangeEvent] = Field(default_factory=list)
+    timeSigChanges: list[TimeSigChangeEvent] = Field(default_factory=list)
     beatTimesSec: list[float] = Field(default_factory=list)
     downbeatBeatIndices: list[int] = Field(default_factory=list)
     regimeBoundariesSec: list[float] = Field(default_factory=list)

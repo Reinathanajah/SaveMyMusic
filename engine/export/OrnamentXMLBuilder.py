@@ -14,6 +14,7 @@ from engine.export.NoteXMLBuilder import (
     _resolveAccidentalText,
 )
 from engine.Schema import CandidateNoteGraph, GraceNoteSpec, NoteEvent, OrnamentEvent, TempoChangeEvent
+from engine.structure.BarGridSSOT import MeasureDivGrid, divToMeasureAndRel
 
 CADENZA_DIV_SCALE: int = 20
 _MAX_CADENZA_DIV_SCALE: int = 4096
@@ -21,7 +22,10 @@ _CADENZA_CHORD_GAP_SEC: float = 0.022
 
 
 def buildOrnamentEmitMaps(
-    graph: CandidateNoteGraph, measureDivs: int, totalMeasures: int,
+    graph: CandidateNoteGraph,
+    measureDivs: int,
+    totalMeasures: int,
+    divGrid: MeasureDivGrid | None = None,
 ) -> tuple[
     dict[tuple[str, int, int], dict[tuple[int, int], tuple[str, int]]],
     dict[tuple[str, int, int], dict[int, list[GraceNoteSpec]]],
@@ -30,10 +34,15 @@ def buildOrnamentEmitMaps(
     arpMaps: dict[tuple[str, int, int], dict[tuple[int, int], tuple[str, int]]] = {}
     graceMaps: dict[tuple[str, int, int], dict[int, list[GraceNoteSpec]]] = {}
     for sl in graph.quantizedSlots:
-        mIdx = sl.startDiv // measureDivs
+        if divGrid is not None:
+            if sl.startDiv < 0 or sl.startDiv >= divGrid.totalDivs:
+                continue
+            mIdx, relStart = divToMeasureAndRel(sl.startDiv, divGrid)
+        else:
+            mIdx = sl.startDiv // measureDivs
+            relStart = sl.startDiv % measureDivs
         if not (0 <= mIdx < totalMeasures):
             continue
-        relStart = sl.startDiv % measureDivs
         key = (sl.instrumentId, max(1, min(4, int(sl.voice))), mIdx)
         if sl.arpeggiateDirection in ("up", "down"):
             arpMaps.setdefault(key, {})[(relStart, int(sl.midiPitch))] = (sl.arpeggiateDirection, int(sl.arpeggiateNumber or 1))
@@ -144,11 +153,15 @@ def emitCadenzaMeasureVoice(
     lastSoundTempo: list[float | None] | None = None,
     pedalEvents: dict[int, list[str]] | None = None,
     divScale: int = 1,
+    timeSigNum: int | None = None,
+    timeSigDen: int | None = None,
 ) -> None:
     effMeasureDivs = int(measureDivs) * max(1, int(divScale))
+    effTsNum = graph.timeSigNum if timeSigNum is None else int(timeSigNum)
+    effTsDen = graph.timeSigDen if timeSigDen is None else int(timeSigDen)
     groups = _groupCadenzaStrikes(orn, graph)
     if tempoChangeEvent is not None:
-        _appendTempoChangeDirection(measureEl, float(tempoChangeEvent.tempoBpm), label=tempoChangeEvent.label, staffNum=staffNum, timeSigNum=graph.timeSigNum, timeSigDen=graph.timeSigDen)
+        _appendTempoChangeDirection(measureEl, float(tempoChangeEvent.tempoBpm), label=tempoChangeEvent.label, staffNum=staffNum, timeSigNum=effTsNum, timeSigDen=effTsDen)
         if lastSoundTempo is not None:
             lastSoundTempo[0] = float(tempoChangeEvent.tempoBpm)
     if not groups:
@@ -170,7 +183,7 @@ def emitCadenzaMeasureVoice(
     refFifths = scoreKeyFifths if scoreKeyFifths is not None else keyFifths
     spellFifths = reconcileSpellingFifths(keyFifths, refFifths)
     nGroups = len(groups)
-    normalSixteenths = max(1, int(round(graph.timeSigNum * (4.0 / max(1, graph.timeSigDen)) * 4.0)))
+    normalSixteenths = max(1, int(round(effTsNum * (4.0 / max(1, effTsDen)) * 4.0)))
     prevEdge = 0
     for grpIdx, grp in enumerate(groups):
         nxtEdge = int(round((grpIdx + 1) * effMeasureDivs / float(nGroups)))

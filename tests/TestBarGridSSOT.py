@@ -7,10 +7,13 @@ from engine.conductor.BeamingRules import meterBeatGroupsDivs
 from engine.structure.BarGridSSOT import (
     beatsPerBarForMeter,
     buildCanonicalBarWindows,
+    buildMeasureDivGrid,
+    buildQuarterBeatTimes,
     canonicalBarBoundsFromGraph,
+    divToMeasureAndRel,
     resolveBeatStepForMeter,
 )
-from engine.Schema import CandidateNoteGraph, NoteEvent
+from engine.Schema import CandidateNoteGraph, NoteEvent, TimeSigChangeEvent
 from engine.synthesis.PhraseDynamics import _makeBarIndexFn
 
 
@@ -94,3 +97,42 @@ def test_odd_eighth_meter_beat_step_asymmetric_ssot_and_6_8_beaming() -> None:
         assert resolveBeatStepForMeter(num, 8, [round(0.75 * i, 4) for i in range(12)], 0.50, None) == pytest.approx(expectedCompound, abs=1e-6)
         assert beatsPerBarForMeter(num, 8) == pytest.approx(num * 0.5, abs=1e-6)
     assert meterBeatGroupsDivs(6, 8, divisions=24) == [(0, 36), (36, 72)]
+
+
+def test_measure_div_grid_and_quarter_beat_times_mixed_meters() -> None:
+    """MeasureDivGrid maps absDiv exactly across 4/4 -> 6/4 -> 2/2 and fails loud on invalid args."""
+    changes = [
+        TimeSigChangeEvent(measureNumber=3, timeSec=4.0, timeSigNum=6, timeSigDen=4),
+        TimeSigChangeEvent(measureNumber=5, timeSec=10.0, timeSigNum=2, timeSigDen=2),
+    ]
+    grid = buildMeasureDivGrid(totalMeasures=6, divisions=24, baseTimeSigNum=4, baseTimeSigDen=4, timeSigChanges=changes)
+    assert grid.measureStartDivs == (0, 96, 192, 336, 480, 576)
+    assert grid.measureDivsList == (96, 96, 144, 144, 96, 96)
+    assert grid.measureTimeSigs == ((4, 4), (4, 4), (6, 4), (6, 4), (2, 2), (2, 2))
+    assert grid.totalDivs == 672
+    assert divToMeasureAndRel(0, grid) == (0, 0)
+    assert divToMeasureAndRel(192, grid) == (2, 0)
+    assert divToMeasureAndRel(335, grid) == (2, 143)
+    assert divToMeasureAndRel(480, grid) == (4, 0)
+
+    # Quarter-beat times preserve 4/4 -> 6/8 mixed meter without barline drift
+    btsMixed = [0.0, 0.5, 1.0, 1.5, 2.0, 2.75, 3.5, 4.0, 4.5, 5.0, 5.5]
+    qBts, _ = buildQuarterBeatTimes(
+        btsMixed,
+        4,
+        4,
+        0.5,
+        downbeatBeatIndices=[0, 4, 6],
+        timeSigChanges=[
+            TimeSigChangeEvent(measureNumber=2, timeSec=2.0, timeSigNum=6, timeSigDen=8),
+            TimeSigChangeEvent(measureNumber=3, timeSec=3.5, timeSigNum=4, timeSigDen=4),
+        ],
+    )
+    assert qBts[4] == pytest.approx(2.0, abs=1e-4)
+    assert qBts[7] == pytest.approx(3.5, abs=1e-4)
+
+    with pytest.raises(ValueError):
+        buildMeasureDivGrid(0, 24, 4, 4)
+    with pytest.raises(ValueError):
+        TimeSigChangeEvent(measureNumber=2, timeSec=1.0, timeSigNum=4, timeSigDen=3)
+
