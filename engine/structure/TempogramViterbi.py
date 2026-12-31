@@ -98,13 +98,19 @@ def _estimateBassPrior(
         np.array([c[0] for c in clusters if regimeStartSec <= c[0] < regimeEndSec and c[1]], dtype=np.float64)
     )
     clusterRateHz = float(len(segTimes)) / max(1.0, float(regimeEndSec - regimeStartSec))
+    clustersPerBassBeat = clusterRateHz / max(1e-6, medBBpm / 60.0)
+    priorSigma = 0.48 if len(validB) >= 24 else 0.58
+    if medBBpm >= 175.0 and clustersPerBassBeat < 2.2 and (0.5 * medBBpm) >= max(bpmMin, 70.0):
+        # Surface-rate bass (solo bass instrument or running counterpoint) reflects subdivision IOI, not beat pulse.
+        medBBpm *= 0.5
+        priorSigma = 0.70
     if medBBpm < 43.0 and clusterRateHz >= 2.2 and (2.0 * medBBpm) <= bpmMax:
         medBBpm *= 2.0
     while medBBpm < bpmMin:
         medBBpm *= 2.0
     while medBBpm > bpmMax:
         medBBpm *= 0.5
-    return medBBpm, (0.48 if len(validB) >= 24 else 0.58)
+    return medBBpm, priorSigma
 
 
 def _sampleAcMultiple(ac: np.ndarray, lags: np.ndarray, mult: int, limit: int) -> np.ndarray:

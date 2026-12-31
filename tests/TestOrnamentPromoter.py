@@ -290,3 +290,39 @@ def test_wide_arpeggiate_leak_filter_cadenza_threshold_and_running_stream_guard(
     )
     _, rollOrns = promoteHigherOrderOrnaments(gRolls)
     assert len([o for o in rollOrns if o.ornamentType == "arpeggiate"]) == 4
+
+
+def test_steady_sextuplet_companion_blocks_false_cadenza_and_wide_two_stage_roll_promotes() -> None:
+    # 1. Steady RH zig-zag sextuplets over 4 PCs while LH surges above midiPitch 55 must NOT promote to free cadenza
+    cadNotes: list[NoteEvent] = []
+    rhCycle = [72, 79, 76, 79, 74, 79]
+    for barIdx in range(4):
+        t0 = barIdx * 2.0
+        for k in range(24):
+            # Include expressive concert rubato jitter so companion check does not require metronome-flat IOI
+            jitter = 0.018 if (k % 2 == 1) else 0.0
+            t = round(t0 + k * (2.0 / 24.0) + jitter, 4)
+            cadNotes.append(NoteEvent(instrumentId="piano_rh", midiPitch=rhCycle[k % 6], onsetSec=t, offsetSec=t + 0.07, velocity=82))
+        if barIdx != 2:
+            for b in range(4):
+                tb = round(t0 + b * 0.5, 4)
+                cadNotes.append(NoteEvent(instrumentId="piano_lh", midiPitch=45, onsetSec=tb, offsetSec=tb + 0.35, velocity=86))
+        else:
+            for k in range(30):
+                t = round(t0 + k * (1.92 / 30.0), 4)
+                # Monotonic sweeping LH scale (turnRatio=0) underneath steady RH sextuplets must NOT trigger cadenza
+                cadNotes.append(NoteEvent(instrumentId="piano_lh", midiPitch=45 + k, onsetSec=t, offsetSec=t + 0.05, velocity=84))
+    _, cadOrns = promoteHigherOrderOrnaments(_soloPianoGraph(cadNotes, tempoBpm=120.0, durationSec=8.0))
+    assert [o for o in cadOrns if o.ornamentType == "cadenza_fioritura"] == []
+
+    # 2. Wide 2-stage 3-note upward roll (C2 -> {G2, E3}, span=16) promotes; 2-note stride jump (C2 -> E3) stays rejected
+    rollNotes = [
+        NoteEvent(instrumentId="piano_lh", midiPitch=36, onsetSec=1.000, offsetSec=1.250, velocity=84),
+        NoteEvent(instrumentId="piano_lh", midiPitch=43, onsetSec=1.060, offsetSec=1.350, velocity=86),
+        NoteEvent(instrumentId="piano_lh", midiPitch=52, onsetSec=1.060, offsetSec=1.350, velocity=88),
+        NoteEvent(instrumentId="piano_lh", midiPitch=36, onsetSec=2.500, offsetSec=2.750, velocity=84),
+        NoteEvent(instrumentId="piano_lh", midiPitch=52, onsetSec=2.560, offsetSec=2.850, velocity=86),
+    ]
+    _, rollOrns2 = promoteHigherOrderOrnaments(_soloPianoGraph(rollNotes, tempoBpm=120.0, durationSec=4.0))
+    arps2 = [o for o in rollOrns2 if o.ornamentType == "arpeggiate"]
+    assert len(arps2) == 1 and arps2[0].memberPitches == (36, 43, 52) and arps2[0].direction == "up"

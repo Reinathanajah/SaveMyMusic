@@ -523,14 +523,18 @@ def _coalesceSparseBeatAnchors(cT: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         dt = t1 - t0
         localRef = max(medBeat, min(prevBeatDt, 1.35 * medBeat)) if medBeat >= 0.70 else 0.5 * (medBeat + min(prevBeatDt, 1.25 * medBeat))
         if (k < len(prim) - 2) and (1.65 * localRef <= dt <= 24.0 * localRef):
-            nSub = max(2, min(24, int(round(dt / localRef))))
+            # Cap single unbroken hold at 4 beats (1 whole-note bar) so fermatas/adagio holds never explode into phantom bars.
+            nSub = max(2, min(4, int(round(dt / localRef))))
             step = dt / float(nSub)
+            inTempoBand = 0.65 * medBeat <= step <= 1.35 * medBeat
             for s in range(1, nSub):
                 expanded.append(t0 + s * step)
-                subIois.append(step)
+                if inTempoBand:
+                    subIois.append(step)
             expanded.append(t1)
-            subIois.append(step)
-            prevBeatDt = step
+            if inTempoBand:
+                subIois.append(step)
+                prevBeatDt = step
         else:
             expanded.append(t1)
             if 0.65 * medBeat <= dt <= 1.35 * medBeat:

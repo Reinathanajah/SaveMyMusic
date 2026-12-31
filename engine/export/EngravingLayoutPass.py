@@ -111,8 +111,13 @@ def computePrintedKeyChanges(
             seq, mIdx, totalMeasures, candFifths, curFifths, globalKey[0], activeMeasures=effActive,
         )
         dFifths = abs(candFifths - curFifths)
-        if dFifths >= 4 and candFifths != globalKey[0] and runEnd < totalMeasures:
+        isTransient = totalMeasures >= _MIN_PERSISTENT_KEY_BARS and candFifths != globalKey[0] and runEnd < totalMeasures
+        if isTransient and dFifths == 1:
+            reqRun = max(minRun, 24)
+        elif isTransient and dFifths >= 4:
             reqRun = max(minRun, minRun + 2 * (dFifths - 2))
+        elif isTransient and dFifths >= 2:
+            reqRun = max(minRun, 12)
         else:
             reqRun = minRun
         if candCnt >= reqRun:
@@ -446,20 +451,24 @@ def planCelloBarClefs(
             continue
         minP = pitches[0]
         maxP = pitches[-1]
+        p25 = pitches[len(pitches) // 4]
         medP = pitches[len(pitches) // 2]
         p75 = pitches[(3 * len(pitches)) // 4]
+        hasHeavyBass = p25 <= 45 and medP <= 66
+        wantTreble = (not hasHeavyBass) and ((minP >= 62 and medP >= 70 and maxP >= 74) or (maxP >= 74 and p75 >= 69 and medP >= 65))
+        wantBass = hasHeavyBass or (minP <= 48 and medP <= 54) or (maxP <= 56 and medP <= 52)
         if cur == ("F", "4"):
-            if (minP >= 62 and medP >= 70 and maxP >= 74) or (maxP >= 74 and p75 >= 69 and medP >= 65):
+            if wantTreble:
                 cur = ("G", "2")
-            elif (minP >= 53 and medP >= 60 and maxP >= 65) or (maxP >= 69 and p75 >= 64 and medP >= 58):
+            elif (not hasHeavyBass) and ((minP >= 53 and medP >= 60 and maxP >= 65) or (maxP >= 69 and p75 >= 64 and medP >= 58)):
                 cur = ("C", "4")
         elif cur == ("C", "4"):
-            if (minP >= 62 and medP >= 70 and maxP >= 74) or (maxP >= 74 and p75 >= 69 and medP >= 65):
+            if wantTreble:
                 cur = ("G", "2")
-            elif (minP <= 48 and medP <= 54) or (maxP <= 56 and medP <= 52):
+            elif wantBass:
                 cur = ("F", "4")
         else:
-            if (minP <= 48 and medP <= 54) or (maxP <= 56 and medP <= 52):
+            if wantBass:
                 cur = ("F", "4")
             elif maxP <= 68 and medP <= 62:
                 cur = ("C", "4")

@@ -88,3 +88,38 @@ def test_unique_lags_bilateral_smoother_and_edge_guards() -> None:
         _estimateRegimeTempoCurve(env10s, env10s, 5.0, 5.0, 3.0, [], fps=100)
     with pytest.raises(ValueError):
         _estimateRegimeTempoCurve(env10s, env10s, 0.0, 10.0, 3.0, [], fps=0)
+
+
+def test_surface_rate_bass_prior_halves_double_time_without_affecting_presto() -> None:
+    celloNotes = [
+        NoteEvent(
+            instrumentId="cello",
+            midiPitch=38 + (k % 8),
+            onsetSec=round(k * 0.315, 4),
+            offsetSec=round(k * 0.315 + 0.28, 4),
+            velocity=84,
+        )
+        for k in range(32)
+    ]
+    celloBpm, celloSigma = _estimateBassPrior(_clusterNoteOnsets(celloNotes), 0.0, 11.0)
+    assert 85.0 <= celloBpm <= 105.0 and celloSigma == pytest.approx(0.70)
+
+    # Running 8th-note counterpoint bass (240 BPM bass IOI, ~1.7 clusters/bass beat) halves to ~120 BPM
+    counterpointNotes: list[NoteEvent] = []
+    for k in range(48):
+        t = round(k * 0.25, 4)
+        counterpointNotes.append(NoteEvent(instrumentId="piano_lh", midiPitch=46 + (k % 6), onsetSec=t, offsetSec=t + 0.20, velocity=82))
+        if k % 3 != 0:
+            counterpointNotes.append(NoteEvent(instrumentId="piano_rh", midiPitch=70 + (k % 5), onsetSec=round(t + 0.125, 4), offsetSec=round(t + 0.22, 4), velocity=80))
+    cpBpm, cpSigma = _estimateBassPrior(_clusterNoteOnsets(counterpointNotes), 0.0, 12.0)
+    assert 110.0 <= cpBpm <= 130.0 and cpSigma == pytest.approx(0.70)
+
+    prestoNotes: list[NoteEvent] = []
+    step = (60.0 / 168.0) * 0.5
+    for k in range(48):
+        t = round(k * step, 4)
+        prestoNotes.append(NoteEvent(instrumentId="piano_rh", midiPitch=72 + (k % 4), onsetSec=t, offsetSec=t + 0.12, velocity=82))
+        if k % 2 == 0:
+            prestoNotes.append(NoteEvent(instrumentId="piano_lh", midiPitch=40, onsetSec=t, offsetSec=t + 0.25, velocity=92))
+    prestoBpm, prestoSigma = _estimateBassPrior(_clusterNoteOnsets(prestoNotes), 0.0, 10.0)
+    assert 155.0 <= prestoBpm <= 180.0 and prestoSigma < 0.60

@@ -13,6 +13,7 @@ from engine.structure.MeterTempoMap import (
     _alignMeterAndDownbeats,
     _buildPiecewiseTempoMap,
     _resolveDownbeatStepPeriod,
+    _unbiasedAutocorr,
 )
 from engine.structure.OnsetEnvelopes import (
     _buildHarmonicChangeEnvelope,
@@ -245,6 +246,95 @@ def disambiguateHalfTimeBeats(
         doubled.append(_nearestClusterTime(cTimes, 0.5 * (t0 + t1), t0, t1))
     doubled.append(float(allBeats[-1]))
     return doubled, newRbs
+
+
+def _segmentOverSubdivisionFactor(
+    segBeats: list[float],
+    cTimes: np.ndarray,
+    envDeepBass: np.ndarray,
+    envBass: np.ndarray,
+    envHarm: np.ndarray,
+    fps: int,
+    bpmMin: float,
+) -> tuple[int, int]:
+    if len(segBeats) < 12:
+        return 1, 0
+    dts = np.diff(np.asarray(segBeats, dtype=np.float64))
+    posDts = dts[np.isfinite(dts) & (dts > 0.05)]
+    if posDts.size < 8:
+        return 1, 0
+    medBpm = 60.0 / float(np.median(posDts))
+    if medBpm < 175.0:
+        return 1, 0
+    counts: list[int] = []
+    for k in range(len(segBeats) - 1):
+        i0 = int(np.searchsorted(cTimes, float(segBeats[k]) - 0.02, side="left"))
+        i1 = int(np.searchsorted(cTimes, float(segBeats[k + 1]) - 0.02, side="left"))
+        counts.append(i1 - i0)
+    meanPerBeat = float(np.mean(counts))
+    sparseFrac = sum(1 for c in counts if c <= 1) / float(len(counts))
+    if meanPerBeat > 1.35 or sparseFrac < 0.78:
+        return 1, 0
+    nSeg = len(segBeats)
+    sig = np.zeros(nSeg, dtype=np.float64)
+    wSum = 0.0
+    for env, weight in ((envDeepBass, 0.40), (envBass, 0.20), (envHarm, 0.40)):
+        sampled = np.asarray([_samplePeak(env, float(t), fps, rad=3) for t in segBeats], dtype=np.float64)
+        if float(np.std(sampled)) > 1e-6:
+            sig += weight * _zNormalize(sampled)
+            wSum += weight
+    if wSum <= 0.0:
+        return 1, 0
+    sig /= wSum
+    centered = sig - float(np.mean(sig))
+    ac1 = _unbiasedAutocorr(centered, 1)
+    ac2 = _unbiasedAutocorr(centered, 2)
+    ac3 = _unbiasedAutocorr(centered, 3) if nSeg > 3 else 0.0
+    floorBpm = max(float(bpmMin), 58.0)
+    if medBpm >= 220.0 and (medBpm / 3.0) >= floorBpm and ac3 > max(0.20, ac2 + 0.12) and (ac3 - ac1) >= 0.25:
+        phaseMeans3 = [float(np.mean(sig[p::3])) for p in range(3)]
+        if (max(phaseMeans3) - min(phaseMeans3)) >= 0.55:
+            return 3, int(np.argmax(phaseMeans3))
+    if (medBpm / 2.0) >= floorBpm and ac2 > 0.15 and (ac2 - ac1) >= 0.20:
+        phaseMeans2 = [float(np.mean(sig[p::2])) for p in range(2)]
+        if (max(phaseMeans2) - min(phaseMeans2)) >= 0.45:
+            return 2, int(np.argmax(phaseMeans2))
+    return 1, 0
+
+
+def disambiguateOverSubdividedBeats(
+    allBeats: list[float],
+    clusters: list[tuple[float, list]],
+    regimeBoundaryBeats: list[int],
+    envDeepBass: np.ndarray,
+    envBass: np.ndarray,
+    envHarm: np.ndarray,
+    fps: int = 100,
+    bpmMin: float = 36.0,
+) -> tuple[list[float], list[int]]:
+    """Fold 2x/3x over-subdivided beat locks per regime when beats sit on sparse subdivisions with periodic metric accents."""
+    nBeats = len(allBeats)
+    if nBeats < 12 or len(clusters) < 12:
+        return allBeats, regimeBoundaryBeats
+    cTimes = np.asarray(sorted(float(c[0]) for c in clusters), dtype=np.float64)
+    validRbs = sorted({int(rb) for rb in regimeBoundaryBeats if 0 < int(rb) < nBeats})
+    outBeats: list[float] = []
+    newRbs: list[int] = []
+    for a, b in zip([0] + validRbs, validRbs + [nBeats]):
+        if a > 0 and outBeats:
+            newRbs.append(len(outBeats))
+        segBeats = allBeats[a:b]
+        factor, phase = _segmentOverSubdivisionFactor(segBeats, cTimes, envDeepBass, envBass, envHarm, fps, bpmMin)
+        if factor > 1:
+            folded = segBeats[phase::factor]
+            if a == 0 and phase > 0 and len(folded) >= 2:
+                leadT = folded[0] - float(np.median(np.diff(folded)))
+                if leadT >= 0.0:
+                    folded = [leadT] + folded
+            outBeats.extend(folded)
+        else:
+            outBeats.extend(segBeats)
+    return outBeats, newRbs
 
 
 def _tailRecentMedIoi(orderedN: list[NoteEvent], idxG: int) -> float:
@@ -536,6 +626,10 @@ def trackDynamicBeatsAndTempo(
         allBeats, regimeBoundaryBeats = disambiguateHalfTimeBeats(
             allBeats, clusters, regimeBoundaryBeats, bpmMax=bpmMax
         )
+        allBeats, regimeBoundaryBeats = disambiguateOverSubdividedBeats(
+            allBeats, clusters, regimeBoundaryBeats, envDeepBass, envBass, envHarm, fps=fps, bpmMin=bpmMin
+        )
+        regimeBoundariesSec = [round(float(allBeats[rb]), 4) for rb in regimeBoundaryBeats if 0 < rb < len(allBeats)]
 
     _extendTailBeatsToMusicalEnd(allBeats, list(cleanNotes or []), durationSec)
     tsNum, tsDen, downbeats = _alignMeterAndDownbeats(allBeats, envBass, mono, sr, regimeBoundaryBeats, fps=fps)

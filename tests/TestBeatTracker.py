@@ -10,6 +10,7 @@ from engine.structure.BeatTracker import (
     DynamicBeatResult,
     _alignRegimeBoundaryBeats,
     _trimTailApplauseGlitches,
+    disambiguateOverSubdividedBeats,
     mapTimeToFractionalBeat,
     shiftBeatsForPickupWithMedianDt,
     trackDynamicBeatsAndTempo,
@@ -246,3 +247,44 @@ def test_rf3b2_02_align_regime_boundary_trims_rem2_weak_tail_beats() -> None:
     _alignRegimeBoundaryBeats(multiBeats, newT0=9.5, envBeat=envMulti, fps=fps, beatsPerBar=4, prevBoundaryIdx=8)
     assert (len(multiBeats) - 8) == 8, f"Multi-regime rem==2 did not trim to 8 beats: len={len(multiBeats)}"
     assert 1.0 in multiBeats, "rem==2 trimming touched earlier regime history!"
+
+
+def test_over_subdivided_beats_fold_per_regime_and_preserve_fast_or_flat() -> None:
+    fps = 100
+    reg0 = [round(k * 0.60, 4) for k in range(16)]
+    reg1 = [round(9.60 + k * 0.30, 4) for k in range(24)]
+    allBeats = reg0 + reg1
+    clusters = [(t, [NoteEvent(instrumentId="cello", midiPitch=45, onsetSec=t, offsetSec=t + 0.25, velocity=82)]) for t in allBeats]
+    nFrames = int(round((allBeats[-1] + 1.0) * fps))
+    envDeep = np.zeros(nFrames, dtype=np.float64)
+    envBass = np.zeros(nFrames, dtype=np.float64)
+    envHarm = np.zeros(nFrames, dtype=np.float64)
+    for idx, t in enumerate(reg0):
+        envDeep[int(round(t * fps))] = 1.0
+        envBass[int(round(t * fps))] = 1.0
+    for idx, t in enumerate(reg1):
+        val = 1.0 if (idx % 2 == 0) else 0.1
+        envDeep[int(round(t * fps))] = val
+        envBass[int(round(t * fps))] = val
+        envHarm[int(round(t * fps))] = val
+
+    folded, newRbs = disambiguateOverSubdividedBeats(allBeats, clusters, [16], envDeep, envBass, envHarm, fps=fps)
+    assert newRbs == [16] and len(folded) == 28
+    assert np.median(np.diff(folded[16:])) == pytest.approx(0.60, abs=0.01)
+
+    # Anti-FP 1: True fast Presto with 4 clusters/beat stays unfolded
+    fastBeats = [round(k * (60.0 / 180.0), 4) for k in range(24)]
+    fastClusters = [
+        (round(t + sub * (60.0 / 720.0), 4), [NoteEvent(instrumentId="piano_rh", midiPitch=72, onsetSec=t, offsetSec=t + 0.06, velocity=80)])
+        for t in fastBeats
+        for sub in range(4)
+    ]
+    keptFast, _ = disambiguateOverSubdividedBeats(fastBeats, fastClusters, [], envDeep, envBass, envHarm, fps=fps)
+    assert keptFast == fastBeats
+
+    # Anti-FP 2: Flat uniform synthetic pulse with zero accent contrast stays unfolded
+    flatBeats = [round(k * 0.25, 4) for k in range(24)]
+    flatClusters = [(t, [NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=t, offsetSec=t + 0.2, velocity=80)]) for t in flatBeats]
+    flatEnv = np.zeros(800, dtype=np.float64)
+    keptFlat, _ = disambiguateOverSubdividedBeats(flatBeats, flatClusters, [], flatEnv, flatEnv, flatEnv, fps=fps)
+    assert keptFlat == flatBeats

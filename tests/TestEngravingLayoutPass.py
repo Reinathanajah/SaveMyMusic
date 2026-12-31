@@ -254,8 +254,9 @@ def test_silent_bars_do_not_trigger_printed_key_change_and_cello_3clef_planning(
 
     mixedCelloBuckets = {
         ("cello", 1, 0): [(0, 24, 35), (24, 48, 72), (48, 72, 74), (72, 96, 76)],
+        ("cello", 1, 1): [(0, 24, 35), (0, 24, 42), (24, 48, 35), (48, 72, 71), (72, 96, 74)],
     }
-    assert planCelloBarClefs(mixedCelloBuckets, "cello", totalMeasures=1) == {0: ("G", "2")}
+    assert planCelloBarClefs(mixedCelloBuckets, "cello", totalMeasures=2) == {0: ("G", "2"), 1: ("F", "4")}
 
     midCello = planMidMeasureClefs(
         [(0, 24, 35), (24, 48, 69), (48, 72, 74), (72, 96, 76)],
@@ -266,3 +267,18 @@ def test_silent_bars_do_not_trigger_printed_key_change_and_cello_3clef_planning(
         allowTenor=True,
     )
     assert midCello == {24: ("G", "2")}
+
+
+def test_transient_single_accidental_key_drift_suppressed_permanent_modulation_kept() -> None:
+    transientKeys = {m: (-2, "major") for m in range(1, 49)}
+    for m in range(16, 30):
+        transientKeys[m] = (-3, "major")
+    assert computePrintedKeyChanges(transientKeys, totalMeasures=48, globalKey=(-2, "major"), ctEff=0.05) == {1: (-2, "major")}
+
+    permKeys = {m: (-2, "major") for m in range(1, 15)}
+    for m in range(15, 25):
+        permKeys[m] = (-3, "major")
+    assert computePrintedKeyChanges(permKeys, totalMeasures=24, globalKey=(-2, "major"), ctEff=0.0) == {
+        1: (-2, "major"),
+        15: (-3, "major"),
+    }

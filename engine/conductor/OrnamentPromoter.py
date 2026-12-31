@@ -241,6 +241,17 @@ def _resolveUpperLowerStaffIds(
     return None
 
 
+def _isSteadyZigZagCompanion(
+    notes: list[NoteEvent],
+    cls: list[list[int]],
+    bpbSafe: float,
+) -> bool:
+    if (len(cls) / bpbSafe) < 4.5 or len(cls) < 8:
+        return False
+    turnRatio, _, _ = _contourTurnRatioAndSpan(notes, cls)
+    return turnRatio > 0.45
+
+
 def _altHandBarFlags(
     notes: list[NoteEvent],
     bNum: int,
@@ -266,6 +277,11 @@ def _altHandBarFlags(
     elif rhSurge:
         leadHand = upperId
     else:
+        return False, False, ""
+    leadCls = lhCls if leadHand == lowerId else rhCls
+    otherCls = rhCls if leadHand == lowerId else lhCls
+    leadTurn, _, _ = _contourTurnRatioAndSpan(notes, leadCls)
+    if leadTurn > 0.42 or _isSteadyZigZagCompanion(notes, otherCls, bpbSafe):
         return False, False, ""
     lhAnc = (
         lhSurge
@@ -644,27 +660,43 @@ def _scanCadenzaCandidates(
     notes: list[NoteEvent],
     byStaff: dict[str, list[int]],
     bounds: list[tuple[int, float, float]],
+    beatsPerBar: float,
     capClusters: int,
     companionMin: int,
 ) -> tuple[
     dict[tuple[str, int], tuple[list[int], str]],
     dict[tuple[str, int], tuple[list[int], int, float, int, str]],
 ]:
+    bpbSafe = max(1.0, beatsPerBar)
     rawHits: dict[tuple[str, int], tuple[list[int], str]] = {}
     barStats: dict[tuple[str, int], tuple[list[int], int, float, int, str]] = {}
+    barCls: dict[tuple[str, int], list[list[int]]] = {}
     for instId, idxs in byStaff.items():
         for bNum, bStart, bEnd in bounds:
             bIdxs = [i for i in idxs if (bStart - 0.015) <= float(notes[i].onsetSec) < (bEnd - 0.015)]
-            if len(bIdxs) < companionMin:
+            if len(bIdxs) < min(8, companionMin):
                 continue
             cls = _clusterNoteIndices(notes, bIdxs, _CADENZA_CLUSTER_GAP_SEC)
+            barCls[(instId, bNum)] = cls
+            if len(bIdxs) < companionMin:
+                continue
             turnRatio, span, direction = _contourTurnRatioAndSpan(notes, cls)
             barStats[(instId, bNum)] = (bIdxs, len(cls), turnRatio, span, direction)
             minSpan = 24 if len(cls) == capClusters + 1 else 18
             maxTurn = 0.25 if len(cls) == capClusters + 1 else 0.35
             if len(cls) > capClusters and span >= minSpan and turnRatio <= maxTurn:
                 rawHits[(instId, bNum)] = (bIdxs, direction)
-    return rawHits, barStats
+    filteredHits = {
+        (instId, bNum): hit
+        for (instId, bNum), hit in rawHits.items()
+        if not any(
+            otherId != instId
+            and (otherId, bNum) in barCls
+            and _isSteadyZigZagCompanion(notes, barCls[(otherId, bNum)], bpbSafe)
+            for otherId in byStaff
+        )
+    }
+    return filteredHits, barStats
 
 
 def _filterYoungGenPersistence(
@@ -698,7 +730,7 @@ def _detectCadenzaBars(
     byStaff: dict[str, list[int]] = {}
     for idx, n in enumerate(graph.notes):
         byStaff.setdefault(n.instrumentId, []).append(idx)
-    rawHits, barStats = _scanCadenzaCandidates(graph.notes, byStaff, bounds, capClusters, companionMin)
+    rawHits, barStats = _scanCadenzaCandidates(graph.notes, byStaff, bounds, beatsPerBar, capClusters, companionMin)
     keptHits, keptBars = _filterYoungGenPersistence(list(byStaff.keys()), rawHits)
     for bNum in sorted(keptBars):
         for instId in byStaff:
@@ -788,12 +820,14 @@ def _passesArpSpanShape(
     minDelta: float,
     spb: float,
 ) -> bool:
-    if span > 22 or nStages < 3:
+    if span > 22 or nPitches < 3 or nStages < 2:
         return False
     minNarrowRoll = max(0.038, min(0.055, 0.11 * spb))
     minNarrowStep = max(0.015, min(0.022, 0.044 * spb))
+    if nStages == 2:
+        return span > 12 and direction == "up" and tRoll >= minNarrowRoll
     if span <= 12:
-        return nPitches >= 3 and tRoll >= minNarrowRoll and minDelta >= minNarrowStep
+        return tRoll >= minNarrowRoll and minDelta >= minNarrowStep
     return tRoll >= minNarrowRoll if direction == "down" else True
 
 

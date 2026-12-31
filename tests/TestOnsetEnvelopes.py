@@ -362,3 +362,11 @@ def test_ghp02_long_piece_tail_margin_and_lento_local_ref() -> None:
     lentoRubato = np.array([0.0, 1.0, 2.0, 3.0, 4.30, 6.18, 7.18], dtype=np.float64)
     anc, _ = _coalesceSparseBeatAnchors(lentoRubato)
     assert len(anc) == len(lentoRubato), f"Lento expressive 1.88s beat after 1.30s rubato falsely split: {anc.tolist()}"
+
+
+def test_fermata_adagio_hold_caps_virtual_beats_and_preserves_tempo_band() -> None:
+    fermataT = np.array([0.0, 1.0, 2.0, 3.0, 9.5, 10.5, 11.5, 12.5], dtype=np.float64)
+    anc, subIois = _coalesceSparseBeatAnchors(fermataT)
+    holdBeats = [t for t in anc if 3.0 < float(t) < 9.5]
+    assert len(holdBeats) == 3, f"6.5s fermata hold should insert 3 interior beats (4-beat cap), got {len(holdBeats)}"
+    assert len(subIois) > 0 and float(np.max(subIois)) <= 1.35
