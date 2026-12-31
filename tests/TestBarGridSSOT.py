@@ -11,6 +11,7 @@ from engine.structure.BarGridSSOT import (
     buildQuarterBeatTimes,
     canonicalBarBoundsFromGraph,
     divToMeasureAndRel,
+    localSpbAt,
     resolveBeatStepForMeter,
 )
 from engine.Schema import CandidateNoteGraph, NoteEvent, TimeSigChangeEvent
@@ -135,4 +136,11 @@ def test_measure_div_grid_and_quarter_beat_times_mixed_meters() -> None:
         buildMeasureDivGrid(0, 24, 4, 4)
     with pytest.raises(ValueError):
         TimeSigChangeEvent(measureNumber=2, timeSec=1.0, timeSigNum=4, timeSigDen=3)
+
+    btsVar = [0.0, 0.50, 1.00, 1.10, 4.00]
+    assert localSpbAt(0.25, btsVar, 0.60) == pytest.approx(0.50)
+    assert localSpbAt(1.05, btsVar, 0.60) == pytest.approx(0.60)
+    assert localSpbAt(1.05, btsVar, 0.60, minSpb=0.18, clamp=True) == pytest.approx(0.18)
+    assert localSpbAt(2.50, btsVar, 0.60, maxSpb=2.50, clamp=True) == pytest.approx(2.50)
+    assert localSpbAt(0.50, [], 0.60) == pytest.approx(0.60)
 

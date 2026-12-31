@@ -279,23 +279,6 @@ def prepareAudio16kForYourmt3(
     return np.ascontiguousarray(y, dtype=np.float32)
 
 
-def alignAudioToLeadIn(audio: np.ndarray, sampleRate: int, leadInSec: float) -> np.ndarray:
-    sr = _requirePositiveSampleRate(sampleRate)
-    if isinstance(leadInSec, bool) or not math.isfinite(float(leadInSec)) or float(leadInSec) < 0.0:
-        raise ValueError(f"leadInSec must be finite and >= 0.0, got {leadInSec!r}")
-    arr = np.asarray(audio)
-    if arr.ndim not in (1, 2):
-        raise ValueError(f"Expected 1D or 2D audio array, got shape {arr.shape}")
-    if arr.size == 0 or float(leadInSec) == 0.0:
-        return np.array(arr, copy=True)
-    timeAxis = 1 if (arr.ndim == 2 and arr.shape[0] <= 8 and arr.shape[0] < arr.shape[1]) else 0
-    nTrim = int(round(float(leadInSec) * float(sr)))
-    if nTrim <= 0:
-        return np.array(arr, copy=True)
-    slc = slice(-1, None) if nTrim >= arr.shape[timeAxis] else slice(nTrim, None)
-    return np.array(arr[:, slc] if timeAxis == 1 else arr[slc], copy=True)
-
-
 def decodeAudio(
     sourcePath: str | Path,
     sampleRate: int = 44100,

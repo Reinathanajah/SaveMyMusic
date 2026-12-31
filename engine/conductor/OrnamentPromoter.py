@@ -14,7 +14,7 @@ from engine.conductor.NeuralOrnamentPrior import (
 )
 from engine.conductor.RoutingPolicy import ArchetypePhysicsProfile, resolvePresetPhysics
 from engine.Schema import CandidateNoteGraph, InstrumentationPreset, NoteEvent, OrnamentEvent
-from engine.structure.BarGridSSOT import buildCanonicalBarWindows
+from engine.structure.BarGridSSOT import buildCanonicalBarWindows, localSpbAt
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
 GRACE_STAGE_GAP_SEC: float = 0.012
@@ -45,14 +45,6 @@ def _barForTime(tSec: float, bounds: list[tuple[int, float, float]]) -> int:
         if tSec < bEnd - 0.015:
             return bNum
     return bounds[-1][0] if bounds else 1
-
-
-def _localSpb(tSec: float, beatTimes: list[float], fallbackSpb: float) -> float:
-    if len(beatTimes) < 2:
-        return fallbackSpb
-    idx = max(0, min(len(beatTimes) - 2, int(np.searchsorted(beatTimes, tSec, side="right")) - 1))
-    dt = float(beatTimes[idx + 1] - beatTimes[idx])
-    return dt if 0.15 <= dt <= 2.5 else fallbackSpb
 
 
 def _isCrushedStepwiseGracePair(prevNote: NoteEvent, curNote: NoteEvent, dt: float) -> bool:
@@ -467,7 +459,7 @@ def _detectIsolatedFlourishes(
         otherArr = np.asarray(otherOnsets, dtype=np.float64)
         k = 0
         while k < len(cls):
-            spb = _localSpb(ts[k], graph.beatTimesSec, fallbackSpb)
+            spb = localSpbAt(ts[k], graph.beatTimesSec, fallbackSpb)
             e = k
             while e + 1 < len(cls) and (ts[e + 1] - ts[e]) <= min(0.085, 0.20 * spb):
                 e += 1
@@ -805,7 +797,7 @@ def _detectCadenzaBars(
         effIdxs = bIdxs
         effEnd = bEnd
         if bNum == lastBarNum:
-            locSpb = _localSpb(bStart, graph.beatTimesSec, fallbackSpb)
+            locSpb = localSpbAt(bStart, graph.beatTimesSec, fallbackSpb)
             effIdxs, effEnd = _trimDetachedFinalCadenzaChord(
                 graph.notes, bIdxs, bStart, bEnd, beatsPerBar, locSpb, graph.beatTimesSec, float(graph.tempoBpm)
             )
@@ -1058,7 +1050,7 @@ def _detectStaffArpeggiates(
     k = 0
     while k + 1 < len(stages):
         tStage = min(float(graph.notes[i].onsetSec) for i in stages[k])
-        spb = _localSpb(tStage, graph.beatTimesSec, fallbackSpb)
+        spb = localSpbAt(tStage, graph.beatTimesSec, fallbackSpb)
         matched: tuple[OrnamentEvent, int] | None = None
         for direction in ("up", "down"):
             endK = _extendMonotonicRoll(graph.notes, stages, k, direction, spb)
@@ -1193,7 +1185,7 @@ def _detectStaffGraces(
         hNotes = [graph.notes[i] for i in stages[k + 1]]
         hOn = stageOnsets[k + 1]
         bNum = _barForTime(hOn, bounds)
-        spb = _localSpb(hOn, graph.beatTimesSec, fallbackSpb)
+        spb = localSpbAt(hOn, graph.beatTimesSec, fallbackSpb)
         totBar = barStageCount.get(bNum, 0)
         tooManyGraces = totBar >= 5 and (barGraceCount.get(bNum, 0) + 1) / float(totBar) > 0.30
         if isRegularMetronomicRun(stageOnsets, k, spb) or tooManyGraces:

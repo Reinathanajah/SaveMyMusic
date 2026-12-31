@@ -7,6 +7,7 @@ from engine.conductor.RoutingPolicy import (
     ARCHETYPE_PHYSICS,
     _countLogicalPlayers,
     classifyInstrumentArchetype,
+    isPedaledInstrumentId,
     planFeatureRouting,
     resolveInstrumentPhysics,
     resolvePresetPhysics,
@@ -118,4 +119,6 @@ def test_archetype_physics_table_and_preset_inheritance() -> None:
     assert symPhys["percussion"].allowStaccato is False and symPhys["percussion"].isUnpitched is True and symPhys["percussion"].hardRefractorySec == 0.028
     assert resolvePresetPhysics(None) == {}
     assert resolveInstrumentPhysics(loadPreset("solo_piano").instruments[0]).allowArpeggiate is True
+    assert isPedaledInstrumentId("piano_lh") is True and isPedaledInstrumentId("harp") is True
+    assert isPedaledInstrumentId("cello") is False and isPedaledInstrumentId("drums") is False
 

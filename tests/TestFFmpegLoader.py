@@ -47,24 +47,6 @@ def test_fx21_2a_subprocess_timeouts_and_flag_injection(
     assert not any(str(arg).startswith("-evil") for arg in cmd)
 
 
-def test_fx21_3a_align_audio_copy_semantics() -> None:
-    """FX21.3a (R5-13 split): alignAudioToLeadIn returns independent copy and rejects NaN."""
-    srcArr = np.linspace(-0.5, 0.5, 2000, dtype=np.float32)
-
-    outZero = fl.alignAudioToLeadIn(srcArr, sampleRate=1000, leadInSec=0.0)
-    assert not np.shares_memory(outZero, srcArr), "alignAudioToLeadIn(leadIn=0) returned aliased view"
-    outZero[0] = 99.0
-    assert srcArr[0] != 99.0
-
-    outTrim = fl.alignAudioToLeadIn(srcArr, sampleRate=1000, leadInSec=0.5)
-    assert not np.shares_memory(outTrim, srcArr), "alignAudioToLeadIn(leadIn>0) returned aliased view"
-    outTrim[0] = -88.0
-    assert srcArr[500] != -88.0
-
-    with pytest.raises(ValueError):
-        fl.alignAudioToLeadIn(srcArr, sampleRate=1000, leadInSec=float("nan"))
-
-
 def test_fx21_3b_soundfile_ffmpeg_consistency_and_misaligned_bytes(tmp_path: Path) -> None:
     """FX21.3b (R5-13 split): decodeAudio clips [-1,1], supports .ogg/.aiff fast-path, guards misaligned bytes."""
     sr = 44100
@@ -229,25 +211,6 @@ def test_rf4_r5_01_decode_audio_warns_on_empty_pcm(
     assert any("0 bytes" in rec.message for rec in caplog.records)
 
 
-def test_rf4_r5_02_align_audio_2d_time_axis_and_negative_lead_in() -> None:
-    """[RF4/R5-02] alignAudioToLeadIn trims time axis on 2D stereo (C,N)/(N,C) and rejects negative leadInSec & 3D."""
-    stereoCN = np.arange(2 * 10000, dtype=np.float32).reshape(2, 10000)
-    outCN = fl.alignAudioToLeadIn(stereoCN, sampleRate=1000, leadInSec=0.5)
-    assert outCN.shape == (2, 9500)
-    assert outCN[0, 0] == stereoCN[0, 500] and outCN[1, 0] == stereoCN[1, 500]
-    assert not np.shares_memory(outCN, stereoCN)
-
-    stereoNC = stereoCN.T.copy()
-    outNC = fl.alignAudioToLeadIn(stereoNC, sampleRate=1000, leadInSec=0.5)
-    assert outNC.shape == (9500, 2)
-    assert outNC[0, 1] == stereoNC[500, 1]
-
-    with pytest.raises(ValueError, match="leadInSec"):
-        fl.alignAudioToLeadIn(np.zeros(1000, dtype=np.float32), sampleRate=1000, leadInSec=-0.5)
-    with pytest.raises(ValueError, match="1D or 2D"):
-        fl.alignAudioToLeadIn(np.zeros((2, 2, 10), dtype=np.float32), sampleRate=1000, leadInSec=0.0)
-
-
 def test_rf4_r5_03_decode_timeout_wrapped_runtime_error(tmp_path: Path) -> None:
     """[RF4/R5-03] decodeAudio wraps subprocess.TimeoutExpired into RuntimeError."""
     webm = tmp_path / "tags_only.webm"
@@ -351,18 +314,14 @@ def test_rf2_p1_float64_hum_no_edge_snr_and_early_ppp_over_room_noise() -> None:
     assert abs(liEarly - 0.05) <= 0.025, f"Early 0.05s ppp over -58 dBFS room noise chopped off: got {liEarly:.4f}s"
 
 
-def test_rf2_03_reject_bool_sample_rate_and_lead_in(tmp_path: Path) -> None:
-    """[RF2-03] detectAudioLeadInSec, alignAudioToLeadIn, decodeAudio, and exportSlice reject bool sampleRate/leadInSec."""
+def test_rf2_03_reject_bool_sample_rate(tmp_path: Path) -> None:
+    """[RF2-03] detectAudioLeadInSec and decodeAudio reject bool sampleRate."""
     arr = np.zeros(44100, dtype=np.float32)
     dummy = tmp_path / "dummy.wav"
     dummy.write_bytes(b"RIFF" + b"\x00" * 64)
 
     with pytest.raises(ValueError, match="sampleRate"):
         fl.detectAudioLeadInSec(arr, sampleRate=True)  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="sampleRate"):
-        fl.alignAudioToLeadIn(arr, True, 0.0)  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="leadInSec"):
-        fl.alignAudioToLeadIn(arr, 44100, leadInSec=True)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="sampleRate"):
         fl.decodeAudio(dummy, sampleRate=True)  # type: ignore[arg-type]
 

@@ -1,7 +1,6 @@
 """Zero-Loss Beat-Relative Per-Staff DP Rhythm Quantizer."""
 from __future__ import annotations
 
-import bisect
 import math
 from dataclasses import dataclass
 
@@ -14,6 +13,7 @@ from engine.conductor.GridViterbiDP import (
     resolvePairedHandMap,
     selectOptimalBeatGridsDp,
 )
+from engine.conductor.RoutingPolicy import isPedaledInstrumentId
 from engine.conductor.VoiceSlotCleaner import _cleanVoiceSlots
 from engine.Config import ConductorConfig
 from engine.coupled.DomainFusionContract import resolveLocalSplitPitch
@@ -24,6 +24,7 @@ from engine.structure.BarGridSSOT import (
     buildMeasureDivGrid,
     buildQuarterBeatTimes,
     divToMeasureAndRel,
+    localSpbAt,
 )
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
@@ -35,8 +36,6 @@ __all__ = [
     "selectOptimalBeatGridsDp",
     "splitSlotAcrossBarlines",
 ]
-
-_PEDALED_INST_TOKENS: tuple[str, ...] = ("piano", "pno", "keyboard", "harp", "celesta", "harpsichord", "organ")
 
 
 @dataclass(frozen=True)
@@ -51,11 +50,6 @@ class BarlineSegment:
     articulation: str
     gridName: GridName
     velocity: int = 80
-
-
-def _isPedaledInstrument(instrumentId: str) -> bool:
-    low = instrumentId.lower()
-    return any(tok in low for tok in _PEDALED_INST_TOKENS)
 
 
 def _validateQuantizeInputs(graph: CandidateNoteGraph, divisionsPerQuarter: int) -> tuple[float, list[float]]:
@@ -119,14 +113,6 @@ def _packCadenzaOrnamentSlots(
     return out
 
 
-def _localSpbAt(tSec: float, quarterBts: list[float] | None, fallbackSpb: float) -> float:
-    if not quarterBts or len(quarterBts) < 2:
-        return fallbackSpb
-    idx = max(0, min(len(quarterBts) - 2, bisect.bisect_right(quarterBts, tSec) - 1))
-    dt = float(quarterBts[idx + 1]) - float(quarterBts[idx])
-    return dt if 0.12 <= dt <= 3.0 else fallbackSpb
-
-
 def _attachLeadingGraces(
     slotPairs: list[tuple[QuantizedSlot, float]],
     graceEntries: list[tuple[NoteEvent, OrnamentEvent]],
@@ -140,7 +126,9 @@ def _attachLeadingGraces(
         return slotPairs
     updated = list(slotPairs)
     for gNote, orn in graceEntries:
-        localSpb = _localSpbAt(float(orn.anchorOnsetSec), quarterBts if useDynamic else None, secPerBeat)
+        localSpb = localSpbAt(
+            float(orn.anchorOnsetSec), quarterBts if useDynamic else None, secPerBeat, minSpb=0.12, maxSpb=3.0
+        )
         maxDt = min(0.38, 0.72 * localSpb)
         bestIdx = -1
         bestRank = (2, 2, 999.0)
@@ -470,7 +458,7 @@ def quantizeGraphDp(
             internalMeasureDivs,
             secPerBeat,
             useDynamic,
-            sustainSpans if _isPedaledInstrument(instId) else [],
+            sustainSpans if isPedaledInstrumentId(instId) else [],
             ccfg,
             partnerBeatGrids=pGrids,
             partnerBeatAttacks=pAtts,

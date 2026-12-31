@@ -109,6 +109,26 @@ def _isSoloPreset(preset: InstrumentationPreset) -> bool:
     return len(preset.instruments) <= 2 and all(i.family == "keyboard" for i in preset.instruments) and len({i.midiProgram for i in preset.instruments}) == 1
 
 
+def _isUnpitchedPercussionSpec(inst: Any) -> bool:
+    return inst.family == "percussion" and (inst.clefSign == "percussion" or int(inst.midiProgram) == 128)
+
+
+def _percussionChannels(preset: InstrumentationPreset, *, includeDefaultTimpani: bool = False) -> set[int]:
+    chs: set[int] = set()
+    for inst in preset.instruments:
+        if inst.family != "percussion":
+            continue
+        if _isUnpitchedPercussionSpec(inst):
+            chs.add(12)
+        elif int(inst.midiProgram) == 48:
+            chs.add(5)
+        else:
+            chs.update({1, 5} if includeDefaultTimpani else {1})
+    if includeDefaultTimpani and not chs:
+        chs.add(5)
+    return chs
+
+
 def _selectEnsembleChannels(preset: InstrumentationPreset) -> set[int]:
     families = {inst.family for inst in preset.instruments}
     chs: set[int] = set()
@@ -127,15 +147,7 @@ def _selectEnsembleChannels(preset: InstrumentationPreset) -> set[int]:
         if any(not (72 <= p <= 79) for p in wwProgs) or not wwProgs:
             chs.add(7)
     if "percussion" in families:
-        for inst in preset.instruments:
-            if inst.family != "percussion":
-                continue
-            if inst.clefSign == "percussion" or int(inst.midiProgram) == 128:
-                chs.add(12)
-            elif int(inst.midiProgram) == 48:
-                chs.add(5)
-            else:
-                chs.add(1)
+        chs.update(_percussionChannels(preset))
     if families == {"strings"}:
         chs.update({0, 4, 11})
     return chs
@@ -149,18 +161,7 @@ def selectActiveChannelsForPreset(preset: InstrumentationPreset | None, numChann
     if _isSoloPreset(preset):
         fam = preset.instruments[0].family
         if fam == "percussion":
-            hasUnpitched = any(i.clefSign == "percussion" or int(i.midiProgram) == 128 for i in preset.instruments)
-            hasMallet = any(
-                i.clefSign != "percussion" and int(i.midiProgram) not in (48, 128) for i in preset.instruments
-            )
-            hasTimpani = any(i.clefSign != "percussion" and int(i.midiProgram) == 48 for i in preset.instruments)
-            chs: set[int] = set()
-            if hasUnpitched:
-                chs.add(12)
-            if hasMallet:
-                chs.update({1, 5})
-            if hasTimpani or not chs:
-                chs.add(5)
+            chs = _percussionChannels(preset, includeDefaultTimpani=True)
         else:
             chs = set(_SOLO_CHANNELS_BY_FAMILY.get(fam, (0, 5)))
     else:
@@ -172,7 +173,7 @@ def selectActiveChannelsForPreset(preset: InstrumentationPreset | None, numChann
 def _presetAllowedPrograms(preset: InstrumentationPreset) -> frozenset[int]:
     allowed: set[int] = set()
     for inst in preset.instruments:
-        if inst.family == "percussion" and (inst.clefSign == "percussion" or int(inst.midiProgram) == 128):
+        if _isUnpitchedPercussionSpec(inst):
             continue
         gm0 = max(0, min(127, int(inst.midiProgram) - 1))
         if gm0 in TRAINED_MT3_FULL_PLUS_PROGRAMS:
@@ -205,10 +206,10 @@ def _channelPitchRangeForPreset(
     chInsts = []
     for inst in preset.instruments:
         if ch == 12:
-            if inst.family == "percussion" and (inst.clefSign == "percussion" or int(inst.midiProgram) == 128):
+            if _isUnpitchedPercussionSpec(inst):
                 chInsts.append(inst)
             continue
-        if inst.family == "percussion" and (inst.clefSign == "percussion" or int(inst.midiProgram) == 128):
+        if _isUnpitchedPercussionSpec(inst):
             continue
         gm0 = max(0, min(127, int(inst.midiProgram) - 1))
         if gm0 in chProgs:

@@ -344,6 +344,23 @@ def _inferSegmentMeter(
     return tsNum, tsDen, stepPeriod, phaseInfo[stepPeriod][1]
 
 
+def _prepareMeterContext(
+    beatTimes: list[float],
+    envBass: np.ndarray,
+    audio: np.ndarray,
+    sampleRate: int,
+    fps: int,
+) -> tuple[int, int, np.ndarray, np.ndarray] | None:
+    srInt = _validatePositiveInt(sampleRate, "sampleRate")
+    fpsInt = _validatePositiveInt(fps, "fps")
+    if len(beatTimes) < 8:
+        return None
+    combined, bassClean = _computeCombinedMeterSignal(beatTimes, envBass, audio, srInt, fpsInt)
+    if float(np.std(combined)) <= 1e-6:
+        return None
+    return srInt, fpsInt, combined, bassClean
+
+
 def _alignMeterAndDownbeats(
     beatTimes: list[float],
     envBass: np.ndarray,
@@ -352,14 +369,10 @@ def _alignMeterAndDownbeats(
     regimeBoundaryBeats: list[int],
     fps: int = 100,
 ) -> tuple[int, int, list[int]]:
-    srInt = _validatePositiveInt(sampleRate, "sampleRate")
-    fpsInt = _validatePositiveInt(fps, "fps")
-    nBeats = len(beatTimes)
-    if nBeats < 8:
-        return 4, 4, list(range(0, nBeats, 4))
-    combined, bassClean = _computeCombinedMeterSignal(beatTimes, envBass, audio, srInt, fpsInt)
-    if float(np.std(combined)) <= 1e-6:
-        return 4, 4, list(range(0, nBeats, 4))
+    ctx = _prepareMeterContext(beatTimes, envBass, audio, sampleRate, fps)
+    if ctx is None:
+        return 4, 4, list(range(0, len(beatTimes), 4))
+    _, fpsInt, combined, bassClean = ctx
     tsNum, tsDen, stepPeriod, bestPhase = _inferSegmentMeter(
         beatTimes, combined, bassClean, fpsInt, regimeBoundaryBeats=regimeBoundaryBeats
     )
@@ -367,63 +380,45 @@ def _alignMeterAndDownbeats(
     return tsNum, tsDen, downbeats
 
 
-def alignMeterPerRegimeAndDownbeats(
+def _inferRegimeMeters(
     beatTimes: list[float],
-    envBass: np.ndarray,
-    audio: np.ndarray,
-    sampleRate: int,
-    regimeBoundaryBeats: list[int],
-    fps: int = 100,
-) -> tuple[int, int, list[int], list[TimeSigChangeEvent]]:
-    """Infer opening meter, drift-free per-regime downbeats, and BIC-gated mid-piece `TimeSigChangeEvent`s."""
-    srInt = _validatePositiveInt(sampleRate, "sampleRate")
-    fpsInt = _validatePositiveInt(fps, "fps")
-    nBeats = len(beatTimes)
-    if nBeats < 8:
-        return 4, 4, list(range(0, nBeats, 4)), []
-    combined, bassClean = _computeCombinedMeterSignal(beatTimes, envBass, audio, srInt, fpsInt)
-    if float(np.std(combined)) <= 1e-6:
-        return 4, 4, list(range(0, nBeats, 4)), []
-    globNum, globDen, globStep, globPhase = _inferSegmentMeter(
-        beatTimes, combined, bassClean, fpsInt, regimeBoundaryBeats=regimeBoundaryBeats
-    )
-    validRbs = sorted({int(rb) for rb in regimeBoundaryBeats if 0 < int(rb) < nBeats})
-    if not validRbs:
-        return globNum, globDen, _buildPerRegimeDownbeats(combined, globStep, globPhase, []), []
-
+    combined: np.ndarray,
+    bassClean: np.ndarray,
+    fpsInt: int,
+    segs: list[tuple[int, int]],
+    globMeter: tuple[int, int, int],
+) -> list[tuple[int, int, int]]:
     segMeters: list[tuple[int, int, int]] = []
-    segs = list(zip([0] + validRbs, validRbs + [nBeats]))
     for segIdx, (a, b) in enumerate(segs):
-        refNum, refDen, refStep = (globNum, globDen, globStep) if segIdx == 0 else segMeters[-1]
+        refNum, refDen, refStep = globMeter if segIdx == 0 else segMeters[-1]
         if (b - a) < 12:
             segMeters.append((refNum, refDen, refStep))
             continue
         segComb = combined[a:b]
         sNum, sDen, sStep, _ = _inferSegmentMeter(beatTimes[a:b], segComb, bassClean, fpsInt, regimeBoundaryBeats=[])
-        if (sNum, sDen) == (refNum, refDen):
+        if (sNum, sDen) == (refNum, refDen) or sStep == refStep:
             segMeters.append((sNum, sDen, sStep))
-        elif sStep == refStep:
-            segMeters.append((sNum, sDen, sStep))
-        else:
-            refBic = _meterPeriodBic(segComb, refStep, [])
-            candBic = _meterPeriodBic(segComb, sStep, [])
-            if (refBic - candBic) >= 6.0:
-                segMeters.append((sNum, sDen, sStep))
-            else:
-                segMeters.append((refNum, refDen, refStep))
+            continue
+        refBic = _meterPeriodBic(segComb, refStep, [])
+        candBic = _meterPeriodBic(segComb, sStep, [])
+        segMeters.append((sNum, sDen, sStep) if (refBic - candBic) >= 6.0 else (refNum, refDen, refStep))
+    return segMeters
 
-    if len({(m[0], m[1]) for m in segMeters}) == 1:
-        num0, den0, step0 = segMeters[0]
-        p0 = _bestPhaseForMeter(combined, step0, validRbs)[1]
-        return num0, den0, _buildPerRegimeDownbeats(combined, step0, p0, validRbs), []
 
+def _stitchRegimeDownbeatsAndChanges(
+    beatTimes: list[float],
+    combined: np.ndarray,
+    segs: list[tuple[int, int]],
+    segMeters: list[tuple[int, int, int]],
+    validRbs: list[int],
+) -> tuple[int, int, list[int], list[TimeSigChangeEvent]]:
+    nBeats = len(beatTimes)
     baseNum, baseDen, curStep = segMeters[0]
     curMeter = (baseNum, baseDen)
     a0, b0 = segs[0]
     pLoc0 = 0 if (validRbs[0] % curStep == 0) else _bestPhaseForMeter(combined[a0:b0], curStep, [])[1]
     downbeats: list[int] = list(range(a0 + pLoc0, b0, curStep))
     changes: list[TimeSigChangeEvent] = []
-
     for segIdx in range(1, len(segs)):
         a, b = segs[segIdx]
         sNum, sDen, sStep = segMeters[segIdx]
@@ -457,6 +452,34 @@ def alignMeterPerRegimeAndDownbeats(
         curStep = sStep
         downbeats.extend(range(changeBeat, b, sStep))
     return baseNum, baseDen, sorted(set(downbeats)), changes
+
+
+def alignMeterPerRegimeAndDownbeats(
+    beatTimes: list[float],
+    envBass: np.ndarray,
+    audio: np.ndarray,
+    sampleRate: int,
+    regimeBoundaryBeats: list[int],
+    fps: int = 100,
+) -> tuple[int, int, list[int], list[TimeSigChangeEvent]]:
+    """Infer opening meter, drift-free per-regime downbeats, and BIC-gated mid-piece `TimeSigChangeEvent`s."""
+    ctx = _prepareMeterContext(beatTimes, envBass, audio, sampleRate, fps)
+    if ctx is None:
+        return 4, 4, list(range(0, len(beatTimes), 4)), []
+    _, fpsInt, combined, bassClean = ctx
+    globNum, globDen, globStep, globPhase = _inferSegmentMeter(
+        beatTimes, combined, bassClean, fpsInt, regimeBoundaryBeats=regimeBoundaryBeats
+    )
+    validRbs = sorted({int(rb) for rb in regimeBoundaryBeats if 0 < int(rb) < len(beatTimes)})
+    if not validRbs:
+        return globNum, globDen, _buildPerRegimeDownbeats(combined, globStep, globPhase, []), []
+    segs = list(zip([0] + validRbs, validRbs + [len(beatTimes)]))
+    segMeters = _inferRegimeMeters(beatTimes, combined, bassClean, fpsInt, segs, (globNum, globDen, globStep))
+    if len({(m[0], m[1]) for m in segMeters}) == 1:
+        num0, den0, step0 = segMeters[0]
+        p0 = _bestPhaseForMeter(combined, step0, validRbs)[1]
+        return num0, den0, _buildPerRegimeDownbeats(combined, step0, p0, validRbs), []
+    return _stitchRegimeDownbeatsAndChanges(beatTimes, combined, segs, segMeters, validRbs)
 
 
 def _resolveDownbeatStepPeriod(timeSigNum: int, downbeats: list[int] | None) -> int:

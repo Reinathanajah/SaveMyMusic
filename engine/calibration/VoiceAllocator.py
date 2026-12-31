@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import bisect
 from collections.abc import Iterable, Sequence
 import math
 from pathlib import Path
@@ -14,7 +13,7 @@ from engine.calibration.NeuralVoicePrior import (
     resolveNeuralSplitTier,
 )
 from engine.Schema import NoteEvent
-from engine.structure.BarGridSSOT import buildCanonicalBarWindows, canonicalBarBoundsFromGraph
+from engine.structure.BarGridSSOT import buildCanonicalBarWindows, canonicalBarBoundsFromGraph, localSpbAt
 
 _LH_TOKEN_RE = re.compile(r"[^a-z0-9]+")
 
@@ -82,12 +81,11 @@ def _splitClusterPedalNotes(
 
 
 def _localSpbAt(tSec: float, beatTimesSec: Sequence[float] | None, tempoBpm: float | None) -> float | None:
-    if beatTimesSec is not None and len(beatTimesSec) >= 2:
-        hi = min(len(beatTimesSec) - 1, max(1, bisect.bisect_right(beatTimesSec, float(tSec))))
-        dt = float(beatTimesSec[hi]) - float(beatTimesSec[hi - 1])
-        if math.isfinite(dt) and dt > 0.05:
-            return float(max(0.22, min(2.50, dt)))
-    return (60.0 / float(tempoBpm)) if tempoBpm is not None else None
+    fallback = (60.0 / float(tempoBpm)) if tempoBpm is not None else -1.0
+    if beatTimesSec is None or len(beatTimesSec) < 2:
+        return fallback if tempoBpm is not None else None
+    val = localSpbAt(tSec, beatTimesSec, fallback, minSpb=0.22, maxSpb=2.50, clamp=True)
+    return val if val > 0.0 else None
 
 
 def _isTrueCounterpointEntry(

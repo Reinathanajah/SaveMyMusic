@@ -5,21 +5,13 @@ import math
 
 from engine.calibration.VoiceAllocator import assignDuplicateTailVoices
 from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
-from engine.conductor.RoutingPolicy import ArchetypePhysicsProfile, resolvePresetPhysics
+from engine.conductor.RoutingPolicy import ArchetypePhysicsProfile, isPedaledInstrumentId, resolvePresetPhysics
 from engine.Config import SynthesisConfig
 from engine.Schema import ArticulationType, InstrumentationPreset, NoteEvent, PedalEvent
+from engine.structure.BarGridSSOT import localSpbAt
 
-_PEDALED_INST_TOKENS: tuple[str, ...] = (
-    "piano", "pno", "keyboard", "harp", "celesta", "harpsichord", "organ",
-)
 _CHORD_CLUSTER_SEC: float = 0.042
 _MIN_MEASURED_IOI_SEC: float = 0.045
-
-
-def _isPedaledInstrument(instrumentId: str) -> bool:
-    """Return True only for keyboard/harp instruments physically affected by CC64 sustain."""
-    low = instrumentId.lower()
-    return any(tok in low for tok in _PEDALED_INST_TOKENS)
 
 
 def _isReleaseUnderSustain(cOnset: float, cDur: float, sustainSpans: list[tuple[float, float]]) -> bool:
@@ -60,15 +52,6 @@ def _isPedalSuppressedStaccato(
         return False
     isCrisp = (cDur <= 0.10 and cVel >= effAccentVel - 4) or (cDur <= 0.065 and cVel >= effAccentVel - 12)
     return not isCrisp
-
-
-def _localSpbAt(tSec: float, beatTimesSec: list[float] | None, fallbackSpb: float) -> float:
-    if beatTimesSec is None or len(beatTimesSec) < 2:
-        return fallbackSpb
-    idx = bisect.bisect_right(beatTimesSec, float(tSec))
-    hi = min(len(beatTimesSec) - 1, max(1, idx))
-    dt = float(beatTimesSec[hi]) - float(beatTimesSec[hi - 1])
-    return float(max(0.18, min(2.50, dt))) if (math.isfinite(dt) and dt > 0.05) else fallbackSpb
 
 
 def _isAccentVelocity(
@@ -353,7 +336,7 @@ def _articulateStream(
     localSpbs: list[float] = []
     for i, grp in enumerate(clusters):
         nxtOnset = clusterOnsets[i + 1] if i + 1 < len(clusters) else None
-        localSpb = _localSpbAt(clusterOnsets[i], beatTimesSec, secPerBeat)
+        localSpb = localSpbAt(clusterOnsets[i], beatTimesSec, secPerBeat, minSpb=0.18, maxSpb=2.50, clamp=True)
         localSpbs.append(localSpb)
         locMaxIoi = (bpbF * localSpb) if useLocalBeats else maxPhraseIoi
         localMedVel, localMadVel = _localVelocityStats(clusterVels, i)
@@ -466,7 +449,7 @@ def applyArticulationFsm(
     physicsByInst = resolvePresetPhysics(preset)
     result: list[NoteEvent] = []
     for (instId, _), seq in streams.items():
-        instSpans = sustainSpans if _isPedaledInstrument(instId) else []
+        instSpans = sustainSpans if isPedaledInstrumentId(instId) else []
         result.extend(
             _articulateStream(
                 seq, accentByInst.get(instId, cfg.accentVelocityMin), secPerBeat, maxPhraseIoi, cfg,

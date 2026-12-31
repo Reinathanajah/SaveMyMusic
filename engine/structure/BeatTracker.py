@@ -11,7 +11,6 @@ from engine.Schema import NoteEvent, TempoChangeEvent, TempoCurveEvent, TimeSigC
 from engine.structure.BarGridSSOT import canonicalMeasureStartBeats
 from engine.structure.BeatDPTracker import _trackBeatsTimeVaryingDp
 from engine.structure.MeterTempoMap import (
-    _alignMeterAndDownbeats,
     _buildPiecewiseTempoMap,
     _resolveDownbeatStepPeriod,
     _unbiasedAutocorr,
@@ -613,7 +612,7 @@ def trackDynamicBeatsAndTempo(
             prevBIdx = regimeBoundaryBeats[-1] if regimeBoundaryBeats else 0
             preStep = 4
             if len(allBeats) - prevBIdx >= 8:
-                preTsNum, _, preDbs = _alignMeterAndDownbeats(allBeats[prevBIdx:], envBass, mono, sr, [], fps=fps)
+                preTsNum, _, preDbs, _ = alignMeterPerRegimeAndDownbeats(allBeats[prevBIdx:], envBass, mono, sr, [], fps=fps)
                 preStep = _resolveDownbeatStepPeriod(preTsNum, preDbs)
             _alignRegimeBoundaryBeats(allBeats, rBeats[0], envBeat, fps, beatsPerBar=preStep, prevBoundaryIdx=prevBIdx)
             if len(allBeats) > prevBIdx:

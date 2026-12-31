@@ -11,6 +11,7 @@ import numpy as np
 from engine.conductor.RoutingPolicy import ArchetypePhysicsProfile, resolvePresetPhysics
 from engine.ingress.FFmpegLoader import toMonoFiniteFloat32
 from engine.Schema import CandidateNoteGraph, InstrumentationPreset, NoteEvent, PedalEvent
+from engine.structure.BarGridSSOT import localSpbAt
 
 _REFRACTORY_HARD_SEC = 0.045
 _FRACTURE_MAX_GAP_SEC = 0.015
@@ -42,14 +43,6 @@ class AcousticSanitizeReport:
     prunedSubContraBleeds: int
     notesBefore: int
     notesAfter: int
-
-
-def _localSpbAt(tSec: float, beatTimes: list[float], fallbackSpb: float) -> float:
-    if len(beatTimes) < 2:
-        return fallbackSpb
-    idx = max(0, min(len(beatTimes) - 2, bisect.bisect_right(beatTimes, tSec) - 1))
-    dt = float(beatTimes[idx + 1] - beatTimes[idx])
-    return dt if 0.15 <= dt <= 2.5 else fallbackSpb
 
 
 def _toFiniteMono(audio: np.ndarray | None) -> np.ndarray:
@@ -296,7 +289,7 @@ def _mergeRefractoryAndFractureEchoes(
             if prevN is None or curN is None:
                 keepPtr = curIdx
                 continue
-            spb = _localSpbAt(float(curN.onsetSec), beatTimes, fallbackSpb)
+            spb = localSpbAt(float(curN.onsetSec), beatTimes, fallbackSpb)
             prof = physicsByInst.get(curN.instrumentId) if physicsByInst else None
             sustainedFrac = _isSustainedNonPianoFracture(prevN, curN, onsets[pos - 1], mono, sr, spb, profile=prof)
             if (not sustainedFrac) and _isPartOfRepeatedRun(onsets, pos, spb):
@@ -511,7 +504,7 @@ def sanitizeAcousticBleedAndEchoes(
         if n.source == "neural_orchestra":
             keptNotes.append(n)
             continue
-        spb = _localSpbAt(float(n.onsetSec), beatTimes, fallbackSpb)
+        spb = localSpbAt(float(n.onsetSec), beatTimes, fallbackSpb)
         if _isPostChordSympatheticGhost(n, afterPass1, mono, int(sampleRate), tuningCents, s0Lookup, spb):
             removedKeys.append((int(n.midiPitch), float(n.onsetSec)))
             postChordPruned += 1

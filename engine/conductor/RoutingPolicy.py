@@ -50,6 +50,13 @@ _ARCH_TIE_ORDER: tuple[InstrumentArchetype, ...] = (
     "unpitched_percussion",
 )
 _MULTI_STAFF_SUFFIXES = ("_rh", "_lh", "_ped", "_pedal")
+_PEDALED_INST_TOKENS = ("piano", "pno", "keyboard", "harp", "celesta", "harpsichord", "organ")
+
+
+def isPedaledInstrumentId(instrumentId: str) -> bool:
+    """Return True only for keyboard/harp instruments physically affected by CC64 sustain."""
+    low = instrumentId.lower()
+    return any(tok in low for tok in _PEDALED_INST_TOKENS)
 
 
 class FeatureRoutingPlan(CamelModel):

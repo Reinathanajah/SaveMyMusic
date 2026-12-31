@@ -411,7 +411,7 @@ def computeMultiVoiceOverlapDivs(
 
 
 def resolveChunkSlurFlags(
-    slurStartFlag: bool, slurStopFlag: bool, isFirst: bool, isLast: bool, isLead: bool,
+    slurStartFlag: bool, slurStopFlag: bool, isLast: bool, isLead: bool,
     nChunks: int, tsStart: bool, tsStop: bool,
 ) -> tuple[bool, bool]:
     if not isLead:

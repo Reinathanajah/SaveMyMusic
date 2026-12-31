@@ -64,10 +64,6 @@ class _NoteTimeIndex:
         return idxs[lo:hi]
 
 
-def _roundHalfUp(val: float) -> int:
-    return int(math.floor(val + 0.5))
-
-
 def _evaluateBarFamilyConsensus(
     hitIdxs: list[int], notes: list[NoteEvent], minRatio: float,
 ) -> tuple[int, dict[str, int], set[str]] | None:
@@ -79,7 +75,7 @@ def _evaluateBarFamilyConsensus(
     if len(byInst) < 3:
         return None
     rampingInsts = {inst for inst, ranks in byInst.items() if (max(ranks) - min(ranks)) >= 2}
-    instMedRank = {inst: _roundHalfUp(float(np.median(ranks))) for inst, ranks in byInst.items()}
+    instMedRank = {inst: int(math.floor(float(np.median(ranks)) + 0.5)) for inst, ranks in byInst.items()}
     topCounts = Counter(instMedRank.values()).most_common(2)
     dominantRank, domCount = topCounts[0]
     if (len(topCounts) > 1 and topCounts[1][1] == domCount) or (domCount / float(len(byInst))) < minRatio:

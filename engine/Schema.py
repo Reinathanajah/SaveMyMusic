@@ -162,7 +162,6 @@ class OrnamentEvent(FrozenCamelModel):
     memberPitches: tuple[int, ...] = ()
     direction: Literal["up", "down", "none"] = "none"
     slash: bool = False
-    crossStaff: bool = False
     auxPitch: int | None = Field(default=None, ge=0, le=127)
     realizedNoteCount: int = Field(default=1, ge=1)
     barNumber: int = Field(default=1, ge=1)

@@ -6,7 +6,6 @@ from engine.ingress.CodecProfile import (
     resolveEffectiveCodecProfile,
 )
 from engine.ingress.FFmpegLoader import (
-    alignAudioToLeadIn,
     decodeAudio,
     detectAudioLeadInSec,
     toMonoFiniteFloat32,
@@ -21,7 +20,6 @@ __all__ = [
     "HallAcousticProfile",
     "LOSSLESS_EXTENSIONS",
     "LOSSY_EXTENSIONS",
-    "alignAudioToLeadIn",
     "codecBandwidthCeilingHz",
     "decodeAudio",
     "detectAudioLeadInSec",

@@ -66,7 +66,6 @@ def test_ingress_exports_and_no_module_shadowing() -> None:
         "codecBandwidthCeilingHz",
         "resolveEffectiveCodecProfile",
         "detectAudioLeadInSec",
-        "alignAudioToLeadIn",
     }
     assert required <= set(ingress.__all__)
     for name in required:

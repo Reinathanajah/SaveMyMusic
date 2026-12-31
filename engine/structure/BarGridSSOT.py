@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from bisect import bisect_left, bisect_right
+from bisect import bisect_right
 import math
 from collections.abc import Sequence
 from typing import Any, NamedTuple
@@ -419,39 +419,23 @@ def canonicalBarBoundsFromGraph(
     return [(w.measureNumber, round(w.startSec, 4), round(w.endSec, 4)) for w in windows]
 
 
-def canonicalBarBeatRanges(
-    barBounds: Sequence[tuple[int, float, float]],
+def localSpbAt(
+    tSec: float,
     beatTimesSec: Sequence[float] | None,
-    nBeats: int,
-) -> list[tuple[int, int]]:
-    """Map canonical bar time bounds to half-open `[b0, b1)` beat index slices without meter-rounding drift."""
-    nBars = len(barBounds)
-    if nBars == 0:
-        return []
-    nB = max(0, int(nBeats))
-    bts = [float(b) for b in (beatTimesSec or ())[:nB]]
-    if not bts:
-        return [(0, 0) for _ in range(nBars)]
-    ranges: list[tuple[int, int]] = []
-    for idx, (_, sT, eT) in enumerate(barBounds):
-        b0 = bisect_left(bts, float(sT) - 0.025)
-        b1 = nB if (idx == nBars - 1) else bisect_left(bts, float(eT) - 0.025)
-        b0 = max(0, min(nB, b0))
-        b1 = max(b0, min(nB, b1))
-        ranges.append((b0, b1))
-    return ranges
-
-
-def canonicalMedianBeatsPerBar(
-    barBeatRanges: Sequence[tuple[int, int]],
-    timeSigNum: int,
-    timeSigDen: int,
-) -> int:
-    """Return canonical integer beats-per-bar from actual SSOT bar beat spans with meter fallback."""
-    spanLens = [b1 - b0 for b0, b1 in barBeatRanges if b1 > b0]
-    if spanLens:
-        return max(1, int(round(float(np.median(spanLens)))))
-    return max(1, int(round(beatsPerBarForMeter(timeSigNum, timeSigDen))))
+    fallbackSpb: float,
+    *,
+    minSpb: float = 0.15,
+    maxSpb: float = 2.50,
+    clamp: bool = False,
+) -> float:
+    """Resolve local seconds-per-beat around `tSec` from a sorted beat grid, falling back cleanly."""
+    if not beatTimesSec or len(beatTimesSec) < 2:
+        return fallbackSpb
+    hi = min(len(beatTimesSec) - 1, max(1, bisect_right(beatTimesSec, float(tSec))))
+    dt = float(beatTimesSec[hi]) - float(beatTimesSec[hi - 1])
+    if clamp:
+        return float(max(minSpb, min(maxSpb, dt))) if (math.isfinite(dt) and dt > 0.05) else fallbackSpb
+    return dt if (math.isfinite(dt) and minSpb <= dt <= maxSpb) else fallbackSpb
 
 
 def canonicalMeasureStartBeats(

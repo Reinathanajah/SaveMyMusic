@@ -363,14 +363,10 @@ def _prepareScoreMaps(
         for mIdx in range(1, totalMeasures)
         if divGrid.measureTimeSigs[mIdx] != divGrid.measureTimeSigs[mIdx - 1]
     }
-    hasGridOverride = bool(timeSigByMeasure) or (
-        divGrid.measureTimeSigs[0] != (int(graph.timeSigNum), int(graph.timeSigDen))
-    )
-    gridArg = divGrid if hasGridOverride else None
     validInstIds = {inst.id for inst in preset.instruments}
-    buckets = _bucketGraphEvents(graph, validInstIds, measureDivs, totalMeasures, divisions, cfg, divGrid=gridArg)
+    buckets = _bucketGraphEvents(graph, validInstIds, measureDivs, totalMeasures, divisions, cfg, divGrid=divGrid)
     pedalMap, unaMap = _buildPedalMaps(
-        graph, measureDivs, totalMeasures, divisions, buckets=buckets, preset=preset, divGrid=gridArg
+        graph, measureDivs, totalMeasures, divisions, buckets=buckets, preset=preset, divGrid=divGrid
     )
     exprMap = _buildExpressionMap(graph, totalMeasures, validInstIds=validInstIds)
     hiddenTempo = _buildHiddenBeatTempoMap(
@@ -390,12 +386,12 @@ def _prepareScoreMaps(
         divisions,
         dropOutOfRange=(lockedTotalMeasures is not None),
         hiddenTempoByM=hiddenTempo,
-        divGrid=gridArg,
+        divGrid=divGrid,
     )
     octaveMap = _buildOctaveShiftMap(
-        graph, validInstIds, measureDivs, totalMeasures, divisions, buckets=buckets, divGrid=gridArg
+        graph, validInstIds, measureDivs, totalMeasures, divisions, buckets=buckets, divGrid=divGrid
     )
-    arpMaps, graceMaps, cadenzaByStaffBar = buildOrnamentEmitMaps(graph, measureDivs, totalMeasures, divGrid=gridArg)
+    arpMaps, graceMaps, cadenzaByStaffBar = buildOrnamentEmitMaps(graph, measureDivs, totalMeasures, divGrid=divGrid)
     wedgeStarts, wedgeStops = _buildWedgeMaps(
         graph,
         validInstIds,
@@ -403,7 +399,7 @@ def _prepareScoreMaps(
         totalMeasures,
         divisions,
         cadenzaBars={m for _, m in cadenzaByStaffBar},
-        divGrid=gridArg,
+        divGrid=divGrid,
     )
     return _ScoreMaps(
         totalMeasures=totalMeasures,
@@ -590,7 +586,6 @@ def _emitSecondaryVoices(
     slurOffset: int,
     locFifths: int,
     locMode: str,
-    graph: CandidateNoteGraph,
     smaps: _ScoreMaps,
     slurs: list[list[bool]],
     transposeSemitones: int = 0,
@@ -986,7 +981,6 @@ def _emitGrandStaffMeasureVoices(
         slurOffset=0,
         locFifths=locFifths,
         locMode=locMode,
-        graph=graph,
         smaps=smaps,
         slurs=slurs,
         scoreKeyFifths=scoreKeyFifths,
@@ -1038,7 +1032,6 @@ def _emitGrandStaffMeasureVoices(
         slurOffset=4,
         locFifths=locFifths,
         locMode=locMode,
-        graph=graph,
         smaps=smaps,
         slurs=slurs,
         scoreKeyFifths=scoreKeyFifths,
@@ -1287,7 +1280,6 @@ def _writeSingleEnsemblePart(
             slurOffset=0,
             locFifths=wFifths,
             locMode=curLocalKey[1],
-            graph=graph,
             smaps=smaps,
             slurs=slurs,
             transposeSemitones=tSemi,

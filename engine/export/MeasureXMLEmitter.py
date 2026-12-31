@@ -320,7 +320,7 @@ def _buildChunkChordSpecs(
         dynPct = round(max(24.0, min(142.0, (float(cVel) / 90.0) * 100.0)), 1) if (emitNoteVelocity and isFirst and not tsStop) else None
         rawArt = leadArt if isLead else "none"
         effArt = rawArt if (isFirst and not (rawArt in ("staccato", "staccatissimo") and tsStart)) else "none"
-        slStart, slStop = resolveChunkSlurFlags(slurStartFlag, slurStopFlag, isFirst, isLast, isLead, nChunks, tsStart, tsStop)
+        slStart, slStop = resolveChunkSlurFlags(slurStartFlag, slurStopFlag, isLast, isLead, nChunks, tsStart, tsStop)
         specs.append((cPitch, tsStart, tsStop, not isLead, effArt, slStart, slStop, dynPct))
     return specs
 
