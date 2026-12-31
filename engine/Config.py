@@ -236,3 +236,11 @@ class EngineConfig(CamelModel):
     ffmpegPath: Path | None = None
     transkunAdapterPath: Path | None = None
     yourmt3AdapterPath: Path | None = None
+    yourmt3AdaptersByPreset: dict[str, Path] = Field(default_factory=dict)
+
+    def resolveYourmt3Adapter(self, presetName: str) -> Path | None:
+        key = str(presetName).strip().lower()
+        for k, p in self.yourmt3AdaptersByPreset.items():
+            if str(k).strip().lower() == key:
+                return p
+        return self.yourmt3AdapterPath

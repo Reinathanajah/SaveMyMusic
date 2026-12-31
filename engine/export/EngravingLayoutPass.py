@@ -23,15 +23,28 @@ def estimateChromaticTension(graph: CandidateNoteGraph) -> float:
     return min(1.0, switches / max(1.0, float(len(ordered) - 1)))
 
 
+def _countActiveMatches(
+    seq: list[tuple[int, str]],
+    startIdx: int,
+    endIdx: int,
+    candFifths: int,
+    activeMeasures: set[int] | None,
+) -> int:
+    if activeMeasures is None:
+        return sum(1 for k in range(startIdx, endIdx) if seq[k][0] == candFifths)
+    return sum(1 for k in range(startIdx, endIdx) if seq[k][0] == candFifths and (k + 1) in activeMeasures)
+
+
 def _extendedKeyRunEnd(
     seq: list[tuple[int, str]], mIdx: int, totalMeasures: int, candFifths: int, curFifths: int, globalFifths: int,
+    activeMeasures: set[int] | None = None,
 ) -> tuple[int, int]:
     runEnd = mIdx + 1
     while runEnd < totalMeasures and seq[runEnd][0] == candFifths:
         runEnd += 1
+    candCnt = _countActiveMatches(seq, mIdx, runEnd, candFifths, activeMeasures)
     if abs(candFifths - curFifths) < 2 and candFifths != globalFifths:
-        return runEnd, runEnd - mIdx
-    candCnt = runEnd - mIdx
+        return runEnd, candCnt
     pos = runEnd
     maxGap = 3 if abs(candFifths - curFifths) >= 3 else 2
     while pos < totalMeasures:
@@ -45,9 +58,15 @@ def _extendedKeyRunEnd(
         nxtEnd = gapEnd + 1
         while nxtEnd < totalMeasures and seq[nxtEnd][0] == candFifths:
             nxtEnd += 1
-        if (candCnt + (nxtEnd - gapEnd)) < int(0.70 * float(nxtEnd - mIdx)):
+        addCnt = _countActiveMatches(seq, gapEnd, nxtEnd, candFifths, activeMeasures)
+        totalActive = (
+            (nxtEnd - mIdx)
+            if activeMeasures is None
+            else sum(1 for k in range(mIdx, nxtEnd) if (k + 1) in activeMeasures)
+        )
+        if (candCnt + addCnt) < int(0.70 * float(max(1, totalActive))):
             break
-        candCnt += nxtEnd - gapEnd
+        candCnt += addCnt
         runEnd = nxtEnd
         pos = nxtEnd
     return runEnd, candCnt
@@ -56,6 +75,7 @@ def _extendedKeyRunEnd(
 def computePrintedKeyChanges(
     barLocalKeys: dict[int, tuple[int, str]], totalMeasures: int, globalKey: tuple[int, str],
     ctEff: float = 0.0,
+    activeMeasures: set[int] | None = None,
 ) -> dict[int, tuple[int, str]]:
     if totalMeasures <= 0:
         return {}
@@ -67,12 +87,16 @@ def computePrintedKeyChanges(
         seq.append(curLocal)
     if totalMeasures < _MIN_PERSISTENT_KEY_BARS:
         minRun = 1
+        effActive: set[int] | None = None
     else:
         clampedCt = max(0.0, min(1.0, float(ctEff)))
         minRun = max(_MIN_PERSISTENT_KEY_BARS, int(round(8.0 + 4.0 * clampedCt)))
+        effActive = activeMeasures
     startKey = globalKey
     if seq[0][0] != globalKey[0]:
-        openEnd, openCnt = _extendedKeyRunEnd(seq, 0, totalMeasures, seq[0][0], globalKey[0], globalKey[0])
+        openEnd, openCnt = _extendedKeyRunEnd(
+            seq, 0, totalMeasures, seq[0][0], globalKey[0], globalKey[0], activeMeasures=effActive,
+        )
         if openCnt >= minRun or openEnd >= totalMeasures:
             startKey = seq[0]
     printed: dict[int, tuple[int, str]] = {1: startKey}
@@ -83,7 +107,9 @@ def computePrintedKeyChanges(
         if candFifths == curFifths:
             mIdx += 1
             continue
-        runEnd, candCnt = _extendedKeyRunEnd(seq, mIdx, totalMeasures, candFifths, curFifths, globalKey[0])
+        runEnd, candCnt = _extendedKeyRunEnd(
+            seq, mIdx, totalMeasures, candFifths, curFifths, globalKey[0], activeMeasures=effActive,
+        )
         dFifths = abs(candFifths - curFifths)
         if dFifths >= 4 and candFifths != globalKey[0] and runEnd < totalMeasures:
             reqRun = max(minRun, minRun + 2 * (dFifths - 2))
@@ -223,9 +249,61 @@ def planGrandStaffBarClefs(
     return _planSingleStaffBarClefs(rhByBar, ("G", "2"), isRh=True), _planSingleStaffBarClefs(lhByBar, ("F", "4"), isRh=False)
 
 
+def _midMeasureClefCandidate(
+    cur: tuple[str, str],
+    ps: list[int],
+    nxtPs: list[int],
+    allowTenor: bool,
+) -> tuple[str, str] | None:
+    lo = min(ps)
+    hi = max(ps)
+    hiLook = max(hi, max(nxtPs)) if nxtPs else hi
+    if not allowTenor:
+        if cur == ("G", "2") and hi <= 62 and lo <= 50:
+            return ("F", "4")
+        if cur == ("F", "4") and lo >= 56 and hi >= 68:
+            return ("G", "2")
+        return None
+    if cur == ("F", "4"):
+        if lo >= 62 and hiLook >= 72:
+            return ("G", "2")
+        if lo >= 55 and hi >= 65:
+            return ("C", "4")
+    elif cur == ("C", "4"):
+        if lo >= 62 and hiLook >= 74:
+            return ("G", "2")
+        if hi <= 53 and lo <= 45:
+            return ("F", "4")
+    else:
+        if hi <= 53 and lo <= 45:
+            return ("F", "4")
+        if hi <= 66 and lo <= 58:
+            return ("C", "4")
+    return None
+
+
+def _midMeasureClefConfirms(
+    cand: tuple[str, str],
+    nxtPs: list[int],
+    isLastBeat: bool,
+    nextBarClef: tuple[str, str] | None,
+    allowTenor: bool,
+) -> bool:
+    if isLastBeat:
+        return nextBarClef == cand
+    if not nxtPs:
+        return False
+    if cand == ("F", "4"):
+        return max(nxtPs) <= (55 if allowTenor else 62)
+    if cand == ("C", "4"):
+        return min(nxtPs) >= 52 and max(nxtPs) <= 73
+    return min(nxtPs) >= (60 if allowTenor else 56)
+
+
 def planMidMeasureClefs(
     evts: list, startClef: tuple[str, str], measureDivs: int, divisions: int,
     nextBarClef: tuple[str, str] | None = None,
+    allowTenor: bool = False,
 ) -> dict[int, tuple[str, str]]:
     if not evts or divisions <= 0 or measureDivs < 2 * divisions:
         return {}
@@ -239,20 +317,10 @@ def planMidMeasureClefs(
         ps = byBeat.get(b, [])
         if not ps:
             continue
-        cand: tuple[str, str] | None = None
-        if cur == ("G", "2") and max(ps) <= 62 and min(ps) <= 50:
-            cand = ("F", "4")
-        elif cur == ("F", "4") and min(ps) >= 56 and max(ps) >= 68:
-            cand = ("G", "2")
+        nxtPs = byBeat.get(b + 1, [])
+        cand = _midMeasureClefCandidate(cur, ps, nxtPs, allowTenor=allowTenor)
         if cand is not None:
-            nxtPs = byBeat.get(b + 1, [])
-            if b + 1 == nBeats:
-                confirms = nextBarClef == cand
-            elif cand == ("F", "4"):
-                confirms = bool(nxtPs) and max(nxtPs) <= 62
-            else:
-                confirms = bool(nxtPs) and min(nxtPs) >= 56
-            if confirms:
+            if _midMeasureClefConfirms(cand, nxtPs, b + 1 == nBeats, nextBarClef, allowTenor=allowTenor):
                 planned[b * divisions] = cand
                 cur = cand
     return planned
@@ -402,18 +470,19 @@ def planCelloBarClefs(
         minP = pitches[0]
         maxP = pitches[-1]
         medP = pitches[len(pitches) // 2]
+        p75 = pitches[(3 * len(pitches)) // 4]
         if cur == ("F", "4"):
-            if minP >= 62 and medP >= 70 and maxP >= 74:
+            if (minP >= 62 and medP >= 70 and maxP >= 74) or (maxP >= 74 and p75 >= 69 and medP >= 65):
                 cur = ("G", "2")
-            elif minP >= 53 and medP >= 60 and maxP >= 65:
+            elif (minP >= 53 and medP >= 60 and maxP >= 65) or (maxP >= 69 and p75 >= 64 and medP >= 58):
                 cur = ("C", "4")
         elif cur == ("C", "4"):
-            if minP >= 62 and medP >= 70 and maxP >= 74:
+            if (minP >= 62 and medP >= 70 and maxP >= 74) or (maxP >= 74 and p75 >= 69 and medP >= 65):
                 cur = ("G", "2")
-            elif minP <= 48 or medP <= 54:
+            elif (minP <= 48 and medP <= 54) or (maxP <= 56 and medP <= 52):
                 cur = ("F", "4")
         else:
-            if minP <= 48 or medP <= 54:
+            if (minP <= 48 and medP <= 54) or (maxP <= 56 and medP <= 52):
                 cur = ("F", "4")
             elif maxP <= 68 and medP <= 62:
                 cur = ("C", "4")

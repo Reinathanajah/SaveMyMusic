@@ -319,3 +319,32 @@ def test_inference_loader_strips_training_pitchshift_keys_strict_mode(
     torch.save({"hyper_parameters": {}}, noStateCkpt)
     with pytest.raises(ValueError, match="state_dict"):
         il.load_model_for_inference(str(noStateCkpt), device="cpu")
+
+
+def test_adapter_loader_rejects_bad_lora_dims_negative_alpha_and_direct_conflict(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(il, "YourMT3", _MiniModel)
+    monkeypatch.setattr(il, "TaskManager", lambda task_name="mt3_full_plus": SimpleNamespace(task_name=task_name))
+    ckptPath = tmp_path / "base_guard.ckpt"
+    torch.save(
+        {
+            "hyper_parameters": {"audio_cfg": {"sample_rate": 16000}},
+            "state_dict": {"proj.weight": torch.zeros(2, 2), "proj.bias": torch.zeros(2)},
+        },
+        ckptPath,
+    )
+    badShape = tmp_path / "bad_shape.pt"
+    torch.save({"proj.lora_A": torch.ones(2, 3), "proj.lora_B": torch.ones(2, 2)}, badShape)
+    with pytest.raises(ValueError, match="shape mismatch"):
+        il.load_model_for_inference(ckptPath, device="cpu", adapter_path=badShape)
+
+    negAlpha = tmp_path / "neg_alpha.pt"
+    torch.save({"proj.lora_A": torch.ones(1, 2), "proj.lora_B": torch.ones(2, 1), "proj.lora_alpha": -1.0}, negAlpha)
+    with pytest.raises(ValueError, match="alpha"):
+        il.load_model_for_inference(ckptPath, device="cpu", adapter_path=negAlpha)
+
+    conflict = tmp_path / "conflict.pt"
+    torch.save({"proj.weight": torch.ones(2, 2), "proj.lora_A": torch.ones(1, 2), "proj.lora_B": torch.ones(2, 1)}, conflict)
+    with pytest.raises(ValueError, match="Conflicting"):
+        il.load_model_for_inference(ckptPath, device="cpu", adapter_path=conflict)

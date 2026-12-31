@@ -133,8 +133,7 @@ class _MeasureEmitContext:
     def _emitOffsetDirections(self, evts: dict[int, list[str]], used: set[int], posDiv: int, cursorDiv: int, isPedal: bool) -> None:
         for d in sorted(evts):
             if d <= posDiv and d not in used:
-                suppressNeg = self.fermataEnd and (not isPedal) and cursorDiv >= self.measureDivs
-                offDiv = 0 if (suppressNeg or d >= cursorDiv) else (d - cursorDiv)
+                offDiv = max(0, d - cursorDiv)
                 if isPedal:
                     for pAct in _reducePedalActionsAtDiv(evts[d]):
                         _appendPedalDirection(self.measureEl, pAct, staffNum=self.staffNum, offsetDivs=offDiv)
@@ -142,6 +141,21 @@ class _MeasureEmitContext:
                     for uTxt in evts[d]:
                         _appendTempoWordDirection(self.measureEl, uTxt, staffNum=self.staffNum, placement="below", offsetDivs=offDiv)
                 used.add(d)
+
+    def emitSpanInteriorDirections(self, spanStartDiv: int, spanEndDiv: int) -> None:
+        """Emit mid-token pedal/una_corda events BEFORE the note/rest with strictly positive `<offset>`."""
+        for d in sorted(self.pEvts):
+            if spanStartDiv < d < spanEndDiv and d not in self.usedPDivs:
+                offDiv = d - spanStartDiv
+                for pAct in _reducePedalActionsAtDiv(self.pEvts[d]):
+                    _appendPedalDirection(self.measureEl, pAct, staffNum=self.staffNum, offsetDivs=offDiv)
+                self.usedPDivs.add(d)
+        for d in sorted(self.uEvts):
+            if spanStartDiv < d < spanEndDiv and d not in self.usedUDivs:
+                offDiv = d - spanStartDiv
+                for uTxt in self.uEvts[d]:
+                    _appendTempoWordDirection(self.measureEl, uTxt, staffNum=self.staffNum, placement="below", offsetDivs=offDiv)
+                self.usedUDivs.add(d)
 
     def emitInlineDirectionsUpTo(self, posDiv: int, curCursorDiv: int | None = None) -> None:
         cursorDiv = posDiv if curCursorDiv is None else curCursorDiv
@@ -177,6 +191,15 @@ def _emitWedgeAndDynGroup(
 ) -> None:
     wStaff = ctx.wedgeStaffNum
     dynEmitted = False
+
+    def _canEmitPendingDyn() -> bool:
+        if emitDyn is None or dynEmitted:
+            return False
+        if ctx.dynState is not None and ctx.dynState[0] == emitDyn:
+            return False
+        sameStaffOpen = ctx.activeWedgeState is not None and ctx.activeWedgeState[0] and (wStaff == ctx.staffNum)
+        return not sameStaffOpen
+
     for _, kind, payload in wedges:
         if kind == 0:
             if ctx.activeWedgeState is None or ctx.activeWedgeState[0]:
@@ -191,8 +214,10 @@ def _emitWedgeAndDynGroup(
                     ctx.activeWedgeState[0] = False
             continue
         wt, isHid = payload  # type: ignore[misc]
-        if emitDyn is not None and not dynEmitted:
+        if _canEmitPendingDyn() and emitDyn is not None:
             _appendDynamicDirection(ctx.measureEl, emitDyn, staffNum=ctx.staffNum)
+            if ctx.dynState is not None:
+                ctx.dynState[0] = emitDyn
             dynEmitted = True
         if ctx.activeWedgeState is None or not ctx.activeWedgeState[0]:
             _appendWedgeDirection(
@@ -204,8 +229,10 @@ def _emitWedgeAndDynGroup(
             )
             if ctx.activeWedgeState is not None:
                 ctx.activeWedgeState[0] = True
-    if emitDyn is not None and not dynEmitted:
+    if _canEmitPendingDyn() and emitDyn is not None:
         _appendDynamicDirection(ctx.measureEl, emitDyn, staffNum=ctx.staffNum)
+        if ctx.dynState is not None:
+            ctx.dynState[0] = emitDyn
 
 
 def _emitEmptyVoiceMeasure(ctx: _MeasureEmitContext) -> None:
@@ -230,6 +257,7 @@ def _emitEmptyVoiceMeasure(ctx: _MeasureEmitContext) -> None:
                 _appendOctaveShiftDirection(ctx.measureEl, act, staffNum=ctx.staffNum, openOctaveByStaff=ctx.openOctaveByStaff, offsetDivs=cutDiv)
             ctx.usedODivs.add(cutDiv)
         _emitWedgeAndDynGroup(ctx, ctx.collectChronologicalWedgesUpTo(cutDiv, collectStarts=True), None, offsetDivs=cutDiv)
+    ctx.emitSpanInteriorDirections(0, ctx.measureDivs)
     _appendNoteElement(ctx.measureEl, None, ctx.measureDivs, "whole", 0, ctx.voice, fermata=ctx.fermataEnd, staffNum=ctx.staffNum, measureRest=True)
     ctx.emitInlineDirectionsUpTo(ctx.measureDivs + 1, curCursorDiv=ctx.measureDivs)
     _emitWedgeAndDynGroup(ctx, ctx.collectChronologicalWedgesUpTo(ctx.measureDivs + 1, collectStarts=True), None)
@@ -252,9 +280,8 @@ def _resolveLeadDynAndSlur(ctx: _MeasureEmitContext, chordGroup: list[_MeasureEv
     if lead[3]:
         return None, False, False
     emitDyn: str | None = None
-    if ctx.emitDynamics and ctx.dynState is not None and lead[5] in _VALID_DYNAMICS and ctx.dynState[0] != lead[5]:
+    if ctx.emitDynamics and ctx.dynState is not None and lead[5] in _VALID_DYNAMICS:
         emitDyn = lead[5]
-        ctx.dynState[0] = lead[5]
     if ctx.slurState is None:
         return emitDyn, False, False
     chordArt = resolveChordArticulation(chordGroup) if len(chordGroup) > 1 else str(lead[6])
@@ -415,6 +442,7 @@ def _emitVoiceMeasure(
         isFermTok = ctx.fermataEnd and (tokIdx == lastNoteTokIdx)
         ctx.emitTokenTempo(tokIdx, tokPosDiv, cDivs, isFerm=isFermTok, isRest=isRest)
         ctx.emitInlineDirectionsUpTo(tokPosDiv)
+        ctx.emitSpanInteriorDirections(tokPosDiv, tokPosDiv + cDivs)
         _emitWedgeAndDynGroup(ctx, wEvents, emitDyn)
         tMark = tupletMarks[tokIdx]
         tNorm = tupletNormTypes[tokIdx]

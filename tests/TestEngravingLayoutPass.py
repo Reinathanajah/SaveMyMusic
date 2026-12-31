@@ -242,3 +242,27 @@ def test_cp4a_l6_4lane_contract_onset_snapped_pedals_and_midbar_clef_beam_break(
     ]
     beams = computeMeasureBeams(toks, timeSigNum=4, timeSigDen=4, divisions=24)
     assert beams == [[], []], f"BeamableToken.breakBefore failed to break beam: {beams}"
+
+
+def test_silent_bars_do_not_trigger_printed_key_change_and_cello_3clef_planning() -> None:
+    """Silent measures must not count toward printed key runs; cello switches out of Bass when high register dominates."""
+    localKeys = {m: (0, "major") for m in range(1, 9)}
+    localKeys.update({m: (3, "major") for m in range(9, 21)})
+    activeOnlyTwo = set(range(1, 9)) | {9, 10}
+    printed = computePrintedKeyChanges(localKeys, totalMeasures=20, globalKey=(0, "major"), activeMeasures=activeOnlyTwo)
+    assert printed == {1: (0, "major")}
+
+    mixedCelloBuckets = {
+        ("cello", 1, 0): [(0, 24, 35), (24, 48, 72), (48, 72, 74), (72, 96, 76)],
+    }
+    assert planCelloBarClefs(mixedCelloBuckets, "cello", totalMeasures=1) == {0: ("G", "2")}
+
+    midCello = planMidMeasureClefs(
+        [(0, 24, 35), (24, 48, 69), (48, 72, 74), (72, 96, 76)],
+        startClef=("F", "4"),
+        measureDivs=96,
+        divisions=24,
+        nextBarClef=("G", "2"),
+        allowTenor=True,
+    )
+    assert midCello == {24: ("G", "2")}

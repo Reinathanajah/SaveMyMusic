@@ -156,3 +156,50 @@ def test_b5b_01d_physical_holdout_firewall_and_sha256_manifest_gate(tmp_path) ->
     with pytest.raises(ValueError, match="holdout|sha256|firewall"):
         verifyDatasetHoldoutFirewall(renamedLeak, holdoutHashes={secretSha})
 
+
+def test_cello_firewall_blocks_unnumbered_suites_and_split_leaks_with_zero_fp(tmp_path) -> None:
+    """Phase 1 firewall catches non-BWV Bach Cello Suite 1/5, MusicNet/URMP test IDs & cross-column manifest leaks."""
+    import json
+
+    mustBlock = (
+        "Bach - Cello Suite No. 1 in G Major.wav",
+        "J.S. Bach Suite No. 5 for Unaccompanied Cello.mid",
+        "Bach Violin Partita No. 2 Chaconne.wav",
+        "musicnet/cello/test/2298.wav",
+        "musicnet_solo/2298.wav",
+        "urmp/cello_stems/test/01_Jupiter.wav",
+        "urmp/01_Jupiter_vn_vc/AuSep_2_vc_01_Jupiter.wav",
+        "urmp/38_Jerusalem_vn_vn_va_vc_db/AuSep_4_vc_38_Jerusalem.wav",
+    )
+    for item in mustBlock:
+        assert isHeldOutPath(item), f"Cello holdout bypassed firewall: {item}"
+
+    mustAllow = (
+        "musicnet_solo_cello/2217.wav",
+        "musicnet_solo_cello/2297.wav",
+        "Bach - Cello Suite No. 3 in C Major.wav",
+        "Bach - Cello Suite No. 4 in Eb Major.wav",
+        "Bach - Keyboard Partita No. 2 in C Minor BWV 826.mid",
+        "urmp_cello_train/11_Maria_ob_vc/AuSep_2_vc_11_Maria.wav",
+        "urmp_cello_train/44_K515_vn_vn_va_va_vc/AuSep_5_vc_44_K515.wav",
+        "Vivaldi_Four_Seasons_Op_8.mid",
+    )
+    for item in mustAllow:
+        assert not isHeldOutPath(item), f"False positive blocked clean training track: {item}"
+
+    crossColLeak = tmp_path / "cross_col_leak.json"
+    crossColLeak.write_text(
+        json.dumps([{"audio_path": "track_01.wav", "composer": "Bach", "composition": "Cello Suite No. 1", "dataset": "custom", "split": "train"}]),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Holdout firewall violation"):
+        verifyDatasetHoldoutFirewall(crossColLeak)
+
+    splitColLeak = tmp_path / "split_col_leak.json"
+    splitColLeak.write_text(
+        json.dumps([{"audio_path": "clip.wav", "dataset": "musicnet", "split": "test", "id": "2298"}]),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Holdout firewall violation"):
+        verifyDatasetHoldoutFirewall(splitColLeak)
+

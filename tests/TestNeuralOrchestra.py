@@ -270,3 +270,31 @@ def test_yourmt3_cache_invalidates_on_ckpt_device_mtime_and_adapter(
 
     mBAdapter = no._loadYourmt3Model(device="cuda", ckptPath=ckptB, adapterPath=adapterFile)
     assert mBAdapter is not mBUpdated and len(loads) == 5
+
+
+def test_cello_scordatura_max_polyphony_and_orchestra_transpositions() -> None:
+    """solo_cello accepts scordatura B1 (35) & enforces maxPolyphony=4; full_orchestra sets written transpositions."""
+    from engine.Config import loadPreset
+
+    celloPreset = loadPreset("solo_cello")
+    celloSpec = celloPreset.byId("cello")
+    assert celloSpec.midiMin == 35 and celloSpec.midiMax == 84 and celloSpec.maxPolyphony == 4
+
+    rawSix = [
+        no.RawMT3Note(gmProgram=42, isDrum=False, midiPitch=35, onsetSec=0.2, offsetSec=1.0, velocity=100, confidence=0.95),
+        no.RawMT3Note(gmProgram=42, isDrum=False, midiPitch=42, onsetSec=0.2, offsetSec=1.0, velocity=96, confidence=0.92),
+        no.RawMT3Note(gmProgram=42, isDrum=False, midiPitch=50, onsetSec=0.2, offsetSec=1.0, velocity=92, confidence=0.90),
+        no.RawMT3Note(gmProgram=42, isDrum=False, midiPitch=59, onsetSec=0.2, offsetSec=1.0, velocity=88, confidence=0.88),
+        no.RawMT3Note(gmProgram=42, isDrum=False, midiPitch=71, onsetSec=0.2, offsetSec=0.5, velocity=50, confidence=0.40),
+        no.RawMT3Note(gmProgram=42, isDrum=False, midiPitch=76, onsetSec=0.2, offsetSec=0.4, velocity=45, confidence=0.35),
+    ]
+    routed = no.mapYourmt3ToOrchestraPreset(rawSix, celloPreset)
+    assert len(routed) == 4
+    assert {n.midiPitch for n in routed} == {35, 42, 50, 59}
+
+    orch = loadPreset("full_orchestra")
+    assert orch.byId("clarinet").transposeSemitones == -2
+    assert orch.byId("horn").transposeSemitones == -7
+    assert orch.byId("trumpet").transposeSemitones == -2
+    assert orch.byId("tuba").maxPolyphony == 1
+    assert orch.byId("cello").maxPolyphony == 4

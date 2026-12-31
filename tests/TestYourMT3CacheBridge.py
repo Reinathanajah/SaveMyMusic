@@ -95,10 +95,11 @@ class _MockYourMT3Model(nn.Module):
 
 
 class _MockRunner:
-    def __init__(self, model: _MockYourMT3Model, batchSize: int = 2) -> None:
+    def __init__(self, model: _MockYourMT3Model, batchSize: int = 2, adapterPath: Any = None) -> None:
         self.model = model
         self.device = torch.device("cpu")
         self.batchSize = batchSize
+        self.adapterPath = adapterPath
         self.decodeDirectCalls: list[tuple[list[np.ndarray], list[float]]] = []
 
     def preprocessWithStride(self, audio16k: np.ndarray, sr: int = 16000, hopFraction: float = 1.0, applyQuietGain: bool = True) -> tuple[torch.Tensor, list[float]]:
@@ -232,6 +233,26 @@ def test_fx150_3_solo_piano_stride_and_oob_channels() -> None:
         runner=runner, audio16k=np.zeros(16000, dtype=np.float32), sr=16000, preset=soloPiano, useFsm=False
     )
     assert resSoloPiano.hopFraction == 0.5
+    fullOrch = loadPreset("full_orchestra")
+    resOrch = transcribeYourmt3WithCache(
+        runner=runner, audio16k=np.zeros(16000, dtype=np.float32), sr=16000, preset=fullOrch, useFsm=False
+    )
+    assert resOrch.hopFraction == 0.5
+
+    # Adapted solo_cello narrows strictly to Channel 5 (GM 42) so foreign channels cannot inject ghost notes
+    soloCello = loadPreset("solo_cello")
+    runner.adapterPath = None
+    resBaseCello = transcribeYourmt3WithCache(
+        runner=runner, audio16k=np.zeros(16000, dtype=np.float32), sr=16000, preset=soloCello, useFsm=False
+    )
+    assert 12 not in resBaseCello.activeChannels and 5 in resBaseCello.activeChannels and len(resBaseCello.activeChannels) == 6
+
+    runner.adapterPath = "solo_cello_lora.safetensors"  # type: ignore[assignment]
+    resAdaptedCello = transcribeYourmt3WithCache(
+        runner=runner, audio16k=np.zeros(16000, dtype=np.float32), sr=16000, preset=soloCello, useFsm=False
+    )
+    assert resAdaptedCello.activeChannels == [5]
+    runner.adapterPath = None
 
     with pytest.raises(ValueError):
         _sliceActiveEncRawLatents(torch.zeros((1, 110, 26, 128)), activeChannels=[], groupSize=2)

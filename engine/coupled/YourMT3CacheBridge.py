@@ -211,13 +211,25 @@ def transcribeYourmt3WithCache(
     model = runner.model
     numCh = int(model.task_manager.num_decoding_channels)
     if soloOverlapStride is not None:
-        useSoloStride = bool(soloOverlapStride)
+        useOverlapStride = bool(soloOverlapStride)
     elif preset is not None:
-        useSoloStride = _isSoloPreset(preset)
+        useOverlapStride = True
     else:
-        useSoloStride = False
-    hopFraction = 0.5 if useSoloStride else 1.0
-    activeChannels = list(activeChannelsOverride) if activeChannelsOverride is not None else selectActiveChannelsForPreset(preset, numChannels=numCh)
+        useOverlapStride = False
+    hopFraction = 0.5 if useOverlapStride else 1.0
+    isAdaptedSoloString = (
+        runner.adapterPath is not None
+        and preset is not None
+        and _isSoloPreset(preset)
+        and len(preset.instruments) == 1
+        and preset.instruments[0].family == "strings"
+    )
+    if activeChannelsOverride is not None:
+        activeChannels = list(activeChannelsOverride)
+    elif isAdaptedSoloString:
+        activeChannels = [5]
+    else:
+        activeChannels = selectActiveChannelsForPreset(preset, numChannels=numCh)
     arr = np.asarray(audio16k)
     if arr.ndim == 1:
         nSamples = int(arr.shape[0])
@@ -231,7 +243,20 @@ def transcribeYourmt3WithCache(
     if nSamples == 0:
         return YourMT3DecodeResult([], Counter(), activeChannels, [], hopFraction)
 
-    slotConstraints = buildPresetSlotConstraints(preset, model.task_manager, activeChannels, customSlots=customSlots)
+    if customSlots is None and isAdaptedSoloString and activeChannelsOverride is None and preset is not None:
+        soloInst = preset.instruments[0]
+        gm0 = max(0, min(127, int(soloInst.midiProgram) - 1))
+        slotConstraints = [
+            SlotConstraint(
+                channelId=5,
+                allowedPrograms=frozenset({gm0}),
+                pitchMin=max(0, min(127, int(soloInst.midiMin))),
+                pitchMax=max(0, min(127, int(soloInst.midiMax))),
+                allowDrum=False,
+            )
+        ]
+    else:
+        slotConstraints = buildPresetSlotConstraints(preset, model.task_manager, activeChannels, customSlots=customSlots)
     slotChannelIds = [int(sc.channelId) for sc in slotConstraints]
     feats, startSecs = runner.preprocessWithStride(audio16k, sr=sr, hopFraction=hopFraction, applyQuietGain=(not preNormalized))
     audioEndSec = float(nSamples) / float(sr)

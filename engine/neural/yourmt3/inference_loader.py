@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import math
 import sys
 import threading
 from collections.abc import Iterator
@@ -69,6 +70,7 @@ def _apply_adapter_weights(model: YourMT3, adapter_path: str | Path) -> None:
         raise ValueError(f"YourMT3 adapter is empty or invalid: {path}")
     params = dict(model.named_parameters())
     loraBases: dict[str, dict[str, Any]] = {}
+    directKeys: dict[str, torch.Tensor] = {}
     for k, v in raw.items():
         if isinstance(v, torch.Tensor) and v.is_floating_point() and not bool(torch.isfinite(v).all().item()):
             raise ValueError(f"Adapter tensor '{k}' contains non-finite values")
@@ -79,20 +81,36 @@ def _apply_adapter_weights(model: YourMT3, adapter_path: str | Path) -> None:
         else:
             if k not in params:
                 raise KeyError(f"Unknown YourMT3 adapter weight key: {k}")
-            with torch.no_grad():
-                params[k].add_(v.to(device=params[k].device, dtype=params[k].dtype))
+            if not isinstance(v, torch.Tensor) or tuple(v.shape) != tuple(params[k].shape):
+                raise ValueError(f"Direct adapter delta shape mismatch for '{k}': {getattr(v, 'shape', type(v))} vs {tuple(params[k].shape)}")
+            directKeys[k] = v
+    loraTargetKeys: set[str] = set()
     for base, parts in loraBases.items():
         if "A" not in parts or "B" not in parts:
             raise ValueError(f"Incomplete LoRA pair for '{base}'")
         wKey = f"{base}.weight" if f"{base}.weight" in params else base
         if wKey not in params:
             raise KeyError(f"Unknown YourMT3 LoRA target key: {wKey}")
+        if wKey in directKeys:
+            raise ValueError(f"Conflicting LoRA and direct delta for '{wKey}' in {path}")
         aT = parts["A"].float()
         bT = parts["B"].float()
-        rank = max(1, int(aT.shape[0]))
-        alpha = float(parts["alpha"].item() if isinstance(parts.get("alpha"), torch.Tensor) else parts.get("alpha", rank))
+        if aT.ndim != 2 or bT.ndim != 2 or int(aT.shape[0]) <= 0 or int(bT.shape[1]) != int(aT.shape[0]):
+            raise ValueError(f"Invalid LoRA dims for '{base}': A={tuple(aT.shape)}, B={tuple(bT.shape)}")
+        rank = int(aT.shape[0])
+        alphaRaw = parts.get("alpha", rank)
+        alpha = float(alphaRaw.item() if isinstance(alphaRaw, torch.Tensor) else alphaRaw)
+        if not math.isfinite(alpha) or alpha < 0.0:
+            raise ValueError(f"Invalid LoRA alpha={alpha} for '{base}'")
+        delta = bT @ aT * (alpha / float(rank))
+        if tuple(delta.shape) != tuple(params[wKey].shape):
+            raise ValueError(f"LoRA merged shape mismatch for '{wKey}': {tuple(delta.shape)} vs {tuple(params[wKey].shape)}")
+        loraTargetKeys.add(wKey)
         with torch.no_grad():
-            params[wKey].add_((bT @ aT * (alpha / float(rank))).to(device=params[wKey].device, dtype=params[wKey].dtype))
+            params[wKey].add_(delta.to(device=params[wKey].device, dtype=params[wKey].dtype))
+    for k, v in directKeys.items():
+        with torch.no_grad():
+            params[k].add_(v.to(device=params[k].device, dtype=params[k].dtype))
 
 
 def _init_output_vocab(model: YourMT3, write_output_vocab: object) -> None:

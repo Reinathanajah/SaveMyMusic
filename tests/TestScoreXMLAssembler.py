@@ -312,3 +312,63 @@ def test_grand_staff_preserves_hidden_hairpin_print_object_and_dynamic_layout() 
     assert wedges[1].attrib.get("type") == "stop" and wedges[1].attrib.get("print-object") == "no"
     assert wedges[2].attrib.get("type") == "diminuendo" and "print-object" not in wedges[2].attrib
     assert wedges[3].attrib.get("type") == "stop" and "print-object" not in wedges[3].attrib
+
+
+def test_percussion_timpani_suppresses_key_signature_and_midpiece_modulations() -> None:
+    """Percussion parts (e.g. Timpani) emit fifths=0 and suppress mid-piece key changes."""
+    ensPreset = InstrumentationPreset(
+        name="timp_vln",
+        description="Violin + Timpani",
+        instruments=[
+            _inst("violin", "Violin", family="strings", midiProgram=41),
+            _inst("timpani", "Timpani", family="percussion", midiProgram=48, clefSign="F", clefLine=4),
+        ],
+    )
+    g = CandidateNoteGraph(
+        presetName="timp_vln",
+        durationSec=4.0,
+        tempoBpm=120.0,
+        keyFifths=4,
+        keyMode="major",
+        barLocalKeys={1: (4, "major"), 2: (6, "major")},
+        notes=[
+            NoteEvent(instrumentId="violin", midiPitch=64, onsetSec=0.0, offsetSec=1.0),
+            NoteEvent(instrumentId="violin", midiPitch=66, onsetSec=2.0, offsetSec=3.0),
+            NoteEvent(instrumentId="timpani", midiPitch=40, onsetSec=0.0, offsetSec=1.0),
+        ],
+    )
+    smaps = _prepareScoreMaps(g, ensPreset, divisions=24, cfg=ExportConfig())
+    sc = ET.Element("score-partwise", version="4.0")
+    _writeMultipartEnsemble(sc, ET.SubElement(sc, "part-list"), g, ensPreset, smaps)
+    pVln = sc.find("part[@id='P1']")
+    pTimp = sc.find("part[@id='P2']")
+    assert pVln is not None and pTimp is not None
+    assert pVln.findtext("./measure[@number='1']/attributes/key/fifths") == "4"
+    assert pVln.findtext("./measure[@number='2']/attributes/key/fifths") == "6"
+    assert pTimp.findtext("./measure[@number='1']/attributes/key/fifths") == "0"
+    assert pTimp.find("./measure[@number='2']/attributes/key") is None
+
+
+def test_solo_cello_bar1_respects_planned_treble_clef_and_returns_to_bass() -> None:
+    """High-register cello Bar 1 starts in Treble clef (not hardcoded Bass) and switches back to Bass in Bar 2."""
+    celloPreset = loadPreset("solo_cello")
+    g = CandidateNoteGraph(
+        presetName="solo_cello",
+        durationSec=4.0,
+        tempoBpm=120.0,
+        notes=[
+            NoteEvent(instrumentId="cello", midiPitch=72, onsetSec=0.0, offsetSec=0.5),
+            NoteEvent(instrumentId="cello", midiPitch=74, onsetSec=0.5, offsetSec=1.0),
+            NoteEvent(instrumentId="cello", midiPitch=76, onsetSec=1.0, offsetSec=1.5),
+            NoteEvent(instrumentId="cello", midiPitch=79, onsetSec=1.5, offsetSec=2.0),
+            NoteEvent(instrumentId="cello", midiPitch=36, onsetSec=2.0, offsetSec=3.0),
+            NoteEvent(instrumentId="cello", midiPitch=43, onsetSec=3.0, offsetSec=4.0),
+        ],
+    )
+    smaps = _prepareScoreMaps(g, celloPreset, divisions=24, cfg=ExportConfig())
+    sc = ET.Element("score-partwise", version="4.0")
+    _writeMultipartEnsemble(sc, ET.SubElement(sc, "part-list"), g, celloPreset, smaps)
+    m1Clef = sc.find("./part[@id='P1']/measure[@number='1']/attributes/clef")
+    m2Clef = sc.find("./part[@id='P1']/measure[@number='2']/attributes/clef")
+    assert m1Clef is not None and m1Clef.findtext("sign") == "G" and m1Clef.findtext("line") == "2"
+    assert m2Clef is not None and m2Clef.findtext("sign") == "F" and m2Clef.findtext("line") == "4"

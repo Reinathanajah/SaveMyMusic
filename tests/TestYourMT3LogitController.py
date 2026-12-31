@@ -205,6 +205,13 @@ def test_fx151_3_solo_piano_no_dead_ch12_slot_validation_and_program_filter() ->
     # 6. Exact 35 trained programs exported
     assert len(TRAINED_MT3_FULL_PLUS_PROGRAMS) == 35 and 101 not in TRAINED_MT3_FULL_PLUS_PROGRAMS
 
+    # 7. solo_cello must never allocate dead channel 12 or enable allowDrum
+    soloCello = loadPreset("solo_cello")
+    celloChs = selectActiveChannelsForPreset(soloCello, numChannels=13)
+    assert 12 not in celloChs and 5 in celloChs
+    celloSlots = buildPresetSlotConstraints(soloCello, tm, activeChannels=celloChs)
+    assert all(not s.allowDrum for s in celloSlots)
+
 
 def test_rf2b4_20_21_where_mask_blocks_inf_nan_fp16_and_breaks_prog_vel_2cycles() -> None:
     """[RF2B4-20|21] torch.where blocks +inf/NaN/fp16 +40000 bypass; updateState processes full prefix & breaks 2-cycles."""

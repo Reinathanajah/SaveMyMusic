@@ -13,7 +13,8 @@
       "clef_line": 2,
       "midi_min": 60,
       "midi_max": 96,
-      "transpose_semitones": 0
+      "transpose_semitones": 0,
+      "max_polyphony": 2
     },
     {
       "id": "oboe",
@@ -26,7 +27,8 @@
       "clef_line": 2,
       "midi_min": 58,
       "midi_max": 88,
-      "transpose_semitones": 0
+      "transpose_semitones": 0,
+      "max_polyphony": 2
     },
     {
       "id": "clarinet",
@@ -39,7 +41,8 @@
       "clef_line": 2,
       "midi_min": 50,
       "midi_max": 86,
-      "transpose_semitones": 0
+      "transpose_semitones": -2,
+      "max_polyphony": 2
     },
     {
       "id": "bassoon",
@@ -52,7 +55,8 @@
       "clef_line": 4,
       "midi_min": 34,
       "midi_max": 72,
-      "transpose_semitones": 0
+      "transpose_semitones": 0,
+      "max_polyphony": 2
     },
     {
       "id": "horn",
@@ -65,7 +69,8 @@
       "clef_line": 2,
       "midi_min": 41,
       "midi_max": 77,
-      "transpose_semitones": 0
+      "transpose_semitones": -7,
+      "max_polyphony": 4
     },
     {
       "id": "trumpet",
@@ -78,7 +83,8 @@
       "clef_line": 2,
       "midi_min": 52,
       "midi_max": 82,
-      "transpose_semitones": 0
+      "transpose_semitones": -2,
+      "max_polyphony": 2
     },
     {
       "id": "trombone",
@@ -91,7 +97,8 @@
       "clef_line": 4,
       "midi_min": 40,
       "midi_max": 72,
-      "transpose_semitones": 0
+      "transpose_semitones": 0,
+      "max_polyphony": 3
     },
     {
       "id": "tuba",
@@ -104,7 +111,8 @@
       "clef_line": 4,
       "midi_min": 28,
       "midi_max": 58,
-      "transpose_semitones": 0
+      "transpose_semitones": 0,
+      "max_polyphony": 1
     },
     {
       "id": "timpani",
@@ -117,7 +125,8 @@
       "clef_line": 4,
       "midi_min": 38,
       "midi_max": 57,
-      "transpose_semitones": 0
+      "transpose_semitones": 0,
+      "max_polyphony": 2
     },
     {
       "id": "violin",
@@ -130,7 +139,8 @@
       "clef_line": 2,
       "midi_min": 55,
       "midi_max": 93,
-      "transpose_semitones": 0
+      "transpose_semitones": 0,
+      "max_polyphony": 4
     },
     {
       "id": "viola",
@@ -143,7 +153,8 @@
       "clef_line": 3,
       "midi_min": 48,
       "midi_max": 81,
-      "transpose_semitones": 0
+      "transpose_semitones": 0,
+      "max_polyphony": 4
     },
     {
       "id": "cello",
@@ -154,9 +165,10 @@
       "midi_program": 43,
       "clef_sign": "F",
       "clef_line": 4,
-      "midi_min": 36,
-      "midi_max": 72,
-      "transpose_semitones": 0
+      "midi_min": 35,
+      "midi_max": 84,
+      "transpose_semitones": 0,
+      "max_polyphony": 4
     },
     {
       "id": "contrabass",
@@ -169,7 +181,8 @@
       "clef_line": 4,
       "midi_min": 28,
       "midi_max": 58,
-      "transpose_semitones": 0
+      "transpose_semitones": 0,
+      "max_polyphony": 2
     }
   ]
 }

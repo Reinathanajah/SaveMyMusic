@@ -19,6 +19,7 @@ from engine.spectral.TranskunAdapter import (
     inferDownConvSkipSpec,
 )
 from scripts.TrainTranskunAdapter import (
+    _applyQuietContrastEnvelope,
     augmentPianoAudioAndNotes,
     computeAdapterBatchLoss,
     isTranskunHoldoutPath,
@@ -155,6 +156,105 @@ def test_t5a_03_bf16_backbone_fp32_semicrf_pedalmask_and_augmentation() -> None:
     assert isTranskunHoldoutPath("Wolfgang Amadeus Mozart Sonata in A Major, K. 331") is True
     assert isTranskunHoldoutPath("Chopin/Ballades/1/xml_score.musicxml") is True
     assert isTranskunHoldoutPath("maestro/2018/MIDI-Unprocessed_Recital1_MID--AUDIO_01.wav") is False
+
+
+def test_t5a_quiet_contrast_envelope_attenuates_subwindow_and_scales_pitched_velocity() -> None:
+    """Within-clip quiet contrast leaves loud span intact, cuts quiet sub-window RMS, and preserves pedal velocity."""
+    sr = 16000
+    t = np.arange(sr * 4, dtype=np.float32) / float(sr)
+    tone = 0.5 * np.sin(2.0 * np.pi * 440.0 * t).astype(np.float32)
+    notes = [
+        Note(0.25, 0.75, 60, 100, True, True),
+        Note(1.25, 1.75, 64, 100, True, True),
+        Note(2.25, 2.75, 67, 100, True, True),
+        Note(3.25, 3.75, 72, 100, True, True),
+        Note(0.10, 3.90, -64, 100, True, True),
+    ]
+    out = _applyQuietContrastEnvelope(tone.copy(), notes, sr, np.random.default_rng(7))
+    assert out.shape == tone.shape and out.dtype == np.float32 and bool(np.all(np.isfinite(out)))
+    winRms = [float(np.sqrt(np.mean(out[k * sr : (k + 1) * sr] ** 2))) for k in range(4)]
+    assert max(winRms) / max(1e-9, min(winRms)) >= 3.5
+    assert any(n.velocity < 100 for n in notes if n.pitch >= 0)
+    assert any(n.velocity == 100 for n in notes if n.pitch >= 0)
+    assert next(n.velocity for n in notes if n.pitch == -64) == 100
+
+
+def test_t5a_quota_early_stop_persists_resume_checkpoint_and_reloads(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Quota early stop saves resume checkpoint between saveEvery ticks and resumes cleanly via weights_only=True."""
+    import soundfile as sf
+    import scripts.TrainTranskunAdapter as trMod
+    from engine.neural.transkun.Data import writeMidi
+
+    sr = 44100
+    synthDir = tmp_path / "synth"
+    synthDir.mkdir()
+    clip, notes = synthesizeSmokeClip(1.5, sr, [(0.15, 0.55, 60, 84), (0.55, 1.05, 67, 88)], withPedal=False)
+    wavPath = synthDir / "clip01.wav"
+    sf.write(str(wavPath), clip, sr, subtype="PCM_16")
+    writeMidi(notes).write(str(synthDir / "clip01.mid"))
+
+    stopFile = tmp_path / "stop.flag"
+    resumePath = tmp_path / "resume.pt"
+    outPath = tmp_path / "adapter.safetensors"
+    ledgerPath = tmp_path / "ledger.json"
+
+    origStep = torch.optim.AdamW.step
+    callCount = {"n": 0}
+
+    def _stepAndTriggerStop(self, closure=None):
+        res = origStep(self, closure)
+        callCount["n"] += 1
+        if callCount["n"] == 1:
+            stopFile.write_text("stop", encoding="utf-8")
+        return res
+
+    monkeypatch.setattr(trMod, "_loadTranskunModel", lambda device="cpu": (_makeMiniTranskun(nLayers=6), sr))
+    monkeypatch.setattr(torch.optim.AdamW, "step", _stepAndTriggerStop)
+
+    args1 = trMod.buildArgParser().parse_args([
+        "--synthetic-dir", str(synthDir),
+        "--output", str(outPath),
+        "--resume-checkpoint", str(resumePath),
+        "--quota-ledger", str(ledgerPath),
+        "--stop-file", str(stopFile),
+        "--device", "cpu",
+        "--no-bf16",
+        "--steps", "3",
+        "--batch-size", "1",
+        "--clip-sec", "1.2",
+        "--save-every", "50",
+        "--val-every", "50",
+        "--kl-weight", "0.0",
+        "--no-unassign",
+    ])
+    rep1 = trMod.runFullTraining(args1)
+    assert rep1["status"] == "early_stop:stop_file"
+    assert resumePath.is_file()
+    savedCkpt = torch.load(str(resumePath), map_location="cpu", weights_only=True)
+    assert savedCkpt["step"] == 1
+
+    stopFile.unlink()
+    monkeypatch.setattr(torch.optim.AdamW, "step", origStep)
+    args2 = trMod.buildArgParser().parse_args([
+        "--synthetic-dir", str(synthDir),
+        "--output", str(outPath),
+        "--resume-checkpoint", str(resumePath),
+        "--quota-ledger", str(ledgerPath),
+        "--device", "cpu",
+        "--no-bf16",
+        "--steps", "2",
+        "--batch-size", "1",
+        "--clip-sec", "1.2",
+        "--save-every", "50",
+        "--val-every", "50",
+        "--kl-weight", "0.0",
+        "--no-unassign",
+    ])
+    rep2 = trMod.runFullTraining(args2)
+    assert rep2["status"] == "ok"
+    assert outPath.is_file()
 
 
 @pytest.mark.live_weights

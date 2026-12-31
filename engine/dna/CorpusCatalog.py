@@ -52,7 +52,23 @@ _EXTRA_HOLDOUT_REGEXES: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?<![a-z0-9])grieg(?:\s+[a-z0-9]+){0,4}\s+op(?:us)?\s+46(?:\s+no)?\s+(?:4|iv)(?![a-z0-9])"),
     re.compile(r"(?<![a-z0-9])bach\s+10(?![0-9])"),
     re.compile(r"(?<![a-z0-9])strauss(?:\s+[a-z0-9]+){0,4}\s+op(?:us)?\s+20(?![0-9])"),
-    re.compile(r"(?<![a-z0-9])(?:urmp|music\s*net|maestro)(?:\s+v\s*3)?\s+test(?![a-z])"),
+    re.compile(r"(?<![a-z0-9])(?:urmp|music\s*net|maestro)(?:\s+[a-z0-9]+){0,6}\s+test(?![a-z])"),
+    re.compile(
+        r"(?<![a-z0-9])music\s*net(?:\s+[a-z0-9]+){0,4}\s+"
+        r"(?:1759|1819|2106|2191|2298|2303|2382|2416|2556|2628)(?![0-9])"
+    ),
+    re.compile(
+        r"(?<![a-z0-9])urmp(?:\s+[a-z0-9]+){0,4}\s+"
+        r"(?:01\s+jupiter|02\s+sonata|12\s+spring|13\s+hark|24\s+pirates|25\s+pirates|31\s+elves|38\s+jerusalem|39\s+jerusalem)(?![a-z0-9])"
+    ),
+    re.compile(
+        r"(?<![a-z0-9])bach(?:\s+[a-z0-9]+){0,4}\s+"
+        r"(?:cello\s+suites?(?:\s+no)?\s+(?:1|5|i|v)|suites?(?:\s+no)?\s+(?:1|5|i|v)(?:\s+[a-z0-9]+){0,5}\s+cello)(?![a-z0-9])"
+    ),
+    re.compile(
+        r"(?<![a-z0-9])bach(?:\s+[a-z0-9]+){0,5}\s+"
+        r"(?:violin\s+partitas?(?:\s+no)?\s+(?:2|ii)|partitas?(?:\s+no)?\s+(?:2|ii)(?:\s+[a-z0-9]+){0,4}\s+(?:violin|chaconne))(?![a-z0-9])"
+    ),
     re.compile(r"(?<![a-z0-9])beethoven(?:\s+[a-z0-9]+){0,6}\s+14\s+3(?![0-9])"),
     re.compile(r"(?<![a-z0-9])(?:beethoven(?:\s+[a-z0-9]+){0,4}\s+)?op(?:us)?\s+27(?:\s+no)?\s+2(?![0-9])"),
     re.compile(r"(?<![a-z0-9])chopin(?:\s+[a-z0-9]+){0,4}\s+(?:ballades?\s+(?:no\s+)?1|op(?:us)?\s+23)(?![0-9])"),
@@ -117,12 +133,32 @@ def verifyDatasetHoldoutFirewall(
                 if p.is_file():
                     blocked.add(_sha256File(p))
 
+    manifestKeys = (
+        "work_key", "workKey", "piece_id", "pieceId", "id",
+        "path", "audio_path", "midi_path", "midiPath", "label_path", "labelPath", "score_path",
+        "title", "canonical_title", "composition", "composer", "canonical_composer", "work",
+        "catalog_name", "dataset", "split", "url",
+    )
     leaks: list[str] = []
     for idx, rec in enumerate(records):
-        for kf in ("work_key", "workKey", "piece_id", "pieceId", "path", "audio_path", "score_path"):
+        for kf in manifestKeys:
             val = rec.get(kf)
             if val and isHeldOutPath(str(val)):
                 leaks.append(f"row[{idx}].{kf}={val!r}")
+        compText = " ".join(
+            str(rec.get(k) or "").strip()
+            for k in ("composer", "canonical_composer", "composition", "title", "canonical_title", "work", "catalog_name")
+            if str(rec.get(k) or "").strip()
+        )
+        if compText and isHeldOutPath(compText):
+            leaks.append(f"row[{idx}].work_meta={compText!r}")
+        splitText = " ".join(
+            str(rec.get(k) or "").strip()
+            for k in ("dataset", "split", "piece_id", "pieceId", "id")
+            if str(rec.get(k) or "").strip()
+        )
+        if splitText and isHeldOutPath(splitText):
+            leaks.append(f"row[{idx}].split_meta={splitText!r}")
         for hf in ("audio_sha256", "audioSha256", "sha256"):
             hv = str(rec.get(hf) or "").strip().lower()
             if hv and hv in blocked:

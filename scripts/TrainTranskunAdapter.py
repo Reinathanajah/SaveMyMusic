@@ -138,6 +138,40 @@ def _applyAdditiveNoise(y: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     return (y + noise).astype(np.float32)
 
 
+def _applyQuietContrastEnvelope(
+    y: np.ndarray,
+    augNotes: list[Note],
+    sampleRate: int,
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """Attenuate a contiguous sub-window (`-12..-26 dB`) so `framesNorm` trains on `ppp`-beside-`fff` contrast."""
+    nSamp = int(y.size)
+    if nSamp < sampleRate or sampleRate <= 0:
+        return y
+    winLen = max(sampleRate // 2, int(round(float(rng.uniform(0.30, 0.55)) * nSamp)))
+    winLen = min(winLen, nSamp)
+    maxStart = max(0, nSamp - winLen)
+    i0 = int(rng.integers(0, maxStart + 1)) if maxStart > 0 else 0
+    i1 = i0 + winLen
+    attenDb = float(rng.uniform(12.0, 26.0))
+    gain = float(10.0 ** (-attenDb / 20.0))
+    env = np.ones(nSamp, dtype=np.float32)
+    fade = min(winLen // 4, max(1, int(round(0.050 * sampleRate))))
+    env[i0:i1] = gain
+    if fade > 1:
+        ramp = 0.5 * (1.0 + np.cos(np.linspace(0.0, math.pi, fade, dtype=np.float32)))
+        env[i0 : i0 + fade] = gain + (1.0 - gain) * ramp
+        env[i1 - fade : i1] = gain + (1.0 - gain) * ramp[::-1]
+    for n in augNotes:
+        if int(n.pitch) < 0:
+            continue
+        idx = max(0, min(nSamp - 1, int(round(float(n.start) * sampleRate))))
+        localGain = float(env[idx])
+        if localGain < 0.75:
+            n.velocity = max(8, min(127, int(round(float(n.velocity) * (localGain ** 0.35)))))
+    return (y * env).astype(np.float32)
+
+
 def augmentPianoAudioAndNotes(
     audio: np.ndarray,
     notes: list[Note],
@@ -149,6 +183,7 @@ def augmentPianoAudioAndNotes(
     enableEq: bool = True,
     enableNoise: bool = True,
     enableCodecAug: bool = False,
+    enableQuietContrast: bool = True,
 ) -> tuple[np.ndarray, list[Note]]:
     """Pure `soxr` + `scipy` + `HallReverb` augmentation keeping note timestamps aligned under pitch resampling."""
     y = np.asarray(audio, dtype=np.float32).copy()
@@ -175,6 +210,8 @@ def augmentPianoAudioAndNotes(
         if preDelaySamp < rev.size:
             shifted[preDelaySamp:] = rev[:-preDelaySamp]
         y = ((1.0 - wet) * y.astype(np.float64) + wet * shifted).astype(np.float32)
+    if enableQuietContrast and rng.random() < 0.30:
+        y = _applyQuietContrastEnvelope(y, augNotes, sampleRate, rng)
     if enableNoise and rng.random() < 0.75:
         y = _applyAdditiveNoise(y, rng)
     if enableCodecAug and rng.random() < 0.25:
@@ -977,11 +1014,22 @@ def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:
             startStep = int(ckpt.get("step", 0)) + 1
             bestValLoss = float(ckpt.get("bestValLoss", float("inf")))
             bestSaved = bool(bestPath.is_file())
+        lastCompletedStep = startStep - 1
         for step in range(startStep, args.steps + 1):
             reason = _checkQuotaOrStop(tStart, maxWallSec, stopFile, maxUnits, burnRate)
             if reason is not None:
                 status = f"early_stop:{reason}"
                 print(f"[T5-QUOTA] Early stop triggered ({reason}) at step {step}/{args.steps}", flush=True)
+                if resumeCkpt and lastCompletedStep >= startStep and (lastCompletedStep % saveEvery != 0):
+                    _atomicSaveTorchCheckpoint(
+                        {
+                            "step": lastCompletedStep,
+                            "adapter": extractTranskunAdapterStateDict(model),
+                            "opt": opt.state_dict(),
+                            "bestValLoss": bestValLoss,
+                        },
+                        Path(resumeCkpt),
+                    )
                 break
             stepLr = _computeStepLr(step, args.steps, warmupSteps, float(args.lr))
             for pg in opt.param_groups:
@@ -1015,6 +1063,7 @@ def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:
                     raise RuntimeError(f"Aborted T5 training due to runaway non-finite gradients: consec={consecNan}, total={skippedNan}")
                 continue
             opt.step()
+            lastCompletedStep = step
             consecNan = 0
             val = float(loss.detach().item())
             history.append(val)

@@ -14,7 +14,7 @@ _DYN_LEVELS: tuple[str, ...] = DYNAMICS_ORDER_8
 _MAX_RANK: int = len(_DYN_LEVELS) - 1
 _DEFAULT_RANK: int = _DYN_LEVELS.index("mf")
 _ACTIVE_RMS_FLOOR: float = 5e-4  # ~-66 dBFS (above -86 dBFS noise floor)
-_ABSOLUTE_REF_FLOOR_DB: float = -14.0  # Hybrid anchor preventing quiet lullabies inflating to ff/fff
+_ABSOLUTE_REF_FLOOR_DB: float = -18.5  # Concert-headroom anchor: recovers acoustic/MS4 solo renders while keeping -28 dBFS lullabies <= mf
 
 
 def _roundHalfUp(val: float) -> int:

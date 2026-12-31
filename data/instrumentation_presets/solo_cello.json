@@ -1,6 +1,6 @@
 {
   "name": "solo_cello",
-  "description": "Solo Violoncello preset (C2-E5) with dynamic Bass/Tenor/Treble clef engraving support.",
+  "description": "Solo Violoncello preset (B1-C6, scordatura-safe) with dynamic Bass/Tenor/Treble clef engraving support.",
   "instruments": [
     {
       "id": "cello",
@@ -11,9 +11,10 @@
       "midi_program": 43,
       "clef_sign": "F",
       "clef_line": 4,
-      "midi_min": 36,
-      "midi_max": 76,
-      "transpose_semitones": 0
+      "midi_min": 35,
+      "midi_max": 84,
+      "transpose_semitones": 0,
+      "max_polyphony": 4
     }
   ]
 }

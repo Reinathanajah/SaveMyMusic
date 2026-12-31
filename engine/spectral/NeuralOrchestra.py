@@ -142,6 +142,10 @@ def _hasIntervalOverlap(spans: list[tuple[float, float]], onsetSec: float, offse
     return any(onsetSec < off - 0.002 and offsetSec > on + 0.002 for on, off in spans)
 
 
+def _countConcurrentSpans(spans: list[tuple[float, float]], onsetSec: float, offsetSec: float) -> int:
+    return sum(1 for on, off in spans if onsetSec < off - 0.002 and offsetSec > on + 0.002)
+
+
 def _matchExactGmSpecs(
     gmProgram: int,
     pitch: int,
@@ -150,11 +154,13 @@ def _matchExactGmSpecs(
     usedPitchInst: dict[tuple[str, int], list[tuple[float, float]]] | None,
     onsetSec: float,
     offsetSec: float,
+    fullIds: set[str] | None = None,
 ) -> InstrumentSpec | None:
     cands = gmExactMap.get(gmProgram)
     if not cands:
         return None
-    playable = [s for s in cands if s.id in specById and s.midiMin <= pitch <= s.midiMax]
+    blocked = fullIds or set()
+    playable = [s for s in cands if s.id in specById and s.id not in blocked and s.midiMin <= pitch <= s.midiMax]
     if not playable:
         return None
     if len(playable) == 1:
@@ -184,8 +190,10 @@ def _registerStratifiedChoice(
     usedPitchInst: dict[tuple[str, int], list[tuple[float, float]]],
     onsetSec: float = 0.0,
     offsetSec: float = 0.05,
+    fullIds: set[str] | None = None,
 ) -> InstrumentSpec | None:
-    inRange = [s for s in specsLowToHigh if s.midiMin <= midiPitch <= s.midiMax]
+    blocked = fullIds or set()
+    inRange = [s for s in specsLowToHigh if s.id not in blocked and s.midiMin <= midiPitch <= s.midiMax]
     if not inRange:
         return None
     busyPitch = {
@@ -221,28 +229,51 @@ def _assignFamilyClusterToSpecs(
     specById = {s.id: s for s in specsLowToHigh}
     out: list[tuple[RawMT3Note, InstrumentSpec]] = []
     usedPitchInst: dict[tuple[str, int], list[tuple[float, float]]] = {}
-    ordered = sorted(
-        cluster,
-        key=lambda x: (
-            -x.midiPitch,
-            -(x.confidence if x.confidence is not None else confidenceFromLogProb(x.tokenLogProb)),
-            -(x.offsetSec - x.onsetSec),
-            -x.velocity,
-            x.onsetSec,
-        ),
-    )
+    activeByInst: dict[str, list[tuple[float, float]]] = {}
+    singleCapped = len(specsLowToHigh) == 1 and specsLowToHigh[0].maxPolyphony is not None
+    if singleCapped:
+        ordered = sorted(
+            cluster,
+            key=lambda x: (
+                -(x.confidence if x.confidence is not None else confidenceFromLogProb(x.tokenLogProb)),
+                -(x.offsetSec - x.onsetSec),
+                -x.velocity,
+                -x.midiPitch,
+                x.onsetSec,
+            ),
+        )
+    else:
+        ordered = sorted(
+            cluster,
+            key=lambda x: (
+                -x.midiPitch,
+                -(x.confidence if x.confidence is not None else confidenceFromLogProb(x.tokenLogProb)),
+                -(x.offsetSec - x.onsetSec),
+                -x.velocity,
+                x.onsetSec,
+            ),
+        )
     for rn in ordered:
+        fullIds = {
+            s.id
+            for s in specsLowToHigh
+            if s.maxPolyphony is not None
+            and _countConcurrentSpans(activeByInst.get(s.id, []), rn.onsetSec, rn.offsetSec) >= s.maxPolyphony
+        }
         chosen = _matchExactGmSpecs(
-            rn.gmProgram, rn.midiPitch, specById, gmExactMap, usedPitchInst, rn.onsetSec, rn.offsetSec
+            rn.gmProgram, rn.midiPitch, specById, gmExactMap, usedPitchInst, rn.onsetSec, rn.offsetSec, fullIds=fullIds
         )
         if chosen is None:
-            chosen = _registerStratifiedChoice(rn.midiPitch, specsLowToHigh, usedPitchInst, rn.onsetSec, rn.offsetSec)
+            chosen = _registerStratifiedChoice(
+                rn.midiPitch, specsLowToHigh, usedPitchInst, rn.onsetSec, rn.offsetSec, fullIds=fullIds
+            )
         if chosen is None:
             continue
         spans = usedPitchInst.setdefault((chosen.id, rn.midiPitch), [])
         if _hasIntervalOverlap(spans, rn.onsetSec, rn.offsetSec):
             continue
         spans.append((rn.onsetSec, rn.offsetSec))
+        activeByInst.setdefault(chosen.id, []).append((rn.onsetSec, rn.offsetSec))
         out.append((rn, chosen))
     return out
 

@@ -602,11 +602,13 @@ def _writeGrandStaffPiano(
     openOctaveByStaff: dict[int | None, tuple[str, int]] = {}
     simileRh: list[object] = [(1, 1), 0]
     simileLh: list[object] = [(1, 1), 0]
+    activeMeasures = {m + 1 for (_, _, m), evs in smaps.buckets.items() if evs}
     printedKeys = computePrintedKeyChanges(
         graph.barLocalKeys,
         smaps.totalMeasures,
         (graph.keyFifths, graph.keyMode),
         estimateChromaticTension(graph),
+        activeMeasures=activeMeasures or None,
     )
     rhBarClefs, lhBarClefs = planGrandStaffBarClefs(smaps.buckets, smaps.totalMeasures)
     sharedTupByBar = planSharedTupletBeats(smaps.buckets, smaps.totalMeasures, smaps.divisions)
@@ -961,11 +963,13 @@ def _writeMultipartEnsemble(
         vol = int(round(max(15.0, min(100.0, 80.0 * safeGain))))
         _appendScorePart(partList, pid, inst.name, inst.abbreviation, inst.musicxmlSound, ch, inst.midiProgram, vol)
 
+    activeMeasures = {m + 1 for (_, _, m), evs in smaps.buckets.items() if evs}
     printedKeys = computePrintedKeyChanges(
         graph.barLocalKeys,
         smaps.totalMeasures,
         (graph.keyFifths, graph.keyMode),
         estimateChromaticTension(graph),
+        activeMeasures=activeMeasures or None,
     )
     for pIdx, inst in enumerate(preset.instruments):
         _writeSingleEnsemblePart(score, partIds[inst.id], pIdx, inst, graph, preset, smaps, printedKeys=printedKeys)
@@ -1004,21 +1008,24 @@ def _emitEnsembleMeasureAttrs(
     inst: InstrumentSpec,
     graph: CandidateNoteGraph,
     divisions: int,
+    initClef: tuple[str, str] | None = None,
 ) -> int:
+    isKeyless = inst.family == "percussion"
     if mIdx == 0:
-        initKey = pKey if pKey is not None else curLocalKey
-        curPrintedFifths = _writtenKeyFifths(initKey[0], tSemi)
+        initKey = (0, "major") if isKeyless else (pKey if pKey is not None else curLocalKey)
+        curPrintedFifths = 0 if isKeyless else _writtenKeyFifths(initKey[0], tSemi)
+        startClef = initClef if initClef is not None else (inst.clefSign, str(inst.clefLine))
         _appendMeasureAttributes(
             mEl,
             graph,
             divisions,
             staves=None,
-            clefs=[(inst.clefSign, str(inst.clefLine))],
+            clefs=[startClef],
             transposeSemitones=tSemi,
             keyFifths=curPrintedFifths,
             keyMode=initKey[1],
         )
-    elif pKey is not None:
+    elif pKey is not None and not isKeyless:
         curPrintedFifths = _writtenKeyFifths(pKey[0], tSemi)
         _appendKeyChangeAttributes(mEl, curPrintedFifths, pKey[1])
     return curPrintedFifths
@@ -1055,13 +1062,22 @@ def _writeSingleEnsemblePart(
     curLocalKey = graph.barLocalKeys.get(1, (graph.keyFifths, graph.keyMode))
     curPrintedFifths = _writtenKeyFifths(resolvedPrintedKeys.get(1, curLocalKey)[0], tSemi)
     celloClefs = planCelloBarClefs(smaps.buckets, inst.id, smaps.totalMeasures) if isCelloInstrument(inst) else {}
-    curPartClef: tuple[str, str] = (inst.clefSign, str(inst.clefLine))
+    curPartClef: tuple[str, str] = celloClefs.get(0, (inst.clefSign, str(inst.clefLine)))
 
     for mIdx in range(smaps.totalMeasures):
         mEl = ET.SubElement(partEl, "measure", number=str(mIdx + 1))
         curLocalKey = graph.barLocalKeys.get(mIdx + 1, curLocalKey)
         curPrintedFifths = _emitEnsembleMeasureAttrs(
-            mEl, mIdx, curLocalKey, resolvedPrintedKeys.get(mIdx + 1), curPrintedFifths, tSemi, inst, graph, smaps.divisions
+            mEl,
+            mIdx,
+            curLocalKey,
+            resolvedPrintedKeys.get(mIdx + 1),
+            curPrintedFifths,
+            tSemi,
+            inst,
+            graph,
+            smaps.divisions,
+            initClef=curPartClef if mIdx == 0 else None,
         )
         if mIdx > 0 and celloClefs:
             tgtClef = celloClefs.get(mIdx, curPartClef)
@@ -1070,10 +1086,22 @@ def _writeSingleEnsemblePart(
                 ET.SubElement(clefEl, "sign").text = tgtClef[0]
                 ET.SubElement(clefEl, "line").text = tgtClef[1]
                 curPartClef = tgtClef
-        wFifths = reconcileSpellingFifths(_writtenKeyFifths(curLocalKey[0], tSemi), curPrintedFifths)
+        wFifths = 0 if inst.family == "percussion" else reconcileSpellingFifths(_writtenKeyFifths(curLocalKey[0], tSemi), curPrintedFifths)
         mForms = smaps.formByMeasure.get(mIdx, [])
         _emitEnsembleMeasureHeaders(mEl, mIdx, pIdx, inst.id, mForms, smaps)
         v1Evts = _transposeMeasureEvents(smaps.buckets.get((inst.id, 1, mIdx), []), tSemi)
+        partMidClefs = (
+            planMidMeasureClefs(
+                v1Evts,
+                curPartClef,
+                smaps.measureDivs,
+                smaps.divisions,
+                nextBarClef=celloClefs.get(mIdx + 1),
+                allowTenor=True,
+            )
+            if celloClefs
+            else None
+        )
         partSec = [smaps.buckets.get((inst.id, v, mIdx), []) for v in (2, 3, 4)]
         partMvOverlaps = computeMultiVoiceOverlapDivs(v1Evts, partSec, smaps.measureDivs)
         partSecSpans = computeSecondaryActiveDivs(partSec, smaps.measureDivs)
@@ -1110,10 +1138,13 @@ def _writeSingleEnsemblePart(
             graceMap=smaps.graceMaps.get((inst.id, 1, mIdx)),
             scoreKeyFifths=curPrintedFifths,
             openOctaveByStaff=openOctaveByStaff,
+            midBarClefs=partMidClefs,
             multiVoiceOverlaps=partMvOverlaps,
             secActiveSpans=partSecSpans,
             measureOnsetDivs=partOnsetDivs,
         )
+        if partMidClefs:
+            curPartClef = partMidClefs[max(partMidClefs)]
         _emitSecondaryVoices(
             mEl,
             inst.id,

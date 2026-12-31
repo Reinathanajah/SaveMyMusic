@@ -123,3 +123,41 @@ def test_hidden_hairpin_print_object_and_stop_dyn_start_order() -> None:
         ("wedge:diminuendo", None),
         ("wedge:stop", None),
     ]
+
+
+def test_interior_pedal_positive_offset_and_intermediate_dynamic_suppressed_inside_wedge() -> None:
+    """Mid-note pedals use positive <offset> (zero negative offsets) and open wedges suppress intermediate dynamics."""
+    mPed = ET.Element("measure", number="1")
+    _emitVoiceMeasure(
+        mPed,
+        events=[_ev(0, 96, 48, dyn="p")],
+        measureDivs=96,
+        voice=1,
+        divisions=24,
+        pedalEvents={48: ["stop"]},
+        staffNum=2,
+    )
+    pedDir = next(d for d in mPed.findall("direction") if d.find(".//pedal") is not None)
+    assert int(pedDir.findtext("offset") or "0") == 48
+
+    activeWedge = [False]
+    dynState: list[str | None] = [None]
+    m1 = ET.Element("measure", number="1")
+    _emitVoiceMeasure(
+        m1, events=[_ev(0, 96, 60, dyn="p")], measureDivs=96, voice=1, divisions=24,
+        dynState=dynState, wedgeStarts={0: ("crescendo", False)}, activeWedgeState=activeWedge, staffNum=1,
+    )
+    m2 = ET.Element("measure", number="2")
+    _emitVoiceMeasure(
+        m2, events=[_ev(0, 96, 62, dyn="mp")], measureDivs=96, voice=1, divisions=24,
+        dynState=dynState, activeWedgeState=activeWedge, staffNum=1,
+    )
+    m3 = ET.Element("measure", number="3")
+    _emitVoiceMeasure(
+        m3, events=[_ev(0, 96, 64, dyn="f")], measureDivs=96, voice=1, divisions=24,
+        dynState=dynState, wedgeStops={0: False}, activeWedgeState=activeWedge, staffNum=1,
+    )
+    assert m1.find(".//dynamics/p") is not None
+    assert m2.find(".//dynamics") is None
+    assert m3.find(".//wedge[@type='stop']") is not None and m3.find(".//dynamics/f") is not None
+    assert activeWedge[0] is False and dynState[0] == "f"

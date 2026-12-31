@@ -420,6 +420,8 @@ def runFrontendStage(
             f"YourMT3+ checkpoint not found for preset '{preset.name}' (expected {DEFAULT_YOURMT3_CKPT} or SMM_YOURMT3_CKPT)."
         )
     neuralOrchMode = not soloPianoMode
+    yourmt3PresetKey = "full_orchestra" if routingPlan.pitchFrontend == "dual_head_concerto" else preset.name
+    resolvedYourmt3Adapter = cfg.resolveYourmt3Adapter(yourmt3PresetKey)
     graph, structure, frontendMode = _runNeuralFrontend(
         audio=audio,
         sr=sr,
@@ -430,7 +432,7 @@ def runFrontendStage(
         prior=prior,
         stateTensor=stateTensor,
         adapterPath=cfg.transkunAdapterPath,
-        yourmt3AdapterPath=cfg.yourmt3AdapterPath,
+        yourmt3AdapterPath=resolvedYourmt3Adapter,
         device=cfg.inferenceDevice,
         hotDb=hotDb,
         neuralBpmMax=cfg.structure.neuralBpmMax,

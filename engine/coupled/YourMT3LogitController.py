@@ -15,7 +15,7 @@ TRAINED_MT3_FULL_PLUS_PROGRAMS: frozenset[int] = frozenset(
 )
 
 _SOLO_CHANNELS_BY_FAMILY: dict[str, tuple[int, ...]] = {
-    "strings": (0, 4, 5, 7, 8, 11, 12),
+    "strings": (0, 4, 5, 7, 8, 11),
     "woodwinds": (0, 5, 7, 8, 11),
     "brass": (0, 2, 5, 6, 9, 11),
     "keyboard": (0, 1, 2, 5),
@@ -169,7 +169,7 @@ def buildPresetSlotConstraints(
         rawMax = max(int(i.midiMax) for i in preset.instruments)
         pMin = max(0, min(127, max(21, rawMin) if rawMax >= 21 else rawMin))
         pMax = max(pMin, min(127, min(108, rawMax) if rawMin <= 108 else rawMax))
-        hasDrumSlot = any(i.family == "percussion" and i.midiProgram != 48 for i in preset.instruments) or (len(preset.instruments) == 1 and preset.instruments[0].family == "strings")
+        hasDrumSlot = any(i.family == "percussion" and i.midiProgram != 48 for i in preset.instruments)
         presetProgs = _presetAllowedPrograms(preset)
 
     slots: list[SlotConstraint] = []
