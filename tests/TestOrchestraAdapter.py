@@ -84,3 +84,30 @@ def test_colab_unassign_safe_outside_ipython_kernel() -> None:
     """_unassignColabRuntime must never crash with NoneType.kernel when run in subprocesses."""
     celloTrain._unassignColabRuntime()
     transkunTrain._unassignColabRuntime()
+
+
+def test_parse_multi_instrument_type1_midi_isolates_same_channel_tracks(tmp_path: Path) -> None:
+    """Two Type-1 MIDI tracks both using channel 0 must keep their own program_change without clobbering."""
+    import mido
+
+    mid = mido.MidiFile(type=1, ticks_per_beat=480)
+    tr0 = mido.MidiTrack([
+        mido.MetaMessage("set_tempo", tempo=500000, time=0),
+        mido.Message("program_change", channel=0, program=60, time=0),  # Horn
+        mido.Message("note_on", channel=0, note=64, velocity=90, time=0),
+        mido.Message("note_off", channel=0, note=64, velocity=0, time=480),
+    ])
+    tr1 = mido.MidiTrack([
+        mido.Message("program_change", channel=0, program=71, time=0),  # Clarinet on same ch=0!
+        mido.Message("note_on", channel=0, note=72, velocity=90, time=0),
+        mido.Message("note_off", channel=0, note=72, velocity=0, time=480),
+    ])
+    mid.tracks.extend([tr0, tr1])
+    p = tmp_path / "same_ch.mid"
+    mid.save(str(p))
+
+    parsed = orchTrain.parseMultiInstrumentMidi(p)
+    byPitch = {n.midiPitch: n.gmProgram for n in parsed}
+    assert byPitch == {64: 60, 72: 71}
+    assert orchTrain.canonicalOrchGmAndChannel(59) == (56, 6)
+    assert orchTrain.canonicalOrchGmAndChannel(65) == (64, 7)

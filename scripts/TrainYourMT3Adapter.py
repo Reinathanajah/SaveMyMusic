@@ -1467,7 +1467,7 @@ def runFullTraining(args: argparse.Namespace) -> dict[str, Any]:
                     _atomicSaveSafetensors(extractYourmt3AdapterStateDict(model), bestPath)
                     bestSaved = True
 
-            if step % saveEvery == 0:
+            if step == 50 or step % saveEvery == 0:
                 _atomicSaveSafetensors(extractYourmt3AdapterStateDict(model), outPath)
                 if resumeCkpt:
                     _atomicSaveTorchCheckpoint({"step": step, "adapter": extractYourmt3AdapterStateDict(model), "opt": opt.state_dict(), "bestValLoss": bestValLoss}, Path(resumeCkpt))

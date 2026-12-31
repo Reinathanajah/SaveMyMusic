@@ -90,16 +90,20 @@ def canonicalOrchGmAndChannel(gmProgram: int) -> tuple[int, int] | None:
         return 47, 5
     if 40 <= p <= 43:
         return p, 5
-    if 44 <= p <= 51:
+    if p in (44, 45, 48, 49):
         return 48, 5
-    if p in (56, 57, 58, 60, 61):
+    if p in (50, 51):
+        return 50, 5
+    if p in (56, 59):
+        return 56, 6
+    if p in (57, 58, 60, 61):
         return p, 6
-    if 59 <= p <= 63:
-        return 60, 6
-    if p in (64, 66, 67, 68, 69, 70, 71):
+    if p in (62, 63):
+        return 61, 6
+    if p in (64, 65):
+        return 64, 7
+    if p in (66, 67, 68, 69, 70, 71):
         return p, 7
-    if p == 65:
-        return 66, 7
     if 72 <= p <= 79:
         return 73, 8
     return None
@@ -325,33 +329,56 @@ def computeOrchestraChannelSlicedLoss(
 
 
 def parseMultiInstrumentMidi(midiPath: Path) -> list[CelloNote]:
+    """Parse Type-0/Type-1 multi-instrument MIDI keeping per-(track, channel) program isolation."""
     mid = mido.MidiFile(str(midiPath))
-    tempoUs = 500000
     tpb = max(1, int(mid.ticks_per_beat))
-    curSec = 0.0
-    chanProg: dict[int, int] = {ch: 40 for ch in range(16)}
-    active: dict[tuple[int, int], list[tuple[float, int]]] = {}
+    tempoEvents: list[tuple[int, int]] = [(0, 500000)]
+    for tr in mid.tracks:
+        tick = 0
+        for msg in tr:
+            tick += int(msg.time)
+            if msg.type == "set_tempo":
+                tempoEvents.append((tick, int(msg.tempo)))
+    tempoEvents.sort(key=lambda item: item[0])
+
+    def _tickToSec(targetTick: int) -> float:
+        sec = 0.0
+        prevTick = 0
+        curTempo = 500000
+        for tTick, tUs in tempoEvents:
+            if tTick >= targetTick:
+                break
+            if tTick > prevTick:
+                sec += float(mido.tick2second(tTick - prevTick, tpb, curTempo))
+                prevTick = tTick
+            curTempo = tUs
+        if targetTick > prevTick:
+            sec += float(mido.tick2second(targetTick - prevTick, tpb, curTempo))
+        return sec
+
     notes: list[CelloNote] = []
-    for msg in mido.merge_tracks(mid.tracks):
-        if msg.time > 0:
-            curSec += float(mido.tick2second(msg.time, tpb, tempoUs))
-        if msg.type == "set_tempo":
-            tempoUs = int(msg.tempo)
-        elif msg.type == "program_change":
-            chanProg[int(msg.channel)] = int(msg.program)
-        elif msg.type in ("note_on", "note_off") and getattr(msg, "channel", 0) != 9:
-            ch = int(msg.channel)
-            pitch = int(msg.note)
-            if msg.type == "note_on" and int(msg.velocity) > 0:
-                active.setdefault((ch, pitch), []).append((curSec, chanProg.get(ch, 40)))
-            else:
-                starts = active.get((ch, pitch))
-                if starts:
-                    onset, gm = starts.pop(0)
-                    if curSec > onset:
-                        mapped = canonicalOrchGmAndChannel(gm)
-                        if mapped is not None:
-                            notes.append(CelloNote(onset, curSec, pitch, mapped[0]))
+    for tr in mid.tracks:
+        tick = 0
+        chanProg: dict[int, int] = {ch: 40 for ch in range(16)}
+        active: dict[tuple[int, int], list[tuple[float, int]]] = {}
+        for msg in tr:
+            tick += int(msg.time)
+            if msg.type == "program_change":
+                chanProg[int(msg.channel)] = int(msg.program)
+            elif msg.type in ("note_on", "note_off") and getattr(msg, "channel", 0) != 9:
+                ch = int(msg.channel)
+                pitch = int(msg.note)
+                curSec = _tickToSec(tick)
+                if msg.type == "note_on" and int(msg.velocity) > 0:
+                    active.setdefault((ch, pitch), []).append((curSec, chanProg.get(ch, 40)))
+                else:
+                    starts = active.get((ch, pitch))
+                    if starts:
+                        onset, gm = starts.pop(0)
+                        if curSec > onset:
+                            mapped = canonicalOrchGmAndChannel(gm)
+                            if mapped is not None:
+                                notes.append(CelloNote(onset, curSec, pitch, mapped[0]))
     return trimOverlappingSamePitch(notes, minDurSec=0.015)
 
 
@@ -578,10 +605,15 @@ def _sampleOneOrchestraExample(
     elif mode == "musicnet":
         piece = corpus.midiPieces[int(rng.integers(0, len(corpus.midiPieces)))]
         y = cache.audio(piece.audioPath)
+        pieceNotes = cache.midiNotes(piece.midiPath)
         maxStart = max(0.0, (float(y.size) / float(SAMPLE_RATE_16K)) - SEGMENT_DUR_SEC - 0.05)
-        segStart = float(rng.uniform(0.0, maxStart)) if maxStart > 0.05 else 0.0
+        if pieceNotes and float(rng.random()) < 0.85:
+            anchor = pieceNotes[int(rng.integers(0, len(pieceNotes)))].onsetSec
+            segStart = float(np.clip(anchor - float(rng.uniform(0.0, 1.5)), 0.0, maxStart))
+        else:
+            segStart = float(rng.uniform(0.0, maxStart)) if maxStart > 0.05 else 0.0
         mix += _slicePaddedAudio(y, segStart)
-        for n in cache.midiNotes(piece.midiPath):
+        for n in pieceNotes:
             if n.offsetSec > segStart + 0.005 and n.onsetSec < segStart + SEGMENT_DUR_SEC - 0.005:
                 notesOut.append(CelloNote(n.onsetSec - segStart, n.offsetSec - segStart, n.midiPitch, n.gmProgram))
     else:
@@ -820,7 +852,7 @@ def runOrchestraTraining(args: argparse.Namespace) -> dict[str, Any]:
                     _atomicSaveSafetensors(extractYourmt3AdapterStateDict(model), bestPath)
                     bestSaved = True
 
-            if step % saveEvery == 0:
+            if step == 50 or step % saveEvery == 0:
                 _atomicSaveSafetensors(extractYourmt3AdapterStateDict(model), outPath)
                 if resumeCkpt:
                     _atomicSaveTorchCheckpoint({"step": step, "adapter": extractYourmt3AdapterStateDict(model), "opt": opt.state_dict(), "bestValLoss": bestValLoss}, Path(resumeCkpt))
