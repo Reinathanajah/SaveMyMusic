@@ -194,3 +194,25 @@ def test_beat_times_nonfinite_nonmonotonic_and_bool_sample_rate_fail_loud() -> N
         _makeBarIndexFn([0.0, 1.0, 0.5], 120.0, 4, 4)
     with pytest.raises(ValueError):
         _globalRmsDb(np.ones(1024, dtype=np.float32) * 0.2, sampleRate=True)  # type: ignore[arg-type]
+
+
+def test_phase3_d5_solo_melodic_headroom_and_quiet_bar_velocity_overshoot_guard() -> None:
+    """D5: Monophonic solo cello (-22 dBFS) recovers f/ff; quiet bar with inflated vel stays soft."""
+    sr = 44100
+    t = np.arange(sr * 8, dtype=np.float64) / sr
+    # -22 dBFS mono sine (rms ~ 0.0794, peak ~ 0.112)
+    amp22 = (10 ** (-22.0 / 20.0)) * math.sqrt(2.0)
+    celloAudio = (amp22 * np.sin(2.0 * np.pi * 220.0 * t)).astype(np.float32)
+    celloPreset = InstrumentationPreset(name="solo_cello", instruments=[_inst("cello", "strings", 43)])
+    celloNotes = [
+        NoteEvent(instrumentId="cello", midiPitch=48, onsetSec=b * 2.0 + 0.05, offsetSec=(b + 1) * 2.0 - 0.05, velocity=80)
+        for b in range(4)
+    ]
+    updCello = estimatePhraseDynamics(celloNotes, celloAudio, celloPreset, sampleRate=sr, tempoBpm=120.0)
+    assert all(n.dynamic in {"f", "ff", "fff"} for n in updCello), f"Solo cello -22 dBFS collapsed: {[n.dynamic for n in updCello]}"
+
+    # Soft bar (rmsRank=1.5) with overshooting neural vel=112 (velRank=6.57) must stay damped (< 2.5, p/pp)
+    softRms = np.full(100, -19.25, dtype=np.float64)
+    loudVelNote = [NoteEvent(instrumentId="piano_rh", midiPitch=64, onsetSec=0.0, offsetSec=1.0, velocity=112, rawVelocity=112)]
+    rSoft = _barRawRank(loudVelNote, softRms, refPeakDb=0.0, hasAudio=True, hasVelRange=True, sampleRate=sr)
+    assert rSoft < 2.5, f"Quiet bar inflated by velocity overshoot: rank={rSoft}"

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
-from engine.Config import SynthesisConfig
+from engine.Config import SynthesisConfig, loadPreset
 from engine.Schema import NoteEvent, PedalEvent
 from engine.synthesis.ArticulationFSM import (
     _articulateStream,
@@ -329,3 +329,25 @@ def test_per_staff_lh_accents_staccatissimo_and_no_pedaled_tenuto() -> None:
         pedTenSeq, effAccentVel=115, secPerBeat=0.50, maxPhraseIoi=2.0, cfg=cfg, sustainSpans=[(0.0, 1.0)]
     )
     assert pedTenOut[0].articulation != "tenuto"
+
+
+def test_phase3_d5_archetype_physics_drums_and_timpani_articulation_gates() -> None:
+    """D5: Unpitched drums emit zero staccato/legato/tenuto; Timpani emits zero legato/tenuto while keeping crisp staccato."""
+    drumSeq = [
+        NoteEvent(instrumentId="drums", midiPitch=38, onsetSec=0.0, offsetSec=0.08, velocity=78),
+        NoteEvent(instrumentId="drums", midiPitch=38, onsetSec=0.5, offsetSec=0.98, velocity=80),
+        NoteEvent(instrumentId="drums", midiPitch=38, onsetSec=1.0, offsetSec=1.45, velocity=118),
+        NoteEvent(instrumentId="drums", midiPitch=38, onsetSec=1.5, offsetSec=1.95, velocity=80),
+    ]
+    outDrums = applyArticulationFsm(drumSeq, tempoBpm=120.0, preset=loadPreset("solo_drums"))
+    assert all(n.articulation in ("none", "accent") for n in outDrums)
+    assert outDrums[2].articulation == "accent"
+
+    timpSeq = [
+        NoteEvent(instrumentId="timpani", midiPitch=45, onsetSec=0.0, offsetSec=0.10, velocity=82),
+        NoteEvent(instrumentId="timpani", midiPitch=45, onsetSec=0.5, offsetSec=0.98, velocity=82),
+        NoteEvent(instrumentId="timpani", midiPitch=45, onsetSec=1.0, offsetSec=1.48, velocity=82),
+    ]
+    outTimp = applyArticulationFsm(timpSeq, tempoBpm=120.0, preset=loadPreset("solo_timpani"))
+    assert outTimp[0].articulation == "staccato"
+    assert all(n.articulation not in ("legato", "tenuto") for n in outTimp)

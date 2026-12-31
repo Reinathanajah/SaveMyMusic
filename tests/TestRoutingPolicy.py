@@ -4,9 +4,12 @@ from __future__ import annotations
 import pytest
 
 from engine.conductor.RoutingPolicy import (
+    ARCHETYPE_PHYSICS,
     _countLogicalPlayers,
     classifyInstrumentArchetype,
     planFeatureRouting,
+    resolveInstrumentPhysics,
+    resolvePresetPhysics,
 )
 from engine.Config import loadPreset
 from engine.Schema import InstrumentationPreset, InstrumentSpec
@@ -100,4 +103,19 @@ def test_frontend_routing_solo_piano_cello_symphony_and_concerto() -> None:
         assert plan.ensembleTier == expTier and plan.primaryArchetype == expArch and plan.pitchFrontend == "yourmt3_orchestra"
     symPlan2 = planFeatureRouting(loadPreset("symphonic_orchestra_percussion"))
     assert "pitched_percussion" in symPlan2.archetypesPresent and "unpitched_percussion" in symPlan2.archetypesPresent
+
+
+def test_archetype_physics_table_and_preset_inheritance() -> None:
+    assert set(ARCHETYPE_PHYSICS.keys()) == {
+        "hammered_plucked_poly", "bowed_strings", "woodwinds",
+        "brass", "pitched_percussion", "unpitched_percussion",
+    }
+    symPhys = resolvePresetPhysics(loadPreset("symphonic_orchestra_percussion"))
+    assert symPhys["cello"].allowArpeggiate is True and symPhys["cello"].sustainedFractureHfDb == 2.5
+    assert symPhys["horn"].allowArpeggiate is False and symPhys["horn"].accentVelDeltaMin == 18
+    assert symPhys["clarinet"].allowArpeggiate is False and symPhys["clarinet"].hardRefractorySec == 0.040
+    assert symPhys["timpani"].allowCadenza is False and symPhys["timpani"].allowLegatoSlur is False and symPhys["timpani"].isKeyless is True
+    assert symPhys["percussion"].allowStaccato is False and symPhys["percussion"].isUnpitched is True and symPhys["percussion"].hardRefractorySec == 0.028
+    assert resolvePresetPhysics(None) == {}
+    assert resolveInstrumentPhysics(loadPreset("solo_piano").instruments[0]).allowArpeggiate is True
 

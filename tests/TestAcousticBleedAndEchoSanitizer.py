@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from engine.Config import loadPreset
 from engine.coupled.StateTensor import NotePosteriorRecord, StateTensor
 from engine.Schema import CandidateNoteGraph, NoteEvent, PedalEvent
 from engine.spectral.AcousticBleedAndEchoSanitizer import sanitizeAcousticBleedAndEchoes
@@ -237,3 +238,28 @@ def test_yourmt3_sustained_bow_fractures_merge_while_articulated_reattacks_and_u
     assert len(b4Notes) == 1 and b4Notes[0].offsetSec >= 1.09
     assert len(d3Notes) == 3
     assert {n.instrumentId for n in unisonOut} == {"violin_1", "flute"}
+
+
+def test_phase3_d5_drum_roll_survives_bleed_sanitizer_while_bounce_glitch_merges() -> None:
+    """D5: Unpitched drums preserve 35ms snare rolls (no sustained fracture merge) while merging <28ms bounce glitches."""
+    sr = 44100
+    t = np.arange(sr * 2, dtype=np.float64) / float(sr)
+    audio = 0.25 * np.sin(2.0 * np.pi * 200.0 * t)
+    rollNotes = [
+        # 20ms bounce glitch (< 28ms refractory) -> merges into 1
+        NoteEvent(instrumentId="drums", midiPitch=36, onsetSec=0.200, offsetSec=0.220, velocity=90, rawVelocity=90, source="neural_orchestra"),
+        NoteEvent(instrumentId="drums", midiPitch=36, onsetSec=0.220, offsetSec=0.260, velocity=82, rawVelocity=82, source="neural_orchestra"),
+        # 35ms snare roll (>= 28ms refractory, zero gap, flat audio) -> MUST stay 4 distinct hits!
+        *[
+            NoteEvent(
+                instrumentId="drums", midiPitch=38, onsetSec=round(0.800 + k * 0.035, 4),
+                offsetSec=round(0.800 + (k + 1) * 0.035, 4), velocity=88 - k, rawVelocity=88 - k, source="neural_orchestra",
+            )
+            for k in range(4)
+        ],
+    ]
+    gDrums = CandidateNoteGraph(presetName="solo_drums", durationSec=2.0, tempoBpm=120.0, notes=rollNotes, notesPerInstrument={"drums": 6})
+    outG, rep = sanitizeAcousticBleedAndEchoes(gDrums, audio, sr, preset=loadPreset("solo_drums"))
+    assert rep.mergedEchoes == 1
+    assert len([n for n in outG.notes if n.midiPitch == 36]) == 1
+    assert len([n for n in outG.notes if n.midiPitch == 38]) == 4

@@ -194,9 +194,9 @@ def _rawBarClefTarget(curClef: tuple[str, str], evts: list[_MeasureEvent], isRh:
     maxP = p[-1]
     medP = p[len(p) // 2]
     if isRh:
-        if curClef == ("G", "2") and len(p) >= 4 and maxP <= 66 and minP <= 52 and medP <= 58:
+        if curClef == ("G", "2") and len(p) >= 4 and maxP <= 62 and minP <= 50 and medP <= 55:
             return ("F", "4")
-        if curClef != ("G", "2") and (maxP >= 67 or minP >= 55):
+        if curClef != ("G", "2") and (maxP >= 65 or minP >= 54):
             return ("G", "2")
     else:
         if curClef == ("F", "4") and len(p) >= 3 and minP >= 56 and medP >= 64 and maxP >= 68:
@@ -215,7 +215,10 @@ def _planSingleStaffBarClefs(evtsByBar: list[list[_MeasureEvent]], initClef: tup
         nxt = _rawBarClefTarget(cur, evts, isRh)
         if nxt != cur and (mIdx + 1) < total:
             pitches = [int(e[2]) for e in evts]
-            deep = (min(pitches) <= 50) if isRh else (max(pitches) >= 74)
+            if nxt == ("F", "4"):
+                deep = min(pitches) <= (50 if isRh else 45)
+            else:
+                deep = max(pitches) >= (72 if isRh else 74)
             if (not deep) and _rawBarClefTarget(nxt, evtsByBar[mIdx + 1], isRh) == cur:
                 nxt = cur
         out[mIdx] = nxt
@@ -279,7 +282,7 @@ def _midMeasureClefConfirms(
         return max(nxtPs) <= (55 if allowTenor else 62)
     if cand == ("C", "4"):
         return min(nxtPs) >= 52 and max(nxtPs) <= 73
-    return min(nxtPs) >= (60 if allowTenor else 56)
+    return min(nxtPs) >= 60
 
 
 def planMidMeasureClefs(
@@ -302,7 +305,12 @@ def planMidMeasureClefs(
         nxtPs = byBeat.get(b + 1, [])
         cand = _midMeasureClefCandidate(cur, ps, nxtPs, allowTenor=allowTenor)
         if cand is not None:
-            if _midMeasureClefConfirms(cand, nxtPs, b + 1 == nBeats, nextBarClef, allowTenor=allowTenor):
+            hasLaterBassPlunge = cand == ("G", "2") and any(
+                p <= 45 for rb in range(b + 1, nBeats) for p in byBeat.get(rb, ())
+            )
+            if (not hasLaterBassPlunge) and _midMeasureClefConfirms(
+                cand, nxtPs, b + 1 == nBeats, nextBarClef, allowTenor=allowTenor
+            ):
                 planned[b * divisions] = cand
                 cur = cand
     return planned
@@ -438,6 +446,20 @@ def isCelloInstrument(inst: InstrumentSpec) -> bool:
     return "cello" in low or int(inst.midiProgram) == 43
 
 
+def _isTenorBassInstrument(inst: InstrumentSpec) -> bool:
+    if inst.clefSign != "F":
+        return False
+    low = f"{inst.id} {inst.name}".lower()
+    return "bassoon" in low or "trombone" in low or int(inst.midiProgram) in (58, 71)
+
+
+def _isViolaInstrument(inst: InstrumentSpec) -> bool:
+    if inst.clefSign != "C":
+        return False
+    low = f"{inst.id} {inst.name}".lower()
+    return "viola" in low or int(inst.midiProgram) == 42
+
+
 def planCelloBarClefs(
     buckets: dict[tuple[str, int, int], list], instId: str, totalMeasures: int,
 ) -> dict[int, tuple[str, str]]:
@@ -454,7 +476,7 @@ def planCelloBarClefs(
         p25 = pitches[len(pitches) // 4]
         medP = pitches[len(pitches) // 2]
         p75 = pitches[(3 * len(pitches)) // 4]
-        hasHeavyBass = p25 <= 45 and medP <= 66
+        hasHeavyBass = (p25 <= 45 or minP <= 43) and medP <= 66
         wantTreble = (not hasHeavyBass) and ((minP >= 62 and medP >= 70 and maxP >= 74) or (maxP >= 74 and p75 >= 69 and medP >= 65))
         wantBass = hasHeavyBass or (minP <= 48 and medP <= 54) or (maxP <= 56 and medP <= 52)
         if cur == ("F", "4"):
@@ -474,3 +496,56 @@ def planCelloBarClefs(
                 cur = ("C", "4")
         out[mIdx] = cur
     return out
+
+
+def _planTwoClefBarSwitches(
+    buckets: dict[tuple[str, int, int], list],
+    instId: str,
+    totalMeasures: int,
+    lowClef: tuple[str, str],
+    highClef: tuple[str, str],
+    upMinP: int,
+    upMedP: int,
+    upMaxP: int,
+    downMinP: int,
+    downMedP: int,
+    downMaxP: int,
+) -> dict[int, tuple[str, str]]:
+    out: dict[int, tuple[str, str]] = {}
+    cur = lowClef
+    for mIdx in range(totalMeasures):
+        pitches = sorted(int(e[2]) for v in (1, 2, 3, 4) for e in buckets.get((instId, v, mIdx), ()))
+        if not pitches:
+            out[mIdx] = cur
+            continue
+        minP = pitches[0]
+        maxP = pitches[-1]
+        medP = pitches[len(pitches) // 2]
+        if cur == lowClef:
+            if minP >= upMinP and medP >= upMedP and maxP >= upMaxP:
+                cur = highClef
+        elif minP <= downMinP or (medP <= downMedP and maxP <= downMaxP):
+            cur = lowClef
+        out[mIdx] = cur
+    return out
+
+
+def planDynamicPartBarClefs(
+    buckets: dict[tuple[str, int, int], list],
+    inst: InstrumentSpec,
+    totalMeasures: int,
+) -> dict[int, tuple[str, str]]:
+    """Plan idiomatic bar clefs for multi-clef orchestral parts (Cello, Bassoon/Trombone, Viola)."""
+    if isCelloInstrument(inst):
+        return planCelloBarClefs(buckets, inst.id, totalMeasures)
+    if _isTenorBassInstrument(inst):
+        return _planTwoClefBarSwitches(
+            buckets, inst.id, totalMeasures, ("F", "4"), ("C", "4"),
+            upMinP=55, upMedP=62, upMaxP=67, downMinP=48, downMedP=55, downMaxP=58,
+        )
+    if _isViolaInstrument(inst):
+        return _planTwoClefBarSwitches(
+            buckets, inst.id, totalMeasures, ("C", "3"), ("G", "2"),
+            upMinP=64, upMedP=72, upMaxP=76, downMinP=57, downMedP=64, downMaxP=70,
+        )
+    return {}

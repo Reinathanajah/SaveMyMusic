@@ -17,8 +17,8 @@ from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
 _DOWNBEAT_ANTICIPATION_BEATS: float = 0.045
 _MIN_TEMPO_BPM: float = 20.0
-_EXTREME_8VA_TRIGGER_MIDI: int = 95
-_SUPER_EXTREME_8VA_MIDI: int = 96
+_EXTREME_8VA_TRIGGER_MIDI: int = 92
+_SUPER_EXTREME_8VA_MIDI: int = 95
 _EXTREME_8VB_TRIGGER_MIDI: int = 27
 
 _PLAYING_TECHNIQUES: frozenset[str] = frozenset({
@@ -453,7 +453,7 @@ def _spanHasExtreme8vaPeak(
     if noteCount <= 0:
         return False
     if is8va:
-        return minP >= 67 and maxP >= _EXTREME_8VA_TRIGGER_MIDI and (noteCount >= 3 or maxP >= _SUPER_EXTREME_8VA_MIDI)
+        return minP >= 67 and maxP >= _EXTREME_8VA_TRIGGER_MIDI and (noteCount >= 2 or maxP >= _SUPER_EXTREME_8VA_MIDI)
     return maxP <= 45 and minP <= _EXTREME_8VB_TRIGGER_MIDI
 
 
@@ -629,11 +629,33 @@ def _collectRawOctaveSpans(
             continue
         rawS = max(0, min(maxTotal, _snapToBeatOrBarline(span[0], divisions, measureDivs, tol, divGrid=divGrid)))
         rawE = max(0, min(maxTotal, _snapToBeatOrBarline(span[1], divisions, measureDivs, tol, divGrid=divGrid)))
+        if span[1] > span[0] and rawE <= rawS:
+            rawE = min(maxTotal, max(rawE, span[1]))
         is8va = osh.shiftType == "8va"
         for sAbs, eAbs in _splitSpanAroundCadenzaBars(
             rawS, rawE, cadByInst.get(osh.instrumentId, set()), measureDivs, divGrid=divGrid
         ):
             isExtreme = _spanHasExtreme8vaPeak(buckets, osh.instrumentId, sAbs, eAbs, measureDivs, is8va, divGrid=divGrid)
+            if is8va and isExtreme and (eAbs - sAbs) < divisions:
+                mIdx = _barIndexForDiv(sAbs, measureDivs, divGrid)
+                endM = _barIndexForDiv(max(0, eAbs - 1), measureDivs, divGrid)
+                bStart = _barStartForIndex(mIdx, measureDivs, divGrid)
+                endStart = _barStartForIndex(endM, measureDivs, divGrid)
+                endDivs = (
+                    divGrid.measureDivsList[endM]
+                    if (divGrid is not None and endM < len(divGrid.measureDivsList))
+                    else measureDivs
+                )
+                candS = bStart + (max(0, sAbs - bStart) // divisions) * divisions
+                endRel = max(1, eAbs - endStart)
+                candE = min(
+                    min(maxTotal, endStart + endDivs),
+                    max(candS + divisions, endStart + ((endRel + divisions - 1) // divisions) * divisions),
+                )
+                if (candE - candS) >= divisions and _spanHasSafeBucketPitches(
+                    buckets, osh.instrumentId, candS, candE, measureDivs, True, minNotes=1, divGrid=divGrid
+                ):
+                    sAbs, eAbs = candS, candE
             effMin = divisions if isExtreme else minSpanDivs
             if (eAbs - sAbs) < effMin:
                 continue
@@ -705,7 +727,13 @@ def detectOctaveShifts(notes: list, preset: InstrumentationPreset) -> list[Octav
                 if n is not None and pred(int(n.midiPitch)) and (not run or (n.onsetSec - run[-1].offsetSec) <= 0.75):
                     run.append(n)
                     continue
-                if len(run) >= 3 and (run[-1].offsetSec - run[0].onsetSec) >= 0.40:
+                qualifies = len(run) >= 3 and (run[-1].offsetSec - run[0].onsetSec) >= 0.40
+                if (not qualifies) and shiftType == "8va" and run:
+                    peakPitch = max(int(x.midiPitch) for x in run)
+                    qualifies = (peakPitch >= _EXTREME_8VA_TRIGGER_MIDI and len(run) >= 2) or (
+                        peakPitch >= _SUPER_EXTREME_8VA_MIDI
+                    )
+                if qualifies:
                     out.append(
                         OctaveShiftEvent(
                             instrumentId=iid,

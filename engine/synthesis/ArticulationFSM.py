@@ -5,8 +5,9 @@ import math
 
 from engine.calibration.VoiceAllocator import assignDuplicateTailVoices
 from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
+from engine.conductor.RoutingPolicy import ArchetypePhysicsProfile, resolvePresetPhysics
 from engine.Config import SynthesisConfig
-from engine.Schema import ArticulationType, NoteEvent, PedalEvent
+from engine.Schema import ArticulationType, InstrumentationPreset, NoteEvent, PedalEvent
 
 _PEDALED_INST_TOKENS: tuple[str, ...] = (
     "piano", "pno", "keyboard", "harp", "celesta", "harpsichord", "organ",
@@ -111,23 +112,29 @@ def _classifyMeasuredIoi(
     cDur: float, cVel: int, prevVel: int | None, ioi: float, effAccentVel: int, secPerBeat: float,
     cfg: SynthesisConfig, underSustain: bool = False, localMedVel: float | None = None,
     localMadVel: float | None = None, crossRef: tuple[float, float, int, float] | None = None,
+    profile: ArchetypePhysicsProfile | None = None,
 ) -> ArticulationType:
     if cDur <= 1e-4:
         return "none"
     ratio = cDur / ioi
     stacMaxDur = max(0.26, 0.55 * secPerBeat)
+    allowStac = True if profile is None else profile.allowStaccato
+    allowLeg = True if profile is None else profile.allowLegatoSlur
+    stacRatioCap = min(0.42 if profile is None else profile.staccatoRatioMax, cfg.staccatoRatioMax)
+    legMin = cfg.legatoRatioMin if profile is None else min(profile.legatoRatioMin, cfg.legatoRatioMin)
+    accDelta = 16 if profile is None else profile.accentVelDeltaMin
     crossAcc = _isCrossHandMelodicAccent(cVel, ioi, cDur, secPerBeat, crossRef)
-    if ratio <= min(0.42, cfg.staccatoRatioMax) and cDur <= stacMaxDur and ioi >= _MIN_MEASURED_IOI_SEC:
+    if allowStac and ratio <= stacRatioCap and cDur <= stacMaxDur and ioi >= _MIN_MEASURED_IOI_SEC:
         if crossAcc and underSustain:
             return "accent"
         if _isPedalSuppressedStaccato(cDur, cVel, ioi, effAccentVel, underSustain):
             return "none"
         return _staccatoKind(cDur, cVel, ratio, effAccentVel, secPerBeat, underSustain)
-    if crossAcc or _isAccentVelocity(cVel, prevVel, localMedVel, effAccentVel, 16, 14.0, localMadVel=localMadVel):
+    if crossAcc or _isAccentVelocity(cVel, prevVel, localMedVel, effAccentVel, accDelta, float(accDelta - 2), localMadVel=localMadVel):
         return "accent"
-    if cfg.legatoRatioMin <= ratio <= cfg.legatoRatioMax and ioi >= _MIN_MEASURED_IOI_SEC:
+    if allowLeg and legMin <= ratio <= cfg.legatoRatioMax and ioi >= _MIN_MEASURED_IOI_SEC:
         return "legato"
-    if (not underSustain) and cfg.tenutoRatioMin <= ratio < cfg.legatoRatioMin and ioi >= max(0.36, 0.85 * secPerBeat):
+    if allowLeg and (not underSustain) and cfg.tenutoRatioMin <= ratio < legMin and ioi >= max(0.36, 0.85 * secPerBeat):
         return "tenuto"
     return "none"
 
@@ -136,14 +143,17 @@ def _classifyUnmeasuredIoi(
     cDur: float, cVel: int, prevVel: int | None, effAccentVel: int, secPerBeat: float,
     underSustain: bool = False, localMedVel: float | None = None, localMadVel: float | None = None,
     crossRef: tuple[float, float, int, float] | None = None,
+    profile: ArchetypePhysicsProfile | None = None,
 ) -> ArticulationType:
     if cDur <= 1e-4:
         return "none"
+    allowStac = True if profile is None else profile.allowStaccato
+    accDelta = 16 if profile is None else profile.accentVelDeltaMin
     if _isCrossHandMelodicAccent(cVel, None, cDur, secPerBeat, crossRef) or _isAccentVelocity(
-        cVel, prevVel, localMedVel, effAccentVel, 18, 16.0, localMadVel=localMadVel
+        cVel, prevVel, localMedVel, effAccentVel, accDelta + 2, float(accDelta), localMadVel=localMadVel
     ):
         return "accent"
-    if not underSustain and cDur <= min(0.14, 0.22 * secPerBeat):
+    if allowStac and not underSustain and cDur <= min(0.14, 0.22 * secPerBeat):
         return _staccatoKind(cDur, cVel, 0.20, effAccentVel, secPerBeat, underSustain=False)
     return "none"
 
@@ -152,19 +162,23 @@ def _classifyClusterArticulation(
     cDur: float, cVel: int, prevVel: int | None, ioi: float | None, effAccentVel: int, secPerBeat: float,
     maxPhraseIoi: float, cfg: SynthesisConfig, underSustain: bool = False, localMedVel: float | None = None,
     localMadVel: float | None = None, crossRef: tuple[float, float, int, float] | None = None,
+    profile: ArchetypePhysicsProfile | None = None,
 ) -> ArticulationType:
+    accDelta = 16 if profile is None else profile.accentVelDeltaMin
     if ioi is not None and ioi < _MIN_MEASURED_IOI_SEC:
-        if _isAccentVelocity(cVel, prevVel, localMedVel, effAccentVel, 20, 18.0, localMadVel=localMadVel):
+        if _isAccentVelocity(cVel, prevVel, localMedVel, effAccentVel, accDelta + 4, float(accDelta + 2), localMadVel=localMadVel):
             return "accent"
         return "none"
     if ioi is not None and 1e-4 < ioi <= maxPhraseIoi:
         return _classifyMeasuredIoi(
             cDur, cVel, prevVel, ioi, effAccentVel, secPerBeat, cfg,
-            underSustain=underSustain, localMedVel=localMedVel, localMadVel=localMadVel, crossRef=crossRef,
+            underSustain=underSustain, localMedVel=localMedVel, localMadVel=localMadVel,
+            crossRef=crossRef, profile=profile,
         )
     return _classifyUnmeasuredIoi(
         cDur, cVel, prevVel, effAccentVel, secPerBeat,
-        underSustain=underSustain, localMedVel=localMedVel, localMadVel=localMadVel, crossRef=crossRef,
+        underSustain=underSustain, localMedVel=localMedVel, localMadVel=localMadVel,
+        crossRef=crossRef, profile=profile,
     )
 
 
@@ -211,6 +225,7 @@ def _articulateCluster(
     cfg: SynthesisConfig, localMedVel: float | None = None, localMadVel: float | None = None,
     crossRef: tuple[float, float, int, float] | None = None,
     acousticOffByKey: dict[tuple[str, int, float], float] | None = None,
+    profile: ArchetypePhysicsProfile | None = None,
 ) -> tuple[list[NoteEvent], int | None]:
     leadIdx = _leadIndex(grp)
     lead = grp[leadIdx]
@@ -220,7 +235,8 @@ def _articulateCluster(
     ioi = (nxtOnset - cOnset) if nxtOnset is not None else None
     articulation = _classifyClusterArticulation(
         cDur, cVel, prevVel, ioi, effAccentVel, secPerBeat, maxPhraseIoi, cfg,
-        underSustain=underSustain, localMedVel=localMedVel, localMadVel=localMadVel, crossRef=crossRef,
+        underSustain=underSustain, localMedVel=localMedVel, localMadVel=localMadVel,
+        crossRef=crossRef, profile=profile,
     )
     outGrp: list[NoteEvent] = []
     for idxG, note in enumerate(grp):
@@ -321,6 +337,7 @@ def _articulateStream(
     beatTimesSec: list[float] | None = None, otherStaffIdx: tuple[list[float], list[int]] | None = None,
     pieceP85: float = 80.0, beatsPerBar: int = 4,
     acousticOffByKey: dict[tuple[str, int, float], float] | None = None,
+    profile: ArchetypePhysicsProfile | None = None,
 ) -> list[NoteEvent]:
     if not seq:
         return []
@@ -344,7 +361,7 @@ def _articulateStream(
         artGrp, prevVel = _articulateCluster(
             grp, nxtOnset, prevVel, hallPad, spans, effAccentVel, localSpb, locMaxIoi, cfg,
             localMedVel=localMedVel, localMadVel=localMadVel, crossRef=crossRef,
-            acousticOffByKey=acousticOffByKey,
+            acousticOffByKey=acousticOffByKey, profile=profile,
         )
         artClusters.append(artGrp)
     _suppressIsolatedLegatoIslands(artClusters, origArts, clusterOnsets, localSpbs)
@@ -409,6 +426,7 @@ def applyArticulationFsm(
     beatTimesSec: list[float] | None = None,
     beatsPerBar: int = 4,
     acousticOffsetsSec: tuple[float, ...] | list[float] | None = None,
+    preset: InstrumentationPreset | None = None,
 ) -> list[NoteEvent]:
     """Two-step Articulation & Voice Assignment FSM with continuous duty-ratio IOI >= 45ms and optional T5 acoustic offsets."""
     if not math.isfinite(tempoBpm) or tempoBpm <= 0.0:
@@ -445,6 +463,7 @@ def applyArticulationFsm(
     for n in voiced:
         streams.setdefault((n.instrumentId, n.voice), []).append(n)
 
+    physicsByInst = resolvePresetPhysics(preset)
     result: list[NoteEvent] = []
     for (instId, _), seq in streams.items():
         instSpans = sustainSpans if _isPedaledInstrument(instId) else []
@@ -454,6 +473,7 @@ def applyArticulationFsm(
                 hallRt60Sec=float(hallRt60Sec), sustainSpans=instSpans, beatTimesSec=beatTimesSec,
                 otherStaffIdx=otherStaffIdxByInst.get(instId), pieceP85=pieceP85,
                 beatsPerBar=beatsPerBar, acousticOffByKey=acousticOffByKey,
+                profile=physicsByInst.get(instId),
             )
         )
 

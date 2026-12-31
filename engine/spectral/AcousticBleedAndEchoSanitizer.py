@@ -8,8 +8,9 @@ from typing import Any
 
 import numpy as np
 
+from engine.conductor.RoutingPolicy import ArchetypePhysicsProfile, resolvePresetPhysics
 from engine.ingress.FFmpegLoader import toMonoFiniteFloat32
-from engine.Schema import CandidateNoteGraph, NoteEvent, PedalEvent
+from engine.Schema import CandidateNoteGraph, InstrumentationPreset, NoteEvent, PedalEvent
 
 _REFRACTORY_HARD_SEC = 0.045
 _FRACTURE_MAX_GAP_SEC = 0.015
@@ -205,11 +206,15 @@ def _shouldMergeSamePitchNote(
     pedals: list[PedalEvent],
     spb: float,
     hasIntervening: bool = False,
+    profile: ArchetypePhysicsProfile | None = None,
 ) -> bool:
     dt = float(curN.onsetSec) - float(prevN.onsetSec)
-    hardRef = min(_REFRACTORY_HARD_SEC, 0.095 * spb)
+    baseRef = profile.hardRefractorySec if profile is not None else _REFRACTORY_HARD_SEC
+    hardRef = min(baseRef, 0.095 * spb)
     if dt < hardRef:
         return True
+    if profile is not None and profile.isUnpitched:
+        return False
     prevV = _noteRawVel(prevN)
     curV = _noteRawVel(curN)
     if hasIntervening:
@@ -239,15 +244,24 @@ def _isSustainedNonPianoFracture(
     mono: np.ndarray,
     sr: int,
     spb: float,
+    profile: ArchetypePhysicsProfile | None = None,
 ) -> bool:
     if prevN.source != "neural_orchestra" or curN.source != "neural_orchestra":
         return False
+    if profile is not None:
+        if profile.sustainedFractureHfDb is None or profile.sustainedFractureBbDb is None:
+            return False
+        hfMax = profile.sustainedFractureHfDb
+        bbMax = profile.sustainedFractureBbDb
+    else:
+        hfMax = 2.5
+        bbMax = 1.5
     stepDt = float(curN.onsetSec) - float(prevChunkOnsetSec)
     gap = float(curN.onsetSec) - float(prevN.offsetSec)
     if stepDt < 0.0 or stepDt > min(0.32, 0.55 * spb) or gap > 0.025:
         return False
     tCur = float(curN.onsetSec)
-    return _hfHammerTransientDb(mono, sr, tCur) < 2.5 and _broadbandOnsetSurgeDb(mono, sr, tCur) < 1.5
+    return _hfHammerTransientDb(mono, sr, tCur) < hfMax and _broadbandOnsetSurgeDb(mono, sr, tCur) < bbMax
 
 
 def _mergeRefractoryAndFractureEchoes(
@@ -257,6 +271,7 @@ def _mergeRefractoryAndFractureEchoes(
     pedals: list[PedalEvent],
     beatTimes: list[float],
     fallbackSpb: float,
+    physicsByInst: dict[str, ArchetypePhysicsProfile] | None = None,
 ) -> tuple[list[NoteEvent], list[tuple[int, float]], int]:
     """Pass 1: Merge tempo-scaled mechanical echoes and zero-gap sustained-tail fractures lacking attack transients."""
     byGroupPitch: dict[tuple[str, int], list[int]] = {}
@@ -282,14 +297,17 @@ def _mergeRefractoryAndFractureEchoes(
                 keepPtr = curIdx
                 continue
             spb = _localSpbAt(float(curN.onsetSec), beatTimes, fallbackSpb)
-            sustainedFrac = _isSustainedNonPianoFracture(prevN, curN, onsets[pos - 1], mono, sr, spb)
+            prof = physicsByInst.get(curN.instrumentId) if physicsByInst else None
+            sustainedFrac = _isSustainedNonPianoFracture(prevN, curN, onsets[pos - 1], mono, sr, spb, profile=prof)
             if (not sustainedFrac) and _isPartOfRepeatedRun(onsets, pos, spb):
                 keepPtr = curIdx
                 continue
             hasMid = _hasInterveningRegisterNote(
                 sortedOnsets, onsetTimes, pitch, float(prevN.onsetSec), float(curN.onsetSec)
             )
-            if sustainedFrac or _shouldMergeSamePitchNote(pitch, prevN, curN, mono, sr, pedals, spb, hasIntervening=hasMid):
+            if sustainedFrac or _shouldMergeSamePitchNote(
+                pitch, prevN, curN, mono, sr, pedals, spb, hasIntervening=hasMid, profile=prof,
+            ):
                 newOff = max(float(prevN.offsetSec), float(curN.offsetSec))
                 newDur = max(1e-4, round(newOff - float(prevN.onsetSec), 4))
                 updated[keepPtr] = prevN.model_copy(update={"offsetSec": round(newOff, 4), "rawDurationSec": newDur})
@@ -466,6 +484,7 @@ def sanitizeAcousticBleedAndEchoes(
     sampleRate: int,
     tuningCents: float = 0.0,
     stateTensor: Any | None = None,
+    preset: InstrumentationPreset | None = None,
 ) -> tuple[CandidateNoteGraph, AcousticSanitizeReport]:
     """Wave 2b physics-verified cleaner with `localSpb`-scaled echo, post-chord ghost, and sub-contra bleed passes."""
     origNotes = list(graph.notes)
@@ -475,12 +494,14 @@ def sanitizeAcousticBleedAndEchoes(
     if mono.size < 256 or sampleRate <= 0:
         return graph, AcousticSanitizeReport(0, 0, 0, len(origNotes), len(origNotes))
 
+    physicsByInst = resolvePresetPhysics(preset)
     beatTimes = list(graph.beatTimesSec or ())
     fallbackSpb = 60.0 / max(20.0, float(graph.tempoBpm))
     if not beatTimes:
         fallbackSpb = _inferPreBeatFallbackSpb(origNotes, fallbackSpb)
     afterPass1, removedKeys, mergedCount = _mergeRefractoryAndFractureEchoes(
         origNotes, mono, int(sampleRate), list(graph.pedals or []), beatTimes, fallbackSpb,
+        physicsByInst=physicsByInst,
     )
     s0Lookup = _buildPosteriorLookup(stateTensor)
     keptNotes: list[NoteEvent] = []

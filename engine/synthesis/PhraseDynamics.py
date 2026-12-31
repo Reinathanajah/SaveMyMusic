@@ -6,6 +6,7 @@ from collections.abc import Callable
 import librosa
 import numpy as np
 
+from engine.conductor.RoutingPolicy import planFeatureRouting
 from engine.Schema import DYNAMICS_ORDER_8, InstrumentationPreset, NoteEvent
 from engine.structure.BarGridSSOT import interpBeatTime, resolveBeatStepForMeter
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
@@ -14,7 +15,8 @@ _DYN_LEVELS: tuple[str, ...] = DYNAMICS_ORDER_8
 _MAX_RANK: int = len(_DYN_LEVELS) - 1
 _DEFAULT_RANK: int = _DYN_LEVELS.index("mf")
 _ACTIVE_RMS_FLOOR: float = 5e-4  # ~-66 dBFS (above -86 dBFS noise floor)
-_ABSOLUTE_REF_FLOOR_DB: float = -18.5  # Concert-headroom anchor: recovers acoustic/MS4 solo renders while keeping -28 dBFS lullabies <= mf
+_ABSOLUTE_REF_FLOOR_DB: float = -18.5  # Concert-headroom anchor for polyphonic/ensemble renders
+_SOLO_MELODIC_REF_FLOOR_DB: float = -22.5  # Monophonic solo instruments sit ~4 dB below 10-finger piano chords
 
 
 def _roundHalfUp(val: float) -> int:
@@ -155,6 +157,7 @@ def _barRawRank(
     barEndSec: float | None = None,
     isMultiInstrument: bool = False,
     hopLen: int | None = None,
+    refFloorDb: float = _ABSOLUTE_REF_FLOOR_DB,
 ) -> float:
     """Raw 8-level loudness rank `[0..7]` (`ppp..fff`) clipped to bar bounds & active note frames."""
     effHopLen = _rmsWindowAndHop(sampleRate)[1] if hopLen is None else hopLen
@@ -163,7 +166,7 @@ def _barRawRank(
         activeFrames = _collectActiveBarRmsFrames(bNotes, rmsDb, sampleRate, effHopLen, barStartSec, barEndSec)
         if len(activeFrames) > 0:
             barDb = float(np.percentile(activeFrames, 75))
-            effectiveRefDb = max(float(refPeakDb), _ABSOLUTE_REF_FLOOR_DB)
+            effectiveRefDb = max(float(refPeakDb), float(refFloorDb))
             relDb = barDb - effectiveRefDb
             # Map [-24.5 dB .. 0.0 dB] -> [0.0 (ppp) .. 7.0 (fff)] (3.5 dB/rank)
             rmsRank = float(np.clip((relDb + 24.5) / 3.5, 0.0, float(_MAX_RANK)))
@@ -177,7 +180,8 @@ def _barRawRank(
     velRank = float(np.clip((bVel - 20.0) / 14.0, 0.0, float(_MAX_RANK)))
     if rmsRank is None or isMultiInstrument:
         return velRank
-    return 0.72 * rmsRank + 0.28 * velRank
+    velWeight = 0.12 if (rmsRank <= 3.0 and velRank >= rmsRank + 2.0) else 0.28
+    return (1.0 - velWeight) * rmsRank + velWeight * velRank
 
 
 def _smoothOpeningBars(activeBars: list[int], rawRanks: dict[int, float]) -> None:
@@ -263,6 +267,7 @@ def _solveGroupBarDynamics(
     spb: float,
     stepBeats: float,
     isMultiInstrument: bool,
+    refFloorDb: float = _ABSOLUTE_REF_FLOOR_DB,
 ) -> dict[int, int]:
     """Compute hysteresis-smoothed 8-level bar ranks for one logical instrument group."""
     activeBars = sorted(barsDict.keys())
@@ -272,7 +277,8 @@ def _solveGroupBarDynamics(
         bStart, bEnd = _barTimeSpan(bIdx, bts, spb, stepBeats)
         rawRanks[bIdx] = _barRawRank(
             barsDict[bIdx], rmsDb, refPeakDb, hasAudio, grpHasVel, sampleRate,
-            barStartSec=bStart, barEndSec=bEnd, isMultiInstrument=isMultiInstrument, hopLen=hopLen,
+            barStartSec=bStart, barEndSec=bEnd, isMultiInstrument=isMultiInstrument,
+            hopLen=hopLen, refFloorDb=refFloorDb,
         )
     _smoothOpeningBars(activeBars, rawRanks)
     return _hysteresisRanks(activeBars, rawRanks)
@@ -325,10 +331,14 @@ def estimatePhraseDynamics(
     else:
         hasAudio, rmsDb, refPeakDb = _globalRmsDb(audio, sampleRate=sampleRate)
 
+    isSoloMelodic = planFeatureRouting(preset).ensembleTier == "tier_1a_solo_melodic"
+    refFloorDb = _SOLO_MELODIC_REF_FLOOR_DB if isSoloMelodic else _ABSOLUTE_REF_FLOOR_DB
+
     groupBarDyn: dict[tuple[str, int], str] = {}
     for gk, barsDict in groupBarNotes.items():
         ranks = _solveGroupBarDynamics(
-            barsDict, rmsDb, refPeakDb, hasAudio, sampleRate, hopLen, bts, spb, stepBeats, isMultiInstrument
+            barsDict, rmsDb, refPeakDb, hasAudio, sampleRate, hopLen, bts, spb, stepBeats,
+            isMultiInstrument, refFloorDb=refFloorDb,
         )
         for bIdx, rank in ranks.items():
             groupBarDyn[(gk, bIdx)] = _DYN_LEVELS[rank]

@@ -263,6 +263,7 @@ def _cleanPianoGraph(
     durationSec: float,
     hallProf: HallAcousticProfile,
     stateTensor: StateTensor | None,
+    preset: InstrumentationPreset | None = None,
 ) -> CandidateNoteGraph:
     """Apply consistent bleed sanitization and harmonic half-pedal demudding to piano streams."""
     graph = pianoGraph.model_copy(
@@ -277,6 +278,7 @@ def _cleanPianoGraph(
         sampleRate=sr,
         tuningCents=float(hallProf.tuningCents),
         stateTensor=stateTensor,
+        preset=preset,
     )
     if graph.pedals:
         cleanedPedals = _demudPedalsHarmonicHalfpedal(
@@ -335,7 +337,7 @@ def _runNeuralFrontend(
             adapterPath=adapterPath,
             tuningCents=float(hallProf.tuningCents),
         )
-        graph = _cleanPianoGraph(pGraph, rawPedals, audio, sr, structure.durationSec, hallProf, stateTensor)
+        graph = _cleanPianoGraph(pGraph, rawPedals, audio, sr, structure.durationSec, hallProf, stateTensor, preset=preset)
         frontendMode = "neural_piano_transkun"
     elif pitchFrontend == "dual_head_concerto":
         pianoInsts = [i for i in preset.instruments if i.family == "keyboard" or "piano" in i.id.lower()]
@@ -353,7 +355,7 @@ def _runNeuralFrontend(
             adapterPath=adapterPath,
             tuningCents=float(hallProf.tuningCents),
         )
-        pGraph = _cleanPianoGraph(pGraph, rawPedals, audio, sr, structure.durationSec, hallProf, stateTensor)
+        pGraph = _cleanPianoGraph(pGraph, rawPedals, audio, sr, structure.durationSec, hallProf, stateTensor, preset=pPreset)
         oGraph = transcribeOrchestraNeural(
             audio=audio,
             structure=structure,
@@ -368,6 +370,7 @@ def _runNeuralFrontend(
             audio=audio,
             sampleRate=sr,
             tuningCents=float(hallProf.tuningCents),
+            preset=oPreset,
         )
         graph = _mergeConcertoGraphs(pGraph, oGraph, preset)
         frontendMode = "dual_head_concerto"
@@ -387,6 +390,7 @@ def _runNeuralFrontend(
             audio=audio,
             sampleRate=sr,
             tuningCents=float(hallProf.tuningCents),
+            preset=preset,
         )
         frontendMode = "neural_orchestra_yourmt3_moe"
 

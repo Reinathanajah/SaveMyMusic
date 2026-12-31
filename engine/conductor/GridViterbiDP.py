@@ -346,7 +346,10 @@ def _gateGridBasePenalty(
         if cnt >= 5 and not (isGrace16th and not bothNbrDense):
             basePen = 0.004 if (nbrDense or partnerSyncActive or cnt >= 6) else 0.028
         elif hasSupport:
-            basePen = 0.012 if partnerSyncActive else 0.014
+            if cnt == 3 and isTriplet and nbrDense:
+                basePen = -0.032
+            else:
+                basePen = 0.012 if partnerSyncActive else 0.014
         return (0.55, basePen) if (isGenuine32nd and cnt >= 8) else (None, basePen)
     if gName == "1/12":
         if cnt < 2 or cnt > 4:
@@ -438,6 +441,7 @@ def _viterbiTransitionCost(
     b: int,
     isClearTriplet: list[bool],
     switchPen: float,
+    nAttacks: list[int] | None = None,
 ) -> float:
     if ps == s:
         return 0.0
@@ -446,6 +450,15 @@ def _viterbiTransitionCost(
         prevG == "1/12" and g == "1/16" and isClearTriplet[b - 1]
     ):
         return 0.006
+    isTupletTo32nd = (prevG in ("1/12", "1/24") and g == "1/32") or (
+        prevG == "1/32" and g in ("1/12", "1/24")
+    )
+    if isTupletTo32nd:
+        isClean8Attack32nd = nAttacks is not None and (
+            (g == "1/32" and nAttacks[b] >= 8) or (prevG == "1/32" and nAttacks[b - 1] >= 8)
+        )
+        if not isClean8Attack32nd:
+            return switchPen + 0.045
     return switchPen
 
 
@@ -501,7 +514,7 @@ def _runViterbiGridDp(
             bestCost = float("inf")
             bestPrev = 0
             for ps in range(nStates):
-                cand = dp[b - 1][ps] + _viterbiTransitionCost(ps, s, g, b, isClearTriplet, switchPen) + em
+                cand = dp[b - 1][ps] + _viterbiTransitionCost(ps, s, g, b, isClearTriplet, switchPen, nAttacks=nAttacks) + em
                 if cand < bestCost:
                     bestCost = cand
                     bestPrev = ps

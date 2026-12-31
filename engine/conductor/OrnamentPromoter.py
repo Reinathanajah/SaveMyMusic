@@ -12,8 +12,10 @@ from engine.conductor.NeuralOrnamentPrior import (
     predictOrnamentPosteriors,
     resolveOrnamentLogPriors,
 )
-from engine.Schema import CandidateNoteGraph, NoteEvent, OrnamentEvent
+from engine.conductor.RoutingPolicy import ArchetypePhysicsProfile, resolvePresetPhysics
+from engine.Schema import CandidateNoteGraph, InstrumentationPreset, NoteEvent, OrnamentEvent
 from engine.structure.BarGridSSOT import buildCanonicalBarWindows
+from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
 GRACE_STAGE_GAP_SEC: float = 0.012
 _ARP_STAGE_GAP_SEC: float = 0.018
@@ -720,16 +722,62 @@ def _filterYoungGenPersistence(
     return keptHits, keptBars
 
 
+def _trimDetachedFinalCadenzaChord(
+    notes: list[NoteEvent],
+    bIdxs: list[int],
+    bStart: float,
+    bEnd: float,
+    beatsPerBar: float,
+    localSpb: float,
+    beatTimesSec: list[float],
+    tempoBpm: float,
+) -> tuple[list[int], float]:
+    """Keep a detached final coda chord past the cadenza bar boundary so it quantizes into the next bar."""
+    cls = _clusterNoteIndices(notes, bIdxs, _CADENZA_CLUSTER_GAP_SEC)
+    if len(cls) < 9:
+        return bIdxs, bEnd
+    onsets = [min(float(notes[i].onsetSec) for i in cl) for cl in cls]
+    runIois = [onsets[j + 1] - onsets[j] for j in range(len(onsets) - 2) if (onsets[j + 1] - onsets[j]) > 0.005]
+    if not runIois:
+        return bIdxs, bEnd
+    medIoi = float(np.median(runIois))
+    useDyn = len(beatTimesSec) >= 2
+    startBeat = mapTimeToFractionalBeat(bStart, beatTimesSec, tempoBpm) if useDyn else (bStart / max(1e-4, localSpb))
+    nextBarBeat = startBeat + max(1.0, beatsPerBar) - 0.04
+    effEnd = bEnd
+    trimmed = 0
+    while len(cls) >= 9 and trimmed < 2:
+        lastOn = onsets[-1]
+        prevOn = onsets[-2]
+        lastBeat = mapTimeToFractionalBeat(lastOn, beatTimesSec, tempoBpm) if useDyn else (lastOn / max(1e-4, localSpb))
+        if lastBeat >= nextBarBeat and (lastOn - prevOn) >= max(0.25, 3.0 * medIoi):
+            effEnd = min(effEnd, lastOn - 0.02)
+            cls.pop()
+            onsets.pop()
+            trimmed += 1
+        else:
+            break
+    if trimmed == 0:
+        return bIdxs, bEnd
+    return [i for cl in cls for i in cl], max(bStart + 0.05, effEnd)
+
+
 def _detectCadenzaBars(
     graph: CandidateNoteGraph,
     bounds: list[tuple[int, float, float]],
+    physicsByInst: dict[str, ArchetypePhysicsProfile] | None = None,
 ) -> tuple[list[OrnamentEvent], set[int]]:
     beatsPerBar = float(graph.timeSigNum) * (4.0 / float(max(1, graph.timeSigDen)))
     capClusters = int(round(beatsPerBar * 6.0)) + 1
     companionMin = int(round(beatsPerBar * 4.5))
     byStaff: dict[str, list[int]] = {}
     for idx, n in enumerate(graph.notes):
+        prof = physicsByInst.get(n.instrumentId) if physicsByInst else None
+        if prof is not None and not prof.allowCadenza:
+            continue
         byStaff.setdefault(n.instrumentId, []).append(idx)
+    if not byStaff:
+        return [], set()
     rawHits, barStats = _scanCadenzaCandidates(graph.notes, byStaff, bounds, beatsPerBar, capClusters, companionMin)
     keptHits, keptBars = _filterYoungGenPersistence(list(byStaff.keys()), rawHits)
     for bNum in sorted(keptBars):
@@ -748,11 +796,20 @@ def _detectCadenzaBars(
         **keptHits,
     }
     boundsByBar = {bNum: (bStart, bEnd) for bNum, bStart, bEnd in bounds}
+    lastBarNum = bounds[-1][0] if bounds else -1
+    fallbackSpb = 60.0 / max(20.0, float(graph.tempoBpm))
     ornaments: list[OrnamentEvent] = []
     claimed: set[int] = set()
     for (instId, bNum), (bIdxs, direction) in sorted(keptHits.items(), key=lambda kv: (kv[0][1], kv[0][0])):
         bStart, bEnd = boundsByBar[bNum]
-        ordered = sorted(bIdxs, key=lambda i: (graph.notes[i].onsetSec, graph.notes[i].midiPitch))
+        effIdxs = bIdxs
+        effEnd = bEnd
+        if bNum == lastBarNum:
+            locSpb = _localSpb(bStart, graph.beatTimesSec, fallbackSpb)
+            effIdxs, effEnd = _trimDetachedFinalCadenzaChord(
+                graph.notes, bIdxs, bStart, bEnd, beatsPerBar, locSpb, graph.beatTimesSec, float(graph.tempoBpm)
+            )
+        ordered = sorted(effIdxs, key=lambda i: (graph.notes[i].onsetSec, graph.notes[i].midiPitch))
         claimed.update(ordered)
         ornaments.append(
             OrnamentEvent(
@@ -761,7 +818,7 @@ def _detectCadenzaBars(
                 instrumentId=instId,
                 voice=int(graph.notes[ordered[0]].voice),
                 startSec=round(bStart, 4),
-                endSec=round(max(bStart + 0.05, bEnd), 4),
+                endSec=round(max(bStart + 0.05, effEnd), 4),
                 anchorOnsetSec=round(bStart, 4),
                 memberNoteIndices=tuple(ordered),
                 memberPitches=tuple(int(graph.notes[i].midiPitch) for i in ordered),
@@ -820,7 +877,8 @@ def _passesArpSpanShape(
     minDelta: float,
     spb: float,
 ) -> bool:
-    if span > 22 or nPitches < 3 or nStages < 2:
+    maxSpan = 24 if direction == "up" else 22
+    if span > maxSpan or nPitches < 3 or nStages < 2:
         return False
     minNarrowRoll = max(0.038, min(0.055, 0.11 * spb))
     minNarrowStep = max(0.015, min(0.022, 0.044 * spb))
@@ -888,7 +946,8 @@ def _checkArpTimingAndIsolation(
         return False, 0.0
     if nextStageOnset is not None:
         nextGap = nextStageOnset - stageOnsets[-1]
-        minIsoGap = max(max(0.08, min(0.13, 0.26 * spb)), 1.15 * tRoll)
+        rollFactor = 0.95 if (span >= 14 and direction == "up") else 1.15
+        minIsoGap = max(max(0.08, min(0.13, 0.26 * spb)), rollFactor * tRoll)
         minRatio = 1.6 if span > 12 else 2.2
         if nextGap < minIsoGap or (nextGap / max(0.015, medDelta)) < minRatio:
             return False, 0.0
@@ -1063,6 +1122,7 @@ def _tryBoundedGraceRescue(
     idx: int,
     spb: float,
     gBias: float,
+    barMedIoi: float | None = None,
 ) -> tuple[str, bool, int] | None:
     if gBias < 0.14 or len(hNotes) > 4 or _isInsideUniformFastRun(stageOnsets, idx, spb):
         return None
@@ -1086,6 +1146,9 @@ def _tryBoundedGraceRescue(
     minNext = max(1.8 * dt, min(0.15, 0.30 * spb) * relax)
     if prevIoi < minPrev or nextIoi < minNext:
         return None
+    if barMedIoi is not None and barMedIoi < min(0.16, 0.32 * spb):
+        if prevIoi < min(0.22, 0.44 * spb) or nextIoi < min(0.20, 0.40 * spb):
+            return None
     slash = dt <= min(0.065, 0.16 * spb)
     ornType = "acciaccatura" if slash else "appoggiatura"
     return ornType, slash, min(stepTargets, key=lambda hp: abs(hp - gP))
@@ -1141,7 +1204,9 @@ def _detectStaffGraces(
         if res is not None and abs(res[2] - int(graph.notes[gIdx].midiPitch)) <= 2 and gBias <= -0.32:
             res = None
         if res is None:
-            res = _tryBoundedGraceRescue(graph.notes[gIdx], hNotes, stageOnsets, k, spb, gBias)
+            res = _tryBoundedGraceRescue(
+                graph.notes[gIdx], hNotes, stageOnsets, k, spb, gBias, barMedIoi=barMedIoi.get(bNum),
+            )
         if res is None:
             k += 1
             continue
@@ -1175,18 +1240,24 @@ def promoteHigherOrderOrnaments(
     *,
     barBounds: list[tuple[int, float, float]] | None = None,
     ornamentPriorPath: Path | None = DEFAULT_ORNAMENT_PRIOR_MODEL_PATH,
+    preset: InstrumentationPreset | None = None,
 ) -> tuple[CandidateNoteGraph, list[OrnamentEvent]]:
     """Higher-Order Ornament Promoter (`localSpb`-scaled arpeggiate, grace, cadenza; 0 onsetSec mutation)."""
     if not graph.notes:
         return graph, []
+    physicsByInst = resolvePresetPhysics(preset)
     bounds = _resolveBarBounds(graph, barBounds)
     sustainSpans = _sustainSpans(graph)
-    cadOrns, cadClaimed = _detectCadenzaBars(graph, bounds)
+    cadOrns, cadClaimed = _detectCadenzaBars(graph, bounds, physicsByInst=physicsByInst)
     fallbackSpb = 60.0 / max(20.0, float(graph.tempoBpm))
     byStaffArp: dict[str, list[int]] = {}
     for idx, n in enumerate(graph.notes):
-        if idx not in cadClaimed:
-            byStaffArp.setdefault(n.instrumentId, []).append(idx)
+        if idx in cadClaimed:
+            continue
+        prof = physicsByInst.get(n.instrumentId)
+        if prof is not None and not prof.allowArpeggiate:
+            continue
+        byStaffArp.setdefault(n.instrumentId, []).append(idx)
     arpOrns: list[OrnamentEvent] = []
     arpClaimed: set[int] = set()
     arpSeq = 0
@@ -1198,8 +1269,12 @@ def promoteHigherOrderOrnaments(
         arpClaimed.update(stClaimed)
     byStaffGrc: dict[str, list[int]] = {}
     for idx, n in enumerate(graph.notes):
-        if idx not in cadClaimed and idx not in arpClaimed:
-            byStaffGrc.setdefault(n.instrumentId, []).append(idx)
+        if idx in cadClaimed or idx in arpClaimed:
+            continue
+        prof = physicsByInst.get(n.instrumentId)
+        if prof is not None and prof.isUnpitched:
+            continue
+        byStaffGrc.setdefault(n.instrumentId, []).append(idx)
     grcOrns, grcClaimed, gSeq = _detectIsolatedFlourishes(graph, byStaffGrc, bounds, fallbackSpb, 0)
     firstBarStart = bounds[0][1] if bounds else 0.0
     for instId, idxs in byStaffGrc.items():

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from engine.Config import loadPreset
 from engine.export.ExportDirectionMaps import (
     _buildExpressionMap,
     _buildOctaveShiftMap,
@@ -9,11 +10,13 @@ from engine.export.ExportDirectionMaps import (
     _buildWedgeMaps,
     _snapToBeatOrBarline,
     _timeToAbsDiv,
+    detectOctaveShifts,
 )
 from engine.Schema import (
     CandidateNoteGraph,
     ExpressionEvent,
     HairpinEvent,
+    NoteEvent,
     OctaveShiftEvent,
     PedalEvent,
 )
@@ -289,4 +292,31 @@ def test_cp3a_zero_div_touching_hairpins_preserve_midpoint_and_hidden_flag() -> 
     assert 47 not in stops[("piano_rh", 0)], f"Legacy 1-div gap trim still active at div 47: {stops}"
     assert starts[("piano_rh", 0)].get(48) == ("diminuendo", False)
     assert stops[("piano_rh", 0)].get(96) is False
+
+
+def test_phase3_d3_extreme_high_8va_peaks_detect_and_expand_safely() -> None:
+    """D3: 2-note >=92 peak & 1-note >=95 peak emit 8va and expand to 1 safe beat without bracketing low notes."""
+    piano = loadPreset("solo_piano")
+    notes = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=92, onsetSec=0.50, offsetSec=0.62, velocity=90),
+        NoteEvent(instrumentId="piano_rh", midiPitch=93, onsetSec=0.62, offsetSec=0.74, velocity=92),
+        NoteEvent(instrumentId="piano_rh", midiPitch=95, onsetSec=2.50, offsetSec=2.62, velocity=96),
+        # Non-extreme 2-note 88-89 peak (< 92, dur < 0.40s) stays unbracketed
+        NoteEvent(instrumentId="piano_rh", midiPitch=88, onsetSec=4.50, offsetSec=4.62, velocity=85),
+        NoteEvent(instrumentId="piano_rh", midiPitch=89, onsetSec=4.62, offsetSec=4.74, velocity=85),
+    ]
+    shifts = detectOctaveShifts(notes, piano)
+    assert len(shifts) == 2 and all(s.shiftType == "8va" for s in shifts)
+
+    # Half-beat peak in Bar 0 Beat 2 [24..36] expands cleanly to Beat 2 [24..48] when Beat 2 notes >= 67;
+    # Bar 1 Beat 2 [24..36] has a low note 60 (< 67) in [36..48] -> must NOT bracket low note!
+    buckets = {
+        ("piano_rh", 1, 0): [(0, 24, 60), (24, 30, 92), (30, 36, 93), (36, 48, 84), (48, 96, 64)],
+        ("piano_rh", 1, 1): [(0, 24, 60), (24, 36, 95), (36, 48, 60), (48, 96, 64)],
+    }
+    g = _baseGraph(durationSec=8.0, octaveShifts=shifts)
+    octMap = _buildOctaveShiftMap(g, {"piano_rh"}, measureDivs=96, totalMeasures=4, divisions=24, buckets=buckets)
+    assert "down" in octMap.get(("piano_rh", 0), {}).get(24, [])
+    assert "stop" in octMap.get(("piano_rh", 0), {}).get(48, [])
+    assert ("piano_rh", 1) not in octMap
 

@@ -514,3 +514,21 @@ def test_binary_16th_with_split_outliers_resists_sextuplet_leak_while_true_sextu
         for k, f in enumerate(fracs)
     ]
     assert selectOptimalBeatGridsDp(trueSextNotes, tempoBpm=120.0, totalBeats=5, beatTimesSec=bts)[2] == "1/24"
+
+
+def test_phase3_d4_triplet_inherits_sextuplet_context_and_penalizes_tuplet_to_32nd_flip() -> None:
+    """D4: 3-attack triplet edge beat before [6, 6, 6] stays 1/24; sloppy 1/12<->1/32 flip pays +0.045 penalty."""
+    bts = [0.5 * i for i in range(5)]
+    edgeTripSext: list[NoteEvent] = []
+    for bi, nAtt in enumerate([3, 6, 6, 6]):
+        for k in range(nAtt):
+            on = bts[bi] + 0.5 * (k / float(nAtt))
+            edgeTripSext.append(NoteEvent(instrumentId="piano_rh", midiPitch=72 + k, onsetSec=on, offsetSec=on + 0.06))
+    grids = selectOptimalBeatGridsDp(edgeTripSext, tempoBpm=120.0, totalBeats=4, beatTimesSec=bts)
+    assert grids == ["1/24", "1/24", "1/24", "1/24"], f"Edge triplet split from sextuplet stream: {grids}"
+
+    # _GRIDS = ("1/16", "1/12", "1/24", "1/32")
+    penSloppy = _viterbiTransitionCost(ps=1, s=3, g="1/32", b=1, isClearTriplet=[True, False], switchPen=0.025, nAttacks=[3, 7])
+    penClean8 = _viterbiTransitionCost(ps=2, s=3, g="1/32", b=1, isClearTriplet=[False, False], switchPen=0.025, nAttacks=[6, 8])
+    assert penSloppy == pytest.approx(0.070)
+    assert penClean8 == pytest.approx(0.025)

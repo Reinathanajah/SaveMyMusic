@@ -1,6 +1,7 @@
 """Ensemble tier and acoustic archetype feature-routing policy."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 import math
 from typing import Literal
 
@@ -67,6 +68,64 @@ class FeatureRoutingPlan(CamelModel):
     enableRtreeCircle2FamilyPromotion: bool = False
 
 
+@dataclass(frozen=True)
+class ArchetypePhysicsProfile:
+    """Table-driven acoustic & notational physics inherited by every instrument of an archetype."""
+
+    allowArpeggiate: bool
+    allowCadenza: bool
+    allowLegatoSlur: bool
+    allowStaccato: bool
+    staccatoRatioMax: float
+    legatoRatioMin: float
+    accentVelDeltaMin: int
+    sustainedFractureHfDb: float | None
+    sustainedFractureBbDb: float | None
+    hardRefractorySec: float
+    isKeyless: bool
+    isUnpitched: bool
+
+
+ARCHETYPE_PHYSICS: dict[InstrumentArchetype, ArchetypePhysicsProfile] = {
+    "hammered_plucked_poly": ArchetypePhysicsProfile(
+        allowArpeggiate=True, allowCadenza=True, allowLegatoSlur=True, allowStaccato=True,
+        staccatoRatioMax=0.42, legatoRatioMin=0.88, accentVelDeltaMin=16,
+        sustainedFractureHfDb=None, sustainedFractureBbDb=None, hardRefractorySec=0.045,
+        isKeyless=False, isUnpitched=False,
+    ),
+    "bowed_strings": ArchetypePhysicsProfile(
+        allowArpeggiate=True, allowCadenza=True, allowLegatoSlur=True, allowStaccato=True,
+        staccatoRatioMax=0.38, legatoRatioMin=0.84, accentVelDeltaMin=16,
+        sustainedFractureHfDb=2.5, sustainedFractureBbDb=1.5, hardRefractorySec=0.045,
+        isKeyless=False, isUnpitched=False,
+    ),
+    "brass": ArchetypePhysicsProfile(
+        allowArpeggiate=False, allowCadenza=True, allowLegatoSlur=True, allowStaccato=True,
+        staccatoRatioMax=0.45, legatoRatioMin=0.86, accentVelDeltaMin=18,
+        sustainedFractureHfDb=2.0, sustainedFractureBbDb=1.2, hardRefractorySec=0.045,
+        isKeyless=False, isUnpitched=False,
+    ),
+    "woodwinds": ArchetypePhysicsProfile(
+        allowArpeggiate=False, allowCadenza=True, allowLegatoSlur=True, allowStaccato=True,
+        staccatoRatioMax=0.44, legatoRatioMin=0.85, accentVelDeltaMin=16,
+        sustainedFractureHfDb=2.0, sustainedFractureBbDb=1.3, hardRefractorySec=0.040,
+        isKeyless=False, isUnpitched=False,
+    ),
+    "pitched_percussion": ArchetypePhysicsProfile(
+        allowArpeggiate=False, allowCadenza=False, allowLegatoSlur=False, allowStaccato=True,
+        staccatoRatioMax=0.30, legatoRatioMin=1.00, accentVelDeltaMin=16,
+        sustainedFractureHfDb=2.0, sustainedFractureBbDb=1.0, hardRefractorySec=0.045,
+        isKeyless=True, isUnpitched=False,
+    ),
+    "unpitched_percussion": ArchetypePhysicsProfile(
+        allowArpeggiate=False, allowCadenza=False, allowLegatoSlur=False, allowStaccato=False,
+        staccatoRatioMax=0.00, legatoRatioMin=1.00, accentVelDeltaMin=18,
+        sustainedFractureHfDb=None, sustainedFractureBbDb=None, hardRefractorySec=0.028,
+        isKeyless=True, isUnpitched=True,
+    ),
+}
+
+
 def classifyInstrumentArchetype(inst: InstrumentSpec) -> InstrumentArchetype:
     iid = inst.id.lower()
     iname = inst.name.lower()
@@ -97,6 +156,18 @@ def classifyInstrumentArchetype(inst: InstrumentSpec) -> InstrumentArchetype:
     if isPitchedPerc:
         return "pitched_percussion"
     return "unpitched_percussion"
+
+
+def resolveInstrumentPhysics(inst: InstrumentSpec) -> ArchetypePhysicsProfile:
+    """Resolve immutable acoustic & notational physics profile for an instrument spec."""
+    return ARCHETYPE_PHYSICS[classifyInstrumentArchetype(inst)]
+
+
+def resolvePresetPhysics(preset: InstrumentationPreset | None) -> dict[str, ArchetypePhysicsProfile]:
+    """Map every `instrumentId` in `preset` to its inherited `ArchetypePhysicsProfile`."""
+    if preset is None:
+        return {}
+    return {inst.id: resolveInstrumentPhysics(inst) for inst in preset.instruments}
 
 
 def _uniqueInstruments(preset: InstrumentationPreset) -> list[InstrumentSpec]:

@@ -15,7 +15,7 @@ from engine.export.EngravingLayoutPass import (
     computeSecondaryActiveDivs,
     estimateChromaticTension,
     isCelloInstrument,
-    planCelloBarClefs,
+    planDynamicPartBarClefs,
     planGrandStaffBarClefs,
     planMidMeasureClefs,
     planSharedTupletBeats,
@@ -1188,8 +1188,9 @@ def _writeSingleEnsemblePart(
     openOctaveByStaff: dict[int | None, tuple[str, int]] = {}
     curLocalKey = graph.barLocalKeys.get(1, (graph.keyFifths, graph.keyMode))
     curPrintedFifths = _writtenKeyFifths(printedKeys.get(1, curLocalKey)[0], tSemi)
-    celloClefs = planCelloBarClefs(smaps.buckets, inst.id, smaps.totalMeasures) if isCelloInstrument(inst) else {}
-    curPartClef: tuple[str, str] = celloClefs.get(0, (inst.clefSign, str(inst.clefLine)))
+    partClefs = planDynamicPartBarClefs(smaps.buckets, inst, smaps.totalMeasures)
+    allowMidTenor = isCelloInstrument(inst)
+    curPartClef: tuple[str, str] = partClefs.get(0, (inst.clefSign, str(inst.clefLine)))
 
     for mIdx in range(smaps.totalMeasures):
         mEl = ET.SubElement(partEl, "measure", number=str(mIdx + 1))
@@ -1210,8 +1211,8 @@ def _writeSingleEnsemblePart(
             timeSigChange=smaps.timeSigByMeasure.get(mIdx),
             initTimeSig=smaps.divGrid.measureTimeSigs[0],
         )
-        if mIdx > 0 and celloClefs:
-            tgtClef = celloClefs.get(mIdx, curPartClef)
+        if mIdx > 0 and partClefs:
+            tgtClef = partClefs.get(mIdx, curPartClef)
             if tgtClef != curPartClef:
                 clefEl = ET.SubElement(ET.SubElement(mEl, "attributes"), "clef")
                 ET.SubElement(clefEl, "sign").text = tgtClef[0]
@@ -1227,10 +1228,10 @@ def _writeSingleEnsemblePart(
                 curPartClef,
                 curBarDivs,
                 smaps.divisions,
-                nextBarClef=celloClefs.get(mIdx + 1),
+                nextBarClef=partClefs.get(mIdx + 1),
                 allowTenor=True,
             )
-            if celloClefs
+            if (partClefs and allowMidTenor)
             else None
         )
         partSec = [smaps.buckets.get((inst.id, v, mIdx), []) for v in (2, 3, 4)]

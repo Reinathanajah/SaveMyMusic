@@ -96,7 +96,7 @@ def runCoupled12WaveGraph(
         graph = fe.graph
         structure = fe.structure
         barBounds = _buildBarBounds(structure, graph.durationSec)
-        graph, _ = promoteHigherOrderOrnaments(graph=graph, barBounds=barBounds or None)
+        graph, _ = promoteHigherOrderOrnaments(graph=graph, barBounds=barBounds or None, preset=preset)
 
         t5 = stateTensor.t5Fusion
         acOff = list(t5.acousticOffsetsSec) if t5 is not None else []
@@ -109,6 +109,7 @@ def runCoupled12WaveGraph(
             beatTimesSec=list(graph.beatTimesSec or []) or None,
             beatsPerBar=max(1, int(round(beatsPerBarForMeter(graph.timeSigNum, graph.timeSigDen)))),
             acousticOffsetsSec=acOff if len(acOff) == len(graph.notes) else None,
+            preset=preset,
         )
         graph = graph.model_copy(update={"notes": artNotes, "featureRoutingPlan": routingPlan.model_dump()})
 

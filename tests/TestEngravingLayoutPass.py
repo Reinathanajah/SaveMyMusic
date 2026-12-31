@@ -10,6 +10,8 @@ from engine.export.EngravingLayoutPass import (
     computePrintedKeyChanges,
     isCelloInstrument,
     planCelloBarClefs,
+    planDynamicPartBarClefs,
+    planGrandStaffBarClefs,
     planMidMeasureClefs,
 )
 from engine.export.ExportDirectionMaps import _buildOctaveShiftMap, _buildPedalMaps
@@ -282,3 +284,46 @@ def test_transient_single_accidental_key_drift_suppressed_permanent_modulation_k
         1: (-2, "major"),
         15: (-3, "major"),
     }
+
+
+def test_phase3_d1_playability_clefs_lh_return_rh_hysteresis_midbar_and_orchestral_parts() -> None:
+    """D1: LH deep bass returns F4 immediately, RH resists mild dip, mid-bar blocks <60/bass-plunge, multi-clef parts."""
+    # LH sustains G2 on Bars 0..1, plunges to A1 (33) on Bar 2, returns to G2 on Bar 3 -> Bar 2 MUST switch back to F4!
+    bucketsPiano = {
+        ("piano_lh", 1, 0): [(0, 24, 62), (24, 48, 67), (48, 72, 72)],
+        ("piano_lh", 1, 1): [(0, 24, 64), (24, 48, 69), (48, 72, 74)],
+        ("piano_lh", 1, 2): [(0, 24, 33), (24, 48, 45), (48, 72, 52)],
+        ("piano_lh", 1, 3): [(0, 24, 64), (24, 48, 69), (48, 72, 74)],
+        # RH mild dip E3..F4 (52..65, med=57) stays in G2 instead of flipping to F4
+        ("piano_rh", 1, 0): [(0, 24, 52), (24, 48, 57), (48, 72, 60), (72, 96, 65)],
+    }
+    rhClefs, lhClefs = planGrandStaffBarClefs(bucketsPiano, totalMeasures=4)
+    assert lhClefs == {0: ("G", "2"), 1: ("G", "2"), 2: ("F", "4"), 3: ("G", "2")}
+    assert rhClefs[0] == ("G", "2")
+
+    # Mid-measure F4->G2 rejects beat 2 dropping to A3 (57 < 60), and blocks G2 when beat 3 plunges to B1 (35)
+    assert planMidMeasureClefs([(0, 24, 40), (24, 48, 69), (48, 72, 57)], ("F", "4"), 96, 24) == {}
+    assert planMidMeasureClefs(
+        [(0, 24, 40), (24, 48, 69), (48, 72, 74), (72, 96, 35)], ("F", "4"), 96, 24, allowTenor=True
+    ) == {}
+
+    # Cello bar with 1 heavy B1 (35) + mid notes (med=63 <= 66) stays F4; Bassoon switches F4<->C4; Viola C3<->G2
+    orch = loadPreset("full_orchestra")
+    instById = {i.id: i for i in orch.instruments}
+    kodalyBuckets = {("cello", 1, 0): [(0, 24, 35), (24, 48, 60), (48, 72, 63), (72, 96, 69)]}
+    assert planDynamicPartBarClefs(kodalyBuckets, instById["cello"], 1) == {0: ("F", "4")}
+
+    bsnBuckets = {
+        ("bassoon", 1, 0): [(0, 48, 40), (48, 96, 48)],
+        ("bassoon", 1, 1): [(0, 48, 58), (48, 96, 69)],
+        ("bassoon", 1, 2): [(0, 48, 45), (48, 96, 52)],
+    }
+    assert planDynamicPartBarClefs(bsnBuckets, instById["bassoon"], 3) == {0: ("F", "4"), 1: ("C", "4"), 2: ("F", "4")}
+
+    vlaBuckets = {
+        ("viola", 1, 0): [(0, 48, 55), (48, 96, 60)],
+        ("viola", 1, 1): [(0, 48, 67), (48, 96, 78)],
+        ("viola", 1, 2): [(0, 48, 55), (48, 96, 62)],
+    }
+    assert planDynamicPartBarClefs(vlaBuckets, instById["viola"], 3) == {0: ("C", "3"), 1: ("G", "2"), 2: ("C", "3")}
+    assert planDynamicPartBarClefs({}, instById["horn"], 2) == {}

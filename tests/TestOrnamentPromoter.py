@@ -5,7 +5,7 @@ import xml.etree.ElementTree as ET
 import pytest
 
 from engine.Config import ExportConfig, SynthesisConfig, loadPreset
-from engine.conductor.OrnamentPromoter import promoteHigherOrderOrnaments
+from engine.conductor.OrnamentPromoter import _tryBoundedGraceRescue, promoteHigherOrderOrnaments
 from engine.conductor.RhythmQuantizer import quantizeGraphDp
 from engine.export.MusicXMLWriter import writeMusicxmlScore
 from engine.Schema import CandidateNoteGraph, NoteEvent, PedalEvent
@@ -326,3 +326,57 @@ def test_steady_sextuplet_companion_blocks_false_cadenza_and_wide_two_stage_roll
     _, rollOrns2 = promoteHigherOrderOrnaments(_soloPianoGraph(rollNotes, tempoBpm=120.0, durationSec=4.0))
     arps2 = [o for o in rollOrns2 if o.ornamentType == "arpeggiate"]
     assert len(arps2) == 1 and arps2[0].memberPitches == (36, 43, 52) and arps2[0].direction == "up"
+
+
+def test_phase3_d2_detached_coda_chord_wide_24st_roll_grace_guard_and_archetype_filtering() -> None:
+    """D2: Detached final coda chord survives last-bar cadenza, 24st upward roll promotes, fast-bar grace rescue gated, presets filter ornaments."""
+    # 1. Stretched final Bar 2 [2.0..5.0s] contains 26-note scale [2.0..3.85s] + detached final A5+A6 chord at 4.30s
+    codaNotes: list[NoteEvent] = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=60, onsetSec=0.0, offsetSec=1.8, velocity=80),
+        NoteEvent(instrumentId="piano_lh", midiPitch=48, onsetSec=0.0, offsetSec=1.8, velocity=80),
+    ]
+    for k in range(26):
+        on = round(2.0 + k * (1.82 / 26.0), 4)
+        codaNotes.append(NoteEvent(instrumentId="piano_rh", midiPitch=52 + int(round(k * 36 / 25.0)), onsetSec=on, offsetSec=on + 0.05, velocity=92))
+        codaNotes.append(NoteEvent(instrumentId="piano_lh", midiPitch=36 + int(round(k * 36 / 25.0)), onsetSec=on, offsetSec=on + 0.05, velocity=90))
+    codaNotes.append(NoteEvent(instrumentId="piano_rh", midiPitch=93, onsetSec=4.30, offsetSec=4.90, velocity=112))
+    codaNotes.append(NoteEvent(instrumentId="piano_lh", midiPitch=81, onsetSec=4.30, offsetSec=4.90, velocity=108))
+    gCoda = _soloPianoGraph(codaNotes, tempoBpm=120.0, durationSec=5.0, beatTimesSec=[k * 0.5 for k in range(9)])
+    promCoda, ornsCoda = promoteHigherOrderOrnaments(gCoda, barBounds=[(1, 0.0, 2.0), (2, 2.0, 5.0)], preset=loadPreset("solo_piano"))
+    cads = [o for o in ornsCoda if o.ornamentType == "cadenza_fioritura"]
+    assert len(cads) == 2
+    finalA5 = next(n for n in promCoda.notes if n.instrumentId == "piano_lh" and n.onsetSec == 4.30)
+    finalA6 = next(n for n in promCoda.notes if n.instrumentId == "piano_rh" and n.onsetSec == 4.30)
+    assert finalA5.ornamentId is None and finalA6.ornamentId is None
+
+    # 2. Wide 24-semitone upward 3-stage LH roll (A1=33 -> E2=40 -> A3=57) promotes
+    wide24 = [
+        NoteEvent(instrumentId="piano_lh", midiPitch=33, onsetSec=1.00, offsetSec=1.08, velocity=86),
+        NoteEvent(instrumentId="piano_lh", midiPitch=40, onsetSec=1.05, offsetSec=1.14, velocity=86),
+        NoteEvent(instrumentId="piano_lh", midiPitch=57, onsetSec=1.10, offsetSec=1.22, velocity=90),
+        NoteEvent(instrumentId="piano_lh", midiPitch=45, onsetSec=1.50, offsetSec=1.90, velocity=82),
+    ]
+    _, w24Orns = promoteHigherOrderOrnaments(_soloPianoGraph(wide24, tempoBpm=120.0, durationSec=4.0), preset=loadPreset("solo_piano"))
+    assert len([o for o in w24Orns if o.ornamentType == "arpeggiate"]) == 1
+
+    # 3. _tryBoundedGraceRescue rejects fast-accompaniment bar (barMedIoi=0.10) when prevIoi=0.18 < 0.22
+    gN = NoteEvent(instrumentId="piano_lh", midiPitch=59, onsetSec=1.00, offsetSec=1.04, velocity=72)
+    hN = [NoteEvent(instrumentId="piano_lh", midiPitch=60, onsetSec=1.045, offsetSec=1.24, velocity=84)]
+    assert _tryBoundedGraceRescue(gN, hN, [0.82, 1.00, 1.045, 1.24], 1, spb=0.50, gBias=0.35, barMedIoi=0.10) is None
+
+    # 4. Preset physics filtering: Horn blocks arpeggiate; Drums block Kick(36)->Snare(38) fake stepwise grace
+    hornNotes = [
+        NoteEvent(instrumentId="horn", midiPitch=48, onsetSec=1.00, offsetSec=1.40, velocity=85),
+        NoteEvent(instrumentId="horn", midiPitch=55, onsetSec=1.04, offsetSec=1.40, velocity=85),
+        NoteEvent(instrumentId="horn", midiPitch=64, onsetSec=1.08, offsetSec=1.40, velocity=88),
+    ]
+    gHorn = CandidateNoteGraph(presetName="solo_horn", durationSec=4.0, tempoBpm=120.0, notes=hornNotes)
+    assert promoteHigherOrderOrnaments(gHorn, preset=loadPreset("solo_horn"))[1] == []
+
+    drumNotes = [
+        NoteEvent(instrumentId="drums", midiPitch=36, onsetSec=0.0, offsetSec=0.10, velocity=80),
+        NoteEvent(instrumentId="drums", midiPitch=36, onsetSec=2.00, offsetSec=2.04, velocity=75),
+        NoteEvent(instrumentId="drums", midiPitch=38, onsetSec=2.045, offsetSec=2.50, velocity=95),
+    ]
+    gDrums = CandidateNoteGraph(presetName="solo_drums", durationSec=4.0, tempoBpm=120.0, notes=drumNotes)
+    assert promoteHigherOrderOrnaments(gDrums, preset=loadPreset("solo_drums"))[1] == []
