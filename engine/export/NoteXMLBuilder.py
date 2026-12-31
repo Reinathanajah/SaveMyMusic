@@ -153,6 +153,7 @@ def _appendDynamicDirection(
     dynamic: str,
     staffNum: int | None = None,
     hidden: bool = False,
+    offsetDivs: int = 0,
 ) -> None:
     if dynamic not in _VALID_DYNAMICS and dynamic not in _VALID_TRANSIENT_DYNAMICS:
         raise ValueError(f"Invalid dynamic marking {dynamic!r}")
@@ -162,6 +163,8 @@ def _appendDynamicDirection(
     if hidden:
         dynEl.set("print-object", "no")
     ET.SubElement(dynEl, dynamic)
+    if offsetDivs != 0:
+        ET.SubElement(direction, "offset").text = str(int(offsetDivs))
     if staffNum is not None:
         ET.SubElement(direction, "staff").text = str(staffNum)
 

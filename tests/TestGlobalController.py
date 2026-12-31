@@ -10,7 +10,7 @@ from engine.conductor.GlobalController import (
     runGlobalController,
 )
 from engine.Config import loadPreset
-from engine.Schema import CandidateNoteGraph, NoteEvent
+from engine.Schema import DYNAMICS_ORDER_8, CandidateNoteGraph, NoteEvent
 
 
 def _makeSineAudio(durationSec: float, sr: int = 22050, ampLow: float = 0.04, ampHigh: float = 0.28) -> np.ndarray:
@@ -33,6 +33,48 @@ def test_global_controller_preserves_audio_beats_and_shapes_dynamics() -> None:
     assert gOut.beatTimesSec == bts
     assert len(gOut.notes) == len(notes)
     assert len(gOut.beatTemposBpm) == len(bts)
+    assert len(gOut.beatDynamics) == len(bts)
+    assert len(set(gOut.beatDynamics)) >= 2
+
+    # Compressed-audio piano velocity blend: soft rawVelocity (~52) on hot RMS must stay aligned with PhraseDynamics (not spike to fff).
+    rankOf = {d: i for i, d in enumerate(DYNAMICS_ORDER_8)}
+    softLoudNotes = [
+        NoteEvent(
+            instrumentId="piano_rh",
+            midiPitch=64,
+            onsetSec=bts[k],
+            offsetSec=bts[k] + 0.45,
+            velocity=52 if k < 8 else 112,
+            rawVelocity=52 if k < 8 else 112,
+        )
+        for k in range(16)
+    ]
+    gComp = CandidateNoteGraph(presetName=preset.name, durationSec=dur, tempoBpm=120.0, beatTimesSec=bts, notes=softLoudNotes)
+    gCompOut = runGlobalController(gComp, _makeSineAudio(dur, ampLow=0.25, ampHigh=0.28), preset, sampleRate=22050)
+    assert abs(rankOf[gCompOut.beatDynamics[1]] - rankOf[gCompOut.notes[1].dynamic]) <= 1
+    assert gCompOut.beatDynamics[1] != "fff"
+
+
+def test_global_controller_solo_cello_emits_smooth_hidden_tempos_and_hidden_dynamics() -> None:
+    """Solo cello must emit duration-conserving hidden beat tempos and beat-level hidden dynamics."""
+    cello = loadPreset("solo_cello")
+    bts = [0.0, 0.58, 1.19, 1.79, 2.40, 2.97, 3.55, 4.21, 4.82, 5.40, 5.98, 6.60]
+    dur = 7.20
+    notes = [
+        NoteEvent(instrumentId="cello", midiPitch=45 + (k % 7), onsetSec=bts[k], offsetSec=bts[k] + 0.50, velocity=85)
+        for k in range(len(bts))
+    ]
+    g = CandidateNoteGraph(presetName=cello.name, durationSec=dur, tempoBpm=100.0, timeSigNum=3, timeSigDen=4, beatTimesSec=bts, notes=notes)
+    gOut = runGlobalController(g, _makeSineAudio(dur, ampLow=0.012, ampHigh=0.28), cello, sampleRate=22050)
+    assert len(gOut.beatTemposBpm) == len(bts)
+    assert len(gOut.beatDynamics) == len(bts)
+    assert len(set(gOut.beatDynamics)) >= 2
+    rawDur = sum(max(0.10, (bts[i + 1] if i + 1 < len(bts) else dur) - bts[i]) for i in range(len(bts)))
+    smoothDur = sum(60.0 / bpm for bpm in gOut.beatTemposBpm)
+    assert abs(smoothDur - rawDur) <= 0.05, f"Smoothed hidden tempos drifted wall-clock duration: {smoothDur} vs {rawDur}"
+    # Scale alignment: final loud beat hidden dynamic must stay within 1 rank of printed phrase dynamic (no 2-rank drop!)
+    rankOf = {d: i for i, d in enumerate(DYNAMICS_ORDER_8)}
+    assert abs(rankOf[gOut.beatDynamics[-1]] - rankOf[gOut.notes[-1].dynamic]) <= 1
 
 
 def test_global_controller_multi_instrument_and_cello_no_mix_rms_bleed() -> None:
@@ -50,6 +92,8 @@ def test_global_controller_multi_instrument_and_cello_no_mix_rms_bleed() -> None
     vlnVel = np.mean([n.velocity for n in gOut.notes if n.instrumentId == "violin"])
     cloVel = np.mean([n.velocity for n in gOut.notes if n.instrumentId == "cello"])
     assert vlnVel > cloVel
+    assert len(gOut.beatTemposBpm) == len(bts)
+    assert gOut.beatDynamics == []
 
 
 def test_measure_beat_spans_and_empty_span_fail_loud() -> None:

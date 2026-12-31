@@ -80,6 +80,7 @@ class _ScoreMaps:
     unaCordaMapByMeasure: dict[int, dict[int, list[str]]]
     octaveMap: dict[tuple[str, int], dict[int, list[str]]]
     hiddenTempoByMeasure: dict[int, dict[int, float]]
+    hiddenDynByMeasure: dict[int, dict[int, str]]
     formByMeasure: dict[int, list[FormMarkerEvent]]
     emitNoteVelocity: bool
     arpMaps: dict[tuple[str, int, int], dict[tuple[int, int], tuple[str, int]]]
@@ -217,8 +218,8 @@ def _bucketGraphEvents(
     return buckets
 
 
-def _buildHiddenBeatTempoMap(
-    seq: list[float],
+def _mapBeatSeqToMeasureDivs(
+    seq: list,
     measureDivs: int,
     totalMeasures: int,
     divPerBeat: int,
@@ -226,8 +227,8 @@ def _buildHiddenBeatTempoMap(
     beatsPerBar: int | None = None,
     divGrid: MeasureDivGrid | None = None,
     hasTimeSigChanges: bool = False,
-) -> dict[int, dict[int, float]]:
-    out: dict[int, dict[int, float]] = {}
+) -> dict[int, dict[int, object]]:
+    out: dict[int, dict[int, object]] = {}
     hasPickup = bool(downbeatBeatIndices) and min(int(d) for d in downbeatBeatIndices) > 0
     if beatsPerBar is not None:
         bpbEff = max(1, int(beatsPerBar))
@@ -253,8 +254,40 @@ def _buildHiddenBeatTempoMap(
             divOff = absDiv % measureDivs
         if mI >= totalMeasures:
             break
-        out.setdefault(mI, {})[divOff] = float(val)
+        out.setdefault(mI, {})[divOff] = val
     return out
+
+
+def _buildHiddenBeatTempoMap(
+    seq: list[float],
+    measureDivs: int,
+    totalMeasures: int,
+    divPerBeat: int,
+    downbeatBeatIndices: list[int] | None = None,
+    beatsPerBar: int | None = None,
+    divGrid: MeasureDivGrid | None = None,
+    hasTimeSigChanges: bool = False,
+) -> dict[int, dict[int, float]]:
+    raw = _mapBeatSeqToMeasureDivs(
+        seq, measureDivs, totalMeasures, divPerBeat, downbeatBeatIndices, beatsPerBar, divGrid, hasTimeSigChanges
+    )
+    return {mI: {dOff: float(val) for dOff, val in divs.items()} for mI, divs in raw.items()}
+
+
+def _buildHiddenBeatDynamicMap(
+    seq: list[str],
+    measureDivs: int,
+    totalMeasures: int,
+    divPerBeat: int,
+    downbeatBeatIndices: list[int] | None = None,
+    beatsPerBar: int | None = None,
+    divGrid: MeasureDivGrid | None = None,
+    hasTimeSigChanges: bool = False,
+) -> dict[int, dict[int, str]]:
+    raw = _mapBeatSeqToMeasureDivs(
+        seq, measureDivs, totalMeasures, divPerBeat, downbeatBeatIndices, beatsPerBar, divGrid, hasTimeSigChanges
+    )
+    return {mI: {dOff: str(val) for dOff, val in divs.items() if str(val)} for mI, divs in raw.items()}
 
 
 def _filterContradictoryTempoWords(
@@ -379,6 +412,16 @@ def _prepareScoreMaps(
         divGrid=divGrid,
         hasTimeSigChanges=bool(timeSigByMeasure),
     )
+    hiddenDyn = _buildHiddenBeatDynamicMap(
+        graph.beatDynamics,
+        measureDivs,
+        totalMeasures,
+        divPerBeat,
+        dbs,
+        bpbStep,
+        divGrid=divGrid,
+        hasTimeSigChanges=bool(timeSigByMeasure),
+    )
     tempoChangeByM, tempoWords, formByM = _collectMeasureMarkers(
         graph,
         totalMeasures,
@@ -415,8 +458,9 @@ def _prepareScoreMaps(
         unaCordaMapByMeasure=unaMap,
         octaveMap=octaveMap,
         hiddenTempoByMeasure=hiddenTempo,
+        hiddenDynByMeasure=hiddenDyn,
         formByMeasure=formByM,
-        emitNoteVelocity=bool(graph.beatTemposBpm),
+        emitNoteVelocity=bool(graph.beatTemposBpm) or bool(graph.beatDynamics),
         arpMaps=arpMaps,
         graceMaps=graceMaps,
         cadenzaByStaffBar=cadenzaByStaffBar,
@@ -702,6 +746,7 @@ def _writeGrandStaffPiano(
     _appendScorePart(partList, "P1", "Piano", "Pno.", rhInst.musicxmlSound, 1, rhInst.midiProgram, 80)
     partEl = ET.SubElement(score, "part", id="P1")
     dynState: list[str | None] = [None]
+    lastPlaybackDyn: list[str | None] = [None]
     slurs: list[list[bool]] = [[False] for _ in range(8)]
     lastSoundTempo: list[float | None] = [None]
     activeWedgeRh = [False]
@@ -774,6 +819,7 @@ def _writeGrandStaffPiano(
                 activeWedgeRh, activeWedgeLh, effLocalKey, curPrintedFifths,
                 openOctaveByStaff, rhClef, lhClef, sharedTupByBar.get(mIdx, set()), simileRh, simileLh,
                 nextRhClef=rhBarClefs.get(mIdx + 1), nextLhClef=lhBarClefs.get(mIdx + 1),
+                lastPlaybackDyn=lastPlaybackDyn,
             )
         _appendBarlineElements(mEl, mForms, location="right")
     reconcilePartSlurs(partEl)
@@ -912,6 +958,7 @@ def _emitGrandStaffMeasureVoices(
     simileLh: list[object],
     nextRhClef: tuple[str, str] | None = None,
     nextLhClef: tuple[str, str] | None = None,
+    lastPlaybackDyn: list[str | None] | None = None,
 ) -> tuple[tuple[str, str], tuple[str, str]]:
     rhV1 = smaps.buckets.get(("piano_rh", 1, mIdx), [])
     lhV1 = smaps.buckets.get(("piano_lh", 1, mIdx), [])
@@ -936,6 +983,11 @@ def _emitGrandStaffMeasureVoices(
     lhSecSpans = computeSecondaryActiveDivs(lhSec, curBarDivs)
     allOnsetDivs = _collectMeasureOnsetDivs(smaps.buckets, ("piano_rh", "piano_lh"), mIdx) if hasFerm else None
     lhDyn = None if rhHasAny else dynState
+    mHidDyn = smaps.hiddenDynByMeasure.get(mIdx)
+    rhHidDyn = mHidDyn if rhHasAny else None
+    lhHidDyn = None if rhHasAny else mHidDyn
+    rhLpd = lastPlaybackDyn if rhHasAny else None
+    lhLpd = None if rhHasAny else lastPlaybackDyn
     _emitVoiceMeasure(
         mEl,
         rhV1,
@@ -958,6 +1010,8 @@ def _emitGrandStaffMeasureVoices(
         slurNumber=1,
         hiddenBeatTempos=smaps.hiddenTempoByMeasure.get(mIdx),
         lastSoundTempo=lastSoundTempo,
+        hiddenBeatDynamics=rhHidDyn,
+        lastPlaybackDyn=rhLpd,
         emitNoteVelocity=smaps.emitNoteVelocity,
         tempoChangeEvent=smaps.tempoChangeByMeasure.get(mIdx),
         fallbackMeasureBpm=float(graph.tempoBpm),
@@ -1012,6 +1066,8 @@ def _emitGrandStaffMeasureVoices(
         keyMode=locMode,
         emitDynamics=(not rhHasAny),
         slurNumber=5,
+        hiddenBeatDynamics=lhHidDyn,
+        lastPlaybackDyn=lhLpd,
         emitNoteVelocity=smaps.emitNoteVelocity,
         closeSlurAtMeasureEnd=_shouldCloseSlurAtBarEnd(smaps.buckets, "piano_lh", 1, mIdx, smaps.totalMeasures),
         arpMap=smaps.arpMaps.get(("piano_lh", 1, mIdx)),
@@ -1174,6 +1230,7 @@ def _writeSingleEnsemblePart(
 ) -> None:
     partEl = ET.SubElement(score, "part", id=pid)
     dynStateP: list[str | None] = [None]
+    lastPlaybackDynP: list[str | None] = [None]
     slurs: list[list[bool]] = [[False] for _ in range(4)]
     lastSoundTempoP: list[float | None] = [None]
     activeWedgeP = [False]
@@ -1260,6 +1317,8 @@ def _writeSingleEnsemblePart(
             slurNumber=1,
             hiddenBeatTempos=(smaps.hiddenTempoByMeasure.get(mIdx) if pIdx == 0 else None),
             lastSoundTempo=(lastSoundTempoP if pIdx == 0 else None),
+            hiddenBeatDynamics=(smaps.hiddenDynByMeasure.get(mIdx) if len(preset.instruments) == 1 else None),
+            lastPlaybackDyn=(lastPlaybackDynP if len(preset.instruments) == 1 else None),
             emitNoteVelocity=smaps.emitNoteVelocity,
             tempoChangeEvent=(smaps.tempoChangeByMeasure.get(mIdx) if pIdx == 0 else None),
             fallbackMeasureBpm=float(graph.tempoBpm),

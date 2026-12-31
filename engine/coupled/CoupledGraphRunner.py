@@ -23,7 +23,6 @@ from engine.spectral.HotSpectralDB import HotSpectralDB, buildHotSpectralDb
 from engine.structure import analyzeStructure
 from engine.structure.BarGridSSOT import beatsPerBarForMeter, buildCanonicalBarWindows
 from engine.synthesis.ArticulationFSM import applyArticulationFsm
-from engine.synthesis.PhraseDynamics import estimatePhraseDynamics
 
 
 def _buildBarBounds(structure: StructureMap, durationSec: float) -> list[tuple[int, float, float]]:
@@ -113,26 +112,13 @@ def runCoupled12WaveGraph(
         )
         graph = graph.model_copy(update={"notes": artNotes, "featureRoutingPlan": routingPlan.model_dump()})
 
-        if fe.soloPianoMode:
-            graph = runGlobalController(
-                graph=graph,
-                audio=audio,
-                preset=preset,
-                sampleRate=sr,
-                stateTensor=stateTensor,
-            )
-        else:
-            dynNotes = estimatePhraseDynamics(
-                notes=graph.notes,
-                audio=audio,
-                preset=preset,
-                sampleRate=sr,
-                tempoBpm=graph.tempoBpm,
-                timeSigNum=graph.timeSigNum,
-                timeSigDen=graph.timeSigDen,
-                beatTimesSec=graph.beatTimesSec or None,
-            )
-            graph = graph.model_copy(update={"notes": dynNotes})
+        graph = runGlobalController(
+            graph=graph,
+            audio=audio,
+            preset=preset,
+            sampleRate=sr,
+            stateTensor=stateTensor,
+        )
 
         graph, conductorReport = runConductorPass(
             graph=graph,

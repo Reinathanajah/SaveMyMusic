@@ -72,10 +72,12 @@ class _MeasureEmitContext:
     slurState: list[bool] | None
     activeWedgeState: list[bool] | None
     lastSoundTempo: list[float | None] | None
+    lastPlaybackDyn: list[str | None] | None
     pEvts: dict[int, list[str]]
     oEvts: dict[int, list[str]]
     uEvts: dict[int, list[str]]
     tEvts: dict[int, float]
+    hdEvts: dict[int, str]
     wStarts: dict[int, tuple[str, bool]]
     wStops: dict[int, bool]
     closeSlurAtMeasureEnd: bool = False
@@ -97,6 +99,7 @@ class _MeasureEmitContext:
     usedPDivs: set[int] = field(default_factory=set)
     usedODivs: set[int] = field(default_factory=set)
     usedUDivs: set[int] = field(default_factory=set)
+    usedHdDivs: set[int] = field(default_factory=set)
     usedMidClefs: set[int] = field(default_factory=set)
     usedWedgeStarts: set[int] = field(default_factory=set)
     usedWedgeStops: set[int] = field(default_factory=set)
@@ -183,10 +186,47 @@ class _MeasureEmitContext:
         return items
 
 
+def _popHiddenDynUpTo(ctx: _MeasureEmitContext, posDiv: int) -> str | None:
+    targetHd: str | None = None
+    for dHd in sorted(ctx.hdEvts):
+        if dHd <= posDiv and dHd not in ctx.usedHdDivs:
+            cand = ctx.hdEvts[dHd]
+            if cand in _VALID_DYNAMICS:
+                targetHd = cand
+            ctx.usedHdDivs.add(dHd)
+    return targetHd
+
+
+def _maybeEmitHiddenPlaybackDyn(
+    ctx: _MeasureEmitContext,
+    posDiv: int,
+    suppressForVisible: bool,
+    offsetDivs: int = 0,
+) -> None:
+    if not ctx.hdEvts or ctx.lastPlaybackDyn is None:
+        return
+    targetHd = _popHiddenDynUpTo(ctx, posDiv)
+    if ctx.activeWedgeState is not None and ctx.activeWedgeState[0]:
+        return
+    if suppressForVisible or targetHd is None:
+        return
+    if targetHd != ctx.lastPlaybackDyn[0]:
+        _appendDynamicDirection(
+            ctx.measureEl,
+            targetHd,
+            staffNum=ctx.staffNum,
+            hidden=True,
+            offsetDivs=offsetDivs,
+        )
+        ctx.lastPlaybackDyn[0] = targetHd
+
+
 def _emitWedgeAndDynGroup(
     ctx: _MeasureEmitContext,
     wedges: list[tuple[int, int, object]],
     emitDyn: str | None,
+    posDiv: int = 0,
+    emitHiddenDyn: bool = True,
     offsetDivs: int = 0,
 ) -> None:
     wStaff = ctx.wedgeStaffNum
@@ -200,8 +240,9 @@ def _emitWedgeAndDynGroup(
         sameStaffOpen = ctx.activeWedgeState is not None and ctx.activeWedgeState[0] and (wStaff == ctx.staffNum)
         return not sameStaffOpen
 
-    for _, kind, payload in wedges:
+    for wDiv, kind, payload in wedges:
         if kind == 0:
+            _popHiddenDynUpTo(ctx, wDiv - 1)
             if ctx.activeWedgeState is None or ctx.activeWedgeState[0]:
                 _appendWedgeDirection(
                     ctx.measureEl,
@@ -218,7 +259,11 @@ def _emitWedgeAndDynGroup(
             _appendDynamicDirection(ctx.measureEl, emitDyn, staffNum=ctx.staffNum)
             if ctx.dynState is not None:
                 ctx.dynState[0] = emitDyn
+            if ctx.lastPlaybackDyn is not None:
+                ctx.lastPlaybackDyn[0] = emitDyn
             dynEmitted = True
+        if emitHiddenDyn:
+            _maybeEmitHiddenPlaybackDyn(ctx, wDiv, suppressForVisible=dynEmitted, offsetDivs=offsetDivs)
         if ctx.activeWedgeState is None or not ctx.activeWedgeState[0]:
             _appendWedgeDirection(
                 ctx.measureEl,
@@ -233,6 +278,11 @@ def _emitWedgeAndDynGroup(
         _appendDynamicDirection(ctx.measureEl, emitDyn, staffNum=ctx.staffNum)
         if ctx.dynState is not None:
             ctx.dynState[0] = emitDyn
+        if ctx.lastPlaybackDyn is not None:
+            ctx.lastPlaybackDyn[0] = emitDyn
+        dynEmitted = True
+    if emitHiddenDyn:
+        _maybeEmitHiddenPlaybackDyn(ctx, posDiv, suppressForVisible=dynEmitted, offsetDivs=offsetDivs)
 
 
 def _emitEmptyVoiceMeasure(ctx: _MeasureEmitContext) -> None:
@@ -240,7 +290,7 @@ def _emitEmptyVoiceMeasure(ctx: _MeasureEmitContext) -> None:
         ctx.slurState[0] = False
     ctx.emitTokenTempo(0, 0, ctx.measureDivs, isFerm=ctx.fermataEnd, isRest=True)
     ctx.emitInlineDirectionsUpTo(0)
-    _emitWedgeAndDynGroup(ctx, ctx.collectChronologicalWedgesUpTo(0, collectStarts=True), None)
+    _emitWedgeAndDynGroup(ctx, ctx.collectChronologicalWedgesUpTo(0, collectStarts=True), None, posDiv=0, emitHiddenDyn=False)
     cutDivs = sorted({d for m in (ctx.oEvts, ctx.wStarts, ctx.wStops, ctx.tEvts) for d in m if 0 < d < ctx.measureDivs})
     for cutDiv in cutDivs:
         if cutDiv in ctx.tEvts:
@@ -256,11 +306,11 @@ def _emitEmptyVoiceMeasure(ctx: _MeasureEmitContext) -> None:
             for act in ctx.oEvts[cutDiv]:
                 _appendOctaveShiftDirection(ctx.measureEl, act, staffNum=ctx.staffNum, openOctaveByStaff=ctx.openOctaveByStaff, offsetDivs=cutDiv)
             ctx.usedODivs.add(cutDiv)
-        _emitWedgeAndDynGroup(ctx, ctx.collectChronologicalWedgesUpTo(cutDiv, collectStarts=True), None, offsetDivs=cutDiv)
+        _emitWedgeAndDynGroup(ctx, ctx.collectChronologicalWedgesUpTo(cutDiv, collectStarts=True), None, posDiv=cutDiv, emitHiddenDyn=False, offsetDivs=cutDiv)
     ctx.emitSpanInteriorDirections(0, ctx.measureDivs)
     _appendNoteElement(ctx.measureEl, None, ctx.measureDivs, "whole", 0, ctx.voice, fermata=ctx.fermataEnd, staffNum=ctx.staffNum, measureRest=True)
     ctx.emitInlineDirectionsUpTo(ctx.measureDivs + 1, curCursorDiv=ctx.measureDivs)
-    _emitWedgeAndDynGroup(ctx, ctx.collectChronologicalWedgesUpTo(ctx.measureDivs + 1, collectStarts=True), None)
+    _emitWedgeAndDynGroup(ctx, ctx.collectChronologicalWedgesUpTo(ctx.measureDivs + 1, collectStarts=True), None, posDiv=ctx.measureDivs, emitHiddenDyn=False)
 
 
 def _appendRestGap(
@@ -393,6 +443,8 @@ def _emitVoiceMeasure(
     slurNumber: int = 1,
     hiddenBeatTempos: dict[int, float] | None = None,
     lastSoundTempo: list[float | None] | None = None,
+    hiddenBeatDynamics: dict[int, str] | None = None,
+    lastPlaybackDyn: list[str | None] | None = None,
     emitNoteVelocity: bool = True,
     tempoChangeEvent: TempoChangeEvent | None = None,
     fallbackMeasureBpm: float = 100.0,
@@ -418,8 +470,9 @@ def _emitVoiceMeasure(
         divisions=divisions, staffNum=staffNum, keyFifths=keyFifths, keyMode=keyMode, emitDynamics=emitDynamics,
         slurNumber=slurNumber, emitNoteVelocity=emitNoteVelocity, fermataEnd=fermataEnd, tempoChangeEvent=tempoChangeEvent,
         fallbackMeasureBpm=fallbackMeasureBpm, dynState=dynState, slurState=slurState,
-        activeWedgeState=activeWedgeState, lastSoundTempo=lastSoundTempo, pEvts=pedalEvents or {}, oEvts=octaveEvents or {},
-        uEvts=unaCordaEvents or {}, tEvts=hiddenBeatTempos or {}, wStarts=wedgeStarts or {}, wStops=wedgeStops or {},
+        activeWedgeState=activeWedgeState, lastSoundTempo=lastSoundTempo, lastPlaybackDyn=lastPlaybackDyn,
+        pEvts=pedalEvents or {}, oEvts=octaveEvents or {}, uEvts=unaCordaEvents or {},
+        tEvts=hiddenBeatTempos or {}, hdEvts=hiddenBeatDynamics or {}, wStarts=wedgeStarts or {}, wStops=wedgeStops or {},
         closeSlurAtMeasureEnd=closeSlurAtMeasureEnd, arpMap=arpMap or {}, graceMap=graceMap or {},
         scoreKeyFifths=scoreKeyFifths, openOctaveByStaff=openOctaveByStaff, midBarClefs=midBarClefs or {},
         sharedTupletBeats=set() if sharedTupletBeats is None else sharedTupletBeats, tupletSimileState=tupletSimileState,
@@ -446,7 +499,7 @@ def _emitVoiceMeasure(
         ctx.emitTokenTempo(tokIdx, tokPosDiv, cDivs, isFerm=isFermTok, isRest=isRest)
         ctx.emitInlineDirectionsUpTo(tokPosDiv)
         ctx.emitSpanInteriorDirections(tokPosDiv, tokPosDiv + cDivs)
-        _emitWedgeAndDynGroup(ctx, wEvents, emitDyn)
+        _emitWedgeAndDynGroup(ctx, wEvents, emitDyn, posDiv=tokPosDiv, emitHiddenDyn=(not isRest))
         tMark = tupletMarks[tokIdx]
         tNorm = tupletNormTypes[tokIdx]
         tAct, tNor = tupletRatios[tokIdx]
@@ -488,4 +541,4 @@ def _emitVoiceMeasure(
             if arpSpec is not None:
                 attachArpeggiateToLastNote(ctx.measureEl, arpSpec[0], arpSpec[1])
     ctx.emitInlineDirectionsUpTo(measureDivs + 1, curCursorDiv=measureDivs)
-    _emitWedgeAndDynGroup(ctx, ctx.collectChronologicalWedgesUpTo(measureDivs + 1, collectStarts=True), None)
+    _emitWedgeAndDynGroup(ctx, ctx.collectChronologicalWedgesUpTo(measureDivs + 1, collectStarts=True), None, posDiv=measureDivs, emitHiddenDyn=False)

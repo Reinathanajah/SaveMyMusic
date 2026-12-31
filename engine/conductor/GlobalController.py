@@ -1,16 +1,27 @@
-"""Phrase-dynamics and voicing velocity shaper for solo piano."""
+"""Phrase-dynamics, hidden tempo/dynamic waves, and voicing velocity shaper across all presets."""
 from __future__ import annotations
 
 import math
 
 import numpy as np
+from scipy.ndimage import gaussian_filter1d
 
 from engine.conductor.ChordClusterSSOT import clusterNotesByOnset
+from engine.conductor.RoutingPolicy import planFeatureRouting
 from engine.coupled.PosteriorAttributeFuser import fuseVelocityA9A20, indexPosteriorsByPitch, matchPosteriorRecord
 from engine.coupled.StateTensor import StateTensor
 from engine.ingress.FFmpegLoader import toMonoFiniteFloat32
 from engine.Schema import CandidateNoteGraph, InstrumentationPreset, NoteEvent
-from engine.synthesis.PhraseDynamics import estimatePhraseDynamics
+from engine.structure.BeatTracker import mapTimeToFractionalBeat
+from engine.synthesis.PhraseDynamics import (
+    _ABSOLUTE_REF_FLOOR_DB,
+    _DYN_LEVELS,
+    _SOLO_MELODIC_REF_FLOOR_DB,
+    _globalRmsDb,
+    _resolveEffectiveRefFloorDb,
+    _rmsWindowAndHop,
+    estimatePhraseDynamics,
+)
 
 __all__ = [
     "runGlobalController",
@@ -102,7 +113,14 @@ def _shapeConnectedNoteVelocities(
     )
 
     finalNotes: list[NoteEvent] = []
+    isMultiEnsemble = (not isTwoHandPiano) and nPresetInstruments > 1
     for idxN, n in enumerate(ergNotes):
+        rawV = float(n.rawVelocity if n.rawVelocity is not None else n.velocity)
+        voicingDelta = _noteVoicingDelta(n.instrumentId, isTopVoice[idxN], isTwoHandPiano)
+        if isMultiEnsemble:
+            vFinal = int(round(float(np.clip(rawV + voicingDelta, 24.0, 125.0))))
+            finalNotes.append(n.model_copy(update={"velocity": vFinal}))
+            continue
         kBeat = _noteBeatIndex(n.onsetSec, beatStarts, beatSpans, maxBeatIdx)
         bT0, bT1 = beatSpans[kBeat]
         frac = float(np.clip((n.onsetSec - bT0) / max(0.05, bT1 - bT0), 0.0, 1.0))
@@ -111,9 +129,7 @@ def _shapeConnectedNoteVelocities(
         absNorm = float(np.clip((eDb + 48.0) / 36.0, 0.0, 1.0))
         relNorm = float(np.clip((eDb - bP06) / relSpan, 0.0, 1.0))
         acousticTarget = 32.0 + 88.0 * ((1.0 - 0.5 * spanTrust) * absNorm + 0.5 * spanTrust * relNorm)
-        rawV = float(n.rawVelocity if n.rawVelocity is not None else n.velocity)
         rec = matchPosteriorRecord(n.midiPitch, float(n.onsetSec), postIdx) if postIdx is not None else None
-        voicingDelta = _noteVoicingDelta(n.instrumentId, isTopVoice[idxN], isTwoHandPiano)
         vFinal = fuseVelocityA9A20(rawV, acousticTarget, voicingDelta, rec)
         finalNotes.append(n.model_copy(update={"velocity": vFinal}))
     return finalNotes
@@ -150,6 +166,145 @@ def _measureBeatSpansAndRms(
     return spans, rmsDb
 
 
+def _regimeCutBeats(
+    regimeBoundariesSec: list[float] | None,
+    beatTimesSec: list[float],
+    tempoBpm: float,
+    nBeats: int,
+) -> list[int]:
+    cuts: set[int] = {0, nBeats}
+    spb = 60.0 / max(20.0, float(tempoBpm))
+    for tSec in regimeBoundariesSec or ():
+        if not math.isfinite(float(tSec)):
+            continue
+        bPos = mapTimeToFractionalBeat(float(tSec), beatTimesSec, tempoBpm) if len(beatTimesSec) >= 2 else float(tSec) / spb
+        bIdx = int(round(bPos))
+        if 0 < bIdx < nBeats:
+            cuts.add(bIdx)
+    return sorted(cuts)
+
+
+def _smoothConnectedBeatTempos(rawBpms: list[float], cuts: list[int], sigmaBeats: float = 1.4) -> list[float]:
+    """Smooth hidden per-beat rubato tempos per regime while conserving segment wall-clock duration."""
+    if len(rawBpms) < 3:
+        return [round(float(np.clip(x, 24.0, 260.0)), 2) for x in rawBpms]
+    rawArr = np.clip(np.asarray(rawBpms, dtype=np.float64), 24.0, 260.0)
+    outArr = rawArr.copy()
+    for ci in range(len(cuts) - 1):
+        a = cuts[ci]
+        b = cuts[ci + 1]
+        segLen = b - a
+        if segLen <= 2:
+            continue
+        segRaw = rawArr[a:b]
+        logSeg = np.log(segRaw)
+        logSm = gaussian_filter1d(logSeg, sigma=min(sigmaBeats, max(0.8, 0.35 * segLen)), mode="nearest")
+        cand = np.clip(np.exp(0.80 * logSm + 0.20 * logSeg), 24.0, 260.0)
+        rawDur = float(np.sum(60.0 / segRaw))
+        candDur = float(np.sum(60.0 / cand))
+        if candDur > 1e-6 and rawDur > 1e-6:
+            cand = np.clip(cand * (candDur / rawDur), 24.0, 260.0)
+        outArr[a:b] = cand
+    return [round(float(x), 2) for x in outArr]
+
+
+def _smoothBeatRmsWave(beatRmsDb: np.ndarray, cuts: list[int], sigmaBeats: float = 0.85) -> np.ndarray:
+    if beatRmsDb.size < 3:
+        return beatRmsDb.copy()
+    out = beatRmsDb.copy()
+    for ci in range(len(cuts) - 1):
+        a = cuts[ci]
+        b = cuts[ci + 1]
+        segLen = b - a
+        if segLen <= 2:
+            continue
+        out[a:b] = gaussian_filter1d(beatRmsDb[a:b], sigma=min(sigmaBeats, max(0.6, 0.30 * segLen)), mode="nearest")
+    return out
+
+
+def _measureBeatP85RmsDb(
+    rmsDb: np.ndarray,
+    sampleRate: int,
+    hopLen: int,
+    beatSpans: list[tuple[float, float]],
+) -> np.ndarray:
+    nFrames = len(rmsDb)
+    out = np.full(len(beatSpans), -66.0, dtype=np.float64)
+    if nFrames == 0:
+        return out
+    for k, (t0, t1) in enumerate(beatSpans):
+        f0 = max(0, min(nFrames - 1, int(round(t0 * sampleRate / hopLen))))
+        f1 = max(f0 + 1, min(nFrames, int(round(t1 * sampleRate / hopLen))))
+        seg = rmsDb[f0:f1]
+        if seg.size > 0:
+            out[k] = float(np.percentile(seg, 85))
+    return out
+
+
+def _computeHiddenBeatDynamics(
+    audio: np.ndarray,
+    sampleRate: int,
+    beatSpans: list[tuple[float, float]],
+    notes: list[NoteEvent],
+    cuts: list[int],
+    baseFloorDb: float,
+    hysteresisRanks: float = 0.72,
+) -> list[str]:
+    """Compute beat-level invisible playback dynamics (`<dynamics print-object="no">`) on the exact PhraseDynamics rank scale."""
+    nBeats = len(beatSpans)
+    if nBeats == 0:
+        return []
+    hasAudio, frameRmsDb, refPeakDb = _globalRmsDb(audio, sampleRate=sampleRate)
+    if not hasAudio:
+        return []
+    _, hopLen = _rmsWindowAndHop(sampleRate)
+    beatP85Db = _measureBeatP85RmsDb(frameRmsDb, sampleRate, hopLen, beatSpans)
+    smoothDb = _smoothBeatRmsWave(beatP85Db, cuts)
+    bStarts = np.asarray([s[0] for s in beatSpans], dtype=np.float64)
+    bEnds = np.asarray([s[1] for s in beatSpans], dtype=np.float64)
+    beatRawVels: list[list[int]] = [[] for _ in range(nBeats)]
+    allRawVels: list[int] = []
+    for n in notes:
+        rv = int(n.rawVelocity) if n.rawVelocity is not None else int(n.velocity)
+        allRawVels.append(rv)
+        k0 = max(0, int(np.searchsorted(bEnds, float(n.onsetSec), side="right")))
+        k1 = min(nBeats, int(np.searchsorted(bStarts, float(n.offsetSec), side="left")))
+        for k in range(k0, k1):
+            beatRawVels[k].append(rv)
+    if not allRawVels or not any(beatRawVels):
+        return []
+    velArr = np.asarray(allRawVels, dtype=np.float64)
+    hasVelRange = len(velArr) >= 2 and (
+        float(np.std(velArr)) >= 6.0 or (float(np.percentile(velArr, 95)) - float(np.percentile(velArr, 5))) >= 16.0
+    )
+    effRefFloorDb = _resolveEffectiveRefFloorDb(baseFloorDb, refPeakDb, frameRmsDb, hasAudio=True)
+    effectiveRefDb = max(refPeakDb, effRefFloorDb)
+    cutSet = set(cuts)
+    maxRank = len(_DYN_LEVELS) - 1
+    out: list[str] = []
+    curRank: int | None = None
+    for k in range(nBeats):
+        bVels = beatRawVels[k]
+        if not bVels or smoothDb[k] <= -66.0:
+            out.append(_DYN_LEVELS[curRank] if curRank is not None else "mf")
+            continue
+        rmsRank = float(np.clip((float(smoothDb[k]) - effectiveRefDb + 24.5) / 3.5, 0.0, float(maxRank)))
+        if hasVelRange:
+            bVel = float(np.percentile(bVels, 75))
+            velRank = float(np.clip((bVel - 20.0) / 14.0, 0.0, float(maxRank)))
+            velWeight = 0.12 if (rmsRank <= 3.0 and velRank >= rmsRank + 2.0) else 0.28
+            rawRank = (1.0 - velWeight) * rmsRank + velWeight * velRank
+        else:
+            rawRank = rmsRank
+        candRank = max(0, min(maxRank, int(math.floor(rawRank + 0.5))))
+        if curRank is None or k in cutSet:
+            curRank = candRank
+        elif candRank != curRank and abs(rawRank - float(curRank)) >= hysteresisRanks:
+            curRank = candRank
+        out.append(_DYN_LEVELS[curRank])
+    return out
+
+
 def runGlobalController(
     graph: CandidateNoteGraph,
     audio: np.ndarray,
@@ -157,7 +312,7 @@ def runGlobalController(
     sampleRate: int = 44100,
     stateTensor: StateTensor | None = None,
 ) -> CandidateNoteGraph:
-    """Phrase-dynamics and voicing velocity shaper."""
+    """Phrase-dynamics, hidden beat tempo/dynamic waves, and voicing velocity shaper for all presets."""
     if graph.timeSigDen <= 0 or graph.timeSigNum <= 0:
         raise ValueError(f"Invalid time signature {graph.timeSigNum}/{graph.timeSigDen}")
     dynNotes = estimatePhraseDynamics(
@@ -173,11 +328,13 @@ def runGlobalController(
     beatSpans, beatRmsDb = _measureBeatSpansAndRms(
         audio, sampleRate, graph.beatTimesSec, graph.durationSec, graph.tempoBpm
     )
+    cuts = _regimeCutBeats(graph.regimeBoundariesSec, graph.beatTimesSec, graph.tempoBpm, len(beatSpans))
+    smoothBeatRmsDb = _smoothBeatRmsWave(beatRmsDb, cuts)
     isSoloTwoStaff = len(preset.instruments) == 2 and {i.id for i in preset.instruments} == {"piano_rh", "piano_lh"}
     shapedNotes = _shapeConnectedNoteVelocities(
         dynNotes,
         beatSpans,
-        beatRmsDb,
+        smoothBeatRmsDb,
         isSoloTwoStaff,
         stateTensor=stateTensor,
         nPresetInstruments=(1 if isSoloTwoStaff else len(preset.instruments)),
@@ -185,11 +342,21 @@ def runGlobalController(
     counts = {inst.id: 0 for inst in preset.instruments}
     for n in shapedNotes:
         counts[n.instrumentId] = counts.get(n.instrumentId, 0) + 1
-    beatTemposBpm = [round(float(np.clip(60.0 / max(0.10, t1 - t0), 30.0, 260.0)), 2) for t0, t1 in beatSpans]
+    rawBeatTempos = [float(np.clip(60.0 / max(0.10, t1 - t0), 24.0, 260.0)) for t0, t1 in beatSpans]
+    beatTemposBpm = _smoothConnectedBeatTempos(rawBeatTempos, cuts)
+    isSoloMelodic = planFeatureRouting(preset).ensembleTier == "tier_1a_solo_melodic"
+    baseFloorDb = _SOLO_MELODIC_REF_FLOOR_DB if isSoloMelodic else _ABSOLUTE_REF_FLOOR_DB
+    isMultiEnsemble = (not isSoloTwoStaff) and len(preset.instruments) > 1
+    beatDynamics = (
+        []
+        if isMultiEnsemble
+        else _computeHiddenBeatDynamics(audio, sampleRate, beatSpans, shapedNotes, cuts, baseFloorDb)
+    )
     return graph.model_copy(
         update={
             "notes": shapedNotes,
             "notesPerInstrument": counts,
             "beatTemposBpm": beatTemposBpm,
+            "beatDynamics": beatDynamics,
         }
     )

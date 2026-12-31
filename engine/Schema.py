@@ -471,6 +471,7 @@ class CandidateNoteGraph(CamelModel):
     octaveShifts: list[OctaveShiftEvent] = Field(default_factory=list)
     hallProfile: dict[str, Any] | None = None
     beatTemposBpm: list[float] = Field(default_factory=list)
+    beatDynamics: list[str] = Field(default_factory=list)
     barLocalKeys: dict[int, tuple[int, str]] = Field(default_factory=dict)
     featureRoutingPlan: dict[str, Any] | None = None
     ornaments: list[OrnamentEvent] = Field(default_factory=list)

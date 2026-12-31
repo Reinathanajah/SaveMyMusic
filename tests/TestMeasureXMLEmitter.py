@@ -161,3 +161,64 @@ def test_interior_pedal_positive_offset_and_intermediate_dynamic_suppressed_insi
     assert m2.find(".//dynamics") is None
     assert m3.find(".//wedge[@type='stop']") is not None and m3.find(".//dynamics/f") is not None
     assert activeWedge[0] is False and dynState[0] == "f"
+
+
+def test_hidden_beat_dynamics_and_hidden_tempos_emit_cleanly_without_wedge_overlap() -> None:
+    """Hidden beat dynamics (`print-object='no'`) emit on transitions, never inside open wedges or duplicating visible marks."""
+    mEl = ET.Element("measure", number="1")
+    activeWedge = [False]
+    dynState: list[str | None] = [None]
+    lastPlaybackDyn: list[str | None] = [None]
+    lastSoundTempo: list[float | None] = [None]
+    events = [
+        _ev(0, 24, 60, dyn="mf", vel=72),
+        _ev(24, 48, 62, dyn="mf", vel=88),
+        _ev(48, 72, 64, dyn="mf", vel=102),
+        _ev(72, 96, 67, dyn="mf", vel=110),
+    ]
+    _emitVoiceMeasure(
+        mEl,
+        events=events,
+        measureDivs=96,
+        voice=1,
+        divisions=24,
+        dynState=dynState,
+        activeWedgeState=activeWedge,
+        wedgeStarts={48: ("crescendo", True)},
+        wedgeStops={72: True},
+        hiddenBeatTempos={0: 98.0, 24: 101.5, 48: 104.0, 72: 107.0},
+        lastSoundTempo=lastSoundTempo,
+        hiddenBeatDynamics={0: "mf", 24: "f", 48: "f", 72: "ff"},
+        lastPlaybackDyn=lastPlaybackDyn,
+        emitNoteVelocity=True,
+        staffNum=1,
+    )
+    hiddenDyns = [d[0].tag for d in mEl.findall(".//dynamics[@print-object='no']") if len(d) > 0]
+    visibleDyns = [d[0].tag for d in mEl.findall(".//dynamics") if d.attrib.get("print-object") != "no" and len(d) > 0]
+    tempos = [float(s.attrib["tempo"]) for s in mEl.findall("sound") if "tempo" in s.attrib]
+    noteDyns = [n.attrib["dynamics"] for n in mEl.findall("note") if "dynamics" in n.attrib]
+    assert visibleDyns == ["mf"]
+    assert hiddenDyns == ["f", "ff"], f"Expected hidden dynamics f (beat 2) and ff (beat 4 after wedge stop), got {hiddenDyns}"
+    assert len(tempos) == 4
+    assert len(noteDyns) == 4
+
+    # A hidden beat dynamic strictly inside an open wedge must be superseded, NOT flushed late when the wedge stops.
+    mWedgeFlush = ET.Element("measure", number="2")
+    _emitVoiceMeasure(
+        mWedgeFlush,
+        events=[_ev(0, 24, 60, dyn="ff"), _ev(24, 42, 62, dyn="ff"), _ev(42, 48, 64, dyn="ff"), _ev(48, 72, 65, dyn="ff")],
+        measureDivs=72,
+        voice=1,
+        timeSigNum=3,
+        timeSigDen=4,
+        divisions=24,
+        dynState=[None],
+        activeWedgeState=[False],
+        wedgeStarts={0: ("crescendo", False)},
+        wedgeStops={42: False},
+        hiddenBeatDynamics={0: "ff", 24: "f", 48: "ff"},
+        lastPlaybackDyn=[None],
+        staffNum=1,
+    )
+    staleHidden = [d[0].tag for d in mWedgeFlush.findall(".//dynamics[@print-object='no']") if len(d) > 0]
+    assert staleHidden == [], f"Stale inside-wedge hidden dynamic leaked onto wedge stop: {staleHidden}"
