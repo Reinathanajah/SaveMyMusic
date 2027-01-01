@@ -45,11 +45,19 @@ def _rawVelocity(n: NoteEvent) -> int:
 
 
 def _isPedalSuppressedStaccato(
-    cDur: float, cVel: int, ioi: float, effAccentVel: int, underSustain: bool
+    cDur: float,
+    cVel: int,
+    ioi: float,
+    effAccentVel: int,
+    underSustain: bool,
+    chordSize: int = 1,
+    secPerBeat: float = 0.5,
 ) -> bool:
-    """Suppress spurious staccato on pedaled legatissimo unless sharp martellato or crisp detached attack."""
+    """Suppress spurious staccato on pedaled legatissimo and hand-repositioned pedaled chords."""
     if not underSustain or ioi < _MIN_MEASURED_IOI_SEC:
         return False
+    if chordSize >= 2 and ioi >= 1.45 * max(0.18, float(secPerBeat)):
+        return True
     isCrisp = (cDur <= 0.10 and cVel >= effAccentVel - 4) or (cDur <= 0.065 and cVel >= effAccentVel - 12)
     return not isCrisp
 
@@ -102,7 +110,7 @@ def _classifyMeasuredIoi(
     cDur: float, cVel: int, prevVel: int | None, ioi: float, effAccentVel: int, secPerBeat: float,
     cfg: SynthesisConfig, underSustain: bool = False, localMedVel: float | None = None,
     localMadVel: float | None = None, crossRef: tuple[float, float, int, float] | None = None,
-    profile: ArchetypePhysicsProfile | None = None,
+    profile: ArchetypePhysicsProfile | None = None, chordSize: int = 1,
 ) -> ArticulationType:
     if cDur <= 1e-4:
         return "none"
@@ -117,7 +125,9 @@ def _classifyMeasuredIoi(
     if allowStac and ratio <= stacRatioCap and cDur <= stacMaxDur and ioi >= _MIN_MEASURED_IOI_SEC:
         if crossAcc and underSustain:
             return "accent"
-        if _isPedalSuppressedStaccato(cDur, cVel, ioi, effAccentVel, underSustain):
+        if _isPedalSuppressedStaccato(
+            cDur, cVel, ioi, effAccentVel, underSustain, chordSize=chordSize, secPerBeat=secPerBeat,
+        ):
             return "none"
         return _staccatoKind(cDur, cVel, ratio, effAccentVel, secPerBeat, underSustain)
     if crossAcc or _isAccentVelocity(cVel, prevVel, localMedVel, effAccentVel, accDelta, float(accDelta - 2), localMadVel=localMadVel):
@@ -152,7 +162,7 @@ def _classifyClusterArticulation(
     cDur: float, cVel: int, prevVel: int | None, ioi: float | None, effAccentVel: int, secPerBeat: float,
     maxPhraseIoi: float, cfg: SynthesisConfig, underSustain: bool = False, localMedVel: float | None = None,
     localMadVel: float | None = None, crossRef: tuple[float, float, int, float] | None = None,
-    profile: ArchetypePhysicsProfile | None = None,
+    profile: ArchetypePhysicsProfile | None = None, chordSize: int = 1,
 ) -> ArticulationType:
     accDelta = 16 if profile is None else profile.accentVelDeltaMin
     if ioi is not None and ioi < _MIN_MEASURED_IOI_SEC:
@@ -163,7 +173,7 @@ def _classifyClusterArticulation(
         return _classifyMeasuredIoi(
             cDur, cVel, prevVel, ioi, effAccentVel, secPerBeat, cfg,
             underSustain=underSustain, localMedVel=localMedVel, localMadVel=localMadVel,
-            crossRef=crossRef, profile=profile,
+            crossRef=crossRef, profile=profile, chordSize=chordSize,
         )
     return _classifyUnmeasuredIoi(
         cDur, cVel, prevVel, effAccentVel, secPerBeat,
@@ -226,7 +236,7 @@ def _articulateCluster(
     articulation = _classifyClusterArticulation(
         cDur, cVel, prevVel, ioi, effAccentVel, secPerBeat, maxPhraseIoi, cfg,
         underSustain=underSustain, localMedVel=localMedVel, localMadVel=localMadVel,
-        crossRef=crossRef, profile=profile,
+        crossRef=crossRef, profile=profile, chordSize=len(grp),
     )
     outGrp: list[NoteEvent] = []
     for idxG, note in enumerate(grp):

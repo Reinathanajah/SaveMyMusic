@@ -303,11 +303,13 @@ def _activeSustainEndSec(
     pedSpans: list[tuple[float, float]],
     offsetSec: float | None = None,
 ) -> float | None:
-    """Return latest sustain pedal release active before/at note release (no +160ms future lookahead)."""
+    """Return latest sustain pedal release active before/at note release (allows syncopated catch-pedaling <=90ms)."""
     if offsetSec is None:
         maxStart = t0 + 0.03
     elif offsetSec >= t0 + 0.08:
         maxStart = max(offsetSec, min(offsetSec + 0.06, t0 + 0.14))
+    elif offsetSec >= t0 + 0.04:
+        maxStart = min(max(offsetSec + 0.03, t0 + 0.09), t0 + 0.14)
     else:
         maxStart = min(offsetSec + 0.03, t0 + 0.14)
     bestEnd: float | None = None

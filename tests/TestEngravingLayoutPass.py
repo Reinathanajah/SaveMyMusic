@@ -375,3 +375,15 @@ def test_cello_treble_keeps_extreme_high_bar_without_tenor_flicker() -> None:
         ("cello", 1, 2): [(0, 24, 80), (24, 48, 78)],
     }
     assert planCelloBarClefs(wideBuckets, "cello", totalMeasures=3) == {0: ("G", "2"), 1: ("G", "2"), 2: ("G", "2")}
+
+
+def test_piano_midbar_clef_returns_to_bass_on_beat4_severe_plunge() -> None:
+    """Piano LH switching F4->G2 on Beat 2 returns cleanly to F4 on Beat 4 when plunging to <=50 (avoids 5 ledger lines)."""
+    evtsB11 = [
+        (0, 24, 33),
+        (24, 48, 64), (24, 48, 69),
+        (48, 72, 68), (48, 72, 69),
+        (72, 96, 48), (72, 96, 36),
+    ]
+    mid = planMidMeasureClefs(evtsB11, ("F", "4"), measureDivs=96, divisions=24, nextBarClef=("F", "4"), allowTenor=False)
+    assert mid == {24: ("G", "2"), 72: ("F", "4")}, f"Piano LH trapped below Treble on Beat 4: {mid}"

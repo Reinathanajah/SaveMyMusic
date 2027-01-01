@@ -288,6 +288,20 @@ def _estimateRegimeTempoCurve(
     d = np.abs(logBpms - math.log2(priorCenterBpm))
     dist = np.where((bpms >= loRub) & (bpms <= hiRub), 0.28 * d, np.where(bpms > hiRub, 3.20 * d, 2.60 * d))
     priorLogS = np.exp(-0.5 * (dist / priorSigmaOct) ** 2)
+    winDensConf = np.ones(nSteps, dtype=np.float64)
+    if rateHz >= 4.5 and clusters:
+        segOnsets = np.sort(
+            np.array([c[0] for c in clusters if regimeStartSec <= c[0] < regimeEndSec and c[1]], dtype=np.float64)
+        )
+        if segOnsets.size >= 16:
+            halfWinSec = 0.5 * (float(winTg) / float(fpsInt))
+            stepCenters = regimeStartSec + (np.arange(nSteps, dtype=np.float64) * float(hopTg)) / float(fpsInt)
+            loCounts = np.searchsorted(segOnsets, stepCenters - halfWinSec, side="left")
+            hiCounts = np.searchsorted(segOnsets, stepCenters + halfWinSec, side="right")
+            winCounts = (hiCounts - loCounts).astype(np.float64)
+            medCnt = float(np.median(winCounts))
+            if medCnt >= 8.0:
+                winDensConf = np.clip(winCounts / (0.45 * medCnt), 0.0, 1.0)
     scoreMat = np.zeros((nSteps, len(bpms)), dtype=np.float64)
     for sIdx in range(nSteps):
         row = rawMat[sIdx] * (0.40 + 0.60 * priorLogS)
@@ -295,7 +309,7 @@ def _estimateRegimeTempoCurve(
         if rMax <= 1e-9:
             scoreMat[sIdx] = 0.55 * priorLogS
         else:
-            conf = min(1.0, float(np.max(rawMat[sIdx])) / 0.45)
+            conf = min(1.0, float(np.max(rawMat[sIdx])) / 0.45) * float(winDensConf[sIdx])
             scoreMat[sIdx] = (row / rMax) * conf + (1.0 - conf) * 0.55 * priorLogS
 
     bpmSteps = _viterbiTempoPath(scoreMat, bpms, logBpms)

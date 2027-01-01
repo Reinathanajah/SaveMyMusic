@@ -158,6 +158,29 @@ def _computeMotorLockProfile(
     return ~isSparseCadence
 
 
+def _estimateRegimeMotorCnt(
+    cumCounts: np.ndarray | None,
+    tauClean: np.ndarray,
+    motorLocked: np.ndarray,
+) -> float:
+    """Estimate regime-typical clusters/beat on dense motoric passages so sparse cadences do not cause re-entry amnesia."""
+    nDp = len(tauClean)
+    if cumCounts is None or len(cumCounts) < nDp + 1 or nDp == 0:
+        return 0.0
+    lockedIdx = np.flatnonzero(motorLocked)
+    if lockedIdx.size < 8:
+        return 0.0
+    taus = np.maximum(2, np.rint(tauClean[lockedIdx]).astype(np.int32))
+    lo = np.maximum(0, lockedIdx - taus)
+    valid = (lockedIdx - lo) >= np.maximum(2, taus // 2)
+    if int(np.sum(valid)) < 8:
+        return 0.0
+    spanBeats = (lockedIdx[valid] - lo[valid]).astype(np.float64) / np.maximum(2.0, tauClean[lockedIdx[valid]])
+    rates = (cumCounts[lockedIdx[valid]] - cumCounts[lo[valid]]).astype(np.float64) / np.maximum(0.5, spanBeats)
+    dense = rates[rates >= 3.5]
+    return float(np.median(dense)) if dense.size >= 8 else 0.0
+
+
 def _buildTransitionPenalties(
     t: int,
     sLo: int,
@@ -172,6 +195,7 @@ def _buildTransitionPenalties(
     emaCnt4: np.ndarray,
     cumCounts: np.ndarray | None,
     isMotorLocked: bool,
+    regimeMotorCnt: float = 0.0,
 ) -> tuple[np.ndarray, np.ndarray | None]:
     deltas = (t - np.arange(sLo, sHi, dtype=np.float64)) / tau
     logD2 = np.log(deltas) ** 2
@@ -184,7 +208,10 @@ def _buildTransitionPenalties(
     if not isMotorLocked:
         return penCols, curCnt
     prevCnt = prevCnt4[sLo:sHi, :][:, prevPhaseOrder]
-    emaCnt = emaCnt4[sLo:sHi, :][:, prevPhaseOrder]
+    rawEma = emaCnt4[sLo:sHi, :][:, prevPhaseOrder]
+    # On immediate re-entry from a sparse cadence into a dense motoric passage, anchor against regimeMotorCnt
+    # so stretched tempo windows cannot pack >1.2x a normal motoric beat into a single beat step.
+    emaCnt = np.where((rawEma < 3.5) & (regimeMotorCnt >= 4.0), regimeMotorCnt, rawEma)
     refDen = np.maximum(4.0, emaCnt)
     diffPrev = np.where(prevCnt >= 3.5, np.abs(curCnt[:, None] - prevCnt) / refDen, 0.0)
     diffEma = np.where(emaCnt >= 3.5, np.abs(curCnt[:, None] - emaCnt) / refDen, 0.0)
@@ -196,6 +223,25 @@ def _buildTransitionPenalties(
     rawSubPen = 2.4 * (diffEma ** 2) + 1.2 * (diffPrev ** 2) + np.where(isCompress, 16.0 * (diffEma ** 2), 0.0)
     subPen = np.where(isDensityDrop, 0.0, rawSubPen)
     return penCols + subPen, curCnt
+
+
+def _interpolateRelaxedGapBeats(frames: list[int], tauClean: np.ndarray) -> list[int]:
+    """Restore intermediate silent beats across relaxed caesura jumps (`>= 1.92*tau`) without splitting normal ritardandos."""
+    if len(frames) < 2:
+        return frames
+    out: list[int] = [frames[0]]
+    for nxtF in frames[1:]:
+        prevF = out[-1]
+        gap = nxtF - prevF
+        locTau = float(tauClean[min(len(tauClean) - 1, max(0, (prevF + nxtF) // 2))])
+        if locTau > 1.0 and gap >= 1.92 * locTau:
+            nSteps = max(2, int(round(float(gap) / locTau)))
+            for j in range(1, nSteps):
+                midF = prevF + int(round((j * gap) / float(nSteps)))
+                if midF > out[-1] and midF < nxtF:
+                    out.append(midF)
+        out.append(nxtF)
+    return out
 
 
 def _fallbackRelaxedPredecessor4(
@@ -267,6 +313,7 @@ def _solve4stateBarPhaseDp(
     hasCum = clusterCumCounts is not None and len(clusterCumCounts) >= nDp + 1
     cumArr = np.asarray(clusterCumCounts, dtype=np.int32) if hasCum else None
     motorLocked = _computeMotorLockProfile(cumArr, tauClean, nDp)
+    regimeMotorCnt = _estimateRegimeMotorCnt(cumArr, tauClean, motorLocked)
 
     D4 = np.full((nDp, nPhases), _DP_NEG_INF, dtype=np.float64)
     back4 = np.full((nDp, nPhases), -1, dtype=np.int32)
@@ -293,6 +340,7 @@ def _solve4stateBarPhaseDp(
             t, sLo, sHi, tau, nPhases, tightFast,
             tightSlowMid, tightSlowBar,
             prevPhaseOrder, prevCnt4, emaCnt4, cumArr, locked,
+            regimeMotorCnt=regimeMotorCnt,
         )
         cands = D4[sLo:sHi, :][:, prevPhaseOrder] - penCols
         bestRel = np.argmax(cands, axis=0)
@@ -326,7 +374,7 @@ def _solve4stateBarPhaseDp(
         curP = (curP - 1) % nPhases
         curT = nxtT
     frames.reverse()
-    return frames
+    return _interpolateRelaxedGapBeats(frames, tauClean)
 
 
 def _solve1stateEllisDp(
@@ -343,6 +391,7 @@ def _solve1stateEllisDp(
     hasCum = clusterCumCounts is not None and len(clusterCumCounts) >= nDp + 1
     cumArr = np.asarray(clusterCumCounts, dtype=np.int32) if hasCum else None
     motorLocked = _computeMotorLockProfile(cumArr, tauClean, nDp)
+    regimeMotorCnt = _estimateRegimeMotorCnt(cumArr, tauClean, motorLocked)
     prevCnt = np.zeros(nDp, dtype=np.float64)
     emaCnt = np.zeros(nDp, dtype=np.float64)
     D = np.full(nDp, _DP_NEG_INF, dtype=np.float64)
@@ -362,7 +411,8 @@ def _solve1stateEllisDp(
         curCnt = (cumArr[t] - cumArr[sLo:sHi]).astype(np.float64) if cumArr is not None else None
         if curCnt is not None and bool(motorLocked[t]):
             pSlice = prevCnt[sLo:sHi]
-            eSlice = emaCnt[sLo:sHi]
+            rawEma = emaCnt[sLo:sHi]
+            eSlice = np.where((rawEma < 3.5) & (regimeMotorCnt >= 4.0), regimeMotorCnt, rawEma)
             refDen = np.maximum(4.0, eSlice)
             diffPrev = np.where(pSlice >= 3.5, np.abs(curCnt - pSlice) / refDen, 0.0)
             diffEma = np.where(eSlice >= 3.5, np.abs(curCnt - eSlice) / refDen, 0.0)
@@ -400,7 +450,7 @@ def _solve1stateEllisDp(
         frames.append(cur)
         cur = int(back[cur])
     frames.reverse()
-    return frames
+    return _interpolateRelaxedGapBeats(frames, tauClean)
 
 
 def _isBassSnapNote(n: NoteEvent) -> bool:

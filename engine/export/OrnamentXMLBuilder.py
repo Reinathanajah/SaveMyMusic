@@ -137,6 +137,38 @@ def computeCadenzaMeasureDivScale(
     return max(1, scale)
 
 
+def _planCadenzaClefSwitch(
+    groups: list[list[NoteEvent]],
+    curClef: tuple[str, str] | None,
+) -> tuple[int | None, tuple[str, str] | None]:
+    if curClef is None or len(groups) < 4:
+        return None, curClef
+    allPitches = [int(n.midiPitch) for grp in groups for n in grp]
+    if curClef == ("F", "4") and max(allPitches) >= 72:
+        for gi, grp in enumerate(groups):
+            if min(int(n.midiPitch) for n in grp) >= 60 and all(
+                min(int(n.midiPitch) for n in g) >= 57 for g in groups[gi:]
+            ):
+                return gi, ("G", "2")
+    elif curClef == ("G", "2") and min(allPitches) <= 50:
+        for gi, grp in enumerate(groups):
+            if max(int(n.midiPitch) for n in grp) <= 57 and all(
+                max(int(n.midiPitch) for n in g) <= 64 for g in groups[gi:]
+            ):
+                return gi, ("F", "4")
+    return None, curClef
+
+
+def _cadenzaBeamState(grpIdx: int, segStart: int, segEnd: int) -> str | None:
+    if (segEnd - segStart) < 2:
+        return None
+    if grpIdx == segStart:
+        return "begin"
+    if grpIdx == segEnd - 1:
+        return "end"
+    return "continue"
+
+
 def emitCadenzaMeasureVoice(
     measureEl: ET.Element,
     orn: OrnamentEvent,
@@ -155,7 +187,8 @@ def emitCadenzaMeasureVoice(
     divScale: int = 1,
     timeSigNum: int | None = None,
     timeSigDen: int | None = None,
-) -> None:
+    curClef: tuple[str, str] | None = None,
+) -> tuple[str, str] | None:
     effMeasureDivs = int(measureDivs) * max(1, int(divScale))
     effTsNum = graph.timeSigNum if timeSigNum is None else int(timeSigNum)
     effTsDen = graph.timeSigDen if timeSigDen is None else int(timeSigDen)
@@ -171,7 +204,7 @@ def emitCadenzaMeasureVoice(
         ET.SubElement(noteEl, "voice").text = str(voice)
         if staffNum is not None:
             ET.SubElement(noteEl, "staff").text = str(staffNum)
-        return
+        return curClef
     if emitDynamics and groups[0][0].dynamic and (dynState is None or dynState[0] != groups[0][0].dynamic):
         _appendDynamicDirection(measureEl, groups[0][0].dynamic, staffNum=staffNum)
         if dynState is not None:
@@ -183,12 +216,23 @@ def emitCadenzaMeasureVoice(
     refFifths = scoreKeyFifths if scoreKeyFifths is not None else keyFifths
     spellFifths = reconcileSpellingFifths(keyFifths, refFifths)
     nGroups = len(groups)
+    clefSwitchIdx, nextClef = _planCadenzaClefSwitch(groups, curClef)
     normalSixteenths = max(1, int(round(effTsNum * (4.0 / max(1, effTsDen)) * 4.0)))
     prevEdge = 0
     for grpIdx, grp in enumerate(groups):
+        if clefSwitchIdx is not None and grpIdx == clefSwitchIdx and nextClef is not None:
+            attrEl = ET.SubElement(measureEl, "attributes")
+            clefEl = ET.SubElement(attrEl, "clef", number=str(staffNum)) if staffNum is not None else ET.SubElement(attrEl, "clef")
+            ET.SubElement(clefEl, "sign").text = nextClef[0]
+            ET.SubElement(clefEl, "line").text = nextClef[1]
         nxtEdge = int(round((grpIdx + 1) * effMeasureDivs / float(nGroups)))
         dur = (effMeasureDivs - prevEdge) if grpIdx == nGroups - 1 else max(1, nxtEdge - prevEdge)
         prevEdge += dur
+        if clefSwitchIdx is not None and 0 < clefSwitchIdx < nGroups:
+            segStart, segEnd = (0, clefSwitchIdx) if grpIdx < clefSwitchIdx else (clefSwitchIdx, nGroups)
+        else:
+            segStart, segEnd = 0, nGroups
+        bState = _cadenzaBeamState(grpIdx, segStart, segEnd) if nGroups > 1 else None
         for nIdx, note in enumerate(grp):
             noteEl = ET.SubElement(measureEl, "note")
             if nIdx > 0:
@@ -207,3 +251,7 @@ def emitCadenzaMeasureVoice(
                 ET.SubElement(tm, "normal-type").text = "16th"
             if staffNum is not None:
                 ET.SubElement(noteEl, "staff").text = str(staffNum)
+            if nIdx == 0 and bState is not None:
+                ET.SubElement(noteEl, "beam", number="1").text = bState
+                ET.SubElement(noteEl, "beam", number="2").text = bState
+    return nextClef

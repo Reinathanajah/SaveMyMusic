@@ -377,3 +377,9 @@ def test_eighth_note_tenuto_and_sub_ceiling_local_accent_without_16th_clutter() 
     outAcc = applyArticulationFsm(accentSeq, tempoBpm=100.0, preset=cello)
     assert outAcc[3].articulation == "accent", f"Local +22 sf peak missed accent: {[n.articulation for n in outAcc]}"
     assert all(outAcc[i].articulation != "accent" for i in (0, 1, 2, 4, 5, 6))
+
+
+def test_pedaled_hand_leap_chord_suppresses_spurious_staccato() -> None:
+    """Loud sustained multi-note chord with quick hand-jump release under CC64 must not be stamped staccato."""
+    assert _isPedalSuppressedStaccato(0.08, 108, ioi=0.95, effAccentVel=106, underSustain=True, chordSize=3, secPerBeat=0.50) is True
+    assert _isPedalSuppressedStaccato(0.08, 108, ioi=0.50, effAccentVel=106, underSustain=True, chordSize=1, secPerBeat=0.50) is False

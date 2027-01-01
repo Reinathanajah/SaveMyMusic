@@ -17,6 +17,8 @@ from engine.synthesis.PhraseDynamics import (
     _ABSOLUTE_REF_FLOOR_DB,
     _DYN_LEVELS,
     _SOLO_MELODIC_REF_FLOOR_DB,
+    _blendRmsAndVelocityRank,
+    _extractUnaCordaSpans,
     _globalRmsDb,
     _resolveEffectiveRefFloorDb,
     _rmsWindowAndHop,
@@ -249,6 +251,7 @@ def _computeHiddenBeatDynamics(
     cuts: list[int],
     baseFloorDb: float,
     hysteresisRanks: float = 0.72,
+    unaCordaSpans: list[tuple[float, float]] | None = None,
 ) -> list[str]:
     """Compute beat-level invisible playback dynamics (`<dynamics print-object="no">`) on the exact PhraseDynamics rank scale."""
     nBeats = len(beatSpans)
@@ -292,10 +295,12 @@ def _computeHiddenBeatDynamics(
         if hasVelRange:
             bVel = float(np.percentile(bVels, 75))
             velRank = float(np.clip((bVel - 20.0) / 14.0, 0.0, float(maxRank)))
-            velWeight = 0.12 if (rmsRank <= 3.0 and velRank >= rmsRank + 2.0) else 0.28
-            rawRank = (1.0 - velWeight) * rmsRank + velWeight * velRank
+            rawRank = _blendRmsAndVelocityRank(rmsRank, velRank)
         else:
             rawRank = rmsRank
+        tMid = 0.5 * (beatSpans[k][0] + beatSpans[k][1])
+        if unaCordaSpans and any(s0 - 0.04 <= tMid <= e0 + 0.04 for s0, e0 in unaCordaSpans):
+            rawRank = max(0.0, rawRank - 1.5)
         candRank = max(0, min(maxRank, int(math.floor(rawRank + 0.5))))
         if curRank is None or k in cutSet:
             curRank = candRank
@@ -324,6 +329,7 @@ def runGlobalController(
         timeSigNum=graph.timeSigNum,
         timeSigDen=graph.timeSigDen,
         beatTimesSec=graph.beatTimesSec or None,
+        pedals=graph.pedals or None,
     )
     beatSpans, beatRmsDb = _measureBeatSpansAndRms(
         audio, sampleRate, graph.beatTimesSec, graph.durationSec, graph.tempoBpm
@@ -347,10 +353,13 @@ def runGlobalController(
     isSoloMelodic = planFeatureRouting(preset).ensembleTier == "tier_1a_solo_melodic"
     baseFloorDb = _SOLO_MELODIC_REF_FLOOR_DB if isSoloMelodic else _ABSOLUTE_REF_FLOOR_DB
     isMultiEnsemble = (not isSoloTwoStaff) and len(preset.instruments) > 1
+    unaSpans = _extractUnaCordaSpans(graph.pedals) if isSoloTwoStaff else None
     beatDynamics = (
         []
         if isMultiEnsemble
-        else _computeHiddenBeatDynamics(audio, sampleRate, beatSpans, shapedNotes, cuts, baseFloorDb)
+        else _computeHiddenBeatDynamics(
+            audio, sampleRate, beatSpans, shapedNotes, cuts, baseFloorDb, unaCordaSpans=unaSpans,
+        )
     )
     return graph.model_copy(
         update={

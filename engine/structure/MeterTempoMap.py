@@ -300,12 +300,21 @@ def _computeCombinedMeterSignal(
     return combined, bassClean
 
 
+def _candidateMeterForStep(m: int, tripleRatio: float, medBpm: float) -> tuple[int, int]:
+    if m == 2:
+        return (6, 8) if tripleRatio > 0.58 else (2, 4)
+    if m == 6:
+        return (6, 4) if (medBpm <= 145.0 and tripleRatio <= 0.58) else (6, 8)
+    return (m, 4)
+
+
 def _inferSegmentMeter(
     segBeats: list[float],
     segCombined: np.ndarray,
     bassClean: np.ndarray,
     fpsInt: int,
     regimeBoundaryBeats: list[int] | None = None,
+    styleMeterLogPriors: dict[tuple[int, int], float] | None = None,
 ) -> tuple[int, int, int, int]:
     nBeats = len(segCombined)
     rbs = list(regimeBoundaryBeats or ())
@@ -333,10 +342,16 @@ def _inferSegmentMeter(
         eligible.append(6)
     if nBeats >= 10 and corrs.get(5, 0.0) > max(0.18, max(c4, c3) + 0.08):
         eligible.append(5)
-    bics = {m: _meterPeriodBic(segCombined, m, rbs) for m in eligible}
-    bestM = min(eligible, key=lambda m: (bics[m], 0 if m == 4 else m))
     tripleRatio = _subBeatTripleRatio(segBeats, bassClean, fpsInt)
     medBpm = _medianBeatBpm(segBeats)
+    bics: dict[int, float] = {}
+    for m in eligible:
+        rawBic = _meterPeriodBic(segCombined, m, rbs)
+        if styleMeterLogPriors:
+            candMeter = _candidateMeterForStep(m, tripleRatio, medBpm)
+            rawBic -= 2.0 * float(styleMeterLogPriors.get(candMeter, 0.0))
+        bics[m] = rawBic
+    bestM = min(eligible, key=lambda m: (bics[m], 0 if m == 4 else m))
     if bestM == 2:
         if tripleRatio > 0.58:
             tsNum, tsDen, stepPeriod = 6, 8, 2
@@ -377,13 +392,19 @@ def _alignMeterAndDownbeats(
     sampleRate: int,
     regimeBoundaryBeats: list[int],
     fps: int = 100,
+    styleMeterLogPriors: dict[tuple[int, int], float] | None = None,
 ) -> tuple[int, int, list[int]]:
     ctx = _prepareMeterContext(beatTimes, envBass, audio, sampleRate, fps)
     if ctx is None:
         return 4, 4, list(range(0, len(beatTimes), 4))
     _, fpsInt, combined, bassClean = ctx
     tsNum, tsDen, stepPeriod, bestPhase = _inferSegmentMeter(
-        beatTimes, combined, bassClean, fpsInt, regimeBoundaryBeats=regimeBoundaryBeats
+        beatTimes,
+        combined,
+        bassClean,
+        fpsInt,
+        regimeBoundaryBeats=regimeBoundaryBeats,
+        styleMeterLogPriors=styleMeterLogPriors,
     )
     downbeats = _buildPerRegimeDownbeats(combined, stepPeriod, bestPhase, regimeBoundaryBeats)
     return tsNum, tsDen, downbeats
@@ -396,6 +417,7 @@ def _inferRegimeMeters(
     fpsInt: int,
     segs: list[tuple[int, int]],
     globMeter: tuple[int, int, int],
+    styleMeterLogPriors: dict[tuple[int, int], float] | None = None,
 ) -> list[tuple[int, int, int]]:
     segMeters: list[tuple[int, int, int]] = []
     for segIdx, (a, b) in enumerate(segs):
@@ -405,12 +427,22 @@ def _inferRegimeMeters(
             segMeters.append((refNum, refDen, refStep))
             continue
         segComb = combined[a:b]
-        sNum, sDen, sStep, _ = _inferSegmentMeter(beatTimes[a:b], segComb, bassClean, fpsInt, regimeBoundaryBeats=[])
+        sNum, sDen, sStep, _ = _inferSegmentMeter(
+            beatTimes[a:b],
+            segComb,
+            bassClean,
+            fpsInt,
+            regimeBoundaryBeats=[],
+            styleMeterLogPriors=styleMeterLogPriors,
+        )
         if (sNum, sDen) == (refNum, refDen) or sStep == refStep:
             segMeters.append((sNum, sDen, sStep))
             continue
         refBic = _meterPeriodBic(segComb, refStep, [])
         candBic = _meterPeriodBic(segComb, sStep, [])
+        if styleMeterLogPriors:
+            refBic -= 2.0 * float(styleMeterLogPriors.get((refNum, refDen), 0.0))
+            candBic -= 2.0 * float(styleMeterLogPriors.get((sNum, sDen), 0.0))
         bicGate = 3.0 if segIdx == 0 else 6.0
         segMeters.append((sNum, sDen, sStep) if (refBic - candBic) >= bicGate else (refNum, refDen, refStep))
     return segMeters
@@ -469,6 +501,7 @@ def alignMeterPerRegimeAndDownbeats(
     sampleRate: int,
     regimeBoundaryBeats: list[int],
     fps: int = 100,
+    styleMeterLogPriors: dict[tuple[int, int], float] | None = None,
 ) -> tuple[int, int, list[int], list[TimeSigChangeEvent]]:
     """Infer opening meter, drift-free per-regime downbeats, and BIC-gated mid-piece `TimeSigChangeEvent`s."""
     ctx = _prepareMeterContext(beatTimes, envBass, audio, sampleRate, fps)
@@ -476,13 +509,26 @@ def alignMeterPerRegimeAndDownbeats(
         return 4, 4, list(range(0, len(beatTimes), 4)), []
     _, fpsInt, combined, bassClean = ctx
     globNum, globDen, globStep, globPhase = _inferSegmentMeter(
-        beatTimes, combined, bassClean, fpsInt, regimeBoundaryBeats=regimeBoundaryBeats
+        beatTimes,
+        combined,
+        bassClean,
+        fpsInt,
+        regimeBoundaryBeats=regimeBoundaryBeats,
+        styleMeterLogPriors=styleMeterLogPriors,
     )
     validRbs = sorted({int(rb) for rb in regimeBoundaryBeats if 0 < int(rb) < len(beatTimes)})
     if not validRbs:
         return globNum, globDen, _buildPerRegimeDownbeats(combined, globStep, globPhase, []), []
     segs = list(zip([0] + validRbs, validRbs + [len(beatTimes)]))
-    segMeters = _inferRegimeMeters(beatTimes, combined, bassClean, fpsInt, segs, (globNum, globDen, globStep))
+    segMeters = _inferRegimeMeters(
+        beatTimes,
+        combined,
+        bassClean,
+        fpsInt,
+        segs,
+        (globNum, globDen, globStep),
+        styleMeterLogPriors=styleMeterLogPriors,
+    )
     if len({(m[0], m[1]) for m in segMeters}) == 1:
         num0, den0, step0 = segMeters[0]
         p0 = _bestPhaseForMeter(combined, step0, validRbs)[1]

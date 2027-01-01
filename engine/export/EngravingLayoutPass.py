@@ -310,17 +310,37 @@ def planMidMeasureClefs(
         if not ps:
             continue
         nxtPs = byBeat.get(b + 1, [])
+        isLastBeat = (b + 1) == nBeats
         cand = _midMeasureClefCandidate(cur, ps, nxtPs, allowTenor=allowTenor)
-        if cand is not None and cand not in seenClefs:
-            hasLaterBassPlunge = cand == ("G", "2") and any(
-                p <= 45 for rb in range(b + 1, nBeats) for p in byBeat.get(rb, ())
+        if cand is None:
+            continue
+        isPianoReturn = (
+            (not allowTenor)
+            and cand == startClef
+            and len(planned) == 1
+            and (
+                (cand == ("F", "4") and min(ps) <= 50)
+                or (cand == ("G", "2") and max(ps) >= 72)
             )
-            if (not hasLaterBassPlunge) and _midMeasureClefConfirms(
-                cand, nxtPs, b + 1 == nBeats, nextBarClef, allowTenor=allowTenor
-            ):
-                planned[b * divisions] = cand
-                cur = cand
-                seenClefs.add(cand)
+        )
+        if cand in seenClefs and not isPianoReturn:
+            continue
+        hasLaterBassPlunge = cand == ("G", "2") and any(
+            p <= 45 for rb in range(b + 1, nBeats) for p in byBeat.get(rb, ())
+        )
+        canRecoverLaterPlunge = (
+            (not allowTenor)
+            and startClef == ("F", "4")
+            and nextBarClef == ("F", "4")
+            and (b + 1) < nBeats
+            and not any(p <= 45 for p in nxtPs)
+        )
+        if (not hasLaterBassPlunge or canRecoverLaterPlunge) and _midMeasureClefConfirms(
+            cand, nxtPs, isLastBeat, nextBarClef, allowTenor=allowTenor
+        ):
+            planned[b * divisions] = cand
+            cur = cand
+            seenClefs.add(cand)
     return planned
 
 

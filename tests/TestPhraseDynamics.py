@@ -5,7 +5,7 @@ import math
 import numpy as np
 import pytest
 
-from engine.Schema import DYNAMICS_ORDER_8, InstrumentSpec, InstrumentationPreset, NoteEvent
+from engine.Schema import DYNAMICS_ORDER_8, InstrumentSpec, InstrumentationPreset, NoteEvent, PedalEvent
 from engine.synthesis.PhraseDynamics import (
     _DYN_LEVELS,
     _barRawRank,
@@ -238,3 +238,37 @@ def test_wide_dynamic_range_quietly_mastered_solo_recovers_forte_while_flat_quie
     upd = estimatePhraseDynamics(notes, wideAudio, celloPreset, sampleRate=sr, tempoBpm=120.0)
     assert upd[0].dynamic in {"ppp", "pp", "p"}, f"Quiet half over-inflated: {[n.dynamic for n in upd]}"
     assert upd[2].dynamic in {"f", "ff", "fff"}, f"Loud climax crushed by fixed -22.5 dBFS floor: {[n.dynamic for n in upd]}"
+
+
+def test_una_corda_and_agc_lifted_monophonic_piano_opening_stay_soft() -> None:
+    """AGC-lifted sparse solo opening (low hammer vel) stays soft, and una corda (CC67) attenuates to p/pp."""
+    sr = 44100
+    t = np.arange(sr * 12, dtype=np.float64) / float(sr)
+    # Compressed live recording: opening bars at -10 dBFS, climax bars at -6 dBFS (narrow 4 dB AGC range)
+    amp = np.where(t < 8.0, 10 ** (-10.0 / 20.0), 10 ** (-6.0 / 20.0)) * math.sqrt(2.0)
+    audio = (amp * np.sin(2.0 * np.pi * 330.0 * t)).astype(np.float32)
+    presetPiano = InstrumentationPreset(
+        name="solo_piano",
+        instruments=[_inst("piano_rh", "keyboard", 1), _inst("piano_lh", "keyboard", 1)],
+    )
+    notes: list[NoteEvent] = []
+    # Bars 0..1: monophonic quiet opening (vel=62), Bars 2..3: una corda chords (vel=54), Bars 4..5: Allegro climax (vel=98)
+    for b in range(2):
+        for beat in range(4):
+            notes.append(NoteEvent(instrumentId="piano_rh", midiPitch=64, onsetSec=b * 2.0 + beat * 0.5, offsetSec=b * 2.0 + beat * 0.5 + 0.45, velocity=62, rawVelocity=62))
+    for b in range(2, 4):
+        for beat in range(4):
+            for p in (60, 64):
+                notes.append(NoteEvent(instrumentId="piano_rh", midiPitch=p, onsetSec=b * 2.0 + beat * 0.5, offsetSec=b * 2.0 + beat * 0.5 + 0.45, velocity=54, rawVelocity=54))
+    for b in range(4, 6):
+        for k in range(8):
+            notes.append(NoteEvent(instrumentId="piano_rh", midiPitch=72 + (k % 4), onsetSec=b * 2.0 + k * 0.25, offsetSec=b * 2.0 + k * 0.25 + 0.20, velocity=98, rawVelocity=98))
+            notes.append(NoteEvent(instrumentId="piano_lh", midiPitch=45, onsetSec=b * 2.0 + k * 0.25, offsetSec=b * 2.0 + k * 0.25 + 0.20, velocity=96, rawVelocity=96))
+    pedals = [PedalEvent(ccNumber=67, pedalType="una_corda", startSec=4.0, endSec=8.0)]
+    upd = estimatePhraseDynamics(notes, audio, presetPiano, sampleRate=sr, tempoBpm=120.0, pedals=pedals)
+    b0Dyn = next(n.dynamic for n in upd if n.onsetSec < 2.0)
+    b2Dyn = next(n.dynamic for n in upd if 4.0 <= n.onsetSec < 6.0)
+    b4Dyn = next(n.dynamic for n in upd if n.onsetSec >= 8.0)
+    assert b0Dyn in {"pp", "p", "mp"}, f"AGC-lifted quiet monophonic opening inflated to {b0Dyn}"
+    assert b2Dyn in {"ppp", "pp", "p"}, f"Una corda bar failed to attenuate to soft dynamic: {b2Dyn}"
+    assert b4Dyn in {"f", "ff", "fff"}, f"Allegro climax dropped below f: {b4Dyn}"

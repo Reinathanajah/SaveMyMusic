@@ -407,3 +407,25 @@ def test_phase3_d2_detached_coda_chord_wide_24st_roll_grace_guard_and_archetype_
     promNear, _ = promoteHigherOrderOrnaments(gNear, barBounds=[(1, 0.0, 2.0), (2, 2.0, 4.2)], preset=loadPreset("solo_piano"))
     endChords = [n for n in promNear.notes if n.onsetSec == 3.75]
     assert len(endChords) == 4 and all(n.ornamentId is None for n in endChords)
+
+
+def test_neural_eh4_wide_unison_cadenza_scale_promotes_under_26_notes() -> None:
+    """Dual-hand 20-note 3-octave monotonic unison scale promotes to cadenza_fioritura via E-H4 sweep gate."""
+    notes: list[NoteEvent] = []
+    for barIdx in range(2):
+        t0 = barIdx * 2.0
+        for b in range(4):
+            notes.append(NoteEvent(instrumentId="piano_rh", midiPitch=64, onsetSec=t0 + b * 0.5, offsetSec=t0 + b * 0.5 + 0.4, velocity=80))
+            notes.append(NoteEvent(instrumentId="piano_lh", midiPitch=45, onsetSec=t0 + b * 0.5, offsetSec=t0 + b * 0.5 + 0.4, velocity=82))
+    # Bar 3: 20-note ascending 3-octave unison scale (36 semitones, 0 turns) + detached final A6/A5 chord in Bar 4
+    for k in range(20):
+        on = round(4.0 + k * (1.88 / 20.0), 4)
+        pLh = 33 + int(round(k * 36 / 19.0))
+        notes.append(NoteEvent(instrumentId="piano_lh", midiPitch=pLh, onsetSec=on, offsetSec=round(on + 0.07, 4), velocity=94))
+        notes.append(NoteEvent(instrumentId="piano_rh", midiPitch=pLh + 12, onsetSec=on, offsetSec=round(on + 0.07, 4), velocity=96))
+    notes.append(NoteEvent(instrumentId="piano_lh", midiPitch=81, onsetSec=6.0, offsetSec=6.5, velocity=110))
+    notes.append(NoteEvent(instrumentId="piano_rh", midiPitch=93, onsetSec=6.0, offsetSec=6.5, velocity=112))
+    gScale = _soloPianoGraph(notes, tempoBpm=120.0, durationSec=8.0)
+    _, orns = promoteHigherOrderOrnaments(gScale, preset=loadPreset("solo_piano"))
+    cads = [o for o in orns if o.ornamentType == "cadenza_fioritura"]
+    assert {o.barNumber for o in cads} == {3} and {o.instrumentId for o in cads} == {"piano_rh", "piano_lh"}

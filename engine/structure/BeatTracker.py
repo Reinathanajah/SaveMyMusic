@@ -609,6 +609,7 @@ def trackDynamicBeatsAndTempo(
     bpmMin: float = 36.0,
     bpmMax: float = 252.0,
     trimTailGlitches: bool = True,
+    styleMeterLogPriors: dict[tuple[int, int], float] | None = None,
 ) -> DynamicBeatResult:
     """Hybrid Symbolic + Acoustic Dynamic Beat, Downbeat & Multi-Tempo Tracker."""
     if isinstance(sampleRate, bool) or not isinstance(sampleRate, (int, np.integer)) or int(sampleRate) <= 0:
@@ -683,9 +684,14 @@ def trackDynamicBeatsAndTempo(
         regimeBoundariesSec = [round(float(allBeats[rb]), 4) for rb in regimeBoundaryBeats if 0 < rb < len(allBeats)]
 
     _extendTailBeatsToMusicalEnd(allBeats, list(cleanNotes or []), durationSec)
-    tsNum, tsDen, downbeats, timeSigChanges = alignMeterPerRegimeAndDownbeats(
-        allBeats, envBass, mono, sr, regimeBoundaryBeats, fps=fps
-    )
+    if styleMeterLogPriors is not None:
+        tsNum, tsDen, downbeats, timeSigChanges = alignMeterPerRegimeAndDownbeats(
+            allBeats, envBass, mono, sr, regimeBoundaryBeats, fps=fps, styleMeterLogPriors=styleMeterLogPriors
+        )
+    else:
+        tsNum, tsDen, downbeats, timeSigChanges = alignMeterPerRegimeAndDownbeats(
+            allBeats, envBass, mono, sr, regimeBoundaryBeats, fps=fps
+        )
     stepPeriod = _resolveDownbeatStepPeriod(tsNum, downbeats)
     downbeats = detectAnacrusisPickupDownbeats(
         allBeats, downbeats, regimeBoundaryBeats, envDeepBass, envBass, envHarm, stepPeriod, fps=fps

@@ -7,7 +7,7 @@ import librosa
 import numpy as np
 
 from engine.conductor.RoutingPolicy import planFeatureRouting
-from engine.Schema import DYNAMICS_ORDER_8, InstrumentationPreset, NoteEvent
+from engine.Schema import DYNAMICS_ORDER_8, InstrumentationPreset, NoteEvent, PedalEvent
 from engine.structure.BarGridSSOT import interpBeatTime, resolveBeatStepForMeter
 from engine.structure.BeatTracker import mapTimeToFractionalBeat
 
@@ -146,6 +146,55 @@ def _collectActiveBarRmsFrames(
     return rmsDb[mask]
 
 
+def _extractUnaCordaSpans(pedals: list[PedalEvent] | None) -> list[tuple[float, float]]:
+    spans: list[tuple[float, float]] = []
+    for p in pedals or ():
+        if p.pedalType == "una_corda" or int(p.ccNumber) == 67:
+            s0 = float(p.startSec)
+            e0 = float(p.endSec)
+            if math.isfinite(s0) and math.isfinite(e0) and e0 > s0:
+                spans.append((s0, e0))
+    spans.sort()
+    return spans
+
+
+def _isBarUnderUnaCorda(bNotes: list[NoteEvent], unaSpans: list[tuple[float, float]]) -> bool:
+    if not unaSpans or not bNotes:
+        return False
+    covered = sum(
+        1
+        for n in bNotes
+        if any(s0 - 0.04 <= float(n.onsetSec) <= e0 + 0.04 for s0, e0 in unaSpans)
+    )
+    return covered >= max(1, (len(bNotes) + 1) // 2)
+
+
+def _barMeanPolyphony(bNotes: list[NoteEvent]) -> float:
+    if len(bNotes) <= 1:
+        return float(len(bNotes))
+    ordered = sorted(float(n.onsetSec) for n in bNotes)
+    clusters = 1
+    anchor = ordered[0]
+    for t in ordered[1:]:
+        if (t - anchor) > 0.04:
+            clusters += 1
+            anchor = t
+    return float(len(bNotes)) / float(max(1, clusters))
+
+
+def _blendRmsAndVelocityRank(rmsRank: float, velRank: float) -> float:
+    """Symmetric RMS-velocity rank blend guarding both velocity overshoot and AGC-lifted quiet strikes."""
+    if rmsRank <= 3.0 and velRank >= rmsRank + 2.0:
+        velWeight = 0.12
+    elif velRank <= 3.5 and rmsRank >= velRank + 1.4:
+        velWeight = 0.62
+    elif rmsRank >= 6.4 and velRank <= 5.0:
+        velWeight = 0.50
+    else:
+        velWeight = 0.28
+    return (1.0 - velWeight) * rmsRank + velWeight * velRank
+
+
 def _barRawRank(
     bNotes: list[NoteEvent],
     rmsDb: np.ndarray,
@@ -158,6 +207,7 @@ def _barRawRank(
     isMultiInstrument: bool = False,
     hopLen: int | None = None,
     refFloorDb: float = _ABSOLUTE_REF_FLOOR_DB,
+    unaCordaActive: bool = False,
 ) -> float:
     """Raw 8-level loudness rank `[0..7]` (`ppp..fff`) clipped to bar bounds & active note frames."""
     effHopLen = _rmsWindowAndHop(sampleRate)[1] if hopLen is None else hopLen
@@ -174,14 +224,21 @@ def _barRawRank(
     rawVels = [int(n.rawVelocity) if n.rawVelocity is not None else int(n.velocity) for n in bNotes]
     hasNonDefaultMultiVel = isMultiInstrument and any(v != 80 for v in rawVels)
     if not rawVels or (not hasVelRange and not hasNonDefaultMultiVel):
-        return rmsRank if rmsRank is not None else float(_DEFAULT_RANK)
+        base = rmsRank if rmsRank is not None else float(_DEFAULT_RANK)
+        return max(0.0, base - (1.5 if unaCordaActive else 0.0))
 
     bVel = float(np.percentile(rawVels, 75))
     velRank = float(np.clip((bVel - 20.0) / 14.0, 0.0, float(_MAX_RANK)))
     if rmsRank is None or isMultiInstrument:
-        return velRank
-    velWeight = 0.12 if (rmsRank <= 3.0 and velRank >= rmsRank + 2.0) else 0.28
-    return (1.0 - velWeight) * rmsRank + velWeight * velRank
+        return max(0.0, velRank - (1.5 if unaCordaActive else 0.0))
+    blended = _blendRmsAndVelocityRank(rmsRank, velRank)
+    if velRank <= 3.4 and rmsRank >= velRank + 1.4 and _barMeanPolyphony(bNotes) <= 1.25:
+        blended -= 0.75
+    if unaCordaActive:
+        blended -= 1.5
+        if velRank <= 3.6:
+            blended = min(blended, 2.4)
+    return float(np.clip(blended, 0.0, float(_MAX_RANK)))
 
 
 def _smoothOpeningBars(activeBars: list[int], rawRanks: dict[int, float]) -> None:
@@ -268,6 +325,7 @@ def _solveGroupBarDynamics(
     stepBeats: float,
     isMultiInstrument: bool,
     refFloorDb: float = _ABSOLUTE_REF_FLOOR_DB,
+    unaCordaSpans: list[tuple[float, float]] | None = None,
 ) -> dict[int, int]:
     """Compute hysteresis-smoothed 8-level bar ranks for one logical instrument group."""
     activeBars = sorted(barsDict.keys())
@@ -275,10 +333,11 @@ def _solveGroupBarDynamics(
     rawRanks: dict[int, float] = {}
     for bIdx in activeBars:
         bStart, bEnd = _barTimeSpan(bIdx, bts, spb, stepBeats)
+        unaActive = bool(unaCordaSpans) and _isBarUnderUnaCorda(barsDict[bIdx], unaCordaSpans)
         rawRanks[bIdx] = _barRawRank(
             barsDict[bIdx], rmsDb, refPeakDb, hasAudio, grpHasVel, sampleRate,
             barStartSec=bStart, barEndSec=bEnd, isMultiInstrument=isMultiInstrument,
-            hopLen=hopLen, refFloorDb=refFloorDb,
+            hopLen=hopLen, refFloorDb=refFloorDb, unaCordaActive=unaActive,
         )
     _smoothOpeningBars(activeBars, rawRanks)
     return _hysteresisRanks(activeBars, rawRanks)
@@ -321,11 +380,13 @@ def estimatePhraseDynamics(
     timeSigNum: int = 4,
     timeSigDen: int = 4,
     beatTimesSec: list[float] | None = None,
+    pedals: list[PedalEvent] | None = None,
 ) -> list[NoteEvent]:
     """
     Gate 4 Global Phrase-Level Dynamic Estimator (`ppp..fff`, SSOT `DYNAMICS_ORDER_8`):
       - Sample-rate-scaled mono RMS envelope with hybrid absolute anchor (quiet pieces stay soft).
       - Clamps each bar strictly to `[barStartSec, barEndSec]` over active-note frames only.
+      - Respects soft-pedal (`una corda`, CC67) attenuation and guards AGC-lifted sparse piano openings.
       - Isolates orchestral parts from mix-RMS bleed.
     """
     instIds = list(dict.fromkeys(i.id for i in preset.instruments))
@@ -340,6 +401,7 @@ def estimatePhraseDynamics(
 
     hasGrandPiano = {"piano_rh", "piano_lh"}.issubset(set(instIds))
     isMultiInstrument = len({_instrumentGroupKey(i, hasGrandPiano) for i in instIds}) >= 2
+    unaSpans = _extractUnaCordaSpans(pedals)
 
     noteBars = [(n, _instrumentGroupKey(n.instrumentId, hasGrandPiano), noteBarIdx(n.onsetSec)) for n in notes]
     groupBarNotes: dict[str, dict[int, list[NoteEvent]]] = {}
@@ -361,9 +423,10 @@ def estimatePhraseDynamics(
 
     groupBarDyn: dict[tuple[str, int], str] = {}
     for gk, barsDict in groupBarNotes.items():
+        grpUna = unaSpans if (gk == "piano_grand" or gk.startswith("piano")) else None
         ranks = _solveGroupBarDynamics(
             barsDict, rmsDb, refPeakDb, hasAudio, sampleRate, hopLen, bts, spb, stepBeats,
-            isMultiInstrument, refFloorDb=refFloorDb,
+            isMultiInstrument, refFloorDb=refFloorDb, unaCordaSpans=grpUna,
         )
         for bIdx, rank in ranks.items():
             groupBarDyn[(gk, bIdx)] = _DYN_LEVELS[rank]

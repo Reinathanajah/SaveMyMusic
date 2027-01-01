@@ -763,10 +763,102 @@ def _trimDetachedFinalCadenzaChord(
     return [i for cl in cls for i in cl], max(bStart + 0.05, effEnd)
 
 
+def _barNeuralCadenzaBiases(
+    graph: CandidateNoteGraph,
+    byStaff: dict[str, list[int]],
+    bounds: list[tuple[int, float, float]],
+    fallbackSpb: float,
+    ornamentPriorPath: Path | None,
+) -> dict[tuple[str, int], float]:
+    """Compute per-(staff, bar) mean E-H4 class-3 (`free_cadenza`) Bayes-factor bias."""
+    if ornamentPriorPath is None or not bounds:
+        return {}
+    logPriors = resolveOrnamentLogPriors(ornamentPriorPath)
+    out: dict[tuple[str, int], float] = {}
+    for instId, idxs in byStaff.items():
+        stages = _clusterNoteIndices(graph.notes, idxs, _CADENZA_CLUSTER_GAP_SEC)
+        if len(stages) < 8:
+            continue
+        stageProbs = predictOrnamentPosteriors(
+            graph.notes, stages, graph.beatTimesSec, bounds, fallbackSpb, modelPath=ornamentPriorPath,
+        )
+        if stageProbs is None:
+            continue
+        byBarBiases: dict[int, list[float]] = {}
+        for sIdx, st in enumerate(stages):
+            tOn = min(float(graph.notes[i].onsetSec) for i in st)
+            bNum = _barForTime(tOn, bounds)
+            byBarBiases.setdefault(bNum, []).append(
+                ornamentStageUnaryBias(stageProbs, sIdx, 3, logClassPriors=logPriors)
+            )
+        for bNum, vals in byBarBiases.items():
+            out[(instId, bNum)] = float(np.mean(vals))
+    return out
+
+
+def _detectNeuralWideSweepCadenzaHits(
+    notes: list[NoteEvent],
+    byStaff: dict[str, list[int]],
+    bounds: list[tuple[int, float, float]],
+    barStats: dict[tuple[str, int], tuple[list[int], int, float, int, str]],
+    neuralBiases: dict[tuple[str, int], float],
+    existingHits: dict[tuple[str, int], tuple[list[int], str]],
+    beatsPerBar: float,
+) -> dict[tuple[str, int], tuple[list[int], str]]:
+    """Promote wide unidirectional cadenza sweeps backed by E-H4 class 3 or dual-hand >=30st octave sweeps."""
+    bpbSafe = max(1.0, beatsPerBar)
+    minSweepStages = max(16, int(round(bpbSafe * 4.25)))
+    barClsByStaff: dict[tuple[str, int], list[list[int]]] = {}
+    for (instId, bNum), (bIdxs, _, _, _, _) in barStats.items():
+        barClsByStaff[(instId, bNum)] = _clusterNoteIndices(notes, bIdxs, _CADENZA_CLUSTER_GAP_SEC)
+    barDensAll: dict[str, float] = {}
+    for instId, idxs in byStaff.items():
+        dens: list[float] = []
+        for bNum, bStart, bEnd in bounds:
+            st = barStats.get((instId, bNum))
+            if st is not None:
+                dens.append(st[1] / bpbSafe)
+            else:
+                bIdxs = [i for i in idxs if (bStart - 0.015) <= float(notes[i].onsetSec) < (bEnd - 0.015)]
+                if bIdxs:
+                    dens.append(len(_clusterNoteIndices(notes, bIdxs, _CADENZA_CLUSTER_GAP_SEC)) / bpbSafe)
+        barDensAll[instId] = float(np.median(dens)) if dens else 3.0
+    promoted: dict[tuple[str, int], tuple[list[int], str]] = {}
+    for (instId, bNum), (bIdxs, nCls, turnRatio, span, direction) in barStats.items():
+        if (instId, bNum) in existingHits or nCls < minSweepStages or turnRatio > 0.22:
+            continue
+        hasZigZagCompanion = any(
+            oId != instId
+            and (oId, bNum) in barClsByStaff
+            and _isSteadyZigZagCompanion(notes, barClsByStaff[(oId, bNum)], bpbSafe)
+            for oId in byStaff
+        )
+        if hasZigZagCompanion:
+            continue
+        nnBias = neuralBiases.get((instId, bNum), 0.0)
+        partnerAlsoSweeps = any(
+            oId != instId
+            and (oId, bNum) in barStats
+            and barStats[(oId, bNum)][1] >= minSweepStages
+            and barStats[(oId, bNum)][2] <= 0.22
+            and barStats[(oId, bNum)][3] >= 24
+            and barStats[(oId, bNum)][4] == direction
+            for oId in byStaff
+        )
+        hasDensitySurge = (nCls / bpbSafe) >= 1.35 * barDensAll.get(instId, 3.0)
+        neuralPass = (nnBias >= 0.12) and (span >= 26) and (hasDensitySurge or partnerAlsoSweeps)
+        extremeUnisonSweep = (span >= 30) and (turnRatio <= 0.15) and partnerAlsoSweeps and (nnBias > -0.25)
+        if neuralPass or extremeUnisonSweep:
+            promoted[(instId, bNum)] = (bIdxs, direction)
+    return promoted
+
+
 def _detectCadenzaBars(
     graph: CandidateNoteGraph,
     bounds: list[tuple[int, float, float]],
     physicsByInst: dict[str, ArchetypePhysicsProfile] | None = None,
+    ornamentPriorPath: Path | None = DEFAULT_ORNAMENT_PRIOR_MODEL_PATH,
+    styleCadenzaBarBiases: dict[int, float] | None = None,
 ) -> tuple[list[OrnamentEvent], set[int]]:
     beatsPerBar = float(graph.timeSigNum) * (4.0 / float(max(1, graph.timeSigDen)))
     capClusters = int(round(beatsPerBar * 6.0)) + 1
@@ -779,6 +871,12 @@ def _detectCadenzaBars(
         byStaff.setdefault(n.instrumentId, []).append(idx)
     if not byStaff:
         return [], set()
+    fallbackSpb = 60.0 / max(20.0, float(graph.tempoBpm))
+    neuralBiases = _barNeuralCadenzaBiases(graph, byStaff, bounds, fallbackSpb, ornamentPriorPath)
+    if styleCadenzaBarBiases:
+        for bNum, sBias in styleCadenzaBarBiases.items():
+            for instId in byStaff:
+                neuralBiases[(instId, int(bNum))] = neuralBiases.get((instId, int(bNum)), 0.0) + float(sBias)
     rawHits, barStats = _scanCadenzaCandidates(graph.notes, byStaff, bounds, beatsPerBar, capClusters, companionMin)
     keptHits, keptBars = _filterYoungGenPersistence(list(byStaff.keys()), rawHits)
     for bNum in sorted(keptBars):
@@ -796,9 +894,12 @@ def _detectCadenzaBars(
         **_detectFreeCadenzaRuns(graph.notes, byStaff, bounds, beatsPerBar, keptBars),
         **keptHits,
     }
+    neuralSweepHits = _detectNeuralWideSweepCadenzaHits(
+        graph.notes, byStaff, bounds, barStats, neuralBiases, keptHits, beatsPerBar,
+    )
+    keptHits.update(neuralSweepHits)
     boundsByBar = {bNum: (bStart, bEnd) for bNum, bStart, bEnd in bounds}
     lastBarNum = bounds[-1][0] if bounds else -1
-    fallbackSpb = 60.0 / max(20.0, float(graph.tempoBpm))
     ornaments: list[OrnamentEvent] = []
     claimed: set[int] = set()
     for (instId, bNum), (bIdxs, direction) in sorted(keptHits.items(), key=lambda kv: (kv[0][1], kv[0][0])):
@@ -1243,6 +1344,7 @@ def promoteHigherOrderOrnaments(
     barBounds: list[tuple[int, float, float]] | None = None,
     ornamentPriorPath: Path | None = DEFAULT_ORNAMENT_PRIOR_MODEL_PATH,
     preset: InstrumentationPreset | None = None,
+    styleCadenzaBarBiases: dict[int, float] | None = None,
 ) -> tuple[CandidateNoteGraph, list[OrnamentEvent]]:
     """Higher-Order Ornament Promoter (`localSpb`-scaled arpeggiate, grace, cadenza; 0 onsetSec mutation)."""
     if not graph.notes:
@@ -1250,7 +1352,13 @@ def promoteHigherOrderOrnaments(
     physicsByInst = resolvePresetPhysics(preset)
     bounds = _resolveBarBounds(graph, barBounds)
     sustainSpans = _sustainSpans(graph)
-    cadOrns, cadClaimed = _detectCadenzaBars(graph, bounds, physicsByInst=physicsByInst)
+    cadOrns, cadClaimed = _detectCadenzaBars(
+        graph,
+        bounds,
+        physicsByInst=physicsByInst,
+        ornamentPriorPath=ornamentPriorPath,
+        styleCadenzaBarBiases=styleCadenzaBarBiases,
+    )
     fallbackSpb = 60.0 / max(20.0, float(graph.tempoBpm))
     byStaffArp: dict[str, list[int]] = {}
     for idx, n in enumerate(graph.notes):

@@ -40,6 +40,8 @@ data/external_corpus_scaled/
 data/blind_benchmarks/
 data/training_audio/
 data/training_shards/
+data/style_corpus_index.jsonl
+data/style_corpus_summary.json
 out/
 raw_amt_comparison/
 MP4Test/

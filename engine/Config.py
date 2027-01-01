@@ -234,3 +234,4 @@ class EngineConfig(CamelModel):
     ffmpegPath: Path | None = None
     transkunAdapterPath: Path | None = None
     yourmt3AdapterPath: Path | None = None
+    stylePriorPath: Path | None = None
