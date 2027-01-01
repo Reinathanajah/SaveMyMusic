@@ -239,7 +239,7 @@ def predictOrnamentPosteriors(
     w = weights if weights is not None else loadNeuralOrnamentPrior(modelPath)
     if w is None or not stages:
         return None
-    h = forwardTcnHidden(extractOrnamentStageFeatures(notes, stages, beatTimesSec, bounds, fallbackSpb), w.stemWeightT, w.stemBias, w.blocks)
+    h = forwardTcnHidden(extractOrnamentStageFeatures(notes, stages, beatTimesSec, bounds, fallbackSpb), w.stemWeightT, w.stemBias, w.blocks, headName="ornament")
     logits = np.clip((h @ w.headWeightT + w.headBias).astype(np.float64) / w.temperature, -30.0, 30.0)
     probs = np.exp(logits - np.max(logits, axis=1, keepdims=True))
     probs /= np.sum(probs, axis=1, keepdims=True)

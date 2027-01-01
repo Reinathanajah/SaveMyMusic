@@ -1,0 +1,20 @@
+{
+  "name": "solo_contrabass",
+  "description": "Solo Contrabass preset (C1-E5 5-string/C-extension & thumb position), written one octave above sounding.",
+  "instruments": [
+    {
+      "id": "contrabass",
+      "name": "Contrabass",
+      "abbreviation": "Cb.",
+      "family": "strings",
+      "musicxml_sound": "strings.contrabass",
+      "midi_program": 44,
+      "clef_sign": "F",
+      "clef_line": 4,
+      "midi_min": 24,
+      "midi_max": 76,
+      "transpose_semitones": -12,
+      "max_polyphony": 3
+    }
+  ]
+}

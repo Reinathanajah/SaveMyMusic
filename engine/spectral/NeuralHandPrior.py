@@ -359,7 +359,7 @@ def predictRightHandProbs(
     )
     if feats.shape[0] == 0:
         return np.zeros(0, dtype=np.float64), w.defaultLambda
-    h = forwardTcnHidden(feats, w.stemWeightT, w.stemBias, w.blocks)
+    h = forwardTcnHidden(feats, w.stemWeightT, w.stemBias, w.blocks, headName="hand")
     logits = (h @ w.headWeightT + w.headBias).reshape(-1).astype(np.float64)
     probs = 1.0 / (1.0 + np.exp(-np.clip(logits / w.temperature, -40.0, 40.0)))
     return np.clip(probs, HAND_PRIOR_PROB_MIN, HAND_PRIOR_PROB_MAX), w.defaultLambda

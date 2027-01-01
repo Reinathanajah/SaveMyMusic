@@ -479,6 +479,7 @@ class CandidateNoteGraph(CamelModel):
     beatTemposBpm: list[float] = Field(default_factory=list)
     beatDynamics: list[str] = Field(default_factory=list)
     barLocalKeys: dict[int, tuple[int, str]] = Field(default_factory=dict)
+    styleSpellingTpcBiasByBar: dict[int, dict[int, float]] = Field(default_factory=dict)
     featureRoutingPlan: dict[str, Any] | None = None
     ornaments: list[OrnamentEvent] = Field(default_factory=list)
 

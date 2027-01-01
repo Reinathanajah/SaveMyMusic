@@ -15,11 +15,13 @@ from pydantic import Field, model_validator
 from engine.Config import DATA_DIR
 from engine.coupled.TranskunCacheBridge import transcribeWithCacheAndPosteriors
 from engine.Schema import CandidateNoteGraph, FrozenCamelModel, InstrumentationPreset, NoteEvent, PedalEvent, StructureMap
+from engine.spectral.DilatedTcn import styleFilmScope
 from engine.spectral.PianoHandSplitter import (
     _velocityToInitialDynamic,
     splitPianoHandsDp,
 )
 from engine.spectral.TranskunAdapter import applyTranskunAdapter as _applyTranskunAdapter
+from engine.style.StylePrior import StylePriorBundle, inferStyleContext
 
 if TYPE_CHECKING:
     from engine.coupled.StateTensor import StateTensor
@@ -368,6 +370,7 @@ def transcribeSoloPianoNeural(
     audio: np.ndarray, structure: StructureMap, preset: InstrumentationPreset,
     sampleRate: int = 44100, device: str = "cpu", prior: "OrchestrationPrior | None" = None,
     stateTensor: "StateTensor | None" = None, adapterPath: Path | None = None, tuningCents: float = 0.0,
+    styleBundle: StylePriorBundle | None = None,
 ) -> tuple[CandidateNoteGraph, list[PedalSpan]]:
     """Solo Piano Neural AMT Frontend preserving `StructureMap` timing, 440Hz tuning & pedal events."""
     if not preset.instruments:
@@ -376,13 +379,19 @@ def transcribeSoloPianoNeural(
     instIds = [i.id for i in preset.instruments]
     maxDur = float(structure.durationSec)
     sustainSpans = [(p.startSec, p.endSec) for p in pedals if p.ccNumber == 64 and p.endSec > p.startSec]
-    if "piano_rh" in instIds and "piano_lh" in instIds:
-        notes = splitPianoHandsDp(rawNotes, rhId="piano_rh", lhId="piano_lh", prior=prior, durationSec=maxDur, pedalIntervals=sustainSpans)
-    elif len(instIds) == 2:
-        sortedInsts = sorted(preset.instruments, key=lambda i: (i.midiMax, i.midiMin, i.id))
-        notes = splitPianoHandsDp(rawNotes, rhId=sortedInsts[1].id, lhId=sortedInsts[0].id, prior=prior, durationSec=maxDur, pedalIntervals=sustainSpans)
-    else:
-        notes = _buildSingleStaffPianoNotes(rawNotes, instIds[0], maxDur)
+    handFilm = (
+        inferStyleContext(rawNotes, styleBundle, tempoBpm=structure.globalTempoBpm).filmByHead
+        if (styleBundle is not None and rawNotes)
+        else None
+    )
+    with styleFilmScope(handFilm):
+        if "piano_rh" in instIds and "piano_lh" in instIds:
+            notes = splitPianoHandsDp(rawNotes, rhId="piano_rh", lhId="piano_lh", prior=prior, durationSec=maxDur, pedalIntervals=sustainSpans)
+        elif len(instIds) == 2:
+            sortedInsts = sorted(preset.instruments, key=lambda i: (i.midiMax, i.midiMin, i.id))
+            notes = splitPianoHandsDp(rawNotes, rhId=sortedInsts[1].id, lhId=sortedInsts[0].id, prior=prior, durationSec=maxDur, pedalIntervals=sustainSpans)
+        else:
+            notes = _buildSingleStaffPianoNotes(rawNotes, instIds[0], maxDur)
     counts: dict[str, int] = {i.id: 0 for i in preset.instruments}
     for n in notes:
         counts[n.instrumentId] = counts.get(n.instrumentId, 0) + 1

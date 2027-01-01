@@ -23,6 +23,7 @@ from engine.Schema import (
     StructureMap,
 )
 from engine.spectral.AcousticBleedAndEchoSanitizer import sanitizeAcousticBleedAndEchoes
+from engine.spectral.DilatedTcn import styleFilmScope
 from engine.spectral.NeuralOrchestra import (
     DEFAULT_YOURMT3_CKPT,
     hasAvailableYourmt3Ckpt,
@@ -33,6 +34,7 @@ from engine.spectral.PedalCleaner import _demudPedalsHarmonicHalfpedal
 from engine.structure import detectKeyFromNotes, detectLocalBarKeysViterbi, trackDynamicBeatsAndTempo
 from engine.structure.BarGridSSOT import beatsPerBarForMeter, buildCanonicalBarWindows
 from engine.structure.BeatTracker import _trimTailApplauseGlitches
+from engine.style.StylePrior import StylePriorBundle, inferStyleContext
 
 if TYPE_CHECKING:
     from engine.coupled.StateTensor import StateTensor
@@ -131,14 +133,21 @@ def _syncNeuralBeatsAndKeys(
     hallProf: HallAcousticProfile,
     stateTensor: StateTensor | None = None,
     bpmMax: float = 260.0,
+    styleBundle: StylePriorBundle | None = None,
 ) -> tuple[CandidateNoteGraph, StructureMap]:
     cleanNotes = _trimTailApplauseGlitches(graph.notes, strictGap=True)
+    preStyle = (
+        inferStyleContext(cleanNotes, styleBundle, tempoBpm=structure.globalTempoBpm)
+        if (styleBundle is not None and cleanNotes)
+        else None
+    )
     beatRes = trackDynamicBeatsAndTempo(
         audio=audio,
         sampleRate=sr,
         notes=cleanNotes if cleanNotes else None,
         bpmMax=float(bpmMax),
         trimTailGlitches=False,
+        styleMeterLogPriors=preStyle.meterLogPriors if preStyle is not None else None,
     )
     bpbVal = beatsPerBarForMeter(beatRes.timeSigNum, beatRes.timeSigDen)
     if not math.isfinite(float(beatRes.globalTempoBpm)) or float(beatRes.globalTempoBpm) <= 0.0:
@@ -158,16 +167,17 @@ def _syncNeuralBeatsAndKeys(
     segConfs = [float(s.keyConfidence) for s in structure.segments if s.keyConfidence > 0.0]
     effKeyConf = kConf if kConf > 0.0 else (float(np.mean(segConfs)) if segConfs else 0.5)
     keyPrior = float(np.clip(0.14 + 0.24 * effKeyConf, 0.18, 0.42))
-    localBarKeys = detectLocalBarKeysViterbi(
-        notes=cleanNotes,
-        beatTimesSec=beatRes.beatTimesSec,
-        tempoBpm=beatRes.globalTempoBpm,
-        beatsPerMeasure=beatsPerBar,
-        globalFifths=kFifths,
-        globalMode=kMode,
-        globalKeyPrior=keyPrior,
-        downbeatBeatIndices=beatRes.downbeatBeatIndices,
-    )
+    with styleFilmScope(preStyle.filmByHead if preStyle is not None else None):
+        localBarKeys = detectLocalBarKeysViterbi(
+            notes=cleanNotes,
+            beatTimesSec=beatRes.beatTimesSec,
+            tempoBpm=beatRes.globalTempoBpm,
+            beatsPerMeasure=beatsPerBar,
+            globalFifths=kFifths,
+            globalMode=kMode,
+            globalKeyPrior=keyPrior,
+            downbeatBeatIndices=beatRes.downbeatBeatIndices,
+        )
     if stateTensor is not None:
         stateTensor.leadInSec = effLeadIn
 
@@ -322,6 +332,7 @@ def _runNeuralFrontend(
     hotDb: HotSpectralDB | None = None,
     neuralBpmMax: float = 260.0,
     pitchFrontend: str = "",
+    styleBundle: StylePriorBundle | None = None,
 ) -> tuple[CandidateNoteGraph, StructureMap, str]:
     effDevice = resolveInferenceDevice(device)
     hasTranskunPiano = soloPianoMode or (pitchFrontend == "dual_head_concerto")
@@ -336,6 +347,7 @@ def _runNeuralFrontend(
             stateTensor=stateTensor,
             adapterPath=adapterPath,
             tuningCents=float(hallProf.tuningCents),
+            styleBundle=styleBundle,
         )
         graph = _cleanPianoGraph(pGraph, rawPedals, audio, sr, structure.durationSec, hallProf, stateTensor, preset=preset)
         frontendMode = "neural_piano_transkun"
@@ -354,6 +366,7 @@ def _runNeuralFrontend(
             stateTensor=stateTensor,
             adapterPath=adapterPath,
             tuningCents=float(hallProf.tuningCents),
+            styleBundle=styleBundle,
         )
         pGraph = _cleanPianoGraph(pGraph, rawPedals, audio, sr, structure.durationSec, hallProf, stateTensor, preset=pPreset)
         oGraph = transcribeOrchestraNeural(
@@ -402,6 +415,7 @@ def _runNeuralFrontend(
         hallProf=hallProf,
         stateTensor=stateTensor,
         bpmMax=neuralBpmMax,
+        styleBundle=styleBundle,
     )
     if hasTranskunPiano and hotDb is not None and stateTensor is not None:
         graph = applyT5OnsetAndDualOffsetFusion(
@@ -424,6 +438,7 @@ def runFrontendStage(
     cfg: EngineConfig,
     stateTensor: StateTensor | None = None,
     hotDb: HotSpectralDB | None = None,
+    styleBundle: StylePriorBundle | None = None,
 ) -> FrontendStageOutput:
     soloPianoMode = isSoloPianoPreset(preset)
     if not soloPianoMode and not hasAvailableYourmt3Ckpt():
@@ -446,6 +461,7 @@ def runFrontendStage(
         hotDb=hotDb,
         neuralBpmMax=cfg.structure.neuralBpmMax,
         pitchFrontend=routingPlan.pitchFrontend,
+        styleBundle=styleBundle,
     )
     return FrontendStageOutput(
         graph=graph,

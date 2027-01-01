@@ -196,7 +196,7 @@ def predictBarKeyPosteriors(
             w.defaultLocalLambda,
             w.defaultGlobalLambda,
         )
-    h = forwardTcnHidden(feats, w.stemWeightT, w.stemBias, w.blocks)
+    h = forwardTcnHidden(feats, w.stemWeightT, w.stemBias, w.blocks, headName="key")
     kLogits = (h @ w.keyHeadWeightT + w.keyHeadBias).astype(np.float64)
     mLogits = (h @ w.modHeadWeightT + w.modHeadBias).reshape(-1).astype(np.float64)
     kScaled = np.clip(kLogits / w.keyTemperature, -40.0, 40.0)

@@ -136,6 +136,7 @@ def _unaryPitchCost(
     keyCenter: float,
     diatonic: set[tuple[str, int]],
     leadTone: tuple[str, int] | None,
+    styleTpcBias: dict[int, float] | None = None,
 ) -> float:
     step, alter, tpc = cand
     cost = 0.24 * abs(float(tpc) - keyCenter)
@@ -149,6 +150,8 @@ def _unaryPitchCost(
             cost += 0.25
     elif abs(alter) == 2:
         cost += 0.85
+    if styleTpcBias:
+        cost -= float(styleTpcBias.get(tpc, 0.0))
     return cost
 
 
@@ -172,13 +175,14 @@ def _buildSliceStates(
     diatonic: set[tuple[str, int]],
     leadTone: tuple[str, int] | None,
     beamWidth: int = 10,
+    styleTpcBias: dict[int, float] | None = None,
 ) -> list[tuple[float, tuple[SpellingCand, ...]]]:
     beam: list[tuple[float, tuple[SpellingCand, ...]]] = [(0.0, ())]
     for idx, p in enumerate(pitches):
         nxt: list[tuple[float, tuple[SpellingCand, ...]]] = []
         for accCost, chosen in beam:
             for c in candTable[int(p) % 12]:
-                stepCost = _unaryPitchCost(c, keyCenter, diatonic, leadTone)
+                stepCost = _unaryPitchCost(c, keyCenter, diatonic, leadTone, styleTpcBias=styleTpcBias)
                 for j in range(idx):
                     pPrev = pitches[j]
                     cPrev = chosen[j]
@@ -251,12 +255,16 @@ def spellPitchSequenceViterbi(
     chordSlices: list[list[int]],
     keyFifths: int = 0,
     keyMode: str = "major",
+    styleTpcBias: dict[int, float] | None = None,
 ) -> list[list[tuple[str, int, int]]]:
     """Spell a chronological sequence of chord pitch slices via Viterbi DP over `alter in {-2..+2}`."""
     if not chordSlices:
         return []
     keyCenter, diatonic, leadTone = _keyScaleInfo(keyFifths, keyMode)
-    allStates = [_buildSliceStates(sl, _CANDS_FULL, keyCenter, diatonic, leadTone) for sl in chordSlices]
+    allStates = [
+        _buildSliceStates(sl, _CANDS_FULL, keyCenter, diatonic, leadTone, styleTpcBias=styleTpcBias)
+        for sl in chordSlices
+    ]
     nSteps = len(chordSlices)
     dpCosts: list[list[float]] = [[u for u, _ in allStates[0]]]
     backPtrs: list[list[int]] = [[-1] * len(allStates[0])]
@@ -306,6 +314,7 @@ def spellMeasurePlan(
     plan: list[tuple],
     keyFifths: int = 0,
     keyMode: str = "major",
+    styleTpcBias: dict[int, float] | None = None,
 ) -> dict[int, list[tuple[str, int, int]]]:
     """Spell all pitched tokens in a MeasureXMLEmitter voice plan with tied-note invariance."""
     tokIndices: list[int] = []
@@ -316,7 +325,7 @@ def spellMeasurePlan(
             slices.append([int(cs[0]) for cs in tok[9]])
     if not slices:
         return {}
-    spelled = spellPitchSequenceViterbi(slices, keyFifths=keyFifths, keyMode=keyMode)
+    spelled = spellPitchSequenceViterbi(slices, keyFifths=keyFifths, keyMode=keyMode, styleTpcBias=styleTpcBias)
     out: dict[int, list[tuple[str, int, int]]] = {}
     tiedSpelling: dict[int, tuple[str, int, int]] = {}
     for tokIdx, spList in zip(tokIndices, spelled):

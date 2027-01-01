@@ -20,9 +20,11 @@ from engine.PipelineFrontend import computeRoutingPlan, runFrontendStage
 from engine.ropetree.OrchestrationPrior import OrchestrationPrior
 from engine.Schema import RecoveryResult, StructureMap, toPascalStem
 from engine.spectral.CQTNMF import estimateStringMicrotones
+from engine.spectral.DilatedTcn import styleFilmScope
 from engine.spectral.HotSpectralDB import HotSpectralDB, buildHotSpectralDb
 from engine.structure import analyzeStructure
 from engine.structure.BarGridSSOT import beatsPerBarForMeter, buildCanonicalBarWindows
+from engine.style.StylePrior import inferStyleContext, loadStylePriorBundle
 from engine.synthesis.ArticulationFSM import applyArticulationFsm
 
 
@@ -70,6 +72,7 @@ def runCoupled12WaveGraph(
         buildHotSpectralDb(audio=audio, cqtCfg=syncedCfg.cqt, hallProfile=hallProf) if needsHotDb else None
     )
     prior = OrchestrationPrior.loadFromSqlite(syncedCfg.calibration.calibrationDbPath, preset.name)
+    styleBundle = loadStylePriorBundle(syncedCfg.stylePriorPath) if syncedCfg.useStylePrior else None
 
     with StateTensor.openRun(
         runId=effectiveRunId,
@@ -92,6 +95,7 @@ def runCoupled12WaveGraph(
             cfg=syncedCfg,
             stateTensor=stateTensor,
             hotDb=hotDb,
+            styleBundle=styleBundle,
         )
         graph = fe.graph
         structure = fe.structure
@@ -105,73 +109,95 @@ def runCoupled12WaveGraph(
             )
             graph = graph.model_copy(update={"notes": microNotes})
         barBounds = _buildBarBounds(structure, graph.durationSec)
-        graph, _ = promoteHigherOrderOrnaments(graph=graph, barBounds=barBounds or None, preset=preset)
+        styleCtx = (
+            inferStyleContext(
+                graph.notes,
+                styleBundle,
+                beatTimesSec=graph.beatTimesSec,
+                tempoBpm=graph.tempoBpm,
+                barLocalKeys=graph.barLocalKeys,
+                keyFifths=graph.keyFifths,
+                totalMeasures=max(1, len(barBounds)),
+            )
+            if (styleBundle is not None and graph.notes)
+            else None
+        )
+        if styleCtx is not None and styleCtx.spellingTpcBiasByBar:
+            graph = graph.model_copy(update={"styleSpellingTpcBiasByBar": styleCtx.spellingTpcBiasByBar})
 
-        t5 = stateTensor.t5Fusion
-        acOff = list(t5.acousticOffsetsSec) if t5 is not None else []
-        artNotes = applyArticulationFsm(
-            notes=graph.notes,
-            tempoBpm=graph.tempoBpm,
-            synthCfg=syncedCfg.synthesis,
-            hallRt60Sec=float(hallProf.rt60Sec),
-            pedals=graph.pedals,
-            beatTimesSec=list(graph.beatTimesSec or []) or None,
-            beatsPerBar=max(1, int(round(beatsPerBarForMeter(graph.timeSigNum, graph.timeSigDen)))),
-            acousticOffsetsSec=acOff if len(acOff) == len(graph.notes) else None,
-            preset=preset,
-        )
-        graph = graph.model_copy(update={"notes": artNotes, "featureRoutingPlan": routingPlan.model_dump()})
+        with styleFilmScope(styleCtx.filmByHead if styleCtx is not None else None):
+            graph, _ = promoteHigherOrderOrnaments(
+                graph=graph,
+                barBounds=barBounds or None,
+                preset=preset,
+                styleCadenzaBias=styleCtx.cadenzaBias if styleCtx is not None else 0.0,
+            )
 
-        graph = runGlobalController(
-            graph=graph,
-            audio=audio,
-            preset=preset,
-            sampleRate=sr,
-            stateTensor=stateTensor,
-        )
+            t5 = stateTensor.t5Fusion
+            acOff = list(t5.acousticOffsetsSec) if t5 is not None else []
+            artNotes = applyArticulationFsm(
+                notes=graph.notes,
+                tempoBpm=graph.tempoBpm,
+                synthCfg=syncedCfg.synthesis,
+                hallRt60Sec=float(hallProf.rt60Sec),
+                pedals=graph.pedals,
+                beatTimesSec=list(graph.beatTimesSec or []) or None,
+                beatsPerBar=max(1, int(round(beatsPerBarForMeter(graph.timeSigNum, graph.timeSigDen)))),
+                acousticOffsetsSec=acOff if len(acOff) == len(graph.notes) else None,
+                preset=preset,
+            )
+            graph = graph.model_copy(update={"notes": artNotes, "featureRoutingPlan": routingPlan.model_dump()})
 
-        graph, conductorReport = runConductorPass(
-            graph=graph,
-            preset=preset,
-            cfg=syncedCfg.conductor,
-            enableCircle2FamilyPromotion=routingPlan.enableRtreeCircle2FamilyPromotion,
-        )
-        octaveShifts = detectOctaveShifts(graph.notes, preset)
-        pizzArco = detectPizzArcoExpressions(
-            graph.notes,
-            preset,
-            tempoBpm=graph.tempoBpm,
-            timeSigNum=graph.timeSigNum,
-            timeSigDen=graph.timeSigDen,
-            beatTimesSec=list(graph.beatTimesSec or []) or None,
-            barBounds=barBounds or None,
-            audio=audio,
-            sampleRate=sr,
-        )
-        existingTechInsts = {
-            e.instrumentId for e in graph.expressions if e.text.strip().lower() in ("pizz.", "pizz", "arco")
-        }
-        mergedExpressions = list(graph.expressions) + [e for e in pizzArco if e.instrumentId not in existingTechInsts]
-        graph = graph.model_copy(update={"octaveShifts": octaveShifts, "expressions": mergedExpressions})
-        graph, _ = quantizeGraphDp(
-            graph=graph,
-            cfg=syncedCfg.conductor,
-            divisionsPerQuarter=syncedCfg.export.divisionsPerQuarter,
-        )
+            graph = runGlobalController(
+                graph=graph,
+                audio=audio,
+                preset=preset,
+                sampleRate=sr,
+                stateTensor=stateTensor,
+            )
 
-        pStem = toPascalStem(src.stem).strip() or "Score"
-        scoreTitle = title or f"Recovered - {src.stem}"
-        xmlOut = outRoot / f"{pStem}Recovered.musicxml"
-        msczOut = (outRoot / f"{pStem}Recovered.mscz") if exportMscz else None
-        xmlPath, msczPath = exportCandidateGraph(
-            graph=graph,
-            preset=preset,
-            outMusicxml=xmlOut,
-            outMscz=msczOut,
-            title=scoreTitle,
-            exportCfg=syncedCfg.export,
-            musescorePath=syncedCfg.musescorePath,
-        )
+            graph, conductorReport = runConductorPass(
+                graph=graph,
+                preset=preset,
+                cfg=syncedCfg.conductor,
+                enableCircle2FamilyPromotion=routingPlan.enableRtreeCircle2FamilyPromotion,
+            )
+            octaveShifts = detectOctaveShifts(graph.notes, preset)
+            pizzArco = detectPizzArcoExpressions(
+                graph.notes,
+                preset,
+                tempoBpm=graph.tempoBpm,
+                timeSigNum=graph.timeSigNum,
+                timeSigDen=graph.timeSigDen,
+                beatTimesSec=list(graph.beatTimesSec or []) or None,
+                barBounds=barBounds or None,
+                audio=audio,
+                sampleRate=sr,
+            )
+            existingTechInsts = {
+                e.instrumentId for e in graph.expressions if e.text.strip().lower() in ("pizz.", "pizz", "arco")
+            }
+            mergedExpressions = list(graph.expressions) + [e for e in pizzArco if e.instrumentId not in existingTechInsts]
+            graph = graph.model_copy(update={"octaveShifts": octaveShifts, "expressions": mergedExpressions})
+            graph, _ = quantizeGraphDp(
+                graph=graph,
+                cfg=syncedCfg.conductor,
+                divisionsPerQuarter=syncedCfg.export.divisionsPerQuarter,
+            )
+
+            pStem = toPascalStem(src.stem).strip() or "Score"
+            scoreTitle = title or f"Recovered - {src.stem}"
+            xmlOut = outRoot / f"{pStem}Recovered.musicxml"
+            msczOut = (outRoot / f"{pStem}Recovered.mscz") if exportMscz else None
+            xmlPath, msczPath = exportCandidateGraph(
+                graph=graph,
+                preset=preset,
+                outMusicxml=xmlOut,
+                outMscz=msczOut,
+                title=scoreTitle,
+                exportCfg=syncedCfg.export,
+                musescorePath=syncedCfg.musescorePath,
+            )
 
     counts = {inst.id: 0 for inst in preset.instruments}
     for n in graph.notes:

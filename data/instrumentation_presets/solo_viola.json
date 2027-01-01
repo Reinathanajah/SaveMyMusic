@@ -1,0 +1,20 @@
+{
+  "name": "solo_viola",
+  "description": "Solo Viola preset (C3-G6 virtuoso register) in Alto clef with dynamic Alto/Treble clef engraving support.",
+  "instruments": [
+    {
+      "id": "viola",
+      "name": "Viola",
+      "abbreviation": "Vla.",
+      "family": "strings",
+      "musicxml_sound": "strings.viola",
+      "midi_program": 42,
+      "clef_sign": "C",
+      "clef_line": 3,
+      "midi_min": 48,
+      "midi_max": 91,
+      "transpose_semitones": 0,
+      "max_polyphony": 4
+    }
+  ]
+}

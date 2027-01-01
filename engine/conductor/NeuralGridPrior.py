@@ -195,7 +195,7 @@ def predictBeatGridPotentials(
     w = weights if weights is not None else loadNeuralGridPrior(modelPath)
     if w is None or not beatAttacks:
         return None
-    h = forwardTcnHidden(extractBeatGridFeatures(beatAttacks, beatDurs, medianSpb), w.stemWeightT, w.stemBias, w.blocks)
+    h = forwardTcnHidden(extractBeatGridFeatures(beatAttacks, beatDurs, medianSpb), w.stemWeightT, w.stemBias, w.blocks, headName="grid")
     logits = np.clip((h @ w.headWeightT + w.headBias).astype(np.float64) / w.temperature, -30.0, 30.0)
     if w.logClassPriors is not None:
         logits = logits - w.logClassPriors[None, :]

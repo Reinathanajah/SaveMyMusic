@@ -211,7 +211,7 @@ def test_rf2b2_05_06_07_cache_mutation_anacrusis_non4_and_int_pcm(monkeypatch: p
             timeSigChanges=timeSigChanges,
         )
 
-    def _fakeAlign(beatTimes, envBass, audio, sampleRate, regimeBoundaryBeats, fps=100):
+    def _fakeAlign(beatTimes, envBass, audio, sampleRate, regimeBoundaryBeats, fps=100, styleMeterLogPriors=None):
         return 6, 8, list(range(2, len(beatTimes), 6)), []
 
     monkeypatch.setattr(btMod, "_buildPiecewiseTempoMap", _spyBuild)
@@ -356,7 +356,7 @@ def test_short_opening_regime_infers_meter_from_main_regime_not_15_beat_3_4_trap
     seq = iter([list(lento15), list(allegro32)])
     monkeypatch.setattr(btMod, "_trackSingleRegimeBeats", lambda *a, **kw: next(seq))
 
-    def _meterStub(bts, envBass, audio, sr, rbs, fps=100):
+    def _meterStub(bts, envBass, audio, sr, rbs, fps=100, styleMeterLogPriors=None):
         # Simulate the real trap: isolated 15-beat prefix guesses 3/4, whereas 32-beat Allegro & full piece are 4/4
         if len(bts) == 15:
             return 3, 4, [0, 3, 6, 9, 12], []

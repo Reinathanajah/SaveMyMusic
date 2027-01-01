@@ -283,7 +283,7 @@ def predictVoiceAllocationProbs(
     if w is None or not notes:
         return None
     feats = extractVoiceNoteFeatures(notes, effChordWindow=effChordWindow, localSpb=localSpb, localSpbs=localSpbs)
-    h = forwardTcnHidden(feats, w.stemWeightT, w.stemBias, w.blocks)
+    h = forwardTcnHidden(feats, w.stemWeightT, w.stemBias, w.blocks, headName="voice")
     sScaled = np.clip((h @ w.splitHeadWeightT + w.splitHeadBias).reshape(-1).astype(np.float64) / w.splitTemperature, -30.0, 30.0)
     vScaled = np.clip((h @ w.v2HeadWeightT + w.v2HeadBias).reshape(-1).astype(np.float64) / w.v2Temperature, -30.0, 30.0)
     if w.splitLogPrior is not None:

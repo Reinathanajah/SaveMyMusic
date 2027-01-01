@@ -55,6 +55,8 @@ def buildParser() -> argparse.ArgumentParser:
     pRec.add_argument("--title", default=None, help="Score title metadata.")
     pRec.add_argument("--transkun-adapter", type=Path, default=None, help="Optional Transkun V2 adapter checkpoint.")
     pRec.add_argument("--yourmt3-adapter", type=Path, default=None, help="Optional YourMT3+ adapter checkpoint.")
+    pRec.add_argument("--style-prior", type=Path, default=None, help="Optional Symbolic Style Prior .safetensors bundle.")
+    pRec.add_argument("--no-style-prior", action="store_true", help="Disable Symbolic Style Prior conditioning.")
     pRec.add_argument("--musescore", type=Path, default=None)
     pRec.add_argument("--ffmpeg", type=Path, default=None)
 
@@ -120,6 +122,8 @@ def _cmdRecover(args: argparse.Namespace) -> int:
         ffmpegPath=args.ffmpeg,
         transkunAdapterPath=args.transkun_adapter,
         yourmt3AdapterPath=args.yourmt3_adapter,
+        stylePriorPath=args.style_prior,
+        useStylePrior=not args.no_style_prior,
     )
     with contextlib.redirect_stdout(sys.stderr):
         res = _lazyAttr("runRecoveryStage2", "engine.Pipeline")(

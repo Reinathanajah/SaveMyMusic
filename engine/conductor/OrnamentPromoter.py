@@ -804,6 +804,7 @@ def _detectNeuralWideSweepCadenzaHits(
     neuralBiases: dict[tuple[str, int], float],
     existingHits: dict[tuple[str, int], tuple[list[int], str]],
     beatsPerBar: float,
+    styleCadenzaBias: float = 0.0,
 ) -> dict[tuple[str, int], tuple[list[int], str]]:
     """Promote wide unidirectional cadenza sweeps backed by E-H4 class 3 or dual-hand >=30st octave sweeps."""
     bpbSafe = max(1.0, beatsPerBar)
@@ -835,7 +836,7 @@ def _detectNeuralWideSweepCadenzaHits(
         )
         if hasZigZagCompanion:
             continue
-        nnBias = neuralBiases.get((instId, bNum), 0.0)
+        nnBias = neuralBiases.get((instId, bNum), 0.0) + float(styleCadenzaBias)
         partnerAlsoSweeps = any(
             oId != instId
             and (oId, bNum) in barStats
@@ -858,6 +859,7 @@ def _detectCadenzaBars(
     bounds: list[tuple[int, float, float]],
     physicsByInst: dict[str, ArchetypePhysicsProfile] | None = None,
     ornamentPriorPath: Path | None = DEFAULT_ORNAMENT_PRIOR_MODEL_PATH,
+    styleCadenzaBias: float = 0.0,
 ) -> tuple[list[OrnamentEvent], set[int]]:
     beatsPerBar = float(graph.timeSigNum) * (4.0 / float(max(1, graph.timeSigDen)))
     capClusters = int(round(beatsPerBar * 6.0)) + 1
@@ -891,6 +893,7 @@ def _detectCadenzaBars(
     }
     neuralSweepHits = _detectNeuralWideSweepCadenzaHits(
         graph.notes, byStaff, bounds, barStats, neuralBiases, keptHits, beatsPerBar,
+        styleCadenzaBias=styleCadenzaBias,
     )
     keptHits.update(neuralSweepHits)
     boundsByBar = {bNum: (bStart, bEnd) for bNum, bStart, bEnd in bounds}
@@ -1339,6 +1342,7 @@ def promoteHigherOrderOrnaments(
     barBounds: list[tuple[int, float, float]] | None = None,
     ornamentPriorPath: Path | None = DEFAULT_ORNAMENT_PRIOR_MODEL_PATH,
     preset: InstrumentationPreset | None = None,
+    styleCadenzaBias: float = 0.0,
 ) -> tuple[CandidateNoteGraph, list[OrnamentEvent]]:
     """Higher-Order Ornament Promoter (`localSpb`-scaled arpeggiate, grace, cadenza; 0 onsetSec mutation)."""
     if not graph.notes:
@@ -1351,6 +1355,7 @@ def promoteHigherOrderOrnaments(
         bounds,
         physicsByInst=physicsByInst,
         ornamentPriorPath=ornamentPriorPath,
+        styleCadenzaBias=styleCadenzaBias,
     )
     fallbackSpb = 60.0 / max(20.0, float(graph.tempoBpm))
     byStaffArp: dict[str, list[int]] = {}

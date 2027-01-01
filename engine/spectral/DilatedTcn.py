@@ -1,6 +1,9 @@
 """Shared pure-NumPy zero-alloc folded-BN Dilated-TCN loader & forward engine for `E-H1..E-H5`."""
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 import math
 from pathlib import Path
@@ -8,6 +11,21 @@ import zipfile
 
 import numpy as np
 from safetensors import safe_open
+
+_ACTIVE_STYLE_FILM: ContextVar[dict[str, tuple[np.ndarray, np.ndarray]] | None] = ContextVar(
+    "_ACTIVE_STYLE_FILM",
+    default=None,
+)
+
+
+@contextmanager
+def styleFilmScope(filmByHead: dict[str, tuple[np.ndarray, np.ndarray]] | None) -> Iterator[None]:
+    """Thread/async-safe scope applying StylePrior FiLM `(gamma, beta)` to matching Dilated-TCN heads."""
+    token = _ACTIVE_STYLE_FILM.set(filmByHead)
+    try:
+        yield
+    finally:
+        _ACTIVE_STYLE_FILM.reset(token)
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,8 +44,12 @@ def forwardTcnHidden(
     stemWeightT: np.ndarray,
     stemBias: np.ndarray,
     blocks: tuple[TcnBlockWeights, ...],
+    *,
+    headName: str | None = None,
+    filmGamma: np.ndarray | None = None,
+    filmBeta: np.ndarray | None = None,
 ) -> np.ndarray:
-    """Run folded-BN residual Dilated-TCN backbone `[T, F] -> [T, C]` in-place float32."""
+    """Run folded-BN residual Dilated-TCN backbone `[T, F] -> [T, C]` in-place float32 with optional FiLM."""
     n = int(feats.shape[0])
     zero = np.float32(0.0)
     h = feats @ stemWeightT
@@ -48,6 +70,22 @@ def forwardTcnHidden(
         np.matmul(z, blk.pwWeightT, out=tmp)
         tmp += blk.pwBias
         h += tmp
+    if filmGamma is None and filmBeta is None and headName is not None:
+        active = _ACTIVE_STYLE_FILM.get()
+        if active is not None and headName in active:
+            filmGamma, filmBeta = active[headName]
+    if filmGamma is not None or filmBeta is not None:
+        c = int(h.shape[1])
+        if filmGamma is not None:
+            g = np.asarray(filmGamma, dtype=np.float32)
+            if g.shape != (c,) or not bool(np.all(np.isfinite(g))):
+                raise ValueError(f"Invalid FiLM gamma for head '{headName}': shape={g.shape}, expected=({c},)")
+            h *= g[None, :]
+        if filmBeta is not None:
+            b = np.asarray(filmBeta, dtype=np.float32)
+            if b.shape != (c,) or not bool(np.all(np.isfinite(b))):
+                raise ValueError(f"Invalid FiLM beta for head '{headName}': shape={b.shape}, expected=({c},)")
+            h += b[None, :]
     return h
 
 
