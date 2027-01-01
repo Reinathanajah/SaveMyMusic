@@ -108,6 +108,7 @@ def _packCadenzaOrnamentSlots(
             velocity=n.velocity,
             ornamentId=orn.ornamentId,
             isCueSized=True,
+            microtoneAlter=n.microtoneAlter,
         )
         out.append((slot, float(n.onsetSec)))
     return out
@@ -175,6 +176,7 @@ def _attachLeadingGraces(
                 dynamic=gNote.dynamic,
                 articulation="none",
                 velocity=gNote.velocity,
+                microtoneAlter=gNote.microtoneAlter,
             )
             updated.append((fallbackSlot, float(gNote.onsetSec)))
     return updated

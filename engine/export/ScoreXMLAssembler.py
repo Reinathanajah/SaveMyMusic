@@ -85,6 +85,7 @@ class _ScoreMaps:
     emitNoteVelocity: bool
     arpMaps: dict[tuple[str, int, int], dict[tuple[int, int], tuple[str, int]]]
     graceMaps: dict[tuple[str, int, int], dict[int, list[GraceNoteSpec]]]
+    microtoneMaps: dict[tuple[str, int, int], dict[tuple[int, int], float]]
     cadenzaByStaffBar: dict[tuple[str, int], OrnamentEvent]
     divGrid: MeasureDivGrid
     timeSigByMeasure: dict[int, tuple[int, int]]
@@ -216,6 +217,55 @@ def _bucketGraphEvents(
             )
             cur = segEnd
     return buckets
+
+
+def _buildMicrotoneMaps(
+    graph: CandidateNoteGraph,
+    validInstIds: set[str],
+    measureDivs: int,
+    totalMeasures: int,
+    divisions: int,
+    cfg: ExportConfig,
+    divGrid: MeasureDivGrid | None = None,
+) -> dict[tuple[str, int, int], dict[tuple[int, int], float]]:
+    out: dict[tuple[str, int, int], dict[tuple[int, int], float]] = {}
+    if graph.quantizedSlots:
+        for slot in graph.quantizedSlots:
+            if slot.microtoneAlter == 0.0 or slot.instrumentId not in validInstIds:
+                continue
+            v = max(1, min(4, int(slot.voice)))
+            for seg in splitSlotAcrossBarlines(slot, measureDivs, totalMeasures, divGrid=divGrid):
+                out.setdefault((slot.instrumentId, v, seg.measureIndex), {})[(seg.startDiv, seg.midiPitch)] = float(
+                    slot.microtoneAlter
+                )
+        return out
+    gridDivs = max(1, divisions // max(1, cfg.gridSubdivision))
+    minQ = max(gridDivs, int(round(cfg.minQuantizedBeats * divisions)))
+    for n in graph.notes:
+        if n.microtoneAlter == 0.0 or n.instrumentId not in validInstIds:
+            continue
+        v = max(1, min(4, int(n.voice)))
+        startQ = max(0, int(round(_timeToAbsDiv(n.onsetSec, graph, divisions) / float(gridDivs))) * gridDivs)
+        endQ = max(startQ + minQ, int(round(_timeToAbsDiv(n.offsetSec, graph, divisions) / float(gridDivs))) * gridDivs)
+        cur = startQ
+        while cur < endQ:
+            if divGrid is not None:
+                if cur >= divGrid.totalDivs:
+                    break
+                mIdx, _ = divToMeasureAndRel(cur, divGrid)
+                if mIdx >= totalMeasures:
+                    break
+                barStart = divGrid.measureStartDivs[mIdx]
+                barEnd = barStart + divGrid.measureDivsList[mIdx]
+            else:
+                mIdx = cur // measureDivs
+                if mIdx >= totalMeasures:
+                    break
+                barStart = mIdx * measureDivs
+                barEnd = barStart + measureDivs
+            out.setdefault((n.instrumentId, v, mIdx), {})[(cur - barStart, n.midiPitch)] = float(n.microtoneAlter)
+            cur = min(endQ, barEnd)
+    return out
 
 
 def _mapBeatSeqToMeasureDivs(
@@ -398,6 +448,7 @@ def _prepareScoreMaps(
     }
     validInstIds = {inst.id for inst in preset.instruments}
     buckets = _bucketGraphEvents(graph, validInstIds, measureDivs, totalMeasures, divisions, cfg, divGrid=divGrid)
+    microtoneMaps = _buildMicrotoneMaps(graph, validInstIds, measureDivs, totalMeasures, divisions, cfg, divGrid=divGrid)
     pedalMap, unaMap = _buildPedalMaps(
         graph, measureDivs, totalMeasures, divisions, buckets=buckets, preset=preset, divGrid=divGrid
     )
@@ -463,6 +514,7 @@ def _prepareScoreMaps(
         emitNoteVelocity=bool(graph.beatTemposBpm) or bool(graph.beatDynamics),
         arpMaps=arpMaps,
         graceMaps=graceMaps,
+        microtoneMaps=microtoneMaps,
         cadenzaByStaffBar=cadenzaByStaffBar,
         divGrid=divGrid,
         timeSigByMeasure=timeSigByMeasure,
@@ -666,6 +718,7 @@ def _emitSecondaryVoices(
             closeSlurAtMeasureEnd=_shouldCloseSlurAtBarEnd(smaps.buckets, instId, v, mIdx, smaps.totalMeasures),
             arpMap=smaps.arpMaps.get((instId, v, mIdx)),
             graceMap=smaps.graceMaps.get((instId, v, mIdx)),
+            microtoneMap=_transposeMicrotoneMap(smaps.microtoneMaps.get((instId, v, mIdx)), 0 if isUnpitched else transposeSemitones),
             scoreKeyFifths=scoreKeyFifths,
             sharedTupletBeats=sharedTupletBeats,
             hideFillerRests=True,
@@ -1108,6 +1161,15 @@ def _partAcceptsPedals(inst: InstrumentSpec, preset: InstrumentationPreset) -> b
     return inst.family == "keyboard" or "piano" in iid or "harp" in iid
 
 
+def _transposeMicrotoneMap(
+    mMap: dict[tuple[int, int], float] | None,
+    transposeSemitones: int,
+) -> dict[tuple[int, int], float] | None:
+    if not mMap or transposeSemitones == 0:
+        return mMap
+    return {(d, int(p) - transposeSemitones): alt for (d, p), alt in mMap.items()}
+
+
 def _transposeMeasureEvents(events: list[_MeasureEvent], transposeSemitones: int) -> list[_MeasureEvent]:
     if transposeSemitones == 0 or not events:
         return events
@@ -1325,6 +1387,7 @@ def _writeSingleEnsemblePart(
             closeSlurAtMeasureEnd=_shouldCloseSlurAtBarEnd(smaps.buckets, inst.id, 1, mIdx, smaps.totalMeasures),
             arpMap=smaps.arpMaps.get((inst.id, 1, mIdx)),
             graceMap=smaps.graceMaps.get((inst.id, 1, mIdx)),
+            microtoneMap=_transposeMicrotoneMap(smaps.microtoneMaps.get((inst.id, 1, mIdx)), tSemi),
             scoreKeyFifths=curPrintedFifths,
             openOctaveByStaff=openOctaveByStaff,
             midBarClefs=partMidClefs,

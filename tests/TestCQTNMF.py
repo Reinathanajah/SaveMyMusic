@@ -5,10 +5,12 @@ import librosa
 import numpy as np
 import pytest
 
-from engine.Config import CQTConfig
+from engine.Config import CQTConfig, loadPreset
+from engine.Schema import NoteEvent
 from engine.spectral.CQTNMF import (
     computePhaseInvariantCqt,
     estimateAudioTuningBins,
+    estimateStringMicrotones,
     tuningBinsToCents,
 )
 
@@ -62,3 +64,56 @@ def test_compute_phase_invariant_cqt_guards() -> None:
     vObs = computePhaseInvariantCqt(y, ccfg)
     assert vObs.shape[0] == ccfg.nBins
     assert np.all(np.isfinite(vObs)) and float(np.min(vObs)) >= 0.0
+
+
+def _synthStringTone(
+    midi: int,
+    cents: float,
+    durSec: float = 0.6,
+    sr: int = 44100,
+    refA4Hz: float = 440.0,
+    vibCents: float = 0.0,
+    vibHz: float = 5.5,
+) -> np.ndarray:
+    t = np.arange(int(round(sr * durSec)), dtype=np.float64) / float(sr)
+    fBase = refA4Hz * (2.0 ** ((float(midi) - 69.0 + cents / 100.0) / 12.0))
+    if vibCents > 0.0:
+        instFreq = fBase * (2.0 ** ((vibCents * np.sin(2.0 * np.pi * vibHz * t)) / 1200.0))
+        phase = 2.0 * np.pi * np.cumsum(instFreq) / float(sr)
+    else:
+        phase = 2.0 * np.pi * fBase * t
+    sig = 0.55 * np.sin(phase) + 0.30 * np.sin(2.0 * phase) + 0.15 * np.sin(3.0 * phase)
+    return (sig / (np.max(np.abs(sig)) + 1e-9) * 0.5).astype(np.float32)
+
+
+def test_estimate_string_microtones_detects_quarter_tones_and_rejects_vibrato_and_pythagorean() -> None:
+    """Quarter-tones (+-50c) fire cleanly on bowed strings; vibrato (+-32c), Pythagorean (+18c), and piano stay 0.0."""
+    sr = 44100
+    cello = loadPreset("solo_cello")
+    segs = [
+        _synthStringTone(57, cents=50.0, durSec=0.6, sr=sr),                 # 0.0..0.6 -> +0.5 (quarter-sharp)
+        _synthStringTone(57, cents=-50.0, durSec=0.6, sr=sr),                # 0.6..1.2 -> -0.5 (quarter-flat)
+        _synthStringTone(57, cents=0.0, durSec=0.6, sr=sr, vibCents=32.0),   # 1.2..1.8 -> 0.0 (normal vibrato)
+        _synthStringTone(57, cents=18.0, durSec=0.6, sr=sr),                 # 1.8..2.4 -> 0.0 (Pythagorean sharp)
+        _synthStringTone(45, cents=50.0, durSec=0.6, sr=sr),                 # 2.4..3.0 -> +0.5 (low cello H2-verified)
+    ]
+    audio = np.concatenate(segs)
+    notes = [
+        NoteEvent(instrumentId="cello", midiPitch=57, onsetSec=0.0, offsetSec=0.6, velocity=80),
+        NoteEvent(instrumentId="cello", midiPitch=57, onsetSec=0.6, offsetSec=1.2, velocity=80),
+        NoteEvent(instrumentId="cello", midiPitch=57, onsetSec=1.2, offsetSec=1.8, velocity=80),
+        NoteEvent(instrumentId="cello", midiPitch=57, onsetSec=1.8, offsetSec=2.4, velocity=80),
+        NoteEvent(instrumentId="cello", midiPitch=45, onsetSec=2.4, offsetSec=3.0, velocity=80),
+    ]
+    out = estimateStringMicrotones(notes, audio, cello, sampleRate=sr, referenceA4Hz=440.0)
+    assert [n.microtoneAlter for n in out] == [0.5, -0.5, 0.0, 0.0, 0.5]
+
+    # Concert tuning A4=444 Hz (+15.7c) with an in-tune 12-TET note must NOT trigger a quarter-tone.
+    y444 = _synthStringTone(57, cents=0.0, durSec=0.6, sr=sr, refA4Hz=444.0)
+    n444 = [NoteEvent(instrumentId="cello", midiPitch=57, onsetSec=0.0, offsetSec=0.6, velocity=80)]
+    assert estimateStringMicrotones(n444, y444, cello, sampleRate=sr, referenceA4Hz=444.0)[0].microtoneAlter == 0.0
+
+    # Non-string instrument (solo_piano) must remain strictly 12-TET.
+    piano = loadPreset("solo_piano")
+    pNotes = [NoteEvent(instrumentId="piano_rh", midiPitch=57, onsetSec=0.0, offsetSec=0.6, velocity=80)]
+    assert estimateStringMicrotones(pNotes, segs[0], piano, sampleRate=sr)[0].microtoneAlter == 0.0

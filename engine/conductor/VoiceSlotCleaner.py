@@ -754,6 +754,7 @@ def _cleanSingleChordSlot(
                 dynamic=ne.dynamic,
                 articulation=ne.articulation,
                 velocity=ne.velocity,
+                microtoneAlter=ne.microtoneAlter,
             ),
             float(ne.onsetSec),
         )

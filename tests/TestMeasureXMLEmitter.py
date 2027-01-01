@@ -222,3 +222,26 @@ def test_hidden_beat_dynamics_and_hidden_tempos_emit_cleanly_without_wedge_overl
     )
     staleHidden = [d[0].tag for d in mWedgeFlush.findall(".//dynamics[@print-object='no']") if len(d) > 0]
     assert staleHidden == [], f"Stale inside-wedge hidden dynamic leaked onto wedge stop: {staleHidden}"
+
+
+def test_microtone_alter_emits_quarter_tone_accidental_tie_preservation_and_natural_cancel() -> None:
+    """Quarter-tone alter emits MusicXML 4.0 <alter>0.5</alter> + quarter-sharp, preserves across ties, and cancels cleanly."""
+    mEl = ET.Element("measure", number="1")
+    _emitVoiceMeasure(
+        mEl,
+        events=[_ev(0, 60, 60), _ev(60, 96, 60)],
+        measureDivs=96,
+        voice=1,
+        divisions=24,
+        microtoneMap={(0, 60): 0.5},
+        staffNum=1,
+    )
+    notes = mEl.findall("note")
+    assert len(notes) >= 3
+    firstChunk, tiedChunk, cancelNote = notes[0], notes[1], notes[-1]
+    assert firstChunk.findtext("./pitch/alter") == "0.5"
+    assert firstChunk.findtext("accidental") == "quarter-sharp"
+    assert tiedChunk.findtext("./pitch/alter") == "0.5"
+    assert tiedChunk.findtext("accidental") is None
+    assert cancelNote.findtext("./pitch/alter") is None
+    assert cancelNote.findtext("accidental") == "natural"

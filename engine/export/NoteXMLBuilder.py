@@ -11,12 +11,16 @@ from engine.Schema import FormMarkerEvent
 _NON_BEAMABLE_TYPES = frozenset({"whole", "half", "quarter", "breve", "long"})
 _SHARP_ORDER: tuple[str, ...] = ("F", "C", "G", "D", "A", "E", "B")
 _FLAT_ORDER: tuple[str, ...] = ("B", "E", "A", "D", "G", "C", "F")
-_ALTER_TO_ACCIDENTAL: dict[int, str] = {
-    -2: "flat-flat",
-    -1: "flat",
-    0: "natural",
-    1: "sharp",
-    2: "double-sharp",
+_ALTER_TO_ACCIDENTAL: dict[float, str] = {
+    -2.0: "flat-flat",
+    -1.5: "three-quarters-flat",
+    -1.0: "flat",
+    -0.5: "quarter-flat",
+    0.0: "natural",
+    0.5: "quarter-sharp",
+    1.0: "sharp",
+    1.5: "three-quarters-sharp",
+    2.0: "double-sharp",
 }
 _GM_DRUM_DISPLAY_MAP: dict[int, tuple[str, int, str | None]] = {
     35: ("F", 4, None),
@@ -341,8 +345,8 @@ def _activeMeasureAlter(
     octave: int,
     refFifths: int,
     staffNum: int | None,
-) -> int:
-    active = _keySignatureAlter(step, refFifths)
+) -> float:
+    active = float(_keySignatureAlter(step, refFifths))
     octStr = str(octave)
     staffStr = str(staffNum) if staffNum is not None else None
     for nEl in measureEl.findall("note")[:-1]:
@@ -350,24 +354,24 @@ def _activeMeasureAlter(
             continue
         pEl = nEl.find("pitch")
         if pEl is not None and pEl.findtext("step") == step and pEl.findtext("octave") == octStr:
-            active = int(pEl.findtext("alter") or "0")
+            active = float(pEl.findtext("alter") or "0")
     return active
 
 
 def _resolveAccidentalText(
     measureEl: ET.Element,
-    pitchInfo: tuple[str, int, int] | None,
+    pitchInfo: tuple[str, float, int] | None,
     refFifths: int,
     tieStop: bool,
     staffNum: int | None,
-    accidentalState: dict[tuple[int | None, str, int], int] | None = None,
+    accidentalState: dict[tuple[int | None, str, int], float] | None = None,
 ) -> str | None:
     if tieStop or pitchInfo is None:
         return None
     step, alter, octave = pitchInfo
     if accidentalState is not None:
         key = (staffNum, step, octave)
-        prevAlter = accidentalState.get(key, _keySignatureAlter(step, refFifths))
+        prevAlter = accidentalState.get(key, float(_keySignatureAlter(step, refFifths)))
         accidentalState[key] = alter
         return None if alter == prevAlter else _ALTER_TO_ACCIDENTAL.get(alter)
     if alter == _activeMeasureAlter(measureEl, step, octave, refFifths, staffNum):
@@ -429,7 +433,8 @@ def _appendPitchOrRest(
     keyMode: str,
     spelledPitch: tuple[str, int, int] | None = None,
     isUnpitched: bool = False,
-) -> tuple[str, int, int] | None:
+    microtoneAlter: float = 0.0,
+) -> tuple[str, float, int] | None:
     if midiPitch is None:
         if measureRest:
             ET.SubElement(noteEl, "rest", measure="yes")
@@ -446,12 +451,16 @@ def _appendPitchOrRest(
         step, alter, octave = spelledPitch
     else:
         step, alter, octave = midiToStepAlterOctave(midiPitch, keyFifths=keyFifths, keyMode=keyMode)
+    effAlter = float(alter) + float(microtoneAlter)
+    if microtoneAlter != 0.0 and abs(effAlter) > 1.5:
+        step, alter, octave = midiToStepAlterOctave(midiPitch, keyFifths=0, keyMode="major")
+        effAlter = float(alter) + float(microtoneAlter)
     pitchEl = ET.SubElement(noteEl, "pitch")
     ET.SubElement(pitchEl, "step").text = step
-    if alter != 0:
-        ET.SubElement(pitchEl, "alter").text = str(alter)
+    if effAlter != 0.0:
+        ET.SubElement(pitchEl, "alter").text = str(int(effAlter)) if effAlter.is_integer() else f"{effAlter:g}"
     ET.SubElement(pitchEl, "octave").text = str(octave)
-    return step, alter, octave
+    return step, effAlter, octave
 
 
 def _appendPitchedNotations(
@@ -668,7 +677,7 @@ def _appendNoteElement(
     keyMode: str = "major",
     playbackDynamicsPct: float | None = None,
     scoreKeyFifths: int | None = None,
-    accidentalState: dict[tuple[int | None, str, int], int] | None = None,
+    accidentalState: dict[tuple[int | None, str, int], float] | None = None,
     tupletPlacement: str | None = None,
     tupletShowNumber: str | None = None,
     stemDir: str | None = None,
@@ -676,6 +685,7 @@ def _appendNoteElement(
     slurPlacement: str | None = None,
     spelledPitch: tuple[str, int, int] | None = None,
     isUnpitched: bool = False,
+    microtoneAlter: float = 0.0,
 ) -> None:
     isPitched = midiPitch is not None
     if int(voice) <= 0 or int(tupletActual) <= 0 or int(tupletNormal) <= 0 or int(divs) <= 0:
@@ -688,7 +698,14 @@ def _appendNoteElement(
     if chord:
         ET.SubElement(noteEl, "chord")
     pitchInfo = _appendPitchOrRest(
-        noteEl, midiPitch, measureRest, keyFifths, keyMode, spelledPitch=spelledPitch, isUnpitched=isUnpitched
+        noteEl,
+        midiPitch,
+        measureRest,
+        keyFifths,
+        keyMode,
+        spelledPitch=spelledPitch,
+        isUnpitched=isUnpitched,
+        microtoneAlter=microtoneAlter,
     )
     ET.SubElement(noteEl, "duration").text = str(divs)
     if isPitched:

@@ -19,6 +19,7 @@ from engine.ingress.HallReverb import estimateHallAcoustics
 from engine.PipelineFrontend import computeRoutingPlan, runFrontendStage
 from engine.ropetree.OrchestrationPrior import OrchestrationPrior
 from engine.Schema import RecoveryResult, StructureMap, toPascalStem
+from engine.spectral.CQTNMF import estimateStringMicrotones
 from engine.spectral.HotSpectralDB import HotSpectralDB, buildHotSpectralDb
 from engine.structure import analyzeStructure
 from engine.structure.BarGridSSOT import beatsPerBarForMeter, buildCanonicalBarWindows
@@ -94,6 +95,15 @@ def runCoupled12WaveGraph(
         )
         graph = fe.graph
         structure = fe.structure
+        if any(inst.family == "strings" for inst in preset.instruments):
+            microNotes = estimateStringMicrotones(
+                graph.notes,
+                audio,
+                preset,
+                sampleRate=sr,
+                referenceA4Hz=float(hallProf.referenceA4Hz),
+            )
+            graph = graph.model_copy(update={"notes": microNotes})
         barBounds = _buildBarBounds(structure, graph.durationSec)
         graph, _ = promoteHigherOrderOrnaments(graph=graph, barBounds=barBounds or None, preset=preset)
 

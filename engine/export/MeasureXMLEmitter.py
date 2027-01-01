@@ -83,6 +83,7 @@ class _MeasureEmitContext:
     closeSlurAtMeasureEnd: bool = False
     arpMap: dict[tuple[int, int], tuple[str, int]] = field(default_factory=dict)
     graceMap: dict[int, list[GraceNoteSpec]] = field(default_factory=dict)
+    microtoneMap: dict[tuple[int, int], float] = field(default_factory=dict)
     scoreKeyFifths: int | None = None
     openOctaveByStaff: dict[int | None, tuple[str, int]] | None = None
     midBarClefs: dict[int, tuple[str, str]] = field(default_factory=dict)
@@ -94,7 +95,7 @@ class _MeasureEmitContext:
     secActiveSpans: list[tuple[int, int]] = field(default_factory=list)
     measureOnsetDivs: set[int] = field(default_factory=set)
     isUnpitched: bool = False
-    accidentalState: dict[tuple[int | None, str, int], int] = field(default_factory=dict)
+    accidentalState: dict[tuple[int | None, str, int], float] = field(default_factory=dict)
     spelledByTok: dict[int, list[tuple[str, int, int]]] = field(default_factory=dict)
     usedPDivs: set[int] = field(default_factory=set)
     usedODivs: set[int] = field(default_factory=set)
@@ -357,11 +358,12 @@ def _resolveLeadDynAndSlur(ctx: _MeasureEmitContext, chordGroup: list[_MeasureEv
 def _buildChunkChordSpecs(
     chordGroup: list[_MeasureEvent], cIdx: int, nChunks: int, emitNoteVelocity: bool,
     slurStartFlag: bool, slurStopFlag: bool, allowTieFromPrev: bool, allowTieToNext: bool,
+    microtoneMap: dict[tuple[int, int], float] | None = None,
 ) -> list[tuple]:
     leadArt = resolveChordArticulation(chordGroup) if len(chordGroup) > 1 else str(chordGroup[0][6])
     specs = []
     for nIdx, ev in enumerate(chordGroup):
-        _, _, cPitch, cTStop, cTStart, _, _, cVel = ev
+        evStart, _, cPitch, cTStop, cTStart, _, _, cVel = ev
         isFirst = cIdx == 0
         isLast = cIdx == nChunks - 1
         isLead = nIdx == 0
@@ -371,7 +373,8 @@ def _buildChunkChordSpecs(
         rawArt = leadArt if isLead else "none"
         effArt = rawArt if (isFirst and not (rawArt in ("staccato", "staccatissimo") and tsStart)) else "none"
         slStart, slStop = resolveChunkSlurFlags(slurStartFlag, slurStopFlag, isLast, isLead, nChunks, tsStart, tsStop)
-        specs.append((cPitch, tsStart, tsStop, not isLead, effArt, slStart, slStop, dynPct))
+        mAlt = float(microtoneMap.get((evStart, cPitch), 0.0)) if microtoneMap else 0.0
+        specs.append((cPitch, tsStart, tsStop, not isLead, effArt, slStart, slStop, dynPct, mAlt))
     return specs
 
 
@@ -406,7 +409,10 @@ def _buildVoicePlan(ctx: _MeasureEmitContext, events: list[_MeasureEvent]) -> tu
         chunks = _decomposeWithMidpoint(cursor, dur, ctx.measureDivs, ctx.timeSigNum, ctx.timeSigDen, isRest=False, divisions=ctx.divisions)
         for cIdx, (cDivs, cType, cDots, isTrip, tNorm) in enumerate(chunks):
             wEvents = ctx.collectChronologicalWedgesUpTo(cursor, collectStarts=True) if cIdx == 0 else []
-            specs = _buildChunkChordSpecs(chordGroup, cIdx, len(chunks), ctx.emitNoteVelocity, slStart, slStop, allowFromPrev, allowToNext)
+            specs = _buildChunkChordSpecs(
+                chordGroup, cIdx, len(chunks), ctx.emitNoteVelocity, slStart, slStop, allowFromPrev, allowToNext,
+                microtoneMap=ctx.microtoneMap,
+            )
             emittedTokens.append(BeamableToken(cursor, cDivs, cType, isRest=False, breakBefore=(cursor in ctx.midBarClefs)))
             plan.append((False, cursor, cDivs, cType, cDots, isTrip, tNorm, emitDyn if cIdx == 0 else None, wEvents, specs))
             cursor += cDivs
@@ -451,6 +457,7 @@ def _emitVoiceMeasure(
     closeSlurAtMeasureEnd: bool = False,
     arpMap: dict[tuple[int, int], tuple[str, int]] | None = None,
     graceMap: dict[int, list[GraceNoteSpec]] | None = None,
+    microtoneMap: dict[tuple[int, int], float] | None = None,
     scoreKeyFifths: int | None = None,
     openOctaveByStaff: dict[int | None, tuple[str, int]] | None = None,
     midBarClefs: dict[int, tuple[str, str]] | None = None,
@@ -474,6 +481,7 @@ def _emitVoiceMeasure(
         pEvts=pedalEvents or {}, oEvts=octaveEvents or {}, uEvts=unaCordaEvents or {},
         tEvts=hiddenBeatTempos or {}, hdEvts=hiddenBeatDynamics or {}, wStarts=wedgeStarts or {}, wStops=wedgeStops or {},
         closeSlurAtMeasureEnd=closeSlurAtMeasureEnd, arpMap=arpMap or {}, graceMap=graceMap or {},
+        microtoneMap=microtoneMap or {},
         scoreKeyFifths=scoreKeyFifths, openOctaveByStaff=openOctaveByStaff, midBarClefs=midBarClefs or {},
         sharedTupletBeats=set() if sharedTupletBeats is None else sharedTupletBeats, tupletSimileState=tupletSimileState,
         wedgeStaffNum=(staffNum if wedgeStaffNum is None else wedgeStaffNum), hideFillerRests=hideFillerRests,
@@ -525,7 +533,7 @@ def _emitVoiceMeasure(
         if ctx.graceMap and tokPosDiv in ctx.graceMap and chordSpecs and not chordSpecs[0][2]:
             appendLeadingGraces(ctx.measureEl, ctx.graceMap[tokPosDiv], ctx.voice, ctx.staffNum, ctx.keyFifths, ctx.keyMode, scoreKeyFifths=ctx.scoreKeyFifths)
         spList = ctx.spelledByTok.get(tokIdx, ())
-        for idxC, (cPitch, tsStart, tsStop, isChord, cArt, slStart, slStop, dynPct) in enumerate(chordSpecs):
+        for idxC, (cPitch, tsStart, tsStop, isChord, cArt, slStart, slStop, dynPct, mAlt) in enumerate(chordSpecs):
             _appendNoteElement(
                 ctx.measureEl, cPitch, cDivs, cType, cDots, ctx.voice,
                 tieStart=tsStart, tieStop=tsStop, chord=isChord, articulation=cArt, slurStart=slStart, slurStop=slStop,
@@ -536,6 +544,7 @@ def _emitVoiceMeasure(
                 tupletPlacement=tPlace, tupletShowNumber=tShow, stemDir=stemDir, slurPlacement=slurPlace,
                 spelledPitch=spList[idxC] if idxC < len(spList) else None,
                 isUnpitched=ctx.isUnpitched,
+                microtoneAlter=mAlt,
             )
             arpSpec = ctx.arpMap.get((tokPosDiv, cPitch)) if (ctx.arpMap and not tsStop) else None
             if arpSpec is not None:

@@ -276,11 +276,14 @@ class NoteEvent(CamelModel):
     ornamentId: str | None = None
     chordClusterId: int | None = Field(default=None, ge=0)
     notatedOffsetSec: float | None = Field(default=None, gt=0.0)
+    microtoneAlter: float = Field(default=0.0, ge=-0.5, le=0.5)
 
     @model_validator(mode="after")
     def _validateTimes(self) -> NoteEvent:
         if self.offsetSec <= self.onsetSec:
             raise ValueError(f"offsetSec ({self.offsetSec}) must exceed onsetSec ({self.onsetSec})")
+        if self.microtoneAlter not in (-0.5, 0.0, 0.5):
+            raise ValueError(f"microtoneAlter must be in (-0.5, 0.0, 0.5), got {self.microtoneAlter!r}")
         if self.rawVelocity is None:
             object.__setattr__(self, "rawVelocity", self.velocity)
         if self.rawDurationSec is None:
@@ -438,11 +441,14 @@ class QuantizedSlot(CamelModel):
     arpeggiateNumber: int | None = Field(default=None, ge=1, le=6)
     leadingGraces: list[GraceNoteSpec] = Field(default_factory=list)
     isCueSized: bool = False
+    microtoneAlter: float = Field(default=0.0, ge=-0.5, le=0.5)
 
     @model_validator(mode="after")
     def _validateSlotDivs(self) -> QuantizedSlot:
         if self.endDiv <= self.startDiv:
             raise ValueError(f"QuantizedSlot endDiv ({self.endDiv}) must exceed startDiv ({self.startDiv})")
+        if self.microtoneAlter not in (-0.5, 0.0, 0.5):
+            raise ValueError(f"microtoneAlter must be in (-0.5, 0.0, 0.5), got {self.microtoneAlter!r}")
         return self
 
 
