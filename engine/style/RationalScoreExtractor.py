@@ -10,23 +10,8 @@ import zipfile
 
 _STEP_TO_PC: dict[str, int] = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 _STEP_TO_BASE_TPC: dict[str, int] = {"F": -1, "C": 0, "G": 1, "D": 2, "A": 3, "E": 4, "B": 5}
-_KNOWN_DYNAMICS: frozenset[str] = frozenset({
-    "pppp", "ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "ffff",
-    "sf", "sfp", "sfpp", "fp", "rf", "rfz", "sfz", "sffz", "fz", "pf", "sfzp",
-})
-_ARTICULATION_TAGS: tuple[str, ...] = (
-    "staccato", "staccatissimo", "accent", "strong-accent", "tenuto",
-    "detached-legato", "spiccato", "scoop", "plop", "doit", "falloff",
-    "breath-mark", "caesura", "stress", "unstress",
-)
-_ORNAMENT_TAGS: tuple[str, ...] = (
-    "trill-mark", "turn", "delayed-turn", "inverted-turn", "delayed-inverted-turn",
-    "mordent", "inverted-mordent", "schleifer", "tremolo", "wavy-line",
-)
-_TECHNICAL_TAGS: tuple[str, ...] = (
-    "up-bow", "down-bow", "harmonic", "open-string", "stopped",
-    "snap-pizzicato", "double-tongue", "triple-tongue", "fingering", "string",
-)
+_DEFAULT_CLEF_LINE: dict[str, int] = {"G": 2, "F": 4, "C": 3}
+_ORNAMENT_NON_MARK_TAGS: frozenset[str] = frozenset({"accidental-mark"})
 
 
 def _localTag(tag: str) -> str:
@@ -261,6 +246,23 @@ def _parseFloatOrDefault(txt: str | None, default: float) -> float:
         return default
 
 
+def _extractContainerTags(
+    containerEl: ET.Element,
+    otherTag: str,
+    skipTags: frozenset[str] = frozenset(),
+) -> list[str]:
+    """Dynamically extract all MusicXML child tags in a container without instrument-specific whitelists."""
+    out: list[str] = []
+    for child in containerEl:
+        tag = _localTag(child.tag).strip().lower()
+        if not tag or tag in skipTags:
+            continue
+        token = " ".join((child.text or "").strip().lower().split()) if tag == otherTag else tag
+        if token and token not in out:
+            out.append(token)
+    return out
+
+
 def _parseNotations(
     noteEl: ET.Element,
 ) -> tuple[bool, bool, tuple[int, ...], tuple[int, ...], tuple[str, ...], tuple[str, ...], tuple[str, ...], bool, str | None]:
@@ -306,20 +308,17 @@ def _parseNotations(
                 if tag not in orns:
                     orns.append(tag)
             elif tag == "articulations":
-                for aCh in ch:
-                    aTag = _localTag(aCh.tag)
-                    if aTag in _ARTICULATION_TAGS and aTag not in arts:
-                        arts.append(aTag)
+                for token in _extractContainerTags(ch, "other-articulation"):
+                    if token not in arts:
+                        arts.append(token)
             elif tag == "ornaments":
-                for oCh in ch:
-                    oTag = _localTag(oCh.tag)
-                    if oTag in _ORNAMENT_TAGS and oTag not in orns:
-                        orns.append(oTag)
+                for token in _extractContainerTags(ch, "other-ornament", skipTags=_ORNAMENT_NON_MARK_TAGS):
+                    if token not in orns:
+                        orns.append(token)
             elif tag == "technical":
-                for tcCh in ch:
-                    tcTag = _localTag(tcCh.tag)
-                    if tcTag in _TECHNICAL_TAGS and tcTag not in techs:
-                        techs.append(tcTag)
+                for token in _extractContainerTags(ch, "other-technical"):
+                    if token not in techs:
+                        techs.append(token)
     return (
         tieStart,
         tieStop,
@@ -351,12 +350,8 @@ def _parseDirectionMarks(
             tag = _localTag(ch.tag)
             hidden = dirHidden or (ch.attrib.get("print-object", "").strip().lower() == "no")
             if tag == "dynamics":
-                for dCh in ch:
-                    dTag = _localTag(dCh.tag).lower()
-                    if dTag in _KNOWN_DYNAMICS:
-                        marks.append(DirectionMark(pid, staff, mNum, onsetQ, "dynamic", dTag, hidden=hidden))
-                    elif dTag == "other-dynamics" and dCh.text and dCh.text.strip():
-                        marks.append(DirectionMark(pid, staff, mNum, onsetQ, "dynamic", dCh.text.strip().lower(), hidden=hidden))
+                for dynToken in _extractContainerTags(ch, "other-dynamics"):
+                    marks.append(DirectionMark(pid, staff, mNum, onsetQ, "dynamic", dynToken, hidden=hidden))
             elif tag == "wedge":
                 wType = ch.attrib.get("type", "").strip().lower()
                 if wType:
@@ -458,7 +453,7 @@ def extractRationalMusicxml(path: str | Path, maxMeasures: int | None = None) ->
                     for cEl in _childrenByTag(ch, "clef"):
                         cStaff = max(1, _parseIntOrDefault(cEl.attrib.get("number"), 1))
                         cSign = (_childText(cEl, "sign") or "G").upper()
-                        cLine = _parseIntOrDefault(_childText(cEl, "line"), 2 if cSign == "G" else 4)
+                        cLine = _parseIntOrDefault(_childText(cEl, "line"), _DEFAULT_CLEF_LINE.get(cSign, 2))
                         cOct = _parseIntOrDefault(_childText(cEl, "clef-octave-change"), 0)
                         clefsOut.append(ClefMark(pid, cStaff, mIdx, attrQ, cSign, cLine, cOct))
                 elif tag == "backup":
@@ -623,19 +618,26 @@ def evaluateScoreEngravingQuality(score: RationalScore) -> ScoreQualityReport:
         reasons.append("sharp_only_midi_export_bias")
 
     visDyns = sum(1 for d in score.directions if d.kind == "dynamic" and not d.hidden)
+    visExprDirs = sum(
+        1 for d in score.directions
+        if d.kind in ("dynamic", "wedge", "pedal", "words", "octave_shift") and not d.hidden
+    )
     dynPerBar = float(visDyns) / float(max(1, nBars))
     slurNotes = sum(1 for n in score.notes if n.slurStarts or n.slurStops)
     slurPerNote = float(slurNotes) / float(max(1, nNotes))
-    artNotes = sum(1 for n in score.notes if n.articulations or n.ornaments or n.technicals or n.arpeggiateDirection)
+    artNotes = sum(
+        1 for n in score.notes
+        if n.articulations or n.ornaments or n.technicals or n.arpeggiateDirection or n.hasFermata
+    )
     artPerNote = float(artNotes) / float(max(1, nNotes))
 
-    # Reject completely unnotated raw MIDI dumps (0 dynamics, 0 slurs, 0 articulations across >=16 bars)
-    if nBars >= 16 and visDyns == 0 and slurNotes == 0 and artNotes == 0:
+    # Reject completely unnotated raw MIDI dumps (0 visible directions, 0 slurs, 0 markings across >=16 bars)
+    if nBars >= 16 and visExprDirs == 0 and slurNotes == 0 and artNotes == 0:
         reasons.append("unnotated_bare_midi_dump")
 
     if reasons:
         tier = "reject"
-    elif durRatio >= 0.95 and (visDyns >= 2 or slurNotes >= 4 or artNotes >= 4):
+    elif durRatio >= 0.95 and (visExprDirs >= 2 or slurNotes >= 4 or artNotes >= 4):
         tier = "gold"
     else:
         tier = "silver"

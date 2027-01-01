@@ -182,3 +182,40 @@ def test_rational_extractor_feeds_symbolic_holdout_minhash_and_fails_loud(tmp_pa
         transposed = computeSymbolicShingles([(p + 4, t * 1.25) for p, t in pairs[:40]])
         hit = matchSymbolicHoldout(transposed, {"chopin_winter_wind": refSh})
         assert hit is not None and hit[0] == "chopin_winter_wind" and hit[1] >= 0.85
+
+
+def test_dynamic_musicxml_tag_extraction_is_instrument_agnostic(tmp_path: Path) -> None:
+    """Captures all MusicXML 4.0 technical/articulation/ornament/dynamic tags across keyboard, wind, brass, and plucked parts."""
+    xmlStr = (
+        "<?xml version='1.0' encoding='UTF-8'?>"
+        "<score-partwise version='4.0'>"
+        "<part-list><score-part id='P1'><part-name>Organ / Brass / Guitar</part-name></score-part></part-list>"
+        "<part id='P1'><measure number='1'>"
+        "<attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time>"
+        "<clef><sign>C</sign></clef></attributes>"
+        "<direction><direction-type><dynamics><n/><ppppp/><other-dynamics>  Subito  pp </other-dynamics><other-dynamics/></dynamics></direction-type></direction>"
+        "<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice>"
+        "<notations><articulations><soft-accent/><other-articulation>Martellato</other-articulation></articulations>"
+        "<technical><heel/><toe/><fingering>3</fingering><other-technical> Half  Pedal </other-technical></technical></notations></note>"
+        "<note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice>"
+        "<notations><ornaments><haydn/><shake/><accidental-mark>sharp</accidental-mark><other-ornament>trill-flat</other-ornament></ornaments>"
+        "<technical><brass-bend/><half-muted/><hole/><other-technical>flutter</other-technical></technical></notations></note>"
+        "<note><pitch><step>E</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice>"
+        "<notations><technical><hammer-on/><pull-off/><pluck>p</pluck><fret>5</fret></technical></notations></note>"
+        "</measure></part></score-partwise>"
+    )
+    xmlPath = tmp_path / "multi_inst_tags.musicxml"
+    xmlPath.write_text(xmlStr, encoding="utf-8")
+
+    score = extractRationalMusicxml(xmlPath)
+    assert score.clefChanges[0].sign == "C" and score.clefChanges[0].line == 3
+    dynVals = [d.value for d in score.directions if d.kind == "dynamic"]
+    assert dynVals == ["n", "ppppp", "subito pp"]
+
+    n0, n1, n2 = score.notes
+    assert n0.articulations == ("soft-accent", "martellato")
+    assert n0.technicals == ("heel", "toe", "fingering", "half pedal")
+    assert n1.ornaments == ("haydn", "shake", "trill-flat")
+    assert "accidental-mark" not in n1.ornaments
+    assert n1.technicals == ("brass-bend", "half-muted", "hole", "flutter")
+    assert n2.technicals == ("hammer-on", "pull-off", "pluck", "fret")
