@@ -463,3 +463,21 @@ def test_gould_beat_unit_staccato_conservation_and_half_beat_sextuplet_fill() ->
     ]
     filled = _applyGouldBeatUnitStaccatoPass(sextCell, measureDivs=96, maxTotalDivs=96)
     assert filled[-1][0].endDiv == 72
+
+
+def test_cross_grid_adjacent_chord_never_shatters_into_1_or_2_div_micro_rest() -> None:
+    """A 1/32 slot [54,57) in a 1/24 beat or 1/24 slot [4,8) in a 1/16 beat must preserve endDiv==nxtS (no 64th rest)."""
+    bts5 = [k * 0.5 for k in range(5)]
+    n32 = NoteEvent(instrumentId="piano_lh", midiPitch=52, onsetSec=1.125, offsetSec=1.188, rawDurationSec=0.063, velocity=84)
+    sl32 = _cleanSingleChordSlot(
+        sDiv=54, eDiv=57, gName="1/32", notesU=[n32], nxtS=57,
+        measureDivs=96, beatGrids=["1/16", "1/16", "1/24", "1/16"], bts=bts5, pedSpans=[], spbFallback=0.5,
+    )
+    assert sl32[0][0].startDiv == 54 and sl32[0][0].endDiv == 57
+
+    n24 = NoteEvent(instrumentId="piano_rh", midiPitch=69, onsetSec=0.083, offsetSec=0.166, rawDurationSec=0.083, velocity=88)
+    sl24 = _cleanSingleChordSlot(
+        sDiv=4, eDiv=8, gName="1/24", notesU=[n24], nxtS=8,
+        measureDivs=96, beatGrids=["1/16", "1/16", "1/16", "1/16"], bts=bts5, pedSpans=[], spbFallback=0.5,
+    )
+    assert sl24[0][0].startDiv == 4 and sl24[0][0].endDiv == 8

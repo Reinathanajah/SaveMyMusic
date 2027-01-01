@@ -20,8 +20,6 @@ def test_cli_recover_codec_and_adapter_wiring(
 
     adapterFile = tmp_path / "yourmt3_lora.pt"
     adapterFile.write_bytes(b"mock-adapter")
-    styleFile = tmp_path / "style_prior_v1.safetensors"
-    styleFile.write_bytes(b"mock-style")
     captured: dict[str, object] = {}
 
     def _fakeStage2(**kwargs: object) -> SimpleNamespace:
@@ -33,21 +31,12 @@ def test_cli_recover_codec_and_adapter_wiring(
     rc = cli_mod.main([
         "recover", str(tmp_path / "in.wav"), "-o", str(tmp_path / "out"),
         "--youtube-codec", "social_lossy_mix", "--yourmt3-adapter", str(adapterFile),
-        "--style-prior", str(styleFile),
     ])
     cap = capsys.readouterr()
     assert rc == 0 and json.loads(cap.out) == {"ok": True}
     assert "NOISY ENGINE LOG" in cap.err
     assert captured["cfg"].calibration.youtubeCodec == "social_lossy_mix"
     assert captured["cfg"].yourmt3AdapterPath == adapterFile
-    assert captured["cfg"].stylePriorPath == styleFile
-
-    rcNoStyle = cli_mod.main([
-        "recover", str(tmp_path / "in.wav"), "-o", str(tmp_path / "out"),
-        "--style-prior", str(styleFile), "--no-style-prior",
-    ])
-    capsys.readouterr()
-    assert rcNoStyle == 0 and captured["cfg"].stylePriorPath is None
 
 
 def test_cli_verify_and_error_handling(

@@ -18,83 +18,12 @@ from engine.ingress.FFmpegLoader import decodeAudio
 from engine.ingress.HallReverb import estimateHallAcoustics
 from engine.PipelineFrontend import computeRoutingPlan, runFrontendStage
 from engine.ropetree.OrchestrationPrior import OrchestrationPrior
-from engine.Schema import CandidateNoteGraph, RecoveryResult, StructureMap, toPascalStem
+from engine.Schema import RecoveryResult, StructureMap, toPascalStem
 from engine.spectral.CQTNMF import estimateStringMicrotones
 from engine.spectral.HotSpectralDB import HotSpectralDB, buildHotSpectralDb
-from engine.structure import analyzeStructure, detectLocalBarKeysViterbi
+from engine.structure import analyzeStructure
 from engine.structure.BarGridSSOT import beatsPerBarForMeter, buildCanonicalBarWindows
-from engine.structure.MeterTempoMap import _buildPiecewiseTempoMap, alignMeterPerRegimeAndDownbeats
-from engine.structure.OnsetEnvelopes import _buildHybridEnvelopes, _sanitizeAudioMono
-from engine.style.StylePriorStore import loadStylePriorBundle
-from engine.style.SymbolicStylePrior import inferSymbolicStylePrior
 from engine.synthesis.ArticulationFSM import applyArticulationFsm
-
-
-def _applyStyleMeterPrior(
-    graph: CandidateNoteGraph,
-    structure: StructureMap,
-    audio,
-    sr: int,
-    styleMeterLogPriors: dict[tuple[int, int], float],
-) -> tuple[CandidateNoteGraph, StructureMap]:
-    if len(graph.beatTimesSec) < 8 or not any(abs(v) > 1e-6 for v in styleMeterLogPriors.values()):
-        return graph, structure
-    mono = _sanitizeAudioMono(audio)
-    _, envBass, _, _, _ = _buildHybridEnvelopes(audio=mono, sampleRate=sr, notes=graph.notes or None, fps=100)
-    rbBeats = sorted(
-        {
-            min(range(len(graph.beatTimesSec)), key=lambda i: abs(float(graph.beatTimesSec[i]) - float(tRb)))
-            for tRb in graph.regimeBoundariesSec
-        }
-    )
-    tsNum, tsDen, downbeats, tsChanges = alignMeterPerRegimeAndDownbeats(
-        graph.beatTimesSec,
-        envBass,
-        mono,
-        sr,
-        rbBeats,
-        fps=100,
-        styleMeterLogPriors=styleMeterLogPriors,
-    )
-    curSigKey = [(c.measureNumber, c.timeSigNum, c.timeSigDen) for c in graph.timeSigChanges]
-    newSigKey = [(c.measureNumber, c.timeSigNum, c.timeSigDen) for c in tsChanges]
-    if (tsNum, tsDen) == (graph.timeSigNum, graph.timeSigDen) and curSigKey == newSigKey:
-        return graph, structure
-    globalBpm, tempoChanges, tempoCurves = _buildPiecewiseTempoMap(
-        graph.beatTimesSec, tsNum, rbBeats, downbeats=downbeats, timeSigDen=tsDen, timeSigChanges=tsChanges,
-    )
-    localBarKeys = detectLocalBarKeysViterbi(
-        notes=graph.notes,
-        beatTimesSec=graph.beatTimesSec,
-        tempoBpm=globalBpm,
-        beatsPerMeasure=beatsPerBarForMeter(tsNum, tsDen),
-        globalFifths=graph.keyFifths,
-        globalMode=graph.keyMode,
-        downbeatBeatIndices=downbeats,
-    )
-    newStruct = structure.model_copy(
-        update={
-            "globalTempoBpm": globalBpm,
-            "globalTimeSigNum": tsNum,
-            "globalTimeSigDen": tsDen,
-            "downbeatBeatIndices": downbeats,
-            "tempoChanges": tempoChanges,
-            "timeSigChanges": list(tsChanges),
-        }
-    )
-    newGraph = graph.model_copy(
-        update={
-            "tempoBpm": globalBpm,
-            "timeSigNum": tsNum,
-            "timeSigDen": tsDen,
-            "downbeatBeatIndices": downbeats,
-            "tempoChanges": tempoChanges,
-            "timeSigChanges": list(tsChanges),
-            "tempoCurves": tempoCurves,
-            "barLocalKeys": localBarKeys,
-        }
-    )
-    return newGraph, newStruct
 
 
 def _buildBarBounds(structure: StructureMap, durationSec: float) -> list[tuple[int, float, float]]:
@@ -132,7 +61,6 @@ def runCoupled12WaveGraph(
     syncedCfg = cfg.model_copy(
         update={"calibration": cfg.calibration.model_copy(update={"youtubeCodec": codecProfile})}
     )
-    styleBundle = loadStylePriorBundle(syncedCfg.stylePriorPath) if syncedCfg.stylePriorPath is not None else None
     audio, sr = decodeAudio(src, sampleRate=syncedCfg.cqt.sampleRate, ffmpegPath=syncedCfg.ffmpegPath)
     hallProf = estimateHallAcoustics(audio, sampleRate=sr, cqtCfg=syncedCfg.cqt)
     structure = analyzeStructure(audio, sr, sourcePath=src, cfg=syncedCfg.structure)
@@ -176,26 +104,8 @@ def runCoupled12WaveGraph(
                 referenceA4Hz=float(hallProf.referenceA4Hz),
             )
             graph = graph.model_copy(update={"notes": microNotes})
-        styleCadenzaBiases: dict[int, float] | None = None
-        if styleBundle is not None and graph.notes:
-            styleRes = inferSymbolicStylePrior(graph=graph, preset=preset, bundle=styleBundle)
-            styleCadenzaBiases = styleRes.cadenzaBarBias or None
-            graph, structure = _applyStyleMeterPrior(graph, structure, audio, sr, styleRes.meterLogPriors)
-            graph = graph.model_copy(
-                update={
-                    "styleSpellingTpcBiasByBar": styleRes.spellingTpcBiasByBar,
-                    "styleMeterLogPriors": {
-                        f"{num}/{den}": round(float(val), 5) for (num, den), val in styleRes.meterLogPriors.items()
-                    },
-                }
-            )
         barBounds = _buildBarBounds(structure, graph.durationSec)
-        graph, _ = promoteHigherOrderOrnaments(
-            graph=graph,
-            barBounds=barBounds or None,
-            preset=preset,
-            styleCadenzaBarBiases=styleCadenzaBiases,
-        )
+        graph, _ = promoteHigherOrderOrnaments(graph=graph, barBounds=barBounds or None, preset=preset)
 
         t5 = stateTensor.t5Fusion
         acOff = list(t5.acousticOffsetsSec) if t5 is not None else []

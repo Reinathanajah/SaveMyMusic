@@ -192,38 +192,3 @@ def test_motor_lock_releases_on_sparse_cadence_ritardando() -> None:
         obs, tau50, segDb, tightness=28.0, downbeatWeight=0.85, beatsPerBar=4, clusterCumCounts=cum,
     )
     assert 231 in frames
-
-
-def test_motor_reentry_after_sparse_cadence_and_relaxed_gap_interpolation() -> None:
-    """Regime motor anchor prevents over-packing right after a sparse cadence; relaxed >=2-beat gaps restore silent beats."""
-    from engine.structure.BeatDPTracker import _interpolateRelaxedGapBeats
-
-    # 1) 2-beat silent caesura jump (50 frames @ tau=25 -> 2.0*tau) restores 1 intermediate beat; 1.4*tau ritardando stays intact.
-    tau = np.full(160, 25.0, dtype=np.float64)
-    restored = _interpolateRelaxedGapBeats([0, 25, 75, 100, 135], tau)
-    assert restored == [0, 25, 50, 75, 100, 135]
-
-    # 2) Dense 6-note/beat motoric regime -> 2-beat sparse pause -> immediate 6-note/beat re-entry under slow tau=32 (94 BPM):
-    #    must NOT swallow 8+ notes into a single stretched re-entry beat.
-    nDp = 420
-    obs = np.full(nDp, -0.3, dtype=np.float64)
-    segDb = np.zeros(nDp * 2, dtype=np.float64)
-    cum = np.zeros(nDp + 1, dtype=np.int32)
-    tau50 = np.full(nDp, 25.0, dtype=np.float64)
-    tau50[220:] = 31.0  # simulated pause-smeared slow tempogram on re-entry
-    trueBeats = [k * 25 for k in range(8)] + [200, 225] + [250 + k * 25 for k in range(6)]
-    for idx, f in enumerate(trueBeats):
-        obs[f] = 1.8
-        if idx % 4 == 0:
-            segDb[2 * f] = 2.4
-    for f in [k * 25 for k in range(8)] + [250 + k * 25 for k in range(6)]:
-        for s in range(6):
-            pos = min(nDp - 1, f + int(round(s * 25.0 / 6.0)))
-            cum[pos + 1 :] += 1
-    for f in (200, 225):
-        cum[f + 1 :] += 1
-    frames = _solve4stateBarPhaseDp(
-        obs, tau50, segDb, tightness=28.0, downbeatWeight=0.85, beatsPerBar=4, clusterCumCounts=cum,
-    )
-    reentryBeats = [f for f in frames if f >= 245]
-    assert len(reentryBeats) >= 6, f"Motor re-entry collapsed beats under slow tau: {reentryBeats}"

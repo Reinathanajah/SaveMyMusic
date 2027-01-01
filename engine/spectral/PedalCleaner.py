@@ -122,13 +122,13 @@ def _applyHalfPedalDuty(
     hallRt60Sec: float = 0.0,
     hasHarmonicChange: bool = True,
 ) -> float:
-    """Half-pedal clarity duty-cycle gated on reverberant halls (`RT60 >= 1.0s`) and harmonic change."""
+    """Half-pedal tail clearance in reverberant halls (`RT60 >= 1.0s`) only when genuine bass harmony changes."""
     if uniquePcs <= 4 or hallRt60Sec < 1.0 or not hasHarmonicChange:
         return segEnd
-    if clusterRate >= 10.0 and (segEnd - a) > 0.55:
-        return a + max(0.28, min(0.68, (segEnd - a) * 0.62))
+    if clusterRate >= 10.0 and (segEnd - a) > 0.75:
+        return a + max(0.45, (segEnd - a) * 0.78)
     if clusterRate >= 6.0 and (segEnd - a) > 1.20:
-        return a + max(0.45, (segEnd - a) * 0.76)
+        return a + max(0.55, (segEnd - a) * 0.84)
     return segEnd
 
 
@@ -166,8 +166,10 @@ def _splitSustainSpan(
         if _isRapidStepwiseRun(allPitches, idxLo, idxHi, noteRate, instIds=allInsts, spanSec=spanSec):
             continue
         clusterRate = _countUniqueOnsetClusters(allOnsets, idxLo, idxHi) / spanSec
-        uniquePcs = len({int(p) % 12 for p in allPitches[idxLo:idxHi]}) if idxHi > idxLo else 0
-        hasHarm = bool(cuts) or uniquePcs > 4
+        segPitches = allPitches[idxLo:idxHi]
+        uniquePcs = len({int(p) % 12 for p in segPitches}) if idxHi > idxLo else 0
+        bassPcs = {int(p) % 12 for p in segPitches if int(p) <= 54}
+        hasHarm = len(bassPcs) > 3
         segEnd = min(durMax, _applyHalfPedalDuty(a, segEnd, clusterRate, uniquePcs=uniquePcs, hallRt60Sec=hallRt60Sec, hasHarmonicChange=hasHarm))
         startR = round(a, 4)
         endR = round(segEnd, 4)

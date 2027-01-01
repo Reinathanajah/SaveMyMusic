@@ -387,3 +387,24 @@ def test_piano_midbar_clef_returns_to_bass_on_beat4_severe_plunge() -> None:
     ]
     mid = planMidMeasureClefs(evtsB11, ("F", "4"), measureDivs=96, divisions=24, nextBarClef=("F", "4"), allowTenor=False)
     assert mid == {24: ("G", "2"), 72: ("F", "4")}, f"Piano LH trapped below Treble on Beat 4: {mid}"
+
+
+def test_shared_identical_tuplet_beat_hides_duplicate_staff2_numeral_while_mismatched_keeps_both() -> None:
+    """Synchronized RH+LH 6:4 tuplets hide Staff 2's redundant '6' (no stacked 6 6); mismatched 6:4 vs 3:2 keeps both."""
+    from engine.export.EngravingLayoutPass import planSharedTupletBeats, resolveTokenTupletStyle
+
+    # Beat 0: both RH & LH 6:4 (step 4). Beat 1: RH 6:4 (step 4) vs LH 3:2 (step 8).
+    buckets = {
+        ("piano_rh", 1, 0): [(0, 4, 72), (4, 8, 74), (24, 28, 76), (28, 32, 77)],
+        ("piano_lh", 1, 0): [(0, 4, 48), (4, 8, 50), (24, 32, 48), (32, 40, 50)],
+    }
+    shared = planSharedTupletBeats(buckets, totalMeasures=1, divisions=24)
+    assert shared == {0: {0}}, f"Expected only identical-ratio Beat 0 shared, got {shared}"
+
+    pRh, sRh = resolveTokenTupletStyle(1, 24, shared[0], [(1, 1), 0], False, True, "start", 0, [(1, "begin")], 6, 4)
+    pLh, sLh = resolveTokenTupletStyle(2, 24, shared[0], [(1, 1), 0], False, True, "start", 0, [(1, "begin")], 6, 4)
+    assert pRh == "above" and sRh is None
+    assert pLh == "below" and sLh == "none"
+
+    _, sLhMismatch = resolveTokenTupletStyle(2, 24, shared[0], [(1, 1), 0], False, True, "start", 24, [(1, "begin")], 3, 2)
+    assert sLhMismatch is None

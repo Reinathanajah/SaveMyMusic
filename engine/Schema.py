@@ -481,8 +481,6 @@ class CandidateNoteGraph(CamelModel):
     barLocalKeys: dict[int, tuple[int, str]] = Field(default_factory=dict)
     featureRoutingPlan: dict[str, Any] | None = None
     ornaments: list[OrnamentEvent] = Field(default_factory=list)
-    styleSpellingTpcBiasByBar: dict[int, dict[int, float]] = Field(default_factory=dict)
-    styleMeterLogPriors: dict[str, float] = Field(default_factory=dict)
 
     @field_validator("hallProfile", "featureRoutingPlan")
     @classmethod

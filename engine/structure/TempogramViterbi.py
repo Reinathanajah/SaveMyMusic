@@ -213,6 +213,61 @@ def _viterbiTempoPath(scoreMat: np.ndarray, bpms: np.ndarray, logBpms: np.ndarra
     return np.nan_to_num(bpmSteps, nan=float(np.median(bpms)))
 
 
+def _buildMotoricStepPriors(
+    clusters: list[tuple[float, list[NoteEvent]]],
+    regimeStartSec: float,
+    regimeEndSec: float,
+    nSteps: int,
+    hopTg: int,
+    winTg: int,
+    fpsInt: int,
+    bpms: np.ndarray,
+    logBpms: np.ndarray,
+    priorCenterBpm: float,
+    basePrior: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Anchor fast motoric tempogram steps to local note-stream IOI ratio so 3:4 bass subharmonics cannot drag tempo."""
+    stepPriors = np.repeat(basePrior[None, :], nSteps, axis=0)
+    stepConf = np.ones(nSteps, dtype=np.float64)
+    hasMotorAnchor = np.zeros(nSteps, dtype=bool)
+    segOnsets = np.sort(
+        np.array([c[0] for c in clusters if regimeStartSec <= c[0] < regimeEndSec and c[1]], dtype=np.float64)
+    )
+    if segOnsets.size < 24:
+        return stepPriors, stepConf, hasMotorAnchor
+    allIois = np.diff(segOnsets)
+    validIois = allIois[(allIois >= 0.035) & (allIois <= 0.35)]
+    if validIois.size < 24:
+        return stepPriors, stepConf, hasMotorAnchor
+    medRegIoi = float(np.median(validIois))
+    if medRegIoi > 0.20:
+        return stepPriors, stepConf, hasMotorAnchor
+    halfWinSec = 0.5 * (float(winTg) / float(fpsInt))
+    stepCenters = regimeStartSec + (np.arange(nSteps, dtype=np.float64) * float(hopTg)) / float(fpsInt)
+    loIdxs = np.searchsorted(segOnsets, stepCenters - halfWinSec, side="left")
+    hiIdxs = np.searchsorted(segOnsets, stepCenters + halfWinSec, side="right")
+    medWinCnt = float(np.median((hiIdxs - loIdxs).astype(np.float64)))
+    for sIdx in range(nSteps):
+        locOn = segOnsets[loIdxs[sIdx] : hiIdxs[sIdx]]
+        if medWinCnt >= 10.0 and locOn.size < 0.65 * medWinCnt:
+            stepConf[sIdx] = max(0.25, float(locOn.size) / (0.65 * medWinCnt))
+        if locOn.size < 13:
+            continue
+        locIois = np.diff(locOn)
+        locValid = locIois[(locIois >= 0.035) & (locIois <= 0.35)]
+        if locValid.size < 12:
+            continue
+        locMed = float(np.median(locValid))
+        if not (0.75 * medRegIoi <= locMed <= 1.25 * medRegIoi):
+            continue
+        ioiBpm = float(np.clip(priorCenterBpm * (medRegIoi / locMed), priorCenterBpm * 0.78, priorCenterBpm * 1.28))
+        dLoc = np.abs(logBpms - math.log2(ioiBpm))
+        distLoc = np.where((bpms >= 0.88 * ioiBpm) & (bpms <= 1.14 * ioiBpm), 0.35 * dLoc, 3.40 * dLoc)
+        stepPriors[sIdx] = np.exp(-0.5 * (distLoc / 0.18) ** 2)
+        hasMotorAnchor[sIdx] = True
+    return stepPriors, stepConf, hasMotorAnchor
+
+
 def _estimateRegimeTempoCurve(
     envMain: np.ndarray,
     envBass: np.ndarray,
@@ -288,29 +343,25 @@ def _estimateRegimeTempoCurve(
     d = np.abs(logBpms - math.log2(priorCenterBpm))
     dist = np.where((bpms >= loRub) & (bpms <= hiRub), 0.28 * d, np.where(bpms > hiRub, 3.20 * d, 2.60 * d))
     priorLogS = np.exp(-0.5 * (dist / priorSigmaOct) ** 2)
-    winDensConf = np.ones(nSteps, dtype=np.float64)
     if rateHz >= 4.5 and clusters:
-        segOnsets = np.sort(
-            np.array([c[0] for c in clusters if regimeStartSec <= c[0] < regimeEndSec and c[1]], dtype=np.float64)
+        stepPriors, stepConf, hasMotorAnchor = _buildMotoricStepPriors(
+            clusters, regimeStartSec, regimeEndSec, nSteps, hopTg, winTg, fpsInt, bpms, logBpms, priorCenterBpm, priorLogS
         )
-        if segOnsets.size >= 16:
-            halfWinSec = 0.5 * (float(winTg) / float(fpsInt))
-            stepCenters = regimeStartSec + (np.arange(nSteps, dtype=np.float64) * float(hopTg)) / float(fpsInt)
-            loCounts = np.searchsorted(segOnsets, stepCenters - halfWinSec, side="left")
-            hiCounts = np.searchsorted(segOnsets, stepCenters + halfWinSec, side="right")
-            winCounts = (hiCounts - loCounts).astype(np.float64)
-            medCnt = float(np.median(winCounts))
-            if medCnt >= 8.0:
-                winDensConf = np.clip(winCounts / (0.45 * medCnt), 0.0, 1.0)
+    else:
+        stepPriors = np.repeat(priorLogS[None, :], nSteps, axis=0)
+        stepConf = np.ones(nSteps, dtype=np.float64)
+        hasMotorAnchor = np.zeros(nSteps, dtype=bool)
     scoreMat = np.zeros((nSteps, len(bpms)), dtype=np.float64)
     for sIdx in range(nSteps):
-        row = rawMat[sIdx] * (0.40 + 0.60 * priorLogS)
+        locPrior = stepPriors[sIdx]
+        priorFloor = 0.12 if hasMotorAnchor[sIdx] else 0.40
+        row = rawMat[sIdx] * (priorFloor + (1.0 - priorFloor) * locPrior)
         rMax = float(np.max(row))
         if rMax <= 1e-9:
-            scoreMat[sIdx] = 0.55 * priorLogS
+            scoreMat[sIdx] = 0.55 * locPrior
         else:
-            conf = min(1.0, float(np.max(rawMat[sIdx])) / 0.45) * float(winDensConf[sIdx])
-            scoreMat[sIdx] = (row / rMax) * conf + (1.0 - conf) * 0.55 * priorLogS
+            conf = min(1.0, float(np.max(rawMat[sIdx])) / 0.45) * float(stepConf[sIdx])
+            scoreMat[sIdx] = (row / rMax) * conf + (1.0 - conf) * 0.55 * locPrior
 
     bpmSteps = _viterbiTempoPath(scoreMat, bpms, logBpms)
     return np.interp(np.arange(nSeg, dtype=np.float64), np.arange(nSteps, dtype=np.float64) * hopTg, bpmSteps)

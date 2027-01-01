@@ -127,12 +127,19 @@ def computePrintedKeyChanges(
     return printed
 
 
-def _barTupletBeatSet(evts: list[_MeasureEvent], divisions: int) -> set[int]:
-    return {
-        int(e[0]) // max(1, divisions)
-        for e in evts
-        if (int(e[0]) % 3 != 0) or (int(e[1]) % 3 != 0) or ((int(e[1]) - int(e[0])) % 3 != 0)
-    }
+def _barTupletBeatFamily(evts: list[_MeasureEvent], divisions: int) -> dict[int, int]:
+    """Map beat index -> tuplet subdivision unit (4 for sextuplet 6:4, 8 for triplet 3:2)."""
+    fam: dict[int, int] = {}
+    divSafe = max(1, divisions)
+    for e in evts:
+        s0 = int(e[0])
+        e0 = int(e[1])
+        d0 = e0 - s0
+        if (s0 % 3 != 0) or (e0 % 3 != 0) or (d0 % 3 != 0):
+            bIdx = s0 // divSafe
+            unit = 4 if ((s0 % 8 == 4) or (d0 % 8 == 4)) else 8
+            fam[bIdx] = 4 if (fam.get(bIdx) == 4 or unit == 4) else 8
+    return fam
 
 
 def planSharedTupletBeats(
@@ -143,7 +150,9 @@ def planSharedTupletBeats(
         rhEvts = [e for v in (1, 2, 3, 4) for e in buckets.get(("piano_rh", v, mIdx), ())]
         lhEvts = [e for v in (1, 2, 3, 4) for e in buckets.get(("piano_lh", v, mIdx), ())]
         if rhEvts and lhEvts:
-            both = _barTupletBeatSet(rhEvts, divisions) & _barTupletBeatSet(lhEvts, divisions)
+            rhFam = _barTupletBeatFamily(rhEvts, divisions)
+            lhFam = _barTupletBeatFamily(lhEvts, divisions)
+            both = {b for b, u in rhFam.items() if lhFam.get(b) == u}
             if both:
                 shared[mIdx] = both
     return shared
@@ -169,7 +178,7 @@ def resolveTokenTupletStyle(
         return None, None
     isShared = staffNum in (1, 2) and (tokPosDiv // max(1, divisions)) in sharedTupletBeats
     placement = ("above" if staffNum == 1 else "below") if isShared else None
-    showNumber: str | None = None
+    showNumber: str | None = "none" if (isShared and staffNum == 2 and bool(tokBeams)) else None
     if simileState is not None:
         isBeamed = bool(tokBeams)
         ratio = (int(tAct), int(tNor))

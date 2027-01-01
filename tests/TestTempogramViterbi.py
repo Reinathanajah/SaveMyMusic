@@ -153,3 +153,57 @@ def test_subharmonic_half_high_bpm_and_three_quarter_damping() -> None:
     idx180 = int(np.argmin(np.abs(bpms - 180.0)))
     idx90 = int(np.argmin(np.abs(bpms - 90.0)))
     assert s180[idx90] < 0.60 * s180[idx180]
+
+
+def test_motoric_ioi_anchor_blocks_three_quarter_subharmonic_collapse_while_tracking_true_rit() -> None:
+    """Active 126 BPM sextuplet motor must resist a 94.5 BPM (3:4) bass loop, yet track genuine ritardando IOIs."""
+    fps = 100
+    dur = 28.0
+    beat126 = 60.0 / 126.0
+    sub126 = beat126 / 6.0
+    notes: list[NoteEvent] = []
+    t = 0.0
+    k = 0
+    while t < dur - 0.05:
+        notes.append(
+            NoteEvent(instrumentId="piano_rh", midiPitch=69 + (k % 7), onsetSec=round(t, 4), offsetSec=round(t + 0.06, 4), velocity=86)
+        )
+        # Normal 126 BPM bass in [0..10s] and [20..28s], but deceptive 3:4 (94.5 BPM) bass pulse in [10..20s]
+        if (t < 10.0 or t >= 20.0) and (k % 6 == 0):
+            notes.append(
+                NoteEvent(instrumentId="piano_lh", midiPitch=45, onsetSec=round(t, 4), offsetSec=round(t + 0.30, 4), velocity=96)
+            )
+        elif (10.0 <= t < 20.0) and (k % 8 == 0):
+            notes.append(
+                NoteEvent(instrumentId="piano_lh", midiPitch=45, onsetSec=round(t, 4), offsetSec=round(t + 0.35, 4), velocity=105)
+            )
+        t += sub126
+        k += 1
+    envMain, envBass, _, _, clusters = _buildHybridEnvelopes(
+        np.zeros(int(dur * SR), dtype=np.float32), SR, notes=notes, fps=fps
+    )
+    curve = _estimateRegimeTempoCurve(envMain, envBass, 0.0, dur, len(clusters) / dur, clusters, fps=fps)
+    midCurve = curve[int(12.0 * fps) : int(18.0 * fps)]
+    assert float(np.min(midCurve)) >= 112.0, f"Motoric 126 BPM stream collapsed to 3:4 bass subharmonic: min={float(np.min(midCurve)):.1f}"
+
+    # Genuine ritardando: both bass AND sextuplet IOIs slow from 126 BPM to 105 BPM
+    ritNotes: list[NoteEvent] = []
+    tR = 0.0
+    kR = 0
+    while tR < 24.0:
+        bpmNow = 126.0 if tR < 12.0 else 105.0
+        subNow = (60.0 / bpmNow) / 6.0
+        ritNotes.append(
+            NoteEvent(instrumentId="piano_rh", midiPitch=69 + (kR % 6), onsetSec=round(tR, 4), offsetSec=round(tR + 0.06, 4), velocity=85)
+        )
+        if kR % 6 == 0:
+            ritNotes.append(
+                NoteEvent(instrumentId="piano_lh", midiPitch=45, onsetSec=round(tR, 4), offsetSec=round(tR + 0.30, 4), velocity=95)
+            )
+        tR += subNow
+        kR += 1
+    envMainR, envBassR, _, _, clR = _buildHybridEnvelopes(
+        np.zeros(int(24.5 * SR), dtype=np.float32), SR, notes=ritNotes, fps=fps
+    )
+    curveR = _estimateRegimeTempoCurve(envMainR, envBassR, 0.0, 24.0, len(clR) / 24.0, clR, fps=fps)
+    assert float(np.median(curveR[int(16.0 * fps) : int(22.0 * fps)])) <= 112.0

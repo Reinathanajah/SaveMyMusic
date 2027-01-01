@@ -201,3 +201,21 @@ def test_ghp23_rt60_full_144ms_overhang_at_18s_and_bass_cut_vel32_floor() -> Non
     ]
     assert _harmonicBassCuts(ghostBass) == [], f"Ghost bass vel=25 triggered harmonic cuts: {_harmonicBassCuts(ghostBass)}"
 
+
+def test_static_bass_with_chromatic_rh_passages_not_amputated_in_reverberant_hall() -> None:
+    """Chromatic RH passing tones over static A-minor bass in RT60=1.6s hall must NOT amputate sustain to 0.68s."""
+    notes: list[NoteEvent] = [
+        NoteEvent(instrumentId="piano_lh", midiPitch=45, onsetSec=0.0, offsetSec=0.25, velocity=92),
+        NoteEvent(instrumentId="piano_lh", midiPitch=52, onsetSec=1.2, offsetSec=1.40, velocity=88),
+    ]
+    chromRh = [77, 72, 76, 69, 75, 72, 74, 69, 73, 69, 72, 64, 71, 64, 70, 60, 69, 64, 68, 60, 67, 60, 66, 69]
+    for idx, p in enumerate(chromRh):
+        t = round(idx * 0.08, 4)
+        notes.append(NoteEvent(instrumentId="piano_rh", midiPitch=p, onsetSec=t, offsetSec=round(t + 0.07, 4), velocity=86))
+    ped = [PedalEvent(ccNumber=64, pedalType="sustain", startSec=0.0, endSec=2.2, confidence=0.95)]
+    cleaned = _demudPedalsHarmonicHalfpedal(
+        ped, notes, np.zeros(44100 * 3, dtype=np.float32), 44100, durationSec=2.5, hallRt60Sec=1.6,
+    )
+    totalDur = sum(p.endSec - p.startSec for p in cleaned)
+    assert totalDur >= 1.85, f"Static A-minor sustain amputated by RH chromatic tones: totalDur={totalDur:.2f}s ({cleaned})"
+

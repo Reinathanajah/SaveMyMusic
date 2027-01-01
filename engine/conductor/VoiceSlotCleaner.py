@@ -454,6 +454,25 @@ def _snapNonBarlineEndDiv(
     return snappedE
 
 
+def _snapEndDivToFamily(
+    sDiv: int,
+    eDiv: int,
+    step: int,
+    mEndStart: int,
+    measureDivs: int,
+    beatGrids: list[GridName],
+    divGrid: MeasureDivGrid | None = None,
+) -> int:
+    """Snap non-barline endDiv using the chord's own subdivision step within its beat so 1/32 and 1/24 never shatter into 1-2 div micro-rests."""
+    if eDiv == mEndStart or _isBarlineDiv(eDiv, measureDivs, divGrid):
+        return eDiv
+    if eDiv > sDiv and ((eDiv - 1) // DIVISIONS_PER_QUARTER) == (sDiv // DIVISIONS_PER_QUARTER):
+        beatBase = (sDiv // DIVISIONS_PER_QUARTER) * DIVISIONS_PER_QUARTER
+        snappedRel = max(step, int(round((eDiv - beatBase) / float(step))) * step)
+        return beatBase + min(DIVISIONS_PER_QUARTER, snappedRel)
+    return _snapNonBarlineEndDiv(eDiv, mEndStart, measureDivs, beatGrids, divGrid=divGrid)
+
+
 def _bridgeDurationToNext(
     sDiv: int,
     eDiv: int,
@@ -469,7 +488,7 @@ def _bridgeDurationToNext(
 ) -> int:
     if nxtS is None:
         dur = _roundIsolatedDuration(eDiv - sDiv, step)
-        return _snapNonBarlineEndDiv(sDiv + dur, mEndStart, measureDivs, beatGrids, divGrid=divGrid)
+        return _snapEndDivToFamily(sDiv, sDiv + dur, step, mEndStart, measureDivs, beatGrids, divGrid=divGrid)
     gap = nxtS - eDiv
     spanToNext = nxtS - sDiv
     bridgeCrossesBarline = nxtS > mEndStart
@@ -491,7 +510,7 @@ def _bridgeDurationToNext(
     if canMicro or canAligned:
         return nxtS
     dur = _roundIsolatedDuration(eDiv - sDiv, step)
-    snappedE = _snapNonBarlineEndDiv(min(nxtS, sDiv + dur), mEndStart, measureDivs, beatGrids, divGrid=divGrid)
+    snappedE = _snapEndDivToFamily(sDiv, min(nxtS, sDiv + dur), step, mEndStart, measureDivs, beatGrids, divGrid=divGrid)
     if 0 < (nxtS - snappedE) <= 4 and (not bridgeCrossesBarline or rawCrossesBarline):
         snappedE = nxtS
     return snappedE
@@ -588,8 +607,10 @@ def _snapAndBoundEndDiv(
     measureDivs: int = 96,
     divGrid: MeasureDivGrid | None = None,
 ) -> int:
-    eDiv = _snapNonBarlineEndDiv(eDiv, mEndStart, measureDivs, beatGrids, divGrid=divGrid)
-    eDiv = _snapTrailingTupletEnd(sDiv, eDiv, origNxtS, mEndStart, maxTotalDivs)
+    if origNxtS is None or eDiv != origNxtS:
+        eDiv = _snapEndDivToFamily(sDiv, eDiv, step, mEndStart, measureDivs, beatGrids, divGrid=divGrid)
+        if step in (4, 8):
+            eDiv = _snapTrailingTupletEnd(sDiv, eDiv, origNxtS, mEndStart, maxTotalDivs)
     if not rawCrossesBarline and eDiv > mEndStart:
         eDiv = mEndStart
     return _clampSlotEndBound(sDiv, eDiv, step, origNxtS, maxTotalDivs)

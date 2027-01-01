@@ -673,16 +673,6 @@ def _collectMeasureOnsetDivs(
     return {e[0] for iid in instIds for v in (1, 2, 3, 4) for e in buckets.get((iid, v, mIdx), ())}
 
 
-def _transposeStyleTpcBias(
-    bias: dict[int, float] | None,
-    transposeSemitones: int,
-) -> dict[int, float] | None:
-    if not bias or transposeSemitones == 0:
-        return bias
-    shift = _writtenKeyFifths(0, transposeSemitones)
-    return {int(tpc) + shift: float(val) for tpc, val in bias.items()}
-
-
 def _emitSecondaryVoices(
     mEl: ET.Element,
     instId: str,
@@ -699,7 +689,6 @@ def _emitSecondaryVoices(
     sharedTupletBeats: set[int] | None = None,
     multiVoiceOverlaps: list[tuple[int, int]] | None = None,
     isUnpitched: bool = False,
-    styleTpcBias: dict[int, float] | None = None,
 ) -> None:
     curBarDivs = smaps.divGrid.measureDivsList[mIdx]
     curTsNum, curTsDen = smaps.divGrid.measureTimeSigs[mIdx]
@@ -735,7 +724,6 @@ def _emitSecondaryVoices(
             hideFillerRests=True,
             multiVoiceOverlaps=multiVoiceOverlaps,
             isUnpitched=isUnpitched,
-            styleTpcBias=styleTpcBias,
         )
 
 
@@ -920,7 +908,6 @@ def _emitGrandStaffCadenzaVoices(
     curBarDivs = smaps.divGrid.measureDivsList[mIdx]
     curTsNum, curTsDen = smaps.divGrid.measureTimeSigs[mIdx]
     cadDivs = smaps.divisions * divScale
-    barStyleBias = graph.styleSpellingTpcBiasByBar.get(mIdx + 1)
     if rhCad is not None:
         nxtRh = emitCadenzaMeasureVoice(
             mEl,
@@ -963,7 +950,6 @@ def _emitGrandStaffCadenzaVoices(
             lastSoundTempo=lastSoundTempo,
             octaveEvents=_scaleDirMapForCadenza(smaps.octaveMap.get(("piano_rh", mIdx)), divScale),
             openOctaveByStaff=openOctaveByStaff,
-            styleTpcBias=barStyleBias,
         )
     _appendBackup(mEl, curBarDivs * divScale)
     if lhCad is not None:
@@ -1006,7 +992,6 @@ def _emitGrandStaffCadenzaVoices(
             octaveEvents=_scaleDirMapForCadenza(smaps.octaveMap.get(("piano_lh", mIdx)), divScale),
             unaCordaEvents=_scaleDirMapForCadenza(smaps.unaCordaMapByMeasure.get(mIdx), divScale),
             openOctaveByStaff=openOctaveByStaff,
-            styleTpcBias=barStyleBias,
         )
     return rhClef, lhClef
 
@@ -1062,7 +1047,6 @@ def _emitGrandStaffMeasureVoices(
     lhHidDyn = None if rhHasAny else mHidDyn
     rhLpd = lastPlaybackDyn if rhHasAny else None
     lhLpd = None if rhHasAny else lastPlaybackDyn
-    barStyleBias = graph.styleSpellingTpcBiasByBar.get(mIdx + 1)
     _emitVoiceMeasure(
         mEl,
         rhV1,
@@ -1102,7 +1086,6 @@ def _emitGrandStaffMeasureVoices(
         multiVoiceOverlaps=rhMvOverlaps,
         secActiveSpans=rhSecSpans,
         measureOnsetDivs=allOnsetDivs,
-        styleTpcBias=barStyleBias,
     )
     _emitSecondaryVoices(
         mEl,
@@ -1118,7 +1101,6 @@ def _emitGrandStaffMeasureVoices(
         scoreKeyFifths=scoreKeyFifths,
         sharedTupletBeats=sharedTupletBeats,
         multiVoiceOverlaps=rhMvOverlaps,
-        styleTpcBias=barStyleBias,
     )
     _appendBackup(mEl, curBarDivs)
     _emitVoiceMeasure(
@@ -1157,7 +1139,6 @@ def _emitGrandStaffMeasureVoices(
         wedgeStaffNum=2,
         multiVoiceOverlaps=lhMvOverlaps,
         secActiveSpans=lhSecSpans,
-        styleTpcBias=barStyleBias,
     )
     _emitSecondaryVoices(
         mEl,
@@ -1173,7 +1154,6 @@ def _emitGrandStaffMeasureVoices(
         scoreKeyFifths=scoreKeyFifths,
         sharedTupletBeats=sharedTupletBeats,
         multiVoiceOverlaps=lhMvOverlaps,
-        styleTpcBias=barStyleBias,
     )
     endRh = rhMidClefs[max(rhMidClefs)] if rhMidClefs else rhClef
     endLh = lhMidClefs[max(lhMidClefs)] if lhMidClefs else lhClef
@@ -1382,11 +1362,6 @@ def _writeSingleEnsemblePart(
         partSecSpans = computeSecondaryActiveDivs(partSec, curBarDivs)
         hasFermP = any(fm.markerType == "fermata" for fm in mForms)
         partOnsetDivs = _collectMeasureOnsetDivs(smaps.buckets, (inst.id,), mIdx) if (hasFermP and pIdx == 0) else None
-        partStyleBias = (
-            None
-            if isUnpitchedPart
-            else _transposeStyleTpcBias(graph.styleSpellingTpcBiasByBar.get(mIdx + 1), tSemi)
-        )
         _emitVoiceMeasure(
             mEl,
             v1Evts,
@@ -1426,7 +1401,6 @@ def _writeSingleEnsemblePart(
             secActiveSpans=partSecSpans,
             measureOnsetDivs=partOnsetDivs,
             isUnpitched=isUnpitchedPart,
-            styleTpcBias=partStyleBias,
         )
         if partMidClefs:
             curPartClef = partMidClefs[max(partMidClefs)]
@@ -1445,7 +1419,6 @@ def _writeSingleEnsemblePart(
             scoreKeyFifths=curPrintedFifths,
             multiVoiceOverlaps=partMvOverlaps,
             isUnpitched=isUnpitchedPart,
-            styleTpcBias=partStyleBias,
         )
         _appendBarlineElements(mEl, mForms, location="right")
     reconcilePartSlurs(partEl)

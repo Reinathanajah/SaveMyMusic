@@ -469,7 +469,6 @@ def _emitVoiceMeasure(
     measureOnsetDivs: set[int] | None = None,
     secActiveSpans: list[tuple[int, int]] | None = None,
     isUnpitched: bool = False,
-    styleTpcBias: dict[int, float] | None = None,
 ) -> None:
     if isinstance(measureDivs, bool) or int(measureDivs) <= 0 or isinstance(divisions, bool) or int(divisions) <= 0:
         raise ValueError(f"measureDivs/divisions must be positive, got {measureDivs!r}/{divisions!r}")
@@ -496,11 +495,7 @@ def _emitVoiceMeasure(
         _emitEmptyVoiceMeasure(ctx)
         return
     emittedTokens, plan = _buildVoicePlan(ctx, events)
-    ctx.spelledByTok = (
-        {}
-        if ctx.isUnpitched
-        else spellMeasurePlan(plan, keyFifths=ctx.keyFifths, keyMode=ctx.keyMode, styleTpcBias=styleTpcBias)
-    )
+    ctx.spelledByTok = {} if ctx.isUnpitched else spellMeasurePlan(plan, keyFifths=ctx.keyFifths, keyMode=ctx.keyMode)
     beamMap = computeMeasureBeams(emittedTokens, timeSigNum=timeSigNum, timeSigDen=timeSigDen, divisions=divisions)
     tupletMarks, tupletNormTypes, tupletRatios = _computeTupletMarks(plan, timeSigNum=timeSigNum, timeSigDen=timeSigDen, divisions=divisions)
     lastNoteTokIdx = -1

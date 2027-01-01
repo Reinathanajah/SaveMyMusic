@@ -341,3 +341,32 @@ def test_boundary_phase_slip_repair_fixes_compensating_stretch_without_touching_
     snap = list(rit)
     _alignRegimeBoundaryBeats(rit, newT0=8.35, envBeat=env, fps=fps, beatsPerBar=3, prevBoundaryIdx=0)
     assert rit == snap
+
+
+def test_short_opening_regime_infers_meter_from_main_regime_not_15_beat_3_4_trap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 15-beat Lento intro + fermata before a 4/4 Allegro must align to 16 beats (4/4), not false 3/4 (15%3==0)."""
+    import engine.structure.BeatTracker as btMod
+
+    lento15 = [round(1.0 + k * 1.0, 4) for k in range(15)]  # 1.0..15.0 (15 beats, 3.7s fermata before 18.7)
+    allegro32 = [round(18.7 + k * 0.48, 4) for k in range(32)]
+
+    monkeypatch.setattr(btMod, "_detectMacroRegimes", lambda dur, cl, aEnv, fps=100: [(0.0, 18.7, 1.2), (18.7, 35.0, 8.0)])
+    seq = iter([list(lento15), list(allegro32)])
+    monkeypatch.setattr(btMod, "_trackSingleRegimeBeats", lambda *a, **kw: next(seq))
+
+    def _meterStub(bts, envBass, audio, sr, rbs, fps=100):
+        # Simulate the real trap: isolated 15-beat prefix guesses 3/4, whereas 32-beat Allegro & full piece are 4/4
+        if len(bts) == 15:
+            return 3, 4, [0, 3, 6, 9, 12], []
+        return 4, 4, list(range(0, len(bts), 4)), []
+
+    monkeypatch.setattr(btMod, "alignMeterPerRegimeAndDownbeats", _meterStub)
+    notes = [
+        NoteEvent(instrumentId="piano_rh", midiPitch=64, onsetSec=t, offsetSec=t + 0.35, velocity=80)
+        for t in (lento15 + allegro32)
+    ]
+    res = trackDynamicBeatsAndTempo(np.zeros(36 * SR, dtype=np.float32), sampleRate=SR, notes=notes)
+    allegroIdx = next(i for i, t in enumerate(res.beatTimesSec) if abs(t - 18.7) <= 0.05)
+    assert allegroIdx % 4 == 0, f"Allegro shifted off barline (idx={allegroIdx}, mod4={allegroIdx % 4}): {res.beatTimesSec[:20]}"

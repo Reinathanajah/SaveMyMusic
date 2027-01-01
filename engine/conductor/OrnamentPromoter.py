@@ -858,7 +858,6 @@ def _detectCadenzaBars(
     bounds: list[tuple[int, float, float]],
     physicsByInst: dict[str, ArchetypePhysicsProfile] | None = None,
     ornamentPriorPath: Path | None = DEFAULT_ORNAMENT_PRIOR_MODEL_PATH,
-    styleCadenzaBarBiases: dict[int, float] | None = None,
 ) -> tuple[list[OrnamentEvent], set[int]]:
     beatsPerBar = float(graph.timeSigNum) * (4.0 / float(max(1, graph.timeSigDen)))
     capClusters = int(round(beatsPerBar * 6.0)) + 1
@@ -873,10 +872,6 @@ def _detectCadenzaBars(
         return [], set()
     fallbackSpb = 60.0 / max(20.0, float(graph.tempoBpm))
     neuralBiases = _barNeuralCadenzaBiases(graph, byStaff, bounds, fallbackSpb, ornamentPriorPath)
-    if styleCadenzaBarBiases:
-        for bNum, sBias in styleCadenzaBarBiases.items():
-            for instId in byStaff:
-                neuralBiases[(instId, int(bNum))] = neuralBiases.get((instId, int(bNum)), 0.0) + float(sBias)
     rawHits, barStats = _scanCadenzaCandidates(graph.notes, byStaff, bounds, beatsPerBar, capClusters, companionMin)
     keptHits, keptBars = _filterYoungGenPersistence(list(byStaff.keys()), rawHits)
     for bNum in sorted(keptBars):
@@ -1344,7 +1339,6 @@ def promoteHigherOrderOrnaments(
     barBounds: list[tuple[int, float, float]] | None = None,
     ornamentPriorPath: Path | None = DEFAULT_ORNAMENT_PRIOR_MODEL_PATH,
     preset: InstrumentationPreset | None = None,
-    styleCadenzaBarBiases: dict[int, float] | None = None,
 ) -> tuple[CandidateNoteGraph, list[OrnamentEvent]]:
     """Higher-Order Ornament Promoter (`localSpb`-scaled arpeggiate, grace, cadenza; 0 onsetSec mutation)."""
     if not graph.notes:
@@ -1357,7 +1351,6 @@ def promoteHigherOrderOrnaments(
         bounds,
         physicsByInst=physicsByInst,
         ornamentPriorPath=ornamentPriorPath,
-        styleCadenzaBarBiases=styleCadenzaBarBiases,
     )
     fallbackSpb = 60.0 / max(20.0, float(graph.tempoBpm))
     byStaffArp: dict[str, list[int]] = {}

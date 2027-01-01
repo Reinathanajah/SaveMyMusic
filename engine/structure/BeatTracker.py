@@ -609,7 +609,6 @@ def trackDynamicBeatsAndTempo(
     bpmMin: float = 36.0,
     bpmMax: float = 252.0,
     trimTailGlitches: bool = True,
-    styleMeterLogPriors: dict[tuple[int, int], float] | None = None,
 ) -> DynamicBeatResult:
     """Hybrid Symbolic + Acoustic Dynamic Beat, Downbeat & Multi-Tempo Tracker."""
     if isinstance(sampleRate, bool) or not isinstance(sampleRate, (int, np.integer)) or int(sampleRate) <= 0:
@@ -659,7 +658,15 @@ def trackDynamicBeatsAndTempo(
         if rIdx > 0 and allBeats:
             prevBIdx = regimeBoundaryBeats[-1] if regimeBoundaryBeats else 0
             preStep = 4
-            if len(allBeats) - prevBIdx >= 8:
+            prevLen = len(allBeats) - prevBIdx
+            if prevLen >= 24:
+                preTsNum, _, preDbs, _ = alignMeterPerRegimeAndDownbeats(allBeats[prevBIdx:], envBass, mono, sr, [], fps=fps)
+                preStep = _resolveDownbeatStepPeriod(preTsNum, preDbs)
+            elif len(rBeats) >= 16:
+                # Short opening/transition regime (<24 beats): infer meter from main regime so e.g. 15 beats != false 3/4.
+                nxtTsNum, _, nxtDbs, _ = alignMeterPerRegimeAndDownbeats(rBeats, envBass, mono, sr, [], fps=fps)
+                preStep = _resolveDownbeatStepPeriod(nxtTsNum, nxtDbs)
+            elif prevLen >= 8:
                 preTsNum, _, preDbs, _ = alignMeterPerRegimeAndDownbeats(allBeats[prevBIdx:], envBass, mono, sr, [], fps=fps)
                 preStep = _resolveDownbeatStepPeriod(preTsNum, preDbs)
             _alignRegimeBoundaryBeats(
@@ -684,14 +691,9 @@ def trackDynamicBeatsAndTempo(
         regimeBoundariesSec = [round(float(allBeats[rb]), 4) for rb in regimeBoundaryBeats if 0 < rb < len(allBeats)]
 
     _extendTailBeatsToMusicalEnd(allBeats, list(cleanNotes or []), durationSec)
-    if styleMeterLogPriors is not None:
-        tsNum, tsDen, downbeats, timeSigChanges = alignMeterPerRegimeAndDownbeats(
-            allBeats, envBass, mono, sr, regimeBoundaryBeats, fps=fps, styleMeterLogPriors=styleMeterLogPriors
-        )
-    else:
-        tsNum, tsDen, downbeats, timeSigChanges = alignMeterPerRegimeAndDownbeats(
-            allBeats, envBass, mono, sr, regimeBoundaryBeats, fps=fps
-        )
+    tsNum, tsDen, downbeats, timeSigChanges = alignMeterPerRegimeAndDownbeats(
+        allBeats, envBass, mono, sr, regimeBoundaryBeats, fps=fps
+    )
     stepPeriod = _resolveDownbeatStepPeriod(tsNum, downbeats)
     downbeats = detectAnacrusisPickupDownbeats(
         allBeats, downbeats, regimeBoundaryBeats, envDeepBass, envBass, envHarm, stepPeriod, fps=fps
