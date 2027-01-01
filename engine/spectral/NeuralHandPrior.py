@@ -200,8 +200,8 @@ def _computePhraseContextFeatures(
     csDur = np.concatenate(([0.0], np.cumsum(dur)))
     clampedIoi = np.minimum(2.0, dtPrev)
     csIoi = np.concatenate(([0.0], np.cumsum(clampedIoi)))
-    locDur = (csDur[rHi] - csDur[rLo]) / rCnt
-    locIoi = (csIoi[rHi] - csIoi[rLo]) / rCnt
+    locDur = np.maximum(0.0, (csDur[rHi] - csDur[rLo]) / rCnt)
+    locIoi = np.maximum(0.0, (csIoi[rHi] - csIoi[rLo]) / rCnt)
     return (
         np.clip((p - pMean) / 12.0, -3.0, 3.0).astype(np.float32),
         np.clip((p - pMean) / (pStd + 6.0), -3.0, 3.0).astype(np.float32),

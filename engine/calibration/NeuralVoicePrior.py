@@ -230,7 +230,9 @@ def extractVoiceNoteFeatures(
     return feats
 
 
-def loadNeuralVoicePrior(modelPath: Path | None = None) -> DilatedTcnVoiceWeights | None:
+def loadNeuralVoicePrior(
+    modelPath: Path | None = DEFAULT_VOICE_PRIOR_MODEL_PATH,
+) -> DilatedTcnVoiceWeights | None:
     """Load cached folded-BN Voice Allocation TCN `.npz` weights; None disables, missing path fails loud."""
     if modelPath is None:
         return None

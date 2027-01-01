@@ -19,6 +19,56 @@ from engine.structure.BarGridSSOT import MeasureDivGrid, divToMeasureAndRel
 CADENZA_DIV_SCALE: int = 20
 _MAX_CADENZA_DIV_SCALE: int = 4096
 _CADENZA_CHORD_GAP_SEC: float = 0.022
+_NOTE_ORNAMENT_XML_TAGS: dict[str, str] = {
+    "trill": "trill-mark",
+    "mordent": "mordent",
+    "inverted_mordent": "inverted-mordent",
+    "turn": "turn",
+    "inverted_turn": "inverted-turn",
+}
+
+
+def buildNoteOrnamentMaps(
+    graph: CandidateNoteGraph,
+    measureDivs: int,
+    totalMeasures: int,
+    divGrid: MeasureDivGrid | None = None,
+) -> dict[tuple[str, int, int], dict[tuple[int, int], str]]:
+    """Build per-`(instId, voice, mIdx)` map of `(relStart, midiPitch) -> noteOrnament`."""
+    out: dict[tuple[str, int, int], dict[tuple[int, int], str]] = {}
+    for sl in graph.quantizedSlots:
+        if sl.noteOrnament == "none":
+            continue
+        if divGrid is not None:
+            if sl.startDiv < 0 or sl.startDiv >= divGrid.totalDivs:
+                continue
+            mIdx, relStart = divToMeasureAndRel(sl.startDiv, divGrid)
+        else:
+            mIdx = sl.startDiv // measureDivs
+            relStart = sl.startDiv % measureDivs
+        if 0 <= mIdx < totalMeasures:
+            key = (sl.instrumentId, max(1, min(4, int(sl.voice))), mIdx)
+            out.setdefault(key, {})[(relStart, int(sl.midiPitch))] = sl.noteOrnament
+    return out
+
+
+def attachNoteOrnamentToLastNote(measureEl: ET.Element, ornType: str) -> None:
+    """Attach MusicXML 4.0 `<ornaments>` (`trill-mark`, `mordent`, `inverted-mordent`, `turn`, `tremolo`) to last note."""
+    if ornType == "none" or len(measureEl) == 0:
+        return
+    noteEl = measureEl[-1]
+    if noteEl.tag != "note" or noteEl.find("pitch") is None:
+        return
+    notations = noteEl.find("notations")
+    if notations is None:
+        notations = ET.SubElement(noteEl, "notations")
+    ornEl = notations.find("ornaments")
+    if ornEl is None:
+        ornEl = ET.SubElement(notations, "ornaments")
+    if ornType in _NOTE_ORNAMENT_XML_TAGS:
+        ET.SubElement(ornEl, _NOTE_ORNAMENT_XML_TAGS[ornType])
+    elif ornType == "tremolo_single":
+        ET.SubElement(ornEl, "tremolo", type="single").text = "3"
 
 
 def buildOrnamentEmitMaps(

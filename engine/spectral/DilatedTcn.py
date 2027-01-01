@@ -1,4 +1,4 @@
-"""Shared pure-NumPy zero-alloc folded-BN Dilated-TCN loader & forward engine for `E-H1..E-H5`."""
+"""Shared pure-NumPy zero-alloc folded-BN Dilated-TCN loader & forward engine for `E-H1..E-H9`."""
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -100,10 +100,13 @@ def readTcnArtifact(path: Path) -> tuple[dict[str, np.ndarray], dict[str, str]]:
                     arr = np.asarray(archive[k])
                     if k == "meta_dilations":
                         meta["dilations"] = ",".join(str(int(v)) for v in arr.reshape(-1))
-                    elif k == "meta_log_class_priors":
-                        meta["log_class_priors"] = ",".join(str(float(v)) for v in arr.reshape(-1))
                     elif k.startswith("meta_"):
-                        meta[k[5:]] = str(float(arr.reshape(-1)[0]))
+                        flat = arr.reshape(-1)
+                        meta[k[5:]] = (
+                            ",".join(str(float(v)) for v in flat)
+                            if flat.size > 1
+                            else str(float(flat[0]))
+                        )
                     else:
                         tensors[k] = arr
                 return tensors, meta

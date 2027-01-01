@@ -10,7 +10,7 @@ _PEDAL_PAIR_REDUCE: dict[tuple[str, str], str | None] = {
     ("start", "change"): "start", ("change", "change"): "change", ("start", "start"): "start",
     ("stop", "stop"): "stop", ("stop", "change"): "change", ("change", "start"): "change",
 }
-_ARTICULATION_PRIORITY: dict[str, int] = {"accent": 4, "staccatissimo": 3, "staccato": 2, "tenuto": 1}
+_ARTICULATION_PRIORITY: dict[str, int] = {"strong_accent": 5, "accent": 4, "staccatissimo": 3, "staccato": 2, "tenuto": 1}
 _MIN_PERSISTENT_KEY_BARS: int = 8
 _SIMILE_ACTIVATE_RUN: int = 4
 

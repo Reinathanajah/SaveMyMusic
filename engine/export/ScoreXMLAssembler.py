@@ -38,6 +38,7 @@ from engine.export.NoteXMLBuilder import (
 )
 from engine.export.OrnamentXMLBuilder import (
     appendDivisionsChange,
+    buildNoteOrnamentMaps,
     buildOrnamentEmitMaps,
     computeCadenzaMeasureDivScale,
     emitCadenzaMeasureVoice,
@@ -85,6 +86,9 @@ class _ScoreMaps:
     emitNoteVelocity: bool
     arpMaps: dict[tuple[str, int, int], dict[tuple[int, int], tuple[str, int]]]
     graceMaps: dict[tuple[str, int, int], dict[int, list[GraceNoteSpec]]]
+    noteOrnMaps: dict[tuple[str, int, int], dict[tuple[int, int], str]]
+    slurActionMaps: dict[tuple[str, int, int], dict[int, str]]
+    transientDynMaps: dict[tuple[str, int, int], dict[int, str]]
     microtoneMaps: dict[tuple[str, int, int], dict[tuple[int, int], float]]
     cadenzaByStaffBar: dict[tuple[str, int], OrnamentEvent]
     divGrid: MeasureDivGrid
@@ -217,6 +221,53 @@ def _bucketGraphEvents(
             )
             cur = segEnd
     return buckets
+
+
+def _buildSlurAndTransientMaps(
+    graph: CandidateNoteGraph,
+    validInstIds: set[str],
+    measureDivs: int,
+    totalMeasures: int,
+    divisions: int,
+    cfg: ExportConfig,
+    divGrid: MeasureDivGrid | None = None,
+) -> tuple[
+    dict[tuple[str, int, int], dict[int, str]],
+    dict[tuple[str, int, int], dict[int, str]],
+]:
+    slurMaps: dict[tuple[str, int, int], dict[int, str]] = {}
+    tdMaps: dict[tuple[str, int, int], dict[int, str]] = {}
+    prio = {"none": 0, "continue": 1, "stop": 2, "start": 3}
+
+    def _put(instId: str, v: int, absDiv: int, slAct: str, td: str) -> None:
+        if divGrid is not None:
+            if absDiv < 0 or absDiv >= divGrid.totalDivs:
+                return
+            mIdx, relStart = divToMeasureAndRel(absDiv, divGrid)
+        else:
+            mIdx = absDiv // measureDivs
+            relStart = absDiv % measureDivs
+        if not (0 <= mIdx < totalMeasures):
+            return
+        key = (instId, max(1, min(4, int(v))), mIdx)
+        if slAct != "none":
+            cur = slurMaps.setdefault(key, {}).get(relStart, "none")
+            if prio.get(slAct, 0) > prio.get(cur, 0):
+                slurMaps[key][relStart] = slAct
+        if td != "none":
+            tdMaps.setdefault(key, {})[relStart] = td
+
+    if graph.quantizedSlots:
+        for sl in graph.quantizedSlots:
+            if sl.instrumentId in validInstIds and (sl.slurAction != "none" or sl.transientDynamic != "none"):
+                _put(sl.instrumentId, sl.voice, sl.startDiv, sl.slurAction, sl.transientDynamic)
+    else:
+        gridDivs = max(1, divisions // max(1, cfg.gridSubdivision))
+        for n in graph.notes:
+            if n.instrumentId in validInstIds and (n.slurAction != "none" or n.transientDynamic != "none"):
+                sQ = max(0, int(round(_timeToAbsDiv(n.onsetSec, graph, divisions) / float(gridDivs))) * gridDivs)
+                _put(n.instrumentId, n.voice, sQ, n.slurAction, n.transientDynamic)
+    return slurMaps, tdMaps
 
 
 def _buildMicrotoneMaps(
@@ -486,6 +537,10 @@ def _prepareScoreMaps(
         graph, validInstIds, measureDivs, totalMeasures, divisions, buckets=buckets, divGrid=divGrid
     )
     arpMaps, graceMaps, cadenzaByStaffBar = buildOrnamentEmitMaps(graph, measureDivs, totalMeasures, divGrid=divGrid)
+    noteOrnMaps = buildNoteOrnamentMaps(graph, measureDivs, totalMeasures, divGrid=divGrid)
+    slurActionMaps, transientDynMaps = _buildSlurAndTransientMaps(
+        graph, validInstIds, measureDivs, totalMeasures, divisions, cfg, divGrid=divGrid,
+    )
     wedgeStarts, wedgeStops = _buildWedgeMaps(
         graph,
         validInstIds,
@@ -514,6 +569,9 @@ def _prepareScoreMaps(
         emitNoteVelocity=bool(graph.beatTemposBpm) or bool(graph.beatDynamics),
         arpMaps=arpMaps,
         graceMaps=graceMaps,
+        noteOrnMaps=noteOrnMaps,
+        slurActionMaps=slurActionMaps,
+        transientDynMaps=transientDynMaps,
         microtoneMaps=microtoneMaps,
         cadenzaByStaffBar=cadenzaByStaffBar,
         divGrid=divGrid,
@@ -728,6 +786,9 @@ def _emitSecondaryVoices(
             closeSlurAtMeasureEnd=_shouldCloseSlurAtBarEnd(smaps.buckets, instId, v, mIdx, smaps.totalMeasures),
             arpMap=smaps.arpMaps.get((instId, v, mIdx)),
             graceMap=smaps.graceMaps.get((instId, v, mIdx)),
+            noteOrnMap=_transposeNoteOrnMap(smaps.noteOrnMaps.get((instId, v, mIdx)), 0 if isUnpitched else transposeSemitones),
+            slurActionMap=smaps.slurActionMaps.get((instId, v, mIdx)),
+            transientDynMap=smaps.transientDynMaps.get((instId, v, mIdx)),
             microtoneMap=_transposeMicrotoneMap(smaps.microtoneMaps.get((instId, v, mIdx)), 0 if isUnpitched else transposeSemitones),
             scoreKeyFifths=scoreKeyFifths,
             sharedTupletBeats=sharedTupletBeats,
@@ -1092,6 +1153,9 @@ def _emitGrandStaffMeasureVoices(
         closeSlurAtMeasureEnd=_shouldCloseSlurAtBarEnd(smaps.buckets, "piano_rh", 1, mIdx, smaps.totalMeasures),
         arpMap=smaps.arpMaps.get(("piano_rh", 1, mIdx)),
         graceMap=smaps.graceMaps.get(("piano_rh", 1, mIdx)),
+        noteOrnMap=smaps.noteOrnMaps.get(("piano_rh", 1, mIdx)),
+        slurActionMap=smaps.slurActionMaps.get(("piano_rh", 1, mIdx)),
+        transientDynMap=smaps.transientDynMaps.get(("piano_rh", 1, mIdx)),
         scoreKeyFifths=scoreKeyFifths,
         openOctaveByStaff=openOctaveByStaff,
         midBarClefs=rhMidClefs,
@@ -1148,6 +1212,9 @@ def _emitGrandStaffMeasureVoices(
         closeSlurAtMeasureEnd=_shouldCloseSlurAtBarEnd(smaps.buckets, "piano_lh", 1, mIdx, smaps.totalMeasures),
         arpMap=smaps.arpMaps.get(("piano_lh", 1, mIdx)),
         graceMap=smaps.graceMaps.get(("piano_lh", 1, mIdx)),
+        noteOrnMap=smaps.noteOrnMaps.get(("piano_lh", 1, mIdx)),
+        slurActionMap=smaps.slurActionMaps.get(("piano_lh", 1, mIdx)),
+        transientDynMap=smaps.transientDynMaps.get(("piano_lh", 1, mIdx)),
         scoreKeyFifths=scoreKeyFifths,
         openOctaveByStaff=openOctaveByStaff,
         midBarClefs=lhMidClefs,
@@ -1193,6 +1260,15 @@ def _transposeMicrotoneMap(
     if not mMap or transposeSemitones == 0:
         return mMap
     return {(d, int(p) - transposeSemitones): alt for (d, p), alt in mMap.items()}
+
+
+def _transposeNoteOrnMap(
+    oMap: dict[tuple[int, int], str] | None,
+    transposeSemitones: int,
+) -> dict[tuple[int, int], str] | None:
+    if not oMap or transposeSemitones == 0:
+        return oMap
+    return {(d, int(p) - transposeSemitones): orn for (d, p), orn in oMap.items()}
 
 
 def _transposeMeasureEvents(events: list[_MeasureEvent], transposeSemitones: int) -> list[_MeasureEvent]:
@@ -1413,6 +1489,9 @@ def _writeSingleEnsemblePart(
             closeSlurAtMeasureEnd=_shouldCloseSlurAtBarEnd(smaps.buckets, inst.id, 1, mIdx, smaps.totalMeasures),
             arpMap=smaps.arpMaps.get((inst.id, 1, mIdx)),
             graceMap=smaps.graceMaps.get((inst.id, 1, mIdx)),
+            noteOrnMap=_transposeNoteOrnMap(smaps.noteOrnMaps.get((inst.id, 1, mIdx)), 0 if isUnpitchedPart else tSemi),
+            slurActionMap=smaps.slurActionMaps.get((inst.id, 1, mIdx)),
+            transientDynMap=smaps.transientDynMaps.get((inst.id, 1, mIdx)),
             microtoneMap=_transposeMicrotoneMap(smaps.microtoneMaps.get((inst.id, 1, mIdx)), tSemi),
             scoreKeyFifths=curPrintedFifths,
             openOctaveByStaff=openOctaveByStaff,

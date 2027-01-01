@@ -182,6 +182,11 @@ def _attachLeadingGraces(
     return updated
 
 
+_COLLAPSIBLE_NOTE_ORNAMENTS: frozenset[str] = frozenset({
+    "trill", "mordent", "inverted_mordent", "turn", "inverted_turn", "tremolo_single",
+})
+
+
 def _partitionStaffOrnamentNotes(
     instNotes: list[NoteEvent],
     ornById: dict[str, OrnamentEvent],
@@ -190,11 +195,14 @@ def _partitionStaffOrnamentNotes(
     dict[tuple[str, int, int, float], OrnamentEvent],
     list[tuple[NoteEvent, OrnamentEvent]],
     dict[str, list[NoteEvent]],
+    dict[tuple[str, int, int, float], OrnamentEvent],
 ]:
     normalNotes: list[NoteEvent] = []
     arpMetaByKey: dict[tuple[str, int, int, float], OrnamentEvent] = {}
     graceEntries: list[tuple[NoteEvent, OrnamentEvent]] = []
     cadById: dict[str, list[NoteEvent]] = {}
+    noteOrnGroups: dict[str, list[NoteEvent]] = {}
+    noteOrnMetaByKey: dict[tuple[str, int, int, float], OrnamentEvent] = {}
     for n in instNotes:
         orn = ornById.get(n.ornamentId) if n.ornamentId else None
         if orn is not None and orn.ornamentType == "cadenza_fioritura":
@@ -210,9 +218,32 @@ def _partitionStaffOrnamentNotes(
                 )
             )
             arpMetaByKey[(n.instrumentId, n.voice, n.midiPitch, round(anc, 4))] = orn
+        elif orn is not None and orn.ornamentType in _COLLAPSIBLE_NOTE_ORNAMENTS:
+            noteOrnGroups.setdefault(orn.ornamentId, []).append(n)
         else:
             normalNotes.append(n)
-    return normalNotes, arpMetaByKey, graceEntries, cadById
+    for oid, grp in noteOrnGroups.items():
+        orn = ornById[oid]
+        ordered = sorted(grp, key=lambda x: (x.onsetSec, x.midiPitch))
+        lead = ordered[0]
+        mainPitch = int(orn.auxPitch) if (orn.auxPitch is not None and orn.ornamentType in ("trill", "mordent", "inverted_mordent", "turn", "inverted_turn")) else int(lead.midiPitch)
+        tStart = round(float(orn.startSec), 4)
+        tEnd = round(max(tStart + 0.05, float(orn.endSec)), 4)
+        maxVel = max(int(x.velocity) for x in ordered)
+        collapsed = lead.model_copy(
+            update={
+                "midiPitch": mainPitch,
+                "onsetSec": tStart,
+                "offsetSec": tEnd,
+                "rawDurationSec": round(tEnd - tStart, 4),
+                "velocity": maxVel,
+                "articulation": "none",
+            }
+        )
+        normalNotes.append(collapsed)
+        noteOrnMetaByKey[(collapsed.instrumentId, collapsed.voice, collapsed.midiPitch, tStart)] = orn
+    normalNotes.sort(key=lambda x: (x.onsetSec, -x.midiPitch))
+    return normalNotes, arpMetaByKey, graceEntries, cadById, noteOrnMetaByKey
 
 
 def _computeTotalBeats(
@@ -243,7 +274,7 @@ def _quantizeInstrumentStaff(
     divGrid: MeasureDivGrid | None = None,
 ) -> tuple[list[tuple[QuantizedSlot, float]], list[GridName]]:
     ornById = {o.ornamentId: o for o in graph.ornaments}
-    normalNotes, arpMetaByKey, graceEntries, cadById = _partitionStaffOrnamentNotes(instNotes, ornById)
+    normalNotes, arpMetaByKey, graceEntries, cadById, noteOrnMetaByKey = _partitionStaffOrnamentNotes(instNotes, ornById)
     beatGrids = selectOptimalBeatGridsDp(
         normalNotes,
         graph.tempoBpm,
@@ -279,13 +310,22 @@ def _quantizeInstrumentStaff(
             divGrid=divGrid,
         )
         for sl, rawOn in cleaned:
-            arpOrn = arpMetaByKey.get((sl.instrumentId, sl.voice, sl.midiPitch, round(rawOn, 4)))
+            key = (sl.instrumentId, sl.voice, sl.midiPitch, round(rawOn, 4))
+            arpOrn = arpMetaByKey.get(key)
             if arpOrn is not None:
                 sl = sl.model_copy(
                     update={
                         "ornamentId": arpOrn.ornamentId,
                         "arpeggiateDirection": arpOrn.direction,
                         "arpeggiateNumber": 1,
+                    }
+                )
+            noteOrn = noteOrnMetaByKey.get(key)
+            if noteOrn is not None:
+                sl = sl.model_copy(
+                    update={
+                        "ornamentId": noteOrn.ornamentId,
+                        "noteOrnament": noteOrn.ornamentType,
                     }
                 )
             slotPairs.append((sl, rawOn))

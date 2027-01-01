@@ -32,6 +32,8 @@ from engine.conductor.NeuralGridPrior import extractBeatGridFeatures, loadNeural
 from engine.conductor.NeuralOrnamentPrior import extractOrnamentStageFeatures, loadNeuralOrnamentPrior
 from engine.structure.NeuralKeyPrior import extractBarKeyFeatures, loadNeuralKeyPrior
 from engine.calibration.NeuralVoicePrior import extractVoiceNoteFeatures, loadNeuralVoicePrior
+from engine.synthesis.NeuralArticulationPrior import extractClusterArticulationFeatures, loadNeuralArticulationPrior
+from engine.synthesis.NeuralDynamicsPrior import extractBarDynamicsFeatures, loadNeuralDynamicsPrior
 from engine.Schema import NoteEvent
 from engine.style.RationalScoreExtractor import (
     RationalScore,
@@ -173,6 +175,67 @@ def _collectHeadHiddenSummary(score: RationalScore, loadedHeads: dict[str, Any])
         h = forwardTcnHidden(extractVoiceNoteFeatures(notes, effChordWindow=0.045, localSpb=0.5), vw.stemWeightT, vw.stemBias, vw.blocks)
         if bool(np.all(np.isfinite(h))):
             out["voice"] = np.mean(h, axis=0)
+
+    aw = loadedHeads.get("articulation")
+    dw = loadedHeads.get("dynamics")
+    if aw is not None or dw is not None:
+        cOn: list[float] = []
+        cDur: list[float] = []
+        cTop: list[int] = []
+        cSz: list[int] = []
+        for t0, t1, pVal in zip(onArr, offArr, pArr):
+            dur = max(0.03, float(t1 - t0))
+            if cOn and abs(float(t0) - cOn[-1]) <= 0.03:
+                cDur[-1] = max(cDur[-1], dur)
+                cTop[-1] = max(cTop[-1], int(pVal))
+                cSz[-1] += 1
+            else:
+                cOn.append(float(t0))
+                cDur.append(dur)
+                cTop.append(int(pVal))
+                cSz.append(1)
+        if aw is not None and len(cOn) >= 4:
+            cOnA = np.asarray(cOn, dtype=np.float64)
+            cDurA = np.asarray(cDur, dtype=np.float64)
+            cTopA = np.asarray(cTop, dtype=np.int64)
+            cSzA = np.asarray(cSz, dtype=np.float64)
+            h = forwardTcnHidden(
+                extractClusterArticulationFeatures(
+                    cOnA, cDurA, cTopA, np.full(len(cOn), 80.0), cSzA,
+                    np.zeros(len(cOn)), (cOnA / 0.5) % 1.0, np.full(len(cOn), 0.5),
+                ),
+                aw.stemWeightT, aw.stemBias, aw.blocks,
+            )
+            if bool(np.all(np.isfinite(h))):
+                out["articulation"] = np.mean(h, axis=0)
+
+        if dw is not None:
+            nBarsD = max(4, min(32, int(math.ceil(float(np.max(onArr)) / 2.0)) + 1))
+            dDens = np.zeros(nBarsD, dtype=np.float64)
+            dMaxC = np.ones(nBarsD, dtype=np.float64)
+            dMedP = np.full(nBarsD, 60.0, dtype=np.float64)
+            dMaxP = np.full(nBarsD, 60.0, dtype=np.float64)
+            byB: list[list[int]] = [[] for _ in range(nBarsD)]
+            for pVal, tVal in zip(pArr, onArr):
+                byB[min(nBarsD - 1, max(0, int(tVal // 2.0)))].append(int(pVal))
+            for tVal, sz in zip(cOn, cSz):
+                bi = min(nBarsD - 1, max(0, int(tVal // 2.0)))
+                if float(sz) > dMaxC[bi]:
+                    dMaxC[bi] = float(sz)
+            for bi, ps in enumerate(byB):
+                if ps:
+                    dDens[bi] = float(len(ps))
+                    dMedP[bi] = float(np.median(ps))
+                    dMaxP[bi] = float(max(ps))
+            h = forwardTcnHidden(
+                extractBarDynamicsFeatures(
+                    np.full(nBarsD, 4.0), np.full(nBarsD, 86.0), np.full(nBarsD, 78.0),
+                    dDens, dMaxC, dMedP, dMaxP, np.zeros(nBarsD), (dDens > 0).astype(np.float64),
+                ),
+                dw.stemWeightT, dw.stemBias, dw.blocks,
+            )
+            if bool(np.all(np.isfinite(h))):
+                out["dynamics"] = np.mean(h, axis=0)
     return out
 
 
@@ -228,7 +291,12 @@ def trainStylePrior(
         "key": loadNeuralKeyPrior(),
         "ornament": loadNeuralOrnamentPrior(),
         "voice": loadNeuralVoicePrior(),
+        "articulation": loadNeuralArticulationPrior(),
+        "dynamics": loadNeuralDynamicsPrior(),
     }
+    missingHeads = [k for k, v in loadedHeads.items() if v is None]
+    if missingHeads:
+        raise RuntimeError(f"StylePrior requires all FiLM heads loaded; missing: {missingHeads}")
 
     protoWins: dict[str, list[np.ndarray]] = defaultdict(list)
     protoTpc: dict[str, np.ndarray] = defaultdict(lambda: np.zeros((12, STYLE_TPC_SIZE), dtype=np.float64))
@@ -319,7 +387,7 @@ def trainStylePrior(
             if len(ps) >= 25 and (max(ps) - min(ps)) >= 24:
                 protoCadHits[protoKey] += 1
 
-        # Fase 3: Real frozen E-H1..E-H5 TCN hidden channel statistics per prototype
+        # Fase 3: Real frozen E-H1..E-H9 TCN hidden channel statistics per prototype
         hMap = _collectHeadHiddenSummary(score, loadedHeads)
         for hName, hVec in hMap.items():
             protoFilmActs[protoKey][hName].append(hVec)

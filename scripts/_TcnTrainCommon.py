@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import re
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 import numpy as np
 import torch
 import torch.nn as nn
+
+from engine.dna.CorpusCatalog import isHeldOutPath
 
 ROOT = Path(__file__).resolve().parent.parent
 STEP_PC: dict[str, int] = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
@@ -15,8 +18,56 @@ CORPUS_ROOTS: tuple[Path, ...] = (
     ROOT / "data/external_corpus",
     ROOT / "data/external_corpus_scaled",
     ROOT / "data/reference_scores",
-    ROOT / "data/blind_benchmarks",
 )
+
+
+def readMusicxmlRoot(path: Path) -> ET.Element | None:
+    """Parse `.musicxml`, `.xml`, or compressed `.mxl` into an ElementTree root."""
+    suf = path.suffix.lower()
+    try:
+        if suf == ".mxl":
+            with zipfile.ZipFile(path, "r") as zf:
+                rootFile: str | None = None
+                if "META-INF/container.xml" in zf.namelist():
+                    cRoot = ET.fromstring(zf.read("META-INF/container.xml"))
+                    for rf in cRoot.iter():
+                        if rf.tag.endswith("rootfile") and rf.attrib.get("full-path"):
+                            rootFile = rf.attrib["full-path"]
+                            break
+                if rootFile is None or rootFile not in zf.namelist():
+                    xmlNames = [
+                        n for n in zf.namelist()
+                        if n.lower().endswith((".xml", ".musicxml")) and not n.startswith("META-INF/")
+                    ]
+                    if not xmlNames:
+                        return None
+                    rootFile = xmlNames[0]
+                return ET.fromstring(zf.read(rootFile))
+        return ET.parse(path).getroot()
+    except (ET.ParseError, OSError, KeyError, zipfile.BadZipFile):
+        return None
+
+
+def discoverCleanCorpusScores(roots: tuple[Path, ...] = CORPUS_ROOTS) -> list[tuple[str, Path]]:
+    """Collect holdout-blocked, work-deduplicated `.musicxml`/`.mxl` files across clean local corpora."""
+    from scripts.TrainTranskunAdapter import isTranskunHoldoutPath
+
+    seenWork: set[str] = set()
+    out: list[tuple[str, Path]] = []
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for fp in sorted(root.rglob("*")):
+            if not fp.is_file() or fp.suffix.lower() not in (".musicxml", ".mxl"):
+                continue
+            if isHeldOutPath(str(fp)) or isTranskunHoldoutPath(str(fp)):
+                continue
+            wk = normWorkKey(fp)
+            if wk in seenWork:
+                continue
+            seenWork.add(wk)
+            out.append((wk, fp))
+    return out
 
 _COMPOSER_PREFIX_RE = re.compile(
     r"^(bach|chopin|liszt|mozart|mahler|extended_modern|beethoven|debussy|"

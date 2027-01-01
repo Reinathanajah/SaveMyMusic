@@ -60,6 +60,13 @@ _BAR_STYLE_PRIORITY: tuple[tuple[str, str], ...] = (
 )
 _VALID_WEDGE_TYPES = frozenset({"crescendo", "diminuendo", "stop", "continue"})
 _VALID_TRANSIENT_DYNAMICS = frozenset({"sf", "sfz", "sffz", "fz", "fp", "sfp", "rfz"})
+_ARTICULATION_XML_TAGS: dict[str, str] = {
+    "staccato": "staccato",
+    "staccatissimo": "staccatissimo",
+    "accent": "accent",
+    "strong_accent": "strong-accent",
+    "tenuto": "tenuto",
+}
 _VALID_PEDAL_TYPES = frozenset({"start", "stop", "change", "continue", "sostenuto", "resume"})
 _VALID_OCTAVE_ACTIONS = frozenset({"up", "down", "stop", "continue"})
 _ENDING_BARLINE_ATTRS: dict[tuple[str, str], tuple[str, str]] = {
@@ -487,7 +494,7 @@ def _appendPitchedNotations(
             slAttrs["placement"] = slurPlacement
         ET.SubElement(notations, "slur", **slAttrs)
     if hasArt:
-        ET.SubElement(ET.SubElement(notations, "articulations"), articulation)
+        ET.SubElement(ET.SubElement(notations, "articulations"), _ARTICULATION_XML_TAGS[articulation])
 
 
 def _resolveNotationFlags(
@@ -503,7 +510,7 @@ def _resolveNotationFlags(
     emitTimeMod: bool = False,
 ) -> tuple[bool, bool, bool, bool]:
     leadPitched = isPitched and not chord
-    hasArt = isPitched and (not tieStop) and articulation in {"staccato", "staccatissimo", "accent", "tenuto"}
+    hasArt = isPitched and (not tieStop) and articulation in _ARTICULATION_XML_TAGS
     hasSlur = leadPitched and (slurStart or slurStop)
     hasTuplet = emitTimeMod and (not chord) and (not measureRest) and (tupletMark in {"start", "stop"})
     return hasArt, hasSlur, hasTuplet, ((not chord) and fermata)

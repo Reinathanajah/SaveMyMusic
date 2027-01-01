@@ -22,12 +22,17 @@ from engine.spectral.DilatedTcn import (
     requireTcnTensor,
 )
 
-DEFAULT_ORNAMENT_PRIOR_MODEL_PATH: Path = DATA_DIR / "models" / "edge_heads" / "ornament_cadenza_tcn_v1.npz"
+DEFAULT_ORNAMENT_PRIOR_MODEL_PATH: Path = DATA_DIR / "models" / "edge_heads" / "ornament_cadenza_tcn_v2.npz"
 ORNAMENT_PRIOR_FEATURE_DIM: int = 20
 ORNAMENT_PRIOR_DILATIONS: tuple[int, ...] = (1, 2, 4, 8, 16, 32)
-_ORNAMENT_NUM_CLASSES: int = 4
+_ORNAMENT_NUM_CLASSES: int = 6
 _DEFAULT_ORNAMENT_LOG_PRIORS: tuple[float, ...] = (
-    math.log(0.990), math.log(0.004), math.log(0.002), math.log(0.004),
+    math.log(0.976),
+    math.log(0.005),
+    math.log(0.003),
+    math.log(0.004),
+    math.log(0.007),
+    math.log(0.005),
 )
 
 
@@ -196,7 +201,9 @@ def extractOrnamentStageFeatures(
     return feats
 
 
-def loadNeuralOrnamentPrior(modelPath: Path | None = None) -> DilatedTcnOrnamentWeights | None:
+def loadNeuralOrnamentPrior(
+    modelPath: Path | None = DEFAULT_ORNAMENT_PRIOR_MODEL_PATH,
+) -> DilatedTcnOrnamentWeights | None:
     """Load cached folded-BN Ornament & Cadenza TCN `.npz` weights; None disables, missing path fails loud."""
     if modelPath is None:
         return None
@@ -235,7 +242,7 @@ def predictOrnamentPosteriors(
     bounds: Sequence[tuple[int, float, float]], fallbackSpb: float,
     *, weights: DilatedTcnOrnamentWeights | None = None, modelPath: Path | None = DEFAULT_ORNAMENT_PRIOR_MODEL_PATH,
 ) -> np.ndarray | None:
-    """Return calibrated `[S, 4]` probabilities over `(normal, acciaccatura, arp_roll, free_cadenza)` or None."""
+    """Return calibrated `[S, 6]` probabilities over `(normal, grace, arp, cadenza, trill_osc, mordent_turn)` or None."""
     w = weights if weights is not None else loadNeuralOrnamentPrior(modelPath)
     if w is None or not stages:
         return None

@@ -13,6 +13,7 @@ from engine.Schema import NoteEvent
 from engine.spectral.DilatedTcn import TcnBlockWeights, forwardTcnHidden, styleFilmScope
 from engine.structure.MeterTempoMap import _stylePriorBicShift
 from engine.style.StylePrior import (
+    DEFAULT_STYLE_PRIOR_PATH,
     FILM_HEAD_DIMS,
     STYLE_FEATURE_DIM,
     STYLE_METERS,
@@ -180,3 +181,16 @@ def test_style_spelling_and_meter_priors_and_cli_flags(tmp_path: Path) -> None:
     args = parser.parse_args(["recover", "in.wav", "--no-style-prior", "--style-prior", "custom.safetensors"])
     assert args.no_style_prior is True
     assert args.style_prior == Path("custom.safetensors")
+
+
+def test_live_style_prior_bundle_all_7_film_heads_are_active() -> None:
+    bundle = loadStylePriorBundle(DEFAULT_STYLE_PRIOR_PATH)
+    assert set(bundle.filmGamma.keys()) == set(FILM_HEAD_DIMS.keys())
+    assert set(bundle.filmBeta.keys()) == set(FILM_HEAD_DIMS.keys())
+    for hName, dim in FILM_HEAD_DIMS.items():
+        g = bundle.filmGamma[hName]
+        b = bundle.filmBeta[hName]
+        assert g.shape == (len(bundle.prototypes), dim)
+        assert b.shape == (len(bundle.prototypes), dim)
+        assert float(np.max(np.abs(g - 1.0))) > 1e-4, f"FiLM gamma collapsed to identity for head '{hName}'"
+        assert float(np.max(np.abs(b))) > 1e-4, f"FiLM beta collapsed to zero for head '{hName}'"

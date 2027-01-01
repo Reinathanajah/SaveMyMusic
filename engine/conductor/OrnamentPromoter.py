@@ -1336,6 +1336,180 @@ def _detectStaffGraces(
     return out, claimed, gSeq
 
 
+def _detectStaffMelodicOrnaments(
+    graph: CandidateNoteGraph,
+    instId: str,
+    idxs: list[int],
+    bounds: list[tuple[int, float, float]],
+    fallbackSpb: float,
+    seqStart: int,
+    ornamentPriorPath: Path | None,
+) -> tuple[list[OrnamentEvent], set[int], int]:
+    """Detect realized trills, mordents, turns, and tremolos gated by musical geometry + E-H4 v2 class 4/5."""
+    stages = _clusterGraceStageIndices(graph.notes, idxs, GRACE_STAGE_GAP_SEC)
+    if len(stages) < 3:
+        return [], set(), seqStart
+    stageProbs = (
+        predictOrnamentPosteriors(
+            graph.notes, stages, graph.beatTimesSec, bounds, fallbackSpb, modelPath=ornamentPriorPath,
+        )
+        if (ornamentPriorPath is not None and len(stages) >= 4)
+        else None
+    )
+    logPriors = resolveOrnamentLogPriors(ornamentPriorPath) if stageProbs is not None else None
+    onsets = [min(float(graph.notes[i].onsetSec) for i in st) for st in stages]
+    out: list[OrnamentEvent] = []
+    claimed: set[int] = set()
+    seq = seqStart
+    k = 0
+    nSt = len(stages)
+    while k + 2 < nSt:
+        if len(stages[k]) != 1:
+            k += 1
+            continue
+        spb = localSpbAt(onsets[k], graph.beatTimesSec, fallbackSpb)
+        p0 = int(graph.notes[stages[k][0]].midiPitch)
+        maxOscStep = min(0.095, 0.22 * spb)
+
+        # 1. Trill (`trill`): >=4 alternating semitone/whole-tone single-note stages (never collapses wide leaps)
+        if k + 3 < nSt and len(stages[k + 1]) == 1:
+            p1 = int(graph.notes[stages[k + 1][0]].midiPitch)
+            iv = abs(p1 - p0)
+            if 1 <= iv <= 2 and (onsets[k + 1] - onsets[k]) <= maxOscStep:
+                endK = k + 1
+                while endK + 1 < nSt and len(stages[endK + 1]) == 1:
+                    expectedP = p0 if ((endK + 1 - k) % 2 == 0) else p1
+                    dt = onsets[endK + 1] - onsets[endK]
+                    if int(graph.notes[stages[endK + 1][0]].midiPitch) != expectedP or dt > maxOscStep:
+                        break
+                    endK += 1
+                runLen = endK - k + 1
+                trillBias = (
+                    float(np.mean([ornamentStageUnaryBias(stageProbs, s, 4, logClassPriors=logPriors) for s in range(k, endK + 1)]))
+                    if (stageProbs is not None and stageProbs.shape[1] >= 5)
+                    else 0.0
+                )
+                minStages = 4 if trillBias >= 0.12 else 5
+                if runLen >= minStages and trillBias > -0.35:
+                    memIdxs = tuple(stages[s][0] for s in range(k, endK + 1))
+                    t0 = float(graph.notes[memIdxs[0]].onsetSec)
+                    t1 = max(float(graph.notes[i].offsetSec) for i in memIdxs)
+                    seq += 1
+                    out.append(OrnamentEvent(
+                        ornamentId=f"orn_osc_{seq}",
+                        ornamentType="trill",
+                        instrumentId=instId,
+                        voice=int(graph.notes[memIdxs[0]].voice),
+                        startSec=round(t0, 4),
+                        endSec=round(max(t0 + 0.05, t1), 4),
+                        anchorOnsetSec=round(t0, 4),
+                        memberNoteIndices=memIdxs,
+                        memberPitches=tuple(int(graph.notes[i].midiPitch) for i in memIdxs),
+                        auxPitch=min(p0, p1),
+                        realizedNoteCount=len(memIdxs),
+                        barNumber=_barForTime(t0, bounds),
+                    ))
+                    claimed.update(memIdxs)
+                    k = endK + 1
+                    continue
+
+        # 2. Single-pitch rapid tremolo (`tremolo_single`): >=6 ultra-rapid same-pitch attacks
+        if k + 5 < nSt and all(len(stages[k + j]) == 1 and int(graph.notes[stages[k + j][0]].midiPitch) == p0 for j in range(6)):
+            endK = k
+            maxSingleDt = min(0.080, 0.18 * spb)
+            while endK + 1 < nSt and len(stages[endK + 1]) == 1 and int(graph.notes[stages[endK + 1][0]].midiPitch) == p0 and (onsets[endK + 1] - onsets[endK]) <= maxSingleDt:
+                endK += 1
+            if (endK - k + 1) >= 6:
+                memIdxs = tuple(stages[s][0] for s in range(k, endK + 1))
+                t0 = float(graph.notes[memIdxs[0]].onsetSec)
+                t1 = max(float(graph.notes[i].offsetSec) for i in memIdxs)
+                seq += 1
+                out.append(OrnamentEvent(
+                    ornamentId=f"orn_trm_{seq}",
+                    ornamentType="tremolo_single",
+                    instrumentId=instId,
+                    voice=int(graph.notes[memIdxs[0]].voice),
+                    startSec=round(t0, 4),
+                    endSec=round(max(t0 + 0.05, t1), 4),
+                    anchorOnsetSec=round(t0, 4),
+                    memberNoteIndices=memIdxs,
+                    memberPitches=(p0,) * len(memIdxs),
+                    auxPitch=p0,
+                    realizedNoteCount=len(memIdxs),
+                    barNumber=_barForTime(t0, bounds),
+                ))
+                claimed.update(memIdxs)
+                k = endK + 1
+                continue
+
+        # 3. Turn (`turn` / `inverted_turn`) and Mordent (`mordent` / `inverted_mordent`) gated by E-H4 class 5
+        maxQuick = min(0.082, 0.18 * spb)
+        mordBias = (
+            ornamentStageUnaryBias(stageProbs, k, 5, logClassPriors=logPriors)
+            if (stageProbs is not None and stageProbs.shape[1] >= 6)
+            else 0.0
+        )
+        if mordBias >= 0.05 and not isRegularMetronomicRun(onsets, k, spb):
+            if k + 3 < nSt and all(len(stages[k + j]) == 1 for j in range(4)):
+                ps4 = [int(graph.notes[stages[k + j][0]].midiPitch) for j in range(4)]
+                dts3 = [onsets[k + j + 1] - onsets[k + j] for j in range(3)]
+                nxtGap4 = (onsets[k + 4] - onsets[k + 3]) if (k + 4 < nSt) else 9.9
+                dHold4 = max(float(graph.notes[stages[k + 3][0]].offsetSec) - onsets[k + 3], nxtGap4)
+                isStdTurn = ps4[1] == ps4[3] and 1 <= (ps4[0] - ps4[1]) <= 2 and 1 <= (ps4[1] - ps4[2]) <= 2
+                isInvTurn = ps4[1] == ps4[3] and 1 <= (ps4[1] - ps4[0]) <= 2 and 1 <= (ps4[2] - ps4[1]) <= 2
+                if (isStdTurn or isInvTurn) and max(dts3) <= maxQuick and dHold4 >= max(2.2 * max(dts3), 0.22 * spb):
+                    memIdxs = tuple(stages[k + j][0] for j in range(4))
+                    t0 = onsets[k]
+                    t1 = max(float(graph.notes[i].offsetSec) for i in memIdxs)
+                    seq += 1
+                    out.append(OrnamentEvent(
+                        ornamentId=f"orn_trn_{seq}",
+                        ornamentType="turn" if isStdTurn else "inverted_turn",
+                        instrumentId=instId,
+                        voice=int(graph.notes[memIdxs[0]].voice),
+                        startSec=round(t0, 4),
+                        endSec=round(max(t0 + 0.05, t1), 4),
+                        anchorOnsetSec=round(t0, 4),
+                        memberNoteIndices=memIdxs,
+                        memberPitches=tuple(ps4),
+                        auxPitch=ps4[3],
+                        realizedNoteCount=4,
+                        barNumber=_barForTime(t0, bounds),
+                    ))
+                    claimed.update(memIdxs)
+                    k += 4
+                    continue
+            if all(len(stages[k + j]) == 1 for j in range(3)):
+                ps3 = [int(graph.notes[stages[k + j][0]].midiPitch) for j in range(3)]
+                dt1, dt2 = onsets[k + 1] - onsets[k], onsets[k + 2] - onsets[k + 1]
+                nxtGap3 = (onsets[k + 3] - onsets[k + 2]) if (k + 3 < nSt) else 9.9
+                dHold3 = max(float(graph.notes[stages[k + 2][0]].offsetSec) - onsets[k + 2], nxtGap3)
+                if ps3[0] == ps3[2] and 1 <= abs(ps3[1] - ps3[0]) <= 2 and max(dt1, dt2) <= maxQuick and dHold3 >= max(2.2 * max(dt1, dt2), 0.22 * spb):
+                    memIdxs = tuple(stages[k + j][0] for j in range(3))
+                    t0 = onsets[k]
+                    t1 = max(float(graph.notes[i].offsetSec) for i in memIdxs)
+                    seq += 1
+                    out.append(OrnamentEvent(
+                        ornamentId=f"orn_mrd_{seq}",
+                        ornamentType="inverted_mordent" if ps3[1] > ps3[0] else "mordent",
+                        instrumentId=instId,
+                        voice=int(graph.notes[memIdxs[0]].voice),
+                        startSec=round(t0, 4),
+                        endSec=round(max(t0 + 0.05, t1), 4),
+                        anchorOnsetSec=round(t0, 4),
+                        memberNoteIndices=memIdxs,
+                        memberPitches=tuple(ps3),
+                        auxPitch=ps3[0],
+                        realizedNoteCount=3,
+                        barNumber=_barForTime(t0, bounds),
+                    ))
+                    claimed.update(memIdxs)
+                    k += 3
+                    continue
+        k += 1
+    return out, claimed, seq
+
+
 def promoteHigherOrderOrnaments(
     graph: CandidateNoteGraph,
     *,
@@ -1375,14 +1549,26 @@ def promoteHigherOrderOrnaments(
         )
         arpOrns.extend(stOrns)
         arpClaimed.update(stClaimed)
-    byStaffGrc: dict[str, list[int]] = {}
+    byStaffMel: dict[str, list[int]] = {}
     for idx, n in enumerate(graph.notes):
         if idx in cadClaimed or idx in arpClaimed:
             continue
         prof = physicsByInst.get(n.instrumentId)
         if prof is not None and prof.isUnpitched:
             continue
-        byStaffGrc.setdefault(n.instrumentId, []).append(idx)
+        byStaffMel.setdefault(n.instrumentId, []).append(idx)
+    melOrns: list[OrnamentEvent] = []
+    melClaimed: set[int] = set()
+    melSeq = 0
+    for instId, idxs in byStaffMel.items():
+        stOrns, stClaimed, melSeq = _detectStaffMelodicOrnaments(
+            graph, instId, idxs, bounds, fallbackSpb, melSeq, ornamentPriorPath,
+        )
+        melOrns.extend(stOrns)
+        melClaimed.update(stClaimed)
+    byStaffGrc: dict[str, list[int]] = {
+        instId: [i for i in idxs if i not in melClaimed] for instId, idxs in byStaffMel.items()
+    }
     grcOrns, grcClaimed, gSeq = _detectIsolatedFlourishes(graph, byStaffGrc, bounds, fallbackSpb, 0)
     firstBarStart = bounds[0][1] if bounds else 0.0
     for instId, idxs in byStaffGrc.items():
@@ -1392,7 +1578,7 @@ def promoteHigherOrderOrnaments(
         )
         grcOrns.extend(stOrns)
         grcClaimed.update(stClaimed)
-    allOrns = sorted(cadOrns + arpOrns + grcOrns, key=lambda o: (o.startSec, o.instrumentId, o.ornamentId))
+    allOrns = sorted(cadOrns + arpOrns + melOrns + grcOrns, key=lambda o: (o.startSec, o.instrumentId, o.ornamentId))
     idxToOrnId = {mIdx: orn.ornamentId for orn in allOrns for mIdx in orn.memberNoteIndices}
     updatedNotes = [
         n.model_copy(update={"ornamentId": idxToOrnId[i]}) if i in idxToOrnId else n

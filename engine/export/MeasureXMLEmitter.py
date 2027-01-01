@@ -19,7 +19,7 @@ from engine.export.NoteXMLBuilder import (
     _appendDynamicDirection, _appendNoteElement, _appendOctaveShiftDirection,
     _appendPedalDirection, _appendTempoChangeDirection, _appendTempoWordDirection, _appendWedgeDirection,
 )
-from engine.export.OrnamentXMLBuilder import appendLeadingGraces, attachArpeggiateToLastNote
+from engine.export.OrnamentXMLBuilder import appendLeadingGraces, attachArpeggiateToLastNote, attachNoteOrnamentToLastNote
 from engine.Schema import GraceNoteSpec, TempoChangeEvent
 
 
@@ -83,6 +83,9 @@ class _MeasureEmitContext:
     closeSlurAtMeasureEnd: bool = False
     arpMap: dict[tuple[int, int], tuple[str, int]] = field(default_factory=dict)
     graceMap: dict[int, list[GraceNoteSpec]] = field(default_factory=dict)
+    noteOrnMap: dict[tuple[int, int], str] = field(default_factory=dict)
+    slurActionMap: dict[int, str] = field(default_factory=dict)
+    transientDynMap: dict[int, str] = field(default_factory=dict)
     microtoneMap: dict[tuple[int, int], float] = field(default_factory=dict)
     scoreKeyFifths: int | None = None
     openOctaveByStaff: dict[int | None, tuple[str, int]] | None = None
@@ -230,7 +233,7 @@ def _emitWedgeAndDynGroup(
     posDiv: int = 0,
     emitHiddenDyn: bool = True,
     offsetDivs: int = 0,
-) -> None:
+) -> bool:
     wStaff = ctx.wedgeStaffNum
     dynEmitted = False
 
@@ -285,6 +288,7 @@ def _emitWedgeAndDynGroup(
         dynEmitted = True
     if emitHiddenDyn:
         _maybeEmitHiddenPlaybackDyn(ctx, posDiv, suppressForVisible=dynEmitted, offsetDivs=offsetDivs)
+    return dynEmitted
 
 
 def _emitEmptyVoiceMeasure(ctx: _MeasureEmitContext) -> None:
@@ -336,6 +340,28 @@ def _resolveLeadDynAndSlur(ctx: _MeasureEmitContext, chordGroup: list[_MeasureEv
         emitDyn = lead[5]
     if ctx.slurState is None:
         return emitDyn, False, False
+    slAct = ctx.slurActionMap.get(int(lead[0]), "none")
+    isOpen = ctx.slurState[0]
+    if slAct == "start":
+        if isOpen:
+            if any(not p[0] and p[9] for p in plan):
+                _closeOpenSlurBeforeRest(ctx, plan)
+                ctx.slurState[0] = True
+                return emitDyn, True, False
+            ctx.slurState[0] = True
+            return emitDyn, True, True
+        ctx.slurState[0] = True
+        return emitDyn, True, False
+    if slAct == "continue":
+        if not isOpen:
+            ctx.slurState[0] = True
+            return emitDyn, True, False
+        return emitDyn, False, False
+    if slAct == "stop":
+        if isOpen:
+            ctx.slurState[0] = False
+            return emitDyn, False, True
+        return emitDyn, False, False
     chordArt = resolveChordArticulation(chordGroup) if len(chordGroup) > 1 else str(lead[6])
     if chordArt in ("staccato", "staccatissimo"):
         slurArt = chordArt
@@ -343,7 +369,6 @@ def _resolveLeadDynAndSlur(ctx: _MeasureEmitContext, chordGroup: list[_MeasureEv
         slurArt = "legato"
     else:
         slurArt = str(lead[6])
-    isOpen = ctx.slurState[0]
     if slurArt == "legato" and not isOpen:
         ctx.slurState[0] = True
         return emitDyn, True, False
@@ -458,6 +483,9 @@ def _emitVoiceMeasure(
     closeSlurAtMeasureEnd: bool = False,
     arpMap: dict[tuple[int, int], tuple[str, int]] | None = None,
     graceMap: dict[int, list[GraceNoteSpec]] | None = None,
+    noteOrnMap: dict[tuple[int, int], str] | None = None,
+    slurActionMap: dict[int, str] | None = None,
+    transientDynMap: dict[int, str] | None = None,
     microtoneMap: dict[tuple[int, int], float] | None = None,
     scoreKeyFifths: int | None = None,
     openOctaveByStaff: dict[int | None, tuple[str, int]] | None = None,
@@ -483,6 +511,7 @@ def _emitVoiceMeasure(
         pEvts=pedalEvents or {}, oEvts=octaveEvents or {}, uEvts=unaCordaEvents or {},
         tEvts=hiddenBeatTempos or {}, hdEvts=hiddenBeatDynamics or {}, wStarts=wedgeStarts or {}, wStops=wedgeStops or {},
         closeSlurAtMeasureEnd=closeSlurAtMeasureEnd, arpMap=arpMap or {}, graceMap=graceMap or {},
+        noteOrnMap=noteOrnMap or {}, slurActionMap=slurActionMap or {}, transientDynMap=transientDynMap or {},
         microtoneMap=microtoneMap or {},
         scoreKeyFifths=scoreKeyFifths, openOctaveByStaff=openOctaveByStaff, midBarClefs=midBarClefs or {},
         sharedTupletBeats=set() if sharedTupletBeats is None else sharedTupletBeats, tupletSimileState=tupletSimileState,
@@ -514,7 +543,7 @@ def _emitVoiceMeasure(
         ctx.emitTokenTempo(tokIdx, tokPosDiv, cDivs, isFerm=isFermTok, isRest=isRest)
         ctx.emitInlineDirectionsUpTo(tokPosDiv)
         ctx.emitSpanInteriorDirections(tokPosDiv, tokPosDiv + cDivs)
-        _emitWedgeAndDynGroup(ctx, wEvents, emitDyn, posDiv=tokPosDiv, emitHiddenDyn=(not isRest))
+        dynEmittedHere = _emitWedgeAndDynGroup(ctx, wEvents, emitDyn, posDiv=tokPosDiv, emitHiddenDyn=(not isRest))
         tMark = tupletMarks[tokIdx]
         tNorm = tupletNormTypes[tokIdx]
         tAct, tNor = tupletRatios[tokIdx]
@@ -537,6 +566,8 @@ def _emitVoiceMeasure(
             _appendNoteElement(ctx.measureEl, None, cDivs, cType, cDots, ctx.voice, isTriplet=isTrip, tripletNormalType=tNorm, tupletMark=tMark, tupletActual=tAct, tupletNormal=tNor, fermata=isFermTok, staffNum=ctx.staffNum, tupletPlacement=tPlace, tupletShowNumber=tShow, hideRest=hideThisRest)
             continue
         stemDir, slurPlace = resolveMultiVoiceStemAndSlur(tokPosDiv, cDivs, ctx.hideFillerRests, ctx.multiVoiceOverlaps)
+        if (not dynEmittedHere) and ctx.transientDynMap and tokPosDiv in ctx.transientDynMap and chordSpecs and not chordSpecs[0][2]:
+            _appendDynamicDirection(ctx.measureEl, ctx.transientDynMap[tokPosDiv], staffNum=ctx.staffNum)
         if ctx.graceMap and tokPosDiv in ctx.graceMap and chordSpecs and not chordSpecs[0][2]:
             appendLeadingGraces(ctx.measureEl, ctx.graceMap[tokPosDiv], ctx.voice, ctx.staffNum, ctx.keyFifths, ctx.keyMode, scoreKeyFifths=ctx.scoreKeyFifths)
         spList = ctx.spelledByTok.get(tokIdx, ())
@@ -556,5 +587,8 @@ def _emitVoiceMeasure(
             arpSpec = ctx.arpMap.get((tokPosDiv, cPitch)) if (ctx.arpMap and not tsStop) else None
             if arpSpec is not None:
                 attachArpeggiateToLastNote(ctx.measureEl, arpSpec[0], arpSpec[1])
+            noteOrn = ctx.noteOrnMap.get((tokPosDiv, cPitch)) if (ctx.noteOrnMap and not tsStop) else None
+            if noteOrn is not None:
+                attachNoteOrnamentToLastNote(ctx.measureEl, noteOrn)
     ctx.emitInlineDirectionsUpTo(measureDivs + 1, curCursorDiv=measureDivs)
     _emitWedgeAndDynGroup(ctx, ctx.collectChronologicalWedgesUpTo(measureDivs + 1, collectStarts=True), None, posDiv=measureDivs, emitHiddenDyn=False)

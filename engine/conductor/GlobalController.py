@@ -20,6 +20,7 @@ from engine.synthesis.PhraseDynamics import (
     _blendRmsAndVelocityRank,
     _extractUnaCordaSpans,
     _globalRmsDb,
+    _groupVelRange,
     _resolveEffectiveRefFloorDb,
     _rmsWindowAndHop,
     estimatePhraseDynamics,
@@ -266,20 +267,15 @@ def _computeHiddenBeatDynamics(
     bStarts = np.asarray([s[0] for s in beatSpans], dtype=np.float64)
     bEnds = np.asarray([s[1] for s in beatSpans], dtype=np.float64)
     beatRawVels: list[list[int]] = [[] for _ in range(nBeats)]
-    allRawVels: list[int] = []
     for n in notes:
         rv = int(n.rawVelocity) if n.rawVelocity is not None else int(n.velocity)
-        allRawVels.append(rv)
         k0 = max(0, int(np.searchsorted(bEnds, float(n.onsetSec), side="right")))
         k1 = min(nBeats, int(np.searchsorted(bStarts, float(n.offsetSec), side="left")))
         for k in range(k0, k1):
             beatRawVels[k].append(rv)
-    if not allRawVels or not any(beatRawVels):
+    if not any(beatRawVels):
         return []
-    velArr = np.asarray(allRawVels, dtype=np.float64)
-    hasVelRange = len(velArr) >= 2 and (
-        float(np.std(velArr)) >= 6.0 or (float(np.percentile(velArr, 95)) - float(np.percentile(velArr, 5))) >= 16.0
-    )
+    hasVelRange = _groupVelRange({0: notes})
     effRefFloorDb = _resolveEffectiveRefFloorDb(baseFloorDb, refPeakDb, frameRmsDb, hasAudio=True)
     effectiveRefDb = max(refPeakDb, effRefFloorDb)
     cutSet = set(cuts)

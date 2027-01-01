@@ -32,6 +32,8 @@ FILM_HEAD_DIMS: dict[str, int] = {
     "key": 64,
     "ornament": 52,
     "voice": 52,
+    "articulation": 56,
+    "dynamics": 48,
 }
 _DIATONIC_PCS: frozenset[int] = frozenset({0, 2, 4, 5, 7, 9, 11})
 _LOG12: float = math.log(12.0)

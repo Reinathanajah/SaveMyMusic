@@ -94,7 +94,9 @@ ExpressionText = Annotated[str, StringConstraints(strip_whitespace=True, min_len
 DYNAMICS_ORDER_8: tuple[str, ...] = ("ppp", "pp", "p", "mp", "mf", "f", "ff", "fff")
 _DYNAMICS_RANK: dict[str, int] = {d: i for i, d in enumerate(DYNAMICS_ORDER_8)}
 DynamicLevel = Literal["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff"]
-ArticulationType = Literal["none", "staccato", "staccatissimo", "legato", "accent", "tenuto", "appoggiatura"]
+TransientDynamicType = Literal["none", "sfz", "fp", "rfz"]
+SlurActionType = Literal["none", "start", "continue", "stop"]
+ArticulationType = Literal["none", "staccato", "staccatissimo", "legato", "accent", "strong_accent", "tenuto", "appoggiatura"]
 OrnamentType = Literal[
     "none", "arpeggiate", "acciaccatura", "appoggiatura", "grace_run", "cadenza_fioritura",
     "trill", "mordent", "inverted_mordent", "turn", "inverted_turn",
@@ -271,7 +273,9 @@ class NoteEvent(CamelModel):
     confidence: float = Field(default=0.5, ge=0.0, le=1.0)
     voice: int = Field(default=1, ge=1, le=4)
     dynamic: DynamicLevel = "mf"
+    transientDynamic: TransientDynamicType = "none"
     articulation: ArticulationType = "none"
+    slurAction: SlurActionType = "none"
     source: Literal["nmf", "fused", "neural_piano", "neural_orchestra"] = "neural_piano"
     ornamentId: str | None = None
     chordClusterId: int | None = Field(default=None, ge=0)
@@ -434,9 +438,12 @@ class QuantizedSlot(CamelModel):
     endDiv: int = Field(gt=0)
     gridName: Literal["1/16", "1/12", "1/20", "1/24", "1/32"] = "1/16"
     dynamic: DynamicLevel = "mf"
+    transientDynamic: TransientDynamicType = "none"
     articulation: ArticulationType = "none"
+    slurAction: SlurActionType = "none"
     velocity: int = Field(default=80, ge=1, le=127)
     ornamentId: str | None = None
+    noteOrnament: OrnamentType = "none"
     arpeggiateDirection: Literal["up", "down", "none"] = "none"
     arpeggiateNumber: int | None = Field(default=None, ge=1, le=6)
     leadingGraces: list[GraceNoteSpec] = Field(default_factory=list)

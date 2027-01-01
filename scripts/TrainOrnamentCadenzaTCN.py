@@ -33,6 +33,7 @@ from scripts._TcnTrainCommon import (
     formatPerClassF1,
     normWorkKey,
     parseXmlPitch,
+    readMusicxmlRoot,
 )
 from scripts.TrainTranskunAdapter import isTranskunHoldoutPath
 
@@ -48,10 +49,9 @@ class _StageNote:
 def parseMusicxmlOrnamentStreams(
     xmlPath: Path,
 ) -> list[tuple[list[tuple[float, list[int], int]], list[tuple[int, float, float]], float]] | None:
-    """Parse MusicXML per staff into `(rawEvents[(absQ, pitches, label)], barBoundsQ, baseBpm)`."""
-    try:
-        root = ET.parse(xmlPath).getroot()
-    except (ET.ParseError, OSError):
+    """Parse MusicXML/MXL per staff into `(rawEvents[(absQ, pitches, label)], barBoundsQ, baseBpm)`."""
+    root = readMusicxmlRoot(xmlPath)
+    if root is None:
         return None
     parts = root.findall("part")
     if not parts:
@@ -109,9 +109,26 @@ def parseMusicxmlOrnamentStreams(
                                         gQ = max(barStartQ - 0.15, absQ - 0.08 * float(nG - gi))
                                         staffEvents.setdefault(st, []).append((gQ, gp, 1))
                                 hasArp = ch.find("./notations/arpeggiate") is not None
+                                hasTrill = (
+                                    ch.find("./notations/ornaments/trill-mark") is not None
+                                    or ch.find("./notations/ornaments/tremolo") is not None
+                                )
+                                hasMordTurn = any(
+                                    ch.find(f"./notations/ornaments/{tag}") is not None
+                                    for tag in ("mordent", "inverted-mordent", "turn", "inverted-turn")
+                                )
                                 typeEl = ch.find("type")
                                 isCue = typeEl is not None and typeEl.attrib.get("size") == "cue"
-                                lbl = 3 if isCue else (2 if hasArp else 0)
+                                if isCue:
+                                    lbl = 3
+                                elif hasTrill:
+                                    lbl = 4
+                                elif hasMordTurn:
+                                    lbl = 5
+                                elif hasArp:
+                                    lbl = 2
+                                else:
+                                    lbl = 0
                                 staffEvents.setdefault(st, []).append((absQ, midi, lbl))
                     if not isChord and not isGrace:
                         pos += dur
@@ -151,7 +168,7 @@ def collectOrnamentDataset() -> tuple[
     for xr in CORPUS_ROOTS:
         if not xr.exists():
             continue
-        for fp in sorted(list(xr.rglob("*.musicxml")) + list(xr.rglob("*.xml"))):
+        for fp in sorted(list(xr.rglob("*.musicxml")) + list(xr.rglob("*.xml")) + list(xr.rglob("*.mxl"))):
             parsed = parseMusicxmlOrnamentStreams(fp)
             if parsed is None:
                 continue
@@ -231,6 +248,45 @@ def _synthesizeOrnamentStageSequence(
                 labels.append(3)
             tShift += max(0.0, nCad * cadStep - 0.5 * spb)
             tSec = max(0.0, (absQ - q0) * spb + tShift)
+
+        if lbl == 4 or (augment and lbl == 0 and len(ps) == 1 and idx + 1 < len(events) and ((events[idx + 1][0] - absQ) * spb) >= 0.45 and rng.random() < 0.025):
+            # Realize trill / tremolo into 6-12 rapid alternating stages
+            spanAvail = ((events[idx + 1][0] - absQ) * spb) if idx + 1 < len(events) else (0.75 * spb)
+            nOsc = int(rng.integers(6, 13))
+            oscStep = min(0.082, max(0.032, (spanAvail * 0.90) / float(nOsc)))
+            isWideTrem = bool(rng.random() < 0.25)
+            auxDelta = int(rng.choice([3, 4, 5, 7, 12])) if isWideTrem else int(rng.choice([1, 2]))
+            pMain = ps[-1]
+            pAux = max(21, min(108, pMain + auxDelta))
+            for oj in range(nOsc):
+                tO = tSec + oj * oscStep
+                pO = pMain if (oj % 2 == 0) else pAux
+                nIdx = len(notes)
+                notes.append(_StageNote(pO, tO, tO + oscStep * 0.92, int(rng.integers(68, 92))))
+                stages.append([nIdx])
+                labels.append(4)
+            continue
+
+        if lbl == 5 or (augment and lbl == 0 and len(ps) == 1 and idx + 1 < len(events) and ((events[idx + 1][0] - absQ) * spb) >= 0.35 and rng.random() < 0.02):
+            # Realize mordent (A->B->A) or turn (A+s->A->A-s->A) into performed rapid neighbor stages
+            pMain = ps[-1]
+            isTurn = bool(rng.random() < 0.35)
+            dtM = float(rng.uniform(0.028, min(0.068, 0.16 * spb)))
+            if isTurn:
+                upS = int(rng.choice([1, 2]))
+                dnS = int(rng.choice([1, 2]))
+                seqPs = [min(108, pMain + upS), pMain, max(21, pMain - dnS), pMain]
+            else:
+                stepS = int(rng.choice([-2, -1, 1, 2]))
+                seqPs = [pMain, max(21, min(108, pMain + stepS)), pMain]
+            for mj, mp in enumerate(seqPs):
+                tM = tSec + mj * dtM
+                dM = dtM * 0.92 if mj < len(seqPs) - 1 else float(rng.uniform(0.20, 0.55))
+                nIdx = len(notes)
+                notes.append(_StageNote(mp, tM, tM + dM, int(rng.integers(70, 92))))
+                stages.append([nIdx])
+                labels.append(5)
+            continue
 
         if lbl == 1:
             gVel = int(rng.integers(62, 82))
@@ -317,7 +373,7 @@ class OrnamentCadenzaTcnModel(nn.Module):
         self.stem = nn.Linear(inCh, hid)
         self.stemBn = nn.BatchNorm1d(hid)
         self.blocks = nn.ModuleList([DilatedTcnBlock(hid, d, dropout=0.08) for d in dilations])
-        self.head = nn.Linear(hid, 4)
+        self.head = nn.Linear(hid, 6)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         h = torch.relu(self.stemBn(self.stem(x).transpose(1, 2)))
@@ -354,7 +410,7 @@ def _evalOrnamentStreams(
     return np.vstack(logs), np.concatenate(tgts)
 
 
-_ORN_CLASS_NAMES: tuple[str, ...] = ("norm", "grace", "arp", "cad")
+_ORN_CLASS_NAMES: tuple[str, ...] = ("norm", "grace", "arp", "cad", "trill", "mord_turn")
 
 
 def main() -> None:
@@ -401,7 +457,7 @@ def main() -> None:
     batchSize = 20
     chunkLen = 192
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=nEpochs, eta_min=1e-4)
-    ceRaw = nn.CrossEntropyLoss(weight=torch.tensor([0.75, 2.2, 2.2, 2.0], dtype=torch.float32), reduction="none")
+    ceRaw = nn.CrossEntropyLoss(weight=torch.tensor([0.70, 2.2, 2.2, 2.0, 2.2, 2.4], dtype=torch.float32), reduction="none")
 
     bestLoss = float("inf")
     bestState: dict[str, torch.Tensor] | None = None
@@ -424,7 +480,7 @@ def main() -> None:
             opt.zero_grad(set_to_none=True)
             logits = model(torch.from_numpy(xs))
             vmT = torch.from_numpy(vm).reshape(-1)
-            loss = (ceRaw(logits.reshape(-1, 4), torch.from_numpy(ys).reshape(-1)) * vmT).sum() / vmT.sum().clamp_min(1.0)
+            loss = (ceRaw(logits.reshape(-1, 6), torch.from_numpy(ys).reshape(-1)) * vmT).sum() / vmT.sum().clamp_min(1.0)
             if not bool(torch.isfinite(loss)):
                 raise RuntimeError(f"Non-finite OrnamentCadenza TCN loss at epoch {ep}: {loss}")
             loss.backward()
@@ -447,7 +503,7 @@ def main() -> None:
     assert bestState is not None
     model.load_state_dict(bestState)
     vLog, vTgt = _evalOrnamentStreams(model, valChunks)
-    temp, priorBias = calibrateMulticlassTempAndBias(vLog, vTgt, numClasses=4)
+    temp, priorBias = calibrateMulticlassTempAndBias(vLog, vTgt, numClasses=6)
     with torch.no_grad():
         model.head.bias.add_(torch.from_numpy(priorBias).to(model.head.bias.dtype))
     vCal = (vLog + priorBias[None, :]) / temp
@@ -463,7 +519,7 @@ def main() -> None:
     outPath = DEFAULT_ORNAMENT_PRIOR_MODEL_PATH
     outPath.parent.mkdir(parents=True, exist_ok=True)
     payload = exportFoldedOrnamentTcn(model)
-    valCounts = np.bincount(vTgt, minlength=4).astype(np.float64)
+    valCounts = np.bincount(vTgt, minlength=6).astype(np.float64)
     logPriors = np.log(np.clip(valCounts / max(1.0, float(valCounts.sum())), 1e-4, 1.0)).astype(np.float32)
     payload["meta_dilations"] = np.asarray(ORNAMENT_PRIOR_DILATIONS, dtype=np.int32)
     payload["meta_temperature"] = np.asarray([temp], dtype=np.float32)
