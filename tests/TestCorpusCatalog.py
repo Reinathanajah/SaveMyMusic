@@ -5,7 +5,13 @@ import pytest
 
 from engine.dna.CorpusCatalog import (
     HOLD_OUT_PATTERNS,
+    computeSymbolicMinHash,
+    computeSymbolicShingles,
     isHeldOutPath,
+    matchSymbolicHoldout,
+    minHashJaccard,
+    purgeHoldoutManifestEntries,
+    symbolicShingleContainment,
     verifyDatasetHoldoutFirewall,
 )
 
@@ -45,10 +51,10 @@ def test_fx20_1_all_holdout_naming_variations_blocked() -> None:
     leaked = [p for p in HOLDOUT_VARIATIONS if not isHeldOutPath(p)]
     assert not leaked, f"Holdout firewall leaked {len(leaked)}/{len(HOLDOUT_VARIATIONS)} paths:\n" + "\n".join(leaked)
 
-    # All original literal HOLD_OUT_PATTERNS remain present for backward compatibility
+    # All original literal HOLD_OUT_PATTERNS remain present (with kodaly narrowed to kodaly_op_8 so non-Op.8 Kodaly works stay legal)
     for required in (
         "etudes_op_25/11", "winter_wind", "mountain_king", "peer_gynt",
-        "don_juan", "bwv_1007", "bwv_1011", "bwv_1004", "kodaly", "phenicx", "bach10",
+        "don_juan", "bwv_1007", "bwv_1011", "bwv_1004", "kodaly_op_8", "phenicx", "bach10",
     ):
         assert required in HOLD_OUT_PATTERNS
 
@@ -202,4 +208,97 @@ def test_cello_firewall_blocks_unnumbered_suites_and_split_leaks_with_zero_fp(tm
     )
     with pytest.raises(ValueError, match="Holdout firewall violation"):
         verifyDatasetHoldoutFirewall(splitColLeak)
+
+
+def test_phase0_kodaly_narrowing_and_foreign_catalog_aliases() -> None:
+    """Phase 0 firewall allows non-Op.8 Kodaly works while blocking Op.8 and foreign/catalog holdout aliases."""
+    mustBlock = (
+        "Kodaly_Op_8_Solo_Cello.musicxml",
+        "Zoltan_Kodaly_Sonata_for_Solo_Cello.mxl",
+        "Solo_Cello_Sonata_Kodaly.musicxml",
+        "Beethoven_Mondschein_Sonate.mxl",
+        "Hummelflug_Cziffra.musicxml",
+        "Vol_du_bourdon.mid",
+        "Flight_of_the_Bumblebee.mxl",
+        "Rimsky_Korsakov_Shmel.mid",
+        "Bach_WTC_I_No_21.mxl",
+        "Wohltemperierte_Klavier_Book_1_No_21.musicxml",
+        "Debussy_L95_Prelude.mxl",
+        "Strauss_TrV_156_FullScore.musicxml",
+        "Ballade_No_1_Op_23.mxl",
+        "Ballade_1_in_G_minor.musicxml",
+    )
+    for item in mustBlock:
+        assert isHeldOutPath(item), f"Holdout alias bypassed firewall: {item}"
+
+    mustAllow = (
+        "Kodaly_Cello_Piano_Sonata_Op_4.musicxml",
+        "Kodaly_Duo_Violin_Cello_Op_7.mxl",
+        "Kodaly_String_Quartet_Op_10.musicxml",
+        "Debussy_Clair_de_Lune_L75.mxl",
+        "Bach_WTC_I_No_22_BWV867.mxl",
+        "Strauss_Till_Eulenspiegel_TrV_171.musicxml",
+        "Rachmaninoff_Preludes_Op_23_No_5.mid",
+    )
+    for item in mustAllow:
+        assert not isHeldOutPath(item), f"False positive blocked non-holdout work: {item}"
+
+
+def test_phase0_symbolic_shingle_minhash_transposition_tempo_and_excerpt_invariance() -> None:
+    """Symbolic interval+rhythm shingles catch transposed, tempo-scaled, and excerpted holdouts with zero FP."""
+    pitches = [
+        60, 62, 64, 67, 65, 64, 62, 69, 67, 64, 60, 59, 60, 64, 67, 72,
+        71, 69, 67, 65, 64, 62, 60, 64, 67, 65, 62, 59, 60, 67, 72, 74,
+    ]
+    durs = [0.5, 0.25, 0.25, 1.0, 0.5, 0.5, 0.75, 0.25] * 4
+    refPairs: list[tuple[int, float]] = []
+    cur = 0.0
+    for p, d in zip(pitches, durs):
+        refPairs.append((p, cur))
+        cur += d
+    refShingles = computeSymbolicShingles(refPairs)
+    assert len(refShingles) >= 20
+    refSig = computeSymbolicMinHash(refShingles)
+
+    # Transposed +5 semitones and tempo-scaled 1.73x with arbitrary time offset -> exact match!
+    transposedScaled = [(p + 5, 12.5 + t * 1.73) for p, t in refPairs]
+    candShingles = computeSymbolicShingles(transposedScaled)
+    assert symbolicShingleContainment(candShingles, refShingles)[0] == pytest.approx(1.0)
+    assert minHashJaccard(refSig, computeSymbolicMinHash(candShingles)) == pytest.approx(1.0)
+
+    # Excerpt (first 19 notes) transposed -3 semitones -> containment catches renamed excerpt!
+    excerptShingles = computeSymbolicShingles([(p - 3, t * 0.5) for p, t in refPairs[:19]])
+    hit = matchSymbolicHoldout(excerptShingles, {"holdout_piece_a": refShingles})
+    assert hit is not None and hit[0] == "holdout_piece_a" and hit[1] >= 0.90
+
+    # Unrelated melody with distinct contour and durations -> zero match!
+    otherPitches = [48, 55, 51, 58, 53, 60, 56, 63, 55, 50, 57, 52, 59, 54, 61, 57, 52, 47, 54, 49, 56, 51, 58, 53]
+    otherDurs = [1.0, 0.5, 1.5, 0.25, 0.75, 0.5] * 4
+    otherPairs: list[tuple[int, float]] = []
+    cur2 = 0.0
+    for p, d in zip(otherPitches, otherDurs):
+        otherPairs.append((p, cur2))
+        cur2 += d
+    assert matchSymbolicHoldout(computeSymbolicShingles(otherPairs), {"holdout_piece_a": refShingles}) is None
+
+
+def test_phase0_purge_holdout_manifest_entries_cleans_leaks_and_verifies(tmp_path) -> None:
+    """purgeHoldoutManifestEntries strips leaked holdouts and leaves manifest passing verifyDatasetHoldoutFirewall."""
+    import json
+
+    leakFile = tmp_path / "asap_bach_fugue_bwv_866.musicxml"
+    leakFile.write_text("<score-partwise/>", encoding="utf-8")
+    keepFile = tmp_path / "asap_bach_fugue_bwv_846.musicxml"
+    keepFile.write_text("<score-partwise/>", encoding="utf-8")
+    mp = tmp_path / "manifest.json"
+    mp.write_text(
+        json.dumps([
+            {"piece_id": "asap_bach_fugue_bwv_846", "score_path": str(keepFile)},
+            {"piece_id": "asap_bach_fugue_bwv_866", "score_path": str(leakFile)},
+        ]),
+        encoding="utf-8",
+    )
+    res = purgeHoldoutManifestEntries(mp, removeReferencedFiles=True)
+    assert res["kept"] == 1 and res["removed"] == 1 and res["verifiedLeaks"] == 0
+    assert not leakFile.exists() and keepFile.exists()
 
